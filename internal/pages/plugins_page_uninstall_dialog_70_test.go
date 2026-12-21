@@ -106,7 +106,7 @@ func TestPluginsPage_UninstallDialogRetainedHidesDelete_70(t *testing.T) {
 	seedTestPlugin(t, d.Db, "com.x.free", "Free", "1.0.0")
 	// Every installed plugin has a readable manifest in its tree; one that
 	// declares no retention is "free" (an unreadable tree is held, ut-docs#7240).
-	for id, mf := range map[string]string{"com.x.kept": `{"retention":{"keep_years":6}}`, "com.x.free": `{}`} {
+	for id, mf := range map[string]string{"com.x.kept": `{"id":"com.x.kept","retention":{"keep_years":6}}`, "com.x.free": `{"id":"com.x.free"}`} {
 		dir := filepath.Join(paths.Plugins(), id)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)

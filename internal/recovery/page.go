@@ -32,6 +32,23 @@ func messageKey(k Kind) string {
 	}
 }
 
+// chipKey maps a Kind to the locale key of its calm status chip (a label, not
+// prose; ut-docs#8151).
+func chipKey(k Kind) string {
+	switch k {
+	case KindMigration:
+		return "recovery.status.update_paused"
+	case KindDBOpen:
+		return "recovery.status.database_not_opened"
+	case KindDiskFull:
+		return "recovery.status.storage_full"
+	case KindAppOlderThanData:
+		return "recovery.status.newer_data_found"
+	default:
+		return "recovery.status.start_paused"
+	}
+}
+
 // pageHandler renders the top-level recovery page. safeModeAvailable is
 // decided once per Serve call (whether a read-only DB handle could be
 // opened) — recovery mode's DB state doesn't change between requests within
@@ -50,12 +67,9 @@ func pageHandler(failure Failure, safeModeAvailable bool) http.HandlerFunc {
 			return
 		}
 		data := map[string]any{
-			"Message": httpx.T(locale, messageKey(failure.Kind)),
-			"Detail":  failure.Detail,
-			"RefCode": failure.RefCode,
-			// Retry re-runs db.Open on the same binary, so it fails the same
-			// way for an app older than its data (ut-docs#6958).
-			"ShowRetry":         failure.Kind != KindAppOlderThanData,
+			"Message":           httpx.T(locale, messageKey(failure.Kind)),
+			"Chip":              httpx.T(locale, chipKey(failure.Kind)),
+			"RefCode":           failure.RefCode,
 			"SafeModeAvailable": safeModeAvailable && loopback,
 			"SafeModeElsewhere": safeModeAvailable && !loopback,
 		}

@@ -100,6 +100,7 @@ func paperDoc(d Doc) Doc {
 	}
 	d.Totals = paperKVs(d.Totals)
 	d.Payments = paperKVs(d.Payments)
+	d.PaymentSlip = paperTexts(d.PaymentSlip)
 	d.Footer = paperTexts(d.Footer)
 	d.TestLine = paperText(d.TestLine)
 	d.Barcode = paperText(d.Barcode)

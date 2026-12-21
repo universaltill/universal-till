@@ -109,6 +109,16 @@ type Suggestion struct {
 type Effect struct {
 	AddToBasket *AddToBasket               `json:"add_to_basket,omitempty"`
 	ApplyFields map[string]json.RawMessage `json:"apply_fields,omitempty"`
+	// SetCustomer (owner 2026-12-16, design S4; overlay seam only, needs
+	// customers:pick): put the customer the plugin's record is linked to on
+	// the current sale. Core signs the button; the operator commits.
+	SetCustomer *SetCustomer `json:"set_customer,omitempty"`
+}
+
+// SetCustomer names the customer to put on the sale (an id from core's
+// customer field, never a name).
+type SetCustomer struct {
+	Customer string `json:"customer"`
 }
 
 type AddToBasket struct {
@@ -117,6 +127,10 @@ type AddToBasket struct {
 	// Ref (ut-docs#7206): opaque per-line id, overlay seam only. A pointer
 	// so an explicit "" is refused rather than read as absent.
 	Ref *string `json:"ref,omitempty"`
+	// Customer (owner 2026-12-16, overlay seam only, needs customers:pick):
+	// the customer the line's record is linked to. Core puts that customer
+	// on the sale with the line when the sale has none yet.
+	Customer *string `json:"customer,omitempty"`
 }
 
 // ViewSuggestion is one prepared candidate: SKU/Qty for add_to_basket,
@@ -129,10 +143,18 @@ type ViewSuggestion struct {
 	SKU           string
 	Qty           int
 	Ref           string // add_to_basket per-line ref (overlay seam); "" = none
+	// InBasket is filled by core for the overlay seam: a line with this
+	// plugin's Ref is already in the basket, so no pick button is drawn.
+	InBasket bool
 	// Plugin and Sig are filled by core for the overlay seam: the answering
 	// plugin and core's signature over (plugin, sku, qty, ref).
 	Plugin, Sig string
 	Fields      map[string]any
+	// Customer: the add_to_basket line's linked customer (overlay seam).
+	// SetCustomer: a set_customer candidate's customer id. CustomerOnSale
+	// is filled by core: that customer is already on the sale, so no button.
+	Customer, SetCustomer string
+	CustomerOnSale        bool
 }
 
 // checkSeamAnswer refuses a redirect or job answer in a seam: the seam has
@@ -180,8 +202,18 @@ func (v *validator) suggestions(where string, s *Suggestions) {
 			v.fail("%s.thumbnail must be the name of one of your blobs ([a-z0-9._-], 1–128 characters)", w)
 		}
 		e := it.Effect
-		if (e.AddToBasket != nil) == (e.ApplyFields != nil) {
-			v.fail("%s.effect must have exactly one of add_to_basket or apply_fields", w)
+		n := 0
+		for _, set := range []bool{e.AddToBasket != nil, e.ApplyFields != nil, e.SetCustomer != nil} {
+			if set {
+				n++
+			}
+		}
+		if n != 1 {
+			v.fail("%s.effect must have exactly one of add_to_basket, apply_fields or set_customer", w)
+			continue
+		}
+		if e.SetCustomer != nil {
+			v.customerRef(w+".effect.set_customer.customer", e.SetCustomer.Customer)
 			continue
 		}
 		if e.AddToBasket != nil {
@@ -220,6 +252,9 @@ func (v *validator) addToBasket(where string, a *AddToBasket) {
 	if _, ok := suggestionQty(a.Qty); !ok {
 		v.fail("%s qty must be an integer 1..%d", where, MaxSuggestionQty)
 	}
+	if a.Customer != nil {
+		v.customerRef(where+".customer", *a.Customer)
+	}
 	if a.Ref != nil {
 		switch {
 		case v.c.Seam != SeamSellOverlay:
@@ -227,6 +262,19 @@ func (v *validator) addToBasket(where string, a *AddToBasket) {
 		case !suggestionRefRe.MatchString(*a.Ref):
 			v.fail("%s ref must be 1..%d characters of A-Z a-z 0-9 . _ : -", where, MaxSuggestionRefBytes)
 		}
+	}
+}
+
+// customerRef checks a customer id an overlay candidate carries: overlay
+// seam, customers:pick, an id shape (never a name).
+func (v *validator) customerRef(where, id string) {
+	switch {
+	case v.c.Seam != SeamSellOverlay:
+		v.fail("%s is only allowed in the sell.overlay seam", where)
+	case !v.c.CustomersPick:
+		v.fail("%s needs the customers:pick permission", where)
+	case !plugins.ValidCustomerID(id):
+		v.fail("%s must be a customer id (1..64 of A-Z a-z 0-9 -)", where)
 	}
 }
 
@@ -303,6 +351,12 @@ func prepareSuggestions(s *Suggestions, t func(Text) string) []ViewSuggestion {
 			if a.Ref != nil {
 				vs.Ref = *a.Ref
 			}
+			if a.Customer != nil {
+				vs.Customer = *a.Customer
+			}
+		}
+		if sc := it.Effect.SetCustomer; sc != nil {
+			vs.SetCustomer = sc.Customer
 		}
 		if f := it.Effect.ApplyFields; f != nil {
 			vs.Fields = make(map[string]any, len(f))

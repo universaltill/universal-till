@@ -776,3 +776,71 @@ func TestFiscalRegisterPage_RendersRecordDialogWithFieldsSlot(t *testing.T) {
 		t.Errorf("per-location address form is missing or was converted (it must stay untouched, outside the dialog)")
 	}
 }
+
+// ut-docs#8212: the register-without-entry reminder. The shop's own Mein
+// ELSTER duty is stated as fact; nothing is sent anywhere.
+func fiscalReminderGet(t *testing.T, mux *http.ServeMux, path string) string {
+	t.Helper()
+	manager := auth.User{ID: "m1", Role: "manager", DisplayName: "Manager"}
+	req := auth.WithUser(httptest.NewRequest(http.MethodGet, path, nil), manager)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d", path, rec.Code)
+	}
+	return rec.Body.String()
+}
+
+func TestFiscalRegisterPage_ReminderListsRegisterWithoutEntryAndClearsOnCreate(t *testing.T) {
+	mux, d := newFiscalRegisterTestMux(t)
+	d.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	seedActiveTaxDePlugin(t, d.Db)
+	regID := createRegisterForFiscalTest(t, d, "Front Till")
+
+	body := fiscalReminderGet(t, mux, "/fiscal-register")
+	if !strings.Contains(body, `data-testid="fiscal-register-reminder"`) || !strings.Contains(body, "Front Till") {
+		t.Fatalf("reminder naming the till missing: %s", body)
+	}
+	if !strings.Contains(body, `data-fiscal-register-prefill="`+regID+`"`) {
+		t.Fatalf("prefill button missing on a primary till")
+	}
+
+	manager := auth.User{ID: "m1", Role: "manager", DisplayName: "Manager"}
+	form := url.Values{
+		"register_id": {regID}, "eas_software": {"AwesomePOS"}, "eas_serial": {"eas-1"},
+		"tse_serial": {"tse-1"}, "tse_certification_id": {"cert-1"}, "tse_type": {"cloud-tse"},
+		"acquired_on": {"2026-01-15"},
+	}
+	if rec := postForm(mux, "/api/fiscal-register", form, &manager); rec.Code != http.StatusSeeOther {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	if body := fiscalReminderGet(t, mux, "/fiscal-register"); strings.Contains(body, `data-testid="fiscal-register-reminder"`) {
+		t.Fatalf("reminder must be gone once an entry exists")
+	}
+}
+
+func TestFiscalRegisterPage_ReminderAbsentWithoutProviderPlugin(t *testing.T) {
+	mux, d := newFiscalRegisterTestMux(t)
+	d.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	createRegisterForFiscalTest(t, d, "Front Till")
+	if body := fiscalReminderGet(t, mux, "/fiscal-register"); strings.Contains(body, `data-testid="fiscal-register-reminder"`) {
+		t.Fatalf("no provider plugin: reminder must be absent")
+	}
+}
+
+func TestFiscalRegisterPage_ReminderOnReplicaHasNoPrefill(t *testing.T) {
+	mux, d := newFiscalRegisterTestMux(t)
+	d.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	seedActiveTaxDePlugin(t, d.Db)
+	createRegisterForFiscalTest(t, d, "Front Till")
+	if err := d.Settings.Set(t.Context(), "sync.primary_url", "http://primary.example"); err != nil {
+		t.Fatal(err)
+	}
+	body := fiscalReminderGet(t, mux, "/fiscal-register")
+	if !strings.Contains(body, `data-testid="fiscal-register-reminder"`) {
+		t.Fatalf("replica still shows the notice")
+	}
+	if strings.Contains(body, `<button type="button" class="btn secondary" data-fiscal-register-prefill=`) {
+		t.Fatalf("replica must not offer the prefill action")
+	}
+}

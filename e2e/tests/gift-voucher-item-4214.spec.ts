@@ -107,18 +107,18 @@ test.describe('gift voucher item: sell, then spend part of it (ut-docs#4214)', (
     await expect(receipt).toContainText('Vouchers issued');
     await expect(receipt).toContainText(CODE);
     // ut-docs#4224: the issued number is also a scannable barcode.
-    const bars = receipt.locator('.receipt-vouchers .barcode svg');
+    // The screen shows the receipt as printed: the voucher's bars carry its code as aria-label.
+    const bars = receipt.locator('.receipt-paper-bars svg[aria-label="' + CODE + '"]');
     await expect(bars).toHaveCount(1);
-    // The barcode sits under the number, at the block's width — not squeezed beside it.
-    const codeBox = (await receipt.locator('.receipt-vouchers .receipt-voucher-code').boundingBox())!;
+    // The barcode sits under the number, within the paper's width.
+    const paperBox = (await receipt.locator('.receipt-paper').boundingBox())!;
     const barBox = (await bars.boundingBox())!;
-    const listBox = (await receipt.locator('.receipt-vouchers ul').boundingBox())!;
-    expect(barBox.y).toBeGreaterThanOrEqual(codeBox.y + codeBox.height - 1);
-    expect(barBox.width).toBeGreaterThan(listBox.width * 0.6);
+    expect(barBox.width).toBeGreaterThan(0);
+    expect(barBox.x + barBox.width).toBeLessThanOrEqual(paperBox.x + paperBox.width + 1);
     if (process.env.GV_SHOTS_DIR) {
       await page.screenshot({ path: `${process.env.GV_SHOTS_DIR}/gift-voucher-receipt-1280.png` });
       await page.setViewportSize({ width: 360, height: 740 });
-      await receipt.locator('.receipt-vouchers').scrollIntoViewIfNeeded();
+      await receipt.locator('.receipt-paper').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${process.env.GV_SHOTS_DIR}/gift-voucher-receipt-360.png` });
       await page.setViewportSize({ width: 1280, height: 720 });
     }

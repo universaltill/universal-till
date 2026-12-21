@@ -206,3 +206,46 @@ func TestRefund_OtherRefundWhileSentOrWarned_409Text_7047(t *testing.T) {
 		})
 	}
 }
+
+// appendSecondOpenLeg appends a second open refund leg (a legacy pre-7104 row) to
+// sale nth, walking it through the given states.
+func appendSecondOpenLeg(t *testing.T, rig *refCardRig, nth int, id string, states ...[2]string) {
+	t.Helper()
+	repo := data.NewPaymentLegJournalRepo(rig.dp.Db)
+	key := data.RefundLegKey(rig.saleID(t, nth), "demopay", id)
+	for _, s := range states {
+		if err := repo.Append(context.Background(), data.LegEntry{RequestID: key, State: s[0], Reason: s[1], MethodID: "demopay", AmountMinor: 120, Currency: "EUR"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// ut-docs#7047 review L1: with mixed open legs the banner and the 409 name the
+// same (most severe) leg, and the prefill notice is not shown next to a banner.
+func TestRefund_MixedOpenLegs_BannerAnd409Agree_7047(t *testing.T) {
+	// unknown A (att-A, from openRig) + captured B.
+	rig, receipt, ids, _ := openRig(t)
+	appendSecondOpenLeg(t, rig, 1, "att-legacy", [2]string{data.LegAsked, ""}, [2]string{data.LegCaptured, ""})
+	page := getRefundPage(t, rig, receipt)
+	if got := bannerOf(page); got != "refund-open-sent" {
+		t.Fatalf("banner = %q, want refund-open-sent", got)
+	}
+	if id, _ := noticeOf(page); id != "" {
+		t.Fatalf("prefill notice %q next to the banner", id)
+	}
+	rec := rig.postRefundForm(t, receipt, "att-B", 1, ids[1], "demopay")
+	if rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.other_refund_sent")) {
+		t.Fatalf("refund = %d %s, want 409 other_refund_sent", rec.Code, rec.Body.String())
+	}
+}
+
+// ut-docs#7047 review L2: a leg that is only captured is not on Payments
+// needing attention yet, so the "sent" texts must not say it is.
+func TestRefund_SentTextDoesNotPromiseListing_7047(t *testing.T) {
+	for _, k := range []string{"refund.notice.open_refund_sent", "refund.error.other_refund_sent"} {
+		txt := enText(t, k)
+		if !strings.Contains(txt, "payment provider") || strings.Contains(txt, "check it: Settings") {
+			t.Fatalf("%s = %q: want a provider check and no unconditional listing claim", k, txt)
+		}
+	}
+}

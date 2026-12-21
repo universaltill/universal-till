@@ -34,7 +34,7 @@ func TestAgentSettingsCatalogue_CoversEverySettingsRegion_4129(t *testing.T) {
 		"sell.ask_staff":              true, // ut-docs#7941: owned by Settings > Staff, shown read-only; the sell-screen card has another lock key
 		// Shop-type template keys (owner 2026-12-13): shop-wide, owned by the
 		// receipt designer and the Reports end-of-day tab, shown read-only.
-		"receipt.show_sku": true, "receipt.show_staff": true, "receipt.show_barcode": true, "receipt.show_logo": true,
+		"receipt.show_sku": true, "receipt.show_staff": true, "receipt.show_customer": true, "receipt.show_barcode": true, "receipt.show_logo": true,
 		"receipt.logo_align": true, "reports.business_day_start": true, "receipt.show_tracking_qr": true,
 		// Per-till shop preferences the shop type template starts (owner 2026-12-13).
 		"theme": true, "notifications.enabled": true, "reports.eod_enabled": true, "reports.eod_article_print_mode": true,

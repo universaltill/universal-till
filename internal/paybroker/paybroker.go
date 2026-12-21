@@ -108,8 +108,30 @@ func SetTargetResolver(fn func(context.Context) (Target, bool)) {
 
 // Allowed reports whether caller may use provider/op (ADR-0198 §3.2). Any
 // other caller, provider or op is refused with no request.
+//
+// The providers come from the installed plugins, never a list in core:
+// internal/pages installs SetProviderSource, which answers true for a provider
+// id that an active payment plugin declares as its payment entry key.
 func Allowed(caller Caller, provider, op string) bool {
-	return provider == "stripe" && matrix[op][caller] // core-neutral:allow broker op allow-list is a security boundary keyed by provider; unknown provider/op is refused with no request (ut-docs#3049, ADR #6453)
+	if !matrix[op][caller] {
+		return false
+	}
+	providerMu.RLock()
+	known := providerSource
+	providerMu.RUnlock()
+	return known != nil && ValidProvider(provider) && known(provider)
+}
+
+var (
+	providerMu     sync.RWMutex
+	providerSource func(provider string) bool
+)
+
+// SetProviderSource installs how a provider id is recognised (nil refuses all).
+func SetProviderSource(fn func(provider string) bool) {
+	providerMu.Lock()
+	defer providerMu.Unlock()
+	providerSource = fn
 }
 
 // Call forwards body to the broker's provider/op and returns its 2xx
@@ -117,6 +139,17 @@ func Allowed(caller Caller, provider, op string) bool {
 // only the neutral fields and a body core built from its dispatch's
 // Binding. A nil or empty body is sent as {}.
 func Call(ctx context.Context, caller Caller, provider, op string, body []byte) ([]byte, error) {
+	if caller == CallerHostFn && IsRelay(provider) {
+		// A relay provider's plugin speaks its provider's own protocol through
+		// the cloud relay (relay.go); the tap op matrix is not its op set.
+		providerMu.RLock()
+		known := providerSource
+		providerMu.RUnlock()
+		if known == nil || !known(provider) {
+			return nil, ErrNotAllowed
+		}
+		return relayCall(ctx, provider, op, body)
+	}
 	if !Allowed(caller, provider, op) {
 		return nil, ErrNotAllowed
 	}
@@ -132,6 +165,14 @@ func Call(ctx context.Context, caller Caller, provider, op string, body []byte) 
 			return nil, err
 		}
 	}
+	return send(ctx, caller, http.MethodPost, "/v1/payments/"+provider+"/"+op, provider+"/"+op, body)
+}
+
+// send is the one HTTP leg both the payment ops (Call) and the provider connect
+// till routes (apptill.go) use: https (or loopback) only, the device Bearer,
+// bounded body and response, the cloud's error code kept, no body ever logged.
+// route is appended to the enrolment endpoint; label is what the log says.
+func send(ctx context.Context, caller Caller, method, route, label string, body []byte) ([]byte, error) {
 	mu.RLock()
 	resolve := resolver
 	mu.RUnlock()
@@ -159,54 +200,66 @@ func Call(ctx context.Context, caller Caller, provider, op string, body []byte) 
 		}
 	}
 	if !secure {
-		logging.L().Warnf("paybroker: %s/%s refused: the cloud endpoint is not https", provider, op)
+		logging.L().Warnf("paybroker: %s refused: the cloud endpoint is not https", label)
 		return nil, ErrInsecureEndpoint
 	}
 	if len(body) > MaxRequestBytes {
 		return nil, ErrRequestTooLarge
 	}
-	if len(body) == 0 {
+	if len(body) == 0 && method != http.MethodGet && method != http.MethodDelete {
 		body = []byte(`{}`)
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	endpoint := strings.TrimRight(t.BaseURL, "/") + "/v1/payments/" + provider + "/" + op
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	endpoint := strings.TrimRight(t.BaseURL, "/") + route
+	var rdr io.Reader
+	if len(body) > 0 {
+		rdr = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, rdr)
 	if err != nil {
 		return nil, fmt.Errorf("paybroker: build request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+t.Bearer)
-	req.Header.Set("Content-Type", "application/json")
+	if rdr != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("Accept", "application/json")
 
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
-		logging.L().Warnf("paybroker: %s/%s unreachable after %s", provider, op, time.Since(start).Round(time.Millisecond))
-		return nil, fmt.Errorf("%w: %s/%s", ErrOffline, provider, op)
+		logging.L().Warnf("paybroker: %s unreachable after %s", label, time.Since(start).Round(time.Millisecond))
+		return nil, fmt.Errorf("%w: %s", ErrOffline, label)
 	}
 	defer resp.Body.Close()
 	out, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBytes+1))
 	took := time.Since(start).Round(time.Millisecond)
 	if err != nil {
-		logging.L().Warnf("paybroker: %s/%s status=%d read failed after %s", provider, op, resp.StatusCode, took)
-		return nil, fmt.Errorf("%w: %s/%s", ErrOffline, provider, op)
+		logging.L().Warnf("paybroker: %s status=%d read failed after %s", label, resp.StatusCode, took)
+		return nil, fmt.Errorf("%w: %s", ErrOffline, label)
 	}
 	if len(out) > MaxResponseBytes {
-		logging.L().Warnf("paybroker: %s/%s status=%d response over %d bytes, refused", provider, op, resp.StatusCode, MaxResponseBytes)
+		logging.L().Warnf("paybroker: %s status=%d response over %d bytes, refused", label, resp.StatusCode, MaxResponseBytes)
 		return nil, ErrResponseTooLarge
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		he := &HTTPError{Status: resp.StatusCode, Code: errorCode(out)}
-		logging.L().Warnf("paybroker: %s/%s status=%d code=%q in %s", provider, op, resp.StatusCode, he.Code, took)
+		logging.L().Warnf("paybroker: %s status=%d code=%q in %s", label, resp.StatusCode, he.Code, took)
 		if he.Code == CodeDeviceRoleUnrecorded || he.Code == CodeDeviceRoleUnconfirmed {
 			noteRoleUnrecorded(true)
 		}
 		return nil, he
 	}
 	noteRoleUnrecorded(false)
-	logging.L().Infof("paybroker: %s/%s status=%d in %s", provider, op, resp.StatusCode, took)
+	if label == "app_till_status" || strings.HasPrefix(label, "relay ") {
+		// polled every 3 s while a connect screen waits, and a relay payment polls
+		// about once a second: no INFO line per call
+		logging.L().Debugf("paybroker: %s status=%d in %s", label, resp.StatusCode, took)
+	} else {
+		logging.L().Infof("paybroker: %s status=%d in %s", label, resp.StatusCode, took)
+	}
 	if caller == CallerHostFn {
 		return FilterForWASM(out), nil
 	}

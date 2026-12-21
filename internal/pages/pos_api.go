@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	qrcode "github.com/skip2/go-qrcode"
@@ -91,6 +93,12 @@ const (
 	declineCodeReaderNotForeground = "reader_not_foreground"
 	declineCodeNotOnboarded        = "not_onboarded"
 	declineCodeNotEnrolled         = "not_enrolled"
+	// ADR-0260 (card #8204): the reader choice or the provider app connection
+	// was refused before any payment existed.
+	declineCodeNoReaderChosen     = "no_reader_chosen"
+	declineCodeInvalidReader      = "invalid_reader"
+	declineCodeReaderModeMismatch = "reader_mode_mismatch"
+	declineCodeInvalidHostCred    = "invalid_host_credential"
 )
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
@@ -121,6 +129,16 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_declined_not_onboarded"
 		case declineCodeNotEnrolled:
 			return "pos.toast.payment_declined_not_enrolled"
+		case declineCodeNoReaderChosen:
+			return "pos.toast.payment_declined_no_reader_chosen"
+		case declineCodeInvalidReader:
+			return "pos.toast.payment_declined_invalid_reader"
+		case declineCodeReaderModeMismatch:
+			return "pos.toast.payment_declined_reader_mode_mismatch"
+		case declineCodeInvalidHostCred:
+			return "pos.toast.payment_declined_connection_refresh"
+		case declineCodeCancelled:
+			return "pos.toast.payment_cancelled"
 		}
 	}
 	return "pos.toast.payment_declined"
@@ -465,6 +483,27 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if err := pos.CheckPaymentCoverage(coverage); err != nil {
 		return "", err
 	}
+	// ut-docs#8465 (owner 2026-12-16, we are live): cash handed over above the
+	// total gives change on every tender path (Split, Cash given, kiosk, API):
+	// the excess becomes change_given on the cash legs, so takings equal the
+	// sale total and the receipt prints Cash + Change. An excess no cash leg
+	// can give back (a card over-tender) is refused here, before any charge,
+	// flag or no flag. An unreadable cash-method list refuses (server error).
+	{
+		cashIDs, err := data.NewPOSRepo(d.Db).CashMethodIDs(ctx)
+		if err != nil {
+			return "", err
+		}
+		adjusted, err := pos.AssignCashChange(coverage, cashIDs)
+		if err != nil {
+			return "", err
+		}
+		// Written into the caller's own slice (like the reader/terminal
+		// fields below), so the receipt the caller renders shows the change.
+		for i := range payments {
+			payments[i].ChangeGiven = adjusted[i].ChangeGiven
+		}
+	}
 	// ut-docs#7590 (dark flag payments.refuse_noncash_overtender): a card or
 	// other non-cash leg may not exceed what is still due, so a reader is
 	// never asked to charge more than the sale. Cash gives change and is
@@ -647,6 +686,14 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		if isISO4217Code(payCurrency) {
 			payload["currency"] = payCurrency
 		}
+		// The tip already inside amount (core's one convention: amount
+		// includes the tip), minor units. Sent only when above 0: the payload
+		// feeds the request-id digest below, so a no-tip sale keeps the id it
+		// always had (a retry across an update still dedupes); an absent key
+		// reads as 0 on the plugin side.
+		if tip := authorizeTipMinor(p); tip > 0 {
+			payload["tip"] = tip
+		}
 		if p.MethodID == fiscal.MethodKeyOKC {
 			for k, v := range deviceExtras {
 				payload[k] = v
@@ -750,7 +797,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// plugin answer that is not outcome_unknown) settles the question.
 			// A timeout, an unloaded plugin, a DB or permission error says
 			// nothing about the money, so the lock and request id stay.
-			if !isUnknown && engine.TenderLock() == tenderSig && exitErr == nil {
+			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && exitErr == nil) {
 				isUnknown = true
 			}
 			if isUnknown {
@@ -778,6 +825,12 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				ownCaptured = false
 				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %d, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, amount.Minor(), requestID)
 				return "", &paymentOutcomeUnknownError{Method: p.MethodID}
+			}
+			// ADR-0258: a missing provider key is fetched from the cloud in the
+			// background for the NEXT attempt; this sale never waits for it.
+			if exitErr != nil {
+				kickKeyPullOnDecline(exitErr.DeclineCode())
+				noteHostCredentialDecline(ctx, d, p.MethodID, exitErr.DeclineCode())
 			}
 			// A definitive decline: earlier approved legs are returned and the
 			// request ids are spent (ut-docs#6602).
@@ -850,6 +903,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			payments[i].TraceID = ref
 		} else if len(resp) > 0 && strings.Contains(string(resp), `"transaction_ref"`) {
 			log.Printf("tender: ignoring malformed transaction_ref from method %q (attempt %s)", p.MethodID, requestID)
+		}
+		// A plugin's own slip text, kept with the payment and printed under the
+		// tender lines. Never logged: it may carry card-present detail.
+		if slip, ok := pluginReportedReceiptText(resp); ok {
+			payments[i].ReceiptText = slip
 		}
 		if tapConf != nil && tapConf.PIID != "" {
 			// ut-docs#6455: the PaymentIntent core confirmed with the broker
@@ -936,8 +994,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// without a sale row (abandon, a definitive voucher refusal, a commit
 	// refusal) is decided before a signer may have signed, so after a
 	// dispatched ask the tender has two outcomes: recorded, or refused on
-	// cannot-sign (ADR-0136). A failing CompleteSale is the one known gap
-	// (tracked on ut-docs#7021).
+	// cannot-sign (ADR-0136). A failing CompleteSale after the ask keeps the
+	// signer's answer as a "signed, no sale" journal row (ut-docs#7021).
 	//
 	// The sale id must exist BEFORE the first voucher reservation (it is the
 	// idempotency key, see below) and pos.CompleteSale honours a pre-set id.
@@ -1067,7 +1125,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// and no cashier or kiosk clear/park/resume/landing can rotate the
 	// attempt; a check here would bring back the signed-but-unrecorded tender
 	// this order removes.
-	signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput)
+	signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput, actorID, true)
 	if signRes.Asked {
 		recordCtx = detached // a signer may have signed: record it (ADR-0044 D1)
 	}
@@ -1085,12 +1143,24 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// a human instead.
 	if signRes.Outcome == fiscalSignCannotSign {
 		why = "tender refused (fiscal signer answered cannot-sign)"
+		// Nothing was signed: drop the asked row, or boot would report a false
+		// "signed by the TSE" item (ut-docs#7021).
+		closeFiscalSignJournal(detached, d, saleInput.SaleID)
 		// The reversed authorizes are spent: the kept basket's next tender
 		// must mint fresh idempotency keys, or a provider deduping on the
 		// old key could replay an approval whose money was just returned.
 		engine.RotateTenderAttemptIDIf(attemptID)
 		log.Printf("tender refused: fiscal signer answered cannot-sign (%s) — %d captured leg(s) being reversed (ADR-0136)", signRes.Reason, len(capturedLegs))
 		return "", &fiscalCannotSignError{}
+	}
+
+	// ut-docs#7021: nothing was asked (the till could not journal the ask), so
+	// nothing is signed: refuse like cannot-sign, legs reversed by the defers.
+	if signRes.Outcome == fiscalSignJournalFailed {
+		why = "tender refused (fiscal sign journal unavailable)"
+		engine.RotateTenderAttemptIDIf(attemptID)
+		log.Printf("tender refused: fiscal sign journal unavailable (%s) — %d captured leg(s) being reversed (ut-docs#7021)", signRes.Reason, len(capturedLegs))
+		return "", fmt.Errorf("tender refused: fiscal sign journal unavailable: %s", signRes.Reason)
 	}
 
 	// ut-docs#6653: the legs' settled rows are written inside the sale's own
@@ -1105,8 +1175,13 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if err != nil {
 		// ut-docs#6602: no sale row; the deferred reversal sends the
 		// captured card legs back, and the voucher defer releases the
-		// reservations (ut-docs#7019).
+		// reservations (ut-docs#7019). ut-docs#7021: a signer that was asked
+		// may have signed; keep its answer as a "signed, no sale" record.
+		recordFiscalSignedNoSale(detached, d, saleInput, signRes, actorID, err)
 		return "", err
+	}
+	if signRes.Asked {
+		closeFiscalSignJournal(detached, d, saleID)
 	}
 	ownCaptured = false
 	vouchersOwned = false // the sale row owns the reservations now
@@ -1436,9 +1511,71 @@ func pluginReportedTipAmount(resp json.RawMessage) (amount int64, ok bool) {
 	return *parsed.TipAmount, true
 }
 
+// maxReceiptTextChars caps a payment plugin's slip text (characters).
+const maxReceiptTextChars = 4096
+
+// authorizeTipMinor is the tip core passes on the authorize request: the
+// tender's own tip (minor units), never negative and never above the leg's
+// amount (which includes it); anything else is sent as 0.
+func authorizeTipMinor(p pos.PaymentInput) int64 {
+	tip := p.TipAmount.Minor()
+	if tip < 0 || tip > p.Amount.Minor() {
+		return 0
+	}
+	return tip
+}
+
+// pluginReportedReceiptText extracts an optional plain-text `receipt_text`
+// from a payment.<key>.authorize approve answer: the provider's own slip. It
+// is kept with the payment and printed under the tender lines. Control
+// characters other than newline are stripped (a tab becomes a space, CRLF
+// becomes LF), trailing blank lines are trimmed, and a value over
+// maxReceiptTextChars characters is ignored whole (never cut mid-slip). ok is
+// false when absent, not a string, empty or over the cap; the sale is
+// unaffected. The text is never logged.
+func pluginReportedReceiptText(resp json.RawMessage) (string, bool) {
+	if len(resp) == 0 {
+		return "", false
+	}
+	var parsed struct {
+		Text *string `json:"receipt_text"`
+	}
+	if err := json.Unmarshal(resp, &parsed); err != nil || parsed.Text == nil {
+		return "", false
+	}
+	if utf8.RuneCountInString(*parsed.Text) > maxReceiptTextChars {
+		return "", false
+	}
+	var b strings.Builder
+	for _, r := range *parsed.Text {
+		switch {
+		case r == '\n':
+			b.WriteRune(r)
+		case r == '\t':
+			b.WriteByte(' ')
+		case r == '\r':
+		case r == utf8.RuneError || unicode.IsControl(r):
+		default:
+			b.WriteRune(r)
+		}
+	}
+	lines := strings.Split(b.String(), "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " ")
+	}
+	out := strings.Join(lines, "\n")
+	if strings.TrimSpace(out) == "" {
+		return "", false
+	}
+	return out, true
+}
+
 // pluginReportedTransactionRef extracts an optional `transaction_ref` from a
-// payment.<key>.authorize answer: the provider reference (Stripe PaymentIntent
-// id, SumUp transaction id) a later refund needs. Core keeps it in the payment
+// payment.<key>.authorize answer: the provider reference (its payment or
+// transaction id) a later refund needs. Core keeps it in the payment
 // row's trace_id (ut-docs#6438, ADR-0196) and returns it on .refund as
 // original_payments. Accepted only if, trimmed, 1..128 bytes of printable
 // ASCII (0x21..0x7E); anything else is ignored and the sale is unaffected.
@@ -1524,6 +1661,7 @@ type tenderVoucherIssue struct {
 
 func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 	wireAbandonedTenderReversal(d)
+	registerCashGiven(mux, d) // ut-docs#8465: the Pay tab's Cash given step
 	repo := data.NewPOSRepo(d.Db)
 	scan := func(w http.ResponseWriter, r *http.Request) {
 		in := struct {
@@ -2099,8 +2237,11 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 					continue
 				}
 				lineExtended := l.PriceCents.MulQty(l.Qty)
-				if err := repo.InsertShrinkageEvent(r.Context(), nil, reason, l.ItemID, l.Name, l.SKU, l.Qty,
-					l.PriceCents, lineExtended, elev.ActorID, elev.ApproverID, "", l.OrderType, registerID, now, ""); err != nil {
+				// A removal is final for a line instance, so its event id is
+				// derived from the LineKey: a double tap whose twin request also
+				// snapshotted the line is a no-op, not a second stock movement.
+				if err := recordShrinkageRemoval(r.Context(), d, repo, "remove:"+l.LineKey, reason, l.ItemID, l.VariantID, l.Name, l.SKU, l.Qty,
+					l.PriceCents, lineExtended, elev.ActorID, elev.ApproverID, l.OrderType, registerID, now); err != nil {
 					logging.L().Errorf("insert shrinkage event: %v", err)
 				}
 			}
@@ -2454,8 +2595,8 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			lost := pos.AmountForQuantity(cur.PriceCents, cur.Qty).Sub(pos.AmountForQuantity(cur.PriceCents, qty))
 			now := time.Now().UTC().Format(time.RFC3339)
 			registerID := tillRegisterIDBestEffort(r.Context(), d)
-			if err := repo.InsertShrinkageEvent(r.Context(), nil, reason, cur.ItemID, cur.Name, cur.SKU, reducedBy,
-				cur.PriceCents, lost, elev.ActorID, elev.ApproverID, "", cur.OrderType, registerID, now, ""); err != nil {
+			if err := recordShrinkageRemoval(r.Context(), d, repo, "", reason, cur.ItemID, cur.VariantID, cur.Name, cur.SKU, reducedBy,
+				cur.PriceCents, lost, elev.ActorID, elev.ApproverID, cur.OrderType, registerID, now); err != nil {
 				logging.L().Errorf("insert shrinkage event: %v", err)
 			}
 			detail := lineTargetDetail(key, code)
@@ -2883,7 +3024,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				Change    int64  `json:"change,omitempty"`
 				// Tip is gratuity captured alongside a card-terminal tender
 				// (docs/germany-pos-parity-backlog.md tip-flow gap) -- set by
-				// the caller (e.g. a SumUp reader plugin reading the tip back
+				// the caller (e.g. a card reader plugin reading the tip back
 				// from its Cloud API transaction result), same shape as the
 				// existing cash `change` field. Included in `amount`, the same
 				// as a reader-reported tip (ut-docs#2571).
@@ -3324,6 +3465,10 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// Applied after the total is known, below.
 		var formTipBP, formTipMinor int64
 		formTipLeg := -1
+		// ut-docs#8465: a quick-pay leg naming its amount (the Cash given
+		// panel: what the customer handed over) already holds any tip; a leg
+		// of amount 0 (one tap, exact) gets the tip added on top.
+		formAmountGiven := false
 		// Fallback for form-encoded tender buttons (hx-vals)
 		if len(payments) == 0 {
 			if err := r.ParseForm(); err == nil {
@@ -3333,6 +3478,17 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				amountStr := r.Form.Get("amount")
 				var amount int64
 				if amt, err := strconv.ParseInt(amountStr, 10, 64); err == nil && amt > 0 {
+					amount = amt
+				}
+				// ut-docs#8465: the Cash given panel's typed amount, in major
+				// units in the shop's grammar (MoneyPatternLocal); the cash
+				// handed over, change worked out by completeTender.
+				if given := strings.TrimSpace(r.Form.Get("given")); given != "" && amount == 0 {
+					amt, err := httpx.ParseMoneyMajor(given, httpx.ActiveCurrency().Decimals)
+					if err != nil || amt <= 0 {
+						http.Error(w, "invalid amount", http.StatusBadRequest)
+						return
+					}
 					amount = amt
 				}
 				// ut-docs#1833 (review): the scan-to-redeem pay-grid button
@@ -3390,6 +3546,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 						return
 					}
 					formTipLeg = len(payments)
+					formAmountGiven = amount > 0
 					payments = append(payments, pos.PaymentInput{
 						MethodID:  method,
 						Amount:    money.FromMinor(amount),
@@ -3518,7 +3675,9 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			if tip > 0 {
-				payments[formTipLeg].Amount = payments[formTipLeg].Amount.Add(money.FromMinor(tip))
+				if !formAmountGiven {
+					payments[formTipLeg].Amount = payments[formTipLeg].Amount.Add(money.FromMinor(tip))
+				}
 				payments[formTipLeg].TipAmount = money.FromMinor(tip)
 			}
 		}
@@ -4028,8 +4187,12 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				trackingView.CustomerCopy = &receiptTrackingView{QRDataURI: qr, URL: u}
 			}
 		}
+		// ut-docs#8255: the customer block, as on paper. The suppressed
+		// (ADR-0124) case returned above, before any receipt markup.
+		custName, custLines := receiptCustomerLines(r.Context(), d, design, saleID)
 		receiptHTML, renderErr := renderReceipt(funcs, receiptNo, saleLines, payments, dbSubtotal, dbTax, dbTotal, d.CurrentState().TaxInclusive, discount.Minor(), discountType, discountRaw, legalBlocks, printerUnavailable, unsignedOverride, unsignedFiscalSigning, unsignedCannotSign, tseSignature, deviceReceipt,
-			shopNameOrEmpty(r.Context(), d), design, tableLabelForReceipt, issuedVouchers, printerCfg.ReceiptPolicy, receiptEvidence, trackingView, customerLocale, locale, saleInput.ChargesTotal().Minor(), withDisplayNo(repo.DisplayNoByReceipt(r.Context(), receiptNo)), withTestShop(isTestShop(r.Context(), d)))
+			shopNameOrEmpty(r.Context(), d), design, tableLabelForReceipt, issuedVouchers, printerCfg.ReceiptPolicy, receiptEvidence, trackingView, customerLocale, locale, saleInput.ChargesTotal().Minor(), withDisplayNo(repo.DisplayNoByReceipt(r.Context(), receiptNo)), withTestShop(isTestShop(r.Context(), d)),
+			withCustomer(custName, custLines), withMethodNames(receiptMethodNames(r.Context(), repo)), withSalePaper(r.Context(), d, receiptNo, customerLocale))
 		if renderErr != nil {
 			printerUnavailable = true
 			receiptHTML = receiptPrinterWarningHTML(funcs["T"].(func(string) string), httpx.BrowserPrintOff(r), canPerform(d, r, "settings"))
@@ -4166,8 +4329,16 @@ type receiptLine struct {
 }
 
 type receiptPayment struct {
-	Method    string
-	Applied   int64
+	Method string
+	// Name is a payment plugin's method label (payment_methods.name, a T
+	// key or literal); empty for a built-in or unknown id, which the
+	// template shows through tenderLabel.
+	Name    string
+	Applied int64
+	// Tendered is what the customer handed over (payments.amount): the
+	// receipt line reads "Cash 30.00 / Change 8.00", as the printed copy
+	// does (ut-docs#8465).
+	Tendered  int64
 	Change    int64
 	Tip       int64
 	Reference string
@@ -4374,10 +4545,54 @@ func withTestShop(on bool) receiptOpt {
 	}
 }
 
+// withMethodNames gives a payment plugin's method its own name on the
+// payment line (booking tester round 2: the receipt printed the plugin
+// method's raw id). names maps a method id to its payment_methods label; built-in
+// ids keep tenderLabel's locale text.
+func withMethodNames(names map[string]string) receiptOpt {
+	return func(m map[string]any) {
+		ps, _ := m["Payments"].([]receiptPayment)
+		for i := range ps {
+			if _, builtin := httpx.PaymentMethodKey(ps[i].Method); builtin {
+				continue
+			}
+			if n := strings.TrimSpace(names[ps[i].Method]); n != "" && n != ps[i].Method {
+				ps[i].Name = n
+			}
+		}
+	}
+}
+
+// receiptMethodNames is every active payment method's label by id, for
+// withMethodNames; a read error leaves the raw ids (never fails a receipt).
+func receiptMethodNames(ctx context.Context, repo *data.POSRepo) map[string]string {
+	ms, err := repo.ListActivePaymentMethods(ctx)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]string, len(ms))
+	for _, pm := range ms {
+		out[pm.ID] = pm.Name
+	}
+	return out
+}
+
 // withDisplayNo sets the order number (ut-docs#6663): shown large above the
 // receipt number, in the screen copy and the browser-print copy alike.
 func withDisplayNo(no string) receiptOpt {
 	return func(m map[string]any) { m["DisplayNo"] = no }
+}
+
+// withCustomer (ut-docs#8255): the customer block, same content and order as
+// the paper Meta block (buildReceiptDocIn). Empty name: no block.
+func withCustomer(name string, lines []string) receiptOpt {
+	return func(m map[string]any) {
+		if name == "" {
+			return
+		}
+		m["CustomerName"] = name
+		m["CustomerLines"] = lines
+	}
 }
 
 func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLineInput, payments []pos.PaymentInput, subtotal, taxTotal, total int64, taxInclusive bool, saleDiscount int64, saleDiscountType string, saleDiscountRaw int64, legalBlocks []receiptLegalBlock, printerUnavailable bool, unsignedOverride bool, unsignedFiscalSigning bool, unsignedCannotSign bool, tseSignature *data.FiscalTSESignature, deviceReceipt *data.FiscalDeviceReceipt, storeName string, design receiptDesign, tableLabel string, issuedVouchers []receiptVoucherIssue, receiptPolicy string, receiptEvidence *data.FiscalReceiptEvidence, tracking *receiptTrackingView, customerLocale, screenLocale string, serviceCharge int64, opts ...receiptOpt) (string, error) {
@@ -4445,6 +4660,7 @@ func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLin
 		paymentViews = append(paymentViews, receiptPayment{
 			Method:    p.MethodID,
 			Applied:   applied.Minor(),
+			Tendered:  p.Amount.Minor(),
 			Change:    p.ChangeGiven.Minor(),
 			Tip:       p.TipAmount.Minor(),
 			Reference: p.Reference,
@@ -4486,7 +4702,13 @@ func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLin
 	// ut-docs#5739: the multi-purpose face value in Total but in neither
 	// Subtotal nor TaxTotal (same rule as pos computeSaleTotals).
 	voucherIssueTotal := receiptVoucherIssueTotal(issuedVouchers)
+	// ut-docs#8465: the change to hand back, shown big above the receipt.
+	var changeDue int64
+	for _, p := range payments {
+		changeDue += p.ChangeGiven.Minor()
+	}
 	data := map[string]any{
+		"ChangeDue":         changeDue,
 		"DisplayNo":         "",
 		"ReceiptNo":         receiptNo,
 		"Lines":             rlines,
@@ -4554,6 +4776,12 @@ func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLin
 	}
 	for _, o := range opts {
 		o(data)
+	}
+	// Owner 2026-12-16: with the paper (withSalePaper) the screen shows the
+	// receipt exactly as it prints; its browser-print copy, if any, is the
+	// customer-language paper withSalePaper built.
+	if _, paper := data["Paper"]; paper {
+		customerLocale = ""
 	}
 	// ut-docs#4730: a receipt printed through the browser's print dialog is
 	// the page itself, so a self-order customer's pick (installed, and not
@@ -5025,4 +5253,60 @@ func withDetail(m map[string]any, kv ...any) map[string]any {
 		m[kv[i].(string)] = kv[i+1]
 	}
 	return m
+}
+
+// authorizeOutcomeUnknown reports whether a failed authorize says nothing about
+// the money: the handler was killed at its deadline (it may have left a live
+// request at the provider, review T1 2026-12-17), or the tender is already
+// locked and the failure was not a plugin answer.
+func authorizeOutcomeUnknown(err error, lockedNoAnswer bool) bool {
+	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled)
+}
+
+// recordShrinkageRemoval writes a removal's shrinkage event and, for comp and
+// waste on a stock-tracked item, its stock movement, in one transaction
+// (owner decision 2026-12-20; void never touches stock). The stock location
+// is the one a sale at this register draws from. If the location cannot be
+// resolved, or the stock write fails, the event is still logged without a
+// movement: a removal is never blocked and its loss record never lost. A
+// replica (joined till) never gates on stock it does not own, like its sales.
+func recordShrinkageRemoval(ctx context.Context, d *common.Deps, repo *data.POSRepo, eventID, reason, itemID, variantID, name, sku string,
+	qty float64, unit, extended money.Money, actorID, approverID, orderType, registerID, now string) error {
+	locID, err := pos.ResolveStockLocationID(ctx, d.Db, registerID)
+	if err != nil {
+		logging.L().Warnf("shrinkage stock location: %v", err)
+		locID = ""
+	}
+	replica := d.SyncPrimaryURL(ctx) != ""
+	allowNegative := d.CurrentState().AllowNegativeInventory || replica
+	in := data.ShrinkageRemoval{
+		ReasonCategory: reason, ItemID: itemID, VariantID: variantID, ItemName: name, SKU: sku, Quantity: qty,
+		UnitPrice: unit, ExtendedValue: extended, ActorID: actorID, ApproverID: approverID,
+		OrderType: orderType, RegisterID: registerID, CreatedAt: now, EventID: eventID,
+		LocationID: locID, AllowNegative: allowNegative,
+	}
+	moved, err := repo.RecordShrinkageRemovalMoved(ctx, in)
+	if err != nil && locID != "" {
+		logging.L().Errorf("shrinkage stock movement failed, logging the event without it: %v", err)
+		in.LocationID = ""
+		return repo.RecordShrinkageRemoval(ctx, in)
+	}
+	if err == nil && moved.Tracked {
+		// The same after-commit signals a sale's stock movement sends
+		// (afterShrinkageStockMove), and a push now: a joined till journals
+		// the removal to the main till, a main till nudges its linked tills'
+		// stock. A joined till's own level is only a cache: the main till
+		// surfaces a negative level when the removal reaches it.
+		if replica {
+			mv := moved
+			mv.OnHandBefore = -1 // no negative-stock Problem from a cache
+			afterShrinkageStockMove(ctx, d, reason, itemID, variantID, name, locID, mv, reason)
+		} else {
+			afterShrinkageStockMove(ctx, d, reason, itemID, variantID, name, locID, moved, reason)
+		}
+		if moved.Moved > 0 {
+			d.RequestSyncPush()
+		}
+	}
+	return err
 }

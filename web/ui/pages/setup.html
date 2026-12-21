@@ -29,6 +29,10 @@
          PIN) and was shipping keyboard-less. See web/public/osk.js's own
          comment for why this can't be app.js (standalone document, no
          layout to load it for us). -->
+    {{/* Keyboard language layouts (data only): must load before osk.js, or the
+         keyboard has no letters and text fields stay unguarded, so the system
+         keyboard shows too (owner 2026-12-16, double keyboard at first run). */}}
+    <script defer src="/public/osk-layouts.js?v={{ assetv "public/osk-layouts.js" }}"></script>
     <script defer src="/public/osk.js?v={{ assetv "public/osk.js" }}"></script>
     <!-- ut-docs#3325: data-action / data-* hooks (see base.html). -->
     <script defer src="/public/inline-actions.js?v={{ assetv "public/inline-actions.js" }}"></script>
@@ -39,7 +43,7 @@
     <script defer src="/public/qr-scan.js?v={{ assetv "public/qr-scan.js" }}"></script>
     <script defer src="/public/join-scan.js?v={{ assetv "public/join-scan.js" }}"></script>
   </head>
-  <body class="login-screen{{ if kiosk }} kiosk{{ end }}" data-osk="{{ oskmode }}">
+  <body class="login-screen{{ if kiosk }} kiosk{{ end }}{{ if onreader }} on-reader{{ end }}" data-osk="{{ oskmode }}" data-osk-invalid-email="{{ T "osk.invalid_email" }}" data-osk-invalid-number="{{ T "osk.invalid_number" }}">
     <!-- ut-docs#590: country/currency/tax start pre-filled from the OS locale
          + timezone (Go side, setup_detect.go) instead of blank — still freely
          changeable via the select below, detection is a default, never a
@@ -710,6 +714,7 @@
       {{ if .installableTaxPlugins }}
       <form method="post" action="/api/setup/tax-plugin" id="tax-plugin-install" hidden>
         <input type="hidden" name="country" :value="country">
+        <input type="hidden" name="city" :value="city">
       </form>
       <!-- ut-docs#1506: step 3's "Skip for now" button's own form, same
            out-of-wizard-form placement/reasoning as tax-plugin-install just
@@ -717,6 +722,7 @@
            silently dropping it. -->
       <form method="post" action="/api/setup/tax-plugin-skip" id="tax-plugin-skip" hidden>
         <input type="hidden" name="country" :value="country">
+        <input type="hidden" name="city" :value="city">
       </form>
       {{ end }}
 
@@ -744,7 +750,7 @@
           }
         }">
           <div class="tab-bar" role="tablist" x-show="role !== 'main'" x-effect="if (role === 'main') tab = 'code'" @keydown.right.prevent="focusTab(getComputedStyle($el).direction === 'rtl' ? -1 : 1)" @keydown.left.prevent="focusTab(getComputedStyle($el).direction === 'rtl' ? 1 : -1)">
-            {{ if not onreader }}<button type="button" id="setup-tab-discover" class="tab" role="tab" :class="tab === 'discover' && 'active'" :aria-selected="tab === 'discover'" :tabindex="tab === 'discover' ? 0 : -1" aria-controls="setup-panel-discover" @click="tab = 'discover'">{{ T "tills.join_tabs.discover" }}</button>{{ end }}
+            <button type="button" id="setup-tab-discover" class="tab" role="tab" :class="tab === 'discover' && 'active'" :aria-selected="tab === 'discover'" :tabindex="tab === 'discover' ? 0 : -1" aria-controls="setup-panel-discover" @click="tab = 'discover'">{{ T "tills.join_tabs.discover" }}</button>
             <button type="button" id="setup-tab-code" class="tab" role="tab" :class="tab === 'code' && 'active'" :aria-selected="tab === 'code'" :tabindex="tab === 'code' ? 0 : -1" aria-controls="setup-panel-code" @click="tab = 'code'">{{ T "tills.join_tabs.code" }}</button>
           </div>
           <label>{{ T "tills.pairing.your_till_name" }}
@@ -783,13 +789,13 @@
                here and the primary manager approving after comparing the
                6-digit code. The paste-a-code tab stays as the documented
                fallback. -->
-          {{ if not onreader }}<div class="tab-panel" id="setup-panel-discover" role="tabpanel" aria-labelledby="setup-tab-discover" x-show="tab === 'discover' && role !== 'main'">
+          <div class="tab-panel" id="setup-panel-discover" role="tabpanel" aria-labelledby="setup-tab-discover" x-show="tab === 'discover' && role !== 'main'">
             <p class="muted">{{ T "setup.join.discover_help" }}</p>
             <button id="setup-discover-btn" class="btn secondary" type="button">{{ T "tills.discovery.find_button" }}</button>
             <div id="setup-discover-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
             <div id="setup-discover-results"></div>
             <div id="setup-pairing-status-host" aria-live="polite"></div>
-          </div>{{ end }}
+          </div>
           <div class="tab-panel" id="setup-panel-code" role="tabpanel" aria-labelledby="setup-tab-code" x-show="tab === 'code'" x-cloak>
             <!-- hx-indicator + hx-disabled-elt: completeJoin allows the primary a
                  60s timeout and then downloads a whole DB snapshot, so on a real

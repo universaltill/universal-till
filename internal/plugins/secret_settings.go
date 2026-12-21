@@ -104,7 +104,7 @@ func ValidEndpointURL(v string) bool {
 // install/update time (manifest.go), so an invalid default would otherwise
 // reach the row unchecked. Absent AND empty-string ("", the same
 // no-default-yet convention already used for secret-typed settings, e.g.
-// the Stripe/SumUp fixtures) are both left alone — only a non-empty,
+// the payment plugin fixtures) are both left alone — only a non-empty,
 // non-URL value is rejected. A non-string default_value (number/bool/
 // object) is rejected too: an endpoint setting's value is always a URL
 // string.

@@ -150,6 +150,12 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, val)
 			return false, fmt.Errorf("apply identity %s: %w", k, err)
 		}
 	}
+	// The stored offline order-number till number (data.OrderNoTillNoKey,
+	// ut-docs#8210) was granted by the previous main till: another shop's
+	// main may have given the same number to a different till.
+	if _, err := sqlDB.Exec(`DELETE FROM settings WHERE key = 'sync.order_no_till_no'`); err != nil {
+		return false, fmt.Errorf("apply identity: clear order till no: %w", err)
+	}
 	if id.TillRole != "" {
 		if err := set("sync.till_role", id.TillRole); err != nil {
 			return false, fmt.Errorf("apply identity sync.till_role: %w", err)
@@ -224,6 +230,12 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, val)
 	// And for the primary's cleared baskets (ut-docs#4711), same reasoning.
 	if err := set("sync.cleared_basket_push_cursor", nowUTC()+"|"); err != nil {
 		return false, fmt.Errorf("apply identity cleared-basket cursor: %w", err)
+	}
+	// And for the primary's own comp/waste stock movements (owner
+	// 2026-12-20): they came in the copy; only this till's removals from
+	// now on travel to the main till.
+	if err := set("sync.shrinkage_stock_push_cursor", nowUTC()+"|"); err != nil {
+		return false, fmt.Errorf("apply identity shrinkage stock cursor: %w", err)
 	}
 	// And for the primary's day closes in report_archive (ut-docs#5074 M7):
 	// only this till's own closes from now on go to the main till for the

@@ -732,7 +732,8 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// Only an asked or unknown leg can be re-asked; a captured or warned one is
 		// refused on resubmit (already_sent / restart_unconfirmed), so it gets no
 		// pre-fill and no notice (review M1/M2). The attempt id above is kept.
-		if openLeg != nil && (openLeg.State == data.LegAsked || openLeg.State == data.LegUnknown) {
+		// A banner (a more severe leg of the sale) hides the pre-fill too (L1).
+		if openBanner == "" && openLeg != nil && (openLeg.State == data.LegAsked || openLeg.State == data.LegUnknown) {
 			prefill = openRefundPrefill(r.Context(), d, detail, lines, legGroups, methods, *openLeg, locale)
 		}
 		if prefill.Notice != "prefilled" {
@@ -1084,7 +1085,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// Payment-provider refund (payment-provider contract): if the refund
 		// method belongs to a payment plugin that hooks `payment.<key>.refund`,
 		// it gets a BLOCKING call BEFORE the return is recorded — the provider
-		// must actually send the money back (e.g. refund the Stripe charge),
+		// must actually send the money back (e.g. refund the card charge),
 		// and a failed provider refund must stop the return. No subscriber =
 		// no gate (cash and hook-less methods behave as before).
 		//
@@ -1198,21 +1199,21 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", oerr)
 			return
 		}
-		for _, o := range open {
-			if o.RequestID != legKey {
-				// ut-docs#7047: a captured or warned leg was already sent / is unconfirmed
-				// for good: repeating the refund is refused too, so do not suggest it.
-				key := "refund.error.other_refund_open"
-				switch refundOpenLegKind(o) {
-				case "sent":
-					key = "refund.error.other_refund_sent"
-				case "unconfirmed":
-					key = "refund.error.other_refund_unconfirmed"
-				}
-				common.LogAndLocalizedError(w, r, http.StatusConflict, key, "refund",
-					fmt.Errorf("refund of sale %s refused: refund %s is still %s (ADR-0136 D9.8, ut-docs#7104)", detail.ID, o.RequestID, o.State))
-				return
+		// ut-docs#7047: a captured or warned leg was already sent / is unconfirmed
+		// for good: repeating the refund is refused too, so do not suggest it. With
+		// several other open legs the most severe one names the text (same pick as
+		// the banner, L1).
+		if kind, found := refundSevereOpenKind(open, legKey, true); found {
+			key := "refund.error.other_refund_open"
+			switch kind {
+			case refundKindSent:
+				key = "refund.error.other_refund_sent"
+			case refundKindUnconfirmed:
+				key = "refund.error.other_refund_unconfirmed"
 			}
+			common.LogAndLocalizedError(w, r, http.StatusConflict, key, "refund",
+				fmt.Errorf("refund of sale %s refused: another refund is still open (%s) (ADR-0136 D9.8, ut-docs#7104)", detail.ID, kind))
+			return
 		}
 		// The bound manager approval (ut-docs#7134). Everything that can
 		// refuse the refund has run, nothing state-changing has. PIN checked
@@ -1330,6 +1331,10 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", blocked)
 				return
 			}
+			var refundExit *plugins.HandlerExitError
+			if errors.As(blocked, &refundExit) {
+				noteHostCredentialDecline(refundCtx, d, method, refundExit.DeclineCode())
+			}
 			declineKey := refundDeclineKey(blocked)
 			if declineKey == "refund.error.outcome_unknown" || declineKey == "refund.error.partial" {
 				tracker.note(refundCtx, legEntry, data.LegUnknown)
@@ -1407,6 +1412,13 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				refundRegisterID = regID
 			}
 		}
+		// ut-docs#8255: the return belongs to the original sale's customer, so
+		// its receipt (and the customer's history) shows them. Best-effort: an
+		// error or an erased customer leaves it empty, never fails the refund.
+		refundCustomerID := ""
+		if cid, cname, cerr := repo.SaleCustomer(recordCtx, detail.ID); cerr == nil && cname != "" {
+			refundCustomerID = cid
+		}
 		saleInput := pos.SaleInput{
 			// SaleID carries forward whatever fiscalStartCarrier minted
 			// above (empty if fiscal.sign.start has no subscriber) — ADR-0077
@@ -1424,6 +1436,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			Lines:                  lines,
 			Payments:               refundPayments(method, refundTotal, detail.Currency),
 			OriginalSaleID:         detail.ID,
+			CustomerID:             refundCustomerID,
 			RefundAttemptID:        refundAttemptID,
 			Note:                   "refund of " + detail.ReceiptNo,
 			AllowNegativeInventory: true, // returns only add stock back
@@ -1470,7 +1483,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				fmt.Errorf("refund refused: client disconnected before fiscal signing: %w", err))
 			return
 		}
-		signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput)
+		signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput, actorID, !refundDelivered)
 		if signRes.Asked {
 			recordCtx = context.WithoutCancel(recordCtx) // a signer may have signed: record it (ADR-0044 D1)
 		}
@@ -1484,8 +1497,17 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// refund a provider already sent back keeps proceed-and-declare
 		// below (ADR-0146 Decision 3, ut-docs#3556).
 		if signRes.Outcome == fiscalSignCannotSign && !refundDelivered {
+			closeFiscalSignJournal(context.WithoutCancel(recordCtx), d, saleInput.SaleID) // nothing signed (ut-docs#7021)
 			common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_cannot_sign", "refund",
 				errors.New("fiscal signer answered cannot-sign for a refund with no money moved yet (ADR-0146)"))
+			return
+		}
+
+		// ut-docs#7021: the till could not journal the ask, so nothing was
+		// asked and no money has moved (a provider refund asks anyway).
+		if signRes.Outcome == fiscalSignJournalFailed {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund",
+				fmt.Errorf("refund refused: fiscal sign journal unavailable: %s", signRes.Reason))
 			return
 		}
 
@@ -1495,6 +1517,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// and a message that says so (never the generic tender toast, which
 			// reads like nothing happened and invites a second refund).
 			warnRefundNoReturn(context.WithoutCancel(recordCtx), d, legEntry, err)
+			recordFiscalSignedNoSale(context.WithoutCancel(recordCtx), d, saleInput, signRes, actorID, err) // ut-docs#7021
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.refunded_not_recorded", "refund", err)
 			return
 		}
@@ -1505,11 +1528,13 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// return tx rolled back, and no money moved (a hooked method took
 			// the refundDelivered path above). This branch runs AFTER the
 			// fiscal sign, so a signature can exist for a return that rolled
-			// back.
+			// back: keep the signer's answer as "signed, no sale" (ut-docs#7021).
+			recordFiscalSignedNoSale(context.WithoutCancel(recordCtx), d, saleInput, signRes, actorID, err)
 			refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
 			return
 		}
 		if err != nil {
+			recordFiscalSignedNoSale(context.WithoutCancel(recordCtx), d, saleInput, signRes, actorID, err) // ut-docs#7021
 			// Same underlying call pos_api.go's completeTender wraps --
 			// classifyTenderError already maps its failure modes (insufficient
 			// stock, underpayment, generic) to a localized key; reuse it
@@ -1521,6 +1546,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// The return is committed: nothing after this may be lost to a gone
 		// client, cash included (ut-docs#6784).
 		recordCtx = context.WithoutCancel(recordCtx)
+		if signRes.Asked {
+			closeFiscalSignJournal(recordCtx, d, saleID) // ut-docs#7021
+		}
 		// ut-docs#6649: remember what each original leg just got back, so the
 		// next refund of this sale nets it. The provider already approved and
 		// the return is committed, so a failed write is logged, never unwinds
@@ -1706,6 +1734,20 @@ func blockingPaymentEventDispatch(ctx context.Context, d *common.Deps, method, s
 			}
 		}
 		payload["plugin_id"] = e.PluginID
+		if suffix == "authorize" && requestID != "" {
+			// The cashier's Cancel needs to know which authorize is running
+			// (card_cancel.go); removed when this dispatch returns.
+			rid, _ := payload["reader_id"].(string)
+			defer noteAuthorizeActive(requestID, method, rid)()
+		}
+		// ADR-0260: an app-connected shop's short-lived token rides on this one
+		// call only, added to a copy at the last moment (never journaled).
+		// An app shop without a token is declined here, never sent to the
+		// plugin (which would use an old stored key).
+		var credErr error
+		if payload, credErr = withHostCredential(ctx, d, method, suffix, payload); credErr != nil {
+			return nil, true, credErr
+		}
 		if requestID == "" {
 			resp, err := bus.PublishAuthorize(ctx, event, payload)
 			if err != nil {
@@ -1922,6 +1964,10 @@ const (
 // unknown code or no code, keeps the generic decline. The code is only ever
 // compared, never shown.
 func refundDeclineKey(err error) string {
+	if errors.Is(err, plugins.ErrHandlerKilled) {
+		// Killed at its deadline: the refund may have been made (review T1).
+		return "refund.error.outcome_unknown"
+	}
 	var exitErr *plugins.HandlerExitError
 	if errors.As(err, &exitErr) {
 		switch exitErr.DeclineCode() {
@@ -2072,17 +2118,36 @@ func refundLinesForQuery(r *http.Request, lines []refundLineView) []refundLineVi
 	return lines
 }
 
-// refundOpenBanner picks the banner for the oldest warned/captured refund leg
+// refundSevereOpenKind returns the most severe kind ("sent" > "unconfirmed" >
+// "") over the open legs whose request id is not skip (when hasSkip), and whether any such
+// leg exists. Both the banner and the 409 text use it, so with several open
+// legs (legacy rows) they name the same leg whatever its age (ut-docs#7047 L1).
+func refundSevereOpenKind(open []data.LegEntry, skip string, hasSkip bool) (kind string, found bool) {
+	rank := map[string]int{"": 0, refundKindUnconfirmed: 1, refundKindSent: 2}
+	for _, o := range open {
+		if hasSkip && o.RequestID == skip {
+			continue
+		}
+		found = true
+		if k := refundOpenLegKind(o); rank[k] > rank[kind] {
+			kind = k
+		}
+	}
+	return kind, found
+}
+
+// refundOpenBanner picks the banner for the most severe open refund leg
 // (ut-docs#7047, ADR-0136 D9.8). "" = none: asked/unknown keep the 7692 prefill
 // notice, settled/resolved legs are not open.
 func refundOpenBanner(open []data.LegEntry) string {
-	for _, o := range open {
-		if k := refundOpenLegKind(o); k != "" {
-			return k
-		}
-	}
-	return ""
+	k, _ := refundSevereOpenKind(open, "", false)
+	return k
 }
+
+const (
+	refundKindSent        = "sent"
+	refundKindUnconfirmed = "unconfirmed"
+)
 
 // refundOpenLegKind classifies one open leg, shared by the banner and the 409
 // text so they cannot drift: "sent" (captured, or warned refund_no_return),
@@ -2090,9 +2155,9 @@ func refundOpenBanner(open []data.LegEntry) string {
 func refundOpenLegKind(o data.LegEntry) string {
 	switch {
 	case o.State == data.LegCaptured, o.State == data.LegWarned && o.Reason == data.LegReasonRefundNoReturn:
-		return "sent"
+		return refundKindSent
 	case o.State == data.LegWarned:
-		return "unconfirmed"
+		return refundKindUnconfirmed
 	}
 	return ""
 }

@@ -424,7 +424,7 @@ It is not a day close. Nothing is closed, reset or archived, it has no end-of-da
 3. Tap **Print day so far** to print it. The till reads the figures again at that moment, so the paper can be newer than the screen. It needs a receipt printer set up under Settings → Receipt printer; without one, or if the printer does not answer, a red "Print failed" message next to the button tells you to check the printer and tap Print day so far again, and nothing is recorded.
 4. Tap **Hide day so far** to clear the figures from the screen before you step away from a till customers can see.
 
-**Stripe fees (card payments).** When your shop takes Stripe card payments and the cloud has the day's Stripe settlement figures, one extra line appears under the paper: **Stripe fees (card payments)** and the amount Stripe reported for the day. The till only shows that figure; it does not work it out. The line is on screen only: it is not on the printout, the end-of-day report or the receipt. With cash, other card providers, your own Stripe key, no settlement figures yet, or no connection, no line appears and nothing else changes.
+**Card payment fees.** When the cloud has the day's settlement figures from your card payment provider, one extra line appears under the paper: **Card payment fees** (or the name your card plugin gives it) and the amount the provider reported for the day. The till only shows that figure; it does not work it out. The line is on screen only: it is not on the printout, the end-of-day report or the receipt. With cash, a provider that sends no settlement figures, your own provider key, no settlement figures yet, or no connection, no line appears and nothing else changes.
 
 Who can use it: the section is shown to roles with Reports access. Roles with the **End-of-day reports** permission use it directly; a role with Reports access but without that permission is asked for a manager PIN in the same dialog the till uses for other approvals, for viewing and again for printing. Roles without Reports access do not see the Day-end tab; with sign-in turned off there is no PIN. Viewing leaves no audit entry; printing does (who printed it, and who approved). Checkout is never held up while you look, and it works with no internet connection.
 
@@ -544,10 +544,27 @@ the period.
 ## Shrinkage & Loss (void/comp/waste)
 
 Removing a basket line before it's paid for (tap its ✕ on the sale screen)
-now records **why** whenever the line was worth anything: pick **Void**
-(a mis-ring or the customer changed their mind), **Comp** (given to the
-customer free of charge as a goodwill gesture), or **Waste** (spoiled,
-dropped, or a kitchen mistake). A manager or admin can pick a reason
+now records **why** whenever the line was worth anything. The sheet "Why is
+this line being removed?" shows three buttons, each with an icon, its name
+and a one-line hint:
+
+- **Void** (the rotate-back arrow): the line was rung up by mistake or the
+  order changed. The item was never sold.
+- **Comp** (the gift): short for "complimentary" — the item was given to
+  the customer free of charge as a goodwill gesture, so it is not charged.
+- **Waste** (the bin): the item was spoiled, dropped or a kitchen mistake,
+  so it never reached a customer.
+
+None of the three charges the customer. **Comp** and **Waste** also take the
+removed quantity out of stock (one stock movement per removal, at the stock
+location of the till you are on, recorded under the reason comp or waste); **Void** never changes stock, because nothing left the shop. On an
+additional till the removal also reaches the main till's stock, the same way
+its sales do, once the two tills are in touch. An
+item that is not stock-tracked, or a line that is not a catalogue item, only
+gets the report row. If your shop does not allow negative stock, the stock
+goes down to zero at most; the removal itself is never refused. The choice
+also decides which row the removal is counted under in the Shrinkage & Loss
+report. A manager or admin can pick a reason
 directly; a cashier is asked for a manager's PIN first, unless their
 role holds the Void, comp & waste permission. A free/$0 promotional line skips this
 entirely — there's no loss to categorize. This is separate from a
@@ -800,7 +817,7 @@ the masked card number and approval code (the same reconciliation line the
 printed receipt showed at the moment of tender), plus the terminal and
 trace ID for matching it against the terminal's own settlement report.
 These fields only appear once a payment method actually records them —
-today's built-in payment methods (cash, Stripe, SumUp, QR pay) don't, so
+today's built-in payment methods (cash, card plugins, QR pay) don't, so
 existing receipts are unaffected.
 
 A sale that sold a gift voucher lists each voucher as its own line: its

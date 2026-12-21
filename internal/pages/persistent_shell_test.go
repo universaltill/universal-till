@@ -328,3 +328,72 @@ func TestPersistentShell_LaterNavigationSupersedesQueuedSwap(t *testing.T) {
 		t.Errorf("the startViewTransition wrapper must bind the armed shell swap to its own update callback")
 	}
 }
+
+// Owner 2026-12-16 ("New customer button is not working" in the sale-screen
+// popup): a script loaded from a page inside #ut-page has every
+// window/document/body listener it adds dropped when that page is swapped
+// away, and the page's next boosted arrival runs it again. A run-once
+// `if (window.X) return;` guard in such a script therefore leaves it with NO
+// listeners after the first navigation away: the markup draws, nothing in it
+// reacts. A script that needs a run-once guard is a shell script (base.html
+// <head>, httpx.HeadAssets); a page script must run again in full. Browser
+// half: e2e/tests/plugin-customer-field-shell.spec.ts.
+func TestPersistentShell_PageScriptsHaveNoRunOnceGuard(t *testing.T) {
+	chdirRoot(t)
+	tag := regexp.MustCompile(`src="/(public/[^"?]+\.js)`)
+	guard := regexp.MustCompile(`if \(window\.[A-Za-z0-9_$.]+\) return`)
+	head := map[string]bool{}
+	for _, a := range httpx.HeadAssets {
+		head[a] = true
+	}
+	var files []string
+	for _, dir := range []string{"web/ui/pages", "web/ui/partials"} {
+		_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && strings.HasSuffix(p, ".html") {
+				files = append(files, p)
+			}
+			return nil
+		})
+	}
+	if len(files) == 0 {
+		t.Fatal("no templates found")
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(b)
+		// Only templates drawn inside base.html's #ut-page: a page of its own
+		// (setup.html, login) has no persistent shell around it.
+		if strings.Contains(src, "<!DOCTYPE") || strings.Contains(src, "<html") {
+			continue
+		}
+		for _, m := range tag.FindAllStringSubmatch(src, -1) {
+			if head[m[1]] {
+				continue
+			}
+			js, err := os.ReadFile(filepath.Join("web", m[1]))
+			if err != nil {
+				continue // vendored or generated elsewhere
+			}
+			if guard.Match(js) {
+				t.Errorf("%s loads %s inside #ut-page, but that script has a run-once window guard: after one page swap it has no listeners. Load it from base.html <head> (httpx.HeadAssets) or drop the guard.", f, m[1])
+			}
+		}
+	}
+}
+
+func TestPersistentShell_CustomerScriptsAreShellScripts(t *testing.T) {
+	want := map[string]bool{"public/customer-search.js": false, "public/customer-field.js": false}
+	for _, a := range httpx.HeadAssets {
+		if _, ok := want[a]; ok {
+			want[a] = true
+		}
+	}
+	for a, ok := range want {
+		if !ok {
+			t.Errorf("%s must be a head asset (base.html <head>): the customer field is drawn on the plugin page, in the sale-screen popup and in content slots", a)
+		}
+	}
+}

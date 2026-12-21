@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -350,7 +351,10 @@ func TestSyncSettingsProof_NeverLogsPIN_7905(t *testing.T) {
 	}
 	secrets := []string{wrong, settingsProofAdminPIN, "actor_pin"}
 	for _, s := range secrets {
-		if strings.Contains(out, s) {
+		// A whole-token match: a random till UUID in the log can contain a
+		// short numeric PIN by chance ("73915182-..." holds "7391").
+		leak := regexp.MustCompile(`(?:^|[^0-9A-Za-z-])` + regexp.QuoteMeta(s) + `(?:[^0-9A-Za-z-]|$)`)
+		if leak.MatchString(out) {
 			t.Fatalf("log output leaks %q:\n%s", s, out)
 		}
 	}

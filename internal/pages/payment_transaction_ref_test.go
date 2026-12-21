@@ -89,8 +89,24 @@ func newRefCardRigAuth(t *testing.T, refFor func(n int) string, extra string, au
 
 func (r *refCardRig) sell(t *testing.T, payments string) {
 	t.Helper()
-	if _, err := r.dp.Engine.Scan("ABC"); err != nil {
+	// One ABC is 120 (100 + 20% tax). Scan as many as the payments cover
+	// (240 = two): since ut-docs#8465 a card leg above the sale total is
+	// refused, so the basket must really cost what the legs pay.
+	var legs []struct {
+		Amount int64 `json:"amount"`
+		Change int64 `json:"change"`
+	}
+	if err := json.Unmarshal([]byte(payments), &legs); err != nil {
 		t.Fatal(err)
+	}
+	var paid int64
+	for _, l := range legs {
+		paid += l.Amount - l.Change
+	}
+	for n := 0; n == 0 || r.dp.Engine.Basket().Total.Minor() < paid; n++ {
+		if _, err := r.dp.Engine.Scan("ABC"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var before int
 	_ = r.dp.Db.QueryRow(`SELECT COUNT(*) FROM sales`).Scan(&before)

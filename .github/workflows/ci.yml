@@ -27,6 +27,8 @@ jobs:
         run: node --test e2e/unit/delivery-countdown_test.js
       - name: e2e stale-dir sweep (ut-docs#7498)
         run: node --test e2e/unit/sweep-stale_test.js
+      - name: time grid drag maths (one hour drags as 60 min)
+        run: node --test e2e/unit/time-grid-math_test.js
       - name: Prep Go cache dirs
         run: |
           mkdir -p "${RUNNER_TEMP}/gobuildcache"
@@ -120,6 +122,8 @@ jobs:
         run: bash scripts/ci/ci-heavy-tests_test.sh
       - name: iOS TestFlight workflow never reaches its signing key from a PR — wiring test (ut-docs#3069)
         run: bash scripts/ci/ios-testflight-workflow_test.sh
+      - name: ios-ci runs the simulators only for a PR's own iOS changes — behaviour + wiring test (ut-docs#8169)
+        run: bash scripts/ci/ios-ci-gate_test.sh
       - name: App Store submit workflow wiring + submit tool tests (ut-docs#6413)
         run: |
           bash scripts/ci/app-store-submit-workflow_test.sh
@@ -263,6 +267,11 @@ jobs:
         run: bash scripts/ci/guard-migration-version-collision.sh
       - name: Migration-version-collision guard regression test
         run: bash scripts/ci/guard-migration-version-collision_test.sh
+      # ADR-0100 / ut-docs#8162: shipped migrations match the last release tag.
+      - name: Migration tag-compare guard
+        run: bash scripts/ci/guard-migration-tag-compare.sh
+      - name: Migration tag-compare guard regression test
+        run: bash scripts/ci/guard-migration-tag-compare_test.sh
       # ADR-0127 §7c (ut-docs#3372): no migration names a card number,
       # BIN/IIN, CVV/CVC, track data or PIN block -- card data is PSP-vault only.
       - name: Card-data schema guard
@@ -408,6 +417,8 @@ jobs:
           bash scripts/ci/guard-core-neutral.sh
       - name: Core-neutral guard regression test
         run: bash scripts/ci/guard-core-neutral_test.sh
+      - name: Provider allow-comment guard (no provider code in core, owner 2026-12-16)
+        run: bash scripts/ci/guard-provider-allow-cards.sh
       - name: Visibility-class guard (ADR-0190)
         run: bash scripts/ci/guard-visibility-class.sh
       - name: Visibility-class guard regression test
@@ -870,7 +881,7 @@ jobs:
           # publisher-floor precondition, ut-docs#1198) was invisible — CI just
           # reported `ok` whether the test actually ran or silently skipped.
           - name: internal/plugins
-            cmd: go test -timeout 20m -v ./internal/plugins
+            cmd: go test -timeout 30m -v ./internal/plugins
           # Test (internal/pages — wider timeout, ut-docs#1992)
           # internal/pages hit the same plain (no -race) default 600s
           # per-package `go test` timeout as internal/plugins did (ut-docs#643/

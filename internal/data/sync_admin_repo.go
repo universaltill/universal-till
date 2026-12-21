@@ -229,6 +229,11 @@ var adminTables = []adminTable{
 	{name: "role_permissions", pk: []string{"role", "action"}},
 	{name: "items", pk: []string{"id"}, hasIsActive: true, unique: []string{"sku"}},
 	{name: "item_barcodes", pk: []string{"barcode"}},
+	// Owner 2026-12-13: a photo added on the main till must show on every
+	// till. Thumbnail rows only (scanAdmin filters; applyAdmin's prune skips
+	// every other role). After items (FK). Migration 158 adds the
+	// sync_admin_version triggers; 042's sell-screen triggers fire on apply.
+	{name: "item_images", pk: []string{"id"}},
 	// stickyNonBlankCols: []string{"sku"} — ut-docs#2246: without this, a
 	// primary still behind on ut-docs#1900 (or its own #2230 fix) that keeps
 	// sending a blank sku for a variant this replica already backfilled
@@ -471,9 +476,12 @@ var nonAdminTables = map[string]string{
 	"notifications":           "this till's own notification centre rows (ADR-0193): local producers and the cloud notices this device pulled (ADR-0176); per-till read state, never synced; a satellite gets the main till's cloud rows over /api/sync/notices (ut-docs#7579), never through the admin bundle",
 	"sessions":                "till-local login sessions — meaningless off the issuing till",
 	"gallery_file_state":      "which gallery picture files are on THIS till's disk (migration 141, ut-docs#7101): download and cache bookkeeping, per-till, never synced; a replica gets the files over /api/sync/assets and checks the disk",
-	"item_images":             "item photos — files don't travel over this bundle (D2 limit)",
+	"till_capabilities":       "what each enrolled till reported it can do (ADR-0259): the main till's own bookkeeping, never synced",
+	"order_no_issued":         "which order number the main till gave to which sale id (ADR-0259 idempotency token): till-local, never synced",
+	"item_photo_outbox":       "item photos this till took and has not yet handed to the main till (owner 2026-12-13): till-local send queue, deleted once the main has the photo; travels in a full backup only",
 	"payment_attempts":        "this till's own record of one card-present payment attempt (ut-docs#6455, ADR-0198 §2.3): written before the tap, settled against the provider; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
 	"payment_leg_journal":     "this till's own append-only journal of every electronic payment leg (ut-docs#6653, ADR-0136 Decision 9): written before the provider is asked, closed in the sale's own transaction, read at boot to return a capture that never became a sale; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
+	"fiscal_sign_journal":     "this till's own journal of every fiscal.sign.ask it sent (ut-docs#7021, ADR-0044 D1): written before the ask, deleted when the sale commits, kept as signed-no-sale when the sale failed after signing; till-local, so no journal, snapshot, bundle or roster — it travels in a full backup only",
 	"card_readers":            "this till's own card reader registry (ut-docs#6566): provider reader ids are device specific, so it never leaves the till — no journal, snapshot, bundle or roster; it travels in a full backup only",
 	"card_reader_credentials": "the identity of a paired phone card reader (ut-docs#6538, ADR-0198 §6.3): the SHA-256 of its bearer and the TLS pin it was approved on; a credential of THIS till's own readers, so it never leaves the till — no journal, snapshot, bundle or roster; it travels in a full backup only",
 	"setting_meta":            "the version (ver, origin, time) of each typed-registry core setting on THIS till, the base of the cloud's conditional remote edit (shop-config design, migration 118); only the main till reports it and a replica never originates a shop-wide value, so the value syncs in `settings` and its version stays till-local; it travels in a full backup only",
@@ -798,6 +806,11 @@ const (
 // stays on that till, so the tour may be offered once per satellite.
 const TourDoneSettingsKeyPrefix = "tour.done."
 
+// DirectiveWaitSettingPrefix + a cloud directive id holds when this till first
+// saw that set_catalog_image wait for its item (RFC 3339 UTC; cloudsync's 24 h
+// grace, review 1220 S2). Per till, removed when the directive settles.
+const DirectiveWaitSettingPrefix = "cloudsync.image_wait."
+
 // TourDoneSettingsKey is the settings key for one user's finished tour.
 func TourDoneSettingsKey(userID string) string {
 	return TourDoneSettingsKeyPrefix + userID
@@ -878,6 +891,9 @@ const BackupRetentionDaysSettingsKey = "backup.retention_days"
 // registers each replica's own device (internal/enroll, POST
 // /api/sync/cloud-device) without any credential crossing the LAN.
 var PerTillSettingPrefixes = []string{
+	// Review 1220 S2: when this till first saw a set_catalog_image wait for
+	// its item (cloudsync's grace); each till keeps its own directive queue.
+	DirectiveWaitSettingPrefix,
 	BackupCopiedAtSettingsKey, BackupCopySinceSettingsKey, BackupRetentionDaysSettingsKey,
 	// ut-docs#5066: this till's own off-site backup state (data.OffsiteBackup*).
 	OffsiteBackupPrefix,
@@ -903,6 +919,9 @@ var PerTillSettingPrefixes = []string{
 	// ut-docs#6538 phase 2: the phone of its main THIS additional till used
 	// last (its own picker default).
 	"card_readers.relay_last_ref",
+	// ADR-0266 E266-1: the Tap to Pay entry a manager chose on THIS device
+	// when more than one first-party plugin offers it.
+	"card_readers.tap_entry",
 	// ut-docs#6955: whether THIS desktop till lets other devices on its network in.
 	"lan.access",
 	// ADR-0215 (ut-docs#6581, #6583): the main till's delivery settings (the
@@ -1191,6 +1210,15 @@ func (r *SyncAdminRepo) scanAdmin(ctx context.Context) (AdminBundle, error) {
 			}
 			recs = kept
 		}
+		if t.name == "item_images" {
+			kept := recs[:0]
+			for _, rec := range recs {
+				if fmt.Sprint(rec["role"]) == "thumbnail" {
+					kept = append(kept, rec)
+				}
+			}
+			recs = kept
+		}
 		if t.name == "plugin_storage" {
 			// ut-docs#1670: only FiscalRegisterDEPluginID's fiscal_register:
 			// namespace syncs — every other plugin's private KV state must
@@ -1285,6 +1313,11 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 	// with a PIN, and no row flips to or from payee through a bundle.
 	payeeFlips, err := sanitizeBundlePayees(ctx, tx, &bundle)
 	if err != nil {
+		return err
+	}
+	// Owner 2026-12-13: an item photo this till took and has not yet handed
+	// to the main is neither pruned nor replaced by the pull.
+	if err := dropPendingItemPhotos(ctx, tx, &bundle); err != nil {
 		return err
 	}
 
@@ -1396,6 +1429,17 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 		if t.name == "role_permissions" {
 			skipPrune = rolePermissionSkew
 		}
+		if t.name == "item_images" {
+			// Only thumbnail rows travel, so only they may be pruned: a
+			// replica's gallery/variant rows are the gallery fetcher's.
+			skipPrune = func(rec map[string]any) bool {
+				var role string
+				var pending int
+				err := tx.QueryRowContext(ctx, `SELECT role, EXISTS(SELECT 1 FROM item_photo_outbox o WHERE o.item_id = item_images.item_id)
+				  FROM item_images WHERE id = ?`, rec["id"]).Scan(&role, &pending)
+				return err != nil || role != "thumbnail" || pending == 1
+			}
+		}
 		if t.name == "users" {
 			// A payee that a payout row names is the legal record of who was
 			// paid: never pruned (ADR-0063 amendment 1, ERA 1996 s.27J).
@@ -1432,6 +1476,7 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 	}
 
 	// Phase 2 — upserts in FK order.
+	var appliedSettingKeys []string // run through the write hooks after commit (ut-docs#8214)
 	for _, t := range adminTables {
 		recs, ok := bundle.Tables[t.name]
 		if !ok {
@@ -1517,6 +1562,11 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 		if err := upsertRows(ctx, tx, t, cols, toApply); err != nil {
 			return fmt.Errorf("apply %s: %w", t.name, err)
 		}
+		if t.name == "settings" {
+			for _, rec := range toApply {
+				appliedSettingKeys = append(appliedSettingKeys, fmt.Sprint(rec["key"]))
+			}
+		}
 	}
 
 	// ut-docs#3697: the primary's plugin snapshots replace this till's. A
@@ -1540,6 +1590,10 @@ func (r *SyncAdminRepo) applyAdmin(ctx context.Context, bundle AdminBundle, res 
 	// are dropped here: a pulled barcode symbology set must take effect on
 	// the next scan, not at the next restart (ut-docs#2979).
 	invalidateBarcodeSymbologyCache(r.db)
+	// The same raw write skips the per-key write hooks too (ut-docs#8214).
+	for _, k := range appliedSettingKeys {
+		runSettingWriteHook(k)
+	}
 	return nil
 }
 
@@ -2534,6 +2588,12 @@ var ShopWideSettingPrefixes = []string{
 	// classified on purpose, since most of that family is per-till.
 	"marketplace.store_id", "marketplace.merchant_id",
 	"marketplace.telemetry_opt_in",
+	// ADR-0258: the owner's opt-in for a free shop to upload its provider key to the
+	// cloud. One answer for the whole shop, not per till.
+	"cloud.provider_key_upload_optin",
+	// ADR-0260: a payment plugin's legacy credential-source key
+	// (payments.<provider>.credential_source) is shop-wide through the
+	// "payments." family above; no provider is named here.
 	// Reviewed in ut-docs#2950 and kept shop-wide (diagnostics.*,
 	// cloudsync.* and install.* moved to PerTillSettingPrefixes then):
 	// - till.name is the main till's name; a replica's own is sync.till_name.

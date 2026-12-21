@@ -31,7 +31,7 @@ import (
 const declineCodeTapStartFailed = "start_failed"
 
 // declineCodeTapPinRequired is the decline_code of a card that needs a PIN
-// the phone cannot take (Stripe 10.03, ux 2.1 pin_fallback).
+// the phone cannot take (the provider SDK's PIN-required code, ux 2.1 pin_fallback).
 const declineCodeTapPinRequired = "offline_pin_required"
 
 // declineCodeCancelled is the decline_code a card plugin prints when the
@@ -106,6 +106,14 @@ func tapEntryErr(ctx context.Context, d *common.Deps, method string) (string, bo
 func tapAuthorize(ctx context.Context, d *common.Deps, method, requestID string, amount money.Money, currency string, payload map[string]any) (json.RawMessage, bool, *pos.TapConfirmation, error) {
 	provider, isTap := tapEntry(ctx, d, method)
 	if !isTap {
+		if paybroker.IsRelay(method) {
+			// Card 8548: a relay provider's plugin calls its provider through
+			// the cloud relay; core binds the dispatch to the amount it is
+			// charging, and the cloud refuses a start for any other amount.
+			ctx = paybroker.WithBinding(ctx, paybroker.Binding{
+				Kind: paybroker.BindAuthorize, AmountMinor: amount.Minor(), Provider: method, AttemptKey: requestID, Currency: currency,
+			})
+		}
 		resp, dispatched, err := blockingPaymentEventDispatch(ctx, d, method, "authorize", requestID, payload)
 		return resp, dispatched, nil, err
 	}
@@ -281,6 +289,11 @@ func settleAttempt(ctx context.Context, repo *data.PaymentAttemptRepo, key, stat
 // refund host function then refuses: a plugin never names its own PI).
 func tapRefundContext(ctx context.Context, d *common.Deps, method, pi string, maxMinor int64, currency, refundKey string) context.Context {
 	provider, isTap := tapEntry(ctx, d, method)
+	if !isTap && paybroker.IsRelay(method) {
+		// Card 8548: a relay provider's refund is bound the same way; its
+		// refund op must name this payment (connect.relay_refund.ref).
+		provider, isTap = method, true
+	}
 	if !isTap || pi == "" || maxMinor <= 0 || refundKey == "" {
 		return ctx
 	}

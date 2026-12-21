@@ -147,11 +147,19 @@ open(p, "w").write(s.replace(old, "func (c InstallChannel) CodePluginInstallAllo
 PY
 expect_fail behaviour "CodePluginInstallAllowed refusing another channel"
 
-# 7. Embeds by name; no fetched bundle committed; no production caller of a test seam.
+# 7. Embed is exactly the bare directory; no fetched bundle committed; no production caller of a test seam.
 reset_tree
-sed -i.bak 's#^//go:embed embedded/#//go:embed all:embedded/#' "${REPO}/internal/plugins/bundled/embed_on.go" 2>/dev/null || true
+sed -i.bak 's#^//go:embed embedded$#//go:embed all:embedded#' "${REPO}/internal/plugins/bundled/embed_on.go" 2>/dev/null || true
 rm -f -- "${REPO}/internal/plugins/bundled/embed_on.go.bak"
-expect_fail embed "embed_on.go embedding a directory"
+expect_fail embed "embed_on.go embedding with all: (would embed .gitkeep)"
+reset_tree
+sed -i.bak 's#^//go:embed embedded$#//go:embed embedded/*#' "${REPO}/internal/plugins/bundled/embed_on.go" 2>/dev/null || true
+rm -f -- "${REPO}/internal/plugins/bundled/embed_on.go.bak"
+expect_fail embed "embed_on.go embedding a glob"
+reset_tree
+sed -i.bak 's#^//go:embed embedded$#//go:embed embedded/com.example.pay/manifest.json#' "${REPO}/internal/plugins/bundled/embed_on.go" 2>/dev/null || true
+rm -f -- "${REPO}/internal/plugins/bundled/embed_on.go.bak"
+expect_fail embed "embed_on.go naming a plugin path"
 reset_tree
 printf 'package pages\n\nvar _ = buildinfo.OverrideChannelForTest\n' >"${REPO}/internal/pages/seam.go"
 expect_fail seam "a production caller of OverrideChannelForTest"

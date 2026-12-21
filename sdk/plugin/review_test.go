@@ -244,3 +244,23 @@ func TestFiscalCredentialGetFake(t *testing.T) {
 		t.Fatalf("denied: %v", err)
 	}
 }
+
+// payment_connect: the connect-my-account op of a payment plugin's setup view.
+func TestPaymentConnectFake(t *testing.T) {
+	h := NewFakeHost()
+	UseFakeHost(t, h)
+	if _, err := PaymentConnect("demo", "status", nil); !errors.Is(err, ErrDenied) {
+		t.Fatalf("no hook: err=%v, want ErrDenied", err)
+	}
+	h.ConnectCall = func(provider, op string, body json.RawMessage) (json.RawMessage, error) {
+		return json.RawMessage(`{"op":"` + provider + "/" + op + `","body":` + string(body) + `}`), nil
+	}
+	out, err := PaymentConnect("demo", "confirm", map[string]any{"flow_id": "f1"})
+	if err != nil || string(out) != `{"op":"demo/confirm","body":{"flow_id":"f1"}}` {
+		t.Fatalf("out=%s err=%v", out, err)
+	}
+	h.Deny["payment_connect"] = true
+	if _, err := PaymentConnect("demo", "status", nil); !errors.Is(err, ErrDenied) {
+		t.Fatalf("denied: err=%v", err)
+	}
+}

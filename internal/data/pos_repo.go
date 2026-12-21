@@ -121,6 +121,10 @@ type SaleJournalEntry struct {
 	// when TillID is '' or the till is no longer enrolled).
 	TillID   string
 	TillName string
+	// CustomerID/CustomerName: who the sale was for ('' when no customer was
+	// attached, or the customer was erased).
+	CustomerID   string
+	CustomerName string
 }
 
 // SalesJournalFilter narrows ListSalesJournal. AllTills=true ignores TillID
@@ -135,7 +139,9 @@ type SalesJournalFilter struct {
 	// Search finds a sale by either number (ut-docs#6663): the exact receipt
 	// number, the exact order number, or the digits a receipt number ends in.
 	Search string
-	Limit  int
+	// CustomerID narrows to one customer's sales and returns ('' = all).
+	CustomerID string
+	Limit      int
 }
 
 type QueuedSale struct {
@@ -5404,7 +5410,7 @@ const (
 	// its own report period). Matches the researched competitor default:
 	// Square ships exactly this ("daily auto-reset ticket numbers", rolled
 	// out because carried-over numbers from the day before make kitchen
-	// tickets and call-outs harder to track); SumUp/ready2order/Lightspeed
+	// tickets and call-outs harder to track); other POS systems
 	// all show short per-day-or-shift order numbers in their own UI. This
 	// is the default.
 	DisplayNoSchemeTradingPeriodReset = "trading_period_reset"
@@ -5906,8 +5912,9 @@ VALUES `+strings.Join(placeholders, ", "), args...); err != nil {
 // only when no row was affected (full RecordStockMovement semantics).
 // Returned movement IDs are in input order.
 //
-// This trust is sound only because CompleteSale (the sole caller as of
-// ut-docs#1318) always passes its own CurrentQtyBatch result, looked up on
+// This trust is sound only because every caller passes a complete map:
+// CompleteSale (ut-docs#1318) and moveStockForShrinkage (shrinkage_repo.go,
+// one key, its own CurrentQtyBatch on the same tx). CompleteSale always passes its own CurrentQtyBatch result, looked up on
 // the exact same tx, for a key set that is a SUPERSET of (CurrentQtyBatch
 // runs for every line; RecordStockMovementsBatch's own keys exclude
 // untracked-item lines) — so every key this function looks up is guaranteed
@@ -6211,6 +6218,19 @@ func (r *POSRepo) InsertSale(ctx context.Context, tx *sql.Tx, p InsertSaleParams
 	if p.Offline {
 		offlineVal = 1
 	}
+	// ut-docs#8255: a return inherits its customer before the refund's slow
+	// steps (PSP, fiscal signing); if the customer was erased meanwhile, save
+	// the return without one rather than fail it on the FK after the money
+	// has moved. A normal sale keeps today's behaviour.
+	if p.SaleType == "return" && p.CustomerID != "" {
+		ok, err := liveCustomerExists(ctx, r.exec(tx), p.CustomerID)
+		if err != nil {
+			return fmt.Errorf("insert sale: customer check: %w", err)
+		}
+		if !ok {
+			p.CustomerID = ""
+		}
+	}
 	_, err := r.exec(tx).ExecContext(ctx, `
 INSERT INTO sales (id, receipt_no, status, sale_type, tender_type, order_type, table_id, offline, sync_status, sync_attempts, sync_next_attempt_at, sync_last_error, register_id, cashier_id, customer_id, currency, subtotal, discount_total, tax_total, total, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, rounding, note, created_at, completed_at, local_date, display_no, till_id, tax_inclusive)
 VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, COALESCE(date(?, 'localtime'), ''), ?, ?, ?)
@@ -6301,7 +6321,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 // CardPresentFields is optional, provider-agnostic reconciliation metadata
 // a locally-attached card terminal (e.g. a future ZVT integration,
 // ut-docs#515) supplies on a payment (ut-docs#543). All empty for every
-// payment method today (cash, Stripe, SumUp, QR-pay, demo). MaskedPAN must
+// payment method today (cash, card plugins, QR-pay, demo). MaskedPAN must
 // never be a full card number -- masking is enforced at the caller's
 // boundary (pos.CompleteSale), not here.
 type CardPresentFields struct {
@@ -6309,6 +6329,9 @@ type CardPresentFields struct {
 	AuthCode   string
 	TerminalID string
 	TraceID    string
+	// ReceiptText is the payment plugin's plain-text slip (already sanitised
+	// and capped by the caller); "" stores NULL.
+	ReceiptText string
 }
 
 // InsertPayment writes a payment row. tipAmount is gratuity metadata
@@ -6324,10 +6347,10 @@ type CardPresentFields struct {
 // soft reference with no FK (see migration 072's header).
 func (r *POSRepo) InsertPayment(ctx context.Context, tx *sql.Tx, paymentID, saleID, methodID string, amount int64, currency, reference string, changeGiven int64, tipAmount int64, tipRecipient string, voucherID string, paidAt string, cardPresent CardPresentFields) error {
 	_, err := r.exec(tx).ExecContext(ctx, `
-INSERT INTO payments (id, sale_id, method_id, amount, currency, reference, change_given, tip_amount, tip_recipient, voucher_id, masked_pan, auth_code, terminal_id, trace_id, paid_at, local_date)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(date(?, 'localtime'), ''))
+INSERT INTO payments (id, sale_id, method_id, amount, currency, reference, change_given, tip_amount, tip_recipient, voucher_id, masked_pan, auth_code, terminal_id, trace_id, receipt_text, paid_at, local_date)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(date(?, 'localtime'), ''))
 `, paymentID, saleID, methodID, amount, currency, nullIfEmpty(reference), changeGiven, tipAmount, tipRecipient, nullIfEmpty(voucherID),
-		nullIfEmpty(cardPresent.MaskedPAN), nullIfEmpty(cardPresent.AuthCode), nullIfEmpty(cardPresent.TerminalID), nullIfEmpty(cardPresent.TraceID), paidAt, paidAt)
+		nullIfEmpty(cardPresent.MaskedPAN), nullIfEmpty(cardPresent.AuthCode), nullIfEmpty(cardPresent.TerminalID), nullIfEmpty(cardPresent.TraceID), nullIfEmpty(cardPresent.ReceiptText), paidAt, paidAt)
 	if err != nil {
 		return fmt.Errorf("insert payment: %w", err)
 	}
@@ -8276,6 +8299,9 @@ type SaleDetailPayment struct {
 	AuthCode   string `json:"auth_code,omitempty"`
 	TerminalID string `json:"terminal_id,omitempty"`
 	TraceID    string `json:"trace_id,omitempty"`
+	// ReceiptText (migration 162): the payment plugin's plain-text slip,
+	// printed under the tender lines. omitempty keeps the journal wire additive.
+	ReceiptText string `json:"receipt_text,omitempty"`
 	// VoucherID (ut-docs#1053, migration 072): the tracked voucher this
 	// 'voucher'-method payment redeemed -- empty for every other payment.
 	// omitempty keeps the LAN-sync journal wire additive, same convention
@@ -8416,7 +8442,7 @@ ORDER BY sl.line_no, slm.rowid`, d.ID)
 
 	payRows, err := r.db.QueryContext(ctx, `
 SELECT id, method_id, amount, change_given, tip_amount, COALESCE(tip_recipient, 'employee'), COALESCE(reference, ''),
-       COALESCE(masked_pan, ''), COALESCE(auth_code, ''), COALESCE(terminal_id, ''), COALESCE(trace_id, ''),
+       COALESCE(masked_pan, ''), COALESCE(auth_code, ''), COALESCE(terminal_id, ''), COALESCE(trace_id, ''), COALESCE(receipt_text, ''),
        COALESCE(voucher_id, ''), paid_at
 FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
 	if err != nil {
@@ -8426,7 +8452,7 @@ FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
 	for payRows.Next() {
 		var p SaleDetailPayment
 		if err := payRows.Scan(&p.ID, &p.Method, &p.Amount, &p.ChangeGiven, &p.TipAmount, &p.TipRecipient, &p.Reference,
-			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.VoucherID, &p.PaidAt); err != nil {
+			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.ReceiptText, &p.VoucherID, &p.PaidAt); err != nil {
 			return SaleDetail{}, false, fmt.Errorf("scan sale payment: %w", err)
 		}
 		d.Payments = append(d.Payments, p)
@@ -8524,9 +8550,11 @@ func (r *POSRepo) ListSalesJournal(ctx context.Context, f SalesJournalFilter) ([
 	}
 	query := `
 SELECT s.receipt_no, s.total, s.tender_type, s.sync_status, s.created_at, s.till_id, COALESCE(t.name, '') AS till_name,
-       COALESCE(s.display_no, ''), s.id, s.sale_type
+       COALESCE(s.display_no, ''), s.id, s.sale_type,
+       COALESCE(s.customer_id, ''), COALESCE(c.name, '')
 FROM sales s
 LEFT JOIN tills t ON t.id = s.till_id
+LEFT JOIN customers c ON c.id = s.customer_id
 WHERE 1=1
 `
 	args := []any{}
@@ -8539,9 +8567,13 @@ WHERE 1=1
 		args = append(args, f.Day)
 	}
 	if q := strings.TrimSpace(f.Search); q != "" {
-		query += ` AND (s.receipt_no = ? OR s.display_no = ? OR s.receipt_no LIKE ? ESCAPE '\')`
+		query += ` AND (s.receipt_no = ? OR s.display_no = ? OR s.receipt_no LIKE ? ESCAPE '\' OR c.name LIKE ? ESCAPE '\')`
 		esc := likeLiteral.Replace(q)
-		args = append(args, q, q, "%"+esc)
+		args = append(args, q, q, "%"+esc, "%"+esc+"%")
+	}
+	if f.CustomerID != "" {
+		query += ` AND s.customer_id = ?`
+		args = append(args, f.CustomerID)
 	}
 	query += ` ORDER BY s.created_at DESC LIMIT ?`
 	args = append(args, limit+1)
@@ -8554,7 +8586,7 @@ WHERE 1=1
 	var out []SaleJournalEntry
 	for rows.Next() {
 		var entry SaleJournalEntry
-		if err := rows.Scan(&entry.ReceiptNo, &entry.Total, &entry.TenderType, &entry.SyncStatus, &entry.CreatedAt, &entry.TillID, &entry.TillName, &entry.DisplayNo, &entry.ID, &entry.SaleType); err != nil {
+		if err := rows.Scan(&entry.ReceiptNo, &entry.Total, &entry.TenderType, &entry.SyncStatus, &entry.CreatedAt, &entry.TillID, &entry.TillName, &entry.DisplayNo, &entry.ID, &entry.SaleType, &entry.CustomerID, &entry.CustomerName); err != nil {
 			return nil, false, fmt.Errorf("scan sales journal: %w", err)
 		}
 		out = append(out, entry)

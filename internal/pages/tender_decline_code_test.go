@@ -37,6 +37,10 @@ func TestTenderDeclineKey_Table(t *testing.T) {
 		{"reader_not_foreground", exit("reader_not_foreground"), "pos.toast.payment_declined_reader_not_foreground"},
 		{"not_onboarded", exit("not_onboarded"), "pos.toast.payment_declined_not_onboarded"},
 		{"not_enrolled", exit("not_enrolled"), "pos.toast.payment_declined_not_enrolled"},
+		{"no_reader_chosen", exit("no_reader_chosen"), "pos.toast.payment_declined_no_reader_chosen"},
+		{"invalid_reader", exit("invalid_reader"), "pos.toast.payment_declined_invalid_reader"},
+		{"reader_mode_mismatch", exit("reader_mode_mismatch"), "pos.toast.payment_declined_reader_mode_mismatch"},
+		{"invalid_host_credential", exit("invalid_host_credential"), "pos.toast.payment_declined_connection_refresh"},
 	}
 	for _, c := range cases {
 		if got := tenderDeclineKey(c.in); got != c.want {
@@ -60,6 +64,11 @@ func TestTender_DeclineCodeMapsTo402Message(t *testing.T) {
 		"reader_not_foreground": "pos.toast.payment_declined_reader_not_foreground",
 		"not_onboarded":         "pos.toast.payment_declined_not_onboarded",
 		"not_enrolled":          "pos.toast.payment_declined_not_enrolled",
+
+		"no_reader_chosen":        "pos.toast.payment_declined_no_reader_chosen",
+		"invalid_reader":          "pos.toast.payment_declined_invalid_reader",
+		"reader_mode_mismatch":    "pos.toast.payment_declined_reader_mode_mismatch",
+		"invalid_host_credential": "pos.toast.payment_declined_connection_refresh",
 	}
 	for code, key := range cases {
 		t.Run(code, func(t *testing.T) {

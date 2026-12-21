@@ -543,3 +543,67 @@ func TestWatchdogQuietWhileASaleOpenedWhilePluginsStopHoldsTheRestart(t *testing
 		t.Fatal("never restarted once idle")
 	}
 }
+
+// ut-docs#8028: the boot loop calls NoteNewerDataAtBoot when the data is
+// newer than this build; it names the half-installed version, never touches
+// a live marker.
+func TestNoteNewerDataAtBoot(t *testing.T) {
+	cases := []struct {
+		name, marker, running string
+		garbage               bool
+		exeLater              bool // exe changed after the marker was written
+		want, keep            bool
+	}{
+		{"older build than the marker", "0.37.1", "0.36.3", false, false, true, true},
+		{"no marker", "", "0.36.3", false, false, false, false},
+		{"marker equals running", "0.37.1", "0.37.1", false, false, false, true},
+		{"marker older than running", "0.36.0", "0.36.3", false, false, false, true},
+		{"dev build", "0.37.1", "dev", false, false, false, true},
+		{"exe replaced after the marker", "0.37.1", "0.36.3", false, true, false, false},
+		{"garbage marker", "", "0.36.3", true, false, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			logging.ResetRecent()
+			exe := fakeExe(t)
+			dir := filepath.Dir(exe)
+			// fileChangedAt is the ctime on unix, which Chtimes would reset to
+			// now: place the marker's time around the exe's instead.
+			swapped := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+			if c.exeLater {
+				swapped = time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			}
+			if c.marker != "" {
+				if err := writePending(dir, c.marker, swapped); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.garbage {
+				if err := os.WriteFile(filepath.Join(dir, pendingFile), []byte("not json"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			old := buildinfo.Version
+			buildinfo.Version = c.running
+			t.Cleanup(func() { buildinfo.Version = old })
+
+			if got := NoteNewerDataAtBoot(); got != c.want {
+				t.Fatalf("NoteNewerDataAtBoot = %v, want %v", got, c.want)
+			}
+			p, raised := openProblem(ProblemKeyRestartPending)
+			if raised != c.want {
+				t.Fatalf("Problem raised = %v, want %v", raised, c.want)
+			}
+			if c.want {
+				for _, s := range []string{"v" + c.marker, swapped.Format(time.RFC3339), "v" + c.running} {
+					if !strings.Contains(p.Msg, s) {
+						t.Errorf("Problem %q lacks %q", p.Msg, s)
+					}
+				}
+			}
+			if _, kept := readPending(dir); kept != c.keep {
+				t.Fatalf("marker kept = %v, want %v", kept, c.keep)
+			}
+		})
+	}
+}

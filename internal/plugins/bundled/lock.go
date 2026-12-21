@@ -1,5 +1,5 @@
 // Package bundled is the App Store build's first-party plugin set
-// (ADR-0194, Apple guideline 2.5.2): the Stripe and SumUp payment plugins ship
+// (ADR-0194, Apple guideline 2.5.2): the first-party payment plugins ship
 // INSIDE the app and are switched on and off, because that channel may not
 // download code. The set is exactly the plugins we own, pinned in
 // bundled.lock.json (id, version, release, sha256 of the bundle, manifest and

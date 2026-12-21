@@ -56,6 +56,7 @@ func registerCustomers(mux *http.ServeMux, d *common.Deps) {
 	repo := data.NewPOSRepo(d.Db)
 	registerCustomersSale(mux, d, repo)
 	registerCustomerAddresses(mux, d, repo)
+	registerCustomerCard(mux, d, repo)
 	query := func(r *http.Request) string {
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
 		if rs := []rune(q); len(rs) > 100 {

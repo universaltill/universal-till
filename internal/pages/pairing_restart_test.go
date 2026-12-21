@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/httpx"
 )
 
@@ -388,6 +389,46 @@ func TestJoinSuccessPartial_OnlyASuccessfulRestartPolls(t *testing.T) {
 	for _, want := range []string{"ev.detail.successful", "restart_failed", "responseText"} {
 		if !strings.Contains(src, want) {
 			t.Errorf("join-success partial lacks %q: a refused restart shows no reason", want)
+		}
+	}
+}
+
+// 2026-12-13 (Stripe S710): "Restart now" on the on-reader app did nothing. The
+// reader's Kotlin host relaunches the app, so the server must NOT schedule its
+// own in-process restart and must tell the page to call the host (host:true).
+func TestPairingRestart_ReaderLeavesTheRestartToTheHost(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	defer buildinfo.OverrideChannelForTest(buildinfo.ChannelReader)()
+	calls := stubPairingRestart(t)
+	stubPairingRestorePending(t, true)
+	replica, _ := newSyncDepsWithPath(t, "replica.db")
+	rmux := http.NewServeMux()
+	registerPairingJoinAPIT(t, rmux, replica)
+
+	rec := postPairingRestart(t, rmux, "/api/sync/pairing-restart")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if *calls != 0 {
+		t.Fatalf("the reader scheduled an in-process restart (%d); the host relaunches the app", *calls)
+	}
+	if !strings.Contains(rec.Body.String(), `"host":true`) {
+		t.Fatalf("answer must carry host:true, got %s", rec.Body.String())
+	}
+}
+
+// The join pages call the reader host on host:true and, without the bridge, say
+// plainly to close and reopen (never a silent tap).
+func TestJoinSuccess_CallsReaderHostOrSaysCloseAndReopen(t *testing.T) {
+	for _, f := range []string{"web/ui/partials/pairing_join_success.html", "web/ui/partials/pairing_wait.html"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"UTReaderHost.restartApp", "T.reader_restart_unavailable"} {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("%s lacks %q", f, want)
+			}
 		}
 	}
 }

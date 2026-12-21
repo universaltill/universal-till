@@ -66,5 +66,9 @@
   {
     "text": "Kiosk",
     "reason": "settings tree row/heading (settings.tills_tree.kiosk); German comes via Weblate (ADR-0160), window_mode_kiosk is a different setting"
+  },
+  {
+    "text": "Order",
+    "reason": "the receipt designer's paper preview is the receipt text in the shop's receipt language (httpx.DefaultLocale, as printed), not the page language; its order-number row label (receipt.paper.order_no) is English there on purpose"
   }
 ]

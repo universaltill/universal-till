@@ -1831,8 +1831,6 @@ recovery.db_open_failed
 recovery.disk_full
 recovery.migration_failed
 recovery.ref_code
-recovery.retry_button
-recovery.retrying
 recovery.safe_mode_banner
 recovery.safe_mode_col_receipt
 recovery.safe_mode_col_time
@@ -1840,8 +1838,6 @@ recovery.safe_mode_col_total
 recovery.safe_mode_export
 recovery.safe_mode_sales_today
 recovery.safe_mode_this_device_only
-recovery.taking_longer
-recovery.title
 recovery.unknown_error
 refund.col.refund_qty
 refund.col.remaining
@@ -2409,9 +2405,7 @@ settings.language.help
 settings.language.title
 settings.nav.back
 settings.nav.label
-settings.order_no.help
 settings.order_no.scheme
-settings.order_no.scheme_lifetime_no_reset
 settings.order_no.scheme_trading_period_reset
 settings.order_no.title
 settings.order_type_prompt.help

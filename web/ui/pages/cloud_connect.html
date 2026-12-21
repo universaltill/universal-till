@@ -25,7 +25,7 @@
       <a class="cloud-terms-link" href="{{ .terms.url }}" target="_blank" rel="noopener" hx-boost="false">{{ T "settings.enrol.terms.link" }}</a>
     </div>
     <label for="cloud-email" class="cloud-email-label">{{ T "cloud.connect.email_label" }}</label>
-    <input type="email" id="cloud-email" name="email" autocomplete="email" inputmode="email" required
+    <input type="email" id="cloud-email" name="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" required
            placeholder="{{ T "cloud.connect.email_placeholder" }}">
     <button class="btn btn-touch cloud-go" type="submit">{{ if .trial }}{{ T "cloud.connect.start_trial" }}{{ else }}{{ T "cloud.connect.start_connect" }}{{ end }}</button>
     <span id="cloud-email-busy" class="htmx-indicator muted" role="status">{{ T "cloud.connect.email_busy" }}</span>

@@ -65,7 +65,7 @@ func TestVerifyAppliedMigrations_DetectsRenameAndEdit(t *testing.T) {
 	if err == nil {
 		t.Fatal("edited statements under an applied version must fail")
 	}
-	if !strings.Contains(err.Error(), migrationChecksum(m.SQL)) || !strings.Contains(err.Error(), migrationChecksum(edited.SQL)) {
+	if !strings.Contains(err.Error(), MigrationChecksum(m.SQL)) || !strings.Contains(err.Error(), MigrationChecksum(edited.SQL)) {
 		t.Errorf("edit error %q must name both checksums", err.Error())
 	}
 	if n := columnCount(t, d, "drift_probe_2", "n"); n != 0 {
@@ -163,8 +163,8 @@ func TestVerifyAppliedMigrations_AllowlistedVersionRerunsInPlace(t *testing.T) {
 	if err := d.QueryRow(`SELECT name, checksum FROM schema_migrations WHERE version = 9003`).Scan(&name, &checksum); err != nil {
 		t.Fatal(err)
 	}
-	if name != edited.Name || checksum != migrationChecksum(edited.SQL) {
-		t.Fatalf("ledger row after re-apply = (%s, %s), want the on-disk file's (%s, %s)", name, checksum, edited.Name, migrationChecksum(edited.SQL))
+	if name != edited.Name || checksum != MigrationChecksum(edited.SQL) {
+		t.Fatalf("ledger row after re-apply = (%s, %s), want the on-disk file's (%s, %s)", name, checksum, edited.Name, MigrationChecksum(edited.SQL))
 	}
 	// And a second boot sees no drift.
 	if err := d.verifyAppliedMigrations(withBaseline(t, edited), 9003); err != nil {
@@ -200,8 +200,8 @@ func TestFreshBaselineRecordsNameAndChecksum(t *testing.T) {
 	if err := d.QueryRow(`SELECT name, checksum FROM schema_migrations WHERE version = 1`).Scan(&name, &checksum); err != nil {
 		t.Fatal(err)
 	}
-	if name != "001_init.sql" || checksum != migrationChecksum(migs[0].SQL) {
-		t.Fatalf("ledger row = (%s, %s), want (001_init.sql, %s)", name, checksum, migrationChecksum(migs[0].SQL))
+	if name != "001_init.sql" || checksum != MigrationChecksum(migs[0].SQL) {
+		t.Fatalf("ledger row = (%s, %s), want (001_init.sql, %s)", name, checksum, MigrationChecksum(migs[0].SQL))
 	}
 	if err := d.Close(); err != nil {
 		t.Fatal(err)

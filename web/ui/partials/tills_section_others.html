@@ -4,6 +4,14 @@
      main's removal routes). Nothing here deletes anything by itself; when the account list
      cannot be read nothing is marked (selling and the LAN never depend on it,
      ADR-0003). Every warning carries a button or says "Nothing needed". */}}
+{{ if and .IsMain (not .IsReplaced) }}
+{{/* Owner 2026-12-14: a waiting till is shown at the top of Other tills too,
+     so a manager never has to look for it. Same list as Add a till; its ids
+     carry "-o" (scope=others). */}}
+<div id="tills-pairing-card-o" data-ut-refresh="#tills-pairing-card-o" data-ut-refresh-url="/ui/tills/section/others" data-testid="tills-waiting-others">
+  <div hx-get="/ui/tills/pending-pairings?scope=others" hx-trigger="load" hx-swap="outerHTML"></div>
+</div>
+{{ end }}
 {{ with .Others }}
 <div id="tills-others" data-ut-refresh="#tills-others" data-ut-refresh-url="/ui/tills/section/others" data-testid="tills-others" data-old-count="{{ $.OldCount }}"{{ if $.LinkInfo }} data-tills-poll="10"{{ end }}>
 {{ if not .CloudOK }}

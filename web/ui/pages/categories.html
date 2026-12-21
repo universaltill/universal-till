@@ -312,11 +312,54 @@
   var cameraBtn = document.getElementById('category-image-camera-btn');
   if (chooseBtn && imageFile) chooseBtn.addEventListener('click', function () { imageFile.click(); });
   if (cameraBtn && imageCamera) cameraBtn.addEventListener('click', function () { imageCamera.click(); });
-  if (imageFile) imageFile.addEventListener('change', function () { filePicked(imageFile.files && imageFile.files[0]); });
+  // A big photo is made small here (1024 px JPEG), like the item form, so it
+  // never reaches the server's size limit. The category form has no separate
+  // Upload button: Save sends the photo, and Save works with or without one.
+  function shrinkPhoto(file) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var w = img.naturalWidth, h = img.naturalHeight;
+        if (!w || !h) { resolve(file); return; }
+        var scale = Math.min(1, 1024 / Math.max(w, h));
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.round(w * scale);
+        canvas.height = Math.round(h * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(function (blob) {
+          resolve(blob ? new File([blob], 'category-photo.jpg', { type: 'image/jpeg' }) : file);
+        }, 'image/jpeg', 0.85);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+  var bigPickReplayed = false;
+  if (imageFile) imageFile.addEventListener('change', function (ev) {
+    var f = imageFile.files && imageFile.files[0];
+    if (bigPickReplayed) { bigPickReplayed = false; }
+    else if (f && f.size > 1536 * 1024) {
+      ev.stopImmediatePropagation();
+      shrinkPhoto(f).then(function (small) {
+        var dt = new DataTransfer();
+        dt.items.add(small);
+        imageFile.files = dt.files;
+        bigPickReplayed = true;
+        imageFile.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      return;
+    }
+    filePicked(imageFile.files && imageFile.files[0]);
+  });
   if (imageCamera && imageFile) {
     imageCamera.addEventListener('change', function () {
-      var f = imageCamera.files && imageCamera.files[0];
-      if (!f) return;
+      var picked = imageCamera.files && imageCamera.files[0];
+      if (!picked) return;
+      shrinkPhoto(picked).then(function (f) { cameraPicked(f); });
+    });
+    function cameraPicked(f) {
       // One named "image" part: copy the camera pick into the real input
       // (catalog.html's ut-docs#1326 pattern).
       try {
@@ -329,7 +372,7 @@
       // "Remove background" for it explicitly (web/public/photo-cutout.js;
       // a no-op without the panel).
       imageFile.dispatchEvent(new CustomEvent('photo-cutout:pick', { bubbles: true }));
-    });
+    }
   }
   // ut-docs#3127: the operator chose in the "Remove background" panel; the
   // PNG (or the original) is already in #category-image-file — mirror its

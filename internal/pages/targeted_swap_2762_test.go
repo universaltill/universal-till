@@ -226,7 +226,7 @@ func TestPairingRevokeBackupSwapRegionNotReload(t *testing.T) {
 			`id="tills-roster" data-ut-refresh="#tills-roster"`,
 		}},
 		{"web/ui/partials/pending_pairings.html", []string{
-			`data-after-request="ok refresh-region:tills-pairing-card; fail unhide:pin-error-{{ .ID }}"`,
+			`data-after-request="ok refresh-region:tills-pairing-card{{ $.S }}; fail unhide:pin-error-{{ .ID }}{{ $.S }}"`,
 		}},
 		{"web/ui/partials/tills_roster.html", []string{
 			`data-pin-open aria-expanded="false" aria-controls="pin-{{ .ID }}-revoke"`,

@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/plugins/marketplace"
 )
 
 func TestStoreCategoriesCountsSortsAndSkipsEmpty(t *testing.T) {
@@ -218,5 +220,137 @@ func TestStoreActiveCategoryPreselectsKnownTypeOnly(t *testing.T) {
 	}
 	if !strings.Contains(body, `data-active-cat="import"`) {
 		t.Errorf("chip row does not carry the preselected category for the filter script")
+	}
+}
+
+func TestStoreMarketMatches(t *testing.T) {
+	cases := []struct {
+		markets []string
+		country string
+		want    bool
+	}{
+		{nil, "GB", true},                  // every market
+		{[]string{"DE"}, "GB", false},      // other country
+		{[]string{"DE", "TR"}, "tr", true}, // case-insensitive
+		{[]string{"DE"}, "", true},         // unknown country: show all
+		{[]string{"GB"}, " gb ", true},     // trimmed
+	}
+	for _, c := range cases {
+		if got := storeMarketMatches(c.markets, c.country); got != c.want {
+			t.Errorf("storeMarketMatches(%v,%q)=%v want %v", c.markets, c.country, got, c.want)
+		}
+	}
+}
+
+func TestPluginStoreCountryFilter(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newStoreDetailMuxDeps(t,
+		marketplace.PluginSummary{ID: "any-1", Name: "Everywhere plugin", Version: "1.0", CanonicalType: "theme"},
+		marketplace.PluginSummary{ID: "gb-1", Name: "Britain plugin", Version: "1.0", CanonicalType: "tax", Markets: []string{"GB"}},
+		marketplace.PluginSummary{ID: "de-1", Name: "Germany plugin", Version: "1.0", CanonicalType: "tax", Markets: []string{"DE", "TR"}},
+	)
+	get := func(path string) string {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != 200 {
+			t.Fatalf("GET %s = %d", path, rec.Code)
+		}
+		return rec.Body.String()
+	}
+
+	// Unknown country: nothing is filtered and there is no toggle.
+	body := get("/plugins/store")
+	for _, n := range []string{"Everywhere plugin", "Britain plugin", "Germany plugin"} {
+		if !strings.Contains(body, n) {
+			t.Errorf("unknown country: %q should show", n)
+		}
+	}
+	if strings.Contains(body, `id="store-all-countries"`) {
+		t.Error("no toggle expected when nothing is filtered")
+	}
+
+	if err := dp.Settings.Set(t.Context(), common.KeyCountry, "GB"); err != nil {
+		t.Fatal(err)
+	}
+	body = get("/plugins/store")
+	if !strings.Contains(body, "Everywhere plugin") || !strings.Contains(body, "Britain plugin") {
+		t.Error("GB shop must see the everywhere and GB listings")
+	}
+	if strings.Contains(body, "Germany plugin") {
+		t.Error("GB shop must not see the DE/TR listing by default")
+	}
+	if !strings.Contains(body, `id="store-all-countries"`) || strings.Contains(body, `id="store-all-countries" checked`) {
+		t.Error("toggle must be offered and unchecked by default")
+	}
+	if !strings.Contains(body, `data-testid="store-markets"`) {
+		t.Error("country-specific listing must carry its label")
+	}
+
+	body = get("/plugins/store?all_countries=1")
+	if !strings.Contains(body, "Germany plugin") || !strings.Contains(body, "Only for DE, TR") {
+		t.Error("toggle on: DE/TR listing and its label must show")
+	}
+	if !strings.Contains(body, `id="store-all-countries" checked`) {
+		t.Error("toggle must render checked")
+	}
+
+	// Never a safeguard: the other country's listing page still opens.
+	if body = get("/plugins/store/de-1"); !strings.Contains(body, "Germany plugin") {
+		t.Error("detail page of an off-market listing must still open")
+	}
+}
+
+// Review 1220 S7: the country filter hid a listing the shop had already
+// installed, downloaded or was installing (the toggle off again after the
+// detail page's back link), so its download/install state vanished from the
+// grid. A listing the shop acted on always shows, and it does not count as a
+// hidden one (the toggle would reveal nothing new for it).
+func TestStoreFilterByCountry_KeepsWhatTheShopAlreadyActedOn(t *testing.T) {
+	items := []storeItem{
+		{ListingID: "de-plain", Markets: []string{"DE"}},
+		{ListingID: "de-installed", Markets: []string{"DE"}, Installed: true},
+		{ListingID: "de-downloading", Markets: []string{"DE"}, StatusState: "downloading"},
+		{ListingID: "de-failed", Markets: []string{"DE"}, StatusState: "failed"},
+		{ListingID: "de-downloaded", Markets: []string{"DE"}, Downloaded: true},
+	}
+	kept, off := storeFilterByCountry(items, "GB", false)
+	var ids []string
+	for _, it := range kept {
+		ids = append(ids, it.ListingID)
+	}
+	if strings.Join(ids, ",") != "de-installed,de-downloading,de-failed,de-downloaded" || off != 1 {
+		t.Fatalf("kept %v, off-market %d; want the four acted-on listings and 1 hidden", ids, off)
+	}
+}
+
+// Review 1220 S7: the detail page's back link was a plain /plugins/store, so
+// the "all countries" toggle was off again on the way back.
+func TestPluginStoreAllCountriesSurvivesTheDetailRoundTrip(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newStoreDetailMuxDeps(t,
+		marketplace.PluginSummary{ID: "de-1", Name: "Germany plugin", Version: "1.0", CanonicalType: "tax", Markets: []string{"DE"}},
+	)
+	if err := dp.Settings.Set(t.Context(), common.KeyCountry, "GB"); err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) string {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != 200 {
+			t.Fatalf("GET %s = %d", path, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	if body := get("/plugins/store?all_countries=1"); !strings.Contains(body, `href="/plugins/store/de-1?all_countries=1"`) {
+		t.Error("tile link must carry the toggle")
+	}
+	if body := get("/plugins/store/de-1?all_countries=1"); !strings.Contains(body, `href="/plugins/store?all_countries=1"`) {
+		t.Error("detail back link must keep the toggle")
+	}
+	if body := get("/plugins/store/de-1"); !strings.Contains(body, `href="/plugins/store"`) || strings.Contains(body, `href="/plugins/store?all_countries=1"`) {
+		t.Error("without the toggle the back link is the plain store")
+	}
+	if body := get("/plugins/store"); strings.Contains(body, "Germany plugin") {
+		t.Error("toggle off: an off-market listing the shop never touched stays hidden")
 	}
 }

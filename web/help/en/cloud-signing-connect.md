@@ -90,6 +90,7 @@ Pressing **Test connection** asks the add-on to reach the service with your toke
 - **No answer in time**: try again in a moment.
 - **Service refused the token**: check the CashBox id and enter the token again.
 - **Answer not as expected**: check the CashBox id and the environment.
+- **Signing service reachable, but the queue is not started**: the token was accepted, but the add-on reports that the signing queue is out of service (not started). If the add-on gives a reason, its code is shown in small text. Sales stay unsigned until the queue is started; check the CashBox in the signing service portal, then test again. The Result card also shows the queue state. "Start receipt sent, not yet confirmed" is not an error: the start receipt was sent and the first signed sale confirms it. "Ready" means the queue is started.
 - **Add-on not allowed to use the token**: update the add-on.
 - **Not the provider chosen for this shop**: choose the service (Step 7), then test again.
 - **Service answered with an error**: try again later.
@@ -114,3 +115,4 @@ On **Menu > Administration > Fiscal / TSE provider** the **Signing** card shows 
 
 - Nothing here sets the shop up as live. Saving a token does not switch the till to the signing service for sales; the provider choice does that.
 - The till records who saved or removed the token and who asked for a recovery receipt. The token and the PIN are never written to the log or the audit trail; a test or recovery records only whether it passed and, if not, the failed step.
+- After a successful test, the page may list tills that have no entry in the fiscal register yet. Registering each till and its TSE with your tax office is your own duty and the till does not do it; see the "Reminder for tills without an entry" section in the Fiscal register help topic.

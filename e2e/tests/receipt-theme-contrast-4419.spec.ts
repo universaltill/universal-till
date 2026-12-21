@@ -85,7 +85,8 @@ test.describe('on-screen receipt reads in every theme (ut-docs#4419)', () => {
           ]);
           const receipt = page.locator('#basket.receipt-view .receipt-card');
           await expect(receipt).toBeVisible();
-          await expect(receipt.locator('.receipt-payments h3'), 'the Payments block is on the receipt').toBeVisible();
+          // The screen shows the receipt as printed (owner 2026-12-16): the paper carries the payment rows.
+          await expect(receipt.locator('.receipt-paper'), 'the printed paper is on the receipt').toContainText('Cash');
           expect(await page.evaluate(() => document.documentElement.dir)).toBe(lang === 'fa' ? 'rtl' : 'ltr');
 
           const texts = await receiptContrast(page);

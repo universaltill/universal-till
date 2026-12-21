@@ -214,7 +214,7 @@ func installShopTypeSuggestionForSetup(ctx context.Context, d *common.Deps, shop
 	}
 	ictx, cancel := context.WithTimeout(ctx, setupShopTypeInstallTimeout)
 	defer cancel()
-	if _, err := cloudInstallPluginVersion(ictx, d, listingID, p.Version); err != nil {
+	if _, err := cloudInstallListingVersion(ictx, d, listingID, p.Version, p.TrustTier); err != nil {
 		logging.L().Warnf("setup wizard: optional %s suggestion not installed (not queued): %v", shopType, err)
 	}
 }

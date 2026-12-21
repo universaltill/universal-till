@@ -171,3 +171,44 @@ func TestTapGateTimeoutOnlyForTapEntries(t *testing.T) {
 		t.Fatalf("another plugin using the same entry key got %v", got)
 	}
 }
+
+// Card 8548: a payment entry whose provider is reached through the cloud
+// relay (config connect.custody "relay") calls the network through the broker
+// on every authorize/refund (each status read may hold up to 4 s, a pairing
+// status read up to 8 s). Its plugin gets the network deadlines (the 30 s
+// payment gate floor, the 10 s base for its views) although
+// net:payment_broker alone widens nothing; another plugin does not.
+func TestRelayEntryGetsTheNetworkDeadlines(t *testing.T) {
+	d := hostfnTestDB(t)
+	const id, other = "com.test.relaytimeout", "com.test.plainbroker"
+	for _, p := range []struct{ id, key, cfg string }{
+		{id, "relaypay", `{"connect":{"source_setting":"credential_source","custody":"relay"}}`},
+		{other, "plainpay", `{"connect":{"source_setting":"credential_source","custody":"token"}}`},
+	} {
+		seedPlugin(t, d, p.id)
+		if _, err := d.Exec(`INSERT INTO plugin_entries (id, plugin_id, type, key, label, trigger_event, config_json, is_active)
+			VALUES (?, ?, 'payment', ?, ?, ?, ?, 1)`, "e-"+p.key, p.id, p.key, p.key, "payment."+p.key+".requested", p.cfg); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Exec(`UPDATE plugins SET is_active = 1 WHERE id = ?`, p.id); err != nil {
+			t.Fatal(err)
+		}
+		grantPerm(t, d, p.id, "net:payment_broker")
+	}
+	w := NewWasmRuntime(t.TempDir())
+	w.db = d
+	w.refreshTapEntries(context.Background(), d)
+
+	if got := w.timeoutFor(id, "payment.relaypay.authorize"); got != paymentGateTimeout {
+		t.Fatalf("relay authorize timeout = %v, want %v", got, paymentGateTimeout)
+	}
+	if got := w.timeoutFor(id, "payment.relaypay.refund"); got != paymentGateTimeout {
+		t.Fatalf("relay refund timeout = %v, want %v", got, paymentGateTimeout)
+	}
+	if got := w.timeoutFor(id, "ui.view.ask"); got != w.netTimeout {
+		t.Fatalf("relay plugin view timeout = %v, want the network base %v", got, w.netTimeout)
+	}
+	if got := w.timeoutFor(other, "payment.plainpay.authorize"); got != w.timeout {
+		t.Fatalf("a token-custody broker plugin got %v, want the plain %v", got, w.timeout)
+	}
+}

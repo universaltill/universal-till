@@ -37,6 +37,7 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			"theme":       d.ResolvedTheme(r),
 			"menuItems":   d.MenuSnapshot(),
 			"InvoicingOn": invoicingOn && canPerform(d, r, "reports"),
+			"CustomerQ":   strings.TrimSpace(r.URL.Query().Get("customer")),
 		})(w, r)
 	})
 
@@ -120,7 +121,11 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 				readerNames[p.TerminalID] = c.Name
 			}
 		}
+		saleCustomerID, saleCustomerName, _ := repo.SaleCustomer(r.Context(), sale.ID)
 		httpx.Render("ui/pages/journal_detail.html", map[string]any{
+			"CustomerID":      saleCustomerID,
+			"CustomerName":    saleCustomerName,
+			"CanOpenCustomer": canPerform(d, r, "data_management"),
 			// ut-docs#7941: per line, whether "Refund this line" shows.
 			"RefundLine":  journalRefundableLines(r.Context(), repo, sale),
 			"ReaderNames": readerNames,
@@ -143,6 +148,10 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			// ut-docs#5838: second print button, only when a reprint would
 			// print at least one voucher slip.
 			"ReprintNoSlips": slipsOn && slipCount > 0,
+			// Owner 2026-12-16: the receipt exactly as it prints (the post-sale
+			// screen's paper); never where customer documents are suppressed
+			// (ADR-0124).
+			"Paper": journalReceiptPaper(r.Context(), d, sale.ReceiptNo),
 		})(w, r)
 	})
 
@@ -203,6 +212,16 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			search = string([]rune(search)[:32])
 		}
 		f := data.SalesJournalFilter{Limit: limit, Day: day, Search: search}
+		// One customer's sales (owner 2026-12-13): from the customer page's
+		// "Purchases in the journal" link. The id only reaches a bound parameter.
+		customerID, customerName := strings.TrimSpace(q.Get("customer")), ""
+		if len(customerID) > 64 {
+			customerID = ""
+		}
+		if customerID != "" {
+			f.CustomerID = customerID
+			customerName, _ = repo.CustomerName(r.Context(), customerID)
+		}
 		selectedTill := "all"
 		switch {
 		case !hasTillParam:
@@ -251,6 +270,8 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			SelectedTill:               selectedTill,
 			Day:                        day,
 			Search:                     search,
+			CustomerID:                 customerID,
+			CustomerName:               customerName,
 			IsReplica:                  isReplica,
 			ExplicitCrossTillOnReplica: explicitCrossTillOnReplica,
 			Truncated:                  truncated,

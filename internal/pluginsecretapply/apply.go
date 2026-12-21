@@ -7,7 +7,7 @@
 // aux, restore); the v1 plaintext still applies as kind secret.
 //
 // What may be written is decided by the manifest, never by this package: the
-// compiled SumUp allow-list is gone. The seam is Manifest (production:
+// compiled per-provider allow-list is gone. The seam is Manifest (production:
 // plugins.VerifiedManifestSettings, wired in internal/pages); a failure to
 // read it is retryable, a manifest that does not verify is refused.
 //
@@ -384,6 +384,32 @@ func (a *Applier) Apply(ctx context.Context, d Directive) (string, error) {
 		}
 		// The reason code only: never the directive's value or blob.
 		logging.L().Warnf("plugin secret directive %s refused: %s", d.DirectiveID, code)
+	}
+	return msg, err
+}
+
+// ApplyClear clears one secret setting at the cloud's version: the key pull's
+// "revoked" answer (ADR-0258 decision 5). There is no sealed blob (a clear
+// carries no value); d.Ver is the tombstone version. It runs through the same
+// manifest, version and write rules as a directive, with the base version
+// being the till's own, so a key typed on the till AFTER the revoke (a
+// higher local version) is never cleared.
+func (a *Applier) ApplyClear(ctx context.Context, d Directive) (string, error) {
+	if d.PluginID == "" || reserved(d.SettingKey) || d.Ver <= 0 {
+		return "", fail(ReasonNotAllowed)
+	}
+	local, _, err := a.Settings.LocalMeta(ctx, d.PluginID, d.SettingKey)
+	if err != nil {
+		return "", retry(ReasonWriteFailed)
+	}
+	msg, err := a.applyOpened(ctx, d, plaintext{V: 2, Kind: KindSecret, Op: "clear", Ver: d.Ver, BaseVer: &local})
+	if err != nil {
+		var re *reasonError
+		code := "failed"
+		if errors.As(err, &re) {
+			code = re.code
+		}
+		logging.L().Warnf("plugin secret revoke %s refused: %s", d.SettingKey, code)
 	}
 	return msg, err
 }

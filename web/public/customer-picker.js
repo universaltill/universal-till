@@ -21,32 +21,20 @@
     dlg.close();
   }
   function showFind() { form.hidden = true; find.hidden = false; }
-  function render(rows) {
-    list.textContent = '';
-    rows.forEach(function (c) {
-      var li = document.createElement('li');
-      var b = document.createElement('button');
-      b.type = 'button'; b.className = 'btn secondary'; b.style.minBlockSize = '44px';
-      b.style.inlineSize = '100%'; b.style.textAlign = 'start';
-      var n = document.createElement('bdi'); n.textContent = c.name; b.appendChild(n);
-      if (c.phone_tail) { var p = document.createElement('bdi'); p.dir = 'ltr'; p.className = 'muted'; p.textContent = ' ' + c.phone_tail; b.appendChild(p); }
-      b.addEventListener('click', function () { attach(c.id); });
-      li.appendChild(b); list.appendChild(li);
-    });
-  }
+  // Search and rows are shared with the plugin-form customer field
+  // (customer-search.js, loaded by base.html).
+  function render(rows) { window.UTCustomers.rows(list, rows, function (c) { attach(c.id); }); }
   function search() {
     var term = q.value.trim();
     if (Array.from(term).length < min) { render([]); status.textContent = t('hint'); return; }
     var my = ++seq;
-    fetch('/api/customers/search?q=' + encodeURIComponent(term), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        if (my !== seq || !j || !j.data) { if (my === seq) status.textContent = t('error'); return; }
-        canAdd = !!j.data.can_add;
-        render(j.data.customers || []);
-        status.textContent = (j.data.customers || []).length ? '' : t('empty');
-        addBtn.hidden = !canAdd;
-      }).catch(function () { if (my === seq) status.textContent = t('error'); });
+    window.UTCustomers.search(term, function (rows, can) {
+      if (my !== seq) return;
+      canAdd = can;
+      render(rows);
+      status.textContent = rows.length ? '' : t('empty');
+      addBtn.hidden = !canAdd;
+    }, function () { if (my === seq) status.textContent = t('error'); });
   }
   q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(search, 250); });
   q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); search(); } });

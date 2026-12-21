@@ -82,6 +82,7 @@ func sha256hex(b []byte) string {
 type releaseServer struct {
 	srv       *httptest.Server
 	tag       string
+	sizes     map[string]int    // optional listed size per asset
 	urls      map[string]string // optional per-asset listed URL, overriding srv.URL/asset/<name> (trust-refusal tests)
 	assets    map[string][]byte // asset name -> content, served at /asset/<name>; a nil body is listed in /latest but 404s on download
 	mu        sync.Mutex
@@ -139,7 +140,7 @@ func newReleaseServerStallingAfter(t *testing.T, tag string, assets map[string][
 			if o, ok := rs.urls[name]; ok {
 				u = o
 			}
-			sb.WriteString(fmt.Sprintf(`{"name":%q,"browser_download_url":%q}`, name, u))
+			sb.WriteString(fmt.Sprintf(`{"name":%q,"size":%d,"browser_download_url":%q}`, name, rs.sizes[name], u))
 		}
 		sb.WriteString("]}")
 		w.Write([]byte(sb.String()))

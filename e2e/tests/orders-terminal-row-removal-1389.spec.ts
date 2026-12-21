@@ -26,8 +26,9 @@ test.describe('orders board removes a terminal order immediately (ut-docs#1389)'
       page.waitForResponse((r) => r.url().includes('/api/pos/tender')),
       page.locator('.tab-panel .btn', { hasText: 'Cash' }).first().click(),
     ]);
-    const receiptHeading = await page.locator('#basket.receipt-view h2', { hasText: 'Receipt' }).textContent();
-    const receiptNo = receiptHeading?.match(/#(\S+)/)?.[1];
+    // The screen shows the receipt as printed (no heading): the number rides on data-receipt-no.
+    const receiptHeading = await page.locator('#basket.receipt-view [data-receipt-no]').getAttribute('data-receipt-no');
+    const receiptNo = receiptHeading ?? undefined;
     expect(receiptNo, `receipt number must be readable from ${receiptHeading}`).toBeTruthy();
 
     await page.goto('/orders');
