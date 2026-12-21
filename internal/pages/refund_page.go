@@ -1515,7 +1515,8 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// return tx rolled back, and no money moved (a hooked method took
 			// the refundDelivered path above). This branch runs AFTER the
 			// fiscal sign, so a signature can exist for a return that rolled
-			// back.
+			// back: keep the signer's answer as "signed, no sale" (ut-docs#7021).
+			recordFiscalSignedNoSale(context.WithoutCancel(recordCtx), d, saleInput, signRes, actorID, err)
 			refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
 			return
 		}

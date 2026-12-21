@@ -198,7 +198,7 @@ The list, **Mark as handled** and recording a card tap with a reason work withou
 
 ## Signed, no sale
 
-If your country uses a receipt-signing service (a TSE), the till asks it to sign each sale and refund before saving it. If the till then cannot save the sale (for example a storage error), the money is sent back and the sale is refused, but the signing service may already have signed it. A manager sees such an entry under **Settings → Payments → Signed, no sale** (cashiers do not, and the card is hidden while nothing is listed). It is also named under **Recent problems** on the Back office page.
+If your country uses a receipt-signing service (a TSE), the till asks it to sign each sale and refund before saving it. If the till then cannot save the sale (for example a storage error), the sale is refused and any card payment taken for it is reversed, but the signing service may already have signed it. For a card refund the provider has already sent the money back to the customer: the refund stays paid and is also listed under Payments needing attention. A manager sees such an entry under **Settings → Payments → Signed, no sale** (cashiers do not, and the card is hidden while nothing is listed). It is also named under **Recent problems** on the Back office page.
 
 1. Write down the **sale number** shown on the row, and tell your tax adviser. The row also shows the signature counter and transaction number when the signing service gave them.
 2. Choose **Mark as handled** and enter a manager PIN (you can add a note, which the audit log keeps with your name). This sends nothing to the signing service, signs nothing again and creates no sale: it only takes the entry off the list.

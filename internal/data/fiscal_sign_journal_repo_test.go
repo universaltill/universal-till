@@ -19,7 +19,7 @@ func newFiscalSignJournalDB(t *testing.T) *sql.DB {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	mig, err := os.ReadFile("../db/migrations/136_fiscal_sign_journal.sql")
+	mig, err := os.ReadFile("../db/migrations/163_fiscal_sign_journal.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,27 +126,39 @@ func TestFiscalSignJournal_MarkHandledOnlyClosesOpenRows(t *testing.T) {
 	}
 }
 
-func TestFiscalSignJournal_PruneHandledKeepsOpenAndRecent(t *testing.T) {
+// Handled rows are kept: the row holds the till's only full copy of the
+// signer's answer (ut-docs#7021 review), so nothing prunes them.
+func TestFiscalSignJournal_HandledRowKeepsItsAnswer(t *testing.T) {
 	r := NewFiscalSignJournalRepo(newFiscalSignJournalDB(t))
 	ctx := context.Background()
-	for _, id := range []string{"old", "open"} {
-		if err := r.Begin(ctx, fsjEntry(id, time.Now())); err != nil {
-			t.Fatal(err)
-		}
-		if err := r.MarkSignedNoSale(ctx, FiscalSignEntry{SaleID: id, Outcome: "approved"}); err != nil {
-			t.Fatal(err)
-		}
+	if err := r.Begin(ctx, fsjEntry("old", time.Now().Add(-400*24*time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.MarkSignedNoSale(ctx, FiscalSignEntry{SaleID: "old", Outcome: "approved", EvidenceJSON: `{"x":1}`}); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := r.MarkHandled(ctx, "old"); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := r.PruneHandled(ctx, time.Now().Add(-time.Hour)); err != nil || n != 0 {
-		t.Fatalf("prune with an old cutoff = %d, %v; want 0 (row is recent)", n, err)
+	if e, ok, err := r.Get(ctx, "old"); err != nil || !ok || e.EvidenceJSON != `{"x":1}` {
+		t.Fatalf("handled row = %+v ok=%v err=%v, want it kept with its evidence", e, ok, err)
 	}
-	if n, err := r.PruneHandled(ctx, time.Now().Add(time.Hour)); err != nil || n != 1 {
-		t.Fatalf("prune with a future cutoff = %d, %v; want 1", n, err)
+}
+
+// A provider-backed refund asks even when the asked row could not be written;
+// its answer is then kept in a new signed_no_sale row.
+func TestFiscalSignJournal_MarkSignedNoSaleWithoutAskedRowInserts(t *testing.T) {
+	r := NewFiscalSignJournalRepo(newFiscalSignJournalDB(t))
+	ctx := context.Background()
+	in := FiscalSignEntry{SaleID: "norow", SaleType: "return", AmountMinor: 700, Currency: "EUR", ActorID: "u1", Outcome: "approved", EvidenceJSON: `{"y":2}`}
+	if err := r.MarkSignedNoSale(ctx, in); err != nil {
+		t.Fatal(err)
 	}
-	if _, ok, _ := r.Get(ctx, "open"); !ok {
-		t.Fatal("prune removed an open row")
+	e, ok, err := r.Get(ctx, "norow")
+	if err != nil || !ok || e.State != FiscalSignSignedNoSale || e.AmountMinor != 700 || e.Currency != "EUR" || e.EvidenceJSON != `{"y":2}` || e.SaleType != "return" {
+		t.Fatalf("row = %+v ok=%v err=%v, want a signed_no_sale return of 700 EUR with its evidence", e, ok, err)
+	}
+	if err := r.MarkSignedNoSale(ctx, in); err == nil {
+		t.Fatal("a second mark on a row no longer asked must fail, not overwrite")
 	}
 }

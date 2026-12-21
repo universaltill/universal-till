@@ -24,10 +24,6 @@ const (
 	FiscalSignReasonRestart = "restart"
 )
 
-// FiscalSignHandledKeep is how long a handled row is kept before PruneHandled
-// removes it (bounded table; the audit row stays).
-const FiscalSignHandledKeep = 90 * 24 * time.Hour
-
 // ErrFiscalSignJournalExists: the sale id was already journaled.
 var ErrFiscalSignJournalExists = errors.New("fiscal sign journal: sale already asked")
 
@@ -71,7 +67,7 @@ func (r *FiscalSignJournalRepo) Begin(ctx context.Context, e FiscalSignEntry) er
 }
 
 // MarkSignedNoSale records the signer's answer on an asked row after the sale
-// failed to save.
+// failed to save; with no row at all it inserts one in state signed_no_sale.
 func (r *FiscalSignJournalRepo) MarkSignedNoSale(ctx context.Context, e FiscalSignEntry) error {
 	res, err := r.db.ExecContext(ctx, `UPDATE fiscal_sign_journal SET state = ?, outcome = ?, evidence_json = ?, receipt_json = ?, reason = ?, updated_at = ?
 		WHERE sale_id = ? AND state = ?`,
@@ -79,8 +75,26 @@ func (r *FiscalSignJournalRepo) MarkSignedNoSale(ctx context.Context, e FiscalSi
 	if err != nil {
 		return fmt.Errorf("fiscal sign journal: mark signed_no_sale %s: %w", e.SaleID, err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	// No asked row: a provider-backed refund asks even when Begin failed
+	// (the money already moved), so keep the answer in a new row rather
+	// than drop it. A row in any other state is left alone.
+	var exists int
+	switch err := r.db.QueryRowContext(ctx, `SELECT 1 FROM fiscal_sign_journal WHERE sale_id = ?`, e.SaleID).Scan(&exists); {
+	case err == nil:
 		return fmt.Errorf("fiscal sign journal: %s is not in state asked", e.SaleID)
+	case !errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("fiscal sign journal: check %s: %w", e.SaleID, err)
+	}
+	now := time.Now()
+	if e.AskedAt.IsZero() {
+		e.AskedAt = now
+	}
+	if _, err := r.db.ExecContext(ctx, `INSERT INTO fiscal_sign_journal (`+fsjCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.SaleID, e.SaleType, FiscalSignSignedNoSale, e.Outcome, e.AmountMinor, e.Currency, e.ActorID, e.EvidenceJSON, e.ReceiptJSON, e.Reason, legTS(e.AskedAt), legTS(now)); err != nil {
+		return fmt.Errorf("fiscal sign journal: insert signed_no_sale %s: %w", e.SaleID, err)
 	}
 	return nil
 }
@@ -140,16 +154,6 @@ func (r *FiscalSignJournalRepo) MarkHandled(ctx context.Context, saleID string) 
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
-}
-
-// PruneHandled deletes handled rows last touched before cutoff.
-func (r *FiscalSignJournalRepo) PruneHandled(ctx context.Context, cutoff time.Time) (int64, error) {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM fiscal_sign_journal WHERE state = ? AND updated_at < ?`, FiscalSignHandled, legTS(cutoff))
-	if err != nil {
-		return 0, fmt.Errorf("fiscal sign journal: prune handled: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	return n, nil
 }
 
 // Get returns one row.

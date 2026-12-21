@@ -394,6 +394,10 @@ type fiscalSignResult struct {
 	// OutageReason is set only on the two skip returns of dispatchFiscalSignAsk
 	// (ut-docs#8211): which stable outage code the skip stands for.
 	OutageReason string
+	// AskTotal / AskCurrency are the asked amount (ut-docs#7021), so a
+	// signed-no-sale record can be written even when no asked row exists.
+	AskTotal    int64
+	AskCurrency string
 }
 
 // defaultedSaleType mirrors pos.CompleteSale's own empty-SaleType fallback
@@ -876,6 +880,7 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 	}
 	res := askFiscalSign(ctx, bus, payload)
 	res.Asked = true
+	res.AskTotal, res.AskCurrency = payload.Total, payload.Currency
 	noteFiscalSignResult(ctx, d, res)
 	if res.Outcome == fiscalSignApproved {
 		closeSigningOutageOnApproval(ctx, d)

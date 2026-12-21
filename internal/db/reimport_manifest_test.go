@@ -174,8 +174,8 @@ var wantImmutable = []string{
 }
 
 func TestReimportManifest_ImmutableExactSet(t *testing.T) {
-	if len(wantImmutable) != 43 {
-		t.Fatalf("literal list has %d tables, want 43", len(wantImmutable))
+	if len(wantImmutable) != 44 {
+		t.Fatalf("literal list has %d tables, want 44", len(wantImmutable))
 	}
 	got := manifestNames(classImmutable)
 	want := append([]string(nil), wantImmutable...)
@@ -325,6 +325,7 @@ var roundTripOverride = map[string]any{
 	"sale_lines.variant_id":                    nil,
 	"invoices_archive.kind":                    "invoice",
 	"payment_leg_journal.state":                "asked",
+	"fiscal_sign_journal.state":                "signed_no_sale",
 	"age_verifications_archive.outcome":        "accepted",
 	"shrinkage_events_archive.reason_category": "void",
 	"voucher_transactions.type":                "issue",

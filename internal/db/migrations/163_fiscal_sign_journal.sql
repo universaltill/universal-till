@@ -6,7 +6,8 @@
 -- durable trace. A committed sale deletes its 'asked' row; boot turns an
 -- 'asked' row with no sale into 'warned'. The row never triggers a re-sign
 -- (ADR-0056). A manager lists it as "Signed, no sale" on Settings -> Payments
--- and marks it 'handled' (PIN, audit); handled rows are pruned after 90 days.
+-- and marks it 'handled' (PIN, audit); handled rows are kept (the only full
+-- copy of the signer's answer on this till).
 --
 -- Till-local: never in the LAN journal, a snapshot, a bundle or the cloud
 -- roster; it travels in a full backup only. No card data (ADR-0127): amounts,

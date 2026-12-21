@@ -64,9 +64,13 @@ func recordFiscalSignedNoSale(ctx context.Context, d *common.Deps, in pos.SaleIn
 	}
 	repo := data.NewFiscalSignJournalRepo(d.Db)
 	e := data.FiscalSignEntry{
-		SaleID:  in.SaleID,
-		Outcome: fiscalOutcomeName(res.Outcome),
-		Reason:  classifyTenderError(cause), // a localized-key class, never raw SQL
+		SaleID:      in.SaleID,
+		SaleType:    defaultedSaleType(in.SaleType),
+		AmountMinor: res.AskTotal,
+		Currency:    res.AskCurrency,
+		ActorID:     actorID,
+		Outcome:     fiscalOutcomeName(res.Outcome),
+		Reason:      classifyTenderError(cause), // a localized-key class, never raw SQL
 	}
 	if res.Evidence != nil {
 		if b, err := json.Marshal(res.Evidence); err == nil {
