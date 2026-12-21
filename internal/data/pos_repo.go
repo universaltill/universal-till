@@ -8716,6 +8716,26 @@ FROM payment_methods WHERE is_active = 1 ORDER BY sort_order, id`)
 	return out, rows.Err()
 }
 
+// PaymentMethodNames maps every payment method id to its stored name (a T key
+// or a plugin's entry label), active or not: a sale paid with a method whose
+// plugin was later turned off still names it in history.
+func (r *POSRepo) PaymentMethodNames(ctx context.Context) (map[string]string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, name FROM payment_methods`)
+	if err != nil {
+		return nil, fmt.Errorf("payment method names: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, fmt.Errorf("scan payment method name: %w", err)
+		}
+		out[id] = name
+	}
+	return out, rows.Err()
+}
+
 // PaymentMethodType returns a payment method's type column whatever its
 // is_active state; ok is false when no such row exists. The on-reader app's
 // tender gate (ut-docs#7093) uses it so an inactive record-only card is

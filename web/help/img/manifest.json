@@ -219,7 +219,7 @@
       "tr": "f843876b5ca0c604d8172354629f0929f808a56304a1f9d86d24a7e5fad1c301"
     },
     "sell": {
-      "en": "c3998a6e6a5250dbd1d2de5a5d89afa4a36727f40b41499ffb76ef2750521eff",
+      "en": "951ea629316e4c87465a4c578952150c7384213358ffa469a9cf143c859fd8c3",
       "fa": "53dd70986b76939362353a23341e030225abe6adb52c857f7c34f728b395133e",
       "ar": "1fa5c2aefdb11a47a2c530d9ebaebc48b8ed17ac8ab295b482bea1b149e8b0ee",
       "tr": "b12548cb86a39eb7b2e8cc05d0c1949a3600edb91918f8beb7f3bcc5361e491e"
@@ -2064,7 +2064,7 @@
       "sha256": "3a6160abb743cf20251bcdd3a78fdd259f899650d8365dfad66d9be8f49502c5"
     },
     "web/ui/pages/journal_detail.html": {
-      "sha256": "c1678a2c3eb98943f2a653d3b79fbaa38e5ca6725d64c1e6aae042f41dac69bd"
+      "sha256": "9499d838bf2f90add122e88cab3bb5beac2067eb98c7fc40fcd72cd17cc8288b"
     },
     "web/ui/pages/kitchen_display.html": {
       "sha256": "f21e66e66548c953d01c8582a88ab53346d331b576e3d1fab6c9276c30ae9be4"
@@ -2160,7 +2160,7 @@
       "sha256": "707549b91317fd7fe87a750bc5cd9a71f12012c43b551b4de3ac0c389cf81d58"
     },
     "web/ui/pages/refund.html": {
-      "sha256": "61bc6e4d5504b0e58d238cfb307e07d665fdc24fb8cd04c6b37d706874dc8bef"
+      "sha256": "5243f25157d411215ebe74b61de978017ef6d05ba35c6d40fbf157f0e482890c"
     },
     "web/ui/pages/registers.html": {
       "sha256": "5d0b4c89e4e94fa57bf85add20785b314542adfec71bedce7590950eea344fa2"
@@ -2376,7 +2376,7 @@
       "sha256": "7b7b3b7727931933932af7ae4ec40d9800bb1e600b96ad323b380694dea229c9"
     },
     "web/ui/partials/journal.html": {
-      "sha256": "fd89284167a5f6c1289ad0061d5ccaa8ef3e48b8709efc1c6fa2816e7d339990"
+      "sha256": "070ca18d3369669399aa7fc6694b272c0e73a7701bbe359367a9050da212a586"
     },
     "web/ui/partials/list_header.html": {
       "sha256": "1c5e24339d05a2379c0a5f2939eb702d81f10866a5bac9ff4f42239b408e44ac"

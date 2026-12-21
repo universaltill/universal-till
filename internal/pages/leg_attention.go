@@ -147,15 +147,31 @@ func legReasonKey(reason string) string {
 	return "" // a legacy or empty reason shows no line
 }
 
-// legMethodLabels maps tender method ids to their on-screen names.
-func legMethodLabels(ctx context.Context, d *common.Deps, locale string) map[string]string {
+// paymentMethodLabels maps payment method ids to their on-screen names: the
+// payment_methods name through T, exactly as the tender screen's Pay grid and
+// Split select render it (`T .Name`). Inactive methods are included, so a
+// method whose plugin was turned off keeps its name in history. A name that
+// is just the id (EnsurePaymentMethod's placeholder) and the built-in ids
+// (httpx.PaymentMethodKey, whose locale key wins over a stored literal, as on
+// the receipt) are left out, so callers fall back to the built-in locale
+// text (template `methodLabel`, which falls back to `tenderLabel`; Go
+// `receiptMethodLabel`). A read error returns an empty map: names fall back,
+// the page still renders.
+func paymentMethodLabels(ctx context.Context, d *common.Deps, locale string) map[string]string {
 	out := map[string]string{}
-	methods, err := data.NewPOSRepo(d.Db).ListActivePaymentMethods(ctx)
+	names, err := data.NewPOSRepo(d.Db).PaymentMethodNames(ctx)
 	if err != nil {
+		logging.L().Warnf("payment method names unavailable: %v", err)
 		return out
 	}
-	for _, m := range methods {
-		out[m.ID] = httpx.T(locale, m.Name)
+	for id, name := range names {
+		if _, builtin := httpx.PaymentMethodKey(id); builtin {
+			continue
+		}
+		if name = strings.TrimSpace(name); name == "" || name == id {
+			continue
+		}
+		out[id] = httpx.T(locale, name)
 	}
 	return out
 }
@@ -202,13 +218,10 @@ func appendLegResolved(ctx context.Context, repo *data.PaymentLegJournalRepo, cu
 }
 
 func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.LegEntry, open map[string]bool) []legRow {
-	labels := legMethodLabels(ctx, d, locale)
+	labels := paymentMethodLabels(ctx, d, locale)
 	rows := make([]legRow, 0, len(entries))
 	for i, e := range entries {
-		method := labels[e.MethodID]
-		if method == "" {
-			method = e.MethodID
-		}
+		method := httpx.MethodLabel(locale, labels, e.MethodID)
 		reason := ""
 		if k := legReasonKey(e.Reason); k != "" {
 			reason = httpx.T(locale, k)
@@ -256,10 +269,7 @@ func refundLegReceipt(ctx context.Context, d *common.Deps, key string) string {
 
 // legSummary is the PIN dialog's description of the action: amount and method.
 func legSummary(ctx context.Context, d *common.Deps, locale, key string, e data.LegEntry) string {
-	method := legMethodLabels(ctx, d, locale)[e.MethodID]
-	if method == "" {
-		method = e.MethodID
-	}
+	method := httpx.MethodLabel(locale, paymentMethodLabels(ctx, d, locale), e.MethodID)
 	return fmt.Sprintf(httpx.T(locale, key), legAmount(e, locale), method)
 }
 
