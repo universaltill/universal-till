@@ -554,6 +554,8 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			"isManager": u.IsManager(),
 			// ut-docs#3440: the "My display" link follows the grant, not the role.
 			"personalDisplay": canPerform(d, r, personalDisplayAction),
+			// A demo till denies the Power panel's routes: no button.
+			"power": d.Cfg == nil || !d.Cfg.Demo,
 		})(w, r)
 	})
 }

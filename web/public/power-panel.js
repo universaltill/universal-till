@@ -9,7 +9,9 @@
  * Flow: type a manager PIN, tap an action, confirm in the till's own confirm
  * dialog (UT.confirm), POST /api/power/<action>. A refusal (a sale or payment
  * is open, a wrong PIN) shows inline with the server's own message. After an
- * accepted restart the page polls the restart status route and reloads.
+ * accepted restart the page polls the restart status route and reloads. A
+ * failed panel load shows the dialog's data-t-error string; a 401 (signed
+ * out) reloads to the PIN pad.
  */
 (function () {
   'use strict';
@@ -28,6 +30,22 @@
     if (body) body.replaceChildren();
     if (!d.open) d.show();
   }, true);
+
+  // The fragment request failed (the till refused it, or is unreachable):
+  // never leave an empty panel, say so with the dialog's own string.
+  function fragmentFailed(e) {
+    var t = e.detail && e.detail.target;
+    if (!t || t.id !== 'power-panel-body') return;
+    var d = dlg();
+    var p = document.createElement('p');
+    p.className = 'power-msg error';
+    p.setAttribute('role', 'alert');
+    p.setAttribute('data-testid', 'power-load-error');
+    p.textContent = (d && d.getAttribute('data-t-error')) || '';
+    t.replaceChildren(p);
+  }
+  document.addEventListener('htmx:responseError', fragmentFailed);
+  document.addEventListener('htmx:sendError', fragmentFailed);
 
   document.addEventListener('htmx:afterSwap', function (e) {
     var t = e.detail && e.detail.target;
@@ -108,8 +126,12 @@
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ manager_pin: pin }).toString()
       }).then(function (r) {
+        // Signed out (an idle display board's narrowed session is revoked by
+        // this request): reload, so the PIN pad asks for sign-in.
+        if (r.status === 401) { location.reload(); return { ok: false, j: null, gone: true }; }
         return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, j: j }; });
       }).then(function (res) {
+        if (res.gone) return;
         var d = res.ok && res.j && res.j.data;
         if (d) {
           pinEl.value = ''; pinEl.disabled = true;

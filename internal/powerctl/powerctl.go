@@ -14,11 +14,13 @@
 //     under a supervisor that restarts it (systemd Restart=always), where
 //     "close" would silently become "restart" and is therefore not offered.
 //   - Turn off the device: Linux only, through one fixed argv
-//     (`systemctl poweroff`, via `sudo -n` unless already root). There is no
+//     (`systemctl poweroff`, via `sudo -n` unless already root), both
+//     binaries taken only from /usr/bin or /bin, never PATH. There is no
 //     shell, no caller-supplied string and no other verb. The capability is
 //     probed with `sudo -n -l` (asks sudo whether that exact command is
-//     allowed without running it), so a till without the grant never shows
-//     the option. Android, Windows and macOS never offer it.
+//     allowed without running it), and only when the kiosk setup's grant
+//     file exists, so a till without the grant never shows the option.
+//     Android, Windows and macOS never offer it.
 //
 // Core neutral: nothing here knows a vendor, a country or a plugin.
 package powerctl
@@ -27,6 +29,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"runtime"
@@ -70,14 +73,46 @@ var (
 	goos       = runtime.GOOS
 	getenv     = os.Getenv
 	geteuid    = os.Geteuid
-	lookPath   = exec.LookPath
 	runCommand = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		return exec.CommandContext(ctx, name, args...).CombinedOutput()
 	}
-	now         = time.Now
-	probeTTL    = 60 * time.Second
-	execTimeout = 15 * time.Second
+	now          = time.Now
+	probeTTL     = 60 * time.Second
+	execTimeout  = 15 * time.Second
+	isExecutable = func(p string) bool {
+		fi, err := os.Stat(p)
+		return err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0
+	}
+	// grantExists: false only when the grant file is known to be absent. A
+	// permission error (an /etc/sudoers.d the service user cannot list)
+	// still probes: the probe itself is the authority.
+	grantExists = func() bool {
+		_, err := os.Stat(powerGrantPath)
+		return !errors.Is(err, fs.ErrNotExist)
+	}
 )
+
+// powerGrantPath is the sudoers drop-in packaging/linux/unitill-kiosk-setup.sh
+// writes for exactly `systemctl poweroff`. Without it there is no grant to
+// find, so the till does not ask sudo at all.
+const powerGrantPath = "/etc/sudoers.d/unitill-power"
+
+// trustedBinDirs are the only places sudo and systemctl are taken from: never
+// the service's PATH, so a writable directory early in PATH cannot plant a
+// `sudo` that receives the request. /usr/bin first (where the kiosk setup's
+// sudoers rule points on a merged-/usr system).
+var trustedBinDirs = []string{"/usr/bin", "/bin"}
+
+// trustedBin returns the absolute path of name from trustedBinDirs.
+func trustedBin(name string) (string, bool) {
+	for _, dir := range trustedBinDirs {
+		p := dir + "/" + name
+		if isExecutable(p) {
+			return p, true
+		}
+	}
+	return "", false
+}
 
 // CloseKind says how Close app works here.
 type CloseKind string
@@ -126,9 +161,10 @@ func CloseApp() error {
 	return ErrNotSupported
 }
 
-// poweroffArgv is the ONLY command this package ever runs to turn the device
-// off. A constant: nothing a caller or request supplies reaches it.
-var poweroffArgv = []string{"systemctl", "poweroff"}
+// poweroffVerb is the ONLY argument this package ever passes to systemctl
+// (resolved by trustedBin) to turn the device off. A constant: nothing a
+// caller or request supplies reaches the argv.
+const poweroffVerb = "poweroff"
 
 var (
 	probeMu     sync.Mutex
@@ -156,20 +192,25 @@ func PowerOffSupported() bool {
 func resetProbe() { probeMu.Lock(); probeAt = time.Time{}; probeMu.Unlock() }
 
 func probePowerOff() bool {
-	if _, err := lookPath("systemctl"); err != nil {
+	systemctl, ok := trustedBin("systemctl")
+	if !ok {
 		return false
 	}
 	if geteuid() == 0 {
 		return true
 	}
-	if _, err := lookPath("sudo"); err != nil {
+	if !grantExists() {
+		return false
+	}
+	sudo, ok := trustedBin("sudo")
+	if !ok {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// -n never prompts; -l <command> exits 0 only when that exact command is
 	// allowed for this user, and does not run it.
-	_, err := runCommand(ctx, "sudo", append([]string{"-n", "-l"}, poweroffArgv...)...)
+	_, err := runCommand(ctx, sudo, "-n", "-l", systemctl, poweroffVerb)
 	return err == nil
 }
 
@@ -183,10 +224,17 @@ func PowerOff() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), execTimeout)
 	defer cancel()
-	name, args := poweroffArgv[0], poweroffArgv[1:]
+	systemctl, ok := trustedBin("systemctl")
+	if !ok {
+		return ErrNotSupported
+	}
+	name, args := systemctl, []string{poweroffVerb}
 	if geteuid() != 0 {
-		args = append([]string{"-n", name}, args...)
-		name = "sudo"
+		sudo, ok := trustedBin("sudo")
+		if !ok {
+			return ErrNotSupported
+		}
+		name, args = sudo, []string{"-n", systemctl, poweroffVerb}
 	}
 	if out, err := runCommand(ctx, name, args...); err != nil {
 		resetProbe() // the grant may have been removed: re-probe next time

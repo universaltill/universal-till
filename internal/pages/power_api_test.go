@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -356,5 +358,110 @@ func TestSessionChip_PowerButtonNextToLock(t *testing.T) {
 	lock, power := strings.Index(b, `btn-lock`), strings.Index(b, `data-testid="nav-power"`)
 	if lock < 0 || power < 0 || power < lock {
 		t.Fatalf("Power button not after Lock in the session chip (lock=%d power=%d)", lock, power)
+	}
+}
+
+// Review 2026-12-21 #5: a page on another origin must not be able to drive a
+// power action, even with a valid manager PIN (a forged form post carries
+// Origin / Sec-Fetch-Site). Refused before anything else runs.
+func TestPower_CrossOriginRefused(t *testing.T) {
+	for _, a := range powerActions {
+		t.Run(a, func(t *testing.T) {
+			for _, hdr := range []map[string]string{
+				{"Origin": "https://evil.example"},
+				{"Sec-Fetch-Site": "cross-site"},
+				{"Sec-Fetch-Site": "same-site"},
+			} {
+				h := newPowerHarness(t)
+				form := url.Values{"manager_pin": {tillRestartTestPIN}}
+				req := httptest.NewRequest(http.MethodPost, "/api/power/"+a, strings.NewReader(form.Encode()))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				for k, v := range hdr {
+					req.Header.Set(k, v)
+				}
+				rec := httptest.NewRecorder()
+				h.mux.ServeHTTP(rec, auth.WithUser(req, mgrUser))
+				if rec.Code != http.StatusForbidden {
+					t.Fatalf("%v: got %d, want 403: %s", hdr, rec.Code, rec.Body.String())
+				}
+				if code, msg := envErr(t, rec); code != "cross_origin" || msg == "" || strings.HasPrefix(msg, "power.") {
+					t.Fatalf("%v: code=%q msg=%q", hdr, code, msg)
+				}
+				if h.effects() != 0 || tillRestarting() {
+					t.Fatalf("%v: a cross-origin request ran the action", hdr)
+				}
+			}
+		})
+	}
+	// The till's own page (same origin) still works.
+	h := newPowerHarness(t)
+	form := url.Values{"manager_pin": {tillRestartTestPIN}}
+	req := httptest.NewRequest(http.MethodPost, "/api/power/restart", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "http://"+req.Host)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	h.mux.ServeHTTP(rec, auth.WithUser(req, mgrUser))
+	if rec.Code != http.StatusOK || h.restarts.Load() != 1 {
+		t.Fatalf("same-origin restart = %d (restarts %d): %s", rec.Code, h.restarts.Load(), rec.Body.String())
+	}
+}
+
+// Review 2026-12-21 #6: the PIN is read from the POST body only. A PIN in the
+// query string (which ends up in logs, history and Referer) is ignored.
+func TestPower_QueryStringPINIgnored(t *testing.T) {
+	for _, a := range powerActions {
+		t.Run(a, func(t *testing.T) {
+			h := newPowerHarness(t)
+			req := httptest.NewRequest(http.MethodPost, "/api/power/"+a+"?manager_pin="+tillRestartTestPIN, strings.NewReader(""))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			rec := httptest.NewRecorder()
+			h.mux.ServeHTTP(rec, auth.WithUser(req, mgrUser))
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("query-string PIN = %d, want 403: %s", rec.Code, rec.Body.String())
+			}
+			if code, _ := envErr(t, rec); code != "pin_required" {
+				t.Fatalf("code = %q, want pin_required", code)
+			}
+			if h.effects() != 0 || tillRestarting() {
+				t.Fatal("a query-string PIN ran the action")
+			}
+		})
+	}
+}
+
+// Review 2026-12-21 #9: a demo till denies GET /ui/power-panel, so the Power
+// button would open an empty panel. The chip does not draw it in demo mode,
+// and the panel shows the generic error when its fragment request fails.
+func TestSessionChip_NoPowerButtonInDemo(t *testing.T) {
+	h := newPowerHarness(t)
+	h.d.Cfg.Demo = true
+	b := h.do(http.MethodGet, "/ui/session-chip", "").Body.String()
+	if !strings.Contains(b, "btn-lock") {
+		t.Fatalf("demo chip lost Lock: %s", b)
+	}
+	if strings.Contains(b, `data-testid="nav-power"`) || strings.Contains(b, "/ui/power-panel") {
+		t.Fatalf("demo chip still draws the Power button (its panel is denied in demo): %s", b)
+	}
+}
+
+func TestPowerPanel_FragmentErrorShowsGenericMessage(t *testing.T) {
+	chdirRoot(t)
+	base, err := os.ReadFile("web/ui/layouts/base.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dlg := regexp.MustCompile(`<dialog id="power-panel"[^>]*>`).FindString(string(base))
+	if !strings.Contains(dlg, `data-t-error="{{ T "power.error.generic" }}"`) {
+		t.Fatalf("#power-panel does not carry the power.error.generic string for a failed fragment load: %s", dlg)
+	}
+	js, err := os.ReadFile("web/public/power-panel.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"htmx:responseError", "htmx:sendError", "data-t-error"} {
+		if !strings.Contains(string(js), want) {
+			t.Errorf("power-panel.js does not handle a failed panel load (missing %q)", want)
+		}
 	}
 }

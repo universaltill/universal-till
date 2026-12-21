@@ -51,6 +51,7 @@ const (
 // powerMessageKey maps a refusal code to its English-keyed message. The
 // busy wording is action-neutral ("then try again").
 var powerMessageKey = map[string]string{
+	"cross_origin":        "power.error.cross_origin",
 	"unsupported":         "power.error.unsupported",
 	"restart_in_progress": "power.error.in_progress",
 	"pin_required":        "power.error.pin_required",
@@ -104,6 +105,12 @@ func registerPower(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 
 func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Only the till's own page may start a power action: a page on
+		// another origin that learned a manager PIN must not drive one.
+		if !sameOriginRequest(r) {
+			writePowerRefusal(w, r, http.StatusForbidden, "cross_origin")
+			return
+		}
 		if !powerSupported(a) {
 			writePowerRefusal(w, r, http.StatusServiceUnavailable, "unsupported")
 			return
@@ -117,8 +124,10 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 			writePowerRefusal(w, r, http.StatusConflict, code)
 			return
 		}
+		// Body only (PostForm): a PIN in the query string would land in
+		// logs, history and Referer headers, so it is ignored.
 		_ = r.ParseForm()
-		pin := strings.TrimSpace(r.Form.Get("manager_pin"))
+		pin := strings.TrimSpace(r.PostForm.Get("manager_pin"))
 		if pin == "" { // never reaches AuthorizeManager: no lockout burn
 			writePowerRefusal(w, r, http.StatusForbidden, "pin_required")
 			return
@@ -188,6 +197,10 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 				writePowerRefusal(w, r, http.StatusInternalServerError, "failed")
 				return
 			}
+			// The going-down flag is deliberately left set: the OS is about
+			// to stop this process. Should the OS accept but never follow
+			// through, tillRestartingTTL (3 minutes) clears it, after which
+			// basket edits and power actions work again.
 			writeTillRestartJSON(w, http.StatusOK, map[string]any{"action": a, "powering_off": true}, nil)
 		}
 	}

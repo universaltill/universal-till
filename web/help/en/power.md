@@ -23,6 +23,8 @@ The **Power** button sits on the left rail directly under **Lock**, on every scr
 
 Only the actions this device can really do are shown. A Windows or macOS computer, and an Android tablet, never show **Turn off the device**. A till that its operating system restarts by itself whenever it stops (a Raspberry Pi kiosk) does not show **Close app**, because it would only reopen; use **Turn off the device** there.
 
+**Close app** is also hidden whenever the till runs as a system service (on Linux, under systemd, as the Raspberry Pi package installs it): the service manager starts it again a few seconds after it stops, so "close" would only be a slow restart. Use **Restart app** or **Turn off the device** there.
+
 ## When it says no
 
 An action is refused while a sale, a self-order or table order, a payment, a shift close or a check of the receipt-signing device is in progress. The reason shows in the panel and nothing is changed: finish or park the sale, wait for the payment, then try again. A wrong PIN is refused too, and your PIN field is cleared.
@@ -31,4 +33,4 @@ At the end of the day, close any open shift first, then use **Turn off the devic
 
 ## For installers
 
-**Turn off the device** works through one fixed command, `systemctl poweroff`, run through `sudo -n` by the till's service user. The till only offers the button when the system already allows that exact command without a password. The kiosk setup script installs that single permission; it grants nothing else.
+**Turn off the device** works through one fixed command, `systemctl poweroff`, run through `sudo -n` by the till's service user. Both programs are taken only from `/usr/bin` or `/bin`. The till only offers the button when the system already allows that exact command without a password, and only checks when the kiosk setup's permission file `/etc/sudoers.d/unitill-power` exists. The kiosk setup script installs that single permission; it grants nothing else. Removing the till (`apt remove unitill-pos`) removes it again.

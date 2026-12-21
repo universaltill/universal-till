@@ -3157,6 +3157,7 @@
   "power.error.pin_invalid": "Incorrect PIN or not authorized.",
   "power.error.failed": "The device did not accept the request, so nothing was changed. Try again.",
   "power.error.generic": "Something went wrong, so nothing was changed. Try again.",
+  "power.error.cross_origin": "This can only be started from the till's own screen.",
   "power.refused.sale_open": "A sale is open. Finish or park it first, then try again.",
   "power.refused.kiosk_order_open": "A customer is ordering on the self-order screen. Try again once they have finished.",
   "power.refused.table_order_open": "A table order is still open on this till. Send or clear it first, then try again.",

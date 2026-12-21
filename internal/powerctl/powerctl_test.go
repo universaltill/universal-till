@@ -15,9 +15,9 @@ func (f *fakeBridge) CloseApp() error { f.n++; return nil }
 
 func reset(t *testing.T) {
 	t.Helper()
-	oGoos, oEnv, oEuid, oLook, oRun, oNow := goos, getenv, geteuid, lookPath, runCommand, now
+	oGoos, oEnv, oEuid, oExec, oGrant, oRun, oNow := goos, getenv, geteuid, isExecutable, grantExists, runCommand, now
 	t.Cleanup(func() {
-		goos, getenv, geteuid, lookPath, runCommand, now = oGoos, oEnv, oEuid, oLook, oRun, oNow
+		goos, getenv, geteuid, isExecutable, grantExists, runCommand, now = oGoos, oEnv, oEuid, oExec, oGrant, oRun, oNow
 		NativeClose.Store(nil)
 		SetQuit(nil)
 		resetProbe()
@@ -27,7 +27,9 @@ func reset(t *testing.T) {
 	resetProbe()
 	getenv = func(string) string { return "" }
 	geteuid = func() int { return 1000 }
-	lookPath = func(s string) (string, error) { return "/usr/bin/" + s, nil }
+	// Both binaries present in /usr/bin, and the kiosk setup's grant file.
+	isExecutable = func(p string) bool { return p == "/usr/bin/systemctl" || p == "/usr/bin/sudo" }
+	grantExists = func() bool { return true }
 }
 
 func TestClose_Kinds(t *testing.T) {
@@ -100,7 +102,7 @@ func TestPowerOffSupported_OnlyLinuxWithTheExactGrant(t *testing.T) {
 	if !PowerOffSupported() {
 		t.Fatal("linux with the sudo grant must be supported")
 	}
-	want := []string{"sudo", "-n", "-l", "systemctl", "poweroff"}
+	want := []string{"/usr/bin/sudo", "-n", "-l", "/usr/bin/systemctl", "poweroff"}
 	if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Fatalf("probe argv = %v, want %v (a probe must not run the command)", got, want)
 	}
@@ -116,12 +118,7 @@ func TestPowerOffSupported_OnlyLinuxWithTheExactGrant(t *testing.T) {
 	}
 	reset(t)
 	goos = "linux"
-	lookPath = func(s string) (string, error) {
-		if s == "systemctl" {
-			return "", errors.New("missing")
-		}
-		return "/x", nil
-	}
+	isExecutable = func(p string) bool { return p == "/usr/bin/sudo" }
 	if PowerOffSupported() {
 		t.Fatal("no systemctl must hide the option")
 	}
@@ -148,7 +145,7 @@ func TestPowerOff_RunsOneFixedArgv(t *testing.T) {
 	if err := PowerOff(); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || !reflect.DeepEqual(got[1], []string{"sudo", "-n", "systemctl", "poweroff"}) {
+	if len(got) != 2 || !reflect.DeepEqual(got[1], []string{"/usr/bin/sudo", "-n", "/usr/bin/systemctl", "poweroff"}) {
 		t.Fatalf("argv = %v", got)
 	}
 	// As root: no sudo.
@@ -160,7 +157,7 @@ func TestPowerOff_RunsOneFixedArgv(t *testing.T) {
 		got = append(got, append([]string{name}, args...))
 		return nil, nil
 	}
-	if err := PowerOff(); err != nil || len(got) != 1 || !reflect.DeepEqual(got[0], []string{"systemctl", "poweroff"}) {
+	if err := PowerOff(); err != nil || len(got) != 1 || !reflect.DeepEqual(got[0], []string{"/usr/bin/systemctl", "poweroff"}) {
 		t.Fatalf("root argv = %v err=%v", got, err)
 	}
 }
@@ -171,7 +168,7 @@ func TestPowerOff_FailureReprobes(t *testing.T) {
 	calls := 0
 	runCommand = func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		calls++
-		if len(args) > 1 && args[1] == "systemctl" { // the real run
+		if len(args) > 1 && args[1] == "/usr/bin/systemctl" { // the real run
 			return []byte("denied"), errors.New("exit 1")
 		}
 		return nil, nil
@@ -207,5 +204,89 @@ func TestProbeTTL(t *testing.T) {
 	PowerOffSupported()
 	if calls != 2 {
 		t.Fatalf("probe calls = %d, want 2 after the TTL", calls)
+	}
+}
+
+// Review 2026-12-21 #7: without the kiosk setup's grant file there is no
+// grant to find, so the till never asks sudo (a `sudo -l` on a box with no
+// rule for this user is noise in the auth log and can mail the admin).
+func TestPowerOffSupported_NoGrantFileNoSudoProbe(t *testing.T) {
+	reset(t)
+	goos = "linux"
+	grantExists = func() bool { return false }
+	runCommand = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		t.Fatalf("probed sudo without the grant file: %s %v", name, args)
+		return nil, nil
+	}
+	if PowerOffSupported() {
+		t.Fatal("no grant file must hide the option")
+	}
+	// Root needs no grant at all.
+	reset(t)
+	goos = "linux"
+	geteuid = func() int { return 0 }
+	grantExists = func() bool { return false }
+	if !PowerOffSupported() {
+		t.Fatal("root with systemctl must be supported without the grant file")
+	}
+}
+
+func TestPowerGrantPathIsTheKioskSetupDropIn(t *testing.T) {
+	if powerGrantPath != "/etc/sudoers.d/unitill-power" {
+		t.Fatalf("powerGrantPath = %q", powerGrantPath)
+	}
+}
+
+// Review 2026-12-21 #8: sudo and systemctl come only from /usr/bin or /bin,
+// never from PATH: a writable directory early in the service's PATH must not
+// be able to plant a `sudo` that receives the poweroff.
+func TestBinaries_OnlyFromUsrBinOrBin(t *testing.T) {
+	reset(t)
+	goos = "linux"
+	t.Setenv("PATH", t.TempDir())
+	var checked []string
+	isExecutable = func(p string) bool {
+		checked = append(checked, p)
+		return p == "/usr/local/bin/systemctl" || p == "/usr/local/bin/sudo"
+	}
+	runCommand = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		t.Fatalf("ran %s %v with no trusted binary", name, args)
+		return nil, nil
+	}
+	if PowerOffSupported() {
+		t.Fatal("binaries outside /usr/bin and /bin must not count")
+	}
+	for _, p := range checked {
+		if p != "/usr/bin/systemctl" && p != "/bin/systemctl" && p != "/usr/bin/sudo" && p != "/bin/sudo" {
+			t.Errorf("looked for a binary at %q", p)
+		}
+	}
+	if len(checked) == 0 {
+		t.Fatal("never looked for systemctl")
+	}
+	// /bin is the fallback when /usr/bin lacks it.
+	reset(t)
+	goos = "linux"
+	isExecutable = func(p string) bool { return p == "/bin/systemctl" || p == "/bin/sudo" }
+	var got [][]string
+	runCommand = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		got = append(got, append([]string{name}, args...))
+		return nil, nil
+	}
+	if err := PowerOff(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !reflect.DeepEqual(got[1], []string{"/bin/sudo", "-n", "/bin/systemctl", "poweroff"}) {
+		t.Fatalf("argv = %v", got)
+	}
+}
+
+func TestIsExecutableDefault(t *testing.T) {
+	dir := t.TempDir()
+	if isExecutable(dir) {
+		t.Error("a directory is not an executable")
+	}
+	if isExecutable(dir + "/missing") {
+		t.Error("a missing file is not an executable")
 	}
 }

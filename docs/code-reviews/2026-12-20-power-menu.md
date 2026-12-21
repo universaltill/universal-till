@@ -19,3 +19,12 @@ Design: `docs/design/power-panel.md`. No ADR needed; core neutral (guard-core-ne
 - Low: restart still re-execs without an explicit outbox flush (unchanged behaviour); unsynced sales stay local and sync after start.
 - Low: desktop shell behaviour when the server child exits after Close app is unverified.
 - Docs-shots: the help topic gained no screenshot and Settings pixels did not change; the new rail button moves pixels on every docs shot that shows the rail, so `Docs-Shots-Unchanged: true` is NOT claimed. A Linux `make docs-shots` regenerate is needed (never on macOS).
+
+## Independent review fixes (2026-12-21)
+Every behaviour fix was test-first (red, then green).
+- Sudoers grants (`unitill-kiosk-setup.sh`): systemctl only from `/usr/bin` or `/bin`, resolved with `readlink -f`, root-owned and not group/other-writable (`trusted_systemctl`), else skipped with a warning; placed by `place_sudoers_dropin` (root:root 0440, `visudo -c`, atomic `mv -f`), non-fatal under `set -e`, EXIT trap removes temp files. `postremove.sh` and the portable uninstaller remove both drop-ins; the Undo header names them. Shell behaviour tests are Linux-only (GNU stat); run in a Linux container locally.
+- Board sessions: the Power panel's routes left `shellGetPaths` / `shellPostPaths`; on an idle (narrowed) board the panel asks for sign-in first. Decision recorded in `docs/design/power-panel.md`.
+- Power POSTs refuse cross-origin requests (403 `cross_origin`); the PIN is read from the POST body only (Power and `POST /api/settings/till-restart`).
+- `internal/powerctl`: sudo and systemctl by absolute path from `/usr/bin` or `/bin`; no `sudo -n -l` probe unless `/etc/sudoers.d/unitill-power` exists.
+- Demo till: no Power button; a failed panel load shows `power.error.generic`.
+- Still open: Kotlin `PowerCloseBridge` is uncompiled locally (no Android SDK here); android-ci must prove it.

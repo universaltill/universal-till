@@ -128,17 +128,22 @@ test.describe('Power panel (ut-docs#8118 follow-up)', () => {
   test('RTL: the panel mirrors with logical properties and stays inside the viewport', async ({ page }) => {
     await ensureOperator(page);
     await page.setViewportSize({ width: 1024, height: 600 });
-    await page.goto('/settings?lang=fa');
-    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-    await openPanel(page);
-    const box = (await panel(page).boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(1024);
-    expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(600);
-    // Text starts at the inline-start edge (right in RTL).
-    const align = await page.locator('.power-actions .btn').first().evaluate((el) => getComputedStyle(el).textAlign);
-    expect(['start', 'right']).toContain(align);
-    await page.goto('/settings?lang=en');
+    try {
+      await page.goto('/settings?lang=fa');
+      await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+      await openPanel(page);
+      const box = (await panel(page).boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(1024);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(600);
+      // Text starts at the inline-start edge (right in RTL).
+      const align = await page.locator('.power-actions .btn').first().evaluate((el) => getComputedStyle(el).textAlign);
+      expect(['start', 'right']).toContain(align);
+    } finally {
+      // The language sticks to the till: reset it even when an assert failed,
+      // or every later spec runs in Persian.
+      await page.goto('/settings?lang=en');
+    }
   });
 });

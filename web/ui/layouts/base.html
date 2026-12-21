@@ -2117,9 +2117,10 @@
          reachable. Its opener is the Power button in the session chip
          (session_chip.html, so it is hidden wherever Lock is); web/public/
          power-panel.js opens it and runs the PIN flow. Declared before
-         #ut-confirm so the confirm question paints on top. */}}
+         #ut-confirm so the confirm question paints on top. data-t-error is
+         shown when the panel's own fragment request fails. */}}
     <dialog id="power-panel" class="modifier-modal power-panel" aria-labelledby="power-panel-title"
-            data-ut-escape-close data-testid="power-panel">
+            data-ut-escape-close data-testid="power-panel" data-t-error="{{ T "power.error.generic" }}">
       <div class="power-panel-head">
         <h3 id="power-panel-title">{{ T "power.title" }} {{ helpLink "power" }}</h3>
         <button type="button" class="btn secondary btn-touch" aria-label="{{ T "common.close" }}"

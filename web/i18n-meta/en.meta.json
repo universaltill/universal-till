@@ -289,6 +289,7 @@
   "power.error.pin_invalid": {"description": "Inline message when the manager PIN in the Power panel is wrong.", "review": "standard", "max_length": 50},
   "power.error.failed": {"description": "Inline error when the system refused a Power panel action.", "review": "standard", "max_length": 100},
   "power.error.generic": {"description": "Inline error when a Power panel request failed unexpectedly.", "review": "standard", "max_length": 100},
+  "power.error.cross_origin": {"description": "Power panel refusal when the request came from another web page rather than the till's own screen.", "review": "standard", "max_length": 80},
   "power.refused.sale_open": {"description": "Power panel refusal while a sale is open.", "review": "standard", "max_length": 80},
   "power.refused.kiosk_order_open": {"description": "Power panel refusal while the self-order screen has an order in progress.", "review": "standard", "max_length": 100},
   "power.refused.table_order_open": {"description": "Power panel refusal while a table-QR order is open.", "review": "standard", "max_length": 100},
