@@ -137,9 +137,10 @@ func (imp *Importer) Import(ctx context.Context, req *ImportRequest) (*ImportRes
 	if err != nil {
 		return nil, fmt.Errorf("manifest.json not found in archive: %w", err)
 	}
-	defer manifestFile.Close()
-
 	manifest, err := imp.manifestParser(manifestFile)
+	// Close now, not at return: Windows cannot rename the extracted folder
+	// below while a file inside it is open (ut-docs#8605).
+	_ = manifestFile.Close()
 	if err != nil {
 		return nil, fmt.Errorf("invalid manifest: %w", err)
 	}
