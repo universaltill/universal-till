@@ -2767,8 +2767,11 @@ type configReportGroup struct {
 }
 
 type configReportStation struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	DestinationType string `json:"destination_type"`
+	Enabled         bool   `json:"enabled"`
+	HasPrinter      bool   `json:"has_printer"`
 }
 
 // An empty shop reports `[]` for all three keys — never `null`, which the
@@ -2886,20 +2889,20 @@ func TestRemoteConfigReport_CategoriesGroupsStationsLinked(t *testing.T) {
 
 	raw, decoded := remoteConfigReportJSON(t, dp)
 
-	// Kitchen stations: id + name, nothing else — never the printer address
-	// or destination (that is device/network topology, not menu config).
-	if strings.Contains(raw, printerAddr) || strings.Contains(raw, "printer_address") ||
-		strings.Contains(raw, "destination") {
-		t.Fatalf("printer/destination details leaked into the device report: %s", raw)
+	// Kitchen stations: id, name, destination type, enabled and a bare
+	// has_printer flag — never the printer address itself (LAN topology).
+	if strings.Contains(raw, printerAddr) || strings.Contains(raw, "printer_address") {
+		t.Fatalf("printer address leaked into the device report: %s", raw)
 	}
 	var stations []configReportStation
 	decodeReport(t, decoded, "kitchen_stations", &stations)
-	if len(stations) != 1 || stations[0].ID != barID || stations[0].Name != "Bar" {
+	if len(stations) != 1 || stations[0].ID != barID || stations[0].Name != "Bar" ||
+		stations[0].DestinationType != "printer" || !stations[0].Enabled || !stations[0].HasPrinter {
 		t.Fatalf("kitchen_stations = %+v", stations)
 	}
 	var stationObjs []json.RawMessage
 	decodeReport(t, decoded, "kitchen_stations", &stationObjs)
-	assertExactKeys(t, "kitchen_stations[0]", stationObjs[0], "id", "name")
+	assertExactKeys(t, "kitchen_stations[0]", stationObjs[0], "id", "name", "destination_type", "enabled", "has_printer")
 
 	// Categories.
 	var cats []configReportCategory
