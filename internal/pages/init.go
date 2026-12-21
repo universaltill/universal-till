@@ -584,6 +584,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSyncItemPhotos(mux, dp)     // owner 2026-12-13: item photos taken on an additional till
 	registerSyncPluginRecords(mux, dp)  // ut-docs#3697: replica plugin records (plugin-records channel)
 	registerSyncClearedBaskets(mux, dp) // ut-docs#4711: replica cleared baskets (LAN sync D3)
+	registerSyncShrinkageStock(mux, dp) // owner 2026-12-20: replica comp/waste stock removals (LAN sync D3)
 	registerSyncOrders(mux, dp)         // cross-till orders board, primary side (ut-docs#1350)
 	registerSyncReceipts(mux, dp)       // ut-docs#3707: main till's today receipts for a replica (default off)
 	registerSyncTables(mux, dp)         // cross-till table occupancy, read-only, primary side (ut-docs#1392)
@@ -815,13 +816,14 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerAuth(mux, dp, authSvc)
 	registerRefund(mux, dp)
 	registerUsers(mux, dp, authSvc)
-	registerPermissionSettings(mux, dp) // super_admin-only role→action grant matrix editor (ut-docs#556)
-	registerCardReaders(mux, dp)        // ut-docs#6566: per-till card reader registry: picker + manager page
-	registerTapPay(mux, dp)             // ut-docs#6455: tap payment Check again + manager resolve
-	registerReaderApp(mux, dp)          // ADR-0235: on-reader cancel + open-settings
-	registerCardCancel(mux, dp)         // cashier Cancel while a plugin card reader waits for the card
-	registerTapAttention(mux, dp)       // ut-docs#6795: tap attempts left open by a restart / New sale / park
-	registerLegAttention(mux, dp)       // ut-docs#6653: payment legs needing attention: list, Retry, Resolve
+	registerPermissionSettings(mux, dp)  // super_admin-only role→action grant matrix editor (ut-docs#556)
+	registerCardReaders(mux, dp)         // ut-docs#6566: per-till card reader registry: picker + manager page
+	registerTapPay(mux, dp)              // ut-docs#6455: tap payment Check again + manager resolve
+	registerReaderApp(mux, dp)           // ADR-0235: on-reader cancel + open-settings
+	registerCardCancel(mux, dp)          // cashier Cancel while a plugin card reader waits for the card
+	registerTapAttention(mux, dp)        // ut-docs#6795: tap attempts left open by a restart / New sale / park
+	registerLegAttention(mux, dp)        // ut-docs#6653: payment legs needing attention: list, Retry, Resolve
+	registerFiscalSignAttention(mux, dp) // ut-docs#7021: "Signed, no sale" list + Mark as handled
 	registerLocations(mux, dp)
 	registerRegisters(mux, dp)             // registers admin: create/rename/deactivate tills (ut-docs#651)
 	registerFiscalRegisterDE(mux, dp)      // §146a Abs. 4 AO fiscal register (ut-docs#665)

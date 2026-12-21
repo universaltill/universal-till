@@ -746,6 +746,11 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 	if queued, err := countQueuedSales(ctx, posRepo); err != nil || queued > 0 {
 		return
 	}
+	// Same for a comp/waste removal the main till has not counted yet
+	// (owner 2026-12-20): adopting its level would put the stock back.
+	if pending, err := shrinkageStockPending(ctx, d, posRepo); err != nil || pending {
+		return
+	}
 	stockRepo := data.NewSyncStockRepo(posRepo)
 	surl := strings.TrimSuffix(primary, "/") + "/api/sync/stock?have=" + get("sync.stock_version")
 	sreq, err := http.NewRequestWithContext(ctx, http.MethodGet, surl, nil)

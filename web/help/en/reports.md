@@ -544,10 +544,27 @@ the period.
 ## Shrinkage & Loss (void/comp/waste)
 
 Removing a basket line before it's paid for (tap its ✕ on the sale screen)
-now records **why** whenever the line was worth anything: pick **Void**
-(a mis-ring or the customer changed their mind), **Comp** (given to the
-customer free of charge as a goodwill gesture), or **Waste** (spoiled,
-dropped, or a kitchen mistake). A manager or admin can pick a reason
+now records **why** whenever the line was worth anything. The sheet "Why is
+this line being removed?" shows three buttons, each with an icon, its name
+and a one-line hint:
+
+- **Void** (the rotate-back arrow): the line was rung up by mistake or the
+  order changed. The item was never sold.
+- **Comp** (the gift): short for "complimentary" — the item was given to
+  the customer free of charge as a goodwill gesture, so it is not charged.
+- **Waste** (the bin): the item was spoiled, dropped or a kitchen mistake,
+  so it never reached a customer.
+
+None of the three charges the customer. **Comp** and **Waste** also take the
+removed quantity out of stock (one stock movement per removal, at the stock
+location of the till you are on, recorded under the reason comp or waste); **Void** never changes stock, because nothing left the shop. On an
+additional till the removal also reaches the main till's stock, the same way
+its sales do, once the two tills are in touch. An
+item that is not stock-tracked, or a line that is not a catalogue item, only
+gets the report row. If your shop does not allow negative stock, the stock
+goes down to zero at most; the removal itself is never refused. The choice
+also decides which row the removal is counted under in the Shrinkage & Loss
+report. A manager or admin can pick a reason
 directly; a cashier is asked for a manager's PIN first, unless their
 role holds the Void, comp & waste permission. A free/$0 promotional line skips this
 entirely — there's no loss to categorize. This is separate from a

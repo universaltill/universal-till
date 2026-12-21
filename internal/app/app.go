@@ -572,6 +572,10 @@ func Run(parent context.Context) error {
 		}
 		if catalogRepo != nil {
 			log.Infof("Marketplace catalog repository initialized (endpoint: %s)", cfg.Marketplace.EndpointURL)
+			// ut-docs#7769: drop stale "not compatible" install rows of
+			// cloud-hosted listings, from the cached catalogue only (never
+			// fetches). Best-effort, never fatal.
+			clearCloudHostedStatusAtBoot(ctx, database.DB, catalogRepo, cfg, log)
 		}
 	} else {
 		log.Warnf("Marketplace not configured (UT_MARKETPLACE_ENDPOINT_URL not set)")

@@ -5912,8 +5912,9 @@ VALUES `+strings.Join(placeholders, ", "), args...); err != nil {
 // only when no row was affected (full RecordStockMovement semantics).
 // Returned movement IDs are in input order.
 //
-// This trust is sound only because CompleteSale (the sole caller as of
-// ut-docs#1318) always passes its own CurrentQtyBatch result, looked up on
+// This trust is sound only because every caller passes a complete map:
+// CompleteSale (ut-docs#1318) and moveStockForShrinkage (shrinkage_repo.go,
+// one key, its own CurrentQtyBatch on the same tx). CompleteSale always passes its own CurrentQtyBatch result, looked up on
 // the exact same tx, for a key set that is a SUPERSET of (CurrentQtyBatch
 // runs for every line; RecordStockMovementsBatch's own keys exclude
 // untracked-item lines) — so every key this function looks up is guaranteed

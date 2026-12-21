@@ -259,7 +259,7 @@
       </thead>
       <tbody id="basket-lines">
         {{ if .Lines }}
-          {{ range .Lines }}
+          {{ range $li, $ln := .Lines }}
             <tr>
               <td>
                 <div class="line-item">
@@ -519,9 +519,9 @@
                   <dialog class="modifier-modal shrinkage-sheet" data-ut-focus-trap>
                     <p class="shrinkage-sheet-prompt">{{ T "shrinkage.prompt" }}</p>
                     <div class="shrinkage-sheet-actions">
-                      <button type="button" class="btn danger" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "void" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace">{{ T "shrinkage.reason.void" }}</button>
-                      <button type="button" class="btn danger" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "comp" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace">{{ T "shrinkage.reason.comp" }}</button>
-                      <button type="button" class="btn danger" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "waste" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace">{{ T "shrinkage.reason.waste" }}</button>
+                      <button type="button" class="btn danger shrinkage-reason shrinkage-reason-void" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "void" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace" data-reason="void" aria-labelledby="shr-void-l-{{ $li }}" aria-describedby="shr-void-h-{{ $li }}"><span class="btn-ico" aria-hidden="true">{{ icon "rotate-ccw" }}</span><span class="shrinkage-reason-text"><span class="shrinkage-reason-label" id="shr-void-l-{{ $li }}">{{ T "shrinkage.reason.void" }}</span><span class="shrinkage-reason-hint" id="shr-void-h-{{ $li }}">{{ T "shrinkage.reason.void_hint" }}</span></span></button>
+                      <button type="button" class="btn danger shrinkage-reason shrinkage-reason-comp" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "comp" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace" data-reason="comp" aria-labelledby="shr-comp-l-{{ $li }}" aria-describedby="shr-comp-h-{{ $li }}"><span class="btn-ico" aria-hidden="true">{{ icon "gift" }}</span><span class="shrinkage-reason-text"><span class="shrinkage-reason-label" id="shr-comp-l-{{ $li }}">{{ T "shrinkage.reason.comp" }}</span><span class="shrinkage-reason-hint" id="shr-comp-h-{{ $li }}">{{ T "shrinkage.reason.comp_hint" }}</span></span></button>
+                      <button type="button" class="btn danger shrinkage-reason shrinkage-reason-waste" hx-post="/api/pos/remove" hx-vals='{{ jsonVals "key" .LineKey "reason" "waste" }}' hx-target="#shrinkage-hint" hx-swap="innerHTML" hx-sync="#basket:replace" data-reason="waste" aria-labelledby="shr-waste-l-{{ $li }}" aria-describedby="shr-waste-h-{{ $li }}"><span class="btn-ico" aria-hidden="true">{{ icon "trash-2" }}</span><span class="shrinkage-reason-text"><span class="shrinkage-reason-label" id="shr-waste-l-{{ $li }}">{{ T "shrinkage.reason.waste" }}</span><span class="shrinkage-reason-hint" id="shr-waste-h-{{ $li }}">{{ T "shrinkage.reason.waste_hint" }}</span></span></button>
                     </div>
                     <div class="modifier-actions">
                       <button type="button" class="btn secondary shrinkage-sheet-cancel">{{ T "common.cancel" }}</button>
