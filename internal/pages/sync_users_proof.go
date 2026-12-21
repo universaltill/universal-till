@@ -60,7 +60,10 @@ func newProofLimiter(now func() time.Time) *proofLimiter {
 	return &proofLimiter{m: map[string]*proofBucket{}, now: now}
 }
 
-// userApplyProofLimiter is the main till's limiter (tests swap it).
+// userApplyProofLimiter is the main till's limiter (tests swap it). It is
+// shared with POST /api/sync/settings/apply (ut-docs#7905): one bucket per
+// paired till across users and settings, so splitting guesses between the
+// two endpoints never buys extra attempts.
 var userApplyProofLimiter = newProofLimiter(time.Now)
 
 // begin reserves one guess for tillID. In-flight guesses count against the
@@ -173,19 +176,6 @@ func enforceOperatorProof(w http.ResponseWriter, r *http.Request, d *common.Deps
 		return true
 	}
 	ctx := r.Context()
-	msg := map[string]string{
-		proofCodeTLSRequired: "operator proof needs pinned TLS",
-		proofCodeRequired:    "operator proof required",
-		proofCodeLocked:      "too many failed operator proofs from this till",
-		proofCodeInvalid:     "operator proof invalid",
-	}[ref.Code]
-	if ref.Code == proofCodeLocked {
-		secs := int(math.Ceil(ref.RetryAfter.Seconds()))
-		if secs < 1 {
-			secs = 1
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
-	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	if ref.Counted {
 		entity := in.UserID
@@ -204,6 +194,26 @@ func enforceOperatorProof(w http.ResponseWriter, r *http.Request, d *common.Deps
 		logging.L().Warnf("sync users: till %s locked out of operator proofs after repeated wrong PINs", till.Name)
 	}
 	logging.L().Infof("sync users: %s by %s refused (%s), from %s", in.Op, actor.ID, ref.Code, till.Name)
-	writeSyncUserError(w, ref.Status, ref.Code, msg)
+	writeProofRefusal(w, ref)
 	return false
+}
+
+// writeProofRefusal answers a refused operator proof: Retry-After (whole
+// seconds, at least 1) on a lockout, the code and its message. Shared by
+// users/apply and settings/apply (ut-docs#7905).
+func writeProofRefusal(w http.ResponseWriter, ref *proofRefusal) {
+	msg := map[string]string{
+		proofCodeTLSRequired: "operator proof needs pinned TLS",
+		proofCodeRequired:    "operator proof required",
+		proofCodeLocked:      "too many failed operator proofs from this till",
+		proofCodeInvalid:     "operator proof invalid",
+	}[ref.Code]
+	if ref.Code == proofCodeLocked {
+		secs := int(math.Ceil(ref.RetryAfter.Seconds()))
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+	}
+	writeSyncUserError(w, ref.Status, ref.Code, msg)
 }

@@ -838,8 +838,8 @@ func tapToPayErrorCode(err error) string {
 // machine running them.
 var defaultListenPort = listenport.DefaultPort
 
-// readerListenPort is where the on-reader app starts looking (ADR-0235). Not 8080: Stripe's own
-// reader app on the S710 listens there.
+// readerListenPort is where the on-reader app starts looking (ADR-0235). Not 8080: the
+// terminal vendor's own reader app listens there.
 const readerListenPort = 18480
 
 // chooseListenPort picks a STABLE port (ut-docs#2722): the port this till
@@ -851,7 +851,7 @@ const readerListenPort = 18480
 func chooseListenPort(dataDir string) (string, error) {
 	def := defaultListenPort
 	if buildinfo.OnReaderApp() {
-		// ut-docs#7093: Stripe's reader app serves on 8080 of the S710; sharing it crashed
+		// ut-docs#7093: the terminal vendor's reader app serves on 8080; sharing it crashed
 		// that app in a loop. Stay in our own range, and move a port an earlier version saved.
 		def = readerListenPort
 		if saved := listenport.Saved(dataDir); saved != 0 && saved < readerListenPort {

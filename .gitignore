@@ -14,6 +14,8 @@ dist/
 data/*.db
 data/*.db-shm
 data/*.db-wal
+# Reference data packs a local run downloads (paths.Data("refdata"))
+data/refdata/
 .codex
 .github/agents
 .github/prompts

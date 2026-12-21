@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"html"
 	"io"
 	"log"
@@ -89,6 +90,13 @@ func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
 
 		if pluginID == "" || permission == "" {
 			http.Error(w, "missing required fields: plugin_id, permission", http.StatusBadRequest)
+			return
+		}
+
+		// ADR-0235: the on-reader app takes cards through these two grants;
+		// revoking either would end card payment there with no hint.
+		if buildinfo.OnReaderApp() && (permission == plugins.TapDevicePermission || permission == plugins.BrokerNetPermission) {
+			common.LocalizedError(w, r, http.StatusForbidden, "plugins.error.reader_permission_locked")
 			return
 		}
 
@@ -206,12 +214,20 @@ func handlePluginDataStatus(d *common.Deps) http.HandlerFunc {
 			return
 		}
 		out := map[string]any{
-			"removed":     true,
-			"retained":    info.Retained,
-			"purge_after": info.PurgeAfter.Format("2006-01-02"),
-			"message":     httpx.T(locale, "plugins.data.delete_now.removed_kept_days"),
+			"removed":  true,
+			"retained": info.Retained,
 		}
-		if info.Retained {
+		if !info.Retained {
+			// Held data is not deleted automatically, so only the soft-delete
+			// case carries the "then deleted" message and date (ut-docs#7240).
+			out["purge_after"] = info.PurgeAfter.Format("2006-01-02")
+			out["message"] = httpx.T(locale, "plugins.data.delete_now.removed_kept_days")
+		}
+		if info.RetentionUnknown {
+			// ut-docs#7240: held with no end date; no retain_until to show.
+			out["retention_unknown"] = true
+			out["reason"] = httpx.T(locale, "plugins.data.delete_now.retention_unknown")
+		} else if info.Retained {
 			out["retain_until"] = info.RetainUntil.Format("2006-01-02")
 			out["reason_key"] = info.ReasonKey
 			out["reason"] = pluginDataReason(locale, info.ReasonKey)
@@ -248,6 +264,9 @@ func handleDeletePluginData(d *common.Deps) http.HandlerFunc {
 		info, infoErr := plugins.DataManager().RemovedInfo(id)
 		err := plugins.DeletePluginDataNow(r.Context(), id)
 		switch {
+		case errors.Is(err, plugindb.ErrRetentionUnknown): // before ErrRetained, which it wraps
+			fail(http.StatusConflict, httpx.T(locale, "plugins.data.delete_now.retention_unknown"), map[string]any{"retention_unknown": true})
+			return
 		case errors.Is(err, plugindb.ErrRetained):
 			extra := map[string]any{"reason_key": info.ReasonKey, "retain_until": info.RetainUntil.Format("2006-01-02")}
 			fail(http.StatusConflict, pluginDataReason(locale, info.ReasonKey), extra)
@@ -1377,10 +1396,13 @@ func handleExportPlugin(d *common.Deps) http.HandlerFunc {
 	}
 }
 
-// lazyRegisterRefusalKey names why EnsureRegistered left this till without a
-// store identity because an ADR-0200 honesty guard refused the automatic
-// registration (ut-docs#7657). ok=false when the till has its credentials, or
-// when no operator-actionable guard (stop switch, notice) refused it.
+// lazyRegisterRefusalKey names why this till has no store identity after
+// EnsureRegistered: an ADR-0200 honesty guard refused the automatic
+// registration (ut-docs#7657). Operator-fixable guards (stop switch, notice)
+// get their own key; any other guard with no real store identity answers
+// plugins.install.error.not_registered (ut-docs#8012), so callers stop before
+// a cloud call the cloud would refuse (store_id required). ok=false when the
+// till has its credentials, or registration is allowed or it has an identity.
 func lazyRegisterRefusalKey(ctx context.Context, d *common.Deps, eff config.Config) (string, bool) {
 	if d == nil || d.Settings == nil || enroll.CredentialsComplete(eff.Marketplace) {
 		return "", false
@@ -1396,7 +1418,10 @@ func lazyRegisterRefusalKey(ctx context.Context, d *common.Deps, eff config.Conf
 		return "plugins.install.error.notice_pending", true
 	}
 	// Other guards (dev build, demo, never-register, country, replica, setup)
-	// are not something the operator can switch here; the normal path keeps
-	// surfacing its own error for them.
+	// are not something the operator can switch here. With no store identity
+	// the cloud would refuse the call (ut-docs#8012): refuse it here, non-retryable.
+	if !enroll.HasStoreIdentity() {
+		return "plugins.install.error.not_registered", true
+	}
 	return "", false
 }

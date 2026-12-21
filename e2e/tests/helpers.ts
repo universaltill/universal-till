@@ -10,6 +10,22 @@ export const TILL_GET_ROUTES = ['/', '/admin', '/audit', '/backoffice', '/blueto
   '/settings#settings-tills-add', '/settings#settings-tills-others', '/settings#settings-tills-readers',
   '/settings#settings-tills-shop', '/settings#settings-tills-this', '/tables', '/translations', '/users', '/users/permissions'];
 
+// Turn motion on and wait until the PRODUCT agrees. WebKit applies emulated
+// media asynchronously: until matchMedia flips, UT.motionOff() is still true,
+// base.html cancels the boosted transition / zoomPane skips the animation and
+// the test records nothing (ut-docs#7680, ut-docs#8138). Waiting on a fresh
+// matchMedia() alone is not enough: the MediaQueryList ut-motion.js cached at
+// load can lag it in WebKit, so wait on UT.motionOff() itself. At effects
+// level light motionOff() stays true by design (the Light tests still run
+// there), so at light only the media query is waited on.
+export async function motionOn(page: Page) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForFunction(() => {
+    const UT = (window as unknown as { UT: { fxLevel: string; motionOff: () => boolean } }).UT;
+    return !window.matchMedia('(prefers-reduced-motion: reduce)').matches && (UT.fxLevel === 'light' || !UT.motionOff());
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Form-layout geometry (ut-docs#300). Shared because the two surfaces that had
 // the inline-label defect live in different e2e projects: the payout dialog is

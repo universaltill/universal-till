@@ -19,8 +19,10 @@
 #   flag     BundledLockVerified (the one switch that lets a code plugin be
 #            persisted on the App Store channel) is set outside
 #            internal/plugins/bundled;
-#   embed    embed_on.go embeds by directory or glob (a missing bundle would
-#            then not be a compile error), or a bundle file is committed
+#   embed    embed_on.go embeds anything but exactly the `embedded` directory
+#            (a glob or all: would embed .gitkeep, so a skipped fetch would
+#            not be a compile error; a named plugin path names a provider in
+#            core, owner ruling 2026-12-16), or a bundle file is committed
 #            under internal/plugins/bundled/embedded (only .gitkeep may be);
 #   seam     a non-test file calls OverrideChannelForTest or
 #            OverrideAvailableForTest (test-only seams);
@@ -148,12 +150,13 @@ while IFS= read -r f; do
   fi
 done < <(grep -rl 'BundledLockVerified' --include='*.go' "${ROOT}/internal" "${ROOT}/cmd" "${ROOT}/mobile" 2>/dev/null | grep -v '_test\.go$' | LC_ALL=C sort -u)
 
-# embed: named embeds only, nothing fetched is committed.
+# embed: exactly the embedded directory (an empty fetch is a compile error:
+# .gitkeep is not embeddable), nothing fetched is committed.
 EMBED_ON="${ROOT}/internal/plugins/bundled/embed_on.go"
 if [ ! -f "${EMBED_ON}" ]; then
   report embed "internal/plugins/bundled/embed_on.go is missing"
-elif grep -E '^//go:embed ' "${EMBED_ON}" | grep -E 'all:|\*|embedded/?([[:space:]]|$)' >/dev/null; then
-  report embed "embed_on.go embeds a directory or glob; embed every locked file by name so a missing bundle is a compile error"
+elif [ "$(grep -E '^//go:embed ' "${EMBED_ON}")" != "//go:embed embedded" ]; then
+  report embed "embed_on.go must embed exactly '//go:embed embedded' (no glob, no all:, no plugin path): a skipped fetch is then a compile error and core names no bundled plugin"
 fi
 if git -C "${ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   if git -C "${ROOT}" ls-files internal/plugins/bundled/embedded | grep -v '\.gitkeep$' | grep . >/dev/null; then
@@ -201,4 +204,4 @@ if [ "${fail}" -ne 0 ]; then
   echo "   The App Store build never downloads or imports code (ADR-0194, Apple 2.5.2)." >&2
   exit 1
 fi
-echo "✓ appstore-no-code-fetch guard: every install path is gated and the gate behaves, the bundled set has no network, the lock is well-formed, embeds are by name"
+echo "✓ appstore-no-code-fetch guard: every install path is gated and the gate behaves, the bundled set has no network, the lock is well-formed, the embed is the bare directory"

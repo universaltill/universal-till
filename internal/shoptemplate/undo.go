@@ -26,6 +26,9 @@ type Undo struct {
 	// Dismissed hides the banner only; the record, and so Undo (reachable
 	// from the Shop type card), stays until it expires (ut-docs#7193).
 	Dismissed bool `json:"dismissed,omitempty"`
+	// Reset marks a "Reset settings to this shop type's defaults" (same type);
+	// it only picks the banner wording.
+	Reset bool `json:"reset,omitempty"`
 }
 
 // NewUndo builds the record for a change made at `at`.

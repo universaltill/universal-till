@@ -1,10 +1,13 @@
 package pages
 
 import (
+	"fmt"
 	"html/template"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -24,6 +27,41 @@ import (
 // registry it would rot). With no layout plugin installed Resolve hands the
 // declared list straight back (Decision I), and the rendered tiles are
 // pinned verbatim by TestMenuPage_GoldenZeroPluginTileOrder.
+
+// menuCloudTile is the Menu's first tile (onboarding, owner 2026-12-07): a paid
+// plan shows its name (the way to change or renew it); a local till gets a calm,
+// encouraging way to start the cloud. Never shown to a viewer without the
+// settings action or on a public demo till, never a sale gate. Where plan
+// purchase wording is not allowed (iOS) the second line says "Connect this till".
+type menuCloudTile struct {
+	Href, Label, Sub string
+	Paid             bool
+}
+
+func menuCloudTileFor(d *common.Deps, r *http.Request, locale string) *menuCloudTile {
+	if !canPerform(d, r, "settings") || (d.Cfg != nil && d.Cfg.Demo) {
+		return nil
+	}
+	// A paid plan opens the Settings subscription card, never the trial pitch.
+	// Store builds (iOS, Play, App Store: ADR-0194 s2.3) get no purchase verb.
+	// Not paid in the cache: kick a check-in (throttled) so a plan the cloud has
+	// since granted shows on the next view; the menu never waits for it.
+	if v, paid := refreshPlanIfUnpaid(d, r, locale, 0); paid {
+		name := httpx.T(locale, "subscription.plan."+v.Plan)
+		subKey := "menu.cloud.plan_sub"
+		if v.NoPlanPurchase {
+			subKey = "menu.cloud.plan_sub_nobuy"
+		}
+		return &menuCloudTile{Href: subscriptionCardHref, Paid: true, Label: fmt.Sprintf(httpx.T(locale, "menu.cloud.plan"), name), Sub: httpx.T(locale, subKey)}
+	}
+	v := subscriptionViewFor(r.Context(), d.Settings, time.Now(), locale)
+	const href = "/cloud"
+	sub := httpx.T(locale, "menu.cloud.connect_sub")
+	if v.NoPlanPurchase {
+		sub = httpx.T(locale, "menu.cloud.connect_sub_nobuy")
+	}
+	return &menuCloudTile{Href: href, Label: httpx.T(locale, "menu.cloud.connect"), Sub: sub}
+}
 
 type menuTile struct {
 	Href, Label string
@@ -270,6 +308,26 @@ func init() {
 		"fiscal_device_tr": func(v *menuVisibility) bool {
 			return v.visible("settings") && strings.EqualFold(strings.TrimSpace(v.d.CurrentState().Country), "TR") && fiscalDevicePluginActive(v.r.Context(), v.d)
 		},
+		// Settings > Fiscal / TSE provider (ADR-0226, the Connect screen's way in):
+		// the flag AND a market that lets a shop choose, under the manager gate.
+		// The page and its POSTs answer 404 on exactly the same two conditions
+		// (signingProviderFlagOn, signingProviderMarket), so a tile never leads to a
+		// refusal. Until now the page had no tile and was reachable by address only.
+		"signing_provider_choice": func(v *menuVisibility) bool {
+			return v.visible("settings") && signingProviderFlagOn(v.d) && signingProviderMarket(v.d)
+		},
+		// Unsigned sales (owner decision 2026-12-11): manager gate AND either the
+		// provider choice exists here or this till already holds an unsigned sale.
+		"unsigned_sales_listed": func(v *menuVisibility) bool {
+			if !v.visible("settings") {
+				return false
+			}
+			if signingProviderFlagOn(v.d) && signingProviderMarket(v.d) {
+				return true
+			}
+			n, err := data.NewPOSRepo(v.d.Db).CountUnsignedSales(v.r.Context(), "", "")
+			return err == nil && n > 0
+		},
 		// ut-docs#2008: gates the /admin tile itself -- visible only when the
 		// viewer can see at least one of the six destinations /admin would
 		// list, so the tile is never shown-then-refused (the same shape every
@@ -433,6 +491,7 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 		staffLocales, _, _ := d.Settings.Get(r.Context(), common.KeyStaffLocales)
 		resolved := uislot.Resolve(menuSlotEntries(d.MenuSnapshot()), d.MenuAmendmentsSnapshot())
 		vis := &menuVisibility{d: d, r: r}
+		userHidden := common.UserHiddenMenuKeys(r.Context(), d.Settings)
 		tiles := make([]menuTile, 0, len(resolved))
 		prevGroup := ""
 		for _, e := range resolved {
@@ -464,6 +523,11 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 			if !vis.visible(e.VisibleIf) {
 				continue
 			}
+			// The shop hid this tile itself (Settings > Menu tiles). Only the
+			// tile goes: its route stays reachable by URL, as for any hide.
+			if userHidden[e.Key] && !menuTileProtected(e.Key) {
+				continue
+			}
 			tile := menuTile{Href: e.Href, Label: menuLabel(locale, e), IconSVG: menuIcon(e)}
 			if e.Group != "" && e.Group != prevGroup {
 				tile.GroupHeading = e.Group
@@ -479,6 +543,10 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 			"menuScreen": true,
 			"menuItems":  d.MenuSnapshot(),
 			"Tiles":      tiles,
+			"cloudTile":  menuCloudTileFor(d, r, locale),
+			// Always-visible way into the full tile list, for a viewer who may
+			// open Settings (a cashier would only meet a 403).
+			"canCustomise": canPerform(d, r, "settings"),
 			// ADR-0190: a manager sees one quiet line when the shop-type
 			// template tucks tiles away, with the way to restore them.
 			"templateTucked": menuTemplateTucked(d, r),
@@ -519,3 +587,8 @@ func menuShowsPfand(d *common.Deps, r *http.Request) bool {
 	t, _, _ := d.Settings.Get(r.Context(), "shop.type")
 	return strings.TrimSpace(t) != "service"
 }
+
+// menuTileProtected: the ADR-0088 Decision E protected keys (Settings, Administration,
+// the fiscal pages, Journal, Plugins, Help, Report an issue) can never be hidden: Settings
+// is the way back to this page, the others are statutory or recovery surfaces.
+func menuTileProtected(key string) bool { return uislot.IsProtectedMenuKey(key) }

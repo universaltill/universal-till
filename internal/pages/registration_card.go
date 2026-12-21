@@ -103,7 +103,7 @@ func registerRegistrationStop(mux *http.ServeMux, d *common.Deps, posRepo *data.
 			return
 		}
 		stop := raw == "1"
-		elev := checkOrElevate(d, r, "settings", r.Form.Get("override_pin"))
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			summaryKey := "elevation.summary.registration_resume"
 			if stop {

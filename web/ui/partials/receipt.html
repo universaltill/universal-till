@@ -47,7 +47,8 @@
   .receipt-vouchers .receipt-voucher-balance {text-align: end;}
   .receipt-legal {border-top: 1px dashed var(--border); margin-top: 0.75rem; padding-top: 0.75rem; font-size: 0.85rem; color: var(--text);}
   .receipt-legal-label {font-weight: 600; margin-bottom: 0.25rem;}
-  .receipt-legal-line {margin: 0.15rem 0;}
+  /* a 64-hex TSE serial has no break point: wrap anywhere so it never leaves the card */
+  .receipt-legal-line {margin: 0.15rem 0; overflow-wrap: anywhere;}
   .receipt-tse-signature {font-family: monospace; font-size: 0.75rem; overflow-wrap: anywhere;}
   .receipt-tse-qr {text-align: center; margin-block-start: 0.4rem;}
   .receipt-tse-qr img {max-width: 100%;}
@@ -62,6 +63,11 @@
   .receipt-ask-actions {display: flex; gap: 0.5rem;}
   .receipt-ask-actions .btn {flex: 1; min-height: 3rem;}
   .receipt-print-copy {display: none;}
+  /* ut-docs#8465: the change to hand back, readable at arm's length. */
+  .receipt-change-due {margin: 0 0 .6rem; padding: .6rem .8rem; border-radius: 8px; background: var(--success-tint, var(--surface)); border: 2px solid var(--success, var(--border)); font-size: 1.25rem; text-align: center;}
+  .receipt-change-due strong {font-size: 1.6rem; margin-inline-start: .35rem;}
+  /* Owner 2026-12-16: the paper (receiptPaperHTML carries its own styles). */
+  .receipt-card.has-paper {padding: .6rem;}
   /* ut-docs#6155: margin 0 leaves the browser no margin box for its header and
      footer (URL, title, date); the print rules below inset the content instead. */
   @page {margin: 0;}
@@ -78,6 +84,7 @@
        theme's light --text would print near-invisible. */
     .receipt-card, .receipt-card * {color: #000 !important;}
     .receipt-card {background: #fff; border-color: #e5e7eb;}
+    .receipt-card.has-paper {border: 0; padding: 0;}
     /* 6mm clears a printer's unprintable edge; clone repeats it on page 2+. */
     .receipt-wrap {padding-inline: 6mm; padding-block: 6mm; box-sizing: border-box; -webkit-box-decoration-break: clone; box-decoration-break: clone;}
     .receipt-card .totals {background: transparent; border-color: #e5e7eb;}
@@ -93,11 +100,16 @@
     .receipt-auto-reset {display: none;}
     .receipt-printer-warning {display: none;}
     .receipt-ask {display: none;}
+    .receipt-change-due {display: none;}
   }
 </style>
 <div class="receipt-wrap{{ if .PrintCopy }} has-print-copy{{ end }}">
-  <div class="receipt-card">
-    {{ template "receipt_body" . }}
+  {{ with .ChangeDue }}<p class="receipt-change-due" role="status" data-testid="receipt-change-due">{{ T "tender.change_due" }} <strong>{{ money . }}</strong></p>{{ end }}
+  <div class="receipt-card{{ if .Paper }} has-paper{{ end }}">
+    {{/* Owner 2026-12-16: the receipt exactly as it prints and as the
+         receipt designer previews it (receiptPaperHTML); the older card is
+         the fallback when the paper cannot be built. */}}
+    {{ if .Paper }}{{ .Paper }}{{ else }}{{ template "receipt_body" . }}{{ end }}
     {{ if .PrinterUnavailable }}
     <div class="receipt-printer-warning">
       <span class="receipt-printer-message">{{ T "receipt.printer.unavailable" }}</span>
@@ -143,7 +155,7 @@
               hx-get="/ui/basket" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace">{{ T "receipt.new_customer" }}</button>
       <button class="btn secondary" data-action="go:/refund/{{ .ReceiptNo }}">↩ {{ T "refund.title" }}</button>
     </div>
-    <small class="receipt-auto-reset">{{ T "receipt.auto_reset" }}</small>
+    <small class="receipt-auto-reset" data-receipt-no="{{ .ReceiptNo }}">{{ T "receipt.auto_reset" }}</small>
   </div>
   {{/* ut-docs#4730: the customer's-language copy of the receipt, shown only
        when the browser prints (see the @media print rules above). Hidden on
@@ -170,6 +182,9 @@
 {{ if .DisplayNo }}<p class="order-no-hero" data-testid="receipt-order-no"><small class="order-no-label">{{ T "receipt.order_no_label" }}</small> <span class="order-no-value" dir="ltr">{{ .DisplayNo }}</span></p>{{ end }}
 <h2{{ if .DisplayNo }} class="receipt-no-secondary"{{ end }}>{{ T "receipt.title" }} #{{ .ReceiptNo }}</h2>
 {{ if .TableLabel }}<p class="receipt-table"><small>{{ T "basket.table.label" }}: {{ .TableLabel }}</small></p>{{ end }}
+{{/* ut-docs#8255: the customer the sale was made for (receipt designer
+     "Print the customer"); no ids, this body renders twice. */}}
+{{ if .CustomerName }}<div class="receipt-customer" data-testid="receipt-customer"><p dir="auto">{{ .CustomerName }}</p>{{ range .CustomerLines }}<p dir="auto"><small>{{ . }}</small></p>{{ end }}</div>{{ end }}
 {{/* ut-docs#1181 (ADR-0073 Decision 7): only a MIXED sale marks its
      mode -- a uniform sale's receipt is unchanged. */}}
 {{ if .MixedOrder }}<p class="receipt-mixed" data-testid="receipt-mixed"><small>{{ T "basket.order_type.mixed" }}</small></p>{{ end }}
@@ -199,14 +214,14 @@
     {{ range .Payments }}
       <li>
         <div>
-          <strong>{{ tenderLabel .Method }}</strong>
+          <strong>{{ if .Name }}{{ T .Name }}{{ else }}{{ tenderLabel .Method }}{{ end }}</strong>
           {{ if .MaskedPAN }}
             <small>{{ .MaskedPAN }}{{ if .AuthCode }} &middot; {{ T "receipt.auth_code" }} {{ .AuthCode }}{{ end }}</small>
           {{ else if .VoucherID }}<small class="receipt-voucher-code">{{ .VoucherID }}{{ if .Reference }} &middot; {{ .Reference }}{{ end }}</small>
           {{ else if .Reference }}<small>{{ .Reference }}</small>{{ end }}
         </div>
         <div>
-          {{ money .Applied }}
+          {{ money .Tendered }}
           {{ if gt .Change 0 }}<small>{{ T "receipt.change" }} {{ money .Change }}</small>{{ end }}
           {{ if gt .Tip 0 }}<small>{{ T "receipt.tip" }} {{ money .Tip }}</small>{{ end }}
         </div>

@@ -75,10 +75,17 @@ func uitoa(n uint64) string {
 	return string(b[i:])
 }
 
+// fiscalProviderUnavailable answers a page or POST this till does not offer
+// (flag off, market without provider choice) in plain words, never a bare
+// "Not found / Something went wrong" (ut-docs#7924).
+func fiscalProviderUnavailable(w http.ResponseWriter, r *http.Request) {
+	httpx.RenderErrorTitled(w, r, http.StatusNotFound, "settings.fiscal_provider.unavailable.title", "settings.fiscal_provider.unavailable.message", nil)
+}
+
 func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 	available := func(w http.ResponseWriter, r *http.Request) bool {
 		if !signingProviderFlagOn(d) || !signingProviderMarket(d) {
-			httpx.RenderError(w, r, http.StatusNotFound, "fiscaldevice.error.not_found", nil)
+			fiscalProviderUnavailable(w, r)
 			return false
 		}
 		return true
@@ -92,7 +99,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		cur, _ := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
 		drivers := signingdevice.Drivers()
 		st := signingdevice.Default().Status()
-		httpx.Render("ui/pages/fiscal_provider.html", map[string]any{
+		providerData := map[string]any{
 			"title":         httpx.T(httpx.RequestLocale(r), "settings.fiscal_provider.title"),
 			"theme":         d.ResolvedTheme(r),
 			"menuItems":     d.MenuSnapshot(),
@@ -103,9 +110,20 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			"satellite":     tillFollowsMain(ctx, d),
 			"canChange":     canPerform(d, r, fiscalProviderAction) && !tillFollowsMain(ctx, d),
 			"deviceState":   string(st.State),
+			"signingOff":    sdGet(ctx, d, fiscalSigningSwitchKey) == fiscalSigningSwitchOff,
+			"signingPaused": fiscalBreakerOpen(d),
 			"msgKey":        httpx.QueryMsgKey(r),
 			"blockers":      r.URL.Query()["blocked"],
-		})(w, r)
+		}
+		// One of the /admin tree's destinations (Fiscal cluster): an htmx request from
+		// that panel gets just the content block plus an out-of-band tree refresh, like
+		// /fiscal-register; a plain GET still gets the full standalone page.
+		if httpx.IsFragmentSwap(w, r) {
+			httpx.RenderContentFragment("ui/pages/fiscal_provider.html", providerData)(w, r)
+			writeAdminTreeOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/ui/settings/fiscal-provider", adminTreeGroups(d, r))
+			return
+		}
+		httpx.Render("ui/pages/fiscal_provider.html", providerData)(w, r)
 	})
 
 	mux.HandleFunc("POST /api/settings/fiscal-provider", func(w http.ResponseWriter, r *http.Request) {
@@ -178,6 +196,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		ensureSigningDevice(ctx, d)
 		http.Redirect(w, r, "/ui/settings/fiscal-provider?msg=settings.fiscal_provider.changed", http.StatusSeeOther)
 	})
+	registerFiscalSigningSwitch(mux, d)
 }
 
 // sdOwnerPIN verifies an owner (admin/super_admin) PIN and returns that

@@ -31,6 +31,8 @@ You use this page when you want to add a feature, check what an installed plugin
 ## Browse and install from the Plugin Store
 
 1. On the **Plugins** page, press **Open Plugin Store**. The store shows each plugin as a small tile: its logo (or its first letter), name, type and badges. Use the category chips (**All** and one per type) and the search box to narrow the list.
+
+   By default the store shows the plugins for your shop's country and the plugins made for every country. A plugin made for particular countries carries an **Only for** label with those country codes. To see the plugins made for other countries too, tick **Show plugins for all countries**. This only changes what is listed: you can still open and install any plugin, and the rules the till applies for your country do not depend on it. If your shop's country is not set, the store lists everything.
 2. The store lists plugins that run on this till, and plugins that run in the Universal Till cloud (see [Cloud plugins](#cloud-plugins)). A plugin that needs a newer version of Universal Till, or a different kind of device, is not shown until the till is updated.
 
    ![The Plugin Store, showing sample listings](img/plugins-store.png)
@@ -82,7 +84,7 @@ The buttons on a card:
 - **Update**: installs the newer version (see [Updates and rolling back](#updates-and-rolling-back)).
 - **Export**: saves a signed copy of the plugin as a file (see [Import from a file and export](#import-from-a-file-and-export)).
 - **Versions**: shows the versions kept on this till and lets you roll back.
-- **Uninstall**: removes the plugin. The till opens a dialog first. It warns that the plugin stops working and that anything it saved is kept for 30 days, so installing it again brings that data back, and after that it is deleted for good unless the law requires it to be kept longer. It also reminds you to export any records you must keep by law (staff, tips, pay or tax records) first. If the plugin offers an export, the dialog has an **Export its data first** link to Settings → Data management. If the plugin has saved data, the dialog also has a **Delete its saved data now** tick box, off by default; tick it to delete that data right away. It can't be brought back, and keeping the records the law requires is your responsibility. Some plugins must keep their data for a legal period; then the till says why, uninstalls the plugin anyway and keeps the data.
+- **Uninstall**: removes the plugin. The till opens a dialog first. It warns that the plugin stops working and that anything it saved is kept for 30 days, so installing it again brings that data back, and after that it is deleted for good unless the law requires it to be kept longer. It also reminds you to export any records you must keep by law (staff, tips, pay or tax records) first. If the plugin offers an export, the dialog has an **Export its data first** link to Settings → Data management. If the plugin has saved data, the dialog also has a **Delete its saved data now** tick box, off by default; tick it to delete that data right away. It can't be brought back, and keeping the records the law requires is your responsibility. Some plugins must keep their data for a legal period; then the till says why, uninstalls the plugin anyway and keeps the data. If the till can't read how long a plugin's data must be kept, it uninstalls the plugin, keeps the data and doesn't offer to delete it; installing the plugin again brings the data back.
 
 ## Plugin settings and permissions
 
@@ -103,6 +105,8 @@ Each plugin has its own settings page; some settings are shared shop-wide, other
 **Tabs**
 
 A plugin with many settings can group them into tabs. The settings it did not put in a tab come first, under **General**, followed by the plugin's own tabs in its order; a tab with nothing in it is not shown. On a wide screen the tabs sit in a row above the form (swipe it sideways if it doesn't fit, or use the Left and Right arrow keys, Home and End); on a narrow screen each tab is a section you open and close. A tab can be hidden because it doesn't apply to your choice, and its fields are then not checked or saved. One **Save settings** button below all the tabs saves them together. If a field is wrong, the tab holding it shows a ⚠ and the number of problems, and that tab opens so you can fix it.
+
+A setting can have a **?** button beside it. It opens a small help box (not a full-screen window: press Esc, tap outside it, or press **Close**) that says where to find the value; the text is stored on the till, so it works offline. If the help points to a web page, the box also shows a QR code and the website name: scan the code with your phone, or, on a till that is not a kiosk, tap the website name to open it in a new tab. A dedicated or pinned kiosk till, or a till in self-order mode, never opens web pages, so it shows only the QR code and the website name. A **Paste** button beside a text or key field pastes what you copied earlier; it appears only where the browser allows reading the clipboard. If the screen refuses (some tablets do), the button disappears and a short line asks you to long-press the field and choose Paste instead. A notice a plugin shows above a field is there to be read before you type in it.
 
 **Permissions**
 
@@ -139,9 +143,9 @@ A plugin can mark a setting as important, for example the setting that decides w
 
 ### Get a key from my. with a code
 
-The SumUp plugin's settings page has a **Get the key from my.** row, so you do not have to type the long key on the till. On my.universaltill.com, enter your SumUp key and choose to send it to your till with a code. my. shows a QR code and a 26-character code that works once for 10 minutes. It contains no key.
+A card plugin's settings page can have a **Get the key from my.** row, so you do not have to type the long key on the till. On my.universaltill.com, enter your provider key and choose to send it to your till with a code. my. shows a QR code and a 26-character code that works once for 10 minutes. It contains no key.
 
-1. On the main till, open **Plugins**, then the SumUp plugin's settings.
+1. On the main till, open **Plugins**, then the card plugin's settings.
 2. Tap **Scan code** and point the camera at the code on my., or tap **Type code** and type it. Capitals, small letters, spaces and hyphens all work. The camera never starts by itself and nothing it sees is saved.
 3. The page says **Waiting for the key**, then **Saved from my.**, and the key field shows **Key set**. The key itself is never shown.
 
@@ -152,9 +156,9 @@ The SumUp plugin's settings page has a **Get the key from my.** row, so you do n
 
 ## Built-in card payments on the iPhone and iPad app
 
-On the iPhone and iPad app, plugins that run code can't be downloaded or imported: the store and **Import from file** refuse them. The Stripe and SumUp card payment plugins and the UK VAT plugin are built into the app instead, so you don't install them. Their permissions (for example, reaching Stripe or SumUp to take a payment) are already granted; there is nothing to approve.
+On the iPhone and iPad app, plugins that run code can't be downloaded or imported: the store and **Import from file** refuse them. The card payment plugins and the UK VAT plugin are built into the app instead, so you don't install them. Their permissions (for example, reaching the card provider to take a payment) are already granted; there is nothing to approve.
 
-1. Open **Plugins**. The built-in plugins sit first, under **Built in**. Stripe and SumUp start switched off.
+1. Open **Plugins**. The built-in plugins sit first, under **Built in**. The card payment plugins start switched off.
 2. Press **Settings** on the one you use, enter your keys and save. The settings stay editable while the plugin is off.
 3. Press **Enable**. Its card button now appears on the payment screen. **Disable** takes it away again.
 
@@ -200,6 +204,8 @@ Themes and language packs are plugins like any other, so the store, trust badges
 - A plugin can only run a limited number of these tasks at a time. If you start one too many, the page asks you to wait for a running one to finish.
 - If you leave the page for more than a few seconds, the task stops and its result is not kept, so start it again when you come back.
 
+- A plugin with the **pick customers** permission can show your customer box in its forms (see [Customers](/help/customers#customers-in-a-plugins-screens)). Revoke the permission and the box goes at once; the plugin keeps working with first names only.
+
 **Panels.** Some plugins also add a panel to a screen you already use: **Reports**, the **End of day** tab, an item's edit window, or the last step of first-time setup.
 
 - A panel appears a moment after the screen itself, below that screen's own content. If the plugin is slow or not working, its panel is simply left out: the screen works as normal without it.
@@ -238,7 +244,7 @@ When you finish first-time setup, the till installs your country's free tax plug
 | "Accept the Universal Till cloud service terms to register this till." | The terms box on the plugin's page is not ticked. | Tick the terms box, then press **Download** again. |
 | "This till follows a main till — install plugins on the main till; they arrive on every till automatically within about half a minute." (also on manage and uninstall) | You used a joined till. | Do it on the main till. |
 | "The marketplace has withdrawn this plugin version, so it can't be installed. Install another version." (and "…so it can't be turned on. Update the plugin to another version.") | The marketplace withdrew that version. | Update to another version. Use **Uninstall** to remove the plugin. |
-| "This app can't install plugins that run code. Stripe and SumUp card payments are built in: turn them on under Plugins and enter your keys." | You tried to install, import or update a plugin that runs code on the iPhone and iPad app. | Use the built-in Stripe or SumUp plugin under **Built in**, or use a different till for other plugins. |
+| "This app can't install plugins that run code. Card payment plugins are built in: turn them on under Plugins and enter your keys." | You tried to install, import or update a plugin that runs code on the iPhone and iPad app. | Use a built-in card payment plugin under **Built in**, or use a different till for other plugins. |
 | "Built-in plugins can't be uninstalled. Turn this one off instead." | You pressed uninstall on a built-in plugin. | Use **Disable**. |
 | "This plugin is not compatible with this till." | The plugin needs a newer Universal Till or another kind of device. | Update the till, or pick another plugin. |
 | "The plugin package failed verification." | The download did not pass the till's signature check. | Download it again. If it keeps failing, do not install it. |

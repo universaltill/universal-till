@@ -340,6 +340,19 @@ func setupTaxPluginQueued(ctx context.Context, d *common.Deps, country string) b
 	return false
 }
 
+// taxResumeCityParam carries step 2's town or city (ut-docs#7717) through
+// step 3's tax-tile round-trip: the Install and Skip forms post it with the
+// country, and renderWizard puts it back into the field. Without it every
+// German setup lost the city and was sent back to step 2 at "Start selling".
+// An unusable value is dropped, never echoed.
+func taxResumeCityParam(r *http.Request) string {
+	city, errKey := setupCity(r.PostFormValue("city"), true)
+	if errKey != "" || city == "" {
+		return ""
+	}
+	return "&city=" + url.QueryEscape(city)
+}
+
 // setupTaxPluginInstallHandler is POST /api/setup/tax-plugin (ut-docs#1180):
 // the wizard's explicit "install the fiscal plugin" action. Auth-exempt on
 // the same first-boot-only window as POST /api/setup/language —
@@ -368,7 +381,7 @@ func setupTaxPluginInstallHandler(d *common.Deps, svc *auth.Service) http.Handle
 		// bouncing them to step 1 with the country re-detected from the OS.
 		// This tile is not on step 1 like the language ones, so a bare
 		// /setup would lose real work.
-		resume := "/setup?tax_country=" + url.QueryEscape(country)
+		resume := "/setup?tax_country=" + url.QueryEscape(country) + taxResumeCityParam(r)
 
 		// Re-check via the SAME resolution the real UI's tile is rendered
 		// from that this country genuinely has an installable match right
@@ -483,7 +496,7 @@ func setupTaxPluginSkipHandler(d *common.Deps, svc *auth.Service) http.HandlerFu
 		// always headed) instead of step 3, and shows the stronger
 		// skip_warning copy instead of install_pending's softer "still
 		// installing" note.
-		resume := "/setup?tax_country=" + url.QueryEscape(country) + "&tax_plugin_skip_ack=1"
+		resume := "/setup?tax_country=" + url.QueryEscape(country) + taxResumeCityParam(r) + "&tax_plugin_skip_ack=1"
 
 		// Same re-check as the install handler: re-resolve against the real
 		// catalog + install-status store rather than trusting the POST body,

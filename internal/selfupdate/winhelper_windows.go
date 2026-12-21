@@ -46,10 +46,10 @@ func configureHidden(cmd *exec.Cmd) {
 // started at all and the till keeps running its current version. A job
 // without kill-on-close can't take the helper down, so there the helper
 // starts inside it.
-func startWindowsHelper(script, setup, installDir, logPath, marker string) error {
+func startWindowsHelper(script, setup, installDir, logPath, marker, version string) error {
 	start := func(flags uint32) error {
 		cmd := exec.Command(powershellExe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-			"-WindowStyle", "Hidden", "-File", script, "-Setup", setup, "-InstallDir", installDir, "-Log", logPath, "-Marker", marker)
+			"-WindowStyle", "Hidden", "-File", script, "-Setup", setup, "-InstallDir", installDir, "-Log", logPath, "-Marker", marker, "-Version", version)
 		cmd.Dir = filepath.Dir(script)
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: flags}
 		if err := cmd.Start(); err != nil {

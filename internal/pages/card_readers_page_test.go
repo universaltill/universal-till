@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -515,7 +516,7 @@ func TestPickerFragment_MarkupContract(t *testing.T) {
 	body := getPickerHTML(t, mux, "?source=pos")
 	for _, want := range []string{
 		`id="card-reader-picker"`, `data-testid="card-reader-picker"`, `role="radiogroup"`, `id="card-reader-list"`,
-		`id="card-reader-live"`, `aria-live="polite"`, `data-testid="card-reader-confirm"`, `data-testid="card-reader-back"`,
+		`id="card-reader-live"`, `aria-live="polite"`, `data-testid="card-reader-confirm"`, `class="card-reader-confirm-pay"`, `class="card-reader-confirm-on"`, `data-testid="card-reader-back"`,
 		`data-reader-id="` + a.ID + `"`, `data-reader-id="` + b.ID + `"`, `role="radio"`, `Which reader?`,
 		`name="reader" value="` + a.ID + `"`, // the default row is pre-selected
 		`aria-checked="true"`, `aria-describedby="card-reader-reason-` + b.ID + `"`,
@@ -820,5 +821,149 @@ func TestPicker_PreselectsLastUsedReaderAcrossProviders(t *testing.T) {
 	cardreaders.SharedCache().Reset()
 	if _, got := getPicker(t, mux, "?source=pos"); got.Data.Default == st.ID || got.Data.Default == "" {
 		t.Fatalf("a busy last-used reader must not be the default, got %q", got.Data.Default)
+	}
+}
+
+// ---- ut-docs#8204 slice 1: opening the page auto-adds the one online reader of a test shop ----
+
+func autoAddRig(t *testing.T, testShop bool, state func(refs []string) (json.RawMessage, error)) (*http.ServeMux, *common.Deps, *readerPlugin) {
+	t.Helper()
+	mux, dp := authRig(t)
+	rp := seedReaderPlugin(t, dp, "p.demo", "demopay", true)
+	rp.state = state
+	if _, err := dp.Db.Exec(`INSERT INTO users(id, username, display_name, pin_hash, role) VALUES ('manager-1','manager1','Manager One','x','manager')`); err != nil {
+		t.Fatal(err)
+	}
+	if testShop {
+		if err := dp.Settings.Set(context.Background(), "entitlement.test_shop", "true"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return mux, dp, rp
+}
+
+func oneReadyReader(_ []string) (json.RawMessage, error) {
+	return json.RawMessage(`{"readers":[{"reader_id":"tmr_A","label":"Counter","state":"ready"}]}`), nil
+}
+
+func getReaderPage(mux *http.ServeMux, role string) int {
+	req := httptest.NewRequest(http.MethodGet, "/settings/card-readers", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, asRole(req, role))
+	return rec.Code
+}
+
+func countReaderRows(t *testing.T, dp *common.Deps) int {
+	t.Helper()
+	rows, err := data.NewCardReaderRepo(dp.Db).ListActive(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(rows)
+}
+
+func TestCardReaderPage_TestShopManagerAutoAddsTheOneOnlineReader(t *testing.T) {
+	mux, dp, rp := autoAddRig(t, true, oneReadyReader)
+	for i := 0; i < 2; i++ {
+		if code := getReaderPage(mux, "manager"); code != http.StatusOK {
+			t.Fatalf("GET %d = %d", i, code)
+		}
+	}
+	rows, _ := data.NewCardReaderRepo(dp.Db).ListActive(context.Background())
+	if len(rows) != 1 || rows[0].ReaderRef != "tmr_A" || rows[0].Source != data.CardReaderSourceAuto || rows[0].Name != "Counter" {
+		t.Fatalf("want exactly one auto row, got %+v", rows)
+	}
+	var n int
+	_ = dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE entity_type = 'card_reader' AND action = 'card_reader_added' AND data_json LIKE '%"source":"auto"%'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("want one audit row with source auto, got %d", n)
+	}
+	rp.mu.Lock()
+	op, calls := rp.lastOp, rp.stateReq
+	rp.mu.Unlock()
+	if op != "list" || calls != 1 {
+		t.Fatalf("want exactly one op=list call (the 2nd open skips a method that has a reader), got op=%q calls=%d", op, calls)
+	}
+}
+
+func TestCardReaderPage_NoAutoAddForLiveShopCashierOrFailingHook(t *testing.T) {
+	cases := map[string]struct {
+		testShop  bool
+		role      string
+		state     func(refs []string) (json.RawMessage, error)
+		hasReader bool
+		wantCalls int
+	}{
+		"live shop": {false, "manager", oneReadyReader, false, 0},
+		"cashier":   {true, "cashier", oneReadyReader, false, 0},
+		"hook error": {true, "manager", func([]string) (json.RawMessage, error) {
+			return nil, errors.New("boom")
+		}, false, 1},
+		"method already has a reader": {true, "manager", oneReadyReader, true, 0},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			mux, dp, rp := autoAddRig(t, c.testShop, c.state)
+			want := 0
+			if c.hasReader {
+				addReader(t, dp, rp, "Front", "tmr_OLD")
+				want = 1
+			}
+			code := getReaderPage(mux, c.role)
+			if c.role == "manager" && code != http.StatusOK {
+				t.Fatalf("page must still render, got %d", code)
+			}
+			if n := countReaderRows(t, dp); n != want {
+				t.Fatalf("want %d row(s), got %d", want, n)
+			}
+			rp.mu.Lock()
+			calls := rp.stateReq
+			rp.mu.Unlock()
+			if calls != c.wantCalls {
+				t.Fatalf("provider calls = %d, want %d", calls, c.wantCalls)
+			}
+		})
+	}
+}
+
+// A busy reader offers "Reader busy - Clear"; clearing asks the provider's
+// readers hook for op "clear" on that reader only; with no reader ready the
+// Confirm button is hidden (it had no label: nobody to pay on).
+func TestPicker_BusyReaderClearAndNoBlankConfirm(t *testing.T) {
+	mux, dp := pickerRig(t)
+	rp := seedReaderPlugin(t, dp, "p.demo", "demopay", true)
+	rp.state = stateAnswer(map[string]string{"tmr_A": "busy", "tmr_B": "offline"})
+	a := addReader(t, dp, rp, "A", "tmr_A")
+	addReader(t, dp, rp, "B", "tmr_B")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/pos/card-readers?method=demopay", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if strings.Count(body, `data-testid="card-reader-clear"`) != 1 || !strings.Contains(body, "/api/pos/card-readers/"+a.ID+"/clear") {
+		t.Fatalf("exactly the busy reader gets a Clear button:\n%s", body)
+	}
+	if !strings.Contains(body, `data-testid="card-reader-confirm"`) || !regexp.MustCompile(`id="card-reader-confirm"[^>]*disabled hidden`).MatchString(body) {
+		t.Fatalf("confirm must be hidden when no reader is selectable:\n%s", body)
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/pos/card-readers/"+a.ID+"/clear?method=demopay", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear = %d %s", rec.Code, rec.Body.String())
+	}
+	rp.mu.Lock()
+	defer rp.mu.Unlock()
+	cleared := false
+	for _, c := range rp.readersCalls {
+		if c["op"] == "clear" {
+			cleared = true
+			if rr, _ := c["readers"].([]any); len(rr) != 1 || rr[0] != "tmr_A" {
+				t.Fatalf("clear must name only tmr_A: %v", c)
+			}
+		}
+	}
+	if !cleared {
+		t.Fatalf("hook never got op clear: %v", rp.readersCalls)
 	}
 }

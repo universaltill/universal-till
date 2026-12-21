@@ -68,7 +68,7 @@ as `CODE128` so internal PLU/keypad codes remain supported.
 
 ### 4. Sales & payments
 
-- `sales` — `test_mode` (migration 148, ut-docs#8080, ADR-0204): 1 if the shop
+- `sales` — `test_mode` (migration 165, ut-docs#8080, ADR-0204): 1 if the shop
   was a test shop when the sale or refund was recorded, 0 if real, NULL if
   recorded before the column (reprints then follow the shop's current flag).
   Stamped once at INSERT from this till's cached `entitlement.test_shop`, never
@@ -111,6 +111,17 @@ as `CODE128` so internal PLU/keypad codes remain supported.
   till's clears once (ut-docs#4711). The ADR-0111 rollup reports them as
   `cleared_basket_count` / `cleared_basket_total_minor` per business date and
   till, never as part of net sales (ut-docs#4721)
+- `stock_movements.shrinkage_event_id` (migration 164) — the comp/waste
+  removal (`shrinkage_events.id`, `remove:<LineKey>` for a removed line) a
+  stock movement of type `comp`/`waste` belongs to; unique where set, so one
+  removal moves stock once. Void never moves stock. A joined till journals
+  its own comp/waste stock movements to the main till, which owns the shop's
+  stock, over LAN sync D3 (`POST /api/sync/shrinkage-stock`, cursor
+  `sync.shrinkage_stock_push_cursor`, started at join, rewound by a main-till
+  journal epoch, sent by a re-join replay); the main till applies each once by
+  event id at the reporting register's stock location, never refused on
+  stock. Only the stock effect travels: `shrinkage_events` stay per-till
+  history. The joined till's stock pull waits while any is unsent
 
 **`payment_leg_journal`** (migration 115; ut-docs#6653, ADR-0136 Decision 9)
 is core's till-local, **append-only** history of every electronic payment leg,
@@ -187,6 +198,34 @@ signer, and refuses a hit with 409 `refund.error.already_refunded` (plus
 `X-UT-Refund-Refresh: already_refunded`, which makes the refund page reload to
 `?notice=already_refunded` and show what is left). A lookup error answers 500
 and moves nothing. Till-local like `refund_leg_refunds`: never synced.
+
+**`refund_leg_choices`** (migration 150; ut-docs#7692) keeps what the refund form
+asked for beside the journal leg it opened: the quantity per original
+`sale_lines.id` (lines with qty > 0, JSON), the method and the posted
+`refund_leg` (`''`, `all` or an original payment id), keyed by the leg's journal
+`request_id`; first ask wins (`INSERT OR IGNORE`). `POST /api/refund` writes it
+best effort right after the leg's asked row, in its own statement, so a failure
+never fails a refund. `GET /refund/{receipt}` reads it only for the sale's oldest
+open refund leg to fill the form in; a missing or unusable row shows the notice
+with the journal's method and amount instead. Rows whose journal chain is gone
+are swept after `LegJournalRetention`. Till-local like `refund_leg_refunds`:
+never synced; ids only, no card data (ADR-0127).
+**`fiscal_sign_journal`** (migration 163; ut-docs#7021, ADR-0044 D1 amendment)
+is core's till-local record of every `fiscal.sign.ask` the till sent, keyed by
+the pre-minted sale id. A row is written (`asked`) before the ask; a refused
+write means nothing is asked. A committed sale deletes its row. If
+`CompleteSale` fails after the signer answered, the row becomes
+`signed_no_sale` and keeps the answer (`outcome`, `evidence_json`,
+`receipt_json`), the sanitized `reason`, the amount and actor; an audit row
+`fiscal_signed_no_sale` and a keyed Problems item name it. At boot
+(`pages.ReconcileFiscalSignJournal`) an `asked` row with no sale becomes
+`warned` and every open row raises its Problems item again. Never re-signed
+(ADR-0056). A manager marks a row `handled` (PIN, audit); handled rows are
+kept, never pruned (the till's only full copy of the signer's answer). The
+list shows at most 100 open rows. A provider-backed refund that asked without
+an `asked` row (journal write failed) still gets a `signed_no_sale` row when
+its return fails. Till-local: no LAN journal, snapshot, bundle or roster; no
+card data. A cloud copy for paid shops is a follow-up (ut-docs#8609).
 
 *Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
 migration, every move is an INSERT in the 9.2 set).* A manager (permission
@@ -947,11 +986,15 @@ cloud's catalogue feed (ut-docs `reference/contracts/cloud-catalog-feed.md`,
   means nothing changed). A pull failure is logged and retried on the next
   trigger; it never fails the check-in and never touches the sale path.
   Replicas get the result over LAN admin sync like any other catalogue edit.
-- **Tables (migration 082, main-till only, never LAN-synced).**
+- **Tables (migration 082; the links are mirrored read-only to replicas since
+  ut-docs#7183, migration 147; the other tables stay main-till only).**
   `cloud_links(entity, cloud_id, local_id, version, gen, updated_at, PK(entity, cloud_id))`
   maps a cloud row to its local record (index on `(entity, local_id)`); a
   cloud-created row's local id is its `cloud_id`. `gen` is the resync
-  generation that last saw the row. `cloud_apply_failures(entity, cloud_id,
+  generation that last saw the row. The main till serves the mapping as its own bundle, `GET
+  /api/sync/cloud-links` (`entity, cloud_id, local_id, version, base`; `gen`
+  and `echo_version` stay per till), and a replica mirrors it
+  (`SyncCloudLinksRepo`, ADR-0162 §4 amendment 2026-12-10). The main encodes the answer once per fingerprint and sends it gzip-compressed when asked (Accept-Encoding); a bundle over 20k links or 8 MiB logs a warning at most hourly (ut-docs#8088 F5). Every change still re-sends the full set. `cloud_apply_failures(entity, cloud_id,
   version, reason, at)` keeps the latest refusal per cloud row until a later
   version of it applies. `cloud_retired(entity, local_id, cloud_id,
   retired_at, PK(entity, local_id))` (migration 083, ut-docs#4522) lists
@@ -1216,7 +1259,13 @@ it pulls (`internal/cloudsync` `pullCloudCatalog`).
   a stale before/after), keeps the sealed ones (replayed idempotently by
   `change_id`) and drops `cloudsync.snapshot_hash` and
   `cloudsync.order_tracking_hash`, only when `sync.primary_url` was set.
-  `cloud_links` and the `cloudsync.catalog.*` cursor are kept. Trade-off: an
+  `cloud_links` and the `cloudsync.catalog.*` cursor are kept. Since
+  ut-docs#7183 a replica mirrors the main's `cloud_links` read-only
+  (`GET /api/sync/cloud-links`, fetched before the admin bundle and applied
+  after it; a main that does not answer that GET at all ends the pull tick
+  there as unreachable, with no second wait on the admin GET, ut-docs#8088),
+  so a promoted till holds the link of every row the main created
+  and uploaded after the join. Trade-off: an
   edit the main made offline and never uploaded before it died goes with its
   mark; recovering it is ut-docs#6241.
 - **Marks are written by triggers** on `items`, `item_barcodes`,
@@ -1446,3 +1495,35 @@ data/plugins/
   written by the main till after a directive's rows commit. `item_images` rows
   do not travel to a replica; the files do (`/api/sync/assets`), and the manifest
   carries their order and alt text. Missing or invalid = the primary only.
+
+## Reimport manifest (ut-docs#8154, ADR-0257 decision 2)
+
+Every table of the schema is listed in `internal/db/reimport_manifest.go` with a
+class, its money columns and a place in a parents-first order. The repair
+(`reimport`, `verifyAgainst` in `migrate_on_copy.go`) reads the class and the
+`keptFromBuild` flag today; the money list is declared and checked by tests, and
+is consumed by the later verify step (ut-docs#8155). The manifest holds no SQL
+and no behaviour.
+
+- **immutable**: sales, payment, tax, refund, receipt, Z, fiscal, number-series,
+  reset-archive and audit evidence. Copied byte for byte; an old-file column with
+  no place in this build stops the repair for any immutable table (the live file
+  is left untouched); the verify step sums every numeric column of an immutable
+  table, and per-day sums exist only for `sales` and `payments`.
+  `immutableTables` is derived from it.
+- **mutable**: shop data (catalogue, customers, config, stock, outboxes, replica
+  copies). Copied by column name.
+- **derived**: rebuilt by the till alone, offline, with nothing lost. Today only
+  `schema_migrations` and `schema_lineage`, which a repair keeps as built
+  (`keptFromBuild`). In doubt a table is mutable.
+- **secret**: holds a credential, verifier, key or token. Copied opaque, never
+  logged.
+- **money**: INTEGER minor-unit columns. Basis-point rates, flags, quantities and
+  kind-dependent values (`sale_discounts.value`, `promotions.value`) are not.
+
+A migration that adds, drops or renames a table edits the manifest in the same
+PR, or `TestReimportManifest_*` fails. Moving a table into or out of immutable is
+a reviewed change. A migration that changes rows of an immutable table needs a
+reviewed named transform (ADR-0257 decision 2); until that exists a repair
+restores the old rows verbatim, undoing the change. Plugin databases (`internal/db/plugindb`) are separate files
+and not part of it.

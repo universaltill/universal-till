@@ -54,6 +54,8 @@ func TestRemovedPayee_BundleCarriesCodeAndMarker(t *testing.T) {
 	if _, err := pa.RemovePayee(ctx, ann, actor, t7306Now); err != nil {
 		t.Fatal(err)
 	}
+	// This till paid the worker too: the row is kept (ut-docs#7320).
+	mustExec(t, replica, `INSERT INTO worker_allocations(id,source_type,source_id,cashier_id,amount_minor,allocated_at,note) VALUES('wa2','tip','',?,500,'2026-01-05T10:00:00Z','')`, ann)
 	pullBundle(t, NewSyncAdminRepo(primary.DB), NewSyncAdminRepo(replica.DB))
 	u, ok, _ := ra.GetUser(ctx, ann)
 	if !ok || u.DisplayName != "~"+ann[:6] || !IsRemovedPayee(u) {

@@ -253,3 +253,34 @@ func TestSalonGoldenDetectsMissingLayout(t *testing.T) {
 		}
 	}
 }
+
+// Owner 2026-12-11: every food-service shop type reaches Kitchen stations from
+// the Menu itself (not under More); retail, service, market stall and other
+// keep it tucked away. Named expectation per shop type, real Menu render.
+func TestKitchenStationsOnMenuPerShopType(t *testing.T) {
+	want := map[string]bool{
+		"cafe": true, "hospitality": true,
+		"retail": false, "service": false, "market_stall": false, "other": false,
+	}
+	for typ, shown := range want {
+		t.Run(typ, func(t *testing.T) {
+			t.Setenv("UT_AUTH", "off")
+			mux, dp := newMenuLayoutSettingsDeps(t)
+			dp.BaseMenu = baseMenu
+			useRealShopTemplates(t, dp)
+			ctx := t.Context()
+			if err := dp.Settings.Set(ctx, common.KeyShopType, typ); err != nil {
+				t.Fatal(err)
+			}
+			if err := dp.Settings.Set(ctx, shoptemplate.LedgerKey, fmt.Sprintf(`{"id":%q,"version":1,"seeded":{},"at":%q}`, typ, time.Now().UTC().Format(time.RFC3339))); err != nil {
+				t.Fatal(err)
+			}
+			if err := dp.ReloadPlugins(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := contains(menuHrefs(t, mux, nil), "/kitchen-stations"); got != shown {
+				t.Errorf("%s: Kitchen stations on the Menu = %v, want %v", typ, got, shown)
+			}
+		})
+	}
+}

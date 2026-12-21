@@ -108,10 +108,9 @@ test.describe('osk.js numeric minus key (ut-docs#1276)', () => {
 
     await page.locator('#adjustment-form input[name="reason"]').fill('e2e: ut-docs#1276 payout via OSK');
 
-    // ut-docs#3134: the manager-PIN field renders only for a session whose
-    // role lacks cash_adjustment. This project runs with UT_AUTH=off, where
-    // every permission check passes, so there is no PIN field to fill and
-    // the payout goes straight through.
+    // ut-docs#7141: the form never carries a manager-PIN field; a session
+    // without cash_adjustment is asked in the shared approval dialog. This
+    // project runs with UT_AUTH=off, so the payout goes straight through.
     await expect(page.locator('#adjustment-form input[name="manager_pin"]')).toHaveCount(0);
 
     const [response] = await Promise.all([

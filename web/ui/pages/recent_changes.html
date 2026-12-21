@@ -1,0 +1,54 @@
+{{ define "content" }}
+<div class="page-head">
+  <h1>{{ T "settings.recent_changes.title" }}</h1>
+  <a class="btn secondary" href="/settings"><span class="back-arrow" aria-hidden="true">←</span> {{ T "settings.recent_changes.back" }}</a>
+</div>
+<p class="muted">{{ printf (T "settings.recent_changes.intro") .days }}</p>
+
+{{ if .notice }}<p class="tag ok" role="status">{{ .notice }}</p>{{ end }}
+{{ if .satellite }}<p class="sync-banner" role="status">{{ T "settings.error.change_on_main_till" }}</p>{{ end }}
+<p id="recent-changes-msg" aria-live="polite"></p>
+<span id="shop-type-undo-msg" aria-live="polite"></span>
+
+<div class="card recent-changes" data-testid="recent-changes" style="max-block-size:65vh; overflow-y:auto; font-size:.85rem; padding:.5rem .75rem">
+  {{ if not .groups }}
+  <p class="muted">{{ T "settings.recent_changes.empty" }}</p>
+  {{ end }}
+  {{ range .groups }}
+  {{ if .Folded }}
+  <details class="rc-group" style="border-block-end:1px solid var(--border, #ddd); padding-block:.3rem">
+    <summary style="min-block-size:44px; display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .8rem; cursor:pointer">
+      <strong>{{ .Title }}</strong>
+      <span class="muted">{{ .When }}</span>
+      {{ if .Delegate }}
+      <button class="btn secondary" type="button" hx-post="/api/settings/shop-type/undo" hx-target="#shop-type-undo-msg" hx-swap="innerHTML"
+              hx-confirm="{{ T "settings.recent_changes.confirm_group" }}" data-confirm-ok="{{ T "settings.recent_changes.undo" }}" style="margin-inline-start:auto">{{ T "settings.recent_changes.undo_all" }}</button>
+      {{ else if .CanUndo }}
+      <button class="btn secondary" type="button" hx-post="/api/settings/recent-changes/undo" hx-vals='{{ jsonVals "group" .GroupID }}' hx-target="#recent-changes-msg" hx-swap="innerHTML"
+              hx-confirm="{{ T "settings.recent_changes.confirm_group" }}" data-confirm-ok="{{ T "settings.recent_changes.undo" }}" style="margin-inline-start:auto">{{ T "settings.recent_changes.undo_all" }}</button>
+      {{ end }}
+    </summary>
+    <ul style="list-style:none; margin:0; padding:0 0 .3rem; padding-inline-start:.8rem">
+      {{ range .Lines }}{{ template "rc_line" . }}{{ end }}
+    </ul>
+  </details>
+  {{ else }}
+  <ul style="list-style:none; margin:0; padding:0; border-block-end:1px solid var(--border, #ddd)">
+    {{ range .Lines }}{{ template "rc_line" . }}{{ end }}
+  </ul>
+  {{ end }}
+  {{ end }}
+</div>
+{{ end }}
+
+{{ define "rc_line" }}
+<li style="display:flex; flex-wrap:wrap; align-items:center; gap:.2rem .8rem; padding-block:.25rem; min-block-size:44px">
+  <span style="flex:1 1 14rem; min-inline-size:0; overflow-wrap:anywhere"><strong>{{ .Label }}</strong>: {{ .Change }}</span>
+  <span class="muted" style="flex:0 1 auto">{{ T "settings.recent_changes.by" }} {{ .Who }} · {{ .When }}{{ if .Source }} · {{ .Source }}{{ end }}</span>
+  {{ if .Undone }}<span class="tag">{{ T "settings.recent_changes.undone" }}</span>
+  {{ else if .CanUndo }}
+  <button class="btn secondary" type="button" hx-post="/api/settings/recent-changes/undo" hx-vals='{{ jsonVals "entry" .EntryID }}' hx-target="#recent-changes-msg" hx-swap="innerHTML"
+          hx-confirm="{{ T "settings.recent_changes.confirm_one" }}" data-confirm-ok="{{ T "settings.recent_changes.undo" }}">{{ T "settings.recent_changes.undo" }}</button>
+  {{ else if .Stale }}<span class="muted">{{ T "settings.recent_changes.changed_since" }}</span>{{ end }}
+</li>
+{{ end }}

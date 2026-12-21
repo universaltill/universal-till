@@ -1317,6 +1317,7 @@ func TestHandleInstallFromMarketplace_AppliesLocaleCatchUpForLanguagePack(t *tes
 	})
 	dp.Cfg.Marketplace = mkt.config()
 
+	pinStoreIdentity(t, dp)
 	mux := http.NewServeMux()
 	registerPluginAPI(mux, dp)
 	req := httptest.NewRequest(http.MethodPost, "/api/plugins/install-from-marketplace",
@@ -1369,6 +1370,7 @@ func TestHandleInstallFromMarketplace_LocaleCatchUpFindsListingBeyondFirstCatalo
 	mkt.setCatalogPageSize(1)
 	dp.Cfg.Marketplace = mkt.config()
 
+	pinStoreIdentity(t, dp)
 	mux := http.NewServeMux()
 	registerPluginAPI(mux, dp)
 	req := httptest.NewRequest(http.MethodPost, "/api/plugins/install-from-marketplace",

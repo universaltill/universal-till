@@ -991,7 +991,7 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 			}
 			// ut-docs#1839: a row with NEITHER a SKU nor a barcode is never
 			// reached by either check above, so it always inserted — the
-			// normal shape of a SumUp café export (both columns optional,
+			// normal shape of a café POS export (both columns optional,
 			// empty by default), not an edge case. Fall back to a
 			// normalised (name, department, category) match, the same
 			// identity import.help already claims re-import is safe by.
@@ -2233,6 +2233,14 @@ func loadSampleData(ctx context.Context, db *sql.DB) error {
 	seedRepo := data.NewDemoSeedRepo(db)
 	catErr := seedRepo.SeedDemoCatalogue(ctx)
 	if catErr == nil {
+		// ADR-0275: the sample café code and the sample items' links are
+		// seeded for the UK; make them the shop's country's (even on a till
+		// that has sold: they are sample data) BEFORE the add-only takeaway
+		// reconcile below. An override entry an earlier load left at the
+		// old rate is moved with the code (followStarterTakeawayOverrides).
+		if country, rates, ok := starterTaxRatesFromSettings(ctx, db); ok {
+			applyStarterTaxCodesAtSetup(ctx, db, common.RuntimeState{Country: country, TaxRateBP: rates.StandardBP}, "sample_data")
+		}
 		reconcileTaxDeTakeawayOverridesIfActive(ctx, db)
 	}
 	cpErr := seedRepo.SeedDemoCustomersPromos(ctx)

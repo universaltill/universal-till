@@ -224,7 +224,7 @@ type Config struct {
 }
 
 // OrderTypeTakeaway is a value merchants may use for OrderType — dine-in vs.
-// takeaway is a genuinely common distinction (SumUp has the same concept),
+// takeaway is a genuinely common distinction (other POS systems share it),
 // so core keeps the label as a shared convention. What (if anything) it does
 // to a line's tax rate is entirely up to an installed TaxRateAsker: core has
 // no built-in notion of any country's tax rules.
@@ -926,9 +926,16 @@ func (s *Service) scanQty(code string, qty float64) (*Basket, bool) {
 // stay two lines each with its own ref, and a later plain scan never absorbs
 // it. It is never cached: the scan cache must not carry a ref into plain
 // scans. A gift voucher item or an unknown code adds nothing (ok false).
+// A non-empty ref names one line: while a line with the same (plugin, ref)
+// is in the basket a second pick adds nothing (ok true), so a double tap
+// never charges twice; removing that line frees the ref again.
 func (s *Service) ScanRefLine(code string, qty float64, pluginID, ref string) (*Basket, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if ref != "" && s.hasPluginRefLocked(pluginID, ref) {
+		s.recomputeTotals()
+		return s.basketCopyLocked(), true
+	}
 	if qty <= 0 {
 		qty = 1
 	}
@@ -953,6 +960,27 @@ func (s *Service) ScanRefLine(code string, qty float64, pluginID, ref string) (*
 	line.PluginRef, line.PluginRefBy = ref, pluginID
 	s.mergeResolved(line)
 	return s.basketCopyLocked(), true
+}
+
+// HasPluginRef reports whether the basket holds a line stamped with this
+// plugin's ref (ut-docs#7206), so the sell-screen overlay can draw that
+// suggestion as already in the basket.
+func (s *Service) HasPluginRef(pluginID, ref string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hasPluginRefLocked(pluginID, ref)
+}
+
+func (s *Service) hasPluginRefLocked(pluginID, ref string) bool {
+	if ref == "" {
+		return false
+	}
+	for _, l := range s.lines {
+		if l.PluginRef == ref && l.PluginRefBy == pluginID {
+			return true
+		}
+	}
+	return false
 }
 
 // AddLineWithModifiers adds a resolved base line to the basket with chosen
@@ -2055,6 +2083,15 @@ func (s *Service) EndBasketEdit() {
 		close(s.editsIdle)
 		s.editsIdle = nil
 	}
+}
+
+// BasketEditActive reports whether a basket edit admitted by BeginBasketEdit
+// is still running (ut-docs#8118: the till-restart gate's second check sees
+// an edit that claimed the engine just before the restart flag was set).
+func (s *Service) BasketEditActive() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.basketEdits > 0
 }
 
 // TryBeginTender claims the engine for one tender (ut-docs#6909): false when

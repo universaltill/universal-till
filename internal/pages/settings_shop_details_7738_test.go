@@ -22,9 +22,9 @@ const since7738 = "2029-12-01T10:00:00Z" // fixed-date:ok far future
 // answered POST left the given cloud state.
 func answered7738(state, at string) map[string]string {
 	all := map[string]string{
-		shopdetails.KeySharing:           shopdetails.SharingOn,
-		shopdetails.KeyNoticeVersion:     shopdetails.NoticeVersion,
-		shopdetails.SettingKey("street"): "Market Street",
+		shopdetails.KeySharing:          shopdetails.SharingOn,
+		shopdetails.KeyNoticeVersion:    shopdetails.NoticeVersion,
+		shopdetails.SettingKey("line1"): "Market Street",
 	}
 	block, _ := shopdetails.Report(func(k string) string { return all[k] })
 	all[shopdetails.KeyCloudReport] = shopdetails.Digest(block)
@@ -42,7 +42,7 @@ func TestShopDetailsCardStatusFromCloudAnswer(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/settings", nil)
 	const p = "settings.shop_details."
 	stale := answered7738(shopdetails.CloudStored, since7738)
-	stale[shopdetails.SettingKey("street")] = "Other Street"
+	stale[shopdetails.SettingKey("line1")] = "Other Street"
 	stopped := answered7738(shopdetails.CloudStored, since7738)
 	stopped[enroll.KeyStopped] = "true"
 	withdrawing := map[string]string{shopdetails.KeySharing: shopdetails.SharingOff, shopdetails.KeyWithdrawPending: "true"}
@@ -113,7 +113,7 @@ func TestShopDetailsCardEditAfterStoredIsPending(t *testing.T) {
 		t.Fatalf("before edit: %s", got)
 	}
 	// a field edit through the real save path
-	f := shopDetailsForm(url.Values{"details_street": {"New Street"}, "share_details": {"on"}})
+	f := shopDetailsForm(url.Values{"details_line1": {"New Street"}, "share_details": {"on"}})
 	req := httptest.NewRequest(http.MethodPost, "/api/settings/shop-details", strings.NewReader(f.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = auth.WithUser(req, mgrUser)
@@ -131,7 +131,7 @@ func TestShopDetailsCardEditAfterStoredIsPending(t *testing.T) {
 }
 
 func TestShopDetailsSettingsWriterClearsCloudAnswer(t *testing.T) {
-	kv := shopDetailsSettings(shopdetails.Details{Street: "A"}, shopdetails.SharingOn, time.Now())
+	kv := shopDetailsSettings(shopdetails.Details{Line1: "A"}, shopdetails.SharingOn, time.Now())
 	for _, k := range []string{shopdetails.KeyCloudState, shopdetails.KeyCloudAt, shopdetails.KeyCloudReport} {
 		v, ok := kv[k]
 		if !ok || v != "" {

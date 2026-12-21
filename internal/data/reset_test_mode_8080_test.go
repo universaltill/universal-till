@@ -7,7 +7,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// ut-docs#8080 slice 2: sales.test_mode (migration 148) must round-trip through
+// ut-docs#8080 slice 2: sales.test_mode (migration 165) must round-trip through
 // sales_archive. ResetTransactionHistory copies an EXPLICIT column list, so a
 // missed column silently comes back NULL. NULL, 0 and 1 are all seeded.
 func TestResetThenRestoreRoundTrip_TestMode(t *testing.T) {

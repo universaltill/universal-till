@@ -27,6 +27,12 @@ class OnReaderPureTest {
         }
     }
 
+    @Test fun nativeBarcodeDetectorIsRemovedOnTheReaderOnly() {
+        assertTrue(ReaderPolicy.removesNativeBarcodeDetector(true))
+        assertFalse(ReaderPolicy.removesNativeBarcodeDetector(false))
+        assertTrue(ReaderPolicy.REMOVE_NATIVE_BARCODE_DETECTOR_JS.contains("delete window.BarcodeDetector"))
+    }
+
     @Test fun readerPlatformIsCompiledInOnlyWithTheFlag() {
         assertEquals(BuildConfig.ON_READER_APP, ReaderPlatform.sdkCompiledIn)
     }

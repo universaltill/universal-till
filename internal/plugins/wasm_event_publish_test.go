@@ -382,7 +382,7 @@ func TestEventPublishDeliveredAfterInstanceExits(t *testing.T) {
 			w := NewWasmRuntime(t.TempDir())
 			t.Cleanup(func() { _ = w.rt.Close(context.Background()) })
 			w.bus = bus
-			if err := w.load(publishTestPlugin, "1.0.0", guest); err != nil {
+			if err := w.load(context.Background(), publishTestPlugin, "1.0.0", guest); err != nil {
 				t.Fatal(err)
 			}
 			w.mu.Lock()

@@ -11,7 +11,7 @@ import (
 // Apple guideline 2.5.2 (ADR-0194): the App Store build never downloads code.
 // Marketplace plugins that run code (runtime wasm or go) are refused on that
 // channel by every install, import, update, cloud-directive and replica path;
-// the first-party Stripe and SumUp payment plugins ship inside the app
+// the first-party payment plugins (bundled.lock.json) ship inside the app
 // (internal/plugins/bundled) and are only switched on and off. Asset-only
 // plugins (runtime "none": themes, languages) are unaffected.
 //

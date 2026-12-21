@@ -36,13 +36,8 @@ import { watchConsole, setOskMode } from './helpers';
 // relies on) and would not actually prove this page behaves correctly for
 // the config the product owner reported.
 //
-// Scope note 2: this only proves the fix for locales osk.js has a layout
-// for (en/tr/fa/ar — see `localeSupported()` in osk.js). On de/es (no OSK
-// layout yet), guardField() deliberately does NOT suppress the native
-// keyboard on a non-numeric field like this one — per ut-docs#1022's own
-// review, suppressing it there with no replacement would leave literally
-// no way to type at all. That gap is real, known, and separately tracked
-// as ut-docs#1047 (add de/es OSK layouts) — not re-verified here.
+// Scope note 2: since owner 2026-12-16 every locale is guarded the same way
+// (osk-central-guard.spec.ts, osk-first-run-system-keyboard.spec.ts).
 test.use({ hasTouch: true });
 
 test.afterEach(async ({ page }) => {

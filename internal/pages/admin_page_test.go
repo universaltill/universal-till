@@ -766,3 +766,65 @@ func TestAdminPage_BareGetDoesNotEmbedNonFragmentCapableEntry(t *testing.T) {
 		t.Errorf("expected /open-orders NOT marked is-current (nothing was embedded), got: %s", tree[tagStart:tagEnd])
 	}
 }
+
+// The Fiscal / TSE provider tile (the Connect screen's way in) shows only where
+// the page itself works: flag on AND a market that lets the shop choose. It
+// must never lead to the page's 404.
+func TestAdminPage_FiscalProviderTileFollowsFlagAndMarket(t *testing.T) {
+	mux, dp := newAdminPageTestDeps(t)
+	t.Setenv("UT_AUTH", "off")
+	const href = `href="/ui/settings/fiscal-provider"`
+
+	dp.Cfg.DETSEProviderChoice = false
+	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	if strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
+		t.Fatal("tile must be hidden while the provider-choice flag is off")
+	}
+
+	dp.Cfg.DETSEProviderChoice = true
+	if !strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
+		t.Fatal("tile must show with the flag on in Germany")
+	}
+
+	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "GB" })
+	if strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
+		t.Fatal("tile must be hidden in a market without provider choice")
+	}
+}
+
+// ut-docs#8212: the fiscal-register reminder also shows on /admin for a
+// manager on a till with the provider plugin and an unregistered register.
+func TestAdminPage_FiscalRegisterReminder(t *testing.T) {
+	mux, dp := newAdminPageTestDeps(t)
+	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	seedActiveTaxDePlugin(t, dp.Db)
+	if _, err := dp.Db.Exec(`INSERT INTO registers (id, name, is_active) VALUES ('reg-rem', 'Reminder Till', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dp.Db.Exec(`INSERT INTO users(id,username,display_name,pin_hash,role) VALUES('m1','m1','Mgr','','manager')`); err != nil {
+		t.Fatal(err)
+	}
+	mgr := auth.User{ID: "m1", Role: "manager", DisplayName: "Mgr"}
+	body := getAdmin(t, mux, &mgr).Body.String()
+	if !strings.Contains(body, `data-testid="fiscal-register-reminder"`) || !strings.Contains(body, "Reminder Till") {
+		t.Fatalf("manager must see the reminder: %s", body)
+	}
+	if !strings.Contains(body, `data-testid="fiscal-register-reminder-link"`) {
+		t.Fatalf("reminder must carry its own link to the register page")
+	}
+	// A role that reaches /admin (stock locations) but lacks "settings".
+	if err := data.NewAuthRepo(dp.Db).SetRolePermission(t.Context(), nil, "manager", "settings", false); err != nil {
+		t.Fatal(err)
+	}
+	rec := getAdmin(t, mux, &mgr)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("manager without settings must still reach /admin, got %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "fiscal-register-reminder") {
+		t.Fatalf("no settings permission: reminder must be absent")
+	}
+	cashier := auth.User{ID: "c1", Role: "cashier", DisplayName: "Cash"}
+	if rec := getAdmin(t, mux, &cashier); strings.Contains(rec.Body.String(), "fiscal-register-reminder") {
+		t.Fatalf("non-manager must not see the reminder")
+	}
+}

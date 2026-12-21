@@ -52,7 +52,7 @@ import (
 // the same screen read as meaningless and named it a third, inconsistent way).
 // ut-docs#1897: "Catalog" and "Inventory" folded into one "Items" tile
 // opening a section list (Library/Categories/Inventory/Modifiers/Option
-// sets) — SumUp's Items area, on the pilot merchant's own comparison
+// sets) — like other POS apps' Items area, on the pilot merchant's own comparison
 // (ut-docs#1830). /catalog and /inventory are unchanged routes, still
 // directly reachable as sections from /items.
 var baseMenu = coreNavMenu()
@@ -349,6 +349,10 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 		// No templates: every shop renders as it did before them.
 		log.Errorf("shop-type templates did not load, running without them: %v", tmplErr)
 	}
+	// ADR-0254 (ut-docs#8123): the shop's own deviations live in one setting;
+	// fold the old ledger/menu keys into it once, before anything reads them.
+	setupSettingHistory(ctx, setStore)
+	migrateShopOverrides(ctx, setStore)
 	dp := &common.Deps{
 		ShopTemplates: shopTemplates,
 		Cfg:           cfg,
@@ -576,8 +580,11 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerSalesMirrorStatus(mux, dp)  // ut-docs#5074: this till's copy status (manager)
 	registerSalesMirrorUI(mux, dp)      // ut-docs#5074 M5: the Tills page's sales-copy card
 	registerSyncNoSales(mux, dp)        // ut-docs#3562: replica no-sale opens (LAN sync D3)
+	registerSyncOrderNo(mux, dp)        // ADR-0259: shared order-number sequence, main-till issuer
+	registerSyncItemPhotos(mux, dp)     // owner 2026-12-13: item photos taken on an additional till
 	registerSyncPluginRecords(mux, dp)  // ut-docs#3697: replica plugin records (plugin-records channel)
 	registerSyncClearedBaskets(mux, dp) // ut-docs#4711: replica cleared baskets (LAN sync D3)
+	registerSyncShrinkageStock(mux, dp) // owner 2026-12-20: replica comp/waste stock removals (LAN sync D3)
 	registerSyncOrders(mux, dp)         // cross-till orders board, primary side (ut-docs#1350)
 	registerSyncReceipts(mux, dp)       // ut-docs#3707: main till's today receipts for a replica (default off)
 	registerSyncTables(mux, dp)         // cross-till table occupancy, read-only, primary side (ut-docs#1392)
@@ -635,6 +642,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerBackupCopyChip(mux, dp)     // copy-a-backup-off reminder (ut-docs#5071)
 	registerShopCurrencyChip(mux, dp)   // shop currency differs, for managers (ut-docs#4539)
 	registerReportArchiveChip(mux, dp)  // refused report upload chip (ADR-0147, ut-docs#574)
+	registerRefdataLookup(mux, dp)      // address form suggestions from the downloaded packs
+	registerRefdataChip(mux, dp)        // "Updating address data" while reference packs download
 	registerCatalogSyncChip(mux, dp)    // "N offline changes replaced" chip + dismiss (ADR-0162 §5, ut-docs#7452)
 	registerTillsTabs(mux, dp)          // the one Tills & devices page: tab fragments, stale removal (ut-docs#7057)
 	registerTillRole(mux, dp)           // till role change, Tills page + joined till's own report (ut-docs#2781)
@@ -644,6 +653,21 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// lazily on /ui/net-status polls, each bounded by netreach's 5 s
 	// timeout and cancelled by bgCtx on shutdown.
 	dp.NetReach = netreach.New(netreach.Options{Endpoint: cfg.Marketplace.EndpointURL, Ctx: bgCtx})
+	// No-internet chip incident: bug-report bundles carry the last probe's
+	// failure code (cached read, never a probe).
+	issuereport.NetReachReason = func() string {
+		r, _ := dp.NetReach.LastFailure() // cleared by a successful probe
+		return r
+	}
+	// ut-docs#8118: bug-report bundles carry the last manager restart (time,
+	// mechanism, never the approver). Bounded so a save never waits on it.
+	restartRepo := data.NewPOSRepo(db)
+	issuereport.LastRestartLookup = func(since time.Time) (issuereport.Restart, bool, error) {
+		ctx, cancel := context.WithTimeout(bgCtx, 2*time.Second)
+		defer cancel()
+		tr, ok, err := restartRepo.LastTillRestartSince(ctx, since)
+		return issuereport.Restart{At: tr.At, Mechanism: tr.Mechanism, Platform: tr.Platform}, ok, err
+	}
 	// ut-docs#3137: per-signer backend probes for the fiscal known-offline
 	// check; a short TTL, since a false skip costs a signature (ADR-0056).
 	// The client dials direct like plugin egress (no environment proxy, no
@@ -679,7 +703,13 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// ut-docs#3049: the payment broker (iOS Tap to Pay, later the plugin
 	// host fn #6455) reaches the cloud with the live enrolment.
 	wirePayBroker(dp.Cfg)
+	wireProviderConnect(dp) // payment_connect host function: core's side of a provider's connect flow
+	wireCredentialGate(dp)  // ADR-0260: only a main or standalone till may hold a provider app token; provider ids come from the installed payment plugins
+	wireTapProviders(dp)    // owner 2026-12-16: the device tap allow-list is the active plugins' declared tap providers
+	bootWireProviderSource(dp)
 	wirePayAttempts(db) // ut-docs#6455: native session_create must equal core's attempt row
+	// ADR-0260 amendment 2b C.6: an app shop's token is refreshed at half life; joined by app.Run's drain.
+	netaccess.StartService("card access token prefetch", func() { startTokenPrefetch(bgCtx, dp, wg) })
 	// Network services start through netaccess.StartService, which skips them
 	// on the public demo till (ADR-0113 §1.6, ut-docs#2795); the local loops
 	// (EOD, sweeps, reconciles) and the main till's inbound link hub always run.
@@ -709,6 +739,8 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	backfillLocaleConfirmedForDivergedPendingTills(ctx, dp)                                                      // ut-docs#1892: one-time backfill before any pending language install can silently override a pre-#1074 manual locale choice
 	netaccess.StartService("base-plugin auto-install retry", func() { StartBasePluginRetry(bgCtx, dp, wg) })     // retry country base-plugin auto-install while offline (ut-docs#591); joined by app.Run's drain
 	bootTSECredentialCheck(ctx, dp)                                                                              // ut-docs#7050: backfill the held-credential marker, then flag a restored main till whose TSE credential did not travel (no network; never blocks boot)
+	closeStaleSigningOutageAtBoot(dp)                                                                            // reviewer 2026-12-11: an outage a restart left open is closed unless the owner's switch is off
+	StartUnsignedSalesSender(bgCtx, dp, wg)                                                                      // owner decision 2026-12-11: background send of the unsigned-sales list; starts only with UNSIGNED_SALES_SEND_ENABLED, mode auto and a destination; joined by app.Run's drain
 	StartSigningDevice(bgCtx, dp, wg)                                                                            // ADR-0229 hardware signing card: starts only with the build tag, DE_TSE_PROVIDER_CHOICE_ENABLED and the hardware provider all on; joined by app.Run's drain
 	netaccess.StartService("TSE provisioning retry", func() { StartTSEProvisionRetry(bgCtx, dp, wg) })           // retry German TSE provisioning kickoff while offline (ADR-0053, ut-docs#802); joined by app.Run's drain
 	netaccess.StartService("order-status stream bridge", func() { StartOrderStatusStreamBridge(bgCtx, dp, wg) }) // replica: hold the primary's order-status SSE stream open and republish locally (ADR-0079, ut-docs#1571); joined by app.Run's drain
@@ -760,9 +792,12 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	setUpdateApplyBackground(bgCtx, wg) // the manual apply runs on the background context and drain (ut-docs#7799)
 	registerUpdateAPI(mux, dp)
 	registerMenu(mux, dp)
-	registerMenuLayoutSettings(mux, dp) // ADR-0088 Decision D: the hidden-tiles findability surface
-	registerAdmin(mux, dp)              // /admin tree page the Menu launcher's gated "Administration" tile opens (ut-docs#2008)
-	wireCutoutOffer(dp)                 // ut-docs#3127: before catalog.Register, which reads it per request
+	// Onboarding: the simple "Start your cloud" page the Menu's first tile opens.
+	registerCloudConnect(mux, dp, data.NewPOSRepo(db))
+	registerRecentChanges(mux, dp, data.NewPOSRepo(dp.Db)) // ADR-0254: Settings > Recent changes
+	registerMenuLayoutSettings(mux, dp)                    // ADR-0088 Decision D: the hidden-tiles findability surface
+	registerAdmin(mux, dp)                                 // /admin tree page the Menu launcher's gated "Administration" tile opens (ut-docs#2008)
+	wireCutoutOffer(dp)                                    // ut-docs#3127: before catalog.Register, which reads it per request
 	catalog.Register(mux, dp)
 	registerBasket(mux, dp)
 	registerJournal(mux, dp)
@@ -781,16 +816,19 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerAuth(mux, dp, authSvc)
 	registerRefund(mux, dp)
 	registerUsers(mux, dp, authSvc)
-	registerPermissionSettings(mux, dp) // super_admin-only role→action grant matrix editor (ut-docs#556)
-	registerCardReaders(mux, dp)        // ut-docs#6566: per-till card reader registry: picker + manager page
-	registerTapPay(mux, dp)             // ut-docs#6455: tap payment Check again + manager resolve
-	registerReaderApp(mux, dp)          // ADR-0235: on-reader cancel + open-settings
-	registerTapAttention(mux, dp)       // ut-docs#6795: tap attempts left open by a restart / New sale / park
-	registerLegAttention(mux, dp)       // ut-docs#6653: payment legs needing attention: list, Retry, Resolve
+	registerPermissionSettings(mux, dp)  // super_admin-only role→action grant matrix editor (ut-docs#556)
+	registerCardReaders(mux, dp)         // ut-docs#6566: per-till card reader registry: picker + manager page
+	registerTapPay(mux, dp)              // ut-docs#6455: tap payment Check again + manager resolve
+	registerReaderApp(mux, dp)           // ADR-0235: on-reader cancel + open-settings
+	registerCardCancel(mux, dp)          // cashier Cancel while a plugin card reader waits for the card
+	registerTapAttention(mux, dp)        // ut-docs#6795: tap attempts left open by a restart / New sale / park
+	registerLegAttention(mux, dp)        // ut-docs#6653: payment legs needing attention: list, Retry, Resolve
+	registerFiscalSignAttention(mux, dp) // ut-docs#7021: "Signed, no sale" list + Mark as handled
 	registerLocations(mux, dp)
 	registerRegisters(mux, dp)             // registers admin: create/rename/deactivate tills (ut-docs#651)
 	registerFiscalRegisterDE(mux, dp)      // §146a Abs. 4 AO fiscal register (ut-docs#665)
 	registerFiscalProviderConnect(mux, dp) // ADR-0226 amendment 2026-12-03: Connect screen for a cloud signing account (flag-gated; ut-docs#7296)
+	registerFiscalUnsignedSales(mux, dp)   // owner decision 2026-12-11: unsigned-sales list, CSV/JSON export, optional send (send flag-gated, default OFF)
 	registerFiscalProvider(mux, dp)        // ADR-0226 till slice: Settings > Fiscal / TSE provider (flag-gated, default OFF; ut-docs#7349)
 	registerFiscalDeviceHardware(mux, dp)  // hardware signing card: status, setup wizard, unblock, export (flag-gated; ut-docs#7349)
 	registerFiscalDeviceTR(mux, dp)        // Türkiye YN ÖKC fiscal-device status page (ut-docs#1280 core half)

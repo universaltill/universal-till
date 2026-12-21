@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { watchConsole } from './helpers';
+import { watchConsole, motionOn } from './helpers';
 import { WORKER_TILL_EFFECTS_LEVEL } from './worker-till';
 
 // ut-docs#2943 / ADR-0122 §4: a tree tap (the /items rail) zooms the
@@ -56,11 +56,7 @@ async function openItems(page: Page, level: string) {
   await page.goto('/items');
   await expect(page.locator('#items-panel')).toBeVisible();
   await expect(page.locator('html')).toHaveClass(new RegExp(`(^|\\s)fx-${level}(\\s|$)`));
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  // WebKit applies the emulated media asynchronously: until the page's own
-  // matchMedia flips, UT.motionOff() is still true and a swap would skip the
-  // zoom (flaky on a loaded CI runner). Wait for the page's own media query.
-  await page.waitForFunction(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  await motionOn(page);
   await instrument(page);
 }
 
@@ -279,7 +275,7 @@ test.describe('tree-pane zoom (ut-docs#2943, ADR-0122 §4)', () => {
   test('typing in the help search swaps #manual-panel without a zoom per keystroke', async ({ page }) => {
     await setLevel(page, 'full');
     await page.goto('/help');
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await motionOn(page);
     await instrument(page);
     const q = page.locator('#manual-q');
     await q.click();

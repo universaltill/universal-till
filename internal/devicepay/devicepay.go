@@ -73,11 +73,35 @@ const (
 	ReasonForbidden       = "forbidden"         // the caller is not a manager (Resolve)
 )
 
-// ProviderStripe is the one provider with a device integration today
-// (Stripe first, owner 2026-11-16).
-const ProviderStripe = "stripe" // core-neutral:allow native Tap to Pay SDK is provider-specific; this is the security allow-list of providers the bridge accepts (ut-docs#3049, ADR #6453)
+// providerRe is the shape of a provider id: the payment plugin's entry key
+// (same rule as paybroker.ValidProvider).
+var providerRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
-var supportedProviders = map[string]bool{ProviderStripe: true}
+// providerSource answers whether provider is one an installed payment plugin
+// declares a device payment for (a tap entry's config "provider"). Core names
+// no provider: the allow-list the bridge accepts is derived from the active
+// plugins' manifests (owner ruling 2026-12-16). nil refuses every provider.
+var providerSource func(provider string) bool // guarded by mu
+
+// SetProviderSource registers the plugin-derived provider allow-list; nil
+// refuses every provider. Wired once by pages at start.
+func SetProviderSource(fn func(provider string) bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	providerSource = fn
+}
+
+// supported reports whether provider is well-formed and declared by an
+// installed plugin. Never called under mu.
+func supported(provider string) bool {
+	if !providerRe.MatchString(provider) {
+		return false
+	}
+	mu.RLock()
+	src := providerSource
+	mu.RUnlock()
+	return src != nil && src(provider)
+}
 
 // Request is one payment for the native side. Amounts are minor units;
 // money.Money conversion is the caller's (the plugin host fn's) job.
@@ -115,7 +139,7 @@ type ProviderCap struct {
 type SetupResult struct {
 	OK     bool   `json:"ok"`
 	Reason string `json:"reason,omitempty"`
-	// Detail is the native side's raw error code (e.g. "stripe 2900"), kept
+	// Detail is the native side's raw error code (e.g. "sdk 2900"), kept
 	// only when it is code-shaped; never a message, body or token (#6981).
 	Detail string `json:"detail,omitempty"`
 }
@@ -179,6 +203,14 @@ func CancelActive() bool {
 	return true
 }
 
+// CollectActive reports whether any collect is in flight on the registered
+// bridge (ut-docs#8118: a restart must not cut a card payment off).
+func CollectActive() bool {
+	activeMu.Lock()
+	defer activeMu.Unlock()
+	return len(active) > 0
+}
+
 func markActive(key string) func() {
 	activeMu.Lock()
 	active[key]++
@@ -197,7 +229,7 @@ func markActive(key string) func() {
 var currencyRE = regexp.MustCompile(`^[A-Za-z]{3}$`)
 
 func valid(req Request) bool {
-	return supportedProviders[req.Provider] &&
+	return supported(req.Provider) &&
 		req.AmountMinor > 0 &&
 		currencyRE.MatchString(req.Currency) &&
 		req.IdempotencyKey != ""
@@ -331,7 +363,7 @@ func setupCall(ctx context.Context, provider string, call func(Bridge) string) S
 	if b == nil {
 		return SetupResult{Reason: ReasonNotForeground}
 	}
-	if !supportedProviders[provider] {
+	if !supported(provider) {
 		return SetupResult{Reason: ReasonBadRequest}
 	}
 	replies := make(chan string, 1)
@@ -375,7 +407,7 @@ func codeShaped(s string) bool {
 	return true
 }
 
-// detailShaped: empty, or 1-64 of [A-Za-z0-9_. -] ("stripe 2900",
+// detailShaped: empty, or 1-64 of [A-Za-z0-9_. -] ("sdk 2900",
 // "NSURLErrorDomain -1009").
 func detailShaped(s string) bool {
 	if len(s) > 64 {
@@ -440,7 +472,7 @@ func Resolve(ctx context.Context, who Actor, provider, idempotencyKey, outcome s
 	if r == nil {
 		return SetupResult{Reason: ReasonNotForeground}
 	}
-	if !supportedProviders[provider] || idempotencyKey == "" || (outcome != OutcomeNotCharged && outcome != OutcomeCharged) {
+	if !supported(provider) || idempotencyKey == "" || (outcome != OutcomeNotCharged && outcome != OutcomeCharged) {
 		return SetupResult{Reason: ReasonBadRequest}
 	}
 	replies := make(chan string, 1)

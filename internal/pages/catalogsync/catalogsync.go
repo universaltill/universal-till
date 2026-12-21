@@ -57,10 +57,10 @@ type Route struct {
 
 // Routes is the complete list (ut-docs#2817's scope: items, variants and
 // their barcodes, categories, quick-sale buttons, modifier groups and their
-// options). Photo uploads are NOT here and never travel: item/category
-// photos are distributed by the asset ledger, a separate binary path, so a
-// photo upload on an additional till stays refused (Forward refuses any
-// request carrying a file). Option sets, kitchen routing and the bulk
+// options). Photo uploads are NOT here: a file never travels in this form
+// write-through (Forward refuses any request carrying a file). An ITEM photo
+// taken on an additional till has its own channel (POST /api/sync/item-photo,
+// pages/sync_item_photos.go, owner 2026-12-13); a CATEGORY photo is still main-till only. Option sets, kitchen routing and the bulk
 // barcode/SKU backfills are outside this card and keep their
 // main-till-only refusal.
 var Routes = []Route{

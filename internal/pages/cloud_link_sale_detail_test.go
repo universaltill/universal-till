@@ -43,6 +43,7 @@ var (
 	}
 	saleDetailPaymentNever = []string{
 		"ID", "Reference", "MaskedPAN", "AuthCode", "TerminalID", "TraceID", "VoucherID", "PaidAt", "TipRecipient",
+		"ReceiptText", // the card slip text carries card-present detail: LAN journal only for now (a paid-shop cloud copy is a follow-up with its own review)
 	}
 )
 

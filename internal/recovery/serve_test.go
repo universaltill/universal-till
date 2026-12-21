@@ -104,7 +104,7 @@ func TestServe_HealthzStaysUnhealthyWhileInRecoveryMode(t *testing.T) {
 	}
 }
 
-func TestServe_PageShowsDetailAndRefCode(t *testing.T) {
+func TestServe_PageShowsRefCodeNotDetail(t *testing.T) {
 	addr := freeAddr(t)
 	cfg := testConfig(t, addr)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -122,8 +122,8 @@ func TestServe_PageShowsDetailAndRefCode(t *testing.T) {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	page := string(body)
-	if want := "exec migration 42: syntax error"; !strings.Contains(page, want) {
-		t.Fatalf("recovery page missing the failure detail %q\npage:\n%s", want, page)
+	if bad := "exec migration 42: syntax error"; strings.Contains(page, bad) {
+		t.Fatalf("recovery page must not show the raw detail %q (log only, #8151)\npage:\n%s", bad, page)
 	}
 	if want := "AAAA-BBBB"; !strings.Contains(page, want) {
 		t.Fatalf("recovery page missing the ref code %q\npage:\n%s", want, page)

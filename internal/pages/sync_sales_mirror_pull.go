@@ -67,6 +67,11 @@ const (
 	salesMirrorPausedVersionWait = "version_wait"
 )
 
+// salesMirrorStopPromoted is what bounds returns when a promote cleared
+// sync.primary_url meanwhile (ut-docs#8293). A return value only: never
+// stored or shown (promoted() sets the status State to "off").
+const salesMirrorStopPromoted = "promoted"
+
 // salesMirrorApplyMu makes every apply of the copy single-flight: they all
 // move the same cursor. Today only the pull applies; the contract's reserved
 // link frames would apply under it too.
@@ -323,7 +328,9 @@ func (p *salesMirrorPuller) checkVersion(ctx context.Context, v int) error {
 		// The main till speaks a newer feed: stop copying until this till
 		// is updated (the main till upgrades first).
 		if st.PausedReason != salesMirrorPausedVersionWait {
-			_ = p.repo.SetPaused(ctx, salesMirrorPausedVersionWait)
+			if err := p.repo.SetPaused(ctx, salesMirrorPausedVersionWait); errors.Is(err, data.ErrNotReplica) {
+				return p.stopIfPromoted(err)
+			}
 		}
 		return errSalesMirrorStop
 	}
@@ -331,7 +338,7 @@ func (p *salesMirrorPuller) checkVersion(ctx context.Context, v int) error {
 		// This till was updated (or the main till rolled back): copying
 		// again, and the status says so (M3 review finding 2).
 		if err := p.repo.SetPaused(ctx, ""); err != nil {
-			return err
+			return p.stopIfPromoted(err)
 		}
 		logging.L().Infof("sales mirror: the main till's feed is readable again; copying resumes")
 	}
@@ -352,7 +359,7 @@ func (p *salesMirrorPuller) feedPage(ctx context.Context, base, bearer string, s
 		// till restored a backup): re-sync by state, never by replacing this
 		// till's database. The next page starts it.
 		if err := p.repo.StartResync(ctx, r.err.Epoch); err != nil {
-			return false, err
+			return false, p.stopIfPromoted(err)
 		}
 		logging.L().Infof("sales mirror: re-syncing the copy by state (epoch %s)", r.err.Epoch)
 		return true, nil
@@ -374,6 +381,12 @@ func (p *salesMirrorPuller) feedPage(ctx context.Context, base, bearer string, s
 	res, err := p.repo.ApplyFeedPage(ctx, data.MirrorFeedPage{Epoch: page.Epoch, MainTillID: page.MainTillID,
 		FromSeq: page.FromSeq, ToSeq: page.ToSeq, Horizon: page.Horizon, Records: page.Records}, o)
 	salesMirrorApplyMu.Unlock()
+	if errors.Is(err, data.ErrNotReplica) {
+		// A promote committed between the fetch and this apply: stop quietly
+		// (ut-docs#5923).
+		p.promoted()
+		return false, errSalesMirrorStop
+	}
 	if errors.Is(err, data.ErrMirrorCursorMoved) {
 		return true, nil // another apply moved the cursor meanwhile: read it again
 	}
@@ -405,7 +418,7 @@ func (p *salesMirrorPuller) statePage(ctx context.Context, base, bearer string, 
 			return false, fmt.Errorf("main till refused the re-sync without an epoch")
 		}
 		if err := p.repo.StartResync(ctx, r.err.Epoch); err != nil {
-			return false, err
+			return false, p.stopIfPromoted(err)
 		}
 		return true, nil
 	default:
@@ -423,15 +436,42 @@ func (p *salesMirrorPuller) statePage(ctx context.Context, base, bearer string, 
 	res, err := p.repo.ApplyStatePage(ctx, cursor, data.MirrorStatePage{Epoch: page.Epoch, MainTillID: page.MainTillID,
 		ResumeSeq: page.ResumeSeq, NextCursor: page.NextCursor, More: page.More, Records: page.Records}, o)
 	salesMirrorApplyMu.Unlock()
+	if errors.Is(err, data.ErrNotReplica) {
+		p.promoted()
+		return false, errSalesMirrorStop
+	}
 	if errors.Is(err, data.ErrMirrorCursorMoved) {
 		// Not the re-sync in progress (a restart raced it): start over.
-		return true, p.repo.StartResync(ctx, page.Epoch)
+		if err := p.repo.StartResync(ctx, page.Epoch); err != nil {
+			return false, p.stopIfPromoted(err)
+		}
+		return true, nil
 	}
 	if err != nil {
 		return false, err
 	}
 	p.noteApplied(res)
 	return true, nil // after the last page the feed continues from resume_seq
+}
+
+// promoted ends a tick whose page was refused because this till was promoted
+// to main till meanwhile (ut-docs#5923): not an error, no retry.
+// The head and the last error describe a pull that no longer runs, so they
+// are cleared too (ut-docs#8293); both are in memory only.
+func (p *salesMirrorPuller) promoted() {
+	logging.L().Infof("sales mirror: pull stopped, this till was promoted to main till")
+	p.setStatus(func(s *SalesMirrorStatus) { s.State, s.HeadSeq, s.LastError = "off", 0, "" })
+}
+
+// stopIfPromoted turns ErrNotReplica from a bookkeeping write (pause flag,
+// re-sync start, prune) into a quiet stop: promoted() and errSalesMirrorStop,
+// never fail(). Any other error is returned unchanged (ut-docs#8293).
+func (p *salesMirrorPuller) stopIfPromoted(err error) error {
+	if errors.Is(err, data.ErrNotReplica) {
+		p.promoted()
+		return errSalesMirrorStop
+	}
+	return err
 }
 
 func (p *salesMirrorPuller) noteApplied(res data.MirrorApplyResult) {
@@ -465,6 +505,10 @@ func (p *salesMirrorPuller) bounds(ctx context.Context, force bool) string {
 	window := salesMirrorWindowDays(ctx, d)
 	closesDays := max(window, data.SalesMirrorMaxWindowDays)
 	if _, err := p.repo.PruneCopyBefore(ctx, localDateDaysAgo(now, window), localDateDaysAgo(now, closesDays)); err != nil {
+		if errors.Is(err, data.ErrNotReplica) {
+			p.promoted()
+			return salesMirrorStopPromoted
+		}
 		logging.L().Warnf("sales mirror: trim the copy to its window: %v", err)
 	}
 	floorDate := localDateDaysAgo(now, salesMirrorFloorDays)
@@ -479,6 +523,10 @@ func (p *salesMirrorPuller) bounds(ctx context.Context, force bool) string {
 	case usage != nil && diskspace.Low(*usage):
 		// Off below the floor: no new rows, keep only the floor's days.
 		if _, err := p.repo.PruneCopyBefore(ctx, floorDate, floorDate); err != nil {
+			if errors.Is(err, data.ErrNotReplica) {
+				p.promoted()
+				return salesMirrorStopPromoted
+			}
 			logging.L().Warnf("sales mirror: trim the copy on low disk: %v", err)
 		}
 		reason = salesMirrorPausedLowDisk
@@ -508,12 +556,20 @@ func (p *salesMirrorPuller) bounds(ctx context.Context, force bool) string {
 				break
 			}
 			if _, err := p.repo.PruneCopyBefore(ctx, next.AddDate(0, 0, 1).Format("2006-01-02"), ""); err != nil {
+				if errors.Is(err, data.ErrNotReplica) {
+					p.promoted()
+					return salesMirrorStopPromoted
+				}
 				break
 			}
 		}
 	}
 	if reason != st.PausedReason {
 		if err := p.repo.SetPaused(ctx, reason); err != nil {
+			if errors.Is(err, data.ErrNotReplica) {
+				p.promoted()
+				return salesMirrorStopPromoted
+			}
 			logging.L().Warnf("sales mirror: record the pause: %v", err)
 		}
 		if reason != "" {

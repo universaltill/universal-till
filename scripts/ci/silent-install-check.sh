@@ -30,7 +30,11 @@ timeout_s="${SILENT_TIMEOUT_SECONDS:-300}"
 fail() { echo "silent-install-check: FAIL: $*" >&2; exit 1; }
 
 # 1. digest
-if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$exe" | awk '{print $1}')"; else got="$(shasum -a 256 "$exe" | awk '{print $1}')"; fi
+# Hash via stdin: with a path argument GNU sha256sum prefixes the digest with a
+# backslash when the name contains one (Windows RUNNER_TEMP = D:\a\_temp), which failed
+# every msstore-submit silent-install run since 2026-12-11. tr strips any stray \ or CR.
+if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum < "$exe" | awk '{print $1}')"; else got="$(shasum -a 256 < "$exe" | awk '{print $1}')"; fi
+got="$(printf '%s' "$got" | tr -d '\\\r')"
 [ "$got" = "$want_sha" ] || fail "sha256 of $exe is $got, want $want_sha"
 
 dir="${SILENT_INSTALL_DIR:-}"

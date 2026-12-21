@@ -408,6 +408,7 @@ func setupOfflineDB(t *testing.T) *sql.DB {
 			auth_code TEXT,
 			terminal_id TEXT,
 			trace_id TEXT,
+			receipt_text TEXT,
 			voucher_id TEXT,
 			paid_at TEXT NOT NULL,
 			local_date TEXT NOT NULL DEFAULT '',

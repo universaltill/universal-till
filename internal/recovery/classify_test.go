@@ -86,3 +86,29 @@ func TestClassify_TwoCallsProduceDifferentRefCodes(t *testing.T) {
 		t.Fatalf("two Classify calls produced the same RefCode %q", f1.RefCode)
 	}
 }
+
+// ut-docs#8150: a refusal for lack of room to take the pre-migration copy is
+// the storage-space screen (Retry works once space is freed), not the generic
+// migration failure its "run migrations:" prefix would otherwise give.
+func TestClassify_MigrationDiskLowIsDiskFull(t *testing.T) {
+	f, recoverable := Classify(fmt.Errorf("run migrations: %w", fmt.Errorf("%w (free 1 MB, need 9 MB)", db.ErrMigrationDiskLow)))
+	if !recoverable {
+		t.Fatal("ErrMigrationDiskLow must be recoverable")
+	}
+	if f.Kind != KindDiskFull {
+		t.Fatalf("Kind = %q, want %q", f.Kind, KindDiskFull)
+	}
+}
+
+// ut-docs#8150 review m1: a real SQLITE_FULL reads "database or disk is full".
+func TestClassify_SQLiteFullIsDiskFull(t *testing.T) {
+	for _, msg := range []string{
+		"run migrations: pre-migration snapshot failed: vacuum into: database or disk is full (13)",
+		"run migrations: write: There is not enough space on the disk.",
+	} {
+		f, recoverable := Classify(errors.New(msg))
+		if !recoverable || f.Kind != KindDiskFull {
+			t.Errorf("%q: kind = %q recoverable = %v, want disk_full", msg, f.Kind, recoverable)
+		}
+	}
+}

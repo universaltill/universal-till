@@ -11,6 +11,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/taxrate"
 )
@@ -193,6 +194,7 @@ func parseTaxCodeForm(r *http.Request, locale string) (name string, rateBP int, 
 // canPerform gate directly, same as plugin_settings_page.go.
 func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 	repo := data.NewCatalogRepo(d.Db)
+	registerStarterTaxCodes(mux, d)
 
 	renderTaxCodesTable := func(w http.ResponseWriter, r *http.Request) {
 		views, err := repo.ListAllTaxCodes(r.Context())
@@ -241,6 +243,20 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 			// OOB-swap the rail: the rail sits behind the dialog, unchanged,
 			// for the whole time the dialog is open.
 			"InItemsShell": httpx.IsFragmentSwap(w, r),
+		}
+		// ADR-0275: starter codes still on another country's rates. Best
+		// effort: a read error renders the page without the warning.
+		locale := httpx.ResolveLocale(w, r)
+		if rows, review, sampleItems, err := starterTaxMismatch(r.Context(), d, locale); err != nil {
+			logging.L().Errorf("starter tax codes check: %v", err)
+		} else if len(rows) > 0 || len(review) > 0 || sampleItems > 0 {
+			taxCodesData["StarterMismatch"] = rows
+			taxCodesData["StarterNeedsReview"] = review
+			taxCodesData["StarterSampleItems"] = sampleItems
+			// Only sample items differ: the warning talks about them, not
+			// about tax codes on another country's rates.
+			taxCodesData["StarterSampleOnly"] = len(rows) == 0 && len(review) == 0
+			taxCodesData["StarterCountryName"] = countryDisplayName(r.Context(), d, locale, d.CurrentState().Country)
 		}
 		taxCodesFiles := []string{
 			filepath.Join("web", "ui", "layouts", "base.html"),

@@ -288,11 +288,16 @@ type Config struct {
 	// never-register guards, never demo/stopped/notice/country. See
 	// e2e/run-till-diagnostics.sh, the only launcher that sets it.
 	E2EAutoRegister bool
-	// DETSEProviderChoice is DE_TSE_PROVIDER_CHOICE_ENABLED (default false): the
+	// DETSEProviderChoice is DE_TSE_PROVIDER_CHOICE_ENABLED (default true; false/0/no/off turns it off): the
 	// second of the three switches (build tag, this flag, the shop's
 	// fiscal.signing_provider.de) that must all be on before a hardware TSE is
 	// touched (ADR-0226 Decision 10, ADR-0229 Decision 2).
 	DETSEProviderChoice bool
+	// UnsignedSalesSend is UNSIGNED_SALES_SEND_ENABLED (default false): the whole
+	// "send the unsigned-sales list to a destination" feature (settings, Send now,
+	// background worker). The export itself does not depend on it. Turn it on only
+	// after the recipient and format are confirmed in writing.
+	UnsignedSalesSend bool
 	// add more fields as needed (DB, SB, etc.)
 }
 
@@ -329,11 +334,19 @@ func Init() (*Config, error) {
 	healthCheckTimeout, _ := strconv.Atoi(getenv("UT_MARKETPLACE_HEALTH_CHECK_TIMEOUT_SEC", "5"))
 	fallbackTimeout, _ := strconv.Atoi(getenv("UT_MARKETPLACE_FALLBACK_TIMEOUT_SEC", "30"))
 
-	// Unparseable means off: this flag only ever turns something ON.
-	deChoice, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv("DE_TSE_PROVIDER_CHOICE_ENABLED")))
+	// Default ON (owner 2026-12-11: a tablet cannot set env). Only an explicit
+	// off value (false, 0, no, off) turns it off.
+	deChoice := true
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("DE_TSE_PROVIDER_CHOICE_ENABLED"))) {
+	case "0", "f", "false", "n", "no", "off":
+		deChoice = false
+	}
+
+	unsignedSend, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv("UNSIGNED_SALES_SEND_ENABLED")))
 
 	cfg := &Config{
 		DETSEProviderChoice: deChoice,
+		UnsignedSalesSend:   unsignedSend,
 		StoreName:           getenv("UT_STORE_NAME", DefaultStoreName),
 		ListenAddr:          getenv("UT_LISTEN_ADDR", ":8080"),
 		// Env:        getenv("UT_ENV", "local"),

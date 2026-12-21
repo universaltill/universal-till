@@ -18,11 +18,13 @@ var HeadAssets = []string{
 	"public/ut-motion.js", // ut-docs#2972: the shared motion code, loaded first
 	"public/vendor/htmx.min.js",
 	"public/vendor/alpine.min.js",
-	"public/qr-scan.js", // ut-docs#3428: shared QR/barcode detector + pairing-QR parser, loaded before app.js
+	"public/qr-scan.js",        // ut-docs#3428: shared QR/barcode detector + pairing-QR parser, loaded before app.js
+	"public/time-grid-math.js", // plugin-view time grid drag maths, loaded before app.js
 	"public/app.js",
 	"public/join-scan.js",          // ut-docs#3428: Scan QR code button on the join screens
 	"public/card-reader-picker.js", // ut-docs#6566: the "Which reader?" picker behaviour
 	"public/till-confirm.js",       // ut-docs#5524: the in-page hx-confirm dialog
+	"public/osk-layouts.js",        // owner 2026-12-16: keyboard language layouts (data), loaded before osk.js
 	"public/osk.js",
 	"public/cursor.js",
 	"public/autofill.js",
@@ -39,6 +41,8 @@ var HeadAssets = []string{
 	"public/bugreport-draft.js",    // ut-docs#2342: the bug-report draft store
 	"public/sell-screen-watch.js",  // ut-docs#2765: open sale screen live catalog refresh
 	"public/tour.js",               // ut-docs#3710: sale-screen guided tour
+	"public/customer-search.js",    // owner 2026-12-16: shared customer search (sale picker + plugin customer field)
+	"public/customer-field.js",     // owner 2026-12-16: the plugin views' customer field (delegated, must outlive page swaps)
 	"public/reader.css",            // ut-docs#7093: on-reader app layout (channel reader only)
 	"public/reader.js",             // ut-docs#7093: on-reader app behaviour (channel reader only)
 	"public/android-update.js",     // ut-docs#4312: the shared Android in-app update flow

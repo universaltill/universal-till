@@ -33,7 +33,7 @@ func TestHandleEvent_AuthorizeNonZeroExitKeepsStdout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := NewWasmRuntime(t.TempDir())
 			const pluginID = "com.test.exitunknown"
-			if err := w.load(pluginID, "1.0.0", buildExitUnknownGuest(t)); err != nil {
+			if err := w.load(context.Background(), pluginID, "1.0.0", buildExitUnknownGuest(t)); err != nil {
 				t.Fatal(err)
 			}
 			ev := Event{ID: "e1", Type: tc.event, Timestamp: time.Now(), Payload: json.RawMessage(tc.payload)}
@@ -69,7 +69,7 @@ func TestHandleEvent_PaymentRefsRedactedInRealLog(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := NewWasmRuntime(t.TempDir())
 			const pluginID = "com.test.exitunknown"
-			if err := w.load(pluginID, "1.0.0", buildExitUnknownGuest(t)); err != nil {
+			if err := w.load(context.Background(), pluginID, "1.0.0", buildExitUnknownGuest(t)); err != nil {
 				t.Fatal(err)
 			}
 			ev := Event{ID: "e1", Type: tc.event, Timestamp: time.Now(), Payload: json.RawMessage(tc.payload)}
@@ -95,7 +95,7 @@ func TestHandleEvent_PaymentRefsRedactedInRealLog(t *testing.T) {
 func TestHandleEvent_RefundNonZeroExitKeepsStdoutRedacted(t *testing.T) {
 	w := NewWasmRuntime(t.TempDir())
 	const pluginID = "com.test.exitunknown"
-	if err := w.load(pluginID, "1.0.0", buildExitUnknownGuest(t)); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", buildExitUnknownGuest(t)); err != nil {
 		t.Fatal(err)
 	}
 	ev := Event{ID: "e1", Type: "payment.demopay.refund", Timestamp: time.Now(), Payload: json.RawMessage(`{"x":"EXIT_NONZERO"}`)}

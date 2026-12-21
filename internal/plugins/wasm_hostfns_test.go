@@ -127,7 +127,7 @@ func TestHostFunctions(t *testing.T) {
 	grantPerm(t, d, pluginID, "net:127.0.0.1")
 
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.hasNet[pluginID] = true
@@ -162,7 +162,7 @@ func TestHostFunctionsDenied(t *testing.T) {
 	defer srv.Close()
 
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	res := runGuest(t, w, d, pluginID, srv.URL)
@@ -185,7 +185,7 @@ func TestHostStorageDeniedWithoutPermission(t *testing.T) {
 	// Nothing granted at all: the guest's final results write fails, so run
 	// the event and assert no storage rows appeared.
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.mu.Lock()
@@ -224,7 +224,7 @@ func TestHostHTTPWildcardNet(t *testing.T) {
 	grantPerm(t, d, pluginID, "net:*") // wildcard, NOT the exact host
 
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.hasNet[pluginID] = true
@@ -259,7 +259,7 @@ func TestHostSettingsGet(t *testing.T) {
 	}
 
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.hasNet[pluginID] = true
@@ -296,7 +296,7 @@ func TestHostHTTPRetryDoesNotReissueRequest(t *testing.T) {
 	grantPerm(t, d, pluginID, "net:127.0.0.1")
 
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.hasNet[pluginID] = true
@@ -339,7 +339,7 @@ func TestHostHTTPRetryDifferentRequestNotCached(t *testing.T) {
 	grantPerm(t, d, pluginID, "net:127.0.0.1")
 
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.hasNet[pluginID] = true
@@ -383,7 +383,7 @@ func TestHostHTTPRepeatSameRequestBothReachServer(t *testing.T) {
 	grantPerm(t, d, pluginID, "net:127.0.0.1")
 
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.hasNet[pluginID] = true
@@ -422,7 +422,7 @@ func TestHostHTTPRetryThenFreshCallNotCached(t *testing.T) {
 	grantPerm(t, d, pluginID, "net:127.0.0.1")
 
 	w := NewWasmRuntime(t.TempDir())
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.hasNet[pluginID] = true

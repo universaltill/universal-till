@@ -48,7 +48,7 @@ func TestHTTPRequestHeaderWaitFollowsJobDeadline(t *testing.T) {
 		d := streamDB(t, pluginID, "net:localhost")
 		w := NewWasmRuntime(t.TempDir())
 		w.httpClient = env.client(nil)
-		if err := w.load(pluginID, "1.0.0", guest); err != nil {
+		if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 			t.Fatalf("load: %v", err)
 		}
 		w.hasNet[pluginID] = true
@@ -127,7 +127,7 @@ func runGuestHandle(ctx context.Context, t *testing.T, guest string, env *egress
 	d := streamDB(t, pluginID, "net:localhost")
 	w := NewWasmRuntime(t.TempDir())
 	w.httpClient = env.client(nil)
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	w.hasNet[pluginID] = true

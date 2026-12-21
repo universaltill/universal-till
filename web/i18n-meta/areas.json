@@ -25,6 +25,7 @@
         "pfand",
         "open_orders",
         "customers",
+        "address",
         "tile_sheet",
         "card_reader",
         "tap",
@@ -111,6 +112,7 @@
         "countrysettings",
         "translations",
         "subscription",
+        "cloud",
         "registration",
         "pay"
       ]
@@ -133,6 +135,7 @@
       "description": "First-run setup, the guided tour, demo data and onboarding notices.",
       "namespaces": [
         "setup",
+        "country",
         "shoptemplate",
         "tour",
         "demo",
@@ -165,6 +168,7 @@
       "namespaces": [
         "plugins",
         "plugin",
+        "keypull",
         "agent",
         "ext"
       ]

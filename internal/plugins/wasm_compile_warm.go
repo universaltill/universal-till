@@ -253,15 +253,9 @@ func (w *WasmRuntime) warmCompileCache(rows []data.InstalledPluginRow) {
 			if j.err != nil {
 				continue
 			}
-			name := filepath.Base(j.entry)
-			if err := os.Rename(j.entry, filepath.Join(c.versionedDir, name)); err != nil {
+			if err := w.commitWarmEntryLocked(c, j.entry, j.hash, j.targets); err != nil {
 				j.err = err
 				continue
-			}
-			for _, t := range j.targets {
-				c.index[t.id] = compileCacheRecord{Version: t.version, Entry: name, SHA256: j.hash}
-				delete(c.unattributed, t.id)
-				w.warmed[t.id] = true
 			}
 			compiled++
 		}
@@ -339,11 +333,21 @@ func (j *warmJob) compile(stagingRoot, versionBase string) {
 		j.err = err
 		return
 	}
-	vdir := filepath.Join(dir, versionBase)
+	entry, err := stagedCacheEntry(dir, versionBase)
+	if err != nil {
+		j.err = err
+		return
+	}
+	j.entry = entry
+}
+
+// stagedCacheEntry finds the one entry file wazero wrote under a staging
+// cache dir's version dir.
+func stagedCacheEntry(stagingDir, versionBase string) (string, error) {
+	vdir := filepath.Join(stagingDir, versionBase)
 	des, err := os.ReadDir(vdir)
 	if err != nil {
-		j.err = fmt.Errorf("no cache entry written: %w", err)
-		return
+		return "", fmt.Errorf("no cache entry written: %w", err)
 	}
 	var entries []string
 	for _, de := range des {
@@ -352,8 +356,161 @@ func (j *warmJob) compile(stagingRoot, versionBase string) {
 		}
 	}
 	if len(entries) != 1 {
-		j.err = fmt.Errorf("%d cache entries written, want 1", len(entries))
-		return
+		return "", fmt.Errorf("%d cache entries written, want 1", len(entries))
 	}
-	j.entry = filepath.Join(vdir, entries[0])
+	return filepath.Join(vdir, entries[0]), nil
+}
+
+// commitWarmEntryLocked moves a staged entry into the shared version dir and
+// indexes it for targets. The caller holds w.mu, has checked w.cache == c and
+// !c.bad, and calls c.save() once afterwards.
+func (w *WasmRuntime) commitWarmEntryLocked(c *wasmCompileCache, entryPath, hash string, targets []warmTarget) error {
+	name := filepath.Base(entryPath)
+	if err := os.Rename(entryPath, filepath.Join(c.versionedDir, name)); err != nil {
+		return err
+	}
+	for _, t := range targets {
+		c.index[t.id] = compileCacheRecord{Version: t.version, Entry: name, SHA256: hash}
+		delete(c.unattributed, t.id)
+		w.warmed[t.id] = true
+	}
+	return nil
+}
+
+// ModulePath is where the module of an installed plugin lives under this
+// runtime's base dir: the one join Sync loads from, shared so a caller that
+// wants the same file (Precompile's) never diverges from it.
+func (w *WasmRuntime) ModulePath(pluginID, version, entrypoint string) string {
+	return filepath.Join(w.baseDir, pluginID, version, strings.TrimPrefix(entrypoint, "./"))
+}
+
+// Precompile compiles the installed module at path into the shared compile
+// cache so the load that follows (Sync, under the caller's PluginMu) is a
+// cache hit of a few milliseconds instead of a cold compile (~10 s on a Pi 4)
+// (ut-docs#8087). It holds neither w.mu nor any caller lock while compiling:
+// only the short lookup and the commit take w.mu. The compile is bounded by
+// ctx the way every compile is (compileModule): when ctx ends first, Precompile
+// returns an error wrapping the ctx's cause at once and a goroutine cleans up
+// after the compile; nothing is committed and the caller retries.
+//
+// warmed is true when the module is loaded, already cached or now cached;
+// false (and a nil error) when there is no cache to warm (interpreter builds,
+// a cache that went bad): the caller then loads inline as before. An error
+// that is not a ctx error means the module cannot be compiled or is refused
+// (ADR-0194); the caller lets Sync produce the canonical broken state.
+func (w *WasmRuntime) Precompile(ctx context.Context, pluginID, version, path string) (warmed bool, err error) {
+	if w == nil {
+		return false, nil
+	}
+	if w.Loaded(pluginID, version) {
+		return true, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, fmt.Errorf("read module: %w", err)
+	}
+	if !codeLoadAllowed(pluginID, version, path, raw) {
+		return false, fmt.Errorf("%w: %s is not a bundled plugin", ErrCodePluginRefused, pluginID)
+	}
+	sum := sha256.Sum256(raw)
+	hash := hex.EncodeToString(sum[:])
+
+	w.mu.Lock()
+	if w.cacheDir == "" {
+		w.mu.Unlock()
+		if !sharedTestCacheActive() {
+			return false, nil // no cache to warm: the load compiles inline
+		}
+		// The test binary's shared in-memory cache replaces the disk one
+		// (ut-docs#7091): compiling through it is the warm-up.
+		return true, precompileInto(ctx, nil, raw)
+	}
+	w.ensureCompileCache()
+	c := w.cache
+	if c == nil || c.bad {
+		w.mu.Unlock()
+		return false, nil
+	}
+	if c.wouldHit(pluginID, version, hash) {
+		w.mu.Unlock()
+		return true, nil
+	}
+	stagingRoot, versionBase := filepath.Join(c.dir, compileStagingDir), filepath.Base(c.versionedDir)
+	w.mu.Unlock()
+
+	if err := os.MkdirAll(stagingRoot, 0o700); err != nil {
+		return false, err
+	}
+	dir, err := os.MkdirTemp(stagingRoot, "c-*")
+	if err != nil {
+		return false, err
+	}
+	if err := precompileInto(ctx, &dir, raw); err != nil {
+		return false, err
+	}
+	entry, err := stagedCacheEntry(dir, versionBase)
+	if err == nil {
+		w.mu.Lock()
+		// A cache that went bad (or was replaced) meanwhile gets nothing.
+		if w.cache == c && !c.bad {
+			if err = w.commitWarmEntryLocked(c, entry, hash, []warmTarget{{pluginID, version}}); err == nil {
+				c.save()
+			}
+		}
+		w.mu.Unlock()
+	}
+	if rmErr := os.RemoveAll(dir); rmErr != nil {
+		logging.L().Errorf("wasm compile cache: remove %s: %v", dir, rmErr)
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// precompileInto compiles raw in a throwaway runtime and discards the module.
+// With stagingDir set, the runtime's compilation cache is a wazero file cache
+// over it (so the entry lands there); otherwise it is the test binary's
+// shared cache. A ctx that ends first returns its cause at once; the throwaway
+// runtime, its cache and stagingDir are then cleaned up by a goroutine once
+// the compile ends.
+func precompileInto(ctx context.Context, stagingDir *string, raw []byte) error {
+	var cc wazero.CompilationCache
+	if stagingDir != nil {
+		var err error
+		if cc, err = wazero.NewCompilationCacheWithDir(*stagingDir); err != nil {
+			return err
+		}
+	}
+	rt := newPluginRuntime(cc)
+	tmp := &WasmRuntime{} // compileModule needs only its abandoned WaitGroup
+	cleanup := func() {
+		bg := context.Background()
+		_ = rt.Close(bg)
+		if cc != nil {
+			_ = cc.Close(bg)
+		}
+	}
+	m, err := tmp.compileModule(ctx, rt, raw)
+	if err != nil {
+		if ctx.Err() != nil {
+			go func() {
+				defer logging.RecoverAndLog("plugins.precompile.cleanup")
+				tmp.abandoned.Wait()
+				cleanup()
+				if stagingDir != nil {
+					_ = os.RemoveAll(*stagingDir)
+				}
+			}()
+			return err
+		}
+		cleanup()
+		if stagingDir != nil {
+			_ = os.RemoveAll(*stagingDir)
+		}
+		return err
+	}
+	_ = m.Close(context.Background())
+	cleanup()
+	return nil
 }

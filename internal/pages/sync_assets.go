@@ -181,45 +181,52 @@ func sameMod(local, remote int64) bool {
 // primary's manifest and download anything missing or changed, then (with
 // a pruner) remove files the main no longer has (ut-docs#2785). Failures
 // log and wait for the next tick — never fatal (ADR-0003).
-func syncAssets(ctx context.Context, client *http.Client, primary, bearer string, pr *assetPruner) {
+//
+// It returns how many files it fetched: a photo whose row arrived before its
+// file would otherwise stay cached as a tile without a picture, so the caller
+// moves the sell-screen version when anything landed.
+func syncAssets(ctx context.Context, client *http.Client, primary, bearer string, pr *assetPruner) (fetched int) {
 	var t *pruneTick
 	if pr != nil {
 		t = pr.tick()
 	}
 	for _, scope := range syncAssetScopes {
-		if !scope.pull(ctx, client, primary, bearer, t) {
-			return // primary went away; next tick retries
+		ok, n := scope.pull(ctx, client, primary, bearer, t)
+		fetched += n
+		if !ok {
+			return fetched // primary went away; next tick retries
 		}
 	}
 	if t != nil && t.pruned > 0 {
 		logging.L().Infof("sync pull: %d image(s) the main till no longer has removed", t.pruned)
 	}
+	return fetched
 }
 
 // pull syncs one scope; t (nil = no ledger, no prune) records downloads
 // and prunes (ut-docs#2785). It reports false only when the primary is
 // unreachable, so the caller can stop instead of timing out per scope.
-func (s assetScope) pull(ctx context.Context, client *http.Client, primary, bearer string, t *pruneTick) bool {
+func (s assetScope) pull(ctx context.Context, client *http.Client, primary, bearer string, t *pruneTick) (bool, int) {
 	base := strings.TrimSuffix(primary, "/")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+s.listPath, nil)
 	if err != nil {
-		return true
+		return true, 0
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	resp, err := client.Do(req)
 	if err != nil {
-		return false
+		return false, 0
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return true // an older primary without this scope answers 404
+		return true, 0 // an older primary without this scope answers 404
 	}
 	var out struct {
 		Data     []assetEntry `json:"data"`
 		Complete bool         `json:"complete"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, syncManifestMaxBytes)).Decode(&out); err != nil {
-		return true
+		return true, 0
 	}
 
 	var ledger map[string]data.SyncAssetLedgerRow
@@ -250,7 +257,7 @@ func (s assetScope) pull(ctx context.Context, client *http.Client, primary, bear
 		freq.Header.Set("Authorization", "Bearer "+bearer)
 		fresp, err := client.Do(freq)
 		if err != nil {
-			return false
+			return false, fetched
 		}
 		if s.store(fresp, local, e) {
 			fetched++
@@ -263,7 +270,7 @@ func (s assetScope) pull(ctx context.Context, client *http.Client, primary, bear
 	if out.Complete {
 		t.prune(ctx, s, ledger, out.Data)
 	}
-	return true
+	return true, fetched
 }
 
 // store writes one fetched file atomically (temp file + rename), refusing a

@@ -594,7 +594,7 @@
     // "elevation-prompt" is a re-prompt (the OOB swap already replaced the
     // dialog); anything else is terminal — close the dialog, and on "ok"
     // also clear a form[data-ut-reset-on-ok] around the target and refresh
-    // the target's region.
+    // the target's region ("done": close the opener dialog instead).
     'elevation-done': function (ctx) {
       var xr = header(ctx, 'X-UT-Response');
       if (xr === 'elevation-prompt') return;
@@ -604,9 +604,17 @@
       // its cleanup, and a stale flag must not outlive it.
       if (dlg && dlg.open) dlg.utAnswered = true;
       closeDialog(dlg);
-      if (xr !== 'ok') return;
       var t = null;
       try { t = document.querySelector(ctx.el.getAttribute('hx-target')); } catch (e) { t = null; }
+      // "done" (ut-docs#7141, the Pfand payout): terminal and nothing to
+      // refresh, but the opener dialog around the target (menu.html's
+      // dialog[data-ut-close-on-ok]) closes and resets as its own form does.
+      if (xr === 'done') {
+        var od = t && t.closest ? t.closest('dialog[data-ut-close-on-ok]') : null;
+        if (od) { closeDialog(od); var of = od.querySelector('form'); if (of) of.reset(); }
+        return;
+      }
+      if (xr !== 'ok') return;
       var f = t && t.closest('form[data-ut-reset-on-ok]');
       if (f) f.reset();
       if (window.UT && UT.refreshRegion) UT.refreshRegion(t);

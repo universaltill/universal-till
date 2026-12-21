@@ -101,7 +101,7 @@ func findCategoryIDUnderExec(ctx context.Context, ex execer, name, parentID stri
 }
 
 // ItemExistsByNameAndCategory is the import dedupe fallback for a row that
-// carries neither a SKU nor a barcode (ut-docs#1839) — a real SumUp café
+// carries neither a SKU nor a barcode (ut-docs#1839) — a real café
 // export is exactly this shape (both columns optional, empty by default),
 // so without this, re-importing the same file duplicated 114 of 116 items:
 // BarcodeExists/SKUExists are never even reached for a codeless row.

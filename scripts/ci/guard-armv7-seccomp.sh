@@ -51,8 +51,9 @@ check_log() {
   # program's own output, so the marker usually follows a ')' on that line.
   # Another thread's strace line can land in between and end without a
   # newline (" = 0"), so the marker may also follow a syscall return value
-  # (ut-docs#6755: a clean exit_group(0) run was reported as failed).
-  if ! grep -aqE '(^|\)|= -?[0-9]+)OK 200' "${log}"; then
+  # (ut-docs#6755: a clean exit_group(0) run was reported as failed). A
+  # hex return (mmap2 = 0x40001000) can precede it the same way.
+  if ! grep -aqE '(^|\)|= -?(0x[0-9a-f]+|[0-9]+))OK 200' "${log}"; then
     echo "guard-armv7-seccomp: the smoke did not print 'OK 200' (boot or GET / failed); log tail:" >&2
     tail -n 5 "${log}" | cut -c1-200 | sed 's/^/  /' >&2
     rc=1

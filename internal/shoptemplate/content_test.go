@@ -142,7 +142,7 @@ var contentCases = []struct {
 			"settings-notices": adv, "settings-stock-tracking": ess, "settings-printer": ess,
 		}),
 		hidden: []string{"/bluetooth-devices", "/customers", "/kitchen-stations", "/open-orders", "/tables"},
-		seeds:  []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}},
+		seeds:  []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "catalog_pre_pack_unit_price_enabled", Value: "1"}, {Key: "receipt.show_tracking_qr", Value: "false"}},
 	},
 	{
 		id: "cafe",
@@ -150,8 +150,11 @@ var contentCases = []struct {
 			"settings-order-no": ess, "settings-order-type-prompt": ess, "settings-printer": ess,
 			"settings-invoice": adv, "settings-about": adv, "settings-notices": adv,
 		}),
-		hidden: []string{"/bluetooth-devices", "/customers", "/kitchen-stations", "/tables", "/vouchers"},
-		seeds:  []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
+		// Owner 2026-12-11: a cafe runs orders through kitchen/bar stations, so Kitchen
+		// stations is promoted (essential), not tucked under More.
+		hidden:  []string{"/bluetooth-devices", "/customers", "/tables", "/vouchers"},
+		menuEss: []string{"/kitchen-stations"},
+		seeds:   []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
 	},
 	{
 		// extends cafe: same settings, Tables and Kitchen stations promoted.
@@ -174,7 +177,7 @@ var contentCases = []struct {
 		hidden: []string{"/bluetooth-devices", "/channel-orders", "/designer", "/kitchen-stations", "/open-orders", "/orders", "/tables"},
 		// #7908: a service shop sells without tracking stock and browses by
 		// the category strip.
-		seeds: []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "pos.allow_negative_inventory", Value: "true"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "sell.ask_staff", Value: "true"}},
+		seeds: []Seed{{Key: "sale.order_type_prompt", Value: "off"}, {Key: "pos.allow_negative_inventory", Value: "true"}, {Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "sell.ask_staff", Value: "true"}, {Key: "customers.cashier_quick_add", Value: "true"}, {Key: "receipt.show_tracking_qr", Value: "false"}},
 	},
 	{
 		id: "market_stall",

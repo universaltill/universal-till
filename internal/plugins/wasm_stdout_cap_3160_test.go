@@ -30,7 +30,7 @@ func TestWasmHandleEvent_UIAnswerStdoutCapped_3160(t *testing.T) {
 	guest := buildBigViewGuest(t)
 	w := NewWasmRuntime(t.TempDir())
 	const pluginID = "com.test.bigview"
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatalf("load guest module: %v", err)
 	}
 	for _, typ := range []string{"ui.view.ask", "ui.action.ask"} {

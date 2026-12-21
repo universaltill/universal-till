@@ -137,12 +137,22 @@ DELETE FROM brands
 -- A single-item "Remove anyway" (DemoSeedRepo.RemoveDemoItem) does not
 -- sweep it, same as it leaves demo categories/brands; the next bulk
 -- removal does.
+-- ADR-0275: a code the till re-rated for the shop's country
+-- (data.ApplyStarterTaxCodes) is still pristine while it holds exactly the
+-- values that change's audit row wrote; a later edit makes it the shop's.
 DELETE FROM tax_codes
- WHERE EXISTS (SELECT 1 FROM demo_seed_tax_codes d
+ WHERE (EXISTS (SELECT 1 FROM demo_seed_tax_codes d
                WHERE d.id = tax_codes.id
                  AND d.name = tax_codes.name
                  AND d.rate_basis_points = tax_codes.rate_basis_points
                  AND d.takeaway_rate_basis_points IS tax_codes.takeaway_rate_basis_points)
+     OR (tax_codes.id IN (SELECT id FROM demo_seed_tax_codes)
+         AND EXISTS (SELECT 1 FROM audit_log a
+                     WHERE a.entity_type = 'tax_code' AND a.entity_id = tax_codes.id
+                       AND a.action = 'starter_rates_applied'
+                       AND json_extract(a.data_json, '$.to.name') = tax_codes.name
+                       AND json_extract(a.data_json, '$.to.rate_bp') = tax_codes.rate_basis_points
+                       AND json_extract(a.data_json, '$.to.takeaway_rate_bp') IS tax_codes.takeaway_rate_basis_points)))
    AND NOT EXISTS (SELECT 1 FROM items i WHERE i.tax_code_id = tax_codes.id);
 
 -- TEMP tables are per-connection: drop them so a later run on the same

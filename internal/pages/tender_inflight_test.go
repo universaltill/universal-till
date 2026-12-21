@@ -455,3 +455,65 @@ func TestTender_WaitsForRunningScan(t *testing.T) {
 		t.Fatalf("recorded sale must carry the scanned qty 2 (rows=%d)", n)
 	}
 }
+
+// ut-docs#8118: while the till restarts, every cashier basket mutation is
+// refused with 409 till_restarting before it touches the engine.
+func TestBasketMutations_RefusedWhileTillRestarting(t *testing.T) {
+	for _, rt := range basketEditRoutes {
+		t.Run(rt.name, func(t *testing.T) {
+			mux, dp := basketEditMux(t)
+			scan(t, dp)
+			snap, _ := json.Marshal(dp.Engine.Basket())
+			endTillRestart()
+			t.Cleanup(endTillRestart)
+			if !beginTillRestart() {
+				t.Fatal("begin")
+			}
+			rec := doRoute(mux, rt)
+			if rec.Code != http.StatusConflict {
+				t.Fatalf("%s while restarting = %d, want 409: %s", rt.path, rec.Code, rec.Body.String())
+			}
+			if code, _ := errCode(t, rec.Body.String()); code != "till_restarting" {
+				t.Fatalf("code = %q: %s", code, rec.Body.String())
+			}
+			if rec.Header().Get("HX-Reswap") != "none" {
+				t.Fatalf("HX-Reswap = %q", rec.Header().Get("HX-Reswap"))
+			}
+			if after, _ := json.Marshal(dp.Engine.Basket()); string(after) != string(snap) {
+				t.Fatal("basket changed")
+			}
+		})
+	}
+}
+
+// ut-docs#8118 review: /api/pos/scan and /api/pos/line-staff take their own
+// basket-edit claim outside basketEdit; while the till restarts both refuse
+// with the restarting toast, leave the basket alone and release the claim.
+func TestScanAndLineStaff_RefusedWhileTillRestarting(t *testing.T) {
+	for _, rt := range []basketEditRoute{
+		{"scan", "POST", "/api/pos/scan", url.Values{"code": {"ABC"}}},
+		{"line-staff", "POST", "/api/pos/line-staff", url.Values{"key": {"x"}}},
+	} {
+		t.Run(rt.name, func(t *testing.T) {
+			mux, dp := basketEditMux(t)
+			registerLineStaff(mux, dp)
+			scan(t, dp)
+			snap, _ := json.Marshal(dp.Engine.Basket())
+			endTillRestart()
+			t.Cleanup(endTillRestart)
+			if !beginTillRestart() {
+				t.Fatal("begin")
+			}
+			rec := doRoute(mux, rt)
+			if !strings.Contains(rec.Body.String(), "The till is restarting") {
+				t.Fatalf("%s while restarting: no restarting toast (%d): %s", rt.path, rec.Code, rec.Body.String())
+			}
+			if after, _ := json.Marshal(dp.Engine.Basket()); string(after) != string(snap) {
+				t.Fatal("basket changed")
+			}
+			if dp.Engine.BasketEditActive() {
+				t.Fatal("the refused edit's claim was not released")
+			}
+		})
+	}
+}

@@ -59,6 +59,15 @@ const auditActionDesktopKioskOverlayProvisioned = "desktop_kiosk_overlay_provisi
 // (the service's migration is a handful of CREATE TABLE statements — well
 // under a second in practice), while still converging rather than
 // spinning forever against a genuinely broken database.
+//
+// ut-docs#8150: an opted-in Open of an existing database first waits for
+// snapshots/.lock (up to snapshotLockTimeout, 5 minutes) while a peer takes
+// its pre-migration snapshot and migrates, so one attempt can take that long
+// behind a hung peer, and every attempt is retried (ErrSnapshotFailed and
+// ErrMigrationDiskLow included: a fresh-install race with the service's own
+// first migration can surface as ErrSnapshotFailed and converges on retry), so
+// the worst case is attempts x 5 minutes. Not retrying ErrMigrationDiskLow is
+// a follow-up on epic ut-docs#8149.
 const (
 	provisionOpenRetryAttempts = 8
 	provisionOpenRetryDelay    = 750 * time.Millisecond
@@ -72,7 +81,7 @@ func openWithRetry(path string, attempts int, delay time.Duration) (*db.DB, erro
 	var database *db.DB
 	err := retryOnError(attempts, delay, func() error {
 		var openErr error
-		database, openErr = db.Open(path)
+		database, openErr = db.OpenWithOptions(path, bootDBOptions)
 		return openErr
 	})
 	if err != nil {

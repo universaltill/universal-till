@@ -23,8 +23,8 @@ test('tills: deny and approve refresh only the pairing card, no page reload', as
 
   await gotoTillsSection(page, 'add');
   const card = page.locator('#tills-pairing-card');
-  const denyRow = card.locator('tr', { hasText: 'test-2904-deny-till' });
-  const approveRow = card.locator('tr', { hasText: 'test-2904-approve-till' });
+  const denyRow = card.locator('.pairing-item', { hasText: 'test-2904-deny-till' });
+  const approveRow = card.locator('.pairing-item', { hasText: 'test-2904-approve-till' });
   await expect(denyRow).toHaveCount(1);
   await expect(approveRow).toHaveCount(1);
   await page.evaluate(() => { (window as any).__ut2904 = 'still-here'; });
@@ -40,7 +40,7 @@ test('tills: deny and approve refresh only the pairing card, no page reload', as
   await approveRow.getByRole('button', { name: /approve/i }).click();
   await expect(page.locator('#tills-pairing-card[data-stale]')).toHaveCount(0);
   await expect(approveRow).toHaveCount(0);
-  await expect(card.locator('.pairing-table')).toHaveCount(0);
+  await expect(card.locator('.pairing-item')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__ut2904), 'page was reloaded').toBe('still-here');
   assertClean();
 });

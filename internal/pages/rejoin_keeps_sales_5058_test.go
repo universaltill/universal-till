@@ -51,6 +51,7 @@ func newRejoinShop(t *testing.T) *rejoinShop {
 	registerSyncSales(s.mainMux, s.main)
 	registerSyncNoSales(s.mainMux, s.main)
 	registerSyncClearedBaskets(s.mainMux, s.main)
+	registerSyncShrinkageStock(s.mainMux, s.main)
 	s.srv = httptest.NewServer(s.mainMux)
 	t.Cleanup(s.srv.Close)
 
@@ -143,6 +144,34 @@ func TestRejoinSendsUnsentSalesToTheNewMainTillBeforeTheWipe(t *testing.T) {
 	var audits int
 	if err := s.till.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action = 'rejoin_journal_sent'`).Scan(&audits); err != nil || audits != 1 {
 		t.Fatalf("rejoin audit rows = %d (err %v), want 1", audits, err)
+	}
+}
+
+// Owner 2026-12-20: a comp/waste the old main till never received reaches
+// the new main till's stock before the wipe, like an unsent sale.
+func TestRejoinSendsUnsentCompWasteStockToTheNewMainTill(t *testing.T) {
+	s := newRejoinShop(t)
+	ctx := context.Background()
+	for _, dp := range []*common.Deps{s.main, s.till} {
+		if _, err := dp.Db.Exec(`INSERT OR IGNORE INTO stock_locations(id,name) VALUES('loc_main','Main')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dp.Db.Exec(`INSERT INTO items(id,sku,name,base_price,is_active) VALUES('itm-rj','RJ','Rejoin item',100,1)`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := data.NewPOSRepo(s.till.Db).RecordShrinkageRemoval(ctx, data.ShrinkageRemoval{
+		ReasonCategory: "waste", ItemID: "itm-rj", ItemName: "Rejoin item", Quantity: 2,
+		CreatedAt: time.Now().UTC().Format(time.RFC3339), EventID: "remove:rejoin", LocationID: "loc_main", AllowNegative: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := s.join(t); rec.Code != http.StatusOK {
+		t.Fatalf("re-join: %d %s", rec.Code, rec.Body.String())
+	}
+	var q float64
+	if err := s.main.Db.QueryRow(`SELECT quantity FROM stock_movements WHERE shrinkage_event_id = 'remove:rejoin'`).Scan(&q); err != nil || q != -2 {
+		t.Fatalf("new main till movement for the unsent waste: q=%v err=%v, want -2", q, err)
 	}
 }
 

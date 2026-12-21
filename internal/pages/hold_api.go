@@ -2,8 +2,6 @@ package pages
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -104,11 +102,12 @@ type crossTillHotPathTimeoutKey struct{}
 // through. So this only ever attaches a VALUE, never a deadline, to the ctx
 // that flows into local calls; only crossTillHotPathNetCtx below derives an
 // actual deadline-bound CHILD context, and only for one proxy helper's
-// single http.Client.Do call. resumeHeldSale and the held/table move
-// handler call this once, at the top, on the ctx they were handed -- for
-// the move handler this ALSO means rebinding it onto the *http.Request
-// itself (`r = r.WithContext(ctx)`), not just the local ctx variable, since
-// its own re-render at the end (renderHeldStrip / renderHeldStripWithToast)
+// single http.Client.Do call. resumeHeldSale, the held/table move handler
+// and the held-order cancel handler (ut-docs#7142) call this once, at the
+// top, on the ctx they were handed -- for the two handlers this ALSO means
+// rebinding it onto the *http.Request itself (`r = r.WithContext(ctx)`),
+// not just the local ctx variable, since their re-render at the end
+// (renderHeldStrip / renderHeldStripWithToast, renderParkedOrdersPopup)
 // derives its ctx from r.Context() independently, not from this closure.
 // Every proxy call nested under either marked ctx (including through
 // parkCurrentBasket, and through the re-render's own table-state fetch)
@@ -385,6 +384,11 @@ const (
 	// back on reconnect and be cancelled -- audited, fiscal.order.cancel
 	// dispatched -- a second time, so it is refused untouched.
 	cancelMainTillUnreachable
+	// cancelChanged (ut-docs#8099): the order was edited (for example re-held
+	// with other items on another till) after the manager PIN approved
+	// cancelling it. Nothing is touched on any till -- the local copy, table
+	// claim, audit and fiscal dispatch are all left alone.
+	cancelChanged
 )
 
 // cancelHeldSale is the explicit "Cancel order" for a held, table or
@@ -410,10 +414,14 @@ const (
 // D2) is dispatched from the same place. No stock moves: a held order's
 // stock was never committed (the card's own non-goal).
 //
+// expect (ut-docs#8099) is what an elevated cancel's PIN approval was bound
+// to (nil = none, e.g. a manager cancelling): the claim only takes the order
+// while it is still that one, else cancelChanged and nothing is touched.
+//
 // The audit and dispatch are best-effort and never fail the cancel (the
 // order is already gone from the authority by then) -- same posture as
 // every other audit write on the sale screen.
-func cancelHeldSale(ctx context.Context, d *common.Deps, repo *data.HeldSalesRepo, posRepo *data.POSRepo, id string, elev elevationCheck, offline bool) cancelOutcome {
+func cancelHeldSale(ctx context.Context, d *common.Deps, repo *data.HeldSalesRepo, posRepo *data.POSRepo, id string, elev elevationCheck, offline bool, expect *heldSaleExpect) cancelOutcome {
 	if id == "" {
 		return cancelNotFound
 	}
@@ -422,7 +430,10 @@ func cancelHeldSale(ctx context.Context, d *common.Deps, repo *data.HeldSalesRep
 	if d.Engine.HeldOrigin().ID == id {
 		return cancelFailed
 	}
-	held, found, claimed := heldSaleClaimForResume(ctx, d, repo, id)
+	held, found, claimed, changed := heldSaleClaim(ctx, d, repo, id, expect)
+	if changed {
+		return cancelChanged
+	}
 	if !found {
 		return cancelNotFound
 	}
@@ -430,7 +441,7 @@ func cancelHeldSale(ctx context.Context, d *common.Deps, repo *data.HeldSalesRep
 	// a primary that gave no usable answer returns that (a reachable primary
 	// that no longer lists a synced mirror is already refused as not found
 	// above). "No usable answer" is mostly a transport failure, but also a
-	// non-200 or malformed reply (claimHeldSaleOnPrimary's ok=false) --
+	// non-200 or malformed reply (claimHeldSaleOnPrimaryIf's ok=false) --
 	// refusing is the safe direction for all of them; the next successful
 	// reconcile settles the mirror either way.
 	if !claimed && held.PrimarySynced {
@@ -910,7 +921,12 @@ func registerHoldAPI(mux *http.ServeMux, d *common.Deps) {
 	// the real answer then re-targets itself -- the popup body re-rendered
 	// with a toast, or an htmx redirect back to the page's own tab.
 	mux.HandleFunc("POST /api/pos/held/cancel", func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
+		// ut-docs#7142: bound every cross-till hop of this handler (the bound
+		// read, the claim, the popup re-render) like resume and table move
+		// (ut-docs#2270); each falls back to local on timeout. r is rebound
+		// because renderParkedOrdersPopup reads r.Context() on its own.
+		ctx := withCrossTillHotPathTimeout(r.Context())
+		r = r.WithContext(ctx)
 		locale := httpx.ResolveLocale(w, r)
 		_ = r.ParseForm()
 		id := strings.TrimSpace(r.Form.Get("id"))
@@ -942,6 +958,8 @@ func registerHoldAPI(mux *http.ServeMux, d *common.Deps) {
 					w.Header().Set("HX-Redirect", "/open-orders?tab="+tab+"&err=hold.error.not_found")
 				case cancelMainTillUnreachable:
 					w.Header().Set("HX-Redirect", "/open-orders?tab="+tab+"&err=open_orders.cancel.error.main_till_unreachable")
+				case cancelChanged:
+					w.Header().Set("HX-Redirect", "/open-orders?tab="+tab+"&err=open_orders.cancel.error.changed")
 				default:
 					w.Header().Set("HX-Redirect", "/open-orders?tab="+tab+"&err=open_orders.cancel.error.live")
 				}
@@ -959,20 +977,41 @@ func registerHoldAPI(mux *http.ServeMux, d *common.Deps) {
 				renderParkedOrdersPopup(w, r, d, repo, posRepo, httpx.T(locale, "hold.error.not_found"), "error")
 			case cancelMainTillUnreachable:
 				renderParkedOrdersPopup(w, r, d, repo, posRepo, httpx.T(locale, "open_orders.cancel.error.main_till_unreachable"), "error")
+			case cancelChanged:
+				// The list is stale (the order moved on), so it refreshes.
+				w.Header().Set("HX-Trigger", "held-changed")
+				renderParkedOrdersPopup(w, r, d, repo, posRepo, httpx.T(locale, "open_orders.cancel.error.changed"), "error")
 			default:
 				renderParkedOrdersPopup(w, r, d, repo, posRepo, httpx.T(locale, "open_orders.cancel.error.live"), "error")
 			}
 		}
 
+		// ut-docs#7142: the order open in this basket can never be cancelled
+		// (#3582); say so before the PIN gate so no prompt, approval, PIN
+		// attempt, lockout tick or primary call is spent on it. cancelHeldSale
+		// keeps its own check (defence in depth).
+		if id != "" && d.Engine.HeldOrigin().ID == id {
+			respond(cancelFailed)
+			return
+		}
+
 		elev := elevationCheck{Outcome: allowed, ActorID: getSessionUserID(r)}
+		var bound *heldSaleExpect // ut-docs#8099: the order the approval was bound to
 		if !canPerform(d, r, "void_comp_waste") {
 			// ut-docs#7096: a held order is mutable under the same id (resume +
 			// re-park, UpsertIfNewer from other tills), so the approval binds the
 			// order as the approver saw it, read server-side the same
 			// non-destructive primary-first way the summary always did.
-			held, found := heldSaleForResume(ctx, d, repo, id)
+			held, found, authoritative := heldSaleBoundRead(ctx, d, repo, id)
 			if id == "" || !found {
 				respond(cancelNotFound) // nothing minted, nothing verified, nothing written
+				return
+			}
+			// ut-docs#8099: the main till gave no answer and this is only a
+			// mirror of an order it still owns: the cancel would be refused
+			// after the PIN, so refuse now -- no approval, no PIN attempt.
+			if !authoritative && held.PrimarySynced {
+				respond(cancelMainTillUnreachable)
 				return
 			}
 			hidden := []elevationHiddenField{
@@ -989,11 +1028,18 @@ func registerHoldAPI(mux *http.ServeMux, d *common.Deps) {
 				}
 				hidden = append(hidden, elevationHiddenField{Name: "approval", Value: tok})
 				renderElevationPrompt(w, r, "/api/pos/held/cancel", hint,
-					fmt.Sprintf(httpx.T(locale, "elevation.summary.cancel_order"), label), hidden, elev)
+					httpx.TM(locale, "elevation.summary.cancel_order_detail_plural", map[string]any{
+						"label": opaqueCode(label), // verbatim: an all-digit label is not a number
+						"count": held.LineCount,
+						"total": httpx.FormatMoneyDisplay(held.TotalMinor, locale),
+					}), hidden, elev)
 				return
 			}
+			if elev.Outcome == elevated {
+				bound = heldSaleExpectOf(held)
+			}
 		}
-		respond(cancelHeldSale(ctx, d, repo, posRepo, id, elev, offline))
+		respond(cancelHeldSale(ctx, d, repo, posRepo, id, elev, offline, bound))
 	})
 
 	// Held-sales strip: chips the cashier taps to resume.
@@ -1188,7 +1234,6 @@ func registerHoldAPI(mux *http.ServeMux, d *common.Deps) {
 // it. UpdatedAt has one-second resolution, so the value fields and a hash of
 // the payload are bound too (a same-second re-park with other lines differs).
 func heldCancelApprovalExtras(h data.HeldSale) []string {
-	sum := sha256.Sum256([]byte(h.Payload))
 	return []string{"held", h.UpdatedAt, strconv.FormatInt(h.TotalMinor, 10),
-		strconv.Itoa(h.LineCount), h.Label, h.TableID, hex.EncodeToString(sum[:])}
+		strconv.Itoa(h.LineCount), h.Label, h.TableID, data.HeldPayloadSHA256(h.Payload)}
 }

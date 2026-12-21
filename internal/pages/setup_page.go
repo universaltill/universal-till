@@ -11,6 +11,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/config"
+	"github.com/universaltill/universal-till/internal/countries"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -140,10 +141,52 @@ func countrySettingsToSetupCountries(rows []data.CountrySetting) []setupCountry 
 		}
 		out = append(out, sc)
 	}
+	// Every other country of the one ISO list is pickable too, with the
+	// "Other" defaults (no currency, no rate: the shop sets them next). A
+	// country_settings row, when there is one, wins.
+	have := make(map[string]bool, len(out))
+	for _, c := range out {
+		have[c.Code] = true
+	}
+	for _, code := range countries.Codes {
+		if !have[code] {
+			out = append(out, setupCountry{Code: code, NameKey: countries.NameKey(code), TaxRate: taxrate.FormatPercent(0), TaxInclusive: true})
+		}
+	}
 	if other != nil {
 		out = append(out, *other)
 	}
 	return out
+}
+
+// sortSetupCountries orders the picker by each country's name in the
+// request's language (that language's collation), "Other" last.
+func sortSetupCountries(r *http.Request, list []setupCountry) []setupCountry {
+	locale := httpx.RequestLocale(r)
+	name := func(c setupCountry) string {
+		if c.NameKey == "" {
+			return c.Code
+		}
+		return httpx.T(locale, c.NameKey)
+	}
+	out := append([]setupCountry(nil), list...)
+	idx := make(map[string]setupCountry, len(out))
+	codes := make([]string, 0, len(out))
+	var other []setupCountry
+	for _, c := range out {
+		if c.Code == "OTHER" {
+			other = append(other, c)
+			continue
+		}
+		idx[c.Code] = c
+		codes = append(codes, c.Code)
+	}
+	countries.SortByName(codes, locale, func(code string) string { return name(idx[code]) })
+	res := make([]setupCountry, 0, len(out))
+	for _, code := range codes {
+		res = append(res, idx[code])
+	}
+	return append(res, other...)
 }
 
 // wizardCountryCodes extracts the codes detectCountry needs, excluding
@@ -224,7 +267,7 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			countries = builtinSetupCountries()
 		}
 		data := map[string]any{
-			"countries": countries,
+			"countries": sortSetupCountries(r, countries),
 			"shopTypes": setupShopTypes,
 			// ut-docs#6332 S7: the tile group shared with the Settings pick step.
 			"shopTypeTiles": renderShopTypeTiles(w, r, shopTypeTiles(d, httpx.ResolveLocale(w, r), "")),
@@ -396,6 +439,14 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// now" always meant to land them), not back to step 3, while still
 		// surfacing the stronger skip_warning copy on the step they land on.
 		data["taxResumeCountry"] = resumeTaxCountry
+		// The tax tile's round-trip hands step 2's city back
+		// (taxResumeCityParam); only with a honoured tax resume, and only a
+		// usable place name.
+		if resumeTaxCountry != "" {
+			if city, errKey := setupCity(r.URL.Query().Get("city"), true); errKey == "" && city != "" {
+				data["city"] = city
+			}
+		}
 		taxPluginSkipAck := resumeTaxCountry != "" && r.URL.Query().Get("tax_plugin_skip_ack") == "1"
 		data["taxPluginSkipped"] = taxPluginSkipAck
 		// Which step an error re-render lands on: business-identity errors
@@ -480,7 +531,16 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if _, ok := data["details"]; !ok {
 			data["details"] = detailsView(shopdetails.Details{})
 		}
-		data["detailFields"] = detailFieldSpecs()
+		// The wizard keeps the step short: line 1, line 2 and the contact fields; the
+		// company, lines 3 and 4 and the region are filled in Settings > Shop details.
+		var wizSpecs []detailFieldSpec
+		for _, sp := range detailFieldSpecs() {
+			if sp.Extra || sp.Name == "company" || sp.Name == "region" {
+				continue
+			}
+			wizSpecs = append(wizSpecs, sp)
+		}
+		data["detailFields"] = wizSpecs
 		// ut-docs#3872: plugin panels for setup.wizard.steps, asked in
 		// parallel within the 2 s slot budget; "" when none answers.
 		data["pluginSlot"] = renderSetupSlot(r, d, httpx.RequestLocale(r))
@@ -778,6 +838,10 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// Both engines: the kiosk's separate instance (ut-docs#449) must see
 		// the same tax config or it would silently charge stale rates.
 		applyEngineConfig(r.Context(), d)
+		// ADR-0275: the starter tax codes migration 001 seeds carry UK rates;
+		// make them the shop's country's (a German shop sold at 20 %,
+		// 2026-12-20). Only on a till that has never sold, never fatal.
+		applyStarterTaxCodesAtSetup(r.Context(), d.Db, st, "setup")
 
 		if err := d.Settings.Set(r.Context(), "store.name", storeName); err != nil {
 			failSetup("store.name", err)

@@ -117,6 +117,7 @@ func TestReaderBearerRefusedOnEverySyncRoute(t *testing.T) {
 	registerSyncPeerCloses(g.mux, g.d)
 	registerSyncNoSales(g.mux, g.d)
 	registerSyncClearedBaskets(g.mux, g.d)
+	registerSyncShrinkageStock(g.mux, g.d)
 	registerSyncOrders(g.mux, g.d)
 	registerSyncReceipts(g.mux, g.d) // ut-docs#3707
 	registerSyncTables(g.mux, g.d)
@@ -134,7 +135,9 @@ func TestReaderBearerRefusedOnEverySyncRoute(t *testing.T) {
 	registerTillRole(g.mux, g.d)
 	registerDiscoveryAPI(g.mux, g.d)
 	registerPairingJoinAPIT(t, g.mux, g.d)
-	registerTillsTabs(g.mux, g.d) // POST /api/sync/tills/revoke-stale (ut-docs#7057)
+	registerTillsTabs(g.mux, g.d)      // POST /api/sync/tills/revoke-stale (ut-docs#7057)
+	registerSyncItemPhotos(g.mux, g.d) // POST /api/sync/item-photo
+	registerSyncOrderNo(g.mux, g.d)    // POST /api/sync/order-no (ADR-0259)
 
 	_, bearer := g.enrolReader(t, "Guard phone")
 	// Real session middleware in front, auth ON, exactly as served.

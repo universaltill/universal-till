@@ -234,7 +234,7 @@ body.tracking-screen { -webkit-user-select: text; user-select: text; }
 /* ---------- Navigation: left icon rail (>480px), top bar (<=480px) ----------
    2026-08-30 (ut-docs#1332): converted from an always-horizontal top bar,
    after repeated product-owner feedback comparing directly against a
-   competitor POS (SumUp) — a full-width row at the top of EVERY page (plus,
+   competitor POS — a full-width row at the top of EVERY page (plus,
    on the sale screen specifically, a second row for New Sale/Inventory/
    Deposit refund) cost a fixed slice of vertical height nowhere else in the
    app needed, on the screen operators spend the most time looking at.
@@ -636,7 +636,7 @@ html.ut-scrim-on .nav .session-lock { position: relative; z-index: 1; pointer-ev
    illegibly small on a 10-inch high-density till). */
 .logo img { height: 1.6rem; display: block; }
 /* App name: visible in the horizontal phone-width bar (space for it there),
-   visually-hidden in the rail — SumUp's own reference rail carries no
+   visually-hidden in the rail — the competitor's reference rail carries no
    brand text either, and the logo mark alone (always on screen) already
    carries the brand at this width. NOT display:none: independent review
    (2026-08-30) caught that hiding it outright leaves the brand name
@@ -698,7 +698,7 @@ html.ut-scrim-on .nav .session-lock { position: relative; z-index: 1; pointer-ev
 }
 .nav-toggle-ico svg { inline-size: 1.5rem; block-size: 1.5rem; display: block; }
 /* 2026-08-30 (product owner, live on the tablet): icon-only in the rail,
-   like SumUp's own reference rail — the label doesn't need to be visible
+   like the competitor's reference rail — the label doesn't need to be visible
    when the icon alone reads fine at this size, and dropping it lets the
    rail itself be much narrower (was 8.5rem to fit visible labels, now
    4.5rem). NOT display:none/removed from the DOM: the same
@@ -845,6 +845,12 @@ body.menu-screen .session-admin-link { display: none; }
 }
 .menu-tile:hover, .menu-tile:active { border-color: var(--brand); transform: translateY(-2px); }
 .menu-tile.ut-pressed, .menu-tile.ut-nav-pending { border-color: var(--brand); }
+/* Onboarding: the cloud tile is first and calm green (safe, kept for you). */
+.menu-tile-cloud { background: var(--success-tint); border-color: var(--success-tint-border); }
+.menu-tile-cloud .menu-ico { color: var(--success); }
+.menu-tile-cloud.is-paid { background: var(--surface); }
+.menu-tile-cloud:hover, .menu-tile-cloud:active { border-color: var(--success); }
+.menu-sub { font-size: .95rem; color: var(--muted); }
 .menu-ico { font-size: 2.9rem; line-height: 1; }
 /* ut-docs#1720/#1845: every tile icon is a drawn glyph now (menu_page.go's
    iconSVGFor), never an emoji. Sized in absolute units rather than in em,
@@ -984,19 +990,13 @@ html[dir="rtl"] .backoffice-problem > details:not([open]) > summary::before, htm
 /* the cash-count grid sits in the narrow form column: inputs must shrink to their cell */
 #denom-grid input { inline-size: 100%; min-inline-size: 0; }
 .shifts-close-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem .6rem; }
-.shifts-close-grid > .shifts-close-hint { margin-block: 0; }
 @media (min-width: 900px) {
   .shifts-layout { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); }
   .shifts-close-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
   /* the grid's own row gap replaces each label's .catalog-form margin-bottom
      (the :not() chain out-specifies a class rule, so key on the form id) */
   #close-shift-form .shifts-close-grid > label { margin-block-end: 0; }
-  .shifts-close-grid > .shifts-close-wide,
-  .shifts-close-grid > .shifts-close-hint { grid-column: 1 / -1; }
-  /* PIN | note share a row; the hint follows full width (DOM keeps PIN, hint, note). */
-  .shifts-close-grid > .shifts-close-pin,
-  .shifts-close-grid > .shifts-close-note { order: 1; }
-  .shifts-close-grid > .shifts-close-hint { order: 2; }
+  .shifts-close-grid > .shifts-close-wide { grid-column: 1 / -1; }
   /* ux fallback (ut-docs#5782): result directly under the submit button, the
      collapsed adjustment/formula <details> after it (#shift-result is aria-live,
      so no tab-order change). */
@@ -1006,13 +1006,13 @@ html[dir="rtl"] .backoffice-problem > details:not([open]) > summary::before, htm
 }
 /* Short wide screens (1024x600 kiosk Pi: ~170px of chrome plus the 33px status
    bar leave ~400px for the form column): tighten the form's own vertical rhythm,
-   never the 46px controls. The manager-PIN session adds a row and a hint. */
+   never the 46px controls. */
 @media (min-width: 900px) and (max-height: 700px) {
   .shifts-layout .catalog-form { padding-block: .6rem; }
   .shifts-layout .catalog-form > h3 { margin-block: 0 .25rem; }
   .shifts-close-grid { row-gap: .25rem; }
-  /* the banner above (ut-docs#5773) costs ~63px on an unnamed shop: tighter label/hint leading buys it back */
-  .shifts-close-grid > label, .shifts-close-grid > .shifts-close-hint { line-height: 1.2; }
+  /* the banner above (ut-docs#5773) costs ~63px on an unnamed shop: tighter label leading buys it back */
+  .shifts-close-grid > label { line-height: 1.2; }
   .shifts-layout .catalog-form > #shift-result { margin-block-start: .25rem; }
 }
 .catalog-row:hover td { background: var(--surface-2); }
@@ -1036,7 +1036,16 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
    markup change alone does NOT fix it — it was still 97px over).
    e2e/tests/tills-pairing-layout-1548.spec.ts seeds a real pending request
    precisely so it fails on that, rather than measuring an empty list. */
-.pairing-table { display: block; overflow-x: auto; }
+/* Owner 2026-12-14: one stacked card per waiting till; nothing scrolls sideways. */
+.pairing-list { display: flex; flex-direction: column; gap: .8rem; min-width: 0; }
+.pairing-item { border: 1px solid var(--border, #d0d4da); border-radius: .5rem; padding: .7rem .9rem; display: flex; flex-direction: column; gap: .4rem; min-width: 0; overflow-wrap: anywhere; }
+.pairing-item p { margin: 0; }
+.pairing-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; min-width: 0; }
+.pairing-code-value { letter-spacing: .15em; font-size: 1.1rem; }
+.pairing-field { display: flex; flex-direction: column; gap: .2rem; }
+.pairing-field select, .pairing-field input { width: 100%; max-width: 22rem; box-sizing: border-box; }
+.pairing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.pairing-actions form { margin: 0; }
 /* ut-docs#5797: X report on /shifts. Amount columns align to the inline end
    (mirrors in RTL); the 5-column tender table scrolls inside its own box at
    kiosk/tablet widths and table-cards.js stacks it at <=480px; the totals and
@@ -1134,7 +1143,6 @@ label:has(> textarea[name="voucher_slip_text"]) textarea { resize: vertical; }
    is what stops the page overflowing — but it means the table needs its
    internal scroll far less often. max-width keeps the 12rem from itself
    overflowing a narrower kiosk viewport. */
-.pairing-table input[type="password"] { width: 12rem; max-width: 100%; }
 /* Generic required-field affordance: `required` alone is invisible until
    submit (ut-docs#1548) — a placeholder that looks like a filled value
    (e.g. "Till 2") reads as already-answered, which is what produced every
@@ -1182,7 +1190,9 @@ body.kiosk .journal-refund a { display: inline-flex; align-items: center; min-bl
    The static fallback below only matters if JS somehow never ran. */
 body.osk-padded { padding-block-end: var(--osk-reserved-height, 17rem); }
 .osk-row { display: flex; justify-content: center; gap: .3rem; margin-block-end: .3rem; }
-.osk-key { flex: 1 1 0; max-inline-size: 4.2rem; min-block-size: 2.9rem;
+/* min-inline-size/padding 0: a 12-13 key row (es, ar) shrinks to fit a phone
+   instead of running off the edge. */
+.osk-key { flex: 1 1 0; max-inline-size: 4.2rem; min-block-size: 2.9rem; min-inline-size: 0; padding-inline: 0;
            font-size: 1.15rem; border: 1px solid var(--border); border-radius: .5rem;
            background: var(--surface); color: inherit; cursor: pointer; }
 .osk-key:active { background: var(--accent); color: var(--accent-contrast); }
@@ -1203,6 +1213,24 @@ body.osk-padded { padding-block-end: var(--osk-reserved-height, 17rem); }
 .osk-caps { background: var(--warning); color: var(--accent-contrast);
             box-shadow: inset 0 0 0 2px var(--accent-contrast); }
 .osk-toggle { flex: 0 0 auto; font-size: 1.2rem; line-height: 1; }
+/* Keyboard language (owner 2026-12-16, osk-layouts.js): the globe key shows
+   the layout's short name; Space names the layout; the globe's list fills the
+   keyboard's own space (osk.js keeps the height, nothing on the page moves). */
+.osk-lang-key { display: inline-flex; align-items: center; justify-content: center; gap: .25rem; }
+.osk-space { font-size: .8rem; color: var(--muted, inherit); overflow: hidden; white-space: nowrap; }
+.osk-small { font-size: .7rem; }
+/* A key with accents behind a long press: a small corner mark. */
+.osk-has-alt { position: relative; }
+.osk-has-alt::after { content: ""; position: absolute; inset-block-start: .3rem; inset-inline-end: .3rem;
+                      inline-size: .3rem; block-size: .3rem; border-radius: 50%; background: currentColor; opacity: .45; }
+.osk-alt { position: absolute; z-index: 1; display: flex; gap: .3rem; padding: .3rem;
+           background: var(--surface-2); border: 1px solid var(--border); border-radius: .6rem;
+           box-shadow: 0 4px 16px rgba(0,0,0,.2); }
+.osk-alt .osk-key { flex: 0 0 auto; min-inline-size: 2.9rem; }
+.osk-menu { display: flex; flex-direction: column; gap: .4rem; max-inline-size: 64rem; margin-inline: auto; }
+.osk-menu-title { font-weight: 600; padding-inline: .2rem; }
+.osk-menu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .3rem; }
+.osk-lang { max-inline-size: none; padding-inline: .5rem; }
 
 /* Touch tills: no pointer arrow parked over the sale screen (cursor.js —
    a real mouse movement removes the class, the next touch restores it). */
@@ -1255,9 +1283,9 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
    this compact wrap-row unevenly tall next to its one-line neighbours. */
 .modifier-admin-group-row label,
 .modifier-admin-option-row label { flex-direction: row; align-items: center; }
-.modifier-admin-group-row input[type="text"] { flex: 1 1 10rem; min-inline-size: 8rem; }
+.modifier-admin-group-row input[type="text"]:not([data-osk-type]) { flex: 1 1 10rem; min-inline-size: 8rem; }
 .modifier-admin-option-row { padding-inline-start: 1rem; }
-.modifier-admin-option-row input[type="text"] { flex: 1 1 8rem; min-inline-size: 6rem; }
+.modifier-admin-option-row input[type="text"]:not([data-osk-type]) { flex: 1 1 8rem; min-inline-size: 6rem; }
 .modifier-admin-option-row.vg-inactive { opacity: .55; }
 .modifier-admin-options { margin-block-start: .35rem; }
 .modifier-admin-group-new { border: 1px dashed var(--border); border-radius: var(--radius);
@@ -2906,7 +2934,7 @@ body.osk-padded .modifier-modal.category-items-modal { inset-block-end: var(--os
 
 /* ---------- Product tiles ----------
    The whole tile is one touch target: image, name, price. */
-/* 2026-08-30 (product owner, comparing against a competitor POS — "sumup
+/* 2026-08-30 (product owner, comparing against a competitor POS — "it
    can show a lot of product there but we have only place for 4"):
    column floor 8.8rem->7rem, tile min-height 8.5rem->6.5rem, thumb
    4.25rem->3.25rem (below). A near-identical density change was tried
@@ -3433,7 +3461,7 @@ body.osk-padded .modifier-modal.category-items-modal { inset-block-end: var(--os
    .payment-overlay's 500 while staying below #osk's 1000, so the on-screen
    keyboard (#hold-label-input can open it) still renders on top of this,
    same reasoning .payment-overlay's own z-index comment above gives. */
-#hold-modal { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 550; }
+#hold-modal, #customer-picker { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 550; }
 #hold-label-input { width: 100%; margin-block: .5rem .75rem; }
 /* ut-docs#2097 (product owner, 2026-09-28): the till's former showModal()
    dialogs. showModal() made everything outside the dialog inert -- the
@@ -3470,7 +3498,11 @@ body.osk-padded .modifier-modal.category-items-modal { inset-block-end: var(--os
    on-screen keyboard for, and showModal()'s inert-outside-the-dialog
    behaviour would make that keyboard unreachable on kiosk hardware with no
    physical keyboard. */
-#elevation-modal { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 500; }
+/* ut-docs#8130: capped, never over the status bar; scrolls inside itself. */
+#elevation-modal { position: fixed; inset-block-start: 8vh; inset-inline: 0; margin-inline: auto; z-index: 500;
+  max-block-size: calc(100vh - 8vh - var(--phone-sb-h, 2rem) - 1rem);
+  max-block-size: calc(100dvh - 8vh - var(--phone-sb-h, 2rem) - 1rem);
+  overflow-y: auto; overscroll-behavior: contain; }
 /* ut-docs#5304 (#elevation-modal), ut-docs#5309 (#hold-modal, #pfand-modal): with the on-screen keyboard open, keep the whole dialog
    above it. Top-anchored (not 8vh) and capped to the free band; the form
    scrolls inside and the action row sticks to the bottom edge so it is never
@@ -3568,6 +3600,32 @@ body.osk-padded #pfand-modal .modifier-actions {
      wraps inside its button and the target never drops below 44px. */
   #ut-confirm .modifier-actions .btn { flex: 1 1 7.5rem; min-block-size: 44px;
     white-space: normal; overflow-wrap: anywhere; text-align: center; }
+}
+@media (max-width: 480px) {
+  /* ut-docs#8130: start under the 56px top bar so ☰ (Lock, exit, status in its
+     drawer, #6118) stays tappable, and end above the status row. */
+  #elevation-modal { inset-block-start: calc(var(--phone-top-h, 56px) + .5rem);
+    max-block-size: calc(100vh - var(--phone-top-h, 56px) - var(--phone-sb-h, 2rem) - 1.5rem);
+    max-block-size: calc(100dvh - var(--phone-top-h, 56px) - var(--phone-sb-h, 2rem) - 1.5rem); }
+  /* On Sell the status row sits above the pay bar (--phone-bar-h), not at the
+     bottom edge: end above both (review of #8130: a tall prompt covered it).
+     Not with the OSK (its own cap below) or the open sheet (row at the edge). */
+  body.sale-screen:not(.pos-sheet-open):not(.osk-padded) #elevation-modal {
+    max-block-size: calc(100vh - var(--phone-top-h, 56px) - var(--phone-bar-h, 8rem) - var(--phone-sb-h, 2rem) - 1.5rem);
+    max-block-size: calc(100dvh - var(--phone-top-h, 56px) - var(--phone-bar-h, 8rem) - var(--phone-sb-h, 2rem) - 1.5rem); }
+  /* Over a full-screen dialog (Users #user-dialog, #7495/#7902) there is no ☰;
+     its head row (Lock/exit/status, #2099/#6125) sits under the top edge.
+     Anchor to the bottom as #ut-confirm does (#6131; 11rem = head at 360px). */
+  html:has(:is(.record-dialog, .dialog-beside-chrome)[open]) #elevation-modal[open] {
+    inset-block: auto calc(var(--phone-sb-h, 4rem) + .5rem + env(safe-area-inset-bottom));
+    max-block-size: calc(100vh - var(--phone-sb-h, 4rem) - 11rem);
+    max-block-size: calc(100dvh - var(--phone-sb-h, 4rem) - 11rem); }
+  /* With the OSK open: above the OSK band, head still clear; out-specifies the
+     top-anchored body.osk-padded rules. */
+  html:has(:is(.record-dialog, .dialog-beside-chrome)[open]) body.osk-padded #elevation-modal[open] {
+    inset-block: auto calc(var(--osk-reserved-height, 17rem) + .5rem);
+    max-block-size: calc(100vh - var(--osk-reserved-height, 17rem) - 11.5rem);
+    max-block-size: calc(100dvh - var(--osk-reserved-height, 17rem) - 11.5rem); }
 }
 /* #70: the plugin uninstall dialog. Same frame as #ut-confirm (fixed, centred,
    above the scrim, below the OSK); below the top bar on a phone so the menu
@@ -3859,7 +3917,24 @@ body.osk-padded #pfand-modal .modifier-actions {
 .shrinkage-remove { display: inline-block; }
 .shrinkage-sheet-prompt { margin: 0 0 .3rem; font-size: .95rem; font-weight: 600; }
 .shrinkage-sheet-actions { display: flex; flex-direction: column; gap: .5rem; }
+/* Reason buttons: icon + label + one-line hint, each reason its own colour
+   (white text on all three: void slate 7.6:1, comp violet 7.1:1, waste red
+   4.8:1 -- WCAG AA). Colour is a second signal; the icon and word carry the
+   meaning. Logical properties only, so RTL mirrors with no extra rules. */
 .shrinkage-sheet-actions .btn { white-space: nowrap; }
+.shrinkage-sheet-actions .shrinkage-reason {
+  justify-content: flex-start; gap: .75rem; min-block-size: 44px;
+  text-align: start; white-space: normal; padding-block: .6rem;
+}
+.shrinkage-reason .btn-ico svg { inline-size: 1.6rem; block-size: 1.6rem; flex: none; }
+.shrinkage-reason-text { display: flex; flex-direction: column; gap: .15rem; min-inline-size: 0; }
+.shrinkage-reason-label { font-size: 1rem; font-weight: 700; }
+.shrinkage-reason-hint { font-size: .8rem; font-weight: 400; line-height: 1.25; overflow-wrap: anywhere; }
+.btn.shrinkage-reason-void { background: #475569; }
+.btn.shrinkage-reason-void:hover { background: #334155; }
+.btn.shrinkage-reason-comp { background: #6d28d9; }
+.btn.shrinkage-reason-comp:hover { background: #5b21b6; }
+.shrinkage-reason:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 /* ut-docs#2217: the +/- stepper is its OWN row, the same 3.4rem width as
    .qty-input/.disc-input above and below it — NOT flanking .qty-input
    horizontally. Three width attempts were tried in that flanking shape
@@ -4548,7 +4623,11 @@ body.osk-padded #pfand-modal .modifier-actions {
 
 .pay-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 /* ut-docs#8075: a manager-set button name (up to 24 characters) wraps, never overflows. */
-.pay-btn { min-height: 4.2rem; font-size: 1.15rem; font-weight: 700;
+/* Tester 2026-12-16: column, not .btn's inline-flex row. In a row the label
+   and a display:block sub-line (.pay-btn-sub, .fee-hint) sat side by side and
+   overflow-wrap:anywhere shrank the label to one letter per line ("Car d read
+   er"). Stacked, each line has the full width; a word breaks only if wider. */
+.pay-btn { min-height: 4.2rem; font-size: 1.15rem; font-weight: 700; flex-direction: column; gap: .15rem;
            overflow-wrap: anywhere; text-align: center; min-width: 0; }
 .pay-btn.pay-plugin { background: var(--surface); color: var(--accent);
                       border: 2px dashed var(--accent); }
@@ -5072,6 +5151,23 @@ body.osk-padded .payment-overlay {
 .plugin-buttons { margin-top: .8rem; padding-top: .7rem; border-top: 1px dashed var(--border); }
 .plugin-buttons h3 { font-size: .78rem; text-transform: uppercase; letter-spacing: .04em;
                      color: var(--muted); margin: 0 0 .45rem; }
+/* Plugin action tiles (owner 2026-12-16): the button fills its tile and may
+   shrink, so a tile narrower than the button's own content (the phone's
+   three-column item grid) cannot centre it out past the content column;
+   long labels wrap. Logical properties only. */
+.plugin-buttons .btn-tile > .btn { inline-size: 100%; min-inline-size: 0; max-inline-size: 100%;
+                                   white-space: normal; overflow-wrap: break-word; word-break: normal; hyphens: manual;
+                                   padding-inline: .5rem; }
+/* Wider than the phone tier (booking tester round 2, 2026-12-17): a plugin
+   action is ONE box like a category tile, never a button box inside a tile
+   box, and as compact; its column is wide enough for a long word
+   ("Appointments") so a label wraps between words, never inside one. */
+@media (min-width: 481px) {
+  .plugin-buttons .grid { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); }
+  .plugin-buttons .btn-tile { min-height: 3.5rem; padding: 0; }
+  .plugin-buttons .btn-tile > .btn { flex: 1 1 auto; min-block-size: 3.5rem; margin: 0; padding: .4rem .6rem;
+    border: 0; border-radius: inherit; background: transparent; box-shadow: none; color: inherit; font-weight: 600; }
+}
 
 /* ---------- Tabs ---------- */
 .tabs { display: flex; gap: 0; margin-bottom: 1rem; }
@@ -5396,7 +5492,7 @@ body.login-screen {
 @media (max-width: 480px) {
   table.t-cards, table.t-cards > :is(tbody, tfoot) { display: block; inline-size: 100%; }
   /* overflow: the generic table rules (and #tax-codes-table / .users-list /
-     .settings-grid / .pairing-table / #open-orders-table) clip or scroll the
+     .settings-grid / .pairing-item / #open-orders-table) clip or scroll the
      table; a card list must do neither. The id selectors keep this ahead of
      those rules' own specificity. */
   table.t-cards, .users-list table.t-cards, .settings-grid .card table.t-cards,
@@ -6458,7 +6554,24 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
    status text, not the amber pill: the words carry the state. */
 .statusbar .sb-cloud-auth[href] { position: relative; }
 .statusbar .sb-cloud-auth.is-selfhealing { color: inherit; background: transparent; font-weight: 400; padding-inline: 0; }
-.statusbar .sb-cloud-auth-btn { text-decoration: underline; }
+.statusbar .sb-cloud-auth-btn { text-decoration: underline; white-space: nowrap; }
+/* ut-docs#7993 F2: words, then the action; on a phone the action sits on its own line. */
+.statusbar .sb-cloud-auth.is-heal { flex-wrap: wrap; column-gap: .35rem; row-gap: 0; }
+.statusbar .sb-cloud-auth.is-heal .sb-cloud-auth-text { flex: 1 1 0; min-inline-size: 0; }
+.statusbar .sb-cloud-auth-ask { white-space: nowrap; }
+@media (max-width: 600px) {
+  /* The action (a manager's button or a cashier's "Ask a manager") takes its own line. */
+  .statusbar .sb-cloud-auth.is-heal .sb-cloud-auth-sep { display: none; }
+  .statusbar .sb-cloud-auth.is-heal :is(.sb-cloud-auth-btn, .sb-cloud-auth-ask) { flex-basis: 100%; }
+  .statusbar .sb-cloud-auth.is-heal { border-radius: .75rem; }
+}
+@media (max-width: 480px) {
+  /* The ut-docs#7093 one-row, sideways-scrolling status bar keeps every chip at its one-line
+     width; let this chip wrap inside the screen so nobody has to scroll to read it. */
+  body:not(.sale-screen) .statusbar > #sb-cloud-auth-mount { flex: 0 1 auto; min-inline-size: 0; max-inline-size: calc(100vw - 2rem); }
+  body:not(.sale-screen) .statusbar > #sb-cloud-auth-mount:has(.sb-cloud-auth.is-selfhealing) { min-inline-size: min(12rem, calc(100vw - 2rem)); }
+  body:not(.sale-screen) .statusbar > #sb-cloud-auth-mount:has(.sb-cloud-auth.is-heal:not(.is-selfhealing)) { min-inline-size: min(17rem, calc(100vw - 2rem)); }
+}
 /* ut-docs#6977: last cloud sync (cloud_sync_chip.html). Plain status text
    while fresh (like the network light); the amber pill of sb-cloud-auth when
    stale. Words carry the state. The text may wrap; the button never does. */
@@ -6844,7 +6957,7 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 }
 .settings-grid h2 { margin-block: 0 .6rem; font-size: 1.05rem; }
 /* Payments card fee rows: a fixed grid so a long provider name (e.g.
-   "Card (Stripe)") never wraps the percent/fixed inputs onto a second
+   "Card (Provider)") never wraps the percent/fixed inputs onto a second
    line — it ellipsizes instead, which is the correct tradeoff at this
    card's normal column width. Independent review (2026-08-01) caught two
    real bugs in the first draft: the number-input track was too narrow for
@@ -7145,7 +7258,9 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
   inset-block-start: 1rem;
   inset-inline-end: 1rem;
   inline-size: min(28rem, calc(100vw - 2rem));
-  max-block-size: max(14rem, min(70vh, calc(100vh - 33rem)));
+  /* --plugin-overlay-max: set by app.js to the room left above the pay
+     panel (or the window's foot); the band below is the no-JS fallback */
+  max-block-size: var(--plugin-overlay-max, max(14rem, min(70vh, calc(100vh - 33rem))));
   display: flex; flex-direction: column;
   z-index: 90;
   background: var(--surface, #fff);
@@ -7170,6 +7285,13 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
 .plugin-overlay > .plugin-view { flex: 1 1 auto; min-block-size: 0; overflow-y: auto;
   overscroll-behavior: contain; padding: .85rem; }
 .plugin-overlay .plugin-view .btn { min-block-size: 44px; }
+/* A suggestion already in the basket: a state, not a button (no hover,
+   no press colour), with a check icon and the "In basket" word. */
+.plugin-overlay-suggestions .plugin-overlay-in-basket,
+.plugin-overlay-suggestions .plugin-overlay-in-basket:hover {
+  background: var(--surface-2, #f8fafc); color: inherit; cursor: default;
+  border: 1px solid var(--border, #e2e8f0); box-shadow: none; }
+.plugin-overlay-in-basket .btn-ico { color: var(--success, #15803d); }
 /* Phone: a bottom sheet over the lower part of the screen, clearing the
    home indicator and the page's status row (--phone-sb-h, app.js). */
 @media (max-width: 480px) {
@@ -7698,7 +7820,7 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
    Product owner, 2026-09-28, on an iPhone: the phone tier showed no product
    tile without scrolling (a wrapped 3-row nav, then the basket table and
    the tender block, then the grid). Owner-approved design (mock-up on the
-   card, modelled on the SumUp/Square/Shopify phone apps):
+   card, modelled on common POS phone apps):
    - the nav is ONE 56px row (☰ + logo); nav.html's #nav-drawer, which is
      `display: contents` on every wider layout, becomes an off-canvas panel;
    - item tiles are app icons: the item's picture, else .tile-initials on
@@ -8118,6 +8240,10 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
   .pos-container .products .grid:is(.category-tile-grid, .category-overflow-grid) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  /* Plugin actions are text buttons, not app icons: two per row like the
+     category tiles above, the button stretched to the tile. */
+  .pos-container .plugin-buttons .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .pos-container .plugin-buttons .btn-tile { align-items: stretch; }
   .pos-container .btn-tile,
   .pos-container .btn-tile.tile-colored {
     display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
@@ -8324,6 +8450,9 @@ body.osk-padded .record-dialog { block-size: calc(100% - var(--osk-reserved-heig
 .plugin-view-qr img { display: block; max-inline-size: 100%; block-size: auto;
   image-rendering: pixelated; background: #fff; border-radius: var(--radius); }
 .plugin-view-qr figcaption { text-align: center; overflow-wrap: anywhere; }
+.plugin-view-link { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
+.plugin-view-link-url { margin: 0; max-inline-size: 100%; overflow-wrap: anywhere; word-break: break-all;
+  user-select: all; font-family: ui-monospace, monospace; font-size: .85em; }
 .plugin-view-wizard { display: flex; flex-direction: column; gap: .5rem; }
 .plugin-view-wizard-pos { margin: 0; font-weight: 600; }
 .plugin-view-wizard-steps { margin: 0; padding: 0; list-style: none;
@@ -8853,7 +8982,10 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 .card-reader-mount { display: flex; flex-direction: column; min-block-size: 0; }
 /* O2: while the picker is open the tender footer and Offline toggle step aside */
 .payment-overlay.card-reader-picking .tender-footer, .payment-overlay.card-reader-picking .offline-toggle { display: none; }
-.pay-btn .pay-btn-sub { display: block; font-size: .8rem; font-weight: 400; }
+.pay-btn .pay-btn-sub { display: block; font-size: .85rem; font-weight: 500; color: inherit; max-inline-size: 100%; }
+/* .muted grey on the accent button failed WCAG 1.4.3 (tester 2026-12-16): the
+   sub-line keeps the button's own label colour, smaller and lighter instead. */
+.pay-btn .pay-btn-sub.muted { color: inherit; }
 .card-reader-picker { display: flex; flex-direction: column; gap: .5rem; min-block-size: 0; }
 .card-reader-picker h3 { margin: 0; min-block-size: 3rem; display: flex; align-items: center; }
 .card-reader-list { display: flex; flex-direction: column; gap: .5rem; overflow-y: auto; touch-action: pan-y;
@@ -8878,13 +9010,17 @@ body.osk-padded .stocktake-bar { inset-block-end: var(--osk-reserved-height, 17r
 .card-reader-reason:empty { display: none; }
 .card-reader-actions { position: sticky; inset-block-end: 0; display: flex; flex-wrap: wrap; gap: .5rem;
                        padding-block: .5rem; background: var(--surface); }
-.card-reader-actions .card-reader-confirm { flex: 2 1 12rem; min-block-size: 56px; }
-.card-reader-actions .card-reader-back { flex: 1 1 8rem; min-block-size: 56px; }
+.card-reader-actions .card-reader-confirm { flex: 2 1 12rem; min-block-size: 56px; min-inline-size: 0; flex-direction: column; gap: .1rem;
+                                           overflow-wrap: normal; word-break: normal; }
+.card-reader-actions .card-reader-back { flex: 1 1 9rem; min-block-size: 56px; }
+/* ut-docs#8262: two centred lines, whole-word wrapping (the generic .pay-btn
+   overflow-wrap:anywhere broke the label letter by letter in a narrow panel).
+   Both buttons share a row while they fit; flex-wrap stacks them when narrow. */
+.card-reader-confirm-pay, .card-reader-confirm-on { display: block; max-inline-size: 100%; text-align: center; overflow-wrap: normal; word-break: normal; }
+.card-reader-confirm-pay { font-weight: 700; }
+.card-reader-confirm-on { font-size: .85rem; font-weight: 400; overflow: hidden; text-overflow: ellipsis;
+                          display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .card-reader-live { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 480px) {
-  .card-reader-actions { flex-direction: column; }
-  .card-reader-actions .card-reader-confirm, .card-reader-actions .card-reader-back { flex-basis: auto; inline-size: 100%; }
-}
 .card-reader-external { flex: 1 1 100%; display: grid; gap: .6rem; text-align: start; }
 .card-reader-external[hidden] { display: none; }
 .card-reader-external label { display: grid; gap: .25rem; }
@@ -9486,6 +9622,8 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .receipt-brand { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin-block-end: 8px; }
 .receipt-brand--right { flex-direction: row-reverse; }
 .receipt-brand-logo { max-width: 35%; max-height: 64px; object-fit: contain; }
+.receipt-customer { margin-block: .25rem .5rem; text-align: start; overflow-wrap: anywhere; }
+.receipt-customer p { margin: 0; }
 .receipt-brand .receipt-store { margin: 0; }
 .receipt-brand--left .receipt-store { text-align: end; }
 .receipt-brand--right .receipt-store { text-align: start; }
@@ -9495,3 +9633,510 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 #rd-form .field-checks input[type="checkbox"] { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
 #rd-form .field-checks label.rd-logo-align { flex-direction: column; align-items: stretch; gap: .25rem; padding-block: .4rem; }
 #rd-form .field-checks label.rd-logo-align select { inline-size: 100%; }
+
+/* Onboarding: the simple "Start your cloud" page, calm green hero, one email box. */
+.cloud-connect { max-inline-size: 36rem; margin-inline: auto; display: grid; gap: 1.2rem; }
+.cloud-hero { padding: 1.2rem; border-radius: var(--radius-lg); background: var(--success-tint); border: 1px solid var(--success-tint-border); }
+.cloud-hero-line { font-size: 1.3rem; font-weight: 600; margin: 0 0 .6rem; }
+.cloud-hero-list { margin: 0; padding-inline-start: 1.2rem; display: grid; gap: .4rem; }
+.cloud-email { display: grid; gap: .6rem; }
+.cloud-email-label { font-weight: 600; }
+/* data-osk-type: osk.js types an email field as text (review 1220 S4). */
+.cloud-email input[type=email], .cloud-email input[data-osk-type="email"] { min-height: 52px; font-size: 1.15rem; }
+.cloud-go { min-height: 56px; justify-content: center; font-size: 1.15rem; font-weight: 600; background: var(--success); border-color: var(--success); color: var(--accent-contrast); }
+@supports (color: color-mix(in srgb, red, blue)) { .cloud-go:hover, .cloud-go:active, .cloud-go:focus-visible { background: color-mix(in srgb, var(--success) 72%, #000); border-color: color-mix(in srgb, var(--success) 72%, #000); } }
+.cloud-sent { padding: .8rem; border-radius: var(--radius); background: var(--success-tint); border: 1px solid var(--success-tint-border); margin: 0; }
+.cloud-terms-card { padding: 1rem 1.1rem; border: 2px solid var(--success); border-radius: var(--radius-lg); background: var(--surface); display: grid; gap: .6rem; }
+.cloud-terms-card h2 { margin: 0; font-size: 1.15rem; }
+.cloud-terms-card p { margin: 0; }
+.cloud-terms { display: flex; gap: .6rem; align-items: flex-start; min-height: 44px; font-weight: 600; }
+.cloud-terms input { inline-size: 1.4rem; block-size: 1.4rem; margin-block-start: .15rem; }
+.cloud-terms-link { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; }
+.cloud-terms-done { color: var(--success); font-weight: 600; }
+.menulayout-all-section table.table { display: table; inline-size: 100%; }
+
+/* Settings > Shop details address form: compact, one tablet screen. */
+.shop-details-form .sd-small { font-size: .85rem; margin-block: .15rem; }
+.sd-grid { display: grid; grid-template-columns: 1fr; gap: .35rem .9rem; text-align: start; }
+@media (min-width: 40rem) { .sd-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.sd-grid .sd-wide { grid-column: 1 / -1; }
+.sd-field { display: flex; flex-direction: column; gap: .15rem; min-inline-size: 0; }
+.sd-field > label, .sd-label { font-size: .9rem; font-weight: 600; }
+.sd-field input { min-block-size: 2.75rem; inline-size: 100%; box-sizing: border-box; }
+.sd-static { margin: 0; min-block-size: 2.75rem; display: flex; align-items: center; }
+.sd-inline { display: flex; gap: .5rem; align-items: stretch; }
+.sd-inline input { flex: 1 1 auto; min-inline-size: 0; }
+.sd-inline .btn, .sd-candidates .btn, .sd-locate .btn, .sd-more { min-block-size: 2.75rem; }
+.sd-candidates { display: flex; flex-wrap: wrap; gap: .5rem; }
+.sd-locate { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; margin-block: .4rem; }
+.sd-locate .sd-small { flex: 1 1 14rem; margin: 0; }
+.sd-locate .field-error-msg { flex-basis: 100%; }
+.sd-clamp.is-clamped { max-block-size: 2.6em; overflow: hidden; }
+.sd-clamp p { margin-block: 0 .2rem; font-size: .85rem; }
+.sd-save { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-block-start: .5rem; }
+.sd-notice summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; }
+.shop-details-form .field-error-msg[hidden] { display: none; }
+.sd-field[hidden], .sd-more[hidden], .sd-grid [hidden] { display: none; }
+.setup-country-search { display: block; text-align: start; margin-block: .5rem; }
+.setup-country-search input { inline-size: 100%; min-block-size: 2.75rem; box-sizing: border-box; }
+.setup-country-grid { max-block-size: 40vh; overflow-y: auto; }
+.sd-conflicts { border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .7rem; margin-block: .4rem; }
+.sd-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; margin-block: .3rem; }
+.sd-conflict[hidden] { display: none; }
+.sd-conflict .btn { min-block-size: 2.75rem; }
+.sd-listbox { max-block-size: 13.5rem; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--radius); }
+.sd-listbox[hidden] { display: none; }
+.sd-option[hidden] { display: none; }
+.sd-option { display: block; inline-size: 100%; min-block-size: 2.75rem; padding-block: .4rem; padding-inline: .8rem; text-align: start; background: var(--surface); color: inherit; border: 0; border-block-end: 1px solid var(--border); cursor: pointer; font: inherit; }
+.sd-option:last-child { border-block-end: 0; }
+.sd-option:hover, .sd-option:focus-visible { background: var(--surface-2); outline: 2px solid var(--focus, currentColor); outline-offset: -2px; }
+.sd-manual { align-self: flex-start; min-block-size: 2.75rem; margin-block-start: .3rem; }
+.sd-paid-statement { margin-block: .2rem; font-weight: 600; font-size: .95rem; }
+
+/* Optional blocks of the customer form: the hidden attribute wins over their inline grid layout. */
+.opt-block[hidden] { display: none !important; }
+
+/* Customer form and page (owner 2026-12-12): short cards, nothing long to scroll. */
+.cust-form{display:grid;gap:.6rem;max-inline-size:44rem;margin-inline:auto}
+.cust-form .f{margin:0}
+.cust-form .f>span{display:block;font-size:.85rem;color:var(--muted);font-weight:600;margin-block-end:.2rem}
+.cust-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:.6rem}
+.cust-save{display:flex;gap:.5rem;justify-content:flex-end;flex-wrap:wrap}
+.cust-save .btn.primary{flex:1 1 10rem}
+.btn.add{border-style:dashed;background:transparent;color:var(--accent)}
+.btn.big{min-block-size:72px;inline-size:100%;font-size:1.1rem}
+.btn.sm{font-weight:500}
+.btn.pill{border-radius:99px;min-block-size:44px}
+.cust-head{display:flex;flex-wrap:wrap;gap:.4rem .8rem;align-items:center}
+.cust-head h1{flex:1 1 12rem;margin:0}
+.cust-pills,.cust-actions{display:flex;flex-wrap:wrap;gap:.4rem}
+.cust-tabs{display:flex;gap:.4rem;overflow-x:auto;margin-block:.6rem;position:sticky;inset-block-start:0;background:var(--bg);z-index:2}
+.cust-tabs .tab{min-block-size:48px;white-space:nowrap}
+.cust-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:.75rem;margin-block-end:.75rem}
+.cust-cards .card h2,[data-cpanel] .card h2{margin:0 0 .4rem;font-size:1rem}
+.cust-ask{display:inline-block}
+.ask-strip{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;padding:.4rem .6rem;border-radius:var(--radius,10px);background:var(--danger-tint,rgba(220,38,38,.1));border:1px solid var(--danger,#dc2626)}
+.ask-strip[hidden],.cust-actions[hidden],.cust-note-form[hidden]{display:none !important}
+.cust-note{padding-block:.5rem;border-block-end:1px solid var(--border)}
+.cust-note-form{display:grid;gap:.5rem;margin-block-start:.5rem}
+.cust-note-form textarea{inline-size:100%;box-sizing:border-box}
+.cust-visit{padding-block:.5rem;border-block-end:1px solid var(--border)}
+.cust-hist{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
+.cust-hist li{display:grid;gap:.1rem}
+.seg{display:flex;border:1px solid var(--control-border,var(--muted));border-radius:var(--radius,10px);overflow:hidden}
+.seg label{flex:1;display:flex;position:relative}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg span{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;min-block-size:48px;padding:.3rem .6rem;font-weight:700;background:var(--surface);color:var(--text)}
+.seg label+label span{border-inline-start:1px solid var(--control-border,var(--muted))}
+.seg input:checked+span{background:var(--accent);color:var(--accent-contrast,#fff)}
+.seg input:focus-visible+span{outline:3px solid var(--focus-border,var(--accent));outline-offset:-3px}
+.chip{display:inline-flex;gap:.4rem;align-items:center;padding:.3rem .7rem;border-radius:99px;background:var(--warning-tint,rgba(217,119,6,.12));border:1px solid var(--warning,#d97706);font-size:.9rem;margin:0;max-inline-size:100%}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-kind-show][hidden]{display:none !important}
+.chk{display:flex;gap:.6rem;align-items:center;min-block-size:48px;cursor:pointer}
+.chk input{inline-size:24px;block-size:24px;margin:0;flex:none;accent-color:var(--accent)}
+.cust-head .btn.secondary{flex:none}
+.btn.add{border-style:dashed !important;background:transparent !important;color:var(--accent) !important}
+.cust-head h1{font-size:1.4rem}
+.chip{font-family:inherit}
+.cust-dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .8rem;margin:0 0 .6rem}
+.cust-dl dd{margin:0;overflow-wrap:anywhere}
+.cust-dl .cust-offers{grid-column:1/-1}
+.cust-head .btn.danger{flex:none}
+.cust-lastnote{margin:0 0 .4rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cust-cards .card{padding:.6rem .8rem}.cust-tabs{margin-block:.3rem}
+.ca-country{position:relative}
+.ca-country-list{list-style:none;margin:.2rem 0 0;padding:0;max-block-size:11.5rem;overflow:auto;border:1px solid var(--control-border,var(--muted));border-radius:var(--radius,10px);background:var(--surface);position:absolute;inset-inline:0;inset-block-start:100%;z-index:5;overscroll-behavior:contain}
+.ca-country-list[hidden],.ca-country-list li[hidden]{display:none}
+.ca-country-list li.ca-attr{min-block-size:0;padding:.3rem .7rem;font-size:.75rem;color:var(--muted);cursor:default}
+.ca-country-list li{min-block-size:44px;padding:.45rem .7rem;display:flex;align-items:center;border-block-end:1px solid var(--border);cursor:pointer}
+.ca-country-list li[aria-selected=true],.ca-country-list li:hover{background:var(--surface-2);outline:2px solid var(--accent);outline-offset:-2px}
+.about-credits{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}.about-credits-title{font-size:1rem;margin-block:1rem .4rem}
+
+/* ut-docs#8120: the sale-screen customer button is the eighth icon of the
+   action row; the phone tiers were tuned for seven (ut-docs#2918, #5227,
+   #413), so on a phone it is not offered here (follow-up: a phone place for it). */
+@media (max-width: 900px) and (max-height: 540px), (max-width: 480px) {
+  .pos-container > .tender [data-testid="customer-picker-open"] { display: none; }
+}
+
+/* Manager-approval dialog: the context line (what is being approved). Logical properties only. */
+.elevation-context-name { display: inline-block; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.elevation-context { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+
+/* payments.providers: many providers, each setup card collapsed to a label and one line of status. */
+.plugin-slot-collapsed > summary { cursor: pointer; display: flex; gap: .6rem; align-items: baseline; min-block-size: 3rem; padding-block: .5rem; }
+.plugin-slot-label { font-weight: 600; }
+.plugin-slot-summary { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A collapsed slot card shows its status line beside the title only while closed;
+   open, the body's first line is the status (never twice). */
+details[open] > summary .plugin-slot-summary { display: none; }
+
+/* ==========================================================================
+   Plugin view: toolbar, time_grid, month_grid (ADR-0121 s7 addendum
+   2026-12-17, ut-docs reference/plugin-views.md). A calendar-style time grid
+   drawn by core from plugin data: hour rows on a fixed scale, columns, blocks
+   placed by minute offsets (--f from, --d duration, --l lane, --n lanes),
+   tappable free slots snapped to the step, shaded ranges and a now line.
+   Tokens only (--surface, --text, --muted, --border, --danger, --accent), so
+   every theme incl. dark follows. Logical properties only (RTL mirrors).
+   ========================================================================== */
+
+/* ---------- toolbar ---------- */
+.pv-toolbar { display: flex; flex-direction: column; gap: .55rem; margin: 0 0 .75rem; }
+/* row 1: start | centre | end (e.g. + | Day Week Month | ...); row 2: the title and its end controls (< Today >); row 3: chips */
+.pv-tb-row-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .5rem; }
+.pv-tb-row-top > .pv-tb-end { justify-self: end; }
+.pv-tb-row-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; }
+.pv-tb-start, .pv-tb-center, .pv-tb-end { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
+.pv-toolbar-title { margin: 0; font-size: 1.75rem; line-height: 1.15; font-weight: 400; letter-spacing: -.01em; color: var(--text); text-transform: none; }
+.pv-toolbar-title strong { font-weight: 700; }
+.pv-toolbar-title .pv-toolbar-sub { color: var(--text); font-weight: 400; }
+.pv-tb-group { display: inline-flex; align-items: center; gap: .35rem; }
+.pv-tb-item {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  min-height: 2.75rem; min-width: 2.75rem; padding: 0 .9rem; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  color: var(--text); font: inherit; font-size: .9rem; font-weight: 500; text-decoration: none;
+  cursor: pointer; white-space: nowrap;
+}
+.pv-tb-item:hover { background: var(--surface-2); }
+.pv-tb-item:focus-visible, .tg-slot:focus-visible, .tg-block:focus-visible, .tg-colhead a:focus-visible, .mg-day:focus-visible {
+  outline: 3px solid var(--focus-border, var(--accent)); outline-offset: 2px; z-index: 6;
+}
+.pv-tb-item svg { width: 1.05rem; height: 1.05rem; flex: none; }
+.pv-tb-icon { padding: 0; }
+.pv-tb-item.is-primary { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
+form.pv-tb-form { display: contents; }
+/* segmented: one pill track, the current item raised */
+.pv-tb-segmented { gap: 0; padding: 3px; border-radius: 10px; background: var(--border); }
+.pv-tb-segmented .pv-tb-item { border: 0; border-radius: 8px; background: transparent; min-height: 2.4rem; padding: 0 1rem; }
+.pv-tb-segmented .pv-tb-item[aria-current] { background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,.18); font-weight: 600; }
+/* buttons: < Today > as one joined pill */
+.pv-tb-buttons { gap: 0; }
+.pv-tb-buttons .pv-tb-item { border-radius: 0; margin-inline-start: -1px; }
+.pv-tb-buttons > :first-child .pv-tb-item, .pv-tb-buttons > .pv-tb-item:first-child { border-start-start-radius: 999px; border-end-start-radius: 999px; margin-inline-start: 0; }
+.pv-tb-buttons > :last-child .pv-tb-item, .pv-tb-buttons > .pv-tb-item:last-child { border-start-end-radius: 999px; border-end-end-radius: 999px; }
+/* chips: a person filter, avatars with initials */
+.pv-tb-chips { flex-wrap: wrap; gap: .4rem; }
+.pv-tb-chips .pv-tb-item { padding-inline: .35rem .9rem; flex: 0 0 auto; white-space: nowrap; }
+.pv-tb-chips .pv-tb-item[aria-current] { background: var(--surface-2); border-color: var(--accent); font-weight: 600; }
+.pv-tb-badge {
+  display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 50%;
+  font-size: .75rem; font-weight: 700; letter-spacing: .02em; color: #fff;
+  background: var(--tg-c, var(--muted));
+}
+.pv-tb-chips .pv-tb-item:not(:has(.pv-tb-badge)) { padding-inline: .9rem; }
+
+/* ---------- time grid ---------- */
+.tg {
+  --tg-hour: 57px;               /* one hour; a 15-min step is ~14px with a mouse */
+  --tg-axis: 3.6rem;
+  --tg-col-min: 7.25rem;
+  --tg-line: var(--border);
+  --tg-shade: var(--surface-2);
+  --tg-now: var(--danger);
+  position: relative; background: var(--surface); border: 1px solid var(--tg-line); border-radius: var(--radius, 10px);
+  overflow: hidden; color: var(--text);
+}
+/* touch: a free slot is 44px tall, a finger's width (part C 2026-12-17); a
+   mouse keeps the dense hour above */
+@media (pointer: coarse) { .tg { --tg-hour: max(57px, calc(44px * 60 / var(--tg-step, 15))); }
+}
+.tg-scroll { overflow: auto; max-height: max(26rem, calc(100dvh - 15rem)); overscroll-behavior: contain; }
+.tg-grid { display: grid; grid-template-columns: var(--tg-axis) repeat(var(--tg-cols), minmax(var(--tg-col-min), 1fr)); min-width: min-content; }
+/* header row: sticky on vertical scroll */
+.tg-corner, .tg-colhead { position: sticky; top: 0; z-index: 4; background: var(--surface); border-block-end: 1px solid var(--tg-line); }
+.tg-corner { inset-inline-start: 0; z-index: 5; }
+.tg-colhead { display: flex; align-items: center; justify-content: center; min-height: 3rem; padding: .25rem .4rem; text-align: center; border-inline-start: 1px solid var(--tg-line); }
+.tg-colhead.is-shaded { background: var(--surface-2); }
+.tg-colhead.is-shaded .tg-colhead-label, .tg-colhead.is-shaded .tg-badge { color: var(--muted); }
+/* the all-day strip under the header: a label in the gutter, notes per column */
+.tg-allday { position: sticky; top: 3rem; z-index: 4; min-height: 1.6rem; padding: .15rem .2rem; box-sizing: border-box; background: var(--surface);
+  border-inline-start: 1px solid var(--tg-line); border-block-end: 2px solid var(--tg-line); display: flex; flex-wrap: wrap; gap: 2px; align-content: center; }
+.tg-allday.is-shaded { background: var(--surface-2); }
+.tg-allday-label { position: sticky; top: 3rem; inset-inline-start: 0; z-index: 5; background: var(--surface); border-block-end: 2px solid var(--tg-line);
+  display: flex; align-items: center; justify-content: flex-end; padding-inline-end: .45rem; font-size: .66rem; font-weight: 700; color: var(--muted); }
+.tg-note { max-width: 100%; padding: 0 .35rem; border-radius: 4px; font-size: .7rem; line-height: 1.3rem; color: var(--muted);
+  background: var(--surface-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-colhead a, .tg-colhead span.tg-colhead-in { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.75rem; padding: 0 .4rem; color: var(--text); text-decoration: none; border-radius: 8px; font-size: .95rem; font-weight: 500; }
+.tg-colhead a:hover { background: var(--surface-2); }
+.tg-colhead-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 12rem; }
+.tg-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.9rem; height: 1.9rem; padding: 0 .3rem; box-sizing: border-box; border-radius: 999px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tg-colhead.is-current .tg-badge { background: var(--tg-now); color: #fff; }
+.tg-colhead.is-current .tg-colhead-label { color: var(--tg-now); font-weight: 600; }
+/* hour axis: sticky on horizontal scroll */
+.tg-axis { position: sticky; inset-inline-start: 0; z-index: 3; background: var(--surface); height: calc(var(--tg-min) * var(--tg-hour) / 60);
+  border-block: .7rem solid transparent; /* room for the first and last label, which sit ON their line */ }
+.tg-mark { position: absolute; inset-inline-end: .35rem; top: calc(var(--at) * var(--tg-hour) / 60); transform: translateY(-50%); padding: 0 .15rem;
+  background: var(--surface); font-size: .75rem; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* the hour line runs into the gutter, behind its label, so the label sits ON the line */
+.tg-axis .tg-tick { position: absolute; inset-inline: auto 0; width: .5rem; top: calc(var(--at) * var(--tg-hour) / 60); border-block-start: 1px solid var(--tg-line); }
+.tg-now-pill { position: absolute; inset-inline-end: .2rem; top: calc(var(--at) * var(--tg-hour) / 60); transform: translateY(-50%); z-index: 2;
+  padding: .1rem .4rem; border-radius: 999px; background: var(--tg-now); color: #fff; font-size: .72rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* a column: lines, shades, slots, blocks, now line all positioned in minutes */
+.tg-col { position: relative; height: calc(var(--tg-min) * var(--tg-hour) / 60); border-inline-start: 1px solid var(--tg-line); border-block: .7rem solid transparent; }
+.tg-col.is-shaded { background: var(--tg-shade); }
+.tg-line { position: absolute; inset-inline: 0; top: calc(var(--at) * var(--tg-hour) / 60); border-block-start: 1px solid var(--tg-line); pointer-events: none; }
+.tg-shade { position: absolute; inset-inline: 0; top: calc(var(--f) * var(--tg-hour) / 60); height: calc(var(--d) * var(--tg-hour) / 60);
+  background: var(--tg-shade); pointer-events: none; }
+.tg-shade.is-labelled { background: repeating-linear-gradient(135deg, var(--tg-shade) 0 6px, var(--surface-2) 6px 12px); }
+.tg-shade-label { position: absolute; inset-inline-start: .4rem; top: .2rem; font-size: .7rem; color: var(--muted); white-space: nowrap; overflow: hidden; max-width: calc(100% - .8rem); text-overflow: ellipsis; }
+.tg-layer { position: absolute; inset: 0; margin: 0; pointer-events: none; }
+.tg-slot { position: absolute; inset-inline: 2px; top: calc(var(--f) * var(--tg-hour) / 60); height: calc(var(--d) * var(--tg-hour) / 60);
+  pointer-events: auto; margin: 0; padding: 0 .4rem; border: 0; border-radius: 4px; background: transparent; color: transparent;
+  font: inherit; font-size: .72rem; font-weight: 600; text-align: start; cursor: pointer; z-index: 1; }
+.tg-slot:hover, .tg-slot:focus-visible { background: var(--surface-2); color: var(--accent); }
+.tg-slot-plus { pointer-events: none; }
+.tg-block {
+  --tone: #14a5b4;
+  position: absolute; z-index: 2; box-sizing: border-box; pointer-events: auto; margin: 0; overflow: hidden;
+  top: calc(var(--f) * var(--tg-hour) / 60 + 1px); height: calc(var(--d) * var(--tg-hour) / 60 - 2px); min-height: 1.15rem;
+  inset-inline-start: calc((100% - 6px) * var(--l) / var(--n) + 3px); width: calc((100% - 6px) / var(--n) - 2px);
+  display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: .2rem .35rem .2rem .45rem;
+  border: 0; border-inline-start: 3px solid var(--tone); border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text); font: inherit; text-align: start; line-height: 1.2; cursor: pointer;
+}
+button.tg-block:hover { background: var(--surface-2); }
+.tg-block.is-selected { background: var(--tone); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.tg-block.is-muted { background: var(--surface-2); border-inline-start-style: dashed; color: var(--muted); }
+.tg-block-title { font-size: .8rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-block-sub, .tg-block-time { font-size: .72rem; font-weight: 400; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-block.is-short { flex-direction: row; align-items: center; gap: .35rem; padding-block: 0; }
+.tg-block.is-short .tg-block-time { flex: 0 1 auto; min-width: 0; }
+.tg-block.is-short .tg-block-sub, .tg-block.is-mid .tg-block-sub { display: none; }
+.tg-block-title, .tg-block-time { flex: none; }
+.tg-block.is-short .tg-block-title { flex: 0 1 auto; min-width: 1.5em; }
+.tg-tone-1 { --tone: #14a5b4; } .tg-tone-2 { --tone: #3b82f6; } .tg-tone-3 { --tone: #8b5cf6; } .tg-tone-4 { --tone: #e5487f; }
+.tg-tone-5 { --tone: #f08c00; } .tg-tone-6 { --tone: #2fa84f; } .tg-tone-7 { --tone: #a0703c; } .tg-tone-8 { --tone: #7c8796; }
+.pv-tb-badge.tg-tone-1, .pv-tb-badge.tg-tone-2, .pv-tb-badge.tg-tone-3, .pv-tb-badge.tg-tone-4,
+.pv-tb-badge.tg-tone-5, .pv-tb-badge.tg-tone-6, .pv-tb-badge.tg-tone-7, .pv-tb-badge.tg-tone-8 { --tg-c: var(--tone); }
+.tg-now { position: absolute; inset-inline: 0; top: calc(var(--at) * var(--tg-hour) / 60); height: 0; z-index: 3; pointer-events: none;
+  border-block-start: 1px solid var(--tg-now); }
+.tg-now.is-here { border-block-start: 1.5px solid var(--tg-now); margin-block-start: -.5px; }
+.tg-now.is-here::before { content: ""; position: absolute; inset-inline-start: -5px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--tg-now); }
+
+/* ---------- split: the grid and a detail panel beside it ---------- */
+.pv-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (min-width: 1100px) { .pv-split.has-aside { grid-template-columns: minmax(0, 1fr) 22.5rem; }
+}
+.pv-aside { display: flex; flex-direction: column; gap: .5rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius, 10px); box-shadow: var(--shadow); }
+.pv-aside:focus { outline: none; }
+@media (max-width: 1099.98px) {
+  /* a bottom sheet: stays at the foot of the screen over the grid */
+  /* above the fixed status row (--phone-sb-h, app.js; its usual height otherwise) */
+  .pv-aside { position: sticky; bottom: calc(var(--phone-sb-h, 2.25rem) + env(safe-area-inset-bottom)); z-index: 8; max-height: 60dvh; overflow: auto; border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: 0 -6px 24px rgba(0,0,0,.18); }
+}
+
+/* ---------- panel: header, rows, action row, More menu, close (ut-docs#8451) ---------- */
+/* wide: the panel stays in view while the page scrolls (sticky is also the
+   close button's containing block; the narrow bottom sheet above is sticky too) */
+@media (min-width: 1100px) { .pv-aside { position: sticky; top: .75rem; } }
+.pv-sheet-handle { display: none; }
+.pv-aside-close { position: absolute; inset-block-start: .6rem; inset-inline-end: .6rem; margin: 0; }
+.pv-round-x { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--surface-2); color: var(--text-muted, var(--text)); cursor: pointer; }
+.pv-round-x svg { width: 16px; height: 16px; }
+.pv-round-x:hover, .pv-round-x:focus-visible { background: var(--border); color: var(--text); }
+.pv-head { display: flex; align-items: flex-start; gap: .6rem; padding-inline-end: 2.5rem; }
+/* anything else first in the panel (a refusal notice drawn on top) clears the round X too */
+.pv-aside-close + :not(.pv-head) { margin-inline-end: 2.5rem; }
+.pv-dot { flex: none; width: 12px; height: 12px; margin-block-start: .45rem; border-radius: 50%; background: var(--tone); }
+.pv-head-text { min-width: 0; flex: 1; }
+.pv-head-text .plugin-view-heading { margin: 0; }
+.pv-head-sub { margin: .1rem 0 0; font-size: .9rem; }
+.pv-chip { flex: none; align-self: center; padding: .15rem .55rem; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface-2); font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.pv-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .35rem; font-size: .92rem; }
+.pv-rows li { padding-block: .1rem; }
+.pv-rows.has-icons { gap: .15rem; font-size: .95rem; }
+.pv-rows.has-icons li { display: flex; align-items: flex-start; gap: .65rem; }
+.pv-row-ico { flex: none; display: inline-grid; place-items: center; width: 20px; height: 1.35em; color: var(--muted); }
+.pv-row-ico svg { width: 17px; height: 17px; }
+.pv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.pv-actions > form { margin: 0; }
+.pv-act { display: inline-flex; align-items: center; gap: .35rem; min-height: 36px; padding: .35rem .8rem; font-size: .9rem; }
+.pv-act svg { width: 16px; height: 16px; flex: none; }
+.pv-actions > form:first-child .pv-act.primary { min-width: 8rem; justify-content: center; }
+/* in a panel the one main step has its own full-width line right under the
+   info; the compact secondary row (and More) follows */
+.pv-aside .pv-actions > form.is-primary { flex: 1 1 100%; }
+.pv-aside .pv-actions > form.is-primary .pv-act { width: 100%; justify-content: center; min-height: 44px; font-size: 1rem; font-weight: 600; }
+.pv-aside { padding: .85rem 1rem; gap: .5rem; }
+/* a form right after the panel's action row is the secondary step it opened
+   (e.g. Change length): on a wide screen it rises over the info like the
+   More menu, its opener still showing under it; in the sheet it is in the
+   flow (app.js scrolls it into view) */
+@media (min-width: 1100px) {
+  .pv-aside .pv-actions + form.plugin-view-form { position: absolute; z-index: 15; inset-inline: .6rem; inset-block-end: 3.6rem; margin: 0;
+    box-shadow: var(--shadow), 0 8px 28px rgba(0,0,0,.18); }
+}
+.pv-aside .pv-act.secondary { padding-inline: .65rem; font-size: .88rem; gap: .3rem; }
+.pv-menu { position: relative; }
+.pv-menu > summary { list-style: none; cursor: pointer; }
+.pv-menu > summary::-webkit-details-marker { display: none; }
+.pv-menu-pop { position: absolute; z-index: 20; inset-inline-end: 0; inset-block-end: calc(100% + 4px); min-width: 12rem; padding: .3rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.pv-menu-pop > form { margin: 0; }
+.pv-menu-item { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 40px; padding: .4rem .7rem; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.pv-menu-item svg { width: 16px; height: 16px; }
+.pv-menu-item:hover, .pv-menu-item:focus-visible { background: var(--surface-2); }
+@media (max-width: 1099.98px) {
+  /* the sheet scrolls: the More menu opens in the flow, never clipped */
+  .pv-aside .pv-menu[open] { flex: 1 1 100%; }
+  .pv-aside .pv-menu-pop { position: static; margin-block-start: .3rem; box-shadow: none; }
+  .pv-aside .pv-act.secondary { padding-inline: .5rem; font-size: .85rem; }
+  .pv-sheet-handle { display: block; align-self: center; width: 40px; height: 5px; margin-block: -.4rem .2rem; border-radius: 3px; background: var(--border); }
+}
+@media (max-width: 1099.98px), (pointer: coarse) {
+  .pv-aside .pv-act, .pv-aside .pv-menu-item { min-height: 44px; }
+  .pv-aside .pv-round-x { width: 44px; height: 44px; }
+}
+
+/* ---------- month grid ---------- */
+.mg { background: var(--surface); border: 1px solid var(--tg-line, var(--border)); border-radius: var(--radius, 10px); overflow: hidden;
+  --mg-line: var(--border); }
+.mg-head, .mg-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.mg-head span { padding: .5rem .6rem; font-size: .8rem; color: var(--muted); text-align: end; border-block-end: 1px solid var(--mg-line); }
+.mg-day { position: relative; display: flex; flex-direction: column; gap: 2px; min-height: 6.4rem; padding: .3rem .35rem .35rem; box-sizing: border-box;
+  border-block-end: 1px solid var(--mg-line); border-inline-start: 1px solid var(--mg-line); color: var(--text); text-decoration: none; min-width: 0; }
+.mg-week > :first-child { border-inline-start: 0; }
+.mg-day.is-shaded { background: var(--surface-2); }
+.mg-day.is-outside .mg-num { color: var(--muted); opacity: .7; }
+a.mg-day:hover { background: var(--surface-2); }
+.mg-num { align-self: flex-end; display: inline-flex; align-items: center; justify-content: center; min-width: 1.7rem; height: 1.7rem; border-radius: 999px; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.mg-day.is-current .mg-num { background: var(--danger); color: #fff; font-weight: 700; }
+.mg-line { display: flex; align-items: center; gap: .3rem; font-size: .74rem; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mg-dot { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--tone); }
+.mg-line-text { overflow: hidden; text-overflow: ellipsis; }
+.mg-more { font-size: .72rem; color: var(--muted); }
+@media (max-width: 600px) {
+  /* a phone fits the columns to the width (a week's 7 days included), a
+     wider set scrolls sideways inside the grid, never the page */
+  .tg { --tg-axis: 3.1rem; --tg-col-min: max(2.25rem, min(6.4rem, calc((100vw - 6rem) / var(--tg-cols, 1)))); }
+  .tg-block { padding-inline: .25rem .2rem; }
+  .tg-colhead { padding-inline: 0; min-width: 0; }
+  .tg-colhead:has(.tg-badge) a, .tg-colhead:has(.tg-badge) span.tg-colhead-in { flex-direction: column; gap: 0; padding: .15rem 0; font-size: .72rem; min-width: 0; max-width: 100%; }
+  .tg-colhead .tg-badge { min-width: 1.6rem; height: 1.6rem; font-size: .85rem; }
+  .tg-colhead-label { max-width: 100%; }
+  .pv-toolbar-title { font-size: 1.3rem; }
+  .pv-tb-row-top { grid-template-columns: auto 1fr; }
+  .pv-tb-row-top > .pv-tb-center { justify-self: end; }
+  .pv-tb-segmented .pv-tb-item { padding: 0 .7rem; }
+  .pv-tb-buttons .pv-tb-item { padding: 0 .7rem; }
+  .pv-tb-chips { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; padding-block-end: 2px; }
+  /* a long segmented row (a page's sections) scrolls sideways; its labels never squeeze into each other */
+  .pv-tb-segmented { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .pv-tb-segmented .pv-tb-item { flex: none; }
+  .mg-day { min-height: 3.4rem; align-items: center; }
+  .mg-num { align-self: center; }
+  .mg-lines { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
+  .mg-line-text, .mg-more { display: none; }
+}
+/* time_grid extras: a block's lighter spans (a processing gap or buffer inside
+   it, hatched), text above them, a static (key-less) block, mirrored arrows. */
+.tg-light { position: absolute; inset-inline: 0; top: calc(var(--lf) / var(--d) * 100%); height: calc(var(--ld) / var(--d) * 100%); pointer-events: none;
+  background: repeating-linear-gradient(135deg, var(--surface) 0 4px, transparent 4px 8px); }
+.tg-block > :not(.tg-light) { position: relative; }
+.tg-block.is-static { cursor: default; }
+/* a free slot inside a block's lighter span (a processing gap: the person is
+   free) sits above the block on its end half, so the block stays tappable */
+/* Pick anywhere: the ghost of a drag over free time (app.js). */
+.tg-ghost { position: absolute; inset-inline: 2px; top: calc(var(--f) * var(--tg-hour) / 60); height: calc(var(--d) * var(--tg-hour) / 60);
+  z-index: 4; pointer-events: none; padding: .1rem .4rem; border: 2px solid var(--accent); border-radius: 6px;
+  background: var(--surface-2); color: var(--accent); font-size: .75rem; font-weight: 700; }
+@supports (color: color-mix(in srgb, red, blue)) { .tg-ghost { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); } }
+/* A tap on time that cannot be booked says why (app.js, data-tg-reason):
+   shaded time with a reason takes the tap; the hint sits where it landed. */
+.tg-shade.is-why { pointer-events: auto; }
+.tg-hint { position: absolute; inset-inline: 4px; z-index: 6; transform: translateY(-50%); pointer-events: none;
+  padding: .35rem .55rem; border-radius: 8px; background: var(--text); color: var(--surface);
+  font-size: .8rem; font-weight: 600; line-height: 1.25; text-align: center; overflow-wrap: break-word;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
+.tg-slot.is-over { z-index: 3; inset-inline-start: 50%; border: 1px dashed var(--accent); background: var(--surface); color: var(--accent); }
+/* a resizable block: a grip on its bottom edge (app.js drags it in steps) */
+.tg-block > .tg-resize { position: absolute; inset-inline: 0; inset-block-end: 0; height: 10px; cursor: ns-resize; touch-action: none; }
+.tg-block > .tg-resize::after { content: ""; position: absolute; inset-inline-start: calc(50% - 12px); inset-block-end: 3px; width: 24px; height: 3px; border-radius: 2px; background: var(--tone); opacity: .7; }
+@media (pointer: coarse) { .tg-block > .tg-resize { height: 22px; } .tg-block > .tg-resize::after { inset-block-end: 5px; width: 32px; height: 4px; inset-inline-start: calc(50% - 16px); } }
+.tg-block.is-resizing { z-index: 5; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+/* a number field's stepper: -, the box, +, then quick values */
+.pv-stepper-field { display: flex; flex-direction: column; gap: .35rem; }
+.pv-stepper { display: flex; align-items: stretch; gap: .4rem; }
+.pv-stepper input { width: 6rem; text-align: center; font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pv-step-btn { min-width: 3rem; font-size: 1.4rem; font-weight: 700; padding: 0; }
+.pv-presets { display: flex; flex-wrap: wrap; gap: .4rem; }
+.pv-preset { min-height: 2.75rem; min-width: 3.25rem; padding: 0 .8rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.pv-preset:hover { background: var(--surface-2); }
+.pv-preset[aria-pressed="true"] { border-color: var(--accent); background: var(--surface-2); color: var(--accent); }
+.pv-preset:focus-visible, .pv-step-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[dir="rtl"] .pv-tb-flip { transform: scaleX(-1); }
+
+/* the same, mixed from the theme's own tokens where the browser can (the Pi's WebKit cannot: the plain tokens above are its look) */
+@supports (background: color-mix(in srgb, red 50%, blue)) {
+  .pv-tb-item:hover { background: color-mix(in srgb, var(--text) 6%, var(--surface)); }
+  /* segmented: one pill track, the current item raised */
+.pv-tb-segmented { background: color-mix(in srgb, var(--text) 8%, var(--surface)); }
+  .pv-tb-chips .pv-tb-item[aria-current] { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+  /* ---------- time grid ---------- */
+.tg { --tg-line: color-mix(in srgb, var(--text) 11%, var(--surface)); --tg-shade: color-mix(in srgb, var(--text) 4%, var(--surface)); }
+  .tg-colhead.is-shaded { background: color-mix(in srgb, var(--text) 4%, var(--surface)); }
+  .tg-allday.is-shaded { background: color-mix(in srgb, var(--text) 4%, var(--surface)); }
+  .tg-note { background: color-mix(in srgb, var(--text) 7%, var(--surface)); }
+  .tg-colhead a:hover { background: color-mix(in srgb, var(--text) 6%, var(--surface)); }
+  .tg-shade.is-labelled { background: repeating-linear-gradient(135deg, var(--tg-shade) 0 6px, color-mix(in srgb, var(--text) 7%, var(--surface)) 6px 12px); }
+  .tg-slot:hover, .tg-slot:focus-visible { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+  .tg-block { background: color-mix(in srgb, var(--tone) 17%, var(--surface)); color: color-mix(in srgb, var(--tone) 40%, var(--text)); }
+  button.tg-block:hover { background: color-mix(in srgb, var(--tone) 26%, var(--surface)); }
+  .tg-block.is-muted { background: color-mix(in srgb, var(--tone) 7%, var(--surface)); }
+  .tg-now { border-block-start: 1px solid color-mix(in srgb, var(--tg-now) 35%, transparent); }
+  /* ---------- month grid ---------- */
+.mg { --mg-line: color-mix(in srgb, var(--text) 11%, var(--surface)); }
+  .mg-day.is-shaded { background: color-mix(in srgb, var(--text) 4%, var(--surface)); }
+  a.mg-day:hover { background: color-mix(in srgb, var(--text) 6%, var(--surface)); }
+  /* time_grid extras: a block's lighter spans (a processing gap or buffer inside
+   it, hatched), text above them, a static (key-less) block, mirrored arrows. */
+.tg-light { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--surface) 65%, transparent) 0 4px, transparent 4px 8px); }
+}
+
+/* ut-docs#8465: the Pay tab's Cash given step (cash_given.html). */
+.cash-given-mount:empty { display: none; }
+.cash-given { display: flex; flex-direction: column; gap: .5rem; margin-block-start: .75rem; padding-block-start: .75rem; border-block-start: 1px solid var(--border); }
+.cash-given h3 { margin: 0; font-size: 1.05rem; }
+.cash-given-due { margin: 0; font-size: 1.05rem; }
+.cash-given-quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: .5rem; }
+.cash-given-quick .pay-btn { min-height: 3.6rem; }
+.cash-given-other { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; }
+.cash-given-other label { display: flex; flex-direction: column; gap: .25rem; flex: 1 1 10rem; min-inline-size: 0; }
+.cash-given-other input { inline-size: 100%; min-block-size: 2.75rem; font-size: 1.1rem; }
+.cash-given-other .btn { min-block-size: 2.75rem; }
+
+/* Tester round 3: the sale's customer search box sat ~220px wide in a wide
+   dialog and cut its placeholder mid-word; it takes the dialog's width. */
+#customer-picker-q { display: block; inline-size: 100%; box-sizing: border-box; min-block-size: 2.75rem; }
+
+/* Tester round 3 (1024x600 kiosk): the calendar's toolbar, tabs and two chip
+   rows took ~350 of 600px, leaving about an hour of grid. On a short screen
+   the toolbar packs tighter, each chip row is one sideways-scrolling line,
+   the column heads are lower and the grid may use almost the whole height. */
+@media (max-height: 700px) {
+  .pv-toolbar { gap: .3rem; margin-block-end: .4rem; }
+  .pv-toolbar-title { font-size: 1.3rem; }
+  .pv-tb-chips { flex-wrap: nowrap; overflow-x: auto; max-inline-size: 100%; scrollbar-width: none; padding-block: 1px; }
+  .pv-tb-group.pv-tb-chips { display: flex; }
+  /* two chip rows (who, which service) share one line when wide enough */
+  .pv-toolbar:has(> .pv-tb-chips + .pv-tb-chips) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pv-toolbar:has(> .pv-tb-chips + .pv-tb-chips) > :not(.pv-tb-chips) { grid-column: 1 / -1; }
+  .tg-colhead { min-height: 2.25rem; }
+  .tg-colhead a, .tg-colhead span.tg-colhead-in { min-height: 2.25rem; }
+  .tg-allday, .tg-allday-label { top: 2.25rem; }
+  .tg-scroll { max-height: calc(100dvh - 5.5rem); }
+}
+/* Plugin settings guidance (ADR-0121 S6, ut-docs#4667): ? button, paste button, popover. */
+.ps-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-block: .25rem; }
+.ps-tools .btn { min-block-size: 44px; min-inline-size: 44px; }
+.ps-guide { max-inline-size: min(28rem, 92vw); max-block-size: 70vh; overflow: auto; padding: .75rem 1rem; border: 1px solid var(--border, #ccc); border-radius: .5rem; background: var(--surface, #fff); color: inherit; }
+.ps-guide-text { white-space: pre-line; margin-block-start: 0; }
+.ps-guide-url img { display: block; max-inline-size: 100%; block-size: auto; image-rendering: pixelated; background: #fff; }

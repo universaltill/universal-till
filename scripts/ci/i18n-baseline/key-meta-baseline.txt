@@ -679,7 +679,6 @@ elevation.summary.buttons_remove
 elevation.summary.buttons_reorder
 elevation.summary.buttons_unhide
 elevation.summary.buttons_unhide_all
-elevation.summary.cancel_order
 elevation.summary.catalog_import_barcode_default_off
 elevation.summary.catalog_import_barcode_default_on
 elevation.summary.catalog_pre_pack_unit_price_off
@@ -1436,7 +1435,6 @@ pfand.action
 pfand.modal.amount
 pfand.modal.cancel
 pfand.modal.confirm
-pfand.modal.manager_pin
 pfand.modal.title
 plugin.chat.assistant
 plugin.chat.log_label
@@ -1833,8 +1831,6 @@ recovery.db_open_failed
 recovery.disk_full
 recovery.migration_failed
 recovery.ref_code
-recovery.retry_button
-recovery.retrying
 recovery.safe_mode_banner
 recovery.safe_mode_col_receipt
 recovery.safe_mode_col_time
@@ -1842,8 +1838,6 @@ recovery.safe_mode_col_total
 recovery.safe_mode_export
 recovery.safe_mode_sales_today
 recovery.safe_mode_this_device_only
-recovery.taking_longer
-recovery.title
 recovery.unknown_error
 refund.col.refund_qty
 refund.col.remaining
@@ -2411,9 +2405,7 @@ settings.language.help
 settings.language.title
 settings.nav.back
 settings.nav.label
-settings.order_no.help
 settings.order_no.scheme
-settings.order_no.scheme_lifetime_no_reset
 settings.order_no.scheme_trading_period_reset
 settings.order_no.title
 settings.order_type_prompt.help
@@ -2674,7 +2666,6 @@ shifts.formula
 shifts.formula_title
 shifts.history
 shifts.manager_pin
-shifts.manager_pin_placeholder
 shifts.no_history
 shifts.none_open
 shifts.note
@@ -2692,7 +2683,6 @@ shifts.register
 shifts.skim
 shifts.skim_formula
 shifts.skim_hint
-shifts.skim_manager_pin_hint
 shifts.title
 shifts.variance
 shop_name_notice.cta

@@ -3,6 +3,8 @@ package httpx
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/countries"
+	"github.com/universaltill/universal-till/internal/refdata"
 	"html/template"
 	"io/fs"
 	"maps"
@@ -1084,6 +1086,12 @@ var kioskMode atomic.Value // bool
 // targets, no text selection). Driven by UT_KIOSK=1.
 func InitKiosk(on bool) { kioskMode.Store(on) }
 
+// KioskMode reports what InitKiosk last set (the "kiosk" template func).
+func KioskMode() bool {
+	b, _ := kioskMode.Load().(bool)
+	return b
+}
+
 // displayMode backs the "backtosaleurl" template func. It carries the raw
 // display.mode value ("", "backoffice", "self_order"), since RenderError
 // (ut-docs#2154) needs to choose between three destinations. It is a
@@ -1304,6 +1312,42 @@ func FuncsFor(locale string) template.FuncMap {
 	// a caller accidentally handed a non-RFC3339 string (e.g. an already
 	// "2006-01-02"-shaped date) degrades to its raw form, still visible,
 	// rather than a silently blank cell.
+	// {{ countryName .Country }}: the country's name in the viewer's language
+	// (never the ISO code); an unknown code is returned as typed.
+	funcs["countryName"] = func(code string) string {
+		code = strings.ToUpper(strings.TrimSpace(code))
+		if n := refdata.CountryName(locale, code); n != "" {
+			return n
+		}
+		if k := countries.NameKey(code); k != "" {
+			return T(locale, k)
+		}
+		return code
+	}
+	// {{ range countryList }}: every country {Code, Name}, named in the
+	// viewer's language and sorted by it. The names come from the base
+	// reference data pack the till downloads from the cloud (never from the
+	// binary); until it has arrived the list is empty and the address form
+	// shows a plain country box.
+	funcs["countryList"] = func() []map[string]string {
+		list := refdata.CountryList(locale)
+		out := make([]map[string]string, 0, len(list))
+		for _, c := range list {
+			out = append(out, map[string]string{"Code": c.Code, "Name": c.Name})
+		}
+		if len(out) == 0 {
+			// The base pack has not arrived (a till that has not reached the
+			// cloud yet): the built-in list, named in the viewer's language,
+			// so the country is still a searchable choice, never a bare code.
+			codes := append([]string(nil), countries.Codes...)
+			name := func(code string) string { return T(locale, countries.NameKey(code)) }
+			countries.SortByName(codes, locale, name)
+			for _, code := range codes {
+				out = append(out, map[string]string{"Code": code, "Name": name(code)})
+			}
+		}
+		return out
+	}
 	funcs["date"] = func(v any) string {
 		switch t := v.(type) {
 		case time.Time:
@@ -1450,13 +1494,7 @@ func FuncsFor(locale string) template.FuncMap {
 	// channel on the server, never by User-Agent or viewport; false on every
 	// other build, so a flag-off page renders exactly as before.
 	funcs["onreader"] = buildinfo.OnReaderApp
-	funcs["kiosk"] = func() bool {
-		if v := kioskMode.Load(); v != nil {
-			b, _ := v.(bool)
-			return b
-		}
-		return false
-	}
+	funcs["kiosk"] = KioskMode
 	// ut-docs#2154: error_page.html's "Back to sale" link — RenderError has
 	// no *common.Deps in scope to read display.mode fresh, so it reads the
 	// same cached value InitDisplayMode publishes (see its own doc comment).
@@ -1554,7 +1592,7 @@ func FuncsFor(locale string) template.FuncMap {
 	// net partial refund, ut-docs#1579; "split" — more than one distinct
 	// payment method on the sale) and the built-in payment-method ids
 	// (PaymentMethodKey, ut-docs#4626) through the locale table. Any other
-	// value is a payment plugin's own MethodID (sumup, ...) — an open-ended
+	// value is a payment plugin's own MethodID (its entry key) — an open-ended
 	// set this till doesn't own the vocabulary for — and is rendered as-is.
 	funcs["tenderLabel"] = func(tenderType string) string {
 		var key string
@@ -1609,6 +1647,8 @@ var renderFiles = []string{
 	"ui/partials/plugin_manual_import.html",
 	"ui/partials/help_topic.html",
 	"ui/partials/help_nav.html",
+	"ui/partials/address_form.html",
+	"ui/partials/customer_address_fields.html",
 	"ui/partials/bugreport_panel.html",
 	// ut-docs#1174: the Settings TSE provisioning block lives in a partial
 	// so POST /api/settings/retry-tse-provisioning can re-render exactly the
@@ -1629,6 +1669,8 @@ var renderFiles = []string{
 	// ADR-0238 (ut-docs#7717): the checkin-notice-v3 text, included by the
 	// Settings Privacy and Shop details cards and the "Name your shop" page.
 	"ui/partials/checkin_notice.html",
+	// ut-docs#8212: the fiscal-register reminder (register page, connect page, /admin).
+	"ui/partials/fiscal_register_reminder.html",
 	// ut-docs#7716: the notice-read screen's choice block (tick, details,
 	// status), also re-rendered standalone by POST /api/notice-read/sharing.
 	"ui/partials/notice_read_choice.html",

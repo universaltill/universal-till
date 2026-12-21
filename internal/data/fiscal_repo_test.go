@@ -523,3 +523,57 @@ func TestFiscalRegisterDE_ListOrdering(t *testing.T) {
 		}
 	}
 }
+
+// ut-docs#8212: UnregisteredRegisters lists active registers with no
+// in-service entry (the shop's own Mein ELSTER duty reminder).
+func TestFiscalRegisterDE_UnregisteredRegisters(t *testing.T) {
+	store, repo, _ := newFiscalRegisterDETestStore(t)
+	ctx := context.Background()
+	regA, err := repo.CreateRegister(ctx, "Till A", nil)
+	if err != nil {
+		t.Fatalf("CreateRegister: %v", err)
+	}
+	regB, err := repo.CreateRegister(ctx, "Till B", nil)
+	if err != nil {
+		t.Fatalf("CreateRegister: %v", err)
+	}
+
+	names := func() []string {
+		got, err := store.UnregisteredRegisters(ctx)
+		if err != nil {
+			t.Fatalf("UnregisteredRegisters: %v", err)
+		}
+		var out []string
+		for _, r := range got {
+			out = append(out, r.Name)
+		}
+		return out
+	}
+	if got := names(); len(got) != 2 || got[0] != "Till A" || got[1] != "Till B" {
+		t.Fatalf("no entries: got %v, want [Till A Till B]", got)
+	}
+
+	idA, err := store.Create(ctx, regA, "Tablet-/App-Kassen-Systeme", "Soft", "eas-1", "tse-1", "cert", "cloud-tse", "2026-01-15", nil)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if got := names(); len(got) != 1 || got[0] != "Till B" {
+		t.Fatalf("entry for A: got %v, want [Till B]", got)
+	}
+
+	// Decommissioned-only counts as unregistered again.
+	if err := store.Decommission(ctx, idA, "2026-02-01"); err != nil {
+		t.Fatalf("Decommission: %v", err)
+	}
+	if got := names(); len(got) != 2 {
+		t.Fatalf("decommissioned-only: got %v, want both", got)
+	}
+
+	// An inactive register is never listed.
+	if _, err := repo.db.ExecContext(ctx, `UPDATE registers SET is_active = 0 WHERE id = ?`, regB); err != nil {
+		t.Fatalf("deactivate: %v", err)
+	}
+	if got := names(); len(got) != 1 || got[0] != "Till A" {
+		t.Fatalf("inactive B: got %v, want [Till A]", got)
+	}
+}

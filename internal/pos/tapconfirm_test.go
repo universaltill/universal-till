@@ -50,7 +50,16 @@ func broker(t *testing.T, status int, reply string) (*[]string, func()) {
 	paybroker.SetTargetResolver(func(context.Context) (paybroker.Target, bool) {
 		return paybroker.Target{BaseURL: srv.URL, Bearer: "cred"}, true
 	})
-	return &seen, func() { srv.Close(); paybroker.SetTargetResolver(nil) }
+	// Core names no provider: the broker allows only the providers the
+	// installed payment plugins declare, wired by internal/pages at start
+	// (paybroker.SetProviderSource). This package has no pages, so the
+	// fixture stands in for that wiring with the attempt's one provider.
+	paybroker.SetProviderSource(func(p string) bool { return p == openAttempt().row.Provider })
+	return &seen, func() {
+		srv.Close()
+		paybroker.SetTargetResolver(nil)
+		paybroker.SetProviderSource(nil)
+	}
 }
 
 func wantPending(t *testing.T, err error, reason string) {

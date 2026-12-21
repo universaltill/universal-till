@@ -83,6 +83,9 @@ var regionCard = map[string]string{
 	// ut-docs#7173: the two kiosk groups are anchors inside the one Kiosk card.
 	"settings-kiosk-idle-reset":   "settings-kiosk",
 	"settings-kiosk-payment-mode": "settings-kiosk",
+	// The business-day start lives on the Reports end-of-day tab; it follows
+	// the report retention card.
+	"settings-reports-business-day": "settings-retention",
 }
 
 // CardForRegion returns the Settings card id a registry region belongs to:

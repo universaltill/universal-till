@@ -84,7 +84,7 @@ test.afterAll(async () => {
   await till?.stop();
 });
 
-for (const vp of [{ w: 1024, h: 600 }, { w: 390, h: 844 }]) {
+for (const vp of [{ w: 1024, h: 600 }, { w: 390, h: 844 }, { w: 360, h: 640 }]) {
   test(`elevation prompt paints above the users record dialog at ${vp.w}x${vp.h}`, async () => {
     await setManagerUserManagement('1');
     await mgr.setViewportSize({ width: vp.w, height: vp.h });
@@ -118,6 +118,53 @@ for (const vp of [{ w: 1024, h: 600 }, { w: 390, h: 844 }]) {
         return { box: hit(p), pin: hit(pin), z: getComputedStyle(p).zIndex };
       });
       expect(onTop, 'elevation prompt is the topmost element').toMatchObject({ box: true, pin: true });
+
+      // ut-docs#8130: the record dialog's head row (connection chip, Lock,
+      // exit) stands in for the status bar it covers; the prompt must leave
+      // it clear (box check at phone width only: at 1024 the centred
+      // prompt sits between the head's edge controls) and those controls must
+      // stay the hit targets.
+      const head = await mgr.evaluate(() => {
+        const p = document.getElementById('elevation-modal')!.getBoundingClientRect();
+        const h = document.querySelector('#user-dialog .record-dialog-head') as HTMLElement;
+        const hr = h.getBoundingClientRect();
+        const out: Record<string, unknown> = {
+          clear: innerWidth > 480 || p.bottom <= hr.top || p.top >= hr.bottom || p.right <= hr.left || p.left >= hr.right,
+        };
+        for (const [n, s] of [['lock', '[data-record-dialog-lock] button'], ['exit', '[data-record-dialog-exit]'], ['conn', '.record-dialog-conn']]) {
+          const el = document.querySelector('#user-dialog ' + s) as HTMLElement | null;
+          if (!el) { out[n] = 'missing'; continue; }
+          const r = el.getBoundingClientRect();
+          const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          out[n] = !!at && el.contains(at);
+        }
+        return out;
+      });
+      expect(head, 'prompt clear of the dialog head; Lock/exit/status are hit targets').toEqual({ clear: true, lock: true, exit: true, conn: true });
+
+      if (vp.w <= 480) {
+        // With the OSK open (A6): the prompt rides above the OSK, the head stays clear,
+        // Cancel/Approve are reachable above the OSK.
+        await prompt.locator('[data-osk-toggle]').click();
+        await expect(mgr.locator('#osk')).toBeVisible();
+        await expect.poll(() => mgr.evaluate(() => {
+          const p = document.getElementById('elevation-modal')!;
+          const pr = p.getBoundingClientRect();
+          const hr = document.querySelector('#user-dialog .record-dialog-head')!.getBoundingClientRect();
+          const oskTop = document.getElementById('osk')!.getBoundingClientRect().top;
+          const ok = (sel: string) => {
+            const el = p.querySelector(sel) as HTMLElement;
+            el.scrollIntoView({ block: 'nearest' });
+            const r = el.getBoundingClientRect();
+            const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.bottom <= oskTop && r.top >= hr.bottom && !!at && el.contains(at);
+          };
+          return { headClear: pr.top >= hr.bottom, aboveOsk: pr.bottom <= oskTop,
+            cancel: ok('[data-action="close-closest"]'), approve: ok('button[type=submit]') };
+        })).toEqual({ headClear: true, aboveOsk: true, cancel: true, approve: true });
+        await prompt.locator('[data-osk-toggle]').click();
+        await expect(mgr.locator('#osk')).toBeHidden();
+      }
 
       await mgr.keyboard.press('Escape');
       await expect(prompt).not.toHaveAttribute('open', '');

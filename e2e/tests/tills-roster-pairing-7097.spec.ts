@@ -31,7 +31,7 @@ test.describe('roster and pairing requests (ut-docs#7097)', () => {
     for (let i = 1; i <= 3; i++) ids.push(await pairRequest(request, name, `e2e-7097-secret-${i}`, DEVICE));
     try {
       await gotoTillsSection(page, 'add');
-      await expect(page.locator('#tills-pairing-card tr', { hasText: name })).toHaveCount(1);
+      await expect(page.locator('#tills-pairing-card .pairing-item', { hasText: name })).toHaveCount(1);
       // The older requests are gone for the phone too: only the newest can be approved.
       expect((await request.get(`/api/sync/pair-requests/${ids[0]}`, { headers: { 'X-UT-Pair-Request-Secret': 'e2e-7097-secret-1' } })).status()).toBe(404);
     } finally {
@@ -44,7 +44,7 @@ test.describe('roster and pairing requests (ut-docs#7097)', () => {
     const id = await pairRequest(request, name, 'e2e-7097-secret-box', 'till-7097bbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
     try {
       await gotoTillsSection(page, 'add');
-      const row = page.locator('#tills-pairing-card tr', { hasText: name });
+      const row = page.locator('#tills-pairing-card .pairing-item', { hasText: name });
       await expect(row).toHaveCount(1);
       await page.evaluate(() => { (document.getElementById('pending-pairings') as any).__kept = true; });
       // Touch the box (no focus kept, as with a tap), then a push arrives.

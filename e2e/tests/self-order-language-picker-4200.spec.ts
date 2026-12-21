@@ -16,8 +16,12 @@ for (const vp of [
     await page.goto('/self-order');
 
     const picker = page.locator('nav.selforder-langs');
-    await expect(picker).toBeVisible();
-    const buttons = picker.locator('a.selforder-lang');
+    await expect(picker.first()).toBeVisible();
+    // With many languages the likely ones are big buttons and the rest sit
+    // behind "More languages": open it so every language is on screen.
+    const more = page.locator('.selforder-more-btn');
+    if (await more.count()) await more.click();
+    const buttons = page.locator('a.selforder-lang:visible');
     const n = await buttons.count();
     expect(n, 'the e2e till ships en + ar + fa + tr at least').toBeGreaterThanOrEqual(4);
 
@@ -40,10 +44,10 @@ for (const vp of [
       }
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vp.width);
-    await expect(picker.locator('a[aria-current="true"]')).toHaveCount(1);
+    await expect(page.locator('a.selforder-lang[aria-current="true"]')).toHaveCount(1);
     await page.screenshot({ path: testInfo.outputPath('start.png'), fullPage: true });
 
-    await picker.locator('a[lang="fa"]').click();
+    await page.locator('a.selforder-lang[lang="fa"]:visible').click();
     await expect(page).toHaveURL(/\/self-order\/shop$/);
     await expect(page.locator('html')).toHaveAttribute('lang', 'fa');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');

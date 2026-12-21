@@ -4,6 +4,7 @@
 # a new mirror adds its path here first. Format: <path> <id>[,<id>...], sorted
 # by path, ids sorted. Mirror ids: ut-docs reference/till-cloud-mirrors.md.
 docs/shop-template-classes.json shop-template-classes
+docs/shop-type-defaults-matrix.json shop-type-defaults-matrix
 docs/till-settings-registry.json till-settings-registry
 internal/catalogpull/base.go catalogue-upload-fields
 internal/catalogtypes/types.go category-palette

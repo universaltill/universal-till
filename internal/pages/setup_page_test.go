@@ -604,11 +604,13 @@ func TestSetupWizardGermanLanguageUnavailableCountryStillDetected(t *testing.T) 
 // never a guess), and the coming-soon note names whatever was detected.
 func TestSetupWizardUnknownLocaleNoCountryGuessed(t *testing.T) {
 	mux, _, _ := newFullAuthDeps(t)
-	withOSLocale(t, "ja_JP.UTF-8", "Asia/Tokyo")
+	// Every country is pickable now, so a real region (ja_JP, Asia/Tokyo)
+	// resolves to Japan; an invented region and a UTC clock resolve to nothing.
+	withOSLocale(t, "ja_ZZ.UTF-8", "Etc/UTC")
 
 	rec := getSetup(mux, "", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /setup (ja_JP, Asia/Tokyo): code=%d, want 200", rec.Code)
+		t.Fatalf("GET /setup (ja_ZZ, Etc/UTC): code=%d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, `data-detected-lang="ja"`) {

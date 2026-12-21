@@ -13,10 +13,12 @@ import (
 // same tick re-sends the report (pushDeviceReportIfChanged; its hash gate
 // keeps an unchanged report free). ut-docs#5614.
 var deviceReportTypes = map[string]bool{
-	"set_till_setting":        true, // till_settings
-	"set_setting":             true, // theme, and till_settings keys it may touch
-	"set_quick_button_layout": true, // quick_buttons
-	"rename_till":             true, // name
+	"set_till_setting":            true, // till_settings
+	"set_setting":                 true, // theme, and till_settings keys it may touch
+	"set_quick_button_layout":     true, // quick_buttons
+	"rename_till":                 true, // name
+	"save_kitchen_station":        true, // kitchen_stations
+	"set_kitchen_station_enabled": true, // kitchen_stations
 }
 
 // appliedKinds is what this tick's applied directives changed, for the

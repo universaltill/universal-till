@@ -82,7 +82,7 @@ func TestShopDetailsLocate_FillsAddressAndStoresNothing(t *testing.T) {
 		t.Error("the position is echoed back")
 	}
 	// Nothing was saved: the lookup only fills the form for the manager.
-	for _, k := range []string{shopdetails.KeyCity, shopdetails.KeyStreet, shopdetails.KeyPostcode} {
+	for _, k := range []string{shopdetails.KeyCity, shopdetails.KeyLine1, shopdetails.KeyPostcode} {
 		if v := setting7720(t, d, k); v != "" {
 			t.Errorf("%s was stored: %q", k, v)
 		}

@@ -321,26 +321,32 @@ test('a field disabled at sweep time gets guarded once it is enabled in place, w
   assertClean();
 });
 
-test('a non-numeric field is left alone on a locale osk.js has no layout for; a numeric field is still guarded (ut-docs#1022 review)', async ({ page }) => {
+// Owner 2026-12-16 ("completely block the system keyboard when we have
+// this"): this used to assert the opposite (ut-docs#1022 review: a text field
+// was left unguarded on a locale with no layout of its own). But our keyboard
+// still opened there (Latin layout, globe key to switch), so such a page
+// showed BOTH keyboards, the first-run double keyboard the owner saw. Now
+// every field our keyboard opens for is guarded, on every locale. A shop that
+// needs the device's own input method sets the on-screen keyboard to Off.
+test('every field is guarded on a locale with no keyboard layout of its own, and our keyboard has letters there (owner: system keyboard fully blocked)', async ({ page }) => {
   const assertClean = watchConsole(page);
   await setOskMode(page, 'on');
 
-  // LAYOUTS covers en/tr/fa/ar/de/es only (ut-docs#1047 added de/es) — 'zz'
-  // is not a real locale and never will be, so this keeps exercising the
-  // fallback path itself rather than a specific locale that might one day
-  // gain a layout of its own. ?lang= sets <html lang> directly without
-  // requiring any matching language plugin to actually be installed.
+  // 'zz' is not a real locale and never will be, so this keeps exercising
+  // the no-layout path. ?lang= sets <html lang> directly without requiring
+  // any matching language plugin to actually be installed.
   await page.goto('/catalog?lang=zz');
   await openNewItemForm(page);
   await expect(page.locator('body')).toHaveAttribute('data-osk', 'on');
 
-  // Suppressing the native keyboard here, with no OSK layout able to
-  // replace it, would leave the operator with NO way to type at all —
-  // strictly worse than the pre-fix double-keyboard bug.
-  expect(await page.locator('#item-name').getAttribute('inputmode')).toBeNull();
+  const name = page.locator('#item-name');
+  await expect(name).toHaveAttribute('inputmode', 'none');
+  await name.click();
+  await expect(page.locator('#osk')).toBeVisible();
+  expect(await page.locator('#osk .osk-key').count(), 'a full letter layout, not an empty or numeric one').toBeGreaterThan(20);
+  await expect(page.locator('#osk button[data-k="q"]')).toHaveCount(1);
 
-  // Numeric entry is locale-independent (the 'num' layer is just digits),
-  // so a numeric-inputmode field is still guarded and routed to it.
+  // Numeric fields: guarded and routed to the numeric pad, as everywhere.
   const barcode = page.locator('#item-barcode');
   await expect(barcode).toHaveAttribute('inputmode', 'none');
   await barcode.click();

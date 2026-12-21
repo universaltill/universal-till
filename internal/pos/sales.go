@@ -364,7 +364,7 @@ type PaymentInput struct {
 	Reference   string      `json:"reference,omitempty"`
 	ChangeGiven money.Money `json:"change_given"`
 	// TipAmount is gratuity captured alongside a card-terminal payment
-	// (docs/germany-pos-parity-backlog.md, "Tips: SumUp reader -> till
+	// (docs/germany-pos-parity-backlog.md, "Tips: card reader -> till
 	// auto-sync"). Core's one convention (ut-docs#2571): Amount INCLUDES
 	// the tip and TipAmount is its breakdown, whether the tender request
 	// carried the tip or a payment plugin reported it on authorize
@@ -386,8 +386,8 @@ type PaymentInput struct {
 	// provider-agnostic metadata a locally-attached card terminal (e.g. a
 	// future ZVT integration, ut-docs#515) supplies. All empty for every
 	// payment method today (cash, QR-pay, demo), except TraceID: a payment
-	// plugin's authorize answer may carry `transaction_ref` (Stripe
-	// PaymentIntent id, SumUp transaction id), which completeTender stores
+	// plugin's authorize answer may carry `transaction_ref` (the provider's
+	// payment or transaction id), which completeTender stores
 	// here and returns on payment.<key>.refund as original_payments
 	// (ut-docs#6438, ADR-0196). Never AuthCode: that is printed on receipts.
 	//
@@ -399,6 +399,10 @@ type PaymentInput struct {
 	AuthCode   string `json:"auth_code,omitempty"` // terminal's auth/approval code
 	TerminalID string `json:"terminal_id,omitempty"`
 	TraceID    string `json:"trace_id,omitempty"` // terminal transaction/trace ID
+	// ReceiptText is the payment plugin's plain-text slip from its approve
+	// answer (sanitised, at most 4096 characters, never logged); printed under
+	// the tender lines of the receipt. Empty = none.
+	ReceiptText string `json:"receipt_text,omitempty"`
 
 	// ReaderRowID is the card reader registry row (ut-docs#6566) the tender request
 	// named for this leg; completeTender resolves it to ReaderRef/ReaderKind
@@ -558,6 +562,23 @@ var receiptAllocator = func(ctx context.Context, tx *sql.Tx, repo *data.POSRepo)
 // UNIQUE constraint on display_no to conflict against -- see migration 014.
 var displayNoAllocator = func(ctx context.Context, tx *sql.Tx, repo *data.POSRepo) (string, error) {
 	return repo.NextDisplayNo(ctx, tx)
+}
+
+// RemoteOrderNo (ADR-0259) is set by the pages layer on every till: on an
+// additional till it asks the main till for the sale's order number BEFORE
+// the sale's transaction opens (one LAN call, short timeout, never inside the
+// write lock) and says how the number is to be issued; nil or a main till
+// answer OrderNoLegacy. Overridable in tests.
+var RemoteOrderNo func(ctx context.Context, saleID, registerID string) (data.OrderNoMode, string)
+
+// allocateDisplayNoForSale is the live checkout's order number: the ADR-0259
+// scheme when it is in force, else displayNoAllocator (the per-till block).
+// A test that replaces displayNoAllocator keeps getting it.
+func allocateDisplayNoForSale(ctx context.Context, tx *sql.Tx, repo *data.POSRepo, saleID, registerID string, mode data.OrderNoMode, remote string) (string, error) {
+	if mode == data.OrderNoLegacy && !repo.OrderNoLocationActiveIn(ctx, tx) {
+		return displayNoAllocator(ctx, tx, repo)
+	}
+	return repo.AllocateOrderNo(ctx, tx, saleID, registerID, mode, remote)
 }
 
 func computeSaleTotals(in SaleInput) (subtotal, taxTotal, serviceCharge, voucherIssueTotal, total money.Money, err error) {
@@ -1109,6 +1130,13 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 		saleID = uuid.NewString()
 	}
 
+	// ADR-0259: an additional till asks the main till for the order number
+	// now, before any transaction is open.
+	orderNoMode, orderNoRemote := data.OrderNoLegacy, ""
+	if in.DisplayNo == "" && RemoteOrderNo != nil {
+		orderNoMode, orderNoRemote = RemoteOrderNo(ctx, saleID, in.RegisterID)
+	}
+
 	providedReceipt := in.ReceiptNo
 	tenderType := deriveTenderType(in.Payments)
 
@@ -1201,7 +1229,7 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 			displayNo := in.DisplayNo
 			if displayNo == "" {
 				var err error
-				displayNo, err = displayNoAllocator(ctx, tx, repo)
+				displayNo, err = allocateDisplayNoForSale(ctx, tx, repo, saleID, in.RegisterID, orderNoMode, orderNoRemote)
 				if err != nil {
 					return err
 				}
@@ -1444,10 +1472,11 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 					return err
 				}
 				cardPresent := data.CardPresentFields{
-					MaskedPAN:  p.MaskedPAN,
-					AuthCode:   p.AuthCode,
-					TerminalID: p.TerminalID,
-					TraceID:    p.TraceID,
+					MaskedPAN:   p.MaskedPAN,
+					AuthCode:    p.AuthCode,
+					TerminalID:  p.TerminalID,
+					TraceID:     p.TraceID,
+					ReceiptText: p.ReceiptText,
 				}
 				if err := repo.InsertPayment(ctx, tx, uuid.NewString(), saleID, p.MethodID, p.Amount.Minor(), valueOrDefault(p.Currency, in.Currency), p.Reference, p.ChangeGiven.Minor(), p.TipAmount.Minor(), valueOrDefault(p.TipRecipient, TipRecipientEmployee), p.VoucherID, time.Now().UTC().Format(time.RFC3339), cardPresent); err != nil {
 					return err

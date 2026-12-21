@@ -12,6 +12,7 @@ package pages
 // primary-proof challenge (discovery/primary_watch.go).
 
 import (
+	"github.com/universaltill/universal-till/internal/servingport"
 	"net"
 	"strconv"
 
@@ -38,6 +39,9 @@ func mainTillLANAddress(d *common.Deps) (string, bool) {
 	port, err := strconv.Atoi(portStr)
 	if err != nil || port < 1 || port > 65535 {
 		return "", false
+	}
+	if p := servingport.Serving(); p > 0 {
+		port = p // the port really bound, after any fallback
 	}
 	ip, err := lanipIPv4()
 	if err != nil || ip == "" {

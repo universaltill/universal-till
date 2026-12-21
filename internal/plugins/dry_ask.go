@@ -7,11 +7,15 @@ import (
 	"fmt"
 	"path/filepath"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/logging"
 )
 
-// dryAskTimeout bounds the whole dry run (compile + one ask). The ask itself
-// keeps its event-class deadline (2s for a tax.rate.ask); this only caps the
-// compile of a large module on a slow device.
+// dryAskTimeout bounds the one ask of the dry run. The ask itself keeps its
+// event-class deadline (2s for a tax.rate.ask). It does NOT cover the module
+// compile (~10 s cold on a Pi 4): that is bounded only by the caller's ctx, so
+// setup's 5 s attempt abandons it and the unbounded retry lets a slow till
+// finish it (ut-docs#7682).
 const dryAskTimeout = 15 * time.Second
 
 // DryAskWasm loads the wasm module at wasmPath in a private, UNREGISTERED
@@ -31,24 +35,37 @@ func DryAskWasm(ctx context.Context, db *sql.DB, pluginID, version, wasmPath, ev
 	if err != nil {
 		return nil, fmt.Errorf("encode dry ask payload: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, dryAskTimeout)
-	defer cancel()
-
 	w := NewWasmRuntime(filepath.Dir(wasmPath))
 	w.mu.Lock()
 	w.db = db
 	w.mu.Unlock()
+	loadFailed := true
 	defer func() {
 		closeCtx := context.WithoutCancel(ctx)
 		w.mu.Lock()
 		rt := w.rt
 		w.mu.Unlock()
-		_ = rt.Close(closeCtx)
+		if !loadFailed {
+			_ = rt.Close(closeCtx)
+			return
+		}
+		// An abandoned compile may still be running in rt: closing the engine
+		// under it would race. Close once it ends (ut-docs#7682).
+		go func() {
+			defer logging.RecoverAndLog("plugins.dryask.close")
+			w.abandoned.Wait()
+			_ = rt.Close(closeCtx)
+		}()
 	}()
 
-	if err := w.load(pluginID, version, wasmPath); err != nil {
+	// The compile is bounded by the caller's ctx only; dryAskTimeout starts
+	// after it (see its comment).
+	if err := w.load(ctx, pluginID, version, wasmPath); err != nil {
 		return nil, fmt.Errorf("load module: %w", err)
 	}
+	loadFailed = false
+	ctx, cancel := context.WithTimeout(ctx, dryAskTimeout)
+	defer cancel()
 	return w.HandleEvent(ctx, pluginID, Event{
 		ID:        "first-load-check",
 		Type:      eventType,

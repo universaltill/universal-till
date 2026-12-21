@@ -249,34 +249,28 @@ func postShiftAs3134(t *testing.T, mux *http.ServeMux, path, form string, u auth
 type shiftGateCase3134 struct {
 	name string
 	path string
-	form func(shiftID, pin string) string
+	form func(shiftID string) url.Values
 }
 
 var shiftGateCases3134 = []shiftGateCase3134{
 	{
 		name: "negative adjustment",
 		path: "/api/shifts/adjustment",
-		form: func(id, pin string) string {
-			f := "shift_id=" + id + "&type=payout&amount=-500&reason=x"
-			if pin != "" {
-				f += "&manager_pin=" + pin
-			}
-			return f
+		form: func(id string) url.Values {
+			return url.Values{"shift_id": {id}, "type": {"payout"}, "amount": {"-500"}, "reason": {"x"}}
 		},
 	},
 	{
 		name: "skim at close",
 		path: "/api/shifts/close",
-		form: func(id, pin string) string {
-			f := "shift_id=" + id + "&closing_cash=51110&skim=41110"
-			if pin != "" {
-				f += "&manager_pin=" + pin
-			}
-			return f
+		form: func(id string) url.Values {
+			return url.Values{"shift_id": {id}, "closing_cash": {"51110"}, "skim": {"41110"}}
 		},
 	},
 }
 
+// ut-docs#7141: a session without cash_adjustment gets the bound-approval
+// prompt (never a PIN field in the form), and nothing is written.
 func TestCashAdjustment3134_CashierWithoutGrantNoPINRefused(t *testing.T) {
 	for _, tc := range shiftGateCases3134 {
 		t.Run(tc.name, func(t *testing.T) {
@@ -285,9 +279,10 @@ func TestCashAdjustment3134_CashierWithoutGrantNoPINRefused(t *testing.T) {
 			seed3134Users(t, dp.Db)
 			id := openShift3134(t, dp.Db)
 
-			rec := postShiftAs3134(t, mux, tc.path, tc.form(id, ""), cashier3134)
-			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "manager PIN required") {
-				t.Fatalf("want 403 manager PIN required, got %d %q", rec.Code, rec.Body.String())
+			u := cashier3134
+			rec := postFormHtmx(mux, tc.path, tc.form(id), &u)
+			if rec.Code != http.StatusOK || !isElevationPrompt(rec) {
+				t.Fatalf("want the elevation prompt, got %d %q", rec.Code, rec.Body.String())
 			}
 			if rows := audit3134(t, dp.Db, `action='cash_adjustment'`); len(rows) != 0 {
 				t.Fatalf("a refused request wrote cash_adjustment rows: %v", rows)
@@ -307,12 +302,14 @@ func TestCashAdjustment3134_CashierWithManagerPINElevatesAndRecordsBoth(t *testi
 	for _, tc := range shiftGateCases3134 {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("UT_AUTH", "")
+			elevationApprovals.reset()
+			t.Cleanup(elevationApprovals.reset)
 			mux, dp := newShiftsAPITestDeps(t)
 			seed3134Users(t, dp.Db)
 			id := openShift3134(t, dp.Db)
 
-			rec := postShiftAs3134(t, mux, tc.path, tc.form(id, perm3134MgrPIN), cashier3134)
-			if rec.Code != http.StatusOK {
+			_, rec := twoStep7141(t, mux, tc.path, tc.form(id), cashier3134, perm3134MgrPIN)
+			if rec.Code != http.StatusOK || isElevationPrompt(rec) {
 				t.Fatalf("want 200 with a manager PIN, got %d %q", rec.Code, rec.Body.String())
 			}
 			rows := audit3134(t, dp.Db, `action='cash_adjustment'`)
@@ -339,7 +336,7 @@ func TestCashAdjustment3134_GrantedRoleNeedsNoPIN(t *testing.T) {
 				}
 				id := openShift3134(t, dp.Db)
 
-				rec := postShiftAs3134(t, mux, tc.path, tc.form(id, ""), who.user)
+				rec := postShiftAs3134(t, mux, tc.path, tc.form(id).Encode(), who.user)
 				if rec.Code != http.StatusOK {
 					t.Fatalf("a role holding cash_adjustment must need no PIN, got %d %q", rec.Code, rec.Body.String())
 				}
@@ -361,40 +358,14 @@ func TestCashAdjustment3134_ManagerWithGrantRevokedNeedsPIN(t *testing.T) {
 			set3134Grant(t, dp.Db, "manager", "cash_adjustment", 0)
 			id := openShift3134(t, dp.Db)
 
-			rec := postShiftAs3134(t, mux, tc.path, tc.form(id, ""), manager3134)
-			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "manager PIN required") {
+			u := manager3134
+			rec := postFormHtmx(mux, tc.path, tc.form(id), &u)
+			if rec.Code != http.StatusOK || !isElevationPrompt(rec) {
 				t.Fatalf("a manager without cash_adjustment must be asked for a PIN, got %d %q", rec.Code, rec.Body.String())
 			}
 			if rows := audit3134(t, dp.Db, `action='cash_adjustment'`); len(rows) != 0 {
 				t.Fatalf("a refused request wrote cash_adjustment rows: %v", rows)
 			}
 		})
-	}
-}
-
-func TestShiftsPage3134_PINFieldOnlyWhenSessionCannotAdjustCash(t *testing.T) {
-	t.Setenv("UT_AUTH", "")
-	mux, dp := newShiftsPageTestDeps(t)
-	seed3134Users(t, dp.Db)
-	openShift3134(t, dp.Db)
-
-	get := func(u auth.User) string {
-		req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/shifts", nil), u)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /shifts: %d", rec.Code)
-		}
-		return rec.Body.String()
-	}
-	if body := get(cashier3134); strings.Count(body, pinInput3134) != 2 || !strings.Contains(body, "Skimming cash to the safe requires manager approval") {
-		t.Fatalf("a cashier (no cash_adjustment) must see both manager-PIN fields and the skim hint; got %d fields", strings.Count(body, pinInput3134))
-	}
-	body := get(manager3134)
-	if strings.Contains(body, pinInput3134) {
-		t.Fatal("a manager (cash_adjustment granted) must not be shown a manager-PIN field")
-	}
-	if strings.Contains(body, "Skimming cash to the safe requires manager approval") {
-		t.Fatal("a manager (cash_adjustment granted) must not be shown the skim manager-approval hint")
 	}
 }

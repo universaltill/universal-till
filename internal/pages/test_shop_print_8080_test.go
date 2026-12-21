@@ -371,7 +371,9 @@ func TestEODClose_RealShopNoLine(t *testing.T) {
 
 // M1: the real tender handler stamps the on-screen/browser-print receipt.
 func TestTender_ReceiptHTML_TestShopLine(t *testing.T) {
-	const marker = `data-testid="receipt-test-line"`
+	// Owner 2026-12-16: the screen receipt is the paper; the test line is a
+	// bold row there, top and bottom, as it prints.
+	const marker = testShopLine8080 + "</b>"
 	for _, c := range []struct {
 		flag string
 		want int
@@ -418,6 +420,7 @@ func TestRenderReceipt_TestShopLineScreenAndPrintCopy(t *testing.T) {
 		}
 		return out
 	}
+	// The older receipt card (renderReceipt without the paper).
 	const marker = `data-testid="receipt-test-line"`
 	on := render("", withTestShop(true))
 	if strings.Count(on, marker) != 2 || !strings.Contains(on, testShopLine8080) {
@@ -438,7 +441,7 @@ func TestRenderReceipt_TestShopLineScreenAndPrintCopy(t *testing.T) {
 }
 
 // ut-docs#8080 slice 2: a stored document's own stamp decides its TEST line;
-// only a NULL stamp (written before migration 148) follows the current flag.
+// only a NULL stamp (written before migration 165) follows the current flag.
 func TestTestLineFor_StampWinsNullFallsBack(t *testing.T) {
 	_, dp := newPrintAPITestDeps(t)
 	pinDefaultLocale(t, "en")

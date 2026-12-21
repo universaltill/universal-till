@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -27,6 +28,9 @@ type permissionBadge struct {
 	// tooltip — touchscreen till). Set for the ADR-0121 §2 names only; ""
 	// renders exactly as before.
 	DescKey string
+	// Locked: the on-reader app needs this grant to take cards, so the
+	// page offers no Revoke (and POST permissions/revoke refuses it).
+	Locked bool
 }
 
 // permissionDescKeys maps the ADR-0121 §2 exact names — and view:users
@@ -44,6 +48,8 @@ var permissionDescKeys = map[string]string{
 	"records:sync":    "plugins.permissions.desc.records_sync",   // ut-docs#3697
 	"payout:suggest":  "plugins.permissions.desc.payout_suggest", // ut-docs#7108
 	"device-info":     "plugins.permissions.desc.device_info",    // ADR-0140
+	// Owner 2026-12-16: the customer field and customers_names.
+	"customers:pick": "plugins.permissions.desc.customers_pick",
 	// ADR-0149 §6 (ut-docs#3976): the staff list says what it never reads.
 	"view:users": "plugins.permissions.desc.view_users",
 	// ut-docs#4045: the non-★ shop facts class (shop.context.v2) says it
@@ -100,6 +106,7 @@ func permissionDescKey(name string) string {
 
 func describePermission(name string) permissionBadge {
 	b := permissionBadge{Name: name, DescKey: permissionDescKey(name)}
+	b.Locked = buildinfo.OnReaderApp() && (name == plugins.TapDevicePermission || name == plugins.BrokerNetPermission)
 	if keys, bound, err := plugins.ParseSettingBoundPermission(name); bound && err == nil {
 		b.SettingKeys = strings.Join(keys, ", ")
 	}

@@ -2,10 +2,9 @@ package common
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/shopoverrides"
 	"math"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -704,52 +703,30 @@ func BuildMenu(base []MenuItem, pm *plugins.Manager) []MenuItem {
 	return items
 }
 
-// MenuRestoredKeysSetting persists the Menu keys a manager restored from
-// Settings → Hidden menu tiles (ADR-0088 Decision D) as a JSON array of
-// core menu keys. A settings row, not a plugin_entries flag: a restore is
-// per DESTINATION and must outlive the plugin that hid it being reloaded,
-// updated or joined by a second plugin hiding the same key.
-const MenuRestoredKeysSetting = "menu.restored_keys"
-
-// RestoredMenuKeys reads MenuRestoredKeysSetting. Nil-safe on the store
-// (deps without settings restore nothing); a malformed value restores
-// nothing rather than failing the menu.
-func RestoredMenuKeys(ctx context.Context, s *settings.Store) map[string]bool {
-	out := map[string]bool{}
+// OverridesDoc reads the shop's own deviations from its shop type (ADR-0254,
+// ut-docs#8123): the shop.overrides setting. Nil-safe on the store; a
+// malformed value overrides nothing rather than failing the Menu.
+func OverridesDoc(ctx context.Context, s *settings.Store) shopoverrides.Doc {
 	if s == nil {
-		return out
+		return shopoverrides.Parse("")
 	}
-	raw, ok, err := s.Get(ctx, MenuRestoredKeysSetting)
-	if err != nil || !ok || strings.TrimSpace(raw) == "" {
-		return out
+	raw, _, err := s.Get(ctx, shopoverrides.Key)
+	if err != nil {
+		return shopoverrides.Parse("")
 	}
-	var keys []string
-	if err := json.Unmarshal([]byte(raw), &keys); err != nil {
-		return out
-	}
-	for _, k := range keys {
-		out[k] = true
-	}
-	return out
+	return shopoverrides.Parse(raw)
 }
 
-// EncodeRestoredMenuKeys is the MenuRestoredKeysSetting value for keys,
-// sorted so the stored value is stable regardless of restore order. The
-// key is shop-wide: the caller persists it through the main-till
-// write-through (saveShopSettings, ut-docs#2999), never a local Set.
-func EncodeRestoredMenuKeys(keys map[string]bool) (string, error) {
-	list := make([]string, 0, len(keys))
-	for k, on := range keys {
-		if on {
-			list = append(list, k)
-		}
-	}
-	sort.Strings(list)
-	raw, err := json.Marshal(list)
-	if err != nil {
-		return "", err
-	}
-	return string(raw), nil
+// RestoredMenuKeys are the Menu tiles the shop brought back although a shop
+// type or plugin hides them (override state "shown", Settings -> Menu).
+func RestoredMenuKeys(ctx context.Context, s *settings.Store) map[string]bool {
+	return OverridesDoc(ctx, s).Tiles(shopoverrides.TileShown)
+}
+
+// UserHiddenMenuKeys are the Menu tiles the shop hid itself (override state
+// "hidden").
+func UserHiddenMenuKeys(ctx context.Context, s *settings.Store) map[string]bool {
+	return OverridesDoc(ctx, s).Tiles(shopoverrides.TileHidden)
 }
 
 // BuildMenuAmendments is BuildMenu's sibling for ADR-0088: the amendments

@@ -76,6 +76,17 @@ func newBrokerFixture(t *testing.T, perms ...string) *brokerFixture {
 		return paybroker.Target{BaseURL: srv.URL, Bearer: "cred"}, true
 	})
 	t.Cleanup(func() { paybroker.SetTargetResolver(nil) })
+	// Core names no provider: the allow-list is what the installed payment
+	// plugins declare, wired by internal/pages at start (paybroker /
+	// devicepay SetProviderSource). This package has no pages, so the
+	// fixture stands in for that wiring with the one provider its plugin
+	// declares.
+	paybroker.SetProviderSource(func(p string) bool { return p == fixtureProvider })
+	devicepay.SetProviderSource(func(p string) bool { return p == fixtureProvider })
+	t.Cleanup(func() {
+		paybroker.SetProviderSource(nil)
+		devicepay.SetProviderSource(nil)
+	})
 	return &brokerFixture{w: w, d: d, id: id, hits: &hits, body: &last}
 }
 
@@ -108,6 +119,9 @@ func (f *brokerFixture) run(t *testing.T, ctx context.Context, eventType string,
 	return res.Calls
 }
 
+// fixtureProvider is the provider id the fixture plugin declares.
+const fixtureProvider = "stripe"
+
 func authorizeCtx() context.Context {
 	return paybroker.WithBinding(context.Background(), paybroker.Binding{
 		Kind: paybroker.BindAuthorize, Provider: "stripe", AttemptKey: "att:1:h", PI: "pi_1", AmountMinor: 500, Currency: "gbp",
@@ -131,6 +145,17 @@ func TestHostFnNoBindingNoRequest(t *testing.T) {
 	}
 	if f.hits.Load() != 0 {
 		t.Fatalf("%d requests reached the broker", f.hits.Load())
+	}
+}
+
+// A provider no installed plugin declares is refused before any request,
+// even inside a bound dispatch with the permission granted.
+func TestHostFnUndeclaredProviderIsRefused(t *testing.T) {
+	f := newBrokerFixture(t, "storage", BrokerNetPermission)
+	paybroker.SetProviderSource(func(string) bool { return false })
+	calls := f.run(t, authorizeCtx(), "payment.stripe_tap.authorize", map[string]any{"mode": "payment_call", "provider": "stripe", "op": "session_status", "body": `{}`})
+	if code(calls[0]) != hostErrDenied || f.hits.Load() != 0 {
+		t.Fatalf("undeclared provider = %v (hits %d), want denied and no request", calls[0], f.hits.Load())
 	}
 }
 
@@ -332,5 +357,45 @@ func TestTapRequestBoundToTapTrueEntryOnly(t *testing.T) {
 	}
 	if len(br.collects) != 1 {
 		t.Fatalf("collects = %d, want 1", len(br.collects))
+	}
+}
+
+// ownsAll stands in for the connect backend: the fixture plugin owns the relay
+// provider.
+type ownsAll struct{ *fakeConnectBackend }
+
+func (ownsAll) OwnsProvider(context.Context, string, string) bool { return true }
+
+// Review T2 (2026-12-17): a relay refund op outside a bound refund dispatch is
+// refused by core BEFORE anything is sent. The plugin must read that as a clean
+// refusal (an error answer with a code), not as a host code it treats as a lost
+// reply (which would record "the refund may have happened").
+func TestHostFnRelayRefundWithoutDispatchIsACleanRefusal(t *testing.T) {
+	f := newBrokerFixture(t, "storage", BrokerNetPermission)
+	paybroker.SetCustodySource(func(p string) string {
+		if p == fixtureProvider {
+			return "relay"
+		}
+		return ""
+	})
+	paybroker.SetRelayRefundSource(func(p string) (string, string) {
+		if p == fixtureProvider {
+			return "refund", "/transaction_ref"
+		}
+		return "", ""
+	})
+	SetConnectBackend(&ownsAll{&fakeConnectBackend{avail: true, source: map[string]string{}}})
+	t.Cleanup(func() {
+		paybroker.SetCustodySource(nil)
+		paybroker.SetRelayRefundSource(nil)
+		SetConnectBackend(nil)
+	})
+	calls := f.run(t, authorizeCtx(), "payment.stripe_tap.authorize", map[string]any{"mode": "payment_call", "provider": "stripe", "op": "refund", "body": `{"body":{"transaction_ref":"x"}}`})
+	val, _ := calls[0]["val"].(string)
+	if code(calls[0]) <= 0 || !strings.Contains(val, `"code":"no_dispatch"`) {
+		t.Fatalf("relay refund without a refund dispatch = %v, want an error answer no_dispatch (not a host code)", calls[0])
+	}
+	if f.hits.Load() != 0 {
+		t.Fatalf("%d requests were sent", f.hits.Load())
 	}
 }

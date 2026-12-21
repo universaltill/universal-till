@@ -17,6 +17,12 @@ import (
 
 type DB struct {
 	*sql.DB
+	// path is the database file for a file-backed DB opened by openRaw (empty
+	// for :memory: and for a DB wrapped from a bare *sql.DB); the
+	// pre-migration snapshot needs it (ut-docs#8150).
+	path string
+	// snapshot is set by OpenWithOptions{PreMigrationSnapshot: true} only.
+	snapshot bool
 }
 
 // sqliteURIPathEscaper percent-encodes the three characters that are
@@ -49,11 +55,37 @@ func escapeSQLiteURIPath(path string) string {
 }
 
 func Open(path string) (*DB, error) {
+	return OpenWithOptions(path, Options{})
+}
+
+// Options tune OpenWithOptions.
+type Options struct {
+	// PreMigrationSnapshot takes the verified pre-migration copy of the live
+	// database (ut-docs#8150). Only the live boot path asks for it: an upload
+	// being checked, a test or a tool must not fill the data directory.
+	PreMigrationSnapshot bool
+}
+
+// OpenWithOptions is Open with options.
+func OpenWithOptions(path string, o Options) (*DB, error) {
+	if o.PreMigrationSnapshot && !strings.Contains(path, ":memory:") {
+		// A crash between the two renames of a swap (migrate_on_copy.go) is
+		// finished or undone BEFORE the open: opening a missing path would
+		// create an empty database there.
+		recoverInterruptedSwap(path)
+	}
 	db, err := openRaw(path)
 	if err != nil {
 		return nil, err
 	}
-	if err := db.migrate(); err != nil {
+	db.snapshot = o.PreMigrationSnapshot
+	migrate := db.migrate
+	if o.PreMigrationSnapshot && db.path != "" {
+		// The live boot path (ut-docs#8152, ADR-0257): the live file is never
+		// changed by code that has not first proven its result on a copy.
+		migrate = db.migrateLive
+	}
+	if err := migrate(); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("run migrations: %w", err)
 	}
@@ -163,7 +195,11 @@ func openRaw(path string) (*DB, error) {
 		return nil, fmt.Errorf("ping sqlite: %w", err)
 	}
 	closeOnError = false
-	return &DB{DB: sqlDB}, nil
+	d := &DB{DB: sqlDB}
+	if !strings.Contains(path, ":memory:") {
+		d.path = path
+	}
+	return d, nil
 }
 
 // OpenReadOnly opens an existing SQLite database WITHOUT running migrate() —
@@ -225,7 +261,7 @@ func OpenAuditReadOnly(path string) (*DB, error) {
 // path from that schema to the squashed baseline (ADR-0074 Decision 3). The
 // message is deliberately plain and actionable — it is what the operator
 // sees.
-var ErrDatabasePredatesReset = errors.New("database predates the schema reset — delete the data directory and start again")
+var ErrDatabasePredatesReset = errors.New("database predates the schema reset — it needs a repair, not a manual delete (ADR-0257)")
 
 // ErrDatabaseNewerThanApp is returned (wrapped) by Open when the ledger
 // records a migration above the highest one this binary embeds: a newer
@@ -279,13 +315,13 @@ var acceptedPriorChecksums = map[int]map[string]string{
 	},
 }
 
-// migrationChecksum is the value recorded beside each applied migration's
+// MigrationChecksum is the value recorded beside each applied migration's
 // version and name, and compared against the on-disk file on every boot.
 // Computed over the comment-stripped text with trailing whitespace and
 // blank lines removed (stripLineComments leaves a bare newline where each
 // comment was), so adding, editing or removing a `--` comment in an
 // already-applied file is not drift; changing a statement is.
-func migrationChecksum(sqlText string) string {
+func MigrationChecksum(sqlText string) string {
 	var b strings.Builder
 	for _, line := range strings.Split(stripLineComments(sqlText), "\n") {
 		if line = strings.TrimRight(line, " \t\r"); line != "" {
@@ -296,6 +332,10 @@ func migrationChecksum(sqlText string) string {
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])
 }
+
+// verifyAppliedHook is a test seam: it runs when verifyAppliedMigrations
+// starts, so a test can pin that the snapshot comes first.
+var verifyAppliedHook = func() {}
 
 func (db *DB) migrate() error {
 	return db.migrateUpTo(0)
@@ -350,6 +390,35 @@ func (db *DB) migrateUpTo(maxVersion int) error {
 	// renumber: say so before verifyAppliedMigrations' ADR-0074 advice.
 	if err := checkNotAheadOfBinary(migs, current); err != nil {
 		return err
+	}
+
+	// ut-docs#8150 (ADR-0257 decision 1): a verified copy before anything
+	// below can write — verifyAppliedMigrations may re-stamp or re-apply, and
+	// every migration changes the file. No copy, no migration. Only the live
+	// boot path (Options.PreMigrationSnapshot) takes one; a fresh install
+	// (current == 0), a :memory: DB and an up-to-date DB take none.
+	//
+	// The provision subcommand and the service both open the DB without the
+	// data-dir lock, so the copy AND the migration loop below run under an OS
+	// lock on snapshots/.lock; once it is held, current is re-read and a peer
+	// that already migrated leaves nothing to copy.
+	if db.snapshot && db.path != "" && current > 0 && pendingTarget(migs, current, maxVersion) > current {
+		release, err := acquireSnapshotLock(db.path)
+		if err != nil {
+			return snapshotFail(fmt.Errorf("wait for the snapshot lock: %w", err))
+		}
+		defer release()
+		if err := db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
+			return fmt.Errorf("read current schema version: %w", err)
+		}
+		if err := checkNotAheadOfBinary(migs, current); err != nil {
+			return err
+		}
+		if to := pendingTarget(migs, current, maxVersion); to > current {
+			if _, err := TakePreMigrationSnapshot(db.DB, db.path, current, to); err != nil {
+				return err
+			}
+		}
 	}
 
 	if err := db.verifyAppliedMigrations(migs, current); err != nil {
@@ -410,6 +479,7 @@ func (db *DB) checkSchemaLineage() error {
 // row is never inspected. loadedVersions + the second loop below closes that
 // gap by walking the ledger itself for every row <= current.
 func (db *DB) verifyAppliedMigrations(migs []migration, current int) error {
+	verifyAppliedHook()
 	loadedVersions := make(map[int]bool, len(migs))
 	for _, m := range migs {
 		loadedVersions[m.Version] = true
@@ -419,12 +489,12 @@ func (db *DB) verifyAppliedMigrations(migs []migration, current int) error {
 		var name, checksum string
 		err := db.QueryRow(`SELECT name, checksum FROM schema_migrations WHERE version = ?`, m.Version).Scan(&name, &checksum)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("migration %d (%s) is below the applied watermark %d but was never recorded as applied — a migration file was renumbered under an already-applied version; delete the data directory and start again (ADR-0074)", m.Version, m.Name, current)
+			return fmt.Errorf("migration %d (%s) is below the applied watermark %d but was never recorded as applied — a migration file was renumbered under an already-applied version; the till repairs this itself from its verified copy (ADR-0257), never by deleting data", m.Version, m.Name, current)
 		}
 		if err != nil {
 			return fmt.Errorf("read ledger row for migration %d: %w", m.Version, err)
 		}
-		want := migrationChecksum(m.SQL)
+		want := MigrationChecksum(m.SQL)
 		if name == m.Name && checksum == want {
 			continue
 		}
@@ -436,7 +506,7 @@ func (db *DB) verifyAppliedMigrations(migs []migration, current int) error {
 			continue
 		}
 		if !idempotentRerunVersions[m.Version] {
-			return fmt.Errorf("migration %d: recorded as %q (checksum %s) but on-disk file is %q (checksum %s) — a migration file was renamed or edited after being applied; delete the data directory and start again (ADR-0074)", m.Version, name, checksum, m.Name, want)
+			return fmt.Errorf("migration %d: recorded as %q (checksum %s) but on-disk file is %q (checksum %s) — a migration file was renamed or edited after being applied; the till repairs this itself from its verified copy (ADR-0257), never by deleting data", m.Version, name, checksum, m.Name, want)
 		}
 		logging.L().Warnf("migration %d: recorded as %q (checksum %s…) but on-disk file is %q (checksum %s…); version is allowlisted as idempotent, re-applying in place (ADR-0074)", m.Version, name, checksumPrefix(checksum), m.Name, checksumPrefix(want))
 		if err := db.reapplyMigration(m); err != nil {
@@ -456,7 +526,7 @@ func (db *DB) verifyAppliedMigrations(migs []migration, current int) error {
 			return fmt.Errorf("scan ledger version: %w", err)
 		}
 		if !loadedVersions[version] {
-			return fmt.Errorf("migration %d (%s) is recorded as applied but no on-disk file carries that version anymore — it was likely renumbered to a different version; delete the data directory and start again (ADR-0074)", version, name)
+			return fmt.Errorf("migration %d (%s) is recorded as applied but no on-disk file carries that version anymore — it was likely renumbered to a different version; the till repairs this itself from its verified copy (ADR-0257), never by deleting data", version, name)
 		}
 	}
 	return rows.Err()
@@ -483,7 +553,7 @@ func (db *DB) applyMigration(m migration) error {
 		}
 	}
 
-	if _, err := tx.Exec(`INSERT INTO schema_migrations (version, name, checksum) VALUES (?, ?, ?)`, m.Version, m.Name, migrationChecksum(m.SQL)); err != nil {
+	if _, err := tx.Exec(`INSERT INTO schema_migrations (version, name, checksum) VALUES (?, ?, ?)`, m.Version, m.Name, MigrationChecksum(m.SQL)); err != nil {
 		return fmt.Errorf("record migration %d: %w", m.Version, err)
 	}
 
@@ -517,7 +587,7 @@ func (db *DB) reapplyMigration(m migration) error {
 		}
 	}
 
-	if _, err := tx.Exec(`UPDATE schema_migrations SET name = ?, checksum = ? WHERE version = ?`, m.Name, migrationChecksum(m.SQL), m.Version); err != nil {
+	if _, err := tx.Exec(`UPDATE schema_migrations SET name = ?, checksum = ? WHERE version = ?`, m.Name, MigrationChecksum(m.SQL), m.Version); err != nil {
 		return fmt.Errorf("re-record migration %d: %w", m.Version, err)
 	}
 

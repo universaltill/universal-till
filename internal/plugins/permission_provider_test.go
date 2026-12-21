@@ -404,7 +404,7 @@ func TestProviderGrant_EndToEndEgress(t *testing.T) {
 	const pluginID = "com.test.ppegress"
 	w := NewWasmRuntime(t.TempDir())
 	w.httpClient = env.client(pool)
-	if err := w.load(pluginID, "1.0.0", guest); err != nil {
+	if err := w.load(context.Background(), pluginID, "1.0.0", guest); err != nil {
 		t.Fatal(err)
 	}
 	w.hasNet[pluginID] = true

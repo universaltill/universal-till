@@ -49,7 +49,9 @@ jobs:
       # Same reference fonts as docs-shots-determinism.yml (ut-docs#4407,
       # ut-docs#4425): without them the harness refuses to run.
       - name: Install reference fonts
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-inter fonts-dejavu-core fonts-noto-color-emoji
+        run: |
+          sudo bash scripts/ci/ensure-ubuntu-apt-sources.sh
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-inter fonts-dejavu-core fonts-noto-color-emoji
       - name: Regenerate the manual screenshots
         run: make docs-shots
       - name: Compare with the committed screenshots

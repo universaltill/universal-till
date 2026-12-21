@@ -26,6 +26,11 @@ func (s *Store) Set(ctx context.Context, key, value string) error {
 	return s.repo.Set(ctx, key, value)
 }
 
+// Delete removes a key (no-op when absent).
+func (s *Store) Delete(ctx context.Context, key string) error {
+	return s.repo.Delete(ctx, key)
+}
+
 // CatalogConflicts and ClearCatalogConflicts are the data.SettingsRepo
 // methods of the same names (ut-docs#7452): the till-local count of
 // uploaded catalogue changes the cloud's row replaced, for the status chip.
@@ -96,4 +101,45 @@ func (s *Store) IsReplica(ctx context.Context) (bool, error) {
 // All returns all key/value pairs from settings.
 func (s *Store) All(ctx context.Context) (map[string]string, error) {
 	return s.repo.All(ctx)
+}
+
+// PruneChangeLog, ChangeLogSince and MarkChangeUndone are the setting history
+// methods of data.SettingsRepo (ADR-0254, ut-docs#8123).
+func (s *Store) PruneChangeLog(ctx context.Context, now time.Time) (int64, error) {
+	return s.repo.PruneChangeLog(ctx, now)
+}
+
+func (s *Store) ChangeLogSince(ctx context.Context, since time.Time, limit int) ([]data.ChangeLogRow, error) {
+	return s.repo.ChangeLogSince(ctx, since, limit)
+}
+
+// SeedShopTypeDefaults and ApplyCloudShopTypeDefaults maintain the cache of the
+// shop-type defaults (ADR-0254).
+func (s *Store) SeedShopTypeDefaults(ctx context.Context) error {
+	return s.repo.SeedShopTypeDefaults(ctx)
+}
+
+func (s *Store) ReplaceCloudShopTypeDefaults(ctx context.Context, rows []data.ShopTypeDefault) (int, error) {
+	return s.repo.ReplaceCloudShopTypeDefaults(ctx, rows)
+}
+
+// ShopTypeDefaults is the cached defaults of a shop type (code seed filling gaps).
+func (s *Store) ShopTypeDefaults(ctx context.Context, shopType string) (map[string]string, error) {
+	return s.repo.ShopTypeDefaults(ctx, shopType)
+}
+
+func (s *Store) ChangeLogToUpload(ctx context.Context, now time.Time, limit int) ([]data.ChangeLogRow, error) {
+	return s.repo.ChangeLogToUpload(ctx, now, limit)
+}
+
+func (s *Store) MarkChangeLogSent(ctx context.Context, ids []string, now time.Time) error {
+	return s.repo.MarkChangeLogSent(ctx, ids, now)
+}
+
+func (s *Store) MarkChangeUndone(ctx context.Context, entryID, undoEntryID string) error {
+	return s.repo.MarkChangeUndone(ctx, entryID, undoEntryID)
+}
+
+func (s *Store) ChangeLogGroup(ctx context.Context, groupID string) ([]data.ChangeLogRow, error) {
+	return s.repo.ChangeLogGroup(ctx, groupID)
 }

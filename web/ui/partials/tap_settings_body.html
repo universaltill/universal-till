@@ -89,6 +89,14 @@
       {{ else if $s.Unknown }}<span class="tag">{{ T "tap.settings.step.unknown" }}</span>
       {{ else }}<span class="tag warn">{{ T "tap.settings.step.todo" }}</span>{{ end }}
       <span class="muted">{{ T $s.LineKey }}</span>
+      {{ if and (eq $s.ID "allow") $.Choices }}<form class="tap-choice" data-testid="tap-choice" hx-post="/settings/tap-to-pay/choose" hx-target="#tap-settings" hx-swap="outerHTML">
+        <label for="tap-choice-entry">{{ T "tap.settings.choose_label" }}</label>
+        <select id="tap-choice-entry" name="entry" required{{ if not $.CanChoose }} disabled{{ end }}>
+          {{ if $.ChoiceNeeded }}<option value="" selected disabled>{{ T "tap.settings.choose_placeholder" }}</option>{{ end }}
+          {{ range $.Choices }}<option value="{{ .Value }}"{{ if .Selected }} selected{{ end }}>{{ .Label }}</option>{{ end }}
+        </select>
+        <button type="submit" class="btn secondary tap-btn" data-testid="tap-choose"{{ if not $.CanChoose }} disabled{{ end }}>{{ T "tap.settings.btn.choose" }}</button>
+      </form>{{ end }}
       {{ if eq $s.ID "allow" }}{{ if $s.Done }}<span class="tag ok" data-testid="tap-permission-granted">{{ T "tap.settings.permission.granted" }}</span>{{ else }}<span class="tag warn" data-testid="tap-permission-missing">{{ T "tap.settings.permission.missing" }}</span>{{ end }}{{ end }}
       {{ if $s.Detail }}<details class="tap-details" data-testid="tap-account-detail"><summary>{{ T "tap.settings.details" }}</summary><code dir="ltr">{{ $s.Detail }}</code></details>{{ end }}
       {{ if not $s.IsNext }}{{ template "tap_settings_action" $s }}{{ end }}

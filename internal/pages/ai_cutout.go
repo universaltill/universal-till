@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"image"
 	"image/color"
 	"image/png"
@@ -176,6 +177,12 @@ func aiCutoutOffered(r *http.Request, d *common.Deps) string {
 	}
 	if cutoutService(r.Context(), d).CanCutout() {
 		return cutoutEngineService
+	}
+	// The on-reader app runs the model inside a 4 GB device's Chromium 95
+	// WebView: a killed renderer took the whole app down. No built-in engine
+	// there; the shop's own service (runs off-device) is unaffected.
+	if buildinfo.OnReaderApp() {
+		return ""
 	}
 	return cutoutEngineBuiltin
 }

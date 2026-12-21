@@ -527,7 +527,9 @@ func TestSyncPull_ContactIsTheAdminAnswerNotTheTickEnd(t *testing.T) {
 	primary := newPullTestPrimary(t)
 	var firstFollowUp time.Time
 	stalling := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/sync/admin") {
+		// The cloud-links poll (ut-docs#7183) deliberately runs BEFORE the
+		// admin request, so it is not a follow-up.
+		if !strings.HasPrefix(r.URL.Path, "/api/sync/admin") && r.URL.Path != "/api/sync/cloud-links" {
 			if firstFollowUp.IsZero() {
 				firstFollowUp = time.Now()
 			}

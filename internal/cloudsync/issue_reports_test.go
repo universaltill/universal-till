@@ -1503,3 +1503,56 @@ func TestUploadIssueReport_SentRecordHasNoContactEmail(t *testing.T) {
 		t.Fatalf("bundle (with the email in meta.json) must be discarded after upload: %d left", len(left))
 	}
 }
+
+// ut-docs#8118: the last restart is ONE extra `logs` line; the field-name set
+// is unchanged (no cloud change).
+func TestUploadIssueReportRestartIsOneLogsLine(t *testing.T) {
+	post := func(restart *issuereport.Restart) (map[string]bool, []string) {
+		dir := t.TempDir()
+		b := issuereport.Bundle{
+			Meta: issuereport.Meta{ID: "r1", Note: "n", Locale: "en", CreatedAt: time.Now().UTC(), LastRestart: restart},
+			Dir:  dir,
+		}
+		fields := map[string]bool{}
+		var logs []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := r.ParseMultipartForm(10 << 20); err != nil {
+				t.Errorf("parse: %v", err)
+				return
+			}
+			for k := range r.MultipartForm.Value {
+				fields[k] = true
+			}
+			logs = append(logs, r.MultipartForm.Value["logs"]...)
+		}))
+		defer srv.Close()
+		if err := uploadIssueReport(context.Background(), registeredCfg(srv.URL), b); err != nil {
+			t.Fatal(err)
+		}
+		return fields, logs
+	}
+	baseFields, baseLogs := post(nil)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	gotFields, gotLogs := post(&issuereport.Restart{At: at, Mechanism: "x\ny", Platform: "linux"})
+	for k := range gotFields {
+		if !baseFields[k] && k != "logs" {
+			t.Errorf("new field %q", k)
+		}
+		if strings.Contains(k, "restart") {
+			t.Errorf("restart field %q", k)
+		}
+	}
+	if len(gotLogs) != len(baseLogs)+1 {
+		t.Fatalf("logs %v vs base %v", gotLogs, baseLogs)
+	}
+	want := at.Format("2006-01-02T15:04:05Z07:00") + "\trestart\tmechanism=other platform=linux"
+	found := false
+	for _, l := range gotLogs {
+		if l == want {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no line %q in %v", want, gotLogs)
+	}
+}

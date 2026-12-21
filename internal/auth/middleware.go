@@ -60,6 +60,12 @@ func exempt(path string) bool {
 		// ut-docs#3697: the same tick's plugin-records batch, syncTill-
 		// authed in the handler (exact path, no prefix).
 		"/api/sync/plugin-records",
+		// Owner 2026-12-13: an item photo taken on an additional till,
+		// syncTill-authed in the handler.
+		"/api/sync/item-photo",
+		// ADR-0259: an additional till asks the main till for the order
+		// number of a sale, syncTill-authed in the handler.
+		"/api/sync/order-no",
 		// ut-docs#5198: a replica swapping its LAN sync bearer, syncTill-
 		// authed in the handler. Omitting it here would 401 every rotation
 		// -- the /api/sync/stock failure class again -- and the old bearer
@@ -67,6 +73,8 @@ func exempt(path string) bool {
 		"/api/sync/bearer/rotate",
 		// ut-docs#4711: the same tick's cleared-basket journal, syncTill-authed.
 		"/api/sync/cleared-baskets",
+		// Owner 2026-12-20: the same tick's comp/waste stock journal, syncTill-authed.
+		"/api/sync/shrinkage-stock",
 		// ut-docs#4566: a failed join withdraws its own enrolment with the
 		// bearer it was just issued, syncTill-authed in the handler.
 		"/api/sync/enroll/withdraw",
@@ -82,6 +90,9 @@ func exempt(path string) bool {
 		// ut-docs#7579: the main till's cloud notice rows for a satellite,
 		// syncTill-authed in the handler.
 		"/api/sync/notices",
+		// ut-docs#7183: the main till's cloud_links mirror for a replica,
+		// syncTill-authed in the handler.
+		"/api/sync/cloud-links",
 		// ut-docs#2566: uploaded category photos, the categories scope of
 		// the same bearer-authed asset surface (sync_assets.go).
 		"/api/sync/assets/categories", "/api/sync/assets/categories/file",
@@ -153,7 +164,7 @@ func exempt(path string) bool {
 		// TestSyncPullPathsAreExempt pins all three entries.
 		"/api/sync/held-sales", "/api/sync/held-sales/upsert", "/api/sync/held-sales/delete",
 		// ADR-0093 Amendment B (ut-docs#2712): the atomic claim a replica's
-		// resume makes BEFORE restoring an order (claimHeldSaleOnPrimary).
+		// resume makes BEFORE restoring an order (claimHeldSaleOnPrimaryIf).
 		// syncTill-authed in the handler like the trio above. Omitting it
 		// 401s every claim, the resume silently falls back to local-only,
 		// and the double-tender it closes is back -- the same
@@ -190,7 +201,7 @@ func exempt(path string) bool {
 		// makes on first use (internal/pages/sync_admin.go, SecretsKeyFetcher).
 		// syncTill-authed in the handler exactly like /api/sync/plugins.
 		// Omitting it here would silently leave every replica unable to open
-		// a synced Stripe/SumUp credential (the fetch is 401'd before the
+		// a synced payment provider credential (the fetch is 401'd before the
 		// handler's bearer check runs, and the setting reads as "not
 		// configured" forever) — the /api/sync/stock failure class this
 		// switch's own comment documents. TestSyncPullPathsAreExempt pins
@@ -475,7 +486,7 @@ func pluginJobPoll(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
-	if !r.URL.Query().Has("_job") {
+	if q := r.URL.Query(); !q.Has("_job") && !q.Has("_refresh") { // _refresh: a view document's own timer (G2)
 		return false
 	}
 	return strings.HasPrefix(r.URL.Path, "/plugin/") || r.URL.Path == identifyJobPollPath

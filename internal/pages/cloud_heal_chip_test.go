@@ -22,7 +22,13 @@ func pinHealStatus(t *testing.T, st credheal.Status) {
 }
 
 func TestCloudHealChip_EachStateRendersItsWordsAndExactlyOneButton(t *testing.T) {
-	soon := time.Now().Add(5 * time.Hour)
+	// Pinned to local noon so "+5h" is the same calendar day (no midnight flake).
+	n := time.Now()
+	noon := time.Date(n.Year(), n.Month(), n.Day(), 12, 0, 0, 0, time.Local)
+	origClock := healChipClock
+	healChipClock = func() time.Time { return noon }
+	t.Cleanup(func() { healChipClock = origClock })
+	soon := noon.Add(5 * time.Hour)
 	const codeHref = "/settings#pair-details"
 	for _, c := range []struct {
 		name     string
@@ -36,7 +42,7 @@ func TestCloudHealChip_EachStateRendersItsWordsAndExactlyOneButton(t *testing.T)
 		{"healing", credheal.Status{State: credheal.StateHealing, Reason: credheal.ReasonReconnecting}, true,
 			"Reconnecting…", "This till is reconnecting to your shop. Selling works as normal. Nothing needs doing.", "", "/settings#settings-tills-this"},
 		{"waiting", credheal.Status{State: credheal.StateWaiting, Reason: credheal.ReasonKeyQuarantined, Until: soon}, true,
-			"Reconnects ", "This till reconnects to your shop by itself on ", "", "/settings#settings-tills-this"},
+			"Reconnects at ", "This till reconnects to your shop by itself at ", "", "/settings#settings-tills-this"},
 		{"cannot prove, owned", credheal.Status{State: credheal.StateNeedsPerson, Reason: credheal.ReasonCannotProve}, true,
 			"Needs a code to reconnect", "because it can&#39;t prove who it is. Selling works as normal. To reconnect it: on my.universaltill.com open Tills, choose this till, then Make a code, and type the code here.", "Reconnect with a code", codeHref},
 		{"cannot prove, ownerless", credheal.Status{State: credheal.StateNeedsPerson, Reason: credheal.ReasonCannotProve}, false,
@@ -44,7 +50,7 @@ func TestCloudHealChip_EachStateRendersItsWordsAndExactlyOneButton(t *testing.T)
 		{"removed", credheal.Status{State: credheal.StateNeedsPerson, Reason: credheal.ReasonRemoved}, true,
 			"Removed from your shop", "This till was removed from your shop&#39;s account. Its sales are saved on this till, and it can still sell. To connect it again, ask the shop owner for a code and type it here.", "Enter a code", codeHref},
 		{"replaced", credheal.Status{State: credheal.StateNeedsPerson, Reason: credheal.ReasonReplaced, Detail: "Back till"}, true,
-			"Replaced by Back till", "Back till replaced this till and is now the main till of your shop. This till can still sell, but its sales no longer reach your account. To keep using it, join it to Back till as an additional till.", "Join as an additional till", "/settings?need=join#settings-tills-add"},
+			"Replaced by \u2068Back till\u2069", "\u2068Back till\u2069 replaced this till and is now the main till of your shop. This till can still sell, but its sales no longer reach your account. To keep using it, join it to \u2068Back till\u2069 as an additional till.", "Join as an additional till", "/settings?need=join#settings-tills-add"},
 		{"replaced, no name", credheal.Status{State: credheal.StateNeedsPerson, Reason: credheal.ReasonReplaced}, true,
 			"This till was replaced", "Another till replaced this one and is now the main till of your shop.", "Join as an additional till", "/settings?need=join#settings-tills-add"},
 		{"moved", credheal.Status{State: credheal.StateNeedsPerson, Reason: credheal.ReasonMoved, Detail: "store-4d5df8a3"}, true,
@@ -124,5 +130,63 @@ func TestCloudHealChip_ShowsFromTheFirstRefusedCall(t *testing.T) {
 	body := getAs(mux, "/ui/cloud-auth-chip", &mgrUser).Body.String()
 	if !strings.Contains(body, "Reconnecting…") {
 		t.Fatalf("no heal chip after one 401: %q", body)
+	}
+}
+
+// ut-docs#7993 F1: a cashier sees a short "Ask a manager" on a needs-person
+// chip; a manager and a self-healing chip do not.
+func TestCloudHealChip_CashierSeesAskManagerWords(t *testing.T) {
+	mux, d := newCloudAuthChipDeps(t, cloudsync.AuthChip{})
+	claimStore(t, d)
+	pinHealStatus(t, credheal.Status{State: credheal.StateNeedsPerson, Reason: credheal.ReasonCannotProve})
+	cash := getAs(mux, "/ui/cloud-auth-chip", &cashUser).Body.String()
+	if !strings.Contains(cash, `class="sb-cloud-auth-ask" dir="auto">Ask a manager<`) {
+		t.Fatalf("cashier must see the visible ask-a-manager words: %s", cash)
+	}
+	mgr := getAs(mux, "/ui/cloud-auth-chip", &mgrUser).Body.String()
+	if strings.Contains(mgr, "sb-cloud-auth-ask") {
+		t.Fatalf("manager must not get the ask span: %s", mgr)
+	}
+	pinHealStatus(t, credheal.Status{State: credheal.StateHealing, Reason: credheal.ReasonReconnecting})
+	if w := getAs(mux, "/ui/cloud-auth-chip", &cashUser).Body.String(); strings.Contains(w, "sb-cloud-auth-ask") {
+		t.Fatalf("a self-healing chip needs no person: %s", w)
+	}
+}
+
+// F3: text and action carry dir="auto" so English fallback inside an RTL till
+// keeps its punctuation at the right end.
+func TestCloudHealChip_TextAndButtonDirAuto(t *testing.T) {
+	mux, d := newCloudAuthChipDeps(t, cloudsync.AuthChip{})
+	claimStore(t, d)
+	pinHealStatus(t, credheal.Status{State: credheal.StateNeedsPerson, Reason: credheal.ReasonCannotProve})
+	body := getAs(mux, "/ui/cloud-auth-chip", &mgrUser).Body.String()
+	for _, want := range []string{`class="sb-cloud-auth-text" dir="auto"`, `class="sb-cloud-auth-btn" dir="auto"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %s: %s", want, body)
+		}
+	}
+}
+
+// F4/F5 at the view level: names and dates are bidi-isolated; today says "at",
+// another day says "on".
+func TestHealChip_IsolatesNamesAndWordsTodayVsOtherDay(t *testing.T) {
+	n := time.Now()
+	noon := time.Date(n.Year(), n.Month(), n.Day(), 12, 0, 0, 0, time.Local)
+	orig := healChipClock
+	healChipClock = func() time.Time { return noon }
+	t.Cleanup(func() { healChipClock = orig })
+
+	v, _ := healChip("en", credheal.Status{State: credheal.StateNeedsPerson, Reason: credheal.ReasonReplaced, Detail: "Till 2 (back)."}, true)
+	if !strings.Contains(v.Short, "\u2068Till 2 (back).\u2069") || !strings.Contains(v.Sentence, "\u2068Till 2 (back).\u2069") {
+		t.Fatalf("name not FSI/PDI isolated: %q / %q", v.Short, v.Sentence)
+	}
+
+	today, _ := healChip("en", credheal.Status{State: credheal.StateWaiting, Reason: credheal.ReasonKeyQuarantined, Until: noon.Add(2 * time.Hour)}, true)
+	if !strings.HasPrefix(today.Short, "Reconnects at \u2068") || !strings.Contains(today.Sentence, "by itself at \u2068") || !strings.Contains(today.Short, "14:00") {
+		t.Fatalf("today wording: %q / %q", today.Short, today.Sentence)
+	}
+	later, _ := healChip("en", credheal.Status{State: credheal.StateWaiting, Reason: credheal.ReasonKeyQuarantined, Until: noon.Add(30 * time.Hour)}, true)
+	if !strings.HasPrefix(later.Short, "Reconnects on \u2068") || !strings.Contains(later.Sentence, "by itself on \u2068") {
+		t.Fatalf("other-day wording: %q / %q", later.Short, later.Sentence)
 	}
 }

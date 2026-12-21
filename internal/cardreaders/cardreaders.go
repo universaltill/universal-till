@@ -1,7 +1,8 @@
 // Package cardreaders holds the provider-agnostic parts of the per-till card
 // reader registry (ut-docs#6566, ADR-0201 amendment 2026-11-18): the
 // `payment.<key>.readers` state answer parser, a bounded short-lived state
-// cache, and the set of readers a payment is currently running on. It has no
+// cache, the set of readers a payment is currently running on, the `op:"list"`
+// answer parser and the test-shop auto-add decision. It has no
 // SQL and names no provider: the registry rows live in internal/data, the
 // plugin call is injected as a Querier.
 package cardreaders
@@ -347,4 +348,11 @@ func (f *InFlight) Has(id string) bool {
 	defer f.mu.Unlock()
 	_, ok := f.m[id]
 	return ok
+}
+
+// Len is how many ids are in flight (ut-docs#8118: the till-restart gate).
+func (f *InFlight) Len() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.m)
 }

@@ -89,6 +89,7 @@ jobs:
         working-directory: e2e
         run: |
           npm ci
+          sudo bash ../scripts/ci/ensure-ubuntu-apt-sources.sh
           npx playwright install --with-deps chromium
       - name: Run UI suite
         working-directory: e2e
@@ -175,6 +176,7 @@ jobs:
         working-directory: e2e
         run: |
           npm ci
+          sudo bash ../scripts/ci/ensure-ubuntu-apt-sources.sh
           npx playwright install --with-deps webkit
       - name: Run phone specs in WebKit
         if: steps.filter.outputs.match == 'true'

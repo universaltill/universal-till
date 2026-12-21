@@ -301,7 +301,7 @@ func TestBootedShopWithExplicitValuesIsNeverFlipped(t *testing.T) {
 // has stock tracking or the strip flipped silently: nothing is pre-ticked and
 // applying with nothing ticked changes neither. (Whether a value is offered at
 // all depends on the row: boot-written rows are owner-set and only kept.)
-func TestExistingShopTypeChangeNeverSilentlyFlipsStockOrStrip(t *testing.T) {
+func TestExistingShopTypeChangeNeverPreTicksAndMovesUnownedStock(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	useRealShopTemplates(t, d)
 	bootLikeInit(t, d)
@@ -318,9 +318,12 @@ func TestExistingShopTypeChangeNeverSilentlyFlipsStockOrStrip(t *testing.T) {
 			t.Fatalf("%s is pre-ticked", k)
 		}
 	}
+	// Owner 2026-12-13: a type change moves every value the shop does not own
+	// to the new type's value (shown in the preview, one undo group); a value
+	// the shop wrote itself is kept (see TestShopTypeChangeKeepsOwnValues).
 	stChange(t, mux, "service")
-	if v, _, _ := d.Settings.Get(t.Context(), data.KeyAllowNegativeInventory); v == "true" {
-		t.Fatalf("type change silently flipped %s", data.KeyAllowNegativeInventory)
+	if v, _, _ := d.Settings.Get(t.Context(), data.KeyAllowNegativeInventory); v != "true" {
+		t.Fatalf("type change did not move the unowned %s to the service value, got %q", data.KeyAllowNegativeInventory, v)
 	}
 }
 

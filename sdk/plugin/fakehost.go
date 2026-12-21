@@ -56,6 +56,9 @@ type FakeHost struct {
 	// permission or outside a bound payment dispatch.
 	PaymentCall func(provider, op string, body json.RawMessage) (json.RawMessage, error)
 	TapToPay    func(body json.RawMessage) (json.RawMessage, error)
+	// ConnectCall answers payment_connect; nil → ErrDenied, as without the
+	// permission, outside an approved action or on a till that may not connect.
+	ConnectCall func(provider, op string, body json.RawMessage) (json.RawMessage, error)
 	// DeviceCall answers device_call (the hardware signing device); nil →
 	// ErrDenied, as without the device:signing grant.
 	DeviceCall func(device string, body json.RawMessage) (json.RawMessage, error)
@@ -92,6 +95,11 @@ type FakeHost struct {
 	DeviceID       string
 	DeviceIPs      []string
 	DeviceTimezone string
+
+	// Customers answers customers_names: customer id -> first name; an id
+	// not in the map is "erased". nil → ErrDenied, as without
+	// "customers:pick". At most 200 ids and 64 calls per event.
+	Customers map[string]string
 
 	// Plugin-records channel (ut-docs#3697). RecordCollections and
 	// SnapshotCollections are the manifest's records_forward lists (empty =
@@ -1093,6 +1101,39 @@ func rawDeviceTimezoneGet(dst []byte) int32 {
 	return h.deviceInfo("device_timezone_get", func() []byte { return []byte(h.DeviceTimezone) }, dst)
 }
 
+func rawCustomersNames(ids, dst []byte) int32 {
+	h, denied := enter("customers_names")
+	defer h.mu.Unlock()
+	if denied || h.Customers == nil {
+		return ErrDenied.Code
+	}
+	if h.Calls["customers_names"] > customerCallsMax {
+		return ErrQuota.Code
+	}
+	var in []string
+	if len(ids) == 0 || json.Unmarshal(ids, &in) != nil || len(in) > CustomerNamesMax {
+		return ErrInvalid.Code
+	}
+	out := []CustomerName{}
+	seen := map[string]bool{}
+	for _, id := range in {
+		if !validCustomerID(id) {
+			return ErrInvalid.Code
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if n, ok := h.Customers[id]; ok {
+			out = append(out, CustomerName{ID: id, FirstName: n, State: "active"})
+		} else {
+			out = append(out, CustomerName{ID: id, State: "erased"})
+		}
+	}
+	b, _ := json.Marshal(out)
+	return fill(dst, b)
+}
+
 func rawPaymentProviderCall(provider, op, body, dst []byte) int32 {
 	h, denied := enter("payment_provider_call")
 	defer h.mu.Unlock()
@@ -1105,6 +1146,25 @@ func rawPaymentProviderCall(provider, op, body, dst []byte) int32 {
 	var out json.RawMessage
 	var err error
 	call, p, o, b := h.PaymentCall, string(provider), string(op), bytes.Clone(body)
+	h.unlocked(func() { out, err = call(p, o, b) })
+	if err != nil {
+		return hookCode(err)
+	}
+	return fill(dst, out)
+}
+
+func rawPaymentConnect(provider, op, body, dst []byte) int32 {
+	h, denied := enter("payment_connect")
+	defer h.mu.Unlock()
+	if denied || h.ConnectCall == nil {
+		return ErrDenied.Code
+	}
+	if len(provider) == 0 || len(op) == 0 || len(body) > 64<<10 {
+		return ErrInvalid.Code
+	}
+	var out json.RawMessage
+	var err error
+	call, p, o, b := h.ConnectCall, string(provider), string(op), bytes.Clone(body)
 	h.unlocked(func() { out, err = call(p, o, b) })
 	if err != nil {
 		return hookCode(err)

@@ -27,7 +27,7 @@ func isTestShop(ctx context.Context, d *common.Deps) bool {
 
 // testLineFor is the TEST line for a stored document: the row's own stamp
 // (ut-docs#8080 slice 2) when it has one, else (NULL: written before
-// migration 148) the shop's current cached flag, as slice 1 did.
+// migration 165) the shop's current cached flag, as slice 1 did.
 func testLineFor(ctx context.Context, d *common.Deps, stamp *bool, locale string) string {
 	if stamp == nil {
 		return testShopLine(ctx, d, locale)

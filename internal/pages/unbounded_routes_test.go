@@ -54,11 +54,14 @@ var unboundedRoutes = []struct{ pattern, why string }{
 // timedOnPurpose: routes the keyword scan (check d) flags that were reviewed
 // and are fine to time out client-side. Reason each.
 var timedOnPurpose = map[string]string{
+	"POST /api/catalog/tax-codes/apply-starter-rates":   "one small transaction over at most 3 tax codes and the sample items (ADR-0275)",
 	"POST /api/data/import":                             "multipart upload: already never timed by the multipart rule",
 	"POST /api/vouchers/import":                         "multipart upload: already never timed by the multipart rule",
 	"POST /api/plugins/import-from-file":                "sent with fetch(), not htmx",
 	"POST /api/data/reset-archives/{id}/restore":        "goes through utPostWithElevation; tracked on ut-docs#5445/#5454",
 	"POST /api/settings/menu/restore":                   "plain form post, fast",
+	"POST /api/settings/menu/tile-hide":                 "plain form post, fast",
+	"POST /api/settings/menu/tile-show":                 "plain form post, fast",
 	"POST /api/sync/catalog/apply":                      "till-to-till sync, not a browser request",
 	"POST /api/sync/settings/apply":                     "till-to-till sync, not a browser request",
 	"POST /api/sync/users/apply":                        "till-to-till sync, not a browser request",
