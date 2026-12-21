@@ -255,7 +255,7 @@
       "tr": "86dbe1170e19fce8a33335f6ed37e941441d2c72638a6c14e2116c0d407c5980"
     },
     "tax-codes": {
-      "en": "2af8ee728dfcd6472a4bd38a039084e06c6c182c10092d3aa67bb5a4feac133b",
+      "en": "f93d1e74b836dd9d2f2048c8a3ca19d1ab61a70e991a4e5c04c2ce305304f04d",
       "fa": "4f6452542da52e2812fb48147dc0f2c7b6377e56a6036d9ec4310404cff571b4",
       "ar": "0cf24a4d3922ecda4b8ccdb730492cf9982734527f3ed6df6fc911aff81b79f1",
       "tr": "f119a6c14e20db8996696fa7c2abdf805ffc600ad17ada10147a44f7292279af"
@@ -1032,7 +1032,7 @@
       "sha256": "d375d6f335b8476b6c02b6f8ddbd19582b9c217fa11b0bbb4ae423f79cf894ce"
     },
     "internal/pages/tax_codes_page.go": {
-      "sha256": "b348f50ed1468d95fbfd49407323b1bfbbb2644e3aa26e7cd176c725a1aef8e9"
+      "sha256": "aed2591d7fb5868af8174e26d8f8a3755963845de50c6e185280eb66e59b6bce"
     },
     "internal/pages/tax_hook.go": {
       "sha256": "4debe450d3439ab0ac2e5f3d50544648ce7c458891d95f7c7ea993735d6b9c4a"
@@ -2187,7 +2187,7 @@
       "sha256": "04b09ec607ad24930fc5d418b3369d0ed3a70aa1784a9cad8cb6c4da3e45485f"
     },
     "web/ui/pages/tax_codes.html": {
-      "sha256": "e0750e75850df3eb9877f52bcb901793c0259757a851f7df8b25c818bd348d45"
+      "sha256": "0ae6dcbba3dd54f0ea1f010e531504207b0bb106e291e6a68fa17d1759f1268f"
     },
     "web/ui/pages/tills_sections.html": {
       "sha256": "1c8381e44fbf1b61b1cef5285c06348da341b8b9509031d2f2fb0408d57223fd"
