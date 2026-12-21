@@ -215,6 +215,21 @@ WHERE id = ?
 	return nil
 }
 
+// PluginTrustSetByHand reports whether a manager ever set the plugin's trust
+// level by hand (plugins.UpdatePluginTrustLevel audits each change as
+// "plugin_trust_change"). A level set by hand is never re-derived.
+func (r *PluginRepo) PluginTrustSetByHand(ctx context.Context, pluginID string) (bool, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `
+SELECT COUNT(1) FROM audit_log
+WHERE entity_type = 'plugin' AND entity_id = ? AND action = 'plugin_trust_change'
+`, pluginID).Scan(&n)
+	if err != nil {
+		return false, pluginObs.wrap("plugin_trust_set_by_hand", err)
+	}
+	return n > 0, nil
+}
+
 // InsertAudit writes an audit row for plugins.
 func (r *PluginRepo) InsertAudit(ctx context.Context, tx *sql.Tx, action, pluginID string, payload any, ts time.Time) error {
 	data, _ := json.Marshal(payload)
@@ -1893,12 +1908,18 @@ type ManagedPluginRow struct {
 	Author string
 	// Runtime is the manifest runtime (wasm, go, none); empty when unset.
 	Runtime string
+	// InstalledSHA256 and InstalledFromURL are what the last install wrote:
+	// the marketplace installer records the bundle checksum and URL, a file
+	// import records no checksum and a file:// URL.
+	InstalledSHA256  string
+	InstalledFromURL string
 }
 
 // ListManagedPlugins returns every plugin row regardless of active state.
 func (r *PluginRepo) ListManagedPlugins(ctx context.Context) ([]ManagedPluginRow, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT id, name, version, is_active, trust_level, install_state, COALESCE(author, ''), COALESCE(runtime, '')
+SELECT id, name, version, is_active, trust_level, install_state, COALESCE(author, ''), COALESCE(runtime, ''),
+       COALESCE(installed_sha256, ''), COALESCE(installed_from_url, '')
 FROM plugins
 ORDER BY name COLLATE NOCASE
 `)
@@ -1909,7 +1930,7 @@ ORDER BY name COLLATE NOCASE
 	var res []ManagedPluginRow
 	for rows.Next() {
 		var p ManagedPluginRow
-		if err := rows.Scan(&p.ID, &p.Name, &p.Version, &p.IsActive, &p.TrustLevel, &p.InstallState, &p.Author, &p.Runtime); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Version, &p.IsActive, &p.TrustLevel, &p.InstallState, &p.Author, &p.Runtime, &p.InstalledSHA256, &p.InstalledFromURL); err != nil {
 			return nil, pluginObs.wrap("list_managed", err)
 		}
 		res = append(res, p)
