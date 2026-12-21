@@ -1,4 +1,4 @@
--- 166_promotions_cloud_uploads.sql: ADR-0276 (builds ADR-0255 class 3b). The
+-- 165_promotions_cloud_uploads.sql: ADR-0276 (builds ADR-0255 class 3b). The
 -- till-side ledger of the promotions a paid shop keeps in the cloud
 -- (POST /v1/stores/promotions). One row per promo code the cloud has
 -- ACCEPTED: rev counts how often the promotion's content changed since the
