@@ -246,4 +246,4 @@ Yes. `merge_method: "merge"` (never squash/rebase — ut-docs#250).
 
 ## Update 2026-12-20
 
-Superseded on one point: removing a line as comp or waste now also takes the item out of stock (void still does not). See `2026-12-20-shrinkage-icons.md` and migration 163.
+Superseded on one point: removing a line as comp or waste now also takes the item out of stock (void still does not). See `2026-12-20-shrinkage-icons.md` and migration 164.

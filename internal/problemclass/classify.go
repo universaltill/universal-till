@@ -68,6 +68,9 @@ const (
 	KnownNoCatalogSnapshot Known = "no_catalog_snapshot"
 	// ut-docs#7598: a replica re-sends sales after a main-till restore.
 	KnownMainRestoredResending Known = "main_restored_resending"
+	// KnownFiscalSignedNoSale: a fiscal.sign.ask was dispatched but the sale
+	// could not be saved (ut-docs#7021).
+	KnownFiscalSignedNoSale Known = "fiscal_signed_no_sale"
 )
 
 // Class is the classification of one problem.
@@ -94,6 +97,7 @@ var knownRules = []knownRule{
 	{KnownPluginExit, []string{"module closed with exit_code(", "wasm handler: exit code"}, AreaPlugins},
 	{KnownNoCatalogSnapshot, []string{"no catalog snapshot"}, AreaPlugins},
 	{KnownMainRestoredResending, []string{"main_restored_resending"}, AreaNetwork},
+	{KnownFiscalSignedNoSale, []string{"by the tse but the till could not save it"}, AreaPayments},
 }
 
 type areaRule struct {

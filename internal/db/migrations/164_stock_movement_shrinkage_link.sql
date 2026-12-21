@@ -1,4 +1,4 @@
--- 163_stock_movement_shrinkage_link.sql: removing a basket line as comp or
+-- 164_stock_movement_shrinkage_link.sql: removing a basket line as comp or
 -- waste takes the item out of stock (void does not: it was an entry mistake).
 -- That stock movement is written in the same transaction as its
 -- shrinkage_events row and links back to it. The partial unique index makes

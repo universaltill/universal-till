@@ -816,13 +816,14 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerAuth(mux, dp, authSvc)
 	registerRefund(mux, dp)
 	registerUsers(mux, dp, authSvc)
-	registerPermissionSettings(mux, dp) // super_admin-only role→action grant matrix editor (ut-docs#556)
-	registerCardReaders(mux, dp)        // ut-docs#6566: per-till card reader registry: picker + manager page
-	registerTapPay(mux, dp)             // ut-docs#6455: tap payment Check again + manager resolve
-	registerReaderApp(mux, dp)          // ADR-0235: on-reader cancel + open-settings
-	registerCardCancel(mux, dp)         // cashier Cancel while a plugin card reader waits for the card
-	registerTapAttention(mux, dp)       // ut-docs#6795: tap attempts left open by a restart / New sale / park
-	registerLegAttention(mux, dp)       // ut-docs#6653: payment legs needing attention: list, Retry, Resolve
+	registerPermissionSettings(mux, dp)  // super_admin-only role→action grant matrix editor (ut-docs#556)
+	registerCardReaders(mux, dp)         // ut-docs#6566: per-till card reader registry: picker + manager page
+	registerTapPay(mux, dp)              // ut-docs#6455: tap payment Check again + manager resolve
+	registerReaderApp(mux, dp)           // ADR-0235: on-reader cancel + open-settings
+	registerCardCancel(mux, dp)          // cashier Cancel while a plugin card reader waits for the card
+	registerTapAttention(mux, dp)        // ut-docs#6795: tap attempts left open by a restart / New sale / park
+	registerLegAttention(mux, dp)        // ut-docs#6653: payment legs needing attention: list, Retry, Resolve
+	registerFiscalSignAttention(mux, dp) // ut-docs#7021: "Signed, no sale" list + Mark as handled
 	registerLocations(mux, dp)
 	registerRegisters(mux, dp)             // registers admin: create/rename/deactivate tills (ut-docs#651)
 	registerFiscalRegisterDE(mux, dp)      // §146a Abs. 4 AO fiscal register (ut-docs#665)

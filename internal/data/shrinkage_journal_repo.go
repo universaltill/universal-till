@@ -10,7 +10,7 @@ import (
 // the shop's stock, so a comp or waste rung on a joined till reaches it the
 // way a sale's stock decrement does: the joined till's push tick journals the
 // stock movement its removal wrote (POST /api/sync/shrinkage-stock), and the
-// main till applies it once, keyed by the removal's event id (migration 163's
+// main till applies it once, keyed by the removal's event id (migration 164's
 // unique stock_movements.shrinkage_event_id). Only the STOCK effect travels:
 // shrinkage_events stays per-till history (sync_admin_repo.go's never-synced
 // list), so the main till's own Shrinkage & Loss report is unchanged.
