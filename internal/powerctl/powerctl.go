@@ -189,6 +189,21 @@ func PowerOffSupported() bool {
 	return probeResult
 }
 
+// PowerOffNotEnabled reports the one case where "Turn off the device" is
+// missing only because nobody installed its grant: Linux, not root, a
+// trusted systemctl, and no /etc/sudoers.d/unitill-power. The grant ships
+// OFF (kiosk setup --power-grant, ut-docs#8118), so the panel says so
+// instead of silently leaving the action out. No sudo call is made.
+func PowerOffNotEnabled() bool {
+	if goos != "linux" || geteuid() == 0 {
+		return false
+	}
+	if _, ok := trustedBin("systemctl"); !ok {
+		return false
+	}
+	return !grantExists()
+}
+
 func resetProbe() { probeMu.Lock(); probeAt = time.Time{}; probeMu.Unlock() }
 
 func probePowerOff() bool {

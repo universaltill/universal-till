@@ -3160,6 +3160,7 @@
   "power.off.hint": "Saves, then switches this device off. Press its power button to start it again.",
   "power.off.confirm": "Turn the device off now? Nobody can sell until it is switched on again.",
   "power.off.confirm_ok": "Turn off now",
+  "power.off.not_enabled": "Turning this device off from the till is not switched on. Use the device's own power switch, or ask whoever set the device up to switch it on.",
   "power.none": "This device offers no power controls here.",
   "power.android_note": "This tablet cannot be turned off from the app. Use its own power button.",
   "power.status.restarting": "Restarting the app… this screen comes back by itself.",

@@ -23,6 +23,7 @@ type powerHarness struct {
 	closes, offs atomic.Int32
 	closeKind    powerctl.CloseKind
 	offOK        bool
+	offOff       bool // poweroff grant not installed (ships OFF)
 	offErr       error
 }
 
@@ -31,6 +32,8 @@ func newPowerHarness(t *testing.T) *powerHarness {
 	h := &powerHarness{tillRestartHarness: newTillRestartHarness(t), closeKind: powerctl.CloseProcess, offOK: true}
 	oldRS, oldRI, oldRF := powerRestartSupported, powerRestartInProcess, powerRestartFn
 	oldCK, oldCF, oldOS, oldOF, oldAA, oldD, oldSl := powerCloseKind, powerCloseFn, powerOffSupported, powerOffFn, powerAfterAuth, powerDelay, powerSleep
+	oldNE := powerOffNotEnabled
+	powerOffNotEnabled = func() bool { return h.offOff }
 	powerRestartSupported = func() bool { return true }
 	powerRestartInProcess = func() bool { return false }
 	powerRestartFn = func() { h.restarts.Add(1) }
@@ -42,6 +45,7 @@ func newPowerHarness(t *testing.T) *powerHarness {
 	t.Cleanup(func() {
 		powerRestartSupported, powerRestartInProcess, powerRestartFn = oldRS, oldRI, oldRF
 		powerCloseKind, powerCloseFn, powerOffSupported, powerOffFn, powerAfterAuth, powerDelay, powerSleep = oldCK, oldCF, oldOS, oldOF, oldAA, oldD, oldSl
+		powerOffNotEnabled = oldNE
 	})
 	return h
 }
@@ -330,6 +334,30 @@ func TestPowerPanel_RendersOnlyWhatTheDeviceCanDo(t *testing.T) {
 		}
 		if !strings.Contains(b, `data-testid="power-restart"`) {
 			t.Fatal("restart missing")
+		}
+	})
+	t.Run("grant not installed: Turn off is not offered, the reason is shown, restart still works", func(t *testing.T) {
+		h := newPowerHarness(t)
+		h.offOK, h.offOff = false, true
+		b := get(h)
+		if strings.Contains(b, `data-testid="power-off"`) {
+			t.Fatal("Turn off the device offered without the grant")
+		}
+		if !strings.Contains(b, `data-testid="power-off-unavailable"`) {
+			t.Fatal("no reason shown for the missing Turn off the device")
+		}
+		if !strings.Contains(b, `data-testid="power-restart"`) || !strings.Contains(b, `data-testid="power-close"`) {
+			t.Fatal("restart/close must stay available without the poweroff grant")
+		}
+		if rec := h.act("off", tillRestartTestPIN); rec.Code == http.StatusOK || h.offs.Load() != 0 {
+			t.Fatalf("POST off without the grant = %d, offs = %d", rec.Code, h.offs.Load())
+		}
+	})
+	t.Run("no reason note where the grant is not the cause", func(t *testing.T) {
+		h := newPowerHarness(t)
+		h.offOK = false
+		if strings.Contains(get(h), `data-testid="power-off-unavailable"`) {
+			t.Fatal("grant note shown on a device where the grant is not the cause")
 		}
 	})
 	t.Run("android native close says the tablet is turned off with its own button", func(t *testing.T) {

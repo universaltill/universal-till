@@ -32,6 +32,7 @@ var (
 	powerCloseFn          = powerctl.CloseApp
 	powerOffSupported     = powerctl.PowerOffSupported
 	powerOffFn            = powerctl.PowerOff
+	powerOffNotEnabled    = powerctl.PowerOffNotEnabled
 	// powerAfterAuth runs right after the PIN check, before the second busy
 	// check, so a test can start a sale in that window.
 	powerAfterAuth = func() {}
@@ -94,6 +95,7 @@ func registerPower(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 			"canClose":    powerSupported(powerClose),
 			"closeNative": powerCloseKind() == powerctl.CloseNative,
 			"canOff":      powerSupported(powerOff),
+			"offOff":      powerOffNotEnabled(),
 			"android":     runtime.GOOS == "android",
 		})(w, r)
 	})

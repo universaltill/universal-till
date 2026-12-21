@@ -138,7 +138,7 @@ func TestKioskServiceCarriesTheProvenTrixieFixes(t *testing.T) {
 	}
 	// The first-boot path needs the non-interactive mode's arg parse, not a
 	// comment mentioning it.
-	if !anyLineContains(code, `"--auto"`, "AUTO=1") {
+	if !anyLineContains(code, `"--auto"`, "AUTO=1") && !anyLineContains(code, "--auto)", "AUTO=1") {
 		t.Error("unitill-kiosk-setup.sh: the --auto arg parse is gone")
 	}
 	// A failed kiosk start must not be recorded as success: the marker write
@@ -962,6 +962,57 @@ func TestKioskSetupInstallsScopedPowerOffGrant(t *testing.T) {
 	}
 	if !strings.HasSuffix(grant[0], " poweroff") {
 		t.Errorf("power grant must end exactly in \" poweroff\": %q", grant[0])
+	}
+}
+
+// TestKioskSetupPowerGrantIsOptIn: the poweroff grant ships OFF (owner
+// sign-off pending, ut-docs#8118). A default run, including the first-boot
+// --auto run, must never place /etc/sudoers.d/unitill-power; only an
+// explicit --power-grant does. Runs the script's real argument parsing and
+// its real power-grant block with visudo, mktemp, trusted_systemctl and
+// place_sudoers_dropin stubbed, and records what would be placed.
+func TestKioskSetupPowerGrantIsOptIn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs bash")
+	}
+	setup := readScript(t, "packaging/linux/unitill-kiosk-setup.sh")
+	parse := shellFunction(t, setup, "parse_setup_args")
+	i := strings.Index(setup, "# The Power panel's")
+	j := strings.Index(setup, "# The marker tells the staged first-boot unit")
+	if i < 0 || j < i {
+		t.Fatal("power grant block markers not found")
+	}
+	block := setup[i:j]
+	for _, tc := range []struct {
+		args  []string
+		place bool
+	}{
+		{nil, false},
+		{[]string{"--auto"}, false},
+		{[]string{"--power-grant"}, true},
+		{[]string{"--auto", "--power-grant"}, true},
+		{[]string{"--power-grant=0"}, false},
+		{[]string{"--powergrant"}, false},
+	} {
+		dir := t.TempDir()
+		log := filepath.Join(dir, "placed")
+		stubs := `set -euo pipefail
+SUDOERS_TMPS=()
+visudo() { :; }
+trusted_systemctl() { echo /usr/bin/systemctl; }
+mktemp() { echo "` + dir + `/.tmp"; }
+place_sudoers_dropin() { echo "$2" >> "` + log + `"; }
+`
+		script := stubs + parse + "\nparse_setup_args \"$@\"\n" + block
+		cmd := exec.Command("bash", append([]string{"-c", script, "x"}, tc.args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("args %v: %v\n%s", tc.args, err, out)
+		}
+		got, _ := os.ReadFile(log)
+		placed := strings.Contains(string(got), "/etc/sudoers.d/unitill-power")
+		if placed != tc.place {
+			t.Errorf("args %v: power grant placed=%v, want %v", tc.args, placed, tc.place)
+		}
 	}
 }
 

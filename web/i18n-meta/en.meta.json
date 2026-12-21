@@ -279,6 +279,7 @@
   "power.off.hint": {"description": "Hint under Turn off the device in the Power panel.", "review": "standard", "max_length": 110},
   "power.off.confirm": {"description": "Question in the confirm dialog after pressing Turn off the device.", "review": "standard", "max_length": 120},
   "power.off.confirm_ok": {"description": "Confirm button of the turn-off question; the verb that commits it.", "review": "standard", "max_length": 24},
+  "power.off.not_enabled": {"description": "Note in the Power panel on a Linux till where Turn off the device is missing because its permission was not installed during device setup (it is off by default). Tells the operator to use the device's power switch or ask whoever set the device up.", "review": "standard"},
   "power.none": {"description": "Shown in the Power panel when no action is available on this device.", "review": "standard", "max_length": 80},
   "power.android_note": {"description": "Note in the Power panel on Android: the app cannot power the tablet off.", "review": "standard", "max_length": 100},
   "power.status.restarting": {"description": "Inline status after the till accepted a restart from the Power panel.", "review": "standard", "max_length": 80},

@@ -15,13 +15,16 @@
 #                          script installs cage+Chromium instead, so a
 #                          headless Lite box doesn't need both stacks)
 #   2. Run this once:      sudo bash unitill-kiosk-setup.sh
+#                          (add --power-grant to also let the till's Power
+#                          panel turn the device off; OFF by default)
 #   3. Reboot:             sudo reboot
 #
 # Stack: cage (single-app Wayland kiosk compositor) + Chromium --kiosk.
 # Undo: sudo systemctl disable --now unitill-kiosk && sudo systemctl set-default multi-user.target
 #       (plus `sudo touch /etc/unitill/no-kiosk` on a Pi, so a later
-#       reinstall's first-boot setup doesn't re-enable it), and remove the two
-#       scoped sudo grants this script writes:
+#       reinstall's first-boot setup doesn't re-enable it), and remove the
+#       scoped sudo grants this script writes (unitill-power only with
+#       --power-grant):
 #       sudo rm -f /etc/sudoers.d/unitill-kiosk /etc/sudoers.d/unitill-power
 #       (`apt remove unitill-pos` removes both itself).
 set -euo pipefail
@@ -84,8 +87,23 @@ trap cleanup_sudoers_tmps EXIT
 # unitill-kiosk-firstboot.service, staged by the .deb postinstall on a Pi).
 # No SUDO_USER exists there, so fall back to the image's primary user (uid
 # 1000 — "pi" on Pi OS, whatever was chosen in the imager elsewhere).
-AUTO=0
-[ "${1:-}" = "--auto" ] && AUTO=1
+#
+# --power-grant: also install the Power panel's poweroff sudoers grant
+# (/etc/sudoers.d/unitill-power, below). OFF by default and never set by the
+# first-boot run: an operator opts in per device, after the owner's sign-off
+# (ut-docs#8118). Only this exact word turns it on.
+parse_setup_args() {
+  AUTO=0
+  POWER_GRANT=0
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --auto) AUTO=1 ;;
+      --power-grant) POWER_GRANT=1 ;;
+    esac
+  done
+}
+parse_setup_args "$@"
 KIOSK_USER="${SUDO_USER:-}"
 if [ -z "$KIOSK_USER" ]; then
   KIOSK_USER="$(getent passwd 1000 | cut -d: -f1 || true)"
@@ -323,7 +341,13 @@ fi
 # only when this drop-in exists). Same safe write as above: dot-prefixed
 # temp, root:root 0440, visudo -c, then an atomic rename; a failure only
 # means the till does not offer the button.
-if command -v visudo >/dev/null 2>&1; then
+# Ships OFF: installed only with --power-grant (see parse_setup_args). Without
+# it the till shows Turn off the device as unavailable, with the reason. A
+# run without the flag leaves an existing grant as it is (remove it with
+# `sudo rm -f /etc/sudoers.d/unitill-power`).
+if [ "$POWER_GRANT" != 1 ]; then
+  echo "ℹ power grant not installed (opt-in): re-run with --power-grant to let the till turn this device off" >&2
+elif command -v visudo >/dev/null 2>&1; then
   SYSTEMCTL_BIN="$(trusted_systemctl || true)"
   if [ -z "$SYSTEMCTL_BIN" ]; then
     echo "⚠ no root-owned systemctl at /usr/bin or /bin — skipping the power sudoers grant (the Power panel will not offer Turn off the device)" >&2

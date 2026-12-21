@@ -231,6 +231,36 @@ func TestPowerOffSupported_NoGrantFileNoSudoProbe(t *testing.T) {
 	}
 }
 
+// The grant ships OFF (ut-docs#8118): a Linux till without it tells the
+// operator why Turn off is missing, instead of silently not offering it.
+// Only that case: root, a working grant, no trusted systemctl and other OSes
+// are not "not enabled".
+func TestPowerOffNotEnabled_OnlyLinuxWithoutTheGrantFile(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func()
+		want  bool
+	}{
+		{"linux, no grant file", func() { goos = "linux"; grantExists = func() bool { return false } }, true},
+		{"linux, grant file present", func() { goos = "linux" }, false},
+		{"linux root", func() { goos = "linux"; geteuid = func() int { return 0 }; grantExists = func() bool { return false } }, false},
+		{"linux, no trusted systemctl", func() {
+			goos = "linux"
+			grantExists = func() bool { return false }
+			isExecutable = func(string) bool { return false }
+		}, false},
+		{"android", func() { goos = "android"; grantExists = func() bool { return false } }, false},
+		{"windows", func() { goos = "windows"; grantExists = func() bool { return false } }, false},
+	}
+	for _, c := range cases {
+		reset(t)
+		c.setup()
+		if got := PowerOffNotEnabled(); got != c.want {
+			t.Errorf("%s: PowerOffNotEnabled() = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestPowerGrantPathIsTheKioskSetupDropIn(t *testing.T) {
 	if powerGrantPath != "/etc/sudoers.d/unitill-power" {
 		t.Fatalf("powerGrantPath = %q", powerGrantPath)
