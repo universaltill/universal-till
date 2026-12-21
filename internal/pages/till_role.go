@@ -133,6 +133,32 @@ func validDisplayMode(v string) bool {
 	return false
 }
 
+// modeAnyRoleSetting is the per-till dark switch of ADR-0251 section 2 (mode
+// is independent of role). Default off; only "1" turns it on, and only "",
+// "0" or "1" may be stored. Read on every call, so it can be switched at
+// runtime without a redeploy: in practice by the Settings upsert at the till
+// (POST /api/settings/upsert). The cloud set_setting directive accepts it
+// too, but ut-cloud sends set_setting to main tills only, so a joined till
+// does not get it from there yet (ut-docs#7357). A "display." key, so it is
+// this till's own and never synced from the main till. While it is off, the
+// ut-docs#2781 / #4307 role rules below hold unchanged.
+const modeAnyRoleSetting = "display.mode_any_role_enabled"
+
+// validModeAnyRoleValue: the switch stores only "", "0" or "1" (Fable review
+// S2); "true", "yes" or "on" would read as off and mislead whoever set it.
+func validModeAnyRoleValue(v string) bool {
+	return v == "" || v == "0" || v == "1"
+}
+
+// modeAnyRole reports whether the ADR-0251 switch is on for this till.
+func modeAnyRole(ctx context.Context, d *common.Deps) bool {
+	if d == nil || d.Settings == nil {
+		return false
+	}
+	v, ok, err := d.Settings.Get(ctx, modeAnyRoleSetting)
+	return err == nil && ok && strings.TrimSpace(v) == "1"
+}
+
 // displayModeRoleRefusal is the device-profile half of the till-role rules
 // for every door that sets display.mode without the dedicated handler's
 // confirm (ut-docs#2781, #4263, #4295): a satellite can only be a kiosk, and
@@ -140,7 +166,12 @@ func validDisplayMode(v string) bool {
 // satellite, which only Settings → Device profile does (it asks first and
 // tells the main till). It returns the locale key of the refusal, or "" when
 // mode is allowed for role (a main or standalone till has role "").
-func displayModeRoleRefusal(role, mode string) string {
+// With modeAnyRoleSetting on (ADR-0251) every role may take every mode and
+// the answer is always "".
+func displayModeRoleRefusal(ctx context.Context, d *common.Deps, role, mode string) string {
+	if modeAnyRole(ctx, d) {
+		return ""
+	}
 	switch {
 	case role == data.TillRoleSatellite && mode != "self_order":
 		return "settings.display.satellite_mode_blocked"
