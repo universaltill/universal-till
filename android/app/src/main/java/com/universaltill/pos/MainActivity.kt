@@ -98,7 +98,7 @@ import mobile.KioskBridge as GoKioskBridge
  * no-op for the running till, not just "restarts fast."
  */
 class MainActivity : SelfUpdateActivity() {
-    private lateinit var webView: WebView
+    private lateinit var webView: TillWebView
     private var lastRendererGoneAt = -60_000L
 
     /** On-reader app only. Stops the server (db closed, a staged join applies at the next start), relaunches, exits. */
@@ -821,10 +821,12 @@ class MainActivity : SelfUpdateActivity() {
      * (osk.js calls [KioskBridge.setSystemKeyboardBlocked]), the system
      * keyboard is hidden whenever it appears. Reset on every page start, so a
      * page that does not load osk.js (nothing calls the bridge) keeps the
-     * system keyboard as its only keyboard. Hardware keyboards and Bluetooth/
-     * USB scanners are untouched: they send key events, and the WebView keeps
-     * its InputConnection (deliberately NOT onCreateInputConnection = null,
-     * which could drop hardware-keyboard text). The till's Display setting
+     * system keyboard as its only keyboard. Since 1220 the block is also in
+     * [TillWebView] itself: no text editor and no InputConnection while
+     * blocked, so the system keyboard never starts to show. Hardware keyboards
+     * and scanners that type as a keyboard send key events and keep working;
+     * an input service that delivers text through the InputConnection instead
+     * gets nothing while blocked (review 1220 S6, check on hardware). The till's Display setting
      * "On-screen keyboard: Off" makes osk.js send false, so a shop that wants
      * the device keyboard (e.g. Chinese input) keeps it.
      */
@@ -842,6 +844,7 @@ class MainActivity : SelfUpdateActivity() {
         @JavascriptInterface
         fun setSystemKeyboardBlocked(blocked: Boolean) {
             systemKeyboardBlocked = blocked
+            runOnUiThread { if (::webView.isInitialized) webView.systemKeyboardBlocked = blocked }
             if (SystemKeyboardLogic.shouldHide(blocked, imeVisible = true)) runOnUiThread { hideSystemKeyboard() }
         }
 
@@ -2190,6 +2193,7 @@ class MainActivity : SelfUpdateActivity() {
                     super.onPageStarted(view, url, favicon)
                     // Owner 2026-12-16: a new page re-earns the block (osk.js asks again).
                     systemKeyboardBlocked = false
+                    (view as? TillWebView)?.onPageStarted()
                     // Fallback for WebViews without the document-start API (the S710's is Chromium 95).
                     if (ReaderPolicy.removesNativeBarcodeDetector()) {
                         view?.evaluateJavascript(ReaderPolicy.REMOVE_NATIVE_BARCODE_DETECTOR_JS, null)
