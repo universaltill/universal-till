@@ -213,6 +213,8 @@ func TestGuidance_NoNewTabLinkOnPinnedOrSelfOrderTill(t *testing.T) {
 // A plugin's locale value is untrusted text: markup and quotes in the guide
 // render escaped, never as elements or attribute breaks.
 func TestGuidance_HostileGuideTextRendersEscaped(t *testing.T) {
+	// The override swaps the package i18n; restore it for later tests.
+	t.Cleanup(func() { initPagesI18n(t) })
 	body := guidanceGETEnv(t, guidanceEnv{overrides: map[string]string{
 		"plugins.settings.permissions.granted": `<script>alert("x")</script>" onmouseover="y`,
 	}})

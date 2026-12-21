@@ -73,3 +73,9 @@ guard-core-neutral, guard-fixed-dates and guard-data-access all pass.
 
 The user manual screenshot of the popover is not regenerated: `make docs-shots`
 must run on Linux (font pinning, see `e2e/README.md`).
+
+## Second Fable pass (on the fixes)
+0 BLOCKING, 2 SHOULD-FIX, both fixed:
+1. The Popover fallback found the opener with a selector built from the popover id, which carries the plugin's setting key: it now compares `popovertarget` attributes.
+2. A refused clipboard read hid only the tapped Paste button and the rest came back after a save: one refusal now hides every Paste button and keeps them hidden after htmx swaps.
+NITs fixed: Esc in the fallback returns focus to the `?` button; the hostile-text test restores the package i18n. Red/green: the e2e spec was extended (token button hidden and both stay hidden after a swap; focus after Esc). Red against the previous script: 1 failed at the token-button assertion; green: 6 passed. Remaining NITs (IPv6/underscore host vs idna, 422/post-save link tests, NotAllowedError wording, a flex gap, a 100 ms wait) are left as follow-ups; none changes behaviour on a till.

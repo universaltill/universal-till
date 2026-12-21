@@ -543,7 +543,10 @@
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.focus();
     }).catch(function () {
-      b.hidden = true;
+      // One refusal means this screen cannot read the clipboard at all:
+      // hide every Paste button, also after later htmx swaps.
+      ok = false;
+      document.querySelectorAll('[data-ps-paste]').forEach(function (x) { x.hidden = true; });
       if (msg) msg.textContent = T.pasteDenied;
       input.focus();
     });
@@ -564,6 +567,13 @@
   }
   prep(document);
   document.addEventListener('htmx:afterSwap', function (e) { prep(e.target); });
+  // The opener is found by comparing attributes, never by a selector built
+  // from the id (it carries the plugin's setting key).
+  function openerFor(g) {
+    var bs = document.querySelectorAll('.ps-guide-btn');
+    for (var i = 0; i < bs.length; i++) { if (bs[i].getAttribute('popovertarget') === g.id) return bs[i]; }
+    return null;
+  }
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[popovertarget]');
     if (!b) return;
@@ -571,14 +581,18 @@
     if (!g || !g.classList.contains('ps-guide')) return;
     var hide = b.getAttribute('popovertargetaction') === 'hide';
     g.hidden = hide ? true : !g.hidden;
-    if (g.hidden) {
-      var opener = document.querySelector('.ps-guide-btn[popovertarget="' + g.id + '"]');
-      if (hide && opener) opener.focus();
+    if (g.hidden && hide) {
+      var opener = openerFor(g);
+      if (opener) opener.focus();
     }
   });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
-    document.querySelectorAll('.ps-guide:not([hidden])').forEach(function (g) { g.hidden = true; });
+    document.querySelectorAll('.ps-guide:not([hidden])').forEach(function (g) {
+      g.hidden = true;
+      var opener = openerFor(g);
+      if (opener) opener.focus();
+    });
   });
 })();
 </script>

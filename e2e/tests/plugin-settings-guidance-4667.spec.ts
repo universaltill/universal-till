@@ -72,6 +72,12 @@ test('a refused read hides the button and says why; the field keeps its value', 
   await expect(field(page, 'account').locator('[data-ps-paste-msg]')).toHaveText(en['plugins.settings.paste_denied']);
   await expect(pasteBtn(page, 'account')).toBeHidden();
   await expect(input).toHaveValue('acct-1');
+  // Fable re-review: one refusal means this screen cannot read the clipboard
+  // at all, so every Paste button goes, and stays gone after an htmx swap.
+  await expect(pasteBtn(page, 'token')).toBeHidden();
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('htmx:afterSwap', { bubbles: true })));
+  await expect(pasteBtn(page, 'account')).toBeHidden();
+  await expect(pasteBtn(page, 'token')).toBeHidden();
   done();
   await context.close();
 });
@@ -132,6 +138,7 @@ test('without the Popover API the guide starts hidden and its buttons still work
   await expect(guide).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(guide).toBeHidden();
+  await expect(open).toBeFocused();
   done();
   await context.close();
 });
