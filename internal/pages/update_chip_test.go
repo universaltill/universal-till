@@ -77,9 +77,17 @@ func TestPublishStagedChip(t *testing.T) {
 	if got := updates.CurrentStagedChip(); got.Version != "9.9.9" || got.At != "" {
 		t.Fatalf("inside the window: %+v", got)
 	}
+	publishStagedChip(true, "03:00", 5*time.Minute, "", chipAt(1, 0))
+	if got := updates.CurrentStagedChip(); got.Tomorrow {
+		t.Fatalf("tonight's window is today: %+v", got)
+	}
 	publishStagedChip(true, "03:00", 5*time.Minute, "2031-03-10", chipAt(1, 0))
-	if got := updates.CurrentStagedChip(); got.At != "03:05" {
-		t.Fatalf("skipped tonight, tomorrow's time is still 03:05: %+v", got)
+	if got := updates.CurrentStagedChip(); got.At != "03:05" || !got.Tomorrow {
+		t.Fatalf("skipped tonight: the same time, but tomorrow: %+v", got)
+	}
+	publishStagedChip(true, "03:00", 5*time.Minute, "", chipAt(4, 0))
+	if got := updates.CurrentStagedChip(); got.At != "03:05" || !got.Tomorrow {
+		t.Fatalf("after tonight's window: %+v", got)
 	}
 	publishStagedChip(false, "03:00", 0, "", chipAt(1, 0))
 	if got := updates.CurrentStagedChip(); got.Version != "" {

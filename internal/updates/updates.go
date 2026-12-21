@@ -162,6 +162,9 @@ func AutoUpdateStuck() bool { return autoUpdateStuck.Load() }
 type StagedChip struct {
 	Version string
 	At      string
+	// Tomorrow: At is on a later day than today (after a skip, or once
+	// tonight's window has passed).
+	Tomorrow bool
 }
 
 var stagedChip atomic.Pointer[StagedChip]

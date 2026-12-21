@@ -4134,6 +4134,7 @@
   "status.update_not_finished": "Update not finished — tap to retry",
   "status.update_now": "Update now",
   "status.update_ready_at": "Update v%s ready, installs at %s",
+  "status.update_ready_tomorrow": "Update v%s ready, installs tomorrow at %s",
   "status.update_ready_now": "Update v%s ready, installs when no sale is open",
   "status.update_install_now": "Install now",
   "status.update_skip_window": "Skip this window",

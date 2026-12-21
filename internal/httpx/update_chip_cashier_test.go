@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -66,6 +67,7 @@ func TestBaseLayoutStagedUpdateChip(t *testing.T) {
 	})
 	t.Cleanup(func() { InitRailVisibility(nil) })
 	InitI18n(realI18n(t), "en")
+	tomorrow := false
 	render := func(role, at string) string {
 		req := httptest.NewRequest(http.MethodGet, "/pin", nil)
 		req.Header.Set("X-Test-Role", role)
@@ -75,8 +77,9 @@ func TestBaseLayoutStagedUpdateChip(t *testing.T) {
 		funcs["latestversion"] = func() string { return "9.9.9" }
 		funcs["updatestagedversion"] = func() string { return "9.9.9" }
 		funcs["updateinstallsat"] = func() string { return at }
+		funcs["updateinstalltomorrow"] = func() bool { return tomorrow }
 		files := append([]string{renderFiles[0], "ui/pages/pin.html"}, renderFiles[1:]...)
-		tpl, err := ClonedTemplate("staged-chip:"+role+at, "base.html", funcs, files...)
+		tpl, err := ClonedTemplate(fmt.Sprintf("staged-chip:%s%s%v", role, at, tomorrow), "base.html", funcs, files...)
 		if err != nil {
 			t.Fatalf("ClonedTemplate: %v", err)
 		}
@@ -98,6 +101,14 @@ func TestBaseLayoutStagedUpdateChip(t *testing.T) {
 	if now := render("manager", ""); !strings.Contains(now, "Update v9.9.9 ready, installs when no sale is open") {
 		t.Error("manager inside the window: want the no-sale wording")
 	}
+	tomorrow = true
+	if tm := render("manager", "03:12"); !strings.Contains(tm, "Update v9.9.9 ready, installs tomorrow at 03:12") {
+		t.Error("manager after a skip: want the tomorrow wording")
+	}
+	if tm := render("cashier", "03:12"); !strings.Contains(tm, "installs tomorrow at 03:12") {
+		t.Error("cashier after a skip: want the tomorrow wording")
+	}
+	tomorrow = false
 	c := render("cashier", "03:12")
 	if !strings.Contains(c, "Update v9.9.9 ready, installs at 03:12") {
 		t.Error("cashier: want the sentence")

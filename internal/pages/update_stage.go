@@ -207,9 +207,10 @@ func publishStagedChip(enabled bool, hhmm string, offset time.Duration, lastAtte
 		updates.SetStagedChip(updates.StagedChip{})
 		return
 	}
-	at := ""
+	at, later := "", false
 	if !start.IsZero() {
 		at = start.Format("15:04")
+		later = start.Format("2006-01-02") != now.Format("2006-01-02")
 	}
-	updates.SetStagedChip(updates.StagedChip{Version: staged, At: at})
+	updates.SetStagedChip(updates.StagedChip{Version: staged, At: at, Tomorrow: later})
 }

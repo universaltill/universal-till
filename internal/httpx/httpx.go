@@ -139,8 +139,9 @@ var baseFuncs = template.FuncMap{
 	"autoupdatestuck": func() bool { return UpdateAutoStuck() },
 	// updatestagedversion / updateinstallsat: a downloaded update is waiting
 	// for the update window (ut-docs#8493). Published by the scheduler.
-	"updatestagedversion": func() string { return UpdateStagedChip().Version },
-	"updateinstallsat":    func() string { return UpdateStagedChip().At },
+	"updatestagedversion":   func() string { return UpdateStagedChip().Version },
+	"updateinstallsat":      func() string { return UpdateStagedChip().At },
+	"updateinstalltomorrow": func() bool { return UpdateStagedChip().Tomorrow },
 	// releasenoticeversion: the version the after-update "what's new" chip
 	// announces ("v0.30.6"), or "" (ut-docs#3091). Not gated on self-order
 	// mode (ut-docs#4394): the customer-facing kiosk pages never include
