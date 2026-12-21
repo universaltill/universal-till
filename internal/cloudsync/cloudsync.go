@@ -829,7 +829,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			continue
 		}
 		if d.Type == "save_customer" || d.Type == "erase_customer" {
-			handleCustomerChange(ctx, cfg, d, hooks)
+			handleCustomerChange(ctx, cfg, db, d, hooks)
 			continue
 		}
 		if d.Type == "guest_order" {

@@ -2,10 +2,12 @@ package cloudsync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -115,13 +117,13 @@ func TestHandleCustomerChange_RoutesAndReportsIdsOnly(t *testing.T) {
 	}
 	cap := &resultCapture{}
 	srv := cap.server(t)
-	cfg, _ := bootEnrolledTill(t, srv.URL)
-	handleCustomerChange(context.Background(), cfg, directive{ID: "dir-1", Type: "save_customer",
+	cfg, d := bootEnrolledTill(t, srv.URL)
+	handleCustomerChange(context.Background(), cfg, d.DB, directive{ID: "dir-1", Type: "save_customer",
 		Payload: map[string]any{"request_id": "q1", "customer_id": "c1", "sealed": "v1.x.y.z"}}, hooks)
-	handleCustomerChange(context.Background(), cfg, directive{ID: "dir-2", Type: "erase_customer",
+	handleCustomerChange(context.Background(), cfg, d.DB, directive{ID: "dir-2", Type: "erase_customer",
 		Payload: map[string]any{"request_id": "q2", "customer_id": "c2"}}, hooks)
-	handleCustomerChange(context.Background(), cfg, directive{ID: "dir-3", Type: "save_customer", Payload: map[string]any{"request_id": "q3"}}, hooks)
-	handleCustomerChange(context.Background(), cfg, directive{ID: "dir-4", Type: "save_customer",
+	handleCustomerChange(context.Background(), cfg, d.DB, directive{ID: "dir-3", Type: "save_customer", Payload: map[string]any{"request_id": "q3"}}, hooks)
+	handleCustomerChange(context.Background(), cfg, d.DB, directive{ID: "dir-4", Type: "save_customer",
 		Payload: map[string]any{"request_id": "q4", "sealed": "x"}}, Hooks{})
 
 	if saved.DirectiveID != "dir-1" || saved.RequestID != "q1" || saved.CustomerID != "c1" || saved.Sealed != "v1.x.y.z" {
@@ -152,5 +154,47 @@ func TestCustomerChangesAreMainTillOnly(t *testing.T) {
 		if !mainTillOnlyTypes[ty] {
 			t.Errorf("%s must stay pending for the main till on a satellite", ty)
 		}
+	}
+}
+
+// A save_customer whose result post failed is delivered again; the main till
+// must answer with the stored result and never create the customer twice
+// (ADR-0275; same rule as the generic directives, ut-docs#4797).
+func TestHandleCustomerChange_ReDeliveryReplaysTheStoredResult(t *testing.T) {
+	calls := 0
+	hooks := Hooks{SaveCustomer: func(_ context.Context, _ SaveCustomerDirective) (CustomerChangeResult, error) {
+		calls++
+		return CustomerChangeResult{Message: "customer saved", Data: map[string]any{"customer_id": "c-new", "rev": 1}}, nil
+	}}
+	fail := true
+	var mu sync.Mutex
+	var got []map[string]any
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/stores/directives/result", func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		mu.Lock()
+		defer mu.Unlock()
+		if fail {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		got = append(got, b)
+		_, _ = w.Write([]byte(`{"data":{},"error":null}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	cfg, d := bootEnrolledTill(t, srv.URL)
+	dir := directive{ID: "dir-new", Type: "save_customer", Payload: map[string]any{"request_id": "q-new", "sealed": "v1.x.y.z"}}
+	handleCustomerChange(context.Background(), cfg, d.DB, dir, hooks)
+	mu.Lock()
+	fail = false
+	mu.Unlock()
+	handleCustomerChange(context.Background(), cfg, d.DB, dir, hooks)
+	if calls != 1 {
+		t.Fatalf("hook ran %d times, want 1 (a re-delivery must not create the customer again)", calls)
+	}
+	if len(got) != 1 || got[0]["status"] != "applied" || got[0]["data"].(map[string]any)["customer_id"] != "c-new" {
+		t.Fatalf("re-posted result = %v", got)
 	}
 }
