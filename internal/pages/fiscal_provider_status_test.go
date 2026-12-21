@@ -413,3 +413,33 @@ func TestNoteFiscalSigningFailed_NeverOnASatellite(t *testing.T) {
 		t.Fatal("recover must not count as reachable on a satellite")
 	}
 }
+
+func TestFiscalProviderStatus_QueueStateAndReasonAreParsedAndSanitised(t *testing.T) {
+	cases := []struct {
+		name, answer, wantState, wantReason string
+	}{
+		{"absent is unknown", `{"status":"ok"}`, "", ""},
+		{"ready", `{"status":"ok","queue_state":"ready"}`, "ready", ""},
+		{"out of service with reason", `{"status":"ok","queue_state":"out_of_service","queue_reason":"ft_bad_request"}`, "out_of_service", "ft_bad_request"},
+		{"initial operation sent", `{"status":"ok","queue_state":"initial_operation_sent"}`, "initial_operation_sent", ""},
+		{"unknown state dropped", `{"status":"ok","queue_state":"<b>weird</b>","queue_reason":"x"}`, "", "x"},
+		{"markup reason dropped", `{"status":"ok","queue_state":"out_of_service","queue_reason":"<script>alert(1)</script>"}`, "out_of_service", ""},
+		{"uppercase reason dropped", `{"status":"ok","queue_state":"out_of_service","queue_reason":"Bad Request"}`, "out_of_service", ""},
+		{"long reason dropped", `{"status":"ok","queue_state":"out_of_service","queue_reason":"` + strings.Repeat("a", 41) + `"}`, "out_of_service", ""},
+		{"40 char reason kept", `{"status":"ok","queue_state":"out_of_service","queue_reason":"` + strings.Repeat("a", 40) + `"}`, "out_of_service", strings.Repeat("a", 40)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dp := statusDeps(t)
+			seedStatusSigner(t, dp, "com.test.signer", true, func() string { return c.answer })
+			res := askFiscalProviderStatus(context.Background(), dp, "test")
+			if !res.OK || res.QueueState != c.wantState || res.QueueReason != c.wantReason {
+				t.Fatalf("state=%q reason=%q, want state=%q reason=%q (%+v)", res.QueueState, res.QueueReason, c.wantState, c.wantReason, res)
+			}
+			last, _ := fiscalStatusLast(context.Background(), dp)
+			if last.QueueState != c.wantState || last.QueueReason != c.wantReason {
+				t.Fatalf("stored state=%q reason=%q, want %q/%q", last.QueueState, last.QueueReason, c.wantState, c.wantReason)
+			}
+		})
+	}
+}
