@@ -58,10 +58,15 @@ trusted_systemctl() {
 # being written). It is made root:root 0440, validated with visudo -c, and
 # only then renamed onto FINAL with mv -f: same directory, so an atomic
 # rename, and the real drop-in is never live half-written or invalid (a
-# malformed drop-in can lock out ALL sudo on the box). Returns non-zero on
-# any failure, never exits: callers run it as an `if` condition and warn.
+# malformed drop-in can lock out ALL sudo on the box). RULE is the one line
+# the caller meant to write: the temp file must hold exactly that line, so a
+# failed or short write (full disk) is never placed. visudo -c alone accepts
+# an empty file, and a rule cut right after the systemctl path would grant
+# every systemctl verb, i.e. root. Returns non-zero on any failure, never
+# exits: callers run it as an `if` condition and warn.
 place_sudoers_dropin() {
-  chown root:root "$1" && chmod 0440 "$1" && visudo -c -f "$1" >/dev/null 2>&1 && mv -f "$1" "$2"
+  [ -n "$3" ] && [ "$(cat "$1" 2>/dev/null)" = "$3" ] && [ "$(wc -l < "$1")" -eq 1 ] &&
+    chown root:root "$1" && chmod 0440 "$1" && visudo -c -f "$1" >/dev/null 2>&1 && mv -f "$1" "$2"
 }
 
 # A sudoers temp file left by an interrupted run is removed on exit (it is
@@ -300,7 +305,7 @@ if command -v visudo >/dev/null 2>&1; then
     cat > "$TMP_SUDOERS" << EOF || true
 pos ALL=(root) NOPASSWD: ${SYSTEMCTL_BIN} enable unitill-kiosk.service, ${SYSTEMCTL_BIN} disable unitill-kiosk.service, ${SYSTEMCTL_BIN} start unitill-kiosk.service, ${SYSTEMCTL_BIN} stop unitill-kiosk.service
 EOF
-    if ! place_sudoers_dropin "$TMP_SUDOERS" /etc/sudoers.d/unitill-kiosk; then
+    if ! place_sudoers_dropin "$TMP_SUDOERS" /etc/sudoers.d/unitill-kiosk "pos ALL=(root) NOPASSWD: ${SYSTEMCTL_BIN} enable unitill-kiosk.service, ${SYSTEMCTL_BIN} disable unitill-kiosk.service, ${SYSTEMCTL_BIN} start unitill-kiosk.service, ${SYSTEMCTL_BIN} stop unitill-kiosk.service"; then
       echo "⚠ generated sudoers drop-in failed visudo -c (or could not be placed) — not installing (Settings window-mode toggle will show a clear error until this is fixed)" >&2
     fi
     rm -f "$TMP_SUDOERS"
@@ -324,10 +329,12 @@ if command -v visudo >/dev/null 2>&1; then
     echo "⚠ no root-owned systemctl at /usr/bin or /bin — skipping the power sudoers grant (the Power panel will not offer Turn off the device)" >&2
   elif TMP_POWER="$(mktemp /etc/sudoers.d/.unitill-power.XXXXXX)"; then
     SUDOERS_TMPS+=("$TMP_POWER")
+    # `|| true` keeps a failed write non-fatal under set -e; the content check
+    # in place_sudoers_dropin then refuses the empty or short file.
     cat > "$TMP_POWER" << EOF || true
 pos ALL=(root) NOPASSWD: ${SYSTEMCTL_BIN} poweroff
 EOF
-    if ! place_sudoers_dropin "$TMP_POWER" /etc/sudoers.d/unitill-power; then
+    if ! place_sudoers_dropin "$TMP_POWER" /etc/sudoers.d/unitill-power "pos ALL=(root) NOPASSWD: ${SYSTEMCTL_BIN} poweroff"; then
       echo "⚠ generated power sudoers drop-in failed visudo -c (or could not be placed) — not installing (the Power panel will not offer Turn off the device)" >&2
     fi
     rm -f "$TMP_POWER"

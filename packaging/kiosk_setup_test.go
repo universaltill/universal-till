@@ -837,7 +837,7 @@ func TestKioskSetupInstallsScopedSudoersGrant(t *testing.T) {
 	// happen in place_sudoers_dropin (TestPlaceSudoersDropin pins its
 	// behaviour); the grant must go through it, inside an `if`, so a failure
 	// warns instead of aborting under set -e (review 2026-12-21 #2).
-	if !anyLineContains(code, "if ! place_sudoers_dropin", `"$TMP_SUDOERS"`, "/etc/sudoers.d/unitill-kiosk; then") {
+	if !anyLineContains(code, "if ! place_sudoers_dropin", `"$TMP_SUDOERS"`, "/etc/sudoers.d/unitill-kiosk \"pos ALL=", "; then") {
 		t.Error("the kiosk grant is not placed with `if ! place_sudoers_dropin \"$TMP_SUDOERS\" /etc/sudoers.d/unitill-kiosk; then`")
 	}
 	if anyLineContains(code, "chmod", "0440", "/etc/sudoers.d/unitill-kiosk") {
@@ -952,7 +952,7 @@ func TestKioskSetupInstallsScopedPowerOffGrant(t *testing.T) {
 	if !anyLineContains(code, "mktemp", "/etc/sudoers.d/.unitill-power") {
 		t.Error("power temp file is not a dot-prefixed mktemp inside /etc/sudoers.d")
 	}
-	if !anyLineContains(code, "if ! place_sudoers_dropin", `"$TMP_POWER"`, "/etc/sudoers.d/unitill-power; then") {
+	if !anyLineContains(code, "if ! place_sudoers_dropin", `"$TMP_POWER"`, "/etc/sudoers.d/unitill-power \"pos ALL=", "; then") {
 		t.Error("the power grant is not placed with `if ! place_sudoers_dropin \"$TMP_POWER\" /etc/sudoers.d/unitill-power; then`")
 	}
 	// Review 2026-12-21 #1: runs as root, never as anyone else, and grants
@@ -1123,16 +1123,36 @@ func TestPlaceSudoersDropin(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	place := func(visudoExit string) (dir string, err error) {
+	const rule = "pos ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff"
+	placeWith := func(visudoExit, written string) (dir string, err error) {
 		dir = t.TempDir()
 		tmp := filepath.Join(dir, ".unitill-power.abc")
-		if err := os.WriteFile(tmp, []byte("rule\n"), 0o600); err != nil {
+		if err := os.WriteFile(tmp, []byte(written), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		_ = os.Remove(calls)
-		cmd := exec.Command("bash", "-c", "set -euo pipefail\n"+fn+"\nplace_sudoers_dropin \"$1\" \"$2\"", "x", tmp, filepath.Join(dir, "unitill-power"))
+		cmd := exec.Command("bash", "-c", "set -euo pipefail\n"+fn+"\nplace_sudoers_dropin \"$1\" \"$2\" \"$3\"", "x", tmp, filepath.Join(dir, "unitill-power"), rule)
 		cmd.Env = append(os.Environ(), "PATH="+shim+":"+os.Getenv("PATH"), "FAKE_VISUDO_EXIT="+visudoExit)
 		return dir, cmd.Run()
+	}
+	place := func(visudoExit string) (string, error) { return placeWith(visudoExit, rule+"\n") }
+	// Fable re-review S1: visudo -c accepts an empty file and a rule cut
+	// right after the systemctl path (which would grant every verb, i.e.
+	// root). A failed or short write must never be placed: the temp file must
+	// hold exactly the expected rule.
+	for name, written := range map[string]string{
+		"empty":            "",
+		"cut after path":   "pos ALL=(root) NOPASSWD: /usr/bin/systemctl",
+		"extra rule":       rule + "\npos ALL=(ALL) NOPASSWD: ALL\n",
+		"different action": "pos ALL=(root) NOPASSWD: /usr/bin/systemctl reboot\n",
+	} {
+		dir, err := placeWith("0", written)
+		if err == nil {
+			t.Errorf("%s temp file was accepted", name)
+		}
+		if _, statErr := os.Stat(filepath.Join(dir, "unitill-power")); !os.IsNotExist(statErr) {
+			t.Errorf("%s temp file went live", name)
+		}
 	}
 	dir, err := place("0")
 	if err != nil {
@@ -1179,6 +1199,27 @@ func TestSudoersGrantsAreUndone(t *testing.T) {
 		}
 		if !anyLineContains(portable, f) {
 			t.Errorf("uninstall-unitill.sh does not deal with %s", f)
+		}
+	}
+}
+
+// TestSudoersExpectedRuleMatchesHeredoc (Fable re-review S1): each grant
+// passes place_sudoers_dropin the exact line its heredoc writes, so the
+// content check compares like with like and cannot drift from the rule.
+func TestSudoersExpectedRuleMatchesHeredoc(t *testing.T) {
+	setup := readScript(t, "packaging/linux/unitill-kiosk-setup.sh")
+	code := codeLines(setup)
+	for _, tc := range []struct{ tmp, final string }{
+		{`"$TMP_SUDOERS"`, "/etc/sudoers.d/unitill-kiosk"},
+		{`"$TMP_POWER"`, "/etc/sudoers.d/unitill-power"},
+	} {
+		grant := heredocBlock(t, setup, tc.tmp)
+		if len(grant) != 1 {
+			t.Fatalf("grant %s heredoc is not one line: %v", tc.tmp, grant)
+		}
+		want := "place_sudoers_dropin " + tc.tmp + " " + tc.final + ` "` + strings.TrimSpace(grant[0]) + `"; then`
+		if !anyLineContains(code, want) {
+			t.Errorf("grant %s is not placed with its own heredoc line as the expected rule; want a line containing %q", tc.tmp, want)
 		}
 	}
 }
