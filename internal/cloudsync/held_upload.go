@@ -63,12 +63,6 @@ func (c *heldClass) begin(now time.Time) bool {
 
 func (c *heldClass) pause(now time.Time, d time.Duration) { c.pausedTo.Store(now.Add(d).UnixNano()) }
 
-// reset makes the next begin succeed (tests, and a shop switch).
-func (c *heldClass) reset() { c.lastNS.Store(0); c.pausedTo.Store(0) }
-
-// paused reports whether the class is resting after a pause.
-func (c *heldClass) paused(now time.Time) bool { return now.UnixNano() < c.pausedTo.Load() }
-
 // heldReject is one row the cloud refused for good.
 type heldReject struct {
 	ID   string `json:"id"`
