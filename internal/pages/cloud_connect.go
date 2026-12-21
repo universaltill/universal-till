@@ -198,10 +198,19 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 			return
 		}
 		requestOperatorCheckin(d, claimCheckinWindow)
+		// Every answer above is a 200 with a sentence for htmx to swap in, so
+		// the page cannot tell them apart by status. This header is set on the
+		// sent answer only: the page locks the button for a minute on it alone
+		// (app.js), never after an error (review 1220 S1).
+		w.Header().Set(claimSentHeader, "1")
 		fmt.Fprintf(w, `<p class="cloud-sent" role="status" data-testid="cloud-email-sent">✓ %s</p>`,
 			html.EscapeString(fmt.Sprintf(httpx.T(locale, "cloud.connect.email_sent"), addr.Address)))
 	})
 }
+
+// claimSentHeader marks the one answer of POST /api/enrol/claim-email that
+// mailed a link.
+const claimSentHeader = "X-UT-Claim-Sent"
 
 // stripAllSpace removes every whitespace character from a typed email address.
 // An address never contains one, and a keyboard's autocorrect or a stray space
