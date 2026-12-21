@@ -2233,6 +2233,12 @@ func loadSampleData(ctx context.Context, db *sql.DB) error {
 	seedRepo := data.NewDemoSeedRepo(db)
 	catErr := seedRepo.SeedDemoCatalogue(ctx)
 	if catErr == nil {
+		// ADR-0275: the sample café code is seeded at UK rates; make it the
+		// shop's country's BEFORE the takeaway reconcile below copies its
+		// takeaway rate into the tax plugin's overrides.
+		if country, rates, ok := starterTaxRatesFromSettings(ctx, db); ok {
+			applyStarterTaxCodesAtSetup(ctx, db, common.RuntimeState{Country: country, TaxRateBP: rates.StandardBP}, "sample_data")
+		}
 		reconcileTaxDeTakeawayOverridesIfActive(ctx, db)
 	}
 	cpErr := seedRepo.SeedDemoCustomersPromos(ctx)

@@ -78,6 +78,11 @@ func TestStarterTaxCodes_ExistingGermanTillWarnsAndAppliesOnRequest(t *testing.T
 	t.Setenv("UT_AUTH", "off")
 	mux, d := newTaxCodesTestDeps(t)
 	d.UpdateState(func(s *common.RuntimeState) { s.Country = "DE"; s.TaxRateBP = 1900 })
+	// seedForPages renames tax_std to "Standard"; put back the migration's
+	// seeded name so it is the untouched starter code a real till has.
+	if _, err := d.Db.Exec(`UPDATE tax_codes SET name = 'Standard VAT' WHERE id = 'tax_std'`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.Db.Exec(`INSERT INTO sales (id, receipt_no, subtotal, tax_total, total) VALUES ('s-old', 'R-OLD', 100, 17, 117)`); err != nil {
 		t.Fatalf("insert sale: %v", err)
 	}
