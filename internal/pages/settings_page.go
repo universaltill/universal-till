@@ -3872,6 +3872,11 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// till becoming a kiosk must ask first and tell the main till).
 		// ut-docs#4295: and only a real device profile, as that handler's
 		// err_invalid_mode (an unknown value would leave the till in no mode).
+		// ADR-0251 switch: only "", "0" or "1" (a "true" would read as off).
+		if key == modeAnyRoleSetting && !validModeAnyRoleValue(value) {
+			http.Error(w, modeAnyRoleSetting+" must be 0 or 1", http.StatusBadRequest)
+			return
+		}
 		if key == "display.mode" {
 			if !validDisplayMode(value) {
 				httpx.RefuseText(w, httpx.T(httpx.ResolveLocale(w, r), "settings.display.err_invalid_mode"), http.StatusBadRequest)

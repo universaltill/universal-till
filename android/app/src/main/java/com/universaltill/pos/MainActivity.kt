@@ -1890,6 +1890,9 @@ class MainActivity : SelfUpdateActivity() {
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         statusView = findViewById(R.id.status)
         pinWarning = findViewById(R.id.pin_warning)
+        // ut-docs#7999: this instance now owns the process-level kiosk entry;
+        // only its own real finish may end it (see KioskEntryState).
+        kioskEntry.onActivityCreated(this)
         // ut-docs#8000: tapping the red banner asks Android to pin again (one
         // explicit request per tap).
         pinWarning.setOnClickListener {
@@ -2623,9 +2626,10 @@ class MainActivity : SelfUpdateActivity() {
         tapShell?.onDestroy(isFinishing)
         // ut-docs#2788: pairs with onCreate's "activity recreated" line.
         Log.i(TAG, "reload: activity destroyed (changingConfigurations=$isChangingConfigurations, finishing=$isFinishing)")
-        // ADR-0251 follow-up (ut-docs#7999): only a real finish ends the kiosk
-        // entry; a recreation (locale or configuration change) keeps it.
-        if (kioskEntry.onActivityDestroyed(isFinishing, isChangingConfigurations)) {
+        // ADR-0251 follow-up (ut-docs#7999): only a real finish of the current
+        // owner ends the kiosk entry; a recreation (locale or configuration
+        // change) or a late destroy of an older instance keeps it.
+        if (kioskEntry.onActivityDestroyed(this, isFinishing, isChangingConfigurations)) {
             Mobile.setKioskPinned(false) // ut-docs#3466, see releaseKioskLock
         }
         // ut-docs#1639: drop any pending delayed pin-verification callback —

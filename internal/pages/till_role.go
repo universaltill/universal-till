@@ -134,12 +134,21 @@ func validDisplayMode(v string) bool {
 }
 
 // modeAnyRoleSetting is the per-till dark switch of ADR-0251 section 2 (mode
-// is independent of role). Default off; only "1" turns it on. Read on every
-// call, so the owner can switch it at runtime (the cloud set_setting
-// directive or Settings upsert; a "display." key, so it is this till's own
-// and never synced from the main till). While it is off, the ut-docs#2781 /
-// #4307 role rules below hold unchanged.
+// is independent of role). Default off; only "1" turns it on, and only "",
+// "0" or "1" may be stored. Read on every call, so it can be switched at
+// runtime without a redeploy: in practice by the Settings upsert at the till
+// (POST /api/settings/upsert). The cloud set_setting directive accepts it
+// too, but ut-cloud sends set_setting to main tills only, so a joined till
+// does not get it from there yet (ut-docs#7357). A "display." key, so it is
+// this till's own and never synced from the main till. While it is off, the
+// ut-docs#2781 / #4307 role rules below hold unchanged.
 const modeAnyRoleSetting = "display.mode_any_role_enabled"
+
+// validModeAnyRoleValue: the switch stores only "", "0" or "1" (Fable review
+// S2); "true", "yes" or "on" would read as off and mislead whoever set it.
+func validModeAnyRoleValue(v string) bool {
+	return v == "" || v == "0" || v == "1"
+}
 
 // modeAnyRole reports whether the ADR-0251 switch is on for this till.
 func modeAnyRole(ctx context.Context, d *common.Deps) bool {

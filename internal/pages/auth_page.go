@@ -62,12 +62,14 @@ func inSelfOrderMode(ctx context.Context, d *common.Deps) bool {
 }
 
 // kioskMaintenanceTill reports whether this till is a satellite running as
-// its self-order kiosk (ut-docs#4307). A satellite can only ever be a kiosk,
+// its self-order kiosk (ut-docs#4307) while the ADR-0251 switch
+// (modeAnyRoleSetting) is off. Then a satellite can only ever be a kiosk,
 // so a staff session here is a maintenance visit: signing in keeps the
 // kiosk, and locking (the Lock button or the idle auto-lock) hands the
 // screen back to customers via "/" — the anonymous-root seam sends it on to
 // /self-order, where the Android app pins again — instead of stranding it
-// on the staff keypad.
+// on the staff keypad. With the switch on it is always false: a satellite
+// leaves kiosk mode like any other till.
 func kioskMaintenanceTill(ctx context.Context, d *common.Deps) bool {
 	return inSelfOrderMode(ctx, d) && displayModeRoleRefusal(ctx, d, ownTillRole(ctx, d), "register") != ""
 }
@@ -268,8 +270,9 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// checking reports from a phone) leaves the kiosk alone; back-office
 		// and register tills keep their mode.
 		//
-		// ut-docs#4307: a satellite can only be a kiosk (till_role.go), so
-		// there the sign-in is a maintenance one instead — the till stays in
+		// ut-docs#4307, while the ADR-0251 switch is off: a satellite can
+		// only be a kiosk (till_role.go), so there the sign-in is a
+		// maintenance one instead — the till stays in
 		// self-order mode and the manager lands on Settings (dest is already
 		// /settings for next=kiosk), where Status and the lock are reachable
 		// like on every operator page. Refusing everyone would lock staff

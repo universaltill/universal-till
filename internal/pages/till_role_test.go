@@ -816,3 +816,95 @@ func TestDisplayModeRoleRefusal_SwitchOnlyOnWithOne(t *testing.T) {
 		}
 	}
 }
+
+// upsertKey posts one generic settings upsert on the replica.
+func (f *tillRoleSettingsFixture) upsertKey(t *testing.T, key, value string) *httptest.ResponseRecorder {
+	t.Helper()
+	form := url.Values{"key": {key}, "value": {value}}
+	req := httptest.NewRequest(http.MethodPost, "/api/settings/upsert", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+// ADR-0251 switch, Fable review S2: only "", "0" or "1" may be stored, at
+// the upsert door; "true", "yes" or "on" would be read as off and mislead.
+func TestUpsertModeAnyRole_OnlyZeroOrOneStored(t *testing.T) {
+	f := newTillRoleSettingsFixture(t, "satellite")
+	for _, v := range []string{"true", "yes", "on", "2"} {
+		if rec := f.upsertKey(t, modeAnyRoleSetting, v); rec.Code != http.StatusBadRequest {
+			t.Fatalf("upsert %s=%q: %d %s, want 400", modeAnyRoleSetting, v, rec.Code, rec.Body)
+		}
+		if got, ok, _ := f.replica.Settings.Get(t.Context(), modeAnyRoleSetting); ok && got != "" {
+			t.Fatalf("a refused upsert stored %q", got)
+		}
+	}
+	for _, v := range []string{"1", "0", ""} {
+		if rec := f.upsertKey(t, modeAnyRoleSetting, v); rec.Code != http.StatusOK && rec.Code != http.StatusNoContent {
+			t.Fatalf("upsert %s=%q: %d %s, want accepted", modeAnyRoleSetting, v, rec.Code, rec.Body)
+		}
+		if got, _, _ := f.replica.Settings.Get(t.Context(), modeAnyRoleSetting); got != v {
+			t.Fatalf("stored %q, want %q", got, v)
+		}
+	}
+}
+
+// The same rule at the cloud set_setting door.
+func TestCloudSetSettingModeAnyRole_OnlyZeroOrOneStored(t *testing.T) {
+	f := newTillRoleSettingsFixture(t, "satellite")
+	hooks := buildCloudHooks(f.replica, nil)
+	for _, v := range []string{"true", "yes", "on"} {
+		if _, err := hooks.SetSetting(t.Context(), modeAnyRoleSetting, v); err == nil {
+			t.Fatalf("set_setting %s=%q was applied", modeAnyRoleSetting, v)
+		}
+		if got, ok, _ := f.replica.Settings.Get(t.Context(), modeAnyRoleSetting); ok && got != "" {
+			t.Fatalf("a refused directive stored %q", got)
+		}
+	}
+	if _, err := hooks.SetSetting(t.Context(), modeAnyRoleSetting, "1"); err != nil {
+		t.Fatalf("set_setting %s=1: %v", modeAnyRoleSetting, err)
+	}
+	if !modeAnyRole(t.Context(), f.replica) {
+		t.Fatal("switch not on after set_setting 1")
+	}
+}
+
+// Switch on, the upsert door: every role takes every mode, role unchanged.
+func TestUpsertDisplayMode_SwitchOnAnyRoleAnyMode(t *testing.T) {
+	for _, tc := range []struct{ role, mode string }{{"additional", "self_order"}, {"satellite", "register"}, {"satellite", "backoffice"}} {
+		t.Run(tc.role+"/"+tc.mode, func(t *testing.T) {
+			f := newTillRoleSettingsFixture(t, tc.role)
+			modeAnyRoleOn(t, f.replica)
+			if rec := f.upsertDisplayMode(t, tc.mode); rec.Code != http.StatusOK && rec.Code != http.StatusNoContent {
+				t.Fatalf("upsert display.mode=%q on a %s till: %d %s", tc.mode, tc.role, rec.Code, rec.Body)
+			}
+			if got := ownTillRole(t.Context(), f.replica); got != tc.role {
+				t.Fatalf("own role = %q, want %q", got, tc.role)
+			}
+			if got := auditRows(t, f.replica, "role_changed"); len(got) != 0 {
+				t.Fatalf("role_changed audit = %v, want none", got)
+			}
+		})
+	}
+}
+
+// Switch on, the cloud set_setting door: display.mode is applied for every
+// role, and the role never changes.
+func TestCloudSetSettingDisplayMode_SwitchOnAnyRoleAnyMode(t *testing.T) {
+	for _, tc := range []struct{ role, mode string }{{"additional", "self_order"}, {"satellite", "register"}, {"satellite", ""}} {
+		t.Run(tc.role+"/"+tc.mode, func(t *testing.T) {
+			f := newTillRoleSettingsFixture(t, tc.role)
+			modeAnyRoleOn(t, f.replica)
+			if _, err := buildCloudHooks(f.replica, nil).SetSetting(t.Context(), "display.mode", tc.mode); err != nil {
+				t.Fatalf("set_setting display.mode=%q on a %s till: %v", tc.mode, tc.role, err)
+			}
+			if got := f.mode(t); got != tc.mode {
+				t.Fatalf("display.mode = %q, want %q", got, tc.mode)
+			}
+			if got := ownTillRole(t.Context(), f.replica); got != tc.role {
+				t.Fatalf("own role = %q, want %q", got, tc.role)
+			}
+		})
+	}
+}

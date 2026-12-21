@@ -458,3 +458,42 @@ func TestKioskPINLogin_AnyRoleEntersSelfOrderWithoutChangingRole(t *testing.T) {
 		})
 	}
 }
+
+// Switch on (ADR-0251): a satellite in kiosk mode is no maintenance-only
+// kiosk any more. Any staff PIN through the kiosk lock takes it back to
+// Register like on a main till (kiosk_mode_exited), and locking goes to the
+// staff keypad, not back to the kiosk.
+func TestKioskPINLogin_SwitchOnSatelliteCashierExitsToRegister(t *testing.T) {
+	dp, _, h := kioskLoginHarness(t)
+	initTillRoleI18n(t)
+	kioskJoinAs(t, dp, "satellite")
+	modeAnyRoleOn(t, dp)
+	if rec := kioskPostLogin(h, "9090", "", nil); rec.Header().Get("Location") != "/self-order" {
+		t.Fatalf("setup: kiosk login → %q", rec.Header().Get("Location"))
+	}
+	rec := kioskPostLogin(h, "1234", "kiosk", nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+		t.Fatalf("cashier PIN via the kiosk lock = %d → %q, want 303 → /", rec.Code, rec.Header().Get("Location"))
+	}
+	if got := kioskDisplayMode(t, dp); got != "" {
+		t.Fatalf("display.mode = %q, want \"\" (Register)", got)
+	}
+	if got := ownTillRole(t.Context(), dp); got != "satellite" {
+		t.Fatalf("own role = %q, want satellite", got)
+	}
+	var exited int
+	if err := dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='kiosk_mode_exited'`).Scan(&exited); err != nil || exited != 1 {
+		t.Fatalf("kiosk_mode_exited = %d (err %v), want 1", exited, err)
+	}
+	cookie := kioskSessionCookie(rec)
+	if cookie == nil || cookie.Value == "" {
+		t.Fatal("the cashier was not signed in")
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
+	req.AddCookie(cookie)
+	lock := httptest.NewRecorder()
+	h.ServeHTTP(lock, req)
+	if lock.Header().Get("Location") != "/login" {
+		t.Fatalf("Lock → %q, want /login", lock.Header().Get("Location"))
+	}
+}

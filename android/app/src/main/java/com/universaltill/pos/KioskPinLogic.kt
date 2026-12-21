@@ -105,13 +105,24 @@ class KioskEntryState {
     @Volatile
     var pinned = false
 
+    /** The Activity instance that owns the entry now (set in its onCreate). */
+    private var owner: Any? = null
+
+    /** From MainActivity.onCreate: this instance is now the entry's owner. */
+    fun onActivityCreated(activity: Any) {
+        owner = activity
+    }
+
     /**
      * From MainActivity.onDestroy. Only a real finish (not a recreation for a
      * configuration or locale change, and not a system destroy of a
-     * backgrounded Activity) ends the entry. Returns true when it did.
+     * backgrounded Activity) of the CURRENT owner ends the entry: a late
+     * onDestroy of an older instance, arriving after a newer one was created
+     * and engaged the kiosk, must not unpin it. Returns true when it ended.
      */
-    fun onActivityDestroyed(finishing: Boolean, changingConfigurations: Boolean): Boolean {
-        if (!finishing || changingConfigurations) return false
+    fun onActivityDestroyed(activity: Any, finishing: Boolean, changingConfigurations: Boolean): Boolean {
+        if (activity !== owner || !finishing || changingConfigurations) return false
+        owner = null
         pinned = false
         logic.onRelease()
         return true
