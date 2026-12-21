@@ -61,6 +61,9 @@ type Importer struct {
 	// maxExtractedBytes bounds total decompressed output per import
 	// (maxExtractedPluginBytes unless a test lowers it).
 	maxExtractedBytes int64
+	// renameDir moves the extracted tree into place (os.Rename; a test
+	// swaps it to check what is still open at that moment, ut-docs#8605).
+	renameDir func(oldpath, newpath string) error
 }
 
 // NewImporter creates a new plugin importer
@@ -71,6 +74,7 @@ func NewImporter(db *sql.DB, pluginBaseDir string, verifier *ManifestVerifier) *
 		verifier:          verifier,
 		manifestParser:    ParseManifest,
 		maxExtractedBytes: maxExtractedPluginBytes,
+		renameDir:         os.Rename,
 	}
 }
 
@@ -237,7 +241,7 @@ func (imp *Importer) Import(ctx context.Context, req *ImportRequest) (*ImportRes
 		return nil, fmt.Errorf("failed to create plugin directory: %w", err)
 	}
 
-	if err := os.Rename(tempDir, permanentDir); err != nil {
+	if err := imp.renameDir(tempDir, permanentDir); err != nil {
 		return nil, fmt.Errorf("failed to move plugin to permanent location: %w", err)
 	}
 
