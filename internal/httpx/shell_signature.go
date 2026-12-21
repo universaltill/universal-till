@@ -51,6 +51,7 @@ var HeadAssets = []string{
 	"public/pairing-stream.js",     // ut-docs#2743: pairing-queue push (one EventSource, opened by a server-rendered marker)
 	"public/item-gallery.js",       // ut-docs#7101: the item/variant picture viewer
 	"public/delivery.js",           // ut-docs#7486: delivery strip/board countdown, chime and panels
+	"public/power-panel.js",        // ut-docs#8118: the rail's Power panel (restart/close/turn off)
 }
 
 // headAssetVersion is assetVersion, indirected so a test can prove the
