@@ -225,7 +225,8 @@ test.describe('first run on a touch tablet: our keyboard only, never the system 
         if (n === '7') break; // the done step: submitting would leave first boot
         // answer the step so Next is accepted
         const set = async (sel: string, v: string) => { const l = p.locator(sel); if (await l.isVisible().catch(() => false)) await l.fill(v); };
-        if (n === '2') { const t = section.locator('button.picker-tile[value="GB"]'); if (await t.count()) await t.first().tap(); await set('input[name=city]', 'Leeds'); }
+        // the probe left its key in the country search, which filters GB out: clear it first
+        if (n === '2') { await set('[data-testid=setup-country-search]', ''); const t = section.locator('button.picker-tile[value="GB"]'); if (await t.count()) await t.first().tap(); await set('input[name=city]', 'Leeds'); }
         if (n === '4') { await set('input[name=store_name]', 'osk-wizard'); await set('input[name=till_name]', 'Front'); }
         if (n === '5') { const tile = section.locator('.picker-tile, [data-shop-type]').first(); if (await tile.count()) await tile.tap(); }
         if (n === '6') { await set('input[name=pin]', '4829'); await set('input[name=pin_confirm]', '4829'); }
