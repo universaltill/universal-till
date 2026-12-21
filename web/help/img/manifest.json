@@ -9,7 +9,7 @@
       "tr": "aa6d12f36b6f88b201ea294ced21a4e9d6a1a6a768a7654788c682bf2fef7a1e"
     },
     "alerts": {
-      "en": "8c92ae68ad9fd18ce6be2f427a4c51da5fc4106bf7a4dd2fc03a6b06c00b7102",
+      "en": "a6d09a5c533f4638fb1aded94ea1b81d8b5f8b4c8a98f2532bbcc77b9d69edb7",
       "fa": "454a36f2194b2f6def50d908e799b0ea6ba91b2231c1a92bf5e05ab820d92118",
       "ar": "cec0d659d35e017b456c82544ad63528edfd715c12b9ce8dab5de5409bcfcf6c",
       "tr": "8b1c7b141bb7811391263816e9683e227d69022f9c877b5a2b36328bb7ffc517"
@@ -537,7 +537,7 @@
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "8d8d460c62c8ce23ae39e37726137be7a2bf41f98f24947e2e9466f240a2e5e3"
+      "sha256": "1aace5c7d200eab472a14f3bd92c9c5cb2ce20be5a61a2b8b73dd5fca42df166"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -603,7 +603,13 @@
       "sha256": "ae14b08f4ee37ccc21349503c68b9e324fbe9c82b8b9253b529015d21e9aa801"
     },
     "internal/pages/fiscal_sign_hook.go": {
-      "sha256": "40508ee6e36e93be770dd4e68fe1bb507e50180d8e2214b66ef85b9d6d731dca"
+      "sha256": "64a2ad4d42627a8657d5cc2ac202e24f66835346bafe135c2d91da68d72238f2"
+    },
+    "internal/pages/fiscal_sign_journal.go": {
+      "sha256": "297148a82213382dfae6fe6db9179aa3fcb540c3927db186112749925b1c6547"
+    },
+    "internal/pages/fiscal_sign_journal_reconcile.go": {
+      "sha256": "3e384b4d70534d3d9641ef382dbc38dae57237585a418fa3e400fc6a1d6efbcd"
     },
     "internal/pages/fiscal_sign_reconcile.go": {
       "sha256": "337d23ac1d4b64f6020961784facfb028a2d0afd2873a3d944f4f0eec998d512"
@@ -663,7 +669,7 @@
       "sha256": "21ce3419ee14fa3ec89b65fc8a08f9b8a7a6aa7ebdb6fb52ed0713b2703ba9c8"
     },
     "internal/pages/init.go": {
-      "sha256": "dd169dce4f87284a0cda5de90ab9e80324bc0ef47fa19b74d75556f638b0b4b2"
+      "sha256": "e1ae9e5c0f03a1721b966d8eed8d187300b6c70f7a89a67791e88107a000114c"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -2169,7 +2175,7 @@
       "sha256": "201f47fb9135eb173ce6aee03e1d7e3ca13283cacc471b926c0a24a2a6db3575"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "de96300d965943185e5b692de26abdee41a4bc4e71c0613765d404269fba817a"
+      "sha256": "2c7d499da3d2b43fabf6383fc92e3cb6dcd9d6502eab3d9a8ff4194372bd84b0"
     },
     "web/ui/pages/setup.html": {
       "sha256": "bdccb00b5f1712643798b33691591165b5fe1e59c0b66c3352d9ab5a20760b73"
@@ -2329,6 +2335,9 @@
     },
     "web/ui/partials/fiscal_register_reminder.html": {
       "sha256": "d55cacf1e34d9da1e8703d0914eed46c21eadb277930bb08e904eeadbb28e573"
+    },
+    "web/ui/partials/fiscal_sign_attention.html": {
+      "sha256": "fc925c17f5a472ee1404906576c6ef8b9c4da24bb40e8f3d1f4c0a2f256fd6cc"
     },
     "web/ui/partials/gift_voucher_popup.html": {
       "sha256": "e3a5a5de533e904debdfe702bd904e32ef3136d852847a61513380b2a5b2f294"
