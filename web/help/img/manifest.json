@@ -819,7 +819,7 @@
       "sha256": "0e29a66c47462ee530560aae14ad4da5c257639d5c6e4eceacebc15607a810bf"
     },
     "internal/pages/plugins_page.go": {
-      "sha256": "14676b7b882619256b8bed47e9f04a3aa1d825b4f0ca0400f33831dd72f5b142"
+      "sha256": "b99f31876c57b10e8513292e461141b52b7fc89cc8181a8ce3d1fcb4a78508f7"
     },
     "internal/pages/pos_value_gates.go": {
       "sha256": "93e5f123112a09d763a0b9a61acada59a93dac6413e4438d988bf9c04b4373c5"
