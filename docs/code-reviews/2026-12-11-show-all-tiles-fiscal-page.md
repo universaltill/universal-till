@@ -50,3 +50,9 @@ Info accepted: stale hidden keys are bounded; the synced value is parsed lenient
 - The unavailable cards stay honest for the installed case: the cloud card says the installed add-on does not offer the provider, or is not loaded, or its permissions are not granted, with a link to Plugins to check it.
 - Tests: DE without a plugin has no tile and the page and POST return 404; DE with an enabled plugin shows the tile; the same plugin disabled shows none; flag off none; GB with the plugin none.
 - Pages-package targeted tests only for this commit (full suite not re-run, owner debug-mode instruction).
+
+## Finished on 2026-12-21 (leftovers ship)
+- Commits 1 and 2 of this branch reached `main` earlier through a branch merge; only the owner-decision commit above (`signingProviderAvailable`) was still open. `origin/main` merged in: the provider and connect pages keep main's titled "Not available on this till" answer and use `signingProviderAvailable`; the queue-state connect tests from main are kept beside this branch's test.
+- TDD re-checked on the merged tree: with the four implementation files taken from `origin/main`, `TestAdminPage_FiscalProviderTileFollowsFlagMarketAndSigner` ("DE shop without a signing plugin must not show the tile") and `TestFiscalProviderPage_404WithoutASigningPlugin` (GET 200, POST 303, want 404) fail; restored, both pass.
+- Docs-shots: no rendered pixel changes (the docs till is not a German shop, so the provider tile is absent and the page answers 404 before and after); the `hardware-tse` topic hash and the surface record are refreshed without a capture.
+- Open point for the owner (not changed here): `DE_TSE_PROVIDER_CHOICE_ENABLED` defaults to on in `internal/config/config.go` since this branch's first commit, while ADR-0226 Decision 10 (Accepted) still says default `false`. The ADR needs an amendment, or the default goes back to off.
