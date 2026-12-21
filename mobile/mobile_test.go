@@ -27,6 +27,7 @@ import (
 	"github.com/universaltill/universal-till/internal/listenport"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/paybroker"
+	"github.com/universaltill/universal-till/internal/powerctl"
 	"github.com/universaltill/universal-till/internal/procrestart"
 	"github.com/universaltill/universal-till/internal/recovery"
 )
@@ -1380,5 +1381,27 @@ func TestKioskPinReady_ReadsProvider(t *testing.T) {
 	kiosk.PinReadyProvider.Store(&no)
 	if KioskPinReady() {
 		t.Fatal("KioskPinReady() = true with a not-ready provider")
+	}
+}
+
+type stubPowerBridge struct{ calls int }
+
+func (s *stubPowerBridge) CloseApp() error { s.calls++; return nil }
+
+// MainActivity registers its PowerBridge in onResume and clears it in
+// onPause; the registered object is what the Power panel's Close app calls.
+func TestSetPowerBridge_RegistersWithPowerctl(t *testing.T) {
+	t.Cleanup(func() { SetPowerBridge(nil) })
+	stub := &stubPowerBridge{}
+	SetPowerBridge(stub)
+	if powerctl.Close() != powerctl.CloseNative {
+		t.Fatalf("Close() = %q with a bridge registered, want native", powerctl.Close())
+	}
+	if err := powerctl.CloseApp(); err != nil || stub.calls != 1 {
+		t.Fatalf("CloseApp via the registered bridge: %v, calls=%d", err, stub.calls)
+	}
+	SetPowerBridge(nil)
+	if powerctl.Close() == powerctl.CloseNative {
+		t.Fatal("after SetPowerBridge(nil) Close app is still offered natively")
 	}
 }

@@ -161,6 +161,8 @@ var railIcons = map[string]string{
 	// (ut-docs#2000) the item form's own pinned Close button, which goes
 	// icon-only at phone width same as "trash-2" above.
 	"x": `<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`,
+	// Power (power.open) — the rail's Power button next to Lock (Lucide "power").
+	"power": `<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>`,
 	// ut-docs#2702 — the sale screen's compact tender row: Hold (park the
 	// sale) and the scan row's on-screen-keyboard toggle (was a ⌨️ emoji,
 	// the same emoji-font risk ut-docs#1859 removed elsewhere). Icon-only,

@@ -775,6 +775,7 @@
     <script defer src="/public/card-reader-picker.js?v={{ assetv "public/card-reader-picker.js" }}"></script>
     <script defer src="/public/till-confirm.js?v={{ assetv "public/till-confirm.js" }}"></script>
     <script defer src="/public/item-gallery.js?v={{ assetv "public/item-gallery.js" }}"></script>
+    <script defer src="/public/power-panel.js?v={{ assetv "public/power-panel.js" }}"></script>
     <script defer src="/public/pairing-stream.js?v={{ assetv "public/pairing-stream.js" }}"></script>
     {{/* Keyboard language layouts (data only) — must load before osk.js. */}}
     <script defer src="/public/osk-layouts.js?v={{ assetv "public/osk-layouts.js" }}"></script>
@@ -2127,6 +2128,23 @@
       })();
     </script>
     {{ end }}
+    {{/* The rail's Power panel (next to Lock): restart or close the app, turn
+         the device off where the OS allows it. Non-modal: .show() over
+         #ut-scrim, never showModal(), so the status bar and Lock stay
+         reachable. Its opener is the Power button in the session chip
+         (session_chip.html, so it is hidden wherever Lock is); web/public/
+         power-panel.js opens it and runs the PIN flow. Declared before
+         #ut-confirm so the confirm question paints on top. data-t-error is
+         shown when the panel's own fragment request fails. */}}
+    <dialog id="power-panel" class="modifier-modal power-panel" aria-labelledby="power-panel-title"
+            data-ut-escape-close data-testid="power-panel" data-t-error="{{ T "power.error.generic" }}">
+      <div class="power-panel-head">
+        <h3 id="power-panel-title">{{ T "power.title" }} {{ helpLink "power" }}</h3>
+        <button type="button" class="btn secondary btn-touch" aria-label="{{ T "common.close" }}"
+                data-action="close:power-panel" data-testid="power-panel-close"><span aria-hidden="true">✕</span></button>
+      </div>
+      <div id="power-panel-body" class="power-panel-body"></div>
+    </dialog>
     <dialog id="elevation-modal" class="modifier-modal" data-ut-focus-trap data-ut-escape-close></dialog>
     <!-- ut-docs#2781: the PIN-less confirm dialog (confirm_prompt.go's
          renderConfirmPrompt), OOB-swapped in here for the same no-nested-

@@ -660,6 +660,7 @@
     <script defer src="/public/card-reader-picker.js?v=X"></script>
     <script defer src="/public/till-confirm.js?v=X"></script>
     <script defer src="/public/item-gallery.js?v=X"></script>
+    <script defer src="/public/power-panel.js?v=X"></script>
     <script defer src="/public/pairing-stream.js?v=X"></script>
     
     <script defer src="/public/osk-layouts.js?v=X"></script>
@@ -5620,6 +5621,16 @@
       })();
     </script>
     
+    
+    <dialog id="power-panel" class="modifier-modal power-panel" aria-labelledby="power-panel-title"
+            data-ut-escape-close data-testid="power-panel" data-t-error="Something went wrong, so nothing was changed. Try again.">
+      <div class="power-panel-head">
+        <h3 id="power-panel-title">Power <a class="help-hint" href="/help/power" title="Help for this page" aria-label="Help for this page" data-testid="help-hint">?</a></h3>
+        <button type="button" class="btn secondary btn-touch" aria-label="Close"
+                data-action="close:power-panel" data-testid="power-panel-close"><span aria-hidden="true">✕</span></button>
+      </div>
+      <div id="power-panel-body" class="power-panel-body"></div>
+    </dialog>
     <dialog id="elevation-modal" class="modifier-modal" data-ut-focus-trap data-ut-escape-close></dialog>
     
     <dialog id="confirm-modal" class="modifier-modal" data-ut-focus-trap data-ut-escape-close></dialog>

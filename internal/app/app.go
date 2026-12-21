@@ -43,6 +43,7 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/plugins/bundled"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
+	"github.com/universaltill/universal-till/internal/powerctl"
 	"github.com/universaltill/universal-till/internal/procrestart"
 	"github.com/universaltill/universal-till/internal/recovery"
 	"github.com/universaltill/universal-till/internal/secrets"
@@ -102,7 +103,13 @@ func raiseBootDiskProblem(err error) {
 // the original main() body this was extracted from) — a mobile host process
 // must never be os.Exit'd out from under its own app, and a CLI caller can
 // still choose to log.Fatalf on the returned error itself.
-func Run(ctx context.Context) error {
+func Run(parent context.Context) error {
+	// Power panel "Close app": asking Run to stop is the same cancel Ctrl-C
+	// and SIGTERM cause, so background work drains and SQLite closes cleanly.
+	ctx, cancelRun := context.WithCancel(parent)
+	defer cancelRun()
+	powerctl.SetQuit(cancelRun)
+	defer powerctl.SetQuit(nil)
 	envFile := os.Getenv("UT_ENV_FILE")
 	if envFile == "" {
 		envFile = "pos.env"
