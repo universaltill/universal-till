@@ -62,6 +62,9 @@ var (
 	// install start and its support gate (ut-docs#7793, #7799): seams so a
 	// test can fake each step's failure without a real install.
 	updateApplyPrepare   = selfupdate.PrepareApply
+	// updateInstallStagedPrepare is "Install now" when a download is waiting
+	// (ut-docs#8493): no second download.
+	updateInstallStagedPrepare = selfupdate.PrepareInstallStaged
 	updateApplySupported = selfupdate.Supported
 	// updateProgressFn backs the progress fields of GET /api/update/status.
 	updateProgressFn = selfupdate.CurrentProgress
@@ -249,6 +252,7 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	enabled, hhmm := autoUpdateSchedule(get)
 	lastAttempt := get(keyAutoUpdateLastAttempt)
 	offset := autoUpdateJitter(ctx, d)
+	publishStagedChip(enabled, hhmm, offset, lastAttempt, now)
 	android := selfupdate.InstallBridgeAvailable(autoUpdateGOOS)
 	// ut-docs#8493: download at any time, also mid-sale; install only below.
 	staging, staged := false, ""
@@ -742,7 +746,11 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		// request's) and the status endpoint reports it (ut-docs#7799).
 		// PrepareApply takes the apply lock synchronously, so a busy answer
 		// is race-free; run must be called exactly once.
-		run, err := updateApplyPrepare(updateApplyBgCtx)
+		prepare := updateApplyPrepare
+		if sv := autoUpdateStagedVersion(); sv != "" && sv == st.Latest {
+			prepare = updateInstallStagedPrepare
+		}
+		run, err := prepare(updateApplyBgCtx)
 		if err != nil {
 			hint := updateApplyRetryHint(r.Context(), d)
 			respondUpdateApplyErrorText(w, updateApplyErrorStatus(err), updateApplyErrorText(locale, err, hint), "update_apply", err)
@@ -1025,6 +1033,40 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 
 	// Auto-update schedule settings (manager): enable + local time. Mirrors
 	// POST /api/settings/eod's shape exactly (eod_api.go).
+	// ut-docs#8493: "Skip this window" on the status-bar chip. One window
+	// only, never the release: the next night installs as usual. Same gate
+	// as the schedule form.
+	mux.HandleFunc("POST /api/update/skip-window", func(w http.ResponseWriter, r *http.Request) {
+		if refuseInAppUpdate(w, r) {
+			return
+		}
+		if !canPerform(d, r, "plugin_management") {
+			http.Error(w, "manager only", http.StatusForbidden)
+			return
+		}
+		get := func(key string) string {
+			v, _, _ := d.Settings.Get(r.Context(), key)
+			return strings.TrimSpace(v)
+		}
+		enabled, hhmm := autoUpdateSchedule(get)
+		if !enabled || get("sync.primary_url") != "" {
+			http.Error(w, "automatic updates are off", http.StatusConflict)
+			return
+		}
+		_, slotDate := autoUpdateNextWindow(time.Now(), hhmm, autoUpdateJitter(r.Context(), d), get(keyAutoUpdateLastAttempt))
+		if slotDate == "" {
+			http.Error(w, "no update time set", http.StatusConflict)
+			return
+		}
+		if err := d.Settings.Set(r.Context(), keyAutoUpdateLastAttempt, slotDate); err != nil {
+			http.Error(w, "could not skip", http.StatusInternalServerError)
+			return
+		}
+		publishStagedChip(true, hhmm, autoUpdateJitter(r.Context(), d), slotDate, time.Now())
+		w.Header().Set("HX-Refresh", "true")
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("POST /api/settings/update-schedule", func(w http.ResponseWriter, r *http.Request) {
 		if refuseInAppUpdate(w, r) { // ADR-0194 §2.3: store builds are updated by the store
 			return

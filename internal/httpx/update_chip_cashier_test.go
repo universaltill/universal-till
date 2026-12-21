@@ -52,3 +52,59 @@ func TestBaseLayoutSelfUpdateChipIsManagerOnly(t *testing.T) {
 		t.Fatal("manager: want the Update now button, not the pill")
 	}
 }
+
+// ut-docs#8493: a downloaded update says when it installs. A manager gets
+// Install now (the same button, so the confirm and progress flow is shared)
+// and Skip this window; a cashier only reads the sentence.
+func TestBaseLayoutStagedUpdateChip(t *testing.T) {
+	origAvail, origBridge := UpdateAvailable, UpdateInstallBridge
+	UpdateAvailable = func() bool { return true }
+	UpdateInstallBridge = func() bool { return false }
+	t.Cleanup(func() { UpdateAvailable, UpdateInstallBridge = origAvail, origBridge })
+	InitRailVisibility(func(r *http.Request, predicate string) bool {
+		return r.Header.Get("X-Test-Role") == "manager"
+	})
+	t.Cleanup(func() { InitRailVisibility(nil) })
+	InitI18n(realI18n(t), "en")
+	render := func(role, at string) string {
+		req := httptest.NewRequest(http.MethodGet, "/pin", nil)
+		req.Header.Set("X-Test-Role", role)
+		funcs := withHelpHref(FuncsFor("en"), req)
+		funcs["canselfupdate"] = func() bool { return true }
+		funcs["updatedownloadlink"] = func() bool { return false }
+		funcs["latestversion"] = func() string { return "9.9.9" }
+		funcs["updatestagedversion"] = func() string { return "9.9.9" }
+		funcs["updateinstallsat"] = func() string { return at }
+		files := append([]string{renderFiles[0], "ui/pages/pin.html"}, renderFiles[1:]...)
+		tpl, err := ClonedTemplate("staged-chip:"+role+at, "base.html", funcs, files...)
+		if err != nil {
+			t.Fatalf("ClonedTemplate: %v", err)
+		}
+		w := httptest.NewRecorder()
+		if err := tpl.ExecuteTemplate(w, "base", map[string]any{"title": "Change PIN", "theme": "", "menuItems": nil, "errKey": ""}); err != nil {
+			t.Fatalf("execute base: %v", err)
+		}
+		return w.Body.String()
+	}
+	m := render("manager", "03:12")
+	for _, want := range []string{`data-testid="sb-update-staged"`, "Update v9.9.9 ready, installs at 03:12", `id="sb-update-btn"`, "Install now", `hx-post="/api/update/skip-window"`, "Skip this window"} {
+		if !strings.Contains(m, want) {
+			t.Errorf("manager: missing %q", want)
+		}
+	}
+	if strings.Contains(m, "Update now") {
+		t.Error("manager: the plain Update now label must not show next to Install now")
+	}
+	if now := render("manager", ""); !strings.Contains(now, "Update v9.9.9 ready, installs when no sale is open") {
+		t.Error("manager inside the window: want the no-sale wording")
+	}
+	c := render("cashier", "03:12")
+	if !strings.Contains(c, "Update v9.9.9 ready, installs at 03:12") {
+		t.Error("cashier: want the sentence")
+	}
+	for _, bad := range []string{`id="sb-update-btn"`, "skip-window", "sb-update-ask"} {
+		if strings.Contains(c, bad) {
+			t.Errorf("cashier must not get %q", bad)
+		}
+	}
+}

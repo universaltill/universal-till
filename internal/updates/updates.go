@@ -155,6 +155,35 @@ func SetAutoUpdateStuck(v bool) { autoUpdateStuck.Store(v) }
 // its first tick).
 func AutoUpdateStuck() bool { return autoUpdateStuck.Load() }
 
+// StagedChip is what the status-bar chip says about a downloaded update
+// (ut-docs#8493): the version waiting and when it installs. At is local
+// "HH:MM", or "" while the update window is open (it installs as soon as no
+// sale is open).
+type StagedChip struct {
+	Version string
+	At      string
+}
+
+var stagedChip atomic.Pointer[StagedChip]
+
+// SetStagedChip is published by the scheduler every tick; a zero Version
+// clears it. Like Current(), reading it makes no request and no query.
+func SetStagedChip(c StagedChip) {
+	if c.Version == "" {
+		stagedChip.Store(nil)
+		return
+	}
+	stagedChip.Store(&c)
+}
+
+// CurrentStagedChip returns the chip, or the zero value when nothing is staged.
+func CurrentStagedChip() StagedChip {
+	if c := stagedChip.Load(); c != nil {
+		return *c
+	}
+	return StagedChip{}
+}
+
 // CheckNow performs one synchronous check (the Settings "Check for updates"
 // button) and returns the freshest status. A failed check leaves the
 // previously known status in place — the caller can tell it failed by

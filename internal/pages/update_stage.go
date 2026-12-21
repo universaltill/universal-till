@@ -166,3 +166,50 @@ func (s *stageState) finish(err error, ended time.Time, latest string) {
 	s.nextTry = ended.Add(s.delay)
 	logging.L().Warnf("auto-update: download failed, next try in %s: %v", s.delay, err)
 }
+
+// autoUpdateNextWindow is the first update window that has not ended and was
+// not skipped: its start (the zero time while now is inside it) and its
+// slot date, the value update.auto_last_attempt holds once it is spent or
+// skipped. "" when the time is not set (ut-docs#8493).
+func autoUpdateNextWindow(now time.Time, hhmm string, offset time.Duration, lastAttempt string) (start time.Time, slotDate string) {
+	sched, err := time.Parse("15:04", hhmm)
+	if err != nil {
+		return time.Time{}, ""
+	}
+	startMin := (sched.Hour()*60 + sched.Minute() + int(offset/time.Minute)) % (24 * 60)
+	for i := -1; i <= 2; i++ {
+		day := now.AddDate(0, 0, i)
+		s := time.Date(day.Year(), day.Month(), day.Day(), startMin/60, startMin%60, 0, 0, now.Location())
+		if !s.Add(autoUpdateWindow).After(now) || s.Format("2006-01-02") == lastAttempt {
+			continue
+		}
+		if s.After(now) {
+			return s, s.Format("2006-01-02")
+		}
+		return time.Time{}, s.Format("2006-01-02")
+	}
+	return time.Time{}, ""
+}
+
+// publishStagedChip tells the status bar about a downloaded update and when
+// it installs. Nothing staged, or automatic updates off, clears it.
+func publishStagedChip(enabled bool, hhmm string, offset time.Duration, lastAttempt string, now time.Time) {
+	staged := ""
+	if enabled {
+		staged = autoUpdateStagedVersion()
+	}
+	if staged == "" {
+		updates.SetStagedChip(updates.StagedChip{})
+		return
+	}
+	start, slot := autoUpdateNextWindow(now, hhmm, offset, lastAttempt)
+	if slot == "" {
+		updates.SetStagedChip(updates.StagedChip{})
+		return
+	}
+	at := ""
+	if !start.IsZero() {
+		at = start.Format("15:04")
+	}
+	updates.SetStagedChip(updates.StagedChip{Version: staged, At: at})
+}
