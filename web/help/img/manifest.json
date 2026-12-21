@@ -147,7 +147,7 @@
       "tr": "9a722300e0306185dd96169c801d5d674e2fe5941139781f1467b136574e38e5"
     },
     "multitill": {
-      "en": "773f2b60e17977f61f0b2ded561113af362e98aecf6cc0c3fa1b9f3e4eb0c93f",
+      "en": "442a355e074b1c2427c6d226ee1504cdf525b97db8a8e39af983c3ebee76bb97",
       "fa": "268fe26a9cef33ac32276707b3a7b8cc848dedb14e945162d0da7d59c43047a8",
       "ar": "57c2dc97d3fb535c17c0f23900f5a398ba10b0f54b9dc66c7a2f8a9dafa6689c",
       "tr": "b6c50a109b42607b1afd80944976ba0ad0f1898b3403d38d31313113983ec51c"
@@ -237,10 +237,10 @@
       "tr": "b933c5437d9006f2e1f68d99bca370fc1ba83d8b8d8404183c5ef5a6fe4bcf82"
     },
     "start-your-cloud": {
-      "en": "ca2f8412ab8bef32ac7a54e2605fa8cd82ded03932585dbd55615d05a786b8a4",
-      "fa": "ca2f8412ab8bef32ac7a54e2605fa8cd82ded03932585dbd55615d05a786b8a4",
-      "ar": "ca2f8412ab8bef32ac7a54e2605fa8cd82ded03932585dbd55615d05a786b8a4",
-      "tr": "ca2f8412ab8bef32ac7a54e2605fa8cd82ded03932585dbd55615d05a786b8a4"
+      "en": "06a5438f9b34619d78fd9bf5362a05e74e90538d8e6eb629b20b87807d825c8f",
+      "fa": "06a5438f9b34619d78fd9bf5362a05e74e90538d8e6eb629b20b87807d825c8f",
+      "ar": "06a5438f9b34619d78fd9bf5362a05e74e90538d8e6eb629b20b87807d825c8f",
+      "tr": "06a5438f9b34619d78fd9bf5362a05e74e90538d8e6eb629b20b87807d825c8f"
     },
     "tables": {
       "en": "53da986267f1973005780c4b5417c657cba1ea4ed0d2513a5c784dc3d7c96ae9",
@@ -414,7 +414,7 @@
       "sha256": "48e3d1ff2646aa838eb466755b5bd965b6952c0f0a5fc98baaf892a080b77e4e"
     },
     "internal/pages/cloud_connect.go": {
-      "sha256": "d4f76a1e0102d774861f4d8ae11ea1b5987c5f1ef8dec62d42b8ba325dfd7679"
+      "sha256": "13a924e44ba29e13d75174c3db8e10b2657e56e7ad5acc11745b7b381ae36629"
     },
     "internal/pages/cloud_customer_change.go": {
       "sha256": "7e90968323cca92cf8f5594417060bff0f932a554b10d496d9cca44f96ba7b89"
@@ -729,7 +729,7 @@
       "sha256": "54001aaaaec9c5e275a6d15c4a57b782f7f82a2fc916a7f87b476aecc2c4493f"
     },
     "internal/pages/menu_page.go": {
-      "sha256": "0f43aec1dcb2156da16ea17e22b6f37864694007928b33551e9cabb1f6e158c4"
+      "sha256": "341f561701ac546351e2a9d581011d6108bb78f2db032d9a954962332de67f4f"
     },
     "internal/pages/move_approval.go": {
       "sha256": "c08dd9f2167ccceb30a5dd8d70c6ec9c0dbe21e62457bbf2b88356938ea253ae"
