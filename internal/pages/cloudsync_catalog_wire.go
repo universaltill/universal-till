@@ -524,11 +524,13 @@ func cloudSetCatalogImage(ctx context.Context, d *common.Deps, img cloudsync.Cat
 		return "", err
 	}
 	repo := data.NewCatalogRepo(d.Db)
-	notHere := fmt.Errorf("%s %s is not on this till", img.Entity, img.ID)
+	// A row the catalogue pull has not brought yet waits (the directives of a
+	// tick are applied BEFORE its pull); see cloudsync.NotOnTillYet.
+	notHere := cloudsync.NotOnTillYet(fmt.Sprintf("%s %s is not on this till", img.Entity, img.ID))
 	// An id that could escape the asset directory can't be a row the
-	// till's own screens created; refuse it before it reaches a path.
+	// till's own screens created; refuse it for good before it reaches a path.
 	if !safeCategoryID(img.ID) {
-		return "", notHere
+		return "", fmt.Errorf("%s %s is not on this till", img.Entity, img.ID)
 	}
 	// curImage is the entity's stored image (item_images path /
 	// categories.image_path); the icon is kept by both set and clear

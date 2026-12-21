@@ -191,7 +191,9 @@ test('contact email: blank and invalid addresses block Send inline with no reque
 
   const email = page.locator('#ir-contact-email');
   await expect(email).toBeVisible();
-  await expect(email).toHaveAttribute('type', 'email');
+  // The on-screen keyboard types email fields as text so Android never restarts its own keyboard per key
+  // (osk.js guardField, 2026-12-20); the real type stays in data-osk-type.
+  await expect(email).toHaveAttribute('data-osk-type', 'email');
   await expect(email).toHaveAttribute('aria-required', 'true');
   await expect(page.locator('label[for="ir-contact-email"]')).toHaveText('Email for questions');
   // Opening the panel never focuses the field (no keyboard pops unasked) and
