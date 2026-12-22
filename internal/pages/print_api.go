@@ -873,9 +873,8 @@ func printReceiptAsync(d *common.Deps, receiptNo, actorID, customerLocale string
 		// failure. Decided before the settings read; a forbidden market
 		// needs no I/O to know.
 		if customerDocumentsSuppressed(ctx, d) {
-			// A drawer pulse is no customer document (ADR-0279): a cash
-			// sale still opens the drawer.
-			openSaleDrawerAfterTender(ctx, d, receiptNo, actorID)
+			// No drawer pulse either (ADR-0279): a shadow till runs next to
+			// the shop's certified system, which takes the cash.
 			return
 		}
 		cfg, cfgErr := printerConfigChecked(ctx, d)

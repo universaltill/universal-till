@@ -152,9 +152,10 @@ func TestSaleDrawer_CashRefundUnderAskOpensAfterTheRefund(t *testing.T) {
 	}
 }
 
-// A market that withholds customer documents (ADR-0124) prints nothing, but
-// the drawer pulse is no customer document: the cash sale still opens it.
-func TestSaleDrawer_WithheldDocumentsMarketStillOpensTheDrawer(t *testing.T) {
+// A market that withholds customer documents (ADR-0124) runs a shadow till
+// next to the shop's certified system, which takes the cash: this till sends
+// its printer nothing, not even a drawer pulse.
+func TestSaleDrawer_WithheldDocumentsMarketSendsNothing(t *testing.T) {
 	_, dp, dev := newSaleDrawerDeps(t, "always")
 	if _, err := dp.Db.Exec(`UPDATE country_settings SET shadow_customer_documents = 'forbidden' WHERE code = 'FR'`); err != nil {
 		t.Fatal(err)
@@ -166,8 +167,8 @@ func TestSaleDrawer_WithheldDocumentsMarketStillOpensTheDrawer(t *testing.T) {
 	seedReceiptSale(t, dp, "s-fr", "R-FR", "sale", "", 400, 0, 0)
 	printReceiptAsync(dp, "R-FR", "u1", "")
 	dp.AsyncWork.Wait()
-	if got, want := readDev(t, dev), print.DrawerKickBytes(2); !bytes.Equal(got, want) {
-		t.Fatalf("printer got %q, want only the drawer pulse %q", got, want)
+	if got := readDev(t, dev); len(got) != 0 {
+		t.Fatalf("printer got %q, want nothing", got)
 	}
 }
 

@@ -19,8 +19,10 @@ import (
 // gets the pulse alone (print.OpenDrawer), at most once per sale:
 //   - receipt policy "ask": the receipt screen's "No receipt" answer
 //     (POST /api/print/receipt/{receiptNo}/drawer);
-//   - receipt policy "never", a refund (never asked), or a market that
-//     withholds customer documents: right after the tender (printReceiptAsync).
+//   - receipt policy "never", or a refund (never asked): right after the
+//     tender (printReceiptAsync). A market that withholds customer documents
+//     (ADR-0124) gets no pulse: its shadow till's cash goes through the
+//     shop's certified system.
 //
 // Once per sale, audited on the sale, so the route is never a free "No sale"
 // (that one is gated and counted: no_sale_api.go).
@@ -43,8 +45,7 @@ const (
 	// drawerOnNoReceipt: the receipt screen's "No receipt" answer.
 	drawerOnNoReceipt saleDrawerMode = iota
 	// drawerAfterTender: the post-tender step, when no receipt will print
-	// and nobody is asked (policy never, a refund, a market that withholds
-	// customer documents).
+	// and nobody is asked (policy never, a refund).
 	drawerAfterTender
 )
 
