@@ -65,6 +65,9 @@ var reimportManifest = []manifestEntry{
 	{name: "cloud_retired", class: classMutable},
 	{name: "country_settings", class: classMutable},
 	{name: "customer_erasure_hashes", class: classSecret},
+	{name: "customer_cloud_refusals", class: classMutable},
+	{name: "customer_cloud_requests", class: classMutable},
+	{name: "customer_cloud_tombstones", class: classMutable},
 	{name: "customer_import_salt", class: classSecret},
 	{name: "customers", class: classMutable},
 	{name: "customer_address", class: classMutable},
@@ -75,6 +78,7 @@ var reimportManifest = []manifestEntry{
 	{name: "fiscal_device_receipts", class: classImmutable},
 	{name: "fiscal_order_starts", class: classImmutable},
 	{name: "fiscal_receipt_evidence", class: classImmutable},
+	{name: "fiscal_sign_journal", class: classImmutable, money: []string{"amount_minor"}},
 	{name: "fiscal_sign_starts", class: classImmutable},
 	{name: "fiscal_signing_outages", class: classImmutable},
 	{name: "fiscal_tse_reconciled_signatures", class: classImmutable},
@@ -130,6 +134,7 @@ var reimportManifest = []manifestEntry{
 	{name: "plugin_schedules", class: classMutable},
 	{name: "plugin_settings", class: classSecret},
 	{name: "promotions", class: classMutable},
+	{name: "promotions_cloud_uploads", class: classMutable},
 	{name: "refund_attempts", class: classImmutable},
 	{name: "refund_leg_choices", class: classImmutable},
 	{name: "refund_leg_refunds", class: classImmutable, money: []string{"amount"}},
@@ -149,6 +154,7 @@ var reimportManifest = []manifestEntry{
 	{name: "sale_lines_archive", class: classImmutable, money: []string{"unit_price", "line_discount", "tax_amount", "total_before_tax", "total_after_tax"}},
 	{name: "sale_links_archive", class: classImmutable},
 	{name: "sales_aggregate_uploads", class: classMutable},
+	{name: "sales_journal_uploads", class: classMutable},
 	{name: "sales_mirror_acks", class: classMutable}, // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
 	{name: "sales_mirror_log", class: classMutable},  // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
 	{name: "sales_pushed", class: classMutable},

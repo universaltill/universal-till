@@ -8,10 +8,21 @@
 <div class="plugin-slot" data-slot="{{ .Slot }}">
 {{- range .Panels }}
   <section class="card plugin-slot-panel">
+{{- if $.Collapsible }}
+    {{/* Many providers: each card is collapsed to its label and one line of status, open on press. */}}
+    <details class="plugin-slot-collapsed">
+      <summary><bdi class="plugin-slot-label">{{ .Label }}</bdi> <span id="{{ .ID }}-summary" class="muted plugin-slot-summary">{{ if .Summary }}<bdi>{{ .Summary }}</bdi>{{ end }}</span></summary>
+      {{ template "pluginview_alert" (dict "ID" (printf "%s-alert" .ID)) }}
+      <div id="{{ .ID }}" class="plugin-view">
+{{ template "pluginview_body" .Body }}
+      </div>
+    </details>
+{{- else }}
     {{ template "pluginview_alert" (dict "ID" (printf "%s-alert" .ID)) }}
     <div id="{{ .ID }}" class="plugin-view">
 {{ template "pluginview_body" .Body }}
     </div>
+{{- end }}
   </section>
 {{- end }}
 </div>

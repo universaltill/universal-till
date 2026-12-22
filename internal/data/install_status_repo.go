@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 )
 
 // InstallStatusRow mirrors plugin_install_status: the marketplace installer's
@@ -130,4 +131,26 @@ func (r *InstallStatusRepo) DeleteForPlugin(ctx context.Context, pluginID string
 		return fmt.Errorf("delete install status: %w", err)
 	}
 	return nil
+}
+
+// DeleteFailedForListings removes the FAILED records of the given listings
+// in one statement and reports how many rows went. Till-local bookkeeping,
+// not business data (ut-docs#7769: stale "install failed" rows of
+// cloud-hosted listings). Rows in any other state (an active row maps a
+// listing to its installed plugin) are left alone.
+func (r *InstallStatusRepo) DeleteFailedForListings(ctx context.Context, listingIDs []string) (int64, error) {
+	if len(listingIDs) == 0 {
+		return 0, nil
+	}
+	args := make([]any, 0, len(listingIDs))
+	for _, id := range listingIDs {
+		args = append(args, id)
+	}
+	q := `DELETE FROM plugin_install_status WHERE state = 'failed' AND listing_id IN (?` +
+		strings.Repeat(",?", len(listingIDs)-1) + `)`
+	res, err := r.db.ExecContext(ctx, q, args...)
+	if err != nil {
+		return 0, fmt.Errorf("delete failed install status for listings: %w", err)
+	}
+	return res.RowsAffected()
 }

@@ -386,6 +386,14 @@ func renderElevationPrompt(w http.ResponseWriter, r *http.Request, postAction, h
 // users-page step-up (ut-docs#7902): the same dialog with "your PIN" wording
 // (users.proof.*) instead of the manager-approval wording.
 func renderElevationPromptMode(w http.ResponseWriter, r *http.Request, postAction, hxTarget, summary string, hidden []elevationHiddenField, check elevationCheck, proof bool) {
+	renderElevationPromptCtx(w, r, postAction, hxTarget, summary, hidden, check, proof, "", "")
+}
+
+// renderElevationPromptCtx is renderElevationPromptMode plus an optional
+// context line (ctxName in <bdi>, then ctxNote) shown inside the dialog, so
+// the approver sees WHAT is approved while the dialog covers the page (Connect
+// a plugin setup shows the account name and last 4). Empty = no line.
+func renderElevationPromptCtx(w http.ResponseWriter, r *http.Request, postAction, hxTarget, summary string, hidden []elevationHiddenField, check elevationCheck, proof bool, ctxName, ctxNote string) {
 	// Explicit rather than relying on Go's automatic content-sniffing (which
 	// would land on the same value anyway, since the template's first bytes
 	// are HTML): ut-docs#794's two non-htmx, raw-fetch callers
@@ -422,5 +430,7 @@ func renderElevationPromptMode(w http.ResponseWriter, r *http.Request, postActio
 		"Summary":  summary,
 		"ErrKey":   elevationErrorKey(check.Err),
 		"Proof":    proof || check.stepUp,
+		"CtxName":  ctxName,
+		"CtxNote":  ctxNote,
 	})(w, r)
 }

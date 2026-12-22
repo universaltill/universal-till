@@ -63,7 +63,8 @@ func setupSaleDBAtPath(t *testing.T, path string) *sql.DB {
 		// live + archived sales.
 		`CREATE TABLE number_series (kind TEXT NOT NULL, series TEXT NOT NULL, last INTEGER NOT NULL, period TEXT NOT NULL DEFAULT '', PRIMARY KEY (kind, series))`,
 		`CREATE TABLE sales_archive (id TEXT, receipt_no TEXT NOT NULL)`,
-		`CREATE TABLE sales (id TEXT PRIMARY KEY, till_id TEXT NOT NULL DEFAULT '', receipt_no TEXT NOT NULL UNIQUE, status TEXT NOT NULL, sale_type TEXT NOT NULL, tender_type TEXT NOT NULL DEFAULT 'unknown', order_type TEXT NOT NULL DEFAULT '', table_id TEXT, offline INTEGER NOT NULL DEFAULT 0, sync_status TEXT NOT NULL DEFAULT 'queued', sync_attempts INTEGER NOT NULL DEFAULT 0, sync_next_attempt_at TEXT, sync_last_error TEXT, register_id TEXT, cashier_id TEXT, customer_id TEXT, currency TEXT NOT NULL, subtotal INTEGER NOT NULL, discount_total INTEGER NOT NULL, tax_total INTEGER NOT NULL, total INTEGER NOT NULL, service_charge_amount INTEGER NOT NULL DEFAULT 0, service_charge_tax_basis_bp INTEGER NOT NULL DEFAULT 0, voucher_issue_total INTEGER NOT NULL DEFAULT 0, rounding INTEGER NOT NULL DEFAULT 0, note TEXT, created_at TEXT NOT NULL, completed_at TEXT, voided_at TEXT, local_date TEXT NOT NULL DEFAULT '', voided_local_date TEXT, display_no TEXT, tax_inclusive INTEGER);`,
+		`CREATE TABLE sales (id TEXT PRIMARY KEY, till_id TEXT NOT NULL DEFAULT '', receipt_no TEXT NOT NULL UNIQUE, status TEXT NOT NULL, sale_type TEXT NOT NULL, tender_type TEXT NOT NULL DEFAULT 'unknown', order_type TEXT NOT NULL DEFAULT '', table_id TEXT, offline INTEGER NOT NULL DEFAULT 0, sync_status TEXT NOT NULL DEFAULT 'queued', sync_attempts INTEGER NOT NULL DEFAULT 0, sync_next_attempt_at TEXT, sync_last_error TEXT, register_id TEXT, cashier_id TEXT, customer_id TEXT, currency TEXT NOT NULL, subtotal INTEGER NOT NULL, discount_total INTEGER NOT NULL, tax_total INTEGER NOT NULL, total INTEGER NOT NULL, service_charge_amount INTEGER NOT NULL DEFAULT 0, service_charge_tax_basis_bp INTEGER NOT NULL DEFAULT 0, voucher_issue_total INTEGER NOT NULL DEFAULT 0, rounding INTEGER NOT NULL DEFAULT 0, note TEXT, created_at TEXT NOT NULL, completed_at TEXT, voided_at TEXT, local_date TEXT NOT NULL DEFAULT '', voided_local_date TEXT, display_no TEXT, tax_inclusive INTEGER, test_mode INTEGER);`,
+		`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`, // InsertSale stamps test_mode from entitlement.test_shop (ut-docs#8080)
 		`CREATE TABLE sale_lines (id TEXT PRIMARY KEY, sale_id TEXT NOT NULL, line_no INTEGER NOT NULL, item_id TEXT, variant_id TEXT, name_snapshot TEXT NOT NULL, sku_snapshot TEXT, barcode_snapshot TEXT, quantity REAL NOT NULL, unit_price INTEGER NOT NULL, line_discount INTEGER NOT NULL DEFAULT 0, tax_rate_bp INTEGER NOT NULL, tax_amount INTEGER NOT NULL, total_before_tax INTEGER NOT NULL, total_after_tax INTEGER NOT NULL, order_type TEXT NOT NULL DEFAULT '', refund_of_line_id TEXT, plugin_ref TEXT, plugin_ref_by TEXT, staff_id TEXT, staff_name TEXT, FOREIGN KEY (sale_id) REFERENCES sales(id));`,
 		`CREATE TABLE sale_line_modifiers (id TEXT PRIMARY KEY, sale_line_id TEXT NOT NULL, group_id TEXT, option_id TEXT, group_name_snapshot TEXT NOT NULL, option_name_snapshot TEXT NOT NULL, price_delta_minor INTEGER NOT NULL, FOREIGN KEY (sale_line_id) REFERENCES sale_lines(id));`,
 		// ut-docs#1347 item 4: line_id's FK to sale_lines(id) was missing from
@@ -78,7 +79,7 @@ func setupSaleDBAtPath(t *testing.T, path string) *sql.DB {
 		`CREATE TABLE sale_charges (sale_id TEXT NOT NULL, seq INTEGER NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', amount_minor INTEGER NOT NULL, tax_basis_bp INTEGER NOT NULL DEFAULT 0, base TEXT NOT NULL DEFAULT 'net_lines', PRIMARY KEY (sale_id, seq));`,
 		// local_date: column-identical to migration 007 (ut-docs#1342) --
 		// InsertPayment always writes it now.
-		`CREATE TABLE payments (id TEXT PRIMARY KEY, sale_id TEXT NOT NULL, method_id TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, reference TEXT, change_given INTEGER NOT NULL DEFAULT 0, tip_amount INTEGER NOT NULL DEFAULT 0, tip_recipient TEXT NOT NULL DEFAULT 'employee', masked_pan TEXT, auth_code TEXT, terminal_id TEXT, trace_id TEXT, voucher_id TEXT, paid_at TEXT NOT NULL, local_date TEXT NOT NULL DEFAULT '', FOREIGN KEY (sale_id) REFERENCES sales(id));`,
+		`CREATE TABLE payments (id TEXT PRIMARY KEY, sale_id TEXT NOT NULL, method_id TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, reference TEXT, change_given INTEGER NOT NULL DEFAULT 0, tip_amount INTEGER NOT NULL DEFAULT 0, tip_recipient TEXT NOT NULL DEFAULT 'employee', masked_pan TEXT, auth_code TEXT, terminal_id TEXT, trace_id TEXT, receipt_text TEXT, voucher_id TEXT, paid_at TEXT NOT NULL, local_date TEXT NOT NULL DEFAULT '', FOREIGN KEY (sale_id) REFERENCES sales(id));`,
 		`CREATE TABLE sale_links (id TEXT PRIMARY KEY, sale_id TEXT NOT NULL, original_sale_id TEXT NOT NULL, reason TEXT);`,
 		`CREATE TABLE refund_attempts (original_sale_id TEXT NOT NULL, refund_attempt_id TEXT NOT NULL, return_sale_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (original_sale_id, refund_attempt_id));`,
 		// ut-docs#1347 item 4: sale_line_id's FK to sale_lines(id), same gap
@@ -320,10 +321,7 @@ func TestCompleteSale_StoresRemoteOrderNoOutcome(t *testing.T) {
 			_, _ = db.Exec(`INSERT INTO inventory(id, item_id, variant_id, location_id, quantity, updated_at) VALUES('inv1','itm1',NULL,'loc1',5,datetime('now'))`)
 			_, _ = db.Exec(`INSERT INTO payment_methods(id,name,type,is_active) VALUES('cash','Cash','cash',1)`)
 			if tc.prefix != "" {
-				// The shared sale schema has no settings table: the till's prefix lives there.
-				if _, err := db.Exec(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)`); err != nil {
-					t.Fatal(err)
-				}
+				// The till's prefix lives in settings (the shared sale schema carries the table).
 				if _, err := db.Exec(`INSERT INTO settings(key,value) VALUES('sync.receipt_prefix', ?)`, tc.prefix); err != nil {
 					t.Fatal(err)
 				}

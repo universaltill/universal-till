@@ -73,6 +73,9 @@
 # ensureOperator() call completes the setup wizard first (as this one's
 # does) steals that fresh-install state out from under it.
 #
+# power-panel-8118.spec.ts is an auth-project spec for the #1346 reason: the
+# Power button lives in #session-chip, which only renders for a real session.
+#
 # Explicit first argument runs this guard against a fixture directory
 # instead of the real tree (see guard-e2e-fixtures-import_test.sh).
 set -euo pipefail
@@ -87,7 +90,9 @@ if [ ! -d "$TESTS_DIR" ]; then
   exit 1
 fi
 
-EXEMPT_FILES=('login.spec.ts' 'nav-rail-lock-reachable-1346.spec.ts' 'nav-rail-svg-icons-lock-1423.spec.ts' 'session-expiry-redirect-2144.spec.ts' 'session-expiry-redirect-admin-2157.spec.ts' 'session-idle-lock-loop-3005.spec.ts' 'session-display-board-idle-2935.spec.ts')
+# osk-first-run-system-keyboard.spec.ts (owner 2026-12-16) drives the
+# firstrun-osk project's never-set-up till, exempt for login.spec.ts's reason.
+EXEMPT_FILES=('login.spec.ts' 'nav-rail-lock-reachable-1346.spec.ts' 'nav-rail-svg-icons-lock-1423.spec.ts' 'session-expiry-redirect-2144.spec.ts' 'session-expiry-redirect-admin-2157.spec.ts' 'session-idle-lock-loop-3005.spec.ts' 'session-display-board-idle-2935.spec.ts' 'osk-first-run-system-keyboard.spec.ts' 'power-panel-8118.spec.ts')
 
 is_exempt() {
   local base="$1" f

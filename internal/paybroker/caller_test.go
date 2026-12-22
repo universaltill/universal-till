@@ -40,11 +40,11 @@ func withAttempt(t *testing.T, a AttemptView) {
 
 // ADR-0198 §3.2, every cell.
 func TestOpMatrixPerCaller(t *testing.T) {
-	ops := []string{"connection_token", "onboarding_status", "session_create", "session_status", "session_cancel", "refund", "onboarding_start", "credential"}
+	ops := []string{"connection_token", "onboarding_status", "session_create", "session_status", "session_cancel", "refund", "onboarding_start", "credential"} // credential is no broker op any more: the connect route serves it
 	want := map[Caller]map[string]bool{
 		CallerNative: {"connection_token": true, "onboarding_status": true, "session_create": true, "session_status": true, "session_cancel": true},
 		CallerHostFn: {"onboarding_status": true, "session_status": true, "session_cancel": true, "refund": true},
-		CallerCore:   {"connection_token": true, "onboarding_status": true, "session_create": true, "session_status": true, "session_cancel": true, "credential": true},
+		CallerCore:   {"connection_token": true, "onboarding_status": true, "session_create": true, "session_status": true, "session_cancel": true},
 	}
 	for c, row := range want {
 		for _, op := range ops {

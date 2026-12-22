@@ -69,6 +69,17 @@
 </figure>
 {{ end }}
 
+{{/* link: an https link on one of the plugin's own manifest link_hosts
+     (validated by pluginview). A new-tab button, then the FULL URL as plain
+     selectable text that wraps (a long query string is never truncated), so
+     it can be read, copied or typed on another device. */}}
+{{ define "pluginview_link" }}
+<div class="card plugin-view-link">
+  <a class="btn btn-touch secondary plugin-view-link-btn" href="{{ .Href }}" target="_blank" rel="noopener noreferrer"><bdi>{{ .Label }}</bdi><span class="visually-hidden"> ({{ T "plugin.view.link_new_tab" }})</span></a>
+  <p class="plugin-view-link-url muted" dir="ltr" data-testid="plugin-view-link-url">{{ .Href }}</p>
+</div>
+{{ end }}
+
 {{/* ut-docs#3874: a multi-step flow's progress. "Step n of m" says the
      position in words and the current step carries aria-current, so the
      state never rests on colour; done steps get a check mark, and say

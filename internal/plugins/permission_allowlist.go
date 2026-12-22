@@ -47,6 +47,13 @@ var exactPermissions = map[string]bool{
 	// pre-fill. Bare name; the answer only suggests, core writes the ledger.
 	"payout:suggest": true,
 
+	// Owner 2026-12-16 (design temp/booking-customers-design-1217.md S1/S2,
+	// wasm_customers.go): staff pick a customer in the plugin's forms
+	// (core's customer field) and the plugin reads those customers' first
+	// names (customers_names). Plain, not review-gated: no search, no
+	// contact data, no list. Bare name.
+	CustomersPickPermission: true,
+
 	// ut-docs#6455 (ADR-0198 §3.1): a payment plugin's two broker
 	// permissions, granted only by a manager. Exact names so the net: host
 	// rule never sees "payment_broker" as a host, and no net: host or

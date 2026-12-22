@@ -75,7 +75,7 @@ const rejoinSaleBatch = 50
 
 // rejoinReplay is what a replay sent.
 type rejoinReplay struct {
-	Sales, NoSales, ClearedBaskets int
+	Sales, NoSales, ClearedBaskets, ShrinkageStock int
 }
 
 // isJoinedTill reports whether this till is joined to a main till.
@@ -204,6 +204,24 @@ func replayUnsentJournal(ctx context.Context, d *common.Deps, client *http.Clien
 		last := clears[len(clears)-1]
 		afterAt, afterID = last.CreatedAt, last.ID
 	}
+	// Comp/waste stock removals (owner 2026-12-20), same paging.
+	afterAt, afterID = parseNoSalePushCursor(settingTrim(ctx, d, shrinkageStockPushCursorKey))
+	for {
+		rows, err := repo.LocalShrinkageStockSince(ctx, afterAt, afterID, shrinkageStockPushBatch)
+		if err != nil {
+			return out, err
+		}
+		if len(rows) == 0 {
+			break
+		}
+		batch := shrinkageStockBatch(rows, registerID, madeByCopy)
+		if err := postJournal(ctx, client, base+"/api/sync/shrinkage-stock", bearer, batch); err != nil {
+			return out, err
+		}
+		out.ShrinkageStock += len(batch)
+		last := rows[len(rows)-1]
+		afterAt, afterID = last.CreatedAt, last.EventID
+	}
 	return out, nil
 }
 
@@ -326,7 +344,7 @@ func ReplayStagedJoinAtStart(ctx context.Context, sqlDB *sql.DB, dbPath string) 
 		logging.L().Errorf("join: %d sale(s) of this till could not be sent to its new main till before the join was applied (%v); they are kept in the pre-restore copy in the backups folder (ut-docs#5058)", n, err)
 		return
 	}
-	if sent.Sales+sent.NoSales+sent.ClearedBaskets > 0 {
-		logging.L().Infof("join: sent %d sale(s), %d no-sale open(s), %d cleared basket(s) to the new main till before applying the join", sent.Sales, sent.NoSales, sent.ClearedBaskets)
+	if sent.Sales+sent.NoSales+sent.ClearedBaskets+sent.ShrinkageStock > 0 {
+		logging.L().Infof("join: sent %d sale(s), %d no-sale open(s), %d cleared basket(s), %d comp/waste stock removal(s) to the new main till before applying the join", sent.Sales, sent.NoSales, sent.ClearedBaskets, sent.ShrinkageStock)
 	}
 }

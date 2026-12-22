@@ -90,6 +90,7 @@ import (
 	"github.com/universaltill/universal-till/internal/listenport"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/paybroker"
+	"github.com/universaltill/universal-till/internal/powerctl"
 	"github.com/universaltill/universal-till/internal/procrestart"
 	"github.com/universaltill/universal-till/internal/recovery"
 	"github.com/universaltill/universal-till/internal/server"
@@ -680,6 +681,29 @@ func SetKioskBridge(b KioskBridge) {
 	kiosk.SetBridge(b) // a nil KioskBridge converts to a nil kiosk.Bridge
 }
 
+// PowerBridge is the gobind-visible mirror of powerctl.CloseBridge: the
+// native half of the Power panel's "Close app" (declared HERE for
+// BluetoothBridge's reason; kept structurally identical so SetPowerBridge
+// passes its argument straight through). CloseApp hands the close to
+// MainActivity and returns at once — the Activity stops the till, finishes
+// its task and ends the process a moment later. It cannot turn the tablet
+// off: Android allows that only to a device owner.
+type PowerBridge interface {
+	CloseApp() error
+}
+
+// SetPowerBridge registers MainActivity's PowerBridge in onResume and clears
+// it (null) in onPause, like SetKioskBridge: a backgrounded Activity cannot
+// close itself, so Close app is not offered while none is registered.
+func SetPowerBridge(b PowerBridge) {
+	if b == nil {
+		powerctl.NativeClose.Store(nil)
+		return
+	}
+	var c powerctl.CloseBridge = b
+	powerctl.NativeClose.Store(&c)
+}
+
 // UpdateBridge is the gobind-visible mirror of apkprefetch.Prefetcher
 // (ut-docs#6551) — declared here for BluetoothBridge's reason; kept
 // structurally identical so SetUpdateBridge passes it straight through.
@@ -838,8 +862,8 @@ func tapToPayErrorCode(err error) string {
 // machine running them.
 var defaultListenPort = listenport.DefaultPort
 
-// readerListenPort is where the on-reader app starts looking (ADR-0235). Not 8080: Stripe's own
-// reader app on the S710 listens there.
+// readerListenPort is where the on-reader app starts looking (ADR-0235). Not 8080: the
+// terminal vendor's own reader app listens there.
 const readerListenPort = 18480
 
 // chooseListenPort picks a STABLE port (ut-docs#2722): the port this till
@@ -851,7 +875,7 @@ const readerListenPort = 18480
 func chooseListenPort(dataDir string) (string, error) {
 	def := defaultListenPort
 	if buildinfo.OnReaderApp() {
-		// ut-docs#7093: Stripe's reader app serves on 8080 of the S710; sharing it crashed
+		// ut-docs#7093: the terminal vendor's reader app serves on 8080; sharing it crashed
 		// that app in a loop. Stay in our own range, and move a port an earlier version saved.
 		def = readerListenPort
 		if saved := listenport.Saved(dataDir); saved != 0 && saved < readerListenPort {

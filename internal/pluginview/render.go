@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"html/template"
 	"net/url"
 	"sort"
@@ -20,6 +21,58 @@ import (
 type View struct {
 	Title      string
 	Components []ViewComponent
+	// RefreshS: the document asks to be re-asked every RefreshS seconds
+	// (0 = never), see Document.Refresh.
+	RefreshS int
+	// Seen is the view's Fingerprint, set by Seal (never part of it).
+	Seen string
+}
+
+// Seal records the view's fingerprint in Seen. Call it once the view is
+// fully resolved (confirms, before any heading default), the same way on
+// every path that draws or re-asks the view, so two draws of one document
+// carry one value.
+func (v *View) Seal() {
+	v.Seen = ""
+	v.Seen = v.Fingerprint()
+}
+
+// ViewApprove is a button's or form's manager-PIN request as drawn: the
+// dialog's summary line and up to two context lines, already resolved.
+type ViewApprove struct {
+	Summary string
+	Context []string
+}
+
+// Approvals is every action of the view that asks a manager PIN, by action
+// name. Core remembers it per entry (it decides, at post time, which actions
+// must carry an approval) and never trusts the post to say so.
+func (v View) Approvals() map[string]ViewApprove {
+	var out map[string]ViewApprove
+	for _, c := range v.Components {
+		if c.Approve == nil || c.Action == "" {
+			continue
+		}
+		if out == nil {
+			out = map[string]ViewApprove{}
+		}
+		out[c.Action] = *c.Approve
+	}
+	return out
+}
+
+// Fingerprint identifies what the view draws, so a refresh that finds the
+// same value can answer "no change" and leave the screen, focus and screen
+// reader alone.
+func (v View) Fingerprint() string {
+	v.Seen = ""
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	h := fnv.New64a()
+	_, _ = h.Write(b)
+	return strconv.FormatUint(h.Sum64(), 36)
 }
 
 // ViewComponent is one rendered component; only the fields of its Type are
@@ -39,8 +92,15 @@ type ViewComponent struct {
 	RowAction *ViewRowAction
 	RowKeys   []string
 	RowNames  []string
-	// list
+	// list (Plain: no bullets; Icons parallel to Items, plain only)
 	Items []string
+	Plain bool
+	Icons []string
+	// heading extras (actions.go)
+	Subtitle, Chip string
+	Tone           int
+	// actions (ut-docs#8451)
+	Actions *ViewActions
 	// empty_state
 	Title string
 	// button / empty_state action / form
@@ -49,6 +109,8 @@ type ViewComponent struct {
 	Style  string
 	Submit string
 	Fields []ViewField
+	// Approve: this button/form asks a manager PIN first (nil: no).
+	Approve *ViewApprove
 	// Multipart: the form has a file field, so it posts
 	// multipart/form-data (ut-docs#3793).
 	Multipart bool
@@ -60,6 +122,8 @@ type ViewComponent struct {
 	QR     template.URL
 	QRSize int // the image's edge in pixels
 	Alt    string
+	// link: the validated https URL (Label is the button's text).
+	Href string
 	// wizard_step (ut-docs#3874): Text is "Step n of m".
 	Steps []ViewStep
 	// table paging (ut-docs#3874)
@@ -76,6 +140,10 @@ type ViewComponent struct {
 	ItemList *ViewItemList
 	// chat (ut-docs#4132)
 	Chat *ViewChat
+	// calendar components (ADR-0121 s7 addendum 2026-12-17, timegrid.go)
+	Toolbar   *ViewToolbar
+	TimeGrid  *ViewTimeGrid
+	MonthGrid *ViewMonthGrid
 }
 
 // ViewRowAction is a table's row button as drawn. Confirm "" = no
@@ -168,7 +236,23 @@ type ViewField struct {
 	Value             string
 	Checked           bool
 	Options           []ViewOption
+	// a number field's stepper (Field.Step, Min, Max, Presets)
+	Step     int
+	Min, Max *int
+	Presets  []int
+	// A customer field (owner 2026-12-16): Query opens the search; Value is
+	// the chosen id. The page layer (pages.resolveCustomerFields) fills
+	// CustomerName/CustomerTail for a chosen id (and clears an id that names
+	// nobody), CanAdd (the operator may add a customer here) and Manager
+	// (the offers tick is shown).
+	Query                      string
+	CustomerName, CustomerTail string
+	CanAdd, Manager            bool
 }
+
+// Stepper reports whether a number field is drawn with -/+ buttons or
+// quick values.
+func (f ViewField) Stepper() bool { return f.Kind == "number" && (f.Step > 0 || len(f.Presets) > 0) }
 
 // Prepare resolves d for locale.
 func (d *Document) Prepare(locale string) View {
@@ -193,11 +277,21 @@ func (d *Document) Prepare(locale string) View {
 	if d.Title != nil {
 		v.Title = t(*d.Title)
 	}
-	for _, c := range d.Components {
+	if d.Refresh != nil {
+		v.RefreshS = d.Refresh.EverySeconds
+	}
+	for ci, c := range d.Components {
 		vc := ViewComponent{Type: c.Type}
 		switch c.Type {
 		case "heading":
 			vc.Text = t(c.Heading.Text)
+			if h := c.Heading; h.Subtitle != nil {
+				vc.Subtitle = t(*h.Subtitle)
+			}
+			if h := c.Heading; h.Chip != nil {
+				vc.Chip = t(*h.Chip)
+			}
+			vc.Tone = c.Heading.Tone
 		case "text":
 			vc.Text = t(c.Text.Text)
 		case "notice":
@@ -244,6 +338,10 @@ func (d *Document) Prepare(locale string) View {
 			for _, it := range c.List.Items {
 				vc.Items = append(vc.Items, t(it))
 			}
+			vc.Plain = c.List.Plain
+			vc.Icons = c.List.Icons
+		case "actions":
+			vc.Actions = prepareActions(c.Actions, t)
 		case "empty_state":
 			vc.Title = t(c.EmptyState.Title)
 			if c.EmptyState.Body != nil {
@@ -257,8 +355,10 @@ func (d *Document) Prepare(locale string) View {
 			if vc.Style == "" {
 				vc.Style = "primary"
 			}
+			vc.Approve = prepareApprove(c.Button.Approval, t)
 		case "form":
 			vc.Action, vc.Submit = c.Form.Action, t(c.Form.Submit)
+			vc.Approve = prepareApprove(c.Form.Approval, t)
 			for _, f := range c.Form.Fields {
 				vc.Fields = append(vc.Fields, prepareField(f, t))
 				if f.Kind == "file" {
@@ -275,6 +375,8 @@ func (d *Document) Prepare(locale string) View {
 			if c.QR.Label != nil {
 				vc.Label = t(*c.QR.Label)
 			}
+		case "link":
+			vc.Href, vc.Label = c.Link.Href, t(c.Link.Label)
 		case "confirm":
 			vc.Proposal = c.Confirm.Proposal
 		case "item_list":
@@ -282,6 +384,14 @@ func (d *Document) Prepare(locale string) View {
 			vc.Missing = c.ItemList.Missing
 		case "chat":
 			vc.Chat = prepareChat(c.Chat, locale, t)
+		case "toolbar":
+			vc.Toolbar = prepareToolbar(c.Toolbar, t)
+
+		case "time_grid":
+			// side_panel only means something when components follow it.
+			vc.TimeGrid = prepareTimeGrid(c.TimeGrid, t, c.TimeGrid.SidePanel && ci < len(d.Components)-1)
+		case "month_grid":
+			vc.MonthGrid = prepareMonthGrid(c.MonthGrid, t)
 		case "wizard_step":
 			w := c.WizardStep
 			for i, st := range w.Steps {
@@ -305,13 +415,15 @@ func (d *Document) Prepare(locale string) View {
 }
 
 func prepareField(f Field, t func(Text) string) ViewField {
-	vf := ViewField{Name: f.Name, Label: t(f.Label), Kind: f.Kind, Required: f.Required}
+	vf := ViewField{Name: f.Name, Label: t(f.Label), Kind: f.Kind, Required: f.Required,
+		Step: f.Step, Min: f.Min, Max: f.Max, Presets: f.Presets}
 	hasValue := len(f.Value) > 0 && string(f.Value) != "null"
 	switch f.Kind {
-	case "text", "number", "select", "date":
+	case "text", "number", "select", "date", "customer":
 		if hasValue {
 			_ = json.Unmarshal(f.Value, &vf.Value)
 		}
+		vf.Query = f.Query
 	case "money":
 		if hasValue {
 			var n int64
@@ -371,7 +483,7 @@ func refillField(f *ViewField, posted map[string][]string) {
 	switch f.Kind {
 	case "toggle":
 		f.Checked = val == "true"
-	case "text", "number", "money", "date":
+	case "text", "number", "money", "date", "customer":
 		if ok {
 			f.Value = val
 		}
@@ -440,6 +552,7 @@ func (v *View) LinkPagingPanel(route string, params map[string]string, slot, tar
 }
 
 func (v *View) linkPaging(route string, params, pinned map[string]string, target string) {
+	v.linkCalendar(route)
 	link := func(param string, page int64) string {
 		keys := make([]string, 0, len(params))
 		for k := range params {
@@ -491,4 +604,16 @@ func pngWidth(b []byte) int {
 		return 0
 	}
 	return int(b[16])<<24 | int(b[17])<<16 | int(b[18])<<8 | int(b[19])
+}
+
+// prepareApprove resolves a button's or form's approval request (nil: none).
+func prepareApprove(a Approval, t func(Text) string) *ViewApprove {
+	if a.Approve == "" || a.ApproveSummary == nil {
+		return nil
+	}
+	out := &ViewApprove{Summary: t(*a.ApproveSummary)}
+	for _, x := range a.ApproveContext {
+		out.Context = append(out.Context, t(x))
+	}
+	return out
 }

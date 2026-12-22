@@ -703,10 +703,11 @@ func applyJournalWith(ctx context.Context, d *common.Deps, tillID string, j jour
 			// survive a replica->primary journal replay, same as every
 			// other payment field -- the primary is where cross-till
 			// reconciliation actually happens.
-			MaskedPAN:  p.MaskedPAN,
-			AuthCode:   p.AuthCode,
-			TerminalID: p.TerminalID,
-			TraceID:    p.TraceID,
+			MaskedPAN:   p.MaskedPAN,
+			AuthCode:    p.AuthCode,
+			TerminalID:  p.TerminalID,
+			TraceID:     p.TraceID,
+			ReceiptText: p.ReceiptText,
 			// The tracked voucher this payment redeemed (ut-docs#1053) —
 			// drives the primary-side balance debit + 'redemption' row on
 			// replay. Empty (an untracked voucher payment, or a pre-1.3.0
@@ -1033,6 +1034,10 @@ func syncPushTick(ctx context.Context, d *common.Deps, client *http.Client) {
 		return
 	}
 	if syncPushNoSales(ctx, d, client, primary, bearer) {
+		return
+	}
+	// Owner 2026-12-20: comp/waste stock removals, the main till owns stock.
+	if syncPushShrinkageStock(ctx, d, client, primary, bearer) {
 		return
 	}
 	// Owner 2026-12-13: item photos taken on this till, for the main till.

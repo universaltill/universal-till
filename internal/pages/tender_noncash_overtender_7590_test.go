@@ -53,7 +53,10 @@ func TestTender_FlagOn_CardLegAboveDueRefusedBeforeAuthorize(t *testing.T) {
 	}
 }
 
-func TestTender_FlagOff_CardLegAboveDueAcceptedAsToday(t *testing.T) {
+// ut-docs#8465 (owner 2026-12-16, we are live): with the flag off a card leg
+// above the whole total is refused too (it has no change to give); the flag
+// still adds the stricter per-leg rule above (a card leg after a cash leg).
+func TestTender_FlagOff_CardLegAboveTotalRefused(t *testing.T) {
 	mux, dp := newFiscalSignDeps(t)
 	t.Cleanup(plugins.SharedBus(dp.Db).ResetSubscribers)
 	_, authIDs := seedCannotSignCardPlugin(t, dp, nil)
@@ -61,7 +64,7 @@ func TestTender_FlagOff_CardLegAboveDueAcceptedAsToday(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := postTender(t, mux, `{"payments":[{"method":"demopay","amount":5000}]}`)
-	if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 1 || len(authIDs()) != 1 {
-		t.Fatalf("flag off: sales=%d authorize=%d, want 1/1 (%d: %s)", n, len(authIDs()), rec.Code, rec.Body.String())
+	if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 0 || len(authIDs()) != 0 {
+		t.Fatalf("flag off: sales=%d authorize=%d, want 0/0 (%d: %s)", n, len(authIDs()), rec.Code, rec.Body.String())
 	}
 }

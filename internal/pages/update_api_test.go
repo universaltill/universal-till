@@ -586,6 +586,11 @@ func stubAutoUpdateSeams(t *testing.T, current updates.Status, checkNow updates.
 		autoUpdateCurrent, autoUpdateCheckNow, autoUpdateSupported, autoUpdateApply, autoUpdateBuildVersion, autoUpdateJitter =
 			origCurrent, origCheckNow, origSupported, origApply, origBuildVersion, origJitter
 	})
+	// No staging unless a test asks for it (stubStageSeams).
+	origStageSupported, origStaged := autoUpdateStageSupported, autoUpdateStagedVersion
+	t.Cleanup(func() { autoUpdateStageSupported, autoUpdateStagedVersion = origStageSupported, origStaged })
+	autoUpdateStageSupported = func() bool { return false }
+	autoUpdateStagedVersion = func() string { return "" }
 	applyCalls := 0
 	autoUpdateCurrent = func() updates.Status { return current }
 	autoUpdateCheckNow = func(context.Context) updates.Status { return checkNow }

@@ -57,6 +57,11 @@ type storeItem struct {
 	// (ADR-0169): neutral badge, no Download/Install (ut-docs#7769).
 	Cloud       bool
 	ChannelKind string
+	// Markets is where the listing is meant to be used (ISO 3166-1 alpha-2;
+	// empty = every market). MarketsLabel is the same as "DE, TR" for the
+	// "Only for" label. Informational: never a safeguard (ADR-0129 §3).
+	Markets      []string
+	MarketsLabel string
 }
 
 // storeVendor is the publisher line of a listing: the catalogue's
@@ -230,6 +235,17 @@ func listingCatalogTier(d *common.Deps, listingID string) string {
 	return ""
 }
 
+// installTrustTier is the catalogue tier an install records: the tier of the
+// listing the caller just read when it has one, else the cached snapshot's.
+// Both come from the same catalogue; the fresh listing is the one being
+// installed, and the cache is absent on a till's first setup.
+func installTrustTier(d *common.Deps, listingID, listingTier string) string {
+	if t := strings.TrimSpace(listingTier); t != "" {
+		return t
+	}
+	return listingCatalogTier(d, listingID)
+}
+
 // storeInstaller builds a marketplace installer on the EFFECTIVE config — the
 // enrolled identity (device token, signing key) fills fields the operator
 // didn't set, so a freshly enrolled till installs without a restart. The
@@ -341,19 +357,21 @@ func storeItemFrom(d *common.Deps, p marketplace.PluginSummary, webBase string,
 		listingID = p.ID
 	}
 	item := storeItem{
-		ListingID:   listingID,
-		DetailHref:  storeDetailHref(listingID),
-		Initial:     storeInitial(p.Name),
-		Name:        p.Name,
-		Version:     p.Version,
-		Description: p.Description,
-		Vendor:      storeVendor(p.Vendor),
-		Cloud:       p.IsCloudHosted(),
-		ChannelKind: p.ChannelKind,
-		Tier:        trustTierOf(p.ID, p.TrustTier),
-		Type:        p.CanonicalType,
-		Permissions: p.Permissions,
-		Paid:        p.PaidListing,
+		ListingID:    listingID,
+		DetailHref:   storeDetailHref(listingID),
+		Initial:      storeInitial(p.Name),
+		Name:         p.Name,
+		Version:      p.Version,
+		Description:  p.Description,
+		Vendor:       storeVendor(p.Vendor),
+		Cloud:        p.IsCloudHosted(),
+		ChannelKind:  p.ChannelKind,
+		Tier:         trustTierOf(p.ID, p.TrustTier),
+		Type:         p.CanonicalType,
+		Permissions:  p.Permissions,
+		Paid:         p.PaidListing,
+		Markets:      p.Markets,
+		MarketsLabel: storeMarketsLabel(p.Markets),
 	}
 	if icon := p.IconURL; icon != "" {
 		if strings.HasPrefix(icon, "/") {
@@ -403,6 +421,14 @@ func PluginStoreHandler(d *common.Deps) http.HandlerFunc {
 			return
 		}
 		items, err := storeListings(r, d)
+		// Default: only listings for this shop's country (or every country).
+		// The toggle shows the rest; it never blocks an install (ADR-0129 §3).
+		showAll := r.URL.Query().Get(storeAllCountriesParam) == "1"
+		shopCountry := storeShopCountry(r, d)
+		items, offMarket := storeFilterByCountry(items, shopCountry, showAll)
+		for i := range items {
+			items[i].DetailHref = storeWithAllCountries(items[i].DetailHref, showAll)
+		}
 		cats := storeCategories(items)
 		assetOnly := storeAssetOnly()
 		if assetOnly && len(cats) < 2 {
@@ -417,6 +443,8 @@ func PluginStoreHandler(d *common.Deps) http.HandlerFunc {
 			"menuItems":        d.MenuSnapshot(),
 			"Items":            items,
 			"Categories":       cats,
+			"ShowAllCountries": showAll,
+			"OffMarketCount":   offMarket,
 			"ActiveCat":        storeActiveCategory(r.URL.Query().Get("type"), cats),
 			"EntitledFiltered": false,
 			"CatalogError":     err != nil,
@@ -451,6 +479,8 @@ func PluginStoreDetailHandler(d *common.Deps) http.HandlerFunc {
 					"theme":     d.ResolvedTheme(r),
 					"menuItems": d.MenuSnapshot(),
 					"Item":      it,
+					// The way back keeps the store's "all countries" toggle.
+					"BackHref": storeWithAllCountries("/plugins/store", r.URL.Query().Get(storeAllCountriesParam) == "1"),
 					// ut-docs#4791: the first Download registers an
 					// unregistered till, so ask for the cloud terms there.
 					"CloudPanel":     storeCloudStateFor(r, d, it),

@@ -130,8 +130,14 @@ func utDeviceLocalIPsGet(dstPtr, dstCap uint32) int32
 //go:wasmimport ut device_timezone_get
 func utDeviceTimezoneGet(dstPtr, dstCap uint32) int32
 
+//go:wasmimport ut customers_names
+func utCustomersNames(idsPtr, idsLen, dstPtr, dstCap uint32) int32
+
 //go:wasmimport ut payment_provider_call
 func utPaymentProviderCall(pPtr, pLen, oPtr, oLen, rPtr, rLen, dstPtr, dstCap uint32) int32
+
+//go:wasmimport ut payment_connect
+func utPaymentConnect(pPtr, pLen, oPtr, oLen, rPtr, rLen, dstPtr, dstCap uint32) int32
 
 //go:wasmimport ut device_call
 func utDeviceCall(dPtr, dLen, rPtr, rLen, dstPtr, dstCap uint32) int32
@@ -445,12 +451,34 @@ func rawDeviceTimezoneGet(dst []byte) int32 {
 	return r
 }
 
+func rawCustomersNames(ids, dst []byte) int32 {
+	ip, il := ptr(ids)
+	dp, dc := ptr(dst)
+	r := utCustomersNames(ip, il, dp, dc)
+	runtime.KeepAlive(ids)
+	runtime.KeepAlive(dst)
+	return r
+}
+
 func rawPaymentProviderCall(provider, op, body, dst []byte) int32 {
 	pp, pl := ptr(provider)
 	op2, ol := ptr(op)
 	rp, rl := ptr(body)
 	dp, dc := ptr(dst)
 	r := utPaymentProviderCall(pp, pl, op2, ol, rp, rl, dp, dc)
+	runtime.KeepAlive(provider)
+	runtime.KeepAlive(op)
+	runtime.KeepAlive(body)
+	runtime.KeepAlive(dst)
+	return r
+}
+
+func rawPaymentConnect(provider, op, body, dst []byte) int32 {
+	pp, pl := ptr(provider)
+	op2, ol := ptr(op)
+	rp, rl := ptr(body)
+	dp, dc := ptr(dst)
+	r := utPaymentConnect(pp, pl, op2, ol, rp, rl, dp, dc)
 	runtime.KeepAlive(provider)
 	runtime.KeepAlive(op)
 	runtime.KeepAlive(body)

@@ -1,0 +1,139 @@
+{{/* ADR-0121 s7 addendum 2026-12-17 (ut-docs reference/plugin-views.md
+     "Toolbar, time grid and month grid"): calendar components drawn by core.
+     Every value is a plain string or int from pluginview.View; html/template
+     escapes it and nothing is marked safe. Positions are integer minutes in
+     CSS custom properties (--f from, --d duration, --l lane, --n lanes, --at);
+     app.css (".tg") turns them into lengths on a fixed hour scale, with
+     logical properties only (RTL mirrors). Blocks and free slots are submit
+     buttons of a per-column form: the button's name/value is _row=<key>, the
+     form's hidden _action is the grid's block_action / slot_action, posted
+     to .Route (the entry's own route) like a table row action. Toolbar items,
+     column heads and month days with params are links core built to the same
+     route (View.LinkPaging); with no link they are drawn as text. .RO draws
+     no control at all. */}}
+{{ define "pluginview_tb_item" }}
+{{- $it := .It }}
+{{- $cls := printf "pv-tb-item%s" (or (and $it.Icon " pv-tb-icon") "") }}
+{{- if and $it.Href (not .RO) }}<a class="{{ $cls }}" href="{{ $it.Href }}"{{ if $it.Current }} aria-current="true"{{ end }}{{ if $it.Icon }} title="{{ $it.Label }}"{{ end }}>{{ template "pluginview_tb_inner" $it }}</a>
+{{- else if and $it.Action (not .RO) }}<form class="pv-tb-form" method="post" action="{{ .Route }}" hx-post="{{ .Route }}" hx-target="#{{ .Target }}" hx-swap="innerHTML" hx-sync="#{{ .Target }}:drop"><input type="hidden" name="_action" value="{{ $it.Action }}"><button type="submit" class="{{ $cls }}"{{ if $it.Icon }} title="{{ $it.Label }}"{{ end }}>{{ template "pluginview_tb_inner" $it }}</button></form>
+{{- else if not $it.Icon }}<span class="{{ $cls }}"{{ if $it.Current }} aria-current="true"{{ end }}>{{ template "pluginview_tb_inner" $it }}</span>
+{{- end }}
+{{- end }}
+
+{{ define "pluginview_tb_inner" }}
+{{- if .Badge }}<span class="pv-tb-badge{{ if .Tone }} tg-tone-{{ .Tone }}{{ end }}" aria-hidden="true">{{ .Badge }}</span>{{ end }}
+{{- if eq .Icon "prev" }}<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="pv-tb-flip"><path d="M15 5l-7 7 7 7"/></svg>
+{{- else if eq .Icon "next" }}<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="pv-tb-flip"><path d="M9 5l7 7-7 7"/></svg>
+{{- else if eq .Icon "add" }}<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>{{ end }}
+{{- if .Icon }}<span class="visually-hidden">{{ .Label }}</span>{{ else }}<bdi>{{ .Label }}</bdi>{{ end }}
+{{- end }}
+
+{{ define "pluginview_tb_groups" }}
+{{- $ctx := . }}
+{{- range .Groups }}
+<nav class="pv-tb-group pv-tb-{{ .Kind }}" aria-label="{{ .Label }}">
+  {{- range .Items }}{{ template "pluginview_tb_item" (dict "It" . "Route" $ctx.Route "Target" $ctx.Target "RO" $ctx.RO) }}{{ end }}
+</nav>
+{{- end }}
+{{- end }}
+
+{{ define "pluginview_toolbar" }}
+{{- $t := .C }}
+<div class="pv-toolbar">
+  {{- if $t.HasTop }}
+  <div class="pv-tb-row-top">
+    <div class="pv-tb-start">{{ template "pluginview_tb_groups" (dict "Groups" $t.TopStart "Route" .Route "Target" .Target "RO" .RO) }}</div>
+    <div class="pv-tb-center">{{ template "pluginview_tb_groups" (dict "Groups" $t.TopCenter "Route" .Route "Target" .Target "RO" .RO) }}</div>
+    <div class="pv-tb-end">{{ template "pluginview_tb_groups" (dict "Groups" $t.TopEnd "Route" .Route "Target" .Target "RO" .RO) }}</div>
+  </div>
+  {{- end }}
+  <div class="pv-tb-row-title">
+    <h2 class="pv-toolbar-title" dir="auto"><strong>{{ $t.Title }}</strong>{{ if $t.Subtitle }} <span class="pv-toolbar-sub">{{ $t.Subtitle }}</span>{{ end }}</h2>
+    <div class="pv-tb-end">{{ template "pluginview_tb_groups" (dict "Groups" $t.TitleEnd "Route" .Route "Target" .Target "RO" .RO) }}</div>
+  </div>
+  {{- if $t.Below }}{{ template "pluginview_tb_groups" (dict "Groups" $t.Below "Route" .Route "Target" .Target "RO" .RO) }}{{ end }}
+</div>
+{{- end }}
+
+{{ define "pluginview_time_grid" }}
+{{- $g := .C }}{{ $route := .Route }}{{ $target := .Target }}{{ $ro := .RO }}
+<section class="tg" aria-label="{{ $g.Label }}"{{ if and $g.SelectAction (not $ro) }} data-tg-select="{{ T "plugin.view.minutes" }}"{{ end }} style="--tg-min:{{ $g.Minutes }};--tg-step:{{ $g.Step }};--tg-cols:{{ len $g.Columns }}">
+<div class="tg-scroll"{{ if $g.ScrollTo }} data-scroll-to="{{ $g.ScrollTo }}"{{ end }}><div class="tg-grid">
+  <div class="tg-corner" aria-hidden="true"></div>
+  {{- range $g.Columns }}
+  <div class="tg-colhead{{ if .Current }} is-current{{ end }}{{ if .Shaded }} is-shaded{{ end }}">
+    {{- if and .Href (not $ro) }}<a href="{{ .Href }}"{{ if .Current }} aria-current="date"{{ end }}>{{ else }}<span class="tg-colhead-in">{{ end }}<span class="tg-colhead-label"><bdi>{{ .Label }}</bdi></span>{{ if .Badge }}<span class="tg-badge">{{ .Badge }}</span>{{ end }}{{ if and .Href (not $ro) }}</a>{{ else }}</span>{{ end }}
+  </div>
+  {{- end }}
+  {{- if $g.AllDay }}
+  <div class="tg-allday-label">{{ $g.AllDay }}</div>
+  {{- range $g.Columns }}<div class="tg-allday{{ if .Shaded }} is-shaded{{ end }}">{{ range .Notes }}<span class="tg-note" dir="auto">{{ . }}</span>{{ end }}</div>{{ end }}
+  {{- end }}
+  <div class="tg-axis" aria-hidden="true">
+    {{- range $g.Lines }}<span class="tg-tick" style="--at:{{ . }}"></span>{{ end }}
+    {{- range $g.Marks }}<span class="tg-mark" style="--at:{{ .At }}">{{ .Label }}</span>{{ end }}
+    {{- with $g.Now }}<span class="tg-now-pill" style="--at:{{ .At }}">{{ .Label }}</span>{{ end }}
+  </div>
+  {{- range $g.Columns }}
+  <div class="tg-col{{ if .Shaded }} is-shaded{{ end }}" role="group" aria-label="{{ .Label }}"{{ if and .Reason (not $ro) }} data-tg-reason="{{ .Reason }}"{{ end }}>
+    {{- range $g.Lines }}<div class="tg-line" style="--at:{{ . }}"></div>{{ end }}
+    {{- range .Shades }}<div class="tg-shade{{ if .Label }} is-labelled{{ end }}{{ if and .Reason (not $ro) }} is-why{{ end }}" style="--f:{{ .From }};--d:{{ .Dur }}"{{ if and .Reason (not $ro) }} data-tg-reason="{{ .Reason }}"{{ end }}>{{ if .Label }}<span class="tg-shade-label" dir="auto">{{ .Label }}</span>{{ end }}</div>{{ end }}
+    {{- if and .Slots $g.SlotAction (not $ro) }}
+    <form class="tg-layer" method="post" action="{{ $route }}" hx-post="{{ $route }}" hx-target="#{{ $target }}" hx-swap="innerHTML" hx-sync="#{{ $target }}:drop">
+      <input type="hidden" name="_action" value="{{ $g.SlotAction.Action }}">
+      {{- range .Slots }}<button type="submit" class="tg-slot{{ if .Over }} is-over{{ end }}" name="_row" value="{{ .Key }}" style="--f:{{ .At }};--d:{{ .Dur }}" aria-label="{{ .Label }}"{{ if and $g.SelectAction (not $ro) }} aria-description="{{ $g.SelectAction.Label }}"{{ end }}><span class="tg-slot-plus" aria-hidden="true">+</span></button>{{ end }}
+    </form>
+    {{- end }}
+    {{- if .Blocks }}
+    {{- if and $g.HasBlockKeys (not $ro) }}<form class="tg-layer" method="post" action="{{ $route }}" hx-post="{{ $route }}" hx-target="#{{ $target }}" hx-swap="innerHTML" hx-sync="#{{ $target }}:drop"><input type="hidden" name="_action" value="{{ $g.BlockAction.Action }}">{{ else }}<div class="tg-layer">{{ end }}
+      {{- range .Blocks }}
+      {{- $cls := printf "tg-block tg-tone-%d%s%s%s%s" .Tone (or (and .Size (printf " is-%s" .Size)) "") (or (and .Muted " is-muted") "") (or (and .Selected " is-selected") "") (or (and (not .Key) " is-static") "") }}
+      {{- if and .Key (not $ro) }}<button type="submit" class="{{ $cls }}" name="_row" value="{{ .Key }}" style="--f:{{ .From }};--d:{{ .Dur }};--l:{{ .Lane }};--n:{{ .Lanes }}" aria-label="{{ .Aria }}"{{ if .Selected }} aria-pressed="true"{{ end }}>{{ else }}<div class="{{ $cls }}" style="--f:{{ .From }};--d:{{ .Dur }};--l:{{ .Lane }};--n:{{ .Lanes }}" role="note" aria-label="{{ .Aria }}"{{ if not $ro }} data-tg-reason="{{ .Aria }}"{{ end }}>{{ end }}
+        {{- range .Light }}<span class="tg-light" style="--lf:{{ .From }};--ld:{{ .Dur }}" aria-hidden="true"></span>{{ end }}
+        <span class="tg-block-title" dir="auto">{{ .Title }}</span>{{ if .Time }}<span class="tg-block-time" dir="ltr">{{ .Time }}</span>{{ end }}{{ if .Subtitle }}<span class="tg-block-sub" dir="auto">{{ .Subtitle }}</span>{{ end }}
+        {{- if and .Resizable (not $ro) }}<span class="tg-resize" data-tg-resize title="{{ T "plugin.view.resize" }}" aria-hidden="true"></span>{{ end }}
+      {{- if and .Key (not $ro) }}</button>{{ else }}</div>{{ end }}
+      {{- end }}
+    {{- if and $g.HasBlockKeys (not $ro) }}</form>{{ else }}</div>{{ end }}
+    {{- end }}
+    {{- if $g.Now }}<div class="tg-now{{ if .NowHere }} is-here{{ end }}" style="--at:{{ $g.Now.At }}" aria-hidden="true"></div>{{ end }}
+  </div>
+  {{- end }}
+</div></div>
+{{- if and $g.ResizeAction (not $ro) }}
+{{/* A resizable block's end is dragged (app.js, data-tg-resize): the new
+     length, snapped to the grid's step, is posted here with the block's key.
+     The keyboard path is the plugin's own (a length field in its panel). */}}
+<form class="tg-resize-form" hidden method="post" action="{{ $route }}" hx-post="{{ $route }}" hx-target="#{{ $target }}" hx-swap="innerHTML" hx-sync="#{{ $target }}:drop">
+  <input type="hidden" name="_action" value="{{ $g.ResizeAction.Action }}"><input type="hidden" name="_row" value=""><input type="hidden" name="_kind.minutes" value="number"><input type="hidden" name="minutes" value="">
+</form>
+{{- end }}
+{{- if and $g.SelectAction (not $ro) }}
+{{/* Pick anywhere (app.js, data-tg-select): dragging over free slots (a
+     long press first on touch) shows a ghost and posts the first slot's key
+     with the dragged length here. A tap is the slot's own submit; arrow keys
+     move between slots and Enter books one (the keyboard path). */}}
+<form class="tg-select-form" hidden method="post" action="{{ $route }}" hx-post="{{ $route }}" hx-target="#{{ $target }}" hx-swap="innerHTML" hx-sync="#{{ $target }}:drop">
+  <input type="hidden" name="_action" value="{{ $g.SelectAction.Action }}"><input type="hidden" name="_row" value=""><input type="hidden" name="_kind.minutes" value="number"><input type="hidden" name="minutes" value="">
+</form>
+{{- end }}
+</section>
+{{- end }}
+
+{{ define "pluginview_month_grid" }}
+{{- $m := .C }}{{ $ro := .RO }}
+<section class="mg" aria-label="{{ $m.Label }}">
+  <div class="mg-head" aria-hidden="true">{{ range $m.Weekdays }}<span>{{ . }}</span>{{ end }}</div>
+  {{- range $m.Weeks }}
+  <div class="mg-week">
+    {{- range . }}
+    {{- $cls := printf "mg-day%s%s%s" (or (and .Current " is-current") "") (or (and .Outside " is-outside") "") (or (and .Shaded " is-shaded") "") }}
+    {{- if and .Href (not $ro) }}<a class="{{ $cls }}" href="{{ .Href }}"{{ if .Current }} aria-current="date"{{ end }}>{{ else }}<div class="{{ $cls }}">{{ end }}
+      <span class="mg-num">{{ .Label }}</span>
+      <span class="mg-lines">{{ range .Lines }}<span class="mg-line tg-tone-{{ or .Tone 8 }}"><span class="mg-dot" aria-hidden="true"></span><span class="mg-line-text" dir="auto">{{ .Text }}</span></span>{{ end }}{{ if .More }}<span class="mg-more">{{ .More }}</span>{{ end }}</span>
+    {{- if and .Href (not $ro) }}</a>{{ else }}</div>{{ end }}
+    {{- end }}
+  </div>
+  {{- end }}
+</section>
+{{- end }}

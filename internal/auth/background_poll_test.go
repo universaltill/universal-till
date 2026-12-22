@@ -164,6 +164,8 @@ var dynamicPollURLs = map[string][]string{
 var requestPollers = map[string]string{
 	// A running plugin job's poll (ADR-0121 §8, ut-docs#3908).
 	"web/ui/partials/pluginview/poll.html": "/plugin/demo?_job=0123456789abcdef0123456789abcdef",
+	// A document's refresh (G2, 2026-12-15) re-asks the view on a timer.
+	"web/ui/partials/pluginview/document.html": "/plugin/demo?_refresh=1&_seen=abc",
 	// A chat's thinking bubble is that same job poll (ut-docs#4132).
 	"web/ui/partials/pluginview/controls.html": "/plugin/demo?_job=0123456789abcdef0123456789abcdef",
 	// The sell screen's catalog.identify job poll (ut-docs#3873).
@@ -231,6 +233,24 @@ func TestPluginJobPollNeverExtendsTheSession(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	if ago := lastSeenAgo(t, db); ago > time.Minute {
 		t.Errorf("a POST to a plugin page is a real action but did not extend the session (last_seen %v ago)", ago)
+	}
+}
+
+// TestPluginRefreshPollNeverExtendsTheSession: a view document's refresh
+// (GET <plugin route>?_refresh=1) is timer-driven like a job poll.
+func TestPluginRefreshPollNeverExtendsTheSession(t *testing.T) {
+	db, h, token := pollRig(t)
+	setLastSeen(t, db, 9*time.Minute)
+	for i := 0; i < 3; i++ {
+		htmxGet(h, requestPollers["web/ui/partials/pluginview/document.html"], token)
+	}
+	if ago := lastSeenAgo(t, db); ago < 9*time.Minute-5*time.Second {
+		t.Fatalf("a refresh poll extended the session: last_seen %v ago, want ~9m", ago)
+	}
+	setLastSeen(t, db, 9*time.Minute)
+	htmxGet(h, "/ui/sync-chip-not-a-plugin?_refresh=1", token)
+	if ago := lastSeenAgo(t, db); ago > time.Minute {
+		t.Errorf("a non-plugin route with _refresh is a real request (last_seen %v ago)", ago)
 	}
 }
 

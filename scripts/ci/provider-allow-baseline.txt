@@ -1,0 +1,6 @@
+# Shrink-only baseline for guard-provider-allow-cards.sh: how many
+# `core-neutral:allow` lines that name a payment provider (stripe|sumup|teya)
+# each file may still carry without citing a card number. A new one cites its
+# move card next to it (`#NNNN`) or fails. Delete a line when its file reaches 0.
+# path|count
+# (empty since 2026-12-16 round 2: core carries no provider-named allow line)

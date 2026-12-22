@@ -1,5 +1,5 @@
 /* "Monochrome" — black-and-white / high-contrast POS theme (board #2176,
-   product owner: "also I need a black and white theme like SumUp").
+   product owner: "also I need a black and white theme").
    Near-black text on white surfaces, minimal chrome, no colour accent
    carrying meaning on its own — every accent/semantic token collapses to
    black so nothing in the base chrome relies on hue. The app's own
@@ -76,7 +76,7 @@
 
 /* ut-docs#2176 UX gate finding (driven-run screenshot): app.css's
    var(--cat-color, ...) fallback pattern (category-header/tile accent
-   stripe, sale-screen tab underline) reads an inline --cat-color a
+   band, sale-screen tab underline) reads an inline --cat-color a
    merchant sets per category — an arbitrary hue that beats any :root
    token, including this theme's own black --accent, since it's set
    inline closer to the element. Left alone, a merchant's purple/green

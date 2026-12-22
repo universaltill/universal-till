@@ -48,6 +48,8 @@ var permissionDescKeys = map[string]string{
 	"records:sync":    "plugins.permissions.desc.records_sync",   // ut-docs#3697
 	"payout:suggest":  "plugins.permissions.desc.payout_suggest", // ut-docs#7108
 	"device-info":     "plugins.permissions.desc.device_info",    // ADR-0140
+	// Owner 2026-12-16: the customer field and customers_names.
+	"customers:pick": "plugins.permissions.desc.customers_pick",
 	// ADR-0149 §6 (ut-docs#3976): the staff list says what it never reads.
 	"view:users": "plugins.permissions.desc.view_users",
 	// ut-docs#4045: the non-★ shop facts class (shop.context.v2) says it

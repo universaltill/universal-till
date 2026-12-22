@@ -43,6 +43,7 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/plugins/bundled"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
+	"github.com/universaltill/universal-till/internal/powerctl"
 	"github.com/universaltill/universal-till/internal/procrestart"
 	"github.com/universaltill/universal-till/internal/recovery"
 	"github.com/universaltill/universal-till/internal/secrets"
@@ -102,7 +103,13 @@ func raiseBootDiskProblem(err error) {
 // the original main() body this was extracted from) — a mobile host process
 // must never be os.Exit'd out from under its own app, and a CLI caller can
 // still choose to log.Fatalf on the returned error itself.
-func Run(ctx context.Context) error {
+func Run(parent context.Context) error {
+	// Power panel "Close app": asking Run to stop is the same cancel Ctrl-C
+	// and SIGTERM cause, so background work drains and SQLite closes cleanly.
+	ctx, cancelRun := context.WithCancel(parent)
+	defer cancelRun()
+	powerctl.SetQuit(cancelRun)
+	defer powerctl.SetQuit(nil)
 	envFile := os.Getenv("UT_ENV_FILE")
 	if envFile == "" {
 		envFile = "pos.env"
@@ -531,7 +538,7 @@ func Run(ctx context.Context) error {
 	// paths.Data("secrets", ...) — never cwd-relative (ADR-0003).
 	secrets.SetDefault(secrets.NewKeyStore(pages.SecretsKeyFetcher(settingsStore, lantls.NewPeerClient(15*time.Second))))
 
-	// ADR-0194: the App Store build ships the Stripe and SumUp plugins inside
+	// ADR-0194: the App Store build ships the first-party payment plugins inside
 	// the app. Register the lock verifier the wasm loader consults, then put
 	// the verified bundle on disk (first install disabled) BEFORE plugins.Init
 	// loads the rows. Best-effort: a refused bundle is logged, never fatal.
@@ -565,6 +572,10 @@ func Run(ctx context.Context) error {
 		}
 		if catalogRepo != nil {
 			log.Infof("Marketplace catalog repository initialized (endpoint: %s)", cfg.Marketplace.EndpointURL)
+			// ut-docs#7769: drop stale "not compatible" install rows of
+			// cloud-hosted listings, from the cached catalogue only (never
+			// fetches). Best-effort, never fatal.
+			clearCloudHostedStatusAtBoot(ctx, database.DB, catalogRepo, cfg, log)
 		}
 	} else {
 		log.Warnf("Marketplace not configured (UT_MARKETPLACE_ENDPOINT_URL not set)")

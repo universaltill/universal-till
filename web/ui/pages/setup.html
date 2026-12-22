@@ -29,6 +29,10 @@
          PIN) and was shipping keyboard-less. See web/public/osk.js's own
          comment for why this can't be app.js (standalone document, no
          layout to load it for us). -->
+    {{/* Keyboard language layouts (data only): must load before osk.js, or the
+         keyboard has no letters and text fields stay unguarded, so the system
+         keyboard shows too (owner 2026-12-16, double keyboard at first run). */}}
+    <script defer src="/public/osk-layouts.js?v={{ assetv "public/osk-layouts.js" }}"></script>
     <script defer src="/public/osk.js?v={{ assetv "public/osk.js" }}"></script>
     <!-- ut-docs#3325: data-action / data-* hooks (see base.html). -->
     <script defer src="/public/inline-actions.js?v={{ assetv "public/inline-actions.js" }}"></script>
@@ -39,7 +43,7 @@
     <script defer src="/public/qr-scan.js?v={{ assetv "public/qr-scan.js" }}"></script>
     <script defer src="/public/join-scan.js?v={{ assetv "public/join-scan.js" }}"></script>
   </head>
-  <body class="login-screen{{ if kiosk }} kiosk{{ end }}{{ if onreader }} on-reader{{ end }}" data-osk="{{ oskmode }}">
+  <body class="login-screen{{ if kiosk }} kiosk{{ end }}{{ if onreader }} on-reader{{ end }}" data-osk="{{ oskmode }}" data-osk-invalid-email="{{ T "osk.invalid_email" }}" data-osk-invalid-number="{{ T "osk.invalid_number" }}">
     <!-- ut-docs#590: country/currency/tax start pre-filled from the OS locale
          + timezone (Go side, setup_detect.go) instead of blank — still freely
          changeable via the select below, detection is a default, never a
@@ -710,6 +714,7 @@
       {{ if .installableTaxPlugins }}
       <form method="post" action="/api/setup/tax-plugin" id="tax-plugin-install" hidden>
         <input type="hidden" name="country" :value="country">
+        <input type="hidden" name="city" :value="city">
       </form>
       <!-- ut-docs#1506: step 3's "Skip for now" button's own form, same
            out-of-wizard-form placement/reasoning as tax-plugin-install just
@@ -717,6 +722,7 @@
            silently dropping it. -->
       <form method="post" action="/api/setup/tax-plugin-skip" id="tax-plugin-skip" hidden>
         <input type="hidden" name="country" :value="country">
+        <input type="hidden" name="city" :value="city">
       </form>
       {{ end }}
 

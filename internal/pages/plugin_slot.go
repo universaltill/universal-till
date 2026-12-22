@@ -51,6 +51,23 @@ var pluginSlotTimeout = 2 * time.Second
 // pluginSlotMaxEntries caps how many entries one slot asks per render.
 const pluginSlotMaxEntries = 8
 
+// pluginProvidersMaxEntries is the cap of payments.providers: a shop in a
+// market with many payment providers may have many setup cards, drawn
+// collapsed (pluginSlotCollapsible).
+const pluginProvidersMaxEntries = 24
+
+// pluginSlotCap is how many entries slot asks per render.
+func pluginSlotCap(slot string) int {
+	if slot == plugins.ProvidersSlot {
+		return pluginProvidersMaxEntries
+	}
+	return pluginSlotMaxEntries
+}
+
+// pluginSlotCollapsible: the slot draws each card collapsed, the plugin's
+// label with a one-line status, expanded on press.
+func pluginSlotCollapsible(slot string) bool { return slot == plugins.ProvidersSlot }
+
 // setupWizardSlot is drawn inline by the setup wizard (renderSetupSlot).
 const setupWizardSlot = "setup.wizard.steps"
 
@@ -75,12 +92,25 @@ var pluginSlotGates = map[string]func(d *common.Deps, r *http.Request) bool{
 	"admin.pages": func(d *common.Deps, r *http.Request) bool {
 		return canPerform(d, r, "reports") && len(visibleAdminEntries(d, r)) > 0
 	},
+	// Settings > Payments > Card readers (card_readers.html): a payment
+	// plugin's setup card. The page's own gate (settings) AND a till that may
+	// hold a provider connection (main or standalone, not the reader app, not
+	// a kiosk or additional till), so an action cannot be posted around it.
+	plugins.ProvidersSlot: func(d *common.Deps, r *http.Request) bool {
+		return canPerform(d, r, "settings") && providersSlotAvailable(r.Context(), d)
+	},
+}
+
+// providersSlotAvailable: this till may draw payments.providers.
+func providersSlotAvailable(ctx context.Context, d *common.Deps) bool {
+	return providerConnectBackend{d: d}.Available(ctx)
 }
 
 var pluginSlotFiles = []string{
 	filepath.Join("web", "ui", "partials", "pluginview", "slot.html"),
 	filepath.Join("web", "ui", "partials", "pluginview", "document.html"),
 	filepath.Join("web", "ui", "partials", "pluginview", "data.html"),
+	filepath.Join("web", "ui", "partials", "pluginview", "calendar.html"),
 	filepath.Join("web", "ui", "partials", "pluginview", "controls.html"),
 	filepath.Join("web", "ui", "partials", "pluginview", "poll.html"),
 }
@@ -89,12 +119,34 @@ var pluginSlotFiles = []string{
 type pluginSlotPanel struct {
 	ID   string // the container id actions target (pluginSlotPanelIDRe)
 	Body pluginViewBody
+	// Label and Summary head a collapsed card (pluginSlotCollapsible): the
+	// entry's translated label and the first line of status the view drew.
+	Label, Summary string
 }
 
 // pluginSlotView is what pluginview_slot renders.
 type pluginSlotView struct {
 	Slot   string
 	Panels []pluginSlotPanel
+	// Collapsible: each panel is a <details>, closed until pressed.
+	Collapsible bool
+}
+
+// slotSummary is the one line a collapsed card shows: the first notice, text
+// or heading the view drew, shortened.
+func slotSummary(v pluginview.View) string {
+	for _, c := range v.Components {
+		switch c.Type {
+		case "notice", "text", "heading":
+			if s := strings.TrimSpace(c.Text); s != "" {
+				if rs := []rune(s); len(rs) > 120 {
+					s = string(rs[:120]) + "..."
+				}
+				return s
+			}
+		}
+	}
+	return ""
 }
 
 // pluginSlotPanelPrefix is the start of every panel id core gives slot.
@@ -172,9 +224,9 @@ func contentSlotEntries(ctx context.Context, d *common.Deps, slot string) []data
 		}
 		return fill[i].EntryKey < fill[j].EntryKey
 	})
-	if len(fill) > pluginSlotMaxEntries {
-		logging.L().Warnf("plugin slot %s: %d entries, drawing the first %d", slot, len(fill), pluginSlotMaxEntries)
-		fill = fill[:pluginSlotMaxEntries]
+	if cap := pluginSlotCap(slot); len(fill) > cap {
+		logging.L().Warnf("plugin slot %s: %d entries, drawing the first %d", slot, len(fill), cap)
+		fill = fill[:cap]
 	}
 	return fill
 }
@@ -200,7 +252,9 @@ func askSlotEntries(ctx context.Context, d *common.Deps, slot, locale string, pa
 			}
 			v := doc.Prepare(locale)
 			resolveAgentConfirms(ctx, d, &v, e.PluginID, locale)
-			if v.Title == "" {
+			v.Seal()
+			rememberApprovals(e, v)
+			if v.Title == "" && !pluginSlotCollapsible(slot) { // a collapsed card's toggle already shows the label
 				v.Title = httpx.T(locale, e.Label)
 			}
 			views[i] = &v
@@ -250,8 +304,24 @@ func contentSlotPanels(ctx context.Context, d *common.Deps, slot, locale string,
 		// Keyed by the entry, not its position (ut-docs#6687): a late answer
 		// for entry A can never land in the alert of the entry that now sits
 		// at A's old index after a reload.
+		// payments.providers: an empty document says "nothing to set up here"
+		// (another till, no setup for this shop) and hides the card.
+		if slot == plugins.ProvidersSlot && len(v.Components) == 0 {
+			continue
+		}
 		id := pluginSlotEntryPanelID(slot, fill[i])
-		out = append(out, pluginSlotPanel{ID: id, Body: pluginViewBody{Route: fill[i].Route, View: *v, Target: id}})
+		out = append(out, pluginSlotPanel{ID: id, Label: httpx.T(locale, fill[i].Label), Summary: slotSummary(*v),
+			Body: pluginViewBody{Route: fill[i].Route, View: *v, Target: id, RefreshURL: refreshURL(fill[i].Route, params, *v)}})
+	}
+	if pluginSlotCollapsible(slot) {
+		// Stable by the plugin's label (many providers): the label, then the id.
+		sort.SliceStable(out, func(a, b int) bool {
+			la, lb := strings.ToLower(out[a].Label), strings.ToLower(out[b].Label)
+			if la != lb {
+				return la < lb
+			}
+			return out[a].ID < out[b].ID
+		})
 	}
 	return out
 }
@@ -362,7 +432,7 @@ func registerPluginSlots(mux *http.ServeMux, d *common.Deps) {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		httpx.RenderWith(pluginSlotFiles, httpx.FuncsFor(locale))("pluginview_slot", pluginSlotView{Slot: slot, Panels: panels})(w, r)
+		httpx.RenderWith(pluginSlotFiles, httpx.FuncsFor(locale))("pluginview_slot", pluginSlotView{Slot: slot, Panels: panels, Collapsible: pluginSlotCollapsible(slot)})(w, r)
 	})
 	// One entry's panel, for a host screen that gives each entry its own
 	// section (ut-docs#3946). Same gate as the whole slot; an entry not
@@ -397,6 +467,7 @@ func registerPluginSlots(mux *http.ServeMux, d *common.Deps) {
 		params := pluginViewParams(r)
 		if v := askSlotEntries(r.Context(), d, slot, locale, params, fill[i:i+1])[0]; v != nil {
 			body.View = *v
+			body.RefreshURL = refreshURL(e.Route, params, *v)
 			body.View.LinkPagingPanel(e.Route, params, slot, id)
 		} else {
 			body.View.Title = httpx.T(locale, e.Label)

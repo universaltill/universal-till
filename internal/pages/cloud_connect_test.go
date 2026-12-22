@@ -1,16 +1,19 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
@@ -281,6 +284,18 @@ func TestClaimEmail_HappyPathRecordsTermsSendsThenClaims(t *testing.T) {
 	}
 }
 
+// A space typed into the address ("gmail. com", seen on the Aravira tablet) is
+// removed instead of refused: an address has none.
+func TestClaimEmail_SpacesInsideTheAddressAreRemoved(t *testing.T) {
+	mux, d := newCloudConnectMux(t)
+	cc := newClaimCloud(t, d, 0)
+	rec := postForm(mux, "/api/enrol/claim-email", url.Values{"accept_terms": {"on"}, "email": {" owner@gmail. com "}}, &mgrUser)
+	body := rec.Body.String()
+	if !strings.Contains(body, "We sent a link to owner@gmail.com.") || strings.Contains(body, `class="error"`) || cc.claimCalls.Load() != 1 {
+		t.Fatalf("claims %d, got %s", cc.claimCalls.Load(), body)
+	}
+}
+
 // The cloud endpoint does not exist yet: a 404 is a calm sentence, never a raw error.
 func TestClaimEmail_404AnswersEmailLinksNotAvailableYet(t *testing.T) {
 	mux, d := newCloudConnectMux(t)
@@ -426,7 +441,7 @@ func TestClaimEmail_EachCloudStatusHasItsOwnSentence(t *testing.T) {
 		want       string
 	}{
 		{"400 invalid email", 400, "", "The cloud did not accept that email address. Check it and try again."},
-		{"409 already claimed", 409, "", "This shop already has an owner. See your plan under Settings &gt; Subscription."},
+		{"409 already claimed", 409, "", "This shop already has an owner. Its plan is under Settings → Tills &amp; devices → Shop and sync → Your plan."},
 		{"429 no header", 429, "", "Too many requests. Please try again later."},
 		{"429 with Retry-After 1800", 429, "1800", "Too many requests. Please try again in 30 minutes."},
 		{"429 with Retry-After 90", 429, "90", "Too many requests. Please try again in 2 minutes."},
@@ -444,5 +459,269 @@ func TestClaimEmail_EachCloudStatusHasItsOwnSentence(t *testing.T) {
 				t.Fatalf("status %d = %s, want %q", tc.status, body, tc.want)
 			}
 		})
+	}
+}
+
+// --- A plan the cloud granted is learnt when the page opens (Aravira 2026-12-18) ---
+
+// resetKickFloor clears the shared 5 s check-in throttle so a test's open is the first kick.
+func resetKickFloor(t *testing.T) {
+	t.Helper()
+	refreshKickMu.Lock()
+	refreshLastKick = time.Time{}
+	refreshKickMu.Unlock()
+	t.Cleanup(func() {
+		refreshKickMu.Lock()
+		refreshLastKick = time.Time{}
+		refreshKickMu.Unlock()
+	})
+}
+
+// fakeCheckinGrantsShop plays the cloudsync loop: the first kick it sees writes the
+// plan the cloud now holds (Shop, active) and a fresh last_confirmed_at, as a real answered check-in does.
+func fakeCheckinGrantsShop(t *testing.T, d *common.Deps) {
+	t.Helper()
+	d.CloudSyncNow = make(chan struct{}, 1)
+	go func() {
+		<-d.CloudSyncNow
+		for k, v := range subscriptionSeed("active-fresh") {
+			_ = d.Settings.Set(context.Background(), k, v)
+		}
+		_ = d.Settings.Set(context.Background(), entitlement.KeyLastConfirmedAt, time.Now().UTC().Add(2*time.Second).Format(time.RFC3339))
+	}()
+}
+
+func TestCloudPage_PlanGrantedInTheCloudIsLearntOnOpenNotPitchedAsLocal(t *testing.T) {
+	resetKickFloor(t)
+	old := cloudPageRefreshWait
+	cloudPageRefreshWait = 3 * time.Second
+	t.Cleanup(func() { cloudPageRefreshWait = old })
+	mux, d := newCloudConnectMux(t)
+	newRegisteredTill(t, d)
+	seedEntitlement(t, d, subscriptionSeed("lapsed")) // the till's cache: no paid plan
+	fakeCheckinGrantsShop(t, d)
+	rec := getCloudPage(mux, &mgrUser)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/settings#subscription" {
+		t.Fatalf("GET /cloud after the cloud granted a plan = %d Location %q, want 303 /settings#subscription (no trial pitch)", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestCloudPage_OfflineTillStillShowsThePitchAfterAShortWait(t *testing.T) {
+	resetKickFloor(t)
+	old := cloudPageRefreshWait
+	cloudPageRefreshWait = 400 * time.Millisecond
+	t.Cleanup(func() { cloudPageRefreshWait = old })
+	mux, d := newCloudConnectMux(t)
+	newRegisteredTill(t, d)
+	seedEntitlement(t, d, subscriptionSeed("lapsed"))
+	d.CloudSyncNow = make(chan struct{}, 1) // nobody answers: offline
+	start := time.Now()
+	rec := getCloudPage(mux, &mgrUser)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Start free trial") {
+		t.Fatalf("offline GET /cloud = %d, want the pitch", rec.Code)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("the page waited %v for a cloud that never answered", took)
+	}
+	if len(d.CloudSyncNow) != 1 {
+		t.Fatal("opening the page must have asked for a check-in")
+	}
+}
+
+func TestCloudPage_UnregisteredTillAsksForNothing(t *testing.T) {
+	resetKickFloor(t)
+	mux, d := newCloudConnectMux(t)
+	d.CloudSyncNow = make(chan struct{}, 1)
+	if rec := getCloudPage(mux, &mgrUser); rec.Code != http.StatusOK {
+		t.Fatalf("GET /cloud = %d", rec.Code)
+	}
+	if len(d.CloudSyncNow) != 0 {
+		t.Fatal("a till with no cloud credentials has nothing to check in with")
+	}
+}
+
+func TestMenuCloudTile_KicksACheckinWithoutWaitingAndShowsThePlanOnTheNextView(t *testing.T) {
+	resetKickFloor(t)
+	mux, d := newMenuPageTestDeps(t, []common.MenuItem{{Href: "/inventory", Label: "nav.inventory"}})
+	newRegisteredTill(t, d)
+	d.CloudSyncNow = make(chan struct{}, 1)
+	start := time.Now()
+	body := getMenuWith(t, mux, d, "manager")
+	if time.Since(start) > 2*time.Second {
+		t.Fatal("the menu must never wait for the cloud")
+	}
+	if !strings.Contains(body, "Start your free trial") || len(d.CloudSyncNow) != 1 {
+		t.Fatalf("first view: want the pitch and one kicked check-in (kicks=%d)", len(d.CloudSyncNow))
+	}
+	<-d.CloudSyncNow
+	seedEntitlement(t, d, subscriptionSeed("active-fresh")) // the answered check-in landed
+	if body = getMenuWith(t, mux, d, "manager"); !strings.Contains(body, "Your plan: Shop") {
+		t.Fatalf("next view must show the granted plan:\n%s", body)
+	}
+}
+
+// Review 1220 S1: every answer of POST /api/enrol/claim-email is a 200 (htmx
+// swaps the sentence in), so the page cannot tell a sent link from an error
+// by the status. Only the sent answer carries X-UT-Claim-Sent; the page
+// locks the button for a minute on that header alone.
+func TestClaimEmail_OnlyTheSentAnswerCarriesTheSentHeader(t *testing.T) {
+	mux, d := newCloudConnectMux(t)
+	newClaimCloud(t, d, 0)
+	rec := postForm(mux, "/api/enrol/claim-email", url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &mgrUser)
+	if rec.Header().Get("X-UT-Claim-Sent") != "1" {
+		t.Fatalf("sent answer: header %q, want 1 (body %s)", rec.Header().Get("X-UT-Claim-Sent"), rec.Body.String())
+	}
+	cases := []struct {
+		name   string
+		status int
+		form   url.Values
+		user   *auth.User
+	}{
+		{"terms not ticked", 0, url.Values{"email": {"owner@example.com"}}, &mgrUser},
+		{"address the server refuses", 0, url.Values{"accept_terms": {"on"}, "email": {"name@shop"}}, &mgrUser},
+		{"PIN prompt", 0, url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &cashUser},
+		{"409 already claimed", 409, url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &mgrUser},
+		{"429 rate limited", 429, url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &mgrUser},
+		{"503 mail down", 503, url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &mgrUser},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, d := newCloudConnectMux(t)
+			newClaimCloud(t, d, tc.status)
+			rec := postForm(mux, "/api/enrol/claim-email", tc.form, tc.user)
+			if rec.Header().Get("X-UT-Claim-Sent") != "" || strings.Contains(rec.Body.String(), "cloud-email-sent") {
+				t.Fatalf("an error answer carries the sent marker: header %q body %s", rec.Header().Get("X-UT-Claim-Sent"), rec.Body.String())
+			}
+		})
+	}
+}
+
+// --- A shop that already has an owner (tablet, 2026-12-21) -----------------
+
+// seedClaimed writes the cloud's last word on whether the store has an owner,
+// as a check-in does (entitlement.KeyStoreClaimed).
+func seedClaimed(t *testing.T, d *common.Deps, claimed string) {
+	t.Helper()
+	if err := d.Settings.Set(context.Background(), entitlement.KeyStoreClaimed, claimed); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The tablet's shop was claimed but on Local: /cloud showed the email box and
+// Start free trial, which can only end in the cloud's 409. A claimed shop is
+// sent to its plan (Tills & devices > Shop and sync > Your plan), where Renew or
+// change plan opens the plans of this shop.
+func TestCloudPage_ClaimedShopOnLocalIsSentToItsPlanNotTheEmailBox(t *testing.T) {
+	for _, state := range []string{"free", "lapsed"} {
+		t.Run(state, func(t *testing.T) {
+			mux, d := newCloudConnectMux(t)
+			seedEntitlement(t, d, subscriptionSeed(state))
+			seedClaimed(t, d, "true")
+			rec := getCloudPage(mux, &mgrUser)
+			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/settings#subscription" {
+				t.Fatalf("claimed %s GET /cloud = %d Location %q, want 303 /settings#subscription", state, rec.Code, rec.Header().Get("Location"))
+			}
+			if body := rec.Body.String(); strings.Contains(body, "Start free trial") || strings.Contains(body, `name="email"`) {
+				t.Fatalf("a claimed shop must not get the email box or the trial button:\n%s", body)
+			}
+		})
+	}
+}
+
+func TestCloudPage_ShopTheCloudSaysIsUnclaimedStillSeesThePitch(t *testing.T) {
+	mux, d := newCloudConnectMux(t)
+	seedEntitlement(t, d, subscriptionSeed("lapsed"))
+	seedClaimed(t, d, "false")
+	if rec := getCloudPage(mux, &mgrUser); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Start free trial") {
+		t.Fatalf("unclaimed GET /cloud = %d, want the pitch", rec.Code)
+	}
+}
+
+func TestMenuCloudTile_ClaimedShopOnLocalShowsItsPlanNotTheTrialPitch(t *testing.T) {
+	mux, d := newMenuPageTestDeps(t, []common.MenuItem{{Href: "/inventory", Label: "nav.inventory"}})
+	seedEntitlement(t, d, subscriptionSeed("free"))
+	seedClaimed(t, d, "true")
+	body := getMenuWith(t, mux, d, "manager")
+	for _, want := range []string{`data-testid="menu-cloud-tile"`, `href="/settings#subscription"`, "Your plan: Local (free)", "See your plan"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("claimed till menu missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "Start your free trial") || strings.Contains(body, `href="/cloud"`) {
+		t.Fatalf("a claimed shop must not be pitched the claim page:\n%s", body)
+	}
+}
+
+func TestMenuCloudTile_ClaimedShopOnIOSHasNoPurchaseVerb(t *testing.T) {
+	withPlanPurchasePlatform(t, "ios")
+	mux, d := newMenuPageTestDeps(t, nil)
+	seedClaimed(t, d, "true")
+	body := getMenuWith(t, mux, d, "manager")
+	tile := menuCloudTileHTML(t, body)
+	if !strings.Contains(tile, "Plan details") || strings.Contains(tile, "trial") || strings.Contains(tile, `href="/cloud"`) {
+		t.Fatalf("iOS claimed tile must say Plan details, no trial:\n%s", tile)
+	}
+}
+
+// menuCloudTileHTML is the cloud tile's own markup in a /menu body.
+func menuCloudTileHTML(t *testing.T, body string) string {
+	t.Helper()
+	i := strings.Index(body, `<a class="menu-tile menu-tile-cloud`)
+	if i < 0 {
+		t.Fatalf("no cloud tile:\n%s", body)
+	}
+	j := strings.Index(body[i:], "</a>")
+	if j < 0 {
+		t.Fatalf("cloud tile not closed:\n%s", body[i:])
+	}
+	return body[i : i+j]
+}
+
+// A lapsed or unconfirmed paid plan keeps its own name on the tile, as the
+// card it opens does ("Shop · ended"); only a free shop reads Local.
+func TestMenuCloudTile_ClaimedShopWithALapsedPlanNamesThatPlan(t *testing.T) {
+	for _, state := range []string{"lapsed", "stale"} {
+		t.Run(state, func(t *testing.T) {
+			mux, d := newMenuPageTestDeps(t, nil)
+			seedEntitlement(t, d, subscriptionSeed(state))
+			seedClaimed(t, d, "true")
+			tile := menuCloudTileHTML(t, getMenuWith(t, mux, d, "manager"))
+			if !strings.Contains(tile, "Your plan: Shop") || !strings.Contains(tile, `href="/settings#subscription"`) {
+				t.Fatalf("claimed %s tile = %s, want Your plan: Shop to the plan card", state, tile)
+			}
+		})
+	}
+}
+
+// A joined till never had the email box: it keeps its "the main till connects
+// the shop" note even when the relayed flag says the shop has an owner.
+func TestCloudPageGoesToPlan_JoinedTillOfAClaimedShopKeepsItsNote(t *testing.T) {
+	cases := []struct {
+		paid, claimed, viaMain, want bool
+	}{
+		{paid: true, want: true},
+		{claimed: true, want: true},
+		{claimed: true, viaMain: true, want: false},
+		{paid: true, viaMain: true, want: true}, // as before: a paid shop never sees the page
+		{want: false},
+	}
+	for _, c := range cases {
+		if got := cloudPageGoesToPlan(c.paid, c.claimed, c.viaMain); got != c.want {
+			t.Errorf("cloudPageGoesToPlan(paid=%v, claimed=%v, viaMain=%v) = %v, want %v", c.paid, c.claimed, c.viaMain, got, c.want)
+		}
+	}
+}
+
+// The cloud's 409 is its word that the shop has an owner: the till keeps it,
+// so the next open goes to the plan, not back to the email box.
+func TestClaimEmail_409TeachesTheTillTheShopHasAnOwner(t *testing.T) {
+	mux, d := newCloudConnectMux(t)
+	newClaimCloud(t, d, http.StatusConflict)
+	postForm(mux, "/api/enrol/claim-email", url.Values{"accept_terms": {"on"}, "email": {"owner@example.com"}}, &mgrUser)
+	if claimed, known := entitlement.StoreClaimed(context.Background(), d.Settings); !known || !claimed {
+		t.Fatalf("after a 409 StoreClaimed = %v (known %v), want true", claimed, known)
+	}
+	if rec := getCloudPage(mux, &mgrUser); rec.Code != http.StatusSeeOther {
+		t.Fatalf("GET /cloud after a 409 = %d, want 303 to the plan", rec.Code)
 	}
 }

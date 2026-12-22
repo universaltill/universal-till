@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -123,4 +124,128 @@ GROUP BY item_name ORDER BY value DESC LIMIT ?`, fromStr, toStr, limit)
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// ShrinkageRemoval is one basket-line removal with a reason. LocationID is
+// the till's stock location (the one a sale at this register draws from);
+// AllowNegative is the shop's pos.allow_negative_inventory setting.
+type ShrinkageRemoval struct {
+	ReasonCategory, ItemID, VariantID, ItemName, SKU string
+	Quantity                                         float64
+	UnitPrice, ExtendedValue                         money.Money
+	ActorID, ApproverID, Note, OrderType, RegisterID string
+	CreatedAt, EventID                               string
+	LocationID                                       string
+	AllowNegative                                    bool
+}
+
+// RecordShrinkageRemoval writes the shrinkage event and, for comp and waste
+// on a stock-tracked item, ONE stock movement of the removed quantity (type
+// = the reason, linked by stock_movements.shrinkage_event_id), all in one
+// transaction. It reuses the sale path's primitives (UntrackedByKey,
+// CurrentQtyBatch, RecordStockMovementsBatch) so tracked/untracked and the
+// variant-wins identity rule are the sale's own. Void never moves stock; an
+// untracked or ad-hoc line only logs the event. It never blocks a removal on
+// stock: when the shop forbids negative stock the movement is clamped to what
+// is on hand (nothing at 0). A second call with the same EventID is a no-op.
+func (r *POSRepo) RecordShrinkageRemoval(ctx context.Context, in ShrinkageRemoval) error {
+	_, err := r.RecordShrinkageRemovalMoved(ctx, in)
+	return err
+}
+
+// ShrinkageStockMove is what a comp/waste removal did to stock. Tracked is
+// false when it moved none by design (void, untracked, ad-hoc, a repeated
+// event id). Requested is the removed quantity, Moved what left stock (less
+// when the shop forbids negative stock), OnHandBefore the level before it.
+type ShrinkageStockMove struct {
+	Tracked                        bool
+	Requested, Moved, OnHandBefore float64
+}
+
+// RecordShrinkageRemovalMoved is RecordShrinkageRemoval that also reports
+// what it did to stock, so the caller can publish the change and surface a
+// clamp or a negative level the way a sale does.
+func (r *POSRepo) RecordShrinkageRemovalMoved(ctx context.Context, in ShrinkageRemoval) (ShrinkageStockMove, error) {
+	if in.EventID == "" {
+		in.EventID = uuid.NewString()
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ShrinkageStockMove{}, fmt.Errorf("begin shrinkage tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM shrinkage_events WHERE id = ?`, in.EventID).Scan(&exists); err != nil {
+		return ShrinkageStockMove{}, fmt.Errorf("check shrinkage event: %w", err)
+	}
+	if exists > 0 {
+		return ShrinkageStockMove{}, nil
+	}
+	if err := r.InsertShrinkageEvent(ctx, tx, in.ReasonCategory, in.ItemID, in.ItemName, in.SKU, in.Quantity,
+		in.UnitPrice, in.ExtendedValue, in.ActorID, in.ApproverID, in.Note, in.OrderType, in.RegisterID,
+		in.CreatedAt, in.EventID); err != nil {
+		return ShrinkageStockMove{}, err
+	}
+	moved, err := r.moveStockForShrinkage(ctx, tx, in)
+	if err != nil {
+		return ShrinkageStockMove{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return ShrinkageStockMove{}, fmt.Errorf("commit shrinkage: %w", err)
+	}
+	return moved, nil
+}
+
+func (r *POSRepo) moveStockForShrinkage(ctx context.Context, tx *sql.Tx, in ShrinkageRemoval) (ShrinkageStockMove, error) {
+	if in.ReasonCategory != "comp" && in.ReasonCategory != "waste" {
+		return ShrinkageStockMove{}, nil
+	}
+	if in.Quantity <= 0 || in.LocationID == "" {
+		return ShrinkageStockMove{}, nil
+	}
+	itemID, variantID := in.ItemID, in.VariantID
+	if variantID != "" {
+		itemID = "" // a persisted stock identity is exactly one of the two; the variant wins
+	}
+	if itemID == "" && variantID == "" {
+		return ShrinkageStockMove{}, nil // ad-hoc line: nothing to take out of stock
+	}
+	untracked, err := r.UntrackedByKey(ctx, tx, []StockTrackKey{{ItemID: itemID, VariantID: variantID}})
+	if err != nil {
+		return ShrinkageStockMove{}, err
+	}
+	if untracked[StockTrackKey{ItemID: itemID, VariantID: variantID}] {
+		return ShrinkageStockMove{}, nil
+	}
+	key := StockKey{LocationID: in.LocationID, ItemID: itemID, VariantID: variantID}
+	cur, err := r.CurrentQtyBatch(ctx, tx, []StockKey{key})
+	if err != nil {
+		return ShrinkageStockMove{}, err
+	}
+	before := cur[key]
+	out := ShrinkageStockMove{Tracked: true, Requested: in.Quantity, OnHandBefore: before}
+	qty := in.Quantity
+	if !in.AllowNegative && before < qty {
+		qty = before
+	}
+	if qty <= 0 {
+		return out, nil
+	}
+	ids, err := r.RecordStockMovementsBatch(ctx, tx, []StockMovementInput{{
+		ItemID: itemID, VariantID: variantID, LocationID: in.LocationID,
+		Type: in.ReasonCategory, Quantity: -qty, ActorID: in.ActorID,
+		Reason: "basket line removed as " + in.ReasonCategory + " (" + in.EventID + ")",
+	}}, cur)
+	if err != nil {
+		return ShrinkageStockMove{}, err
+	}
+	if len(ids) != 1 {
+		return ShrinkageStockMove{}, errors.New("shrinkage stock movement not recorded")
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE stock_movements SET shrinkage_event_id = ? WHERE id = ?`, in.EventID, ids[0]); err != nil {
+		return ShrinkageStockMove{}, fmt.Errorf("link stock movement to shrinkage event: %w", err)
+	}
+	out.Moved = qty
+	return out, nil
 }

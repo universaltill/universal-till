@@ -36,10 +36,6 @@ var matrix = map[string]map[Caller]bool{
 	"session_status":    {CallerNative: true, CallerHostFn: true, CallerCore: true},
 	"session_cancel":    {CallerNative: true, CallerHostFn: true, CallerCore: true},
 	"refund":            {CallerHostFn: true},
-	// credential (ADR-0260): the short-lived Stripe App access token. Core
-	// only: a plugin never asks for it, core hands it to the one dispatch it
-	// binds (see credential.go).
-	"credential": {CallerCore: true},
 }
 
 var (
@@ -247,7 +243,7 @@ var neutralFields = map[string]bool{
 }
 
 // Neutral maps the cloud's wire answer to the neutral envelope of ADR-0198
-// §3.5 (contract stripe-tap-to-pay-v1 §3): payment_intent_id becomes id, the
+// §3.5 (the tap-to-pay v1 contract §3): payment_intent_id becomes id, the
 // nested card{brand,last4} becomes card_brand and last4. It drops every
 // secret and every unlisted field; an unreadable answer becomes {}. Already
 // neutral input maps to itself.
@@ -303,6 +299,8 @@ func ErrorCode(err error) string {
 		return "http_" + strconv.Itoa(he.Status)
 	case errors.Is(err, ErrNotAllowed):
 		return "op_not_allowed"
+	case errors.Is(err, ErrNotSupported):
+		return "not_supported"
 	case errors.Is(err, ErrNotEnrolled):
 		return "not_enrolled"
 	case errors.Is(err, ErrOffline):

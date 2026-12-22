@@ -224,6 +224,11 @@ func TestCloudSetCatalogImage_RefusalsWriteNothing(t *testing.T) {
 		if _, err := hooks.SetCatalogImage(ctx, c.img); err == nil || err.Error() != c.want {
 			t.Errorf("%s %s: %v, want %q", c.img.Entity, c.img.ID, err, c.want)
 		}
+		// A row the pull has not brought yet waits; an unknown entity is final.
+		_, werr := hooks.SetCatalogImage(ctx, c.img)
+		if waits, want := errors.Is(werr, cloudsync.ErrNotOnTillYet), c.img.Entity != "variant"; waits != want {
+			t.Errorf("%s %s: waits=%v, want %v", c.img.Entity, c.img.ID, waits, want)
+		}
 	}
 	if calls != 0 {
 		t.Fatalf("an unknown id fetched %d images", calls)

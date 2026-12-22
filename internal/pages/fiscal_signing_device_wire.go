@@ -18,6 +18,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paths"
+	"github.com/universaltill/universal-till/internal/plugins"
 )
 
 // Boot wiring of the hardware signing device (ADR-0229, ut-docs#7349). Three
@@ -61,6 +62,39 @@ func signingProviderFlagOn(d *common.Deps) bool {
 // signingProviderMarket reports whether the shop's market lets a shop choose.
 func signingProviderMarket(d *common.Deps) bool {
 	return fiscal.SupportsSigningProviderChoice(d.CurrentState().Country)
+}
+
+// signingProviderAvailable is the one condition set behind the Fiscal / TSE
+// provider tile, its page and its POSTs (they answer 404 on exactly the same
+// terms, so a tile never leads to a refusal): the flag is on, the shop's market
+// lets a shop choose, AND either a fiscal signing plugin is installed and
+// enabled (the active owner of fiscal.sign.ask, not marked broken) or the shop
+// has already chosen a provider. The second branch keeps the page for an owner
+// whose add-on went away, so the shop can still switch back to "none"
+// (ADR-0226 Decision 6). No plugin id and no country is named here: the market
+// comes from the obligations table and the signer from the extension point.
+func signingProviderAvailable(ctx context.Context, d *common.Deps) bool {
+	if !signingProviderFlagOn(d) || !signingProviderMarket(d) || d.Db == nil {
+		return false
+	}
+	if signingPluginEnabled(ctx, d) {
+		return true
+	}
+	p, err := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+	return err == nil && p != "" && p != fiscal.ProviderNone
+}
+
+// signingPluginEnabled: an enabled fiscal.sign.ask owner exists and no active
+// owner of that extension point is marked broken. Database rows only (the
+// runtime bus is not asked). Any read error is "no".
+func signingPluginEnabled(ctx context.Context, d *common.Deps) bool {
+	repo := data.NewPluginRepo(d.Db)
+	_, _, found, err := repo.ActiveHookOwner(ctx, nil, plugins.FiscalSignAskEvent, "")
+	if err != nil || !found {
+		return false
+	}
+	broken, err := repo.HasBrokenActivePluginForEvent(ctx, plugins.FiscalSignAskEvent)
+	return err == nil && !broken
 }
 
 // hardwareProviderActive is the combined runtime reading of the flag, the

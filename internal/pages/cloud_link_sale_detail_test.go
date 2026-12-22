@@ -30,6 +30,7 @@ var (
 		"ServiceChargeTaxBasisBP", "VoucherIssues",
 		"TaxInclusive", // ut-docs#7593: LAN-journal replay hint; not sent to the cloud (follow-up: mirror_sales.tax_inclusive)
 		"TenderType",   // not on §3's list: my. reads tender kind from the live summary
+		"TestMode",     // ut-docs#8080: test-shop stamp, read only for local reprints; cloud upload is a later slice (json:"-")
 	}
 	saleDetailLineAllowed = map[string]string{
 		"Name": "name", "SKU": "sku", "ItemID": "item_id", "VariantID": "variant_id", "Qty": "qty",
@@ -42,6 +43,7 @@ var (
 	}
 	saleDetailPaymentNever = []string{
 		"ID", "Reference", "MaskedPAN", "AuthCode", "TerminalID", "TraceID", "VoucherID", "PaidAt", "TipRecipient",
+		"ReceiptText", // the card slip text carries card-present detail: LAN journal only for now (a paid-shop cloud copy is a follow-up with its own review)
 	}
 )
 

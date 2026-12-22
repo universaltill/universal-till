@@ -54,9 +54,11 @@ var unboundedRoutes = []struct{ pattern, why string }{
 // timedOnPurpose: routes the keyword scan (check d) flags that were reviewed
 // and are fine to time out client-side. Reason each.
 var timedOnPurpose = map[string]string{
+	"POST /api/catalog/tax-codes/apply-starter-rates":   "one small transaction over at most 3 tax codes and the sample items (ADR-0275)",
 	"POST /api/data/import":                             "multipart upload: already never timed by the multipart rule",
 	"POST /api/vouchers/import":                         "multipart upload: already never timed by the multipart rule",
 	"POST /api/plugins/import-from-file":                "sent with fetch(), not htmx",
+	"POST /api/power/restart":                           "sent with fetch(), not htmx; answers before the restart starts (power_api.go)",
 	"POST /api/data/reset-archives/{id}/restore":        "goes through utPostWithElevation; tracked on ut-docs#5445/#5454",
 	"POST /api/settings/menu/restore":                   "plain form post, fast",
 	"POST /api/settings/menu/tile-hide":                 "plain form post, fast",
@@ -78,6 +80,7 @@ var timedOnPurpose = map[string]string{
 	"POST /api/plugins/{id}/update":              "sent with fetch() via act() (plugins.html), not htmx",
 	"POST /api/update/android-install":           "sent with fetch() (android-update.js), not htmx",
 	"POST /api/update/check":                     "server bounds the release check at 10 s (updates.CheckNow)",
+	"POST /api/update/skip-window":               "one settings write",
 	"POST /api/setup/update-check":               "hx-trigger=load, not a user event: never timed",
 	"POST /api/tills/{id}/update-now":            "only queues the request on the fleet link, fast",
 	"POST /api/settings/update-schedule":         "stores a setting, fast",

@@ -53,12 +53,12 @@ test.describe('issued voucher code as a CODE128 barcode on the on-screen receipt
     ]);
     const receipt = page.locator('#basket.receipt-view');
     await expect(receipt).toContainText(CODE);
-    const bars = receipt.locator('.receipt-vouchers .barcode svg');
+    const bars = receipt.locator('.receipt-paper-bars svg[aria-label="' + CODE + '"]');
     await expect(bars).toHaveCount(1);
     await expect(bars).toHaveAttribute('aria-label', CODE);
     // It scales to the receipt instead of overflowing it.
     const barBox = (await bars.boundingBox())!;
-    const listBox = (await receipt.locator('.receipt-vouchers ul').boundingBox())!;
+    const listBox = (await receipt.locator('.receipt-paper').boundingBox())!;
     expect(barBox.width).toBeGreaterThan(0);
     expect(barBox.x + barBox.width).toBeLessThanOrEqual(listBox.x + listBox.width + 1);
     if (process.env.BARCODE_SHOT) {

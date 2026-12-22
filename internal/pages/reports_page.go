@@ -272,7 +272,7 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 		// Net excludes tax (ut-docs#7774): sales after refunds, minus the tax
 		// on sales net of the tax on refunds. GrandTax stays sales-only.
 		grandNet := data.DisplayNet(money.FromMinor(grandTotal-grandRefunds), money.FromMinor(grandTax-refundTax)).Minor()
-		// Avg sale (ut-docs#1974, SumUp Insights parity): a derived display
+		// Avg sale (ut-docs#1974, competitor insights parity): a derived display
 		// value from the two grand totals already computed above, not a new
 		// query. Zero-sale-safe — an empty window must render £0.00, not
 		// divide by zero.

@@ -9,15 +9,19 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/directivekey"
+	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/keypull"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/plugins"
 )
 
 // The till's provider key pull (ADR-0258, ut-docs#8173; cards #8179-#8181):
-// a paid shop's Stripe/SumUp key is kept sealed in the cloud and any till that
-// runs the plugin asks for it. The client lives in internal/keypull; this file
+// a paid shop's payment provider key is kept sealed in the cloud and any till
+// that runs the plugin asks for it. Which keys: the global secret settings the
+// installed payment plugins declare in their verified manifests
+// (keyPullWanted); core names no provider (owner ruling 2026-12-16). The client lives in internal/keypull; this file
 // only wires it (target, paid gate, settings seam) and the three triggers:
 // at start, after a check-in, and when a plugin declines with no_secret_key.
 // None of them runs inside a sale or blocks the sale screen.
@@ -56,9 +60,10 @@ func newKeyPullClient(d *common.Deps) *keypull.Client {
 			t, ok := payBrokerTarget(d.Cfg)
 			return t.BaseURL, t.Bearer, ok
 		},
-		Applier: ap,
-		Local:   set,
-		Paid:    func(ctx context.Context) bool { return shopPaidNow(ctx, d) },
+		Applier:  ap,
+		Local:    set,
+		WantedFn: func(ctx context.Context) []keypull.Wanted { return keyPullWanted(ctx, d) },
+		Paid:     func(ctx context.Context) bool { return shopPaidNow(ctx, d) },
 		UploadOptIn: func(ctx context.Context) bool {
 			if d == nil || d.Settings == nil {
 				return false
@@ -111,17 +116,15 @@ func uploadTypedKeys(pluginID string, writes []data.PluginSettingWrite, changed 
 		if !w.DeclaredSecret || !typed[w.Key] || w.ValueJSON == `""` {
 			continue
 		}
-		for _, wk := range keypull.Defaults {
-			if wk.PluginID == pluginID && wk.SettingKey == w.Key {
-				key := w.Key
-				go func() {
-					defer logging.RecoverAndLog("pages.keyPullUpload")
-					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-					defer cancel()
-					c.Upload(ctx, pluginID, key)
-				}()
+		key := w.Key
+		go func() {
+			defer logging.RecoverAndLog("pages.keyPullUpload")
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if c.Wants(ctx, pluginID, key) {
+				c.Upload(ctx, pluginID, key)
 			}
-		}
+		}()
 	}
 }
 
@@ -135,8 +138,49 @@ func keyPullChip(pluginID, key, locale string) string {
 	switch s := c.Status(pluginID, key); s {
 	case keypull.StatusApplied, keypull.StatusUpToDate, keypull.StatusNotSet, keypull.StatusRevoked,
 		keypull.StatusUploaded, keypull.StatusNewerInCloud, keypull.StatusOffline, keypull.StatusRateLimited,
-		keypull.StatusRefused, keypull.StatusNoTillKey:
+		keypull.StatusRefused, keypull.StatusNoTillKey, keypull.StatusNotHeld:
 		return httpx.T(locale, "keypull.status."+s)
 	}
 	return "" // not enabled, free plan, not enrolled or nothing yet: quiet
+}
+
+// keyPullWanted lists the secrets this till may pull: for every installed
+// plugin (active or not) whose verified manifest is canonical_type payment,
+// its global secret settings. An unverifiable manifest contributes nothing.
+func keyPullWanted(ctx context.Context, d *common.Deps) []keypull.Wanted {
+	if d == nil || d.Db == nil || d.Cfg == nil {
+		return nil
+	}
+	ids, err := data.NewPluginRepo(d.Db).ListWasmPluginIDs(ctx)
+	if err != nil {
+		return nil
+	}
+	mv, err := plugins.NewManifestVerifier(enroll.Effective(d.Cfg).Marketplace.PublicKey)
+	if err != nil {
+		return nil
+	}
+	return keyPullWantedFrom(ids, func(id string) *plugins.Manifest {
+		m, ok, err := plugins.VerifiedManifestSettings(ctx, d.Db, mv, id)
+		if err != nil || !ok {
+			return nil
+		}
+		return m
+	})
+}
+
+// keyPullWantedFrom is keyPullWanted over a manifest reader (nil = none).
+func keyPullWantedFrom(ids []string, manifest func(id string) *plugins.Manifest) []keypull.Wanted {
+	var out []keypull.Wanted
+	for _, id := range ids {
+		m := manifest(id)
+		if m == nil || m.CanonicalType != "payment" {
+			continue
+		}
+		for _, s := range m.Settings {
+			if s.Type == plugins.SettingTypeSecret && (s.Scope == "" || s.Scope == "global") {
+				out = append(out, keypull.Wanted{PluginID: id, SettingKey: s.Key})
+			}
+		}
+	}
+	return out
 }

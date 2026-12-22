@@ -50,6 +50,17 @@ type readerPlugin struct {
 	// slice 3: the binding and the event id a Retry carries). Its error is
 	// the plugin's answer; it may block to hold the provider call open.
 	onRefund func(ctx context.Context, ev plugins.Event) error
+
+	// cancels records every payment.<method>.cancel payload (the cashier's
+	// Cancel on the waiting screen); onCancel runs inside that dispatch.
+	cancels  []map[string]any
+	onCancel func()
+}
+
+func (rp *readerPlugin) cancelCalls() []map[string]any {
+	rp.mu.Lock()
+	defer rp.mu.Unlock()
+	return append([]map[string]any(nil), rp.cancels...)
 }
 
 func (rp *readerPlugin) authCalls() []authCall {
@@ -83,9 +94,13 @@ func seedReaderPlugin(t *testing.T, dp *common.Deps, pluginID, method string, ho
 	mustExec(`INSERT INTO plugin_catalog (id, version, name, description, runtime, entrypoint, package_url, sha256, author, website, tags_json, is_deprecated, min_pos_version, api_version, published_at)
 	          VALUES (?, '1.0.0', ?, 'demo', 'wasm', 'demo.wasm', 'https://example.test/demo.wasm', 'deadbeef', 'auth', 'site', '[]', 0, '0.0.0', '1', datetime('now'))`, pluginID, "Pay "+method)
 	mustExec(`INSERT INTO plugins (id, name, version, entrypoint, runtime, is_active) VALUES (?, ?, '1.0.0', 'demo.wasm', 'wasm', 1)`, pluginID, "Pay "+method)
-	mustExec(`INSERT INTO plugin_entries (id, plugin_id, key, label, type, trigger_event, is_active) VALUES (?, ?, ?, ?, 'payment', ?, 1)`,
-		"e-"+method, pluginID, method, "Pay "+method, "payment."+method+".requested")
+	mustExec(`INSERT INTO plugin_entries (id, plugin_id, key, label, type, trigger_event, is_active, config_json) VALUES (?, ?, ?, ?, 'payment', ?, 1, ?)`,
+		"e-"+method, pluginID, method, "Pay "+method, "payment."+method+".requested",
+		`{"connect":{"source_setting":"credential_source","legacy_source_key":"payments.`+method+`.credential_source"}}`)
 	events := []string{"payment." + method + ".authorize", "payment." + method + ".refund"}
+	if hook { // a plugin that declares readers also declares cancel (the Teya pattern)
+		events = append(events, "payment."+method+".cancel")
+	}
 	for i, ev := range events {
 		mustExec(`INSERT INTO plugin_hooks (id, plugin_id, event, action, is_active) VALUES (?, ?, ?, 'h', 1)`, fmt.Sprintf("h%s%d", method, i), pluginID, ev)
 	}
@@ -144,6 +159,15 @@ func seedReaderPlugin(t *testing.T, dp *common.Deps, pluginID, method string, ho
 				}
 			}
 			return json.RawMessage(`{"outcome":"refunded"}`), nil
+		case "payment." + method + ".cancel":
+			rp.mu.Lock()
+			rp.cancels = append(rp.cancels, p)
+			hook := rp.onCancel
+			rp.mu.Unlock()
+			if hook != nil {
+				hook()
+			}
+			return json.RawMessage(`{"outcome":"cancel_requested"}`), nil
 		case "payment." + method + ".readers":
 			rp.mu.Lock()
 			rp.stateReq++

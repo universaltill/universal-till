@@ -365,8 +365,11 @@ func TestSigningDevice_SaleSignedThroughTheSeam(t *testing.T) {
 	if sig.SerialNumber == "" || sig.SignatureCounter == 0 {
 		t.Fatalf("evidence %+v", sig)
 	}
-	for _, want := range []string{sig.Signature, sig.SerialNumber, en("receipt.fiscal.tse.simulator")} {
-		if !strings.Contains(rec.Body.String(), want) {
+	// The post-sale screen shows the printed paper (owner 2026-12-16), which
+	// wraps a long signature over several lines: compare without whitespace.
+	flat := strings.Join(strings.Fields(rec.Body.String()), "")
+	for _, want := range []string{sig.Signature, sig.SerialNumber, en("receipt.paper.tse.simulator")} {
+		if !strings.Contains(flat, strings.Join(strings.Fields(want), "")) {
 			t.Fatalf("receipt must show %q: %s", want, rec.Body.String())
 		}
 	}
@@ -655,5 +658,28 @@ func TestSigningDevice_SimulatorControlEndpointDrivesCardStates(t *testing.T) {
 	}
 	if rec := e.do(t, "POST", "/api/dev/tse-sim/nonsense", url.Values{}, true); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown action: %d", rec.Code)
+	}
+}
+
+// The card page links to the Fiscal / TSE provider page only where that page
+// answers (a signing add-on is enabled, or a provider is already chosen), so
+// the link never leads to the "not available" refusal.
+func TestFiscalDevicePage_ProviderLinkOnlyWhereThePageAnswers(t *testing.T) {
+	e := newSDEnv(t)
+	e.seedOwners(t)
+	if err := e.dp.Settings.SetMany(context.Background(), map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderNone}); err != nil {
+		t.Fatal(err)
+	}
+	const link = `href="/ui/settings/fiscal-provider"`
+	page := e.do(t, "GET", "/ui/fiscal/device", nil, true)
+	if page.Code != 200 {
+		t.Fatalf("card page = %d", page.Code)
+	}
+	if strings.Contains(page.Body.String(), link) {
+		t.Fatal("no signing add-on and no provider chosen: the card page must not link to the provider page")
+	}
+	seedFiscalSignPluginRows(t, e.dp, "com.test.signer", true)
+	if !strings.Contains(e.do(t, "GET", "/ui/fiscal/device", nil, true).Body.String(), link) {
+		t.Fatal("with an enabled signing add-on the card page links to the provider page")
 	}
 }

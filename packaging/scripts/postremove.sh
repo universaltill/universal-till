@@ -14,6 +14,10 @@ if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
     rm -f /etc/systemd/system/unitill-kiosk.service \
           /etc/systemd/system/unitill-kiosk-firstboot.service
     rm -rf /etc/systemd/system/unitill-kiosk.service.d
+    # The kiosk setup's two scoped sudo grants for the pos user
+    # (unitill-kiosk-setup.sh): not package-owned, and they must not outlive
+    # the till that uses them.
+    rm -f /etc/sudoers.d/unitill-kiosk /etc/sudoers.d/unitill-power
     # The uninstaller's PATH symlink is postinstall-created (not
     # package-owned, like the kiosk units above) — remove it here or a
     # purge leaves /usr/bin/unitill-uninstall dangling at a deleted

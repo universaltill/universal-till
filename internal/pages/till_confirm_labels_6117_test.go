@@ -37,6 +37,9 @@ var (
 	// already in the plugin's own locale (pluginview.Prepare), so no core
 	// key can stand in for it. Only the plugin-view table partial may use it.
 	reOkPluginLabel = regexp.MustCompile(`data-confirm-ok="\{\{ \$ra\.Label \}\}"`)
+	// The same for a plugin action menu's confirm step (ut-docs#8451): the
+	// plugin names the verb; only the plugin-view controls partial may.
+	reOkPluginMenu = regexp.MustCompile(`data-confirm-ok="\{\{ \.ConfirmOK \}\}"`)
 )
 
 // hxConfirmMisses returns one "file:line: why" per hx-confirm opener in src
@@ -98,6 +101,9 @@ func hxConfirmMisses(name, src string, isGo bool, en map[string]string) []string
 		case !isGo:
 			m := reOkTpl.FindStringSubmatch(tag)
 			if m == nil && name == "web/ui/partials/pluginview/data.html" && reOkPluginLabel.MatchString(tag) {
+				continue
+			}
+			if m == nil && name == "web/ui/partials/pluginview/controls.html" && reOkPluginMenu.MatchString(tag) {
 				continue
 			}
 			if m == nil {

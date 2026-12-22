@@ -298,7 +298,7 @@ type StockAdjustedEvent struct {
 	SKU        string    `json:"sku"`
 	DeltaQty   float64   `json:"delta_qty"`         // signed change in on-hand units
 	NewQty     float64   `json:"new_qty,omitempty"` // resulting on-hand, when readily available
-	Reason     string    `json:"reason"`            // "sale" | "refund" | "adjustment" | "received"
+	Reason     string    `json:"reason"`            // "sale" | "refund" | "adjustment" | "received" | "comp" | "waste" (a removed basket line)
 	Location   string    `json:"location"`
 	AdjustedAt time.Time `json:"adjusted_at"`
 }
@@ -603,7 +603,7 @@ func (eb *EventBus) publishWithID(ctx context.Context, id, eventType string, pay
 		}
 	}
 
-	// ADR-0260: a payment event that carries a host credential (a Stripe App
+	// ADR-0260: a payment event that carries a host credential (a provider app
 	// access token) goes only to the plugin named in payload.plugin_id; any
 	// other subscriber of the same event gets the payload without it.
 	credOwner, credRedacted := splitHostCredential(eventType, payloadBytes)

@@ -217,6 +217,45 @@ test('a row tap only selects; a double-tapped Confirm sends ONE tender with the 
   await expect(page.locator('.card-reader-option[aria-checked=true]')).toHaveAttribute('data-reader-id', 'e2e-r4');
 });
 
+// Tester 2026-12-16 (HIGH): after a paid reader sale, the NEXT sale (no page
+// reload in between, as a cashier works) reopened onto the old picker and its
+// Confirm said the previous sale's amount. openPicker() reloads the page, which
+// is why the tests above never saw it: this one must not.
+test('next sale without a reload: the tender opens on the pay grid and Confirm shows the NEW total', async () => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const scan = async () => {
+    await page.locator('.scan-row input[name=code]').fill('5000000000012');
+    await page.locator('.scan-row button[type=submit]').click();
+  };
+  const total = page.locator('#basket .total').first();
+  // Sale 1: at least two Coca-Colas (one more on top of openPicker's), paid on a reader.
+  await page.goto('/');
+  await openPhoneSheet(page);
+  await scan();
+  await expect(page.locator('#basket')).toContainText('Coca-Cola');
+  await openPicker(page);
+  const firstTotal = (await total.getAttribute('data-label')) ?? '';
+  await page.locator('[data-reader-id=e2e-r4]').click();
+  await expect(page.locator('.card-reader-confirm-pay')).toContainText(firstTotal);
+  await page.getByTestId('card-reader-confirm').click();
+  await expect(page.locator('#basket.receipt-view')).toBeVisible();
+  // Sale 2, same page: one Coca-Cola, so a smaller total.
+  await page.getByTestId('receipt-new-customer').click();
+  await expect(page.locator('#basket.receipt-view')).toHaveCount(0);
+  await scan();
+  await expect(page.locator('#basket')).toContainText('Coca-Cola');
+  await expect(total, 'a different total from the paid sale').not.toHaveAttribute('data-label', firstTotal);
+  const secondTotal = (await total.getAttribute('data-label')) ?? '';
+  await page.getByTestId('payment-open').click();
+  await expect(page.locator('#panel-pay .pay-grid'), 'the old picker must not be left open').toBeVisible();
+  await expect(page.getByTestId('card-reader-picker')).toHaveCount(0);
+  await page.getByTestId('pay-card-readers').click();
+  await expect(page.getByTestId('card-reader-picker')).toBeVisible();
+  await expect(page.getByTestId('card-reader-confirm'), 'Confirm carries the current basket total').toHaveAttribute('data-amount', secondTotal);
+  await expect(page.locator('.card-reader-confirm-pay')).toContainText(secondTotal);
+  await page.getByTestId('card-reader-back').click();
+});
+
 test('Back restores the tender grid; Escape does too', async () => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openPicker(page);

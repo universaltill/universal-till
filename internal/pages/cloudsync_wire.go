@@ -1339,14 +1339,17 @@ func remoteOptionSetsReport(ctx context.Context, d *common.Deps) []map[string]an
 }
 
 // remoteKitchenStationsReport is the read side for DeviceExtra's
-// `kitchen_stations` (ut-docs#2472, ADR-0095 Decision 2): id + name of every
-// station, enabled or not, so the cloud's category editor can label the
-// station_ids it gets from remoteCategoriesReport. Deliberately NOTHING
-// else — a station's printer address and destination type are the shop's
-// LAN topology, which never leaves the till (the same line
-// remoteTillSettingsReport draws by never whitelisting printer.address).
-// A read error logs and returns nil (see configReportGate) rather than
-// failing the heartbeat.
+// `kitchen_stations` (ut-docs#2472, ADR-0095 Decision 2): of every station,
+// enabled or not, its id, name, destination type (printer | display |
+// both), enabled flag and has_printer (whether a printer address is set on
+// this till), so my.'s kitchen stations node can list, edit and route to
+// them (ADR-0255 Proposed, class 3b; review record
+// 2026-12-20-kitchen-station-directives). The destination type used to stay
+// on the till as "LAN topology"; it travels now by that decision. The
+// printer ADDRESS still never leaves the till (the same line
+// remoteTillSettingsReport draws by never whitelisting printer.address):
+// has_printer is a bare boolean. A read error logs and returns nil (see
+// configReportGate) rather than failing the heartbeat.
 func remoteKitchenStationsReport(ctx context.Context, d *common.Deps) []map[string]any {
 	stations, err := data.NewPOSRepo(d.Db).ListKitchenStations(ctx)
 	if err != nil {
@@ -1358,7 +1361,10 @@ func remoteKitchenStationsReport(ctx context.Context, d *common.Deps) []map[stri
 	}
 	out := make([]map[string]any, 0, len(stations))
 	for _, s := range stations {
-		out = append(out, map[string]any{"id": s.ID, "name": s.Name})
+		out = append(out, map[string]any{
+			"id": s.ID, "name": s.Name, "destination_type": s.DestinationType,
+			"enabled": s.Enabled, "has_printer": strings.TrimSpace(s.PrinterAddress) != "",
+		})
 	}
 	return out
 }
@@ -1447,11 +1453,15 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			// lets it through on a joined till; the till-role rules still
 			// hold. A directive has no operator to confirm the
 			// additional → satellite change, so it is refused, not run.
+			// ADR-0251 switch: only "", "0" or "1", as at the upsert.
+			if key == modeAnyRoleSetting && !validModeAnyRoleValue(value) {
+				return "", fmt.Errorf("%s must be 0 or 1", modeAnyRoleSetting)
+			}
 			if key == "display.mode" {
 				if !validDisplayMode(value) {
 					return "", fmt.Errorf("display.mode must be one of register, backoffice, self_order")
 				}
-				if role := ownTillRole(ctx, d); displayModeRoleRefusal(role, value) != "" {
+				if role := ownTillRole(ctx, d); displayModeRoleRefusal(ctx, d, role, value) != "" {
 					logging.L().Infof("cloud set_setting display.mode=%q refused on a %s till", value, role)
 					return "", fmt.Errorf("display.mode %q is not allowed on a %s till (change the device profile at the till)", value, role)
 				}
@@ -1599,6 +1609,16 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		SetStockLocationActive: func(ctx context.Context, id string, active bool) (string, error) {
 			return cloudSetStockLocationActive(ctx, d, id, active)
 		},
+		// Kitchen stations from my. (ADR-0255 Proposed, class 3b): the same
+		// POSRepo calls the /kitchen-stations page makes, main-till only,
+		// audited, idempotent; the printer address never travels. See
+		// cloudSaveKitchenStation.
+		SaveKitchenStation: func(ctx context.Context, id, name, destinationType string) (string, error) {
+			return cloudSaveKitchenStation(ctx, d, id, name, destinationType)
+		},
+		SetKitchenStationEnabled: func(ctx context.Context, id string, enabled bool) (string, error) {
+			return cloudSetKitchenStationEnabled(ctx, d, id, enabled)
+		},
 		// Register stock location from my. (ut-docs#3642): the same
 		// POSRepo.SetRegisterLocation registers_page.go's edit makes,
 		// main-till only, audited, idempotent. See cloudSetRegisterLocation.
@@ -1683,6 +1703,21 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		// Sealed customer rows (ADR-0168 §5, ut-docs#4748): main till only.
 		ImportCustomers: func(ctx context.Context, dir cloudsync.ImportCustomersDirective) (cloudsync.ImportCustomersResult, error) {
 			return cloudImportCustomers(ctx, d, directiveKeys, dir)
+		},
+		// Change requests from my. for customers a paid shop holds in the
+		// cloud (ADR-0276): main till only, sealed like the import.
+		SaveCustomer: func(ctx context.Context, dir cloudsync.SaveCustomerDirective) (cloudsync.CustomerChangeResult, error) {
+			return cloudSaveCustomer(ctx, d, directiveKeys, dir)
+		},
+		EraseCustomer: func(ctx context.Context, dir cloudsync.EraseCustomerDirective) (cloudsync.CustomerChangeResult, error) {
+			return cloudEraseCustomer(ctx, d, dir)
+		},
+		// Promotion change requests from my. (ADR-0276): main till only.
+		SavePromotion: func(ctx context.Context, p cloudsync.PromotionDirective) (string, error) {
+			return cloudSavePromotion(ctx, d, p)
+		},
+		DeletePromotion: func(ctx context.Context, code string) (string, error) {
+			return cloudDeletePromotion(ctx, d, code)
 		},
 		// Channel orders (ADR-0169 §9, ut-docs#4768): main till only.
 		ApplyChannelOrder: func(ctx context.Context, o cloudsync.ChannelOrderDirective) (string, error) {
@@ -1957,6 +1992,16 @@ func cloudInstallPluginVersion(ctx context.Context, d *common.Deps, listingID, v
 	return cloudInstallPluginVersionChecked(ctx, d, listingID, version, nil, false, nil)
 }
 
+// cloudInstallListingVersion is cloudInstallPluginVersion for a caller that
+// has just read the listing from the catalogue (the setup base plugins, their
+// retry queue, the shop-type suggestion): listingTier is that listing's own
+// trust tier, so the install records the same label as a store install of the
+// same listing even when the till has no cached catalogue snapshot yet
+// (first setup). Same install path, same Ed25519 verification.
+func cloudInstallListingVersion(ctx context.Context, d *common.Deps, listingID, version, listingTier string) (string, error) {
+	return cloudInstallPluginVersionTiered(ctx, d, listingID, version, nil, false, nil, true, listingTier)
+}
+
 // cloudSyncInstallPluginVersion is the replica plugin sync's install
 // (convergePluginSet): cloudInstallPluginVersion, landing the plugin switched
 // off when the main till has it off (ut-docs#6930) — never active, not even
@@ -1983,6 +2028,17 @@ func cloudInstallPluginVersionChecked(ctx context.Context, d *common.Deps, listi
 // outside PluginMu before it reloads. Every failure and rollback path is the
 // same either way.
 func cloudInstallPluginVersionWith(ctx context.Context, d *common.Deps, listingID, version string, pre plugins.PreInstallCheck, inactive bool, adoptPaymentKeys []string, reload bool) (string, error) {
+	return cloudInstallPluginVersionTiered(ctx, d, listingID, version, pre, inactive, adoptPaymentKeys, reload, "")
+}
+
+// cloudInstallPluginVersionTiered is cloudInstallPluginVersionWith with the
+// catalogue trust tier of the listing the caller just fetched. The installer
+// maps it to the stored label (marketplaceTrustTier: only official, verified,
+// trusted or approved become "trusted"; anything else stays "untrusted"). An
+// empty listingTier falls back to the cached catalogue snapshot
+// (listingCatalogTier), which is empty on a till that has not cached one yet:
+// the label then stays "untrusted", never upgraded.
+func cloudInstallPluginVersionTiered(ctx context.Context, d *common.Deps, listingID, version string, pre plugins.PreInstallCheck, inactive bool, adoptPaymentKeys []string, reload bool, listingTier string) (string, error) {
 	statusStore := plugins.NewInstallStatusStore(d.Db)
 
 	// One read of the listing's existing record feeds two protections below:
@@ -2099,7 +2155,7 @@ func cloudInstallPluginVersionWith(ctx context.Context, d *common.Deps, listingI
 	result, err := installer.Install(ctx, plugins.MarketplaceInstallRequest{
 		ListingID:       listingID,
 		CanonicalType:   listingType,
-		TrustTier:       listingCatalogTier(d, listingID),
+		TrustTier:       installTrustTier(d, listingID, listingTier),
 		Version:         version,
 		MerchantID:      effCfg.Marketplace.ClientID,
 		StoreID:         effCfg.Marketplace.StoreID,

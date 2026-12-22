@@ -61,8 +61,11 @@ var (
 	// updateApplyPrepare and updateApplySupported are POST /api/update/apply's
 	// install start and its support gate (ut-docs#7793, #7799): seams so a
 	// test can fake each step's failure without a real install.
-	updateApplyPrepare   = selfupdate.PrepareApply
-	updateApplySupported = selfupdate.Supported
+	updateApplyPrepare = selfupdate.PrepareApply
+	// updateInstallStagedPrepare is "Install now" when a download is waiting
+	// (ut-docs#8493): no second download.
+	updateInstallStagedPrepare = selfupdate.PrepareInstallStaged
+	updateApplySupported       = selfupdate.Supported
 	// updateProgressFn backs the progress fields of GET /api/update/status.
 	updateProgressFn = selfupdate.CurrentProgress
 	// updateApplyBgCtx / updateApplyWG: the manual apply outlives its request,
@@ -228,12 +231,9 @@ func autoUpdateDue(now time.Time, enabled bool, hhmm string, offset time.Duratio
 // never races the manual button.
 //
 // Android (ut-docs#6551) cannot self-swap (Supported() is false by design),
-// so its nightly step is a pre-download instead: through the registered
-// shell bridge it asks SelfUpdateActivity to download and verify the APK,
-// never to install it — a manager installs with one tap. The same gates
-// apply (due, available, not dev, not busy), plus: a store build never
-// prefetches (ADR-0194 §2.3) and with no shell registered the day's slot is
-// kept so a later tick in the window retries.
+// so it never reaches the window below: androidPrefetchTick asks the shell to
+// download and verify the APK at any time (ut-docs#8493 slice 4), and a
+// manager installs it with one tap.
 func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	get := func(key string) string {
 		v, _, _ := d.Settings.Get(ctx, key)
@@ -249,14 +249,26 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	enabled, hhmm := autoUpdateSchedule(get)
 	lastAttempt := get(keyAutoUpdateLastAttempt)
 	offset := autoUpdateJitter(ctx, d)
+	publishStagedChip(enabled, hhmm, offset, lastAttempt, now)
+	// Android has no install window (a manager taps to install), so it asks
+	// the shell for the APK at any time instead (ut-docs#8493 slice 4).
+	if selfupdate.InstallBridgeAvailable(autoUpdateGOOS) {
+		androidPrefetchTick(ctx, enabled, now)
+		return
+	}
+	// ut-docs#8493: download at any time, also mid-sale; install only below.
+	staging := autoUpdateStageTick(ctx, enabled, now)
+	staged := ""
+	if enabled {
+		staged = autoUpdateStagedVersion()
+	}
 	if !autoUpdateDue(now, enabled, hhmm, offset, lastAttempt) {
 		return
 	}
-	if !autoUpdateCurrent().Available {
+	if !autoUpdateCurrent().Available && staged == "" {
 		return
 	}
-	android := selfupdate.InstallBridgeAvailable(autoUpdateGOOS)
-	if !android && !autoUpdateSupported() {
+	if !autoUpdateSupported() {
 		return
 	}
 	// A "dev" build is a developer/hotfix build (ldflags -X never stamped a
@@ -266,9 +278,6 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	if autoUpdateBuildVersion() == "dev" {
 		return
 	}
-	if android && !buildinfo.CurrentChannel().InAppUpdateAllowed() {
-		return // ADR-0194 §2.3: store builds are updated by the store
-	}
 	// Both engines (ut-docs#449): the kiosk basket is a separate instance
 	// from the cashier's, so an unattended update mid-kiosk-order must be
 	// blocked too, not just a cashier's mid-sale basket. Since ADR-0103
@@ -277,28 +286,23 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	if autoUpdateBusy(d) {
 		return
 	}
-	var pf apkprefetch.Prefetcher
-	if android {
-		// No shell answering (Activity not in front): keep today's slot so a
-		// later tick in the window retries.
-		if pf = autoUpdatePrefetcher(); pf == nil {
-			return
-		}
+	// A running download keeps today's slot: a later tick in the window
+	// installs it, else the next window does. Never outside one.
+	if staging {
+		return
 	}
 	// Mark the attempt BEFORE calling Apply so a failure (or a stale-cache
 	// miss below) never retries twice in one day — repeated large downloads
 	// on failure would be wasteful/aggressive.
 	_, slotDate := autoUpdateSlot(now, hhmm, offset)
 	_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
+	if staged != "" {
+		installStagedRelease(ctx, staged, autoUpdateIdle(d))
+		return
+	}
 	st := autoUpdateCheckNow(ctx)
 	if !st.Available {
 		return
-	}
-	if android {
-		if err := pf.PrefetchUpdate(); err != nil {
-			logging.L().Errorf("auto-update: android prefetch: %v", err)
-		}
-		return // never Apply on Android, never install
 	}
 	if err := autoUpdateApply(ctx, autoUpdateIdle(d)); err != nil {
 		logging.L().Errorf("auto-update: %v", err)
@@ -365,6 +369,9 @@ func autoUpdateStuckWith(get func(string) string, now time.Time) bool {
 // narrow window to leave the install half-applied.
 func StartAutoUpdateScheduler(ctx context.Context, d *common.Deps, wg *sync.WaitGroup) {
 	wg.Add(1)
+	updateStage.mu.Lock()
+	updateStage.wg = wg
+	updateStage.mu.Unlock()
 	go func() {
 		defer logging.RecoverAndLog("pages.autoUpdateScheduler")
 		defer wg.Done()
@@ -722,7 +729,11 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		// request's) and the status endpoint reports it (ut-docs#7799).
 		// PrepareApply takes the apply lock synchronously, so a busy answer
 		// is race-free; run must be called exactly once.
-		run, err := updateApplyPrepare(updateApplyBgCtx)
+		prepare := updateApplyPrepare
+		if sv := autoUpdateStagedVersion(); sv != "" && sv == st.Latest {
+			prepare = updateInstallStagedPrepare
+		}
+		run, err := prepare(updateApplyBgCtx)
 		if err != nil {
 			hint := updateApplyRetryHint(r.Context(), d)
 			respondUpdateApplyErrorText(w, updateApplyErrorStatus(err), updateApplyErrorText(locale, err, hint), "update_apply", err)
@@ -1005,6 +1016,40 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 
 	// Auto-update schedule settings (manager): enable + local time. Mirrors
 	// POST /api/settings/eod's shape exactly (eod_api.go).
+	// ut-docs#8493: "Skip this window" on the status-bar chip. One window
+	// only, never the release: the next night installs as usual. Same gate
+	// as the schedule form.
+	mux.HandleFunc("POST /api/update/skip-window", func(w http.ResponseWriter, r *http.Request) {
+		if refuseInAppUpdate(w, r) {
+			return
+		}
+		if !canPerform(d, r, "plugin_management") {
+			http.Error(w, "manager only", http.StatusForbidden)
+			return
+		}
+		get := func(key string) string {
+			v, _, _ := d.Settings.Get(r.Context(), key)
+			return strings.TrimSpace(v)
+		}
+		enabled, hhmm := autoUpdateSchedule(get)
+		if !enabled || get("sync.primary_url") != "" {
+			http.Error(w, "automatic updates are off", http.StatusConflict)
+			return
+		}
+		_, slotDate := autoUpdateNextWindow(time.Now(), hhmm, autoUpdateJitter(r.Context(), d), get(keyAutoUpdateLastAttempt))
+		if slotDate == "" {
+			http.Error(w, "no update time set", http.StatusConflict)
+			return
+		}
+		if err := d.Settings.Set(r.Context(), keyAutoUpdateLastAttempt, slotDate); err != nil {
+			http.Error(w, "could not skip", http.StatusInternalServerError)
+			return
+		}
+		publishStagedChip(true, hhmm, autoUpdateJitter(r.Context(), d), slotDate, time.Now())
+		w.Header().Set("HX-Refresh", "true")
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("POST /api/settings/update-schedule", func(w http.ResponseWriter, r *http.Request) {
 		if refuseInAppUpdate(w, r) { // ADR-0194 §2.3: store builds are updated by the store
 			return

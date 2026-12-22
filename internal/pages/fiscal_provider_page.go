@@ -75,10 +75,18 @@ func uitoa(n uint64) string {
 	return string(b[i:])
 }
 
+// fiscalProviderUnavailable answers a page or POST this till does not offer
+// (flag off, a market without provider choice, or no signing add-on enabled
+// and no provider chosen yet: signingProviderAvailable) in plain words, never a bare
+// "Not found / Something went wrong" (ut-docs#7924).
+func fiscalProviderUnavailable(w http.ResponseWriter, r *http.Request) {
+	httpx.RenderErrorTitled(w, r, http.StatusNotFound, "settings.fiscal_provider.unavailable.title", "settings.fiscal_provider.unavailable.needs_signer", nil)
+}
+
 func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 	available := func(w http.ResponseWriter, r *http.Request) bool {
-		if !signingProviderFlagOn(d) || !signingProviderMarket(d) {
-			httpx.RenderError(w, r, http.StatusNotFound, "fiscaldevice.error.not_found", nil)
+		if !signingProviderAvailable(r.Context(), d) {
+			fiscalProviderUnavailable(w, r)
 			return false
 		}
 		return true

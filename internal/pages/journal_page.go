@@ -123,6 +123,9 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 		}
 		saleCustomerID, saleCustomerName, _ := repo.SaleCustomer(r.Context(), sale.ID)
 		httpx.Render("ui/pages/journal_detail.html", map[string]any{
+			// Payment method names as the tender screen shows them (plugin
+			// test 2026-12-20: "Zahlungen: zvt").
+			"MethodLabels":    paymentMethodLabels(r.Context(), d, httpx.RequestLocale(r)),
 			"CustomerID":      saleCustomerID,
 			"CustomerName":    saleCustomerName,
 			"CanOpenCustomer": canPerform(d, r, "data_management"),
@@ -148,6 +151,10 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			// ut-docs#5838: second print button, only when a reprint would
 			// print at least one voucher slip.
 			"ReprintNoSlips": slipsOn && slipCount > 0,
+			// Owner 2026-12-16: the receipt exactly as it prints (the post-sale
+			// screen's paper); never where customer documents are suppressed
+			// (ADR-0124).
+			"Paper": journalReceiptPaper(r.Context(), d, sale.ReceiptNo),
 		})(w, r)
 	})
 
@@ -253,7 +260,8 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 		isReplica := d.SyncPrimaryURL(r.Context()) != ""
 		explicitCrossTillOnReplica := isReplica && hasTillParam && tillParam != ""
 
-		funcs := httpx.FuncsFor(httpx.ResolveLocale(w, r))
+		locale := httpx.ResolveLocale(w, r)
+		funcs := httpx.FuncsFor(locale)
 		journalView, err := ui.NewJournalView(funcs)
 		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "journal.error.server", "journal", err)
@@ -272,6 +280,7 @@ func registerJournal(mux *http.ServeMux, d *common.Deps) {
 			ExplicitCrossTillOnReplica: explicitCrossTillOnReplica,
 			Truncated:                  truncated,
 			Refunds:                    journalRefunds(r.Context(), d, entries),
+			MethodLabels:               paymentMethodLabels(r.Context(), d, locale),
 		})
 	})
 }

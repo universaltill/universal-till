@@ -62,14 +62,16 @@ func inSelfOrderMode(ctx context.Context, d *common.Deps) bool {
 }
 
 // kioskMaintenanceTill reports whether this till is a satellite running as
-// its self-order kiosk (ut-docs#4307). A satellite can only ever be a kiosk,
+// its self-order kiosk (ut-docs#4307) while the ADR-0251 switch
+// (modeAnyRoleSetting) is off. Then a satellite can only ever be a kiosk,
 // so a staff session here is a maintenance visit: signing in keeps the
 // kiosk, and locking (the Lock button or the idle auto-lock) hands the
 // screen back to customers via "/" — the anonymous-root seam sends it on to
 // /self-order, where the Android app pins again — instead of stranding it
-// on the staff keypad.
+// on the staff keypad. With the switch on it is always false: a satellite
+// leaves kiosk mode like any other till.
 func kioskMaintenanceTill(ctx context.Context, d *common.Deps) bool {
-	return inSelfOrderMode(ctx, d) && displayModeRoleRefusal(ownTillRole(ctx, d), "register") != ""
+	return inSelfOrderMode(ctx, d) && displayModeRoleRefusal(ctx, d, ownTillRole(ctx, d), "register") != ""
 }
 
 // lockDestination is where a locked session's screen goes: the keypad, or
@@ -237,7 +239,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			// with that pointer and change nothing — the kiosk user still
 			// never keeps its session, and the browser's staff session is
 			// left alone because the screen is not turning customer-facing.
-			if displayModeRoleRefusal(ownTillRole(r.Context(), d), "self_order") != "" {
+			if displayModeRoleRefusal(r.Context(), d, ownTillRole(r.Context(), d), "self_order") != "" {
 				svc.Logout(r.Context(), token)
 				role := ownTillRole(r.Context(), d)
 				logging.L().Infof("kiosk PIN sign-in refused on a %s till (use Settings → Device profile)", role)
@@ -268,8 +270,9 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// checking reports from a phone) leaves the kiosk alone; back-office
 		// and register tills keep their mode.
 		//
-		// ut-docs#4307: a satellite can only be a kiosk (till_role.go), so
-		// there the sign-in is a maintenance one instead — the till stays in
+		// ut-docs#4307, while the ADR-0251 switch is off: a satellite can
+		// only be a kiosk (till_role.go), so there the sign-in is a
+		// maintenance one instead — the till stays in
 		// self-order mode and the manager lands on Settings (dest is already
 		// /settings for next=kiosk), where Status and the lock are reachable
 		// like on every operator page. Refusing everyone would lock staff
@@ -290,7 +293,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 					svc.Logout(r.Context(), token)
 					_ = posRepo.InsertAudit(r.Context(), nil, user.ID, "settings", "display.mode", "kiosk_mode_refused",
 						map[string]any{"mode": "register", "till_role": role}, now, "")
-					renderLogin(w, r, displayModeRoleRefusal(role, "register"), next)
+					renderLogin(w, r, displayModeRoleRefusal(r.Context(), d, role, "register"), next)
 					return
 				}
 				_ = posRepo.InsertAudit(r.Context(), nil, user.ID, "settings", "display.mode", "kiosk_maintenance_sign_in",
@@ -554,6 +557,8 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			"isManager": u.IsManager(),
 			// ut-docs#3440: the "My display" link follows the grant, not the role.
 			"personalDisplay": canPerform(d, r, personalDisplayAction),
+			// A demo till denies the Power panel's routes: no button.
+			"power": d.Cfg == nil || !d.Cfg.Demo,
 		})(w, r)
 	})
 }

@@ -3795,7 +3795,7 @@ GROUP BY p.sale_id, p.method_id ORDER BY p.sale_id, p.method_id`, sargs...)
 func (r *POSRepo) ArchiveReport(ctx context.Context, kind, period string, content []byte, firstReceipt, lastReceipt string, closedAt time.Time) (bool, error) {
 	id := uuid.NewString()
 	query := `
-INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt)
+INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, test_mode)
 SELECT ?, ?, ?, ?,
   MAX(COALESCE(MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END), 0),
       ?) + 1,
@@ -3803,7 +3803,7 @@ SELECT ?, ?, ?, ?,
   (SELECT created_at FROM report_archive
      WHERE kind = ? AND typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ?
      ORDER BY z_number DESC LIMIT 1),
-  ?, ?
+  ?, ?, ` + testModeStampSQL + `
 FROM report_archive WHERE kind = ?
 ON CONFLICT (kind, period) DO NOTHING`
 	// The floor (args[floorArg]) is read in Go, inside the retry loop below,
@@ -3811,11 +3811,11 @@ ON CONFLICT (kind, period) DO NOTHING`
 	// boot-time jump, so reading it outside the INSERT is race-free.
 	const floorArg = 5
 	zMax := int64(math.MaxInt64)
-	args := []any{id, kind, period, string(content), zMax, int64(0), zMax, kind, zMax, firstReceipt, lastReceipt, kind}
+	args := []any{id, kind, period, string(content), zMax, int64(0), zMax, kind, zMax, firstReceipt, lastReceipt, testShopKey, kind}
 	if !closedAt.IsZero() {
 		closedAtStr := closedAt.UTC().Format(archiveTimestampFmt)
 		query = `
-INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, created_at)
+INSERT INTO report_archive (id, kind, period, content_json, z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, created_at, test_mode)
 SELECT ?, ?, ?, ?,
   MAX(COALESCE(MAX(CASE WHEN typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ? THEN z_number END), 0),
       ?) + 1,
@@ -3823,7 +3823,7 @@ SELECT ?, ?, ?, ?,
   (SELECT created_at FROM report_archive
      WHERE kind = ? AND typeof(z_number) = 'integer' AND z_number >= 0 AND z_number < ?
      ORDER BY z_number DESC LIMIT 1),
-  ?, ?, ?
+  ?, ?, ?, ` + testModeStampSQL + `
 FROM report_archive WHERE kind = ?
 HAVING (? != 'eod' OR NOT EXISTS (
   SELECT 1 FROM report_archive ra2
@@ -3831,7 +3831,7 @@ HAVING (? != 'eod' OR NOT EXISTS (
     AND date(ra2.created_at, '-1 second', 'localtime') = date(?, '-1 second', 'localtime')))
 ON CONFLICT (kind, period) DO NOTHING`
 		args = []any{id, kind, period, string(content), zMax, int64(0), zMax, kind, zMax,
-			firstReceipt, lastReceipt, closedAtStr, kind, kind, closedAtStr}
+			firstReceipt, lastReceipt, closedAtStr, testShopKey, kind, kind, closedAtStr}
 	}
 	var lastErr error
 	for range 3 {
@@ -3877,6 +3877,9 @@ type ArchivedReportRow struct {
 	PrevClosedAt *string `json:"prev_closed_at"`
 	FirstReceipt string  `json:"first_receipt"`
 	LastReceipt  string  `json:"last_receipt"`
+	// TestMode is the test-shop stamp written when the report was archived
+	// (ut-docs#8080, ADR-0204): nil = archived before migration 168.
+	TestMode *bool `json:"test_mode"`
 }
 
 // scanArchivedReport scans the shared SELECT column list of
@@ -3884,10 +3887,10 @@ type ArchivedReportRow struct {
 // columns to their Go representations (see ArchivedReportRow's doc).
 func scanArchivedReport(rows *sql.Rows) (ArchivedReportRow, error) {
 	var a ArchivedReportRow
-	var zNum, prevZ sql.NullInt64
+	var zNum, prevZ, testMode sql.NullInt64
 	var prevClosed, firstR, lastR sql.NullString
 	if err := rows.Scan(&a.ID, &a.Kind, &a.Period, &a.Content, &a.CreatedAt,
-		&zNum, &prevZ, &prevClosed, &firstR, &lastR); err != nil {
+		&zNum, &prevZ, &prevClosed, &firstR, &lastR, &testMode); err != nil {
 		return a, fmt.Errorf("scan report: %w", err)
 	}
 	a.CreatedAt = formatArchiveTimestamp(a.CreatedAt)
@@ -3903,6 +3906,7 @@ func scanArchivedReport(rows *sql.Rows) (ArchivedReportRow, error) {
 	}
 	a.FirstReceipt = firstR.String
 	a.LastReceipt = lastR.String
+	a.TestMode = nullToBoolPtr(testMode)
 	return a, nil
 }
 
@@ -3943,7 +3947,7 @@ func formatArchiveTimestamp(raw string) string {
 func (r *POSRepo) GetArchivedReport(ctx context.Context, kind, period string) (ArchivedReportRow, bool, error) {
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, kind, period, content_json, created_at,
-       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt
+       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, test_mode
 FROM report_archive WHERE kind = ? AND period = ?`, kind, period)
 	if err != nil {
 		return ArchivedReportRow{}, false, fmt.Errorf("get archived report: %w", err)
@@ -3963,7 +3967,7 @@ FROM report_archive WHERE kind = ? AND period = ?`, kind, period)
 func (r *POSRepo) ListArchivedReports(ctx context.Context, limit int) ([]ArchivedReportRow, error) {
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, kind, period, content_json, created_at,
-       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt
+       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, test_mode
 FROM report_archive ORDER BY period DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list reports: %w", err)
@@ -4110,7 +4114,7 @@ func (r *POSRepo) ArchivedReportsInRange(ctx context.Context, from, to string) (
 	// TestArchivedReportsInRange_ComparesLocalDayNotUTCDay.
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, kind, period, content_json, created_at,
-       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt
+       z_number, prev_z_number, prev_closed_at, first_receipt, last_receipt, test_mode
 FROM report_archive
 WHERE datetime(created_at, 'localtime') >= datetime(?)
   AND datetime(created_at, 'localtime') < datetime(?, '+1 day')
@@ -5410,7 +5414,7 @@ const (
 	// its own report period). Matches the researched competitor default:
 	// Square ships exactly this ("daily auto-reset ticket numbers", rolled
 	// out because carried-over numbers from the day before make kitchen
-	// tickets and call-outs harder to track); SumUp/ready2order/Lightspeed
+	// tickets and call-outs harder to track); other POS systems
 	// all show short per-day-or-shift order numbers in their own UI. This
 	// is the default.
 	DisplayNoSchemeTradingPeriodReset = "trading_period_reset"
@@ -5912,8 +5916,9 @@ VALUES `+strings.Join(placeholders, ", "), args...); err != nil {
 // only when no row was affected (full RecordStockMovement semantics).
 // Returned movement IDs are in input order.
 //
-// This trust is sound only because CompleteSale (the sole caller as of
-// ut-docs#1318) always passes its own CurrentQtyBatch result, looked up on
+// This trust is sound only because every caller passes a complete map:
+// CompleteSale (ut-docs#1318) and moveStockForShrinkage (shrinkage_repo.go,
+// one key, its own CurrentQtyBatch on the same tx). CompleteSale always passes its own CurrentQtyBatch result, looked up on
 // the exact same tx, for a key set that is a SUPERSET of (CurrentQtyBatch
 // runs for every line; RecordStockMovementsBatch's own keys exclude
 // untracked-item lines) — so every key this function looks up is guaranteed
@@ -6231,9 +6236,9 @@ func (r *POSRepo) InsertSale(ctx context.Context, tx *sql.Tx, p InsertSaleParams
 		}
 	}
 	_, err := r.exec(tx).ExecContext(ctx, `
-INSERT INTO sales (id, receipt_no, status, sale_type, tender_type, order_type, table_id, offline, sync_status, sync_attempts, sync_next_attempt_at, sync_last_error, register_id, cashier_id, customer_id, currency, subtotal, discount_total, tax_total, total, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, rounding, note, created_at, completed_at, local_date, display_no, till_id, tax_inclusive)
-VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, COALESCE(date(?, 'localtime'), ''), ?, ?, ?)
-`, p.SaleID, p.ReceiptNo, p.SaleType, p.TenderType, p.OrderType, nullIfEmpty(p.TableID), offlineVal, p.SyncStatus, p.SyncAttempts, nullIfEmpty(p.SyncNextAttemptAt), nullIfEmpty(p.SyncLastError), nullIfEmpty(p.RegisterID), nullIfEmpty(p.CashierID), nullIfEmpty(p.CustomerID), p.Currency, p.Subtotal, p.DiscountTotal, p.TaxTotal, p.Total, p.ServiceCharge, p.ServiceChargeTaxBasisBP, p.VoucherIssueTotal, nullIfEmpty(p.Note), p.CreatedAt, valueOrDefault(p.CompletedAt, p.CreatedAt), p.CreatedAt, nullIfEmpty(p.DisplayNo), p.TillID, boolPtrToNull(p.TaxInclusive))
+INSERT INTO sales (id, receipt_no, status, sale_type, tender_type, order_type, table_id, offline, sync_status, sync_attempts, sync_next_attempt_at, sync_last_error, register_id, cashier_id, customer_id, currency, subtotal, discount_total, tax_total, total, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, rounding, note, created_at, completed_at, local_date, display_no, till_id, tax_inclusive, test_mode)
+VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, COALESCE(date(?, 'localtime'), ''), ?, ?, ?, `+testModeStampSQL+`)
+`, p.SaleID, p.ReceiptNo, p.SaleType, p.TenderType, p.OrderType, nullIfEmpty(p.TableID), offlineVal, p.SyncStatus, p.SyncAttempts, nullIfEmpty(p.SyncNextAttemptAt), nullIfEmpty(p.SyncLastError), nullIfEmpty(p.RegisterID), nullIfEmpty(p.CashierID), nullIfEmpty(p.CustomerID), p.Currency, p.Subtotal, p.DiscountTotal, p.TaxTotal, p.Total, p.ServiceCharge, p.ServiceChargeTaxBasisBP, p.VoucherIssueTotal, nullIfEmpty(p.Note), p.CreatedAt, valueOrDefault(p.CompletedAt, p.CreatedAt), p.CreatedAt, nullIfEmpty(p.DisplayNo), p.TillID, boolPtrToNull(p.TaxInclusive), testShopKey)
 	if err != nil {
 		return fmt.Errorf("insert sale: %w", err)
 	}
@@ -6320,7 +6325,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 // CardPresentFields is optional, provider-agnostic reconciliation metadata
 // a locally-attached card terminal (e.g. a future ZVT integration,
 // ut-docs#515) supplies on a payment (ut-docs#543). All empty for every
-// payment method today (cash, Stripe, SumUp, QR-pay, demo). MaskedPAN must
+// payment method today (cash, card plugins, QR-pay, demo). MaskedPAN must
 // never be a full card number -- masking is enforced at the caller's
 // boundary (pos.CompleteSale), not here.
 type CardPresentFields struct {
@@ -6328,6 +6333,9 @@ type CardPresentFields struct {
 	AuthCode   string
 	TerminalID string
 	TraceID    string
+	// ReceiptText is the payment plugin's plain-text slip (already sanitised
+	// and capped by the caller); "" stores NULL.
+	ReceiptText string
 }
 
 // InsertPayment writes a payment row. tipAmount is gratuity metadata
@@ -6343,10 +6351,10 @@ type CardPresentFields struct {
 // soft reference with no FK (see migration 072's header).
 func (r *POSRepo) InsertPayment(ctx context.Context, tx *sql.Tx, paymentID, saleID, methodID string, amount int64, currency, reference string, changeGiven int64, tipAmount int64, tipRecipient string, voucherID string, paidAt string, cardPresent CardPresentFields) error {
 	_, err := r.exec(tx).ExecContext(ctx, `
-INSERT INTO payments (id, sale_id, method_id, amount, currency, reference, change_given, tip_amount, tip_recipient, voucher_id, masked_pan, auth_code, terminal_id, trace_id, paid_at, local_date)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(date(?, 'localtime'), ''))
+INSERT INTO payments (id, sale_id, method_id, amount, currency, reference, change_given, tip_amount, tip_recipient, voucher_id, masked_pan, auth_code, terminal_id, trace_id, receipt_text, paid_at, local_date)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(date(?, 'localtime'), ''))
 `, paymentID, saleID, methodID, amount, currency, nullIfEmpty(reference), changeGiven, tipAmount, tipRecipient, nullIfEmpty(voucherID),
-		nullIfEmpty(cardPresent.MaskedPAN), nullIfEmpty(cardPresent.AuthCode), nullIfEmpty(cardPresent.TerminalID), nullIfEmpty(cardPresent.TraceID), paidAt, paidAt)
+		nullIfEmpty(cardPresent.MaskedPAN), nullIfEmpty(cardPresent.AuthCode), nullIfEmpty(cardPresent.TerminalID), nullIfEmpty(cardPresent.TraceID), nullIfEmpty(cardPresent.ReceiptText), paidAt, paidAt)
 	if err != nil {
 		return fmt.Errorf("insert payment: %w", err)
 	}
@@ -6881,6 +6889,12 @@ func (r *POSRepo) EraseCustomer(ctx context.Context, id, actorID, blockedActorID
 		return false, nil
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
+	// ADR-0276: a paid shop's cloud copy is erased too. The tombstone is an
+	// id and a time, written in this transaction so a crash never leaves a
+	// customer gone here but alive in the cloud.
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO customer_cloud_tombstones (customer_id, erased_at) VALUES (?, ?)`, id, now); err != nil {
+		return false, fmt.Errorf("erase customer tombstone: %w", err)
+	}
 	if blockedActorID != "" {
 		if err := r.InsertAuditElevated(ctx, tx, actorID, blockedActorID, "customer", id, "customer_erased", nil, now, ""); err != nil {
 			return false, err
@@ -8170,9 +8184,14 @@ type SaleDetail struct {
 	// was rung in. nil = recorded before the column (readers infer it);
 	// omitempty keeps the journal additive (an old peer simply lacks the
 	// key, and a nil pointer is omitted while a stored 0 is not).
-	TaxInclusive *bool  `json:"tax_inclusive,omitempty"`
-	CreatedAt    string `json:"created_at"`
-	CashierID    string `json:"cashier_id"`
+	TaxInclusive *bool `json:"tax_inclusive,omitempty"`
+	// TestMode (ut-docs#8080, migration 168): the test-shop stamp written when
+	// the sale was recorded; nil = before the column. json:"-" on purpose: this
+	// struct is the LAN journal wire and a wire field is a later slice, so a
+	// replayed sale is stamped by the receiving till's own InsertSale.
+	TestMode  *bool  `json:"-"`
+	CreatedAt string `json:"created_at"`
+	CashierID string `json:"cashier_id"`
 	// RegisterID (ut-docs#2067) is the register the sale was rung up on
 	// (sales.register_id), "" when none was recorded. It rides the LAN-sync
 	// journal so the primary can resolve the REPORTING till's stock
@@ -8295,6 +8314,9 @@ type SaleDetailPayment struct {
 	AuthCode   string `json:"auth_code,omitempty"`
 	TerminalID string `json:"terminal_id,omitempty"`
 	TraceID    string `json:"trace_id,omitempty"`
+	// ReceiptText (migration 162): the payment plugin's plain-text slip,
+	// printed under the tender lines. omitempty keeps the journal wire additive.
+	ReceiptText string `json:"receipt_text,omitempty"`
 	// VoucherID (ut-docs#1053, migration 072): the tracked voucher this
 	// 'voucher'-method payment redeemed -- empty for every other payment.
 	// omitempty keeps the LAN-sync journal wire additive, same convention
@@ -8355,19 +8377,19 @@ WHERE s.id = ?`, saleID).Scan(&p.TillID, &p.RegisterName, &p.CashierName)
 // GetSaleDetail loads a sale with its lines and payments by receipt number.
 func (r *POSRepo) GetSaleDetail(ctx context.Context, receiptNo string) (SaleDetail, bool, error) {
 	var d SaleDetail
-	var taxInclusive sql.NullInt64
+	var taxInclusive, testMode sql.NullInt64
 	err := r.db.QueryRowContext(ctx, `
 SELECT s.id, s.receipt_no, s.status, s.sale_type, s.tender_type, s.order_type, s.offline, s.sync_status,
        s.currency, s.subtotal, s.discount_total, s.tax_total, s.total, s.service_charge_amount,
        s.service_charge_tax_basis_bp, s.voucher_issue_total, s.created_at,
        COALESCE(s.cashier_id, ''), COALESCE(s.table_id, ''), COALESCE(t.label, ''),
-       COALESCE(NULLIF(s.display_no, ''), s.receipt_no), COALESCE(s.register_id, ''), s.tax_inclusive
+       COALESCE(NULLIF(s.display_no, ''), s.receipt_no), COALESCE(s.register_id, ''), s.tax_inclusive, s.test_mode
 FROM sales s LEFT JOIN tables t ON t.id = s.table_id
 WHERE s.receipt_no = ?`, receiptNo).Scan(
 		&d.ID, &d.ReceiptNo, &d.Status, &d.SaleType, &d.TenderType, &d.OrderType, &d.Offline,
 		&d.SyncStatus, &d.Currency, &d.Subtotal, &d.DiscountTotal, &d.TaxTotal,
 		&d.Total, &d.ServiceCharge, &d.ServiceChargeTaxBasisBP, &d.VoucherIssueTotal, &d.CreatedAt, &d.CashierID, &d.TableID, &d.TableLabel,
-		&d.DisplayNo, &d.RegisterID, &taxInclusive)
+		&d.DisplayNo, &d.RegisterID, &taxInclusive, &testMode)
 	if err == sql.ErrNoRows {
 		return SaleDetail{}, false, nil
 	}
@@ -8375,6 +8397,7 @@ WHERE s.receipt_no = ?`, receiptNo).Scan(
 		return SaleDetail{}, false, fmt.Errorf("get sale detail: %w", err)
 	}
 	d.TaxInclusive = nullToBoolPtr(taxInclusive)
+	d.TestMode = nullToBoolPtr(testMode)
 
 	lineRows, err := r.db.QueryContext(ctx, `
 SELECT id, name_snapshot, COALESCE(sku_snapshot, ''), COALESCE(item_id, ''),
@@ -8435,7 +8458,7 @@ ORDER BY sl.line_no, slm.rowid`, d.ID)
 
 	payRows, err := r.db.QueryContext(ctx, `
 SELECT id, method_id, amount, change_given, tip_amount, COALESCE(tip_recipient, 'employee'), COALESCE(reference, ''),
-       COALESCE(masked_pan, ''), COALESCE(auth_code, ''), COALESCE(terminal_id, ''), COALESCE(trace_id, ''),
+       COALESCE(masked_pan, ''), COALESCE(auth_code, ''), COALESCE(terminal_id, ''), COALESCE(trace_id, ''), COALESCE(receipt_text, ''),
        COALESCE(voucher_id, ''), paid_at
 FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
 	if err != nil {
@@ -8445,7 +8468,7 @@ FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
 	for payRows.Next() {
 		var p SaleDetailPayment
 		if err := payRows.Scan(&p.ID, &p.Method, &p.Amount, &p.ChangeGiven, &p.TipAmount, &p.TipRecipient, &p.Reference,
-			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.VoucherID, &p.PaidAt); err != nil {
+			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.ReceiptText, &p.VoucherID, &p.PaidAt); err != nil {
 			return SaleDetail{}, false, fmt.Errorf("scan sale payment: %w", err)
 		}
 		d.Payments = append(d.Payments, p)
@@ -8705,6 +8728,26 @@ FROM payment_methods WHERE is_active = 1 ORDER BY sort_order, id`)
 			return nil, fmt.Errorf("scan payment method: %w", err)
 		}
 		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// PaymentMethodNames maps every payment method id to its stored name (a T key
+// or a plugin's entry label), active or not: a sale paid with a method whose
+// plugin was later turned off still names it in history.
+func (r *POSRepo) PaymentMethodNames(ctx context.Context) (map[string]string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, name FROM payment_methods`)
+	if err != nil {
+		return nil, fmt.Errorf("payment method names: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, fmt.Errorf("scan payment method name: %w", err)
+		}
+		out[id] = name
 	}
 	return out, rows.Err()
 }

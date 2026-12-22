@@ -84,6 +84,18 @@ func (idx CatalogIndex) Resolve(listingID, author, name string) (marketplace.Plu
 	return p, ok
 }
 
+// ByListing is Resolve's listing tier alone: the entry of the listing the
+// till recorded installing the plugin from, never the author+name guess. A
+// trust label is read only through this (a same-named listing by the same
+// developer string is no evidence the installed bundle came from it).
+func (idx CatalogIndex) ByListing(listingID string) (marketplace.PluginSummary, bool) {
+	if listingID == "" {
+		return marketplace.PluginSummary{}, false
+	}
+	p, ok := idx.byListing[listingID]
+	return p, ok
+}
+
 // VersionNewer reports whether candidate is a real newer version than
 // current, via the same semver-ish compareVersions UpdateChecker already
 // uses — not a naive string inequality (ut-docs#2131 review: `latest !=

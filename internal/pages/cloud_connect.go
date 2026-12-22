@@ -9,17 +9,21 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/universaltill/universal-till/internal/credheal"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
-// subscriptionCardHref is the Settings card that shows the plan (Shop and
-// sync > Subscription): where a paid shop manages its plan.
+// subscriptionCardHref is where the till shows the plan: Settings > Tills &
+// devices > Shop and sync > Your plan (the #subscription anchor inside that
+// card, ut-docs#7173). A paid shop, or a shop that already has an owner,
+// manages its plan there.
 const subscriptionCardHref = "/settings#subscription"
 
 // paidPlanActive reports whether this till has an active paid plan (cached
@@ -27,6 +31,54 @@ const subscriptionCardHref = "/settings#subscription"
 func paidPlanActive(d *common.Deps, r *http.Request, locale string) (subscriptionView, bool) {
 	v := subscriptionViewFor(r.Context(), d.Settings, time.Now(), locale)
 	return v, v.State == "active" && v.hasPaidPlan()
+}
+
+// cloudPageRefreshWait is how long opening /cloud waits for the cloud's answer
+// when the cache shows no paid plan; a var so a test can shorten it.
+var cloudPageRefreshWait = 2 * time.Second
+
+// refreshPlanIfUnpaid is paidPlanActive for a page that pitches the cloud. The
+// till only learns a plan the cloud granted (an admin grant, a trial started in
+// my., a payment) at its next check-in, so a shop that already has one was
+// still shown "Local" and offered a trial it then could not start (Aravira,
+// 2026-12-18). With no paid plan cached it asks for a check-in now: the shared
+// kick floor throttles repeat opens, wait > 0 holds the page briefly for the
+// answer (offline: it just reads the cache), wait == 0 only kicks, so the next
+// view is fresh. A till with no cloud credentials, or one that follows a main
+// till (it never checks in itself), has nothing to refresh.
+func refreshPlanIfUnpaid(d *common.Deps, r *http.Request, locale string, wait time.Duration) (subscriptionView, bool) {
+	v, paid := paidPlanActive(d, r, locale)
+	if paid || d == nil || d.Settings == nil || d.Cfg == nil || !enroll.HasCredentials(d.Cfg) || enroll.CurrentStatus().ViaMainTill {
+		return v, paid
+	}
+	if wait > 0 {
+		if _, err := operatorCheckinAndWait(r.Context(), d, entitlement.KeyLastConfirmedAt, wait); err != nil {
+			return v, false
+		}
+	} else if claimRefreshKick() {
+		requestOperatorCheckin(d, operatorCheckinWindow)
+	}
+	return paidPlanActive(d, r, locale)
+}
+
+// storeClaimed reports whether the cloud last said this shop has an owner
+// (entitlement.KeyStoreClaimed, written by each check-in). Unknown is false:
+// a till the cloud never told keeps the page as it was.
+func storeClaimed(d *common.Deps, r *http.Request) bool {
+	if d == nil || d.Settings == nil {
+		return false
+	}
+	claimed, known := entitlement.StoreClaimed(r.Context(), d.Settings)
+	return known && claimed
+}
+
+// cloudPageGoesToPlan: /cloud sends the shop to its plan instead of the
+// email box when the plan is paid, or when the cloud says the shop already
+// has an owner — a claim could only end in the cloud's 409 (tablet,
+// 2026-12-21). A joined till keeps its "the main till connects the shop"
+// note: it never had the email box, and its plan card has no actions.
+func cloudPageGoesToPlan(paid, claimed, viaMainTill bool) bool {
+	return paid || (claimed && !viaMainTill)
 }
 
 // cloudLocale clamps a request locale before it is sent to the cloud or stored
@@ -62,7 +114,12 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 		}
 		// A shop on an active paid plan is not pitched a trial: its plan is
 		// managed on the Settings subscription card.
-		if _, paid := paidPlanActive(d, r, httpx.RequestLocale(r)); paid {
+		// A shop that already has an owner is not asked for an email either
+		// (tablet, 2026-12-21): the claim can only end in the cloud's 409. Its
+		// plan card has "Renew or change plan", which opens this shop's plans
+		// (a trial included) for the owner's own account.
+		_, paid := refreshPlanIfUnpaid(d, r, httpx.RequestLocale(r), cloudPageRefreshWait)
+		if cloudPageGoesToPlan(paid, storeClaimed(d, r), enroll.CurrentStatus().ViaMainTill) {
 			http.Redirect(w, r, subscriptionCardHref, http.StatusSeeOther)
 			return
 		}
@@ -86,7 +143,7 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 			fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, "settings.enrol.terms.accept_required")))
 			return
 		}
-		addr, err := mail.ParseAddress(strings.TrimSpace(r.Form.Get("email")))
+		addr, err := mail.ParseAddress(stripAllSpace(r.Form.Get("email")))
 		if err != nil || len(addr.Address) > 254 || !strings.Contains(addr.Address, ".") {
 			fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, "cloud.connect.email_invalid")))
 			return
@@ -149,7 +206,13 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 						credheal.Report(credheal.Signal{Source: "claim", Code: he.Code})
 					}
 				case http.StatusConflict:
-					key = "cloud.connect.email_already_claimed"
+					key = "cloud.connect.email_already_claimed_plan"
+					// The cloud's word that the shop has an owner: keep it,
+					// so the next open goes to the plan, not back here. The
+					// next check-in writes the cloud's own value over it.
+					if err := d.Settings.Set(r.Context(), entitlement.KeyStoreClaimed, "true"); err != nil {
+						logging.L().Warnf("claim email: remember claimed: %v", err)
+					}
 				case http.StatusTooManyRequests:
 					key = "cloud.connect.email_rate_limited"
 					if secs, e := strconv.Atoi(he.RetryAfter); e == nil && secs > 0 && secs < 86400 {
@@ -168,7 +231,29 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 			return
 		}
 		requestOperatorCheckin(d, claimCheckinWindow)
+		// Every answer above is a 200 with a sentence for htmx to swap in, so
+		// the page cannot tell them apart by status. This header is set on the
+		// sent answer only: the page locks the button for a minute on it alone
+		// (app.js), never after an error (review 1220 S1).
+		w.Header().Set(claimSentHeader, "1")
 		fmt.Fprintf(w, `<p class="cloud-sent" role="status" data-testid="cloud-email-sent">✓ %s</p>`,
 			html.EscapeString(fmt.Sprintf(httpx.T(locale, "cloud.connect.email_sent"), addr.Address)))
 	})
+}
+
+// claimSentHeader marks the one answer of POST /api/enrol/claim-email that
+// mailed a link.
+const claimSentHeader = "X-UT-Claim-Sent"
+
+// stripAllSpace removes every whitespace character from a typed email address.
+// An address never contains one, and a keyboard's autocorrect or a stray space
+// key after the dot ("gmail. com") would otherwise turn a right address into
+// "That email address does not look right" (owner, Aravira tablet, 2026-12-18).
+func stripAllSpace(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, s)
 }

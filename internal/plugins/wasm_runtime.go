@@ -87,11 +87,14 @@ type WasmRuntime struct {
 	// tapEntries is plugin id → payment entry keys declaring tap: true
 	// (ut-docs#6455); their authorize/refund dispatches get TapGateTimeout.
 	tapEntries map[string]map[string]bool
-	httpClient *http.Client // http_request egress client; nil → defaultPluginHTTPClient
-	db         *sql.DB      // for host functions; set by Sync
-	baseDir    string
-	unsubGen   int           // bumped per sync so stale handlers no-op
-	calls      *wasmCallGate // concurrent-call caps, sale-path slot reserved (ut-docs#3154)
+	// relayPlugins: plugins with an active payment entry reached through the
+	// cloud relay (isRelayEntryConfig); they get the network deadlines.
+	relayPlugins map[string]bool
+	httpClient   *http.Client // http_request egress client; nil → defaultPluginHTTPClient
+	db           *sql.DB      // for host functions; set by Sync
+	baseDir      string
+	unsubGen     int           // bumped per sync so stale handlers no-op
+	calls        *wasmCallGate // concurrent-call caps, sale-path slot reserved (ut-docs#3154)
 	// publishRate is event_publish's per-plugin token bucket (ut-docs#3871).
 	publishRate *publishRateLimiter
 	// bus, when set (tests), receives published events instead of SharedBus.
@@ -257,7 +260,11 @@ func (w *WasmRuntime) refreshTapEntries(ctx context.Context, db *sql.DB) {
 		return
 	}
 	next := map[string]map[string]bool{}
+	relay := map[string]bool{}
 	for _, r := range rows {
+		if isRelayEntryConfig(r.ConfigJSON) {
+			relay[r.PluginID] = true
+		}
 		if !IsTapEntryConfig(r.ConfigJSON) {
 			continue
 		}
@@ -268,7 +275,27 @@ func (w *WasmRuntime) refreshTapEntries(ctx context.Context, db *sql.DB) {
 	}
 	w.mu.Lock()
 	w.tapEntries = next
+	w.relayPlugins = relay
 	w.mu.Unlock()
+}
+
+// isRelayEntryConfig reports a payment entry whose provider is reached
+// through the cloud relay (config connect.custody "relay", ADR-0265; card
+// 8548): its authorize, refund and pairing views make network round trips
+// through the broker, so its plugin gets the network deadlines.
+func isRelayEntryConfig(configJSON string) bool {
+	if configJSON == "" {
+		return false
+	}
+	var c struct {
+		Connect *struct {
+			Custody string `json:"custody"`
+		} `json:"connect"`
+	}
+	if json.Unmarshal([]byte(configJSON), &c) != nil || c.Connect == nil {
+		return false
+	}
+	return c.Connect.Custody == "relay"
 }
 
 // baseTimeout is pluginID's deadline before any event-class floor: w.timeout,
@@ -276,8 +303,8 @@ func (w *WasmRuntime) refreshTapEntries(ctx context.Context, db *sql.DB) {
 func (w *WasmRuntime) baseTimeout(pluginID string) (time.Duration, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.hasNet[pluginID] || w.hasTCP[pluginID] {
-		return w.netTimeout, true // room for the http_request / tcp_* host calls
+	if w.hasNet[pluginID] || w.hasTCP[pluginID] || w.relayPlugins[pluginID] {
+		return w.netTimeout, true // room for the http_request / tcp_* / relay host calls
 	}
 	return w.timeout, false
 }
@@ -982,6 +1009,10 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 	if isJob {
 		hs.jobProgress = job.Progress
 	}
+	// A PIN approval (G3) counts only on a core-raised (hop 0) action ask.
+	if a, ok := ConnectApprovalFrom(ctx); ok && ev.Hop == 0 && !ev.Scheduled && !isJob && ev.Type == "ui.action.ask" {
+		hs.connectApproval, hs.connectApproved = a, true
+	}
 	hs.operator, hs.operatorLive = askOperatorFor(ctx, ev, isJob)
 	hs.importRows = importRowSinkFor(ctx, ev, isJob, pluginID)
 	// A file-rows run is sandboxed (ADR-0164 §2): only the file, the rows
@@ -1051,6 +1082,7 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 		return nil, fmt.Errorf("wasm handler: %s answer to %s exceeds %d bytes", pluginID, ev.Type, stdout.max)
 	}
 	if runErr != nil {
+		runErr = markGateKill(ev.Type, cctx.Err(), runErr)
 		// ut-docs#6600: a payment authorize that exits non-zero may still have
 		// printed a decline_code (outcome_unknown: the card may have been
 		// charged). Keep the stdout on the error so core can tell that apart
@@ -1069,6 +1101,20 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 		logging.L().Infof("%s", wasmResultLogLine(pluginID, ev.Type, out))
 	}
 	return json.RawMessage(out), nil
+}
+
+// ErrHandlerKilled marks a payment gate handler that was stopped at its
+// deadline (or cancelled) before it answered: the money outcome is UNKNOWN
+// (the provider may hold a live request), never a decline. Review T1 2026-12-17.
+var ErrHandlerKilled = errors.New("wasm handler killed before it answered")
+
+// markGateKill wraps runErr with ErrHandlerKilled when a payment authorize or
+// refund handler ended because its context ended.
+func markGateKill(eventType string, ctxErr, runErr error) error {
+	if ctxErr == nil || !isPaymentGateClassEvent(eventType) {
+		return runErr
+	}
+	return fmt.Errorf("%w: %w", ErrHandlerKilled, runErr)
 }
 
 // HandlerExitError is a wasm handler that exited non-zero after printing an
@@ -1193,7 +1239,7 @@ const maxAskLogBytes = 500
 // credential markers (password/passwd/api_key/apikey/auth_value/private_key
 // — the same substrings secrets.IsSecretSettingKey seals on) so a plugin
 // that echoes one of its own settings into an ask/authorize answer (e.g.
-// {"sumup_api_key": "..."}) is redacted by name. Deliberately NOT the
+// {"<provider>_api_key": "..."}) is redacted by name. Deliberately NOT the
 // heuristic's bare "key"/"_key" suffix rule: `key` is an ordinary field
 // name in hook answers (payment.<key>, menu keys) and redacting it would
 // blind the log for no credential gain. A value that carries the

@@ -1,4 +1,4 @@
--- 162_sync_journal_failures.sql — ut-docs#7597 (FS-2a), ADR-0065 amendment 2026-12-02.
+-- 169_sync_journal_failures.sql — ut-docs#7597 (FS-2a), ADR-0065 amendment 2026-12-02.
 -- Main till only: one row per journaled sale that keeps failing to apply with an
 -- error not on the quarantine allowlist, counted outside the failed apply's
 -- transaction. Deleted when the sale applies or is quarantined, with its till,

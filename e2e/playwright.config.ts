@@ -74,7 +74,7 @@ const launchOptions = existsSync(PREINSTALLED_CHROMIUM) ? { executablePath: PREI
 // after login.spec.ts (a name before it completes the first-boot wizard first).
 // ut-docs#5066's cloud-restore cashier spec is named restore-… for the same reason.
 export const AUTH_ONLY_SPECS =
-  /(login|nav-rail-lock-reachable-1346|nav-rail-svg-icons-lock-1423|session-expiry-redirect-2144|session-expiry-redirect-admin-2157|sell-tile-jiggle-mode-locked-cashier-2312|session-idle-lock-loop-3005|sale-only-cashier-3079|sell-all-grid-jiggle-locked-cashier-2534|phone-drawer-admin-3297|phone-drawer-admin-links-3358|phone-drawer-lock-align-3407|phone-lock-over-scrim-6118|phone-record-dialog-confirm-lock-6131|record-dialog-lock-status-reachable-6125|session-display-board-idle-2935|session-kiosk-pin-mode-3136|sale-screen-guided-tour-3710|step-up-same-origin-5156|prompt-inflight-pin-5288|prompt-inflight-fetch-5291|prompt-timeout-pin-5335|pin-dialog-above-osk-5304|prompt-status-row-8130|notices-cashier-5366|prompt-line-reduction-hint-5417|new-sale-approved-closes-payment-overlay-5416|restore-cloud-cashier-5066|template-cashier-6332)\.spec\.ts$/;
+  /(login|nav-rail-lock-reachable-1346|nav-rail-svg-icons-lock-1423|session-expiry-redirect-2144|session-expiry-redirect-admin-2157|sell-tile-jiggle-mode-locked-cashier-2312|session-idle-lock-loop-3005|sale-only-cashier-3079|sell-all-grid-jiggle-locked-cashier-2534|phone-drawer-admin-3297|phone-drawer-admin-links-3358|phone-drawer-lock-align-3407|phone-lock-over-scrim-6118|phone-record-dialog-confirm-lock-6131|record-dialog-lock-status-reachable-6125|session-display-board-idle-2935|session-kiosk-pin-mode-3136|sale-screen-guided-tour-3710|step-up-same-origin-5156|prompt-inflight-pin-5288|prompt-inflight-fetch-5291|prompt-timeout-pin-5335|pin-dialog-above-osk-5304|prompt-status-row-8130|notices-cashier-5366|prompt-line-reduction-hint-5417|new-sale-approved-closes-payment-overlay-5416|restore-cloud-cashier-5066|template-cashier-6332|power-panel-8118)\.spec\.ts$/;
 
 // ut-docs#1904 / ADR-0088 / ADR-0190: the service-layout spec drives a till
 // whose shop type is service in legacy template mode, which HIDES /tables
@@ -171,10 +171,17 @@ export const NOTICES_ONLY_SPECS = /notices-5366\.spec\.ts$/;
 // strip on every screen of that till, so it gets its own server + project.
 export const DELIVERY_ONLY_SPECS = /delivery-board-geometry-6988\.spec\.ts$/;
 
+// Owner 2026-12-16 (two keyboards during first-run setup on an Android
+// tablet): the first-run keyboard spec walks the setup wizard of a till that
+// must stay at first boot (run-till-firstrun.sh). The `auth` till does not:
+// login.spec.ts completes its wizard. Port overridable for local runs.
+export const FIRSTRUN_OSK_ONLY_SPECS = /osk-first-run-system-keyboard\.spec\.ts$/;
+export const FIRSTRUN_OSK_PORT = Number(process.env.UT_E2E_FIRSTRUN_PORT) || 8112;
+
 // Every spec set that needs its own till; the `default` project ignores all
 // of them (and playwright.webkit.config.ts reuses the list). Order is the
 // order the project used before it was extracted.
-export const EXCLUSIVE_SPECS = [AUTH_ONLY_SPECS, LAYOUT_ONLY_SPECS, GALLERY_ONLY_SPECS, GALLERY_AUTH_ONLY_SPECS, TEMPLATES_ONLY_SPECS, TEMPLATES_SATELLITE_ONLY_SPECS, TEMPLATES_ITEMS_ONLY_SPECS, DIAGNOSTICS_ONLY_SPECS, RELEASE_NOTES_ONLY_SPECS, INCOMING_NOTES_ONLY_SPECS, CSP_ONLY_SPECS, CUTOUT_ONLY_SPECS, NOTICES_ONLY_SPECS, DELIVERY_ONLY_SPECS];
+export const EXCLUSIVE_SPECS = [AUTH_ONLY_SPECS, LAYOUT_ONLY_SPECS, GALLERY_ONLY_SPECS, GALLERY_AUTH_ONLY_SPECS, TEMPLATES_ONLY_SPECS, TEMPLATES_SATELLITE_ONLY_SPECS, TEMPLATES_ITEMS_ONLY_SPECS, DIAGNOSTICS_ONLY_SPECS, RELEASE_NOTES_ONLY_SPECS, INCOMING_NOTES_ONLY_SPECS, CSP_ONLY_SPECS, CUTOUT_ONLY_SPECS, NOTICES_ONLY_SPECS, DELIVERY_ONLY_SPECS, FIRSTRUN_OSK_ONLY_SPECS];
 
 // ut-docs#2345: the `default` project's till is NOT in the `webServer`
 // list below. Its ~134 spec files run in parallel, and `internal/pos.Engine`
@@ -312,6 +319,13 @@ export default defineConfig<{}, WorkerOptions>({
       gracefulShutdown: TILL_SHUTDOWN,
       command: 'bash ./run-till-incoming-notes.sh',
       url: 'http://127.0.0.1:8099/healthz',
+      timeout: 120_000,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      gracefulShutdown: TILL_SHUTDOWN,
+      command: 'bash ./run-till-firstrun.sh',
+      url: `http://127.0.0.1:${FIRSTRUN_OSK_PORT}/healthz`,
       timeout: 120_000,
       reuseExistingServer: !process.env.CI,
     },
@@ -463,6 +477,17 @@ export default defineConfig<{}, WorkerOptions>({
       workers: STATIC_SERVER_WORKERS,
       use: {
         baseURL: 'http://127.0.0.1:8099',
+        trace: 'retain-on-failure',
+        screenshot: 'only-on-failure',
+        launchOptions,
+      },
+    },
+    {
+      name: 'firstrun-osk',
+      testMatch: FIRSTRUN_OSK_ONLY_SPECS,
+      workers: STATIC_SERVER_WORKERS,
+      use: {
+        baseURL: `http://127.0.0.1:${FIRSTRUN_OSK_PORT}`,
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
         launchOptions,

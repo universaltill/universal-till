@@ -90,7 +90,14 @@ var contentSlots = []string{
 	"eod.footer",
 	"settings.sections",
 	"admin.pages",
+	ProvidersSlot,
 }
+
+// ProvidersSlot is the payments.providers content slot (ADR-0121 s7
+// amendment, 2026-12-15): a card on Settings > Payments > Card readers for
+// each installed payment plugin that declares it. Only a plugin whose
+// canonical_type is payment may fill it.
+const ProvidersSlot = "payments.providers"
 
 // ContentSlots returns a copy of the core content slots, in ADR order --
 // what core draws (internal/pages plugin_slot.go, ut-docs#3872).
@@ -226,6 +233,12 @@ func validateABI3Fields(m *Manifest) error {
 	if err := validateShopTypes(m); err != nil {
 		return err
 	}
+	if err := validateConnect(m); err != nil {
+		return err
+	}
+	if err := validateLinkHosts(m); err != nil {
+		return err
+	}
 
 	for _, e := range m.Entries {
 		if e.View != "" && !pluginViewNameRe.MatchString(e.View) {
@@ -233,6 +246,9 @@ func validateABI3Fields(m *Manifest) error {
 		}
 		if e.Slot != "" && !isContentSlot(e.Slot) {
 			return fmt.Errorf("manifest entry %q slot %q is not a content slot (allowed: %s)", e.Key, e.Slot, strings.Join(contentSlots, "|"))
+		}
+		if e.Slot == ProvidersSlot && m.CanonicalType != "payment" {
+			return fmt.Errorf("manifest entry %q: slot %q is only for a plugin whose canonical_type is payment", e.Key, e.Slot)
 		}
 	}
 	if err := validatePageEntryUploads(m.Entries); err != nil {

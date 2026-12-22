@@ -368,8 +368,10 @@ func setupOfflineDB(t *testing.T) *sql.DB {
 			local_date TEXT NOT NULL DEFAULT '',
 			voided_local_date TEXT,
 			display_no TEXT,
-			tax_inclusive INTEGER
+			tax_inclusive INTEGER,
+			test_mode INTEGER
 		)`,
+		`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`, // InsertSale stamps test_mode (ut-docs#8080)
 		`CREATE TABLE sale_lines (
 			id TEXT PRIMARY KEY, 
 			sale_id TEXT NOT NULL, 
@@ -406,6 +408,7 @@ func setupOfflineDB(t *testing.T) *sql.DB {
 			auth_code TEXT,
 			terminal_id TEXT,
 			trace_id TEXT,
+			receipt_text TEXT,
 			voucher_id TEXT,
 			paid_at TEXT NOT NULL,
 			local_date TEXT NOT NULL DEFAULT '',

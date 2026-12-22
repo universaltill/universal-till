@@ -20,7 +20,7 @@ Self-order fits counter-service cafés, bakeries and quick-service shops, where 
 ## Set up a kiosk
 
 1. Open Settings → **Look & feel** → **Display** → **Device profile** and choose **Self-order kiosk**. Only a manager can change it, and choosing it signs that screen out. The till stays a kiosk after a restart.
-   - Alternative: give the **Self-order kiosk** user a PIN on the Users page and sign in with it. An additional joined till refuses that PIN. Use **Device profile** there instead: it asks you to confirm that the till becomes a satellite, and needs the main till to be reachable; see [Multiple tills](/help/multitill).
+   - Alternative: give the **Self-order kiosk** user a PIN on the Users page and sign in with it. An additional joined till refuses that PIN. Use **Device profile** there instead: it asks you to confirm that the till becomes a satellite, and needs the main till to be reachable; see [Multiple tills](/help/multitill). (A coming change, off by default, lets any till be a kiosk without changing its role; see the same page.)
 2. Open Settings → **Tills & devices** → **Kiosk** and, under **Kiosk payment mode**, choose **Card / contactless (kiosk)** (the default) or **Pay at counter**. It needs a manager. On a joined till this is a shop-wide setting.
 3. In the same **Kiosk** section, under **Kiosk idle reset**, pick **Off**, 30, **60** (the default), 120 or 180 **seconds**. On a joined till this is a shop-wide setting.
 4. Set the screen size (the 70% to 130% picker at the top of the card) and **Window mode** in Settings → **Look & feel** → **Display**. The window mode **Kiosk** (a locked full-screen window) is a different thing from the **Self-order kiosk** device profile: the profile decides what the till shows, the window mode decides how the window behaves. See [Languages & display](/help/display).
@@ -62,7 +62,7 @@ If 🔒 cannot be reached (for example on an error page), touch and hold the top
 
 1. Tap 🔒. It is on the start screen, the shop screen and inside every kiosk dialog. Enter a PIN.
 2. Another user's PIN puts the till back to Register and opens the sale screen.
-3. On a satellite, a manager's PIN opens Settings and the kiosk stays (tap 🔒 to hand it back to customers). Other PINs are refused with a message saying the till is a satellite.
+3. On a satellite, a manager's PIN opens Settings and the kiosk stays (tap 🔒 to hand it back to customers). Other PINs are refused with a message saying the till is a satellite. (With the coming change that is off by default, a satellite behaves like step 2; see [Multiple tills](/help/multitill).)
 4. In a locked full-screen window, use "**Locked out? Return to desktop**" on the sign-in screen, or **Exit to OS window** in Display settings. See [Users, PINs & shifts](/help/users) and [Languages & display](/help/display).
 
 ## What can go wrong

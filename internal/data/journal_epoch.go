@@ -97,7 +97,7 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
 		if out.Requeued, err = res.RowsAffected(); err != nil {
 			return out, fmt.Errorf("apply main journal epoch: requeue count: %w", err)
 		}
-		for _, k := range []string{"sync.no_sale_push_cursor", "sync.cleared_basket_push_cursor"} {
+		for _, k := range []string{"sync.no_sale_push_cursor", "sync.cleared_basket_push_cursor", "sync.shrinkage_stock_push_cursor"} {
 			var cur string
 			if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key = ?), '')`, k).Scan(&cur); err != nil {
 				return out, fmt.Errorf("apply main journal epoch: read %s: %w", k, err)

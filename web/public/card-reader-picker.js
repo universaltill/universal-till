@@ -115,16 +115,30 @@
     if (grid) grid.hidden = true;
     if (mount) mount.hidden = false;
   }
-  function closePanel() {
+  // Back to the pay grid: the picker (and its amount) is thrown away, so the
+  // next Card tap fetches a fresh one with the basket's current total.
+  function resetPicker() {
     var grid = document.querySelector('#panel-pay .pay-grid');
     var mount = byId('card-reader-mount');
     stopRefresh();
     setPicking(false);
     if (mount) { mount.replaceChildren(); mount.hidden = true; }
     if (grid) grid.hidden = false;
+  }
+  function closePanel() {
+    resetPicker();
     var card = byId('pay-card-readers');
     if (card && card.focus) card.focus();
   }
+
+  // Tester 2026-12-16 (HIGH): a paid tender closes #payment-overlay
+  // (close:payment-overlay) with the picker still mounted, so the next sale's
+  // Pay reopened onto the old panel and its Confirm said the PREVIOUS sale's
+  // amount. Whatever closes the overlay (paid, New Sale, Escape, X), the
+  // picker goes with it. 'close' does not bubble: capture phase.
+  document.addEventListener('close', function (ev) {
+    if (ev.target && ev.target.id === 'payment-overlay') resetPicker();
+  }, true);
 
   function startRefresh() {
     stopRefresh();
@@ -294,6 +308,58 @@
     el.setAttribute('aria-busy', 'true');
     var btn = byId('card-reader-confirm');
     if (btn) btn.disabled = true;
+    startWaiting();
+  });
+
+  // The waiting panel with the cashier's Cancel (POST /pay/card/cancel). Shown
+  // only if the tender is still open after a short moment, so a record-only
+  // (own terminal) confirm never flashes it. Cancel only REQUESTS a cancel: the
+  // open tender request answers with the verdict (cancelled, paid or unknown).
+  var WAIT_DELAY_MS = 400;
+  var waitTimer = null;
+  function waitingPanel() { return byId('card-reader-waiting'); }
+  function startWaiting() {
+    window.clearTimeout(waitTimer);
+    waitTimer = window.setTimeout(function () {
+      var w = waitingPanel();
+      var form = byId('card-reader-form');
+      if (!w || !form || form.getAttribute('aria-busy') !== 'true') return;
+      resetCancelButton();
+      w.hidden = false;
+    }, WAIT_DELAY_MS);
+  }
+  function stopWaiting() {
+    window.clearTimeout(waitTimer);
+    var w = waitingPanel();
+    if (w) w.hidden = true;
+    resetCancelButton();
+  }
+  function resetCancelButton() {
+    var b = byId('card-reader-cancel');
+    if (b) { b.disabled = false; b.textContent = b.getAttribute('data-label') || b.textContent; }
+    var n = byId('card-reader-waiting-note');
+    if (n) n.hidden = true;
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('#card-reader-cancel') : null;
+    if (!b || b.disabled) return;
+    b.disabled = true;
+    b.textContent = b.getAttribute('data-label-busy') || b.textContent;
+    var note = byId('card-reader-waiting-note');
+    if (note) note.hidden = true;
+    var reset = function (cannot) {
+      b.disabled = false;
+      b.textContent = b.getAttribute('data-label') || b.textContent;
+      if (cannot && note) note.hidden = false;
+    };
+    fetch('/pay/card/cancel', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        // Asked: stay on "Cancelling..." until the tender request answers. Not
+        // asked (nothing to cancel, or a plugin that cannot): say so.
+        if (!j || !j.data || j.data.requested !== true) reset(true);
+      })
+      .catch(function () { reset(false); });
   });
 
   document.addEventListener('htmx:afterRequest', function (ev) {
@@ -301,6 +367,7 @@
     var el = d.elt;
     if (el && el.id === 'card-reader-form') {
       el.removeAttribute('aria-busy');
+      stopWaiting();
       var btn = byId('card-reader-confirm');
       var chosen = options().filter(function (o) { return o.getAttribute('aria-checked') === 'true'; })[0];
       if (btn) { btn.disabled = !chosen; btn.hidden = !chosen; }

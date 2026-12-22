@@ -65,7 +65,7 @@
     <div style="display:flex; gap:.4rem; flex-wrap:wrap; margin-bottom:.7rem">
       <span class="tag">{{ .Sale.Status }}</span>
       <span class="tag">{{ if eq .Sale.SaleType "return" }}{{ T "journal.type.refund" }}{{ else }}{{ T "journal.type.sale" }}{{ end }}</span>
-      <span class="tag">{{ tenderLabel .Sale.TenderType }}</span>
+      <span class="tag">{{ methodLabel .MethodLabels .Sale.TenderType }}</span>
       {{/* ut-docs#1181 (ADR-0073): the derived order-type summary. */}}
       {{ if eq .Sale.OrderType "takeaway" }}<span class="tag">🥡 {{ T "basket.order_type.takeaway" }}</span>{{ else if eq .Sale.OrderType "mixed" }}<span class="tag" data-testid="journal-mixed">⚖️ {{ T "basket.order_type.mixed" }}</span>{{ end }}
       <span class="tag">{{ if .Sale.Offline }}{{ T "journal.detail.offline" }}{{ else }}{{ T "journal.detail.online" }}{{ end }}</span>
@@ -134,7 +134,7 @@
         <tbody>
           {{ range .Sale.Payments }}
             <tr>
-              <td><strong>{{ tenderLabel .Method }}</strong>
+              <td><strong>{{ methodLabel $.MethodLabels .Method }}</strong>
                 {{ if .MaskedPAN }}
                   <br><small class="muted">{{ .MaskedPAN }}{{ if .AuthCode }} &middot; {{ T "receipt.auth_code" }} {{ .AuthCode }}{{ end }}</small>
                 {{ else if .VoucherID }}<br><small class="muted" data-testid="journal-payment-voucher">{{ if $.CanViewVouchers }}<a href="{{ index $.VoucherHrefs .VoucherID }}"><code class="pill-code">{{ .VoucherID }}</code></a>{{ else }}<code class="pill-code">{{ .VoucherID }}</code>{{ end }}{{ if .Reference }} &middot; {{ .Reference }}{{ end }}</small>
@@ -152,4 +152,10 @@
     </div>
   </div>
 </div>
+{{ with .Paper }}
+<details class="card journal-receipt-paper" style="margin-top:1rem" data-testid="journal-receipt-paper">
+  <summary><strong>{{ T "journal.detail.receipt_paper" }}</strong></summary>
+  <div style="margin-top:.6rem">{{ . }}</div>
+</details>
+{{ end }}
 {{ end }}

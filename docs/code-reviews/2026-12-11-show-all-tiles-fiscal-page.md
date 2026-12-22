@@ -43,3 +43,36 @@ Left as is: the shop-type-renamed tile label is not shown in the list (it shows 
 Not verified: Android, a real cashier PIN session in a browser, German long labels, a live main/additional till pair, the demo driven in a browser.
 
 Info accepted: stale hidden keys are bounded; the synced value is parsed leniently like `menu.restored_keys`; CSRF protection is SameSite=Lax like the other settings POSTs; concurrent saves are last-write-wins.
+
+## Owner decision: the provider page needs the signing plugin
+- The Fiscal / TSE provider tile, page and its POSTs now answer on one condition set (`signingProviderAvailable`): the flag is on (default), AND the shop's market lets a shop choose (`fiscal.SupportsSigningProviderChoice`, from the obligations table; Germany today), AND a fiscal signing plugin is installed, enabled and loaded (an active owner of the `fiscal.sign.ask` extension point whose module is not marked broken). No plugin id and no country list in the predicate. Anything else: no tile, and the page and POSTs return 404.
+- The "unsigned sales" tile keeps its own rule: manager AND (the same provider-choice condition OR this till already holds an unsigned sale), so a shop with unsigned sales can always reach the export.
+- The unavailable cards stay honest for the installed case: the cloud card says the installed add-on does not offer the provider, or is not loaded, or its permissions are not granted, with a link to Plugins to check it.
+- Tests: DE without a plugin has no tile and the page and POST return 404; DE with an enabled plugin shows the tile; the same plugin disabled shows none; flag off none; GB with the plugin none.
+- Pages-package targeted tests only for this commit (full suite not re-run, owner debug-mode instruction).
+
+## Finished on 2026-12-21 (leftovers ship)
+- Commits 1 and 2 of this branch reached `main` earlier through a branch merge; only the owner-decision commit above (`signingProviderAvailable`) was still open. `origin/main` merged in: the provider and connect pages keep main's titled "Not available on this till" answer and use `signingProviderAvailable`; the queue-state connect tests from main are kept beside this branch's test.
+- TDD re-checked on the merged tree: with the four implementation files taken from `origin/main`, `TestAdminPage_FiscalProviderTileFollowsFlagMarketAndSigner` ("DE shop without a signing plugin must not show the tile") and `TestFiscalProviderPage_404WithoutASigningPlugin` (GET 200, POST 303, want 404) fail; restored, both pass.
+- Docs-shots: no rendered pixel changes (the docs till is not a German shop, so the provider tile is absent and the page answers 404 before and after); the `hardware-tse` topic hash and the surface record are refreshed without a capture.
+- Open point for the owner (not changed here): `DE_TSE_PROVIDER_CHOICE_ENABLED` defaults to on in `internal/config/config.go` since this branch's first commit, while ADR-0226 Decision 10 (Accepted) still says default `false`. The ADR needs an amendment, or the default goes back to off.
+
+### Independent review 2026-12-21 (Fable) and fixes
+No blocking findings. Fixed, red first (each new or extended test failed against the previous commit, then passed):
+- S3 (ADR-0226 Decision 6, "none" is a valid permanent state): `signingProviderAvailable` is now flag AND market AND (an enabled, not-broken `fiscal.sign.ask` owner OR a provider already chosen), so an owner whose add-on went away can still open the page and switch back to none. Red: `TestAdminPage_FiscalProviderTileFollowsFlagMarketAndSigner` ("a shop with a chosen provider keeps the tile") and `TestFiscalProviderPage_StaysReachableWhileAProviderIsChosen` (GET 404, want 200).
+- S2: `POST /api/settings/fiscal-provider/signing` uses the same predicate (red: 303, want 404); the card page (`/ui/fiscal/device`) links to the provider page only where it answers (`TestFiscalDevicePage_ProviderLinkOnlyWhereThePageAnswers`, `tsecryptovision tsesim` tags; red: link shown). The card routes keep flag + market, so a shop whose add-on broke still reaches the card export.
+- S1: the "not available" message names the add-on and the market; meta descriptions and comments updated; help topic and `pos.env.example` say a chosen provider keeps the page.
+- S4: connect page GET and the broken-plugin case are pinned (`TestFiscalProviderPage_404WithoutASigningPlugin`, `TestFiscalProviderPage_404WithABrokenSigningPlugin`). N1-N4 fixed (comments, a discarded Scan error, env example).
+- Not changed: N5 (the predicate runs twice per Menu render, about four small queries); satellites (ADR-0226 Decision 2, read-only view) now need the add-on enabled on that till too, unverified on a real satellite.
+- Green: `go test ./internal/pages/ -run 'Fiscal|Signing|Admin|Menu|Connect|Unsigned'` and the same with `-tags 'tsecryptovision tsesim'`.
+
+### CI follow-up 2026-12-21: German render audit
+
+The German render audit failed on `/ui/settings/fiscal-provider` and its
+Connect page: a German shop with no signing add-on now gets the "not
+available" page, and its message had new English under an existing key,
+which the audit treats as strict (a changed value never counts as overlay
+lag). The message moved to a new key,
+`settings.fiscal_provider.unavailable.needs_signer`, so the audit's
+new-key rule defers it until Weblate adds the German text (ADR-0160
+section 2). The old key is no longer used and was removed.

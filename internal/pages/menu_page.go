@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -29,8 +30,9 @@ import (
 // pinned verbatim by TestMenuPage_GoldenZeroPluginTileOrder.
 
 // menuCloudTile is the Menu's first tile (onboarding, owner 2026-12-07): a paid
-// plan shows its name (the way to change or renew it); a local till gets a calm,
-// encouraging way to start the cloud. Never shown to a viewer without the
+// plan shows its name (the way to change or renew it), and so does a shop
+// that already has an owner (tablet, 2026-12-21); any other local till gets a
+// calm, encouraging way to start the cloud. Never shown to a viewer without the
 // settings action or on a public demo till, never a sale gate. Where plan
 // purchase wording is not allowed (iOS) the second line says "Connect this till".
 type menuCloudTile struct {
@@ -44,7 +46,9 @@ func menuCloudTileFor(d *common.Deps, r *http.Request, locale string) *menuCloud
 	}
 	// A paid plan opens the Settings subscription card, never the trial pitch.
 	// Store builds (iOS, Play, App Store: ADR-0194 s2.3) get no purchase verb.
-	if v, paid := paidPlanActive(d, r, locale); paid {
+	// Not paid in the cache: kick a check-in (throttled) so a plan the cloud has
+	// since granted shows on the next view; the menu never waits for it.
+	if v, paid := refreshPlanIfUnpaid(d, r, locale, 0); paid {
 		name := httpx.T(locale, "subscription.plan."+v.Plan)
 		subKey := "menu.cloud.plan_sub"
 		if v.NoPlanPurchase {
@@ -53,6 +57,23 @@ func menuCloudTileFor(d *common.Deps, r *http.Request, locale string) *menuCloud
 		return &menuCloudTile{Href: subscriptionCardHref, Paid: true, Label: fmt.Sprintf(httpx.T(locale, "menu.cloud.plan"), name), Sub: httpx.T(locale, subKey)}
 	}
 	v := subscriptionViewFor(r.Context(), d.Settings, time.Now(), locale)
+	// A shop that already has an owner but no paid plan shows its plan too:
+	// the trial or a plan is chosen from the plan card, never by claiming
+	// the shop again (tablet, 2026-12-21).
+	if storeClaimed(d, r) {
+		subKey := "menu.cloud.claimed_sub" // neutral: store builds show it too
+		if v.NoPlanPurchase {
+			subKey = "menu.cloud.plan_sub_nobuy"
+		}
+		// A free shop reads Local; a lapsed or unconfirmed paid plan keeps
+		// its own name, as the card it opens does ("Shop · ended").
+		plan := v.Plan
+		if v.State == string(entitlement.StateFree) {
+			plan = string(entitlement.PlanLocal)
+		}
+		name := httpx.T(locale, "subscription.plan."+plan)
+		return &menuCloudTile{Href: subscriptionCardHref, Label: fmt.Sprintf(httpx.T(locale, "menu.cloud.plan"), name), Sub: httpx.T(locale, subKey)}
+	}
 	const href = "/cloud"
 	sub := httpx.T(locale, "menu.cloud.connect_sub")
 	if v.NoPlanPurchase {
@@ -307,12 +328,12 @@ func init() {
 			return v.visible("settings") && strings.EqualFold(strings.TrimSpace(v.d.CurrentState().Country), "TR") && fiscalDevicePluginActive(v.r.Context(), v.d)
 		},
 		// Settings > Fiscal / TSE provider (ADR-0226, the Connect screen's way in):
-		// the flag AND a market that lets a shop choose, under the manager gate.
-		// The page and its POSTs answer 404 on exactly the same two conditions
-		// (signingProviderFlagOn, signingProviderMarket), so a tile never leads to a
-		// refusal. Until now the page had no tile and was reachable by address only.
+		// under the manager gate, signingProviderAvailable (the flag, a market that
+		// lets a shop choose, and an enabled signing add-on or a provider already
+		// chosen). The page and its POSTs answer 404 on exactly the same
+		// conditions, so a tile never leads to a refusal.
 		"signing_provider_choice": func(v *menuVisibility) bool {
-			return v.visible("settings") && signingProviderFlagOn(v.d) && signingProviderMarket(v.d)
+			return v.visible("settings") && signingProviderAvailable(v.r.Context(), v.d)
 		},
 		// Unsigned sales (owner decision 2026-12-11): manager gate AND either the
 		// provider choice exists here or this till already holds an unsigned sale.
@@ -320,7 +341,7 @@ func init() {
 			if !v.visible("settings") {
 				return false
 			}
-			if signingProviderFlagOn(v.d) && signingProviderMarket(v.d) {
+			if signingProviderAvailable(v.r.Context(), v.d) {
 				return true
 			}
 			n, err := data.NewPOSRepo(v.d.Db).CountUnsignedSales(v.r.Context(), "", "")

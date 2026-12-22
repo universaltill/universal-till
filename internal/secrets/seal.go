@@ -3,7 +3,7 @@
 // a plugin_settings.value_json payload under one shop-scoped data key that
 // lives in its own file OUTSIDE the SQLite database (keystore.go), so a
 // `VACUUM INTO` backup (internal/db/backup.go), a copied .db file, or a
-// SELECT over the table never yields a usable Stripe/SumUp credential.
+// SELECT over the table never yields a usable payment provider credential.
 //
 // Layering: this package depends on nothing but internal/paths and
 // internal/logging, so both internal/data (the plugin-settings repository,
@@ -118,8 +118,8 @@ func newAEAD(key []byte) (cipher.AEAD, error) {
 // page) and (b) seals the value at rest (ADR-0082) even when the plugin's
 // manifest predates `type: "secret"` and declares nothing. Covers api keys,
 // tokens, secrets, passwords, private keys and the connector auth value;
-// ut-plugin-payment-stripe's stripe_secret_key and ut-plugin-payment-sumup's
-// sumup_api_key both match here, which is what makes ADR-0082 effective
+// the payment plugins' "<provider>_secret_key" / "<provider>_api_key" settings
+// match here, which is what makes ADR-0082 effective
 // without a manifest change in those repos (ut-docs#1737 is the follow-up
 // that declares them explicitly anyway).
 //

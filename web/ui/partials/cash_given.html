@@ -1,0 +1,36 @@
+<!-- ut-docs#8465: the Pay tab's "Cash given" step (an in-overlay panel, never
+     a dialog). Exact keeps the one-tap path (amount 0 = the total); a quick
+     amount or a typed one is the cash handed over, and the tender records the
+     change (shown on the receipt and in the big "Change to give" line).
+     Served by GET /ui/pos/cash-given into #cash-given-mount. -->
+<section id="cash-given-panel" class="cash-given" data-testid="cash-given-panel" aria-labelledby="cash-given-title">
+  <h3 id="cash-given-title">{{ T "tender.cash_given.title" }}</h3>
+  {{ if .Due.IsPositive }}
+  <p class="cash-given-due">{{ T "tender.cash_given.due" }} <strong dir="ltr">{{ money .Due.Minor }}</strong></p>
+  <div class="cash-given-quick" role="group" aria-labelledby="cash-given-title">
+    <button type="button" class="btn pay-btn cash-given-opt" data-testid="cash-given-exact"
+            hx-post="/api/pos/tender" hx-vals='{{ jsonVals "amount" 0 "method" .Method }}' hx-include="#offline-flag, #tip-bp, #tip-minor"
+            hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
+            data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.cash_given.exact" }}<span class="pay-btn-sub" dir="ltr">{{ money .Due.Minor }}</span></button>
+    {{ range .Quick }}
+    <button type="button" class="btn secondary pay-btn cash-given-opt" data-testid="cash-given-quick"
+            hx-post="/api/pos/tender" hx-vals='{{ jsonVals "amount" .Amount.Minor "method" $.Method }}' hx-include="#offline-flag, #tip-bp, #tip-minor"
+            hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
+            data-after-request="ok no-error-toast close:payment-overlay"><span dir="ltr">{{ money .Amount.Minor }}</span><span class="pay-btn-sub muted">{{ T "tender.cash_given.change" }} <bdi>{{ money .Change.Minor }}</bdi></span></button>
+    {{ end }}
+  </div>
+  <form class="cash-given-other" hx-post="/api/pos/tender" hx-include="#offline-flag, #tip-bp, #tip-minor"
+        hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
+        data-after-request="ok no-error-toast close:payment-overlay">
+    <input type="hidden" name="method" value="{{ .Method }}">
+    <label>{{ T "tender.cash_given.other" }}
+      <input type="text" name="given" data-testid="cash-given-input" {{ if ne (oskmode) "off" }}inputmode="none"{{ else }}inputmode="decimal"{{ end }} autocomplete="off" dir="ltr" required
+             {{ moneypatternlocal .Decimals false }} {{ moneyplaceholderlocal .Decimals 0 }}>
+    </label>
+    <button type="submit" class="btn primary" data-testid="cash-given-take">{{ T "tender.cash_given.take" }}</button>
+  </form>
+  {{ else }}
+  <p class="muted">{{ T "tender.pay_empty" }}</p>
+  {{ end }}
+  <button type="button" class="btn secondary cash-given-back" data-testid="cash-given-back" data-action="empty:cash-given-mount">{{ T "card_reader.pick.back" }}</button>
+</section>

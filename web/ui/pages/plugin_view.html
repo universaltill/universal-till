@@ -8,6 +8,16 @@
 <div id="plugin-view" class="plugin-view">
 {{ template "pluginview_body" .pv }}
 </div>
+{{/* Owner 2026-12-16: a customer field's card (web/ui/partials/customer_card.html)
+     opens Notes and History in this sheet, as on the sale screen: .show() over
+     #ut-scrim, never showModal. */}}
+<link rel="stylesheet" href="/public/customer-card.css?v={{ assetv "public/customer-card.css" }}">
+<dialog id="customer-sheet" class="modifier-modal customer-sheet" aria-labelledby="customer-sheet-title" data-ut-focus-trap data-ut-escape-close>
+  <div id="customer-sheet-body" aria-live="polite"><p class="muted">{{ T "customers.card.loading" }}</p></div>
+  <div class="modifier-actions">
+    <button type="button" class="btn secondary" data-action="close:customer-sheet">{{ T "common.close" }}</button>
+  </div>
+</dialog>
 {{ end }}
 
 {{ define "pluginview_title_oob" }}<h1 id="plugin-view-title" hx-swap-oob="true">{{ . }}</h1>{{ end }}

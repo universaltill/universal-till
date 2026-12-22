@@ -430,3 +430,23 @@ func TestSettingsDisplay_TillRestartBlock(t *testing.T) {
 		}
 	})
 }
+
+// Review 2026-12-21 #6: same body-only PIN rule as the Power panel — a
+// manager PIN in the query string is ignored (it would land in logs,
+// browser history and Referer headers).
+func TestTillRestart_QueryStringPINIgnored(t *testing.T) {
+	h := newTillRestartHarness(t)
+	req := httptest.NewRequest(http.MethodPost, "/api/settings/till-restart?manager_pin="+tillRestartTestPIN, strings.NewReader(""))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.mux.ServeHTTP(rec, auth.WithUser(req, mgrUser))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("query-string PIN = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+	if code, _ := envErr(t, rec); code != "pin_required" {
+		t.Fatalf("code = %q, want pin_required", code)
+	}
+	if h.restarts.Load() != 0 || tillRestarting() {
+		t.Fatal("a query-string PIN restarted the till")
+	}
+}

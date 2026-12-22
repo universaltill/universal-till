@@ -68,7 +68,11 @@ as `CODE128` so internal PLU/keypad codes remain supported.
 
 ### 4. Sales & payments
 
-- `sales`
+- `sales` — `test_mode` (migration 168, ut-docs#8080, ADR-0204): 1 if the shop
+  was a test shop when the sale or refund was recorded, 0 if real, NULL if
+  recorded before the column (reprints then follow the shop's current flag).
+  Stamped once at INSERT from this till's cached `entitlement.test_shop`, never
+  updated; `sales_archive` and `report_archive` (Z reports) carry the same column.
 - `sale_lines`
 - `sale_discounts`
 - `payments`
@@ -107,6 +111,17 @@ as `CODE128` so internal PLU/keypad codes remain supported.
   till's clears once (ut-docs#4711). The ADR-0111 rollup reports them as
   `cleared_basket_count` / `cleared_basket_total_minor` per business date and
   till, never as part of net sales (ut-docs#4721)
+- `stock_movements.shrinkage_event_id` (migration 164) — the comp/waste
+  removal (`shrinkage_events.id`, `remove:<LineKey>` for a removed line) a
+  stock movement of type `comp`/`waste` belongs to; unique where set, so one
+  removal moves stock once. Void never moves stock. A joined till journals
+  its own comp/waste stock movements to the main till, which owns the shop's
+  stock, over LAN sync D3 (`POST /api/sync/shrinkage-stock`, cursor
+  `sync.shrinkage_stock_push_cursor`, started at join, rewound by a main-till
+  journal epoch, sent by a re-join replay); the main till applies each once by
+  event id at the reporting register's stock location, never refused on
+  stock. Only the stock effect travels: `shrinkage_events` stay per-till
+  history. The joined till's stock pull waits while any is unsent
 
 **`payment_leg_journal`** (migration 115; ut-docs#6653, ADR-0136 Decision 9)
 is core's till-local, **append-only** history of every electronic payment leg,
@@ -195,6 +210,22 @@ open refund leg to fill the form in; a missing or unusable row shows the notice
 with the journal's method and amount instead. Rows whose journal chain is gone
 are swept after `LegJournalRetention`. Till-local like `refund_leg_refunds`:
 never synced; ids only, no card data (ADR-0127).
+**`fiscal_sign_journal`** (migration 163; ut-docs#7021, ADR-0044 D1 amendment)
+is core's till-local record of every `fiscal.sign.ask` the till sent, keyed by
+the pre-minted sale id. A row is written (`asked`) before the ask; a refused
+write means nothing is asked. A committed sale deletes its row. If
+`CompleteSale` fails after the signer answered, the row becomes
+`signed_no_sale` and keeps the answer (`outcome`, `evidence_json`,
+`receipt_json`), the sanitized `reason`, the amount and actor; an audit row
+`fiscal_signed_no_sale` and a keyed Problems item name it. At boot
+(`pages.ReconcileFiscalSignJournal`) an `asked` row with no sale becomes
+`warned` and every open row raises its Problems item again. Never re-signed
+(ADR-0056). A manager marks a row `handled` (PIN, audit); handled rows are
+kept, never pruned (the till's only full copy of the signer's answer). The
+list shows at most 100 open rows. A provider-backed refund that asked without
+an `asked` row (journal write failed) still gets a `signed_no_sale` row when
+its return fails. Till-local: no LAN journal, snapshot, bundle or roster; no
+card data. A cloud copy for paid shops is a follow-up (ut-docs#8609).
 
 *Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
 migration, every move is an INSERT in the 9.2 set).* A manager (permission

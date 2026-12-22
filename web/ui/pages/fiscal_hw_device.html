@@ -9,7 +9,7 @@
   {{ if not .active }}
   <span class="chip tone-info" role="status"><strong>{{ T "fiscal.device.state.off" }}</strong></span>
   <p class="muted">{{ T "fiscal.device.state.off.means" }}</p>
-  <p><a class="btn secondary" href="/ui/settings/fiscal-provider">{{ T "settings.fiscal_provider.choose" }}</a></p>
+  {{ if .providerPage }}<p><a class="btn secondary" href="/ui/settings/fiscal-provider">{{ T "settings.fiscal_provider.choose" }}</a></p>{{ end }}
   {{ else }}
   <div class="fiscal-hw-state">
     {{ if eq .state "off" }}<span class="chip tone-info" role="status"><strong>{{ T "fiscal.device.state.off" }}</strong></span><p class="muted">{{ T "fiscal.device.state.off.means" }}</p>

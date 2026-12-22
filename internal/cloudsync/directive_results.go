@@ -51,6 +51,7 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 	*fetchDeferred = false
 	var reason reasonSink
 	status, msg := apply(context.WithValue(ctx, reasonSinkKey{}, &reason), d, hooks)
+	status = resolveNotYet(ctx, data.NewSettingsRepo(db), d, status)
 	if *fetchDeferred && status == "failed" {
 		logging.L().Warnf("cloudsync: directive %s (%s) left pending: %s", d.ID, d.Type, msg)
 		return
