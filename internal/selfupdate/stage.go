@@ -109,7 +109,29 @@ func DiscardStaged() {
 // Stage downloads and verifies the latest release without installing it, and
 // returns its version. It changes nothing outside the stage folder. A partial
 // download stays on disk and is resumed by the next call.
-func Stage(ctx context.Context) (string, error) {
+func Stage(ctx context.Context) (string, error) { return stageRelease(ctx, "") }
+
+// StageVersion is Stage for one exact release (ut-docs#8493 slice 5): an
+// additional till stages its main till's version early, never "latest",
+// which could run it ahead of its main till. Same refusals as ApplyVersion:
+// a version that is not newer than this build, or not safe for its data,
+// is refused before any network call.
+func StageVersion(ctx context.Context, version string) (string, error) {
+	version = strings.TrimSpace(version)
+	if !releaseVersionRe.MatchString(version) {
+		return "", fmt.Errorf("not a release version: %q", version)
+	}
+	version = strings.TrimPrefix(version, "v")
+	if !updates.Newer(version, buildinfo.Version) {
+		return "", fmt.Errorf("v%s is not newer than this build (v%s)", version, buildinfo.Version)
+	}
+	if !updates.SchemaSafe(version, buildinfo.Version) {
+		return "", fmt.Errorf("v%s: %w (running build v%s is a pre-release)", version, updates.ErrNewerData, buildinfo.Version)
+	}
+	return stageRelease(ctx, version)
+}
+
+func stageRelease(ctx context.Context, tag string) (string, error) {
 	if !StageSupported() {
 		return "", ErrUnsupported
 	}
@@ -131,15 +153,15 @@ func Stage(ctx context.Context) (string, error) {
 		stageCancel.fn = nil
 		stageCancel.Unlock()
 	}()
-	v, err := stage(ctx)
+	v, err := stage(ctx, tag)
 	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
 		return "", context.Canceled
 	}
 	return v, err
 }
 
-func stage(ctx context.Context) (string, error) {
-	rel, err := fetchRelease(ctx, "")
+func stage(ctx context.Context, tag string) (string, error) {
+	rel, err := fetchRelease(ctx, tag)
 	if err != nil {
 		return "", err
 	}

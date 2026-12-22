@@ -448,6 +448,7 @@ func followInputsAt(ctx context.Context, d *common.Deps, now time.Time) followIn
 // turn into a download loop.
 func followTick(ctx context.Context, d *common.Deps, now time.Time) {
 	in := followInputsAt(ctx, d, now)
+	followStageTick(ctx, in, now)
 	act, why := followDecision(in)
 	if why == "jitter_wait" {
 		// First time this target gets this far: draw its random wait, then
@@ -472,7 +473,7 @@ func followTick(ctx context.Context, d *common.Deps, now time.Time) {
 	_ = d.Settings.Set(ctx, keyFollowAttempted, target)
 	_ = d.Settings.Set(ctx, keyFollowError, followApplying)
 	logging.L().Infof("auto-update: following the main till to v%s", target)
-	if err := autoUpdateApplyVersion(ctx, target, autoUpdateIdle(d)); err != nil {
+	if err := followInstall(ctx, target, autoUpdateIdle(d)); err != nil {
 		_ = d.Settings.Set(ctx, keyFollowError, "failed:"+followErrorCode(err))
 		logging.L().Errorf("auto-update: following the main till to v%s: %v", target, err)
 		return
@@ -510,4 +511,19 @@ func followErrorCode(err error) string {
 		return "download"
 	}
 	return "install"
+}
+
+// followInstall installs the main till's version: the copy already staged
+// when it is exactly that version (no network), else a download as before.
+// A staged copy that fails its checks is removed by the install, so the
+// release is fetched afresh.
+func followInstall(ctx context.Context, target string, idle func() bool) error {
+	if autoUpdateStagedVersion() != target {
+		return autoUpdateApplyVersion(ctx, target, idle)
+	}
+	err := autoUpdateInstallStaged(ctx, idle)
+	if err != nil && ctx.Err() == nil && autoUpdateStagedVersion() == "" && !errors.Is(err, selfupdate.ErrApplyInProgress) {
+		return autoUpdateApplyVersion(ctx, target, idle)
+	}
+	return err
 }
