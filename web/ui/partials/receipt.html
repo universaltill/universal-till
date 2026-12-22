@@ -62,6 +62,7 @@
   .receipt-ask-title {font-weight: 600; margin-bottom: 0.5rem;}
   .receipt-ask-actions {display: flex; gap: 0.5rem;}
   .receipt-ask-actions .btn {flex: 1; min-height: 3rem;}
+  .actions #receipt-print[hidden] {display: none;}
   .receipt-print-copy {display: none;}
   /* ut-docs#8465: the change to hand back, readable at arm's length. */
   .receipt-change-due {margin: 0 0 .6rem; padding: .6rem .8rem; border-radius: 8px; background: var(--success-tint, var(--surface)); border: 2px solid var(--success, var(--border)); font-size: 1.25rem; text-align: center;}
@@ -140,7 +141,7 @@
       <div class="receipt-ask-title">{{ T "receipt.ask.title" }}</div>
       <div class="receipt-ask-actions">
         <button class="btn primary" type="button" data-action="receipt-ask-print:{{ .ReceiptNo }}"{{ with .CustomerLocale }} data-customer-locale="{{ . }}"{{ end }}>{{ T "receipt.ask.paper" }}</button>
-        <button class="btn secondary" type="button" data-action="hide:receipt-ask">{{ T "receipt.ask.none" }}</button>
+        <button class="btn secondary" type="button" data-action="receipt-ask-none:{{ .ReceiptNo }}">{{ T "receipt.ask.none" }}</button>
       </div>
     </div>
     {{ end }}
@@ -150,7 +151,10 @@
          on it. In a suppressed market this partial is not rendered at all
          (sale_recorded.html replaces it); this is defence in depth. */}}
     <div class="actions">
-      <button class="btn primary" data-action="receipt-print:{{ .ReceiptNo }}"{{ with .CustomerLocale }} data-customer-locale="{{ . }}"{{ end }} data-done-text="✓ {{ T "receipt.print" }}">{{ T "receipt.print" }}</button>
+      {{/* Owner 2026-12-22: one Print at a time. While "Would you like a
+           receipt?" is showing, its own Print receipt is the print button;
+           this one appears once the question is answered (a reprint). */}}
+      <button class="btn primary" id="receipt-print"{{ if eq .ReceiptPolicy "ask" }} hidden{{ end }} data-action="receipt-print:{{ .ReceiptNo }}"{{ with .CustomerLocale }} data-customer-locale="{{ . }}"{{ end }} data-done-text="✓ {{ T "receipt.print" }}">{{ T "receipt.print" }}</button>
       <button class="btn secondary" type="button" data-testid="receipt-new-customer"
               hx-get="/ui/basket" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace">{{ T "receipt.new_customer" }}</button>
       <button class="btn secondary" data-action="go:/refund/{{ .ReceiptNo }}">↩ {{ T "refund.title" }}</button>

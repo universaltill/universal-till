@@ -23,6 +23,17 @@
         aria-controls="plugin-overlay"
         aria-expanded="false"
         title="{{ .PluginName }}">
+      {{ else if eq .TargetAction "core:no_sale" }}
+      {{/* Owner 2026-12-22: a button naming the core action core:no_sale
+           runs the till's own No Sale (manager PIN when needed, counted,
+           audited); the plugin only places the button. */}}
+      <button
+        type="button"
+        class="btn secondary"
+        hx-post="/ui/pos/no-sale"
+        hx-target="#plugin-button-status"
+        hx-swap="innerHTML"
+        title="{{ .PluginName }}">
       {{ else }}
       <button
         class="btn secondary"
@@ -42,6 +53,7 @@
     </div>
     {{ end }}
   </div>
+  <div id="plugin-button-status" aria-live="polite"></div>
 </div>
 {{ else }}
 <div id="plugin-buttons"></div>

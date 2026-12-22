@@ -888,6 +888,15 @@ func printReceiptAsync(d *common.Deps, receiptNo, actorID, customerLocale string
 			_ = posRepo.SetReceiptPrintFailed(wctx, receiptNo, time.Now().UTC().Format(time.RFC3339))
 			return
 		}
+		if cfg.Enabled() && !cfg.AutoPrint && cfg.ReceiptPolicy == receiptPolicyNever {
+			// Owner 2026-12-22: no receipt is ever printed, so a cash sale
+			// gets the drawer pulse alone (sale_drawer.go). Under "ask" the
+			// cashier's answer opens it instead. A failure is logged only:
+			// the sale stands, the cashier opens the drawer by hand.
+			if _, err := openSaleDrawer(ctx, d, receiptNo, actorID); err != nil {
+				logging.L().Warnf("sale drawer: %s: %v", receiptNo, err)
+			}
+		}
 		if !cfg.Enabled() || !cfg.AutoPrint {
 			// No attempt (printing off/manual) — must neither overwrite a
 			// real prior failure nor falsely clear one.
@@ -1009,6 +1018,7 @@ func clampCopies(n int) int {
 
 // registerPrintAPI mounts printer settings, test print and reprint.
 func registerPrintAPI(mux *http.ServeMux, d *common.Deps) {
+	registerSaleDrawerAPI(mux, d) // owner 2026-12-22: "No receipt" opens the drawer
 	posRepo := data.NewPOSRepo(d.Db)
 
 	// Printer settings (manager): mode/address/device/charset/receipt policy.
