@@ -1089,10 +1089,10 @@
       "sha256": "b02a048cf558e5ad7bd99563938abdcf2005e518f8894752382d53046d066480"
     },
     "internal/pages/update_follow.go": {
-      "sha256": "b8b6c17d9f66fe05cbfa92512c616ae00be5779900a8d4df9d8f25a85b832540"
+      "sha256": "e3545ea32c9f551da78047b551e43268c8bca2c3dd74ebb06cf134d796533e70"
     },
     "internal/pages/update_stage.go": {
-      "sha256": "05e9fe161ead2fdce027f1e1b3ad283da11e21be9ab2a602652318be01a26cce"
+      "sha256": "757fda7b16980a136d55e45bdee2e26a18f072f068e6ba2d8e164f8fb429edc3"
     },
     "internal/pages/user_rules.go": {
       "sha256": "192f16174fae30322c0afbeee43c3b6225c22f281666a43aa1c7550278c0e33c"
