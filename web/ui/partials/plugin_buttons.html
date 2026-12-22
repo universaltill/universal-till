@@ -1,6 +1,8 @@
 {{ if .Buttons }}
 <div id="plugin-buttons" class="plugin-buttons">
   <h3>{{ T "plugins.buttons.title" }}</h3>
+  {{/* A core action's result (ADR-0279), above the buttons so it is never scrolled away. */}}
+  <div id="plugin-button-status" aria-live="polite"></div>
   <div class="grid">
     {{ range .Buttons }}
     <div class="btn-tile">
@@ -31,6 +33,7 @@
         type="button"
         class="btn secondary"
         hx-post="/ui/pos/no-sale"
+        hx-disabled-elt="this"
         hx-target="#plugin-button-status"
         hx-swap="innerHTML"
         title="{{ .PluginName }}">
@@ -53,7 +56,6 @@
     </div>
     {{ end }}
   </div>
-  <div id="plugin-button-status" aria-live="polite"></div>
 </div>
 {{ else }}
 <div id="plugin-buttons"></div>

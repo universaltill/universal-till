@@ -2235,6 +2235,7 @@
   "pos.toast.fiscal_device_no_receipt": "The fiscal device didn't confirm a receipt — check the device before taking payment again",
   "pos.toast.fiscal_never_configured": "Sale not completed: this shop is set to record real sales as its country's legal system of record, but no fiscal-signing device is configured, so the till will not record this sale. Set up your country's required fiscal-signing device — your own hardware, your own cloud account, or a managed subscription, where available — or ask an administrator to take the shop out of live-sales mode until it's ready.",
   "pos.toast.fiscal_tse_failing": "Sale not completed: the shop's fiscal-signing device is currently reported as failing, so the till will not record this sale. An owner (admin) can grant a temporary, time-limited override, or try again once the device is working.",
+  "receipt.drawer.open_by_hand": "The cash drawer did not open. Open it by hand.",
   "pos.toast.insufficient_stock": "Not enough stock to complete this sale",
   "pos.no_sale.opened": "Drawer opened.",
   "pos.no_sale.no_printer": "No receipt printer can open the cash drawer. Open it by hand or set up the printer in Settings.",

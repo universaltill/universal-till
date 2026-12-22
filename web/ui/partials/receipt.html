@@ -101,6 +101,7 @@
     .receipt-auto-reset {display: none;}
     .receipt-printer-warning {display: none;}
     .receipt-ask {display: none;}
+    .receipt-drawer-msg {display: none;}
     .receipt-change-due {display: none;}
   }
 </style>
@@ -144,6 +145,8 @@
         <button class="btn secondary" type="button" data-action="receipt-ask-none:{{ .ReceiptNo }}">{{ T "receipt.ask.none" }}</button>
       </div>
     </div>
+    {{/* ADR-0279: shown when "No receipt" could not open the cash drawer. */}}
+    <p class="receipt-drawer-msg" id="receipt-drawer-msg" role="status" hidden>{{ T "receipt.drawer.open_by_hand" }}</p>
     {{ end }}
     {{/* ADR-0124 (ut-docs#3169): a 451 from the print POST is the
          customer-document gate's refusal, never a printer fault — neither

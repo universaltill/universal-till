@@ -873,6 +873,9 @@ func printReceiptAsync(d *common.Deps, receiptNo, actorID, customerLocale string
 		// failure. Decided before the settings read; a forbidden market
 		// needs no I/O to know.
 		if customerDocumentsSuppressed(ctx, d) {
+			// A drawer pulse is no customer document (ADR-0279): a cash
+			// sale still opens the drawer.
+			openSaleDrawerAfterTender(ctx, d, receiptNo, actorID)
 			return
 		}
 		cfg, cfgErr := printerConfigChecked(ctx, d)
@@ -888,14 +891,11 @@ func printReceiptAsync(d *common.Deps, receiptNo, actorID, customerLocale string
 			_ = posRepo.SetReceiptPrintFailed(wctx, receiptNo, time.Now().UTC().Format(time.RFC3339))
 			return
 		}
-		if cfg.Enabled() && !cfg.AutoPrint && cfg.ReceiptPolicy == receiptPolicyNever {
-			// Owner 2026-12-22: no receipt is ever printed, so a cash sale
-			// gets the drawer pulse alone (sale_drawer.go). Under "ask" the
-			// cashier's answer opens it instead. A failure is logged only:
-			// the sale stands, the cashier opens the drawer by hand.
-			if _, err := openSaleDrawer(ctx, d, receiptNo, actorID); err != nil {
-				logging.L().Warnf("sale drawer: %s: %v", receiptNo, err)
-			}
+		if cfg.Enabled() && !cfg.AutoPrint {
+			// Owner 2026-12-22 (ADR-0279): no receipt prints now, so a cash
+			// sale under "never" or a cash refund gets the drawer pulse
+			// alone; a sale under "ask" waits for the cashier's answer.
+			openSaleDrawerAfterTender(ctx, d, receiptNo, actorID)
 		}
 		if !cfg.Enabled() || !cfg.AutoPrint {
 			// No attempt (printing off/manual) — must neither overwrite a

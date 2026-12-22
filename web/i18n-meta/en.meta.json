@@ -1,4 +1,5 @@
 {
+  "receipt.drawer.open_by_hand": {"description": "Inline line on the receipt screen when No receipt could not open the cash drawer (no printer, a Regular printer, the printer offline).", "review": "standard", "review_exception": "Screen-only cash-drawer notice next to the receipt; hidden in print, never on the paper receipt, no legal content."},
   "elevation.summary.no_sale": {"description": "Manager-approval dialog summary: what is being approved when a cashier presses No sale (open the cash drawer without a sale).", "review": "standard"},
   "pos.no_sale.opened": {"description": "Inline status on the sale screen after No sale opened the cash drawer.", "review": "standard", "max_length": 40},
   "pos.no_sale.no_printer": {"description": "Inline error on the sale screen: No sale cannot open the drawer because no receipt printer with a drawer connection is set up.", "review": "standard"},

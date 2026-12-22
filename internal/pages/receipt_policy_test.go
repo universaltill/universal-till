@@ -775,6 +775,15 @@ func TestRenderReceipt_AskPromptOnlyForAskPolicy(t *testing.T) {
 			t.Fatalf("ask policy: expected %q (both Print buttons reprint R-ASK), got:\n%s", want, ask)
 		}
 	}
+	// Owner 2026-12-22: one Print at a time. The row's Print waits hidden
+	// while the question shows; "No receipt" asks for the drawer and has an
+	// inline "open it by hand" line for when it cannot.
+	if !strings.Contains(ask, `id="receipt-print" hidden`) {
+		t.Fatalf("ask policy: the row's Print must start hidden, got:\n%s", ask)
+	}
+	if !strings.Contains(ask, `data-action="receipt-ask-none:R-ASK"`) || !strings.Contains(ask, `id="receipt-drawer-msg"`) {
+		t.Fatalf("ask policy: No receipt must ask for the drawer and carry the open-by-hand line, got:\n%s", ask)
+	}
 	// The existing action row stays.
 	if !strings.Contains(ask, "receipt.new_customer") || !strings.Contains(ask, "receipt.print") {
 		t.Fatalf("ask policy: the existing action row must remain, got:\n%s", ask)
@@ -784,6 +793,9 @@ func TestRenderReceipt_AskPromptOnlyForAskPolicy(t *testing.T) {
 		html := render(policy)
 		if strings.Contains(html, `id="receipt-ask"`) || strings.Contains(html, "receipt.ask.title") {
 			t.Fatalf("policy %q: prompt block must not render, got:\n%s", policy, html)
+		}
+		if strings.Contains(html, `id="receipt-print" hidden`) {
+			t.Fatalf("policy %q: the Print button must not be hidden, got:\n%s", policy, html)
 		}
 		if strings.Count(html, "receipt-print:R-ASK") != 1 || strings.Contains(html, "receipt-ask-print:") {
 			t.Fatalf("policy %q: exactly the existing Print button expected, got:\n%s", policy, html)

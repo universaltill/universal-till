@@ -100,3 +100,24 @@ func TestPluginButtons_CoreNoSaleButtonPostsTheCoreAction(t *testing.T) {
 		t.Fatalf("a core:no_sale button must not publish an event, got:\n%s", body)
 	}
 }
+
+// The plugin's event route never fires for a core-action button: the button
+// is the core No Sale, not an event.
+func TestPluginButtons_CoreActionButtonHasNoEventRoute(t *testing.T) {
+	d, _ := pluginPageTestDeps(t)
+	isolatePluginsDir(t)
+	seedTestPlugin(t, d.Db, "com.test.nosale", "No Sale", "1.1.0")
+	if _, err := d.Db.Exec(`INSERT INTO plugin_entries(id,plugin_id,type,key,label,target_action,trigger_event,is_active,sort_order) VALUES('pe-ns','com.test.nosale','button','no-sale','No Sale','core:no_sale','button.nosale.pressed',1,0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plugins.Init(t.Context(), &config.Config{Env: "test"}, d.Db); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	registerPluginPages(mux, d)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/plugins/entries/com.test.nosale/no-sale/action", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("want 404, got %d %s", rec.Code, rec.Body.String())
+	}
+}
