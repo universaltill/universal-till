@@ -177,6 +177,7 @@ var reimportManifest = []manifestEntry{
 	{name: "sync_admin_version", class: classMutable},
 	{name: "sync_asset_ledger", class: classMutable},
 	{name: "sync_journal_quarantine", class: classMutable},
+	{name: "sync_journal_failures", class: classMutable},
 	// guest_token is the table QR bearer token (migration 076).
 	{name: "tables", class: classSecret},
 	{name: "held_sales", class: classMutable, money: []string{"total_minor"}},
