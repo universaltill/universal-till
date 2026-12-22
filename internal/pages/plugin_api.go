@@ -1090,9 +1090,9 @@ func writeUpdateNeedsApproval(w http.ResponseWriter, r *http.Request, d *common.
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"data": map[string]interface{}{
 			"needs_permission_approval": true,
-			"permissions":              lines,
-			"question":                 fmt.Sprintf(httpx.T(locale, "plugins.update.permissions.question"), name, ce.Version, strings.Join(parts, "; ")),
-			"approve_label":            httpx.T(locale, "plugins.update.permissions.approve"),
+			"permissions":               lines,
+			"question":                  fmt.Sprintf(httpx.T(locale, "plugins.update.permissions.question"), name, ce.Version, strings.Join(parts, "; ")),
+			"approve_label":             httpx.T(locale, "plugins.update.permissions.approve"),
 		},
 		"error": "plugins.manage.error.update_permissions",
 	})
