@@ -6,7 +6,7 @@ order: 210
 public: true
 summary: Sales totals by day, department and payment type; best and slow sellers; dead stock; busiest days and hours; margins; tax summary; year-over-year — plus the end-of-day (Z) report for cashing up.
 routes: [/reports, /journal, /journal/{receipt}, /shifts, /audit]
-keywords: [denomination count, count protocol, coin count, day so far, shift slip, shift close slip, z report, x report, x-report, mid-shift, interim report, x read, end of day, takings, journal, shift, audit, tips, tronc, service charge, worker allocation, yüzde usulü, tip pooling, ask your till, ai, staff breakdown, staff sales, cashier performance, works council, Betriebsrat]
+keywords: [reports library, sales by staff, who did it, by staff, report templates, denomination count, count protocol, coin count, day so far, shift slip, shift close slip, z report, x report, x-report, mid-shift, interim report, x read, end of day, takings, journal, shift, audit, tips, tronc, service charge, worker allocation, yüzde usulü, tip pooling, ask your till, ai, staff breakdown, staff sales, cashier performance, works council, Betriebsrat]
 ---
 
 # Reports & end of day
@@ -16,7 +16,7 @@ Sales totals by day, department and payment type; best and slow sellers; dead st
 ## How to use it
 
 1. Open Reports: the row at the top always shows your key numbers for the chosen period (revenue, sales, average sale, tax, discounts, refunds, net, last year) and a low-stock warning. Choose the period with the chips above it — Today, Yesterday, This week or This month; Custom keeps the older controls for a rolling number of days, a whole year, or any other date. The chips follow your business-day start, so after a late close "Today" is still the shift you are trading in. Inside Custom, "Last 24 hours" is the rolling 24 hours up to now, not the business day — use the Today chip for that.
-2. Pick a tab below it — Sales trend, Items, Tax, Forecast, Payments & channels, Tips, Day-end (EOD), (for a manager/admin) Shrinkage & Loss, or Online channels (once this till has recorded an online order) — and that report loads when you open it.
+2. Pick a tab below it — Sales trend, Items, Tax, Forecast, Payments & channels, Reports library, Tips, Day-end (EOD), (for a manager/admin) Shrinkage & Loss, or Online channels (once this till has recorded an online order) — and that report loads when you open it.
 3. Want to see how the day stands before you close? Tap **Show day so far** in the same tab (see "Day so far" below). Run End of day (in the Day-end tab) when you close: it totals everything **since your last close** — not the calendar day — and can print for your records. A café that closed at 19:19 yesterday and closes at 19:19 today gets every sale in between on today's report, including last night's after-19:19 sales that a calendar-day report would have left stranded; anything rung up after tonight's close belongs to the next one. The close ends on the next full second, so a sale or shift closed in the same second you start the close is still on it. Each close records the exact moment it runs from and to, so you can always see precisely what a report covers: the printed report carries a **Period** line, and the archive list shows the same two moments side by side (from – to, date and time to the minute), in your own local time and your language's date format and digits. Your very first close has no earlier close to start from, so it covers everything up to the moment you closed and shows just that one end timestamp.
 
 **Net** is your sales after refunds, excluding tax: revenue minus refunds, minus the tax on your sales (less the tax given back on refunds). Discounts are already taken off revenue, so they are not taken off again. On the **Day-end (EOD)** list and on the printed end-of-day (Z) report, **NET** is worked out the same way — Sales minus Refunds minus Tax (net) — so the slip adds up from top to bottom. Reports you closed before this change show the same figure.
@@ -328,6 +328,66 @@ The same page shows **how far back your records go** (earliest to latest
 archived report, and how many) and an **export** button — pick a date
 range and download the matching reports as CSV or JSON, e.g. to hand to an
 auditor.
+
+## Reports library
+
+**Reports → Reports library** lists the reports this till can run. They run
+on the till's own sales, so they work offline and need no account.
+
+1. Open **Reports**, then the **Reports library** tab.
+2. Tap a report. The first one opens on its own.
+3. Pick a period: **Today**, **Yesterday**, **This week**, **Last week**,
+   **This month**, **Last month**, **Last 7 days** or **Last 30 days**. For
+   other dates, set **From** and **To** and tap **Show**. A period can be up to
+   366 days.
+4. Where a report offers it, **Group by** shows the same figures per staff
+   member, day, week or month.
+
+The table ends with a **Total** row. A report the till cannot run yet shows
+why instead of opening: **Needs a till update** (it needs a newer till
+release) or **Needs plan …** (your plan does not include it).
+
+New reports come with till releases, as report templates. Reports made for
+your shop in the cloud, and reports from the report library, will follow
+later for paid plans.
+
+### Sales by staff
+
+Shows what each person did, from the staff chosen on each sale line ("who
+did it", see [Staff (who did it)](/help/staff)). It is on every plan, and it
+is listed once your till has a staff list.
+
+- **Sales**: the person's sale lines minus their refund lines, including VAT,
+  after line discounts.
+- **Items**: items or services done, sold minus refunded.
+- **Lines**: sale lines (refund lines are not counted).
+- **Refunds**: the value of the person's refund lines.
+
+Tap a name to see that person's lines for the period: time, receipt (tap it
+to open the sale), item, quantity and total. Refunds are marked.
+
+Good to know:
+
+- A refund counts on the day of the refund, under the person on the refunded
+  line, even when the sale was on an earlier day.
+- Lines where nobody was chosen are not in the table. The line under the
+  table gives their number and value; tap **No one chosen** to see them.
+- A discount on the whole sale is not split between staff, so the staff
+  figures can add up to more than the day's sales.
+- A renamed person shows once, under their current name.
+- The periods are calendar dates. They do not follow your business-day start.
+
+### BY STAFF on the end-of-day (Z) report
+
+When any line in the close has a staff member, the end-of-day report adds
+**BY STAFF** after **BY OPERATOR**: each person with the items they did and
+their sales after refunds, and a **No one chosen** row for lines without a
+staff member. It is the same count as Sales by staff, over the close-to-close
+period. On screen the Day-end (EOD) list also shows each person's refunds.
+
+**BY OPERATOR** is who rang up the sale (the signed-in till user).
+**BY STAFF** is who did the work (the staff chosen on the line). BY STAFF is
+for information only: it is not added into the report's totals.
 
 ## Staff sales in cloud reports
 

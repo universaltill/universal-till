@@ -31,6 +31,8 @@ Each item can also follow this switch, always ask or never ask, whatever the swi
 - On the sale's page in the journal, next to the item.
 - On receipts, after the item name, only when **Show who did each item (staff name)** is ticked in the [Receipt designer](/help/designer).
 - A refund of the line keeps the same name.
+- In **Reports → Reports library → Sales by staff**: each person's sales, items, lines and refunds for any period (see [Reports & end of day](/help/reports)).
+- On the end-of-day (Z) report, in the **BY STAFF** section after BY OPERATOR.
 
 ## Good to know
 

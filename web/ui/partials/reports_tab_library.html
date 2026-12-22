@@ -1,0 +1,21 @@
+{{/* Reports library (ut-docs#7947): every report the till offers, delivered
+     as data. A report the till cannot run says why and has no Run button. */}}
+<div class="card" id="report-library">
+  <h2>{{ T "reports.tab.library" }} {{ helpLink "reports" }}</h2>
+  <p class="muted">{{ T "reports.library.intro" }}</p>
+  {{ if .Items }}
+  <div class="filter-chips" role="group" aria-label="{{ T "reports.library.list_label" }}">
+    {{ range .Items }}
+    {{ if .Runnable }}
+    <button type="button" class="chip" hx-get="/ui/reports/library/run?id={{ .ID }}" hx-target="#report-lib-result" hx-swap="innerHTML"
+      {{ if eq .ID $.First }}aria-current="true"{{ end }} title="{{ .Description }}">{{ .Title }} · {{ .Source }}</button>
+    {{ else }}
+    <span class="chip" aria-disabled="true" title="{{ .Description }}">{{ .Title }} <span class="muted">· {{ .Reason }}</span></span>
+    {{ end }}
+    {{ end }}
+  </div>
+  {{ else }}
+  <p class="empty">{{ T "reports.library.empty" }}</p>
+  {{ end }}
+</div>
+<div id="report-lib-result" {{ if .First }}hx-get="/ui/reports/library/run?id={{ .First }}" hx-trigger="load" hx-swap="innerHTML"{{ end }}></div>

@@ -915,6 +915,12 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// them. A 304 tick skips it too (ut-docs#2827): it is a network read
 	// every time, and the check-in's floor POST brings it back within
 	// checkinFloor.
+	// Report definitions as data (ut-docs#7947): built dark — syncReportFeed
+	// fetches only while the till's reports.cloud_feed setting is "on". A
+	// failure keeps the cached definitions and never fails the check-in.
+	if plan.post && !refusedMidTick {
+		syncReportFeed(ctx, cfg, db)
+	}
 	if plan.post && issueStatusPullDue(ctx, db, settings, checkinNow()) {
 		if pullIssueReportStatuses(ctx, cfg, db) {
 			markIssueStatusSwept(ctx, settings, checkinNow())

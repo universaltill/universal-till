@@ -1,0 +1,22 @@
+[
+ {"id":"sales_summary","title":"Sales summary","description":"Total sales, number of sales, average sale, refunds, voids and discounts for a period.",
+  "spec":{"dataset":"sales","measures":["net_sales_minor","sales_count","avg_sale_minor","refund_count","void_count","discount_count"],"group_by":[],"window":{"preset":"last_7_days"},"sort":{"by":"","desc":false},"limit":1,"chart":"none"}},
+ {"id":"sales_over_time","title":"Sales over time","description":"Sales per day (or week, month, weekday) for a period.",
+  "spec":{"dataset":"sales","measures":["net_sales_minor","sales_count","avg_sale_minor"],"group_by":["day"],"group_by_options":["day","week","month","weekday"],"window":{"preset":"last_30_days"},"sort":{"by":"day","desc":false},"limit":200,"chart":"line"}},
+ {"id":"sales_by_hour","title":"Sales by hour of day","description":"When in the day sales happen: sales per hour 00-23 over a period.",
+  "spec":{"dataset":"sales","measures":["net_sales_minor","sales_count"],"group_by":["hour"],"window":{"preset":"last_7_days"},"sort":{"by":"hour","desc":false},"limit":24,"chart":"bar"}},
+ {"id":"sales_by_payment_method","title":"Takings by payment method","description":"Money taken per payment method for a period (returns netted, tips included).",
+  "spec":{"dataset":"sales_payments","measures":["amount_minor","tips_minor"],"group_by":["payment_method"],"window":{"preset":"last_30_days"},"sort":{"by":"amount_minor","desc":true},"limit":20,"chart":"pie"}},
+ {"id":"top_items","title":"Best-selling items","description":"Items ranked by units sold in a period.",
+  "spec":{"dataset":"sales_items","measures":["units_sold"],"group_by":["item"],"window":{"preset":"last_30_days"},"sort":{"by":"units_sold","desc":true},"limit":10,"chart":"bar"}},
+ {"id":"sales_by_category","title":"Units sold by category","description":"Units sold per item category in a period.",
+  "spec":{"dataset":"sales_items","measures":["units_sold"],"group_by":["category"],"window":{"preset":"last_30_days"},"sort":{"by":"units_sold","desc":true},"limit":50,"chart":"pie"}},
+ {"id":"refunds_and_voids","title":"Refunds, voids and discounts","description":"How many refunds, voids and discounts per day (or week, month) in a period. Counts only, not amounts.",
+  "spec":{"dataset":"sales","measures":["refund_count","void_count","discount_count","sales_count"],"group_by":["day"],"group_by_options":["day","week","month","weekday"],"window":{"preset":"this_month"},"sort":{"by":"day","desc":false},"limit":200,"chart":"bar"}},
+ {"id":"sales_by_staff","title":"Sales by staff","description":"What each staff member did: sales after refunds, refunds, items and lines, from the staff chosen on each sale line.",
+  "spec":{"dataset":"sales_staff","measures":["net_sales_minor","units_sold","line_count","refunded_minor"],"group_by":["staff"],"group_by_options":["staff","day","week","month"],"window":{"preset":"today"},"sort":{"by":"net_sales_minor","desc":true},"limit":200,"chart":"bar"}},
+ {"id":"stock_low","title":"Low stock","description":"Items whose on-hand quantity is at or below a threshold (default 5 units), lowest first.",
+  "spec":{"dataset":"stock","measures":["on_hand_milli"],"group_by":["item"],"having":{"measure":"on_hand_milli","op":"lte","value":5000},"window":{"preset":""},"sort":{"by":"on_hand_milli","desc":false},"limit":50,"chart":"table"}},
+ {"id":"stock_value_by_category","title":"Stock value by category","description":"On-hand stock valued at SELLING price (not cost) per category.",
+  "spec":{"dataset":"stock","measures":["on_hand_milli","retail_value_minor"],"group_by":["category"],"window":{"preset":""},"sort":{"by":"retail_value_minor","desc":true},"limit":50,"chart":"pie"}}
+]

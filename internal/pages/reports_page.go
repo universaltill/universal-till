@@ -550,6 +550,8 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 				ArticleGroups []data.ArticleGroupSales
 				Articles      []data.ArticleSales
 				Operators     []data.OperatorSales
+				// Staff is BY STAFF (ut-docs#7947), same gate and nil rule.
+				Staff []data.StaffSales
 				// NoSaleCount/NoSaleOperators (ut-docs#5753): same archived-
 				// report, same-gate, nil-when-absent as Operators.
 				NoSaleCount     int
@@ -601,6 +603,7 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 							row.ArticleGroups = rep.ArticleGroups
 							row.Articles = rep.Articles
 							row.Operators = rep.Operators
+							row.Staff = rep.Staff
 							row.NoSaleCount = rep.NoSaleCount
 							row.NoSaleOperators = rep.NoSaleOperators
 							row.LateNote = eodLateNoteView(rep.LateEntries)
@@ -641,6 +644,9 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 				"ArticlePrintMode": articlePrintMode,
 				"ArticlePrintCap":  articlePrintCap,
 			})(w, r)
+		case "library":
+			// ut-docs#7947: report definitions run as data (reportlib).
+			renderReportsLibraryTab(d, w, r)
 		case "tips":
 			renderTipsTab(repo, d, r, window)(w, r)
 		case "online-channels":
@@ -654,6 +660,7 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 
 	registerWorkerAllocationAPI(mux, d)
 	registerTipsSuggestAPI(mux, d) // ut-docs#7108
+	registerReportsLibrary(mux, d) // ut-docs#7947
 }
 
 // opaqueCode is a string msgfmt must not read as a number: an all-digit

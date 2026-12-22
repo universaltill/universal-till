@@ -934,31 +934,33 @@ var demoAllowedRoutes = map[string]bool{
 	"POST /api/orders/{receipt_no}/status":                      true,
 	// Journal, refunds, invoices, reports, EOD, shifts, audit (CSV exports are
 	// downloads of the visitor's own sample data).
-	"/audit":                     true,
-	"/backoffice":                true,
-	"/journal":                   true,
-	"/journal/{receipt}":         true,
-	"/reports":                   true,
-	"/shifts":                    true,
-	"POST /shifts/x-report":      true,
-	"GET /ui/shifts/{id}/count":  true, // ut-docs#1043: read-only stored denomination count
-	"POST /reports/eod/x-report": true, // ut-docs#5800: day-so-far view
-	"/ui/journal":                true,
-	"/ui/reports/tab/{name}":     true,
-	"GET /api/audit/export":      true,
-	"GET /api/invoices/export":   true,
-	"GET /api/reports/worker-allocations/export":            true,
-	"GET /api/reports/tips-suggestions":                     true,
-	"GET /invoice/{display_no}":                             true,
-	"GET /invoices":                                         true,
-	"GET /refund/{receipt}":                                 true,
-	"POST /api/invoices/issue":                              true,
-	"POST /api/refund":                                      true,
-	"POST /api/refund/preview":                              true,
-	"POST /api/reports/archive/export":                      true,
-	"POST /api/reports/eod/range":                           true,
-	"POST /api/reports/eod/run":                             true,
-	"POST /api/reports/worker-allocations":                  true,
+	"/audit":                                     true,
+	"/backoffice":                                true,
+	"/journal":                                   true,
+	"/journal/{receipt}":                         true,
+	"/reports":                                   true,
+	"/shifts":                                    true,
+	"POST /shifts/x-report":                      true,
+	"GET /ui/shifts/{id}/count":                  true, // ut-docs#1043: read-only stored denomination count
+	"POST /reports/eod/x-report":                 true, // ut-docs#5800: day-so-far view
+	"/ui/journal":                                true,
+	"/ui/reports/tab/{name}":                     true,
+	"GET /ui/reports/library/run":                true, // ut-docs#7947: read-only report run
+	"GET /ui/reports/library/staff-lines":        true, // ut-docs#7947: read-only drill-down
+	"GET /api/audit/export":                      true,
+	"GET /api/invoices/export":                   true,
+	"GET /api/reports/worker-allocations/export": true,
+	"GET /api/reports/tips-suggestions":          true,
+	"GET /invoice/{display_no}":                  true,
+	"GET /invoices":                              true,
+	"GET /refund/{receipt}":                      true,
+	"POST /api/invoices/issue":                   true,
+	"POST /api/refund":                           true,
+	"POST /api/refund/preview":                   true,
+	"POST /api/reports/archive/export":           true,
+	"POST /api/reports/eod/range":                true,
+	"POST /api/reports/eod/run":                  true,
+	"POST /api/reports/worker-allocations":       true,
 	"POST /api/reports/worker-allocations/pool-collections": true,
 	// ut-docs#3091: dismiss the after-update "what's new" chip (a per-till
 	// seen marker, nothing reaches the network).

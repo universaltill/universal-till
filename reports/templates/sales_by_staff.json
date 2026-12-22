@@ -1,0 +1,19 @@
+{
+  "id": "sales_by_staff",
+  "version": 1,
+  "title": "Sales by staff",
+  "description": "What each staff member did: sales after refunds, refunds, items and lines, from the staff chosen on each sale line.",
+  "plans": "all",
+  "shop_types": ["all"],
+  "catalogue_version": 1,
+  "spec": {
+    "dataset": "sales_staff",
+    "measures": ["net_sales_minor", "units_sold", "line_count", "refunded_minor"],
+    "group_by": ["staff"],
+    "group_by_options": ["staff", "day", "week", "month"],
+    "window": {"preset": "today"},
+    "sort": {"by": "net_sales_minor", "desc": true},
+    "limit": 200,
+    "chart": "bar"
+  }
+}
