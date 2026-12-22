@@ -81,6 +81,7 @@ type Library struct {
 	Settings entitlement.Reader
 	Now      func() time.Time
 	Loc      *time.Location // the shop's zone ("today"); nil = time.Local
+	Load     LoadOpts       // fact loaders (loaders.go); the zero value works
 }
 
 // loaders are the datasets this till can read. A definition on any other
@@ -261,6 +262,9 @@ type Result struct {
 
 // Window resolves a run's period against the report's own preset.
 func (l *Library) window(d reportspec.Definition, a RunArgs) (reportspec.Window, error) {
+	if ds := reportspec.DatasetByID(d.Spec.Dataset); ds != nil && !ds.Windowed() {
+		return reportspec.Window{}, nil // stock is "now": no period
+	}
 	preset := a.Preset
 	if a.From != "" || a.To != "" {
 		preset = ""
@@ -314,7 +318,7 @@ func (l *Library) Run(ctx context.Context, key string, a RunArgs) (Result, error
 	if err != nil {
 		return Result{Entry: e}, err
 	}
-	facts, nobody, err := l.facts(ctx, spec.Dataset, w)
+	facts, nobody, err := l.factsFor(ctx, spec, gb, w)
 	if err != nil {
 		return Result{Entry: e}, err
 	}
@@ -338,6 +342,7 @@ func (l *Library) Run(ctx context.Context, key string, a RunArgs) (Result, error
 				out.Totals[m] = satAdd(out.Totals[m], v)
 			}
 		}
+		ratioTotals(ds, out.Totals)
 	}
 	return out, nil
 }

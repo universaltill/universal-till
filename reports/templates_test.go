@@ -65,3 +65,39 @@ func TestTemplates_SalesByStaffForEveryPlanAndShop(t *testing.T) {
 	}
 	t.Fatal("sales_by_staff template missing")
 }
+
+// ADR-0280 §3.5: the till's standard library is the cloud's built-in list.
+// Every built-in in reportspec/builtin.json has a template file with the same
+// id, title, description and spec, so a report means the same thing in my.
+// and on the till; a template that shares an id with a built-in cannot drift.
+func TestTemplates_SameSpecAsCloudBuiltin(t *testing.T) {
+	all, err := Templates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]reportspec.Definition{}
+	for _, d := range all {
+		byID[d.ID] = d
+	}
+	for _, b := range reportspec.Builtin() {
+		d, ok := byID[b.ID]
+		if !ok {
+			t.Errorf("built-in %s has no file templates/%s.json", b.ID, b.ID)
+			continue
+		}
+		want, err1 := reportspec.Canonical(b.Spec)
+		got, err2 := reportspec.Canonical(d.Spec)
+		if err1 != nil || err2 != nil {
+			t.Fatalf("%s: canonical: %v %v", b.ID, err1, err2)
+		}
+		if string(got) != string(want) {
+			t.Errorf("%s: spec differs from reportspec/builtin.json\n till:  %s\n cloud: %s", b.ID, got, want)
+		}
+		if d.Title != b.Title || d.Description != b.Description {
+			t.Errorf("%s: title or description differs from reportspec/builtin.json", b.ID)
+		}
+		if d.Plans != reportspec.PlansAll || !d.ForShopType("any") {
+			t.Errorf("%s: a standard report is for every plan and shop type, got plans %q shop_types %v", b.ID, d.Plans, d.ShopTypes)
+		}
+	}
+}

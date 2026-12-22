@@ -1,0 +1,18 @@
+{
+  "id": "sales_summary",
+  "version": 1,
+  "title": "Sales summary",
+  "description": "Total sales, number of sales, average sale, refunds, voids and discounts for a period.",
+  "plans": "all",
+  "shop_types": ["all"],
+  "catalogue_version": 1,
+  "spec": {
+    "dataset": "sales",
+    "measures": ["net_sales_minor", "sales_count", "avg_sale_minor", "refund_count", "void_count", "discount_count"],
+    "group_by": [],
+    "window": {"preset": "last_7_days"},
+    "sort": {"by": "", "desc": false},
+    "limit": 1,
+    "chart": "none"
+  }
+}

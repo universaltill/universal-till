@@ -1,0 +1,18 @@
+{
+  "id": "sales_by_hour",
+  "version": 1,
+  "title": "Sales by hour of day",
+  "description": "When in the day sales happen: sales per hour 00-23 over a period.",
+  "plans": "all",
+  "shop_types": ["all"],
+  "catalogue_version": 1,
+  "spec": {
+    "dataset": "sales",
+    "measures": ["net_sales_minor", "sales_count"],
+    "group_by": ["hour"],
+    "window": {"preset": "last_7_days"},
+    "sort": {"by": "hour", "desc": false},
+    "limit": 24,
+    "chart": "bar"
+  }
+}

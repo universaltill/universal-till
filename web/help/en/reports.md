@@ -351,6 +351,36 @@ New reports come with till releases, as report templates. Reports made for
 your shop in the cloud, and reports from the report library, will follow
 later for paid plans.
 
+### Standard reports
+
+Every till has these reports, on every plan. They are the same reports, with
+the same figures, as the ones in your shop's cloud account.
+
+| Report | What it shows |
+|---|---|
+| **Sales summary** | Sales, number of sales, average sale, refunds, voids and discounted sales for the period. |
+| **Sales over time** | Sales per day. **Group by** week, month or weekday. |
+| **Sales by hour of day** | When in the day you sell: sales per hour. |
+| **Takings by payment method** | Money taken per payment method, with refunds taken off and tips included. |
+| **Best-selling items** | Items ranked by units sold. |
+| **Units sold by category** | Units sold per category. |
+| **Refunds, voids and discounts** | How many of each per day. These are counts, not amounts. |
+| **Low stock** | Items with 5 units or fewer on hand, lowest first. |
+| **Stock value by category** | Stock on hand valued at the selling price, not at cost. |
+
+Good to know:
+
+- **Sales** in these reports is the total of completed sales including VAT.
+  Refunds are counted in their own column and are not taken off the sales
+  figure. Takings by payment method does take refunds off.
+- The two stock reports show the stock on hand now, so they have no period.
+  Items you do not count stock for are left out.
+- Weighed items are counted in whole units per day.
+- If a period holds too much data for one report, the till asks you to choose
+  a shorter period. It never shows part of a report.
+- Periods are calendar dates. They do not follow a business day that starts
+  after midnight.
+
 ### Sales by staff
 
 Shows what each person did, from the staff chosen on each sale line ("who

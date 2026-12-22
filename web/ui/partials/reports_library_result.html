@@ -2,15 +2,20 @@
 <div class="card" id="report-lib-run">
   <h2>{{ .Title }}</h2>
   {{ if .Description }}<p class="muted">{{ .Description }}</p>{{ end }}
+  {{ if .Windowed }}
   <div class="filter-chips" role="group" aria-label="{{ T "reports.preset.label" }}">
     {{ range .Chips }}<button type="button" class="chip" hx-get="/ui/reports/library/run?{{ .Query }}" hx-target="#report-lib-result" hx-swap="innerHTML"
       {{ if .Active }}aria-current="true"{{ end }}><span class="chip-check" aria-hidden="true">{{ icon "check" }}</span>{{ .Label }}</button>
     {{ end }}
   </div>
+  {{ end }}
+  {{ if or .Windowed .GroupOpts }}
   <form hx-get="/ui/reports/library/run" hx-target="#report-lib-result" hx-swap="innerHTML" style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; margin-block:.5rem">
     <input type="hidden" name="id" value="{{ .ID }}">
+    {{ if .Windowed }}
     <label>{{ T "reports.library.from" }} <input type="date" name="from" value="{{ .From }}" required></label>
     <label>{{ T "reports.library.to" }} <input type="date" name="to" value="{{ .To }}" required></label>
+    {{ end }}
     {{ if .GroupOpts }}
     <label>{{ T "reports.library.group_by" }}
       <select name="group_by" hx-get="/ui/reports/library/run" hx-include="closest form" hx-target="#report-lib-result" hx-swap="innerHTML" hx-trigger="change">
@@ -20,7 +25,9 @@
     {{ end }}
     <button type="submit" class="btn secondary">{{ T "reports.library.apply" }}</button>
   </form>
-  <p class="muted">{{ printf (T "reports.library.window") (datetime .From) (datetime .To) }}</p>
+  {{ end }}
+  {{ if .Windowed }}<p class="muted">{{ printf (T "reports.library.window") (datetime .From) (datetime .To) }}</p>
+  {{ else }}<p class="muted">{{ T "reports.library.stock_now" }}</p>{{ end }}
   <table class="table">
     <thead><tr>
       {{ range $i, $c := .Columns }}<th {{ if $i }}style="text-align:end"{{ end }}>{{ $c }}</th>{{ end }}
@@ -29,7 +36,7 @@
       {{ range .Rows }}
       <tr>
         <td>{{ if .Staff }}<button type="button" class="btn secondary" hx-get="/ui/reports/library/staff-lines?staff={{ .StaffID }}&from={{ $.From }}&to={{ $.To }}" hx-target="#report-lib-lines" hx-swap="innerHTML">{{ .Label }}</button>{{ else }}{{ .Label }}{{ end }}</td>
-        {{ range .Cells }}<td style="text-align:end">{{ if .Money }}{{ money .M }}{{ else }}{{ qty .Value }}{{ end }}</td>{{ end }}
+        {{ range .Cells }}<td style="text-align:end">{{ if .Money }}{{ money .M }}{{ else }}{{ qty .Q }}{{ end }}</td>{{ end }}
       </tr>
       {{ else }}
       <tr><td class="empty" colspan="{{ len .Columns }}">{{ T "reports.none" }}</td></tr>
@@ -38,7 +45,7 @@
     {{ if .Rows }}
     <tfoot><tr>
       <th>{{ T "reports.library.total" }}</th>
-      {{ range .Totals }}<th style="text-align:end">{{ if .Money }}{{ money .M }}{{ else }}{{ qty .Value }}{{ end }}</th>{{ end }}
+      {{ range .Totals }}<th style="text-align:end">{{ if .Blank }}{{ else if .Money }}{{ money .M }}{{ else }}{{ qty .Q }}{{ end }}</th>{{ end }}
     </tr></tfoot>
     {{ end }}
   </table>
