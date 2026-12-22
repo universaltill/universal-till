@@ -157,9 +157,17 @@ type Manifest struct {
 
 	// Connect: the provider connection descriptor (provider framework). Core
 	// never interprets it: it is carried, size-checked, signed and handed to the
-	// cloud, which validates it. Signed, omitempty, LAST field (ut-cloud's
-	// signing.CanonicalManifest ends with LinkHosts, Connect).
+	// cloud, which validates it. Signed, omitempty (ut-cloud's
+	// signing.CanonicalManifest ends with LinkHosts, Connect, CloudRecords).
 	Connect json.RawMessage `json:"connect,omitempty"`
+
+	// CloudRecords: the cloud_records block (ADR-0270 §1, ut-docs#8637):
+	// what a first-party plugin may ask core to upload to its cloud host.
+	// Parsed by CloudRecordsBlock(), checked by validateCloudRecords. Signed,
+	// omitempty, LAST field, after Connect: a manifest without it marshals
+	// byte-identically to before. ut-cloud's signing.CanonicalManifest must
+	// mirror it (same tag, same position).
+	CloudRecords json.RawMessage `json:"cloud_records,omitempty"`
 }
 
 // ManifestRecordsForward names the plugin-records collections (and snapshot
