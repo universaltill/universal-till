@@ -35,7 +35,7 @@
     <tbody>
       {{ range .Rows }}
       <tr>
-        <td>{{ if .Staff }}<button type="button" class="btn secondary" hx-get="/ui/reports/library/staff-lines?staff={{ .StaffID }}&from={{ $.From }}&to={{ $.To }}" hx-target="#report-lib-lines" hx-swap="innerHTML">{{ .Label }}</button>{{ else }}{{ .Label }}{{ end }}</td>
+        <td>{{ if .Staff }}<div class="filter-chips" style="margin-block-end:0">{{ template "report_lib_staff_pick" .Pick }}</div>{{ else }}{{ .Label }}{{ end }}</td>
         {{ range .Cells }}<td style="text-align:end">{{ if .Money }}{{ money .M }}{{ else }}{{ qty .Q }}{{ end }}</td>{{ end }}
       </tr>
       {{ else }}
@@ -60,7 +60,7 @@
   {{ if .IsStaff }}
   {{ if .NobodyLines }}
   <p>
-    <button type="button" class="btn secondary" hx-get="/ui/reports/library/staff-lines?staff=&from={{ .From }}&to={{ .To }}" hx-target="#report-lib-lines" hx-swap="innerHTML">{{ T "reports.eod.staff_nobody" }}</button>
+    <span class="filter-chips" style="display:inline-flex; margin-block-end:0">{{ template "report_lib_staff_pick" .NobodyPick }}</span>
     {{ printf (T "reports.library.nobody_line") (qty .NobodyLines) (money .NobodyNet) }}
   </p>
   {{ end }}

@@ -2600,6 +2600,7 @@
   "reports.library.stock_now": "Stock on hand now. This report has no period.",
   "reports.library.too_much": "This period holds too much data for one report. Choose a shorter period.",
   "reports.library.lines.title": "Lines",
+  "reports.library.lines.title_who": "%s · lines",
   "reports.library.lines.time": "Time",
   "reports.library.lines.receipt": "Receipt",
   "reports.library.lines.item": "Item",

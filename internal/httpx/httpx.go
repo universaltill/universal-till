@@ -1913,6 +1913,7 @@ var partialDeps = map[string][]string{
 	// again (out of band) with every run so the chosen chip is marked.
 	"ui/partials/reports_tab_library.html":    {"ui/partials/reports_library_chips.html"},
 	"ui/partials/reports_library_result.html": {"ui/partials/reports_library_chips.html"},
+	"ui/partials/reports_library_lines.html":  {"ui/partials/reports_library_chips.html"},
 }
 
 // RenderContentFragment renders just the "content" define block of a full

@@ -430,7 +430,8 @@ is listed once your till has a staff list.
 - **Refunds**: the value of the person's refund lines.
 
 Tap a name to see that person's lines for the period: time, receipt (tap it
-to open the sale), item, quantity and total. Refunds are marked.
+to open the sale), item, quantity and total. Refunds are marked. The name you
+tapped is ticked, and the list is headed with it.
 
 Good to know:
 

@@ -102,7 +102,7 @@ Owners manage the shop from any browser at
 - Multi-currency support
 - Tax calculation (configurable by region)
 - Employee management
-- Basic reporting and analytics
+- Reporting and analytics (day-end X/Z, sales trend, items, tax, payments and tips tabs, plus a **Reports library**: reports delivered as data — built-in templates in [`reports/templates/`](reports/README.md), the shop's own from the cloud, and `report` plugins — run offline over the till's own sales, with period and group-by choices, a per-staff drill-down, and receipt or A4 printing)
 - Offline queue (syncs when online)
 
 ### Hardware Support

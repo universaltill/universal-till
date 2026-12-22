@@ -1,6 +1,6 @@
 {{/* One staff member's lines for the period (ut-docs#7947 R6). */}}
 <div class="card">
-  <h3>{{ T "reports.library.lines.title" }} <span class="muted">{{ printf (T "reports.library.window") (datetime .From) (datetime .To) }}</span></h3>
+  <h3>{{ if .Who }}{{ printf (T "reports.library.lines.title_who") .Who }}{{ else }}{{ T "reports.library.lines.title" }}{{ end }} <span class="muted">{{ printf (T "reports.library.window") (datetime .From) (datetime .To) }}</span></h3>
   <table class="table">
     <thead><tr>
       <th>{{ T "reports.library.lines.time" }}</th>
@@ -25,3 +25,5 @@
   </table>
   {{ if .Max }}<p class="muted">{{ T "reports.library.lines.more" }}</p>{{ end }}
 </div>
+{{ range .Picks }}{{ template "report_lib_staff_pick" . }}
+{{ end }}

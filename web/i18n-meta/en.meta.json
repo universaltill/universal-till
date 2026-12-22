@@ -613,6 +613,7 @@
   "reports.library.stock_now": {"description": "Reports library: note under a stock report, which shows the current stock and takes no dates.", "review": "standard"},
   "reports.library.too_much": {"description": "Reports library: error when a report would read more data than one report may; nothing is shown.", "review": "standard"},
   "reports.library.lines.title": {"description": "Reports library: heading of one staff member's sale and refund lines.", "review": "standard"},
+  "reports.library.lines.title_who": {"description": "Reports library, Sales by staff: heading of the lines panel, naming whose sale and refund lines it shows. The period follows it.", "review": "standard", "placeholders": ["the staff member's name, or the words for lines with no staff chosen"]},
   "reports.library.lines.time": {"description": "Reports library: column heading, when the sale was made.", "review": "standard"},
   "reports.library.lines.receipt": {"description": "Reports library: column heading, the receipt number (links to the receipt).", "review": "standard"},
   "reports.library.lines.item": {"description": "Reports library: column heading, the item or service.", "review": "standard"},

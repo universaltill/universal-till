@@ -3,6 +3,7 @@ package pages
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ VALUES (?, ?, 1, 'it-cut', 'Haircut', 1, ?, 0, 0, ?, ?, ?)`, l.id+"-l1", l.id, l
 		t.Fatalf("tab lists no Sales by staff:\n%s", tab)
 	}
 	run := get("/ui/reports/library/run?id=builtin%3Asales_by_staff")
-	for _, want := range []string{"Ali", "£30.00", "Sam", "£20.00", "£50.00", "No one chosen", "£5.00", "staff-lines?staff=st-a"} {
+	for _, want := range []string{"Ali", "£30.00", "Sam", "£20.00", "£50.00", "No one chosen", "£5.00", "/ui/reports/library/staff-lines?", "staff=st-a"} {
 		if !strings.Contains(run, want) {
 			t.Errorf("run missing %q\n%s", want, run)
 		}
@@ -72,6 +73,30 @@ VALUES (?, ?, 1, 'it-cut', 'Haircut', 1, ?, 0, 0, ?, ?, ?)`, l.id+"-l1", l.id, l
 	lines := get("/ui/reports/library/staff-lines?staff=st-a&from=" + day + "&to=" + day)
 	if strings.Count(lines, "Haircut") != 2 || !strings.Contains(lines, "/journal/R-a1") {
 		t.Fatalf("drill-down:\n%s", lines)
+	}
+	// Owner check: the lines panel names whose lines it shows, and the tapped
+	// staff button is the selected one (sent again out of band, like the
+	// report chips); "No one chosen" is selected only when it was tapped.
+	if n := strings.Count(run, `data-staff-pick`); n != 3 {
+		t.Fatalf("run has %d staff buttons, want Ali, Sam and No one chosen:\n%s", n, run)
+	}
+	if strings.Contains(staffPicks(t, run), "selected") {
+		t.Errorf("a fresh run marks a staff button as chosen:\n%s", run)
+	}
+	q := "&id=builtin%3Asales_by_staff&from=" + day + "&to=" + day
+	lines = get("/ui/reports/library/staff-lines?staff=st-a" + q)
+	if !strings.Contains(lines, "Ali · lines") {
+		t.Errorf("the lines heading does not name Ali:\n%s", lines)
+	}
+	if got, want := staffPicks(t, lines), "id-st-a:selected:oob id-st-b:oob none:oob"; got != want {
+		t.Errorf("after tapping Ali the buttons are %q, want %q\n%s", got, want, lines)
+	}
+	lines = get("/ui/reports/library/staff-lines?staff=" + q)
+	if !strings.Contains(lines, "No one chosen · lines") {
+		t.Errorf("the lines heading does not say No one chosen:\n%s", lines)
+	}
+	if got, want := staffPicks(t, lines), "id-st-a:oob id-st-b:oob none:selected:oob"; got != want {
+		t.Errorf("after tapping No one chosen the buttons are %q, want %q\n%s", got, want, lines)
 	}
 	// A report the till cannot run is refused on its route, not only hidden.
 	req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/ui/reports/library/run?id=builtin%3Anope", nil), manager)
@@ -96,4 +121,24 @@ func TestEODTab_ShowsByStaff(t *testing.T) {
 			t.Errorf("eod tab missing %q\n%s", want, body)
 		}
 	}
+}
+
+var staffPickRe = regexp.MustCompile(`(?s)<button[^>]*id="report-lib-staff-([A-Za-z0-9_-]+)"[^>]*data-staff-pick[^>]*>`)
+
+// staffPicks lists the staff buttons of html in order: the id suffix, then
+// ":selected" for the chosen one and ":oob" for an out-of-band swap.
+func staffPicks(t *testing.T, html string) string {
+	t.Helper()
+	var out []string
+	for _, m := range staffPickRe.FindAllStringSubmatch(html, -1) {
+		s := m[1]
+		if strings.Contains(m[0], `aria-current="true"`) {
+			s += ":selected"
+		}
+		if strings.Contains(m[0], `hx-swap-oob="true"`) {
+			s += ":oob"
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, " ")
 }

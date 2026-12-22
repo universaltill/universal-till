@@ -14,3 +14,11 @@
   {{ end }}
 </div>
 {{ end }}
+
+{{/* One staff button of Sales by staff (ut-docs#7947 R6): tapping it shows
+     that person's lines. The lines answer sends every button again out of
+     band with the tapped one marked (aria-current), so the mark follows the
+     choice and "No one chosen" is marked only when it was tapped. */}}
+{{ define "report_lib_staff_pick" }}<button type="button" class="chip" id="{{ .DomID }}" data-staff-pick {{ if .OOB }}hx-swap-oob="true"{{ end }}
+  hx-get="/ui/reports/library/staff-lines?{{ .Query }}" hx-target="#report-lib-lines" hx-swap="innerHTML"
+  {{ if .Selected }}aria-current="true"{{ end }}><span class="chip-check" aria-hidden="true">{{ icon "check" }}</span>{{ if .Nobody }}{{ T "reports.eod.staff_nobody" }}{{ else }}{{ .Label }}{{ end }}</button>{{ end }}

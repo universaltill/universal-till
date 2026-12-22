@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/cloudsync"
@@ -221,7 +222,71 @@ type reportLibRow struct {
 	Label   string
 	StaffID string
 	Staff   bool
+	Pick    reportLibStaffPick // the staff button of a Staff row
 	Cells   []reportLibCell
+}
+
+// reportLibStaffPick is one staff button of Sales by staff: tapping it shows
+// that person's lines (Nobody: the lines with no staff chosen).
+type reportLibStaffPick struct {
+	DomID    string
+	Query    string // of /ui/reports/library/staff-lines
+	Label    string
+	Nobody   bool
+	Selected bool
+	OOB      bool
+}
+
+// reportLibStaffDomID is the element id of a staff button. A staff id is
+// free text, so anything outside [A-Za-z0-9_-] is written as its code point.
+func reportLibStaffDomID(staffID string) string {
+	if staffID == "" {
+		return "report-lib-staff-none"
+	}
+	var b strings.Builder
+	b.WriteString("report-lib-staff-id-")
+	for _, c := range staffID {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-':
+			b.WriteRune(c)
+		default:
+			fmt.Fprintf(&b, "_%x_", c)
+		}
+	}
+	return b.String()
+}
+
+// reportLibStaffPicks are the staff buttons of one run of a staff report, in
+// the order shown: each staff row, then "No one chosen" when such lines
+// exist. chosen (nil: none) marks the tapped one; oob sends them as
+// out-of-band swaps.
+func reportLibStaffPicks(v reportLibView, chosen *string, oob bool) (rows map[int]reportLibStaffPick, nobody *reportLibStaffPick, all []reportLibStaffPick) {
+	if !v.IsStaff {
+		return nil, nil, nil
+	}
+	pick := func(staffID, label string) reportLibStaffPick {
+		q := url.Values{"staff": {staffID}, "id": {v.ID}, "from": {v.From}, "to": {v.To}}
+		return reportLibStaffPick{DomID: reportLibStaffDomID(staffID), Query: q.Encode(), Label: label, Nobody: staffID == "",
+			Selected: chosen != nil && *chosen == staffID, OOB: oob}
+	}
+	rows = map[int]reportLibStaffPick{}
+	seen := map[string]bool{}
+	for i, row := range v.Rows {
+		// One button per person: a second row of the same person (a further
+		// grouping) keeps its plain label.
+		if !row.Staff || row.StaffID == "" || seen[row.StaffID] {
+			continue
+		}
+		seen[row.StaffID] = true
+		rows[i] = pick(row.StaffID, row.Label)
+		all = append(all, rows[i])
+	}
+	if v.Nobody.Lines != 0 {
+		p := pick("", "")
+		nobody = &p
+		all = append(all, p)
+	}
+	return rows, nobody, all
 }
 
 func reportLibArgs(r *http.Request) reportlib.RunArgs {
@@ -418,7 +483,13 @@ func registerReportsLibrary(mux *http.ServeMux, d *common.Deps) {
 		if args.GroupBy != "" {
 			printQ.Set("group_by", args.GroupBy)
 		}
+		pickRows, nobodyPick, _ := reportLibStaffPicks(v, nil, false)
+		for i := range v.Rows {
+			p, ok := pickRows[i]
+			v.Rows[i].Staff, v.Rows[i].Pick = ok, p
+		}
 		httpx.RenderPartial("ui/partials/reports_library_result.html", map[string]any{
+			"NobodyPick":   nobodyPick,
 			"ChipList":     chipList,
 			"ID":           id,
 			"Title":        v.Title,
@@ -449,7 +520,8 @@ func registerReportsLibrary(mux *http.ServeMux, d *common.Deps) {
 		if !requirePage(d, w, r, "reports") {
 			return
 		}
-		lines, win, err := newReportLibrary(d).StaffLines(r.Context(), r.URL.Query().Get("staff"), reportLibArgs(r))
+		staffID := r.URL.Query().Get("staff")
+		lines, win, err := newReportLibrary(d).StaffLines(r.Context(), staffID, reportLibArgs(r))
 		if errors.Is(err, reportspec.ErrInvalidSpec) {
 			common.LogAndLocalizedError(w, r, http.StatusBadRequest, "reports.library.bad_period", "reports_library_lines", err)
 			return
@@ -459,7 +531,30 @@ func registerReportsLibrary(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.library.error", "reports_library_lines", err)
 			return
 		}
+		// Whose lines these are, and the staff buttons again with the tapped
+		// one marked: both come from the report the button belongs to. When
+		// that run fails the lines still show, without the name and the mark.
+		loc := httpx.RequestLocale(r)
+		who := ""
+		if staffID == "" {
+			who = httpx.T(loc, "reports.eod.staff_nobody")
+		}
+		var picks []reportLibStaffPick
+		if id := r.URL.Query().Get("id"); id != "" {
+			if res, err := newReportLibrary(d).Run(r.Context(), id, reportLibArgs(r)); err != nil {
+				logging.L().Warnf("reports library: staff buttons for the lines: %v", err)
+			} else {
+				_, _, picks = reportLibStaffPicks(reportLibViewOf(loc, id, res, false), &staffID, true)
+				for _, p := range picks {
+					if p.Selected && !p.Nobody {
+						who = p.Label
+					}
+				}
+			}
+		}
 		httpx.RenderPartial("ui/partials/reports_library_lines.html", map[string]any{
+			"Who":   who,
+			"Picks": picks,
 			"Lines": lines,
 			"From":  win.From,
 			"To":    win.To,
