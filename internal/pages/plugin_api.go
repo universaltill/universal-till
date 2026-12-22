@@ -814,6 +814,11 @@ var (
 	ErrPluginUpdateNoListing     = errors.New("plugin update: plugin has no marketplace listing (manually imported?)")
 	ErrPluginUpdateNoMarketplace = errors.New("plugin update: marketplace not configured")
 	ErrPluginUpdateInstallFailed = errors.New("plugin update: install failed")
+	// ErrPluginUpdateNeedsConsent: the update asks for permissions the
+	// installed version did not have; a manager has to approve them first
+	// (ut-docs#8631). Nothing was changed. The wrapped error is a
+	// *plugins.PermissionConsentError naming them.
+	ErrPluginUpdateNeedsConsent = errors.New("plugin update: new permissions need a manager's approval")
 )
 
 // applyPluginUpdate installs the latest marketplace version of an
@@ -825,6 +830,14 @@ var (
 // identically: replica guard, rollback snapshot, tax reconciliation and
 // plugin reload included.
 func applyPluginUpdate(ctx context.Context, d *common.Deps, pluginID string) (fromVersion, toVersion string, err error) {
+	return applyPluginUpdateApproved(ctx, d, pluginID, nil)
+}
+
+// applyPluginUpdateApproved is applyPluginUpdate with the permissions a
+// manager approved for this update (ut-docs#8631). The background scheduler
+// never approves anything: an update that widens the plugin's access stays
+// pending until a manager presses Update and agrees.
+func applyPluginUpdateApproved(ctx context.Context, d *common.Deps, pluginID string, approved []string) (fromVersion, toVersion string, err error) {
 	// ut-docs#460: version changes are primary-authoritative too — a
 	// replica-local update would put this till on a version the sync pull
 	// then fights (it converges versions to the primary's).
@@ -901,6 +914,8 @@ func applyPluginUpdate(ctx context.Context, d *common.Deps, pluginID string) (fr
 		StoreID:       effCfg.Marketplace.StoreID,
 		DeviceID:      marketplace.DeviceIDFromConfig(&effCfg.Marketplace),
 		DeviceArch:    fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH),
+		// ut-docs#8631: only what a manager approved for this update.
+		ConsentedPermissions: approved,
 		OnStateChange: func(state plugins.InstallLifecycleState) {
 			_ = statusStore.Save(ctx, plugins.InstallStatusRecord{
 				ListingID: listingID,
@@ -918,6 +933,9 @@ func applyPluginUpdate(ctx context.Context, d *common.Deps, pluginID string) (fr
 			MessageKey: failure.MessageKey,
 			Retryable:  failure.Retryable,
 		})
+		if errors.Is(err, plugins.ErrPermissionConsentRequired) {
+			return "", "", fmt.Errorf("%w: %w", ErrPluginUpdateNeedsConsent, err)
+		}
 		return "", "", fmt.Errorf("%w: %v", ErrPluginUpdateInstallFailed, err)
 	}
 	_ = statusStore.Save(ctx, plugins.InstallStatusRecord{
@@ -997,9 +1015,18 @@ func handleUpdatePlugin(d *common.Deps) http.HandlerFunc {
 			return
 		}
 
-		fromVersion, toVersion, err := applyPluginUpdate(r.Context(), d, pluginID)
+		// ut-docs#8631: the permissions the manager approved after seeing them.
+		var body struct {
+			ApprovePermissions []string `json:"approve_permissions"`
+		}
+		if r.Body != nil {
+			_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body)
+		}
+		fromVersion, toVersion, err := applyPluginUpdateApproved(r.Context(), d, pluginID, body.ApprovePermissions)
 		if err != nil {
 			switch {
+			case errors.Is(err, ErrPluginUpdateNeedsConsent):
+				writeUpdateNeedsApproval(w, r, d, pluginID, err)
 			case errors.Is(err, ErrPluginUpdateReplicaGuard):
 				writeReplicaGuard(w, "plugins.manage.error.replica_use_primary")
 			case errors.Is(err, ErrPluginUpdateNotInstalled):
@@ -1024,6 +1051,51 @@ func handleUpdatePlugin(d *common.Deps) http.HandlerFunc {
 			"error": nil,
 		})
 	}
+}
+
+// writeUpdateNeedsApproval answers 409 with the permissions an update asks
+// for, in plain words, and the question to put to the manager. The page asks,
+// then sends the update again with approve_permissions (ut-docs#8631).
+func writeUpdateNeedsApproval(w http.ResponseWriter, r *http.Request, d *common.Deps, pluginID string, err error) {
+	var ce *plugins.PermissionConsentError
+	if !errors.As(err, &ce) {
+		http.Error(w, "Plugin update needs approval", http.StatusConflict)
+		return
+	}
+	locale := httpx.RequestLocale(r)
+	name := pluginID
+	if p, ok := d.InstalledPlugin(pluginID); ok && p.Name != "" {
+		name = p.Name
+	}
+	type permLine struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
+	lines := make([]permLine, 0, len(ce.Added))
+	parts := make([]string, 0, len(ce.Added))
+	for _, perm := range ce.Added {
+		desc := ""
+		if k := permissionDescKey(perm); k != "" {
+			desc = httpx.T(locale, k)
+		}
+		lines = append(lines, permLine{Name: perm, Description: desc})
+		if desc != "" {
+			parts = append(parts, perm+" ("+desc+")")
+		} else {
+			parts = append(parts, perm)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"data": map[string]interface{}{
+			"needs_permission_approval": true,
+			"permissions":               lines,
+			"question":                  fmt.Sprintf(httpx.T(locale, "plugins.update.permissions.question"), name, ce.Version, strings.Join(parts, "; ")),
+			"approve_label":             httpx.T(locale, "plugins.update.permissions.approve"),
+		},
+		"error": "plugins.manage.error.update_permissions",
+	})
 }
 
 // handleRollbackPlugin handles rolling back a plugin to a previous version (T025)

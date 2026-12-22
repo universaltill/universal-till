@@ -195,7 +195,7 @@
       "tr": "69c18ab2ea8b58b4bbebdd271210191dc26bdd7f7baeb130a9c802023678080d"
     },
     "plugins": {
-      "en": "8d87aa2eae82da8716741a6403f5055f09bcad7e54ff62da81d1a893e6052e57",
+      "en": "1f0a4935fb9eaf4a2022d16d05df31c83e9bf987c05eb01026c3582758751f08",
       "fa": "c4bc272c7fd3b59427fe680da5e51abfb94b2f1af0447674b7ff924d09c3bf88",
       "ar": "f18d5cc4e463edf3004efc95e3029a266b9c6b501add06a32f74f355731079e4",
       "tr": "878581bcf7ebc3cfbab6dd8fd7f03f9e901f87cddf397325a925f69f80d05e1d"
@@ -462,7 +462,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "407f8398d59bf797ffbfe723605d5b70b201da9a35a7d40ac0d6e8e55100b077"
+      "sha256": "49b61efc08090db67f5c9620b965d0031c9edb99bd9c86651790a9d9de4804ea"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -2154,13 +2154,13 @@
       "sha256": "0a88d2cf3c99677d5bae6559283ea7a1f6d3298a3e7a0e2f8713489cdbf9bdfd"
     },
     "web/ui/pages/plugins.html": {
-      "sha256": "44fffbdd0391bafaa458036cbe189ddb69414c8467dad2048d6e7e1c396fd3c3"
+      "sha256": "95a0b7d5157f242c67e2c8f799259cc9e51c033fa079a4d20742c3795f5f58a8"
     },
     "web/ui/pages/plugins_store.html": {
       "sha256": "096e4011e785dfd116f31bd3ae8c26ce82d45fc8d9c4b8b9ddf7b75e115a4804"
     },
     "web/ui/pages/plugins_store_detail.html": {
-      "sha256": "a5f54c70f3f4c5ed9e48b3052c5fab5a64dea7193b310697d783a6bab75deb93"
+      "sha256": "dba0b542fc70d35a08394436a0e84a65c20c1bd1bd29636da86fe0598f975eba"
     },
     "web/ui/pages/promotions.html": {
       "sha256": "a78849e592abb959d07e45e1ebb73fedff4b203760649eb233335f305c54d9b3"
