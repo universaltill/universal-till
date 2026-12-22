@@ -10,14 +10,15 @@ import (
 // the signing position.
 
 func cloudManifest(block string, perms ...string) *Manifest {
-	m := &Manifest{ID: "com.universaltill.appointments", Permissions: perms}
+	m := &Manifest{ID: "com.universaltill.appointments", Permissions: perms,
+		Settings: []ManifestSetting{{Key: "online_enabled", Type: SettingTypeBool}}}
 	if block != "" {
 		m.CloudRecords = json.RawMessage(block)
 	}
 	return m
 }
 
-const feedPBlock = `{"snapshots":[{"name":"projection","max_bytes":262144,"purpose":"function","personal":["staff","client_ref"],"requires_cap":"online_booking"}]}`
+const feedPBlock = `{"snapshots":[{"name":"projection","max_bytes":262144,"purpose":"function","personal":["staff","client_ref"],"requires_cap":"online_booking","requires_setting":"online_enabled"}]}`
 
 func TestCloudRecords_ValidBlock(t *testing.T) {
 	m := cloudManifest(feedPBlock, CloudRecordsPermission)
@@ -52,7 +53,7 @@ func TestCloudRecords_Refusals(t *testing.T) {
 	snaps := func(n int) string {
 		var parts []string
 		for i := 0; i < n; i++ {
-			parts = append(parts, `{"name":"s`+string(rune('a'+i))+`","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking"}`)
+			parts = append(parts, `{"name":"s`+string(rune('a'+i))+`","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking","requires_setting":"online_enabled"}`)
 		}
 		return `{"snapshots":[` + strings.Join(parts, ",") + `]}`
 	}
@@ -62,24 +63,27 @@ func TestCloudRecords_Refusals(t *testing.T) {
 		want        string
 	}{
 		{"no permission", feedPBlock, nil, "needs the cloud:records permission"},
-		{"unknown field", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking","url":"x"}]}`, []string{CloudRecordsPermission}, "unknown field"},
+		{"unknown field", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking","requires_setting":"online_enabled","url":"x"}]}`, []string{CloudRecordsPermission}, "unknown field"},
 		{"unknown top field", `{"snapshots":[],"hosts":["x"]}`, []string{CloudRecordsPermission}, "unknown field"},
 		{"trailing data", feedPBlock + `{}`, []string{CloudRecordsPermission}, "unexpected data"},
 		{"not an object", `[1]`, []string{CloudRecordsPermission}, "cloud_records"},
 		{"empty", `{}`, []string{CloudRecordsPermission}, "declares nothing"},
-		{"bad name", `{"snapshots":[{"name":"Proj","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking"}]}`, []string{CloudRecordsPermission}, "must match"},
-		{"name too long", `{"snapshots":[{"name":"` + long + `","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking"}]}`, []string{CloudRecordsPermission}, "must match"},
-		{"duplicate", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking"},{"name":"p","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking"}]}`, []string{CloudRecordsPermission}, "twice"},
+		{"bad name", `{"snapshots":[{"name":"Proj","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking","requires_setting":"online_enabled"}]}`, []string{CloudRecordsPermission}, "must match"},
+		{"name too long", `{"snapshots":[{"name":"` + long + `","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking","requires_setting":"online_enabled"}]}`, []string{CloudRecordsPermission}, "must match"},
+		{"duplicate", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking","requires_setting":"online_enabled"},{"name":"p","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking","requires_setting":"online_enabled"}]}`, []string{CloudRecordsPermission}, "twice"},
 		{"too many snapshots", snaps(9), []string{CloudRecordsPermission}, "max 8"},
-		{"snapshot too big", `{"snapshots":[{"name":"p","max_bytes":262145,"purpose":"function","personal":[],"requires_cap":"online_booking"}]}`, []string{CloudRecordsPermission}, "max_bytes"},
-		{"snapshot zero", `{"snapshots":[{"name":"p","max_bytes":0,"purpose":"function","personal":[],"requires_cap":"online_booking"}]}`, []string{CloudRecordsPermission}, "max_bytes"},
-		{"personal missing", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","requires_cap":"online_booking"}]}`, []string{CloudRecordsPermission}, "must list personal"},
-		{"personal health", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":["health"],"requires_cap":"online_booking"}]}`, []string{CloudRecordsPermission}, "personal"},
-		{"personal twice", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":["staff","staff"],"requires_cap":"online_booking"}]}`, []string{CloudRecordsPermission}, "twice"},
+		{"snapshot too big", `{"snapshots":[{"name":"p","max_bytes":262145,"purpose":"function","personal":[],"requires_cap":"online_booking","requires_setting":"online_enabled"}]}`, []string{CloudRecordsPermission}, "max_bytes"},
+		{"snapshot zero", `{"snapshots":[{"name":"p","max_bytes":0,"purpose":"function","personal":[],"requires_cap":"online_booking","requires_setting":"online_enabled"}]}`, []string{CloudRecordsPermission}, "max_bytes"},
+		{"personal missing", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","requires_cap":"online_booking","requires_setting":"online_enabled"}]}`, []string{CloudRecordsPermission}, "must list personal"},
+		{"personal health", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":["health"],"requires_cap":"online_booking","requires_setting":"online_enabled"}]}`, []string{CloudRecordsPermission}, "personal"},
+		{"personal twice", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":["staff","staff"],"requires_cap":"online_booking","requires_setting":"online_enabled"}]}`, []string{CloudRecordsPermission}, "twice"},
 		{"bad purpose", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"cache","personal":[]}]}`, []string{CloudRecordsPermission}, "purpose"},
 		{"function without cap", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":[]}]}`, []string{CloudRecordsPermission}, "requires_cap"},
 		{"unknown cap", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"free_money"}]}`, []string{CloudRecordsPermission}, "requires_cap"},
-		{"held with cap", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"held","personal":[],"requires_cap":"online_booking"}]}`, []string{CloudRecordsPermission}, "no requires_cap"},
+		{"function without setting", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking"}]}`, []string{CloudRecordsPermission}, "requires_setting"},
+		{"setting not declared", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"function","personal":[],"requires_cap":"online_booking","requires_setting":"nope"}]}`, []string{CloudRecordsPermission}, "requires_setting"},
+		{"held with setting", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"held","personal":[],"requires_setting":"online_enabled"}]}`, []string{CloudRecordsPermission}, "no requires_cap or requires_setting"},
+		{"held with cap", `{"snapshots":[{"name":"p","max_bytes":10,"purpose":"held","personal":[],"requires_cap":"online_booking","requires_setting":"online_enabled"}]}`, []string{CloudRecordsPermission}, "no requires_cap or requires_setting"},
 		{"row too big", `{"records":[{"collection":"c","max_row_bytes":16385,"max_rows":10,"personal":[]}]}`, []string{CloudRecordsPermission}, "max_row_bytes"},
 		{"too many rows", `{"records":[{"collection":"c","max_row_bytes":10,"max_rows":100001,"personal":[]}]}`, []string{CloudRecordsPermission}, "max_rows"},
 		{"collection personal missing", `{"records":[{"collection":"c","max_row_bytes":10,"max_rows":10}]}`, []string{CloudRecordsPermission}, "must list personal"},

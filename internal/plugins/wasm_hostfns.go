@@ -109,6 +109,11 @@ type hostState struct {
 	// records_forward, resolved with viewsUsed (ut-docs#3697).
 	recordCalls    int
 	recordsForward *ManifestRecordsForward
+	// cloudCalls counts this event's cloud_* calls (cloudCallsPerEvent);
+	// cloudRecords is the installed manifest's cloud_records block, resolved
+	// with viewsUsed (ut-docs#8637).
+	cloudCalls   int
+	cloudRecords *CloudRecordsBlock
 	// customerCalls counts this event's customers_names calls
 	// (customerCallsPerEvent, wasm_customers.go).
 	customerCalls int
@@ -280,6 +285,8 @@ func instantiateHostModule(ctx context.Context, rt wazero.Runtime) error {
 		NewFunctionBuilder().WithFunc(hostSnapshotSet).Export("snapshot_set").
 		NewFunctionBuilder().WithFunc(hostSnapshotGet).Export("snapshot_get").
 		NewFunctionBuilder().WithFunc(hostCustomersNames).Export("customers_names").
+		NewFunctionBuilder().WithFunc(hostCloudSnapshotPut).Export("cloud_snapshot_put").
+		NewFunctionBuilder().WithFunc(hostCloudRecordsStatus).Export("cloud_records_status").
 		Instantiate(ctx)
 	return err
 }
