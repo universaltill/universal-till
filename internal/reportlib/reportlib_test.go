@@ -31,6 +31,7 @@ func newRig(t *testing.T) rig {
 	now := time.Now()
 	return rig{d: d, now: now, day: now.Format("2006-01-02"), lib: &Library{
 		Defs:     data.NewReportDefinitionsRepo(d.DB),
+		Plugins:  data.NewPluginRepo(d.DB),
 		POS:      data.NewPOSRepo(d.DB),
 		Settings: data.NewSettingsRepo(d.DB),
 		Now:      func() time.Time { return now },

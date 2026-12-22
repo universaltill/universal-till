@@ -24,6 +24,7 @@ import (
 func newReportLibrary(d *common.Deps) *reportlib.Library {
 	return &reportlib.Library{
 		Defs:     data.NewReportDefinitionsRepo(d.Db),
+		Plugins:  data.NewPluginRepo(d.Db),
 		POS:      data.NewPOSRepo(d.Db),
 		Settings: d.Settings,
 		Loc:      time.Local,
@@ -103,9 +104,19 @@ func renderReportsLibraryTab(d *common.Deps, w http.ResponseWriter, r *http.Requ
 		}
 		items = append(items, it)
 	}
+	// ADR-0280 §3.6/§3.7: more reports from the store (for whoever may open
+	// it), when the cloud last brought the shop's reports up to date, and on
+	// an additional till that only its own sales are here.
+	updated := ""
+	if v, ok, err := d.Settings.Get(r.Context(), reportlib.KeyFeedSyncedAt); err == nil && ok {
+		updated = v
+	}
 	httpx.RenderPartial("ui/partials/reports_tab_library.html", map[string]any{
-		"Items": items,
-		"First": first,
+		"Items":     items,
+		"First":     first,
+		"GetMore":   canPerform(d, r, "plugin_management"),
+		"UpdatedAt": updated,
+		"Replica":   d.SyncPrimaryURL(r.Context()) != "",
 	})(w, r)
 }
 

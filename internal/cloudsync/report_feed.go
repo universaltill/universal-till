@@ -12,11 +12,12 @@ import (
 	"github.com/universaltill/universal-till/internal/reportlib"
 )
 
-// syncReportFeed asks the cloud for the shop's own report definitions
-// (ut-docs#7947, ADR-0280, reportlib.Feed). Dark: a no-op unless
-// reports.cloud_feed is "on". Each entry is checked by its SHA-256 over the
-// till's authenticated link; signed reports come only as report plugins.
-func syncReportFeed(ctx context.Context, cfg *config.Config, db *sql.DB) {
+// syncReportFeed asks the cloud for the shop's own report definitions and
+// the report plugins it wants on this till (ut-docs#7947, ADR-0280 §3.3,
+// reportlib.Feed). Each definition is checked by its SHA-256 over the till's
+// authenticated link; signed reports come only as report plugins, installed
+// by host through the normal verified marketplace install.
+func syncReportFeed(ctx context.Context, cfg *config.Config, db *sql.DB, host reportlib.PluginHost) {
 	m := enroll.Effective(cfg).Marketplace
 	if m.EndpointURL == "" || m.MerchantToken == "" {
 		return
@@ -27,8 +28,9 @@ func syncReportFeed(ctx context.Context, cfg *config.Config, db *sql.DB) {
 		Client:   httpClient,
 		Defs:     data.NewReportDefinitionsRepo(db),
 		Settings: data.NewSettingsRepo(db),
+		Host:     host,
 	}
-	n, err := f.SyncIfEnabled(ctx)
+	n, err := f.Sync(ctx)
 	if err != nil {
 		logging.L().Warnf("cloudsync: report feed: %v (cached reports kept)", err)
 		return

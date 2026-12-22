@@ -51,3 +51,31 @@ func EntryConfig(d Definition) (map[string]any, error) {
 	}
 	return map[string]any{PluginConfigKey: def}, nil
 }
+
+// EntryDefinition decodes and checks one report plugin entry (ADR-0280):
+// the strict decode, id == key, Validate and Shareable. A definition for a
+// newer catalogue returns its header with ErrNeedsNewerCatalogue when the
+// header is usable (it is installed and listed as needing a till update,
+// never run); any other error refuses the entry.
+func EntryDefinition(key string, configJSON []byte) (Definition, error) {
+	d, err := DefinitionFromEntryConfig(configJSON)
+	if errors.Is(err, ErrNeedsNewerCatalogue) {
+		if d.ID != key || !ValidID(d.ID) || d.Version < 1 || d.Title == "" || CleanText(d.Title) != nil || CleanText(d.Description) != nil {
+			return d, bad("report entry: newer-catalogue definition without a usable header")
+		}
+		return d, err
+	}
+	if err != nil {
+		return d, err
+	}
+	if d.ID != key {
+		return d, bad("report entry: definition id %q differs from the entry key", short(d.ID))
+	}
+	if err := d.Validate(); err != nil {
+		return d, err
+	}
+	if err := d.Spec.Shareable(); err != nil {
+		return d, err
+	}
+	return d, nil
+}

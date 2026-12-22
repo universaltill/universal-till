@@ -246,6 +246,10 @@ func (mv *ManifestVerifier) VerifyManifest(manifestPath string) (*VerificationRe
 	if err := validatePermissions(&manifest); err != nil {
 		result.Errors = append(result.Errors, err.Error())
 	}
+	// Report plugins are data only, same as ParseManifest (ADR-0280 §3.4).
+	if err := validateReportManifest(&manifest); err != nil {
+		result.Errors = append(result.Errors, err.Error())
+	}
 
 	// Checksum verification (if provided in manifest)
 	result.ChecksumVerified = true // Default to true if no checksum in manifest

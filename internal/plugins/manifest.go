@@ -602,6 +602,10 @@ func ParseManifest(r io.Reader) (*Manifest, error) {
 	if err := validateChannelFields(&m); err != nil {
 		return nil, err
 	}
+	// Report plugins are data only (ADR-0280 §3.4).
+	if err := validateReportManifest(&m); err != nil {
+		return nil, err
+	}
 
 	return &m, nil
 }

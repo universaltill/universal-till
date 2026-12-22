@@ -17,5 +17,12 @@
   {{ else }}
   <p class="empty">{{ T "reports.library.empty" }}</p>
   {{ end }}
+  {{ if .Replica }}<p class="muted" data-testid="report-lib-replica">{{ T "reports.library.replica_note" }}</p>{{ end }}
+  {{ if or .GetMore .UpdatedAt }}
+  <p class="muted">
+    {{ if .GetMore }}<a href="/plugins/store?type=report" data-testid="report-lib-get-more">{{ T "reports.library.get_more" }}</a>{{ end }}
+    {{ if .UpdatedAt }}<span data-testid="report-lib-updated">{{ printf (T "reports.library.updated_at") (shortdatetime .UpdatedAt) }}</span>{{ end }}
+  </p>
+  {{ end }}
 </div>
 <div id="report-lib-result" {{ if .First }}hx-get="/ui/reports/library/run?id={{ .First }}" hx-trigger="load" hx-swap="innerHTML"{{ end }}></div>

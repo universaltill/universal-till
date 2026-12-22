@@ -2976,6 +2976,7 @@ SELECT
 FROM plugin_entries pe
 JOIN plugins p ON p.id = pe.plugin_id
 WHERE pe.type IN ('export', 'report') AND pe.is_active = 1 AND p.is_active = 1
+  AND p.runtime != 'none' -- a report plugin's entries are definitions, not exports (ADR-0280)
 ORDER BY pe.sort_order, pe.plugin_id, pe.key
 `)
 	if err != nil {
@@ -3077,6 +3078,43 @@ ORDER BY pe.sort_order, pe.plugin_id, pe.key
 				row.Source = cfg.Source
 				row.FileHeaders = cfg.FileHeaders
 			}
+		}
+		res = append(res, row)
+	}
+	return res, rows.Err()
+}
+
+// ReportEntryRow is one report plugin's entry (ADR-0280): ConfigJSON holds
+// {"definition": …}, decoded and checked by the reports library every time.
+type ReportEntryRow struct {
+	PluginID   string
+	PluginName string
+	Version    string
+	Key        string
+	ConfigJSON string
+}
+
+// ListReportEntries returns the report entries of active, non-revoked
+// report plugins (runtime none). Read on every library list, never copied:
+// uninstall, disable, rollback and revocation need no hook.
+func (r *PluginRepo) ListReportEntries(ctx context.Context) ([]ReportEntryRow, error) {
+	rows, err := r.db.QueryContext(ctx, `
+SELECT p.id, p.name, p.version, pe.key, COALESCE(pe.config_json, '')
+FROM plugin_entries pe
+JOIN plugins p ON p.id = pe.plugin_id
+WHERE pe.type = 'report' AND pe.is_active = 1 AND p.is_active = 1
+  AND p.runtime = 'none' AND p.install_state != 'revoked'
+ORDER BY p.name, pe.sort_order, pe.key
+`)
+	if err != nil {
+		return nil, pluginObs.wrap("list_report_entries", err)
+	}
+	defer rows.Close()
+	var res []ReportEntryRow
+	for rows.Next() {
+		var row ReportEntryRow
+		if err := rows.Scan(&row.PluginID, &row.PluginName, &row.Version, &row.Key, &row.ConfigJSON); err != nil {
+			return nil, pluginObs.wrap("list_report_entries", err)
 		}
 		res = append(res, row)
 	}

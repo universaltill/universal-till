@@ -347,9 +347,27 @@ The table ends with a **Total** row. A report the till cannot run yet shows
 why instead of opening: **Needs a till update** (it needs a newer till
 release) or **Needs plan …** (your plan does not include it).
 
-New reports come with till releases, as report templates. Reports made for
-your shop in the cloud, and reports from the report library, will follow
-later for paid plans.
+Each report says where it came from:
+
+- **Built in**: comes with the till release. Built-in reports marked for
+  every plan run on the free plan too.
+- **Your shop**: a report you made in my. and saved with **Show on my
+  tills**. It reaches your tills at their next sync with the cloud.
+- **Report store**: a report plugin, installed from **Plugins → Store**
+  (category Report), or sent to your shop by Universal Till. A report plugin
+  holds only the report's description: no program, no permissions.
+
+**Your shop** and **Report store** reports need the Local Plus plan or above.
+If your plan changes, they stay listed as **Needs plan Local Plus** and run
+again when the plan is back. Nothing is deleted.
+
+Under the list, **Get more reports** opens the store's reports (for anyone
+who may install plugins), and **Reports last updated** says when the till last
+received your reports from the cloud. Offline, the till keeps and runs the
+reports it already has.
+
+On an additional till, the library shows only the sales rung up on that till.
+Run reports on the main till for the whole shop.
 
 ### Sales by staff
 

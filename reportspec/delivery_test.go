@@ -286,3 +286,31 @@ func TestRollupFixture_FactsUseCatalogueNames(t *testing.T) {
 		}
 	}
 }
+
+// ADR-0280 §3.1/§3.4: one check for a report plugin entry, used by the
+// install rules and by the reports library on every list.
+func TestEntryDefinition_ChecksKeyValidateAndShareable(t *testing.T) {
+	d := staffDefinition(t)
+	cfg, _ := EntryConfig(d)
+	raw, _ := json.Marshal(cfg)
+	if got, err := EntryDefinition(d.ID, raw); err != nil || got.ID != d.ID {
+		t.Fatalf("good entry: %+v %v", got, err)
+	}
+	if _, err := EntryDefinition("other", raw); err == nil {
+		t.Fatal("key differs from id")
+	}
+	s := d
+	s.Spec.Filters = []Filter{{Dim: "staff", Values: []string{"st-a"}}}
+	cfg, _ = EntryConfig(s)
+	raw, _ = json.Marshal(cfg)
+	if _, err := EntryDefinition(d.ID, raw); !errors.Is(err, ErrNotShareable) {
+		t.Fatalf("unshareable: %v", err)
+	}
+	later := `{"definition":{"id":"later","version":1,"title":"Later","description":"","plans":"pro","catalogue_version":99,"spec":{"dataset":"x"}}}`
+	if got, err := EntryDefinition("later", []byte(later)); !errors.Is(err, ErrNeedsNewerCatalogue) || got.Title != "Later" {
+		t.Fatalf("newer catalogue: %+v %v", got, err)
+	}
+	if _, err := EntryDefinition("later", []byte(strings.Replace(later, `"Later"`, `"La\u202eter"`, 1))); err == nil || errors.Is(err, ErrNeedsNewerCatalogue) {
+		t.Fatalf("newer catalogue with a bad title: %v", err)
+	}
+}

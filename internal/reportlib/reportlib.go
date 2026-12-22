@@ -7,8 +7,9 @@
 //     stored by Ingest/Seed; runs on the plans its file names;
 //   - shop: the shop's own reports from my., over the till's authenticated
 //     feed (feed.go, switched off), stored as one full set;
-//   - plugin: `report` plugins' entries, read from plugin_entries when listed
-//     and never copied here (T2, not wired yet).
+//   - plugin: `report` plugins' entries (runtime none), read from
+//     plugin_entries on every list and never copied, so uninstall, disable,
+//     rollback and revocation need no hook.
 //
 // Every source but builtin needs at least Local Plus (reportspec.PaidFloor).
 // Nothing stored is trusted: List and Run decode, validate and gate each
@@ -53,6 +54,8 @@ var (
 const (
 	SourceBuiltin = "builtin"
 	SourceShop    = "shop"
+	// SourcePlugin is not stored: read from plugin_entries.
+	SourcePlugin = "plugin"
 )
 
 // Entry is one listed definition.
@@ -61,10 +64,18 @@ type Entry struct {
 	Source   string
 	Status   Status
 	NeedPlan string // the plan floor when Status is StatusNeedsPlan
+	// PluginID and PluginName name the report plugin (SourcePlugin only).
+	PluginID, PluginName string
 }
 
-// Key is the entry's id in routes: "<source>:<id>".
-func (e Entry) Key() string { return e.Source + ":" + e.Def.ID }
+// Key is the entry's id in routes: "<source>:<id>", or for a report plugin
+// "plugin:<plugin id>:<id>" (two plugins may carry the same report id).
+func (e Entry) Key() string {
+	if e.Source == SourcePlugin {
+		return SourcePlugin + ":" + e.PluginID + ":" + e.Def.ID
+	}
+	return e.Source + ":" + e.Def.ID
+}
 
 // PlanFloor is the lowest plan that may run the entry.
 func (e Entry) PlanFloor() string {
@@ -77,6 +88,7 @@ func (e Entry) PlanFloor() string {
 // Library lists and runs the stored definitions.
 type Library struct {
 	Defs     *data.ReportDefinitionsRepo
+	Plugins  *data.PluginRepo // report plugins; nil = none
 	POS      *data.POSRepo
 	Settings entitlement.Reader
 	Now      func() time.Time
@@ -200,16 +212,23 @@ func (l *Library) List(ctx context.Context) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	cands := make([]Entry, 0, len(rows))
+	for _, r := range rows {
+		if d, ok := fromRow(r); ok {
+			cands = append(cands, Entry{Def: d, Source: r.Source})
+		}
+	}
+	cands = append(cands, l.pluginEntries(ctx)...)
 	shopType := l.setting(ctx, KeyShopType)
 	plan := entitlement.EffectivePlan(ctx, l.Settings, l.now())
 	staffInUse := -1
-	out := make([]Entry, 0, len(rows))
-	for _, r := range rows {
-		d, ok := fromRow(r)
-		if !ok || !d.ForShopType(shopType) {
+	out := make([]Entry, 0, len(cands))
+	for _, e := range cands {
+		d := e.Def
+		if !d.ForShopType(shopType) {
 			continue
 		}
-		e := Entry{Def: d, Source: r.Source, Status: StatusRunnable}
+		e.Status = StatusRunnable
 		if !d.NeedsNewerCatalogue() {
 			need, err := d.Spec.RequiredClasses()
 			if err != nil || need.Has(reportspec.ClassCustomers) {
@@ -238,6 +257,30 @@ func (l *Library) List(ctx context.Context) ([]Entry, error) {
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// pluginEntries reads the report plugins' entries and checks each one again
+// (reportspec.EntryDefinition: strict decode, id == key, Validate,
+// Shareable). A failing entry is hidden and logged.
+func (l *Library) pluginEntries(ctx context.Context) []Entry {
+	if l.Plugins == nil {
+		return nil
+	}
+	rows, err := l.Plugins.ListReportEntries(ctx)
+	if err != nil {
+		logging.L().Warnf("reports: report plugins unreadable: %v", err)
+		return nil
+	}
+	out := make([]Entry, 0, len(rows))
+	for _, r := range rows {
+		d, err := reportspec.EntryDefinition(r.Key, []byte(r.ConfigJSON))
+		if err != nil && !errors.Is(err, reportspec.ErrNeedsNewerCatalogue) {
+			logging.L().Warnf("reports: report plugin %s entry %q hidden: %v", r.PluginID, r.Key, err)
+			continue
+		}
+		out = append(out, Entry{Def: d, Source: SourcePlugin, PluginID: r.PluginID, PluginName: r.PluginName})
+	}
+	return out
 }
 
 // RunArgs are a run's choices: a period preset, or custom from/to dates
