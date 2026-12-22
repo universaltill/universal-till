@@ -12,8 +12,8 @@
     {"staff_id": "st-b", "staff_name": "Sam", "net_sales_minor": 1750, "refunded_minor": 0, "qty": 2.4, "line_count": 2}
   ],
   "by_item_category": [
-    {"item_or_category_id": "it-1", "qty": 4, "share_basis_points": 8000, "top_modifier_id": ""},
-    {"item_or_category_id": "it-2", "qty": 1, "share_basis_points": 2000, "top_modifier_id": ""}
+    {"item_or_category_id": "it-1", "qty": 4, "sales_minor": 3400, "share_basis_points": 8000, "top_modifier_id": ""},
+    {"item_or_category_id": "it-2", "qty": 1, "sales_minor": 850, "share_basis_points": 2000, "top_modifier_id": ""}
   ],
   "by_payment_method": [
     {"method": "cash", "amount_minor": 2000, "tips_minor": 0, "expected_cash_minor": 2000},

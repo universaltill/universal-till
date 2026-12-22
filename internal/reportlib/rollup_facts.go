@@ -49,6 +49,10 @@ type RollupStaff struct {
 type RollupItem struct {
 	ItemOrCategoryID string `json:"item_or_category_id"`
 	Qty              int    `json:"qty"`
+	// SalesMinor is the item's sale lines minus its refund lines, VAT-inclusive
+	// (catalogue v2). The till always has it; nil only in a rollup written
+	// before the field existed, which then yields no sales_minor.
+	SalesMinor *int64 `json:"sales_minor,omitempty"`
 }
 
 type RollupPayment struct {
@@ -124,6 +128,9 @@ func RollupFacts(dataset string, uses map[string]bool, r Rollup, items ItemIndex
 		for _, it := range r.ByItemCategory {
 			f := reportspec.Fact{Dims: map[string]string{"day": day, "item": it.ItemOrCategoryID, "till": r.TillID},
 				Measures: map[string]int64{"units_sold": int64(it.Qty)}}
+			if it.SalesMinor != nil {
+				f.Measures["sales_minor"] = *it.SalesMinor
+			}
 			if items != nil {
 				name, catID, catName := itemFact(items, it.ItemOrCategoryID)
 				f.Dims["category"] = catID
@@ -199,7 +206,8 @@ func buildRollupPart(ctx context.Context, repo *data.POSRepo, k data.SalesAggreg
 	}
 	for _, it := range agg.Items {
 		// Whole units per day, as the upload rounds them.
-		r.ByItemCategory = append(r.ByItemCategory, RollupItem{ItemOrCategoryID: it.ItemID, Qty: int(math.Round(it.Qty))})
+		net := it.Net.Minor()
+		r.ByItemCategory = append(r.ByItemCategory, RollupItem{ItemOrCategoryID: it.ItemID, Qty: int(math.Round(it.Qty)), SalesMinor: &net})
 	}
 	for _, p := range agg.Payments {
 		r.ByPaymentMethod = append(r.ByPaymentMethod, RollupPayment{Method: p.Method, AmountMinor: p.Amount.Minor(), TipsMinor: p.Tips.Minor()})

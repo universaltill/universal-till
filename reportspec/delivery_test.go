@@ -32,6 +32,48 @@ func TestMinCatalogueVersion(t *testing.T) {
 	}
 }
 
+// Catalogue v2 (ut-docs#7947): revenue per item. A report that uses it needs
+// a v2 till; a units-only item report still runs on a v1 till.
+func TestSalesItems_SalesMinorIsCatalogueV2(t *testing.T) {
+	if CatalogueVersion != 2 {
+		t.Fatalf("CatalogueVersion = %d, want 2", CatalogueVersion)
+	}
+	ds := DatasetByID("sales_items")
+	m := ds.measure("sales_minor")
+	if m == nil {
+		t.Fatal("sales_items has no sales_minor measure")
+	}
+	if m.Kind != KindMoney || m.Since != 2 || m.Class != ClassSales {
+		t.Fatalf("sales_minor = %+v", *m)
+	}
+	if strings.Contains(ds.Desc, "quantity only") {
+		t.Fatalf("the dataset still says it has no revenue: %q", ds.Desc)
+	}
+	s := Spec{Dataset: "sales_items", Measures: []string{"sales_minor", "units_sold"}, GroupBy: []string{"item"},
+		Window: WindowSpec{Preset: "last_30_days"}, Sort: Sort{By: "sales_minor", Desc: true}, Limit: 20, Chart: "bar"}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.MinCatalogueVersion(); got != 2 {
+		t.Fatalf("a report on sales_minor needs catalogue %d, want 2", got)
+	}
+	units, _ := BuiltinByID("top_items")
+	if got := units.Spec.MinCatalogueVersion(); got != 1 {
+		t.Fatalf("the units-only built-in needs catalogue %d, want 1", got)
+	}
+	res, err := Run(s, nil, []Fact{
+		{Dims: map[string]string{"day": "2025-03-04", "item": "cut"}, Names: map[string]string{"item": "Haircut"}, Measures: map[string]int64{"units_sold": 3, "sales_minor": 4500}},
+		{Dims: map[string]string{"day": "2025-03-05", "item": "cut"}, Names: map[string]string{"item": "Haircut"}, Measures: map[string]int64{"units_sold": 1, "sales_minor": 1500}},
+		{Dims: map[string]string{"day": "2025-03-05", "item": "wax"}, Names: map[string]string{"item": "Wax"}, Measures: map[string]int64{"units_sold": 2, "sales_minor": 1800}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Rows) != 2 || res.Rows[0].Dims["item"] != "Haircut" || res.Rows[0].Measures["sales_minor"] != 6000 || res.Rows[1].Measures["sales_minor"] != 1800 {
+		t.Fatalf("rows %+v", res.Rows)
+	}
+}
+
 type lockedDataset struct {
 	Dims       []string `json:"dims"`
 	Measures   []string `json:"measures"`

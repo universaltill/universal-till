@@ -5,7 +5,7 @@ section: Running the business
 order: 210
 public: true
 summary: Sales totals by day, department and payment type; best and slow sellers; dead stock; busiest days and hours; margins; tax summary; year-over-year — plus the end-of-day (Z) report for cashing up.
-routes: [/reports, /journal, /journal/{receipt}, /shifts, /audit]
+routes: [/reports, /reports/library/print, /journal, /journal/{receipt}, /shifts, /audit]
 keywords: [reports library, sales by staff, who did it, by staff, report templates, denomination count, count protocol, coin count, day so far, shift slip, shift close slip, z report, x report, x-report, mid-shift, interim report, x read, end of day, takings, journal, shift, audit, tips, tronc, service charge, worker allocation, yüzde usulü, tip pooling, ask your till, ai, staff breakdown, staff sales, cashier performance, works council, Betriebsrat]
 ---
 
@@ -369,6 +369,23 @@ reports it already has.
 On an additional till, the library shows only the sales rung up on that till.
 Run reports on the main till for the whole shop.
 
+### Print a report
+
+Under the table, a report shows the ways it can be printed. Each report says
+for itself which ways are allowed, so some show one button, some both, some
+none.
+
+- **Print on the receipt printer** prints the report on this till's receipt
+  printer: shop name, report name, period, when it was printed and who
+  printed it, then the figures. It works offline. A report with more than 100
+  rows is not printed on a receipt: choose a shorter period, or use A4.
+- **Print on A4** opens the report as a page for an ordinary printer and
+  asks the browser to print it.
+
+A print is always the report as it is now, for the period and grouping on
+screen. In **Sales by item**, a discount on the whole basket is not split
+over its items, and days and weeks are shown in your shop's date format.
+
 ### Standard reports
 
 Every till has these reports, on every plan. They are the same reports, with
@@ -381,6 +398,7 @@ the same figures, as the ones in your shop's cloud account.
 | **Sales by hour of day** | When in the day you sell: sales per hour. |
 | **Takings by payment method** | Money taken per payment method, with refunds taken off and tips included. |
 | **Best-selling items** | Items ranked by units sold. |
+| **Sales by item** | What each product or service brought in: its sales value with its refunds taken off, and units sold. **Group by** category, day, week or month. |
 | **Units sold by category** | Units sold per category. |
 | **Refunds, voids and discounts** | How many of each per day. These are counts, not amounts. |
 | **Low stock** | Items with 5 units or fewer on hand, lowest first. |

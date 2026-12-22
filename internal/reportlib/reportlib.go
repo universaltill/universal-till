@@ -143,7 +143,16 @@ func toRow(d reportspec.Definition, source string) (data.ReportDefinition, error
 	}
 	st, _ := json.Marshal(types)
 	return data.ReportDefinition{ID: d.ID, Source: source, Version: d.Version, Title: d.Title, Description: d.Description,
-		SpecJSON: string(spec), Plans: d.Plans, ShopTypes: string(st), CatalogueVersion: d.CatalogueVersion}, nil
+		SpecJSON: string(spec), Plans: d.Plans, ShopTypes: string(st), CatalogueVersion: d.CatalogueVersion, Print: printJSON(d.Print)}, nil
+}
+
+// printJSON is how a definition's print list is stored.
+func printJSON(p []string) string {
+	if len(p) == 0 {
+		return `[]`
+	}
+	b, _ := json.Marshal(p)
+	return string(b)
 }
 
 // SeedTemplates stores this build's packed templates (idempotent). Called once
@@ -172,6 +181,12 @@ func fromRow(r data.ReportDefinition) (reportspec.Definition, bool) {
 		return d, false
 	}
 	d.Spec = s
+	// How it prints is not trusted from the store either: a value the
+	// catalogue refuses leaves the report listed and not printable.
+	var print []string
+	if r.Print != "" && json.Unmarshal([]byte(r.Print), &print) == nil && reportspec.ValidPrint(print, s) == nil {
+		d.Print = print
+	}
 	if err := d.Validate(); err != nil {
 		logging.L().Warnf("reports: stored definition %q hidden: %v", r.ID, err)
 		return d, false

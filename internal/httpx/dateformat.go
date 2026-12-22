@@ -72,6 +72,15 @@ func FormatDate(t time.Time, locale string) string {
 	return LocalizeDigits(t.Format(dateLayout(DateLocale(locale))), locale)
 }
 
+// FormatMonth renders t's month and year in the order and separator of
+// DateLocale(locale)'s date, without the day ("11/2026", "11.2026"), digit
+// shape following locale: a report row for a whole month (ut-docs#7947).
+func FormatMonth(t time.Time, locale string) string {
+	l := dateLayout(DateLocale(locale))
+	sep := l[2:3]
+	return LocalizeDigits(t.Format("01"+sep+"2006"), locale)
+}
+
 // FormatDateLatin is FormatDate without digit-shape substitution — for
 // contexts (ESC/POS receipt printing) that need Latin digits only in text
 // mode, same reasoning as FormatMoneyPrint.

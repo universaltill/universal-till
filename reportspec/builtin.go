@@ -17,7 +17,9 @@ type Template struct {
 	ID          string `json:"id"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
-	Spec        Spec   `json:"spec"`
+	// Print: how it may be printed ("receipt", "a4"); none = not printable.
+	Print []string `json:"print,omitempty"`
+	Spec  Spec     `json:"spec"`
 }
 
 // Validate checks the template header and its Spec.
@@ -31,7 +33,10 @@ func (t Template) Validate() error {
 	if utf8.RuneCountInString(t.Description) > MaxDescRunes {
 		return bad("description: at most %d characters", MaxDescRunes)
 	}
-	return t.Spec.Validate()
+	if err := t.Spec.Validate(); err != nil {
+		return err
+	}
+	return ValidPrint(t.Print, t.Spec)
 }
 
 // Builtin returns the validated built-in templates in file order.

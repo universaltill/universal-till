@@ -21,7 +21,7 @@ func padSpec(t *testing.T, n int) []byte {
 }
 
 func TestDecodeSpec_CapExactAndOver(t *testing.T) {
-	if CatalogueVersion != 1 {
+	if CatalogueVersion != 2 {
 		t.Fatalf("CatalogueVersion = %d", CatalogueVersion)
 	}
 	if _, err := DecodeSpec(padSpec(t, MaxSpecJSONBytes)); err != nil {

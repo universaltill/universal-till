@@ -4,16 +4,7 @@
   <h2>{{ T "reports.tab.library" }} {{ helpLink "reports" }}</h2>
   <p class="muted">{{ T "reports.library.intro" }}</p>
   {{ if .Items }}
-  <div class="filter-chips" role="group" aria-label="{{ T "reports.library.list_label" }}">
-    {{ range .Items }}
-    {{ if .Runnable }}
-    <button type="button" class="chip" hx-get="/ui/reports/library/run?id={{ .ID }}" hx-target="#report-lib-result" hx-swap="innerHTML"
-      {{ if eq .ID $.First }}aria-current="true"{{ end }} title="{{ .Description }}">{{ .Title }} · {{ .Source }}</button>
-    {{ else }}
-    <span class="chip" aria-disabled="true" title="{{ .Description }}">{{ .Title }} <span class="muted">· {{ .Reason }}</span></span>
-    {{ end }}
-    {{ end }}
-  </div>
+  {{ template "report_lib_chips" .ChipList }}
   {{ else }}
   <p class="empty">{{ T "reports.library.empty" }}</p>
   {{ end }}

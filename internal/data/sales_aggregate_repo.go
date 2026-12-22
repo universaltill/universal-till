@@ -81,6 +81,11 @@ type SalesAggregateItem struct {
 	ItemID        string
 	Qty           float64
 	TopModifierID string
+	// Net is the VAT-inclusive value of the item's sale lines minus its refund
+	// lines (ut-docs#7947), after line discounts only, the rule of
+	// SalesAggregateStaff.Net. An item only refunded that day has a bucket
+	// with Qty 0 and a negative Net.
+	Net money.Money
 }
 
 // SalesAggregateCashier is one cashier's (sales.cashier_id — an id, never a
@@ -304,13 +309,17 @@ GROUP BY p.method_id ORDER BY p.method_id`, args...)
 		return agg, err
 	}
 
-	// Items: sold quantity per parent item (variant lines roll up).
+	// Items: sold quantity per parent item (variant lines roll up; refunded
+	// units are not subtracted), and the value of its sale lines minus its
+	// refund lines.
 	rows, err = r.db.QueryContext(ctx, `
-SELECT COALESCE(sl.item_id, iv.item_id, '') AS item, COALESCE(SUM(sl.quantity), 0)
+SELECT COALESCE(sl.item_id, iv.item_id, '') AS item,
+  COALESCE(SUM(CASE WHEN s.sale_type = 'sale' THEN sl.quantity ELSE 0 END), 0),
+  COALESCE(SUM(CASE WHEN s.sale_type = 'sale' THEN sl.total_after_tax ELSE -sl.total_after_tax END), 0)
 FROM sale_lines sl
 JOIN sales s ON s.id = sl.sale_id
 LEFT JOIN item_variants iv ON iv.id = sl.variant_id
-WHERE s.sale_type = 'sale' AND `+scope+`
+WHERE s.sale_type IN ('sale', 'return') AND `+scope+`
 GROUP BY item ORDER BY item`, args...)
 	if err != nil {
 		return agg, fmt.Errorf("sales aggregate items: %w", err)
@@ -318,10 +327,12 @@ GROUP BY item ORDER BY item`, args...)
 	idx := map[string]int{}
 	for rows.Next() {
 		var it SalesAggregateItem
-		if err := rows.Scan(&it.ItemID, &it.Qty); err != nil {
+		var net int64
+		if err := rows.Scan(&it.ItemID, &it.Qty, &net); err != nil {
 			rows.Close()
 			return agg, fmt.Errorf("scan sales aggregate item: %w", err)
 		}
+		it.Net = money.FromMinor(net)
 		idx[it.ItemID] = len(agg.Items)
 		agg.Items = append(agg.Items, it)
 	}

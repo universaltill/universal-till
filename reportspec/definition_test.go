@@ -3,6 +3,7 @@ package reportspec
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -51,7 +52,7 @@ func TestDecodeDefinition_NewerCatalogueIsNotRunPartly(t *testing.T) {
 	// A definition from a newer catalogue names a dataset (and a spec key)
 	// this build does not know: it decodes its header, says "needs a newer
 	// catalogue", and never validates as runnable.
-	raw := strings.Replace(staffDef, `"catalogue_version":1`, `"catalogue_version":2`, 1)
+	raw := strings.Replace(staffDef, `"catalogue_version":1`, fmt.Sprintf(`"catalogue_version":%d`, CatalogueVersion+1), 1)
 	raw = strings.Replace(raw, `"dataset":"sales_staff"`, `"dataset":"sales_staff_hours","colour":"red"`, 1)
 	d, err := DecodeDefinition([]byte(raw))
 	if !errors.Is(err, ErrNeedsNewerCatalogue) {

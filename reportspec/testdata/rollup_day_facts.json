@@ -10,8 +10,8 @@
     {"dims": {"day": "2025-03-04", "hour": "14"}, "measures": {"net_sales_minor": 3050, "sales_count": 3}}
   ]},
   {"dataset": "sales_items", "uses": ["item"], "facts": [
-    {"dims": {"day": "2025-03-04", "item": "it-1", "till": "till-a"}, "measures": {"units_sold": 4}},
-    {"dims": {"day": "2025-03-04", "item": "it-2", "till": "till-a"}, "measures": {"units_sold": 1}}
+    {"dims": {"day": "2025-03-04", "item": "it-1", "till": "till-a"}, "measures": {"units_sold": 4, "sales_minor": 3400}},
+    {"dims": {"day": "2025-03-04", "item": "it-2", "till": "till-a"}, "measures": {"units_sold": 1, "sales_minor": 850}}
   ]},
   {"dataset": "sales_payments", "uses": ["payment_method"], "facts": [
     {"dims": {"day": "2025-03-04", "payment_method": "cash", "till": "till-a"}, "measures": {"amount_minor": 2000, "tips_minor": 0}},

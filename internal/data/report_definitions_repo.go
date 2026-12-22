@@ -21,6 +21,7 @@ type ReportDefinition struct {
 	Plans            string
 	ShopTypes        string // JSON list, e.g. ["all"] or ["barber","service"]
 	CatalogueVersion int
+	Print            string // JSON list of "receipt" and/or "a4"; "" or [] = not printable (migration 172)
 	SHA256           string
 	FetchedAt        string
 }
@@ -33,11 +34,11 @@ func NewReportDefinitionsRepo(db *sql.DB) *ReportDefinitionsRepo {
 	return &ReportDefinitionsRepo{db: db}
 }
 
-const reportDefCols = `source, id, version, title, description, spec_json, plans, shop_types, catalogue_version, sha256, fetched_at`
+const reportDefCols = `source, id, version, title, description, spec_json, plans, shop_types, catalogue_version, print, sha256, fetched_at`
 
 func scanReportDef(sc interface{ Scan(...any) error }) (ReportDefinition, error) {
 	var d ReportDefinition
-	err := sc.Scan(&d.Source, &d.ID, &d.Version, &d.Title, &d.Description, &d.SpecJSON, &d.Plans, &d.ShopTypes, &d.CatalogueVersion, &d.SHA256, &d.FetchedAt)
+	err := sc.Scan(&d.Source, &d.ID, &d.Version, &d.Title, &d.Description, &d.SpecJSON, &d.Plans, &d.ShopTypes, &d.CatalogueVersion, &d.Print, &d.SHA256, &d.FetchedAt)
 	return d, err
 }
 
@@ -85,13 +86,13 @@ func (r *ReportDefinitionsRepo) HasBuiltin(ctx context.Context) (bool, error) {
 // replaced only by a higher version. Only Seed writes built-ins.
 func (r *ReportDefinitionsRepo) Seed(ctx context.Context, d ReportDefinition) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO report_definitions (`+reportDefCols+`)
-VALUES ('builtin', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ('builtin', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(source, id) DO UPDATE SET version = excluded.version, title = excluded.title,
   description = excluded.description, spec_json = excluded.spec_json, plans = excluded.plans,
-  shop_types = excluded.shop_types, catalogue_version = excluded.catalogue_version,
+  shop_types = excluded.shop_types, catalogue_version = excluded.catalogue_version, print = excluded.print,
   sha256 = excluded.sha256, fetched_at = excluded.fetched_at
 WHERE report_definitions.version < excluded.version`,
-		d.ID, d.Version, d.Title, d.Description, d.SpecJSON, d.Plans, shopTypesOrAll(d.ShopTypes), d.CatalogueVersion, d.SHA256, nowText())
+		d.ID, d.Version, d.Title, d.Description, d.SpecJSON, d.Plans, shopTypesOrAll(d.ShopTypes), d.CatalogueVersion, printOrNone(d.Print), d.SHA256, nowText())
 	if err != nil {
 		return fmt.Errorf("seed report definition: %w", err)
 	}
@@ -112,8 +113,8 @@ func (r *ReportDefinitionsRepo) ReplaceShop(ctx context.Context, defs []ReportDe
 	now := nowText()
 	for _, d := range defs {
 		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO report_definitions (`+reportDefCols+`)
-VALUES ('shop', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			d.ID, d.Version, d.Title, d.Description, d.SpecJSON, d.Plans, shopTypesOrAll(d.ShopTypes), d.CatalogueVersion, d.SHA256, now); err != nil {
+VALUES ('shop', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			d.ID, d.Version, d.Title, d.Description, d.SpecJSON, d.Plans, shopTypesOrAll(d.ShopTypes), d.CatalogueVersion, printOrNone(d.Print), d.SHA256, now); err != nil {
 			return fmt.Errorf("replace shop report: %w", err)
 		}
 	}
@@ -125,6 +126,13 @@ func nowText() string { return time.Now().UTC().Format("2006-01-02T15:04:05Z") }
 func shopTypesOrAll(s string) string {
 	if s == "" {
 		return `["all"]`
+	}
+	return s
+}
+
+func printOrNone(s string) string {
+	if s == "" {
+		return `[]`
 	}
 	return s
 }

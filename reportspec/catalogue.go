@@ -129,13 +129,14 @@ var Datasets = []Dataset{
 		},
 		Filterable: []string{"till", "weekday"}},
 	{ID: "sales_items", Class: ClassSales,
-		Desc: "Units sold per item (quantity only; the till does not roll up revenue per item).",
+		Desc: "Units sold and sales value per item (a product or a service), per business day and till. Money is VAT-inclusive, refund lines subtracted; a discount on the whole basket is not split over its items. No cost, so no profit or margin.",
 		Dims: withTime(
 			Dim{Name: "item", Class: ClassCatalog, Named: true, Desc: "The item (name; item_id alongside)."},
 			Dim{Name: "category", Class: ClassCatalog, Named: true, Desc: "The item's category (name; category_id alongside)."},
 			tillDim),
 		Measures: []Measure{
-			{Name: "units_sold", Kind: KindCount, Class: ClassSales, Desc: "Units sold (weighed goods are rounded per day by the till)."},
+			{Name: "units_sold", Kind: KindCount, Class: ClassSales, Desc: "Units sold (refunded units are not subtracted; weighed goods are rounded per day by the till)."},
+			{Name: "sales_minor", Kind: KindMoney, Class: ClassSales, Since: 2, Desc: "Sales value of the item: its sale lines minus its refund lines, VAT-inclusive, after line discounts. Days sent by a till from before this figure existed have none and are left out."},
 		},
 		Filterable: []string{"item", "category", "till", "weekday"}},
 	{ID: "sales_payments", Class: ClassSales,

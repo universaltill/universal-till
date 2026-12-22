@@ -340,7 +340,7 @@ func entryRow(e FeedEntry) (data.ReportDefinition, error) {
 		}
 		return data.ReportDefinition{ID: d.ID, Source: e.Source, Version: d.Version, Title: d.Title, Description: d.Description,
 			SpecJSON: string(raw.Spec), Plans: d.Plans, ShopTypes: string(st), CatalogueVersion: d.CatalogueVersion,
-			SHA256: hex.EncodeToString(sum[:])}, nil
+			Print: printJSON(d.Print), SHA256: hex.EncodeToString(sum[:])}, nil
 	}
 	if err != nil {
 		return data.ReportDefinition{}, err

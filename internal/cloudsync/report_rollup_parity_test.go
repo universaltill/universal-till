@@ -50,6 +50,20 @@ VALUES ('p-s-ret', 's-ret', 'cash', 1190, 'GBP', 0, 0), ('p-s-two', 's-two', 'ca
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s/%s:\n report library: %+v\n upload body:    %+v", k.BusinessDate, k.TillID, got, want)
 		}
+		// ut-docs#7947: the upload carries each item's sales value, always
+		// (a nil would read as "this till does not report it").
+		for _, it := range want.ByItemCategory {
+			if it.SalesMinor == nil {
+				t.Errorf("%s/%s: by_item_category %s has no sales_minor in the upload body: %s", k.BusinessDate, k.TillID, it.ItemOrCategoryID, body)
+			}
+		}
+		if k.BusinessDate == f.today {
+			for _, it := range want.ByItemCategory {
+				if it.ItemOrCategoryID == "item-2" && *it.SalesMinor != 750 {
+					t.Errorf("item-2 sales_minor = %d, want 750", *it.SalesMinor)
+				}
+			}
+		}
 		if k.BusinessDate == f.today && (len(want.ByStaff) != 1 || len(want.ByItemCategory) != 2 || len(want.ByPaymentMethod) != 2 || len(want.ByVATRate) == 0 || want.RefundCount != 1) {
 			t.Fatalf("the fixture must fill every bucket: %+v", want)
 		}

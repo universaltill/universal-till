@@ -50,6 +50,13 @@
     {{ end }}
   </table>
   {{ if .Truncated }}<p class="muted">{{ T "reports.library.truncated" }}</p>{{ end }}
+  {{ if or .PrintReceipt .PrintA4 }}
+  <div style="display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; margin-block:.5rem">
+    {{ if .PrintReceipt }}<button type="button" class="btn secondary" hx-post="/api/reports/library/print?{{ .PrintQuery }}" hx-target="#report-lib-print-msg" hx-swap="innerHTML" hx-disabled-elt="this">{{ T "reports.library.print.receipt" }}</button>{{ end }}
+    {{ if .PrintA4 }}<a class="btn secondary" href="{{ .PrintA4URL }}" target="_blank" rel="noopener" hx-boost="false">{{ T "reports.library.print.a4" }}</a>{{ end }}
+    <span id="report-lib-print-msg" aria-live="polite"></span>
+  </div>
+  {{ end }}
   {{ if .IsStaff }}
   {{ if .NobodyLines }}
   <p>
@@ -61,3 +68,4 @@
   {{ end }}
 </div>
 <div id="report-lib-lines"></div>
+{{ if .ChipList }}{{ template "report_lib_chips" .ChipList }}{{ end }}

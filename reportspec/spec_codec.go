@@ -11,7 +11,10 @@ import (
 // CatalogueVersion is the version of the report catalogue a saved spec was
 // validated against (ADR-0175 section 13.8, ut-docs#5308). It is stored with
 // each saved template so a later catalogue change can tell old specs apart.
-const CatalogueVersion = 1
+//
+// Version 2 (ut-docs#7947): sales_items gained sales_minor. Every addition
+// carries Since, and testdata/catalogue_vN.json freezes each version.
+const CatalogueVersion = 2
 
 // DecodeSpec decodes the JSON of one Spec strictly: it refuses more than
 // MaxSpecJSONBytes before decoding anything, unknown keys, and trailing data.

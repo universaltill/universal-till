@@ -26,8 +26,11 @@ type Definition struct {
 	// CatalogueVersion is the catalogue the spec was written against. Above
 	// this build's CatalogueVersion the definition is listed as needing a till
 	// update and never run partly.
-	CatalogueVersion int  `json:"catalogue_version"`
-	Spec             Spec `json:"spec"`
+	CatalogueVersion int `json:"catalogue_version"`
+	// Print lists how the report may be printed: "receipt" (the till's
+	// receipt printer) and/or "a4". Absent or empty = not printable.
+	Print []string `json:"print,omitempty"`
+	Spec  Spec     `json:"spec"`
 }
 
 // PlansAll marks a definition every plan may run.
@@ -47,7 +50,7 @@ func (d Definition) NeedsNewerCatalogue() bool { return d.CatalogueVersion > Cat
 
 // Template is the definition as a built-in-shaped template.
 func (d Definition) Template() Template {
-	return Template{ID: d.ID, Title: d.Title, Description: d.Description, Spec: d.Spec}
+	return Template{ID: d.ID, Title: d.Title, Description: d.Description, Print: d.Print, Spec: d.Spec}
 }
 
 // Validate checks the header, the plans value and (for this catalogue) the
@@ -99,6 +102,7 @@ func DecodeDefinition(raw []byte) (Definition, error) {
 		Plans            string          `json:"plans"`
 		ShopTypes        []string        `json:"shop_types"`
 		CatalogueVersion int             `json:"catalogue_version"`
+		Print            []string        `json:"print"`
 		Spec             json.RawMessage `json:"spec"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -113,7 +117,7 @@ func DecodeDefinition(raw []byte) (Definition, error) {
 		return Definition{}, bad("definition: text is not UTF-8")
 	}
 	d := Definition{ID: env.ID, Version: env.Version, Title: env.Title, Description: env.Description,
-		Plans: env.Plans, ShopTypes: env.ShopTypes, CatalogueVersion: env.CatalogueVersion}
+		Plans: env.Plans, ShopTypes: env.ShopTypes, CatalogueVersion: env.CatalogueVersion, Print: env.Print}
 	if d.NeedsNewerCatalogue() {
 		return d, ErrNeedsNewerCatalogue
 	}

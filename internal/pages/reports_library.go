@@ -64,6 +64,7 @@ var reportLibColKeys = map[string]string{
 	"refunded_minor":  "reports.library.col.refunded",
 	"units_sold":      "reports.library.col.units",
 	"line_count":      "reports.library.col.lines",
+	"sales_minor":     "reports.library.col.sales_value",
 
 	"hour":               "reports.library.col.hour",
 	"till":               "reports.library.col.till",
@@ -92,9 +93,19 @@ var reportLibWeekdayKeys = map[string]string{
 }
 
 // reportLibDimValue is how a row shows a dimension's value: a weekday in the
-// reader's language, a VAT rate as a percentage; anything else as it is.
+// reader's language, a VAT rate as a percentage, a day (and a week, which is
+// its Monday) in the shop's date format, a month as month/year in the same
+// order; anything else as it is.
 func reportLibDimValue(loc, dim, v string) string {
 	switch dim {
+	case "day", "week":
+		if t, ok := httpx.ParseStoredDate(v); ok {
+			return httpx.FormatDate(t, loc)
+		}
+	case "month":
+		if t, err := time.Parse("2006-01", v); err == nil {
+			return httpx.FormatMonth(t, loc)
+		}
 	case "weekday":
 		if k, ok := reportLibWeekdayKeys[v]; ok {
 			return httpx.T(loc, k)
@@ -144,12 +155,13 @@ type reportLibItem struct {
 	Runnable                               bool
 }
 
-func renderReportsLibraryTab(d *common.Deps, w http.ResponseWriter, r *http.Request) {
+// reportLibChipList is the report list as the chips partial reads it.
+// selected is the report whose chip is marked ("" = the first runnable one).
+func reportLibChipList(d *common.Deps, r *http.Request, selected string, oob bool) (map[string]any, error) {
 	loc := httpx.RequestLocale(r)
 	entries, err := newReportLibrary(d).List(r.Context())
 	if err != nil {
-		common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.library.error", "reports_library_list", err)
-		return
+		return nil, err
 	}
 	items := make([]reportLibItem, 0, len(entries))
 	first := ""
@@ -167,6 +179,19 @@ func renderReportsLibraryTab(d *common.Deps, w http.ResponseWriter, r *http.Requ
 		}
 		items = append(items, it)
 	}
+	if selected == "" {
+		selected = first
+	}
+	return map[string]any{"Items": items, "Selected": selected, "OOB": oob}, nil
+}
+
+func renderReportsLibraryTab(d *common.Deps, w http.ResponseWriter, r *http.Request) {
+	chips, err := reportLibChipList(d, r, "", false)
+	if err != nil {
+		common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.library.error", "reports_library_list", err)
+		return
+	}
+	items, first := chips["Items"].([]reportLibItem), chips["Selected"].(string)
 	// ADR-0280 §3.6/§3.7: more reports from the store (for whoever may open
 	// it), when the cloud last brought the shop's reports up to date, and on
 	// an additional till that only its own sales are here.
@@ -176,6 +201,7 @@ func renderReportsLibraryTab(d *common.Deps, w http.ResponseWriter, r *http.Requ
 	}
 	httpx.RenderPartial("ui/partials/reports_tab_library.html", map[string]any{
 		"Items":     items,
+		"ChipList":  chips,
 		"First":     first,
 		"GetMore":   canPerform(d, r, "plugin_management"),
 		"UpdatedAt": updated,
@@ -203,6 +229,119 @@ func reportLibArgs(r *http.Request) reportlib.RunArgs {
 	return reportlib.RunArgs{Preset: q.Get("preset"), From: q.Get("from"), To: q.Get("to"), GroupBy: q.Get("group_by")}
 }
 
+// runReportLib runs the report the request names and answers the request
+// itself when it cannot (ok=false): unknown, not runnable here, over a bound,
+// or a bad period. One place, so the screen, the receipt and the A4 page
+// refuse the same things.
+func runReportLib(d *common.Deps, w http.ResponseWriter, r *http.Request) (res reportlib.Result, id string, args reportlib.RunArgs, ok bool) {
+	id = r.URL.Query().Get("id")
+	args = reportLibArgs(r)
+	res, err := newReportLibrary(d).Run(r.Context(), id, args)
+	switch {
+	case errors.Is(err, reportlib.ErrNotFound):
+		http.NotFound(w, r)
+	case errors.Is(err, reportlib.ErrNotRunnable):
+		common.LogAndLocalizedError(w, r, http.StatusForbidden, "reports.library.not_runnable", "reports_library_run", err)
+	case errors.Is(err, reportlib.ErrOverBudget) || errors.Is(err, reportspec.ErrTooManyGroups):
+		// Over a bound the run is refused whole, never shown in part.
+		common.LogAndLocalizedError(w, r, http.StatusBadRequest, "reports.library.too_much", "reports_library_run", err)
+	case errors.Is(err, reportspec.ErrInvalidSpec):
+		common.LogAndLocalizedError(w, r, http.StatusBadRequest, "reports.library.bad_period", "reports_library_run", err)
+	case err != nil:
+		common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.library.error", "reports_library_run", err)
+	default:
+		return res, id, args, true
+	}
+	return res, id, args, false
+}
+
+// reportLibView is one run as a table in words: what the screen, the receipt
+// and the A4 page all show.
+type reportLibView struct {
+	ID, Title, Description string
+	Columns                []string // the group columns, then one per measure
+	GroupCols              int      // how many of Columns are group columns
+	Rows                   []reportLibRow
+	Totals                 []reportLibCell
+	Truncated              bool
+	Windowed               bool // false: stock is "now", no period
+	From, To               string
+	IsStaff                bool
+	Nobody                 data.StaffSales
+}
+
+// reportLibViewOf turns a run into its table. latin: dates with Latin digits
+// (the receipt printer's text mode).
+func reportLibViewOf(loc, id string, res reportlib.Result, latin bool) reportLibView {
+	spec := res.Entry.Def.Spec
+	v := reportLibView{ID: id, Title: res.Entry.Def.Title, Description: res.Entry.Def.Description, Truncated: res.Truncated,
+		Windowed: true, From: res.Window.From, To: res.Window.To, IsStaff: spec.Dataset == "sales_staff", Nobody: res.Nobody}
+	if ds := reportspec.DatasetByID(spec.Dataset); ds != nil {
+		v.Windowed = ds.Windowed()
+	}
+	gb := res.GroupBy
+	v.GroupCols = len(gb)
+	for _, g := range gb {
+		v.Columns = append(v.Columns, reportLibLabel(loc, g))
+	}
+	for _, m := range res.Measures {
+		v.Columns = append(v.Columns, reportLibLabel(loc, m))
+	}
+	cell := func(m string, x int64) reportLibCell {
+		switch res.Kinds[m] {
+		case reportspec.KindMoney:
+			return reportLibCell{Money: true, Value: x, M: money.FromMinor(x)}
+		case reportspec.KindQtyMilli:
+			return reportLibCell{Value: x, Q: float64(x) / 1000}
+		}
+		return reportLibCell{Value: x, Q: float64(x)}
+	}
+	dimValue := reportLibDimValue
+	if latin {
+		dimValue = reportLibDimValueLatin
+	}
+	v.Rows = make([]reportLibRow, 0, len(res.Rows))
+	for _, row := range res.Rows {
+		lr := reportLibRow{}
+		for i, g := range gb {
+			if i == 0 && g == "staff" {
+				lr.Staff, lr.StaffID = true, row.Dims["staff_id"]
+			}
+			if lr.Label != "" {
+				lr.Label += " · "
+			}
+			lr.Label += dimValue(loc, g, row.Dims[g])
+		}
+		for _, m := range res.Measures {
+			lr.Cells = append(lr.Cells, cell(m, row.Measures[m]))
+		}
+		v.Rows = append(v.Rows, lr)
+	}
+	v.Totals = make([]reportLibCell, 0, len(res.Measures))
+	for _, m := range res.Measures {
+		c := cell(m, res.Totals[m])
+		_, known := res.Totals[m]
+		c.Blank = !known
+		v.Totals = append(v.Totals, c)
+	}
+	return v
+}
+
+// reportLibDimValueLatin is reportLibDimValue for the receipt printer: dates
+// keep Latin digits (ESC/POS text mode, as on the Z report).
+func reportLibDimValueLatin(loc, dim, v string) string {
+	switch dim {
+	case "day", "week":
+		if t, ok := httpx.ParseStoredDate(v); ok {
+			return httpx.FormatDateLatin(t, loc)
+		}
+		return v
+	case "month":
+		return v
+	}
+	return reportLibDimValue(loc, dim, v)
+}
+
 func registerReportsLibrary(mux *http.ServeMux, d *common.Deps) {
 	// The packed templates are seeded once at start (ADR-0280), so a newer
 	// template version in this build replaces the stored one.
@@ -211,78 +350,19 @@ func registerReportsLibrary(mux *http.ServeMux, d *common.Deps) {
 			logging.L().Warnf("reports: seed templates: %v", err)
 		}
 	}
+	registerReportsLibraryPrint(mux, d)
 	mux.HandleFunc("GET /ui/reports/library/run", func(w http.ResponseWriter, r *http.Request) {
 		if !requirePage(d, w, r, "reports") {
 			return
 		}
 		loc := httpx.RequestLocale(r)
-		id := r.URL.Query().Get("id")
-		args := reportLibArgs(r)
-		res, err := newReportLibrary(d).Run(r.Context(), id, args)
-		switch {
-		case errors.Is(err, reportlib.ErrNotFound):
-			http.NotFound(w, r)
-			return
-		case errors.Is(err, reportlib.ErrNotRunnable):
-			common.LogAndLocalizedError(w, r, http.StatusForbidden, "reports.library.not_runnable", "reports_library_run", err)
-			return
-		case errors.Is(err, reportlib.ErrOverBudget) || errors.Is(err, reportspec.ErrTooManyGroups):
-			// Over a bound the run is refused whole, never shown in part.
-			common.LogAndLocalizedError(w, r, http.StatusBadRequest, "reports.library.too_much", "reports_library_run", err)
-			return
-		case errors.Is(err, reportspec.ErrInvalidSpec):
-			common.LogAndLocalizedError(w, r, http.StatusBadRequest, "reports.library.bad_period", "reports_library_run", err)
-			return
-		case err != nil:
-			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "reports.library.error", "reports_library_run", err)
+		res, id, args, ok := runReportLib(d, w, r)
+		if !ok {
 			return
 		}
+		v := reportLibViewOf(loc, id, res, false)
 		spec := res.Entry.Def.Spec
-		windowed := true // stock is "now": no period to choose
-		if ds := reportspec.DatasetByID(spec.Dataset); ds != nil {
-			windowed = ds.Windowed()
-		}
 		gb := res.GroupBy
-		cols := make([]string, 0, len(gb)+len(res.Measures))
-		for _, g := range gb {
-			cols = append(cols, reportLibLabel(loc, g))
-		}
-		for _, m := range res.Measures {
-			cols = append(cols, reportLibLabel(loc, m))
-		}
-		cell := func(m string, v int64) reportLibCell {
-			switch res.Kinds[m] {
-			case reportspec.KindMoney:
-				return reportLibCell{Money: true, Value: v, M: money.FromMinor(v)}
-			case reportspec.KindQtyMilli:
-				return reportLibCell{Value: v, Q: float64(v) / 1000}
-			}
-			return reportLibCell{Value: v, Q: float64(v)}
-		}
-		rows := make([]reportLibRow, 0, len(res.Rows))
-		for _, row := range res.Rows {
-			lr := reportLibRow{}
-			for i, g := range gb {
-				if i == 0 && g == "staff" {
-					lr.Staff, lr.StaffID = true, row.Dims["staff_id"]
-				}
-				if lr.Label != "" {
-					lr.Label += " · "
-				}
-				lr.Label += reportLibDimValue(loc, g, row.Dims[g])
-			}
-			for _, m := range res.Measures {
-				lr.Cells = append(lr.Cells, cell(m, row.Measures[m]))
-			}
-			rows = append(rows, lr)
-		}
-		totals := make([]reportLibCell, 0, len(res.Measures))
-		for _, m := range res.Measures {
-			c := cell(m, res.Totals[m])
-			_, known := res.Totals[m]
-			c.Blank = !known
-			totals = append(totals, c)
-		}
 		type chip struct {
 			Label, Query string
 			Active       bool
@@ -323,25 +403,45 @@ func registerReportsLibrary(mux *http.ServeMux, d *common.Deps) {
 		} else {
 			period.Set("preset", activePreset)
 		}
+		// The report list again, with this report marked as the chosen one.
+		// A failure here only leaves the mark where it was.
+		chipList, err := reportLibChipList(d, r, id, true)
+		if err != nil {
+			logging.L().Warnf("reports library: list for the chosen chip: %v", err)
+			chipList = nil
+		}
+		// What a Print button reprints: this report, this period, this grouping.
+		printQ := url.Values{"id": {id}}
+		for k, vals := range period {
+			printQ[k] = vals
+		}
+		if args.GroupBy != "" {
+			printQ.Set("group_by", args.GroupBy)
+		}
 		httpx.RenderPartial("ui/partials/reports_library_result.html", map[string]any{
+			"ChipList":     chipList,
 			"ID":           id,
-			"Title":        res.Entry.Def.Title,
-			"Description":  res.Entry.Def.Description,
-			"Columns":      cols,
-			"Rows":         rows,
-			"Totals":       totals,
-			"Truncated":    res.Truncated,
+			"Title":        v.Title,
+			"Description":  v.Description,
+			"Columns":      v.Columns,
+			"Rows":         v.Rows,
+			"Totals":       v.Totals,
+			"Truncated":    v.Truncated,
 			"Chips":        chips,
 			"GroupOpts":    groupOpts,
-			"From":         res.Window.From,
-			"To":           res.Window.To,
+			"From":         v.From,
+			"To":           v.To,
 			"Custom":       args.From != "" || args.To != "",
-			"IsStaff":      spec.Dataset == "sales_staff",
-			"Windowed":     windowed,
-			"NobodyLines":  res.Nobody.Lines,
-			"NobodyNet":    res.Nobody.Net,
+			"IsStaff":      v.IsStaff,
+			"Windowed":     v.Windowed,
+			"NobodyLines":  v.Nobody.Lines,
+			"NobodyNet":    v.Nobody.Net,
 			"PeriodQuery":  period.Encode(),
 			"StaffGrouped": cur == "staff",
+			"PrintReceipt": res.Entry.Def.Prints(reportspec.PrintReceipt),
+			"PrintA4":      res.Entry.Def.Prints(reportspec.PrintA4),
+			"PrintQuery":   printQ.Encode(),
+			"PrintA4URL":   "/reports/library/print?" + printQ.Encode(),
 		})(w, r)
 	})
 

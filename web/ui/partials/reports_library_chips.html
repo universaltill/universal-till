@@ -1,0 +1,16 @@
+{{/* The report list of the Reports library (ut-docs#7947). The chosen report
+     carries aria-current. Running a report sends this list again as an
+     out-of-band swap, so the mark moves with the choice (ADR-0008: the server
+     renders it, no script). */}}
+{{ define "report_lib_chips" }}
+<div class="filter-chips" id="report-lib-chips" {{ if .OOB }}hx-swap-oob="true"{{ end }} role="group" aria-label="{{ T "reports.library.list_label" }}">
+  {{ range .Items }}
+  {{ if .Runnable }}
+  <button type="button" class="chip" hx-get="/ui/reports/library/run?id={{ .ID }}" hx-target="#report-lib-result" hx-swap="innerHTML"
+    {{ if eq .ID $.Selected }}aria-current="true"{{ end }} title="{{ .Description }}">{{ .Title }} · {{ .Source }}</button>
+  {{ else }}
+  <span class="chip" aria-disabled="true" title="{{ .Description }}">{{ .Title }} <span class="muted">· {{ .Reason }}</span></span>
+  {{ end }}
+  {{ end }}
+</div>
+{{ end }}
