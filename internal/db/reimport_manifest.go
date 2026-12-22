@@ -122,6 +122,7 @@ var reimportManifest = []manifestEntry{
 	{name: "plugin_install_status", class: classMutable},
 	{name: "plugin_record_inbox", class: classMutable},
 	{name: "plugin_record_outbox", class: classMutable},
+	{name: "plugin_cloud_snapshot", class: classMutable}, // ut-docs#8637: an upload queue (needs the cloud to rebuild)
 	{name: "plugin_revoked_releases", class: classMutable},
 	{name: "plugin_snapshot", class: classMutable},
 	{name: "plugin_storage", class: classSecret},
