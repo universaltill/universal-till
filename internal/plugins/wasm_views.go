@@ -190,6 +190,9 @@ func loadManifestFacts(ctx context.Context, s *hostState) bool {
 		if ok && m != nil {
 			s.viewsUsed, s.viewsOK = m.ViewsUsed, true
 			s.recordsForward = m.RecordsForward
+			if cr, err := m.CloudRecordsBlock(); err == nil {
+				s.cloudRecords = cr
+			}
 			s.aiAgent = slices.Contains(m.Permissions, AIAgentPermission)
 		}
 	})

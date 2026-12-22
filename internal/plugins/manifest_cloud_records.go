@@ -58,6 +58,10 @@ type CloudSnapshotDecl struct {
 	Purpose     string   `json:"purpose"`
 	Personal    []string `json:"personal"`
 	RequiresCap string   `json:"requires_cap,omitempty"`
+	// RequiresSetting is the key of a bool setting the plugin declares; an
+	// upload of a function snapshot starts only while a manager has it on
+	// (ADR-0270 section 3 item 2: the shop's own switch for the feature).
+	RequiresSetting string `json:"requires_setting,omitempty"`
 }
 
 // CloudCollectionDecl is one declared record collection (always ADR-0255
@@ -154,9 +158,12 @@ func validateCloudRecords(m *Manifest) error {
 			if !knownCloudCapability(s.RequiresCap) {
 				return fmt.Errorf("manifest cloud_records snapshot %q requires_cap %q is not a capability this till knows", s.Name, s.RequiresCap)
 			}
+			if !declaresBoolSetting(m, s.RequiresSetting) {
+				return fmt.Errorf("manifest cloud_records snapshot %q requires_setting %q must be a bool setting the manifest declares", s.Name, s.RequiresSetting)
+			}
 		case CloudPurposeHeld:
-			if s.RequiresCap != "" {
-				return fmt.Errorf("manifest cloud_records snapshot %q is held data and names no requires_cap", s.Name)
+			if s.RequiresCap != "" || s.RequiresSetting != "" {
+				return fmt.Errorf("manifest cloud_records snapshot %q is held data and names no requires_cap or requires_setting", s.Name)
 			}
 		default:
 			return fmt.Errorf("manifest cloud_records snapshot %q purpose %q must be %s or %s", s.Name, s.Purpose, CloudPurposeFunction, CloudPurposeHeld)
@@ -218,4 +225,18 @@ var cloudRecordsCapabilities = []string{"online_booking"}
 
 func knownCloudCapability(c string) bool {
 	return slices.Contains(cloudRecordsCapabilities, c)
+}
+
+// declaresBoolSetting reports whether the manifest declares a bool setting
+// called key.
+func declaresBoolSetting(m *Manifest, key string) bool {
+	if key == "" {
+		return false
+	}
+	for _, s := range m.Settings {
+		if s.Key == key && s.Type == SettingTypeBool {
+			return true
+		}
+	}
+	return false
 }

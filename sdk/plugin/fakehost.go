@@ -107,6 +107,14 @@ type FakeHost struct {
 	// is this till's role. Outbox is what records_forward queued, in order
 	// (a test may edit Status/Reason to play a main till's answer);
 	// Snapshots is the stored snapshot values.
+	// Plugin cloud records (ut-docs#8637). CloudSnapshotMax is the manifest's
+	// declared snapshots (name -> max_bytes; empty = every put is ErrDenied);
+	// CloudBlocked makes the gate answer "not allowed now"; CloudQueue holds
+	// what a put queued, by name (the latest version only).
+	CloudSnapshotMax map[string]int
+	CloudBlocked     bool
+	CloudQueue       map[string][]byte
+
 	RecordCollections   []string
 	SnapshotCollections []string
 	Replica             bool

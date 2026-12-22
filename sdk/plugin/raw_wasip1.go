@@ -175,6 +175,12 @@ func utRecordsStatus(cPtr, cLen, dstPtr, dstCap uint32) int32
 //go:wasmimport ut snapshot_set
 func utSnapshotSet(cPtr, cLen, pPtr, pLen uint32) int32
 
+//go:wasmimport ut cloud_snapshot_put
+func utCloudSnapshotPut(nPtr, nLen, pPtr, pLen uint32) int32
+
+//go:wasmimport ut cloud_records_status
+func utCloudRecordsStatus(dstPtr, dstCap uint32) int32
+
 //go:wasmimport ut snapshot_get
 func utSnapshotGet(cPtr, cLen, dstPtr, dstCap uint32) int32
 
@@ -594,6 +600,22 @@ func rawDBQueryH(dbh int32, sql, args, dst []byte) int32 {
 	r := utDBQueryH(dbh, sp, sl, ap, al, dp, dc)
 	runtime.KeepAlive(sql)
 	runtime.KeepAlive(args)
+	runtime.KeepAlive(dst)
+	return r
+}
+
+func rawCloudSnapshotPut(name, payload []byte) int32 {
+	np, nl := ptr(name)
+	pp, pl := ptr(payload)
+	r := utCloudSnapshotPut(np, nl, pp, pl)
+	runtime.KeepAlive(name)
+	runtime.KeepAlive(payload)
+	return r
+}
+
+func rawCloudRecordsStatus(dst []byte) int32 {
+	dp, dc := ptr(dst)
+	r := utCloudRecordsStatus(dp, dc)
 	runtime.KeepAlive(dst)
 	return r
 }
