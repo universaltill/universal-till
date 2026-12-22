@@ -215,8 +215,10 @@ func TestList_PlanGateAndNewerCatalogue(t *testing.T) {
 	if _, err := r.lib.Run(ctx, "shop:future", RunArgs{}); !errors.Is(err, ErrNotRunnable) {
 		t.Fatalf("future run: %v", err)
 	}
-	if e := entry(t, es, "no_loader"); e.Status != StatusNeedsUpdate {
-		t.Fatalf("a dataset the till cannot read yet: %+v", e)
+	// Every catalogue dataset has a loader since T3 (TestLoaders_EveryCatalogueDatasetHasOne),
+	// so a shop report on sales_vat is gated by the plan alone.
+	if e := entry(t, es, "no_loader"); e.Status != StatusNeedsPlan {
+		t.Fatalf("a shop report on sales_vat on the local plan: %+v", e)
 	}
 	for _, e := range es {
 		if e.Def.ID == "broken" || e.Def.ID == "cafe_only" {

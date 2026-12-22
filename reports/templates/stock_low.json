@@ -1,0 +1,19 @@
+{
+  "id": "stock_low",
+  "version": 1,
+  "title": "Low stock",
+  "description": "Items whose on-hand quantity is at or below a threshold (default 5 units), lowest first.",
+  "plans": "all",
+  "shop_types": ["all"],
+  "catalogue_version": 1,
+  "spec": {
+    "dataset": "stock",
+    "measures": ["on_hand_milli"],
+    "group_by": ["item"],
+    "having": {"measure": "on_hand_milli", "op": "lte", "value": 5000},
+    "window": {"preset": ""},
+    "sort": {"by": "on_hand_milli", "desc": false},
+    "limit": 50,
+    "chart": "table"
+  }
+}

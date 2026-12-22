@@ -1,0 +1,18 @@
+{
+  "id": "sales_by_category",
+  "version": 1,
+  "title": "Units sold by category",
+  "description": "Units sold per item category in a period.",
+  "plans": "all",
+  "shop_types": ["all"],
+  "catalogue_version": 1,
+  "spec": {
+    "dataset": "sales_items",
+    "measures": ["units_sold"],
+    "group_by": ["category"],
+    "window": {"preset": "last_30_days"},
+    "sort": {"by": "units_sold", "desc": true},
+    "limit": 50,
+    "chart": "pie"
+  }
+}

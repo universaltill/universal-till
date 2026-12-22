@@ -1,0 +1,18 @@
+{
+  "id": "stock_value_by_category",
+  "version": 1,
+  "title": "Stock value by category",
+  "description": "On-hand stock valued at SELLING price (not cost) per category.",
+  "plans": "all",
+  "shop_types": ["all"],
+  "catalogue_version": 1,
+  "spec": {
+    "dataset": "stock",
+    "measures": ["on_hand_milli", "retail_value_minor"],
+    "group_by": ["category"],
+    "window": {"preset": ""},
+    "sort": {"by": "retail_value_minor", "desc": true},
+    "limit": 50,
+    "chart": "pie"
+  }
+}

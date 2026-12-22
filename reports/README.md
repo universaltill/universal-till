@@ -32,8 +32,23 @@ for a type of shop is adding a file: no Go change and no new screen.
 - A report whose dataset the till cannot read yet, or whose
   `catalogue_version` is newer than the till's, shows "Needs a till update" and
   never runs partly.
-- On the till, the `sales_staff` dataset reads the till's own sales, offline.
-  Its reports show only on a till that uses the staff ("who did it") list.
+- The till reads every dataset of the catalogue from its own database,
+  offline: the sales datasets from the same day rollups it uploads to the
+  cloud, so a report shows the same figures on the till and in my.; `stock`
+  from the stock on hand now. `go test ./reports/` fails for a template whose
+  dataset the till cannot read.
+- `sales_staff` reports show only on a till that uses the staff ("who did it")
+  list.
+- A run that would read too much (more than 250,000 facts, or more than five
+  seconds of reading) is refused with "choose a shorter period". It is never
+  answered in part.
+
+## The standard reports
+
+The files here whose `id` is also in `reportspec/builtin.json` are the standard
+library the cloud offers in my. `TestTemplates_SameSpecAsCloudBuiltin` keeps
+the two the same: change a standard report in both places, and raise the
+file's `version`.
 
 Paid shops will also receive reports from the cloud (their own from my., and
 the ones we publish) without a till release. That path is built but switched

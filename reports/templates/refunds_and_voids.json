@@ -1,0 +1,19 @@
+{
+  "id": "refunds_and_voids",
+  "version": 1,
+  "title": "Refunds, voids and discounts",
+  "description": "How many refunds, voids and discounts per day (or week, month) in a period. Counts only, not amounts.",
+  "plans": "all",
+  "shop_types": ["all"],
+  "catalogue_version": 1,
+  "spec": {
+    "dataset": "sales",
+    "measures": ["refund_count", "void_count", "discount_count", "sales_count"],
+    "group_by": ["day"],
+    "group_by_options": ["day", "week", "month", "weekday"],
+    "window": {"preset": "this_month"},
+    "sort": {"by": "day", "desc": false},
+    "limit": 200,
+    "chart": "bar"
+  }
+}
