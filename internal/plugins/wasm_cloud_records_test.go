@@ -109,9 +109,9 @@ func TestCloudSnapshotPut_AllowedQueuesAndReplaces_8637(t *testing.T) {
 	if got := e.put("availability", []byte(`{"v":2}`)); got != 0 {
 		t.Fatalf("second put = %d, want 0", got)
 	}
-	pend, err := data.NewCloudSnapshotRepo(e.d).Pending(context.Background())
-	if err != nil || len(pend) != 1 || pend[0].Rev != 2 || string(pend[0].Payload) != `{"v":2}` {
-		t.Fatalf("pending = %+v err=%v, want one row at rev 2 with the newer bytes", pend, err)
+	rev, payload := e.latest()
+	if e.rows() != 1 || rev != 2 || payload != `{"v":2}` {
+		t.Fatalf("rows=%d rev=%d payload=%s, want one row at rev 2 with the newer bytes", e.rows(), rev, payload)
 	}
 }
 
@@ -121,9 +121,8 @@ func TestCloudSnapshotPut_SameBytesDoNotMoveRev_8637(t *testing.T) {
 	if got := e.put("availability", []byte(`{"v":1}`)); got != 0 {
 		t.Fatalf("repeat put = %d, want 0", got)
 	}
-	pend, _ := data.NewCloudSnapshotRepo(e.d).Pending(context.Background())
-	if len(pend) != 1 || pend[0].Rev != 1 {
-		t.Fatalf("pending = %+v, want rev 1 (identical bytes upload nothing new)", pend)
+	if rev, _ := e.latest(); e.rows() != 1 || rev != 1 {
+		t.Fatalf("rows=%d rev=%d, want rev 1 (identical bytes upload nothing new)", e.rows(), rev)
 	}
 }
 
@@ -235,4 +234,12 @@ func TestSettingIsOn_8637(t *testing.T) {
 			t.Errorf("settingIsOn(%q) = %v, want %v", in, got, want)
 		}
 	}
+}
+
+func (e *cloudEnvT) latest() (rev int64, payload string) {
+	e.t.Helper()
+	if err := e.d.QueryRow(`SELECT rev, payload FROM plugin_cloud_snapshot WHERE plugin_id = ? AND name = 'availability'`, cloudPlugin).Scan(&rev, &payload); err != nil {
+		e.t.Fatal(err)
+	}
+	return rev, payload
 }

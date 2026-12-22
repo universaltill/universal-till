@@ -30,18 +30,6 @@ type CloudSnapshotRepo struct{ db *sql.DB }
 // NewCloudSnapshotRepo returns the queue repo.
 func NewCloudSnapshotRepo(db *sql.DB) *CloudSnapshotRepo { return &CloudSnapshotRepo{db: db} }
 
-// CloudSnapshot is one queued snapshot.
-type CloudSnapshot struct {
-	PluginID    string
-	Name        string
-	Rev         int64
-	Payload     []byte
-	QueuedAt    string
-	SentRev     int64
-	SentAt      string
-	LastRefusal string
-}
-
 // CloudSnapshotStatus is cloud_records_status's row: counts and codes, never
 // content.
 type CloudSnapshotStatus struct {
@@ -110,27 +98,6 @@ FROM plugin_cloud_snapshot WHERE plugin_id = ? ORDER BY name`, pluginID)
 	for rows.Next() {
 		var s CloudSnapshotStatus
 		if err := rows.Scan(&s.Name, &s.Bytes, &s.Queued, &s.LastSent, &s.LastRefusal); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
-}
-
-// Pending lists snapshots whose latest rev is not sent, oldest first (the
-// upload step; nothing calls it yet).
-func (r *CloudSnapshotRepo) Pending(ctx context.Context) ([]CloudSnapshot, error) {
-	rows, err := r.db.QueryContext(ctx, `
-SELECT plugin_id, name, rev, payload, queued_at, sent_rev, sent_at, last_refusal
-FROM plugin_cloud_snapshot WHERE rev > sent_rev ORDER BY queued_at, plugin_id, name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []CloudSnapshot
-	for rows.Next() {
-		var s CloudSnapshot
-		if err := rows.Scan(&s.PluginID, &s.Name, &s.Rev, &s.Payload, &s.QueuedAt, &s.SentRev, &s.SentAt, &s.LastRefusal); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
