@@ -271,6 +271,9 @@ func validateABI3Fields(m *Manifest) error {
 // ut-docs#3973, which the overlay is not). Static, so ParseManifest,
 // the verifier, PersistManifest and Rollback all run it.
 func validateButtonOpensView(entries []ManifestEntry) error {
+	if err := validateButtonCoreActions(entries); err != nil {
+		return err
+	}
 	for _, e := range entries {
 		if e.OpensView == "" {
 			continue
@@ -490,6 +493,40 @@ func validateKeepYearsByCountry(r *ManifestRetention) error {
 		}
 		if v < 0 || v > r.KeepYears {
 			return fmt.Errorf("manifest retention.keep_years_by_country[%q] = %d must be between 0 and keep_years (%d)", k, v, r.KeepYears)
+		}
+	}
+	return nil
+}
+
+// CoreActionPrefix marks a button entry's target_action as a core action
+// (owner 2026-12-22): the till runs its own, gated action for the button
+// instead of publishing an event. The plugin only places the button.
+const CoreActionPrefix = "core:"
+
+// CoreActionNoSale opens the cash drawer through the till's own No Sale
+// (cash_adjustment, manager PIN, counted and audited; ut-docs#2558).
+const CoreActionNoSale = "core:no_sale"
+
+// coreActions is every core action a button may name.
+var coreActions = map[string]bool{CoreActionNoSale: true}
+
+// validateButtonCoreActions: a "core:" target_action names a known core
+// action, sits on a button, and is not combined with opens_view. Runs with
+// validateButtonOpensView (ParseManifest, the verifier, PersistManifest,
+// Rollback).
+func validateButtonCoreActions(entries []ManifestEntry) error {
+	for _, e := range entries {
+		if !strings.HasPrefix(e.TargetAction, CoreActionPrefix) {
+			continue
+		}
+		if !coreActions[e.TargetAction] {
+			return fmt.Errorf("manifest entry %q target_action %q names no core action this till knows", e.Key, e.TargetAction)
+		}
+		if e.Type != "button" {
+			return fmt.Errorf("manifest entry %q: a core action target_action is only allowed on a button entry (type %q)", e.Key, e.Type)
+		}
+		if e.OpensView != "" {
+			return fmt.Errorf("manifest entry %q: a core action button cannot also set opens_view", e.Key)
 		}
 	}
 	return nil

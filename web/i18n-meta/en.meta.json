@@ -1,4 +1,10 @@
 {
+  "receipt.drawer.open_by_hand": {"description": "Inline line on the receipt screen when No receipt could not open the cash drawer (no printer, a Regular printer, the printer offline).", "review": "standard", "review_exception": "Screen-only cash-drawer notice next to the receipt; hidden in print, never on the paper receipt, no legal content."},
+  "elevation.summary.no_sale": {"description": "Manager-approval dialog summary: what is being approved when a cashier presses No sale (open the cash drawer without a sale).", "review": "standard"},
+  "pos.no_sale.opened": {"description": "Inline status on the sale screen after No sale opened the cash drawer.", "review": "standard", "max_length": 40},
+  "pos.no_sale.no_printer": {"description": "Inline error on the sale screen: No sale cannot open the drawer because no receipt printer with a drawer connection is set up.", "review": "standard"},
+  "pos.no_sale.failed": {"description": "Inline error on the sale screen: the printer did not accept the drawer-open signal.", "review": "standard"},
+  "pos.no_sale.not_recorded": {"description": "Inline error on the sale screen: the drawer opened but the No sale could not be saved to the till's records.", "review": "standard"},
   "recovery.status.update_paused": {"description": "Chip on the recovery page: the till paused an update of its saved data. A short label.", "review": "standard", "max_length": 30},
   "recovery.status.database_not_opened": {"description": "Chip on the recovery page: the till could not open its saved data. A short label.", "review": "standard", "max_length": 30},
   "osk.keyboard_language": {"description": "On-screen keyboard: name of the globe key (screen readers) and heading of its list of keyboard languages. Choosing one changes only the language the keyboard types in, never the till's own language.", "review": "standard", "max_length": 30},

@@ -615,9 +615,11 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/kitchen-stations/discover-printers": true,
 	"POST /api/kitchen-stations/{id}":              true,
 	"POST /api/pos/no-sale":                        true,
+	"POST /ui/pos/no-sale":                         true, // owner 2026-12-22: the plugin No Sale button
 	"POST /api/print/kitchen":                      true,
 	"POST /api/print/labels":                       true,
 	"POST /api/print/receipt/{receiptNo}":          true,
+	"POST /api/print/receipt/{receiptNo}/drawer":   true, // owner 2026-12-22: "No receipt" drawer pulse
 	"POST /api/print/test":                         true,
 	"POST /vouchers/{id}/print-slip":               true, // ut-docs#5740: prints a voucher slip
 	"POST /api/receipt-designer/test":              true,
