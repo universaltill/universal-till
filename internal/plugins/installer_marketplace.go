@@ -743,6 +743,11 @@ func installGrantsPermission(m *Manifest, perm string, previouslyDeclared bool) 
 		return false
 	case strings.HasPrefix(perm, AISendPermissionPrefix):
 		return slices.Contains(m.Permissions, AIAgentPermission)
+	case perm == CloudRecordsPermission:
+		// ADR-0270 §2: only a release signed by the first-party publisher key.
+		// Nobody else gets it on install; a manager cannot grant it by hand
+		// to another plugin either (the upload gate re-checks at use).
+		return IsFirstPartyRelease(m)
 	case perm == TapDevicePermission, perm == BrokerNetPermission:
 		// ADR-0198 3.1 (ut-docs#6458): inserted ungranted; a manager grants
 		// them in Settings > Tap to Pay (explicit, audited).

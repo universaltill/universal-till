@@ -236,6 +236,9 @@ func validateABI3Fields(m *Manifest) error {
 	if err := validateConnect(m); err != nil {
 		return err
 	}
+	if err := validateCloudRecords(m); err != nil {
+		return err
+	}
 	if err := validateLinkHosts(m); err != nil {
 		return err
 	}
