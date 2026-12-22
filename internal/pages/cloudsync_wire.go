@@ -2167,6 +2167,10 @@ func cloudInstallPluginVersionTiered(ctx context.Context, d *common.Deps, listin
 		// checks run at enable time instead (ADR-0011 amendment, #6930).
 		SkipActiveOwnerChecks: inactive,
 		AdoptPaymentKeys:      adoptPaymentKeys,
+		// ut-docs#8631: a replica mirrors what the main till already installed
+		// and cannot ask; on the main till an update that adds permissions
+		// stops here and waits for a manager (Plugins > Update).
+		PermissionsPreApproved: inactive,
 		OnStateChange: func(state plugins.InstallLifecycleState) {
 			_ = statusStore.Save(ctx, plugins.InstallStatusRecord{ListingID: listingID, State: state})
 		},

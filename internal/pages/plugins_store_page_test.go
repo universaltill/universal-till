@@ -115,6 +115,7 @@ func TestPluginStoreJSErrorLookupCoversServerErrorKeys(t *testing.T) {
 		"plugins.store.cloud_neutral",
 		"plugins.install.error.invalid_package",
 		"plugins.install.error.revoked",
+		"plugins.install.error.permissions_consent", // ut-docs#8631
 		"plugins.install.error.payment_conflict",
 		"plugins.install.error.page_conflict",
 		"plugins.install.error.page_route_conflict",
