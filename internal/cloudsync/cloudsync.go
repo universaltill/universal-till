@@ -761,6 +761,8 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		// Customers and promotions held in the cloud (ADR-0276): same gate.
 		pushCustomersCloud(ctx, cfg, db)
 		pushPromotionsCloud(ctx, cfg, db)
+		// Plugin cloud snapshots (ADR-0270, ut-docs#8637): same gate.
+		pushPluginSnapshots(ctx, cfg, db)
 	}
 	// ut-docs#4768 (channel-order-action.md "Upload order"): the main till's queued
 	// channel order actions go up after the check-in answered and BEFORE this tick's

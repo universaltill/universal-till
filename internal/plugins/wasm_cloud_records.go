@@ -3,6 +3,7 @@ package plugins
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -130,7 +131,7 @@ func hostCloudSnapshotPut(ctx context.Context, m api.Module, namePtr, nameLen, p
 	if replica {
 		return 1
 	}
-	if !cloudSnapshotAllowed(ctx, s, decl) {
+	if !cloudSnapshotAllowed(ctx, s.db, s.pluginID, decl) {
 		return 2
 	}
 	_, _, err = data.NewCloudSnapshotRepo(s.db).Put(ctx, s.pluginID, name, bytes.Clone(payB), time.Now().UTC())
@@ -146,19 +147,43 @@ func hostCloudSnapshotPut(ctx context.Context, m api.Module, namePtr, nameLen, p
 
 // cloudSnapshotAllowed is gate items 3 to 6 (see the file comment). Any
 // failure to read an input is a "no", never a guess.
-func cloudSnapshotAllowed(ctx context.Context, s *hostState, decl CloudSnapshotDecl) bool {
+func cloudSnapshotAllowed(ctx context.Context, db *sql.DB, pluginID string, decl CloudSnapshotDecl) bool {
 	if decl.Purpose != CloudPurposeFunction {
 		return false
 	}
 	env := currentCloudRecordsEnv()
-	if env == nil || !env.FirstParty(ctx, s.pluginID) || !env.PlanAllows(ctx, decl.RequiresCap) {
+	if env == nil || !env.FirstParty(ctx, pluginID) || !env.PlanAllows(ctx, decl.RequiresCap) {
 		return false
 	}
-	raw, found, err := data.NewPluginRepo(s.db).GetPluginSetting(ctx, s.pluginID, decl.RequiresSetting)
+	raw, found, err := data.NewPluginRepo(db).GetPluginSetting(ctx, pluginID, decl.RequiresSetting)
 	if err != nil || !found {
 		return false
 	}
 	return settingIsOn(raw)
+}
+
+// CloudSnapshotUploadAllowed re-runs the gate for a queued snapshot at upload
+// time (ADR-0270 section 3: per item, per upload): the plugin still active,
+// granted and declaring it, first-party, in plan, the shop's switch on. A "no"
+// leaves the row queued and unsent. version is the installed release the
+// cloud checks the declaration against.
+func CloudSnapshotUploadAllowed(ctx context.Context, db *sql.DB, pluginID, name string) (version string, ok bool) {
+	m, found, err := InstalledManifest(ctx, db, pluginID)
+	if err != nil || !found || m == nil {
+		return "", false
+	}
+	if granted, _, err := CheckPermissionAuditOnce(ctx, db, pluginID, CloudRecordsPermission); err != nil || !granted {
+		return "", false
+	}
+	block, err := m.CloudRecordsBlock()
+	if err != nil || block == nil {
+		return "", false
+	}
+	decl, declared := block.SnapshotDecl(name)
+	if !declared || !cloudSnapshotAllowed(ctx, db, pluginID, decl) {
+		return "", false
+	}
+	return m.Version, true
 }
 
 // settingIsOn reads a stored bool setting value (JSON true, or "true").

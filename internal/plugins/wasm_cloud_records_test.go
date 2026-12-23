@@ -243,3 +243,18 @@ func (e *cloudEnvT) latest() (rev int64, payload string) {
 	}
 	return rev, payload
 }
+
+func TestCloudSnapshotUploadAllowed_ReRunsTheGate_8637(t *testing.T) {
+	ctx := context.Background()
+	e := newCloudEnv(t, allowed())
+	if v, ok := CloudSnapshotUploadAllowed(ctx, e.d, cloudPlugin, "availability"); !ok || v != "1.0.0" {
+		t.Fatalf("allowed = %q %v, want 1.0.0 true", v, ok)
+	}
+	if _, ok := CloudSnapshotUploadAllowed(ctx, e.d, cloudPlugin, "other"); ok {
+		t.Fatal("an undeclared snapshot must not upload")
+	}
+	SetCloudRecordsEnv(fakeCloudEnv{firstParty: true, plan: false})
+	if _, ok := CloudSnapshotUploadAllowed(ctx, e.d, cloudPlugin, "availability"); ok {
+		t.Fatal("a lapsed plan must hold the row")
+	}
+}

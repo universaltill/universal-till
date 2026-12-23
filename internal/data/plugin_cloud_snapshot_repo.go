@@ -111,3 +111,52 @@ func (r *CloudSnapshotRepo) DeleteForPlugin(ctx context.Context, pluginID string
 	_, err := r.db.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ?`, pluginID)
 	return err
 }
+
+// CloudSnapshot is one queued snapshot whose latest rev the cloud does not
+// have yet. SentAt and RefusedAt are zero when it never happened.
+type CloudSnapshot struct {
+	PluginID, Name    string
+	Rev               int64
+	Payload           []byte
+	SentAt, RefusedAt time.Time
+}
+
+// Pending lists the snapshots waiting for upload, oldest queued first.
+func (r *CloudSnapshotRepo) Pending(ctx context.Context) ([]CloudSnapshot, error) {
+	rows, err := r.db.QueryContext(ctx, `
+SELECT plugin_id, name, rev, payload, sent_at, refused_at
+FROM plugin_cloud_snapshot WHERE rev > sent_rev ORDER BY queued_at, plugin_id, name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CloudSnapshot
+	for rows.Next() {
+		var s CloudSnapshot
+		var sent, refused string
+		if err := rows.Scan(&s.PluginID, &s.Name, &s.Rev, &s.Payload, &sent, &refused); err != nil {
+			return nil, err
+		}
+		s.SentAt, _ = time.Parse(time.RFC3339, sent) // '' = never, the zero time
+		s.RefusedAt, _ = time.Parse(time.RFC3339, refused)
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// MarkSent records that the cloud holds rev. A newer rev queued while the
+// upload ran stays pending.
+func (r *CloudSnapshotRepo) MarkSent(ctx context.Context, pluginID, name string, rev int64, now time.Time) error {
+	_, err := r.db.ExecContext(ctx, `
+UPDATE plugin_cloud_snapshot SET sent_rev = ?, sent_at = ?, last_refusal = '', refused_at = ''
+WHERE plugin_id = ? AND name = ?`, rev, recTS(now), pluginID, name)
+	return err
+}
+
+// MarkRefused records the cloud's refusal code for rev; a newer put clears it.
+func (r *CloudSnapshotRepo) MarkRefused(ctx context.Context, pluginID, name string, rev int64, code string, now time.Time) error {
+	_, err := r.db.ExecContext(ctx, `
+UPDATE plugin_cloud_snapshot SET last_refusal = ?, refused_at = ?
+WHERE plugin_id = ? AND name = ? AND rev = ?`, code, recTS(now), pluginID, name, rev)
+	return err
+}
