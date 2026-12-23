@@ -631,6 +631,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 	// reminder banner.
 	registerShopDetails(mux, d)
 	registerTillRestart(mux, d, posRepo)    // ut-docs#8118: Settings > Display "Restart the till"
+	registerPower(mux, d, posRepo)          // ut-docs#8118 follow-up: the rail's Power panel
 	registerReleaseNotes(mux, d)            // ut-docs#3091: the after-update chip's dismiss
 	registerSettingsLanguageInstall(mux, d) // ut-docs#4477: the Language card's install chip
 	registerStaffLanguageDownload(mux, d)   // Languages shown to staff: download a pack on tick

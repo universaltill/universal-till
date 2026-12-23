@@ -18,6 +18,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
@@ -67,6 +68,16 @@ type MarketplaceInstallRequest struct {
 	// AdoptPaymentKeys: see InstallOptions.AdoptPaymentKeys (replica plugin
 	// sync only, ut-docs#6928).
 	AdoptPaymentKeys []string
+	// ConsentedPermissions are the permissions a manager approved for an
+	// UPDATE (ut-docs#8631). An update that would newly grant a permission
+	// the installed version did not declare fails with
+	// *PermissionConsentError, before anything is touched, unless every one
+	// of them is listed here. Ignored on a fresh install.
+	ConsentedPermissions []string
+	// PermissionsPreApproved: the replica plugin sync mirrors the main till,
+	// where a manager already approved the added permissions (or will see
+	// them there); the replica cannot ask. Set only with InstallInactive.
+	PermissionsPreApproved bool
 }
 
 // PreInstallCheck is a caller's extra gate on a verified bundle: manifest is
@@ -273,6 +284,9 @@ func (i *MarketplaceInstaller) Install(ctx context.Context, req MarketplaceInsta
 		InstallInactive:       req.InstallInactive,
 		SkipActiveOwnerChecks: req.SkipActiveOwnerChecks,
 		AdoptPaymentKeys:      req.AdoptPaymentKeys,
+
+		ConsentedPermissions:   req.ConsentedPermissions,
+		PermissionsPreApproved: req.PermissionsPreApproved,
 	})
 	if err != nil {
 		return nil, err
@@ -367,6 +381,10 @@ type bundleInstallSpec struct {
 	// AdoptPaymentKeys: see InstallOptions.AdoptPaymentKeys (replica plugin
 	// sync only, ut-docs#6928).
 	AdoptPaymentKeys []string
+	// ConsentedPermissions, PermissionsPreApproved: see
+	// MarketplaceInstallRequest (ut-docs#8631).
+	ConsentedPermissions   []string
+	PermissionsPreApproved bool
 }
 
 // installBundleFile extracts, verifies (signature, compatibility, executable)
@@ -415,6 +433,11 @@ func (i *MarketplaceInstaller) installBundleFile(ctx context.Context, spec bundl
 	// App Store channel (ADR-0194): backstop on the verified manifest's own
 	// runtime, before the live dir is touched.
 	if err := RefuseCodeRuntime(manifest.Runtime); err != nil {
+		return nil, err
+	}
+	// ADR-0280: a report plugin needs Local Plus (the cloud refuses the
+	// download too; this is the till's own check, offline included).
+	if err := i.refuseReportBelowPlan(ctx, manifest); err != nil {
 		return nil, err
 	}
 	if manifest.Signature != spec.Signature {
@@ -475,6 +498,45 @@ func (i *MarketplaceInstaller) installBundleFile(ctx context.Context, spec bundl
 		return nil, fmt.Errorf("persist plugin manifest: %w", err)
 	}
 
+	// The permission names declared before this install (an update), read
+	// before PersistManifest adds the new ones: installGrantsPermission
+	// grants a permission only on its first declaration, so an update keeps
+	// the operator's grant/revoke state (ut-docs#4145, ADR-0153 Decision 5).
+	// Unreadable → treat everything as already declared, so nothing is
+	// granted (fail closed; the operator grants on the settings page).
+	previousPerms, prevErr := ListPluginPermissions(ctx, i.db, manifest.ID)
+	if prevErr != nil {
+		logging.L().Warnf("[MarketplaceInstaller] read existing permissions of %s: %v", manifest.ID, prevErr)
+	}
+	previouslyDeclared := make(map[string]bool, len(previousPerms))
+	for _, p := range previousPerms {
+		previouslyDeclared[p.Name] = true
+	}
+	// A fresh install that fails after PersistManifest is undone, or its
+	// ungranted rows would make the retry treat every permission as already
+	// declared and grant nothing (ut-docs#4145 review M1). Unreadable →
+	// assume installed, so a failure never deletes an existing plugin.
+	_, installedBefore, err := data.NewPluginRepo(i.db).GetInstalledPluginVersion(ctx, manifest.ID)
+	if err != nil {
+		installedBefore = true
+	}
+	undoFreshInstall := func() {
+		if installedBefore {
+			return
+		}
+		if err := UninstallPlugin(context.WithoutCancel(ctx), i.db, manifest.ID); err != nil {
+			logging.L().Warnf("[MarketplaceInstaller] undo failed install of %s: %v", manifest.ID, err)
+		}
+	}
+	// ut-docs#8631: an update must not widen the plugin's access silently.
+	// The permissions it would newly grant need a manager's approval; without
+	// it the update stops here, before the live directory, the database or
+	// the grants are touched, so the old version and its grants stay.
+	addedPerms := permissionsNeedingConsent(manifest, previouslyDeclared, prevErr, installedBefore)
+	if len(addedPerms) > 0 && !spec.PermissionsPreApproved && !consentCovers(addedPerms, spec.ConsentedPermissions) {
+		return nil, &PermissionConsentError{PluginID: manifest.ID, Version: manifest.Version, Added: addedPerms}
+	}
+
 	// Own-database migrations (ADR-0121 4) run from the verified extract tree
 	// (its archive digest was checked above) before the live dir is touched:
 	// a failure leaves the old version and its DB exactly as they were.
@@ -511,37 +573,6 @@ func (i *MarketplaceInstaller) installBundleFile(ctx context.Context, spec bundl
 	// prior order left an orphan plugin_catalog row on a rejected install,
 	// since EnsureCatalogEntry's ON CONFLICT DO NOTHING is a no-op once
 	// upsertCatalogEntry had already written the row).
-	// The permission names declared before this install (an update), read
-	// before PersistManifest adds the new ones: installGrantsPermission
-	// grants a permission only on its first declaration, so an update keeps
-	// the operator's grant/revoke state (ut-docs#4145, ADR-0153 Decision 5).
-	// Unreadable → treat everything as already declared, so nothing is
-	// granted (fail closed; the operator grants on the settings page).
-	previousPerms, prevErr := ListPluginPermissions(ctx, i.db, manifest.ID)
-	if prevErr != nil {
-		logging.L().Warnf("[MarketplaceInstaller] read existing permissions of %s: %v", manifest.ID, prevErr)
-	}
-	previouslyDeclared := make(map[string]bool, len(previousPerms))
-	for _, p := range previousPerms {
-		previouslyDeclared[p.Name] = true
-	}
-	// A fresh install that fails after PersistManifest is undone, or its
-	// ungranted rows would make the retry treat every permission as already
-	// declared and grant nothing (ut-docs#4145 review M1). Unreadable →
-	// assume installed, so a failure never deletes an existing plugin.
-	_, installedBefore, err := data.NewPluginRepo(i.db).GetInstalledPluginVersion(ctx, manifest.ID)
-	if err != nil {
-		installedBefore = true
-	}
-	undoFreshInstall := func() {
-		if installedBefore {
-			return
-		}
-		if err := UninstallPlugin(context.WithoutCancel(ctx), i.db, manifest.ID); err != nil {
-			logging.L().Warnf("[MarketplaceInstaller] undo failed install of %s: %v", manifest.ID, err)
-		}
-	}
-
 	if err := PersistManifest(ctx, i.db, manifest, InstallOptions{
 		InstalledFromURL:      spec.SourceURL,
 		SHA256:                spec.Checksum,
@@ -568,6 +599,9 @@ func (i *MarketplaceInstaller) installBundleFile(ctx context.Context, spec bundl
 	// stay ungranted for the operator to approve. What an update grants
 	// follows installGrantsPermission (ut-docs#4145, ADR-0153 Decision 5).
 	GrantDeclaredPermissions(ctx, i.db, manifest, previouslyDeclared, prevErr)
+	if len(addedPerms) > 0 {
+		auditPermissionConsent(ctx, i.db, manifest.ID, fromVersion, manifest.Version, addedPerms, spec.PermissionsPreApproved)
+	}
 
 	installOK = true
 	return &MarketplaceInstallResult{
@@ -715,10 +749,28 @@ func installGrantsPermission(m *Manifest, perm string, previouslyDeclared bool) 
 		return false
 	case strings.HasPrefix(perm, AISendPermissionPrefix):
 		return slices.Contains(m.Permissions, AIAgentPermission)
+	case perm == CloudRecordsPermission:
+		// ADR-0270 §2: only a release signed by the first-party publisher key.
+		// Nobody else gets it on install; a manager cannot grant it by hand
+		// to another plugin either (the upload gate re-checks at use).
+		return IsFirstPartyRelease(m)
 	case perm == TapDevicePermission, perm == BrokerNetPermission:
 		// ADR-0198 3.1 (ut-docs#6458): inserted ungranted; a manager grants
 		// them in Settings > Tap to Pay (explicit, audited).
 		return false
 	}
 	return true
+}
+
+// refuseReportBelowPlan refuses a declarative report plugin on a plan below Local Plus,
+// read from the till's cached entitlement (offline grace included).
+func (i *MarketplaceInstaller) refuseReportBelowPlan(ctx context.Context, manifest *Manifest) error {
+	if !manifest.IsDeclarativeReport() {
+		return nil
+	}
+	plan := entitlement.EffectivePlan(ctx, data.NewSettingsRepo(i.db), time.Now())
+	if !entitlement.PlanAtLeast(plan, entitlement.Plan(ReportPlanFloor)) {
+		return ErrReportNeedsPlan
+	}
+	return nil
 }

@@ -158,8 +158,9 @@ func registerTillRestart(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRe
 			writeTillRestartRefusal(w, r, http.StatusConflict, code)
 			return
 		}
+		// Body only (PostForm): a query-string PIN is ignored.
 		_ = r.ParseForm()
-		pin := strings.TrimSpace(r.Form.Get("manager_pin"))
+		pin := strings.TrimSpace(r.PostForm.Get("manager_pin"))
 		if pin == "" { // never reaches AuthorizeManager: no lockout burn
 			writeTillRestartRefusal(w, r, http.StatusForbidden, "pin_required")
 			return

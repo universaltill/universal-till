@@ -285,7 +285,7 @@ func TestParseManifest_ChannelFieldsOnlyOnChannelType(t *testing.T) {
 		{"channel_contract", func(t *testing.T, m map[string]any) { setPath(t, m, "channel_contract", 1) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			m := map[string]any{"id": "t.p", "name": "T", "version": "1.0.0", "runtime": "none", "canonical_type": "report"}
+			m := map[string]any{"id": "t.p", "name": "T", "version": "1.0.0", "runtime": "none", "canonical_type": "theme"}
 			c.edit(t, m)
 			if _, err := parseChannel(t, m); err == nil {
 				t.Fatal("a non-channel plugin must not carry the channel fields")
@@ -293,7 +293,7 @@ func TestParseManifest_ChannelFieldsOnlyOnChannelType(t *testing.T) {
 		})
 	}
 	// hosts ["till"] is the explicit default and stays valid.
-	m := map[string]any{"id": "t.p", "name": "T", "version": "1.0.0", "runtime": "none", "canonical_type": "report", "hosts": []string{"till"}}
+	m := map[string]any{"id": "t.p", "name": "T", "version": "1.0.0", "runtime": "none", "canonical_type": "theme", "hosts": []string{"till"}}
 	if _, err := parseChannel(t, m); err != nil {
 		t.Fatalf("hosts [till] is the default: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestParseManifest_ChannelFieldsOnlyOnChannelType(t *testing.T) {
 
 func TestNetAccountPermissionOnlyOnChannel(t *testing.T) {
 	m := map[string]any{"id": "t.p", "name": "T", "version": "1.0.0", "runtime": "none",
-		"canonical_type": "report", "permissions": []string{"net:{account}"}}
+		"canonical_type": "theme", "permissions": []string{"net:{account}"}}
 	if _, err := parseChannel(t, m); err == nil {
 		t.Fatal("net:{account} is only a channel plugin's permission")
 	}

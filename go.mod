@@ -15,6 +15,9 @@ require (
 	// copy via the replace below, so the till and the module can't drift.
 	// ut-cloud will require a published catimport/vX.Y.Z tag instead (#4528).
 	github.com/universaltill/universal-till/catimport v0.0.0
+	// The shared report engine (ut-docs#7947): this tree's copy via the
+	// replace below; ut-cloud will require a reportspec/vX.Y.Z tag (slice 2).
+	github.com/universaltill/universal-till/reportspec v0.0.0
 	// The Go guest SDK (ADR-0121 F4, ut-docs#3951): host tests build their
 	// guests against this tree (replace below), never a published tag.
 	// replace is not transitive: a module importing this one's packages
@@ -98,6 +101,8 @@ replace github.com/universaltill/universal-till/sdk/plugin => ./sdk/plugin
 // replace is not transitive: a module importing this one's packages needs
 // the same replace (or a real catimport/vX.Y.Z here).
 replace github.com/universaltill/universal-till/catimport => ./catimport
+
+replace github.com/universaltill/universal-till/reportspec => ./reportspec
 
 // ADR-0188 (ut-docs#6300): modernc.org/libc v1.75.6 plus one reviewed patch so
 // the armv7 Android build survives the Android 8-10 app seccomp filter (musl's

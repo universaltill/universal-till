@@ -1,0 +1,87 @@
+{{ define "content" }}
+{{/* A library report on A4 (ut-docs#7947): a page of its own that the browser
+     prints. Only .report-print-doc reaches the paper (the invoice page's
+     pattern); the page margin carries the page number where the browser
+     supports margin boxes. */}}
+<style>
+@page { size: A4; margin: 15mm; @bottom-center { content: counter(page) " / " counter(pages); font-size: 9pt; } }
+@media print {
+  html, body { background: #fff !important; }
+  body { display: block !important; overflow: visible !important; margin: 0 !important;
+         padding: 0 !important; min-block-size: 0 !important; }
+  body *:not(:has(.report-print-doc)):not(.report-print-doc):not(.report-print-doc *) { display: none !important; }
+  body *:has(.report-print-doc) { display: block !important; position: static !important; margin: 0 !important;
+    padding: 0 !important; border: 0 !important; block-size: auto !important; min-block-size: 0 !important;
+    max-inline-size: none !important; inline-size: auto !important; overflow: visible !important;
+    background: #fff !important; }
+  .report-print-actions { display: none !important; }
+  .report-print-doc, .report-print-doc * { color: #000 !important; }
+  .report-print-sheet { background: #fff !important; box-shadow: none !important; border: 0 !important;
+    border-radius: 0 !important; padding: 0 !important; }
+  .report-print-sheet thead { display: table-header-group; }
+  .report-print-sheet tfoot { display: table-row-group; }
+  .report-print-sheet tr { break-inside: avoid; }
+  .report-print-sheet th, .report-print-sheet td { border-block-end: 0.5pt solid #999 !important; padding-block: 3pt; }
+}
+.report-print-head { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-block-end: .75rem; }
+.report-print-head h2, .report-print-head h3 { margin: 0; }
+.report-print-meta { text-align: end; }
+</style>
+<div class="report-print-doc" data-autoprint>
+  <div class="page-head page-head-wrap report-print-actions">
+    <h1>{{ .V.Title }}</h1>
+    <div style="display:flex; flex-wrap:wrap; gap:.4rem; align-items:center">
+      <button class="btn" data-action="print">{{ T "reports.library.print.a4" }}</button>
+      <a class="btn secondary" href="/reports"><span class="back-arrow" aria-hidden="true">←</span> {{ T "reports.title" }}</a>
+    </div>
+  </div>
+  <div class="card report-print-sheet">
+    <div class="report-print-head">
+      <div>
+        {{ if .Shop }}<h3>{{ .Shop }}</h3>{{ end }}
+        <h2>{{ .V.Title }}</h2>
+        {{ if .V.Description }}<p class="muted">{{ .V.Description }}</p>{{ end }}
+      </div>
+      <div class="report-print-meta">
+        {{ if .V.Windowed }}<p>{{ printf (T "reports.library.window") (datetime .V.From) (datetime .V.To) }}</p>
+        {{ else }}<p>{{ T "reports.library.print.stock_now" }}</p>{{ end }}
+        <p class="muted">{{ printf (T "reports.library.print.printed_at") .PrintedAt }}{{ if .PrintedBy }}<br>{{ T "reports.library.print.printed_by" }} {{ .PrintedBy }}{{ end }}</p>
+      </div>
+    </div>
+    <table class="table">
+      <thead><tr>
+        {{ range $i, $c := .V.Columns }}<th {{ if $i }}style="text-align:end"{{ end }}>{{ $c }}</th>{{ end }}
+      </tr></thead>
+      <tbody>
+        {{ range .V.Rows }}
+        <tr>
+          {{ if $.V.GroupCols }}<td>{{ .Label }}</td>{{ end }}
+          {{ range .Cells }}<td style="text-align:end">{{ if .Money }}{{ money .M }}{{ else }}{{ qty .Q }}{{ end }}</td>{{ end }}
+        </tr>
+        {{ else }}
+        <tr><td class="empty" colspan="{{ len .V.Columns }}">{{ T "reports.none" }}</td></tr>
+        {{ end }}
+      </tbody>
+      {{ if and .V.Rows .V.GroupCols }}
+      <tfoot><tr>
+        <th>{{ T "reports.library.total" }}</th>
+        {{ range .V.Totals }}<th style="text-align:end">{{ if .Blank }}{{ else if .Money }}{{ money .M }}{{ else }}{{ qty .Q }}{{ end }}</th>{{ end }}
+      </tr></tfoot>
+      {{ end }}
+    </table>
+    {{ if .V.Truncated }}<p class="muted">{{ T "reports.library.truncated" }}</p>{{ end }}
+    {{ if and .V.IsStaff .V.Nobody.Lines }}
+    <p>{{ printf (T "reports.library.nobody_line") (qty .V.Nobody.Lines) (money .V.Nobody.Net) }}</p>
+    {{ end }}
+    {{ if .V.IsStaff }}<p class="muted">{{ T "reports.library.note.staff" }}</p>{{ end }}
+  </div>
+</div>
+<script>
+// Ask for the print dialog once the page is laid out, through the page's own
+// Print button so the Android app's print bridge is used where there is one.
+window.addEventListener('load', function () {
+  var b = document.querySelector('.report-print-doc[data-autoprint] [data-action="print"]');
+  if (b) { setTimeout(function () { b.click(); }, 300); }
+});
+</script>
+{{ end }}

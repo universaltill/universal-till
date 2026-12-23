@@ -118,6 +118,11 @@ type salesAggStaffBucket struct {
 type salesAggItemBucket struct {
 	ItemOrCategoryID string `json:"item_or_category_id"`
 	Qty              int    `json:"qty"`
+	// SalesMinor (ut-docs#7947): the item's sale lines minus its refund lines,
+	// VAT-inclusive. Always sent, zero included: a missing field tells the
+	// cloud the till predates it, and the report leaves that day out. Additive
+	// (a cloud that does not know it ignores it).
+	SalesMinor       *int64 `json:"sales_minor,omitempty"`
 	ShareBasisPoints int    `json:"share_basis_points"`
 	TopModifierID    string `json:"top_modifier_id"`
 }
@@ -352,8 +357,9 @@ func buildSalesAggregate(ctx context.Context, repo *data.POSRepo, storeID string
 		if totalQty > 0 {
 			share = int(math.Round(it.Qty / totalQty * 10000))
 		}
+		net := it.Net.Minor()
 		up.ByItemCategory = append(up.ByItemCategory, salesAggItemBucket{
-			ItemOrCategoryID: it.ItemID, Qty: int(math.Round(it.Qty)),
+			ItemOrCategoryID: it.ItemID, Qty: int(math.Round(it.Qty)), SalesMinor: &net,
 			ShareBasisPoints: share, TopModifierID: it.TopModifierID,
 		})
 	}

@@ -1,0 +1,118 @@
+{
+  "sales": {
+    "dims": [
+      "day",
+      "hour",
+      "month",
+      "till",
+      "week",
+      "weekday"
+    ],
+    "measures": [
+      "avg_sale_minor",
+      "discount_count",
+      "net_sales_minor",
+      "no_sale_count",
+      "refund_count",
+      "sales_count",
+      "void_count"
+    ],
+    "filterable": [
+      "till",
+      "weekday"
+    ]
+  },
+  "sales_items": {
+    "dims": [
+      "category",
+      "day",
+      "item",
+      "month",
+      "till",
+      "week",
+      "weekday"
+    ],
+    "measures": [
+      "units_sold"
+    ],
+    "filterable": [
+      "category",
+      "item",
+      "till",
+      "weekday"
+    ]
+  },
+  "sales_payments": {
+    "dims": [
+      "day",
+      "month",
+      "payment_method",
+      "till",
+      "week",
+      "weekday"
+    ],
+    "measures": [
+      "amount_minor",
+      "tips_minor"
+    ],
+    "filterable": [
+      "payment_method",
+      "till",
+      "weekday"
+    ]
+  },
+  "sales_staff": {
+    "dims": [
+      "day",
+      "month",
+      "staff",
+      "week",
+      "weekday"
+    ],
+    "measures": [
+      "line_count",
+      "net_sales_minor",
+      "refunded_minor",
+      "units_sold"
+    ],
+    "filterable": [
+      "staff",
+      "weekday"
+    ]
+  },
+  "sales_vat": {
+    "dims": [
+      "day",
+      "month",
+      "tax_rate",
+      "till",
+      "week",
+      "weekday"
+    ],
+    "measures": [
+      "net_ex_vat_minor",
+      "vat_minor"
+    ],
+    "filterable": [
+      "tax_rate",
+      "till",
+      "weekday"
+    ]
+  },
+  "stock": {
+    "dims": [
+      "category",
+      "item",
+      "location"
+    ],
+    "measures": [
+      "on_hand_milli",
+      "retail_value_minor"
+    ],
+    "filterable": [
+      "category",
+      "item",
+      "location"
+    ]
+  }
+}

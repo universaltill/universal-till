@@ -212,8 +212,15 @@ func TestRefund_EachOpenStateBlocks_7104(t *testing.T) {
 			}
 			rec := rig.postRefundForm(t, receipt, "att-B", 1, ids[1], "demopay")
 			if c.blocks {
-				if rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.other_refund_open")) {
-					t.Fatalf("refund = %d %s, want 409 other_refund_open", rec.Code, rec.Body.String())
+				// ut-docs#7047: captured / warned say "do not refund again", not "repeat it".
+				wantKey := "refund.error.other_refund_open"
+				if c.name == "captured" {
+					wantKey = "refund.error.other_refund_sent"
+				} else if c.name == "warned" { // no refund_no_return reason: unconfirmed
+					wantKey = "refund.error.other_refund_unconfirmed"
+				}
+				if rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, wantKey)) {
+					t.Fatalf("refund = %d %s, want 409 %s", rec.Code, rec.Body.String(), wantKey)
 				}
 				if n := len(rig.refunds()); n != 0 {
 					t.Fatalf("provider asked %d time(s)", n)

@@ -466,6 +466,8 @@ var nonAdminTables = map[string]string{
 	"staff": "the staff roster (names only) for the sale screen's who-did-it picker (ut-docs#7941) — per-till for now, NOT yet synced to other tills; the roster-sync slice moves it to adminTables",
 	// ut-docs#7306 (ADR-0063 Amendment 1): which payee rows this till kept because the main till's bundle lacks them.
 	"payee_kept_local": "ids of payout-only worker rows this till kept locally because the main till's bundle does not carry them (ut-docs#7306) — per-till marker, never synced",
+	// ut-docs#8637 (ADR-0270): the main till's snapshot upload queue.
+	"plugin_cloud_snapshot": "plugin snapshots awaiting upload to the cloud — till-local, written only on the main till, never synced",
 	// ut-docs#3697 (ADR-0149 §3): the plugin-records channel.
 	"plugin_record_outbox": "this replica's queued plugin records, sent to the main till by POST /api/sync/plugin-records — till-local operational bookkeeping, never synced (ut-docs#3697)",
 	"plugin_record_inbox":  "the main till's ledger of plugin records it already applied (dedupe) — till-local, never synced (ut-docs#3697)",
@@ -561,6 +563,7 @@ var nonAdminTables = map[string]string{
 	"yuzde_usulu_pool_collections":         "Türkiye yüzde usulü pool collections a manager recorded on this till (ut-docs#988) — per-till operational history, exactly the same family as worker_allocations above (it is that ledger's collection-side twin)",
 	"yuzde_usulu_pool_collections_archive": "archived yuzde_usulu_pool_collections — same reasoning",
 	"report_archive":                       "this till's own X/Z report archive — per-till operational history, same reasoning as sales_archive",
+	"report_definitions":                   "report definitions (ut-docs#7947): a cache, built-ins seeded from this till's own release and the shop's own reports fetched by each till from the cloud feed; never in the admin bundle",
 	"sales_journal_uploads":                "which sales THIS till (the main till) has delivered to the cloud sales journal, and at which revision (ADR-0276, migration 165) — upload bookkeeping, never synced; a replica would believe it had sent sales it never did",
 	"promotions_cloud_uploads":             "which promotions THIS (main) till has delivered to the cloud, and at which revision (ADR-0276, migration 167) — upload bookkeeping, never synced",
 	"sales_aggregate_uploads":              "which daily sales rollups THIS till has already delivered to the cloud (ut-docs#2535, content-hash ledger) — only the primary uploads, and syncing it would make a replica believe it had sent days it never did",
@@ -587,6 +590,7 @@ var nonAdminTables = map[string]string{
 	// Sync's own internal bookkeeping — syncing the sync mechanism's state
 	// to itself would be circular.
 	"sync_journal_quarantine": "this till's own quarantined-sale bookkeeping — sync-internal",
+	"sync_journal_failures":   "this main till's own count of journaled sales that keep failing to apply (ut-docs#7597) — sync-internal, never synced",
 	"schema_lineage":          "this till's own migration/reset marker — sync-internal schema bookkeeping",
 	"pending_pairings":        "in-flight LAN pairing requests — ephemeral, till-local",
 	"sync_asset_ledger":       "which asset files this replica downloaded from the main (ut-docs#2785 prune bookkeeping) — sync-internal",
@@ -902,6 +906,11 @@ var PerTillSettingPrefixes = []string{
 	BackupCopiedAtSettingsKey, BackupCopySinceSettingsKey, BackupRetentionDaysSettingsKey,
 	// ut-docs#5066: this till's own off-site backup state (data.OffsiteBackup*).
 	OffsiteBackupPrefix,
+	// ut-docs#7947: the report feed's bookkeeping (ETag, last answer, wanted
+	// and auto-installed report plugins) is this till's own. Synced, the
+	// last-answer time would change a setting on every tick and the main
+	// till's ETag would keep an additional till's own feed at 304.
+	"reports.feed_", "reports.auto_plugins",
 	// ADR-0176 (ut-docs#5366): the notices switch and the pull cursor are
 	// this till's own (each device pulls and tracks read state for itself).
 	"notices.",

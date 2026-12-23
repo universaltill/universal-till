@@ -158,6 +158,12 @@
   // ut-docs#4714: a self-order customer's language pick (the Print button's
   // data-customer-locale) rides along so a manual print matches the
   // auto-print; the journal's reprint sends none (the shop's copy).
+  // receipt.html: the row's Print waits, hidden, until the receipt
+  // question is answered, so the screen never shows two print buttons.
+  function showReprint() {
+    var b = byId('receipt-print');
+    if (b) b.hidden = false;
+  }
   function reprint(no, locale) {
     var opts = { method: 'POST' };
     if (locale) {
@@ -644,11 +650,27 @@
       var el = byId('receipt-ask');
       reprint(no, ctx.el.getAttribute('data-customer-locale')).then(function (r) {
         if (el) el.hidden = true;
+        showReprint();
         if (!r.ok && r.status !== 451) printPage();
       }).catch(function () {
         if (el) el.hidden = true;
+        showReprint();
         printPage();
       });
+    },
+    // receipt.html's "No receipt" (owner 2026-12-22): the answer still
+    // opens the cash drawer of a cash sale (the pulse alone, once per sale;
+    // the server ignores a sale with no cash). Never blocks: when the till
+    // cannot open it, an inline line says to open it by hand.
+    'receipt-ask-none': function (ctx, no) {
+      var el = byId('receipt-ask');
+      if (el) el.hidden = true;
+      showReprint();
+      var msg = byId('receipt-drawer-msg');
+      var byHand = function () { if (msg) msg.hidden = false; };
+      fetch('/api/print/receipt/' + encodeURIComponent(no) + '/drawer', { method: 'POST' })
+        .then(function (r) { if (!r.ok) byHand(); })
+        .catch(byHand);
     },
     // receipt.html's Print: ✓ on success (data-done-text), disabled on the
     // 451 gate, browser print dialog on any other failure.

@@ -269,9 +269,19 @@ func ClassifyInstallError(err error, hasOwner bool) InstallFailure {
 		return InstallFailure{MessageKey: "plugins.install.error.incompatible", Message: "This plugin is not compatible with this till.", Retryable: false}
 	}
 
+	// ADR-0280: a report plugin below Local Plus; a retry cannot help.
+	if errors.Is(err, ErrReportNeedsPlan) {
+		return InstallFailure{MessageKey: ReportNeedsPlanMsgID, Message: "Report plugins need the Local Plus plan or above.", Retryable: false, Status: http.StatusForbidden}
+	}
+
 	// ut-docs#5658: a revoked release stays refused until another version is installed.
 	if errors.Is(err, ErrRevokedRelease) {
 		return InstallFailure{MessageKey: "plugins.install.error.revoked", Message: "The marketplace has withdrawn this plugin version, so it can't be installed. Install another version.", Retryable: false}
+	}
+
+	// ut-docs#8631: an update that asks for new permissions waits for a manager.
+	if errors.Is(err, ErrPermissionConsentRequired) {
+		return InstallFailure{MessageKey: "plugins.install.error.permissions_consent", Message: "This update asks for new permissions. A manager has to approve them first.", Retryable: false, Status: http.StatusConflict}
 	}
 
 	// ut-docs#6548: the till could not reach the marketplace at all.

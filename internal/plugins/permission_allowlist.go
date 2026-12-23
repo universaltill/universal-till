@@ -38,6 +38,11 @@ var exactPermissions = map[string]bool{
 	"secret:write":    true,
 	"ui:page":         true,
 
+	// ADR-0270 §2 (ut-docs#8637): ★ review-gated, bare name: core uploads the
+	// snapshots the signed cloud_records block declares. First-party
+	// releases only (installGrantsPermission).
+	CloudRecordsPermission: true,
+
 	// ut-docs#3697 (ADR-0149 §3): share this plugin's records between the
 	// shop's tills (records_forward, snapshot_set/get, the main till's
 	// plugin.records.received.ask). Bare name, no wildcard form.

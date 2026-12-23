@@ -1546,6 +1546,8 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		RemovePlugin: func(ctx context.Context, pluginID string) (string, error) {
 			return cloudRemovePlugin(ctx, d, pluginID)
 		},
+		// ADR-0280 §3.3: the report plugins the report feed asks for.
+		ReportPlugins: reportPluginHost{d: d},
 		// Remote price edit (cloud Catalog table): the same single-column
 		// update a local price change makes; the next snapshot push (hash
 		// gate) reflects it back to the cloud automatically.
@@ -2167,6 +2169,10 @@ func cloudInstallPluginVersionTiered(ctx context.Context, d *common.Deps, listin
 		// checks run at enable time instead (ADR-0011 amendment, #6930).
 		SkipActiveOwnerChecks: inactive,
 		AdoptPaymentKeys:      adoptPaymentKeys,
+		// ut-docs#8631: a replica mirrors what the main till already installed
+		// and cannot ask; on the main till an update that adds permissions
+		// stops here and waits for a manager (Plugins > Update).
+		PermissionsPreApproved: inactive,
 		OnStateChange: func(state plugins.InstallLifecycleState) {
 			_ = statusStore.Save(ctx, plugins.InstallStatusRecord{ListingID: listingID, State: state})
 		},

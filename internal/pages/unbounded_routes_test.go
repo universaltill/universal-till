@@ -58,6 +58,7 @@ var timedOnPurpose = map[string]string{
 	"POST /api/data/import":                             "multipart upload: already never timed by the multipart rule",
 	"POST /api/vouchers/import":                         "multipart upload: already never timed by the multipart rule",
 	"POST /api/plugins/import-from-file":                "sent with fetch(), not htmx",
+	"POST /api/power/restart":                           "sent with fetch(), not htmx; answers before the restart starts (power_api.go)",
 	"POST /api/data/reset-archives/{id}/restore":        "goes through utPostWithElevation; tracked on ut-docs#5445/#5454",
 	"POST /api/settings/menu/restore":                   "plain form post, fast",
 	"POST /api/settings/menu/tile-hide":                 "plain form post, fast",

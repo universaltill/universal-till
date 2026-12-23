@@ -20,6 +20,7 @@ import (
 var (
 	autoUpdateStageSupported = selfupdate.StageSupported
 	autoUpdateStage          = selfupdate.Stage
+	autoUpdateStageVersion   = selfupdate.StageVersion
 	autoUpdateStagedVersion  = func() string { v, _ := selfupdate.StagedVersion(); return v }
 	autoUpdateInstallStaged  = selfupdate.InstallStagedWhenIdle
 	autoUpdateDiscardStaged  = selfupdate.DiscardStaged
@@ -85,6 +86,13 @@ func autoUpdateStageTick(ctx context.Context, enabled bool, now time.Time) bool 
 	if now.Before(s.nextTry) || !s.canStage(now) {
 		return false
 	}
+	s.launch(ctx, now, st.Latest, autoUpdateStage)
+	return true
+}
+
+// launch starts the background download. The caller holds s.mu and has
+// checked that none is running.
+func (s *stageState) launch(ctx context.Context, now time.Time, latest string, run func(context.Context) (string, error)) {
 	s.running = true
 	wg := s.wg
 	if wg != nil {
@@ -97,10 +105,9 @@ func autoUpdateStageTick(ctx context.Context, enabled bool, now time.Time) bool 
 		}
 		var err error = errors.New("download ended unexpectedly")
 		began := time.Now()
-		defer func() { s.finish(err, now.Add(stageSince(began)), st.Latest) }()
-		_, err = autoUpdateStage(ctx)
+		defer func() { s.finish(err, now.Add(stageSince(began)), latest) }()
+		_, err = run(ctx)
 	}()
-	return true
 }
 
 // canStage probes the install at most once per autoUpdateUnwritableTTL.
@@ -213,4 +220,38 @@ func publishStagedChip(enabled bool, hhmm string, offset time.Duration, lastAtte
 		later = start.Format("2006-01-02") != now.Format("2006-01-02")
 	}
 	updates.SetStagedChip(updates.StagedChip{Version: staged, At: at, Tomorrow: later})
+}
+
+// followStageTick is the additional till's early download (ut-docs#8493
+// slice 5): as soon as the main till runs a newer release, this till stages
+// exactly that version, whatever the follow policy, the jitter wait, the
+// nightly slot or an open sale say about when to install. Only the install
+// waits (followTick). A failure is retried with the same backoff as the main
+// till's download and is not recorded as a failed follow: the install step
+// still downloads by itself.
+func followStageTick(ctx context.Context, in followInputs, now time.Time) {
+	target := normVersion(in.Target)
+	if !followBehind(in) || !in.ChecksOn || in.AutoEnabled == "false" || !in.Supported ||
+		autoUpdateBuildVersion() == "dev" {
+		return
+	}
+	if failed, noEffect := followSettled(in); failed || noEffect {
+		return
+	}
+	if autoUpdatePendingRestart() == target {
+		return
+	}
+	staged := autoUpdateStagedVersion()
+	s := &updateStage
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running || staged == target || s.satisfied == target {
+		return
+	}
+	if now.Before(s.nextTry) || !s.canStage(now) {
+		return
+	}
+	s.launch(ctx, now, target, func(ctx context.Context) (string, error) {
+		return autoUpdateStageVersion(ctx, target)
+	})
 }

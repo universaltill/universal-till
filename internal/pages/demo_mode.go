@@ -615,15 +615,18 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/kitchen-stations/discover-printers": true,
 	"POST /api/kitchen-stations/{id}":              true,
 	"POST /api/pos/no-sale":                        true,
+	"POST /ui/pos/no-sale":                         true, // owner 2026-12-22: the plugin No Sale button
 	"POST /api/print/kitchen":                      true,
 	"POST /api/print/labels":                       true,
 	"POST /api/print/receipt/{receiptNo}":          true,
+	"POST /api/print/receipt/{receiptNo}/drawer":   true, // owner 2026-12-22: "No receipt" drawer pulse
 	"POST /api/print/test":                         true,
 	"POST /vouchers/{id}/print-slip":               true, // ut-docs#5740: prints a voucher slip
 	"POST /api/receipt-designer/test":              true,
 	"POST /api/reports/eod/print/{period}":         true,
 	"POST /api/shifts/{id}/x-report/print":         true, // ut-docs#5798: prints the X report
 	"POST /api/reports/eod/x-report/print":         true, // ut-docs#5800: prints the day-so-far X
+	"POST /api/reports/library/print":              true, // ut-docs#7947: prints a library report on the receipt printer
 	"POST /api/shifts/{id}/close-slip/print":       true, // ut-docs#5841: prints the shift close slip
 	"POST /api/settings/printer":                   true,
 	// Fiscal devices and registers: TSE override/provisioning, Türkiye ÖKC
@@ -692,6 +695,10 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/settings/exit-to-os":         true,
 	"POST /api/settings/till-restart":       true,
 	"GET /api/settings/till-restart/status": true,
+	"GET /ui/power-panel":                   true,
+	"POST /api/power/restart":               true,
+	"POST /api/power/close":                 true,
+	"POST /api/power/off":                   true,
 	"POST /api/settings/launch-on-startup":  true,
 	"POST /api/settings/window-mode":        true,
 	"POST /api/settings/window-mode/toggle": true,
@@ -928,19 +935,22 @@ var demoAllowedRoutes = map[string]bool{
 	"POST /api/orders/{receipt_no}/status":                      true,
 	// Journal, refunds, invoices, reports, EOD, shifts, audit (CSV exports are
 	// downloads of the visitor's own sample data).
-	"/audit":                     true,
-	"/backoffice":                true,
-	"/journal":                   true,
-	"/journal/{receipt}":         true,
-	"/reports":                   true,
-	"/shifts":                    true,
-	"POST /shifts/x-report":      true,
-	"GET /ui/shifts/{id}/count":  true, // ut-docs#1043: read-only stored denomination count
-	"POST /reports/eod/x-report": true, // ut-docs#5800: day-so-far view
-	"/ui/journal":                true,
-	"/ui/reports/tab/{name}":     true,
-	"GET /api/audit/export":      true,
-	"GET /api/invoices/export":   true,
+	"/audit":                                                true,
+	"/backoffice":                                           true,
+	"/journal":                                              true,
+	"/journal/{receipt}":                                    true,
+	"/reports":                                              true,
+	"/shifts":                                               true,
+	"POST /shifts/x-report":                                 true,
+	"GET /ui/shifts/{id}/count":                             true, // ut-docs#1043: read-only stored denomination count
+	"POST /reports/eod/x-report":                            true, // ut-docs#5800: day-so-far view
+	"/ui/journal":                                           true,
+	"/ui/reports/tab/{name}":                                true,
+	"GET /ui/reports/library/run":                           true, // ut-docs#7947: read-only report run
+	"GET /reports/library/print":                            true, // ut-docs#7947: the same read-only run as an A4 page
+	"GET /ui/reports/library/staff-lines":                   true, // ut-docs#7947: read-only drill-down
+	"GET /api/audit/export":                                 true,
+	"GET /api/invoices/export":                              true,
 	"GET /api/reports/worker-allocations/export":            true,
 	"GET /api/reports/tips-suggestions":                     true,
 	"GET /invoice/{display_no}":                             true,

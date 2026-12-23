@@ -33,6 +33,10 @@ var saleOnlyRoutes = []saleOnlyRoute{
 	{http.MethodGet, "/settings", `id="settings-shell"`, []int{http.StatusOK}},
 	{http.MethodGet, "/reports", `id="report-tab-sales-trend"`, []int{http.StatusOK}},
 	{http.MethodGet, "/ui/reports/tab/sales-trend", "", []int{http.StatusOK}},
+	// ut-docs#7947: the Reports library tab, its runs and the staff drill-down.
+	{http.MethodGet, "/ui/reports/tab/library", "", []int{http.StatusOK}},
+	{http.MethodGet, "/ui/reports/library/run?id=builtin%3Asales_by_staff", "", []int{http.StatusOK, http.StatusNotFound}},
+	{http.MethodGet, "/ui/reports/library/staff-lines?staff=st-a", "", []int{http.StatusOK}},
 	{http.MethodGet, "/inventory", `id="stock-levels-card"`, []int{http.StatusOK}},
 	{http.MethodGet, "/ui/inventory/stock-table", `id="stock-table"`, []int{http.StatusOK}},
 	{http.MethodGet, "/plugins", `id="plugin-manager"`, []int{http.StatusOK}},

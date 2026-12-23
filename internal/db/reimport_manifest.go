@@ -122,6 +122,7 @@ var reimportManifest = []manifestEntry{
 	{name: "plugin_install_status", class: classMutable},
 	{name: "plugin_record_inbox", class: classMutable},
 	{name: "plugin_record_outbox", class: classMutable},
+	{name: "plugin_cloud_snapshot", class: classMutable}, // ut-docs#8637: an upload queue (needs the cloud to rebuild)
 	{name: "plugin_revoked_releases", class: classMutable},
 	{name: "plugin_snapshot", class: classMutable},
 	{name: "plugin_storage", class: classSecret},
@@ -139,6 +140,9 @@ var reimportManifest = []manifestEntry{
 	{name: "refund_leg_choices", class: classImmutable},
 	{name: "refund_leg_refunds", class: classImmutable, money: []string{"amount"}},
 	{name: "report_archive", class: classImmutable},
+	// report_definitions: report specs delivered as data (ut-docs#7947); the
+	// feed can refetch them, but not offline, so mutable.
+	{name: "report_definitions", class: classMutable},
 	{name: "reset_batches", class: classImmutable},
 	{name: "age_verifications_archive", class: classImmutable},
 	{name: "cleared_baskets_archive", class: classImmutable, money: []string{"total_minor"}},
@@ -177,6 +181,7 @@ var reimportManifest = []manifestEntry{
 	{name: "sync_admin_version", class: classMutable},
 	{name: "sync_asset_ledger", class: classMutable},
 	{name: "sync_journal_quarantine", class: classMutable},
+	{name: "sync_journal_failures", class: classMutable},
 	// guest_token is the table QR bearer token (migration 076).
 	{name: "tables", class: classSecret},
 	{name: "held_sales", class: classMutable, money: []string{"total_minor"}},

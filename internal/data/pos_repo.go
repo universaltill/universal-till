@@ -2593,6 +2593,12 @@ type EODReport struct {
 	ArticleGroups []ArticleGroupSales `json:"article_groups,omitempty"`
 	Articles      []ArticleSales      `json:"articles,omitempty"`
 	Operators     []OperatorSales     `json:"operators,omitempty"`
+	// Staff is BY STAFF (ut-docs#7947 R7): the "who did it" staff on the
+	// lines, not the login (Operators), with a Nobody row (StaffID ""). Nil
+	// when no line names a staff member. For information only: never in the
+	// totals or the fiscal data. Same single-day gate as Operators on the
+	// date path; always on the close-to-close path.
+	Staff []StaffSales `json:"staff,omitempty"`
 	// OrderTypes is the dine-in/takeaway revenue breakdown (ut-docs#1015),
 	// same single-day-only gate and same best-effort convention as
 	// ArticleGroups/Articles/Operators above.
@@ -3075,6 +3081,9 @@ GROUP BY p.method_id ORDER BY p.method_id`, from, to)
 		if operators, err := r.OperatorSalesForDay(ctx, from); err == nil {
 			rep.Operators = operators
 		}
+		if staff, err := r.StaffSalesForDay(ctx, from); err == nil {
+			rep.Staff = staff
+		}
 		if ns, err := r.NoSaleOperatorsForDay(ctx, from); err == nil {
 			rep.NoSaleOperators = ns
 		}
@@ -3311,6 +3320,11 @@ GROUP BY p.method_id ORDER BY p.method_id`, margs...)
 	}
 	if operators, err := r.OperatorSalesForInstantWindow(ctx, from, to); err == nil {
 		rep.Operators = operators
+	}
+	// BY STAFF (ut-docs#7947), same best-effort convention: a failing query
+	// leaves the section out, the close completes.
+	if staff, err := r.StaffSalesForInstantWindow(ctx, from, to); err == nil {
+		rep.Staff = staff
 	}
 	if ns, err := r.NoSaleOperatorsForInstantWindow(ctx, from, to); err == nil {
 		rep.NoSaleOperators = ns

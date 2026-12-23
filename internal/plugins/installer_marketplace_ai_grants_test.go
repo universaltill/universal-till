@@ -53,14 +53,14 @@ func TestInstallGrantsPermission(t *testing.T) {
 	}
 }
 
-func installAIManifest(t *testing.T, db *sql.DB, publicKey ed25519.PublicKey, privateKey ed25519.PrivateKey, version string, perms []string) {
+func installAIManifest(t *testing.T, db *sql.DB, publicKey ed25519.PublicKey, privateKey ed25519.PrivateKey, version string, perms []string, consent ...string) {
 	t.Helper()
-	if err := tryInstallAIManifest(t, db, publicKey, privateKey, version, perms); err != nil {
+	if err := tryInstallAIManifest(t, db, publicKey, privateKey, version, perms, consent...); err != nil {
 		t.Fatalf("Install %s: %v", version, err)
 	}
 }
 
-func tryInstallAIManifest(t *testing.T, db *sql.DB, publicKey ed25519.PublicKey, privateKey ed25519.PrivateKey, version string, perms []string) error {
+func tryInstallAIManifest(t *testing.T, db *sql.DB, publicKey ed25519.PublicKey, privateKey ed25519.PrivateKey, version string, perms []string, consent ...string) error {
 	t.Helper()
 	manifest := &Manifest{
 		ID:            "com.test.aiagent",
@@ -94,7 +94,7 @@ func tryInstallAIManifest(t *testing.T, db *sql.DB, publicKey ed25519.PublicKey,
 	}}
 	_, err := newTestMarketplaceInstaller(t, cfg, db).Install(context.Background(), MarketplaceInstallRequest{
 		ListingID: "listing-ai", Version: version, TrustTier: "verified", MerchantID: "merchant-1",
-		StoreID: "store-1", DeviceID: "device-1", DeviceArch: "linux/amd64",
+		StoreID: "store-1", DeviceID: "device-1", DeviceArch: "linux/amd64", ConsentedPermissions: consent,
 	})
 	return err
 }
@@ -135,7 +135,7 @@ func TestMarketplaceInstall_AIGrantsAndRevokeSurvivesUpdate(t *testing.T) {
 	}
 
 	installAIManifest(t, db, publicKey, privateKey, "1.0.1",
-		[]string{"ai.agent", "view:sales", "ai.send.sales", "ai.send.staff", "ai.tools.write:catalog"})
+		[]string{"ai.agent", "view:sales", "ai.send.sales", "ai.send.staff", "ai.tools.write:catalog"}, "ai.send.staff")
 	got = grantedPerms(t, db, id)
 	for perm, want := range map[string]bool{"ai.send.sales": false, "ai.send.staff": true, "ai.tools.write:catalog": false, "ai.agent": true} {
 		if g, ok := got[perm]; !ok || g != want {
@@ -178,7 +178,7 @@ func TestMarketplaceInstall_UpdateKeepsRevokedPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	installAIManifest(t, db, publicKey, privateKey, "1.0.1", []string{"view:sales", "storage", "events:receive"})
+	installAIManifest(t, db, publicKey, privateKey, "1.0.1", []string{"view:sales", "storage", "events:receive"}, "events:receive")
 	got := grantedPerms(t, db, id)
 	for perm, want := range map[string]bool{"view:sales": false, "storage": true, "events:receive": true} {
 		if g, ok := got[perm]; !ok || g != want {
@@ -187,7 +187,7 @@ func TestMarketplaceInstall_UpdateKeepsRevokedPermissions(t *testing.T) {
 	}
 
 	// Re-installing the same version is an update too.
-	installAIManifest(t, db, publicKey, privateKey, "1.0.1", []string{"view:sales", "storage", "events:receive"})
+	installAIManifest(t, db, publicKey, privateKey, "1.0.1", []string{"view:sales", "storage", "events:receive"}, "events:receive")
 	if got := grantedPerms(t, db, id); got["view:sales"] {
 		t.Errorf("reinstall of 1.0.1 re-granted the revoked view:sales")
 	}

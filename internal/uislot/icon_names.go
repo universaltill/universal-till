@@ -26,7 +26,7 @@ package uislot
 // IsKnownIconName.
 var knownIconNames = map[string]bool{
 	"receipt": true, "menu": true, "package": true, "bell": true, "help": true,
-	"pulse": true, "bug": true, "users": true, "tag": true, "percent": true,
+	"pulse": true, "power": true, "bug": true, "users": true, "tag": true, "percent": true,
 	"globe": true, "user": true, "lock": true, "sync": true, "fiscal": true,
 	"bluetooth": true, "puzzle": true, "scissors": true, "palette": true,
 	"clock": true, "calendar": true, "book-open": true, "chart-column": true, "settings": true,

@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // ut-docs#1127 / ADR-0065: the durable, queryable record of a quarantined
@@ -102,5 +103,28 @@ func TestSyncQuarantineRepo_Count(t *testing.T) {
 		t.Fatal(err)
 	} else if n != 3 {
 		t.Fatalf("count after duplicate insert = %d, want still 3", n)
+	}
+}
+
+func TestCountJournalQuarantinesSince_7597(t *testing.T) {
+	d := b8OpenDB(t, "sync-quarantine-since.db")
+	ctx := context.Background()
+	repo := NewPOSRepo(d.DB)
+	ins := func(id, till, reason, at string) {
+		t.Helper()
+		if err := repo.InsertJournalQuarantine(ctx, JournalQuarantineEntry{TillID: till, SaleID: id, ReceiptNo: id,
+			Reason: reason, PayloadJSON: "{}", QuarantinedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ins("a", "t1", "r1", "2030-01-01T10:00:00Z")
+	ins("b", "t1", "r2", "2030-01-01T10:30:00Z")
+	ins("c", "t1", "r3", "2030-01-01T10:40:00Z")
+	ins("d", "t1", "r1", "2030-01-01T08:00:00Z") // too old
+	ins("e", "t2", "r1", "2030-01-01T10:30:00Z") // other till
+	since, _ := time.Parse(time.RFC3339, "2030-01-01T09:30:00Z")
+	n, err := repo.CountJournalQuarantinesSince(ctx, "t1", []string{"r1", "r2"}, since)
+	if err != nil || n != 2 {
+		t.Fatalf("n=%d err=%v, want 2", n, err)
 	}
 }

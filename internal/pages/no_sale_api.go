@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -51,6 +52,7 @@ type noSaleRequest struct {
 // Not a customer document: no receipt is printed, so the ADR-0124
 // customer-document suppression does not apply.
 func registerNoSaleAPI(mux *http.ServeMux, d *common.Deps) {
+	registerNoSaleUI(mux, d)
 	mux.HandleFunc("POST /api/pos/no-sale", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		var req noSaleRequest
@@ -88,55 +90,112 @@ func registerNoSaleAPI(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 
-		cfg, err := printerConfigChecked(ctx, d)
-		if err != nil {
-			logging.L().Errorf("no-sale: read printer settings: %v", err)
-			writeNoSaleError(w, http.StatusInternalServerError, "printer_settings_unavailable", "printer settings could not be read")
-			return
-		}
-		if err := print.OpenDrawer(ctx, cfg); err != nil {
-			switch {
-			case errors.Is(err, print.ErrNoDrawerPrinter):
-				writeNoSaleError(w, http.StatusConflict, "no_drawer_printer", "no receipt printer is configured to open the cash drawer")
-			case errors.Is(err, print.ErrDrawerUnsupported):
-				writeNoSaleError(w, http.StatusConflict, "drawer_unsupported", "the configured printer type cannot open a cash drawer")
-			default:
-				logging.L().Warnf("no-sale: drawer kick failed: %v", err)
-				writeNoSaleError(w, http.StatusServiceUnavailable, "drawer_kick_failed", "the cash drawer could not be opened")
-			}
-			return
-		}
-
-		// The drawer is physically open from here on: a client that goes
-		// away now must not cancel the record (engine_config.go's
-		// WithoutCancel rule for work after an irreversible step).
-		ctx = context.WithoutCancel(ctx)
-
-		// The register a sale rung up on this device right now would
-		// record (tender: this till's register identity, then the
-		// EnsureRegister self-heal), so the open lands in the same
-		// (business date, till) cloud-rollup key as that device's sales.
-		repo := data.NewPOSRepo(d.Db)
-		if registerID == "" {
-			if regID, err := repo.EnsureRegister(ctx); err == nil {
-				registerID = regID
-			}
-		}
-		ev := data.NoSaleEvent{
-			RegisterID: registerID, ActorID: actorID, ApproverID: approverID, Reason: reason,
-		}
-		id, err := recordNoSale(ctx, d, repo, &ev, elev.Outcome == elevated)
-		if err != nil {
-			// The drawer is already open; say so rather than pretend.
-			logging.L().Errorf("no-sale: drawer opened but not recorded: %v", err)
-			writeNoSaleError(w, http.StatusInternalServerError, "not_recorded", "the drawer opened but the no-sale could not be recorded")
+		id, ev, fail := openNoSale(ctx, d, actorID, approverID, reason, registerID, elev.Outcome == elevated)
+		if fail != nil {
+			writeNoSaleError(w, fail.status, fail.code, fail.message)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"id": id}, "error": nil})
 		// Best-effort, after commit and after the response: the drawer
 		// never waits on a plugin (ut-docs#5758).
-		dispatchTillDrawerNoSale(ctx, d, id, ev)
+		dispatchTillDrawerNoSale(context.WithoutCancel(ctx), d, id, ev)
 	})
+}
+
+// registerNoSaleUI wires POST /ui/pos/no-sale (owner 2026-12-22): the sale
+// screen's No Sale, drawn by a plugin button whose target_action is
+// plugins.CoreActionNoSale. Same gate, kick and record as the JSON route;
+// the answer is an inline notice for #plugin-button-status, or the bound
+// manager-PIN prompt (ut-docs#7085) that posts back here.
+func registerNoSaleUI(mux *http.ServeMux, d *common.Deps) {
+	mux.HandleFunc("POST /ui/pos/no-sale", func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		locale := httpx.ResolveLocale(w, r)
+		_ = r.ParseForm()
+		registerID := tillRegisterIDBestEffort(ctx, d)
+		elev, tok := checkOrElevateBound(d, r, approvalBinding("/ui/pos/no-sale", getSessionUserID(r),
+			[]string{"cash_adjustment"}, nil, registerID), "cash_adjustment")
+		approverID := ""
+		switch elev.Outcome {
+		case needsElevation:
+			renderElevationPrompt(w, r, "/ui/pos/no-sale", "#plugin-button-status",
+				httpx.T(locale, "elevation.summary.no_sale"),
+				[]elevationHiddenField{{Name: "approval", Value: tok}}, elev)
+			return
+		case elevated:
+			approverID = elev.ApproverID
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if elev.ActorID == "" {
+			httpx.RenderNotice(w, locale, "error", "common.error.manager_or_admin_required")
+			return
+		}
+		id, ev, fail := openNoSale(ctx, d, elev.ActorID, approverID, "", registerID, elev.Outcome == elevated)
+		if fail != nil {
+			httpx.RenderNotice(w, locale, "error", fail.noticeKey)
+			return
+		}
+		httpx.RenderNotice(w, locale, "success", "pos.no_sale.opened")
+		dispatchTillDrawerNoSale(context.WithoutCancel(ctx), d, id, ev)
+	})
+}
+
+// noSaleFailure is why a No Sale did not complete: the JSON code and
+// message, the status, and the i18n key of the sale screen's notice.
+type noSaleFailure struct {
+	status        int
+	code, message string
+	noticeKey     string
+}
+
+// openNoSale is steps 2 and 3 of a No Sale once it is authorized (shared by
+// POST /api/pos/no-sale and the sale screen's POST /ui/pos/no-sale): kick
+// the drawer, then record the event and its audit row. Nothing is recorded
+// when the kick fails. The caller publishes till.drawer.no_sale after its
+// response.
+func openNoSale(ctx context.Context, d *common.Deps, actorID, approverID, reason, registerID string, wasElevated bool) (string, data.NoSaleEvent, *noSaleFailure) {
+	cfg, err := printerConfigChecked(ctx, d)
+	if err != nil {
+		logging.L().Errorf("no-sale: read printer settings: %v", err)
+		return "", data.NoSaleEvent{}, &noSaleFailure{http.StatusInternalServerError, "printer_settings_unavailable", "printer settings could not be read", "pos.no_sale.failed"}
+	}
+	if err := print.OpenDrawer(ctx, cfg); err != nil {
+		switch {
+		case errors.Is(err, print.ErrNoDrawerPrinter):
+			return "", data.NoSaleEvent{}, &noSaleFailure{http.StatusConflict, "no_drawer_printer", "no receipt printer is configured to open the cash drawer", "pos.no_sale.no_printer"}
+		case errors.Is(err, print.ErrDrawerUnsupported):
+			return "", data.NoSaleEvent{}, &noSaleFailure{http.StatusConflict, "drawer_unsupported", "the configured printer type cannot open a cash drawer", "pos.no_sale.no_printer"}
+		default:
+			logging.L().Warnf("no-sale: drawer kick failed: %v", err)
+			return "", data.NoSaleEvent{}, &noSaleFailure{http.StatusServiceUnavailable, "drawer_kick_failed", "the cash drawer could not be opened", "pos.no_sale.failed"}
+		}
+	}
+
+	// The drawer is physically open from here on: a client that goes
+	// away now must not cancel the record (engine_config.go's
+	// WithoutCancel rule for work after an irreversible step).
+	ctx = context.WithoutCancel(ctx)
+
+	// The register a sale rung up on this device right now would
+	// record (tender: this till's register identity, then the
+	// EnsureRegister self-heal), so the open lands in the same
+	// (business date, till) cloud-rollup key as that device's sales.
+	repo := data.NewPOSRepo(d.Db)
+	if registerID == "" {
+		if regID, err := repo.EnsureRegister(ctx); err == nil {
+			registerID = regID
+		}
+	}
+	ev := data.NoSaleEvent{
+		RegisterID: registerID, ActorID: actorID, ApproverID: approverID, Reason: reason,
+	}
+	id, err := recordNoSale(ctx, d, repo, &ev, wasElevated)
+	if err != nil {
+		// The drawer is already open; say so rather than pretend.
+		logging.L().Errorf("no-sale: drawer opened but not recorded: %v", err)
+		return "", ev, &noSaleFailure{http.StatusInternalServerError, "not_recorded", "the drawer opened but the no-sale could not be recorded", "pos.no_sale.not_recorded"}
+	}
+	return id, ev, nil
 }
 
 // recordNoSale writes the event row and its audit row atomically; an empty
