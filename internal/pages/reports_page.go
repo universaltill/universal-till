@@ -19,6 +19,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/taxrate"
 )
 
@@ -908,6 +909,7 @@ func renderTipsTab(repo *data.POSRepo, d *common.Deps, r *http.Request, window r
 		"StoreName":        shopNameOrEmpty(ctx, d),
 		"CanView":          canView,
 		"CanRecord":        canRecord,
+		"CanSuggestTips":   canRecord && plugins.SharedBus(d.Db).HasPermitted(ctx, tipsSuggestEvent, tipsSuggestPermission),
 		"CashierFilter":    cashierFilter,
 		"Workers":          workers,
 		"FilterWorkers":    filterWorkers,

@@ -46,11 +46,11 @@ func appliedVersions(t *testing.T, m *Manager, id string) []int {
 func TestMigrationsApplyInOrderAndAreIdempotent(t *testing.T) {
 	m, _ := newMgr(t)
 	defer m.CloseAll()
-	s, err := m.Open(ctx, "com.example.logbook", Options{Migrations: migs()})
+	s, err := m.Open(ctx, "com.example.records", Options{Migrations: migs()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := appliedVersions(t, m, "com.example.logbook"); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+	if got := appliedVersions(t, m, "com.example.records"); len(got) != 2 || got[0] != 1 || got[1] != 2 {
 		t.Fatalf("applied = %v, want [1 2]", got)
 	}
 	if _, err := s.Exec(ctx, `INSERT INTO log(note, by_who) VALUES(?,?)`, "oil change", "sam"); err != nil {
@@ -58,7 +58,7 @@ func TestMigrationsApplyInOrderAndAreIdempotent(t *testing.T) {
 	}
 	// Re-open (process restart): no change, data intact.
 	m.CloseAll()
-	s2, err := m.Open(ctx, "com.example.logbook", Options{Migrations: migs()})
+	s2, err := m.Open(ctx, "com.example.records", Options{Migrations: migs()})
 	if err != nil {
 		t.Fatalf("re-run: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestMigrationsApplyInOrderAndAreIdempotent(t *testing.T) {
 	if err != nil || string(b) != `[{"by_who":"sam","note":"oil change"}]` {
 		t.Fatalf("rows = %s, %v", b, err)
 	}
-	if got := appliedVersions(t, m, "com.example.logbook"); len(got) != 2 {
+	if got := appliedVersions(t, m, "com.example.records"); len(got) != 2 {
 		t.Fatalf("applied after re-run = %v, want 2 rows", got)
 	}
 }

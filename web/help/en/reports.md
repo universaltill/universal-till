@@ -802,10 +802,10 @@ its own.
   payout naming one is refused. Their past payouts stay in the records and
   in the Worker filter. The Worker filter lists a payout-only worker only after
   a payout on this till names them.
-- **Suggest from staff logbook** — the button above the record form asks
+- **Suggest tip amounts** — the button above the record form asks
   an installed plugin for per-worker tip amounts for the selected dates
-  (for example from its own staff logbook) and lists them. It needs a
-  plugin that offers tip suggestions and that you have allowed to
+  and lists them. The button is shown only when you have a
+  plugin that offers tip suggestions and you have allowed it to
   "suggest tip amounts" (a permission you grant to that plugin). **Use** only fills the form for that worker: nothing is
   recorded until you check the amount, edit it if needed, and press
   Record payout yourself. Names the plugin can't match to a till login are
@@ -869,9 +869,8 @@ its own.
   | Pay records, Turkiye, Northern Ireland | Ask your adviser |
   | Any other country | 6 years: the product's default guide, not a statement of that country's law |
 
-  With no such plugin (or one that
-  doesn't answer) it shows "No suggestions for this period." and you type
-  the amounts as before.
+  If the plugin doesn't answer, it shows "No suggestions for this period."
+  and you type the amounts as before.
 - **A worker's own records** — use the Worker filter to narrow both the
   totals and the payout list to one person, e.g. to show a worker (or show
   them, on request) what's been recorded as paid to them.
