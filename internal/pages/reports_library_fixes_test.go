@@ -143,3 +143,18 @@ func TestReportsLibrary_DaysInTheShopsDateFormat(t *testing.T) {
 		t.Errorf("an unreadable day must show as it is, got %q", got)
 	}
 }
+
+// Review finding 2: a report with no group-by (Sales summary) has one row of
+// figures and no label column, so each figure sits under its own heading.
+func TestReportsLibrary_UngroupedReportHasNoLabelCell(t *testing.T) {
+	get, _ := reportFixesDeps(t)
+	run := get("/ui/reports/library/run?id=builtin%3Asales_summary")
+	head := run[strings.Index(run, "<thead>"):strings.Index(run, "</thead>")]
+	body := run[strings.Index(run, "<tbody>"):strings.Index(run, "</tbody>")]
+	if th, td := strings.Count(head, "<th ")+strings.Count(head, "<th>"), strings.Count(body, "<td"); th == 0 || th != td {
+		t.Fatalf("%d headings but %d cells in the row:\n%s", th, td, run)
+	}
+	if strings.Contains(run, "<tfoot>") {
+		t.Errorf("an ungrouped report's one row is already the total:\n%s", run)
+	}
+}

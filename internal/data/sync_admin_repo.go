@@ -906,6 +906,11 @@ var PerTillSettingPrefixes = []string{
 	BackupCopiedAtSettingsKey, BackupCopySinceSettingsKey, BackupRetentionDaysSettingsKey,
 	// ut-docs#5066: this till's own off-site backup state (data.OffsiteBackup*).
 	OffsiteBackupPrefix,
+	// ut-docs#7947: the report feed's bookkeeping (ETag, last answer, wanted
+	// and auto-installed report plugins) is this till's own. Synced, the
+	// last-answer time would change a setting on every tick and the main
+	// till's ETag would keep an additional till's own feed at 304.
+	"reports.feed_", "reports.auto_plugins",
 	// ADR-0176 (ut-docs#5366): the notices switch and the pull cursor are
 	// this till's own (each device pulls and tracks read state for itself).
 	"notices.",

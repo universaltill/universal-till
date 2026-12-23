@@ -7,9 +7,10 @@
 #
 # No `set` here: the sourcing script owns its shell options.
 
-# Only what a consumer compiles counts: Go source and the module files.
+# Only what a consumer compiles counts: Go source, the module files and the
+# built-in definitions packed into the build (builtin.json is embedded).
 # README/other .md and reportspec/VERSION itself deliberately do not.
-REPORTSPEC_SOURCE_PATHSPEC=(':(glob)reportspec/**/*.go' reportspec/go.mod reportspec/go.sum)
+REPORTSPEC_SOURCE_PATHSPEC=(':(glob)reportspec/**/*.go' reportspec/builtin.json reportspec/go.mod reportspec/go.sum)
 
 # reportspec_changed <repo> <from-rev> <to-rev>
 # Prints the changed source paths, one per line. Non-zero if git fails (a git

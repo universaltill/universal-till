@@ -260,12 +260,16 @@ func reportLibStaffDomID(staffID string) string {
 // the order shown: each staff row, then "No one chosen" when such lines
 // exist. chosen (nil: none) marks the tapped one; oob sends them as
 // out-of-band swaps.
-func reportLibStaffPicks(v reportLibView, chosen *string, oob bool) (rows map[int]reportLibStaffPick, nobody *reportLibStaffPick, all []reportLibStaffPick) {
+func reportLibStaffPicks(v reportLibView, groupBy string, chosen *string, oob bool) (rows map[int]reportLibStaffPick, nobody *reportLibStaffPick, all []reportLibStaffPick) {
 	if !v.IsStaff {
 		return nil, nil, nil
 	}
 	pick := func(staffID, label string) reportLibStaffPick {
 		q := url.Values{"staff": {staffID}, "id": {v.ID}, "from": {v.From}, "to": {v.To}}
+		if groupBy != "" {
+			// The lines answer runs the report again the way it is shown.
+			q.Set("group_by", groupBy)
+		}
 		return reportLibStaffPick{DomID: reportLibStaffDomID(staffID), Query: q.Encode(), Label: label, Nobody: staffID == "",
 			Selected: chosen != nil && *chosen == staffID, OOB: oob}
 	}
@@ -483,13 +487,14 @@ func registerReportsLibrary(mux *http.ServeMux, d *common.Deps) {
 		if args.GroupBy != "" {
 			printQ.Set("group_by", args.GroupBy)
 		}
-		pickRows, nobodyPick, _ := reportLibStaffPicks(v, nil, false)
+		pickRows, nobodyPick, _ := reportLibStaffPicks(v, args.GroupBy, nil, false)
 		for i := range v.Rows {
 			p, ok := pickRows[i]
 			v.Rows[i].Staff, v.Rows[i].Pick = ok, p
 		}
 		httpx.RenderPartial("ui/partials/reports_library_result.html", map[string]any{
 			"NobodyPick":   nobodyPick,
+			"GroupCols":    v.GroupCols,
 			"ChipList":     chipList,
 			"ID":           id,
 			"Title":        v.Title,
@@ -544,7 +549,7 @@ func registerReportsLibrary(mux *http.ServeMux, d *common.Deps) {
 			if res, err := newReportLibrary(d).Run(r.Context(), id, reportLibArgs(r)); err != nil {
 				logging.L().Warnf("reports library: staff buttons for the lines: %v", err)
 			} else {
-				_, _, picks = reportLibStaffPicks(reportLibViewOf(loc, id, res, false), &staffID, true)
+				_, _, picks = reportLibStaffPicks(reportLibViewOf(loc, id, res, false), reportLibArgs(r).GroupBy, &staffID, true)
 				for _, p := range picks {
 					if p.Selected && !p.Nobody {
 						who = p.Label

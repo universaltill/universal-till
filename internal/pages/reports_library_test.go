@@ -98,6 +98,12 @@ VALUES (?, ?, 1, 'it-cut', 'Haircut', 1, ?, 0, 0, ?, ?, ?)`, l.id+"-l1", l.id, l
 	if got, want := staffPicks(t, lines), "id-st-a:oob id-st-b:oob none:selected:oob"; got != want {
 		t.Errorf("after tapping No one chosen the buttons are %q, want %q\n%s", got, want, lines)
 	}
+	// Review finding 8: a chosen grouping travels with the staff button, so
+	// the lines answer runs the report the same way and can tick the name.
+	grouped := get("/ui/reports/library/run?id=builtin%3Asales_by_staff&group_by=staff")
+	if m := staffPickRe.FindString(grouped); !strings.Contains(m, "group_by=staff") {
+		t.Errorf("the staff button drops the chosen grouping: %s", m)
+	}
 	// A report the till cannot run is refused on its route, not only hidden.
 	req := auth.WithUser(httptest.NewRequest(http.MethodGet, "/ui/reports/library/run?id=builtin%3Anope", nil), manager)
 	rec := httptest.NewRecorder()
