@@ -882,6 +882,11 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	if isMainTill && !refusedMidTick {
 		uploadCloudStock(ctx, cfg, db)
 	}
+	// ADR-0270 section 4 (ut-docs#8637): the main till sends its queued
+	// plugin snapshots. Logged, never returned: the rows stay queued.
+	if isMainTill && !refusedMidTick {
+		uploadPluginSnapshots(ctx, cfg, db)
+	}
 	// Fresh data in the same tick (contract §3.6): a catalog change the
 	// cloud just made is reported back now, not a tick later. The hash gate
 	// makes this free when nothing actually changed.

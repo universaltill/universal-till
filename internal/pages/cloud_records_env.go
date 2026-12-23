@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -15,8 +16,15 @@ import (
 // capability. Nothing is cached beyond tapFirstParty's 30 s pass cache.
 type cloudRecordsEnv struct{ d *common.Deps }
 
-// wireCloudRecords registers the gate environment for cloud_snapshot_put.
-func wireCloudRecords(d *common.Deps) { plugins.SetCloudRecordsEnv(cloudRecordsEnv{d: d}) }
+// wireCloudRecords registers the gate environment for cloud_snapshot_put,
+// and the same gate, asked again per upload, for the upload step
+// (cloudsync.PluginSnapshotLoop; ADR-0270 section 3).
+func wireCloudRecords(d *common.Deps) {
+	plugins.SetCloudRecordsEnv(cloudRecordsEnv{d: d})
+	cloudsync.SetPluginSnapshotGate(func(ctx context.Context, pluginID, name string) bool {
+		return plugins.CloudSnapshotUploadAllowed(ctx, d.Db, pluginID, name)
+	})
+}
 
 func (e cloudRecordsEnv) FirstParty(ctx context.Context, pluginID string) bool {
 	return tapFirstPartyCached(ctx, e.d, pluginID, false)
