@@ -15,6 +15,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
+	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
@@ -331,5 +332,56 @@ func TestTapFirstPartyVerdictCached_ReusesAPass(t *testing.T) {
 	tapFirstPartyVerdictCached(ctx, dp, id)
 	if calls != 2 {
 		t.Fatalf("calls %d: a replaced build passed on the old entry", calls)
+	}
+}
+
+// installTapBuild installs pluginID 1.0.0 with a manifest file on disk, so
+// tapBuildKey names a build and the pass cache can be used.
+func installTapBuild(t *testing.T, dp *common.Deps, pluginID string) {
+	t.Helper()
+	root := t.TempDir()
+	prev := paths.DataDir()
+	paths.Init(root)
+	t.Cleanup(func() { paths.Init(prev) })
+	dir := filepath.Join(root, "plugins", pluginID, "1.0.0")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dp.Db.Exec(`INSERT INTO plugin_catalog(id,version,name,description,runtime,entrypoint,package_url,sha256,author,website,tags_json,is_deprecated,min_pos_version,api_version,published_at) VALUES(?,'1.0.0','C','d','wasm','entry','url','sha','a','s','[]',0,'0.0.0','1',datetime('now'))`, pluginID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dp.Db.Exec(`INSERT INTO plugins(id,name,version,entrypoint,is_active) VALUES(?,'C','1.0.0','entry',1)`, pluginID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Final review 2026-12-23: only a "yes" is cached. An "unknown" or a "no"
+// is asked again on the next call, so an "unknown" (package being replaced)
+// can never read as "yes" for tapFirstPartyTTL.
+func TestTapFirstPartyVerdictCached_NoAndUnknownAreNotCached(t *testing.T) {
+	_, dp := newPluginSettingsTestDeps(t)
+	id := plugins.FirstPartyIDPrefix + "verdict-nocache"
+	installTapBuild(t, dp, id)
+	if tapBuildKey(context.Background(), dp, id) == "" {
+		t.Fatal("no build key: the cache would not be used, the test would prove nothing")
+	}
+	stubTapFirstParty(t, func(string) bool { return true }) // restores the vars and clears the cache
+	answers := []firstPartyVerdict{firstPartyUnknown, firstPartyNo, firstPartyYes}
+	calls := 0
+	tapFirstPartyVerdictFn = func(context.Context, *common.Deps, string) firstPartyVerdict {
+		v := answers[min(calls, len(answers)-1)]
+		calls++
+		return v
+	}
+	for i, want := range answers {
+		if got := tapFirstPartyVerdictCached(context.Background(), dp, id); got != want {
+			t.Fatalf("call %d: verdict %v, want the stub's %v", i+1, got, want)
+		}
+	}
+	if calls != len(answers) {
+		t.Fatalf("stub asked %d times, want %d (a no or unknown was cached)", calls, len(answers))
 	}
 }

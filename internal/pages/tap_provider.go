@@ -63,17 +63,21 @@ func tapDecls(ctx context.Context, d *common.Deps) []tapDecl {
 // (ADR-0266 E266-1). Per till: it is this device's card tap.
 const tapChoiceSetting = "card_readers.tap_entry"
 
-// tapFirstPartyTTL bounds how long a passing first-party check is reused by
-// page views and the 2 s status poll (each check re-hashes the package). The
-// grant and the choice always check fresh.
+// tapFirstPartyTTL bounds how long a passing first-party check is reused,
+// for the same installed build (tapBuildKey), by page views, the 2 s status
+// poll and the plugin_event port (each check re-hashes the package). Only a
+// pass is cached: a "no" or an "unknown" is checked again on the next call.
+// The Tap to Pay grant and choice always check fresh.
 const tapFirstPartyTTL = 30 * time.Second
 
 // tapFirstParty reports whether pluginID's installed release is Universal
 // Till's own (ADR-0266 E266-1, Fable review 2026-12-16): its manifest verifies
 // again now against the marketplace key and the package on disk, and
 // plugins.IsFirstPartyRelease accepts its first-party publisher signature.
-// The reserved id prefix alone is never enough. A var so a test can stand in
-// for the signed package.
+// The reserved id prefix alone is never enough. The tap pages ask it through
+// tapFirstPartyCached; the plugin_event port does not use it (it needs the
+// three-way verdict: tapFirstPartyVerdictCached). A var so a test can stand
+// in for the signed package.
 var tapFirstParty = tapFirstPartyVerified
 
 func tapFirstPartyVerified(ctx context.Context, d *common.Deps, pluginID string) bool {
@@ -113,8 +117,9 @@ func tapFirstPartyVerdict(ctx context.Context, d *common.Deps, pluginID string) 
 	return firstPartyNo
 }
 
-// tapFirstPartyVerdictFn is the verdict the plugin_event port asks after a
-// failed check (a var so a test can stand in for the package).
+// tapFirstPartyVerdictFn is the check behind tapFirstPartyVerdictCached:
+// the plugin_event port asks it once per event, on a cache miss, and acts on
+// that one verdict (review S1). A var so a test can stand in for the package.
 var tapFirstPartyVerdictFn = tapFirstPartyVerdict
 
 // tapFirstPartyCache holds passing checks only (a refusal is never cached),

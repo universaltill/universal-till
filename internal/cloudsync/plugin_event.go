@@ -52,9 +52,10 @@ var ErrPluginEventRetry = errors.New("till_busy")
 // that passes: the call timed out, it had no free call slot, it was not on
 // the bus while reloading, or it was switched off for a moment (independent
 // review 2026-12-23 A). Nothing was applied and the plugin is idempotent by
-// its own ids, so the directive stays pending and is asked again on the next
-// tick, at most pluginEventMaxTries times per directive id; then the code is
-// posted as the final failure.
+// its own ids, so the directive stays pending and is asked again on a later
+// tick, at most once per pluginEventRetrySpacing. The code is posted as the
+// final failure only once the event was asked pluginEventMaxTries times AND
+// its time seen reached pluginEventMinWait (see the constants below).
 var ErrPluginEventNotReady = errors.New("plugin_not_ready")
 
 type pluginEventNotReady struct{ code string }
@@ -73,7 +74,12 @@ func PluginEventNotReady(code string) error { return &pluginEventNotReady{code: 
 //   - pluginEventRetrySpacing: a not-ready directive is asked at most once
 //     per this; ticks in between skip it.
 //   - It is answered failed only once BOTH pluginEventMaxTries asks were made
-//     AND pluginEventMinWait passed since the first ask.
+//     AND its time seen reached pluginEventMinWait. Time seen is the sum of
+//     the gaps between this till's own asks, each capped at
+//     pluginEventGapCap and a backwards gap counting nothing, so a clock
+//     change neither ends an event early nor stalls it. Asked every minute,
+//     that is 121 asks over 2 hours; never fewer than 13 asks (12 full
+//     gaps).
 //
 // pluginEventMinWait must not be shorter than the longest time a cloud event
 // can still be answered usefully: the cloud's request lifetime is 2 hours.
@@ -240,11 +246,10 @@ func parsePluginEventMark(v string) (pluginEventMark, bool) {
 	return m, true
 }
 
-// forgetStalePluginEventTries deletes marks of directives the cloud no longer
-// delivers (withdrawn while the plugin was not ready).
-// forgetStalePluginEventTries drops tries marks whose last ask is a week away
-// from now (either way): marks of directives the cloud withdrew. Tick runs
-// it once per check-in, also when no event is not ready.
+// forgetStalePluginEventTries drops tries marks whose last ask is
+// notYetForget (a week) or more away from now, either way: marks of
+// directives the cloud withdrew while the plugin was not ready. Tick runs it
+// once per check-in, also when no event is not ready.
 func forgetStalePluginEventTries(ctx context.Context, settings *data.SettingsRepo, now time.Time) {
 	marks, err := settings.GetByPrefix(ctx, PluginEventTriesPrefix)
 	if err != nil {

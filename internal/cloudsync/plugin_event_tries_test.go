@@ -263,7 +263,9 @@ func TestTickPluginEvent_ClockBackIsAskedNextTick(t *testing.T) {
 // does not make an event final: only capped gaps between asks count.
 func TestTickPluginEvent_ClockForwardIsNotFinalAfterQuickAsks(t *testing.T) {
 	nt := newNotYetTill(t, "pe-tries-fwd.db", pluginEventDir("pe-f"), 8)
+	calls := 0
 	hooks := Hooks{DeliverPluginEvent: func(context.Context, PluginEventDirective) (string, error) {
+		calls++
 		return "", PluginEventNotReady("plugin_error")
 	}}
 	nt.tick(hooks)
@@ -272,7 +274,31 @@ func TestTickPluginEvent_ClockForwardIsNotFinalAfterQuickAsks(t *testing.T) {
 		if res := nt.tick(hooks); len(res) != 0 {
 			t.Fatalf("ask %d after a 5 h jump posted %v, want pending", i+2, res)
 		}
+		if calls != i+2 {
+			t.Fatalf("after tick %d the plugin was asked %d times, want %d", i+2, calls, i+2)
+		}
 		nt.now = nt.now.Add(pluginEventRetrySpacing)
+	}
+}
+
+// Final review 2026-12-23: one gap of 12 hours between two asks (the till
+// was off, or its clock jumped) adds exactly pluginEventGapCap of time seen.
+func TestTickPluginEvent_LongGapCountsOnlyTheCap(t *testing.T) {
+	nt := newNotYetTill(t, "pe-tries-gap.db", pluginEventDir("pe-g"), 2)
+	calls := 0
+	hooks := Hooks{DeliverPluginEvent: func(context.Context, PluginEventDirective) (string, error) {
+		calls++
+		return "", PluginEventNotReady("plugin_error")
+	}}
+	nt.tick(hooks)
+	nt.now = nt.now.Add(12 * time.Hour)
+	if res := nt.tick(hooks); len(res) != 0 || calls != 2 {
+		t.Fatalf("after a 12 h gap: calls %d posted %v, want asked again and pending", calls, res)
+	}
+	v, _ := nt.triesMark("pe-g")
+	m, ok := parsePluginEventMark(v)
+	if !ok || m.tries != 2 || m.seen != pluginEventGapCap {
+		t.Fatalf("mark %q: tries %d seen %s, want 2 tries and %s seen", v, m.tries, m.seen, pluginEventGapCap)
 	}
 }
 

@@ -570,6 +570,65 @@ written after the code.
 
 Green: all PASS.
 
+### Final review of d0bc845dd (2026-12-23)
+
+An independent Opus Tester and Reviewer checked d0bc845dd. Verdict: no
+blocker. Its gate, as it reported it:
+
+- gofmt, `go build ./...`, `go vet` and golangci-lint clean.
+- 216 of 229 ci.yml steps pass on macOS; the 12 that need Linux tools
+  (GNU sed/date, PyYAML, jq) pass in Linux containers. 216 + 12 is 228: the
+  report does not say which step the 229th is.
+- All Go test groups pass, except `channelactions`
+  `TestVendoredSchemaIsCurrent`, which fails only against the stale local
+  `../ut-docs` and passes against ut-docs `origin/main`.
+- Migrations 173 and 174 follow main's 172, with their checksums pinned.
+
+Before these fixes origin/main (422b8749d) was merged in, with no
+conflicts. Main added no migrations, so 173/174 stay contiguous and the pins
+are unchanged.
+
+Fixes:
+
+- Should-fix (test). Nothing proved that `tapFirstPartyVerdictCached` caches
+  only a "yes": a mutation that cached every verdict survived, and with it a
+  cached "unknown" read as "yes" for 30 s. New test
+  `TestTapFirstPartyVerdictCached_NoAndUnknownAreNotCached`: the stub answers
+  unknown, then no, then yes; it must be asked 3 times and each call must
+  return its answer.
+- New test `TestTickPluginEvent_LongGapCountsOnlyTheCap`: one gap of 12 h
+  between two asks adds exactly `pluginEventGapCap` (10 min) of time seen.
+- `TestTickPluginEvent_ClockForwardIsNotFinalAfterQuickAsks` now also
+  asserts the number of calls to the plugin after every tick.
+- Stale comments rewritten in `internal/cloudsync/plugin_event.go`
+  (`ErrPluginEventNotReady`, the constants block, the doubled
+  `forgetStalePluginEventTries` comment) and `internal/pages/tap_provider.go`
+  (`tapFirstPartyTTL`, `tapFirstParty`, `tapFirstPartyVerdictFn`). They had
+  described 5 tries, 2 hours since the first ask, and a second verdict call
+  after a failed check.
+
+The code already behaved correctly, so both new tests passed at once. They
+were proved real by applying a mutation for a moment and then restoring the
+code.
+
+Red with every verdict cached (`v != firstPartyYes ||` removed from the
+cache store), where verdict 1 is yes and 2 is no:
+
+```
+--- FAIL: TestTapFirstPartyVerdictCached_NoAndUnknownAreNotCached (0.02s)
+    tap_first_party_test.go:381: call 2: verdict 1, want the stub's 2
+```
+
+Red with the cap removed (`m.seen += gap`):
+
+```
+--- FAIL: TestTickPluginEvent_LongGapCountsOnlyTheCap (0.58s)
+    plugin_event_tries_test.go:301: mark "2 2030-01-10T10:00:00Z 2030-01-10T22:00:00Z 12h0m0s": tries 2 seen 12h0m0s, want 2 tries and 10m0s seen
+```
+
+Green: both PASS with the code restored. The clock-forward test passes with
+the new call count.
+
 ### Accepted without change
 
 - A hung plugin now produces about one audit row and one warning per minute
@@ -602,6 +661,11 @@ Green: all PASS.
 - While the upload is on but the queued put is refused or held by the
   cloud's gate, a pending delete waits behind it; the cloud keeps its old
   copy until the put is accepted or the switch goes off.
+- The till hands events for one plugin over one at a time. Behind a plugin
+  that is not ready, N queued events can therefore take about N x 2 h
+  before the last one gets its final answer. The cloud re-announces a
+  booking for up to 24 h before the visit, which covers this (final review
+  of d0bc845dd).
 
 - A till with no `sync.primary_url` that the cloud does not treat as the
   main till retries hourly, with an amber chip. The chip says the data is
