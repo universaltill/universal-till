@@ -80,10 +80,16 @@ type tapSettingsEnv struct {
 // stubTapFirstParty replaces the on-disk first-party check for one test.
 func stubTapFirstParty(t *testing.T, ok func(id string) bool) {
 	t.Helper()
-	prev := tapFirstParty
+	prev, prevVerdict := tapFirstParty, tapFirstPartyVerdictFn
 	tapFirstParty = func(_ context.Context, _ *common.Deps, id string) bool { return ok(id) }
+	tapFirstPartyVerdictFn = func(_ context.Context, _ *common.Deps, id string) firstPartyVerdict {
+		if ok(id) {
+			return firstPartyYes
+		}
+		return firstPartyNo
+	}
 	resetTapFirstPartyCache()
-	t.Cleanup(func() { tapFirstParty = prev; resetTapFirstPartyCache() })
+	t.Cleanup(func() { tapFirstParty, tapFirstPartyVerdictFn = prev, prevVerdict; resetTapFirstPartyCache() })
 }
 
 func tapSettingsRig(t *testing.T) *tapSettingsEnv {

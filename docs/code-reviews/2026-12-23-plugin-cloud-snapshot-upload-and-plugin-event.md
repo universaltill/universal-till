@@ -530,7 +530,53 @@ unreachable in the build: it is a test helper, so it moved to the cloudsync
 test file next to `resetPluginSnapshotHold`. The earlier full guard run on
 5d6f2ffb0 did not flag it; why is unverified.
 
+### S. Review of the I commits: two should-fix items
+
+- S1. The plugin_event port ran the first-party check twice (the cached
+  check, then the verdict) and only an "unknown" from the second call was
+  not ready. Mid-update the first could see no manifest and the second
+  verify as yes, giving a final `event_not_allowed`. Now one verdict
+  (`tapFirstPartyVerdictCached`, the same 30 s pass cache keyed to the
+  installed build) and one branch: yes, no (final), unknown (not ready).
+- S2. Clock changes. A clock set back made "now - last" negative, so the
+  event waited until the clock caught up and never became final. Now a last
+  ask after now does not hold it back, a first ask after now is moved to
+  now, and the stale sweep judges a mark by its distance either way. For a
+  clock jumping forward, the 2 hours are no longer "now - first": the mark
+  keeps the time this till saw pass between its own asks, each gap capped at
+  10 minutes (`pluginEventGapCap`), and final needs that to reach 2 hours
+  as well as 5 tries. With asks at most once a minute, that is at least 13
+  asks over 2 hours or more. Marks are "<tries> <first> <last> <time seen>";
+  older two- and three-field marks read as no time seen, so they never end
+  early. The stale-mark sweep now runs once per tick (one prefix read), also
+  when no event is not ready.
+
+Red (tests first, new names stubbed to the old behaviour):
+
+```
+--- FAIL: TestPluginEventPorts_FirstPartyVerdictAskedOnce/yes_then_unknown  ok false err <nil>, want yes
+--- FAIL: TestTickPluginEvent_ClockBackIsAskedNextTick              after the clock went back: calls 1 posted [], want asked again and pending
+--- FAIL: TestTickPluginEvent_ClockForwardIsNotFinalAfterQuickAsks  ask 5 after a 5 h jump posted [… status:failed …], want pending
+--- FAIL: TestParsePluginEventMark_OldForms                         the four-field mark did not parse
+--- FAIL: TestTick_SweepsStaleTriesMarksEveryTick                   old: kept true, want false; future: kept true, want false
+```
+
+These passed at once, because the old code already behaved that way:
+`TestTickPluginEvent_TwoHoursFewerThanFiveTriesIsNotFinal`,
+`TestTickPluginEvent_HeldBackIsAskedNextTick`, the other two sub-cases of
+`…VerdictAskedOnce`, and the rewritten `…NotReadyIsAskedAgainThenFinalOnce`
+(asks 10 minutes apart). `TestTapFirstPartyVerdictCached_ReusesAPass` was
+written after the code.
+
+Green: all PASS.
+
 ### Accepted without change
+
+- A hung plugin now produces about one audit row and one warning per minute
+  for at least 2 hours.
+- A timed-out plugin call may still be running when the next ask comes; the
+  runtime's call slots and the plugin's own transaction decide what happens
+  (unverified).
 
 - A DELETE can be sent while the feature is back on when nothing is queued;
   the page reopens on the plugin's next put (at most 15 minutes). Contract

@@ -33,41 +33,37 @@ func (nt *notYetTill) triesMark(id string) (string, bool) {
 // per pluginEventRetrySpacing; it is final only once BOTH pluginEventMaxTries
 // asks were made AND pluginEventMinWait passed since the first.
 func TestTickPluginEvent_NotReadyIsAskedAgainThenFinalOnce(t *testing.T) {
+	// Asks pluginEventGapCap apart: each gap counts in full, so 2 hours are
+	// seen after 13 asks (12 gaps).
+	asks := int(pluginEventMinWait/pluginEventGapCap) + 1
 	for _, code := range []string{"plugin_error", "plugin_not_installed"} {
 		t.Run(code, func(t *testing.T) {
-			nt := newNotYetTill(t, "pe-tries-"+code+".db", pluginEventDir("pe-t1"), pluginEventMaxTries+4)
+			nt := newNotYetTill(t, "pe-tries-"+code+".db", pluginEventDir("pe-t1"), asks+3)
 			calls := 0
 			hooks := Hooks{DeliverPluginEvent: func(context.Context, PluginEventDirective) (string, error) {
 				calls++
 				return "", PluginEventNotReady(code)
 			}}
-			for i := 1; i <= pluginEventMaxTries; i++ {
+			for i := 1; i < asks; i++ {
 				if res := nt.tick(hooks); len(res) != 0 {
-					t.Fatalf("try %d posted %v, want the directive left pending", i, res)
+					t.Fatalf("ask %d posted %v, want the directive left pending", i, res)
 				}
 				if calls != i {
-					t.Fatalf("try %d: the plugin was asked %d times, want once per spacing", i, calls)
+					t.Fatalf("ask %d: the plugin was asked %d times", i, calls)
 				}
 				if _, ok := nt.triesMark("pe-t1"); !ok {
-					t.Fatalf("try %d: no tries mark stored", i)
+					t.Fatalf("ask %d: no tries mark stored", i)
 				}
-				nt.now = nt.now.Add(pluginEventRetrySpacing)
+				nt.now = nt.now.Add(pluginEventGapCap)
 			}
-			// Enough tries, not enough time: still pending.
-			if res := nt.tick(hooks); len(res) != 0 {
-				t.Fatalf("after %d tries in %s posted %v: the time bound is not met", calls, pluginEventMaxTries*pluginEventRetrySpacing, res)
-			}
-			nt.now = nt.now.Add(pluginEventMinWait)
 			res := nt.tick(hooks)
 			if len(res) != 1 || res[0]["status"] != "failed" || res[0]["message"] != code {
-				t.Fatalf("after %d tries and %s posted %v, want one failed %s", calls, pluginEventMinWait, res, code)
+				t.Fatalf("after %d asks over %s posted %v, want one failed %s", calls, pluginEventMinWait, res, code)
 			}
 			if _, ok := nt.triesMark("pe-t1"); ok {
 				t.Fatal("a settled directive left its tries mark behind")
 			}
 			asked := calls
-			// Re-delivered (the cloud has not seen the post yet): the stored
-			// result is re-posted, the plugin is not asked again.
 			res = nt.tick(hooks)
 			if calls != asked {
 				t.Fatalf("the plugin was asked again after the final answer")
@@ -99,8 +95,8 @@ func TestTickPluginEvent_KicksWithinTheSpacingAskOnce(t *testing.T) {
 	if !ok {
 		t.Fatal("no mark")
 	}
-	n, first, last, parsed := parsePluginEventTries(v)
-	if !parsed || n != 1 || first.IsZero() || last.IsZero() {
+	m, parsed := parsePluginEventMark(v)
+	if !parsed || m.tries != 1 || m.first.IsZero() || m.last.IsZero() {
 		t.Fatalf("mark %q: want one try with first and last times", v)
 	}
 	nt.now = nt.now.Add(pluginEventRetrySpacing)
@@ -239,4 +235,127 @@ func TestPluginEventTriesPrefixIsPerTill(t *testing.T) {
 		}
 	}
 	t.Fatalf("%s is not in data.PerTillSettingPrefixes", PluginEventTriesPrefix)
+}
+
+// Review S2: a till clock set back makes "last" lie in the future: the event
+// is asked on the next tick, and final still needs 5 tries and 2 hours of
+// time this till saw pass between asks.
+func TestTickPluginEvent_ClockBackIsAskedNextTick(t *testing.T) {
+	nt := newNotYetTill(t, "pe-tries-back.db", pluginEventDir("pe-b"), 4)
+	calls := 0
+	hooks := Hooks{DeliverPluginEvent: func(context.Context, PluginEventDirective) (string, error) {
+		calls++
+		return "", PluginEventNotReady("plugin_error")
+	}}
+	nt.tick(hooks)
+	nt.now = nt.now.Add(-3 * time.Hour)
+	if res := nt.tick(hooks); len(res) != 0 || calls != 2 {
+		t.Fatalf("after the clock went back: calls %d posted %v, want asked again and pending", calls, res)
+	}
+	v, _ := nt.triesMark("pe-b")
+	m, ok := parsePluginEventMark(v)
+	if !ok || m.first.After(nt.now) || m.last.After(nt.now) {
+		t.Fatalf("mark %q keeps a time after now", v)
+	}
+}
+
+// Review S2: a clock jumping forward (boot with an old clock, then NTP)
+// does not make an event final: only capped gaps between asks count.
+func TestTickPluginEvent_ClockForwardIsNotFinalAfterQuickAsks(t *testing.T) {
+	nt := newNotYetTill(t, "pe-tries-fwd.db", pluginEventDir("pe-f"), 8)
+	hooks := Hooks{DeliverPluginEvent: func(context.Context, PluginEventDirective) (string, error) {
+		return "", PluginEventNotReady("plugin_error")
+	}}
+	nt.tick(hooks)
+	nt.now = nt.now.Add(5 * time.Hour)
+	for i := 0; i < 5; i++ {
+		if res := nt.tick(hooks); len(res) != 0 {
+			t.Fatalf("ask %d after a 5 h jump posted %v, want pending", i+2, res)
+		}
+		nt.now = nt.now.Add(pluginEventRetrySpacing)
+	}
+}
+
+// Review S2: 2 hours seen with fewer than 5 tries is not final either.
+func TestTickPluginEvent_TwoHoursFewerThanFiveTriesIsNotFinal(t *testing.T) {
+	nt := newNotYetTill(t, "pe-tries-few.db", pluginEventDir("pe-w"), 2)
+	old := nt.now.Add(-3 * time.Hour).Format(time.RFC3339Nano)
+	mark := "2 " + old + " " + nt.now.Add(-time.Hour).Format(time.RFC3339Nano) + " " + (3 * time.Hour).String()
+	if err := data.NewSettingsRepo(nt.db).Set(context.Background(), PluginEventTriesPrefix+"pe-w", mark); err != nil {
+		t.Fatal(err)
+	}
+	if res := nt.tick(Hooks{DeliverPluginEvent: func(context.Context, PluginEventDirective) (string, error) {
+		return "", PluginEventNotReady("plugin_error")
+	}}); len(res) != 0 {
+		t.Fatalf("3 tries posted %v, want pending", res)
+	}
+}
+
+// Review S2: older marks (two and three fields) still read; they count no
+// elapsed time, so they never end early.
+func TestParsePluginEventMark_OldForms(t *testing.T) {
+	ts := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC) // fixed-date:ok parse only
+	two := "3 " + ts.Format(time.RFC3339Nano)
+	three := two + " " + ts.Add(time.Minute).Format(time.RFC3339Nano)
+	four := three + " 90m0s"
+	for v, want := range map[string]pluginEventMark{
+		two:   {tries: 3, first: ts, last: ts},
+		three: {tries: 3, first: ts, last: ts.Add(time.Minute)},
+		four:  {tries: 3, first: ts, last: ts.Add(time.Minute), seen: 90 * time.Minute},
+	} {
+		got, ok := parsePluginEventMark(v)
+		if !ok || got != want {
+			t.Errorf("%q: got %+v ok %v, want %+v", v, got, ok, want)
+		}
+	}
+	for _, bad := range []string{"", "x", "1 nottime", "-1 " + ts.Format(time.RFC3339Nano)} {
+		if _, ok := parsePluginEventMark(bad); ok {
+			t.Errorf("%q parsed", bad)
+		}
+	}
+}
+
+// Review S2 / I2: an event held back in one tick because its plugin was
+// not ready is asked in the next.
+func TestTickPluginEvent_HeldBackIsAskedNextTick(t *testing.T) {
+	nt := newNotYetTill(t, "pe-tries-held.db", pluginEventDir("pe-x1"), 3)
+	nt.cloud.mu.Lock()
+	for i := range nt.cloud.batches {
+		nt.cloud.batches[i] = []map[string]any{pluginEventDir("pe-x1"), pluginEventDir("pe-x2")}
+	}
+	nt.cloud.mu.Unlock()
+	var asked []string
+	hooks := Hooks{DeliverPluginEvent: func(_ context.Context, ev PluginEventDirective) (string, error) {
+		asked = append(asked, ev.DirectiveID)
+		return "", PluginEventNotReady("plugin_error")
+	}}
+	nt.tick(hooks)
+	nt.now = nt.now.Add(pluginEventRetrySpacing / 2)
+	nt.tick(hooks)
+	if len(asked) != 2 || asked[0] != "pe-x1" || asked[1] != "pe-x2" {
+		t.Fatalf("asked %v, want pe-x1 in the first tick and the held-back pe-x2 in the next", asked)
+	}
+}
+
+// Review S2: stale marks are swept on every tick, also when no event is
+// not ready (a directive the cloud withdrew leaves no mark forever); a
+// mark far in the future counts by its distance.
+func TestTick_SweepsStaleTriesMarksEveryTick(t *testing.T) {
+	nt := newNotYetTill(t, "pe-tries-sweep.db", map[string]any{"id": "noop", "type": "nope"}, 1)
+	settings := data.NewSettingsRepo(nt.db)
+	for id, at := range map[string]time.Time{
+		"old":    nt.now.Add(-notYetForget - time.Hour),
+		"future": nt.now.Add(notYetForget + time.Hour),
+		"fresh":  nt.now.Add(-time.Minute),
+	} {
+		if err := settings.Set(context.Background(), PluginEventTriesPrefix+id, "1 "+at.Format(time.RFC3339Nano)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nt.tick(Hooks{})
+	for id, kept := range map[string]bool{"old": false, "future": false, "fresh": true} {
+		if _, ok := nt.triesMark(id); ok != kept {
+			t.Errorf("%s: kept %v, want %v", id, ok, kept)
+		}
+	}
 }

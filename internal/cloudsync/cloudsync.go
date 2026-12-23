@@ -867,6 +867,9 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		}
 		handleGenericDirective(ctx, cfg, db, d, hooks, &fetchDeferred, &applied)
 	}
+	// Tries marks of plugin_event directives the cloud withdrew go after a
+	// week, also when no event is not ready (review S2). One prefix read.
+	forgetStalePluginEventTries(ctx, data.NewSettingsRepo(db), notYetNow().UTC())
 	// A guest_order result the cloud did not acknowledge on an earlier tick
 	// is re-posted until it answers 200 or 404 (ADR-0159 §4). Only the main
 	// till applies guest orders, so only it holds such results.

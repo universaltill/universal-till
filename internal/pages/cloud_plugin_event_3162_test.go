@@ -264,3 +264,46 @@ func TestPluginEventPorts_FirstPartyVerdict(t *testing.T) {
 		t.Fatalf("ok %v err %v, want yes", ok, err)
 	}
 }
+
+// Review S1: the port runs the verdict once and branches on that one
+// answer; a stub whose answer changes between calls is asked exactly once.
+func TestPluginEventPorts_FirstPartyVerdictAskedOnce(t *testing.T) {
+	_, dp := newPluginSettingsTestDeps(t)
+	resetTapFirstPartyCache()
+	prev := tapFirstPartyVerdictFn
+	t.Cleanup(func() { tapFirstPartyVerdictFn = prev; resetTapFirstPartyCache() })
+	ports := pluginEventPorts{d: dp}
+	for name, answers := range map[string][]firstPartyVerdict{
+		"unknown then yes": {firstPartyUnknown, firstPartyYes},
+		"no then yes":      {firstPartyNo, firstPartyYes},
+		"yes then unknown": {firstPartyYes, firstPartyUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resetTapFirstPartyCache()
+			calls := 0
+			tapFirstPartyVerdictFn = func(context.Context, *common.Deps, string) firstPartyVerdict {
+				v := answers[min(calls, len(answers)-1)]
+				calls++
+				return v
+			}
+			ok, err := ports.FirstParty(context.Background(), "com.example.x")
+			if calls != 1 {
+				t.Fatalf("verdict asked %d times, want once", calls)
+			}
+			switch answers[0] {
+			case firstPartyYes:
+				if !ok || err != nil {
+					t.Fatalf("ok %v err %v, want yes", ok, err)
+				}
+			case firstPartyNo:
+				if ok || err != nil {
+					t.Fatalf("ok %v err %v, want a final no", ok, err)
+				}
+			default:
+				if ok || err == nil {
+					t.Fatalf("ok %v err %v, want not ready", ok, err)
+				}
+			}
+		})
+	}
+}

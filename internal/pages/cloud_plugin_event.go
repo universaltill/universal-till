@@ -46,15 +46,18 @@ func (p pluginEventPorts) EventNameAllowed(pluginID, event string) bool {
 // carries the first-party publisher signature (independent review
 // 2026-12-23 B). A refusal is never cached.
 func (p pluginEventPorts) FirstParty(ctx context.Context, pluginID string) (bool, error) {
-	if tapFirstPartyCached(ctx, p.d, pluginID, false) {
+	// One verdict, one branch (review S1): asking twice could see "no
+	// manifest" and then "yes" mid-update and answer a final no. A release
+	// that could not be verified right now (being replaced, unreadable) is
+	// not ready; only a verified "not ours" is final (review I3).
+	switch tapFirstPartyVerdictCached(ctx, p.d, pluginID) {
+	case firstPartyYes:
 		return true, nil
-	}
-	// Review I3: a release that could not be verified right now (being
-	// replaced, unreadable) is not ready; only a verified "not ours" is final.
-	if tapFirstPartyVerdictFn(ctx, p.d, pluginID) == firstPartyUnknown {
+	case firstPartyNo:
+		return false, nil
+	default:
 		return false, errFirstPartyUnverified
 	}
-	return false, nil
 }
 
 func (p pluginEventPorts) PermissionGranted(ctx context.Context, pluginID, permission string) (bool, error) {

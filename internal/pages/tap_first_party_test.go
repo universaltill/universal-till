@@ -289,3 +289,47 @@ func resetTapFirstPartyCache() {
 	tapFirstPartyCache.build = map[string]string{}
 	tapFirstPartyCache.Unlock()
 }
+
+// Review S1: the plugin_event port's single verdict path reuses a "yes" for
+// the same installed build, and checks again once the build is replaced.
+func TestTapFirstPartyVerdictCached_ReusesAPass(t *testing.T) {
+	_, dp := newPluginSettingsTestDeps(t)
+	root := t.TempDir()
+	prev := paths.DataDir()
+	paths.Init(root)
+	t.Cleanup(func() { paths.Init(prev) })
+	id := plugins.FirstPartyIDPrefix + "verdict-cache"
+	dir := filepath.Join(root, "plugins", id, "1.0.0")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(dir, "manifest.json")
+	if err := os.WriteFile(manifest, []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dp.Db.Exec(`INSERT INTO plugin_catalog(id,version,name,description,runtime,entrypoint,package_url,sha256,author,website,tags_json,is_deprecated,min_pos_version,api_version,published_at) VALUES(?,'1.0.0','C','d','wasm','entry','url','sha','a','s','[]',0,'0.0.0','1',datetime('now'))`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dp.Db.Exec(`INSERT INTO plugins(id,name,version,entrypoint,is_active) VALUES(?,'C','1.0.0','entry',1)`, id); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	stubTapFirstParty(t, func(string) bool { calls++; return true })
+	ctx := context.Background()
+	for range 2 {
+		if v := tapFirstPartyVerdictCached(ctx, dp, id); v != firstPartyYes {
+			t.Fatalf("verdict %v", v)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("verdict asked %d times, want the pass reused", calls)
+	}
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(manifest, later, later); err != nil {
+		t.Fatal(err)
+	}
+	tapFirstPartyVerdictCached(ctx, dp, id)
+	if calls != 2 {
+		t.Fatalf("calls %d: a replaced build passed on the old entry", calls)
+	}
+}

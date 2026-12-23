@@ -181,6 +181,38 @@ func tapFirstPartyCached(ctx context.Context, d *common.Deps, pluginID string, f
 	return true
 }
 
+// tapFirstPartyVerdictCached is tapFirstPartyCached's verdict form: one
+// tapFirstPartyVerdictFn call on a cache miss, and the same pass cache (a
+// "yes" for this installed build is reused for tapFirstPartyTTL).
+func tapFirstPartyVerdictCached(ctx context.Context, d *common.Deps, pluginID string) firstPartyVerdict {
+	now := time.Now()
+	build := tapBuildKey(ctx, d, pluginID)
+	if build != "" {
+		tapFirstPartyCache.Lock()
+		u, ok := tapFirstPartyCache.until[pluginID]
+		b := tapFirstPartyCache.build[pluginID]
+		tapFirstPartyCache.Unlock()
+		if ok && now.Before(u) && b == build {
+			return firstPartyYes
+		}
+	}
+	v := tapFirstPartyVerdictFn(ctx, d, pluginID)
+	tapFirstPartyCache.Lock()
+	defer tapFirstPartyCache.Unlock()
+	if v != firstPartyYes || build == "" {
+		delete(tapFirstPartyCache.until, pluginID)
+		delete(tapFirstPartyCache.build, pluginID)
+		return v
+	}
+	if len(tapFirstPartyCache.until) >= tapFirstPartyCacheMax {
+		tapFirstPartyCache.until = map[string]time.Time{}
+		tapFirstPartyCache.build = map[string]string{}
+	}
+	tapFirstPartyCache.until[pluginID] = now.Add(tapFirstPartyTTL)
+	tapFirstPartyCache.build[pluginID] = build
+	return firstPartyYes
+}
+
 // value is the tap entry's choice value ("<plugin id>/<entry key>"; a plugin
 // id never holds "/").
 func (t tapDecl) value() string { return t.PluginID + "/" + t.Method }

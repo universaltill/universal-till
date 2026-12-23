@@ -83,11 +83,17 @@ const (
 	pluginEventMaxTries     = 5
 	pluginEventRetrySpacing = time.Minute
 	pluginEventMinWait      = 2 * time.Hour
+	// pluginEventGapCap caps how much of one gap between asks counts toward
+	// pluginEventMinWait (review S2): the time is what this till saw pass
+	// between its own asks, so a clock that jumps forward (a boot with an
+	// old clock, then NTP) cannot make an event final at once.
+	pluginEventGapCap = 10 * time.Minute
 )
 
 // PluginEventTriesPrefix keys a not-ready plugin_event's try count (settings
-// key + directive id; value "<tries> <first try> <last try>", RFC 3339 UTC;
-// an older two-field value reads its first try as the last). On the
+// key + directive id; value "<tries> <first try> <last try> <time seen>",
+// times RFC 3339 UTC, time seen a Go duration; older two- and three-field
+// values read as no time seen, so they never end early). On the
 // database so a restart does not reset the bound; this till's own
 // bookkeeping (data.PerTillSettingPrefixes keeps it off the LAN).
 const PluginEventTriesPrefix = data.PluginEventTriesSettingPrefix
@@ -118,25 +124,24 @@ func resolvePluginEventTries(ctx context.Context, settings *data.SettingsRepo, d
 		logging.L().Warnf("cloudsync: directive %s: read its tries mark: %v", d.ID, err)
 		return statusRetry
 	}
-	tries, first := 0, now
+	m := pluginEventMark{first: now, last: now}
 	if found {
-		if n, t, _, ok := parsePluginEventTries(v); ok {
-			tries, first = n, t
+		if pm, ok := parsePluginEventMark(v); ok {
+			m = pm
 		}
 	}
-	tries++
-	forgetStalePluginEventTries(ctx, settings, now)
-	if tries >= pluginEventMaxTries && now.Sub(first) >= pluginEventMinWait {
+	m = m.ask(now)
+	if m.tries >= pluginEventMaxTries && m.seen >= pluginEventMinWait {
 		if err := settings.Delete(ctx, key); err != nil {
 			logging.L().Warnf("cloudsync: directive %s: clear its tries mark: %v", d.ID, err)
 		}
-		logging.L().Warnf("cloudsync: directive %s (plugin_event): plugin not ready after %d tries over %s, answered as failed", d.ID, tries, now.Sub(first).Round(time.Second))
+		logging.L().Warnf("cloudsync: directive %s (plugin_event): plugin not ready after %d tries over %s, answered as failed", d.ID, m.tries, m.seen.Round(time.Second))
 		return "failed"
 	}
-	if err := settings.Set(ctx, key, strconv.Itoa(tries)+" "+first.Format(time.RFC3339Nano)+" "+now.Format(time.RFC3339Nano)); err != nil {
+	if err := settings.Set(ctx, key, m.String()); err != nil {
 		logging.L().Warnf("cloudsync: directive %s: store its tries mark: %v", d.ID, err)
 	}
-	logging.L().Infof("cloudsync: directive %s (plugin_event): plugin not ready (try %d), asked again in %s or later", d.ID, tries, pluginEventRetrySpacing)
+	logging.L().Infof("cloudsync: directive %s (plugin_event): plugin not ready (try %d), asked again in %s or later", d.ID, m.tries, pluginEventRetrySpacing)
 	return statusRetry
 }
 
@@ -155,8 +160,13 @@ func pluginEventWaits(ctx context.Context, settings *data.SettingsRepo, d direct
 	if err != nil || !found {
 		return false
 	}
-	_, _, last, ok := parsePluginEventTries(v)
-	return ok && notYetNow().UTC().Sub(last) < pluginEventRetrySpacing
+	m, ok := parsePluginEventMark(v)
+	if !ok {
+		return false
+	}
+	// A last ask after now (the clock was set back) does not hold it back.
+	gap := notYetNow().UTC().Sub(m.last)
+	return gap >= 0 && gap < pluginEventRetrySpacing
 }
 
 // notePluginNotReady records, for the rest of this tick, that d's plugin
@@ -172,39 +182,78 @@ func notePluginNotReady(d directive, applied *appliedKinds) {
 	applied.notReadyPlugins[ev.PluginID] = true
 }
 
-// parsePluginEventTries reads a tries mark: count, first and last ask.
-func parsePluginEventTries(v string) (int, time.Time, time.Time, bool) {
-	n, ts, ok := strings.Cut(v, " ")
-	if !ok {
-		return 0, time.Time{}, time.Time{}, false
-	}
-	tries, err := strconv.Atoi(n)
-	if err != nil || tries < 0 {
-		return 0, time.Time{}, time.Time{}, false
-	}
-	firstS, lastS, hasLast := strings.Cut(ts, " ")
-	first, err := time.Parse(time.RFC3339Nano, firstS)
-	if err != nil {
-		return 0, time.Time{}, time.Time{}, false
-	}
-	last := first
-	if hasLast {
-		if last, err = time.Parse(time.RFC3339Nano, lastS); err != nil {
-			return 0, time.Time{}, time.Time{}, false
+// pluginEventMark is a not-ready plugin_event's tries mark.
+type pluginEventMark struct {
+	tries       int
+	first, last time.Time
+	// seen: time this till saw pass between its asks, each gap capped at
+	// pluginEventGapCap (review S2).
+	seen time.Duration
+}
+
+// ask records one more not-ready ask at now. A gap that runs backwards
+// (the clock was set back) counts nothing, and a first or last ask after
+// now is moved to now.
+func (m pluginEventMark) ask(now time.Time) pluginEventMark {
+	if m.tries > 0 {
+		if gap := now.Sub(m.last); gap > 0 {
+			m.seen += min(gap, pluginEventGapCap)
 		}
 	}
-	return tries, first, last, true
+	m.tries++
+	if m.first.After(now) {
+		m.first = now
+	}
+	m.last = now
+	return m
+}
+
+func (m pluginEventMark) String() string {
+	return strconv.Itoa(m.tries) + " " + m.first.Format(time.RFC3339Nano) + " " + m.last.Format(time.RFC3339Nano) + " " + m.seen.String()
+}
+
+// parsePluginEventMark reads a tries mark of two, three or four fields.
+func parsePluginEventMark(v string) (pluginEventMark, bool) {
+	f := strings.Fields(v)
+	if len(f) < 2 || len(f) > 4 {
+		return pluginEventMark{}, false
+	}
+	var m pluginEventMark
+	var err error
+	if m.tries, err = strconv.Atoi(f[0]); err != nil || m.tries < 0 {
+		return pluginEventMark{}, false
+	}
+	if m.first, err = time.Parse(time.RFC3339Nano, f[1]); err != nil {
+		return pluginEventMark{}, false
+	}
+	m.last = m.first
+	if len(f) >= 3 {
+		if m.last, err = time.Parse(time.RFC3339Nano, f[2]); err != nil {
+			return pluginEventMark{}, false
+		}
+	}
+	if len(f) == 4 {
+		if m.seen, err = time.ParseDuration(f[3]); err != nil || m.seen < 0 {
+			return pluginEventMark{}, false
+		}
+	}
+	return m, true
 }
 
 // forgetStalePluginEventTries deletes marks of directives the cloud no longer
 // delivers (withdrawn while the plugin was not ready).
+// forgetStalePluginEventTries drops tries marks whose last ask is a week away
+// from now (either way): marks of directives the cloud withdrew. Tick runs
+// it once per check-in, also when no event is not ready.
 func forgetStalePluginEventTries(ctx context.Context, settings *data.SettingsRepo, now time.Time) {
 	marks, err := settings.GetByPrefix(ctx, PluginEventTriesPrefix)
 	if err != nil {
 		return
 	}
 	for k, v := range marks {
-		if _, _, t, ok := parsePluginEventTries(v); ok && now.Sub(t) < notYetForget {
+		// A mark far in the future (the clock was set back) is judged by
+		// its distance too.
+		if m, ok := parsePluginEventMark(v); ok && now.Sub(m.last).Abs() < notYetForget {
 			continue
 		}
 		_ = settings.Delete(ctx, k)
