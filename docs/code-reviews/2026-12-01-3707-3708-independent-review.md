@@ -1,4 +1,4 @@
-# Independent review: logbook #3707/#3708 (core)
+# Independent review: #3707/#3708 (core)
 
 Reviewers: Opus 5.5, independent of the authors (Fable unavailable until 2 Dec 04:00). Dev fixes: Sonnet 5.5, TDD.
 Pre-flight: diffs read in full across ut-docs#7492, ut-cloud#1225, universal-till#2838, plugin#3; build/vet/tests per repo; TDD claims re-verified by revert-in-copy; no os.MkdirAll / paths.Data violations; no real shop names.
@@ -21,4 +21,3 @@ Flag-off paths: purge never runs when off, dry run never deletes, receipts 404 w
 
 ## Verdict
 APPROVE. Purge and receipt sync stay default off; plugin unpublished. Owner: legal check of DE 10 / TR 5 / GB 7 / default 10 before enabling the purge.
-Full notes: temp/fable-review-finished/{review-logbook,review-fixes,tester,final-verify}.md (local).

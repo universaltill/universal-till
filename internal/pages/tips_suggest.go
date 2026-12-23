@@ -16,12 +16,12 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
-// tips.suggest.ask (ut-docs#7108, ADR-0149 §6): the payout form asks the
+// tips.suggest.ask (ut-docs#7108): the payout form asks the
 // plugins the operator granted payout:suggest for per-person amounts for a
 // date range. The answer only SUGGESTS: core keeps rows whose user_id is a
 // real till user and whose amount is positive, shows them, and the manager
 // confirms or edits each one through the existing record-a-payout form. The
-// plugin never writes worker_allocations (ADR-0063; the logbook is
+// plugin never writes worker_allocations (ADR-0063; a plugin's figures are
 // attribution, not the legal tip record).
 const (
 	tipsSuggestEvent      = "tips.suggest.ask"

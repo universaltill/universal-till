@@ -45,7 +45,7 @@ func TestPluginDataDelete_ConfirmIDAndRetention(t *testing.T) {
 	mux := http.NewServeMux()
 	registerPluginAPI(mux, dp)
 	ctx := context.Background()
-	id := "com.test.logbook"
+	id := "com.test.records"
 
 	st, err := plugins.DataManager().Open(ctx, id, plugindb.Options{})
 	if err != nil {
