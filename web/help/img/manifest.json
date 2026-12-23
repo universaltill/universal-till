@@ -63,7 +63,7 @@
       "tr": "33d302fc270c75e270b9a32c7f984541d093ce67a41540c2e5da42942ee8a39a"
     },
     "claim": {
-      "en": "ac977f70306ed418cf048e46772fed3300330cb45375005e0bb1d4864e14d2f9",
+      "en": "5af44bf98842328d2e28955d6cf1407606ee1a3953bf1c3a87a9ffe4f8c52450",
       "fa": "1e5f2405e342747468f46399562da85c84e7fbeafa43cf11d4c3c0f6c0bfa041",
       "ar": "65c9357fbc4c6463e0ac73fd7c6446f9a3b2110d00594adf66dcbfdf7361d554",
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
@@ -432,7 +432,7 @@
       "sha256": "6680340ead268d7bc31c583c45287bb8d0c1c4b49548fe0c858580454e888c0c"
     },
     "internal/pages/cloud_plugin_event.go": {
-      "sha256": "74014f5211d717360151601371591c0b1c3467968a24f8b2da6bcd6fec0e024e"
+      "sha256": "3005325fce5f27f16a2e986248eab37d4338c6486f069aa36bab96adc425a670"
     },
     "internal/pages/cloud_plugin_secret.go": {
       "sha256": "8d383ab7984c2b56bf1401da9b05df0b7e4021840e2abe279659c8f048a964de"
