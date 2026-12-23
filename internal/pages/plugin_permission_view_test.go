@@ -150,3 +150,18 @@ func TestDescribePermission_ProviderRowsMustBeWellFormed(t *testing.T) {
 		}
 	}
 }
+
+// Legal review finding F3 (ut-docs#8637): cloud:records showed its bare
+// name on the install and update prompt. It carries the legally approved
+// consent line, word for word.
+func TestDescribePermission_CloudRecordsConsentLine(t *testing.T) {
+	const key = "plugins.permissions.desc.cloud_records"
+	const want = "Send data from this plugin to Universal Till's cloud service, for your shop's account and for an online feature you switch on in the plugin's settings. This can include details about your staff (names as you entered them, working hours, time off) and references that the cloud service can link to one of your customers. It sends nothing while that feature is off or your plan does not include it. Only plugins published by Universal Till can have this permission."
+	b := describePermission("cloud:records")
+	if b.DescKey != key || b.Name != "cloud:records" {
+		t.Fatalf("describePermission(cloud:records) = %+v, want DescKey %q", b, key)
+	}
+	if got := httpx.T("en", key); got != want {
+		t.Fatalf("en text %q, want the approved wording", got)
+	}
+}

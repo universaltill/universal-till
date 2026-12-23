@@ -44,10 +44,12 @@ var permissionDescKeys = map[string]string{
 	"ui:page":         "plugins.permissions.desc.ui_page",
 	"schedule":        "plugins.permissions.desc.schedule",
 	"cloud:directive": "plugins.permissions.desc.cloud_directive",
-	"secret:write":    "plugins.permissions.desc.secret_write",
-	"records:sync":    "plugins.permissions.desc.records_sync",   // ut-docs#3697
-	"payout:suggest":  "plugins.permissions.desc.payout_suggest", // ut-docs#7108
-	"device-info":     "plugins.permissions.desc.device_info",    // ADR-0140
+	// Legal review F3 (ut-docs#8637): what cloud:records sends, and when.
+	"cloud:records":  "plugins.permissions.desc.cloud_records",
+	"secret:write":   "plugins.permissions.desc.secret_write",
+	"records:sync":   "plugins.permissions.desc.records_sync",   // ut-docs#3697
+	"payout:suggest": "plugins.permissions.desc.payout_suggest", // ut-docs#7108
+	"device-info":    "plugins.permissions.desc.device_info",    // ADR-0140
 	// Owner 2026-12-16: the customer field and customers_names.
 	"customers:pick": "plugins.permissions.desc.customers_pick",
 	// ADR-0149 §6 (ut-docs#3976): the staff list says what it never reads.
