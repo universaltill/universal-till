@@ -147,7 +147,7 @@
       "tr": "9a722300e0306185dd96169c801d5d674e2fe5941139781f1467b136574e38e5"
     },
     "multitill": {
-      "en": "442a355e074b1c2427c6d226ee1504cdf525b97db8a8e39af983c3ebee76bb97",
+      "en": "aa26e3cb571078956bba611b1da17ad210410c5656d6f09a9fc662344fc8ede7",
       "fa": "268fe26a9cef33ac32276707b3a7b8cc848dedb14e945162d0da7d59c43047a8",
       "ar": "57c2dc97d3fb535c17c0f23900f5a398ba10b0f54b9dc66c7a2f8a9dafa6689c",
       "tr": "b6c50a109b42607b1afd80944976ba0ad0f1898b3403d38d31313113983ec51c"
@@ -213,10 +213,10 @@
       "tr": "86848964271c4b93b410f710458692be5a659bb2f709281800f32fb7a1bea21b"
     },
     "self-order": {
-      "en": "23636f4eff44e9960eec46dbe453d96f026840e5a46f6717070e621f65edb030",
-      "fa": "0f2d93e7c6fe041856ca69fc768c87d0d0f4b3fb237b61ebf52cffd0cf7ec70c",
-      "ar": "71ef07b31cde41520cfd0d30ec68735013d3f00ab302414bad4396e835af6d18",
-      "tr": "f843876b5ca0c604d8172354629f0929f808a56304a1f9d86d24a7e5fad1c301"
+      "en": "640a00455de67e18599794b4b0920959e3b13c93763b4f50d87d86104ca54063",
+      "fa": "ddb0083e178e068b1c35ad3fcab7109a5ef3d20788978cdbc889ecbda924341f",
+      "ar": "cb2938c0514b2d8f8a93d2662c81c215d44de5d9f99fcd694f0dc0c3461677f5",
+      "tr": "f0c5842c57f01c0d55d15fe23912cbbdbb2e67fbd6e016e177b4ab988ad22a31"
     },
     "sell": {
       "en": "0296c7148ef79da3b8a50a64019f10553e734afa50714ea3e8c2ce8ca8a75b84",
@@ -906,7 +906,7 @@
       "sha256": "a4783838930b51718a91ece435833a8b2e282988c649af27188b2ec5a7111e8c"
     },
     "internal/pages/rejoin_replay.go": {
-      "sha256": "f9c6761b8ff819e4c0c14cc0e7ace0a824d6ea9254358003bc16de327bbf4ba1"
+      "sha256": "f4e7bf9fb9fde0efffc13543a2520bf36ca67601d33e8e4985d6ee072c80648e"
     },
     "internal/pages/replace_pending.go": {
       "sha256": "cfcc84e916e5e2d598db181dd16aac6d52b7c756de0c52bf6aded18500bb63bb"
@@ -996,7 +996,7 @@
       "sha256": "c51814cd20d1762d1ee20defff533c80ddf4f45bae418a53c79344d3f03845b1"
     },
     "internal/pages/sync_api.go": {
-      "sha256": "063201298ee6f8ac2b03bcdd5c4edabefd45d66ced68d14afeac80ffd6cde0c9"
+      "sha256": "7c4a2e8487a4dfb35c5d93e6ed5a3cf60b61d4cff6dc31abe0e4d3d51cda0238"
     },
     "internal/pages/sync_assets_prune.go": {
       "sha256": "49f7de83ca376d15ff1a59cb8d9d2b166de7e7c3cac5e93f3879021c7dee7b28"
