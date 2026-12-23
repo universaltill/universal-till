@@ -315,6 +315,60 @@ expect_fail appstore-submit-switch "an Apple opening file without the workflow m
 printf '%s\n' 'name: s' 'on: workflow_dispatch' 'jobs:' '  submit:' '    runs-on: ubuntu-latest' '    steps:' '      - run: go run ./scripts/asc-submit # store-release:allow ut-docs#6414' >"${REPO}/.github/workflows/app-store-submit.yml"
 expect_pass "an Apple opening file with its card marker in the workflow"
 
+# --- Play production switch (ut-docs#6410 / ut-docs#6411) ----------------------
+# The rollout program (scripts/play-rollout) is the one path to the Play
+# production track. Built but shut: it must test store-release/play.opened, and
+# that file may exist only with its card's marker in play-publish.yml.
+PR_OK_1='const openedPath = "store-release/play.opened"'
+PR_OK_2='func run() { checkOpened(cfg.OpenedPath) }'
+PR_PROD='const pathProductionTrack = "/tracks/production" // store-release:allow ut-docs#6411'
+play_tool() { mkdir -p "${REPO}/scripts/play-rollout"; printf '%s\n' 'package main' "$@" >"${REPO}/scripts/play-rollout/main.go"; }
+reset_tree; play_tool 'func run() {}'
+expect_fail play-production-switch "a Play rollout tool that never checks the opening file"
+reset_tree; play_tool '// store-release/play.opened is checked: checkOpened(cfg.OpenedPath)'
+expect_fail play-production-switch "a Play rollout tool that only names the opening file in a comment"
+reset_tree; play_tool "${PR_OK_1}" 'func run() {}'
+expect_fail play-production-switch "a Play rollout tool that names the opening file but never calls the check"
+reset_tree; play_tool "${PR_OK_1}" "${PR_OK_2}"
+expect_pass "a Play rollout tool that checks the opening file (file absent = closed)"
+# The production track is still refused without the same-line card marker, in the rollout tool too ...
+reset_tree; play_tool "${PR_OK_1}" "${PR_OK_2}" 'const pathProductionTrack = "/tracks/production"'
+expect_fail play-track "the rollout tool naming the production track without the card marker"
+reset_tree; play_tool "${PR_OK_1}" "${PR_OK_2}" 'var u = trackDoc{Track: nameProduction}'
+expect_fail play-track "the rollout tool setting a non-internal Track without the card marker"
+# ... and passes with it while the store is shut (no opening file, no workflow marker): the asc-submit pattern.
+reset_tree; play_tool "${PR_OK_1}" "${PR_OK_2}" "${PR_PROD}" 'var u = trackDoc{Track: nameProduction} // store-release:allow ut-docs#6411'
+expect_pass "the rollout tool's marked production-track lines while Play is shut"
+# The rule is not weakened for any other file: the rollout tool being there opens nothing else.
+reset_tree; play_tool "${PR_OK_1}" "${PR_OK_2}" "${PR_PROD}"
+# Fixture text: the $-expression must stay literal.
+# shellcheck disable=SC2016
+printf '%s\n' 'curl -X PUT "$API/edits/$EDIT/tracks/production"' >"${REPO}/scripts/release/play.sh"
+expect_fail play-track "another script naming the production track next to the rollout tool"
+reset_tree; play_tool "${PR_OK_1}" "${PR_OK_2}" "${PR_PROD}"
+wf '      - run: go run ./scripts/play-rollout --track production'
+expect_fail play-track "a workflow passing a production track to the rollout tool"
+reset_tree; play_tool "${PR_OK_1}" "${PR_OK_2}" "${PR_PROD}"
+wf '      - run: ./gradlew promoteReleaseArtifact --promote-track production'
+expect_fail play-promote "a Play promotion by another tool next to the rollout tool"
+# The opening file: card named, and the SAME card marked in play-publish.yml (no other workflow counts).
+reset_tree; play_tool "${PR_OK_1}" "${PR_OK_2}" "${PR_PROD}"
+mkdir -p "${REPO}/store-release"; printf '%s\n' 'opened by the owner' >"${REPO}/store-release/play.opened"
+expect_fail play-production-switch "a Play opening file that names no card"
+printf '%s\n' 'opened: ut-docs#6411' >"${REPO}/store-release/play.opened"
+expect_fail play-production-switch "a Play opening file without the workflow marker"
+printf '%s\n' 'name: other' '# store-release:allow ut-docs#6411 not the Play workflow' 'on: workflow_dispatch' >"${REPO}/.github/workflows/other.yml"
+expect_fail play-production-switch "the card marker in another workflow does not open Play"
+printf '%s\n' 'name: play-publish' '# store-release:allow ut-docs#9999 some other card' 'on: workflow_dispatch' >"${REPO}/.github/workflows/play-publish.yml"
+expect_fail play-production-switch "a marker for another card does not open ut-docs#6411"
+printf '%s\n' 'name: play-publish' '# store-release:allow ut-docs#64111 prefix of another card' 'on: workflow_dispatch' >"${REPO}/.github/workflows/play-publish.yml"
+expect_fail play-production-switch "a marker for a longer card number does not match"
+printf '%s\n' 'name: play-publish' '# store-release:allow ut-docs#6411 owner opened Google Play' 'on: workflow_dispatch' >"${REPO}/.github/workflows/play-publish.yml"
+expect_pass "a Play opening file with its card marker in play-publish.yml"
+# An opening file with no rollout tool at all is still held to the marker rule.
+reset_tree; mkdir -p "${REPO}/store-release"; printf '%s\n' 'ut-docs#6411' >"${REPO}/store-release/play.opened"
+expect_fail play-production-switch "a Play opening file with neither tool nor marker"
+
 # --- Real tree ---------------------------------------------------------------
 if bash "${GUARD}" >"${WORK}/out" 2>&1; then
   echo "✓ guard passes on the real tree"
