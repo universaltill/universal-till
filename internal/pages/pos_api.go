@@ -756,6 +756,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		// "approved" confirmed with the broker; tapConf is non-nil only once
 		// core itself confirmed the payment.
 		legEntry := legBase(requestID, p.MethodID, amount, payCurrency, p.ReaderRef)
+		engine.MarkTenderLegSent() // ut-docs#8076: this leg may reach a provider or reader
 		resp, dispatched, tapConf, err := tapAuthorize(withLegJournal(detached, journal.hook(legEntry)), d, p.MethodID, requestID, amount, payCurrency, payload)
 		var tapStart *tapStartFailedError
 		var tapCancelled *tapCancelledError
@@ -3043,7 +3044,10 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// body read, authorize, reversal or engine state; the defer also runs
 		// when the handler panics. The kiosk claims its own basket engine the
 		// same way (ut-docs#6923).
-		if !d.Engine.TryBeginTender() {
+		// ut-docs#8076 (ADR-0277): the client's request id; one the till has
+		// already seen or answered "did not go through" for is refused here,
+		// before anything is authorized, so that answer stays true.
+		if !d.Engine.TryBeginTenderFor(validReqID(r.Header.Get("X-UT-Tender-Request")), getSessionUserID(r)) {
 			writeTenderInFlight(w, r)
 			return
 		}
