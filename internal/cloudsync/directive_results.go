@@ -84,6 +84,8 @@ func postStoredDirectiveResult(ctx context.Context, cfg *config.Config, repo *da
 	err := postResult(ctx, cfg, r.DirectiveID, r.Status, r.Message, resultKeyData(r.MessageKey))
 	var se *statusError
 	switch {
+	case err == nil && !messageLogged(r.DirectiveType):
+		logging.L().Infof("cloudsync: directive %s (%s) %s", r.DirectiveID, r.DirectiveType, r.Status)
 	case err == nil:
 		logging.L().Infof("cloudsync: directive %s (%s) %s: %s", r.DirectiveID, r.DirectiveType, r.Status, r.Message)
 	case errors.As(err, &se) && se.StatusCode == http.StatusNotFound:
@@ -104,6 +106,13 @@ func postStoredDirectiveResult(ctx context.Context, cfg *config.Config, repo *da
 	if merr := repo.MarkPosted(ctx, r.DirectiveID); merr != nil {
 		logging.L().Warnf("cloudsync: directive %s result delivered but not marked (it will be re-sent): %v", r.DirectiveID, merr)
 	}
+}
+
+// messageLogged reports whether a posted result's message may go into the
+// till log. A plugin_event result message is the plugin's own reply (plugin
+// content), so only its status is logged; it still reaches the cloud.
+func messageLogged(directiveType string) bool {
+	return directiveType != "plugin_event"
 }
 
 // ReasonError is an error a hook returns for a directive that failed for a

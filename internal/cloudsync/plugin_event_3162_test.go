@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/universaltill/universal-till/internal/logging"
 )
 
 // plugin_event (ADR-0121 section 9, ut-docs#3162, #8637): the cloud addresses
@@ -124,5 +126,36 @@ func TestTickPluginEvent_ReplicaLeavesItPending(t *testing.T) {
 	defer cloud.mu.Unlock()
 	if calls != 0 || len(cloud.results) != 0 {
 		t.Fatalf("a replica delivered (%d) or answered (%v) a main-till directive", calls, cloud.results)
+	}
+}
+
+// The plugin's reply is plugin content: it goes to the cloud as the result,
+// never into the till log. The posted-result log line for plugin_event names
+// the status only; other directive types keep their message in the line.
+func TestTickPluginEvent_ReplyNotLogged(t *testing.T) {
+	var buf lockedBuf
+	t.Cleanup(logging.CaptureForTest(&buf))
+	const secret = "reply-text-only-the-cloud-sees"
+	hooks := Hooks{DeliverPluginEvent: func(context.Context, PluginEventDirective) (string, error) {
+		return `{"result":"` + secret + `"}`, nil
+	}}
+	cloud := redeliverTwice(t, "pluginevent-log.db", map[string]any{"id": "pe-3", "type": "plugin_event", "payload": goodPluginEvent()}, hooks)
+	if res := cloud.snapshot(); res[1]["message"] != `{"result":"`+secret+`"}` {
+		t.Fatalf("the reply must still reach the cloud as the result: %+v", res[1])
+	}
+	logged := buf.String()
+	if strings.Contains(logged, secret) {
+		t.Fatalf("the plugin's reply reached the till log:\n%s", logged)
+	}
+	if !strings.Contains(logged, "directive pe-3 (plugin_event) applied") {
+		t.Fatalf("the posted result must still be logged with its status:\n%s", logged)
+	}
+
+	stock := Hooks{AdjustStock: func(context.Context, string, string, string, float64, string) (string, error) {
+		return "adjusted", nil
+	}}
+	redeliverTwice(t, "pluginevent-log-stock.db", stockDirective("st-3", nil), stock)
+	if !strings.Contains(buf.String(), "directive st-3 (adjust_stock) applied: adjusted") {
+		t.Fatalf("other directive types keep their message in the log line:\n%s", buf.String())
 	}
 }
