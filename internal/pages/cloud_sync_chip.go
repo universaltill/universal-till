@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -30,6 +31,11 @@ const (
 	// shows the clock (today) or the date and time.
 	cloudSyncRelativeFor = time.Hour
 )
+
+// cloudSnapshotOverdueAfter: a queued plugin snapshot (ADR-0270, ut-docs#8637)
+// unsent for this long is shown on the chip; a refused one is shown at once.
+// The upload loop sends within seconds while the till is online.
+const cloudSnapshotOverdueAfter = 10 * time.Minute
 
 // cloudSyncChipNow is the chip's clock; tests pin it.
 var cloudSyncChipNow = time.Now
@@ -98,6 +104,20 @@ func renderCloudSyncChip(w http.ResponseWriter, r *http.Request, d *common.Deps,
 	title := httpx.T(locale, "status.cloud_sync.hint")
 	if state == cloudSyncStale {
 		title = httpx.T(locale, "status.cloud_sync.stale_hint")
+	}
+	// ut-docs#8637: queued plugin data that is not reaching the cloud turns
+	// the chip amber and says so (a Sync now outcome, when there is one,
+	// keeps the line). A local read; an error here never hides the chip.
+	if n, err := data.NewCloudSnapshotRepo(d.Db).Overdue(r.Context(), cloudSyncChipNow(), cloudSnapshotOverdueAfter); err != nil {
+		logging.L().Warnf("cloud sync chip: queued plugin data: %v", err)
+	} else if n > 0 {
+		if state == cloudSyncFresh {
+			state = cloudSyncStale
+		}
+		title = httpx.T(locale, "status.cloud_sync.data_waiting_hint")
+		if result == "" {
+			result = httpx.T(locale, "status.cloud_sync.data_waiting")
+		}
 	}
 	httpx.RenderPartial("ui/partials/cloud_sync_chip.html", map[string]any{
 		"state":   state,

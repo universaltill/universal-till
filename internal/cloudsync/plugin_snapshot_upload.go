@@ -77,6 +77,9 @@ func resetPluginSnapshotHold() {
 	pluginSnapshotHold.mu.Unlock()
 }
 
+// pluginSnapshotRunning serialises upload runs (the loop and the check-in).
+var pluginSnapshotRunning sync.Mutex
+
 // pluginSnapshotWarned is set once a failure has been logged at Warn; reset
 // by the next clean run.
 var pluginSnapshotWarned atomic.Bool
@@ -99,6 +102,11 @@ func uploadPluginSnapshots(ctx context.Context, cfg *config.Config, db *sql.DB) 
 	if held {
 		return false
 	}
+	// One run at a time: the loop and a check-in never send the same rev twice.
+	if !pluginSnapshotRunning.TryLock() {
+		return false
+	}
+	defer pluginSnapshotRunning.Unlock()
 	repo := data.NewCloudSnapshotRepo(db)
 	has, err := repo.HasSendable(ctx, now)
 	if err != nil {

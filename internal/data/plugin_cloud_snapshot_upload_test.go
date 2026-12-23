@@ -165,3 +165,27 @@ func TestCloudSnapshotOverdue_GateClosedIsNotAFailure(t *testing.T) {
 		t.Fatalf("gate-closed row counted as overdue: n=%d", n)
 	}
 }
+
+// The gate reopened and the plugin put the same bytes again (the put itself
+// passed the gate): the held rev is owed at once, not an hour later.
+func TestCloudSnapshotPut_SameBytesReleaseAGateHeldRev(t *testing.T) {
+	d := openMigratedDB(t, "cloud-snapshot-upload-release.db")
+	repo := NewCloudSnapshotRepo(d.DB)
+	ctx := context.Background()
+	now := snapNow()
+	repo.Put(ctx, "p.one", "a", []byte(`1`), now)
+	repo.MarkRefused(ctx, "p.one", "a", 1, CloudSnapshotGateClosed, now, now.Add(time.Hour))
+	rev, changed, err := repo.Put(ctx, "p.one", "a", []byte(`1`), now)
+	if err != nil || changed || rev != 1 {
+		t.Fatalf("rev=%d changed=%v err=%v: identical bytes must not move the rev", rev, changed, err)
+	}
+	if rows, _ := repo.Sendable(ctx, now, 10); len(rows) != 1 {
+		t.Fatalf("the held rev was not released: %+v", rows)
+	}
+	// A refusal by the cloud is not released by the same bytes.
+	repo.MarkRefused(ctx, "p.one", "a", 1, "plan_not_entitled", now, now.Add(time.Hour))
+	repo.Put(ctx, "p.one", "a", []byte(`1`), now)
+	if rows, _ := repo.Sendable(ctx, now, 10); len(rows) != 0 {
+		t.Fatalf("the cloud's refusal was dropped by an identical put: %+v", rows)
+	}
+}

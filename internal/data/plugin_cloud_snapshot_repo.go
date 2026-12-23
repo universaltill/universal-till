@@ -75,6 +75,13 @@ func (r *CloudSnapshotRepo) Put(ctx context.Context, pluginID, name string, payl
 	case err != nil:
 		return 0, false, err
 	case bytes.Equal(old, payload):
+		// The put passed the gate just now, so a rev core held back while
+		// the gate was closed is owed again. The cloud's own refusals stay.
+		if _, err := tx.ExecContext(ctx, `
+UPDATE plugin_cloud_snapshot SET last_refusal = '', refused_at = '', retry_at = ''
+WHERE plugin_id = ? AND name = ? AND last_refusal = ?`, pluginID, name, CloudSnapshotGateClosed); err != nil {
+			return 0, false, err
+		}
 		return cur, false, tx.Commit()
 	}
 	rev = cur + 1
