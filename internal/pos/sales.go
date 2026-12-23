@@ -991,6 +991,84 @@ func isReceiptConflictErr(err error) bool {
 	return strings.Contains(msg, "receipt_no") && strings.Contains(strings.ToLower(msg), "unique")
 }
 
+// insufficientStockError is the "refuse negative stock" rule, shared by
+// CompleteSale's own transaction and CheckStockAvailable's early copy of it.
+// Same semantics as the per-line loop it came from, deliberately: every line
+// is checked independently against the same pre-sale quantity (a key absent
+// from the map reads as 0, CurrentQty's found=false meaning). Two lines
+// selling the same item are NOT checked against a running total: a
+// pre-existing quirk, preserved; the batched check must not be stricter than
+// the loop it replaced (ut-docs#1318).
+func insufficientStockError(in SaleInput, currentQtys map[data.StockKey]float64, isUntracked func(SaleLineInput) bool) error {
+	for _, l := range in.Lines {
+		if isUntracked(l) {
+			continue
+		}
+		cur := currentQtys[data.StockKey{LocationID: l.LocationID, ItemID: l.ItemID, VariantID: l.VariantID}]
+		qtyDelta := l.Qty
+		if in.SaleType == "sale" {
+			qtyDelta = -qtyDelta
+		}
+		if cur+qtyDelta < 0 {
+			return fmt.Errorf("insufficient stock for item %s at location %s (have %.2f, need %.2f)", valueOrDefault(l.ItemID, l.VariantID), l.LocationID, cur, l.Qty)
+		}
+	}
+	return nil
+}
+
+// CheckStockAvailable runs CompleteSale's "refuse negative stock" rule on its
+// own, outside any transaction, so a tender path can refuse a sale the shop
+// has no stock for BEFORE any payment plugin authorizes (charges) a card
+// (owner bug 2026-12-23: the card was charged, the sale then refused for
+// stock, and the charge refunded). CompleteSale still runs the same rule
+// inside its transaction; this is an earlier copy of it, never a replacement:
+// stock can change between this read and the commit, and that later refusal
+// is what the tender path's compensating reversal is for.
+//
+// Returns nil when the sale allows negative stock. A failed read is returned
+// as an error (nothing has been charged yet, and CompleteSale needs the same
+// rows).
+func CheckStockAvailable(ctx context.Context, sqlDB *sql.DB, in SaleInput) error {
+	if in.AllowNegativeInventory || len(in.Lines) == 0 {
+		return nil
+	}
+	if in.SaleType == "" {
+		in.SaleType = "sale"
+	}
+	// Same variant normalization CompleteSale applies (a variant line's
+	// ItemID is cleared), on a copy so the caller's Lines are untouched.
+	lines := make([]SaleLineInput, len(in.Lines))
+	copy(lines, in.Lines)
+	stockKeys := make([]data.StockKey, 0, len(lines))
+	trackKeys := make([]data.StockTrackKey, 0, len(lines))
+	for i := range lines {
+		if lines[i].VariantID != "" {
+			lines[i].ItemID = ""
+		}
+		l := lines[i]
+		stockKeys = append(stockKeys, data.StockKey{LocationID: l.LocationID, ItemID: l.ItemID, VariantID: l.VariantID})
+		if l.ItemID != "" || l.VariantID != "" {
+			trackKeys = append(trackKeys, data.StockTrackKey{ItemID: l.ItemID, VariantID: l.VariantID})
+		}
+	}
+	in.Lines = lines
+	repo := data.NewPOSRepo(sqlDB)
+	currentQtys, err := repo.CurrentQtyBatch(ctx, nil, stockKeys)
+	if err != nil {
+		return err
+	}
+	untracked, err := repo.UntrackedByKey(ctx, nil, trackKeys)
+	if err != nil {
+		return err
+	}
+	return insufficientStockError(in, currentQtys, func(l SaleLineInput) bool {
+		if l.ItemID == "" && l.VariantID == "" {
+			return false
+		}
+		return untracked[data.StockTrackKey{ItemID: l.ItemID, VariantID: l.VariantID}]
+	})
+}
+
 // CompleteSale persists a sale (or return) with lines, payments, stock movements, discounts, and optional sale link.
 // It enforces payment coverage, FK constraints, and uses a single transaction for integrity.
 func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, error) {
@@ -1233,24 +1311,8 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 				return untrackedFlags[data.StockTrackKey{ItemID: l.ItemID, VariantID: l.VariantID}]
 			}
 			if !in.AllowNegativeInventory {
-				// Same semantics as the old loop, deliberately: every line is
-				// checked independently against the same pre-sale quantity (a
-				// key absent from the map reads as 0, CurrentQty's found=false
-				// meaning). Two lines selling the same item are NOT checked
-				// against a running total — pre-existing quirk, preserved; the
-				// batched check must not be stricter than the loop it replaced.
-				for _, l := range in.Lines {
-					if isUntracked(l) {
-						continue
-					}
-					cur := currentQtys[data.StockKey{LocationID: l.LocationID, ItemID: l.ItemID, VariantID: l.VariantID}]
-					qtyDelta := l.Qty
-					if in.SaleType == "sale" {
-						qtyDelta = -qtyDelta
-					}
-					if cur+qtyDelta < 0 {
-						return fmt.Errorf("insufficient stock for item %s at location %s (have %.2f, need %.2f)", valueOrDefault(l.ItemID, l.VariantID), l.LocationID, cur, l.Qty)
-					}
+				if err := insufficientStockError(in, currentQtys, isUntracked); err != nil {
+					return err
 				}
 			}
 
