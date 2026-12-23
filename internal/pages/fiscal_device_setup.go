@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/fiscal/signingdevice"
@@ -20,8 +21,60 @@ import (
 // secret-carrying POSTs additionally loopback only (design 2.1): a PIN or PUK
 // never travels over the LAN, not even in LAN mode (ADR-0228).
 
-// sdAckPhrase is the typed acknowledgement of screen W2 (ADR-0048 D3 style).
+// sdAckPhrase is the typed acknowledgement of screen W2 (ADR-0048 D3 style),
+// in English: the fallback on screen and always accepted.
 const sdAckPhrase = "NO RECOVERY"
+
+// sdAckPhraseKey is the locale key of that phrase. The screen shows its
+// translation and the server accepts what the screen shows (ut-docs#8416:
+// before, a translated value was never shown and never accepted).
+const sdAckPhraseKey = "fiscal.device.setup.warning.ack_phrase"
+
+// sdAckShown is the phrase the warning screen prints: the locale's own text,
+// or the English phrase when the locale has none (tr returns "" or the key)
+// or has one too short to be a deliberate act (sdAckUsable).
+func sdAckShown(tr func(key string) string) string {
+	if tr == nil {
+		return sdAckPhrase
+	}
+	v := strings.TrimSpace(tr(sdAckPhraseKey))
+	if v == sdAckPhraseKey || !sdAckUsable(v) {
+		return sdAckPhrase
+	}
+	return v
+}
+
+// sdAckMinLetters is the fewest letters a translated phrase needs. The phrase
+// guards a set-up that cannot be undone, so a language pack must not be able
+// to turn it into "OK" or "." (one keystroke): such a value is ignored and
+// the English phrase is shown and required instead.
+const sdAckMinLetters = 8
+
+func sdAckUsable(v string) bool {
+	letters := 0
+	for _, r := range v {
+		if unicode.IsLetter(r) {
+			letters++
+		}
+	}
+	return letters >= sdAckMinLetters
+}
+
+// sdAckOK reports whether typed is the phrase shown on screen or the English
+// one; spaces around it and letter case do not matter.
+func sdAckOK(typed, shown string) bool {
+	typed = strings.TrimSpace(typed)
+	if typed == "" {
+		return false
+	}
+	return strings.EqualFold(typed, strings.TrimSpace(shown)) || strings.EqualFold(typed, sdAckPhrase)
+}
+
+// sdAckFor is the phrase shown to this request's locale.
+func sdAckFor(r *http.Request) string {
+	locale := httpx.RequestLocale(r)
+	return sdAckShown(func(key string) string { return httpx.T(locale, key) })
+}
 
 // readSecret converts a form value to a tse.Secret and removes it from the
 // parsed forms, so no later reader (a template, a redirect, a log line, an
@@ -73,7 +126,7 @@ func sdPage(d *common.Deps, r *http.Request, titleKey string, extra map[string]a
 	m := map[string]any{
 		"title": httpx.T(httpx.RequestLocale(r), titleKey), "theme": d.ResolvedTheme(r), "menuItems": d.MenuSnapshot(),
 		"state": string(st.State), "serial": st.Serial, "clientID": st.ClientID,
-		"simulator": isSimulatorSerial(st.Serial), "warnings": st.Warnings, "macPermission": st.MacPermission, "ackPhrase": sdAckPhrase,
+		"simulator": isSimulatorSerial(st.Serial), "warnings": st.Warnings, "macPermission": st.MacPermission, "ackPhrase": sdAckFor(r),
 	}
 	for k, v := range extra {
 		m[k] = v
@@ -244,7 +297,7 @@ func registerFiscalDeviceHardware(mux *http.ServeMux, d *common.Deps) {
 		if !ok {
 			return
 		}
-		ack := strings.EqualFold(strings.TrimSpace(r.FormValue("ack")), sdAckPhrase)
+		ack := sdAckOK(r.FormValue("ack"), sdAckFor(r))
 		sid, chk, err := wz.Start(r.Context(), actor, ack)
 		if err != nil {
 			extra := map[string]any{}

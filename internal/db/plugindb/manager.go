@@ -521,7 +521,7 @@ func (m *Manager) Restore(id string) (err error) {
 
 // DeleteNow is the operator's explicit "delete data now" for removed data. It
 // is refused with ErrRetained while a keep_years period runs (RemovedInfo has
-// the reason key). The GB logbook hard delete is the plugin's own typed-confirm
+// the reason key). A plugin's own hard delete of its live data is the plugin's
 // flow and does not go through here.
 func (m *Manager) DeleteNow(id string) error {
 	if err := validID(id); err != nil {

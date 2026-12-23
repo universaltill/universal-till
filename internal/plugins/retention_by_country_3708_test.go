@@ -84,13 +84,13 @@ func TestRetentionFromTree_ByCountry(t *testing.T) {
 func uninstallInCountry(t *testing.T, country, manifestRetention string) (id string, clk *lifecycleClock, root string) {
 	t.Helper()
 	db := managerTestDB(t)
-	id = "com.test.logbook"
-	base, clk, root := lifecycleFixture(t, id, 10, "plugins.retention.logbook")
+	id = "com.test.records"
+	base, clk, root := lifecycleFixture(t, id, 10, "plugins.retention.records")
 	mf := `{"id":"` + id + `","name":"X","version":"1.0.0",` + manifestRetention + `}`
 	if err := os.WriteFile(filepath.Join(base, id, "versions", "1.0.0", "manifest.json"), []byte(mf), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	seedInstalledPlugin(t, db, id, "LOGBOOK", "1.0.0", "none", true)
+	seedInstalledPlugin(t, db, id, "RECORDS", "1.0.0", "none", true)
 	if country != "" {
 		if err := data.NewSettingsRepo(db).Set(context.Background(), "store.country", country); err != nil {
 			t.Fatal(err)
@@ -102,7 +102,7 @@ func uninstallInCountry(t *testing.T, country, manifestRetention string) (id str
 	return id, clk, root
 }
 
-const logbookRetention = `"retention":{"keep_years":10,"keep_years_by_country":{"DE":10,"TR":5,"GB":6,"*":6},"reason_key":"plugins.retention.logbook"}`
+const recordsRetention = `"retention":{"keep_years":10,"keep_years_by_country":{"DE":10,"TR":5,"GB":6,"*":6},"reason_key":"plugins.retention.records"}`
 
 func TestUninstall_UsesTheShopCountryPeriod(t *testing.T) {
 	for _, c := range []struct {
@@ -110,7 +110,7 @@ func TestUninstall_UsesTheShopCountryPeriod(t *testing.T) {
 		years   int
 	}{{"TR", 5}, {"DE", 10}, {"GB", 6}, {"FR", 6}, {"", 10}, {"tr", 5}} {
 		t.Run("country="+c.country, func(t *testing.T) {
-			id, clk, _ := uninstallInCountry(t, c.country, logbookRetention)
+			id, clk, _ := uninstallInCountry(t, c.country, recordsRetention)
 			start := clk.t
 			info, err := DataManager().RemovedInfo(id)
 			if err != nil || !info.Retained {
@@ -139,7 +139,7 @@ func TestUninstall_UsesTheShopCountryPeriod(t *testing.T) {
 
 func TestUninstall_ManifestWithoutMapIsUnchanged(t *testing.T) {
 	// Today's behaviour: keep_years alone, whatever the country.
-	id, clk, _ := uninstallInCountry(t, "TR", `"retention":{"keep_years":10,"reason_key":"plugins.retention.logbook"}`)
+	id, clk, _ := uninstallInCountry(t, "TR", `"retention":{"keep_years":10,"reason_key":"plugins.retention.records"}`)
 	clk.t = clk.t.AddDate(9, 11, 0)
 	if err := DeletePluginDataNow(context.Background(), id); !errors.Is(err, plugindb.ErrRetained) {
 		t.Fatalf("no map, TR, 9y11m: %v, want ErrRetained (10 years)", err)

@@ -2369,12 +2369,12 @@ func TestReportsPage_EODRowShowsLateNote(t *testing.T) {
 	}
 	body := getReportsTab(t, mux, "eod", "").Body.String()
 	for _, want := range []string{"Recorded late from other tills", "Already included in this report", "Bar till", "£7.50", "-£0.40", "£2.50",
-		"Other till abcdefgh", `<td style="text-align:end">5</td>`, "Earliest made"} {
+		"Other till abcdefgh", `<td style="text-align:end">5</td>`, "Earliest entry made"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("expected %q in the late note, got: %s", want, body)
 		}
 	}
-	if strings.Contains(body, "Earliest made: ") {
+	if strings.Contains(body, "Earliest entry made: ") {
 		t.Fatalf("per-till earliest present: the overall line must not repeat it, got: %s", body)
 	}
 }
@@ -2388,7 +2388,7 @@ func TestReportsPage_EODRowLateNoteOnlyOpensDetail(t *testing.T) {
 	}
 	body := getReportsTab(t, mux, "eod", "").Body.String()
 	// slice-A shape: overall earliest line, cleared as a count (no amount).
-	for _, want := range []string{"Recorded late from other tills", "Earliest made: ", "Bar"} {
+	for _, want := range []string{"Recorded late from other tills", "Earliest entry made: ", "Bar"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("expected %q for a late-only archive, got: %s", want, body)
 		}

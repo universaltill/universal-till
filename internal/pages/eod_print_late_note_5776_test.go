@@ -63,11 +63,11 @@ func TestEODPrint_LateNoteSection(t *testing.T) {
 		footerRow("  Refunds (1)", "-"+money(40)),
 		footerRow("  Cleared baskets (1)", money(250)),
 		footerRow("  Drawer opens", "1"),
-		footerRow("  Earliest made", lateWhen(lateOriginA, "en")),
+		footerRow("  Earliest entry made", lateWhen(lateOriginA, "en")),
 		"Patio",
 		footerRow("  Entries", "1"),
 		footerRow("  Sales (1)", money(100)),
-		footerRow("  Earliest made", lateWhen(lateOriginB, "en")),
+		footerRow("  Earliest entry made", lateWhen(lateOriginB, "en")),
 	)
 	if !reflect.DeepEqual(doc.Footer, want) {
 		t.Fatalf("footer:\n got %q\nwant %q", doc.Footer, want)
@@ -183,7 +183,7 @@ func TestEODPrint_LateNoteEarliest(t *testing.T) {
 	count := func(d print.Doc) int {
 		n := 0
 		for _, l := range d.Footer {
-			if strings.Contains(l, "Earliest made") {
+			if strings.Contains(l, "Earliest entry made") {
 				n++
 			}
 		}
@@ -191,7 +191,7 @@ func TestEODPrint_LateNoteEarliest(t *testing.T) {
 	}
 	// (i) slice-A shape: overall only, printed once, before the tills.
 	d := buildLateDoc(t, "en", mk(lateOriginA, ""))
-	if count(d) != 1 || !strings.Contains(strings.Join(d.Footer, "\n"), footerRow("Earliest made", lateWhen(lateOriginA, "en"))) {
+	if count(d) != 1 || !strings.Contains(strings.Join(d.Footer, "\n"), footerRow("Earliest entry made", lateWhen(lateOriginA, "en"))) {
 		t.Fatalf("overall line: %q", d.Footer)
 	}
 	// (ii) nothing parseable: no line, the rest is printed.
@@ -205,7 +205,7 @@ func TestEODPrint_LateNoteEarliest(t *testing.T) {
 	}
 	// (iii) per-till present: its own line, never the overall one.
 	d = buildLateDoc(t, "en", mk(lateOriginA, lateOriginB))
-	if count(d) != 1 || !strings.Contains(strings.Join(d.Footer, "\n"), footerRow("  Earliest made", lateWhen(lateOriginB, "en"))) {
+	if count(d) != 1 || !strings.Contains(strings.Join(d.Footer, "\n"), footerRow("  Earliest entry made", lateWhen(lateOriginB, "en"))) {
 		t.Fatalf("per-till line: %q", d.Footer)
 	}
 	// (iv) ar: no panic, Latin digits on the date line.
@@ -233,7 +233,7 @@ func TestEODPrint_LateNoteFromArchivedJSON(t *testing.T) {
 	}
 	doc := buildLateDoc(t, "en", rep)
 	joined := strings.Join(doc.Footer, "\n")
-	for _, want := range []string{"RECORDED LATE FROM OTHER TILLS", "  Cleared baskets (2)", footerRow("Earliest made", lateWhen(lateOriginA, "en")), footerRow("  Entries", "3")} {
+	for _, want := range []string{"RECORDED LATE FROM OTHER TILLS", "  Cleared baskets (2)", footerRow("Earliest entry made", lateWhen(lateOriginA, "en")), footerRow("  Entries", "3")} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing %q in %q", want, doc.Footer)
 		}

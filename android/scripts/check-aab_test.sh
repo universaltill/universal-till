@@ -39,6 +39,11 @@ N: android=http://schemas.android.com/apk/res/android
           A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.universaltill.pos.install_channel"
           A: http://schemas.android.com/apk/res/android:value(0x01010024)="play"
 XML
+    # STUB_EXTRA_PERM: one more uses-permission (bare name, android.permission. is added).
+    if [ -n "${STUB_EXTRA_PERM:-}" ]; then
+      echo '      E: uses-permission'
+      echo "        A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"android.permission.${STUB_EXTRA_PERM}\""
+    fi
     if [ -n "${STUB_BATTERY_PERM:-}" ]; then
       echo '      E: uses-permission'
       echo '        A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"'
@@ -96,6 +101,24 @@ run_case "symbols as .so.dbg are accepted" 0 "-" "${WORK}/d.aab"
 # battery-optimisation exemption permission; a bundle that declares it fails.
 STUB_BATTERY_PERM=1 run_case "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS in a Play bundle fails" 1 "manifest declares REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" "${WORK}/a.aab"
 run_case "no battery-exemption permission passes" 0 "no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" "${WORK}/a.aab"
+
+# ut-docs#6409 / #8494: the sideload build may install its own updates with no
+# tap (PackageInstaller session, UPDATE_PACKAGES_WITHOUT_USER_ACTION). The Play
+# bundle is updated by Google Play only: any install / uninstall permission in
+# its manifest fails, each one by its exact name.
+for perm in UPDATE_PACKAGES_WITHOUT_USER_ACTION INSTALL_PACKAGES DELETE_PACKAGES REQUEST_INSTALL_PACKAGES; do
+  STUB_EXTRA_PERM="${perm}" run_case "${perm} in a Play bundle fails" 1 "manifest declares ${perm}" "${WORK}/a.aab"
+done
+run_case "no install permission passes, each one named" 0 "no UPDATE_PACKAGES_WITHOUT_USER_ACTION" "${WORK}/a.aab"
+run_case "no INSTALL_PACKAGES line" 0 "no INSTALL_PACKAGES" "${WORK}/a.aab"
+run_case "no DELETE_PACKAGES line" 0 "no DELETE_PACKAGES" "${WORK}/a.aab"
+# Exact names: REQUEST_INSTALL_PACKAGES alone must not be reported as INSTALL_PACKAGES.
+STUB_EXTRA_PERM=REQUEST_INSTALL_PACKAGES PATH="${WORK}/bin:${PATH}" bash "${CHECK}" "${WORK}/a.aab" --allow-unsigned >"${WORK}/out.txt" 2>&1 || true
+if grep -qxF "FAIL: manifest declares INSTALL_PACKAGES" "${WORK}/out.txt"; then
+  echo "FAIL: REQUEST_INSTALL_PACKAGES was also reported as INSTALL_PACKAGES"; FAIL_COUNT=$((FAIL_COUNT + 1))
+else echo "PASS: permission names are matched exactly"; fi
+# An unrelated permission ending in a similar word is not a finding.
+STUB_EXTRA_PERM=QUERY_ALL_PACKAGES run_case "an unrelated *_PACKAGES permission passes" 0 "-" "${WORK}/a.aab"
 
 if [ "${FAIL_COUNT}" -gt 0 ]; then echo "check-aab_test: ${FAIL_COUNT} case(s) failed"; exit 1; fi
 echo "check-aab_test: all cases passed"
