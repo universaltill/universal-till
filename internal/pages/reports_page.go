@@ -294,6 +294,9 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 			"theme":     d.ResolvedTheme(r),
 			"menuItems": d.MenuSnapshot(),
 			"IsManager": canPerform(d, r, "reports"),
+			// ut-docs#8701: the Power panel's End of day link opens the
+			// Day-end tab at once.
+			"OpenEOD": r.URL.Query().Get("tab") == "eod",
 			// ut-docs#1465: gates the "Shrinkage & Loss" tab button's own
 			// visibility on void_comp_waste specifically (not the generic
 			// "reports" IsManager flag above) -- same "eod" tab model this

@@ -93,6 +93,59 @@
     setTimeout(poll, 2500);
   }
 
+  // "Update and close" (ADR-0281): the update installs, the new version
+  // starts, and that one closes the app or turns the device off. This page
+  // stays up through the restart and says where things stand: it polls the
+  // progress route, shows a failure with the server's own message (the till
+  // stays open), and once the new version has acted and no longer answers,
+  // says the till is closed. It never reloads into a sign-in page mid-update.
+  function watchUpdate(T, then, buttons, pinEl, c) {
+    var sawFinishing = false, sawDown = false, misses = 0, tries = 0;
+    function reopen(text) {
+      c.removeAttribute('aria-busy');
+      buttons.forEach(function (x) { x.disabled = false; });
+      pinEl.disabled = false;
+      say(text, 'error');
+    }
+    function poll() {
+      tries++;
+      if (tries === 240) say(T.updateSlow, 'status'); // about four minutes
+      fetch('/api/power/update-status', { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) {
+          if (r.status === 401) { // the new version asks for sign-in: the update is through
+            if (then === 'restart') { location.reload(); return null; }
+            sawFinishing = true; return null;
+          }
+          if (!r.ok) throw new Error('status');
+          return r.json();
+        })
+        .then(function (j) {
+          misses = 0;
+          var d = j && j.data;
+          if (d && d.state === 'failed') { reopen(d.message || T.err); return; }
+          if (d && d.state === 'finishing') {
+            sawFinishing = true;
+            say(d.then === 'off' ? T.finishingOff : T.finishingClose, 'status');
+          } else if (d && d.state === 'idle' && sawDown) {
+            // The new version answers and has nothing more to do.
+            if (then === 'restart') {
+              say(T.updated, 'status');
+              if (window.UT && UT.reload) UT.reload('till-update'); else location.reload();
+              return;
+            }
+          }
+          setTimeout(poll, 1000);
+        })
+        .catch(function () {
+          sawDown = true; misses++;
+          // Down for good after the new version said it is closing: done.
+          if (sawFinishing && misses >= 8) { say(T.gone, 'status'); return; }
+          setTimeout(poll, 1000);
+        });
+    }
+    setTimeout(poll, 1500);
+  }
+
   function run(btn) {
     var c = root();
     if (!c) return;
@@ -105,7 +158,14 @@
       closing: c.getAttribute('data-t-closing'),
       closingNative: c.getAttribute('data-t-closing-native'),
       off: c.getAttribute('data-t-powering-off'),
-      slow: c.getAttribute('data-t-slow')
+      slow: c.getAttribute('data-t-slow'),
+      updating: c.getAttribute('data-t-updating'),
+      updatingDownload: c.getAttribute('data-t-updating-download'),
+      finishingClose: c.getAttribute('data-t-finishing-close'),
+      finishingOff: c.getAttribute('data-t-finishing-off'),
+      updated: c.getAttribute('data-t-updated'),
+      gone: c.getAttribute('data-t-gone'),
+      updateSlow: c.getAttribute('data-t-update-slow')
     };
     if (!pinEl || pinEl.value.trim() === '') {
       say(T.pin, 'error');
@@ -136,7 +196,11 @@
         if (d) {
           pinEl.value = ''; pinEl.disabled = true;
           c.setAttribute('aria-busy', 'true');
-          if (d.restarting === true) { say(T.restarting, 'status'); waitForTill(T.slow); }
+          if (d.updating === true) {
+            say(d.downloads === true ? T.updatingDownload : T.updating, 'status');
+            watchUpdate(T, d.then, buttons, pinEl, c);
+          }
+          else if (d.restarting === true) { say(T.restarting, 'status'); waitForTill(T.slow); }
           else if (d.closing === true) { say(d.mechanism === 'native' ? T.closingNative : T.closing, 'status'); }
           else if (d.powering_off === true) { say(T.off, 'status'); }
           var m = msgEl(); if (m) m.focus();

@@ -1,14 +1,14 @@
 ---
 id: power
-title: Power panel (restart, close, turn off)
+title: Power panel (end of day, update, restart, close, turn off)
 section: Setting up your shop
 order: 141
 public: true
-summary: The Power button on the left rail, under Lock, restarts or closes the app and, on a Raspberry Pi till set up for it, turns the device off, each with a manager PIN.
-keywords: [power, restart, shutdown, turn off, close, quit, end of day, standby, lock, tablet]
+summary: The Power button on the left rail, under Lock, opens End of day, installs a waiting update before closing, and restarts or closes the app or, on a Raspberry Pi till set up for it, turns the device off, each with a manager PIN.
+keywords: [power, restart, shutdown, turn off, close, quit, end of day, close the day, z report, update and close, update and turn off, automatic update, standby, lock, tablet]
 ---
 
-# Power panel (restart, close, turn off)
+# Power panel (end of day, update, restart, close, turn off)
 
 The **Power** button sits on the left rail directly under **Lock**, on every screen where Lock is, admin pages included. It is not shown on a self-order kiosk's customer screens, the same as Lock. Tap it to open a small panel; the sale screen stays visible behind it.
 
@@ -25,11 +25,31 @@ Only the actions this device can really do are shown. A Windows or macOS compute
 
 **Close app** is also hidden whenever the till runs as a system service (on Linux, under systemd, as the Raspberry Pi package installs it): the service manager starts it again a few seconds after it stops, so "close" would only be a slow restart. Use **Restart app** there, or **Turn off the device** if it is switched on for the device.
 
+## End of day
+
+The first entry in the panel is **End of day**. It opens **Reports → Day-end (EOD)**, where you run the end-of-day report and print it (see [Reports & end of day](/help/reports)). It needs no PIN in the panel: the report page asks for what it needs, exactly as when you open it from Reports.
+
+When the till has sales since the last day close, the panel says **Today is not closed yet. Close the day first?** above that entry. It is a reminder only. You can still close or turn off the till without closing the day, for example when another till closes the day for the shop.
+
+## Update and close
+
+When a newer version of Universal Till is ready for this till, the panel shows one more action with the version number: **Update and turn off** on a till that can turn its device off, **Update and close** on a computer, or **Update and restart** on a till that can do neither. Type the manager PIN, tap it and confirm.
+
+What happens: the till installs the update, starts once on the new version, and then closes the app or turns the device off by itself. Leave the device on until it has finished; the panel says where it is ("Installing the update…", "The update is installed. Closing the app…"). If the update cannot be installed, the panel says so, the till stays open on the version it had, and you can close it with **Close app** or **Turn off the device**.
+
+**No button needed.** With automatic updates switched on (Settings → Software update; on unless you switched it off), a till that has already downloaded an update installs it by itself when you use **Close app** or **Turn off the device**: the panel says "Version … is downloaded" under the buttons before you press them. Nothing is downloaded at that moment, so closing is never held up by the internet. This is how a till that is switched off every evening stays up to date; a till that is left on overnight updates in the night instead (see [Software updates](/help/updates)).
+
+Not everywhere:
+
+- An **additional till** is only offered the version its main till already runs. Update the main till first; the additional tills follow.
+- A **Windows computer** or a **Mac with the installed app** downloads the update when you press **Update and close**, so it needs the internet at that moment; closing with a plain **Close app** does not update it.
+- An **Android tablet** and a till installed from an app store do not show this action. The tablet shows its own update notice and installs with one tap by a manager; a store app is updated by the store.
+
 ## When it says no
 
 An action is refused while a sale, a self-order or table order, a payment, a shift close or a check of the receipt-signing device is in progress. The reason shows in the panel and nothing is changed: finish or park the sale, wait for the payment, then try again. A wrong PIN is refused too, and your PIN field is cleared.
 
-At the end of the day, close any open shift first, then use **Turn off the device** (a Pi where it is switched on; otherwise its power switch) or **Close app** (computer) and, on a tablet, hold its power button.
+At the end of the day, close any open shift, run **End of day** from this panel, then use **Turn off the device** (a Pi where it is switched on; otherwise its power switch) or **Close app** (computer) and, on a tablet, hold its power button.
 
 ## For installers
 
