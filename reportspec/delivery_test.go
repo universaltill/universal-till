@@ -245,8 +245,8 @@ func TestCleanText(t *testing.T) {
 }
 
 // ADR-0280 §2.8 (amends ADR-0249 §4): the built-ins include Sales by staff,
-// with the same spec as the till's template file; a built-in that needs an
-// owner-only class is listed only for a caller holding it.
+// with the same spec as the till's template file, and it needs the staff
+// class, so a caller lists it only for someone holding that class.
 func TestBuiltin_StaffTemplateNeedsStaffClass(t *testing.T) {
 	tpl, ok := BuiltinByID("sales_by_staff")
 	if !ok {
@@ -255,23 +255,8 @@ func TestBuiltin_StaffTemplateNeedsStaffClass(t *testing.T) {
 	if !reflect.DeepEqual(tpl.Spec, staffDefinition(t).Spec) {
 		t.Fatal("built-in sales_by_staff differs from reports/templates/sales_by_staff.json")
 	}
-	has := func(ts []Template, id string) bool {
-		for _, x := range ts {
-			if x.ID == id {
-				return true
-			}
-		}
-		return false
-	}
-	sales := NewClassSet(ClassSales, ClassCatalog, ClassStock)
-	if has(BuiltinFor(sales), "sales_by_staff") {
-		t.Fatal("listed for a caller without the staff class")
-	}
-	if !has(BuiltinFor(sales), "sales_over_time") {
-		t.Fatal("ordinary built-in missing")
-	}
-	if !has(BuiltinFor(NewClassSet(ClassSales, ClassCatalog, ClassStock, ClassStaff)), "sales_by_staff") {
-		t.Fatal("not listed for a caller holding the staff class")
+	if need, err := tpl.Spec.RequiredClasses(); err != nil || !need.Has(ClassStaff) {
+		t.Fatalf("sales_by_staff must need the staff class: %v, err %v", need, err)
 	}
 }
 

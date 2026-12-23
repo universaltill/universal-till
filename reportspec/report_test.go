@@ -42,8 +42,8 @@ func TestRequiredClassesComputed(t *testing.T) {
 			}
 		}
 	}
-	// ADR-0280 amends ADR-0249 §4: a built-in may need the staff class (it is
-	// then listed only for a caller holding it, BuiltinFor); never customers.
+	// ADR-0280 amends ADR-0249 §4: a built-in may need the staff class (the
+	// caller lists it only for someone holding that class); never customers.
 	for _, tpl := range Builtin() {
 		c, _ := tpl.Spec.RequiredClasses()
 		if c.Has(ClassCustomers) || (c.Has(ClassStaff) && tpl.ID != "sales_by_staff") {

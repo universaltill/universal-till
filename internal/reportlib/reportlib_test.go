@@ -297,13 +297,13 @@ func TestList_SeedsOnlyWhenNoBuiltin(t *testing.T) {
 	}
 	r.exec(t, `UPDATE report_definitions SET title = 'Marked', version = 0 WHERE source = 'builtin'`)
 	_, _ = r.lib.List(ctx)
-	if b, _, _ := r.lib.Defs.Get(ctx, "builtin", "sales_by_staff"); b.Title != "Marked" {
+	if b, _, _ := storedDef(ctx, r.lib.Defs, "builtin", "sales_by_staff"); b.Title != "Marked" {
 		t.Fatalf("List re-seeded with a built-in present: %+v", b)
 	}
 	if err := SeedTemplates(ctx, r.lib.Defs); err != nil {
 		t.Fatal(err)
 	}
-	if b, _, _ := r.lib.Defs.Get(ctx, "builtin", "sales_by_staff"); b.Title == "Marked" {
+	if b, _, _ := storedDef(ctx, r.lib.Defs, "builtin", "sales_by_staff"); b.Title == "Marked" {
 		t.Fatal("the start-up seed upgrades a lower stored version")
 	}
 }

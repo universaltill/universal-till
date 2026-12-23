@@ -11,7 +11,7 @@ import (
 )
 
 // ut-docs#7947 (ADR-0280 §3.5): the till's report library derives its sales
-// facts from a rollup it builds itself (reportlib.BuildRollup). That rollup
+// facts from a rollup it builds itself (reportlib.BuildRollupPart). That rollup
 // must be the body this package uploads, field for field, or a report would
 // show one figure on the till and another in my.
 func TestReportRollup_SameAsUploadBody(t *testing.T) {
@@ -43,10 +43,17 @@ VALUES ('p-s-ret', 's-ret', 'cash', 1190, 'GBP', 0, 0), ('p-s-two', 's-two', 'ca
 		if err := json.Unmarshal(body, &want); err != nil {
 			t.Fatal(err)
 		}
-		got, err := reportlib.BuildRollup(ctx, repo, k, "self-till")
+		// The report library reads a rollup in two parts (the VAT bands, and
+		// everything else); together they are the upload body.
+		got, err := reportlib.BuildRollupPart(ctx, repo, k, "self-till", false)
 		if err != nil {
 			t.Fatal(err)
 		}
+		vat, err := reportlib.BuildRollupPart(ctx, repo, k, "self-till", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got.ByVATRate = vat.ByVATRate
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s/%s:\n report library: %+v\n upload body:    %+v", k.BusinessDate, k.TillID, got, want)
 		}

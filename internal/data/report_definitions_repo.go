@@ -61,18 +61,6 @@ ORDER BY CASE source WHEN 'builtin' THEN 0 ELSE 1 END, title, id`)
 	return out, rows.Err()
 }
 
-// Get returns one definition.
-func (r *ReportDefinitionsRepo) Get(ctx context.Context, source, id string) (ReportDefinition, bool, error) {
-	d, err := scanReportDef(r.db.QueryRowContext(ctx, `SELECT `+reportDefCols+` FROM report_definitions WHERE source = ? AND id = ?`, source, id))
-	if err == sql.ErrNoRows {
-		return ReportDefinition{}, false, nil
-	}
-	if err != nil {
-		return ReportDefinition{}, false, fmt.Errorf("get report definition: %w", err)
-	}
-	return d, true, nil
-}
-
 // HasBuiltin reports whether any built-in is stored (the seed has run).
 func (r *ReportDefinitionsRepo) HasBuiltin(ctx context.Context) (bool, error) {
 	var n int

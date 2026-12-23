@@ -28,7 +28,6 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/logging"
-	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/reports"
 	"github.com/universaltill/universal-till/reportspec"
 )
@@ -263,7 +262,7 @@ func (l *Library) List(ctx context.Context) ([]Entry, error) {
 			}
 		}
 		switch {
-		case d.NeedsNewerCatalogue() || !loaders[d.Spec.Dataset]:
+		case d.NeedsNewerCatalogue() || !HasLoader(d.Spec.Dataset):
 			e.Status = StatusNeedsUpdate
 		default:
 			if floor := e.PlanFloor(); floor != reportspec.PlansAll && !entitlement.PlanAtLeast(plan, entitlement.Plan(floor)) {
@@ -467,6 +466,3 @@ func (l *Library) StaffLines(ctx context.Context, staffID string, a RunArgs) ([]
 	lines, err := l.POS.StaffLines(ctx, staffID, w.From, w.To, 500)
 	return lines, w, err
 }
-
-// Money turns a money-kind measure into money.Money for display.
-func Money(v int64) money.Money { return money.FromMinor(v) }

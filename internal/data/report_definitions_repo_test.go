@@ -22,12 +22,12 @@ func TestReportDefinitions_SeedInsertsAndUpgradesBuiltin(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = repo.Seed(ctx, defRow("sales_by_staff", "builtin", 1, "Changed"))
-	got, ok, err := repo.Get(ctx, "builtin", "sales_by_staff")
+	got, ok, err := storedReportDef(ctx, repo, "builtin", "sales_by_staff")
 	if err != nil || !ok || got.Title != "Sales by staff" {
 		t.Fatalf("same version must not rewrite: %+v %v %v", got, ok, err)
 	}
 	_ = repo.Seed(ctx, defRow("sales_by_staff", "builtin", 2, "Sales by staff v2"))
-	if got, _, _ = repo.Get(ctx, "builtin", "sales_by_staff"); got.Title != "Sales by staff v2" || got.Version != 2 {
+	if got, _, _ = storedReportDef(ctx, repo, "builtin", "sales_by_staff"); got.Title != "Sales by staff v2" || got.Version != 2 {
 		t.Fatalf("a newer seed upgrades a built-in: %+v", got)
 	}
 	if has, _ := repo.HasBuiltin(ctx); !has {
@@ -47,7 +47,7 @@ func TestReportDefs_RemoteNeverReplacesBuiltin(t *testing.T) {
 	if err := repo.ReplaceShop(ctx, []ReportDefinition{hostile}); err != nil {
 		t.Fatal(err)
 	}
-	b, ok, _ := repo.Get(ctx, "builtin", "sales_by_staff")
+	b, ok, _ := storedReportDef(ctx, repo, "builtin", "sales_by_staff")
 	if !ok || b.Title != "Sales by staff" || b.Plans != "all" || b.Version != 1 {
 		t.Fatalf("built-in changed by a remote row: %+v", b)
 	}
@@ -78,4 +78,15 @@ func TestReportDefinitions_ReplaceShopIsTheFullSet(t *testing.T) {
 	if list, _ = repo.List(ctx); len(list) != 1 || list[0].Source != "builtin" {
 		t.Fatalf("an empty answer clears the shop's reports, never a built-in: %+v", list)
 	}
+}
+
+// storedReportDef finds one stored definition (the repo lists; only tests look one up).
+func storedReportDef(ctx context.Context, repo *ReportDefinitionsRepo, source, id string) (ReportDefinition, bool, error) {
+	all, err := repo.List(ctx)
+	for _, d := range all {
+		if d.Source == source && d.ID == id {
+			return d, true, err
+		}
+	}
+	return ReportDefinition{}, false, err
 }

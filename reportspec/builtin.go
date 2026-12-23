@@ -42,27 +42,6 @@ func (t Template) Validate() error {
 // Builtin returns the validated built-in templates in file order.
 func Builtin() []Template { return builtin }
 
-// BuiltinFor returns the built-ins a caller holding have may see: a built-in
-// that needs a class the caller lacks (staff, an owner-only class on the
-// cloud, ADR-0249 §4 as amended by ADR-0280) is left out.
-func BuiltinFor(have ClassSet) []Template {
-	out := make([]Template, 0, len(builtin))
-	for _, t := range builtin {
-		need, err := t.Spec.RequiredClasses()
-		if err != nil {
-			continue
-		}
-		ok := true
-		for _, c := range need.Sorted() {
-			ok = ok && have.Has(c)
-		}
-		if ok {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
 // BuiltinByID returns the built-in template or false.
 func BuiltinByID(id string) (Template, bool) {
 	for _, t := range builtin {

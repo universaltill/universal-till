@@ -99,13 +99,6 @@ const maxCachedRollups = 4096
 // NewAggregateCache returns an empty cache.
 func NewAggregateCache() *AggregateCache { return &AggregateCache{m: map[aggKey]aggEntry{}} }
 
-// Builds is how many rollups were built (not served from the cache).
-func (c *AggregateCache) Builds() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.builds
-}
-
 func (c *AggregateCache) get(k aggKey, fp string) (Rollup, bool) {
 	if c == nil {
 		return Rollup{}, false
@@ -228,7 +221,7 @@ func (l *Library) load(ctx context.Context, spec reportspec.Spec, groupBy []stri
 			k, fp := aggKey{day: src.BusinessDate, till: src.TillID, vat: vat}, salt+src.Fingerprint
 			r, ok := l.Load.Cache.get(k, fp)
 			if !ok {
-				if r, err = buildRollupPart(ctx, l.POS, src.SalesAggregateKey, self, vat); err != nil {
+				if r, err = BuildRollupPart(ctx, l.POS, src.SalesAggregateKey, self, vat); err != nil {
 					return nil, nobody, err
 				}
 				l.Load.Cache.put(k, fp, r)

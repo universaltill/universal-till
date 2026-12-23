@@ -139,10 +139,10 @@ func TestFeed_ReplacesShopSet(t *testing.T) {
 			t.Fatalf("answer %d: %v", i, err)
 		}
 	}
-	if _, ok, _ := r.lib.Defs.Get(ctx, "shop", "a"); ok {
+	if _, ok, _ := storedDef(ctx, r.lib.Defs, "shop", "a"); ok {
 		t.Fatal("a was removed from the answer and must leave the till")
 	}
-	if b, ok, _ := r.lib.Defs.Get(ctx, "shop", "b"); !ok || b.Version != 2 {
+	if b, ok, _ := storedDef(ctx, r.lib.Defs, "shop", "b"); !ok || b.Version != 2 {
 		t.Fatalf("b = %+v %v", b, ok)
 	}
 }
@@ -159,7 +159,7 @@ func keptRig(t *testing.T) rig {
 
 func assertKept(t *testing.T, r rig) {
 	t.Helper()
-	if _, ok, _ := r.lib.Defs.Get(context.Background(), "shop", "kept"); !ok {
+	if _, ok, _ := storedDef(context.Background(), r.lib.Defs, "shop", "kept"); !ok {
 		t.Fatal("the cache must survive")
 	}
 }
@@ -382,4 +382,15 @@ func TestFeed_AutoPlugins_SkippedWhenHostSaysNo(t *testing.T) {
 	if len(inner.installs) != 0 {
 		t.Fatalf("installs %v", inner.installs)
 	}
+}
+
+// storedDef finds one stored definition (the repo lists; only tests look one up).
+func storedDef(ctx context.Context, repo *data.ReportDefinitionsRepo, source, id string) (data.ReportDefinition, bool, error) {
+	all, err := repo.List(ctx)
+	for _, d := range all {
+		if d.Source == source && d.ID == id {
+			return d, true, err
+		}
+	}
+	return data.ReportDefinition{}, false, err
 }

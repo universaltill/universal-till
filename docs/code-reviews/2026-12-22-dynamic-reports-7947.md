@@ -121,3 +121,15 @@ Findings 1, 2, 5 and 8 fixed and their tests run (`internal/pages` reports tests
 ## Verdict
 
 Changes requested. Fix findings 1 and 2 before merge: 1 is dormant until the cloud switch is turned on, then hits every shop with an additional till; 2 is visible in a built-in report on every till. Findings 3 to 11 can be fixed in this branch or recorded as cards; 3 needs an owner decision. Nothing found lets an unverified or below-plan report run, and nothing in the library can block a sale.
+
+## After the first CI run (2026-12-23)
+
+The `desktop-shell` job (not part of the local gate, which covered the `build`
+job) failed its dead-code baseline on 14 new names. Fixed here: `reportlib.Money`
+and `reportspec.BuiltinFor` removed (no caller), `AggregateCache.Builds` moved to
+a test file, `ReportDefinitionsRepo.Get` replaced by a test helper,
+`reportlib.BuildRollup` replaced by the exported `BuildRollupPart` the loader
+itself calls, and the library now calls `HasLoader`. The eight `reportspec`
+functions only the cloud calls are baselined in their own PR
+(`docs/code-reviews/2026-12-23-deadcode-baseline-reportspec-7947.md`), like
+`catimport`. Lesson for the next gate: run the `desktop-shell` job's guards too.

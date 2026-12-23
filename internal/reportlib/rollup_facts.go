@@ -162,23 +162,13 @@ func RollupFacts(dataset string, uses map[string]bool, r Rollup, items ItemIndex
 	return facts
 }
 
-// BuildRollup reads one (day, till) rollup from the till's own sales with the
-// queries the cloud upload uses (cloudsync.buildSalesAggregate), so the two
-// agree by construction; cloudsync's TestReportRollup_SameAsUploadBody holds
-// them together. selfTill is the key of a sale that names no till.
-func BuildRollup(ctx context.Context, repo *data.POSRepo, k data.SalesAggregateKey, selfTill string) (Rollup, error) {
-	r, err := buildRollupPart(ctx, repo, k, selfTill, false)
-	if err != nil {
-		return r, err
-	}
-	v, err := buildRollupPart(ctx, repo, k, selfTill, true)
-	r.ByVATRate = v.ByVATRate
-	return r, err
-}
-
-// buildRollupPart reads the VAT bands (vat) or everything else: the two come
+// BuildRollupPart reads one (day, till) rollup from the till's own sales with
+// the queries the cloud upload uses (cloudsync.buildSalesAggregate), so the
+// two agree by construction; cloudsync's TestReportRollup_SameAsUploadBody
+// holds them together. selfTill is the key of a sale that names no till.
+// It reads the VAT bands (vat) or everything else: the two come
 // from different reads, and a report needs only one of them.
-func buildRollupPart(ctx context.Context, repo *data.POSRepo, k data.SalesAggregateKey, selfTill string, vat bool) (Rollup, error) {
+func BuildRollupPart(ctx context.Context, repo *data.POSRepo, k data.SalesAggregateKey, selfTill string, vat bool) (Rollup, error) {
 	r := Rollup{BusinessDate: k.BusinessDate, TillID: k.TillID, Hourly: []RollupHour{}, ByStaff: []RollupStaff{},
 		ByItemCategory: []RollupItem{}, ByPaymentMethod: []RollupPayment{}, ByVATRate: []RollupVAT{}}
 	if vat {
