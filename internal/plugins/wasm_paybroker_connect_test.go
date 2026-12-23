@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/paybroker"
 )
@@ -405,5 +406,49 @@ func TestRelayCallOwnedOnlyByTheProvidersPlugin(t *testing.T) {
 	}
 	if !relayCallAllowed(context.Background(), "com.test.rival", "stripe") {
 		t.Fatal("a token provider keeps its own rules (binding, matrix): not refused here")
+	}
+}
+
+// A view's status look must answer before the view's own deadline, whatever
+// the cloud does: the plugin then draws "still waiting" instead of being cut
+// off (the live till logged "ui.view.ask: context deadline exceeded" every few
+// seconds while a pairing code was open).
+func TestConnect_StatusAnswersBeforeTheCallersDeadline(t *testing.T) {
+	fb := &fakeConnectBackend{avail: true, source: map[string]string{}}
+	SetConnectBackend(fb)
+	t.Cleanup(func() { SetConnectBackend(nil) })
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select { // a cloud slower than any view deadline
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+	paybroker.SetTargetResolver(func(context.Context) (paybroker.Target, bool) {
+		return paybroker.Target{BaseURL: srv.URL + "/api", Bearer: "cred"}, true
+	})
+	t.Cleanup(func() { paybroker.SetTargetResolver(nil) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 1200*time.Millisecond) // the view ask's deadline
+	defer cancel()
+	began := time.Now()
+	out, err := runPaymentConnect(ctx, connTestPlugin, nil, "demo", "status", []byte(`{"flow_id":"f1"}`))
+	took := time.Since(began)
+	if ctx.Err() != nil {
+		t.Fatalf("the status look outlived the caller's deadline (took %v)", took)
+	}
+	if took > 1200*time.Millisecond-connectReplyMargin+150*time.Millisecond {
+		t.Errorf("took %v: must stop a margin (%v) before the deadline", took, connectReplyMargin)
+	}
+	if err == nil {
+		t.Fatalf("want an error answer, got %s", out)
+	}
+	if got := string(connectErrorAnswer(err)); got != `{"error":{"code":"timeout"}}` {
+		t.Errorf("answer = %s, want the timeout code", got)
+	}
+	// A changing op is never cut short by the caller's deadline budget.
+	if connectBudget(ctx, "start") != connectCallTimeout {
+		t.Error("start keeps its full budget")
 	}
 }

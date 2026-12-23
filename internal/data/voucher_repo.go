@@ -542,6 +542,26 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	return nil
 }
 
+// CheckVoucherRedeemable is DebitVoucherForRedemption's non-forced refusal
+// rule on its own, with no write: the same checks in the same order, against
+// a row the caller already read (this till's, or the main till's answer).
+// The tender path runs it BEFORE any payment plugin authorizes, so a voucher
+// the sale would refuse never lets a card be charged first (ut-docs#8655).
+// An early copy, never a replacement: the balance can change before the sale
+// commits, and DebitVoucherForRedemption still decides there.
+func CheckVoucherRedeemable(v Voucher, amountMinor int64) error {
+	if v.Purpose != VoucherPurposeMulti {
+		return fmt.Errorf("voucher %q (purpose %s): %w", v.ID, v.Purpose, ErrVoucherNotMultiPurpose)
+	}
+	if v.Status != "active" {
+		return fmt.Errorf("voucher %q (status %s): %w", v.ID, v.Status, ErrVoucherNotActive)
+	}
+	if v.BalanceMinor < amountMinor {
+		return fmt.Errorf("voucher %q (balance %d, tendered %d): %w", v.ID, v.BalanceMinor, amountMinor, ErrVoucherInsufficientBalance)
+	}
+	return nil
+}
+
 // DebitVoucherForRedemption validates and debits one voucher's balance by
 // amountMinor inside the caller's transaction (tx may be nil for a direct
 // exec, e.g. in tests). Fail-closed, in order: unknown id ->

@@ -739,6 +739,15 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		if prefill.Notice != "prefilled" {
 			lines = refundLinesForQuery(r, lines)
 		}
+		// Owner report 2026-12-23: the form starts on the sale's own method, so a
+		// card sale is never refunded in cash by default. An open refund's
+		// pre-fill wins; a sale paid by several methods asks (no default).
+		methodLabels := paymentMethodLabels(r.Context(), d, locale)
+		prefillMethod, prefillLeg := prefill.MethodID, prefill.Leg
+		if prefill.Notice != "prefilled" {
+			prefillMethod = refundDefaultMethod(detail)
+			prefillLeg = refundOnlyOpenLeg(legGroups, prefillMethod)
+		}
 		httpx.Render("ui/pages/refund.html", map[string]any{
 			"title":     httpx.T(httpx.RequestLocale(r), "page.title.refund"),
 			"theme":     d.ResolvedTheme(r),
@@ -749,14 +758,21 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			"OpenNotice":    prefill.Notice,
 			"OpenBanner":    openBanner, // ut-docs#7047
 			"OpenText":      prefill.Text,
-			"PrefillMethod": prefill.MethodID,
-			"PrefillLeg":    prefill.Leg,
+			"PrefillMethod": prefillMethod,
+			"PrefillLeg":    prefillLeg,
+			// Names the sale's own method(s) in the line shown when cash is
+			// picked for a sale that was not paid in cash ("" = no such line).
+			"CashWarnMethod": refundCashWarnMethods(detail, locale, methodLabels),
+			// Methods on the list that only record the refund (no provider is
+			// asked) although the sale was paid through one; the screen says so
+			// when one is picked.
+			"RecordOnly": refundRecordOnlyMethods(r.Context(), d, detail),
 			// ut-docs#7846: exact-match whitelist; any other value is ignored.
 			"Notice":  refundNoticeFromQuery(r),
 			"Methods": methods,
 			// The method list names each method as the tender screen does
 			// (plugin test 2026-12-20: raw "cash"/"zvt").
-			"MethodLabels":         paymentMethodLabels(r.Context(), d, locale),
+			"MethodLabels":         methodLabels,
 			"LegGroups":            legGroups,
 			"AuthOff":              authOff,
 			"fiscalOverrideActive": fiscalOverrideActive,
@@ -1002,6 +1018,14 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// the real "okc") while the routing/gate checks still matched.
 		method := strings.ToLower(strings.TrimSpace(r.Form.Get("method")))
 		if method == "" {
+			// Owner report 2026-12-23: a missing method is cash only for a sale
+			// paid in cash (or with nothing to pay). Any other sale is refused:
+			// guessing cash recorded a card refund the card never got.
+			if refundDefaultMethod(detail) != "cash" {
+				common.LogAndLocalizedError(w, r, http.StatusBadRequest, "refund.error.method_required", "refund",
+					fmt.Errorf("refund of sale %s refused: no method given and the sale was not paid in cash", detail.ID))
+				return
+			}
 			method = "cash"
 		}
 		// Engine computes the refund total from the same inputs as the
@@ -2049,6 +2073,115 @@ func openRefundPrefill(ctx context.Context, d *common.Deps, detail data.SaleDeta
 		lines[i].Prefill = qty[i]
 	}
 	return refundPrefill{Notice: "prefilled", MethodID: c.MethodID, Leg: leg}
+}
+
+// saleMethods lists the distinct payment methods of a sale, in payment order.
+func saleMethods(detail data.SaleDetail) []string {
+	var out []string
+	for _, p := range detail.Payments {
+		if !slices.Contains(out, p.Method) {
+			out = append(out, p.Method)
+		}
+	}
+	return out
+}
+
+// refundDefaultMethod is the method a refund of the sale starts on: the
+// sale's one method, cash when nothing was paid, and "" when it was paid by
+// several methods (the till cannot know which part comes back, so it asks).
+func refundDefaultMethod(detail data.SaleDetail) string {
+	switch m := saleMethods(detail); len(m) {
+	case 0:
+		return "cash"
+	case 1:
+		return m[0]
+	}
+	return ""
+}
+
+// refundOnlyOpenLeg is the one payment of method that still has money left,
+// "" when there is no payment choice or more than one such payment.
+func refundOnlyOpenLeg(groups []refundLegGroup, method string) string {
+	id := ""
+	for _, g := range groups {
+		if g.Method != method {
+			continue
+		}
+		for _, l := range g.Legs {
+			if l.Remaining.Minor() <= 0 {
+				continue
+			}
+			if id != "" {
+				return ""
+			}
+			id = l.ID
+		}
+	}
+	return id
+}
+
+// refundCashWarnMethods names the sale's methods for the cash warning line,
+// "" when cash is one of them (or nothing was paid): cash is then not a
+// change of method.
+func refundCashWarnMethods(detail data.SaleDetail, locale string, labels map[string]string) string {
+	m := saleMethods(detail)
+	if len(m) == 0 || slices.Contains(m, "cash") {
+		return ""
+	}
+	names := make([]string, len(m))
+	for i, id := range m {
+		names[i] = httpx.MethodLabel(locale, labels, id)
+	}
+	return strings.Join(names, ", ")
+}
+
+// refundRecordOnlyMethods lists the sale's non-cash methods whose refund asks
+// no provider (the built-in record-only methods, or an entry whose plugin is
+// gone or declares no refund hook), for a sale that was paid through a
+// provider: one of its payments carries a provider reference, or one of its
+// methods does ask a provider. nil when the sale has no such method, and on a
+// read error (the screen then shows no warning; the refund itself is unchanged).
+func refundRecordOnlyMethods(ctx context.Context, d *common.Deps, detail data.SaleDetail) map[string]bool {
+	pr := data.NewPluginRepo(d.Db)
+	entries, err := pr.ListPaymentEntries(ctx)
+	if err != nil {
+		logging.L().Warnf("refund screen: payment entries unreadable: %v", err)
+		return nil
+	}
+	asksProvider := func(method string) bool {
+		for _, e := range entries {
+			if e.EntryKey != method || e.TriggerEvent == "" {
+				continue
+			}
+			// Same event name the refund dispatch builds (blockingPaymentEventDispatch).
+			event := strings.TrimSuffix(e.TriggerEvent, ".requested") + ".refund"
+			if plugins.SharedBus(d.Db).HasSubscribers(event) {
+				return true
+			}
+			declared, herr := pr.HasActiveHook(ctx, e.PluginID, event)
+			return herr == nil && declared
+		}
+		return false
+	}
+	providerPaid := false
+	out := map[string]bool{}
+	for _, p := range detail.Payments {
+		if p.TraceID != "" {
+			providerPaid = true
+		}
+		if p.Method == "cash" || out[p.Method] {
+			continue
+		}
+		if asksProvider(p.Method) {
+			providerPaid = true
+		} else {
+			out[p.Method] = true
+		}
+	}
+	if !providerPaid || len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // refundRequestID is the refund's idempotency identity: the client's attempt

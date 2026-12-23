@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -2112,5 +2113,135 @@ func TestSyncPullTick_HeldNewerPluginNotRefetchedUntilNewerVersion(t *testing.T)
 	replica.tick(t, client)
 	if got := mkt.downloadTokenHits() - base; got == 0 {
 		t.Fatalf("a newer version is offered: want a marketplace download, got none")
+	}
+}
+
+// publishPermsVersion publishes a signed page-plugin release that declares
+// the given permissions.
+func (m *fakeMarketplace) publishPermsVersion(t *testing.T, listingID, pluginID, version string, perms ...string) {
+	t.Helper()
+	manifest := &plugins.Manifest{
+		ID:            pluginID,
+		Name:          "Sync Test Plugin " + pluginID,
+		Version:       version,
+		Entrypoint:    "./plugin-bin",
+		Executable:    "plugin-bin",
+		Runtime:       "go",
+		CanonicalType: "page",
+		DeviceArch:    runtime.GOOS + "/" + runtime.GOARCH,
+		Permissions:   perms,
+	}
+	artifact := signedFakeMktArtifact(t, m.privateKey, manifest)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l := m.listings[listingID]
+	if l == nil {
+		l = &fakeMktListing{releases: map[string]fakeMktRelease{}}
+		m.listings[listingID] = l
+	}
+	l.releases[version] = fakeMktRelease{artifact: artifact, manifest: manifest, checksum: sha256Hex(artifact)}
+	l.latest = version
+}
+
+// An additional till follows its main till's plugin set and cannot approve
+// anything itself. When the main till has a plugin switched ON at a version
+// that adds a permission, the additional till must install it (the main till
+// already approved it there) instead of failing "needs permission approval"
+// on every sync tick. The approval is audited with source=main_till.
+func TestConvergePluginSet_FollowsMainTillThroughAPermissionAddingUpdate(t *testing.T) {
+	initTestPaths(t)
+	const listing, pluginID = "listing-perms", "com.test.sync-perms"
+	mkt := newFakeMarketplace(t, map[string]string{listing: pluginID})
+	mkt.publishPermsVersion(t, listing, pluginID, "1.0.0", "storage")
+	primary := newSyncPluginsPrimary(t, mkt)
+	replica := newSyncPluginsReplica(t, mkt, primary.server.URL)
+	ctx := t.Context()
+
+	// The additional till holds v1 (permission: storage), switched on.
+	withPaths(replica.dataDir, func() {
+		if _, err := cloudInstallPlugin(ctx, replica.dp, listing); err != nil {
+			t.Fatalf("install v1 on the additional till: %v", err)
+		}
+	})
+	if v, _ := pluginInstalledVersion(t, replica.dp, pluginID); v != "1.0.0" {
+		t.Fatalf("precondition: additional till at %q, want 1.0.0", v)
+	}
+
+	// v2 adds a permission; the main till runs it switched ON.
+	mkt.publishPermsVersion(t, listing, pluginID, "2.0.0", "storage", "events:receive")
+	on := true
+	rows := []data.PluginSyncRow{{ListingID: listing, PluginID: pluginID, PluginName: "Sync Test Plugin", Version: "2.0.0", Enabled: &on}}
+	var converged bool
+	withPaths(replica.dataDir, func() { converged = convergePluginSet(ctx, replica.dp, rows) })
+
+	if v, _ := pluginInstalledVersion(t, replica.dp, pluginID); v != "2.0.0" {
+		rec, _, _ := plugins.NewInstallStatusStore(replica.dp.Db).Get(ctx, listing)
+		t.Fatalf("additional till at %q after following the main till, want 2.0.0 (converged=%v, install message %q)", v, converged, rec.MessageKey)
+	}
+	if !converged {
+		t.Fatal("convergePluginSet reported not converged although v2 is installed")
+	}
+	perms, err := plugins.ListPluginPermissions(ctx, replica.dp.Db, pluginID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	granted := false
+	for _, p := range perms {
+		if p.Name == "events:receive" {
+			granted = p.Granted
+		}
+	}
+	if !granted {
+		t.Fatalf("events:receive not granted on the additional till: %+v", perms)
+	}
+	var payload string
+	if err := replica.dp.Db.QueryRowContext(ctx,
+		`SELECT data_json FROM audit_log WHERE entity_id = ? AND action = 'plugin_update_permissions_approved'`, pluginID).Scan(&payload); err != nil {
+		t.Fatalf("read the approval audit entry: %v", err)
+	}
+	var audit struct {
+		Source      string   `json:"source"`
+		Permissions []string `json:"permissions"`
+		To          string   `json:"to_version"`
+	}
+	if err := json.Unmarshal([]byte(payload), &audit); err != nil {
+		t.Fatal(err)
+	}
+	if audit.Source != "main_till" || audit.To != "2.0.0" || len(audit.Permissions) != 1 || audit.Permissions[0] != "events:receive" {
+		t.Fatalf("audit entry = %s, want source=main_till for events:receive to 2.0.0", payload)
+	}
+}
+
+// The main till itself still asks (#3104 / ut-docs#8631): neither its own
+// update nor a plain pinned install widens a plugin's access without a
+// manager's approval.
+func TestMainTill_PermissionAddingUpdateStillAsks(t *testing.T) {
+	initTestPaths(t)
+	const listing, pluginID = "listing-perms", "com.test.sync-perms"
+	mkt := newFakeMarketplace(t, map[string]string{listing: pluginID})
+	mkt.publishPermsVersion(t, listing, pluginID, "1.0.0", "storage")
+	primary := newSyncPluginsPrimary(t, mkt)
+	ctx := t.Context()
+	primary.install(t, listing)
+	mkt.publishPermsVersion(t, listing, pluginID, "2.0.0", "storage", "events:receive")
+
+	var updErr, pinErr error
+	withPaths(primary.dataDir, func() {
+		_, _, updErr = applyPluginUpdate(ctx, primary.dp, pluginID)
+		_, pinErr = cloudInstallPluginVersion(ctx, primary.dp, listing, "2.0.0")
+	})
+	if !errors.Is(updErr, ErrPluginUpdateNeedsConsent) {
+		t.Fatalf("main till update err = %v, want ErrPluginUpdateNeedsConsent", updErr)
+	}
+	if !errors.Is(pinErr, plugins.ErrPermissionConsentRequired) {
+		t.Fatalf("main till pinned install err = %v, want a permission consent error", pinErr)
+	}
+	if v, _ := pluginInstalledVersion(t, primary.dp, pluginID); v != "1.0.0" {
+		t.Fatalf("main till at %q after a held update, want 1.0.0", v)
+	}
+	var n int
+	if err := primary.dp.Db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM audit_log WHERE entity_id = ? AND action = 'plugin_update_permissions_approved'`, pluginID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("approval audit entries on the main till = %d (%v), want 0", n, err)
 	}
 }

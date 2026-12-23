@@ -154,6 +154,7 @@ func TestPageStateNotices_CarryDataPersist_8142(t *testing.T) {
 		"web/ui/pages/refund.html#refund-already-refunded":                       true,
 		"web/ui/pages/refund.html#refund-open-prefilled":                         true,
 		"web/ui/pages/refund.html#refund-open-unmatched":                         true,
+		"web/ui/pages/refund.html#refund-record-only-warning":                    true, // shown while a record-only method is picked
 		"web/ui/pages/import.html#import-replica-notice":                         true, // sample data unavailable on a replica
 		"web/ui/pages/fiscal_register.html#fiscal-due-soon":                      true, // TSE due soon
 		"web/ui/pages/fiscal_register.html#fiscal-decommission-due-soon":         true, // TSE decommission due soon

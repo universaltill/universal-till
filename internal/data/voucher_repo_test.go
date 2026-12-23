@@ -515,3 +515,30 @@ func TestVoucherRepo_VouchersIssuedInSale(t *testing.T) {
 		t.Fatalf("sale without vouchers: %v, %v", none, err)
 	}
 }
+
+// ut-docs#8655: the read-only copy of DebitVoucherForRedemption's refusal
+// rule the tender path runs before any card is charged.
+func TestCheckVoucherRedeemable(t *testing.T) {
+	good := Voucher{ID: "GS-1", Purpose: VoucherPurposeMulti, Status: "active", BalanceMinor: 500}
+	with := func(f func(*Voucher)) Voucher { v := good; f(&v); return v }
+	cases := []struct {
+		name   string
+		v      Voucher
+		amount int64
+		want   error
+	}{
+		{"covers the leg", good, 500, nil},
+		{"partial redemption", good, 120, nil},
+		{"balance below the leg", good, 501, ErrVoucherInsufficientBalance},
+		{"spent", with(func(v *Voucher) { v.Status = "redeemed"; v.BalanceMinor = 0 }), 100, ErrVoucherNotActive},
+		{"void", with(func(v *Voucher) { v.Status = "void" }), 100, ErrVoucherNotActive},
+		{"single-purpose", with(func(v *Voucher) { v.Purpose = VoucherPurposeSingle }), 100, ErrVoucherNotMultiPurpose},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := CheckVoucherRedeemable(tc.v, tc.amount); !errors.Is(err, tc.want) {
+				t.Fatalf("CheckVoucherRedeemable = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
