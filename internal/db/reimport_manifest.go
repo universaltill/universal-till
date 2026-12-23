@@ -65,6 +65,9 @@ var reimportManifest = []manifestEntry{
 	{name: "cloud_retired", class: classMutable},
 	{name: "country_settings", class: classMutable},
 	{name: "customer_erasure_hashes", class: classSecret},
+	{name: "customer_cloud_refusals", class: classMutable},
+	{name: "customer_cloud_requests", class: classMutable},
+	{name: "customer_cloud_tombstones", class: classMutable},
 	{name: "customer_import_salt", class: classSecret},
 	{name: "customers", class: classMutable},
 	{name: "customer_address", class: classMutable},
@@ -119,6 +122,7 @@ var reimportManifest = []manifestEntry{
 	{name: "plugin_install_status", class: classMutable},
 	{name: "plugin_record_inbox", class: classMutable},
 	{name: "plugin_record_outbox", class: classMutable},
+	{name: "plugin_cloud_snapshot", class: classMutable}, // ut-docs#8637: an upload queue (needs the cloud to rebuild)
 	{name: "plugin_revoked_releases", class: classMutable},
 	{name: "plugin_snapshot", class: classMutable},
 	{name: "plugin_storage", class: classSecret},
@@ -131,6 +135,7 @@ var reimportManifest = []manifestEntry{
 	{name: "plugin_schedules", class: classMutable},
 	{name: "plugin_settings", class: classSecret},
 	{name: "promotions", class: classMutable},
+	{name: "promotions_cloud_uploads", class: classMutable},
 	{name: "refund_attempts", class: classImmutable},
 	{name: "refund_leg_choices", class: classImmutable},
 	{name: "refund_leg_refunds", class: classImmutable, money: []string{"amount"}},
@@ -150,6 +155,7 @@ var reimportManifest = []manifestEntry{
 	{name: "sale_lines_archive", class: classImmutable, money: []string{"unit_price", "line_discount", "tax_amount", "total_before_tax", "total_after_tax"}},
 	{name: "sale_links_archive", class: classImmutable},
 	{name: "sales_aggregate_uploads", class: classMutable},
+	{name: "sales_journal_uploads", class: classMutable},
 	{name: "sales_mirror_acks", class: classMutable}, // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
 	{name: "sales_mirror_log", class: classMutable},  // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
 	{name: "sales_pushed", class: classMutable},
@@ -172,6 +178,7 @@ var reimportManifest = []manifestEntry{
 	{name: "sync_admin_version", class: classMutable},
 	{name: "sync_asset_ledger", class: classMutable},
 	{name: "sync_journal_quarantine", class: classMutable},
+	{name: "sync_journal_failures", class: classMutable},
 	// guest_token is the table QR bearer token (migration 076).
 	{name: "tables", class: classSecret},
 	{name: "held_sales", class: classMutable, money: []string{"total_minor"}},

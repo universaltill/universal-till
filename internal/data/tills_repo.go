@@ -224,8 +224,20 @@ func (r *TillsRepo) TouchLastSeen(ctx context.Context, id string) error {
 
 // DeleteTill revokes a replica's enrolment.
 func (r *TillsRepo) DeleteTill(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM tills WHERE id = ?`, id)
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
+		return fmt.Errorf("delete till: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM tills WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("delete till: %w", err)
+	}
+	// ut-docs#7597: its failure counts go with it; its quarantined entries
+	// stay (ADR-0065).
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sync_journal_failures WHERE till_id = ?`, id); err != nil {
+		return fmt.Errorf("delete till journal failures: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("delete till: %w", err)
 	}
 	return nil

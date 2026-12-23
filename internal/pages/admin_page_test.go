@@ -9,6 +9,7 @@ package pages
 // access, and visibleAdminEntries/the "administration" predicate directly.
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -770,24 +772,50 @@ func TestAdminPage_BareGetDoesNotEmbedNonFragmentCapableEntry(t *testing.T) {
 // The Fiscal / TSE provider tile (the Connect screen's way in) shows only where
 // the page itself works: flag on AND a market that lets the shop choose. It
 // must never lead to the page's 404.
-func TestAdminPage_FiscalProviderTileFollowsFlagAndMarket(t *testing.T) {
+func TestAdminPage_FiscalProviderTileFollowsFlagMarketAndSigner(t *testing.T) {
 	mux, dp := newAdminPageTestDeps(t)
 	t.Setenv("UT_AUTH", "off")
 	const href = `href="/ui/settings/fiscal-provider"`
+	has := func() bool { return strings.Contains(getAdmin(t, mux, nil).Body.String(), href) }
 
-	dp.Cfg.DETSEProviderChoice = false
+	// DE shop, flag on, but no signing plugin installed: no tile.
+	dp.Cfg.DETSEProviderChoice = true
 	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
-	if strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
+	if has() {
+		t.Fatal("DE shop without a signing plugin must not show the tile")
+	}
+	// Plugin installed but disabled: no tile.
+	seedFiscalSignPluginRows(t, dp, "com.test.signer", false)
+	if has() {
+		t.Fatal("a disabled signing plugin must not show the tile")
+	}
+	// ...unless the shop already chose a provider: the owner must be able to
+	// get back to the page to switch to none (ADR-0226 Decision 6).
+	if err := dp.Settings.SetMany(context.Background(), map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderFiskaltrust}); err != nil {
+		t.Fatal(err)
+	}
+	if !has() {
+		t.Fatal("a shop with a chosen provider keeps the tile while its signer is off")
+	}
+	if err := dp.Settings.SetMany(context.Background(), map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderNone}); err != nil {
+		t.Fatal(err)
+	}
+	// Enabled: tile.
+	if _, err := dp.Db.Exec(`UPDATE plugins SET is_active = 1 WHERE id = 'com.test.signer'`); err != nil {
+		t.Fatal(err)
+	}
+	if !has() {
+		t.Fatal("DE shop with an enabled signing plugin must show the tile")
+	}
+	// Flag off: no tile.
+	dp.Cfg.DETSEProviderChoice = false
+	if has() {
 		t.Fatal("tile must be hidden while the provider-choice flag is off")
 	}
-
 	dp.Cfg.DETSEProviderChoice = true
-	if !strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
-		t.Fatal("tile must show with the flag on in Germany")
-	}
-
+	// A market without provider choice, plugin present: no tile.
 	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "GB" })
-	if strings.Contains(getAdmin(t, mux, nil).Body.String(), href) {
+	if has() {
 		t.Fatal("tile must be hidden in a market without provider choice")
 	}
 }

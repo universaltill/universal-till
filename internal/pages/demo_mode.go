@@ -603,6 +603,7 @@ var demoDeniedRoutes = map[string]bool{
 	// the incoming version's release notes (a download, ut-docs#3940).
 	"GET /api/update/notes":              true,
 	"GET /api/update/status":             true,
+	"POST /api/update/skip-window":       true,
 	"POST /api/settings/update-schedule": true,
 	"POST /api/update/android-install":   true,
 	"POST /api/update/apply":             true,
@@ -614,9 +615,11 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/kitchen-stations/discover-printers": true,
 	"POST /api/kitchen-stations/{id}":              true,
 	"POST /api/pos/no-sale":                        true,
+	"POST /ui/pos/no-sale":                         true, // owner 2026-12-22: the plugin No Sale button
 	"POST /api/print/kitchen":                      true,
 	"POST /api/print/labels":                       true,
 	"POST /api/print/receipt/{receiptNo}":          true,
+	"POST /api/print/receipt/{receiptNo}/drawer":   true, // owner 2026-12-22: "No receipt" drawer pulse
 	"POST /api/print/test":                         true,
 	"POST /vouchers/{id}/print-slip":               true, // ut-docs#5740: prints a voucher slip
 	"POST /api/receipt-designer/test":              true,
@@ -691,6 +694,10 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/settings/exit-to-os":         true,
 	"POST /api/settings/till-restart":       true,
 	"GET /api/settings/till-restart/status": true,
+	"GET /ui/power-panel":                   true,
+	"POST /api/power/restart":               true,
+	"POST /api/power/close":                 true,
+	"POST /api/power/off":                   true,
 	"POST /api/settings/launch-on-startup":  true,
 	"POST /api/settings/window-mode":        true,
 	"POST /api/settings/window-mode/toggle": true,

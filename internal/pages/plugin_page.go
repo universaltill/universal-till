@@ -80,7 +80,7 @@ func registerPluginPages(mux *http.ServeMux, d *common.Deps) {
 		for _, b := range buttons {
 			// An overlay button (ut-docs#3699) opens a view; it has no
 			// event to publish.
-			if b.PluginID != pluginID || b.EntryKey != key || b.OpensView != "" {
+			if b.PluginID != pluginID || b.EntryKey != key || b.OpensView != "" || strings.HasPrefix(b.TargetAction, plugins.CoreActionPrefix) {
 				continue
 			}
 			// The button's action is an event: hooks/processes subscribed to it

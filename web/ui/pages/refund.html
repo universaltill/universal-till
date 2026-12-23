@@ -92,7 +92,7 @@
     <div class="field-pair" style="margin-top:.6rem">
       <label>{{ T "refund.method" }}
         <select name="method">
-          {{ range .Methods }}<option value="{{ . }}"{{ if eq . $.PrefillMethod }} selected{{ end }}>{{ . }}</option>{{ end }}
+          {{ range .Methods }}<option value="{{ . }}"{{ if eq . $.PrefillMethod }} selected{{ end }}>{{ methodLabel $.MethodLabels . }}</option>{{ end }}
         </select>
       </label>
     </div>

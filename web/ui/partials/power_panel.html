@@ -1,0 +1,47 @@
+{{/* The Power panel's body (GET /ui/power-panel), swapped into #power-panel-body
+     (base.html). Server-rendered per device: an action this device cannot do is
+     never drawn. One manager PIN field serves all three actions; each action
+     posts to /api/power/<action> (internal/pages/power_api.go) and refusals
+     (a sale or payment is open, wrong PIN) are shown inline, never as a dialog.
+     Strings ride in data-* attributes read by web/public/power-panel.js. */}}
+<div id="power-panel-content" data-testid="power-panel-content"
+     data-t-pin-required="{{ T "power.error.pin_required" }}"
+     data-t-error="{{ T "power.error.generic" }}"
+     data-t-restarting="{{ T "power.status.restarting" }}"
+     data-t-closing="{{ T "power.status.closing" }}"
+     data-t-closing-native="{{ T "power.status.closing_android" }}"
+     data-t-powering-off="{{ T "power.status.powering_off" }}"
+     data-t-slow="{{ T "settings.display.till_restart_slow" }}">
+  {{ if or .canRestart .canClose .canOff }}
+  <p class="muted">{{ T "power.help" }}</p>
+  <label class="set-row" for="power-pin">{{ T "power.pin_label" }}
+    <input type="password" id="power-pin" name="manager_pin" inputmode="numeric" autocomplete="off"
+           data-testid="power-pin">
+  </label>
+  <div class="power-actions">
+    {{ if .canRestart }}
+    <button type="button" class="btn secondary power-action" data-power-action="restart" data-testid="power-restart"
+            data-confirm-q="{{ T "power.restart.confirm" }}" data-confirm-ok="{{ T "power.restart.confirm_ok" }}">
+      <span class="btn-ico" aria-hidden="true">{{ icon "sync" }}</span> {{ T "power.restart.btn" }}</button>
+    <p class="muted power-hint">{{ T "power.restart.hint" }}</p>
+    {{ end }}
+    {{ if .canClose }}
+    <button type="button" class="btn secondary power-action" data-power-action="close" data-testid="power-close"
+            data-confirm-q="{{ T "power.close.confirm" }}" data-confirm-ok="{{ T "power.close.confirm_ok" }}">
+      <span class="btn-ico" aria-hidden="true">{{ icon "x" }}</span> {{ T "power.close.btn" }}</button>
+    <p class="muted power-hint">{{ if .closeNative }}{{ T "power.close.hint_android" }}{{ else }}{{ T "power.close.hint" }}{{ end }}</p>
+    {{ end }}
+    {{ if .canOff }}
+    <button type="button" class="btn danger power-action" data-power-action="off" data-testid="power-off"
+            data-confirm-q="{{ T "power.off.confirm" }}" data-confirm-ok="{{ T "power.off.confirm_ok" }}">
+      <span class="btn-ico" aria-hidden="true">{{ icon "power" }}</span> {{ T "power.off.btn" }}</button>
+    <p class="muted power-hint">{{ T "power.off.hint" }}</p>
+    {{ end }}
+  </div>
+  {{ else }}
+  <p class="muted" data-testid="power-none">{{ T "power.none" }}</p>
+  {{ end }}
+  {{ if and (not .canOff) .offNotEnabled }}<p class="muted power-hint" data-testid="power-off-unavailable">{{ T "power.off.not_enabled" }}</p>{{ end }}
+  {{ if .android }}<p class="muted power-hint" data-testid="power-android-note">{{ T "power.android_note" }}</p>{{ end }}
+  <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
+</div>

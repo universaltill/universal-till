@@ -15,22 +15,96 @@
 #                          script installs cage+Chromium instead, so a
 #                          headless Lite box doesn't need both stacks)
 #   2. Run this once:      sudo bash unitill-kiosk-setup.sh
+#                          (add --power-grant to also let the till's Power
+#                          panel turn the device off; OFF by default)
 #   3. Reboot:             sudo reboot
 #
 # Stack: cage (single-app Wayland kiosk compositor) + Chromium --kiosk.
 # Undo: sudo systemctl disable --now unitill-kiosk && sudo systemctl set-default multi-user.target
 #       (plus `sudo touch /etc/unitill/no-kiosk` on a Pi, so a later
-#       reinstall's first-boot setup doesn't re-enable it)
+#       reinstall's first-boot setup doesn't re-enable it), and remove the
+#       scoped sudo grants this script writes (unitill-power only with
+#       --power-grant):
+#       sudo rm -f /etc/sudoers.d/unitill-kiosk /etc/sudoers.d/unitill-power
+#       (`apt remove unitill-pos` removes both itself).
 set -euo pipefail
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo."; exit 1; }
+
+# trusted_systemctl prints the systemctl to name in a root NOPASSWD sudoers
+# rule, or nothing (and fails). Never taken from PATH: a writable directory
+# early in root's PATH would make the rule grant whatever file sits there.
+# Only /usr/bin/systemctl or /bin/systemctl, resolved with readlink -f to one
+# of those two names, owned by uid 0 and not writable by group or others.
+# The optional ROOT and OWNER arguments exist only for the packaging tests
+# (packaging/kiosk_setup_test.go); this script calls it with none.
+trusted_systemctl() {
+  local root="${1:-}" owner="${2:-0}" cand real meta
+  for cand in "$root/usr/bin/systemctl" "$root/bin/systemctl"; do
+    [ -x "$cand" ] || continue
+    real="$(readlink -f "$cand" 2>/dev/null)" || continue
+    case "$real" in
+      "$root/usr/bin/systemctl" | "$root/bin/systemctl") ;;
+      *) continue ;;
+    esac
+    meta="$(stat -c '%u %a' "$real" 2>/dev/null)" || continue
+    [ "${meta%% *}" = "$owner" ] || continue
+    [ $((8#${meta#* } & 8#022)) -eq 0 ] || continue
+    printf '%s\n' "$real"
+    return 0
+  done
+  return 1
+}
+
+# place_sudoers_dropin TMP FINAL: TMP is a dot-prefixed file inside
+# /etc/sudoers.d (sudo's directory scan skips dotfiles, so it is inert while
+# being written). It is made root:root 0440, validated with visudo -c, and
+# only then renamed onto FINAL with mv -f: same directory, so an atomic
+# rename, and the real drop-in is never live half-written or invalid (a
+# malformed drop-in can lock out ALL sudo on the box). RULE is the one line
+# the caller meant to write: the temp file must hold exactly that line, so a
+# failed or short write (full disk) is never placed. visudo -c alone accepts
+# an empty file, and a rule cut right after the systemctl path would grant
+# every systemctl verb, i.e. root. Returns non-zero on any failure, never
+# exits: callers run it as an `if` condition and warn.
+place_sudoers_dropin() {
+  [ -n "$3" ] && [ "$(cat "$1" 2>/dev/null)" = "$3" ] && [ "$(wc -l < "$1")" -eq 1 ] &&
+    chown root:root "$1" && chmod 0440 "$1" && visudo -c -f "$1" >/dev/null 2>&1 && mv -f "$1" "$2"
+}
+
+# A sudoers temp file left by an interrupted run is removed on exit (it is
+# inert anyway: dot-prefixed).
+SUDOERS_TMPS=()
+cleanup_sudoers_tmps() {
+  local f
+  for f in ${SUDOERS_TMPS[@]+"${SUDOERS_TMPS[@]}"}; do
+    rm -f "$f"
+  done
+}
+trap cleanup_sudoers_tmps EXIT
 
 # --auto: non-interactive first-boot mode (invoked by
 # unitill-kiosk-firstboot.service, staged by the .deb postinstall on a Pi).
 # No SUDO_USER exists there, so fall back to the image's primary user (uid
 # 1000 — "pi" on Pi OS, whatever was chosen in the imager elsewhere).
-AUTO=0
-[ "${1:-}" = "--auto" ] && AUTO=1
+#
+# --power-grant: also install the Power panel's poweroff sudoers grant
+# (/etc/sudoers.d/unitill-power, below). OFF by default and never set by the
+# first-boot run: an operator opts in per device, after the owner's sign-off
+# (ut-docs#8118). Only this exact word turns it on.
+parse_setup_args() {
+  AUTO=0
+  POWER_GRANT=0
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --auto) AUTO=1 ;;
+      --power-grant) POWER_GRANT=1 ;;
+      *) echo "⚠ unknown option $arg ignored (known: --auto, --power-grant)" >&2 ;;
+    esac
+  done
+}
+parse_setup_args "$@"
 KIOSK_USER="${SUDO_USER:-}"
 if [ -z "$KIOSK_USER" ]; then
   KIOSK_USER="$(getent passwd 1000 | cut -d: -f1 || true)"
@@ -234,29 +308,64 @@ echo "==> Granting the till service a scoped kiosk-service toggle (ut-docs#883)�
 # ecosystem's security-first rule). Written to a DOT-PREFIXED temp file
 # inside /etc/sudoers.d first (independent review F2): sudo's own directory
 # scan skips dotfiles, so it is inert even before validation, then validated
-# with `visudo -c` and only `install`ed under its real name once that
-# passes — the drop-in is never live in a possibly-broken state, which
+# with `visudo -c` and only renamed onto its real name (place_sudoers_dropin)
+# once that passes — the drop-in is never live in a possibly-broken state, which
 # matters on a first-boot box where a power cut mid-write is a realistic
 # event and a malformed drop-in can lock out ALL sudo, not just this grant.
 # Skipped (not fatal) if `sudo` isn't installed at all — plausible on a
 # plain Debian box per this script's own header, and this whole feature is
 # optional on top of an already-working kiosk.
 if command -v visudo >/dev/null 2>&1; then
-  SYSTEMCTL_BIN="$(command -v systemctl)"
-  TMP_SUDOERS="$(mktemp /etc/sudoers.d/.unitill-kiosk.XXXXXX)"
-  cat > "$TMP_SUDOERS" << EOF
+  SYSTEMCTL_BIN="$(trusted_systemctl || true)"
+  if [ -z "$SYSTEMCTL_BIN" ]; then
+    echo "⚠ no root-owned systemctl at /usr/bin or /bin — skipping the scoped kiosk-service sudoers grant (Settings window-mode toggle will show a clear error until this is fixed)" >&2
+  elif TMP_SUDOERS="$(mktemp /etc/sudoers.d/.unitill-kiosk.XXXXXX)"; then
+    SUDOERS_TMPS+=("$TMP_SUDOERS")
+    cat > "$TMP_SUDOERS" << EOF || true
 pos ALL=(root) NOPASSWD: ${SYSTEMCTL_BIN} enable unitill-kiosk.service, ${SYSTEMCTL_BIN} disable unitill-kiosk.service, ${SYSTEMCTL_BIN} start unitill-kiosk.service, ${SYSTEMCTL_BIN} stop unitill-kiosk.service
 EOF
-  chmod 0440 "$TMP_SUDOERS"
-  if visudo -c -f "$TMP_SUDOERS" >/dev/null 2>&1; then
-    install -m 0440 -o root -g root "$TMP_SUDOERS" /etc/sudoers.d/unitill-kiosk
+    if ! place_sudoers_dropin "$TMP_SUDOERS" /etc/sudoers.d/unitill-kiosk "pos ALL=(root) NOPASSWD: ${SYSTEMCTL_BIN} enable unitill-kiosk.service, ${SYSTEMCTL_BIN} disable unitill-kiosk.service, ${SYSTEMCTL_BIN} start unitill-kiosk.service, ${SYSTEMCTL_BIN} stop unitill-kiosk.service"; then
+      echo "⚠ generated sudoers drop-in failed visudo -c (or could not be placed) — not installing (Settings window-mode toggle will show a clear error until this is fixed)" >&2
+    fi
     rm -f "$TMP_SUDOERS"
   else
-    echo "⚠ generated sudoers drop-in failed visudo -c — not installing (Settings window-mode toggle will show a clear error until this is fixed)" >&2
-    rm -f "$TMP_SUDOERS"
+    echo "⚠ could not create a temp file in /etc/sudoers.d — skipping the scoped kiosk-service sudoers grant" >&2
   fi
 else
   echo "⚠ visudo not found — skipping the scoped kiosk-service sudoers grant (Settings window-mode toggle will show a clear error until this is fixed)" >&2
+fi
+
+# The Power panel's "Turn off the device" (rail button next to Lock): ONE more
+# scoped grant, in its own drop-in so the window-mode grant above stays exactly
+# four calls. The till runs `sudo -n systemctl poweroff` and offers the button
+# only when `sudo -n -l systemctl poweroff` says it is allowed (and asks sudo
+# only when this drop-in exists). Same safe write as above: dot-prefixed
+# temp, root:root 0440, visudo -c, then an atomic rename; a failure only
+# means the till does not offer the button.
+# Ships OFF: installed only with --power-grant (see parse_setup_args). Without
+# it the till shows Turn off the device as unavailable, with the reason. A
+# run without the flag leaves an existing grant as it is (remove it with
+# `sudo rm -f /etc/sudoers.d/unitill-power`).
+if [ "$POWER_GRANT" != 1 ]; then
+  echo "ℹ power grant not installed (opt-in): re-run with --power-grant to let the till turn this device off" >&2
+elif command -v visudo >/dev/null 2>&1; then
+  SYSTEMCTL_BIN="$(trusted_systemctl || true)"
+  if [ -z "$SYSTEMCTL_BIN" ]; then
+    echo "⚠ no root-owned systemctl at /usr/bin or /bin — skipping the power sudoers grant (the Power panel will not offer Turn off the device)" >&2
+  elif TMP_POWER="$(mktemp /etc/sudoers.d/.unitill-power.XXXXXX)"; then
+    SUDOERS_TMPS+=("$TMP_POWER")
+    # `|| true` keeps a failed write non-fatal under set -e; the content check
+    # in place_sudoers_dropin then refuses the empty or short file.
+    cat > "$TMP_POWER" << EOF || true
+pos ALL=(root) NOPASSWD: ${SYSTEMCTL_BIN} poweroff
+EOF
+    if ! place_sudoers_dropin "$TMP_POWER" /etc/sudoers.d/unitill-power "pos ALL=(root) NOPASSWD: ${SYSTEMCTL_BIN} poweroff"; then
+      echo "⚠ generated power sudoers drop-in failed visudo -c (or could not be placed) — not installing (the Power panel will not offer Turn off the device)" >&2
+    fi
+    rm -f "$TMP_POWER"
+  else
+    echo "⚠ could not create a temp file in /etc/sudoers.d — skipping the power sudoers grant" >&2
+  fi
 fi
 
 # The marker tells the staged first-boot unit this box is done — written by

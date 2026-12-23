@@ -1704,6 +1704,21 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		ImportCustomers: func(ctx context.Context, dir cloudsync.ImportCustomersDirective) (cloudsync.ImportCustomersResult, error) {
 			return cloudImportCustomers(ctx, d, directiveKeys, dir)
 		},
+		// Change requests from my. for customers a paid shop holds in the
+		// cloud (ADR-0276): main till only, sealed like the import.
+		SaveCustomer: func(ctx context.Context, dir cloudsync.SaveCustomerDirective) (cloudsync.CustomerChangeResult, error) {
+			return cloudSaveCustomer(ctx, d, directiveKeys, dir)
+		},
+		EraseCustomer: func(ctx context.Context, dir cloudsync.EraseCustomerDirective) (cloudsync.CustomerChangeResult, error) {
+			return cloudEraseCustomer(ctx, d, dir)
+		},
+		// Promotion change requests from my. (ADR-0276): main till only.
+		SavePromotion: func(ctx context.Context, p cloudsync.PromotionDirective) (string, error) {
+			return cloudSavePromotion(ctx, d, p)
+		},
+		DeletePromotion: func(ctx context.Context, code string) (string, error) {
+			return cloudDeletePromotion(ctx, d, code)
+		},
 		// Channel orders (ADR-0169 §9, ut-docs#4768): main till only.
 		ApplyChannelOrder: func(ctx context.Context, o cloudsync.ChannelOrderDirective) (string, error) {
 			return cloudApplyChannelOrder(ctx, d, o)
@@ -2152,6 +2167,10 @@ func cloudInstallPluginVersionTiered(ctx context.Context, d *common.Deps, listin
 		// checks run at enable time instead (ADR-0011 amendment, #6930).
 		SkipActiveOwnerChecks: inactive,
 		AdoptPaymentKeys:      adoptPaymentKeys,
+		// ut-docs#8631: a replica mirrors what the main till already installed
+		// and cannot ask; on the main till an update that adds permissions
+		// stops here and waits for a manager (Plugins > Update).
+		PermissionsPreApproved: inactive,
 		OnStateChange: func(state plugins.InstallLifecycleState) {
 			_ = statusStore.Save(ctx, plugins.InstallStatusRecord{ListingID: listingID, State: state})
 		},

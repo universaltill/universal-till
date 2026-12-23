@@ -368,3 +368,25 @@ func TestDeliveryPollsNeverExtendTheSession(t *testing.T) {
 		}
 	}
 }
+
+// Review 2026-12-21 #4 (ut-docs#8118): the Power panel is NOT part of the
+// board-narrowed shell. A kitchen display or order board that went idle is
+// narrowed so it keeps updating; opening Power or posting a power action
+// there is "anything else" and must revoke the narrow session (the PIN pad
+// shows), never reach the manager-PIN prompt on an unattended screen.
+func TestPowerPanelIsNotBoardScoped(t *testing.T) {
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/ui/power-panel"},
+		{http.MethodPost, "/api/power/restart"},
+		{http.MethodPost, "/api/power/close"},
+		{http.MethodPost, "/api/power/off"},
+	} {
+		for _, board := range []string{"/orders", "/kitchen-display/k1"} {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("Referer", "http://till.local:8080"+board)
+			if displayBoardRequest(req) {
+				t.Errorf("%s %s from %s is admitted for a board-narrowed session", tc.method, tc.path, board)
+			}
+		}
+	}
+}

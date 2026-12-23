@@ -3,6 +3,8 @@ package data
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -90,4 +92,25 @@ LIMIT ?`, limit)
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// CountJournalQuarantinesSince counts one till's quarantine rows of the given
+// reasons set aside at or after since (RFC 3339 UTC strings compare in time
+// order). It feeds the first-sight breaker (ut-docs#7597).
+func (r *POSRepo) CountJournalQuarantinesSince(ctx context.Context, tillID string, reasons []string, since time.Time) (int, error) {
+	if len(reasons) == 0 {
+		return 0, nil
+	}
+	args := []any{tillID, since.UTC().Format(time.RFC3339)}
+	marks := make([]string, len(reasons))
+	for i, rs := range reasons {
+		marks[i] = "?"
+		args = append(args, rs)
+	}
+	var n int
+	q := `SELECT COUNT(*) FROM sync_journal_quarantine WHERE till_id = ? AND quarantined_at >= ? AND reason IN (` + strings.Join(marks, ",") + `)`
+	if err := r.db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count sync_journal_quarantine since: %w", err)
+	}
+	return n, nil
 }

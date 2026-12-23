@@ -274,6 +274,11 @@ func ClassifyInstallError(err error, hasOwner bool) InstallFailure {
 		return InstallFailure{MessageKey: "plugins.install.error.revoked", Message: "The marketplace has withdrawn this plugin version, so it can't be installed. Install another version.", Retryable: false}
 	}
 
+	// ut-docs#8631: an update that asks for new permissions waits for a manager.
+	if errors.Is(err, ErrPermissionConsentRequired) {
+		return InstallFailure{MessageKey: "plugins.install.error.permissions_consent", Message: "This update asks for new permissions. A manager has to approve them first.", Retryable: false, Status: http.StatusConflict}
+	}
+
 	// ut-docs#6548: the till could not reach the marketplace at all.
 	if marketplaceUnreachable(err) {
 		return InstallFailure{MessageKey: "plugins.install.error.unreachable", Message: "Can't reach the plugin marketplace.", Retryable: true}

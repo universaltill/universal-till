@@ -289,6 +289,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`,
 // SetFields writes the named fields (keys of CustomerImportFieldNames) of a
 // customer. A phone write sets phone_e164 with it.
 func (r *CustomerImportRepo) SetFields(ctx context.Context, q SyncQuerier, id string, set map[string]string, region string) error {
+	wrote := false
 	for _, name := range CustomerImportFieldNames {
 		v, ok := set[name]
 		if !ok {
@@ -314,6 +315,14 @@ func (r *CustomerImportRepo) SetFields(ctx context.Context, q SyncQuerier, id st
 			return fmt.Errorf("customer field %q is not importable", name)
 		}
 		if _, err := q.ExecContext(ctx, query, args...); err != nil {
+			return fmt.Errorf("customer update: %w", err)
+		}
+		wrote = true
+	}
+	if wrote {
+		// ADR-0276: an import that changes a customer the cloud already holds
+		// makes the row pending again, like a hand edit.
+		if _, err := q.ExecContext(ctx, `UPDATE customers SET rev = rev + 1, sync_state = CASE WHEN sync_state = 'sent' THEN 'pending' ELSE sync_state END WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("customer update: %w", err)
 		}
 	}

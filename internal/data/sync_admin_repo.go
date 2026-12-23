@@ -466,6 +466,8 @@ var nonAdminTables = map[string]string{
 	"staff": "the staff roster (names only) for the sale screen's who-did-it picker (ut-docs#7941) — per-till for now, NOT yet synced to other tills; the roster-sync slice moves it to adminTables",
 	// ut-docs#7306 (ADR-0063 Amendment 1): which payee rows this till kept because the main till's bundle lacks them.
 	"payee_kept_local": "ids of payout-only worker rows this till kept locally because the main till's bundle does not carry them (ut-docs#7306) — per-till marker, never synced",
+	// ut-docs#8637 (ADR-0270): the main till's snapshot upload queue.
+	"plugin_cloud_snapshot": "plugin snapshots awaiting upload to the cloud — till-local, written only on the main till, never synced",
 	// ut-docs#3697 (ADR-0149 §3): the plugin-records channel.
 	"plugin_record_outbox": "this replica's queued plugin records, sent to the main till by POST /api/sync/plugin-records — till-local operational bookkeeping, never synced (ut-docs#3697)",
 	"plugin_record_inbox":  "the main till's ledger of plugin records it already applied (dedupe) — till-local, never synced (ut-docs#3697)",
@@ -561,6 +563,8 @@ var nonAdminTables = map[string]string{
 	"yuzde_usulu_pool_collections":         "Türkiye yüzde usulü pool collections a manager recorded on this till (ut-docs#988) — per-till operational history, exactly the same family as worker_allocations above (it is that ledger's collection-side twin)",
 	"yuzde_usulu_pool_collections_archive": "archived yuzde_usulu_pool_collections — same reasoning",
 	"report_archive":                       "this till's own X/Z report archive — per-till operational history, same reasoning as sales_archive",
+	"sales_journal_uploads":                "which sales THIS till (the main till) has delivered to the cloud sales journal, and at which revision (ADR-0276, migration 165) — upload bookkeeping, never synced; a replica would believe it had sent sales it never did",
+	"promotions_cloud_uploads":             "which promotions THIS (main) till has delivered to the cloud, and at which revision (ADR-0276, migration 167) — upload bookkeeping, never synced",
 	"sales_aggregate_uploads":              "which daily sales rollups THIS till has already delivered to the cloud (ut-docs#2535, content-hash ledger) — only the primary uploads, and syncing it would make a replica believe it had sent days it never did",
 	"voucher_transactions":                 "per-sale voucher issue/redemption/top-up ledger (top-ups: ut-docs#4252) plus manager balance adjustments (ut-docs#4253) — same append-only reasoning as payments; stays per-till exactly like vouchers below (ut-docs#1668) — this till's own local ledger row, never dumped/applied. Its 'redemption' rows double as the cross-till idempotency key, (voucher_id, sale_id), ADR-0084 — see the vouchers entry below",
 
@@ -585,6 +589,7 @@ var nonAdminTables = map[string]string{
 	// Sync's own internal bookkeeping — syncing the sync mechanism's state
 	// to itself would be circular.
 	"sync_journal_quarantine": "this till's own quarantined-sale bookkeeping — sync-internal",
+	"sync_journal_failures":   "this main till's own count of journaled sales that keep failing to apply (ut-docs#7597) — sync-internal, never synced",
 	"schema_lineage":          "this till's own migration/reset marker — sync-internal schema bookkeeping",
 	"pending_pairings":        "in-flight LAN pairing requests — ephemeral, till-local",
 	"sync_asset_ledger":       "which asset files this replica downloaded from the main (ut-docs#2785 prune bookkeeping) — sync-internal",
@@ -631,16 +636,19 @@ var nonAdminTables = map[string]string{
 	// ADR-0168 §5 (ut-docs#4748): the sealed customer import is applied on
 	// the main till only; its salt and the erased-customer suppression
 	// hashes stay on that till (the salt never leaves it).
-	"customer_import_salt":     "this till's random salt for customer-import baselines and erasure hashes — main-till only, never synced, never leaves the till (ut-docs#4748)",
-	"customer_erasure_hashes":  "salted email/phone hashes of customers erased on this till, so an import never recreates them — main-till bookkeeping, never synced (ut-docs#4748)",
-	"cloud_links":              "which local record a cloud catalogue row (entity, cloud_id) became — NOT an admin table: the main till serves it read-only as its own bundle (GET /api/sync/cloud-links, SyncCloudLinksRepo; entity, cloud_id, local_id, version, base; gen/echo per till), ADR-0162 §4 amendment 2026-12-10 (ut-docs#7183)",
-	"cloud_links_sync_version": "the change counter of the cloud-links bundle (ut-docs#7183) — sync-internal, per-database, same reasoning as sync_admin_version",
-	"cloud_apply_failures":     "the latest refusal per pulled cloud catalogue row — main-till pull bookkeeping, never synced (ut-docs#4463)",
-	"cloud_retired":            "option sets the cloud pull could only retire, whose delete it retries — main-till pull bookkeeping, never synced (ut-docs#4522)",
-	"cloud_outbox":             "the main till's catalogue edits not yet answered by the cloud — main-till upload bookkeeping, never synced (ut-docs#4464)",
-	"cloud_outbox_suppress":    "a flag row that lives only inside the pull's own write transaction — never synced (ut-docs#4464)",
-	"stock_upload_outbox":      "the main till's changed on-hand rows not yet answered by the cloud — main-till upload bookkeeping, never synced (ut-docs#4763)",
-	"stock_upload_state":       "this till's stock-upload stream id (the identity of its movement sequence) — main-till upload bookkeeping, never synced (ut-docs#4763)",
+	"customer_import_salt":      "this till's random salt for customer-import baselines and erasure hashes — main-till only, never synced, never leaves the till (ut-docs#4748)",
+	"customer_cloud_refusals":   "customer revisions the cloud refused, retried after a back-off (ADR-0276, migration 166) — id, rev and a time only, upload bookkeeping, never synced",
+	"customer_cloud_requests":   "which customer a my. save_customer request created, so a re-delivered request never creates twice (ADR-0276, migration 166) — ids and a time only, never synced",
+	"customer_cloud_tombstones": "ids of customers erased on this (main) till and whether the cloud was told (ADR-0276, migration 166) — id and times only, upload bookkeeping, never synced",
+	"customer_erasure_hashes":   "salted email/phone hashes of customers erased on this till, so an import never recreates them — main-till bookkeeping, never synced (ut-docs#4748)",
+	"cloud_links":               "which local record a cloud catalogue row (entity, cloud_id) became — NOT an admin table: the main till serves it read-only as its own bundle (GET /api/sync/cloud-links, SyncCloudLinksRepo; entity, cloud_id, local_id, version, base; gen/echo per till), ADR-0162 §4 amendment 2026-12-10 (ut-docs#7183)",
+	"cloud_links_sync_version":  "the change counter of the cloud-links bundle (ut-docs#7183) — sync-internal, per-database, same reasoning as sync_admin_version",
+	"cloud_apply_failures":      "the latest refusal per pulled cloud catalogue row — main-till pull bookkeeping, never synced (ut-docs#4463)",
+	"cloud_retired":             "option sets the cloud pull could only retire, whose delete it retries — main-till pull bookkeeping, never synced (ut-docs#4522)",
+	"cloud_outbox":              "the main till's catalogue edits not yet answered by the cloud — main-till upload bookkeeping, never synced (ut-docs#4464)",
+	"cloud_outbox_suppress":     "a flag row that lives only inside the pull's own write transaction — never synced (ut-docs#4464)",
+	"stock_upload_outbox":       "the main till's changed on-hand rows not yet answered by the cloud — main-till upload bookkeeping, never synced (ut-docs#4763)",
+	"stock_upload_state":        "this till's stock-upload stream id (the identity of its movement sequence) — main-till upload bookkeeping, never synced (ut-docs#4763)",
 
 	// Local bookkeeping with no shop-wide meaning.
 	"issue_reports_sent": "dedup record of bug reports already sent FROM this till",

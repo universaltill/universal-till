@@ -446,7 +446,7 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		DrawerPin: cfg.DrawerPin,
 	}
 	// ADR-0204 (ut-docs#8080): a test shop's receipt says so, top and bottom.
-	doc.TestLine = testShopLine(ctx, d, printLocale)
+	doc.TestLine = testLineFor(ctx, d, detail.TestMode, printLocale)
 	// ut-docs#1817 / ut-docs#6663: the short order number is an ADDITIONAL
 	// identity, never a replacement for "Receipt " above (receipt_no stays
 	// the printed legal identity and the scan-to-refund barcode target).
@@ -873,6 +873,8 @@ func printReceiptAsync(d *common.Deps, receiptNo, actorID, customerLocale string
 		// failure. Decided before the settings read; a forbidden market
 		// needs no I/O to know.
 		if customerDocumentsSuppressed(ctx, d) {
+			// No drawer pulse either (ADR-0279): a shadow till runs next to
+			// the shop's certified system, which takes the cash.
 			return
 		}
 		cfg, cfgErr := printerConfigChecked(ctx, d)
@@ -887,6 +889,12 @@ func printReceiptAsync(d *common.Deps, receiptNo, actorID, customerLocale string
 				map[string]any{"error": "printer settings read failed: " + cfgErr.Error()}, time.Now().UTC().Format(time.RFC3339), "")
 			_ = posRepo.SetReceiptPrintFailed(wctx, receiptNo, time.Now().UTC().Format(time.RFC3339))
 			return
+		}
+		if cfg.Enabled() && !cfg.AutoPrint {
+			// Owner 2026-12-22 (ADR-0279): no receipt prints now, so a cash
+			// sale under "never" or a cash refund gets the drawer pulse
+			// alone; a sale under "ask" waits for the cashier's answer.
+			openSaleDrawerAfterTender(ctx, d, receiptNo, actorID)
 		}
 		if !cfg.Enabled() || !cfg.AutoPrint {
 			// No attempt (printing off/manual) — must neither overwrite a
@@ -1009,6 +1017,7 @@ func clampCopies(n int) int {
 
 // registerPrintAPI mounts printer settings, test print and reprint.
 func registerPrintAPI(mux *http.ServeMux, d *common.Deps) {
+	registerSaleDrawerAPI(mux, d) // owner 2026-12-22: "No receipt" opens the drawer
 	posRepo := data.NewPOSRepo(d.Db)
 
 	// Printer settings (manager): mode/address/device/charset/receipt policy.

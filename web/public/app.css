@@ -3644,6 +3644,25 @@ body.osk-padded #pfand-modal .modifier-actions {
    is the "Enter goes here" cue on tap, click and key alike. Same declaration
    as the --focus-border rings elsewhere (>=3:1 per theme). */
 #ut-confirm .modifier-actions .btn:focus { outline: 2px solid var(--focus-border); outline-offset: 2px; }
+/* The rail's Power panel (base.html #power-panel, power-panel.js): compact,
+   non-modal .show() over #ut-scrim like #subscription-panel. Logical
+   properties only (RTL). */
+#power-panel {
+  position: fixed; inset: 0; margin: auto; block-size: fit-content;
+  max-block-size: calc(100vh - 8rem); max-block-size: calc(100dvh - 8rem); z-index: 500;
+  max-inline-size: 22rem; inline-size: calc(100vw - 1.5rem); padding: 1rem;
+  background: var(--surface, #fff); color: var(--text, inherit);
+}
+#power-panel[open] { display: flex; flex-direction: column; overflow: hidden; }
+body.osk-padded #power-panel { inset-block-end: var(--osk-reserved-height, 17rem); margin-block-end: 0; }
+.power-panel-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex: none; }
+.power-panel-head h3 { margin: 0; }
+.power-panel-body { overflow-y: auto; min-block-size: 0; flex: 1 1 auto; overscroll-behavior: contain; padding-block-start: .5rem; }
+.power-actions { display: flex; flex-direction: column; gap: .35rem; margin-block-start: .5rem; }
+.power-actions .btn { inline-size: 100%; justify-content: flex-start; text-align: start; }
+.power-hint { margin-block: 0 .4rem; font-size: .85em; }
+.power-msg { min-block-size: 1.2rem; margin-block-start: .4rem; }
+.power-msg.error { color: var(--danger, #b00020); font-weight: 600; }
 /* ut-docs#4286: the Renew / Choose-a-plan panel (base.html). Non-modal
    .show() over #ut-scrim like #table-qr-modal: fixed, centred, capped short
    of the viewport so it never covers the status bar (z 460, reachable);
@@ -6385,6 +6404,14 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
    a unix kiosk with no browser to send a link to) isn't clickable, and
    shouldn't invite a click it can't act on. */
 .statusbar :is(a, button).sb-update:not([aria-disabled="true"]):hover { background: #22c55e; }
+/* ut-docs#8493: "Skip this window" beside the ready chip; quieter than the
+   green Install now pill, still a real button for touch. */
+.statusbar .sb-update-skip {
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+  border: 1px solid currentColor; border-radius: 999px;
+  padding: .05rem .5rem; margin-inline-start: .5rem;
+}
+.statusbar .sb-update-skip:hover { background: rgba(255, 255, 255, .15); }
 /* An update is running (ut-docs#7799): busy, not disabled, so keyboard focus
    stays; the colours are kept (never greyed out). */
 .statusbar .sb-update[aria-disabled="true"] { cursor: progress; }

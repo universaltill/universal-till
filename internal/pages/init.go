@@ -703,6 +703,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// ut-docs#3049: the payment broker (iOS Tap to Pay, later the plugin
 	// host fn #6455) reaches the cloud with the live enrolment.
 	wirePayBroker(dp.Cfg)
+	wireCloudRecords(dp)    // cloud_snapshot_put gate (ut-docs#8637)
 	wireProviderConnect(dp) // payment_connect host function: core's side of a provider's connect flow
 	wireCredentialGate(dp)  // ADR-0260: only a main or standalone till may hold a provider app token; provider ids come from the installed payment plugins
 	wireTapProviders(dp)    // owner 2026-12-16: the device tap allow-list is the active plugins' declared tap providers

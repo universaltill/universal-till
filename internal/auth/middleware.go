@@ -578,7 +578,11 @@ func displayBoardRequest(r *http.Request) bool {
 // heartbeat. Only these (never another page's pollers) are admitted for a
 // board-only session, so reloading an idle kitchen display keeps it
 // running (ut-docs#2935 review). TestShellRequestsAreBoardScoped scans the
-// two templates and fails on a shell request missing here.
+// two templates and fails on a shell request missing here. The Power panel
+// (GET /ui/power-panel, POST /api/power/*) is deliberately absent: it is a
+// person's tap, not the shell's own traffic, so on an idle board it revokes
+// the narrowed session and the PIN pad asks for sign-in first
+// (TestPowerPanelIsNotBoardScoped, ut-docs#8118 review).
 var shellGetPaths = map[string]bool{
 	"/ui/main-till-status":     true,
 	"/ui/net-status":           true,

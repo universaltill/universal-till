@@ -775,6 +775,7 @@
     <script defer src="/public/card-reader-picker.js?v={{ assetv "public/card-reader-picker.js" }}"></script>
     <script defer src="/public/till-confirm.js?v={{ assetv "public/till-confirm.js" }}"></script>
     <script defer src="/public/item-gallery.js?v={{ assetv "public/item-gallery.js" }}"></script>
+    <script defer src="/public/power-panel.js?v={{ assetv "public/power-panel.js" }}"></script>
     <script defer src="/public/pairing-stream.js?v={{ assetv "public/pairing-stream.js" }}"></script>
     {{/* Keyboard language layouts (data only) — must load before osk.js. */}}
     <script defer src="/public/osk-layouts.js?v={{ assetv "public/osk-layouts.js" }}"></script>
@@ -1214,15 +1215,31 @@
         {{ if and canselfupdate (allowed "plugin_management") }}
         <!-- ut-docs#1859: was a bare ⬆ emoji; same .btn-ico reuse as
              .sb-enrol above. -->
+        {{ if updatestagedversion }}
+        <!-- ut-docs#8493: the update is already downloaded and checked. Say
+             when it installs; "Install now" is the same button as below, so
+             the confirm and progress flow is unchanged, and "Skip this
+             window" skips one night only. Status chip, never a modal. -->
+        <span class="sb-item sb-update is-info" role="status" data-testid="sb-update-staged"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ if and updateinstallsat updateinstalltomorrow }}{{ printf (T "status.update_ready_tomorrow") updatestagedversion updateinstallsat }}{{ else if updateinstallsat }}{{ printf (T "status.update_ready_at") updatestagedversion updateinstallsat }}{{ else }}{{ printf (T "status.update_ready_now") updatestagedversion }}{{ end }}</span>
+        <button type="button" class="sb-item sb-update" id="sb-update-btn"
+                data-latest="{{ latestversion }}"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_install_now" }}</button>
+        <button type="button" class="sb-update-skip" data-testid="sb-update-skip"
+                hx-post="/api/update/skip-window" hx-swap="none">{{ T "status.update_skip_window" }}</button>
+        {{ else }}
         <button type="button" class="sb-item sb-update" id="sb-update-btn"
                 data-latest="{{ latestversion }}"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_now" }}&nbsp;v{{ latestversion }}</button>
+        {{ end }}
         <span id="sb-update-live" class="visually-hidden" role="status" aria-live="polite"></span>
         {{ else if canselfupdate }}
         <!-- Tester round 3 (2026-12-16): a cashier cannot update (apply and
              /api/update/status are manager-only, so the button only ever
              ended on 403s in the console). Say a manager can, as the Android
              cashier chip does (ut-docs#6551); no button, no status poll. -->
+        {{ if updatestagedversion }}
+        <span class="sb-item sb-update is-info" role="status" data-testid="sb-update-staged"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ if and updateinstallsat updateinstalltomorrow }}{{ printf (T "status.update_ready_tomorrow") updatestagedversion updateinstallsat }}{{ else if updateinstallsat }}{{ printf (T "status.update_ready_at") updatestagedversion updateinstallsat }}{{ else }}{{ printf (T "status.update_ready_now") updatestagedversion }}{{ end }}</span>
+        {{ else }}
         <span class="sb-item sb-update is-info" role="status" data-testid="sb-update-ask"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_available" }}&nbsp;v{{ latestversion }}&nbsp;—&nbsp;{{ T "status.update_available_ask_manager" }}</span>
+        {{ end }}
         {{ else if and updateinstallbridge (allowed "settings") }}
         <!-- ut-docs#1246: Android. canselfupdate is false because the Go core
              ships inside the APK and only the package installer may replace an
@@ -2111,6 +2128,23 @@
       })();
     </script>
     {{ end }}
+    {{/* The rail's Power panel (next to Lock): restart or close the app, turn
+         the device off where the OS allows it. Non-modal: .show() over
+         #ut-scrim, never showModal(), so the status bar and Lock stay
+         reachable. Its opener is the Power button in the session chip
+         (session_chip.html, so it is hidden wherever Lock is); web/public/
+         power-panel.js opens it and runs the PIN flow. Declared before
+         #ut-confirm so the confirm question paints on top. data-t-error is
+         shown when the panel's own fragment request fails. */}}
+    <dialog id="power-panel" class="modifier-modal power-panel" aria-labelledby="power-panel-title"
+            data-ut-escape-close data-testid="power-panel" data-t-error="{{ T "power.error.generic" }}">
+      <div class="power-panel-head">
+        <h3 id="power-panel-title">{{ T "power.title" }} {{ helpLink "power" }}</h3>
+        <button type="button" class="btn secondary btn-touch" aria-label="{{ T "common.close" }}"
+                data-action="close:power-panel" data-testid="power-panel-close"><span aria-hidden="true">✕</span></button>
+      </div>
+      <div id="power-panel-body" class="power-panel-body"></div>
+    </dialog>
     <dialog id="elevation-modal" class="modifier-modal" data-ut-focus-trap data-ut-escape-close></dialog>
     <!-- ut-docs#2781: the PIN-less confirm dialog (confirm_prompt.go's
          renderConfirmPrompt), OOB-swapped in here for the same no-nested-
