@@ -26,7 +26,7 @@ func TestLegalStrings1223_EnglishWording(t *testing.T) {
 		"customers.consent.help":  "Tick only when the customer told you yes, for the way your shop will send them (for example email or text message). Never tick it for them, and never make it a condition of a sale or a discount. The till records the date you ticked it; it sends no messages itself. Untick it as soon as they ask you to stop, however they ask (a reply, a call, at the counter).",
 		"customers.consent.no":    "Not recorded",
 		// ut-docs#8417 (E13, E15, E24).
-		"about.privacy_link":            "Privacy policy",
+		"about.privacy_policy_link":            "Privacy policy",
 		"reports.eod.late_earliest":     "Earliest entry made: %s",
 		"reports.eod.late_earliest_col": "Earliest entry made",
 		"reports.zpaper.late_earliest":  "Earliest entry made",

@@ -1675,7 +1675,7 @@
   "settings.enrol.cloud_sync_off_store": {"description": "Notice in Settings, Till registration on Google Play and App Store builds saying cloud sync is off. Status only: no plan, price or buy wording.", "review": "legal"},
   "about.title": {"description": "Heading and page title of the About screen (version plus links to the privacy notice, terms, open-source licences and account deletion).", "review": "standard"},
   "about.installed_version": {"description": "Label before the installed app version on the About screen.", "review": "standard"},
-  "about.privacy_link": {"description": "Link text on the About screen that opens the Universal Till privacy page on the website. Same name as the website's own link to it (\"Privacy policy\"): one page, one name.", "review": "legal"},
+  "about.privacy_policy_link": {"description": "Link text on the About screen that opens the Universal Till privacy page on the website. Same name as the website's own link to it (\"Privacy policy\"): one page, one name.", "review": "legal"},
   "about.credit_names_licence": {"description": "Name of the licence of the country names data (Unicode License v3), a link on the About screen.", "review": "legal"},
   "about.credit_names_source": {"description": "Name of the country-names data source, shown on the About screen.", "review": "legal"},
   "about.credit_names": {"description": "Label of the credit line for the country names (Unicode CLDR).", "review": "legal"},

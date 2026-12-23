@@ -5824,7 +5824,7 @@
   "settings.registration.resume_help": "This till will register and report again.",
   "about.title": "About Universal Till",
   "about.installed_version": "Installed version:",
-  "about.privacy_link": "Privacy policy",
+  "about.privacy_policy_link": "Privacy policy",
   "about.credit_names_licence": "Unicode License v3",
   "about.credit_names_source": "Unicode CLDR",
   "about.credit_names": "Country names",

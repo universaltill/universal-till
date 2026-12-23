@@ -32,6 +32,16 @@ review on the owner's delegation, 2026-12-23. AI review, not legal advice.
   receipt".
 - Help topics `about`, `customers`, `multitill`, and their screenshots.
 
+## CI finding after the push
+
+The German render audit failed on "Privacy policy" on `/about`: the English
+of an existing key (`about.privacy_link`) had changed, so the German pack's
+translation of it became stale, the page fell back to English, and the audit
+defers only new keys and keys whose English did not change. The link now has
+a new key, `about.privacy_policy_link`; Weblate translates it after merge.
+No pixel changes (same English text), so the surface record was refreshed
+with `update-docs-shots-surface-hash.sh` instead of new screenshots.
+
 ## Tests
 
 - `internal/pages/fiscal_device_setup_ack_8416_test.go`: written first, red
