@@ -63,7 +63,7 @@
       "tr": "33d302fc270c75e270b9a32c7f984541d093ce67a41540c2e5da42942ee8a39a"
     },
     "claim": {
-      "en": "3070962ed55a27f4c87b9ca6fad57b966068c64e1afcf7bcd3543a1efd38554f",
+      "en": "ac977f70306ed418cf048e46772fed3300330cb45375005e0bb1d4864e14d2f9",
       "fa": "1e5f2405e342747468f46399562da85c84e7fbeafa43cf11d4c3c0f6c0bfa041",
       "ar": "65c9357fbc4c6463e0ac73fd7c6446f9a3b2110d00594adf66dcbfdf7361d554",
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
@@ -431,6 +431,9 @@
     "internal/pages/cloud_peripherals_report.go": {
       "sha256": "6680340ead268d7bc31c583c45287bb8d0c1c4b49548fe0c858580454e888c0c"
     },
+    "internal/pages/cloud_plugin_event.go": {
+      "sha256": "74014f5211d717360151601371591c0b1c3467968a24f8b2da6bcd6fec0e024e"
+    },
     "internal/pages/cloud_plugin_secret.go": {
       "sha256": "8d383ab7984c2b56bf1401da9b05df0b7e4021840e2abe279659c8f048a964de"
     },
@@ -438,7 +441,7 @@
       "sha256": "a5f91aa4074346791eb0389ec627bd50e5f7dfa5baf632698cca19a34e5e821e"
     },
     "internal/pages/cloud_records_env.go": {
-      "sha256": "61e03c48998e68799d59769a41e25851dc55a32c689f6e0ca08124bca2dd2e2f"
+      "sha256": "acb45fb0859eb8dfe4c395419dae0ef49ce9668ea6aebe60765469ea67e9dfb9"
     },
     "internal/pages/cloud_role_directives.go": {
       "sha256": "aed9a4c493464f114e3839f94901cbb28c20bfa880ff8d11ebf08af490760b70"
@@ -465,7 +468,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "49b61efc08090db67f5c9620b965d0031c9edb99bd9c86651790a9d9de4804ea"
+      "sha256": "cbea7d45d2313777c8fa524579f659601d4087dc7362532f8f6ba0e3f068efd2"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -681,7 +684,7 @@
       "sha256": "21ce3419ee14fa3ec89b65fc8a08f9b8a7a6aa7ebdb6fb52ed0713b2703ba9c8"
     },
     "internal/pages/init.go": {
-      "sha256": "371458bf2ebcf9bc3fbbba183d6a6a8518d09203fa03f6bfac190d16080c86ac"
+      "sha256": "b12c9e916f31b193b8cb52cfabeeb10af639207283b88245d822f878977e1676"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
