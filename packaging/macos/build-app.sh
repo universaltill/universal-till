@@ -31,6 +31,10 @@ LDFLAGS="-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Cha
 # publisher key (UT_FIRST_PARTY_PUBLISHER_KEY_HEX, resolve-publisher-key.sh,
 # ut-docs#8428) is stamped beside it.
 if [ -n "${UT_MARKETPLACE_KEY_HEX:-}" ]; then
+  if [ -z "${UT_FIRST_PARTY_PUBLISHER_KEY_HEX:-}" ]; then
+    echo "build-app.sh: UT_MARKETPLACE_KEY_HEX is set but UT_FIRST_PARTY_PUBLISHER_KEY_HEX is empty (ut-docs#8428)" >&2
+    exit 1
+  fi
   LDFLAGS="$LDFLAGS -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=${UT_MARKETPLACE_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey=${UT_FIRST_PARTY_PUBLISHER_KEY_HEX:-} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=${UT_RELEASE_KEYS_HEX:-}"
 fi
 

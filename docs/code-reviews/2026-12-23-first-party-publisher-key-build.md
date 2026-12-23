@@ -73,4 +73,23 @@ workflows (0 findings, same as main; CI does not run actionlint);
 
 ## Findings
 
-(to be filled by the Reviewer)
+Independent review (separate agent, 2026-12-23): no blocker; guard and
+scripts bite. Recorded and fixed so far:
+
+- Should-fix, fixed: the build files accepted an EMPTY publisher key
+  whenever the marketplace key was set (`build.gradle.kts`, `build-app.sh`,
+  `Makefile`), and `play-publish.yml` / `ios-testflight.yml` have no
+  post-build check. Now the Makefile `$(error)`s, `build-app.sh` exits 1, the
+  gradle build `require`s it, and the iOS bind step refuses before
+  `gomobile bind`. Red first, then green:
+  `TestMakefile_MarketplaceKeyNeedsPublisherKey` (internal/plugins/marketplace,
+  runs `make -n`), `TestMacosBuildApp_MarketplaceKeyNeedsPublisherKey`
+  (packaging, runs the script's key block), a gradle check in
+  `release-marketplace-key_test.sh`, a bind-step check in
+  `ios-testflight-workflow_test.sh`.
+- Not changed, by decision: no "pin required" rule; the release relies on
+  the live key until ut-docs#8676 manages the variable through ut-infra.
+  `RELEASING.md` states the consequence (a cloud outage blocks every
+  release; a changed live key ships with only a warning).
+
+(Reviewer to complete the full record.)

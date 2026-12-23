@@ -485,6 +485,10 @@ val marketplaceKeyLdflag = if (marketplaceKeyHex.isEmpty()) "" else {
     require(Regex("^[0-9a-f]{64}$").matches(marketplaceKeyHex)) {
         "UT_MARKETPLACE_KEY_HEX must be 64 lowercase hex characters"
     }
+    // ut-docs#8428: play-publish.yml has no post-build check, so refuse here.
+    require(firstPartyPublisherKeyHex.isNotEmpty()) {
+        "UT_MARKETPLACE_KEY_HEX is set but UT_FIRST_PARTY_PUBLISHER_KEY_HEX is empty"
+    }
     " -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=$marketplaceKeyHex -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey=$firstPartyPublisherKeyHex -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=$releaseKeysHex"
 }
 

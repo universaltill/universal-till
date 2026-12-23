@@ -166,6 +166,16 @@ for goos in linux windows darwin; do
   fi
 done
 
+# 5. ut-docs#8428: the Android gomobile bind (release.yml android-app and
+# play-publish.yml, which has no post-build check) refuses a build that
+# stamps the marketplace key with an empty first-party publisher key.
+gradle_block="$(awk '/^val marketplaceKeyLdflag = /{on=1} on{print} on && /^}$/{exit}' android/app/build.gradle.kts)"
+if grep -qF 'require(firstPartyPublisherKeyHex.isNotEmpty())' <<<"$gradle_block"; then
+  pass "build.gradle.kts refuses the marketplace key without the publisher key"
+else
+  fail "build.gradle.kts accepts the marketplace key with an empty UT_FIRST_PARTY_PUBLISHER_KEY_HEX (ut-docs#8428)"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "${fails} check(s) failed" >&2
   exit 1

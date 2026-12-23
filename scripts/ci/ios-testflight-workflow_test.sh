@@ -140,6 +140,16 @@ check_wf() {
   if [ -z "$bind" ] || ! grep -qF -- '-ldflags "-X github.com/universaltill/universal-till/internal/buildinfo.Channel=appstore -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:appstore -X github.com/universaltill/universal-till/internal/buildinfo.Version=${MARKETING_VERSION} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate=${BUILD_DATE} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=${UT_MARKETPLACE_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey=${UT_FIRST_PARTY_PUBLISHER_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=${UT_RELEASE_KEYS_HEX}"' <<<"$bind"; then
     echo "FAIL:gomobile bind does not stamp buildinfo.Version with MARKETING_VERSION (expected exactly -ldflags \"-X github.com/universaltill/universal-till/internal/buildinfo.Channel=appstore -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:appstore -X github.com/universaltill/universal-till/internal/buildinfo.Version=\${MARKETING_VERSION} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate=\${BUILD_DATE} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=\${UT_MARKETPLACE_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey=\${UT_FIRST_PARTY_PUBLISHER_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=\${UT_RELEASE_KEYS_HEX}\")"
   fi
+  # ut-docs#8428: no post-build check reads the iOS framework, so the bind
+  # step itself refuses to run without the first-party publisher key.
+  local refuse_at gomobile_at
+  # shellcheck disable=SC2016
+  refuse_at="$(grep -nF '[ -n "${UT_FIRST_PARTY_PUBLISHER_KEY_HEX:-}" ] || {' <<<"$bind" | head -1 | cut -d: -f1)"
+  gomobile_at="$(grep -nE '^[[:space:]]+gomobile bind -target=ios' <<<"$bind" | head -1 | cut -d: -f1)"
+  if [ -z "$refuse_at" ] || [ -z "$gomobile_at" ] || [ "$refuse_at" -ge "$gomobile_at" ] \
+    || ! grep -qE 'exit 1' <<<"$(sed -n "${refuse_at},$((refuse_at + 3))p" <<<"$bind")"; then
+    echo "FAIL:the gomobile bind step does not refuse an empty UT_FIRST_PARTY_PUBLISHER_KEY_HEX before binding (ut-docs#8428)"
+  fi
   # ut-docs#3217 / ut-docs#6413: the audience check (waits up to 40 minutes for
   # App Store Connect) runs in its OWN ubuntu-latest job after the upload, so
   # no macOS minutes are billed while Apple processes. Only the upload job is in
