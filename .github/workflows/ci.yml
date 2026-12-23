@@ -94,6 +94,8 @@ jobs:
         run: bash scripts/ci/build-locale-overlay_test.sh
       - name: Marketplace signing key resolution + release wiring self-test (ADR-0158, ut-docs#4292)
         run: bash scripts/ci/resolve-marketplace-key_test.sh
+      - name: First-party publisher key resolution + release wiring self-test (ut-docs#8428)
+        run: bash scripts/ci/resolve-publisher-key_test.sh
       - name: Release key check applies to the server, not the desktop shells — wiring + behaviour test (ut-docs#4356)
         run: bash scripts/ci/release-marketplace-key_test.sh
       - name: macOS notarization never holds a release — wiring test (ut-docs#2917)
@@ -197,6 +199,10 @@ jobs:
         run: bash scripts/ci/guard-release-key-stamped.sh
       - name: Release-key stamp guard regression test (ADR-0178)
         run: bash scripts/ci/guard-release-key-stamped_test.sh
+      - name: Every marketplace-key stamp also stamps the first-party publisher key (ut-docs#8428)
+        run: bash scripts/ci/guard-publisher-key-stamped.sh
+      - name: Publisher-key stamp guard regression test (ut-docs#8428)
+        run: bash scripts/ci/guard-publisher-key-stamped_test.sh
       - name: iOS app shell locks page zoom — wiring test (ut-docs#3350)
         run: bash scripts/ci/ios-webview-zoom_test.sh
       - name: iOS bug-report screenshot bridge — wiring test (ut-docs#3355)

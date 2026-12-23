@@ -185,6 +185,14 @@ jobs:
           UT_MARKETPLACE_PUBLIC_KEY_PIN: ${{ vars.UT_MARKETPLACE_PUBLIC_KEY }}
           UT_MARKETPLACE_SIGNING_KEY_URL: ${{ vars.UT_MARKETPLACE_SIGNING_KEY_URL }}
         run: cd src && bash scripts/ci/resolve-marketplace-key.sh
+      # ut-docs#8428: and Universal Till's first-party plugin-publisher key
+      # (pinned repository variable, cross-checked against the live key); a
+      # build without it would treat no plugin as first-party.
+      - name: Resolve first-party publisher key
+        env:
+          UT_FIRST_PARTY_PUBLISHER_KEY_PIN: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY }}
+          UT_FIRST_PARTY_PUBLISHER_KEY_URL: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY_URL }}
+        run: cd src && bash scripts/ci/resolve-publisher-key.sh
       - name: Resolve release signing keys
         env:
           UT_RELEASE_PUBLIC_KEYS_PIN: ${{ vars.UT_RELEASE_PUBLIC_KEYS }}
