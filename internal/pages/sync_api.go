@@ -1508,6 +1508,9 @@ const (
 	// journal to the new main till, and one refused while day closes are
 	// not in the cloud yet. detail is the count.
 	joinErrUnsentNotSent
+	// ut-docs#8648: the same, because the new main till runs an older
+	// version than this till and cannot read its sales. detail is the count.
+	joinErrUnsentMainOutdated
 	joinErrUnsentDayCloses
 	joinErrUnsentDayClosesRefused
 	joinErrMainReplaced // ut-docs#5058: that main till was replaced
@@ -1544,6 +1547,7 @@ var joinErrLocaleKey = map[joinErrKind]string{
 	joinErrTooManyAttempts:        "tills.join_error.too_many_attempts",
 	joinErrHasSales:               "tills.discovery.ambient.has_sales_warning",
 	joinErrUnsentNotSent:          "tills.join_error.unsent_not_sent",
+	joinErrUnsentMainOutdated:     "tills.join_error.unsent_main_till_outdated",
 	joinErrUnsentDayCloses:        "tills.join_error.unsent_day_closes",
 	joinErrUnsentDayClosesRefused: "tills.join_error.unsent_day_closes_refused",
 	joinErrMainReplaced:           "tills.join_error.replaced",
@@ -1553,6 +1557,16 @@ var joinErrLocaleKey = map[joinErrKind]string{
 	joinErrSatelliteTLSOnly:       "tills.join_error.satellite_tls_only",
 	joinErrSatelliteNoTLS:         "tills.join_error.main_no_tls",
 	joinErrCloudCode:              "tills.join_error.cloud_code",
+}
+
+// unsentJournalErrKind is the join error for a re-join whose unsent journal
+// the new main till did not take: "update the main till" when it refused the
+// sales as newer than it can read (ut-docs#8648), else the general one.
+func unsentJournalErrKind(err error) joinErrKind {
+	if errors.Is(err, errMainTillOutdated) {
+		return joinErrUnsentMainOutdated
+	}
+	return joinErrUnsentNotSent
 }
 
 // plainRefusalKind maps a main till's plain-HTTP refusal (403 plus a known
@@ -1844,7 +1858,7 @@ func completeJoin(r *http.Request, d *common.Deps, primaryURL, token, name, role
 		replay, rerr = replayUnsentJournal(r.Context(), d, client, base, out.Data.Bearer, out.Data.RegisterID)
 		if rerr != nil {
 			logging.L().Errorf("re-join: send this till's unsent journal to the new main till: %v", rerr)
-			return fail(&joinError{kind: joinErrUnsentNotSent, detail: strconv.Itoa(unsent)})
+			return fail(&joinError{kind: unsentJournalErrKind(rerr), detail: strconv.Itoa(unsent)})
 		}
 	}
 
@@ -1915,7 +1929,7 @@ func completeJoin(r *http.Request, d *common.Deps, primaryURL, token, name, role
 				logging.L().Errorf("join: withdraw the staged join after the last journal pass failed: %v", uerr)
 				return "", &joinError{kind: joinErrStageSnapshotFailed, detail: uerr.Error()}
 			}
-			return fail(&joinError{kind: joinErrUnsentNotSent, detail: strconv.Itoa(countUnsentSales(r.Context(), d))})
+			return fail(&joinError{kind: unsentJournalErrKind(err), detail: strconv.Itoa(countUnsentSales(r.Context(), d))})
 		}
 		replay.Sales += last.Sales
 		replay.NoSales += last.NoSales
