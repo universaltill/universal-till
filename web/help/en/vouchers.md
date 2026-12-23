@@ -45,7 +45,8 @@ The quickest way: scan the voucher's barcode — the card, or the number printed
 What can go wrong:
 
 - **Add Payment** with the code box empty is refused.
-- A code the till doesn't know, or a voucher that has been cancelled or fully spent, is refused — at **Check balance** if you use it, otherwise when the sale completes.
+- A code the till doesn't know, or a voucher that has been cancelled or fully spent, is refused — at **Check balance** if you use it, otherwise when you tap **Complete Sale**.
+- When a voucher pays part of a sale and a card the rest, the till checks the voucher first, before the card machine is asked, so the customer's card is not charged for a sale the till refuses. In the rare case the voucher is spent on another till while the customer is at the card machine, the sale is refused when it is saved and the card payment is sent back automatically; the refund can take a few days to show on the customer's statement.
 - An amount above the voucher's balance is refused ("Voucher balance does not cover this payment") — take what's left on the voucher and the rest another way.
 - An amount above what the sale still needs is refused too, since a voucher can't give change — enter the remaining amount instead.
 - A voucher can be used once per sale, and a voucher being sold in this same sale can't pay for it.

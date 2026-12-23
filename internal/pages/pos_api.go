@@ -519,6 +519,21 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		}
 	}
 
+	// ut-docs#8655: in a tender that also has a card (or other non-cash) leg, a
+	// tracked voucher leg the sale would refuse (unknown, void, spent, balance
+	// below the leg) is refused HERE, before any reader, fiscal start or
+	// authorize, so a voucher + card split never charges the card and then
+	// sends it back. Read-only; the reservation on the main till and
+	// CompleteSale's own debit still decide at commit, and that late refusal is
+	// compensated by the captured-leg reversal below. Skipped while the basket
+	// is locked on a possibly-charged tender: that retry must reach the
+	// provider to settle, and then be recorded or reversed.
+	if engine.TenderLock() == "" {
+		if err := voucherTenderPrecheck(ctx, d, data.NewPOSRepo(d.Db), payments); err != nil {
+			return "", err
+		}
+	}
+
 	// ut-docs#6795: refused before any reader, fiscal start or authorize:
 	// nothing is started or charged.
 	if err := tapAttentionGate(ctx, d, engine, payments); err != nil {
