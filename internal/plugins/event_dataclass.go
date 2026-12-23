@@ -237,7 +237,21 @@ func logEventErr(format string, err error, args ...any) {
 		logging.L().Debugf(format, args...)
 		return
 	}
+	if isDeclineAnswer(err) {
+		// A decline is the plugin's answer (exit 2 with a decline_code is the
+		// payment protocol), not a failure of the plugin: no error line.
+		logging.L().Infof(format, args...)
+		return
+	}
 	logging.L().Errorf(format, args...)
+}
+
+// isDeclineAnswer: err is a handler's own decline, a written answer carrying a
+// decline_code. Anything else (a crash, a timeout, an exit with no code) is a
+// real failure and stays an error.
+func isDeclineAnswer(err error) bool {
+	var he *HandlerExitError
+	return errors.As(err, &he) && he.DeclineCode() != ""
 }
 
 // handlerErrStatus is the event_dispatch status for a Blocking handler's

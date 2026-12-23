@@ -46,7 +46,7 @@ The till cannot check this payment: it records what you tell it. Each one is kep
 
 While the till waits for the customer to pay on a card machine, a panel shows **Waiting for the customer's card** with a **Cancel** button. **Cancel** only asks the card machine to stop; the till then shows what the machine reports:
 
-- Stopped: the till says **Card payment cancelled. Nothing was charged.** and the sale stays open.
+- Stopped: the till says **Payment cancelled on the card machine. Nothing was charged.** and the sale stays open.
 - The customer had already paid: the payment goes through and the sale completes. Cancel never undoes a payment.
 - The machine does not answer: the till says it does not know whether the customer was charged and keeps the sale locked on that payment until it is settled (see [Card readers](/help/card-readers)). Never take the payment again before you have checked.
 

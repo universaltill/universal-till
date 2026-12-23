@@ -40,7 +40,7 @@ func TestRefundFlow_MethodsShowTheirNamesNotRawIDs(t *testing.T) {
 	}
 
 	page := get("/refund/" + receipt)
-	for _, want := range []string{`value="cash">` + cash + `</option>`, `value="demopay">` + label + `</option>`} {
+	for _, want := range []string{`value="cash">` + cash + `</option>`, `value="demopay" selected>` + label + `</option>`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("refund method list lacks %q", want)
 		}
