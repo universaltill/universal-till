@@ -105,6 +105,33 @@ var (
 
 const connectCallTimeout = 5 * time.Second
 
+// connectReplyMargin is how long before its caller's deadline a status look
+// gives up, so the plugin still has time to draw what it knows ("still
+// waiting") instead of being cut off mid-call with nothing on screen.
+const connectReplyMargin = 400 * time.Millisecond
+
+// errConnectTimeout: the status look did not finish inside its budget. An
+// answer ({"error":{"code":"timeout"}}), never a host error: nothing is known
+// to have failed and the plugin simply looks again.
+var errConnectTimeout = errors.New("payment_connect: status look timed out")
+
+// connectBudget is how long one op may take. Only the read-only status look is
+// fitted inside the caller's deadline (a view ask is bounded by its screen);
+// an op that changes the connection keeps the full budget, so it is never
+// abandoned half-way by a budget of ours.
+func connectBudget(ctx context.Context, op string) time.Duration {
+	budget := connectCallTimeout
+	if op != "status" {
+		return budget
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		if rem := time.Until(dl) - connectReplyMargin; rem < budget {
+			budget = max(rem, 50*time.Millisecond)
+		}
+	}
+	return budget
+}
+
 // connectErrorAnswer is the JSON a plugin reads for a failed op.
 func connectErrorAnswer(err error) []byte {
 	code := paybroker.ErrorCode(err)
@@ -113,6 +140,8 @@ func connectErrorAnswer(err error) []byte {
 		code = "save_failed"
 	case errors.Is(err, errConnectBadRequest):
 		code = "bad_request"
+	case errors.Is(err, errConnectTimeout):
+		code = "timeout"
 	}
 	b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": code}})
 	return b
@@ -173,7 +202,8 @@ func runPaymentConnect(ctx context.Context, pluginID string, approval *ConnectAp
 	if (op == "confirm" || op == "cancel") && req.FlowID == "" {
 		return nil, errConnectBadRequest
 	}
-	ctx, cancel := context.WithTimeout(ctx, connectCallTimeout)
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, connectBudget(ctx, op))
 	defer cancel()
 	by := ConnectApproval{By: "system"}
 	if approval != nil {
@@ -207,6 +237,9 @@ func runPaymentConnect(ctx context.Context, pluginID string, approval *ConnectAp
 		if req.FlowID != "" {
 			st, err := paybroker.TillStatus(ctx, provider, req.FlowID)
 			if err != nil {
+				if ctx.Err() != nil && parent.Err() == nil {
+					return nil, errConnectTimeout // our budget ran out, the caller still has time to draw
+				}
 				return nil, err
 			}
 			exp := ""

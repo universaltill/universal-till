@@ -858,7 +858,7 @@ func TestTapGate_CashierCancelIsCancelledNotDeclinedNorLocked(t *testing.T) {
 	if e.sales(t) != 0 || e.dp.Engine.TenderLock() != "" {
 		t.Fatalf("a cancel leaves the sale open and unlocked (sales=%d lock=%q)", e.sales(t), e.dp.Engine.TenderLock())
 	}
-	e.wantText(t, rec, "pos.toast.payment_cancelled")
+	e.wantText(t, rec, "pos.toast.tap_payment_cancelled")
 	if low := strings.ToLower(rec.Body.String()); strings.Contains(low, "declin") || strings.Contains(low, "unknown") {
 		t.Fatalf("a cancel is never declined/unknown: %s", rec.Body.String())
 	}

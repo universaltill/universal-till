@@ -1,0 +1,28 @@
+[
+  {"dataset": "sales", "uses": [], "facts": [
+    {"dims": {"day": "2025-03-04"}, "measures": {"net_sales_minor": 4250, "sales_count": 5, "refund_count": 1, "void_count": 0, "no_sale_count": 2, "discount_count": 1}}
+  ]},
+  {"dataset": "sales", "uses": ["till"], "facts": [
+    {"dims": {"day": "2025-03-04", "till": "till-a"}, "measures": {"net_sales_minor": 4250, "sales_count": 5, "refund_count": 1, "void_count": 0, "no_sale_count": 2, "discount_count": 1}}
+  ]},
+  {"dataset": "sales", "uses": ["hour"], "facts": [
+    {"dims": {"day": "2025-03-04", "hour": "09"}, "measures": {"net_sales_minor": 1200, "sales_count": 2}},
+    {"dims": {"day": "2025-03-04", "hour": "14"}, "measures": {"net_sales_minor": 3050, "sales_count": 3}}
+  ]},
+  {"dataset": "sales_items", "uses": ["item"], "facts": [
+    {"dims": {"day": "2025-03-04", "item": "it-1", "till": "till-a"}, "measures": {"units_sold": 4, "sales_minor": 3400}},
+    {"dims": {"day": "2025-03-04", "item": "it-2", "till": "till-a"}, "measures": {"units_sold": 1, "sales_minor": 850}}
+  ]},
+  {"dataset": "sales_payments", "uses": ["payment_method"], "facts": [
+    {"dims": {"day": "2025-03-04", "payment_method": "cash", "till": "till-a"}, "measures": {"amount_minor": 2000, "tips_minor": 0}},
+    {"dims": {"day": "2025-03-04", "payment_method": "card", "till": "till-a"}, "measures": {"amount_minor": 2250, "tips_minor": 150}}
+  ]},
+  {"dataset": "sales_vat", "uses": ["tax_rate"], "facts": [
+    {"dims": {"day": "2025-03-04", "tax_rate": "2000", "till": "till-a"}, "measures": {"net_ex_vat_minor": 3000, "vat_minor": 600}},
+    {"dims": {"day": "2025-03-04", "tax_rate": "0", "till": "till-a"}, "measures": {"net_ex_vat_minor": 650, "vat_minor": 0}}
+  ]},
+  {"dataset": "sales_staff", "uses": ["staff"], "facts": [
+    {"dims": {"day": "2025-03-04", "staff": "st-a"}, "names": {"staff": "Ali"}, "measures": {"net_sales_minor": 2500, "refunded_minor": 500, "units_sold": 3, "line_count": 4}},
+    {"dims": {"day": "2025-03-04", "staff": "st-b"}, "names": {"staff": "Sam"}, "measures": {"net_sales_minor": 1750, "refunded_minor": 0, "units_sold": 2, "line_count": 2}}
+  ]}
+]

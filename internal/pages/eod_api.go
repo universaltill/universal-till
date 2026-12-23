@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"mime"
 	"net/http"
 	"regexp"
@@ -553,6 +554,20 @@ func buildEODDoc(rep data.EODReport, storeName, charset string, articleMode stri
 				name = T("reports.eod.unattributed")
 			}
 			doc.Footer = append(doc.Footer, footerRow(name, money(o.Gross.Minor())))
+		}
+	}
+	// BY STAFF (ut-docs#7947 R7): who did the work (the staff on the lines),
+	// beside BY OPERATOR (who rang it up). Name (items) and net after refunds;
+	// a Nobody row for lines without staff. Information only.
+	if len(rep.Staff) > 0 {
+		doc.Footer = append(doc.Footer, "", T("reports.zpaper.by_staff"))
+		for _, s := range rep.Staff {
+			name := s.Name
+			if s.StaffID == "" {
+				name = T("reports.eod.staff_nobody")
+			}
+			label := fmt.Sprintf(T("reports.zpaper.staff_row"), name, int64(math.Round(s.Qty)))
+			doc.Footer = append(doc.Footer, footerRow(label, money(s.Net.Minor())))
 		}
 	}
 	// Order-type (dine-in/takeaway) breakdown (ut-docs#1015) — same

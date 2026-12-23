@@ -290,6 +290,7 @@ func registerCardReaders(mux *http.ServeMux, d *common.Deps) {
 	})
 
 	registerCardReaderSettings(mux, d)
+	registerConnectAllow(mux, d)
 	registerTapSettings(mux, d) // ut-docs#6458: Settings > Payments > Tap to Pay
 }
 
@@ -320,6 +321,10 @@ type readerSettingsView struct {
 	Restored     bool
 	// CanFind: an installed plugin can list the account's readers (Find readers).
 	CanFind bool
+	// ConnectProviders: an installed payment plugin connects through its own
+	// card (a connect block), so "no provider" is not what an empty Providers
+	// list means.
+	ConnectProviders bool
 	// Found is the result of a Find readers action, nil before one ran.
 	Found *readerFindView
 }
@@ -366,11 +371,19 @@ func buildReaderSettings(ctx context.Context, d *common.Deps) (readerSettingsVie
 		hook[e.EntryKey] = ok
 		label[e.EntryKey] = e.Label
 		pluginName[e.EntryKey] = e.PluginName
+		if hasConnectBlock(e.ConfigJSON) {
+			view.ConnectProviders = true
+		}
 		if ok {
 			opt := readerProviderOption{Key: e.EntryKey, Name: e.Label}
-			if plugins.IsTapEntryConfig(e.ConfigJSON) {
+			switch {
+			case relayCustodyEntry(e.ConfigJSON):
+				// Paired through the cloud from the plugin's own card: a typed
+				// reader id cannot work, so it is not offered (the POST refuses
+				// it too: it accepts only a listed provider). Find readers stays.
+			case plugins.IsTapEntryConfig(e.ConfigJSON):
 				tapProviders = append(tapProviders, opt) // the phone, not a card reader: listed last
-			} else {
+			default:
 				view.Providers = append(view.Providers, opt)
 			}
 			view.CanFind = !buildinfo.OnReaderApp()
@@ -496,6 +509,8 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 		// POST routes' readerSettingsDenied, kept explicit next to the write.
 		if canPerform(d, r, "settings") {
 			autoAddTestShopReaders(r, d)
+			// A machine paired from its plugin's card is a reader at once.
+			autoAddConnectedReaders(r, d, "")
 		}
 		view, err := buildReaderSettings(r.Context(), d)
 		if err != nil {
@@ -503,6 +518,7 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		locale := httpx.ResolveLocale(w, r)
+		allow := connectAllowFor(d, r, "")
 		httpx.Render("ui/pages/card_readers.html", map[string]any{
 			"title":     httpx.T(locale, "page.title.card_readers"),
 			"theme":     d.ResolvedTheme(r),
@@ -510,7 +526,21 @@ func registerCardReaderSettings(mux *http.ServeMux, d *common.Deps) {
 			"readers":   view,
 			// payments.providers: a payment plugin's setup card, on a till that may connect.
 			"providersSlot": providersSlotAvailable(r.Context(), d),
+			// The heading over the slot, only when a plugin can fill it (nothing is asked here).
+			"providerCards": providerCardsExpected(r.Context(), d, allow),
+			// A payment plugin still waiting for the manager's permission to connect.
+			"connectAllow": allow,
 		})(w, r)
+	})
+
+	// The list alone, for the page to redraw it when a pairing card just
+	// added the paired machine (HX-Trigger ut-card-readers-changed). A POST like
+	// the list's other htmx answers: it is a fragment, never a page.
+	mux.HandleFunc("POST /settings/card-readers/refresh", func(w http.ResponseWriter, r *http.Request) {
+		if readerSettingsDenied(d, w, r) {
+			return
+		}
+		renderBody(w, r, http.StatusOK, "", "", "")
 	})
 
 	mux.HandleFunc("POST /settings/card-readers", func(w http.ResponseWriter, r *http.Request) {
@@ -830,6 +860,32 @@ func cardReaderGrid(ctx context.Context, d *common.Deps, grid []data.PaymentMeth
 		view.First = true
 	}
 	return kept, view
+}
+
+// providerCardsExpected: a plugin fills the payments.providers slot and is not
+// one still waiting for the manager's permission (it would draw nothing, and
+// the heading would stand over an empty space under the Allow card).
+func providerCardsExpected(ctx context.Context, d *common.Deps, allow connectAllowView) bool {
+	waiting := map[string]bool{}
+	for _, a := range allow.Asks {
+		waiting[a.PluginID] = true
+	}
+	for _, e := range contentSlotEntries(ctx, d, plugins.ProvidersSlot) {
+		if !waiting[e.PluginID] {
+			return true
+		}
+	}
+	return false
+}
+
+// relayCustodyEntry: the payment entry's provider keeps its credential in the
+// cloud (config connect.custody "relay"), so its machine is paired from the
+// plugin's own card, never added by a typed id.
+func relayCustodyEntry(configJSON string) bool {
+	var c struct {
+		Connect *entryConnect `json:"connect"`
+	}
+	return configJSON != "" && json.Unmarshal([]byte(configJSON), &c) == nil && c.Connect != nil && c.Connect.Custody == "relay"
 }
 
 // foundView turns a Find readers result into the picker rows.

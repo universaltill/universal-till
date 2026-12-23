@@ -158,6 +158,11 @@ type Service struct {
 	// (nil = time.Now). Guarded by mu.
 	lastSale    *CompletedSale
 	lastSaleNow func() time.Time
+	// tenderReqs / curTenderReq (ut-docs#8076, ADR-0277): the client's
+	// tender request ids the till has seen or spent, and the id of the tender
+	// running now ("" for a tender with no id). Guarded by mu.
+	tenderReqs   map[string]*tenderReq
+	curTenderReq string
 	// basketEdits counts cashier basket mutations admitted by BeginBasketEdit
 	// and not yet ended; editsIdle is closed when it drops to 0 (nil while 0).
 	// Guarded by mu (ut-docs#6919).
@@ -2099,12 +2104,31 @@ func (s *Service) BasketEditActive() bool {
 // basket edit is admitted; it then waits (bounded) for edits already admitted
 // so the tender reads a settled basket (ut-docs#6919). The caller defers
 // EndTender.
-func (s *Service) TryBeginTender() bool {
+func (s *Service) TryBeginTender() bool { return s.TryBeginTenderFor("", "") }
+
+// TryBeginTenderFor is TryBeginTender for a tender that carries the client's
+// request id (ut-docs#8076, ADR-0277). An id the till has already seen or
+// spent is refused, so a tender whose re-read was answered "did not go
+// through" can never run late. reqID "" = no id (kiosk, tap callers).
+func (s *Service) TryBeginTenderFor(reqID, actor string) bool {
 	s.mu.Lock()
 	if s.tenderInFlight {
 		s.mu.Unlock()
 		return false
 	}
+	if reqID != "" {
+		if _, seen := s.tenderReqs[reqID]; seen {
+			s.mu.Unlock()
+			return false
+		}
+		now := s.lastSaleClock()
+		if s.tenderReqs == nil {
+			s.tenderReqs = map[string]*tenderReq{}
+		}
+		s.tenderReqs[reqID] = &tenderReq{actor: actor, running: true, at: now}
+		s.pruneTenderReqsLocked(now, reqID)
+	}
+	s.curTenderReq = reqID
 	s.tenderInFlight = true
 	s.lastSale = nil // ut-docs#6925: a new tender supersedes the last sale
 	idle := s.editsIdle
@@ -2128,6 +2152,11 @@ func (s *Service) EndTender() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tenderInFlight = false
+	if r := s.tenderReqs[s.curTenderReq]; r != nil && s.curTenderReq != "" {
+		r.running = false
+		r.at = s.lastSaleClock()
+	}
+	s.curTenderReq = ""
 }
 
 // BeginAbandon admits one abandon operation (ut-docs#6923): false while a
@@ -2192,6 +2221,9 @@ func (s *Service) BeginTenderCommit(attemptID string) bool {
 	if attemptID == "" || s.tenderAttemptID != attemptID {
 		s.committing = false
 		return false
+	}
+	if r := s.tenderReqs[s.curTenderReq]; r != nil && s.curTenderReq != "" {
+		r.commitReached = true // ut-docs#8076
 	}
 	return true
 }

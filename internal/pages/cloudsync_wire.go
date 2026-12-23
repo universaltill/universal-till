@@ -1546,6 +1546,8 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		RemovePlugin: func(ctx context.Context, pluginID string) (string, error) {
 			return cloudRemovePlugin(ctx, d, pluginID)
 		},
+		// ADR-0280 §3.3: the report plugins the report feed asks for.
+		ReportPlugins: reportPluginHost{d: d},
 		// Remote price edit (cloud Catalog table): the same single-column
 		// update a local price change makes; the next snapshot push (hash
 		// gate) reflects it back to the cloud automatically.
@@ -2008,8 +2010,13 @@ func cloudInstallListingVersion(ctx context.Context, d *common.Deps, listingID, 
 // for one reload, on a replica whose main has it off. adoptPaymentKeys is the
 // main's list of tender ids it has owned by this plugin
 // (PluginSyncRow.OwnedPaymentMethodIDs, ut-docs#6928).
+//
+// It is the only install that follows the main till: an update that adds
+// permissions goes through without asking, switched on or off, because a
+// manager approved it on the main till and an additional till cannot approve
+// or update by hand (ut-docs#8631). Every other caller still asks.
 func cloudSyncInstallPluginVersion(ctx context.Context, d *common.Deps, listingID, version string, inactive bool, adoptPaymentKeys []string) (string, error) {
-	return cloudInstallPluginVersionChecked(ctx, d, listingID, version, nil, inactive, adoptPaymentKeys)
+	return cloudInstallPluginVersionFollowing(ctx, d, listingID, version, nil, inactive, adoptPaymentKeys, true, "", true)
 }
 
 // cloudInstallPluginVersionChecked is cloudInstallPluginVersion with an
@@ -2039,6 +2046,14 @@ func cloudInstallPluginVersionWith(ctx context.Context, d *common.Deps, listingI
 // (listingCatalogTier), which is empty on a till that has not cached one yet:
 // the label then stays "untrusted", never upgraded.
 func cloudInstallPluginVersionTiered(ctx context.Context, d *common.Deps, listingID, version string, pre plugins.PreInstallCheck, inactive bool, adoptPaymentKeys []string, reload bool, listingTier string) (string, error) {
+	return cloudInstallPluginVersionFollowing(ctx, d, listingID, version, pre, inactive, adoptPaymentKeys, reload, listingTier, false)
+}
+
+// cloudInstallPluginVersionFollowing is the body of
+// cloudInstallPluginVersionTiered. followsMainTill is true only for the
+// additional-till plugin sync (cloudSyncInstallPluginVersion): the permissions
+// an update adds count as approved on the main till (ut-docs#8631).
+func cloudInstallPluginVersionFollowing(ctx context.Context, d *common.Deps, listingID, version string, pre plugins.PreInstallCheck, inactive bool, adoptPaymentKeys []string, reload bool, listingTier string, followsMainTill bool) (string, error) {
 	statusStore := plugins.NewInstallStatusStore(d.Db)
 
 	// One read of the listing's existing record feeds two protections below:
@@ -2167,10 +2182,11 @@ func cloudInstallPluginVersionTiered(ctx context.Context, d *common.Deps, listin
 		// checks run at enable time instead (ADR-0011 amendment, #6930).
 		SkipActiveOwnerChecks: inactive,
 		AdoptPaymentKeys:      adoptPaymentKeys,
-		// ut-docs#8631: a replica mirrors what the main till already installed
-		// and cannot ask; on the main till an update that adds permissions
-		// stops here and waits for a manager (Plugins > Update).
-		PermissionsPreApproved: inactive,
+		// ut-docs#8631: an additional till follows what the main till already
+		// installed and cannot ask, whether the plugin is switched on or off
+		// there. On the main till an update that adds permissions stops here
+		// and waits for a manager (Plugins > Update).
+		PermissionsPreApproved: followsMainTill,
 		OnStateChange: func(state plugins.InstallLifecycleState) {
 			_ = statusStore.Save(ctx, plugins.InstallStatusRecord{ListingID: listingID, State: state})
 		},

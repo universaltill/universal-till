@@ -850,6 +850,15 @@ window.utCurrency = (function(){
         }
       }
 
+      // ut-docs#8076: while the till is still being asked about a tender whose
+      // answer was lost, a second tender could charge twice. Refuse before any
+      // fetch; the check line (same text) is already on screen.
+      if (window.utTenderPending && window.utTenderPending()) {
+        var chkEl = document.getElementById('payment-check');
+        setStatus((chkEl && chkEl.dataset.msgChecking) || '', 'info');
+        return;
+      }
+      var tenderReq = window.utTenderBegin ? window.utTenderBegin() : '';
       submitBtn.disabled = true;
       setStatus(msg.msgSubmitting, 'info');
       // ut-docs#6909: the raw fetch is not an htmx xhr; the flag lets the
@@ -861,7 +870,8 @@ window.utCurrency = (function(){
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Accept': 'text/html'
+            'Accept': 'text/html',
+            'X-UT-Tender-Request': tenderReq
           },
           body: JSON.stringify({ payments: payments, offline: offlineOverrideEnabled() || !navigator.onLine })
         });
@@ -879,6 +889,7 @@ window.utCurrency = (function(){
           return;
         }
         var text = await response.text();
+        if (window.utTenderAnswered) window.utTenderAnswered(); // ut-docs#8076: headers AND body arrived, so it was answered
         var genericFailure = msg.msgPaymentFailed;
         if (!response.ok) {
           // ut-docs#6566: a refused reader choice answers the JSON envelope
@@ -937,7 +948,8 @@ window.utCurrency = (function(){
         // so it stays out of the operator-facing status and goes to the
         // console for diagnostics instead.
         console.error('split tender submit failed:', err);
-        setStatus(msg.msgNetworkError, 'error');
+        // ut-docs#8076: the Pay overlay's status line speaks (one live region).
+        setStatus('', 'info');
         lostResponse = true;
       } finally {
         submitBtn.disabled = false;
@@ -945,21 +957,22 @@ window.utCurrency = (function(){
         if (window.utTenderGateRelease) window.utTenderGateRelease();
         // ut-docs#6925: the request may have reached the till and committed
         // the sale; ask for its receipt (after the gate released above).
-        if (lostResponse && window.utBasketResync) {
-          var resynced = window.utBasketResync({ tenderLost: true });
-          if (resynced && resynced.then) resynced.then(function () {
-            if (document.querySelector('#basket.receipt-view')) {
-              payments = [];
-              renderPayments();
-              clearForm();
-              setStatus(msg.msgSaleCompleted, 'success');
-              var ov = document.getElementById('payment-overlay');
-              if (ov && ov.open) { ov.close(); }
-            }
-          });
+        if (lostResponse) {
+          if (window.utTenderLost) window.utTenderLost();
+          else if (window.utBasketResync) window.utBasketResync({ tenderLost: true });
         }
       }
     }
+
+    // ut-docs#8076: the gate's re-read found the recovered receipt.
+    document.body.addEventListener('ut:tender-check', function (e) {
+      if (e.detail && e.detail.state === 'recovered') {
+        payments = [];
+        renderPayments();
+        clearForm();
+        setStatus(msg.msgSaleCompleted, 'success');
+      }
+    });
 
     addBtn.addEventListener('click', addPayment);
     ['input', 'change'].forEach(function(ev){
@@ -1892,6 +1905,9 @@ window.utBasketResync = function (opts) {
   // ut-docs#6925: a client that lost a tender's response asks the till to
   // re-show the sale's receipt if the sale went through.
   if (opts && opts.tenderLost) headers['X-UT-Tender-Lost'] = '1';
+  // ut-docs#8076: the id the lost tender was sent with, so the till answers
+  // for that exact request (ADR-0277).
+  if (opts && opts.tenderReq) headers['X-UT-Tender-Request'] = opts.tenderReq;
   return window.htmx.ajax('GET', '/ui/basket', { source: b, target: b, swap: 'outerHTML', headers: headers });
 };
 document.addEventListener('htmx:beforeRequest', function (ev) {
@@ -1902,6 +1918,14 @@ document.addEventListener('htmx:beforeRequest', function (ev) {
 document.addEventListener('htmx:beforeSwap', function (ev) {
   var d = ev.detail;
   if (utIsResync(d) && utResyncGen !== utBasketGen) d.shouldSwap = false;
+  // ut-docs#8076: a lost-tender re-read is only swapped in when the till
+  // answered it (it sets X-UT-Tender-Outcome); a login or proxy page that also
+  // says 200 must not replace the basket. The gate keeps asking, then says unknown.
+  var h = d && d.requestConfig && d.requestConfig.headers;
+  if (utIsResync(d) && h && h['X-UT-Tender-Lost'] === '1') {
+    var x = d.xhr, o = x && x.getResponseHeader ? x.getResponseHeader('X-UT-Tender-Outcome') : '';
+    if (!o) d.shouldSwap = false;
+  }
 });
 
 // ut-docs#6909: while a tender request is pending on this till (an htmx xhr to
@@ -1915,24 +1939,65 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
 // Registered on body before till-confirm.js's document listener, so it wins.
 (function () {
   var xhr = null;         // the pending tender's xhr
-  var rechecking = false; // re-read loop: the till still runs a tender we lost
-  var tries = 0, timer = 0;
-  var MAX_TRIES = 40, RECHECK_MS = 1500;
+  // ut-docs#8076 (ADR-0277): cur = the tender being sent; chk = the check of a
+  // tender whose answer was lost; verdict mirrors body[data-ut-tender-check].
+  var cur = null, chk = null, timer = 0, watch = 0;
+  var RECHECK_MS = 1500, READ_TIMEOUT_MS = 8000, GIVE_UP_MS = 60000;
+  // Test override, read at use time (like __utPromptTimeoutMs).
+  function cfg() {
+    var o = window.__utTenderCheckMs || {};
+    function pick(v, d) { return (typeof v === 'number' && isFinite(v) && v > 0) ? v : d; }
+    return { recheck: pick(o.recheck, RECHECK_MS), read: pick(o.read, READ_TIMEOUT_MS), giveUp: pick(o.giveUp, GIVE_UP_MS) };
+  }
+  var OUTCOMES = { recovered: 1, none: 1, unknown: 1, pending: 1 };
+  function report(state) {
+    if (state) document.body.dataset.utTenderCheck = state;
+    else delete document.body.dataset.utTenderCheck;
+    document.body.dispatchEvent(new CustomEvent('ut:tender-check', { detail: { state: state } }));
+  }
+  // 32 lowercase hex chars; crypto.randomUUID is undefined on a plain-http LAN till.
+  function mintId() {
+    var a = new Uint8Array(16), c = window.crypto || window.msCrypto, h = '';
+    if (c && c.getRandomValues) c.getRandomValues(a);
+    else for (var k = 0; k < 16; k++) a[k] = Math.floor(Math.random() * 256);
+    for (var i = 0; i < 16; i++) h += (a[i] < 16 ? '0' : '') + a[i].toString(16);
+    return h;
+  }
+  function linesNow() {
+    var b = document.getElementById('basket');
+    return (b && +b.dataset.linesCount) || 0;
+  }
+  // T1: a tender starts (the htmx POST, or the split modal's fetch).
+  function begin() {
+    cur = { id: mintId(), lines: linesNow() };
+    if (document.body.dataset.utTenderCheck && !chk) report(''); // a final verdict ends here
+    return cur.id;
+  }
+  window.utTenderBegin = begin;
+  // The split modal's fetch got its answer: this tender is no longer "being sent".
+  window.utTenderAnswered = function () { cur = null; };
   function isTenderPath(p) { return String(p || '').split('?')[0] === '/api/pos/tender'; }
   function pendingReal() { return !!xhr || document.body.dataset.utTender === '1'; }
-  function pending() { return pendingReal() || rechecking; }
+  function pending() { return pendingReal() || chk !== null; }
   window.utTenderPending = pending; // the scan code keep-checks read the gate's own state
+  // held: a basket request was refused during this tender/check. Each re-read
+  // swaps #basket (and the notice inside it), so paint() puts the reason back
+  // until the gate releases (ut-docs#8076, UX S1).
+  var held = false;
   function notice(show) {
+    if (show) held = true;
     var n = document.getElementById('tender-busy-notice');
-    if (n) n.hidden = !show;
+    if (n) n.hidden = !(show || (held && pending()));
   }
   function paint() {
     var b = document.getElementById('basket');
     if (!b) return;
     if (pending()) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
+    var n = document.getElementById('tender-busy-notice');
+    if (n && held && pending()) n.hidden = false;
   }
   function release() {
-    if (!pending()) notice(false);
+    if (!pending()) { held = false; notice(false); }
     paint();
   }
   window.utTenderGateRelease = release;
@@ -1949,30 +2014,96 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   function isResync(d) {
     return !!(d.etc && d.etc.headers && d.etc.headers['X-UT-Resync']);
   }
+  // T3: the tender's response may never arrive; ask the till what became of it.
   function lost() {
-    // The tender's response may never arrive; re-read the till's own basket.
     xhr = null;
-    setTimeout(function () { window.utBasketResync({ tenderLost: true }); }, 0);
+    var c = cur; cur = null;
+    chk = { id: c ? c.id : '', lines: c ? c.lines : 0, lostAt: Date.now(), reading: false };
+    report('checking');
+    paint();
+    setTimeout(read, 0);
   }
-  function recheck() {
-    timer = 0;
-    if (!rechecking) return;
-    if (++tries > MAX_TRIES) { rechecking = false; tries = 0; release(); return; }
-    window.utBasketResync({ tenderLost: true });
+  window.utTenderLost = lost;
+  function schedule() {
+    if (!chk || timer) return;
+    timer = setTimeout(function () { timer = 0; read(); }, cfg().recheck);
+  }
+  function finish(state) {
+    chk = null;
+    clearTimeout(timer); timer = 0;
+    clearTimeout(watch); watch = 0;
+    report(state);
+    release();
+  }
+  function read() {
+    if (!chk || chk.reading) return;
+    var c = cfg();
+    // The deadline is checked only before a read is sent, so no late receipt
+    // swap can contradict an "unknown" already shown.
+    if (Date.now() - chk.lostAt >= c.giveUp) { finish('unknown'); return; }
+    var mine = chk;
+    mine.reading = true;
+    var p = window.utBasketResync({ tenderLost: true, tenderReq: mine.id });
+    if (!p) { mine.reading = false; schedule(); return; }
+    // Backstop: a read that neither answers nor fires an error event.
+    clearTimeout(watch);
+    watch = setTimeout(function () {
+      if (chk === mine && mine.reading) { mine.reading = false; schedule(); }
+    }, c.read + 2000);
+  }
+  function reqIdOf(d) {
+    var h = d.requestConfig && d.requestConfig.headers;
+    return (h && h['X-UT-Tender-Request']) || '';
+  }
+  // R0-R4. judge runs one tick after afterRequest so the swap has landed.
+  function judge(mine, outcome, skipped) {
+    if (chk !== mine) return;
+    if (!outcome || skipped || outcome === 'pending') { mine.reading = false; schedule(); return; }
+    var b = document.getElementById('basket');
+    var receipt = !!(b && b.classList.contains('receipt-view'));
+    if (outcome === 'recovered') { finish(receipt ? 'recovered' : 'unknown'); return; }
+    if (outcome === 'none' && b && !receipt && mine.lines > 0 && linesNow() === mine.lines) { finish('not-through'); return; }
+    finish('unknown'); // 'unknown', and a 'none' the screen cannot confirm
+  }
+  function resyncDone(ev, d) {
+    var mine = chk;
+    if (!mine || !mine.reading || reqIdOf(d) !== mine.id) return; // not our read
+    if (ev.type !== 'htmx:afterRequest') { mine.reading = false; schedule(); return; }
+    var x = d.xhr, outcome = null;
+    if (x && !d.error && x.status === 200 && x.getResponseHeader) {
+      var o = x.getResponseHeader('X-UT-Tender-Outcome');
+      if (OUTCOMES[o] === 1) outcome = o;
+    }
+    var skipped = utResyncGen !== utBasketGen; // the guard dropped the swap (finding 6)
+    clearTimeout(watch); watch = 0;
+    // reading stays true until judged, so no other read starts meanwhile.
+    setTimeout(function () { mine.reading = false; judge(mine, outcome, skipped); }, 0);
   }
   document.body.addEventListener('htmx:confirm', function (ev) {
     var d = ev.detail || {};
     if (!pending()) return;
     if (isResync(d) && !pendingReal()) return; // the post-abort re-read itself
-    if (!isBasketRequest(d)) return;
+    // A second tender while the first is being checked could charge twice.
+    var tenderWhileChecking = chk && isTenderPath(d.path);
+    if (!tenderWhileChecking && !isBasketRequest(d)) return;
     ev.preventDefault(); // never call issueRequest: htmx stops before hx-sync
-    notice(true);
+    if (!tenderWhileChecking) notice(true); // while checking, the check line speaks
     paint();
+  });
+  // T1 for the htmx tender: mint the id and send it.
+  document.body.addEventListener('htmx:configRequest', function (ev) {
+    var d = ev.detail || {};
+    if (isTenderPath(d.path)) {
+      if (d.headers) d.headers['X-UT-Tender-Request'] = begin();
+      return;
+    }
+    // Each re-read is bounded, so a hung one cannot stall the check.
+    if (d.headers && d.headers['X-UT-Tender-Lost'] === '1' && !(d.timeout > 0)) d.timeout = cfg().read;
   });
   document.body.addEventListener('htmx:beforeRequest', function (ev) {
     var d = ev.detail || {};
     if (!isTenderPath(d.pathInfo && d.pathInfo.requestPath)) return;
-    if (!xhr) { xhr = d.xhr; tries = 0; }
+    if (!xhr) xhr = d.xhr;
     paint();
   });
   function done(ev) {
@@ -1983,20 +2114,11 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
       var aborted = ev.type !== 'htmx:afterRequest' || !!d.error || (d.xhr && d.xhr.status === 0);
       if (aborted) { lost(); return; }
       xhr = null;
+      cur = null;
       release();
       return;
     }
-    // The re-read's answer: keep going while the till still runs the tender.
-    if (utIsResync(d) && d.xhr && ev.type === 'htmx:afterRequest') {
-      var still = d.xhr.getResponseHeader && d.xhr.getResponseHeader('X-UT-Tender-In-Flight') === '1';
-      if (still) {
-        rechecking = true;
-        if (!timer) timer = setTimeout(recheck, RECHECK_MS);
-      } else if (rechecking) {
-        rechecking = false; tries = 0;
-      }
-      release();
-    }
+    if (utIsResync(d)) resyncDone(ev, d);
   }
   ['htmx:afterRequest', 'htmx:sendAbort', 'htmx:sendError', 'htmx:timeout'].forEach(function (n) {
     document.body.addEventListener(n, done);
@@ -2248,6 +2370,88 @@ document.addEventListener('click', function(e){
     var t = n.querySelector('.notice-text');
     if (t) t.textContent = '';
   }
+  // ut-docs#8076 (ADR-0277): the non-modal "checking with the till" line.
+  // Two slots, one state: #payment-check inside the Pay window and
+  // #tender-check-bar above the sale screen (the window is full-viewport on a
+  // phone, so one slot cannot be seen from both). Text goes only into the
+  // active slot, so there is one live region. Both are data-reusable.
+  function checkSlot(id) { return document.getElementById(id); }
+  function resetSlot(el) {
+    if (!el) return;
+    el.hidden = true;
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.classList.remove('error');
+    el.classList.add('info');
+    var t = el.querySelector('.notice-text');
+    if (t) t.textContent = '';
+  }
+  function renderCheck() {
+    var inOv = checkSlot('payment-check'), bar = checkSlot('tender-check-bar');
+    var st = document.body.dataset.utTenderCheck || '';
+    var msgs = inOv && inOv.dataset;
+    var text = !msgs ? '' : st === 'checking' ? msgs.msgChecking :
+      st === 'not-through' ? msgs.msgNotThrough :
+      st === 'unknown' ? msgs.msgUnknown : '';
+    resetSlot(inOv); resetSlot(bar);
+    if (!text) return;
+    var slot = paymentOverlayOpen() ? inOv : bar;
+    if (!slot) return;
+    if (st === 'checking') clearPaymentNotice();
+    if (st === 'unknown') { // the one verdict that must interrupt a screen reader
+      slot.setAttribute('role', 'alert');
+      slot.setAttribute('aria-live', 'assertive');
+      slot.classList.remove('info');
+      slot.classList.add('error');
+    }
+    slot.hidden = false; // unhide before writing (live region)
+    var d = slot.querySelector('.notice-dismiss');
+    if (d) d.hidden = st === 'checking';
+    var t = slot.querySelector('.notice-text');
+    if (t) t.textContent = text;
+  }
+  function endFinalVerdict(onlyNotThrough) {
+    var st = document.body.dataset.utTenderCheck;
+    if (st === 'not-through' || (st === 'unknown' && !onlyNotThrough)) {
+      delete document.body.dataset.utTenderCheck;
+      renderCheck();
+    }
+  }
+  document.body.addEventListener('ut:tender-check', renderCheck);
+  // The explicit sale boundary (New customer, /api/pos/reset) ends a final
+  // verdict: it was about the sale just left. Not an empty basket: a committed
+  // sale also shows one, and "unknown" is exactly right there.
+  document.body.addEventListener('htmx:afterRequest', function (evt) {
+    var d = evt.detail || {};
+    var p = (d.pathInfo && d.pathInfo.requestPath) || (d.requestConfig && d.requestConfig.path) || '';
+    if (p !== '/api/pos/reset') return;
+    var x = d.xhr;
+    if (!x || x.status < 200 || x.status >= 300) return;
+    if (x.getResponseHeader('X-UT-Response') === 'elevation-prompt') return;
+    endFinalVerdict();
+  });
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.notice-dismiss') : null;
+    var n = btn && btn.closest('#payment-check, #tender-check-bar');
+    if (n) endFinalVerdict();
+  });
+  function watchOverlay() {
+    var ov = document.getElementById('payment-overlay');
+    if (!ov || !window.MutationObserver) return;
+    var wasOpen = ov.open;
+    new MutationObserver(function () {
+      if (ov.open === wasOpen) return;
+      wasOpen = ov.open;
+      // Opening Pay again clears "not through" (the cashier is about to take
+      // payment again); "unknown" stays, moves into the window, and ends on
+      // the cashier's dismiss or the next tender. A running check just moves
+      // into the window / back to the bar.
+      if (ov.open) endFinalVerdict(true);
+      renderCheck();
+    }).observe(ov, { attributes: true, attributeFilter: ['open'] });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchOverlay);
+  else watchOverlay();
   document.body.addEventListener('htmx:beforeRequest', function (ev) {
     if (inPaymentOverlay(ev.detail && ev.detail.elt)) clearPaymentNotice();
   });
@@ -2452,6 +2656,8 @@ document.addEventListener('click', function(e){
     var sd = ev.detail || {};
     var spath = (sd.pathInfo && (sd.pathInfo.finalRequestPath || sd.pathInfo.requestPath)) || '';
     var abox = document.getElementById('pos-alert');
+    if (isTenderPath(spath) && inPaymentOverlay(sd.elt) &&
+        document.body.dataset.utTenderCheck === 'checking') return; // ut-docs#8076
     if (isTenderPath(spath) && inPaymentOverlay(sd.elt) && !utIsPromptElt(sd.elt) &&
         showPaymentNotice(abox && abox.dataset.msgNetwork)) return; // ut-docs#6962
     showAlert(utIsPromptElt(ev.detail && ev.detail.elt) ? 'outcome' : 'network');
@@ -2461,6 +2667,7 @@ document.addEventListener('click', function(e){
   // repeat (network text); anything else may have applied (sticky timeout text,
   // ut-docs#5463: the till was slow, the link was fine).
   document.body.addEventListener('htmx:timeout', function(ev){
+    if (utIsResync(ev.detail)) return; // ut-docs#8076: a timed-out re-read is retried by the check
     if (utOwnsError(ev.detail)) return; // ut-docs#5961
     var d = ev.detail || {};
     var rc = d.requestConfig || {};

@@ -249,10 +249,14 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /settings/card-readers/{id}":        true,
 	"POST /settings/card-readers/{id}/remove": true,
 	// ADR-0260: Find readers asks a real card provider (and pulls a token): never in the shared demo.
-	"POST /settings/card-readers/find":      true,
-	"POST /settings/card-readers/found":     true,
-	"POST /api/pos/card-readers/{id}/clear": true, // stops a reader action: no demo reader exists
-	"GET /csp-report":                       true,
+	"POST /settings/card-readers/find":  true,
+	"POST /settings/card-readers/found": true,
+	// Granting a plugin its connection to the card payment service, and the
+	// list redraw after a pairing added a reader: no demo shop pairs a machine.
+	"POST /settings/card-readers/allow-connect": true,
+	"POST /settings/card-readers/refresh":       true,
+	"POST /api/pos/card-readers/{id}/clear":     true, // stops a reader action: no demo reader exists
+	"GET /csp-report":                           true,
 	// Tap to Pay settings (ut-docs#6458): Apple's terms, the permission grant
 	// and the education sheet act on a real device and a real payment plugin.
 	"GET /settings/tap-to-pay":            true,
@@ -626,6 +630,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/reports/eod/print/{period}":         true,
 	"POST /api/shifts/{id}/x-report/print":         true, // ut-docs#5798: prints the X report
 	"POST /api/reports/eod/x-report/print":         true, // ut-docs#5800: prints the day-so-far X
+	"POST /api/reports/library/print":              true, // ut-docs#7947: prints a library report on the receipt printer
 	"POST /api/shifts/{id}/close-slip/print":       true, // ut-docs#5841: prints the shift close slip
 	"POST /api/settings/printer":                   true,
 	// Fiscal devices and registers: TSE override/provisioning, Türkiye ÖKC
@@ -934,19 +939,22 @@ var demoAllowedRoutes = map[string]bool{
 	"POST /api/orders/{receipt_no}/status":                      true,
 	// Journal, refunds, invoices, reports, EOD, shifts, audit (CSV exports are
 	// downloads of the visitor's own sample data).
-	"/audit":                     true,
-	"/backoffice":                true,
-	"/journal":                   true,
-	"/journal/{receipt}":         true,
-	"/reports":                   true,
-	"/shifts":                    true,
-	"POST /shifts/x-report":      true,
-	"GET /ui/shifts/{id}/count":  true, // ut-docs#1043: read-only stored denomination count
-	"POST /reports/eod/x-report": true, // ut-docs#5800: day-so-far view
-	"/ui/journal":                true,
-	"/ui/reports/tab/{name}":     true,
-	"GET /api/audit/export":      true,
-	"GET /api/invoices/export":   true,
+	"/audit":                                                true,
+	"/backoffice":                                           true,
+	"/journal":                                              true,
+	"/journal/{receipt}":                                    true,
+	"/reports":                                              true,
+	"/shifts":                                               true,
+	"POST /shifts/x-report":                                 true,
+	"GET /ui/shifts/{id}/count":                             true, // ut-docs#1043: read-only stored denomination count
+	"POST /reports/eod/x-report":                            true, // ut-docs#5800: day-so-far view
+	"/ui/journal":                                           true,
+	"/ui/reports/tab/{name}":                                true,
+	"GET /ui/reports/library/run":                           true, // ut-docs#7947: read-only report run
+	"GET /reports/library/print":                            true, // ut-docs#7947: the same read-only run as an A4 page
+	"GET /ui/reports/library/staff-lines":                   true, // ut-docs#7947: read-only drill-down
+	"GET /api/audit/export":                                 true,
+	"GET /api/invoices/export":                              true,
 	"GET /api/reports/worker-allocations/export":            true,
 	"GET /api/reports/tips-suggestions":                     true,
 	"GET /invoice/{display_no}":                             true,

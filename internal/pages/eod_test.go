@@ -703,3 +703,30 @@ func TestBuildEODDoc_NetLineExcludesTax_7774(t *testing.T) {
 		})
 	}
 }
+
+// R7 (ut-docs#7947): BY STAFF prints after BY OPERATOR — name, items, net —
+// with a Nobody row; absent when the report has no staff.
+func TestBuildEODDoc_ByStaff(t *testing.T) {
+	rep := data.EODReport{
+		Day: "2026-07-14", GeneratedAt: "2026-07-14T21:30:00Z",
+		Operators: []data.OperatorSales{{CashierID: "c", DisplayName: "Cashier A", Count: 2, Net: money.FromMinor(5000), Gross: money.FromMinor(5000)}},
+		Staff: []data.StaffSales{
+			{StaffID: "st-a", Name: "Ali", Net: money.FromMinor(3000), Qty: 2, Lines: 2},
+			{StaffID: "", Net: money.FromMinor(500), Qty: 1, Lines: 1},
+		},
+	}
+	out := string(print.Render(buildEODDoc(rep, "Test Shop", "utf8", eodArticlePrintAll, 0)))
+	op, st := strings.Index(out, "BY OPERATOR"), strings.Index(out, "BY STAFF")
+	if op < 0 || st < op {
+		t.Fatalf("BY STAFF must follow BY OPERATOR:\n%s", out)
+	}
+	for _, want := range []string{"Ali (2)", "£30.00", "No one chosen (1)", "£5.00"} {
+		if !strings.Contains(out[st:], want) {
+			t.Errorf("BY STAFF missing %q\n%s", want, out[st:])
+		}
+	}
+	rep.Staff = nil
+	if out := string(print.Render(buildEODDoc(rep, "Test Shop", "utf8", eodArticlePrintAll, 0))); strings.Contains(out, "BY STAFF") {
+		t.Fatalf("no staff: no section\n%s", out)
+	}
+}

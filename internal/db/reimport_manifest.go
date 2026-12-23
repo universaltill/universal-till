@@ -140,6 +140,9 @@ var reimportManifest = []manifestEntry{
 	{name: "refund_leg_choices", class: classImmutable},
 	{name: "refund_leg_refunds", class: classImmutable, money: []string{"amount"}},
 	{name: "report_archive", class: classImmutable},
+	// report_definitions: report specs delivered as data (ut-docs#7947); the
+	// feed can refetch them, but not offline, so mutable.
+	{name: "report_definitions", class: classMutable},
 	{name: "reset_batches", class: classImmutable},
 	{name: "age_verifications_archive", class: classImmutable},
 	{name: "cleared_baskets_archive", class: classImmutable, money: []string{"total_minor"}},

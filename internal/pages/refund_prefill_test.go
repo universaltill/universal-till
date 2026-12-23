@@ -84,7 +84,7 @@ func openTwoLine(t *testing.T, leg string) (*refCardRig, string, []string) {
 
 var (
 	pageQty    = regexp.MustCompile(`<input type="number" name="qty_(\d+)" value="([^"]*)"`)
-	pageMethod = regexp.MustCompile(`<option value="([^"]*)" selected>`)
+	pageMethod = regexp.MustCompile(`<option value="([^"]*)" selected[ >]`)
 	pageRadio  = regexp.MustCompile(`name="refund_leg" value="([^"]*)"([^>]*)>`)
 	pageNotice = regexp.MustCompile(`(?s)data-testid="(refund-open-(?:prefilled|unmatched))">(.*?)</div>`)
 )
@@ -398,7 +398,12 @@ func TestRefundPage_WarnedOrCapturedLegGetsNoPrefillNoNotice_7692(t *testing.T) 
 			}
 			page := getRefundPage(t, rig, receipt)
 			if id, text := noticeOf(page); id != "" {
-				t.Fatalf("notice = %q %q, want none for a %s leg", id, text, state)
+				t.Fatalf("notice = %q %q, want no prefill notice for a %s leg", id, text, state)
+			}
+			// ut-docs#7047: the warning banner replaces the missing prefill notice.
+			wantBanner := map[string]string{data.LegWarned: "refund-open-unconfirmed", data.LegCaptured: "refund-open-sent"}[state]
+			if got := bannerOf(page); got != wantBanner {
+				t.Fatalf("banner = %q, want %q for a %s leg", got, wantBanner, state)
 			}
 			f := formFromPage(t, page, receipt)
 			// Un-prefilled lines default to their remaining quantity; the open refund

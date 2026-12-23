@@ -634,6 +634,10 @@ func applyJournalWith(ctx context.Context, d *common.Deps, tillID string, j jour
 			// lines from a legacy "takeaway" header. The tax rate above is
 			// the originating one; the primary's tax plugin is never re-asked.
 			OrderType: l.OrderType,
+			// ut-docs#7947: who did the line (ut-docs#7941) rides the journal;
+			// without it the main till counted every replayed line under
+			// Nobody in its staff report and Z BY STAFF.
+			StaffID: l.StaffID, StaffName: l.StaffName,
 		})
 	}
 	if j.Sale.DiscountTotal > 0 {

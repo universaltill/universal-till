@@ -161,8 +161,10 @@ func TestSalesAggregateForTill_Buckets(t *testing.T) {
 	}
 
 	wantItems := []SalesAggregateItem{
-		{ItemID: "item-1", Qty: 3, TopModifierID: "opt-large"},
-		{ItemID: "item-2", Qty: 1},
+		// Net (ut-docs#7947): the item's sale lines minus its refund lines,
+		// VAT-inclusive: item-1 1190 + 1071; item-2 535 sold, 535 refunded.
+		{ItemID: "item-1", Qty: 3, TopModifierID: "opt-large", Net: money.FromMinor(2261)},
+		{ItemID: "item-2", Qty: 1, Net: money.FromMinor(0)},
 	}
 	if !reflect.DeepEqual(agg.Items, wantItems) {
 		t.Fatalf("items = %+v\nwant %+v", agg.Items, wantItems)
@@ -489,5 +491,26 @@ func TestSalesAggregateUploads_LedgerAndFingerprint(t *testing.T) {
 	}
 	if got := ledger[SalesAggregateKey{BusinessDate: "2026-09-24", TillID: "reg-A"}]; got != (SalesAggregateLedgerRow{Hash: "h2", Fingerprint: "fp2"}) {
 		t.Fatalf("after upsert = %+v", got)
+	}
+}
+
+// ut-docs#7947: an item that was only refunded on a day still has a bucket,
+// with no units sold and a negative value, so the day's item values add up.
+func TestSalesAggregateForTill_ItemRefundedOnlyThatDay(t *testing.T) {
+	f := seedSalesAggregateFixture(t)
+	b8Item(t, f.d, "item-3", 900, nil, 1)
+	saSale(t, f.d, "r2", f.today.Add(5*time.Hour), "completed", "return", "", "reg-A", "u1", 900, 0, 0, 900)
+	b8Line(t, f.d, "r2", 1, "item-3", "", "Item 3", 1, 0, 0, 900, 900)
+	agg, err := NewPOSRepo(f.d.DB).SalesAggregateForTill(context.Background(), f.day, "reg-A", "self-till", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []SalesAggregateItem{
+		{ItemID: "item-1", Qty: 3, TopModifierID: "opt-large", Net: money.FromMinor(2261)},
+		{ItemID: "item-2", Qty: 1, Net: money.FromMinor(0)},
+		{ItemID: "item-3", Qty: 0, Net: money.FromMinor(-900)},
+	}
+	if !reflect.DeepEqual(agg.Items, want) {
+		t.Fatalf("items = %+v\nwant %+v", agg.Items, want)
 	}
 }

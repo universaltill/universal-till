@@ -1,0 +1,32 @@
+{
+  "store_id": "store-fixture",
+  "business_date": "2025-03-04",
+  "till_id": "till-a",
+  "hourly": [
+    {"hour": 9, "net_sales_minor": 1200, "sales_count": 2},
+    {"hour": 14, "net_sales_minor": 3050, "sales_count": 3}
+  ],
+  "by_cashier": [],
+  "by_staff": [
+    {"staff_id": "st-a", "staff_name": "Ali", "net_sales_minor": 2500, "refunded_minor": 500, "qty": 3, "line_count": 4},
+    {"staff_id": "st-b", "staff_name": "Sam", "net_sales_minor": 1750, "refunded_minor": 0, "qty": 2.4, "line_count": 2}
+  ],
+  "by_item_category": [
+    {"item_or_category_id": "it-1", "qty": 4, "sales_minor": 3400, "share_basis_points": 8000, "top_modifier_id": ""},
+    {"item_or_category_id": "it-2", "qty": 1, "sales_minor": 850, "share_basis_points": 2000, "top_modifier_id": ""}
+  ],
+  "by_payment_method": [
+    {"method": "cash", "amount_minor": 2000, "tips_minor": 0, "expected_cash_minor": 2000},
+    {"method": "card", "amount_minor": 2250, "tips_minor": 150, "expected_cash_minor": 0}
+  ],
+  "by_vat_rate": [
+    {"rate_basis_points": 2000, "net_minor": 3000, "vat_minor": 600},
+    {"rate_basis_points": 0, "net_minor": 650, "vat_minor": 0}
+  ],
+  "refund_count": 1,
+  "void_count": 0,
+  "no_sale_count": 2,
+  "cleared_basket_count": 1,
+  "cleared_basket_total_minor": 800,
+  "discount_count": 1
+}
