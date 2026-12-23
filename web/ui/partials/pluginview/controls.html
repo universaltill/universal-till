@@ -119,6 +119,7 @@
       <label>{{ T "customers.field.email" }}<input type="email" name="_cnew.{{ .Name }}.email" maxlength="254" dir="ltr" autocomplete="off"{{ if ne (oskmode) "off" }} inputmode="none"{{ end }}></label>
       {{- if .Manager }}
       <label class="field-checks"><input type="checkbox" name="_cnew.{{ .Name }}.consent" value="true"> {{ T "customers.consent.label" }}</label>
+      <p class="muted cust-field-sub">{{ T "customers.consent.help" }}</p>
       {{- end }}
       <p class="muted cust-field-sub" data-cust-matches-title hidden>{{ T "customers.pickfield.matches" }}</p>
       <ul class="customer-picker-results" data-cust-matches></ul>

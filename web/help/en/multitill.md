@@ -183,7 +183,7 @@ When the shop owner makes another till the main till on my.universaltill.com, th
 
 A shop without a cloud account (Local) hands over on the till itself: on the till that should become the main, use **Promote this till** (see above). The same log entry is written. A till promoted this way stays the main till while the cloud still names the old one; it follows the cloud again once the cloud names it, or once the owner makes a different till the main till on my.universaltill.com. A till only follows a main till at an address inside the shop's own network.
 
-**German shops with a hardware TSE:** the TSE memory card works in one till only. Move it into the new main till and switch at a quiet time; the old main till stops signing at once. With **tills.main_handover_enabled** switched on, the screen after **Promote this till** repeats this. In Germany you report the new recording system to the tax office first, then take the old one out of use, within one month. This is a reminder, not tax advice.
+**German shops with a hardware TSE:** the TSE memory card works in one till only. Move it into the new main till and switch at a quiet time; the old main till stops signing at once. With **tills.main_handover_enabled** switched on, the screen after **Promote this till** repeats this. In Germany you must tell the tax office about a new recording system within one month of getting it, and about one you take out of use within one month of that. This is a reminder, not tax advice.
 
 ## Removing a till
 
