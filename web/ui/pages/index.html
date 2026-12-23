@@ -362,6 +362,10 @@
        rendered by internal/ui.NewRenderer (/ui/buttons, buttons_api.go), whose
        data map does not carry this key — caught by
        internal/ui.TestButtonsNewRenderer_WorksFromAnyWorkingDirectory. */}}
+  <!-- ut-docs#8076: the same check line as #payment-check, for when the Pay
+       window is closed. Not inside #basket (swapped); data-reusable. -->
+  <div id="tender-check-bar" class="pos-notice info" role="status" aria-live="polite" hidden data-reusable
+       data-testid="tender-check-bar"><span class="notice-text"></span><button type="button" class="notice-dismiss" aria-label="{{ T "notice.dismiss" }}">✕</button></div>
   <div class="pos-container" data-currency="{{ or .currency "GBP" }}"{{ if gt (or .basketPanelWidthRem 0.0) 0.0 }} style="--basket-col-width: {{ .basketPanelWidthRem }}rem;"{{ end }}>
     {{/* ut-docs#3000: the basket is inlined into this first paint
          (index_page.go basketHTML -- the very fragment GET /ui/basket
@@ -628,6 +632,16 @@
              dismiss only hides it, so a later decline shows it again. -->
         <div id="payment-notice" class="pos-notice error" role="alert" hidden data-reusable
              data-testid="payment-notice" data-msg-server="{{ T "pos.error.server" }}">
+          <span class="notice-text"></span>
+          <button type="button" class="notice-dismiss" aria-label="{{ T "notice.dismiss" }}">✕</button>
+        </div>
+        <!-- ut-docs#8076: non-modal progress/outcome line while the screen asks
+             the till whether a payment whose answer was lost went through. -->
+        <div id="payment-check" class="pos-notice info" role="status" aria-live="polite" hidden data-reusable
+             data-testid="payment-check"
+             data-msg-checking="{{ T "tender.check.checking" }}"
+             data-msg-not-through="{{ T "tender.check.not_through" }}"
+             data-msg-unknown="{{ T "tender.check.unknown" }}">
           <span class="notice-text"></span>
           <button type="button" class="notice-dismiss" aria-label="{{ T "notice.dismiss" }}">✕</button>
         </div>
