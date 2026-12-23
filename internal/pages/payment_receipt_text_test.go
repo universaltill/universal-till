@@ -4,10 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/money"
+	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
 )
 
@@ -102,5 +105,118 @@ func TestReceiptText_AbsentChangesNothing(t *testing.T) {
 	}
 	if len(doc.PaymentSlip) != 0 {
 		t.Fatalf("doc.PaymentSlip = %q, want none", doc.PaymentSlip)
+	}
+}
+
+// returnSlip reads the receipt number and the stored slip of the one return.
+func returnSlip(t *testing.T, rig *refCardRig) (receiptNo string, slip sql.NullString) {
+	t.Helper()
+	if err := rig.dp.Db.QueryRow(`SELECT s.receipt_no, p.receipt_text FROM sales s JOIN payments p ON p.sale_id = s.id WHERE s.sale_type = 'return'`).
+		Scan(&receiptNo, &slip); err != nil {
+		t.Fatalf("read the return's payment: %v", err)
+	}
+	return receiptNo, slip
+}
+
+// ut-docs#8596: a payment plugin's refund answer may carry the provider's
+// refund slip too. It is kept with the return's payment and printed on the
+// refund receipt, sanitised like a sale's; the sale's own slip is not repeated.
+func TestReceiptText_RefundSlipStoredAndPrinted(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	rig := newRefCardRig(t, func(int) string { return `"ref-1"` }, `,"receipt_text":"SALE COPY"`)
+	rig.sell(t, `[{"method":"demopay","amount":120}]`)
+	refundRespOverrides.Store(rig.dp.Db, `{"outcome":"refunded","receipt_text":"REFUND COPY\r\nAPPROVED 77\u0007"}`)
+	t.Cleanup(func() { refundRespOverrides.Delete(rig.dp.Db) })
+	rig.refund(t, rig.receiptNo(t, 1))
+
+	returnNo, stored := returnSlip(t, rig)
+	if stored.String != "REFUND COPY\nAPPROVED 77" {
+		t.Fatalf("return receipt_text = %q", stored.String)
+	}
+	doc, err := customerReceiptDoc(context.Background(), rig.dp, returnNo, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.PaymentSlip) != 2 || doc.PaymentSlip[0] != "REFUND COPY" || doc.PaymentSlip[1] != "APPROVED 77" {
+		t.Fatalf("refund doc.PaymentSlip = %q", doc.PaymentSlip)
+	}
+}
+
+// A refund whose plugin sends no slip keeps none: the sale's slip never
+// leaks onto the refund receipt.
+func TestReceiptText_RefundWithoutSlipPrintsNone(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	rig := newRefCardRig(t, func(int) string { return `"ref-1"` }, `,"receipt_text":"SALE COPY"`)
+	rig.sell(t, `[{"method":"demopay","amount":120}]`)
+	rig.refund(t, rig.receiptNo(t, 1))
+
+	returnNo, stored := returnSlip(t, rig)
+	if stored.Valid {
+		t.Fatalf("return receipt_text = %q, want NULL", stored.String)
+	}
+	doc, err := customerReceiptDoc(context.Background(), rig.dp, returnNo, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.PaymentSlip) != 0 {
+		t.Fatalf("refund doc.PaymentSlip = %q, want none", doc.PaymentSlip)
+	}
+}
+
+// ut-docs#8596: what really reaches the plugin. The authorize payload carries
+// `tip` (minor units, already inside `amount`) when the leg has a tip, and no
+// `tip` key at all when it has none (the key feeds the request-id digest).
+func TestAuthorizePayload_CarriesTheTip(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	rig := newRefCardRig(t, func(n int) string { return fmt.Sprintf(`"ref-%d"`, n) }, "")
+	// One ABC is 120; the tipped leg pays 144 (120 + a 24 tip inside amount).
+	if _, err := rig.dp.Engine.Scan("ABC"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := postTender(t, rig.mux, `{"payments":[{"method":"demopay","amount":144,"tip":24}]}`); rec.Code != http.StatusOK {
+		t.Fatalf("tipped tender: %d %s", rec.Code, rec.Body.String())
+	}
+	rig.sell(t, `[{"method":"demopay","amount":120}]`)
+
+	got := authorizePayloads(rig.dp)
+	if len(got) != 2 {
+		t.Fatalf("authorize payloads = %d, want 2: %v", len(got), got)
+	}
+	if got[0]["amount"] != float64(144) || got[0]["tip"] != float64(24) {
+		t.Fatalf("tipped leg payload amount/tip = %v/%v, want 144/24", got[0]["amount"], got[0]["tip"])
+	}
+	if _, has := got[1]["tip"]; has || got[1]["amount"] != float64(120) {
+		t.Fatalf("no-tip leg payload = %v, want amount 120 and no tip key", got[1])
+	}
+}
+
+// The cashier's own tip entry on the pay screen (tip row: a percent or a
+// typed amount, payments.tips_enabled) reaches the card plugin the same way.
+func TestAuthorizePayload_PayScreenTipReachesTheCardPlugin(t *testing.T) {
+	for _, tc := range []struct {
+		form            string
+		wantAmount, tip float64
+	}{
+		{"method=demopay&amount=0&tip_bp=1500", 138, 18}, // 15% of 120
+		{"method=demopay&amount=0&tip=7", 127, 7},        // typed amount
+	} {
+		t.Run(tc.form, func(t *testing.T) {
+			t.Setenv("UT_AUTH", "off")
+			rig := newRefCardRig(t, func(int) string { return `"ref-1"` }, "")
+			if err := rig.dp.Settings.Set(t.Context(), common.KeyTipsEnabled, "1"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := rig.dp.Engine.Scan("ABC"); err != nil {
+				t.Fatal(err)
+			}
+			rec := posPostForm(rig.mux, "/api/pos/tender", tc.form)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("tender: %d %s", rec.Code, rec.Body.String())
+			}
+			got := authorizePayloads(rig.dp)
+			if len(got) != 1 || got[0]["amount"] != tc.wantAmount || got[0]["tip"] != tc.tip {
+				t.Fatalf("authorize payload = %v, want amount %v tip %v", got, tc.wantAmount, tc.tip)
+			}
+		})
 	}
 }

@@ -18,7 +18,7 @@ Pre-flight:
 
 `retentionFromTree` read `retention.keep_years` from every `manifest.json` in the plugin's tree and **skipped** any manifest it couldn't read. `filepath.Glob` also swallows directory I/O errors.
 
-So an unreadable or missing tree gave 0 years, and `UninstallRetained(id, 0, "")` wrote a marker with no `retain_until`. Data under a statutory keep period (a fiscal or staff logbook, for example) could then be deleted at once with "Delete data now", or purged by `Prune` after the 30-day soft-delete window.
+So an unreadable or missing tree gave 0 years, and `UninstallRetained(id, 0, "")` wrote a marker with no `retain_until`. Data under a statutory keep period (a fiscal record, for example) could then be deleted at once with "Delete data now", or purged by `Prune` after the 30-day soft-delete window.
 
 The code tree is removed right after the uninstall, so the period could never be recomputed.
 
