@@ -214,9 +214,18 @@ func TestPOSTender_CrossTillVoucherRefusalRefusedBeforeSignAsk(t *testing.T) {
 func TestPOSTender_CrossTillVoucherRefusalRefusedBeforeSignAsk_Card(t *testing.T) {
 	mux, dp := newVoucherTenderDeps(t)
 	t.Cleanup(func() { plugins.SharedBus(dp.Db).ResetSubscribers() })
-	refunds, _ := seedCardPluginWithAnswerFunc(t, dp, nil, func(int) string { return approvedAnswer })
-	primary, _, primaryRepo := newVoucherPrimaryServer(t, "b-replica")
-	seedPrimaryVoucher(t, primaryRepo, "GS-SHORT7019C", "", 50)
+	primary, primaryDp, primaryRepo := newVoucherPrimaryServer(t, "b-replica")
+	// ut-docs#8655: a voucher already short at Pay is refused before the card
+	// is asked (tender_voucher_precheck_test.go). This is the case left for
+	// the reservation: the voucher is spent elsewhere while the customer is
+	// at the card machine.
+	refunds, _ := seedCardPluginWithAnswerFunc(t, dp, nil, func(int) string {
+		if _, err := primaryDp.Db.Exec(`UPDATE vouchers SET balance = 50 WHERE id = 'GS-SHORT7019C'`); err != nil {
+			t.Errorf("drain voucher on the primary: %v", err)
+		}
+		return approvedAnswer
+	})
+	seedPrimaryVoucher(t, primaryRepo, "GS-SHORT7019C", "", 500)
 	setReplicaSettings(t, dp.Settings, primary.URL, "b-replica")
 	var asked atomic.Int32
 	subscribeFiscalSignHandler(t, dp, "com.test.fiscal-sign-7019-voucher-card", func(_ context.Context, _ plugins.Event) (json.RawMessage, error) {
