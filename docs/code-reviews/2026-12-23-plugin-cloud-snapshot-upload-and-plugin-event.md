@@ -417,6 +417,12 @@ Green: all PASS. "Setting on" and "satellite" (cloudsync) and "first sight
 without the grant" (data, runner, `TestPluginSnapshotNeverOnIsNotDeleted`)
 pass by design.
 
+The full `internal/data` run then failed `TestSchemaTablesAreClassified`:
+the new table was in neither the admin nor the non-admin sync list (F's
+first table had the same gap; F's checks ran only the targeted tests). It
+is now classified non-admin (till-local, main till only, never synced), and
+the package passes.
+
 Rule 2 as implemented (the sentence for the contract): "A pending DELETE is
 cleared only by the cloud's answer to it or when a PUT of the same snapshot
 is accepted; while both are pending, the till sends the PUT first if the
