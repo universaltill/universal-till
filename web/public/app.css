@@ -10172,10 +10172,12 @@ a.mg-day:hover { background: var(--surface-2); }
    everything, one button, touch-sized; an accent edge (never colour alone: the lock sign and the
    heading say it). Logical properties only. */
 .payment-connect-allow { border-inline-start: 4px solid var(--accent, var(--primary)); margin-block-end: 1rem; }
-.payment-connect-allow-title { margin-block: 0 .4rem; font-size: 1.15rem; overflow-wrap: anywhere; }
+.payment-connect-allow-title { margin-block: 0 .4rem; font-size: 1.15rem; overflow-wrap: anywhere; text-transform: none; letter-spacing: normal; }
 .payment-connect-allow-form { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; margin-block-start: .6rem; }
 .payment-connect-allow-form .btn { min-block-size: 48px; min-inline-size: 8rem; }
 .card-reader-section-title { margin-block: .4rem .2rem; font-size: 1.15rem; }
+/* Refund warnings: the sign stays on the line of its text. */
+#refund-cash-warning .notice-text > span, #refund-record-only-warning .notice-text > span { display: inline; }
 /* The hand-typed add form, folded: a touch-sized toggle. */
 .card-reader-typed { margin-block-start: 1rem; }
 .card-reader-typed > summary { cursor: pointer; min-block-size: 48px; display: flex; align-items: center; gap: .5rem; font-weight: 600; }

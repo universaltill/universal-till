@@ -37,13 +37,6 @@ var connectedAddTried = struct {
 	at map[string]time.Time
 }{at: map[string]time.Time{}}
 
-// resetConnectedAutoAdd forgets the retry marks (a new connection; tests).
-func resetConnectedAutoAdd() {
-	connectedAddTried.mu.Lock()
-	defer connectedAddTried.mu.Unlock()
-	connectedAddTried.at = map[string]time.Time{}
-}
-
 func connectedAddDue(method string) bool {
 	connectedAddTried.mu.Lock()
 	defer connectedAddTried.mu.Unlock()
@@ -63,7 +56,10 @@ func autoAddConnectedReaders(r *http.Request, d *common.Deps, pluginID string) b
 	if d == nil || d.Db == nil || buildinfo.OnReaderApp() || !canPerform(d, r, "settings") || !providersSlotAvailable(r.Context(), d) {
 		return false
 	}
-	ctx := r.Context()
+	// One deadline for the whole pass (as autoAddTestShopReaders): a slow
+	// provider costs the page one bounded wait.
+	ctx, cancel := context.WithTimeout(r.Context(), cardreaders.Deadline)
+	defer cancel()
 	plug := data.NewPluginRepo(d.Db)
 	entries, err := plug.ListPaymentEntries(ctx)
 	if err != nil {

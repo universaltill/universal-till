@@ -3837,7 +3837,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				log.Printf("tender: %v", err)
 				locale := httpx.ResolveLocale(w, r)
 				b := d.Engine.Basket()
-				b.ToastMessage = httpx.T(locale, "pos.toast.payment_cancelled")
+				b.ToastMessage = httpx.T(locale, "pos.toast.tap_payment_cancelled")
 				b.ToastLevel = "info"
 				basketView, _ := ui.NewBasketView(httpx.FuncsFor(locale))
 				w.Header().Set("Content-Type", "text/html")

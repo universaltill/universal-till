@@ -471,3 +471,10 @@ func TestProvidersSlot_PanelRefreshGetsAPagesBoundNotTheSlots(t *testing.T) {
 		t.Errorf("a paging GET keeps the slot's short bound (%d)", rec.Code)
 	}
 }
+
+// resetConnectedAutoAdd forgets the retry marks between tests.
+func resetConnectedAutoAdd() {
+	connectedAddTried.mu.Lock()
+	defer connectedAddTried.mu.Unlock()
+	connectedAddTried.at = map[string]time.Time{}
+}

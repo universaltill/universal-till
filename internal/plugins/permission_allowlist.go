@@ -284,17 +284,6 @@ func validateTapFields(m *Manifest) error {
 	return nil
 }
 
-// ExactPermissionNames lists the permissions matched as whole strings, sorted
-// (the plugin settings page must describe each one in plain words).
-func ExactPermissionNames() []string {
-	out := make([]string, 0, len(exactPermissions))
-	for p := range exactPermissions {
-		out = append(out, p)
-	}
-	slices.Sort(out)
-	return out
-}
-
 // KnownPermission reports whether perm is a permission shape core recognises
 // (isKnownPermission), for the pages that describe a permission in words.
 func KnownPermission(perm string) bool { return isKnownPermission(perm) }

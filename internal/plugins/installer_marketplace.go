@@ -760,10 +760,13 @@ func installGrantsPermission(m *Manifest, perm string, previouslyDeclared bool) 
 		// plugin that declares a payment entry (a card machine or provider
 		// plugin); the install screen names it in plain words and the
 		// install is the audited approval. Any other plugin keeps it
-		// ungranted. A row that was already there (an older install, a
+		// ungranted. A row that is already there (an older install, a
 		// manual import, a revoked grant) is never granted here: a manager
 		// allows it with the "Allow" card on Settings > Payments > Card
-		// readers (internal/pages/payment_connect_allow.go). THE ONE PLACE
+		// readers (internal/pages/payment_connect_allow.go). That holds
+		// while the row exists: a version that drops the permission prunes
+		// the row, and a later version that declares it again is a first
+		// declaration (see above) and is granted. THE ONE PLACE
 		// this rule lives, pinned by
 		// TestInstallGrantsPermission_BrokerGrantedOnlyWithAPaymentEntry.
 		return m != nil && m.declaresPaymentEntry()
