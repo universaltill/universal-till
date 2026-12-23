@@ -911,6 +911,29 @@ func (w *WasmRuntime) handleQueuedEvent(ctx context.Context, pluginID string, ev
 // never by its text (ut-docs#7241).
 var ErrModuleNotLoaded = errors.New("module not loaded")
 
+// IsPassingCallError reports whether err from a plugin call is a state of
+// the runtime that passes rather than the plugin's own failure: the call had
+// no free slot or ran out of time (the context's error, or the guest killed
+// at its deadline), or the module was dropped or replaced by a Sync (an
+// update). A caller that may ask again (a cloud plugin_event, independent
+// review 2026-12-23 A) treats such a call as not answered yet.
+func IsPassingCallError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, ErrModuleNotLoaded) {
+		return true
+	}
+	var exit *sys.ExitError
+	if errors.As(err, &exit) {
+		switch exit.ExitCode() {
+		case sys.ExitCodeDeadlineExceeded, sys.ExitCodeContextCanceled:
+			return true
+		}
+	}
+	return false
+}
+
 // handleEvent runs ev. queueWait == 0: waiting for a slot counts against
 // the call's own deadline. queueWait > 0: the slot wait is bounded by
 // queueWait instead and the deadline starts after admission.

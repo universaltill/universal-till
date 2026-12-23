@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/cloudsync"
@@ -36,6 +38,14 @@ func (p pluginEventPorts) EventNameAllowed(pluginID, event string) bool {
 	return plugins.CheckPluginEventName(pluginID, event) == nil
 }
 
+// FirstParty: the same first-party-release gate as cloud_snapshot_put
+// (cloudRecordsEnv.FirstParty): the installed release verifies again and
+// carries the first-party publisher signature (independent review
+// 2026-12-23 B). A refusal is never cached.
+func (p pluginEventPorts) FirstParty(ctx context.Context, pluginID string) bool {
+	return tapFirstPartyCached(ctx, p.d, pluginID, false)
+}
+
 func (p pluginEventPorts) PermissionGranted(ctx context.Context, pluginID, permission string) (bool, error) {
 	return plugins.CheckPermissionGranted(ctx, p.d.Db, pluginID, permission)
 }
@@ -44,8 +54,21 @@ func (p pluginEventPorts) HasHook(ctx context.Context, pluginID, event string) (
 	return data.NewPluginRepo(p.d.Db).HasActiveHook(ctx, pluginID, event)
 }
 
+// Ask asks the plugin. A state that passes is reported as
+// plugineventdeliver.ErrNotReady (independent review 2026-12-23 A): the
+// runtime could not run the call (plugins.IsPassingCallError: no free call
+// slot, killed at its deadline, module reloading), or nobody answered
+// because the plugin is not on the bus (reloading during an update). A
+// plugin on the bus that answers nothing has declined: that stays final.
 func (p pluginEventPorts) Ask(ctx context.Context, pluginID, event string, payload json.RawMessage) ([]byte, bool, error) {
-	return boundedAskPlugin(ctx, p.d, "pages.cloudPluginEvent", pluginID, event, payload, cloudPluginEventTimeout)
+	raw, answered, err := boundedAskPlugin(ctx, p.d, "pages.cloudPluginEvent", pluginID, event, payload, cloudPluginEventTimeout)
+	if err != nil && plugins.IsPassingCallError(err) {
+		return nil, false, fmt.Errorf("%w: %w", plugineventdeliver.ErrNotReady, err)
+	}
+	if err == nil && !answered && !slices.Contains(plugins.SharedBus(p.d.Db).SubscriberIDs(event), pluginID) {
+		return nil, false, plugineventdeliver.ErrNotReady
+	}
+	return raw, answered, err
 }
 
 // Audit: who was asked what, and the outcome. Never the payload or the answer.
@@ -58,8 +81,12 @@ func cloudDeliverPluginEvent(ctx context.Context, d *common.Deps, in cloudsync.P
 	answer, err := plugineventdeliver.Deliver(ctx, pluginEventPorts{d: d}, plugineventdeliver.Event{
 		DirectiveID: in.DirectiveID, PluginID: in.PluginID, Event: in.Event, Payload: in.Payload,
 	})
-	if errors.Is(err, plugineventdeliver.ErrRetry) {
+	var notReady *plugineventdeliver.NotReadyError
+	switch {
+	case errors.Is(err, plugineventdeliver.ErrRetry):
 		return "", cloudsync.ErrPluginEventRetry
+	case errors.As(err, &notReady):
+		return "", cloudsync.PluginEventNotReady(notReady.Code)
 	}
 	return answer, err
 }

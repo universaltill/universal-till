@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,7 @@ const (
 
 type fakePorts struct {
 	replica, active, hook, nameOK bool
+	firstParty                    bool
 	perms                         map[string]bool
 	dbErr                         error
 	reply                         []byte
@@ -32,7 +34,7 @@ type fakePorts struct {
 }
 
 func ok() *fakePorts {
-	return &fakePorts{active: true, hook: true, nameOK: true,
+	return &fakePorts{active: true, hook: true, nameOK: true, firstParty: true,
 		perms: map[string]bool{"cloud:directive": true, "events:receive": true},
 		reply: []byte(`{"result":"accepted"}`), answered: true}
 }
@@ -41,7 +43,8 @@ func (f *fakePorts) IsReplica(context.Context) (bool, error) { return f.replica,
 func (f *fakePorts) PluginActive(context.Context, string) (bool, error) {
 	return f.active, f.dbErr
 }
-func (f *fakePorts) EventNameAllowed(string, string) bool { return f.nameOK }
+func (f *fakePorts) EventNameAllowed(string, string) bool    { return f.nameOK }
+func (f *fakePorts) FirstParty(context.Context, string) bool { return f.firstParty }
 func (f *fakePorts) PermissionGranted(_ context.Context, _ string, p string) (bool, error) {
 	return f.perms[p], f.dbErr
 }
@@ -89,6 +92,9 @@ func TestDeliver_Refusals(t *testing.T) {
 		{"no cloud:directive", func(p *fakePorts) { delete(p.perms, "cloud:directive") }, CodeEventNotAllowed},
 		{"no events:receive", func(p *fakePorts) { delete(p.perms, "events:receive") }, CodeEventNotAllowed},
 		{"no hook for the event", func(p *fakePorts) { p.hook = false }, CodeEventNotAllowed},
+		// Independent review 2026-12-23 B: only a verified first-party
+		// release receives a cloud event.
+		{"not a first-party release", func(p *fakePorts) { p.firstParty = false }, CodeEventNotAllowed},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -123,7 +129,7 @@ func TestDeliver_PluginFailures(t *testing.T) {
 			if err == nil || err.Error() != CodePluginError || got != "" {
 				t.Fatalf("got %q err %v, want %s", got, err, CodePluginError)
 			}
-			if errors.Is(err, ErrRetry) {
+			if errors.Is(err, ErrRetry) || errors.Is(err, ErrNotReady) {
 				t.Fatal("a plugin failure is final for this directive")
 			}
 		})
@@ -142,18 +148,59 @@ func TestDeliver_TillStateFailureIsRetryable(t *testing.T) {
 	}
 }
 
-func TestDeliver_LongAnswerIsCutAt512Bytes(t *testing.T) {
+// Independent review 2026-12-23 C: an answer over the limit is never cut
+// (a cut makes invalid JSON); it becomes one fixed, short failure message.
+func TestDeliver_LongAnswerIsAFixedMarker(t *testing.T) {
 	p := ok()
 	p.reply = []byte(`{"result":"` + strings.Repeat("é", 400) + `"}`)
 	got, err := Deliver(context.Background(), p, in())
-	if err != nil {
-		t.Fatal(err)
+	if got != "" || err == nil || err.Error() != "plugin_error: reply too long" {
+		t.Fatalf("got %q err %v, want no answer and the reply-too-long marker", got, err)
 	}
-	if len(got) > MaxAnswerBytes || len(got) < MaxAnswerBytes-3 {
-		t.Fatalf("len = %d, want cut at %d", len(got), MaxAnswerBytes)
+	if errors.Is(err, ErrRetry) || errors.Is(err, ErrNotReady) {
+		t.Fatal("a reply that is too long is final")
 	}
-	if strings.ToValidUTF8(got, "") != got {
-		t.Fatal("the cut split a character")
+	if len(p.audits) != 1 || p.audits[0] != pid+"|"+event+"|"+CodePluginError {
+		t.Fatalf("audit %v", p.audits)
+	}
+
+	// An answer exactly at the limit passes whole.
+	p = ok()
+	p.reply = []byte(`{"result":"` + strings.Repeat("a", MaxAnswerBytes-13) + `"}`)
+	got, err = Deliver(context.Background(), p, in())
+	if err != nil || len(got) != MaxAnswerBytes || !json.Valid([]byte(got)) {
+		t.Fatalf("len %d err %v, want the %d-byte answer whole", len(got), err, MaxAnswerBytes)
+	}
+}
+
+// Independent review 2026-12-23 A: a state of the plugin that passes (the
+// call timed out, no free call slot, not on the bus while it reloads,
+// switched off for a moment) is ErrNotReady, so the till asks again later
+// (bounded in internal/cloudsync). Its text is still the code posted once
+// the tries run out.
+func TestDeliver_PassingPluginStatesAreNotReady(t *testing.T) {
+	cases := []struct {
+		name string
+		mut  func(*fakePorts)
+		code string
+	}{
+		{"call timed out", func(p *fakePorts) { p.askErr = fmt.Errorf("thing: %w", context.DeadlineExceeded) }, CodePluginError},
+		{"call cancelled (the till is stopping)", func(p *fakePorts) { p.askErr = fmt.Errorf("thing: %w", context.Canceled) }, CodePluginError},
+		{"port says not ready (no call slot, not on the bus)", func(p *fakePorts) { p.askErr = fmt.Errorf("x: %w", ErrNotReady) }, CodePluginError},
+		{"plugin switched off", func(p *fakePorts) { p.active = false }, CodePluginNotInstalled},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := ok()
+			c.mut(p)
+			got, err := Deliver(context.Background(), p, in())
+			if got != "" || !errors.Is(err, ErrNotReady) || err.Error() != c.code {
+				t.Fatalf("got %q err %v, want ErrNotReady with text %s", got, err, c.code)
+			}
+			if errors.Is(err, ErrRetry) {
+				t.Fatal("not-ready is bounded, not the unbounded till-busy retry")
+			}
+		})
 	}
 }
 

@@ -1713,8 +1713,13 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if !ok {
 			return "failed", pluginEventInvalid
 		}
-		if msg, err = hooks.DeliverPluginEvent(ctx, ev); errors.Is(err, ErrPluginEventRetry) {
+		msg, err = hooks.DeliverPluginEvent(ctx, ev)
+		switch {
+		case errors.Is(err, ErrPluginEventRetry):
 			return statusRetry, err.Error()
+		case errors.Is(err, ErrPluginEventNotReady):
+			// Bounded per directive id: resolvePluginEventTries.
+			return statusNotReady, err.Error()
 		}
 	case "set_till_plugin_setting", "run_plugin_action":
 		// shop-config-v1 §4.4 (ut-docs#7436): any-till, device-targeted

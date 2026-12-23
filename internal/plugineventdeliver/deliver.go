@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"unicode/utf8"
 )
 
 // Result codes: the directive result's message when nothing was applied.
@@ -24,8 +23,13 @@ const (
 	CodePluginError        = "plugin_error"
 )
 
-// MaxAnswerBytes: a plugin's answer is cut to this many bytes.
+// MaxAnswerBytes: the longest answer passed on. A longer one is never cut
+// (a cut can make invalid JSON): the result is MsgReplyTooLong instead.
 const MaxAnswerBytes = 512
+
+// MsgReplyTooLong is the failure message for an answer over MaxAnswerBytes:
+// fixed, short, and free of plugin content.
+const MsgReplyTooLong = CodePluginError + ": reply too long"
 
 // Permissions the plugin must hold: the cloud seam's own, and the one every
 // delivered event needs.
@@ -37,6 +41,22 @@ const (
 // ErrRetry: the till could not check (a database read failed). Nothing was
 // asked; the directive should stay pending.
 var ErrRetry = errors.New("till_busy")
+
+// ErrNotReady: the plugin is in a state that passes (independent review
+// 2026-12-23 A): the call timed out, it had no free call slot, it is not on
+// the bus (reloading during an update), or it is switched off for a moment.
+// Nothing was applied, and the plugin is idempotent by its own ids, so the
+// caller may ask again later; internal/cloudsync bounds how often. A Ports
+// method wraps it for such a state; Deliver returns it as a *NotReadyError
+// whose text is the code to post once the tries run out.
+var ErrNotReady = errors.New("plugin_not_ready")
+
+// NotReadyError is Deliver's ErrNotReady: Code is the result code the
+// directive gets if the plugin never becomes ready.
+type NotReadyError struct{ Code string }
+
+func (e *NotReadyError) Error() string        { return e.Code }
+func (e *NotReadyError) Is(target error) bool { return target == ErrNotReady }
 
 // Event is one event to deliver. Payload is a JSON object, passed unchanged.
 type Event struct {
@@ -53,11 +73,18 @@ type Ports interface {
 	PluginActive(ctx context.Context, pluginID string) (bool, error)
 	// EventNameAllowed: the name is in the plugin's own event namespace.
 	EventNameAllowed(pluginID, event string) bool
+	// FirstParty: the plugin's installed release verifies now as a release
+	// of Universal Till's own (the gate cloud_snapshot_put uses). Only such
+	// a plugin receives a cloud event (independent review 2026-12-23 B).
+	FirstParty(ctx context.Context, pluginID string) bool
 	PermissionGranted(ctx context.Context, pluginID, permission string) (bool, error)
 	// HasHook: the plugin's installed manifest subscribes to the event.
 	HasHook(ctx context.Context, pluginID, event string) (bool, error)
 	// Ask runs the event in that one plugin, synchronously and bounded, and
-	// returns what it wrote. answered is false when it wrote nothing.
+	// returns what it wrote. answered is false when it wrote nothing. An
+	// error wrapping ErrNotReady, context.DeadlineExceeded or
+	// context.Canceled (the till is stopping) is a state that passes (see
+	// ErrNotReady).
 	Ask(ctx context.Context, pluginID, event string, payload json.RawMessage) (raw []byte, answered bool, err error)
 	// Audit records plugin id, event name and result. Never the payload.
 	Audit(ctx context.Context, pluginID, event, result string)
@@ -68,25 +95,38 @@ type refusal string
 func (r refusal) Error() string { return string(r) }
 
 // Deliver checks and delivers e. It returns the plugin's answer as compact
-// JSON (cut to MaxAnswerBytes), or an error whose text is one of the codes
-// above, or ErrRetry.
+// JSON of at most MaxAnswerBytes, or an error whose text is one of the codes
+// above (or MsgReplyTooLong), or ErrRetry, or a *NotReadyError.
 func Deliver(ctx context.Context, p Ports, e Event) (string, error) {
 	code, err := check(ctx, p, e)
 	if err != nil {
 		return "", ErrRetry
+	}
+	if code == CodePluginNotInstalled {
+		// Switched off or not loaded yet may be a moment (an update).
+		p.Audit(ctx, e.PluginID, e.Event, code)
+		return "", &NotReadyError{Code: code}
 	}
 	if code != "" {
 		p.Audit(ctx, e.PluginID, e.Event, code)
 		return "", refusal(code)
 	}
 	raw, answered, err := p.Ask(ctx, e.PluginID, e.Event, e.Payload)
+	if err != nil && (errors.Is(err, ErrNotReady) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+		p.Audit(ctx, e.PluginID, e.Event, CodePluginError)
+		return "", &NotReadyError{Code: CodePluginError}
+	}
 	var answer bytes.Buffer
 	if err != nil || !answered || len(bytes.TrimSpace(raw)) == 0 || json.Compact(&answer, raw) != nil {
 		p.Audit(ctx, e.PluginID, e.Event, CodePluginError)
 		return "", refusal(CodePluginError)
 	}
+	if answer.Len() > MaxAnswerBytes {
+		p.Audit(ctx, e.PluginID, e.Event, CodePluginError)
+		return "", refusal(MsgReplyTooLong)
+	}
 	p.Audit(ctx, e.PluginID, e.Event, "applied")
-	return cut(answer.String(), MaxAnswerBytes), nil
+	return answer.String(), nil
 }
 
 // check returns the refusal code ("" = deliver), or an error when the till
@@ -109,6 +149,9 @@ func check(ctx context.Context, p Ports, e Event) (string, error) {
 	if !p.EventNameAllowed(e.PluginID, e.Event) {
 		return CodeEventNotAllowed, nil
 	}
+	if !p.FirstParty(ctx, e.PluginID) {
+		return CodeEventNotAllowed, nil
+	}
 	for _, perm := range []string{PermCloudDirective, PermEventsReceive} {
 		granted, err := p.PermissionGranted(ctx, e.PluginID, perm)
 		if err != nil {
@@ -126,16 +169,4 @@ func check(ctx context.Context, p Ports, e Event) (string, error) {
 		return CodeEventNotAllowed, nil
 	}
 	return "", nil
-}
-
-// cut shortens s to at most max bytes without splitting a character.
-func cut(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	s = s[:max]
-	for len(s) > 0 && !utf8.ValidString(s) {
-		s = s[:len(s)-1]
-	}
-	return s
 }

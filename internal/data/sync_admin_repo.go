@@ -820,6 +820,12 @@ const TourDoneSettingsKeyPrefix = "tour.done."
 // grace, review 1220 S2). Per till, removed when the directive settles.
 const DirectiveWaitSettingPrefix = "cloudsync.image_wait."
 
+// PluginEventTriesSettingPrefix + a cloud directive id holds how often this
+// till asked a plugin that was not ready for that plugin_event ("<tries>
+// <first try RFC 3339 UTC>"; cloudsync's bound, independent review
+// 2026-12-23 A). Per till, removed when the directive settles.
+const PluginEventTriesSettingPrefix = "cloudsync.event_tries."
+
 // TourDoneSettingsKey is the settings key for one user's finished tour.
 func TourDoneSettingsKey(userID string) string {
 	return TourDoneSettingsKeyPrefix + userID
@@ -903,6 +909,9 @@ var PerTillSettingPrefixes = []string{
 	// Review 1220 S2: when this till first saw a set_catalog_image wait for
 	// its item (cloudsync's grace); each till keeps its own directive queue.
 	DirectiveWaitSettingPrefix,
+	// Independent review 2026-12-23 A: this till's tries of a plugin_event
+	// whose plugin was not ready.
+	PluginEventTriesSettingPrefix,
 	BackupCopiedAtSettingsKey, BackupCopySinceSettingsKey, BackupRetentionDaysSettingsKey,
 	// ut-docs#5066: this till's own off-site backup state (data.OffsiteBackup*).
 	OffsiteBackupPrefix,

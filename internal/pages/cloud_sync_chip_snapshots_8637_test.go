@@ -40,6 +40,12 @@ func TestCloudSyncChip_SaysWhenQueuedDataIsNotReachingTheCloud(t *testing.T) {
 	if strings.Contains(body, "invalid_request") || strings.Contains(body, "com.test.one") {
 		t.Errorf("the chip shows a code or a plugin id: %s", body)
 	}
+	// Independent review 2026-12-23 D: data the cloud turned down (400/413)
+	// is never sent again until the add-on has new data, so the hint must
+	// not promise that the till keeps trying.
+	if strings.Contains(body, "keeps trying") || !strings.Contains(body, "new data") {
+		t.Errorf("the hint must say refused data waits for new data, not that the till keeps trying: %s", body)
+	}
 
 	// Sent: back to normal.
 	if _, _, err := repo.Put(t.Context(), "com.test.one", "feed", []byte(`{"n":2}`), now); err != nil {

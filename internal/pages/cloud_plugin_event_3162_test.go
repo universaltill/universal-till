@@ -3,10 +3,13 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/tetratelabs/wazero/sys"
 
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
@@ -25,12 +28,15 @@ type eventPlugin struct {
 	asks      atomic.Int32
 	got       atomic.Value // string: the payload the plugin saw
 	reply     string
+	err       error // what the handler fails with, if set
 }
 
 // installEventPlugin seeds an active plugin holding perms, with a hook and a
-// bus handler for its own-namespace event.
+// bus handler for its own-namespace event. It stands in for a verified
+// first-party release (tapFirstParty) unless a test says otherwise.
 func installEventPlugin(t *testing.T, dp *common.Deps, perms ...string) *eventPlugin {
 	t.Helper()
+	stubTapFirstParty(t, func(string) bool { return true })
 	id := fmt.Sprintf("com.test.cloudevent%d", eventPluginSeq.Add(1))
 	p := &eventPlugin{id: id, event: id + ".thing.created", reply: `{"result":"accepted"}`}
 	d := dp.Db
@@ -57,6 +63,9 @@ func installEventPlugin(t *testing.T, dp *common.Deps, perms ...string) *eventPl
 		func(_ context.Context, ev plugins.Event) (json.RawMessage, error) {
 			p.asks.Add(1)
 			p.got.Store(string(ev.Payload))
+			if p.err != nil {
+				return nil, p.err
+			}
 			return json.RawMessage(p.reply), nil
 		}); err != nil {
 		t.Fatal(err)
@@ -148,7 +157,7 @@ func TestCloudPluginEvent_Refusals(t *testing.T) {
 			t.Fatalf("err %v asks %d", err, p.asks.Load())
 		}
 	})
-	t.Run("plugin answers nothing", func(t *testing.T) {
+	t.Run("plugin answers nothing (declines)", func(t *testing.T) {
 		_, dp := newSyncSalesTestDeps(t)
 		p := installEventPlugin(t, dp, "cloud:directive", "events:receive")
 		p.reply = ""
@@ -156,5 +165,80 @@ func TestCloudPluginEvent_Refusals(t *testing.T) {
 		if err == nil || err.Error() != plugineventdeliver.CodePluginError {
 			t.Fatalf("err %v", err)
 		}
+		if errors.Is(err, cloudsync.ErrPluginEventNotReady) {
+			t.Fatal("a plugin on the bus that answers nothing has declined: final at once")
+		}
 	})
+	t.Run("plugin fails for its own reason", func(t *testing.T) {
+		_, dp := newSyncSalesTestDeps(t)
+		p := installEventPlugin(t, dp, "cloud:directive", "events:receive")
+		p.err = errors.New("trap: canary-secret")
+		_, err := cloudDeliverPluginEvent(context.Background(), dp, p.directive())
+		if err == nil || err.Error() != plugineventdeliver.CodePluginError || errors.Is(err, cloudsync.ErrPluginEventNotReady) {
+			t.Fatalf("err %v, want a final plugin_error", err)
+		}
+	})
+}
+
+// Independent review 2026-12-23 B: a plugin that is not a verified
+// first-party release never receives a cloud event, whatever it holds.
+func TestCloudPluginEvent_NotFirstPartyIsRefused(t *testing.T) {
+	_, dp := newSyncSalesTestDeps(t)
+	p := installEventPlugin(t, dp, "cloud:directive", "events:receive")
+	stubTapFirstParty(t, func(string) bool { return false })
+	_, err := cloudDeliverPluginEvent(context.Background(), dp, p.directive())
+	if err == nil || err.Error() != plugineventdeliver.CodeEventNotAllowed || p.asks.Load() != 0 {
+		t.Fatalf("err %v asks %d, want event_not_allowed and no ask", err, p.asks.Load())
+	}
+	var details string
+	if err := dp.Db.QueryRow(`SELECT COALESCE(MAX(data_json), '') FROM audit_log WHERE action = 'cloud_plugin_event' AND entity_id = ?`, p.id).Scan(&details); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(details, plugineventdeliver.CodeEventNotAllowed) || strings.Contains(details, "canary") {
+		t.Fatalf("audit %q: want the refusal, never the payload", details)
+	}
+}
+
+// Independent review 2026-12-23 A: a plugin state that passes is
+// cloudsync.ErrPluginEventNotReady (asked again, bounded), carrying the code
+// posted if the tries run out.
+func TestCloudPluginEvent_PassingStatesAreNotReady(t *testing.T) {
+	notReady := func(t *testing.T, err error, code string) {
+		t.Helper()
+		if !errors.Is(err, cloudsync.ErrPluginEventNotReady) || err.Error() != code {
+			t.Fatalf("err %v, want not-ready with code %s", err, code)
+		}
+	}
+	t.Run("switched off for a moment", func(t *testing.T) {
+		_, dp := newSyncSalesTestDeps(t)
+		p := installEventPlugin(t, dp, "cloud:directive", "events:receive")
+		if _, err := dp.Db.Exec(`UPDATE plugins SET is_active = 0 WHERE id = ?`, p.id); err != nil {
+			t.Fatal(err)
+		}
+		_, err := cloudDeliverPluginEvent(context.Background(), dp, p.directive())
+		notReady(t, err, plugineventdeliver.CodePluginNotInstalled)
+	})
+	t.Run("not on the bus (reloading)", func(t *testing.T) {
+		_, dp := newSyncSalesTestDeps(t)
+		p := installEventPlugin(t, dp, "cloud:directive", "events:receive")
+		plugins.SharedBus(dp.Db).Unsubscribe(p.id)
+		_, err := cloudDeliverPluginEvent(context.Background(), dp, p.directive())
+		notReady(t, err, plugineventdeliver.CodePluginError)
+	})
+	for name, cause := range map[string]error{
+		// wasm_runtime.go: waiting for a slot ends with the context's error.
+		"no free call slot": fmt.Errorf("wasm handler: x has too many calls in flight: %w", context.DeadlineExceeded),
+		// The guest killed at the runtime's own event deadline.
+		"guest deadline": fmt.Errorf("wasm handler: %w", sys.NewExitError(sys.ExitCodeDeadlineExceeded)),
+		// A Sync dropped or replaced the module while the call queued.
+		"module reloading": fmt.Errorf("%w: x", plugins.ErrModuleNotLoaded),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, dp := newSyncSalesTestDeps(t)
+			p := installEventPlugin(t, dp, "cloud:directive", "events:receive")
+			p.err = cause
+			_, err := cloudDeliverPluginEvent(context.Background(), dp, p.directive())
+			notReady(t, err, plugineventdeliver.CodePluginError)
+		})
+	}
 }

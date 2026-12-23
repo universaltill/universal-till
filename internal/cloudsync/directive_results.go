@@ -51,7 +51,9 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 	*fetchDeferred = false
 	var reason reasonSink
 	status, msg := apply(context.WithValue(ctx, reasonSinkKey{}, &reason), d, hooks)
-	status = resolveNotYet(ctx, data.NewSettingsRepo(db), d, status)
+	settings := data.NewSettingsRepo(db)
+	status = resolveNotYet(ctx, settings, d, status)
+	status = resolvePluginEventTries(ctx, settings, d, status)
 	if *fetchDeferred && status == "failed" {
 		logging.L().Warnf("cloudsync: directive %s (%s) left pending: %s", d.ID, d.Type, msg)
 		return
@@ -68,7 +70,8 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 	}
 	// A failed apply is stored too (the cloud shows it failed and the owner
 	// saves again under a new directive id), except one a hook reports as
-	// retryable (statusRetry above), which stays pending.
+	// retryable (statusRetry above), which stays pending — for a plugin_event
+	// whose plugin is not ready, only up to pluginEventMaxTries asks.
 	stored = data.DirectiveResult{DirectiveID: d.ID, DirectiveType: d.Type, Status: status, Message: msg, MessageKey: reason.key}
 	if err := repo.Save(ctx, stored); err != nil {
 		// Same as guest orders: still report it; only the dedupe of a
