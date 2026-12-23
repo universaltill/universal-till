@@ -432,7 +432,7 @@
       "sha256": "6680340ead268d7bc31c583c45287bb8d0c1c4b49548fe0c858580454e888c0c"
     },
     "internal/pages/cloud_plugin_event.go": {
-      "sha256": "3005325fce5f27f16a2e986248eab37d4338c6486f069aa36bab96adc425a670"
+      "sha256": "90ce351037a450b74f54ee3ef21fce006b85d3cba474a507f7288c0a8f14dae5"
     },
     "internal/pages/cloud_plugin_secret.go": {
       "sha256": "8d383ab7984c2b56bf1401da9b05df0b7e4021840e2abe279659c8f048a964de"
@@ -1050,7 +1050,7 @@
       "sha256": "02c1f98ff023f7ac6eec71a65c177ac89ee7a74bc66debfe4b25ed2f4ad8d193"
     },
     "internal/pages/tap_provider.go": {
-      "sha256": "7093cc19f8af5cc359c1ab07da07d2c59c917f194dafe14329a763cbadb1e081"
+      "sha256": "9e4b1fcd95ee57437408ab26e253744aac12f1bdaf7f8ad02fedf2bc36e41eaa"
     },
     "internal/pages/tap_settings_page.go": {
       "sha256": "ac672f6ad095f1cc8b9613bac65fa08190ac4d2b5448a5795054fca47eb321d3"
