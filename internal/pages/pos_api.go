@@ -483,6 +483,19 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if err := pos.CheckPaymentCoverage(coverage); err != nil {
 		return "", err
 	}
+	// Owner bug 2026-12-23: a sale the "refuse negative stock" rule refuses is
+	// refused HERE, before any reader, fiscal start, voucher or authorize, so
+	// the cashier reads "not enough stock" at Pay and no card is charged then
+	// refunded. CompleteSale keeps its own check inside the transaction (stock
+	// can change while the customer is at the card machine); that late refusal
+	// is still compensated by the captured-leg reversal below. Skipped while
+	// the basket is locked on a possibly-charged tender: that retry must reach
+	// the provider to settle, and then be recorded or reversed.
+	if engine.TenderLock() == "" {
+		if err := pos.CheckStockAvailable(ctx, d.Db, saleInput); err != nil {
+			return "", err
+		}
+	}
 	// ut-docs#8465 (owner 2026-12-16, we are live): cash handed over above the
 	// total gives change on every tender path (Split, Cash given, kiosk, API):
 	// the excess becomes change_given on the cash legs, so takings equal the
