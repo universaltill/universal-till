@@ -38,8 +38,17 @@ test('refund asks which card payment; refunding payment 2 leaves payment 1 untou
 
   await page.goto(`/refund/${receipt}`);
   const group = page.getByTestId('refund-legs');
+  // Owner report 2026-12-23: a card sale starts on card, so the picker is
+  // there at once; cash is a choice, and says the money does not go to the card.
+  await expect(page.locator('select[name=method]')).toHaveValue('card');
+  await expect(group).toBeVisible();
+  const cashWarning = page.getByTestId('refund-cash-warning');
+  await expect(cashWarning).toBeHidden();
+  await page.selectOption('select[name=method]', 'cash');
+  await expect(cashWarning).toBeVisible();
   await expect(group).toBeHidden();
   await page.selectOption('select[name=method]', 'card');
+  await expect(cashWarning).toBeHidden();
   await expect(group).toBeVisible();
   await expect(page.getByTestId('refund-leg-option')).toHaveCount(2);
   await expect(page.getByTestId('refund-leg-all')).toBeVisible();
