@@ -58,6 +58,12 @@ func (r *CloudSnapshotRepo) Put(ctx context.Context, pluginID, name string, payl
 		return 0, false, err
 	}
 	defer tx.Rollback()
+	// A put passed the gate, so the upload is switched on again: a cloud
+	// delete still pending for this snapshot is dropped (contract B2 rule 2);
+	// the upload replaces whatever the cloud holds.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot_delete WHERE plugin_id = ? AND name = ?`, pluginID, name); err != nil {
+		return 0, false, err
+	}
 	var cur int64
 	var old []byte
 	err = tx.QueryRowContext(ctx, `SELECT rev, payload FROM plugin_cloud_snapshot WHERE plugin_id = ? AND name = ?`,
@@ -117,11 +123,82 @@ FROM plugin_cloud_snapshot WHERE plugin_id = ? ORDER BY name`, pluginID)
 	return out, rows.Err()
 }
 
-// DeleteForPlugin drops every queued snapshot of a plugin (uninstall, or the
-// feature switched off).
-func (r *CloudSnapshotRepo) DeleteForPlugin(ctx context.Context, pluginID string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ?`, pluginID)
+// CloudSnapshotRef names one snapshot: no content.
+type CloudSnapshotRef struct{ PluginID, Name string }
+
+// DeleteForPlugin drops every queued snapshot of a plugin (uninstall). A
+// snapshot the cloud holds (sent_rev > 0) gets a pending delete in the same
+// transaction (ADR-0270 section 5: function snapshots are deleted).
+func (r *CloudSnapshotRepo) DeleteForPlugin(ctx context.Context, pluginID string, now time.Time) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
+INSERT OR IGNORE INTO plugin_cloud_snapshot_delete (plugin_id, name, queued_at)
+SELECT plugin_id, name, ? FROM plugin_cloud_snapshot WHERE plugin_id = ? AND sent_rev > 0`, recTS(now), pluginID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ?`, pluginID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SentSnapshots lists the snapshots the cloud holds now (a rev was sent and
+// not withdrawn since): the ones a switch-off must delete there.
+func (r *CloudSnapshotRepo) SentSnapshots(ctx context.Context) ([]CloudSnapshotRef, error) {
+	return r.refs(ctx, `SELECT plugin_id, name FROM plugin_cloud_snapshot WHERE sent_rev > 0 ORDER BY plugin_id, name`)
+}
+
+// Withdraw handles a sent snapshot whose upload was switched off on this
+// till (ADR-0270 section 5, contract B2 rule 1): in one transaction the
+// queued row is dropped, so nothing more is uploaded, and a cloud delete is
+// recorded. A later put starts a new row; its upload re-arms the delete.
+func (r *CloudSnapshotRepo) Withdraw(ctx context.Context, pluginID, name string, now time.Time) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
+INSERT OR IGNORE INTO plugin_cloud_snapshot_delete (plugin_id, name, queued_at) VALUES (?, ?, ?)`,
+		pluginID, name, recTS(now)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ? AND name = ?`, pluginID, name); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// PendingDeletes lists up to limit cloud deletes still owed, oldest first.
+func (r *CloudSnapshotRepo) PendingDeletes(ctx context.Context, limit int) ([]CloudSnapshotRef, error) {
+	return r.refs(ctx, `SELECT plugin_id, name FROM plugin_cloud_snapshot_delete ORDER BY queued_at, plugin_id, name LIMIT ?`, limit)
+}
+
+// DoneDelete records that the cloud no longer holds the snapshot.
+func (r *CloudSnapshotRepo) DoneDelete(ctx context.Context, pluginID, name string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot_delete WHERE plugin_id = ? AND name = ?`, pluginID, name)
 	return err
+}
+
+func (r *CloudSnapshotRepo) refs(ctx context.Context, q string, args ...any) ([]CloudSnapshotRef, error) {
+	rows, err := r.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CloudSnapshotRef
+	for rows.Next() {
+		var ref CloudSnapshotRef
+		if err := rows.Scan(&ref.PluginID, &ref.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, ref)
+	}
+	return out, rows.Err()
 }
 
 // CloudSnapshotQueued is one snapshot rev owed to the cloud.

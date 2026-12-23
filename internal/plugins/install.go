@@ -62,7 +62,7 @@ func UninstallPlugin(ctx context.Context, db *sql.DB, pluginID string) error {
 
 	// Queued cloud snapshots (ut-docs#8637): no FK to plugins either, and an
 	// uninstall stops uploads at once (ADR-0270 section 5).
-	if err := data.NewCloudSnapshotRepo(db).DeleteForPlugin(ctx, pluginID); err != nil {
+	if err := data.NewCloudSnapshotRepo(db).DeleteForPlugin(ctx, pluginID, time.Now().UTC()); err != nil {
 		logging.L().Warnf("failed to clear cloud snapshots of %s: %v", pluginID, err)
 	}
 

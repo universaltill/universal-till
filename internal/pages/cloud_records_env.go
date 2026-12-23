@@ -22,7 +22,14 @@ type cloudRecordsEnv struct{ d *common.Deps }
 // (cloudsync.PluginSnapshotLoop; ADR-0270 section 3).
 func wireCloudRecords(d *common.Deps) {
 	plugins.SetCloudRecordsEnv(cloudRecordsEnv{d: d})
-	cloudsync.SetPluginSnapshotEnv(&cloudsync.PluginSnapshotEnv{
+	cloudsync.SetPluginSnapshotEnv(cloudRecordsSnapshotEnv(d))
+}
+
+// cloudRecordsSnapshotEnv is the upload's environment: the gate asked per
+// upload, the installed version, and the switch-off check that makes the
+// main till delete a snapshot the cloud holds (ADR-0270 section 5).
+func cloudRecordsSnapshotEnv(d *common.Deps) *cloudsync.PluginSnapshotEnv {
+	return &cloudsync.PluginSnapshotEnv{
 		Allowed: func(ctx context.Context, pluginID, name string) bool {
 			return plugins.CloudSnapshotUploadAllowed(ctx, d.Db, pluginID, name)
 		},
@@ -30,7 +37,10 @@ func wireCloudRecords(d *common.Deps) {
 			v, _, _ := data.NewPluginRepo(d.Db).GetInstalledPluginVersion(ctx, pluginID)
 			return v
 		},
-	})
+		SwitchedOff: func(ctx context.Context, pluginID, name string) bool {
+			return plugins.CloudSnapshotSwitchedOff(ctx, d.Db, pluginID, name)
+		},
+	}
 }
 
 func (e cloudRecordsEnv) FirstParty(ctx context.Context, pluginID string) bool {

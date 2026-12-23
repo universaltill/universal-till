@@ -56,6 +56,10 @@ type PluginSnapshotEnv struct {
 	Allowed func(ctx context.Context, pluginID, name string) bool
 	// Version is the plugin's installed version ("" when unknown).
 	Version func(ctx context.Context, pluginID string) string
+	// SwitchedOff reports whether a sent snapshot's upload was switched off
+	// on this till, so the cloud must delete it (ADR-0270 section 5,
+	// plugins.CloudSnapshotSwitchedOff). nil: nothing is withdrawn.
+	SwitchedOff func(ctx context.Context, pluginID, name string) bool
 }
 
 var pluginSnapshotEnv atomic.Pointer[PluginSnapshotEnv]
@@ -103,21 +107,57 @@ func uploadPluginSnapshots(ctx context.Context, cfg *config.Config, db *sql.DB) 
 	}
 	defer pluginSnapshotRunning.Unlock()
 	repo := data.NewCloudSnapshotRepo(db)
+	ctx, cancel := context.WithTimeout(ctx, pluginSnapshotRunTimeout)
+	defer cancel()
+	env := pluginSnapshotEnv.Load()
+
+	// Feature off first (ADR-0270 section 5, contract B2): withdraw what was
+	// switched off and send the deletes owed. A put after the switch is back
+	// on drops its pending delete, so no upload below follows its own delete.
+	var delOpts pluginsnapshotupload.DeleteOptions
+	if env != nil {
+		delOpts.SwitchedOff = env.SwitchedOff
+	}
+	dres := pluginsnapshotupload.RunDeletes(ctx, repo, pluginsnapshotupload.NewHTTPDeleter(httpClient, m.EndpointURL, m.StoreID, m.MerchantToken), delOpts)
+	if dres.Deleted > 0 {
+		if dres.LastCode != "" {
+			logging.L().Infof("cloudsync: plugin snapshot delete: %d done (last answer %s)", dres.Deleted, dres.LastCode)
+		} else {
+			logging.L().Infof("cloudsync: plugin snapshot delete: %d done", dres.Deleted)
+		}
+	}
+	if dres.Failed {
+		return pluginSnapshotFailed("plugin snapshot delete", dres)
+	}
+
 	has, err := repo.HasSendable(ctx, now)
 	if err != nil {
 		logging.L().Warnf("cloudsync: plugin snapshot upload: %v", err)
 		return true
 	}
 	if !has {
+		pluginSnapshotWarned.Store(false)
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, pluginSnapshotRunTimeout)
-	defer cancel()
 	var opts pluginsnapshotupload.Options
-	if env := pluginSnapshotEnv.Load(); env != nil {
+	if env != nil {
 		opts.Allowed, opts.Version = env.Allowed, env.Version
 	}
 	res := pluginsnapshotupload.Run(ctx, repo, pluginsnapshotupload.NewHTTPPutter(httpClient, m.EndpointURL, m.StoreID, m.MerchantToken), opts)
+	if !res.Failed {
+		pluginSnapshotWarned.Store(false)
+		if res.Sent > 0 || res.Held > 0 {
+			logging.L().Infof("cloudsync: plugin snapshot upload: %d sent, %d held back (gate closed)", res.Sent, res.Held)
+		}
+		return false
+	}
+	return pluginSnapshotFailed("plugin snapshot upload", res)
+}
+
+// pluginSnapshotFailed records a failed upload or delete run: the cloud's
+// pause (429), a refusal report, and one log line of codes and counts (Warn
+// the first time, Info until a clean run). It always reports failing.
+func pluginSnapshotFailed(what string, res pluginsnapshotupload.Result) bool {
 	if res.RetryAfter > 0 {
 		pluginSnapshotHold.mu.Lock()
 		pluginSnapshotHold.until = time.Now().Add(res.RetryAfter)
@@ -126,26 +166,19 @@ func uploadPluginSnapshots(ctx context.Context, cfg *config.Config, db *sql.DB) 
 	if res.StopStatus != 0 {
 		reportRefusal("plugin snapshot", res.StopStatus, res.StopCode) // ADR-0222: only a 401 with an envelope code counts
 	}
-	if !res.Failed {
-		pluginSnapshotWarned.Store(false)
-		if res.Sent > 0 || res.Held > 0 {
-			logging.L().Infof("cloudsync: plugin snapshot upload: %d sent, %d held back (gate closed)", res.Sent, res.Held)
-		}
-		return false
-	}
 	logf := logging.L().Infof
 	if pluginSnapshotWarned.CompareAndSwap(false, true) {
 		logf = logging.L().Warnf
 	}
 	switch {
 	case res.RetryAfter > 0:
-		logf("cloudsync: plugin snapshot upload rate limited; the snapshots wait %s", res.RetryAfter)
+		logf("cloudsync: %s rate limited; the snapshots wait %s", what, res.RetryAfter)
 	case res.StopStatus != 0:
-		logf("cloudsync: plugin snapshot upload not accepted (%d %s); the snapshots wait", res.StopStatus, res.StopCode)
+		logf("cloudsync: %s not accepted (%d %s); the snapshots wait", what, res.StopStatus, res.StopCode)
 	case res.Err != nil:
-		logf("cloudsync: plugin snapshot upload failed (kept and re-sent on the next trigger): %v", res.Err)
+		logf("cloudsync: %s failed (kept and re-sent on the next trigger): %v", what, res.Err)
 	default:
-		logf("cloudsync: plugin snapshot upload: %d sent, %d refused by the cloud (last code %s)", res.Sent, res.Refused, res.LastCode)
+		logf("cloudsync: %s: %d sent, %d refused by the cloud (last code %s)", what, res.Sent, res.Refused, res.LastCode)
 	}
 	return true
 }

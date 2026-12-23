@@ -193,6 +193,51 @@ func CloudSnapshotUploadAllowed(ctx context.Context, db *sql.DB, pluginID, name 
 	return cloudSnapshotAllowed(ctx, db, pluginID, decl)
 }
 
+// CloudSnapshotSwitchedOff reports whether the upload of a snapshot the
+// cloud holds was switched off on this till, so the cloud must delete it
+// (ADR-0270 section 5, contract B2 "feature off" (b)): the plugin is
+// switched off, it no longer holds cloud:records, or its own
+// requires_setting is off. Not for a gate that is closed for a reason the
+// cloud knows itself or that may pass (plan, first-party check, an
+// undeclared name after an update) and never on a satellite till. Any read
+// failure is a "no": nothing is deleted on a guess.
+func CloudSnapshotSwitchedOff(ctx context.Context, db *sql.DB, pluginID, name string) bool {
+	if replica, err := data.NewSettingsRepo(db).IsReplica(ctx); err != nil || replica {
+		return false
+	}
+	active, err := data.NewPluginRepo(db).PluginActive(ctx, pluginID)
+	if err != nil {
+		return false
+	}
+	if !active {
+		return true
+	}
+	granted, err := CheckPermissionGranted(ctx, db, pluginID, CloudRecordsPermission)
+	if err != nil {
+		return false
+	}
+	if !granted {
+		return true
+	}
+	m, ok, err := InstalledManifest(ctx, db, pluginID)
+	if err != nil || !ok || m == nil {
+		return false
+	}
+	block, err := m.CloudRecordsBlock()
+	if err != nil {
+		return false
+	}
+	decl, declared := block.SnapshotDecl(name)
+	if !declared {
+		return false
+	}
+	raw, found, err := data.NewPluginRepo(db).GetPluginSetting(ctx, pluginID, decl.RequiresSetting)
+	if err != nil {
+		return false
+	}
+	return !found || !settingIsOn(raw)
+}
+
 // settingIsOn reads a stored bool setting value (JSON true, or "true").
 func settingIsOn(valueJSON string) bool {
 	v := strings.TrimSpace(valueJSON)
