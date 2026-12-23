@@ -441,7 +441,7 @@
       "sha256": "a5f91aa4074346791eb0389ec627bd50e5f7dfa5baf632698cca19a34e5e821e"
     },
     "internal/pages/cloud_records_env.go": {
-      "sha256": "acb45fb0859eb8dfe4c395419dae0ef49ce9668ea6aebe60765469ea67e9dfb9"
+      "sha256": "61f887cfa3d22bb3bb3f23fe99f080a61d0a53de59ebb889c5cdd55fa661b8a9"
     },
     "internal/pages/cloud_role_directives.go": {
       "sha256": "aed9a4c493464f114e3839f94901cbb28c20bfa880ff8d11ebf08af490760b70"
@@ -819,7 +819,7 @@
       "sha256": "8fd5ca3515a532c41c6e950b93b31a0e89fe2d39b327f6be856c58a1ac7fc22f"
     },
     "internal/pages/plugin_permission_view.go": {
-      "sha256": "366813fadfb0bed148a92881ededd44c47b19c6bad4c3dca4c40cd84b8965e6c"
+      "sha256": "99f0dbc91d2dcdb353ed02dd57fc8849464c9e1157ff3264b29af48a1c066917"
     },
     "internal/pages/plugin_settings_fields.go": {
       "sha256": "5cc497901f1f4e52e656859e88be2a12e72beb0b86d640ed6cc19209e4977ca6"
