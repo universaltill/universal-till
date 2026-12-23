@@ -25,8 +25,9 @@ type permissionBadge struct {
 	Target string
 	// DescKey is the i18n key of a plain-language description of what the
 	// permission lets the plugin do, rendered as visible text (never only a
-	// tooltip — touchscreen till). Set for the ADR-0121 §2 names only; ""
-	// renders exactly as before.
+	// tooltip — touchscreen till). Set for every permission core recognises
+	// (owner 2026-12-22); "" only for a setting-bound grant (SettingKeys says
+	// it) and for a string core does not recognise.
 	DescKey string
 	// Locked: the on-reader app needs this grant to take cards, so the
 	// page offers no Revoke (and POST permissions/revoke refuses it).
@@ -69,6 +70,26 @@ var permissionDescKeys = map[string]string{
 	"ai.send.till_health":   "plugins.permissions.desc.ai_send_till_health",
 	"ai.tool.provide":       "plugins.permissions.desc.ai_tool_provide",
 	"ai.tool.provide.write": "plugins.permissions.desc.ai_tool_provide_write",
+	// Owner 2026-12-22: no permission is shown as a raw name only. The rest
+	// of the exact allow-list (TestDescribePermission_EveryKnownPermissionHasPlainWords).
+	"storage":                          "plugins.permissions.desc.storage",
+	"events:receive":                   "plugins.permissions.desc.events_receive",
+	"payments:reconciliation":          "plugins.permissions.desc.payments_reconciliation",
+	"devices:printer":                  "plugins.permissions.desc.devices_printer",
+	"tcp:*":                            "plugins.permissions.desc.tcp_any",
+	"net:*":                            "plugins.permissions.desc.net_any",
+	plugins.BrokerNetPermission:        "plugins.permissions.desc.net_payment_broker",
+	plugins.TapDevicePermission:        "plugins.permissions.desc.device_tap_to_pay",
+	plugins.SigningDevicePermission:    "plugins.permissions.desc.device_signing",
+	plugins.FiscalCredentialPermission: "plugins.permissions.desc.fiscal_credential",
+	plugins.CloudRecordsPermission:     "plugins.permissions.desc.cloud_records",
+	plugins.ChannelAccountPermission:   "plugins.permissions.desc.net_account",
+	// Grandfathered dotted names (permission_allowlist.go).
+	"pos.tender":   "plugins.permissions.desc.pos_tender",
+	"ui.locale":    "plugins.permissions.desc.ui_locale",
+	"ui.theme":     "plugins.permissions.desc.ui_theme",
+	"ui.page":      "plugins.permissions.desc.ui_page",
+	"ai.configure": "plugins.permissions.desc.ai_configure",
 }
 
 // permissionDescKey is the DescKey for name: an exact ADR-0121 §2 or
@@ -100,6 +121,24 @@ func permissionDescKey(name string) string {
 	// provider is selected and in sandbox; it says so in words.
 	if plugins.IsProviderPermission(name) {
 		return "plugins.permissions.desc.provider_sandbox"
+	}
+	// The remaining shapes carry their parameter in the raw name shown next
+	// to the line. Only a well-formed grant earns one; a setting-bound grant
+	// (net:@setting:...) has its own wording (permissionBadge.SettingKeys).
+	if _, bound, _ := plugins.ParseSettingBoundPermission(name); bound || !plugins.KnownPermission(name) {
+		return ""
+	}
+	switch {
+	case strings.HasPrefix(name, "net:"):
+		return "plugins.permissions.desc.net_host"
+	case strings.HasPrefix(name, "tcp:"):
+		return "plugins.permissions.desc.tcp_host"
+	case strings.HasPrefix(name, "storage.local."):
+		return "plugins.permissions.desc.storage_quota"
+	case strings.HasSuffix(name, ":read"):
+		return "plugins.permissions.desc.entity_read"
+	case strings.HasSuffix(name, ":write"):
+		return "plugins.permissions.desc.entity_write"
 	}
 	return ""
 }

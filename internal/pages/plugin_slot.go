@@ -122,6 +122,8 @@ type pluginSlotPanel struct {
 	// Label and Summary head a collapsed card (pluginSlotCollapsible): the
 	// entry's translated label and the first line of status the view drew.
 	Label, Summary string
+	// Open: a collapsible card drawn open (slotNeedsAction, few cards).
+	Open bool
 }
 
 // pluginSlotView is what pluginview_slot renders.
@@ -147,6 +149,30 @@ func slotSummary(v pluginview.View) string {
 		}
 	}
 	return ""
+}
+
+// pluginProvidersOpenMax: with more cards than this every card starts folded
+// (a market with many providers must not push the reader list off the page).
+const pluginProvidersOpenMax = 2
+
+// slotStepRefreshS: a document that asks to be redrawn at least this often is
+// a step in progress (a code to type, a wait), not a resting status.
+const slotStepRefreshS = 5
+
+// slotNeedsAction: the card asks the owner to do something now: it offers a
+// primary button (connect, pair) or shows a step in progress. A resting card
+// (connected: a status line and at most a secondary or danger button) does
+// not. Decided from the document's shape only, never from its words.
+func slotNeedsAction(v pluginview.View) bool {
+	if v.RefreshS > 0 && v.RefreshS <= slotStepRefreshS {
+		return true
+	}
+	for _, c := range v.Components {
+		if c.Type == "button" && c.Style == "primary" {
+			return true
+		}
+	}
+	return false
 }
 
 // pluginSlotPanelPrefix is the start of every panel id core gives slot.
@@ -280,7 +306,16 @@ func slotParams(slot string, params map[string]string) map[string]string {
 // redirect answer is an error (DecodeViewAnswer). Shared by a slot's draw
 // and a panel's paging GET (ut-docs#4114), so both ask identically.
 func askSlotDocument(ctx context.Context, d *common.Deps, slot string, e data.PageEntryRow, locale string, params map[string]string) (*pluginview.Document, error) {
-	raw, vctx, err := askPluginUIAs(ctx, d, e, "ui:slot:"+slot, pluginSlotTimeout, pluginViewAskEvent, map[string]any{
+	return askSlotDocumentWithin(ctx, d, slot, e, locale, params, pluginSlotTimeout)
+}
+
+// askSlotDocumentWithin is askSlotDocument with its own bound. A slot's first
+// draw keeps pluginSlotTimeout (ADR-0121 s7: a region never waits long on a
+// plugin); the redraw of ONE panel already on screen blocks nothing, so it gets
+// a page's bound and a plugin that looks something up while a step is open
+// (a pairing code waiting to be typed) is not cut off every few seconds.
+func askSlotDocumentWithin(ctx context.Context, d *common.Deps, slot string, e data.PageEntryRow, locale string, params map[string]string, timeout time.Duration) (*pluginview.Document, error) {
+	raw, vctx, err := askPluginUIAs(ctx, d, e, "ui:slot:"+slot, timeout, pluginViewAskEvent, map[string]any{
 		"view":   e.View,
 		"params": slotParams(slot, params),
 		"locale": locale,
@@ -312,6 +347,12 @@ func contentSlotPanels(ctx context.Context, d *common.Deps, slot, locale string,
 		id := pluginSlotEntryPanelID(slot, fill[i])
 		out = append(out, pluginSlotPanel{ID: id, Label: httpx.T(locale, fill[i].Label), Summary: slotSummary(*v),
 			Body: pluginViewBody{Route: fill[i].Route, View: *v, Target: id, RefreshURL: refreshURL(fill[i].Route, params, *v)}})
+	}
+	if pluginSlotCollapsible(slot) && len(out) <= pluginProvidersOpenMax {
+		// Few cards: the one that needs the owner is open, its button on screen.
+		for i := range out {
+			out[i].Open = slotNeedsAction(out[i].Body.View)
+		}
 	}
 	if pluginSlotCollapsible(slot) {
 		// Stable by the plugin's label (many providers): the label, then the id.

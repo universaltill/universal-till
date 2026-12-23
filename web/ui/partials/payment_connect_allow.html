@@ -1,0 +1,25 @@
+{{/* The in-place grant of net:payment_broker (ADR-0198 3.1; internal/pages/payment_connect_allow.go).
+     One card per payment plugin that is waiting for the manager's permission, drawn above
+     everything on Settings > Payments > Card readers and on the plugin's own setup page.
+     The button posts the plugin id only; core asks the manager PIN in its own dialog
+     (elevation_prompt.html, whose hint lands in the card's status line) and the page reloads
+     once granted. No provider word: the plugin's own name is the only name shown. Nothing
+     autofocuses (no keyboard pops up on load). */}}
+{{ define "payment_connect_allow.html" }}
+{{ range .Asks }}
+<section class="card payment-connect-allow" data-testid="payment-connect-allow" data-plugin-id="{{ .PluginID }}" aria-labelledby="{{ .MsgID }}-title">
+  <h2 id="{{ .MsgID }}-title" class="payment-connect-allow-title"><span aria-hidden="true">🔒</span> {{ printf (T "card_reader.allow.title") .PluginName }}</h2>
+  <p class="muted">{{ T "card_reader.allow.help" }}</p>
+  {{ if $.CanAllow }}
+  <form class="payment-connect-allow-form" method="post" action="/settings/card-readers/allow-connect"
+        hx-post="/settings/card-readers/allow-connect" hx-target="#{{ .MsgID }}" hx-swap="innerHTML">
+    <input type="hidden" name="plugin_id" value="{{ .PluginID }}">
+    <button class="btn" type="submit" data-testid="payment-connect-allow-btn">{{ T "card_reader.allow.button" }}</button>
+    <span id="{{ .MsgID }}" class="muted" role="status" aria-live="polite"></span>
+  </form>
+  {{ else }}
+  <p data-testid="payment-connect-allow-ask-manager">{{ T "card_reader.allow.ask_manager" }}</p>
+  {{ end }}
+</section>
+{{ end }}
+{{ end }}

@@ -1030,6 +1030,8 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 		// can't be resolved right now, per secretSettingCheck's doc comment.
 		isSecret, _, _, _ := secretSettingCheck(r.Context(), d, pluginID)
 		manifest := settingsFormManifest(r.Context(), d, pluginID)
+		// A setting core writes is never a field here (owner 2026-12-22).
+		rows = withoutCoreOwnedSettings(r.Context(), d, pluginID, manifest, rows)
 		views, err := buildPluginSettingViews(r.Context(), catalogRepo, pluginID, rows, manifest, isSecret, httpx.RequestLocale(r), settingsFormState{})
 		if err != nil {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "plugins.error.server", err)
@@ -1079,6 +1081,9 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 		locale := httpx.ResolveLocale(w, r)
 		manifest := settingsFormManifest(r.Context(), d, pluginID)
 		htmx := httpx.IsFragmentSwap(w, r)
+		// A setting core writes is neither validated nor saved from this form:
+		// a hand-made post of its key is ignored like any key the form lacks.
+		rows = withoutCoreOwnedSettings(r.Context(), d, pluginID, manifest, rows)
 		// Validate the whole form BEFORE anything is written (ADR-0121 S2
 		// "one save, one commit"): a refused field refuses the save, so a
 		// sibling is never half-saved (ut-docs#190, #3328 review findings).
@@ -1147,6 +1152,7 @@ func registerPluginSettings(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "plugins.error.server", "plugin_settings", err)
 			return
 		}
+		rows = withoutCoreOwnedSettings(r.Context(), d, pluginID, manifest, rows)
 		views, err := buildPluginSettingViews(r.Context(), catalogRepo, pluginID, rows, manifest, isSecret, locale, settingsFormState{})
 		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "plugins.error.server", "plugin_settings", err)

@@ -2,10 +2,18 @@
 <div class="page-head">
   <h1>{{ T "card_reader.settings.title" }} {{ helpLink "card-readers" }}</h1>
 </div>
+{{/* First: a payment plugin that still waits for the manager's permission to reach the card
+     payment service (payment_connect_allow.html). Without it the plugin can draw nothing. */}}
+{{ template "payment_connect_allow.html" .connectAllow }}
 {{/* payments.providers (ADR-0121 s7 amendment): each installed payment plugin may draw its own
-     setup card here (connect an account, ...). Loaded after the page renders, so it never waits on
-     a plugin; replaced by nothing when no plugin answers. Core draws no provider word. */}}
-{{ if .providersSlot }}<div class="plugin-slot-placeholder" hx-get="/ui/slot/payments.providers" hx-trigger="load" hx-swap="outerHTML"></div>{{ end }}
+     setup card here (connect an account, pair a machine, ...). Loaded after the page renders, so
+     it never waits on a plugin; replaced by nothing when no plugin answers. Core draws no
+     provider word. It comes before the reader list: pairing is the first thing a new shop does. */}}
+{{ if .providersSlot }}
+{{ if .providerCards }}<h2 class="card-reader-section-title" data-testid="card-reader-connect-title">{{ T "card_reader.settings.connect_title" }}</h2>
+<p class="muted">{{ T "card_reader.settings.connect_help" }}</p>{{ end }}
+<div class="plugin-slot-placeholder" hx-get="/ui/slot/payments.providers" hx-trigger="load" hx-swap="outerHTML"></div>
+{{ end }}
 <div class="card" id="card-readers-card">
   {{ template "card_reader_settings_body.html" .readers }}
 </div>
