@@ -97,9 +97,12 @@ func resetPluginSnapshotHold() {
 // snapSetup opens the gate and clears the shared pause.
 func snapSetup(t *testing.T, allowed bool) {
 	t.Helper()
-	SetPluginSnapshotGate(func(context.Context, string, string) bool { return allowed })
+	SetPluginSnapshotEnv(&PluginSnapshotEnv{
+		Allowed: func(context.Context, string, string) bool { return allowed },
+		Version: func(context.Context, string) string { return "1.2.3" },
+	})
 	resetPluginSnapshotHold()
-	t.Cleanup(func() { SetPluginSnapshotGate(nil); resetPluginSnapshotHold() })
+	t.Cleanup(func() { SetPluginSnapshotEnv(nil); resetPluginSnapshotHold() })
 }
 
 func queueSnap(t *testing.T, db *sql.DB, name, body string) {
@@ -132,7 +135,7 @@ func TestTickUploadsQueuedPluginSnapshotsOnTheMainTill(t *testing.T) {
 		t.Fatalf("snapshot requests = %d, want 1", len(reqs))
 	}
 	q := reqs[0].query
-	if q["store_id"][0] != "store-1" || q["plugin_id"][0] != snapPlugin || q["name"][0] != "feed" || q["rev"][0] != "1" || reqs[0].body != `{"n":1}` {
+	if q["store_id"][0] != "store-1" || q["plugin_id"][0] != snapPlugin || q["name"][0] != "feed" || q["rev"][0] != "1" || q["plugin_version"][0] != "1.2.3" || reqs[0].body != `{"n":1}` {
 		t.Fatalf("request %+v", reqs[0])
 	}
 	if st := snapStatus(t, d.DB); st.Queued != 0 || st.LastSent == "" {
@@ -177,8 +180,10 @@ func TestPluginSnapshotsNeverLeaveAReplicaOrAnUnenrolledTill(t *testing.T) {
 
 func TestPluginSnapshotGateClosedOrMissingSendsNothing(t *testing.T) {
 	for name, set := range map[string]func(){
-		"closed":  func() { SetPluginSnapshotGate(func(context.Context, string, string) bool { return false }) },
-		"missing": func() { SetPluginSnapshotGate(nil) },
+		"closed": func() {
+			SetPluginSnapshotEnv(&PluginSnapshotEnv{Allowed: func(context.Context, string, string) bool { return false }})
+		},
+		"missing": func() { SetPluginSnapshotEnv(nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := openMigratedDB(t, "snapgate-"+name+".db")

@@ -23,7 +23,7 @@ import (
 //     cloud enrolment. The queue is only ever filled on the main till
 //     (cloud_snapshot_put answers 1 elsewhere) and the cloud refuses any other
 //     role, so this is defence in depth. Each row passes the shop's gate
-//     again (SetPluginSnapshotGate); with no gate registered nothing is sent.
+//     again (SetPluginSnapshotEnv); with none registered nothing is sent.
 //   - when: at the end of every check-in, and from PluginSnapshotLoop, which
 //     wakes every pluginSnapshotInterval (2 s, the ADR's debounce) and looks
 //     at the local queue only. It calls the cloud only when a row is owed, so
@@ -48,20 +48,21 @@ const (
 	pluginSnapshotBackoffMax   = 5 * time.Minute
 )
 
-// PluginSnapshotGate is the shop's gate for one queued snapshot, asked per
-// upload (plugins.CloudSnapshotUploadAllowed, wired by internal/pages).
-type PluginSnapshotGate func(ctx context.Context, pluginID, name string) bool
-
-var pluginSnapshotGate atomic.Pointer[PluginSnapshotGate]
-
-// SetPluginSnapshotGate registers the gate (nil clears it: nothing is sent).
-func SetPluginSnapshotGate(g PluginSnapshotGate) {
-	if g == nil {
-		pluginSnapshotGate.Store(nil)
-		return
-	}
-	pluginSnapshotGate.Store(&g)
+// PluginSnapshotEnv is what the upload needs from the plugin side, wired by
+// internal/pages (this package reads no plugin table, ADR-0082).
+type PluginSnapshotEnv struct {
+	// Allowed is the shop's gate for one queued snapshot, asked per upload
+	// (plugins.CloudSnapshotUploadAllowed).
+	Allowed func(ctx context.Context, pluginID, name string) bool
+	// Version is the plugin's installed version ("" when unknown).
+	Version func(ctx context.Context, pluginID string) string
 }
+
+var pluginSnapshotEnv atomic.Pointer[PluginSnapshotEnv]
+
+// SetPluginSnapshotEnv registers the environment (nil clears it: nothing is
+// sent).
+func SetPluginSnapshotEnv(env *PluginSnapshotEnv) { pluginSnapshotEnv.Store(env) }
 
 // pluginSnapshotHold is the pause the cloud asked for with a 429
 // (Retry-After): no path calls the route before it ends. In memory: a
@@ -112,14 +113,9 @@ func uploadPluginSnapshots(ctx context.Context, cfg *config.Config, db *sql.DB) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, pluginSnapshotRunTimeout)
 	defer cancel()
-	opts := pluginsnapshotupload.Options{
-		Version: func(ctx context.Context, pluginID string) string {
-			v, _, _ := data.NewPluginRepo(db).GetInstalledPluginVersion(ctx, pluginID)
-			return v
-		},
-	}
-	if g := pluginSnapshotGate.Load(); g != nil {
-		opts.Allowed = *g
+	var opts pluginsnapshotupload.Options
+	if env := pluginSnapshotEnv.Load(); env != nil {
+		opts.Allowed, opts.Version = env.Allowed, env.Version
 	}
 	res := pluginsnapshotupload.Run(ctx, repo, pluginsnapshotupload.NewHTTPPutter(httpClient, m.EndpointURL, m.StoreID, m.MerchantToken), opts)
 	if res.RetryAfter > 0 {
