@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pos"
 )
@@ -300,4 +302,36 @@ func TestRefund_SingleLegCappedAtItsRemaining(t *testing.T) {
 	if rec := post("qty_0=1", "cash"); rec.Code != http.StatusOK {
 		t.Fatalf("A to cash: want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
+}
+
+// authorizePayloadLog keeps, per test database, every payment.demopay.authorize
+// payload the seeded card plugin received, exactly as core sent it
+// (ut-docs#8596: a test can prove what reaches the plugin, the tip included).
+var authorizePayloadLog sync.Map
+
+type authorizePayloadList struct {
+	mu   sync.Mutex
+	list []map[string]any
+}
+
+func recordAuthorizePayload(dp *common.Deps, raw json.RawMessage) {
+	v, _ := authorizePayloadLog.LoadOrStore(dp.Db, &authorizePayloadList{})
+	l := v.(*authorizePayloadList)
+	var p map[string]any
+	_ = json.Unmarshal(raw, &p)
+	l.mu.Lock()
+	l.list = append(l.list, p)
+	l.mu.Unlock()
+}
+
+// authorizePayloads returns the authorize payloads recorded for dp, oldest first.
+func authorizePayloads(dp *common.Deps) []map[string]any {
+	v, ok := authorizePayloadLog.Load(dp.Db)
+	if !ok {
+		return nil
+	}
+	l := v.(*authorizePayloadList)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]map[string]any(nil), l.list...)
 }

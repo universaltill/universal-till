@@ -85,7 +85,7 @@ With the **No Sale** plugin installed, a **No Sale** button sits under **Plugin 
 
 ## Card slip text on the receipt
 
-Some card payment plugins send their own slip text (for example a merchant copy with the terminal's approval details). When one does, the till keeps it with that payment and prints it as a block under the payment lines of the customer receipt, on the screen receipt and on paper, and again on a reprint. It is plain text, cut off at 4,096 characters, with control characters removed. If the plugin sends nothing, the receipt is exactly as before.
+Some card payment plugins send their own slip text (for example a merchant copy with the terminal's approval details). When one does, the till keeps it with that payment and prints it as a block under the payment lines of the customer receipt, on the screen receipt and on paper, and again on a reprint. A card refund works the same way: if the plugin sends a slip for the refund, it prints on the refund receipt (the sale's own slip is not repeated there). It is plain text with control characters removed; a slip longer than 4,096 characters is left out whole. If the plugin sends nothing, the receipt is exactly as before.
 
 ## Reprinting a receipt
 
