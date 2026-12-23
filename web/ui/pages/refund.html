@@ -33,6 +33,17 @@
 </div>
 {{ end }}
 
+{{/* ut-docs#7047 (ADR-0136 D9.8): an earlier refund of this sale was sent / is unconfirmed; a new refund is refused server-side. Static status, data-persist, no modal, submit not disabled. */}}
+{{ if eq .OpenBanner "sent" }}
+<div class="pos-notice error" role="status" data-persist data-testid="refund-open-sent">
+  <span class="notice-text"><strong><span aria-hidden="true">⚠</span> {{ T "refund.notice.open_refund_sent_title" }}</strong> <span style="font-weight:normal">{{ T "refund.notice.open_refund_sent" }}</span></span>
+</div>
+{{ else if eq .OpenBanner "unconfirmed" }}
+<div class="pos-notice error" role="status" data-persist data-testid="refund-open-unconfirmed">
+  <span class="notice-text"><strong><span aria-hidden="true">⚠</span> {{ T "refund.notice.open_refund_unconfirmed_title" }}</strong> <span style="font-weight:normal">{{ T "refund.notice.open_refund_unconfirmed" }}</span></span>
+</div>
+{{ end }}
+
 <div class="card" style="max-width:46rem">
   <p class="muted">{{ T "refund.help" }}</p>
   {{/* ut-docs#7045: Refund is disabled while its POST runs (double tap); hx-disinherit keeps the qty/total preview requests inside the form from inheriting it. */}}

@@ -219,7 +219,7 @@
       "tr": "f843876b5ca0c604d8172354629f0929f808a56304a1f9d86d24a7e5fad1c301"
     },
     "sell": {
-      "en": "951ea629316e4c87465a4c578952150c7384213358ffa469a9cf143c859fd8c3",
+      "en": "6a41667d1d638dc04723d16e88e3719d4e9d160dca7ced9e765067a687d02b62",
       "fa": "53dd70986b76939362353a23341e030225abe6adb52c857f7c34f728b395133e",
       "ar": "1fa5c2aefdb11a47a2c530d9ebaebc48b8ed17ac8ab295b482bea1b149e8b0ee",
       "tr": "b12548cb86a39eb7b2e8cc05d0c1949a3600edb91918f8beb7f3bcc5361e491e"
@@ -2178,7 +2178,7 @@
       "sha256": "707549b91317fd7fe87a750bc5cd9a71f12012c43b551b4de3ac0c389cf81d58"
     },
     "web/ui/pages/refund.html": {
-      "sha256": "5243f25157d411215ebe74b61de978017ef6d05ba35c6d40fbf157f0e482890c"
+      "sha256": "1af4fd6c38bdce7f47199566aa934a44f1ff006ffcacb6985eea213c741e586f"
     },
     "web/ui/pages/registers.html": {
       "sha256": "5d0b4c89e4e94fa57bf85add20785b314542adfec71bedce7590950eea344fa2"
