@@ -279,7 +279,7 @@
       "tr": "8e13cd698961523d1be2767a58feef35a1ab849223343dc3790e3975d4468256"
     },
     "vouchers": {
-      "en": "ccbb82fdbbb6ccfde19c18e431154b9015d599d2ddf773ce6a4513467cf4ef2e",
+      "en": "d07e2af4ec5f78720bfffc56db7fddb6e2e570cf889fd62e8402f28140947f0e",
       "fa": "54c081a37254532b9844d951851e0cd0ad1b0bdb7791edf7967396f8b260c6e9",
       "ar": "b42c317a5496148b6d50aaef326de5faf9de359df847d3cf9e275e944b20dd02",
       "tr": "4a1e8b97b37df77b75fc3c121482e97f171d5be19bf80c70bece2f9908e4f2f4"
@@ -1131,7 +1131,7 @@
       "sha256": "24100b70659f38a168dd3ce72342a88e2c0bb5ba9470d645d85ca028a2db9031"
     },
     "internal/pages/voucher_sync_proxy.go": {
-      "sha256": "58c64a18e01225711d5eeba357252ebac911d19b971079da3fb118c0977a8676"
+      "sha256": "bd3742400c620c14f17ea1522b09d33e359745be0920aaa75a3d022df627c288"
     },
     "internal/pages/vouchers_page.go": {
       "sha256": "982d9054e5db11df95f11db8faa1f18e0cdcdfbdeb5e5e8c946200202113a5cd"
