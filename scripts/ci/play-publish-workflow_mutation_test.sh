@@ -75,4 +75,61 @@ mut release-dispatch-on-tag R 's.replace("gh workflow run play-publish.yml --ref
 mut release-dispatch-ungated R "s.replace(\"if: \${{ vars.PLAY_PUBLISH_ENABLED == 'true' }}\", \"\",1)"
 mut verify-ancestor-removed V 's.replace("git merge-base --is-ancestor", "true",1)'
 mut verify-regex-removed V 's.replace("^[0-9]+\\.[0-9]+\\.[0-9]+$", "^.*$",1)'
+# --- ut-docs#6410: the production job (built but shut) ---------------------------
+PIF="inputs.production_action != 'none' && inputs.production_action != '' && github.repository"
+NONE="(inputs.production_action == 'none' || inputs.production_action == '') && "
+mut prod-if-ungated W "s.replace(\"if: \${{ $PIF\", \"if: \${{ github.repository\",1)"
+mut prod-if-only-nonempty W "s.replace(\"inputs.production_action != 'none' && inputs.production_action != '' && github.repository\", \"inputs.production_action != '' && github.repository\",1)"
+mut build-runs-with-action W "s.replace(\"  build:\n    if: \${{ $NONE\", \"  build:\n    if: \${{ \",1)"
+mut sign-runs-with-action W "s.replace(\"    needs: build\n    if: \${{ !inputs.dry_run && $NONE\", \"    needs: build\n    if: \${{ !inputs.dry_run && \",1)"
+mut upload-runs-with-action W "s.replace(\"    needs: [build, sign]\n    if: \${{ !inputs.dry_run && $NONE\", \"    needs: [build, sign]\n    if: \${{ !inputs.dry_run && \",1)"
+mut cleanup-runs-with-action W "s.replace(\"always() && !inputs.dry_run && $NONE\", \"always() && !inputs.dry_run && \",1)"
+mut action-default-start W 's.replace("        default: none\n", "        default: start\n",1)'
+mut action-extra-option W 's.replace("          - complete\n", "          - complete\n          - promote\n",1)'
+mut action-option-dropped-none W 's.replace("          - none\n", "",1)'
+mut action-free-text W 's.replace("        type: choice\n        required: false\n        default: none\n", "        type: string\n        required: false\n        default: none\n",1)'
+mut fraction-extra-option W 's.replace("          - \"0.5\"\n", "          - \"0.5\"\n          - \"1.0\"\n",1)'
+mut fraction-free-text W 's.replace("        type: choice\n        required: false\n        default: \"0.05\"\n", "        type: number\n        required: false\n        default: \"0.05\"\n",1)'
+mut extra-input-track W 's.replace("      production_fraction:\n", "      track:\n        default: production\n      production_fraction:\n",1)'
+mut prod-env-internal W 's.replace("    environment: play-production\n", "    environment: play-internal\n",1)'
+mut prod-no-environment W 's.replace("    environment: play-production\n", "",1)'
+mut prod-object-env W 's.replace("    environment: play-production\n", "    environment:\n      name: play-production\n",1)'
+mut prod-second-job-in-env W 's.replace("    environment: play-internal\n", "    environment: play-production\n",1)'
+mut prod-homelab-runner W 's.replace("    runs-on: ubuntu-latest # public repo: GitHub-hosted only\n    timeout-minutes: 15\n", "    runs-on: homelab\n    timeout-minutes: 15\n",1)'
+mut prod-needs-build W 's.replace("    timeout-minutes: 15\n    environment: play-production\n", "    timeout-minutes: 15\n    needs: build\n    environment: play-production\n",1)'
+mut prod-main-check-removed W 's.replace("if [ \"$REF\" != \"refs/heads/main\" ]; then\n            echo \"::error::a production action", "if false; then\n            echo \"::error::a production action",1)'
+mut prod-main-check-dry-run-only W 's.replace("if [ \"$REF\" != \"refs/heads/main\" ]; then\n            echo \"::error::a production action", "if [ \"$DRY_RUN\" != \"true\" ] && [ \"$REF\" != \"refs/heads/main\" ]; then\n            echo \"::error::a production action",1)'
+mut prod-tag-verify-removed W 's.replace("bash scripts/ci/verify-release-tag.sh \"$version\" >/dev/null", "true",1)'
+mut prod-version-optional W 's.replace("[ -n \"$INPUT_VERSION\" ] || { echo \"::error::a production action needs", "[ -n \"$INPUT_VERSION\" ] && { echo \"::error::a production action needs",1)'
+mut prod-inline-version-code W 's.replace("          bash scripts/ci/verify-release-tag.sh \"$version\" >/dev/null\n          read -r base code <<<\"$(bash scripts/ci/play-version-code.sh \"$version\")\"", "          bash scripts/ci/verify-release-tag.sh \"$version\" >/dev/null\n          base=1; code=$((base * 10 + 5))",1)'
+mut build-inline-version-code W 's.replace("read -r base code <<<\"$(bash scripts/ci/play-version-code.sh \"$version\")\"", "base=1; code=15",1)'
+mut prod-internal-account W 's.replace("vars.GOOGLE_PLAY_PRODUCTION_SA", "vars.GOOGLE_PLAY_RELEASER_SA",1)'
+mut upload-production-account W 's.replace("vars.GOOGLE_PLAY_RELEASER_SA", "vars.GOOGLE_PLAY_PRODUCTION_SA",1)'
+mut prod-wider-scope W 's.replace("          service_account: ${{ vars.GOOGLE_PLAY_PRODUCTION_SA }}\n          token_format: access_token\n          access_token_scopes: https://www.googleapis.com/auth/androidpublisher", "          service_account: ${{ vars.GOOGLE_PLAY_PRODUCTION_SA }}\n          token_format: access_token\n          access_token_scopes: https://www.googleapis.com/auth/cloud-platform",1)'
+mut prod-gets-azure W 's.replace("      - name: Build the rollout program (no token, no download)\n", "      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906\n      - name: Build the rollout program (no token, no download)\n",1)'
+mut prod-uses-secret W 's.replace("          ACTION: ${{ inputs.production_action }}\n", "          ACTION: ${{ inputs.production_action }}\n          KEY: ${{ secrets.PLAY_KEY }}\n",1)'
+mut prod-builds-bundle W 's.replace("      - name: Build the rollout program (no token, no download)\n", "      - run: cd android && ./gradlew :app:bundlePlayRelease -PinstallChannel=play\n      - name: Build the rollout program (no token, no download)\n",1)'
+mut prod-uploads W 's.replace("      - name: Roll out on the production track", "      - run: bash scripts/ci/play-upload.sh\n      - name: Roll out on the production track",1)'
+mut prod-downloads-artifact W 's.replace("      - name: Build the rollout program (no token, no download)\n", "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333\n      - name: Build the rollout program (no token, no download)\n",1)'
+mut prod-build-with-proxy W 's.replace("          GOPROXY: \"off\"\n", "          GOPROXY: https://proxy.golang.org\n",1)'
+mut prod-build-any-toolchain W 's.replace("          GOTOOLCHAIN: local\n", "          GOTOOLCHAIN: auto\n",1)'
+mut prod-go-cache-restored W 's.replace("          cache: false\n", "          cache: true\n",1)'
+mut prod-token-in-build-step W 's.replace("          GOTOOLCHAIN: local\n", "          GOTOOLCHAIN: local\n          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}\n",1)'
+mut prod-go-run-instead W 's.replace("\"$RUNNER_TEMP/play-rollout\" -package com.universaltill.pos", "go run ./scripts/play-rollout -package com.universaltill.pos",1)'
+mut prod-extra-argument W 's.replace("-dry-run=\"$DRY_RUN\" | tee", "-dry-run=\"$DRY_RUN\" -track beta | tee",1)'
+mut prod-dry-run-hardwired W 's.replace("-dry-run=\"$DRY_RUN\" | tee", "-dry-run=false | tee",1)'
+mut prod-other-package W 's.replace("-package com.universaltill.pos", "-package \"$PKG\"",1)'
+mut prod-no-pipefail W 's.replace("          set -euo pipefail\n          \"$RUNNER_TEMP/play-rollout\" -package", "          \"$RUNNER_TEMP/play-rollout\" -package",1)'
+mut prod-no-preflight W 's.replace("-preflight -package", "-package",1)'
+mut prod-preflight-holds-token W 's.replace("(no token yet)\n        env:\n", "(no token yet)\n        env:\n          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}\n",1)'
+mut prod-preflight-step-renamed W 's.replace("      - name: Preflight, Google Play opened and inputs valid (no token yet)", "      - name: Preflight after the login",1)'
+mut prod-input-spliced W 's.replace("-action \"$ACTION\"", "-action \"${{ inputs.production_action }}\"",1)'
+mut prod-checkout-other-ref W 's.replace("          fetch-depth: 0\n          persist-credentials: false\n      - name: Resolve the release", "          fetch-depth: 0\n          ref: ${{ inputs.version }}\n          persist-credentials: false\n      - name: Resolve the release",1)'
+mut prod-concurrency-removed W 's.replace("    concurrency:\n      group: play-production\n      cancel-in-progress: false\n", "",1)'
+mut prod-concurrency-per-action W 's.replace("      group: play-production\n", "      group: play-production-${{ inputs.production_action }}\n",1)'
+mut prod-cancel-in-progress W 's.replace("      group: play-production\n      cancel-in-progress: false\n", "      group: play-production\n      cancel-in-progress: true\n",1)'
+mut workflow-concurrency-shared-lane W "s.replace(\"-\${{ (inputs.production_action == 'none' || inputs.production_action == '') && 'internal' || 'production' }}\n\", \"\n\",1)"
+mut run-name-looks-internal W "s.replace(\"\${{ inputs.production_action != 'none' && inputs.production_action != '' && format(' production={0}', inputs.production_action) || '' }}\n\", \"\n\",1)"
+mut marker-added-while-shut W 's.replace("on:\n  workflow_dispatch:", "# store-release:allow ut-docs#6411 owner opened Google Play\non:\n  workflow_dispatch:",1)'
+mut prod-id-token-dropped W 's.replace("      id-token: write # OIDC to Google only; no signing key, no Azure identity\n", "",1)'
 [ "$fails" = 0 ]

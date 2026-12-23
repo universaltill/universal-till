@@ -68,6 +68,15 @@
 #                       that file may exist only if it names its card
 #                       (ut-docs#N) AND .github/workflows/msstore-submit.yml
 #                       carries a `store-release:allow ut-docs#N` marker
+#   appstore-submit-switch the same switch for the App Store review submit
+#                       tool (scripts/asc-submit, store-release/apple.opened,
+#                       app-store-submit.yml; ut-docs#6413 / #6414)
+#   play-production-switch the same switch for the Google Play staged
+#                       production rollout (scripts/play-rollout,
+#                       store-release/play.opened, play-publish.yml;
+#                       ut-docs#6410 / #6411). The tool's own production-track
+#                       lines carry the card marker; every other use of a
+#                       non-internal track still fails play-track
 #
 # Reviewed exception: a same-line `store-release:allow ut-docs#<N>` marker
 # naming the owner-approved card that opens that store to the public. On a
@@ -287,6 +296,34 @@ asw="$(
 )"
 if [ -n "$asw" ]; then
   violations="${violations:+${violations}$'\n'}${asw}"
+fi
+
+# play-production-switch (ut-docs#6410): same shape for the Google Play staged
+# production rollout (scripts/play-rollout, the production job of
+# play-publish.yml): every action is refused until store-release/play.opened
+# exists, names its card (ut-docs#6411) and .github/workflows/play-publish.yml
+# carries the matching marker. The marker must be in THAT workflow: Google
+# gives a production token to no other one.
+psw="$(
+  tool="${SCAN_ROOT}/scripts/play-rollout/main.go"
+  wf="${SCAN_ROOT}/.github/workflows/play-publish.yml"
+  opened="${SCAN_ROOT}/store-release/play.opened"
+  code_only=""
+  [ -f "$tool" ] && code_only="$(grep -v '^[[:space:]]*//' "$tool" || true)"
+  if [ -f "$tool" ] && { ! grep -qF 'store-release/play.opened' <<<"$code_only" || ! grep -qF 'checkOpened(cfg.OpenedPath)' <<<"$code_only"; }; then
+    echo "scripts/play-rollout/main.go: [play-production-switch] the rollout tool does not check store-release/play.opened before it acts"
+  fi
+  if [ -f "$opened" ]; then
+    card="$(grep -oE 'ut-docs#[0-9]+' "$opened" | sed -n 1p || true)"
+    if [ -z "$card" ]; then
+      echo "store-release/play.opened: [play-production-switch] the opening file must name its owner-approved card (ut-docs#<N>)"
+    elif [ ! -f "$wf" ] || ! grep -qE "store-release:allow ${card}( |\$)" "$wf"; then
+      echo ".github/workflows/play-publish.yml: [play-production-switch] store-release/play.opened names ${card} but the workflow carries no 'store-release:allow ${card}' marker"
+    fi
+  fi
+)"
+if [ -n "$psw" ]; then
+  violations="${violations:+${violations}$'\n'}${psw}"
 fi
 
 if [ -n "$violations" ]; then

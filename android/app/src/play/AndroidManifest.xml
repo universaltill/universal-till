@@ -8,6 +8,23 @@
         android:name="android.permission.REQUEST_INSTALL_PACKAGES"
         tools:node="remove" />
 
+    <!-- ut-docs#6409, fence for ut-docs#8494: the SIDELOAD build may install its
+         own updates with no tap (a package-installer session; the three
+         permissions below belong to that path). The Play build is updated by
+         Google Play ONLY and never installs, updates or removes a package
+         itself. Same belt and braces: whatever merges one of these in, the
+         bundle never carries it (android/scripts/check-aab.sh fails if it does;
+         scripts/ci/guard-android-play-no-self-update.sh keeps these lines). -->
+    <uses-permission
+        android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.INSTALL_PACKAGES"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.DELETE_PACKAGES"
+        tools:node="remove" />
+
     <!-- ADR-0228 Decision 4: Play restricts this permission; the Play guidance
          deep-links to the system battery settings screen instead. -->
     <uses-permission
