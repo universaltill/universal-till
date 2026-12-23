@@ -1,0 +1,20 @@
+{
+  "id": "sales_over_time",
+  "version": 1,
+  "title": "Sales over time",
+  "description": "Sales per day (or week, month, weekday) for a period.",
+  "plans": "all",
+  "shop_types": ["all"],
+  "catalogue_version": 1,
+  "print": ["a4"],
+  "spec": {
+    "dataset": "sales",
+    "measures": ["net_sales_minor", "sales_count", "avg_sale_minor"],
+    "group_by": ["day"],
+    "group_by_options": ["day", "week", "month", "weekday"],
+    "window": {"preset": "last_30_days"},
+    "sort": {"by": "day", "desc": false},
+    "limit": 200,
+    "chart": "line"
+  }
+}

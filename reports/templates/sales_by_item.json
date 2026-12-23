@@ -1,0 +1,20 @@
+{
+  "id": "sales_by_item",
+  "version": 1,
+  "title": "Sales by item",
+  "description": "What each item or service brought in: sales value after refunds, and units sold, for a period.",
+  "plans": "all",
+  "shop_types": ["all"],
+  "catalogue_version": 2,
+  "print": ["receipt", "a4"],
+  "spec": {
+    "dataset": "sales_items",
+    "measures": ["sales_minor", "units_sold"],
+    "group_by": ["item"],
+    "group_by_options": ["item", "category", "day", "week", "month"],
+    "window": {"preset": "last_30_days"},
+    "sort": {"by": "sales_minor", "desc": true},
+    "limit": 200,
+    "chart": "bar"
+  }
+}

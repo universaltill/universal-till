@@ -279,7 +279,19 @@ func TestUnsignedSend_EnablingNeedsTheServerIssuedTokenForThatHost(t *testing.T)
 			t.Errorf("confirm form lacks %s", want)
 		}
 	}
-	if strings.Contains(body, "hx-post=") {
+	// Only the confirm form is read: the page's status bar may carry chips
+	// that post on their own (update ready, release notes), depending on what
+	// other tests left in the process (a -shuffle order showed one).
+	form := body
+	if i := strings.Index(body, `name="confirm_token"`); i >= 0 {
+		start := strings.LastIndex(body[:i], "<form")
+		end := strings.Index(body[i:], "</form>")
+		if start < 0 || end < 0 {
+			t.Fatalf("the confirm token is not inside a form")
+		}
+		form = body[start : i+end]
+	}
+	if strings.Contains(form, "hx-post=") {
 		t.Error("the confirm form must not hx-post (it nested the whole page inside the form)")
 	}
 	// The old trick (posting a host) does nothing; a made-up token does nothing.

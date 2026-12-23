@@ -66,7 +66,7 @@
         {{ if $canRunEOD }}<td>{{ qty .Sales }}</td><td>{{ money .Net }}</td><td>{{ money .Tips }}</td>{{ end }}
         <td><button class="btn secondary" hx-post="/api/reports/eod/print/{{ .Period }}" hx-target="#eod-msg" hx-swap="innerHTML">🖨</button></td>
       </tr>
-      {{ if or .ArticleGroups .Articles .Operators .OrderTypes .FiscalDevice .NoSaleCount .LateNote }}
+      {{ if or .ArticleGroups .Articles .Operators .Staff .OrderTypes .FiscalDevice .NoSaleCount .LateNote }}
       <!-- ut-docs#1010: per-article-group/per-article/per-operator
            breakdowns for THIS archived report, same single-day-only
            breakdowns as the printed Z-report's BY ARTICLE GROUP/BY
@@ -136,6 +136,19 @@
             <tbody>
               {{ range .Operators }}
               <tr><td>{{ if .DisplayName }}{{ .DisplayName }}{{ else }}{{ T "reports.eod.unattributed" }}{{ end }}</td><td style="text-align:end">{{ qty .Count }}</td><td style="text-align:end">{{ money .Net }}</td><td style="text-align:end">{{ money .Gross }}</td></tr>
+              {{ end }}
+            </tbody>
+          </table>
+          {{ end }}
+          {{/* ut-docs#7947 R7: who did the work (staff on the lines), beside
+               BY OPERATOR (who rang it up). Information only. */}}
+          {{ if .Staff }}
+          <strong>{{ T "reports.eod.by_staff" }}</strong>
+          <table class="table" style="margin:.3rem 0 .8rem">
+            <thead><tr><th>{{ T "reports.eod.staff" }}</th><th style="text-align:end">{{ T "reports.eod.qty" }}</th><th style="text-align:end">{{ T "reports.library.col.refunded" }}</th><th style="text-align:end">{{ T "reports.library.col.net_sales" }}</th></tr></thead>
+            <tbody>
+              {{ range .Staff }}
+              <tr><td>{{ if .StaffID }}{{ .Name }}{{ else }}{{ T "reports.eod.staff_nobody" }}{{ end }}</td><td style="text-align:end">{{ qty .Qty }}</td><td style="text-align:end">{{ money .Refunded }}</td><td style="text-align:end">{{ money .Net }}</td></tr>
               {{ end }}
             </tbody>
           </table>

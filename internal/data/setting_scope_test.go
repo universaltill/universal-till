@@ -453,3 +453,15 @@ func TestSettingScope_PerTillWinsOverShopWide(t *testing.T) {
 		}
 	}
 }
+
+// Review of ut-docs#7947 (finding 1): the report feed's bookkeeping is each
+// till's own. Synced from the main till, feed_synced_at would change on every
+// tick (a full admin pull on every additional till each time) and the main
+// till's ETag would make an additional till's own feed answer 304 for ever.
+func TestSettingScope_ReportFeedStateIsPerTill(t *testing.T) {
+	for _, k := range []string{"reports.feed_etag", "reports.feed_synced_at", "reports.feed_plugins", "reports.auto_plugins"} {
+		if got := SettingScope(k); got != SettingPerTill {
+			t.Errorf("SettingScope(%q) = %v, want per-till", k, got)
+		}
+	}
+}

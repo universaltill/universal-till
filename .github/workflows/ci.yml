@@ -352,6 +352,14 @@ jobs:
         with:
           version: v2.14.0
           working-directory: catimport
+      # reportspec is the shared report engine, a nested module
+      # (ut-docs#7947): the root `go build/test ./...` never reaches it.
+      - name: Shared reportspec module build, vet and tests
+        working-directory: reportspec
+        run: |
+          go build ./...
+          go vet ./...
+          go test -count=1 ./...
       - name: catimport module guard (self-contained, used in-tree)
         run: bash scripts/ci/guard-catimport-module.sh
       - name: catimport module guard regression test

@@ -1,0 +1,29 @@
+{{/* One staff member's lines for the period (ut-docs#7947 R6). */}}
+<div class="card">
+  <h3>{{ if .Who }}{{ printf (T "reports.library.lines.title_who") .Who }}{{ else }}{{ T "reports.library.lines.title" }}{{ end }} <span class="muted">{{ printf (T "reports.library.window") (datetime .From) (datetime .To) }}</span></h3>
+  <table class="table">
+    <thead><tr>
+      <th>{{ T "reports.library.lines.time" }}</th>
+      <th>{{ T "reports.library.lines.receipt" }}</th>
+      <th>{{ T "reports.library.lines.item" }}</th>
+      <th style="text-align:end">{{ T "reports.library.lines.qty" }}</th>
+      <th style="text-align:end">{{ T "reports.library.lines.total" }}</th>
+    </tr></thead>
+    <tbody>
+      {{ range .Lines }}
+      <tr>
+        <td>{{ shortdatetime .At }}</td>
+        <td><a href="/journal/{{ .Receipt }}">{{ .Receipt }}</a>{{ if .Refund }} <span class="chip chip-warn">{{ T "reports.library.lines.refund" }}</span>{{ end }}</td>
+        <td>{{ .Item }}</td>
+        <td style="text-align:end">{{ qty .Qty }}</td>
+        <td style="text-align:end">{{ money .Total }}</td>
+      </tr>
+      {{ else }}
+      <tr><td class="empty" colspan="5">{{ T "reports.library.lines.empty" }}</td></tr>
+      {{ end }}
+    </tbody>
+  </table>
+  {{ if .Max }}<p class="muted">{{ T "reports.library.lines.more" }}</p>{{ end }}
+</div>
+{{ range .Picks }}{{ template "report_lib_staff_pick" . }}
+{{ end }}
