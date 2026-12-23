@@ -58,12 +58,6 @@ func (r *CloudSnapshotRepo) Put(ctx context.Context, pluginID, name string, payl
 		return 0, false, err
 	}
 	defer tx.Rollback()
-	// A put passed the gate, so the upload is switched on again: a cloud
-	// delete still pending for this snapshot is dropped (contract B2 rule 2);
-	// the upload replaces whatever the cloud holds.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot_delete WHERE plugin_id = ? AND name = ?`, pluginID, name); err != nil {
-		return 0, false, err
-	}
 	var cur int64
 	var old []byte
 	err = tx.QueryRowContext(ctx, `SELECT rev, payload FROM plugin_cloud_snapshot WHERE plugin_id = ? AND name = ?`,
@@ -126,66 +120,58 @@ FROM plugin_cloud_snapshot WHERE plugin_id = ? ORDER BY name`, pluginID)
 // CloudSnapshotRef names one snapshot: no content.
 type CloudSnapshotRef struct{ PluginID, Name string }
 
-// DeleteForPlugin drops every queued snapshot of a plugin (uninstall). A
-// snapshot the cloud holds (sent_rev > 0) gets a pending delete in the same
-// transaction (ADR-0270 section 5: function snapshots are deleted).
-func (r *CloudSnapshotRepo) DeleteForPlugin(ctx context.Context, pluginID string, now time.Time) error {
+// Switch-off deletes (ADR-0270 section 5, contract B2, review G1/G2):
+// plugin_cloud_snapshot_switch holds, per declared snapshot, "armed" (seen
+// switched on, or an upload accepted: a switch-off must delete it in the
+// cloud) or "pending" (a delete is owed, with its own retry). Only the main
+// till writes it.
+
+// CloudSnapshotPendingDelete is one delete owed. Queued: a put of the same
+// snapshot is queued (if the upload is on, it goes first and its acceptance
+// clears the delete).
+type CloudSnapshotPendingDelete struct {
+	PluginID, Name string
+	Tries          int
+	Queued         bool
+}
+
+// ObserveSwitch records what the till sees now for one declared snapshot.
+// on: armed, unless a delete is pending (only an accepted upload or the
+// cloud's answer clears that). off: an armed snapshot gets a pending delete
+// (queued reports that one was created), and while a delete is pending its
+// queued row is dropped, so nothing more is uploaded.
+func (r *CloudSnapshotRepo) ObserveSwitch(ctx context.Context, pluginID, name string, on bool, now time.Time) (queued bool, err error) {
+	if on {
+		_, err := r.db.ExecContext(ctx, `
+INSERT OR IGNORE INTO plugin_cloud_snapshot_switch (plugin_id, name, state) VALUES (?, ?, 'armed')`, pluginID, name)
+		return false, err
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `
-INSERT OR IGNORE INTO plugin_cloud_snapshot_delete (plugin_id, name, queued_at)
-SELECT plugin_id, name, ? FROM plugin_cloud_snapshot WHERE plugin_id = ? AND sent_rev > 0`, recTS(now), pluginID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ?`, pluginID); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// SentSnapshots lists the snapshots the cloud holds now (a rev was sent and
-// not withdrawn since): the ones a switch-off must delete there.
-func (r *CloudSnapshotRepo) SentSnapshots(ctx context.Context) ([]CloudSnapshotRef, error) {
-	return r.refs(ctx, `SELECT plugin_id, name FROM plugin_cloud_snapshot WHERE sent_rev > 0 ORDER BY plugin_id, name`)
-}
-
-// Withdraw handles a sent snapshot whose upload was switched off on this
-// till (ADR-0270 section 5, contract B2 rule 1): in one transaction the
-// queued row is dropped, so nothing more is uploaded, and a cloud delete is
-// recorded. A later put starts a new row; its upload re-arms the delete.
-func (r *CloudSnapshotRepo) Withdraw(ctx context.Context, pluginID, name string, now time.Time) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	res, err := tx.ExecContext(ctx, `
+UPDATE plugin_cloud_snapshot_switch SET state = 'pending', queued_at = ?, retry_at = '', tries = 0
+WHERE plugin_id = ? AND name = ? AND state = 'armed'`, recTS(now), pluginID, name)
 	if err != nil {
-		return err
+		return false, err
 	}
-	defer tx.Rollback()
+	n, _ := res.RowsAffected()
 	if _, err := tx.ExecContext(ctx, `
-INSERT OR IGNORE INTO plugin_cloud_snapshot_delete (plugin_id, name, queued_at) VALUES (?, ?, ?)`,
-		pluginID, name, recTS(now)); err != nil {
-		return err
+DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ? AND name = ? AND EXISTS (
+  SELECT 1 FROM plugin_cloud_snapshot_switch s WHERE s.plugin_id = ? AND s.name = ? AND s.state = 'pending')`,
+		pluginID, name, pluginID, name); err != nil {
+		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ? AND name = ?`, pluginID, name); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return n > 0, tx.Commit()
 }
 
-// PendingDeletes lists up to limit cloud deletes still owed, oldest first.
-func (r *CloudSnapshotRepo) PendingDeletes(ctx context.Context, limit int) ([]CloudSnapshotRef, error) {
-	return r.refs(ctx, `SELECT plugin_id, name FROM plugin_cloud_snapshot_delete ORDER BY queued_at, plugin_id, name LIMIT ?`, limit)
-}
-
-// DoneDelete records that the cloud no longer holds the snapshot.
-func (r *CloudSnapshotRepo) DoneDelete(ctx context.Context, pluginID, name string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot_delete WHERE plugin_id = ? AND name = ?`, pluginID, name)
-	return err
-}
-
-func (r *CloudSnapshotRepo) refs(ctx context.Context, q string, args ...any) ([]CloudSnapshotRef, error) {
-	rows, err := r.db.QueryContext(ctx, q, args...)
+// TrackedSnapshots lists every snapshot with switch state (armed or
+// pending), so a plugin no longer listed as declared (switched off, its
+// manifest unreadable) is still looked at.
+func (r *CloudSnapshotRepo) TrackedSnapshots(ctx context.Context) ([]CloudSnapshotRef, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT plugin_id, name FROM plugin_cloud_snapshot_switch ORDER BY plugin_id, name`)
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +185,78 @@ func (r *CloudSnapshotRepo) refs(ctx context.Context, q string, args ...any) ([]
 		out = append(out, ref)
 	}
 	return out, rows.Err()
+}
+
+// PendingDeletes lists up to limit deletes due now, oldest first.
+func (r *CloudSnapshotRepo) PendingDeletes(ctx context.Context, now time.Time, limit int) ([]CloudSnapshotPendingDelete, error) {
+	rows, err := r.db.QueryContext(ctx, `
+SELECT s.plugin_id, s.name, s.tries,
+       EXISTS (SELECT 1 FROM plugin_cloud_snapshot q WHERE q.plugin_id = s.plugin_id AND q.name = s.name)
+FROM plugin_cloud_snapshot_switch s
+WHERE s.state = 'pending' AND (s.retry_at = '' OR s.retry_at <= ?)
+ORDER BY s.queued_at, s.plugin_id, s.name LIMIT ?`, recTS(now), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CloudSnapshotPendingDelete
+	for rows.Next() {
+		var d CloudSnapshotPendingDelete
+		if err := rows.Scan(&d.PluginID, &d.Name, &d.Tries, &d.Queued); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// DoneDelete records the cloud's final answer to a delete: nothing is owed,
+// and nothing more until the snapshot is seen switched on again.
+func (r *CloudSnapshotRepo) DoneDelete(ctx context.Context, pluginID, name string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot_switch WHERE plugin_id = ? AND name = ? AND state = 'pending'`, pluginID, name)
+	return err
+}
+
+// DeleteFailed keeps a delete pending until retryAt and counts the try.
+func (r *CloudSnapshotRepo) DeleteFailed(ctx context.Context, pluginID, name string, retryAt time.Time) error {
+	_, err := r.db.ExecContext(ctx, `
+UPDATE plugin_cloud_snapshot_switch SET retry_at = ?, tries = tries + 1
+WHERE plugin_id = ? AND name = ? AND state = 'pending'`, recTS(retryAt), pluginID, name)
+	return err
+}
+
+// DeleteForPlugin handles an uninstall: every snapshot of the plugin that is
+// armed, queued, or named in onNames (declared and switched on right now,
+// read from the manifest before it was removed) gets a pending delete, and
+// the queued rows are purged, in one transaction.
+func (r *CloudSnapshotRepo) DeleteForPlugin(ctx context.Context, pluginID string, onNames []string, now time.Time) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ts := recTS(now)
+	if _, err := tx.ExecContext(ctx, `
+UPDATE plugin_cloud_snapshot_switch SET state = 'pending', queued_at = ?, retry_at = '', tries = 0
+WHERE plugin_id = ? AND state = 'armed'`, ts, pluginID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+INSERT OR IGNORE INTO plugin_cloud_snapshot_switch (plugin_id, name, state, queued_at)
+SELECT plugin_id, name, 'pending', ? FROM plugin_cloud_snapshot WHERE plugin_id = ?`, ts, pluginID); err != nil {
+		return err
+	}
+	for _, n := range onNames {
+		if _, err := tx.ExecContext(ctx, `
+INSERT OR IGNORE INTO plugin_cloud_snapshot_switch (plugin_id, name, state, queued_at) VALUES (?, ?, 'pending', ?)`,
+			pluginID, n, ts); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ?`, pluginID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // CloudSnapshotQueued is one snapshot rev owed to the cloud.
@@ -245,7 +303,19 @@ ORDER BY queued_at, plugin_id, name LIMIT ?`, recTS(now), limit)
 // MarkSent records that the cloud took rev. A newer rev queued while rev was
 // in flight stays owed (its rev is above sent_rev).
 func (r *CloudSnapshotRepo) MarkSent(ctx context.Context, pluginID, name string, rev int64, now time.Time) error {
-	_, err := r.db.ExecContext(ctx, `
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// The accepted upload replaced the cloud's copy: a delete still pending
+	// for it is dropped, and a later switch-off must delete it (review G1).
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO plugin_cloud_snapshot_switch (plugin_id, name, state) VALUES (?, ?, 'armed')
+ON CONFLICT (plugin_id, name) DO UPDATE SET state = 'armed', queued_at = '', retry_at = '', tries = 0`, pluginID, name); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
 UPDATE plugin_cloud_snapshot
 SET sent_rev = ?, sent_at = ?,
     last_refusal = CASE WHEN rev = ? THEN '' ELSE last_refusal END,
@@ -253,7 +323,10 @@ SET sent_rev = ?, sent_at = ?,
     retry_at = CASE WHEN rev = ? THEN '' ELSE retry_at END
 WHERE plugin_id = ? AND name = ? AND rev >= ? AND sent_rev < ?`,
 		rev, recTS(now), rev, rev, rev, pluginID, name, rev, rev)
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // MarkRefused records the cloud's refusal code for rev. A zero retryAt means

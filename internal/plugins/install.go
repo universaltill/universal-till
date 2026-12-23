@@ -16,6 +16,9 @@ import (
 // UninstallPlugin removes a plugin and its entries
 func UninstallPlugin(ctx context.Context, db *sql.DB, pluginID string) error {
 	repo := data.NewPluginRepo(db)
+	// Read before the plugin is removed: its declared cloud snapshots that
+	// are switched on now get a cloud delete (ADR-0270 section 5, ut-docs#8637).
+	cloudOnNames := cloudSnapshotOnNames(ctx, db, pluginID)
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
@@ -60,9 +63,10 @@ func UninstallPlugin(ctx context.Context, db *sql.DB, pluginID string) error {
 		audit["records_deleted"] = n
 	}
 
-	// Queued cloud snapshots (ut-docs#8637): no FK to plugins either, and an
-	// uninstall stops uploads at once (ADR-0270 section 5).
-	if err := data.NewCloudSnapshotRepo(db).DeleteForPlugin(ctx, pluginID, time.Now().UTC()); err != nil {
+	// Queued cloud snapshots (ut-docs#8637): no FK to plugins either. An
+	// uninstall stops uploads at once and owes the cloud a delete for each
+	// snapshot it may hold (ADR-0270 section 5).
+	if err := data.NewCloudSnapshotRepo(db).DeleteForPlugin(ctx, pluginID, cloudOnNames, time.Now().UTC()); err != nil {
 		logging.L().Warnf("failed to clear cloud snapshots of %s: %v", pluginID, err)
 	}
 

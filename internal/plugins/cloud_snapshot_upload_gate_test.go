@@ -55,33 +55,35 @@ func TestCloudSnapshotUploadAllowed_8637(t *testing.T) {
 	})
 }
 
-// ADR-0270 section 5 (ut-docs#8637): a snapshot whose upload a person
-// switched off is deleted in the cloud. CloudSnapshotSwitchedOff tells that
-// apart from a gate that is only closed for a while or for a reason the
-// cloud knows itself (plan, first-party check, satellite): those never
-// delete. A read failure never deletes either.
-func TestCloudSnapshotSwitchedOff_8637(t *testing.T) {
+// ADR-0270 section 5 (ut-docs#8637, review G2): what the till sees of a
+// declared snapshot's upload switch. on/off decide the cloud delete; known
+// is false where the till cannot or must not tell (a satellite, a name the
+// manifest no longer declares, a read failure), and then nothing changes.
+// The plan and the first-party check are not part of it: the cloud knows
+// those itself.
+func TestCloudSnapshotSwitchState_8637(t *testing.T) {
 	cases := []struct {
-		name string
-		mut  func(*cloudOpts)
-		snap string
-		want bool
+		name      string
+		mut       func(*cloudOpts)
+		snap      string
+		on, known bool
 	}{
-		{"all open", func(*cloudOpts) {}, "availability", false},
-		{"plugin's own setting off", func(o *cloudOpts) { o.settingOn = false }, "availability", true},
-		{"cloud:records revoked", func(o *cloudOpts) { o.granted = false }, "availability", true},
-		{"plan lacks the capability: the cloud knows", func(o *cloudOpts) { o.plan = false }, "availability", false},
-		{"not first party", func(o *cloudOpts) { o.firstParty = false }, "availability", false},
-		{"satellite till", func(o *cloudOpts) { o.replica = true; o.settingOn = false }, "availability", false},
-		{"name no longer declared", func(*cloudOpts) {}, "other", false},
+		{"all open", func(*cloudOpts) {}, "availability", true, true},
+		{"plugin's own setting off", func(o *cloudOpts) { o.settingOn = false }, "availability", false, true},
+		{"cloud:records revoked", func(o *cloudOpts) { o.granted = false }, "availability", false, true},
+		{"plan lacks the capability: the cloud knows", func(o *cloudOpts) { o.plan = false }, "availability", true, true},
+		{"not first party: the cloud knows", func(o *cloudOpts) { o.firstParty = false }, "availability", true, true},
+		{"satellite till", func(o *cloudOpts) { o.replica = true; o.settingOn = false }, "availability", false, false},
+		{"name no longer declared", func(*cloudOpts) {}, "other", false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			o := allowed()
 			c.mut(&o)
 			e := newCloudEnv(t, o)
-			if got := CloudSnapshotSwitchedOff(context.Background(), e.d, cloudPlugin, c.snap); got != c.want {
-				t.Fatalf("switched off = %v, want %v", got, c.want)
+			on, known := CloudSnapshotSwitchState(context.Background(), e.d, cloudPlugin, c.snap)
+			if on != c.on || known != c.known {
+				t.Fatalf("on %v known %v, want %v %v", on, known, c.on, c.known)
 			}
 		})
 	}
@@ -90,25 +92,46 @@ func TestCloudSnapshotSwitchedOff_8637(t *testing.T) {
 		if _, err := e.d.Exec(`UPDATE plugins SET is_active = 0 WHERE id = ?`, cloudPlugin); err != nil {
 			t.Fatal(err)
 		}
-		if !CloudSnapshotSwitchedOff(context.Background(), e.d, cloudPlugin, "availability") {
-			t.Fatal("a plugin switched off must have its snapshots deleted")
+		if on, known := CloudSnapshotSwitchState(context.Background(), e.d, cloudPlugin, "availability"); on || !known {
+			t.Fatalf("on %v known %v: a plugin switched off is off", on, known)
 		}
 	})
 }
 
-// Uninstall purges the plugin's queued snapshots and queues the cloud delete
-// of each one the cloud holds (ADR-0270 section 5).
+// The declared function snapshots the till watches: plugins that asked for
+// cloud:records (granted now or not), never a plugin that never held it.
+func TestCloudSnapshotDeclared_8637(t *testing.T) {
+	ref := data.CloudSnapshotRef{PluginID: cloudPlugin, Name: "availability"}
+	e := newCloudEnv(t, allowed())
+	if got := CloudSnapshotDeclared(context.Background(), e.d); len(got) != 1 || got[0] != ref {
+		t.Fatalf("declared %v, want %v", got, ref)
+	}
+	if _, err := e.d.Exec(`UPDATE plugin_permissions SET granted = 0 WHERE plugin_id = ?`, cloudPlugin); err != nil {
+		t.Fatal(err)
+	}
+	if got := CloudSnapshotDeclared(context.Background(), e.d); len(got) != 1 {
+		t.Fatalf("declared %v: a revoked grant is still watched (its switch-off deletes)", got)
+	}
+	o := allowed()
+	o.granted = false
+	if got := CloudSnapshotDeclared(context.Background(), newCloudEnv(t, o).d); len(got) != 0 {
+		t.Fatalf("declared %v for a plugin that never held cloud:records", got)
+	}
+	o = allowed()
+	o.purpose = "held"
+	if got := CloudSnapshotDeclared(context.Background(), newCloudEnv(t, o).d); len(got) != 0 {
+		t.Fatalf("declared %v for a held snapshot", got)
+	}
+}
+
+// Uninstall purges the plugin's queued snapshots and owes a cloud delete for
+// every declared function snapshot switched on at that moment (names read
+// from its manifest before removal), even one this till never uploaded.
 func TestUninstallQueuesCloudSnapshotDeletes_8637(t *testing.T) {
+	ctx := context.Background()
 	e := newCloudEnv(t, allowed())
 	repo := data.NewCloudSnapshotRepo(e.d)
-	ctx := context.Background()
-	now := time.Now().UTC()
-	for _, n := range []string{"availability", "draft"} {
-		if _, _, err := repo.Put(ctx, cloudPlugin, n, []byte(`{"v":1}`), now); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := repo.MarkSent(ctx, cloudPlugin, "availability", 1, now); err != nil {
+	if _, _, err := repo.Put(ctx, cloudPlugin, "availability", []byte(`{"v":1}`), time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if err := UninstallPlugin(ctx, e.d, cloudPlugin); err != nil {
@@ -117,8 +140,29 @@ func TestUninstallQueuesCloudSnapshotDeletes_8637(t *testing.T) {
 	if e.rows() != 0 {
 		t.Fatal("queued snapshots left after uninstall")
 	}
-	got, err := repo.PendingDeletes(ctx, 10)
-	if err != nil || len(got) != 1 || got[0] != (data.CloudSnapshotRef{PluginID: cloudPlugin, Name: "availability"}) {
-		t.Fatalf("pending deletes %v err %v, want the one the cloud holds", got, err)
+	got, err := repo.PendingDeletes(ctx, time.Now().UTC(), 10)
+	if err != nil || len(got) != 1 || got[0].PluginID != cloudPlugin || got[0].Name != "availability" {
+		t.Fatalf("pending deletes %+v err %v", got, err)
 	}
+
+	t.Run("never put, but on", func(t *testing.T) {
+		e := newCloudEnv(t, allowed())
+		if err := UninstallPlugin(ctx, e.d, cloudPlugin); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := data.NewCloudSnapshotRepo(e.d).PendingDeletes(ctx, time.Now().UTC(), 10); len(got) != 1 {
+			t.Fatalf("pending %v, want one delete for the declared snapshot", got)
+		}
+	})
+	t.Run("never held cloud:records", func(t *testing.T) {
+		o := allowed()
+		o.granted = false
+		e := newCloudEnv(t, o)
+		if err := UninstallPlugin(ctx, e.d, cloudPlugin); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := data.NewCloudSnapshotRepo(e.d).PendingDeletes(ctx, time.Now().UTC(), 10); len(got) != 0 {
+			t.Fatalf("pending %v for a plugin that never held cloud:records", got)
+		}
+	})
 }

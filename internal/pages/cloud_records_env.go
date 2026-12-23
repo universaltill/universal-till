@@ -37,8 +37,11 @@ func cloudRecordsSnapshotEnv(d *common.Deps) *cloudsync.PluginSnapshotEnv {
 			v, _, _ := data.NewPluginRepo(d.Db).GetInstalledPluginVersion(ctx, pluginID)
 			return v
 		},
-		SwitchedOff: func(ctx context.Context, pluginID, name string) bool {
-			return plugins.CloudSnapshotSwitchedOff(ctx, d.Db, pluginID, name)
+		Declared: func(ctx context.Context) []data.CloudSnapshotRef {
+			return plugins.CloudSnapshotDeclared(ctx, d.Db)
+		},
+		SwitchState: func(ctx context.Context, pluginID, name string) (bool, bool) {
+			return plugins.CloudSnapshotSwitchState(ctx, d.Db, pluginID, name)
 		},
 	}
 }

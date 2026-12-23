@@ -99,8 +99,9 @@ type Options struct {
 // Result is what one Run did.
 type Result struct {
 	Sent, Refused, Held int
-	// Deleted: cloud deletes answered (RunDeletes).
-	Deleted int
+	// Deleted: cloud deletes answered; Kept: deletes left pending for their
+	// own retry (RunDeletes).
+	Deleted, Kept int
 	// Failed: something did not reach the cloud or was refused by it (the
 	// caller backs off; the status chip reads the queue itself).
 	Failed bool

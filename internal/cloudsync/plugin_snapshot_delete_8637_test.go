@@ -82,19 +82,59 @@ func delServer(t *testing.T, feed *delFeed) string {
 	return srv.URL
 }
 
-// delSetup wires a gate whose "switched off" answer the test moves. While
-// switched off the upload gate is closed too.
-func delSetup(t *testing.T) *atomic.Bool {
+// delSetup wires one declared snapshot per name whose switch the test
+// moves ("on"/"off"; missing = unknown). The upload gate follows the switch.
+// It returns the switch map setter and a clock the test can move.
+type delEnv struct {
+	mu  sync.Mutex
+	sw  map[string]string
+	now time.Time
+}
+
+func (e *delEnv) set(name, v string) { e.mu.Lock(); e.sw[name] = v; e.mu.Unlock() }
+func (e *delEnv) get(name string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.sw[name]
+}
+func (e *delEnv) advance(d time.Duration) { e.mu.Lock(); e.now = e.now.Add(d); e.mu.Unlock() }
+
+func delSetup(t *testing.T, names ...string) *delEnv {
 	t.Helper()
-	var off atomic.Bool
+	if len(names) == 0 {
+		names = []string{"feed"}
+	}
+	e := &delEnv{sw: map[string]string{}, now: time.Now()}
+	for _, n := range names {
+		e.sw[n] = "on"
+	}
 	SetPluginSnapshotEnv(&PluginSnapshotEnv{
-		Allowed:     func(context.Context, string, string) bool { return !off.Load() },
-		Version:     func(context.Context, string) string { return "1.2.3" },
-		SwitchedOff: func(context.Context, string, string) bool { return off.Load() },
+		Allowed: func(_ context.Context, _, n string) bool { return e.get(n) == "on" },
+		Version: func(context.Context, string) string { return "1.2.3" },
+		Declared: func(context.Context) []data.CloudSnapshotRef {
+			var out []data.CloudSnapshotRef
+			for _, n := range names {
+				out = append(out, data.CloudSnapshotRef{PluginID: snapPlugin, Name: n})
+			}
+			return out
+		},
+		SwitchState: func(_ context.Context, _, n string) (bool, bool) {
+			v := e.get(n)
+			return v == "on", v != ""
+		},
 	})
+	prevNow, prevEvery := pluginSnapshotNow, pluginSnapshotObserveEvery
+	pluginSnapshotNow = func() time.Time { e.mu.Lock(); defer e.mu.Unlock(); return e.now }
+	pluginSnapshotObserveEvery = 0
+	resetPluginSnapshotObserved()
 	resetPluginSnapshotHold()
-	t.Cleanup(func() { SetPluginSnapshotEnv(nil); resetPluginSnapshotHold() })
-	return &off
+	t.Cleanup(func() {
+		SetPluginSnapshotEnv(nil)
+		resetPluginSnapshotHold()
+		resetPluginSnapshotObserved()
+		pluginSnapshotNow, pluginSnapshotObserveEvery = prevNow, prevEvery
+	})
+	return e
 }
 
 func runUpload(t *testing.T, url string, db *sql.DB) {
@@ -107,7 +147,7 @@ func TestPluginSnapshotSwitchedOffIsDeletedOnceAndReArmedByAnUpload(t *testing.T
 	var buf lockedBuf
 	t.Cleanup(logging.CaptureForTest(&buf))
 	d := openMigratedDB(t, "snapdel.db")
-	off := delSetup(t)
+	env := delSetup(t)
 	feed := &delFeed{}
 	url := delServer(t, feed)
 
@@ -117,7 +157,7 @@ func TestPluginSnapshotSwitchedOffIsDeletedOnceAndReArmedByAnUpload(t *testing.T
 		t.Fatalf("puts %d dels %d after the first upload", puts, dels)
 	}
 
-	off.Store(true)
+	env.set("feed", "off")
 	runUpload(t, url, d.DB)
 	if _, dels := feed.counts(); dels != 1 {
 		t.Fatalf("dels %d, want one delete once switched off", dels)
@@ -140,13 +180,13 @@ func TestPluginSnapshotSwitchedOffIsDeletedOnceAndReArmedByAnUpload(t *testing.T
 	}
 
 	// Back on, a new put: uploaded again; switched off again: deleted again.
-	off.Store(false)
+	env.set("feed", "on")
 	queueSnap(t, d.DB, "feed", `{"n":2}`)
 	runUpload(t, url, d.DB)
 	if puts, _ := feed.counts(); puts != 2 {
 		t.Fatalf("puts %d: the new put was not uploaded", puts)
 	}
-	off.Store(true)
+	env.set("feed", "off")
 	runUpload(t, url, d.DB)
 	if _, dels := feed.counts(); dels != 2 {
 		t.Fatalf("dels %d: the second switch-off was not deleted", dels)
@@ -161,29 +201,123 @@ func TestPluginSnapshotSwitchedOffIsDeletedOnceAndReArmedByAnUpload(t *testing.T
 	}
 }
 
-func TestPluginSnapshotNeverSentIsNotDeleted(t *testing.T) {
+// G2: a declared snapshot this till never uploaded (an earlier main till,
+// or a restore, may have) is deleted once it is switched off, once.
+func TestPluginSnapshotNeverSentButOnIsDeletedOnSwitchOff(t *testing.T) {
 	d := openMigratedDB(t, "snapdel-never.db")
-	off := delSetup(t)
-	off.Store(true)
+	env := delSetup(t)
+	feed := &delFeed{}
+	url := delServer(t, feed)
+	runUpload(t, url, d.DB) // seen on, nothing queued
+	env.set("feed", "off")
+	runUpload(t, url, d.DB)
+	runUpload(t, url, d.DB)
+	if puts, dels := feed.counts(); puts != 0 || dels != 1 {
+		t.Fatalf("puts %d dels %d, want one delete for the declared snapshot", puts, dels)
+	}
+}
+
+// Never seen on (off since the till first looked, or unknown): no delete.
+func TestPluginSnapshotNeverOnIsNotDeleted(t *testing.T) {
+	d := openMigratedDB(t, "snapdel-never-on.db")
+	env := delSetup(t, "feed", "unknown")
+	env.set("feed", "off")
+	env.set("unknown", "")
 	feed := &delFeed{}
 	url := delServer(t, feed)
 	queueSnap(t, d.DB, "feed", `{"n":1}`)
 	runUpload(t, url, d.DB)
 	if puts, dels := feed.counts(); puts != 0 || dels != 0 {
-		t.Fatalf("puts %d dels %d: a snapshot the cloud never got needs no delete", puts, dels)
+		t.Fatalf("puts %d dels %d", puts, dels)
+	}
+}
+
+// G1: off, on, off again before the new put was uploaded: one delete.
+// Off, on, the new put accepted: no delete (the upload replaced the copy).
+func TestPluginSnapshotOffOnOff(t *testing.T) {
+	t.Run("off again before upload", func(t *testing.T) {
+		d := openMigratedDB(t, "snapdel-g1.db")
+		env := delSetup(t)
+		feed := &delFeed{}
+		url := delServer(t, feed)
+		runUpload(t, url, d.DB)
+		// Off and on again between two runs is not seen; off seen, then on
+		// with a put queued while the cloud is unreachable for the put.
+		env.set("feed", "off")
+		feed.setDel(http.StatusServiceUnavailable, "")
+		runUpload(t, url, d.DB)
+		env.set("feed", "on")
+		queueSnap(t, d.DB, "feed", `{"n":2}`)
+		env.set("feed", "off")
+		feed.setDel(0, "")
+		env.advance(time.Hour)
+		runUpload(t, url, d.DB)
+		if puts, dels := feed.counts(); puts != 0 || dels != 2 {
+			t.Fatalf("puts %d dels %d, want the delete retried and answered, no put", puts, dels)
+		}
+		runUpload(t, url, d.DB)
+		if _, dels := feed.counts(); dels != 2 {
+			t.Fatal("deleted again")
+		}
+	})
+	t.Run("upload accepted", func(t *testing.T) {
+		d := openMigratedDB(t, "snapdel-g1b.db")
+		env := delSetup(t)
+		feed := &delFeed{}
+		url := delServer(t, feed)
+		runUpload(t, url, d.DB)
+		env.set("feed", "off")
+		feed.setDel(http.StatusServiceUnavailable, "")
+		runUpload(t, url, d.DB)
+		env.set("feed", "on")
+		queueSnap(t, d.DB, "feed", `{"n":2}`)
+		feed.setDel(0, "")
+		env.advance(time.Hour)
+		runUpload(t, url, d.DB)
+		runUpload(t, url, d.DB)
+		if puts, dels := feed.counts(); puts != 1 || dels != 1 {
+			t.Fatalf("puts %d dels %d: the accepted put must clear the delete (only the first, failed, delete)", puts, dels)
+		}
+	})
+}
+
+// G3: a delete that stays pending does not hold back another snapshot's
+// upload in the same run, and waits for its own retry.
+func TestPluginSnapshotFailingDeleteDoesNotBlockUploads(t *testing.T) {
+	d := openMigratedDB(t, "snapdel-g3.db")
+	env := delSetup(t, "feed", "other")
+	feed := &delFeed{}
+	url := delServer(t, feed)
+	runUpload(t, url, d.DB)
+	env.set("feed", "off")
+	feed.setDel(http.StatusServiceUnavailable, "")
+	queueSnap(t, d.DB, "other", `{"n":1}`)
+	runUpload(t, url, d.DB)
+	if puts, dels := feed.counts(); puts != 1 || dels != 1 {
+		t.Fatalf("puts %d dels %d: the other snapshot must still be uploaded", puts, dels)
+	}
+	runUpload(t, url, d.DB)
+	if _, dels := feed.counts(); dels != 1 {
+		t.Fatal("the failed delete was retried before its own backoff")
+	}
+	env.advance(time.Hour)
+	runUpload(t, url, d.DB)
+	if _, dels := feed.counts(); dels != 2 {
+		t.Fatal("the failed delete was not retried after its backoff")
 	}
 }
 
 func TestPluginSnapshotUninstallIsDeleted(t *testing.T) {
 	d := openMigratedDB(t, "snapdel-uninstall.db")
-	delSetup(t)
+	env := delSetup(t)
 	feed := &delFeed{}
 	url := delServer(t, feed)
 	queueSnap(t, d.DB, "feed", `{"n":1}`)
 	runUpload(t, url, d.DB)
-	if err := data.NewCloudSnapshotRepo(d.DB).DeleteForPlugin(context.Background(), snapPlugin, time.Now().UTC()); err != nil {
+	if err := data.NewCloudSnapshotRepo(d.DB).DeleteForPlugin(context.Background(), snapPlugin, []string{"feed"}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
+	env.set("feed", "") // uninstalled: no longer declared, state unknown
 	runUpload(t, url, d.DB)
 	if _, dels := feed.counts(); dels != 1 {
 		t.Fatalf("dels %d, want the uninstalled plugin's snapshot deleted", dels)
@@ -201,7 +335,7 @@ func TestPluginSnapshotDeleteNeverFromASatellite(t *testing.T) {
 	url := delServer(t, feed)
 	queueSnap(t, d.DB, "feed", `{"n":1}`)
 	runUpload(t, url, d.DB)
-	if err := data.NewCloudSnapshotRepo(d.DB).DeleteForPlugin(context.Background(), snapPlugin, time.Now().UTC()); err != nil {
+	if err := data.NewCloudSnapshotRepo(d.DB).DeleteForPlugin(context.Background(), snapPlugin, []string{"feed"}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if err := data.NewSettingsRepo(d.DB).Set(context.Background(), "sync.primary_url", "http://main"); err != nil {
@@ -221,20 +355,22 @@ func TestPluginSnapshotDeleteAnswers(t *testing.T) {
 		wantFinal bool
 	}{
 		{http.StatusServiceUnavailable, "", true, false},
+		{http.StatusForbidden, "something_new", true, false},
 		{http.StatusForbidden, "main_till_required", false, true},
 		{http.StatusNotFound, "not_found", false, true},
 	}
 	for _, c := range cases {
-		t.Run(http.StatusText(c.status), func(t *testing.T) {
+		t.Run(http.StatusText(c.status)+" "+c.code, func(t *testing.T) {
 			d := openMigratedDB(t, "snapdel-answer.db")
-			off := delSetup(t)
+			env := delSetup(t)
 			feed := &delFeed{}
 			url := delServer(t, feed)
 			queueSnap(t, d.DB, "feed", `{"n":1}`)
 			runUpload(t, url, d.DB)
-			off.Store(true)
+			env.set("feed", "off")
 			feed.setDel(c.status, c.code)
 			runUpload(t, url, d.DB)
+			env.advance(time.Hour)
 			runUpload(t, url, d.DB)
 			_, dels := feed.counts()
 			if c.retried && dels != 2 {
@@ -245,12 +381,46 @@ func TestPluginSnapshotDeleteAnswers(t *testing.T) {
 			}
 			if c.retried {
 				feed.setDel(0, "")
+				env.advance(time.Hour)
 				runUpload(t, url, d.DB)
+				env.advance(time.Hour)
 				runUpload(t, url, d.DB)
 				if _, dels := feed.counts(); dels != 3 {
 					t.Fatalf("dels %d: once answered, the delete is done", dels)
 				}
 			}
 		})
+	}
+}
+
+// The switch check reads plugin manifests, so it runs at most every
+// pluginSnapshotObserveEvery, not on every 2 s tick; a switch-off is still
+// deleted within that time.
+func TestPluginSnapshotSwitchIsCheckedAtMostEveryInterval(t *testing.T) {
+	d := openMigratedDB(t, "snapdel-every.db")
+	env := delSetup(t)
+	pluginSnapshotObserveEvery = 30 * time.Second
+	var checks atomic.Int32
+	e := pluginSnapshotEnv.Load()
+	inner := e.SwitchState
+	e.SwitchState = func(ctx context.Context, p, n string) (bool, bool) {
+		checks.Add(1)
+		return inner(ctx, p, n)
+	}
+	feed := &delFeed{}
+	url := delServer(t, feed)
+	runUpload(t, url, d.DB)
+	env.set("feed", "off")
+	runUpload(t, url, d.DB)
+	if got := checks.Load(); got != 1 {
+		t.Fatalf("switch checked %d times within the interval, want 1", got)
+	}
+	if _, dels := feed.counts(); dels != 0 {
+		t.Fatal("deleted without a switch check")
+	}
+	env.advance(31 * time.Second)
+	runUpload(t, url, d.DB)
+	if _, dels := feed.counts(); checks.Load() != 2 || dels != 1 {
+		t.Fatalf("checks %d dels %d after the interval", checks.Load(), dels)
 	}
 }

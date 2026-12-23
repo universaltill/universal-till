@@ -56,13 +56,44 @@ type PluginSnapshotEnv struct {
 	Allowed func(ctx context.Context, pluginID, name string) bool
 	// Version is the plugin's installed version ("" when unknown).
 	Version func(ctx context.Context, pluginID string) string
-	// SwitchedOff reports whether a sent snapshot's upload was switched off
-	// on this till, so the cloud must delete it (ADR-0270 section 5,
-	// plugins.CloudSnapshotSwitchedOff). nil: nothing is withdrawn.
-	SwitchedOff func(ctx context.Context, pluginID, name string) bool
+	// Declared and SwitchState feed the switch-off deletes (ADR-0270
+	// section 5; plugins.CloudSnapshotDeclared, CloudSnapshotSwitchState).
+	Declared    func(ctx context.Context) []data.CloudSnapshotRef
+	SwitchState func(ctx context.Context, pluginID, name string) (on, known bool)
 }
 
 var pluginSnapshotEnv atomic.Pointer[PluginSnapshotEnv]
+
+// pluginSnapshotNow is the deletes' clock (tests move it).
+var pluginSnapshotNow = time.Now
+
+// pluginSnapshotObserveEvery spaces the switch check (it reads plugin
+// manifests): a switch-off is deleted within this time, not on every 2 s
+// tick. In memory: a restart checks at once.
+var pluginSnapshotObserveEvery = 30 * time.Second
+
+var pluginSnapshotObserved struct {
+	mu   sync.Mutex
+	last time.Time
+}
+
+// pluginSnapshotObserveDue reports whether the switch check is due now, and
+// if so records it.
+func pluginSnapshotObserveDue(now time.Time) bool {
+	pluginSnapshotObserved.mu.Lock()
+	defer pluginSnapshotObserved.mu.Unlock()
+	if !pluginSnapshotObserved.last.IsZero() && now.Sub(pluginSnapshotObserved.last) < pluginSnapshotObserveEvery {
+		return false
+	}
+	pluginSnapshotObserved.last = now
+	return true
+}
+
+func resetPluginSnapshotObserved() {
+	pluginSnapshotObserved.mu.Lock()
+	pluginSnapshotObserved.last = time.Time{}
+	pluginSnapshotObserved.mu.Unlock()
+}
 
 // SetPluginSnapshotEnv registers the environment (nil clears it: nothing is
 // sent).
@@ -111,12 +142,13 @@ func uploadPluginSnapshots(ctx context.Context, cfg *config.Config, db *sql.DB) 
 	defer cancel()
 	env := pluginSnapshotEnv.Load()
 
-	// Feature off first (ADR-0270 section 5, contract B2): withdraw what was
-	// switched off and send the deletes owed. A put after the switch is back
-	// on drops its pending delete, so no upload below follows its own delete.
-	var delOpts pluginsnapshotupload.DeleteOptions
-	if env != nil {
-		delOpts.SwitchedOff = env.SwitchedOff
+	// Feature off first (ADR-0270 section 5, contract B2): record each
+	// declared snapshot's switch and send the deletes due. A delete that
+	// stays pending waits for its own backoff and never holds back the
+	// uploads below (review G3); only the cloud's 429 pauses everything.
+	delOpts := pluginsnapshotupload.DeleteOptions{Now: pluginSnapshotNow}
+	if env != nil && pluginSnapshotObserveDue(pluginSnapshotNow()) {
+		delOpts.Declared, delOpts.SwitchState = env.Declared, env.SwitchState
 	}
 	dres := pluginsnapshotupload.RunDeletes(ctx, repo, pluginsnapshotupload.NewHTTPDeleter(httpClient, m.EndpointURL, m.StoreID, m.MerchantToken), delOpts)
 	if dres.Deleted > 0 {
@@ -126,8 +158,11 @@ func uploadPluginSnapshots(ctx context.Context, cfg *config.Config, db *sql.DB) 
 			logging.L().Infof("cloudsync: plugin snapshot delete: %d done", dres.Deleted)
 		}
 	}
-	if dres.Failed {
+	if dres.RetryAfter > 0 {
 		return pluginSnapshotFailed("plugin snapshot delete", dres)
+	}
+	if dres.Failed || dres.Kept > 0 {
+		pluginSnapshotDeleteKept(dres)
 	}
 
 	has, err := repo.HasSendable(ctx, now)
@@ -181,6 +216,24 @@ func pluginSnapshotFailed(what string, res pluginsnapshotupload.Result) bool {
 		logf("cloudsync: %s: %d sent, %d refused by the cloud (last code %s)", what, res.Sent, res.Refused, res.LastCode)
 	}
 	return true
+}
+
+// pluginSnapshotDeleteKept logs deletes left pending (each waits for its own
+// retry) or a delete run cut short by a store error, and reports a 401 like
+// the upload does. Codes and counts only. It does not fail the run: the
+// uploads go on (review G3).
+func pluginSnapshotDeleteKept(res pluginsnapshotupload.Result) {
+	if res.StopStatus != 0 {
+		reportRefusal("plugin snapshot", res.StopStatus, res.StopCode) // ADR-0222: only a 401 with an envelope code counts
+	}
+	switch {
+	case res.StopStatus != 0:
+		logging.L().Infof("cloudsync: plugin snapshot delete: %d kept for a later try (last answer %d %s)", res.Kept, res.StopStatus, res.StopCode)
+	case res.Err != nil:
+		logging.L().Infof("cloudsync: plugin snapshot delete: %d kept for a later try: %v", res.Kept, res.Err)
+	default:
+		logging.L().Infof("cloudsync: plugin snapshot delete: %d kept for a later try", res.Kept)
+	}
 }
 
 // PluginSnapshotLoop sends queued snapshots soon after a put (see the file

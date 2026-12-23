@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -17,118 +19,205 @@ import (
 // is deleted there once its upload is switched off on this till. Neutral: no
 // plugin, feature or vendor is named here.
 
+// fakeDeleteStore keeps the switch state like data.CloudSnapshotRepo:
+// "armed" or "pending" per snapshot, plus queued puts.
 type fakeDeleteStore struct {
-	sent      []data.CloudSnapshotRef
-	pending   []data.CloudSnapshotRef
-	withdrawn []string
-	done      []string
+	state   map[string]string
+	queued  map[string]bool
+	retryAt map[string]time.Time
+	tries   map[string]int
+	done    []string
 }
 
-func (f *fakeDeleteStore) SentSnapshots(context.Context) ([]data.CloudSnapshotRef, error) {
-	return f.sent, nil
+func newStore() *fakeDeleteStore {
+	return &fakeDeleteStore{state: map[string]string{}, queued: map[string]bool{}, retryAt: map[string]time.Time{}, tries: map[string]int{}}
 }
-func (f *fakeDeleteStore) Withdraw(_ context.Context, p, n string, _ time.Time) error {
-	f.withdrawn = append(f.withdrawn, key(p, n))
-	var keep []data.CloudSnapshotRef
-	for _, r := range f.sent {
-		if r.PluginID != p || r.Name != n {
-			keep = append(keep, r)
-		}
+
+func split(k string) (string, string) {
+	p, n, _ := strings.Cut(k, "/")
+	return p, n
+}
+
+func (f *fakeDeleteStore) TrackedSnapshots(context.Context) ([]data.CloudSnapshotRef, error) {
+	var out []data.CloudSnapshotRef
+	for k := range f.state {
+		p, n := split(k)
+		out = append(out, ref(p, n))
 	}
-	f.sent = keep
-	f.pending = append(f.pending, data.CloudSnapshotRef{PluginID: p, Name: n})
-	return nil
+	return out, nil
 }
-func (f *fakeDeleteStore) PendingDeletes(context.Context, int) ([]data.CloudSnapshotRef, error) {
-	return f.pending, nil
+func (f *fakeDeleteStore) ObserveSwitch(_ context.Context, p, n string, on bool, _ time.Time) (bool, error) {
+	k := key(p, n)
+	if on {
+		if f.state[k] == "" {
+			f.state[k] = "armed"
+		}
+		return false, nil
+	}
+	created := f.state[k] == "armed"
+	if created {
+		f.state[k] = "pending"
+	}
+	if f.state[k] == "pending" {
+		delete(f.queued, k)
+	}
+	return created, nil
+}
+func (f *fakeDeleteStore) PendingDeletes(_ context.Context, now time.Time, _ int) ([]data.CloudSnapshotPendingDelete, error) {
+	var out []data.CloudSnapshotPendingDelete
+	for k, st := range f.state {
+		if st != "pending" || now.Before(f.retryAt[k]) {
+			continue
+		}
+		p, n := split(k)
+		out = append(out, data.CloudSnapshotPendingDelete{PluginID: p, Name: n, Tries: f.tries[k], Queued: f.queued[k]})
+	}
+	sort.Slice(out, func(i, j int) bool { return key(out[i].PluginID, out[i].Name) < key(out[j].PluginID, out[j].Name) })
+	return out, nil
 }
 func (f *fakeDeleteStore) DoneDelete(_ context.Context, p, n string) error {
 	f.done = append(f.done, key(p, n))
-	var keep []data.CloudSnapshotRef
-	for _, r := range f.pending {
-		if r.PluginID != p || r.Name != n {
-			keep = append(keep, r)
-		}
-	}
-	f.pending = keep
+	delete(f.state, key(p, n))
+	return nil
+}
+func (f *fakeDeleteStore) DeleteFailed(_ context.Context, p, n string, retryAt time.Time) error {
+	f.retryAt[key(p, n)] = retryAt
+	f.tries[key(p, n)]++
 	return nil
 }
 
 func ref(p, n string) data.CloudSnapshotRef { return data.CloudSnapshotRef{PluginID: p, Name: n} }
 
-func offFor(ids ...string) DeleteOptions {
-	return DeleteOptions{SwitchedOff: func(_ context.Context, p, n string) bool {
-		for _, id := range ids {
-			if id == key(p, n) {
-				return true
-			}
-		}
-		return false
-	}}
+// switches answers the switch state per "plugin/name": "on", "off", or
+// unknown when missing.
+func switches(m map[string]string, now time.Time, declared ...data.CloudSnapshotRef) DeleteOptions {
+	return DeleteOptions{
+		Now:      func() time.Time { return now },
+		Declared: func(context.Context) []data.CloudSnapshotRef { return declared },
+		SwitchState: func(_ context.Context, p, n string) (bool, bool) {
+			v, ok := m[key(p, n)]
+			return v == "on", ok
+		},
+	}
 }
 
-func TestRunDeletes_SwitchedOffSentSnapshotIsDeletedOnce(t *testing.T) {
-	st := &fakeDeleteStore{sent: []data.CloudSnapshotRef{ref("p", "a"), ref("p", "b")}}
-	var calls []string
-	del := func(_ context.Context, r data.CloudSnapshotRef) error {
-		calls = append(calls, key(r.PluginID, r.Name))
-		return nil
+func recorder(calls *[]string, err func(data.CloudSnapshotRef) error) Deleter {
+	return func(_ context.Context, r data.CloudSnapshotRef) error {
+		*calls = append(*calls, key(r.PluginID, r.Name))
+		if err == nil {
+			return nil
+		}
+		return err(r)
 	}
-	res := RunDeletes(context.Background(), st, del, offFor("p/a"))
+}
+
+// G2: a declared snapshot seen on and then switched off is deleted once,
+// whether or not this till ever uploaded it.
+func TestRunDeletes_DeclaredSnapshotSwitchedOffIsDeletedOnce(t *testing.T) {
+	st, now := newStore(), time.Now()
+	var calls []string
+	del := recorder(&calls, nil)
+	decl := []data.CloudSnapshotRef{ref("p", "a"), ref("p", "b")}
+	sw := map[string]string{"p/a": "on", "p/b": "on"}
+	if res := RunDeletes(context.Background(), st, del, switches(sw, now, decl...)); res.Failed || len(calls) != 0 {
+		t.Fatalf("res %+v calls %v while on", res, calls)
+	}
+	sw["p/a"] = "off"
+	res := RunDeletes(context.Background(), st, del, switches(sw, now, decl...))
 	if res.Failed || res.Deleted != 1 || len(calls) != 1 || calls[0] != "p/a" {
 		t.Fatalf("res %+v calls %v, want one delete of p/a", res, calls)
 	}
-	if len(st.withdrawn) != 1 || len(st.done) != 1 || len(st.pending) != 0 {
-		t.Fatalf("store %+v", st)
+	for range 3 {
+		RunDeletes(context.Background(), st, del, switches(sw, now, decl...))
 	}
-	// Later runs: nothing more to delete.
-	res = RunDeletes(context.Background(), st, del, offFor("p/a"))
-	if len(calls) != 1 || res.Deleted != 0 {
-		t.Fatalf("a second run deleted again: %v", calls)
+	if len(calls) != 1 {
+		t.Fatalf("deleted again on later runs: %v", calls)
 	}
 }
 
-func TestRunDeletes_NoSwitchCheckDeletesNothing(t *testing.T) {
-	st := &fakeDeleteStore{sent: []data.CloudSnapshotRef{ref("p", "a")}}
-	res := RunDeletes(context.Background(), st, func(context.Context, data.CloudSnapshotRef) error {
-		t.Fatal("deleted without a switch check")
-		return nil
-	}, DeleteOptions{})
-	if res.Failed || len(st.withdrawn) != 0 {
-		t.Fatalf("res %+v store %+v", res, st)
+// Never seen on (a plugin that never held cloud:records lists no names; a
+// satellite and an unreadable state are unknown): nothing is deleted.
+func TestRunDeletes_NeverOnOrUnknownDeletesNothing(t *testing.T) {
+	st, now := newStore(), time.Now()
+	var calls []string
+	decl := []data.CloudSnapshotRef{ref("p", "a"), ref("p", "b")}
+	RunDeletes(context.Background(), st, recorder(&calls, nil), switches(map[string]string{"p/a": "off"}, now, decl...))
+	RunDeletes(context.Background(), st, recorder(&calls, nil), DeleteOptions{Now: func() time.Time { return now }})
+	if len(calls) != 0 {
+		t.Fatalf("calls %v", calls)
 	}
 }
 
+// G1: a pending delete with a queued put: while the upload is on the put
+// goes first (its acceptance clears the delete); once off, the delete is
+// sent and the put dropped.
+func TestRunDeletes_QueuedPutGoesFirstWhileOn(t *testing.T) {
+	st, now := newStore(), time.Now()
+	st.state["p/a"], st.queued["p/a"] = "pending", true
+	var calls []string
+	decl := []data.CloudSnapshotRef{ref("p", "a")}
+	RunDeletes(context.Background(), st, recorder(&calls, nil), switches(map[string]string{"p/a": "on"}, now, decl...))
+	if len(calls) != 0 || st.state["p/a"] != "pending" {
+		t.Fatalf("calls %v state %v: the queued put goes first", calls, st.state)
+	}
+	RunDeletes(context.Background(), st, recorder(&calls, nil), switches(map[string]string{"p/a": "off"}, now, decl...))
+	if len(calls) != 1 || st.queued["p/a"] {
+		t.Fatalf("calls %v queued %v: off sends the delete and drops the put", calls, st.queued)
+	}
+}
+
+// G3: a delete that stays pending waits for its own retry; the others in
+// the run go on. Only a 429 stops the run.
 func TestRunDeletes_Answers(t *testing.T) {
 	cases := []struct {
 		name      string
 		err       error
 		done      bool
-		failed    bool
+		kept      bool
 		retryWait time.Duration
 	}{
 		{"deleted", nil, true, false, 0},
 		{"final refusal (400, 403 main till, 404, 405)", &RefusedError{Status: 403, Code: "main_till_required"}, true, false, 0},
 		{"server error", &StatusError{Status: 503}, false, true, 0},
+		{"unknown 403", &StatusError{Status: 403, Code: "something_new"}, false, true, 0},
 		{"network error", errors.New("dial tcp: refused"), false, true, 0},
-		{"rate limited", &RateLimitedError{RetryAfter: 5 * time.Second}, false, true, rateLimitFloor},
+		{"rate limited", &RateLimitedError{RetryAfter: 5 * time.Second}, false, false, rateLimitFloor},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			st := &fakeDeleteStore{pending: []data.CloudSnapshotRef{ref("p", "a"), ref("p", "b")}}
-			calls := 0
-			res := RunDeletes(context.Background(), st, func(context.Context, data.CloudSnapshotRef) error {
-				calls++
-				return c.err
-			}, DeleteOptions{})
-			if got := len(st.done) > 0; got != c.done {
-				t.Fatalf("done %v, want %v", st.done, c.done)
+			st, now := newStore(), time.Now()
+			st.state["p/a"], st.state["p/b"] = "pending", "pending"
+			var calls []string
+			res := RunDeletes(context.Background(), st, recorder(&calls, func(r data.CloudSnapshotRef) error {
+				if r.Name == "a" {
+					return c.err
+				}
+				return nil
+			}), DeleteOptions{Now: func() time.Time { return now }})
+			if got := slices.Contains(st.done, "p/a"); got != c.done {
+				t.Fatalf("done %v, want p/a done %v", st.done, c.done)
 			}
-			if res.Failed != c.failed || res.RetryAfter != c.retryWait {
+			if res.RetryAfter != c.retryWait {
 				t.Fatalf("res %+v", res)
 			}
-			if c.failed && (calls != 1 || len(st.pending) != 2) {
-				t.Fatalf("a transient answer must stop the run and keep it pending: calls %d pending %v", calls, st.pending)
+			if c.retryWait > 0 {
+				if !res.Failed || len(calls) != 1 {
+					t.Fatalf("a 429 stops the run: res %+v calls %v", res, calls)
+				}
+				return
+			}
+			if !slices.Contains(st.done, "p/b") {
+				t.Fatalf("calls %v done %v: the other delete must go on", calls, st.done)
+			}
+			if c.kept {
+				if res.Failed || res.Kept != 1 || !st.retryAt["p/a"].After(now) {
+					t.Fatalf("res %+v retry %v: kept pending with its own retry, run not failed", res, st.retryAt)
+				}
+				calls = nil
+				RunDeletes(context.Background(), st, recorder(&calls, nil), DeleteOptions{Now: func() time.Time { return now }})
+				if len(calls) != 0 {
+					t.Fatalf("retried before its time: %v", calls)
+				}
 			}
 		})
 	}
