@@ -105,8 +105,8 @@ as printed (long lines shortened, file:line prefixes dropped on some).
 
 `origin/main` took 172 (`172_report_definitions_print.sql`), so this branch's
 migration became `173_plugin_cloud_snapshot_retry.sql` with its checksum
-pinned again (merge commit 1a81ccb09). The fixes below need no new migration
-(174 stays free).
+pinned again (merge commit 1a81ccb09). A to E need no new migration; F adds
+174.
 
 ### A. A failure that passes lost the event for good
 
@@ -262,6 +262,120 @@ Red (new assertion in `TestCloudSyncChip_SaysWhenQueuedDataIsNotReachingTheCloud
 
 Green: PASS. The docs-shots manifest was regenerated for the claim topic and
 the changed surface files.
+
+### E. `cloud:records` had no consent line
+
+This is legal review finding F3. The plugin record is
+docs/code-reviews/2026-12-23-online-booking-0.6.0.md in
+ut-plugin-page-appointments.
+
+Before: the install and update prompt showed only the bare permission name
+`cloud:records`, with no description.
+
+Fix: `permissionDescKeys` maps `cloud:records` to the new key
+`plugins.permissions.desc.cloud_records`. The key's en.json text is the
+legally approved wording, unchanged. Its en.meta entry has `review: legal`.
+
+Red:
+
+```
+--- FAIL: TestDescribePermission_CloudRecordsConsentLine
+    plugin_permission_view_test.go:162: describePermission(cloud:records) = {Name:cloud:records SettingKeys: Target: DescKey: Locked:false}, want DescKey "plugins.permissions.desc.cloud_records"
+```
+
+Green: PASS. The test also checks the English text word for word.
+
+Legal correction after F (same session): "It sends nothing while that
+feature is off or your plan does not include it." was replaced by "While
+that feature is off or your plan does not include it, no data is sent. When
+you switch the feature off, this till asks the cloud service to delete what
+the plugin sent." The test was updated first and seen failing on the old
+text (`en text "Send data from this plugin …"`). Then the string and its
+meta description were changed, and the test passes.
+`guard-i18n.sh` and `guard-i18n-meta.sh` pass.
+
+### F. A snapshot whose upload is switched off is deleted in the cloud
+
+This was a coordinator decision (ADR-0270 section 5). The wire contract is
+B2, "Feature off", in the shared booking contract (temp/booking-contract-1223.md).
+
+Before: the per-upload gate only stopped sending, so the cloud kept the last
+upload.
+
+Fix (commit e3e51c514):
+
+- Migration `174_plugin_cloud_snapshot_delete.sql` adds a pending-delete
+  table: one row per (plugin, name), no payload. Its checksum is pinned and
+  it is in the reimport manifest. 174 was free on `origin/main` (last there:
+  172).
+- `data.CloudSnapshotRepo`:
+  - `Withdraw` drops the queued row and records the delete in one
+    transaction (contract rule 1).
+  - `DeleteForPlugin` (uninstall) records a delete for every row the cloud
+    holds (`sent_rev > 0`) before it purges the rows.
+  - `Put` drops a pending delete: a put means the switch is back on
+    (rule 2), so no PUT ever follows its own DELETE.
+  - `SentSnapshots`, `PendingDeletes` and `DoneDelete` complete the set.
+- `plugins.CloudSnapshotSwitchedOff` is true when the plugin is switched
+  off, `cloud:records` is revoked, or the plugin's own `requires_setting` is
+  off. It is false on a satellite, for a plan or first-party lapse (the
+  cloud knows those itself), for an undeclared name, and on any read
+  failure.
+- `pluginsnapshotupload.RunDeletes` withdraws the sent snapshots that were
+  switched off, then sends the pending deletes. `NewHTTPDeleter` sends
+  `DELETE …/v1/stores/plugin-records/snapshot?store_id&plugin_id&name` with
+  the device bearer credential and no body. How it treats each answer:
+  - done: 200, 400, 403 `main_till_required` / `device_credential_required`
+    / `consumer_unknown`, 404, 405;
+  - pause: 429 (`Retry-After`, floor 60 s, cap 1 h);
+  - kept pending: 401, 5xx, any other status, network errors.
+- `cloudsync.uploadPluginSnapshots` runs the deletes before the uploads. It
+  runs on the main till with complete enrolment only, from the 2 s loop
+  (backoff 30 s to 5 min) and at every check-in. Logs carry counts and
+  answer codes only.
+- `internal/pages` wires `SwitchedOff` (`cloudRecordsSnapshotEnv`).
+
+Red (each written first, run against symbols stubbed to do nothing):
+
+```
+--- FAIL: TestCloudSnapshotDeleteForPlugin_QueuesDeletesForSentOnly
+    plugin_cloud_snapshot_delete_test.go:107: pending deletes [], want only the one the cloud holds
+--- FAIL: TestCloudSnapshotWithdraw_… (first version)
+    plugin_cloud_snapshot_delete_test.go:36: sent [] err <nil>, want only the sent snapshot
+--- FAIL: TestCloudSnapshotSwitchedOff_8637/plugin's_own_setting_off      switched off = false, want true
+--- FAIL: TestCloudSnapshotSwitchedOff_8637/cloud:records_revoked         switched off = false, want true
+--- FAIL: TestCloudSnapshotSwitchedOff_8637/plugin_switched_off           a plugin switched off must have its snapshots deleted
+--- FAIL: TestRunDeletes_SwitchedOffSentSnapshotIsDeletedOnce             calls [], want one delete of p/a
+--- FAIL: TestRunDeletes_Answers/{deleted,final_refusal,server_error,network_error,rate_limited}
+--- FAIL: TestHTTPDeleter_Request / TestHTTPDeleter_Answers               want a final answer, got <nil>
+--- FAIL: TestPluginSnapshotSwitchedOffIsDeletedOnceAndReArmedByAnUpload  dels 0, want one delete once switched off
+--- FAIL: TestPluginSnapshotUninstallIsDeleted                            dels 0, want the uninstalled plugin's snapshot deleted
+--- FAIL: TestPluginSnapshotDeleteAnswers/{Service_Unavailable,Forbidden,Not_Found}  dels 0
+--- FAIL: TestCloudRecordsSnapshotEnv_Wired                               SwitchedOff:<nil>
+```
+
+Green: all of these PASS. So do the tests that pass by design (never-sent →
+no DELETE; satellite → none) and every existing upload test.
+
+Two things this record states plainly:
+
+- The data test was first written for a "keep the row, disarm it" design.
+  The contract then said to drop the row, so the test was rewritten before
+  the code changed. The rewritten version's own red run was not captured.
+- `TestUninstallQueuesCloudSnapshotDeletes_8637` (plugins) passed at once,
+  because the data-layer change it rests on was already in. Its red is the
+  data test above.
+
+Decisions (asked of the coordinator; both accepted as built, 2026-12-23):
+
+- A 403 with a code the table does not list is kept pending and retried,
+  per the "any other status" row.
+- The contract says one call "per declared function snapshot". The till
+  sends one only for a snapshot it uploaded (`sent_rev > 0`), as the
+  coordinator's test list asks ("never-sent snapshot → no DELETE"). A
+  snapshot that a previous main till uploaded is therefore not deleted by
+  this till. The cloud's own hourly sweep and its 72 h / 90 day rules cover
+  that case.
 
 ### Accepted without change
 
