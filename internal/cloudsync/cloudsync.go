@@ -172,6 +172,11 @@ type Hooks struct {
 	// deactivates. nil on a till without them, which then fails the directive.
 	SavePromotion   func(ctx context.Context, d PromotionDirective) (string, error)
 	DeletePromotion func(ctx context.Context, code string) (string, error)
+	// DeliverPluginEvent handles "plugin_event" (ADR-0121 section 9,
+	// ut-docs#3162): it asks the one named plugin and returns its answer, the
+	// directive's result message. An error's text is the failure code;
+	// ErrPluginEventRetry leaves the directive pending.
+	DeliverPluginEvent func(ctx context.Context, e PluginEventDirective) (string, error)
 	// ApplyChannelOrder handles "channel_order" and "channel_order_update"
 	// (ADR-0169 §9, ut-docs#4768): record the channel's order and move stock
 	// (pages.cloudApplyChannelOrder). Idempotent on the order's revision.
@@ -1686,6 +1691,18 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		// state, not the payload's: leave the directive pending so the next
 		// delivery retries it (sales-channel-v1.md §5.1).
 		if msg, err = hooks.ApplyChannelOrder(ctx, o); err != nil {
+			return statusRetry, err.Error()
+		}
+	case "plugin_event":
+		// ADR-0121 section 9 (ut-docs#3162): main till only (mainTillOnlyTypes).
+		if hooks.DeliverPluginEvent == nil {
+			return "failed", d.Type + " is not supported on this till"
+		}
+		ev, ok := decodePluginEvent(d)
+		if !ok {
+			return "failed", pluginEventInvalid
+		}
+		if msg, err = hooks.DeliverPluginEvent(ctx, ev); errors.Is(err, ErrPluginEventRetry) {
 			return statusRetry, err.Error()
 		}
 	case "set_till_plugin_setting", "run_plugin_action":

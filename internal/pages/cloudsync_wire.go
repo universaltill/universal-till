@@ -1737,6 +1737,11 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		SetPluginSecret: func(ctx context.Context, in cloudsync.PluginSecretDirective) (string, error) {
 			return cloudSetPluginSecret(ctx, d, directiveKeys, in)
 		},
+		// plugin_event (ADR-0121 section 9, ut-docs#3162): main till only;
+		// the delivery rules live in internal/plugineventdeliver.
+		DeliverPluginEvent: func(ctx context.Context, e cloudsync.PluginEventDirective) (string, error) {
+			return cloudDeliverPluginEvent(ctx, d, e)
+		},
 		// The custom role directives (ADR-0128 §3): main-till only, one
 		// transaction each, audited, idempotent. See
 		// cloud_role_directives.go.
