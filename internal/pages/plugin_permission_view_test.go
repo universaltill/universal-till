@@ -156,7 +156,7 @@ func TestDescribePermission_ProviderRowsMustBeWellFormed(t *testing.T) {
 // consent line, word for word.
 func TestDescribePermission_CloudRecordsConsentLine(t *testing.T) {
 	const key = "plugins.permissions.desc.cloud_records"
-	const want = "Send data from this plugin to Universal Till's cloud service, for your shop's account and for an online feature you switch on in the plugin's settings. This can include details about your staff (names as you entered them, working hours, time off) and references that the cloud service can link to one of your customers. It sends nothing while that feature is off or your plan does not include it. Only plugins published by Universal Till can have this permission."
+	const want = "Send data from this plugin to Universal Till's cloud service, for your shop's account and for an online feature you switch on in the plugin's settings. This can include details about your staff (names as you entered them, working hours, time off) and references that the cloud service can link to one of your customers. While that feature is off or your plan does not include it, no data is sent. When you switch the feature off, this till asks the cloud service to delete what the plugin sent. Only plugins published by Universal Till can have this permission."
 	b := describePermission("cloud:records")
 	if b.DescKey != key || b.Name != "cloud:records" {
 		t.Fatalf("describePermission(cloud:records) = %+v, want DescKey %q", b, key)
