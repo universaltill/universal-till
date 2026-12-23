@@ -1056,7 +1056,7 @@
       "sha256": "02c1f98ff023f7ac6eec71a65c177ac89ee7a74bc66debfe4b25ed2f4ad8d193"
     },
     "internal/pages/tap_provider.go": {
-      "sha256": "43ce0cb6a2a98a1646310b7754ce518f678bc5b717352d4fb9523504bd959fc3"
+      "sha256": "b22dda5a0bf39423ad892b51fddca1447434cb6dcd2ce52a6ca1d3f0de2f5a15"
     },
     "internal/pages/tap_settings_page.go": {
       "sha256": "ac672f6ad095f1cc8b9613bac65fa08190ac4d2b5448a5795054fca47eb321d3"
