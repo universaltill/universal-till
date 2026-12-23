@@ -60,6 +60,7 @@ func seedCardPluginWithAnswerFunc(t *testing.T, dp *common.Deps, refundErr error
 	mustExec(`INSERT INTO plugin_permissions (id, plugin_id, permission, granted)
 	          VALUES ('p1', 'com.universaltill.payment-demo', 'events:receive', 1)`)
 
+	t.Cleanup(func() { authorizePayloadLog.Delete(dp.Db) })
 	var mu sync.Mutex
 	var gotRefunds []map[string]any
 	var gotAuthIDs []string
@@ -71,6 +72,7 @@ func seedCardPluginWithAnswerFunc(t *testing.T, dp *common.Deps, refundErr error
 		func(ctx context.Context, ev plugins.Event) (json.RawMessage, error) {
 			switch ev.Type {
 			case "payment.demopay.authorize":
+				recordAuthorizePayload(dp, ev.Payload) // ut-docs#8596
 				mu.Lock()
 				gotAuthIDs = append(gotAuthIDs, ev.ID)
 				n := len(gotAuthIDs)

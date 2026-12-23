@@ -871,6 +871,29 @@ func (eb *EventBus) AskPermitted(ctx context.Context, eventType, permission stri
 	return nil, false, nil
 }
 
+// HasPermitted reports whether AskPermitted(eventType, permission) has
+// anyone to ask: a subscriber with a handler that holds both events:receive
+// and `permission`, declared and granted. It sends nothing and audits
+// nothing, so a page may call it on every render to decide whether to offer
+// the ask at all.
+func (eb *EventBus) HasPermitted(ctx context.Context, eventType, permission string) bool {
+	eb.mu.RLock()
+	subscribers := eb.subscribers[eventType]
+	eb.mu.RUnlock()
+
+	repo := data.NewPluginRepo(eb.dbHandle())
+	held := func(pluginID, perm string) bool {
+		granted, exists, err := repo.CheckPermission(ctx, pluginID, perm)
+		return err == nil && exists && granted
+	}
+	for _, sub := range subscribers {
+		if sub.Handler != nil && held(sub.PluginID, "events:receive") && held(sub.PluginID, permission) {
+			return true
+		}
+	}
+	return false
+}
+
 // AskFrom is Ask that also names WHICH plugin answered (pluginID is ""
 // when nobody did, or on error) — for callers that need the answering
 // plugin's identity for a diagnostic event (ADR-0092 §2's plugin-ask

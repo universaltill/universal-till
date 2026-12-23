@@ -15,8 +15,8 @@
 - **Author**: Sonnet subagent. **Tester**: subagent (found D1, since fixed).
   **Reviewer**: Opus 5.5 subagent (a different model from the author), one
   round, in a detached worktree at the WIP commit.
-- **Pre-flight**: help topic → n/a (`web/help/en/reports.md` §"Suggest from
-  staff logbook" describes what Use / Create payee and use do, never the
+- **Pre-flight**: help topic → n/a (`web/help/en/reports.md` §"Suggest tip
+  amounts" describes what Use / Create payee and use do, never the
   card's layout; prose still accurate); `make docs-shots` → n/a for pixels (no
   docs-shots spec renders the suggestion card — it needs a plugin
   suggestion), surface hashes refreshed and `guard-docs-shots.sh` passes;

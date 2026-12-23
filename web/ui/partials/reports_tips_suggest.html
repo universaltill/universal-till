@@ -3,7 +3,7 @@
      and presses Record. Nothing is written here. */}}
 {{ if or .Rows .Unmapped }}
 <div class="card" id="tips-suggest-card">
-  <p class="muted">{{ T "reports.tips.suggest_title" }} ({{ .From }} – {{ .To }})</p>
+  <p class="muted">{{ T "reports.tips.suggest_plugin_title" }} ({{ .From }} – {{ .To }})</p>
   <table class="table tips-suggest-table" data-cards="off">
     <tbody>
       {{ range .Rows }}
