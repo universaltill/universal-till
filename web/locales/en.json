@@ -4235,7 +4235,7 @@
   "test_mode.receipt_line": "TEST - not a real sale",
   "test_mode.banner_title": "This shop is a test shop. Cards, fiscal and channels use the sandbox, and nothing is real money.",
   "status.cloud_sync.data_waiting": "Some updates are waiting to reach the cloud",
-  "status.cloud_sync.data_waiting_hint": "Some data this till sends to the cloud has not arrived yet. Selling carries on; the till keeps trying.",
+  "status.cloud_sync.data_waiting_hint": "Some data this till sends to the cloud has not arrived yet. Selling carries on. The till tries again by itself, except for data the cloud turned down: that waits until the add-on has new data to send.",
   "status.cloud_sync.never": "Not synced yet",
   "status.cloud_sync.stale_hint": "This till has not heard from the cloud for a while. Selling carries on offline; check the internet connection.",
   "status.cloud_sync.still_trying": "Still trying — sales keep working offline",
