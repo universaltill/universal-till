@@ -56,8 +56,15 @@ an inline style and no link to the tick for screen readers. Left open:
 `sdAckOK` does not fold the Turkish dotted and dotless i; the English phrase is
 always accepted, so nobody is locked out.
 
-## Not verified
+## Local gate
 
-The full `go test ./...` was not completed in one piece locally: the machine's
-load average was above 100 and `internal/pages` hit the 600 s default once.
-`internal/pages` was run alone afterwards; CI runs the rest.
+`gofmt`, `go build ./...`, `go vet` (with the hardware tags for
+`internal/pages`), `golangci-lint` (0 issues), `shellcheck`, and the guard
+commands of the CI build job were run locally. `go test ./...` ran through 92
+packages, `internal/pages` among them (ok), before it was stopped to merge
+main. Three packages failed for reasons outside this change: two tests compare
+a vendored schema with the sibling ut-docs checkout of this machine, and one
+timing test missed its 100 ms limit by 10 ms under a load average above 100.
+Four guards cannot run on this machine (hosted-runner download, qemu, the
+sibling ut-docs checkout). The packages after `internal/pluginchangenotice` in
+the alphabet were not run locally; CI runs them.
