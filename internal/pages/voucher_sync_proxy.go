@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/pos"
 )
 
 // Cross-till voucher lookup + redemption reservation, replica side.
@@ -384,6 +386,78 @@ func voucherRedeemWriteThrough(ctx context.Context, d *common.Deps, repo *data.P
 		logging.L().Debugf("voucher proxy: local mirror of primary-reserved %s failed: %v", voucherID, mirrorErr)
 	}
 	return true, false, nil
+}
+
+// voucherTenderPrecheck refuses a tender whose tracked voucher leg the sale
+// would refuse anyway (unknown, void, spent, single-purpose, balance below
+// the leg), BEFORE any payment plugin is asked to authorize: in a voucher +
+// card split the card was otherwise charged and then sent back
+// (ut-docs#8655). Read-only: nothing is reserved or debited here.
+//
+// It asks what the tender itself will be answered by. On an additional till
+// with the main till reachable that is the main till's row (GET, the same
+// lookup Check balance uses), because the reservation further down is decided
+// there and this till may hold no row, or a stale one, for a voucher sold
+// elsewhere. Not a replica, the main till unreachable, or the main till not
+// knowing the voucher (one issued here, not yet journaled up): this till's
+// own row, exactly what pos.CompleteSale then validates (offline-first).
+//
+// An early copy, never a replacement: the voucher can be spent between this
+// read and the commit. The reservation on the main till and
+// DebitVoucherForRedemption inside the sale still decide, and a refusal there
+// is what completeTender's captured-leg reversal is for.
+//
+// Run only when the tender also has a leg that can move money outside the
+// till (anything that is neither a tracked voucher nor cash). A voucher-only
+// or voucher + cash tender charges nobody before the reservation decides, and
+// on an additional till whose main till is down the extra lookup would cost a
+// second timeout for nothing.
+func voucherTenderPrecheck(ctx context.Context, d *common.Deps, repo *data.POSRepo, payments []pos.PaymentInput) error {
+	vouchers, chargeable := false, false
+	for _, p := range payments {
+		if strings.TrimSpace(p.VoucherID) != "" {
+			vouchers = true
+		}
+	}
+	if !vouchers {
+		return nil
+	}
+	cashIDs, err := repo.CashMethodIDs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range payments {
+		if strings.TrimSpace(p.VoucherID) == "" && !cashIDs[p.MethodID] {
+			chargeable = true
+		}
+	}
+	if !chargeable {
+		return nil
+	}
+	for _, p := range payments {
+		id := strings.TrimSpace(p.VoucherID)
+		if id == "" {
+			continue
+		}
+		v, _, outcome := lookupVoucherOnPrimary(ctx, d, voucherProxyClient, id)
+		if outcome == primaryLookupAnswered {
+			// A main till from before single-purpose vouchers sends no
+			// purpose: every voucher it holds is multi-purpose.
+			if v.Purpose == "" {
+				v.Purpose = data.VoucherPurposeMulti
+			}
+		} else {
+			local, err := repo.GetVoucherBalance(ctx, nil, id)
+			if err != nil {
+				return err
+			}
+			v = local
+		}
+		if err := data.CheckVoucherRedeemable(v, p.Amount.Minor()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // errVoucherPrimaryUnreachable is adjustVoucherOnPrimary's "definitely

@@ -57,8 +57,11 @@ func TestDescribePermission_ADR0121DescKeys(t *testing.T) {
 			}
 		}
 	}
-	for _, perm := range []string{"storage", "net:api.stripe.com", "tcp:*", "sales:read",
-		"tcp:@setting:okc.host:okc.port", "pos.tender", "view:", "ui:slot:", "ui:page:x", "device-info:*",
+	// Owner 2026-12-22: every recognised permission has words now
+	// (plugin_permission_desc_all_test.go); only a setting-bound grant and a
+	// malformed string stay without a line.
+	for _, perm := range []string{"net:https://api.example.com", "tcp:host", "sales:delete",
+		"tcp:@setting:okc.host:okc.port", "view:", "ui:slot:", "ui:page:x", "device-info:*",
 		// A malformed net:validation: grant is refused at install
 		// (ParseValidationPermission), so it never earns the description.
 		"net:validation:", "net:validation:*.example.eu", "net:validation:ca.eu:80", "net:validation:http://ca.eu"} {
@@ -97,7 +100,7 @@ func TestDescribePermission_AIAgentDescKeys(t *testing.T) {
 			}
 		}
 	}
-	for _, perm := range []string{"ai.send.shop", "ai.send.foo", "ai.send.", "ai.tools.write:", "ai.tools.write:fiscal", "ai.configure", "ai.agent:x"} {
+	for _, perm := range []string{"ai.send.shop", "ai.send.foo", "ai.send.", "ai.tools.write:", "ai.tools.write:fiscal", "ai.agent:x"} {
 		if b := describePermission(perm); b.DescKey != "" {
 			t.Errorf("describePermission(%q).DescKey = %q, want empty", perm, b.DescKey)
 		}
@@ -105,7 +108,7 @@ func TestDescribePermission_AIAgentDescKeys(t *testing.T) {
 }
 
 // The description is VISIBLE text, never only a title= tooltip (touchscreen
-// till: nothing depends on hover). Old permissions keep their badge+tooltip.
+// till: nothing depends on hover).
 func TestPluginStoreRendersADR0121PermissionDescriptionsAsVisibleText(t *testing.T) {
 	chdirRoot(t)
 	initPagesI18n(t)
@@ -124,12 +127,16 @@ func TestPluginStoreRendersADR0121PermissionDescriptionsAsVisibleText(t *testing
 				t.Errorf("%s: %s must not be a tooltip", loc, key)
 			}
 		}
-		if got := strings.Count(body, "perm-desc-item"); got != 3 {
-			t.Errorf("%s: want 3 description lines (http:lan, view:, net:validation:), got %d", loc, got)
+		// Owner 2026-12-22: storage has words too (it was a bare badge with a
+		// hover-only hint before).
+		if got := strings.Count(body, "perm-desc-item"); got != 4 {
+			t.Errorf("%s: want 4 description lines (http:lan, view:, storage, net:validation:), got %d", loc, got)
 		}
-		// The pre-existing path is untouched: storage keeps badge + tooltip.
-		if !strings.Contains(body, `title="`+html.EscapeString(httpx.T(loc, "plugins.store.permission_hint"))+`">storage</span>`) {
-			t.Errorf("%s: storage badge must render exactly as before", loc)
+		if strings.Contains(body, `">storage</span>`) && strings.Contains(body, html.EscapeString(httpx.T(loc, "plugins.store.permission_hint"))+`">storage</span>`) {
+			t.Errorf("%s: storage must not fall back to the hover-only hint", loc)
+		}
+		if desc := html.EscapeString(httpx.T(loc, "plugins.permissions.desc.storage")); !strings.Contains(body, ">"+desc+"<") {
+			t.Errorf("%s: storage must render its description as visible text", loc)
 		}
 		if got := strings.Count(body, "perm-badge"); got != 4 {
 			t.Errorf("%s: want 4 permission badges, got %d", loc, got)

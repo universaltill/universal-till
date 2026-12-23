@@ -77,6 +77,7 @@ var pluginViewFiles = []string{
 	filepath.Join("web", "ui", "partials", "nav.html"),
 	filepath.Join("web", "ui", "partials", "bugreport_panel.html"),
 	filepath.Join("web", "ui", "partials", "pos_alert.html"),
+	filepath.Join("web", "ui", "partials", "payment_connect_allow.html"),
 	filepath.Join("web", "ui", "partials", "pluginview", "document.html"),
 	filepath.Join("web", "ui", "partials", "pluginview", "data.html"),
 	filepath.Join("web", "ui", "partials", "pluginview", "calendar.html"),
@@ -392,7 +393,14 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 			doc, redirect = ans.Document, ans.Redirect
 		}
 	case panelGet:
-		doc, err = askSlotDocument(r.Context(), d, entry.Slot, entry, locale, pluginViewParams(r))
+		// A panel's own redraw (the document asked to be refreshed: a step in
+		// progress) blocks nothing, so it gets a page's bound; a paging link
+		// keeps the slot's (ut-docs#4114).
+		bound := pluginSlotTimeout
+		if refreshReq {
+			bound = pluginViewTimeout
+		}
+		doc, err = askSlotDocumentWithin(r.Context(), d, entry.Slot, entry, locale, pluginViewParams(r), bound)
 	default:
 		askCtx := r.Context()
 		if inOverlay {
@@ -516,6 +524,11 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 		w.Header().Set("Cache-Control", "no-store")
 	}
 
+	if htmx && inSlot && entry.Slot == plugins.ProvidersSlot && !failed && autoAddConnectedReaders(r, d, entry.PluginID) {
+		// The pairing card just reached "connected": its machine is a reader
+		// now, and the reader list on the page redraws itself.
+		w.Header().Set("HX-Trigger", "ut-card-readers-changed")
+	}
 	if htmx && (r.Method == http.MethodPost || (isPoll && fragment) || inOverlay || panelGet || (refreshReq && fragment)) {
 		render := httpx.RenderWith(pluginViewFiles, funcs)
 		if keepFailed {
@@ -551,6 +564,11 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 		"menuItems": d.MenuSnapshot(),
 		"pv":        body,
 		"alert":     alert,
+	}
+	if entry.Slot == plugins.ProvidersSlot {
+		// A payment plugin's own setup page: the same Allow card as on Card
+		// readers while the plugin waits for the manager's permission.
+		page["connectAllow"] = connectAllowFor(d, r, entry.PluginID)
 	}
 	if fragment {
 		if failed {

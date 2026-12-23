@@ -713,7 +713,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		attemptID := uuid.NewString()
 		lines := refundableLines(detail, returned, returnedByLine)
 		var openLeg *data.LegEntry
+		openBanner := ""
 		if open, oerr := data.NewPaymentLegJournalRepo(d.Db).OpenRefundLegs(r.Context(), detail.ID); oerr == nil {
+			openBanner = refundOpenBanner(open) // ut-docs#7047
 			for i, o := range open {
 				if id, ok := data.RefundLegAttemptID(o.RequestID, detail.ID, o.MethodID); ok {
 					attemptID = id
@@ -730,11 +732,21 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// Only an asked or unknown leg can be re-asked; a captured or warned one is
 		// refused on resubmit (already_sent / restart_unconfirmed), so it gets no
 		// pre-fill and no notice (review M1/M2). The attempt id above is kept.
-		if openLeg != nil && (openLeg.State == data.LegAsked || openLeg.State == data.LegUnknown) {
+		// A banner (a more severe leg of the sale) hides the pre-fill too (L1).
+		if openBanner == "" && openLeg != nil && (openLeg.State == data.LegAsked || openLeg.State == data.LegUnknown) {
 			prefill = openRefundPrefill(r.Context(), d, detail, lines, legGroups, methods, *openLeg, locale)
 		}
 		if prefill.Notice != "prefilled" {
 			lines = refundLinesForQuery(r, lines)
+		}
+		// Owner report 2026-12-23: the form starts on the sale's own method, so a
+		// card sale is never refunded in cash by default. An open refund's
+		// pre-fill wins; a sale paid by several methods asks (no default).
+		methodLabels := paymentMethodLabels(r.Context(), d, locale)
+		prefillMethod, prefillLeg := prefill.MethodID, prefill.Leg
+		if prefill.Notice != "prefilled" {
+			prefillMethod = refundDefaultMethod(detail)
+			prefillLeg = refundOnlyOpenLeg(legGroups, prefillMethod)
 		}
 		httpx.Render("ui/pages/refund.html", map[string]any{
 			"title":     httpx.T(httpx.RequestLocale(r), "page.title.refund"),
@@ -744,15 +756,23 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			"Lines":     lines,
 			// ut-docs#7692: the open refund's pre-fill / notice (zero when none).
 			"OpenNotice":    prefill.Notice,
+			"OpenBanner":    openBanner, // ut-docs#7047
 			"OpenText":      prefill.Text,
-			"PrefillMethod": prefill.MethodID,
-			"PrefillLeg":    prefill.Leg,
+			"PrefillMethod": prefillMethod,
+			"PrefillLeg":    prefillLeg,
+			// Names the sale's own method(s) in the line shown when cash is
+			// picked for a sale that was not paid in cash ("" = no such line).
+			"CashWarnMethod": refundCashWarnMethods(detail, locale, methodLabels),
+			// Methods on the list that only record the refund (no provider is
+			// asked) although the sale was paid through one; the screen says so
+			// when one is picked.
+			"RecordOnly": refundRecordOnlyMethods(r.Context(), d, detail),
 			// ut-docs#7846: exact-match whitelist; any other value is ignored.
 			"Notice":  refundNoticeFromQuery(r),
 			"Methods": methods,
 			// The method list names each method as the tender screen does
 			// (plugin test 2026-12-20: raw "cash"/"zvt").
-			"MethodLabels":         paymentMethodLabels(r.Context(), d, locale),
+			"MethodLabels":         methodLabels,
 			"LegGroups":            legGroups,
 			"AuthOff":              authOff,
 			"fiscalOverrideActive": fiscalOverrideActive,
@@ -998,6 +1018,14 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// the real "okc") while the routing/gate checks still matched.
 		method := strings.ToLower(strings.TrimSpace(r.Form.Get("method")))
 		if method == "" {
+			// Owner report 2026-12-23: a missing method is cash only for a sale
+			// paid in cash (or with nothing to pay). Any other sale is refused:
+			// guessing cash recorded a card refund the card never got.
+			if refundDefaultMethod(detail) != "cash" {
+				common.LogAndLocalizedError(w, r, http.StatusBadRequest, "refund.error.method_required", "refund",
+					fmt.Errorf("refund of sale %s refused: no method given and the sale was not paid in cash", detail.ID))
+				return
+			}
 			method = "cash"
 		}
 		// Engine computes the refund total from the same inputs as the
@@ -1198,12 +1226,21 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", oerr)
 			return
 		}
-		for _, o := range open {
-			if o.RequestID != legKey {
-				common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.other_refund_open", "refund",
-					fmt.Errorf("refund of sale %s refused: refund %s is still %s (ADR-0136 D9.8, ut-docs#7104)", detail.ID, o.RequestID, o.State))
-				return
+		// ut-docs#7047: a captured or warned leg was already sent / is unconfirmed
+		// for good: repeating the refund is refused too, so do not suggest it. With
+		// several other open legs the most severe one names the text (same pick as
+		// the banner, L1).
+		if kind, found := refundSevereOpenKind(open, legKey, true); found {
+			key := "refund.error.other_refund_open"
+			switch kind {
+			case refundKindSent:
+				key = "refund.error.other_refund_sent"
+			case refundKindUnconfirmed:
+				key = "refund.error.other_refund_unconfirmed"
 			}
+			common.LogAndLocalizedError(w, r, http.StatusConflict, key, "refund",
+				fmt.Errorf("refund of sale %s refused: another refund is still open (%s) (ADR-0136 D9.8, ut-docs#7104)", detail.ID, kind))
+			return
 		}
 		// The bound manager approval (ut-docs#7134). Everything that can
 		// refuse the refund has run, nothing state-changing has. PIN checked
@@ -2038,6 +2075,115 @@ func openRefundPrefill(ctx context.Context, d *common.Deps, detail data.SaleDeta
 	return refundPrefill{Notice: "prefilled", MethodID: c.MethodID, Leg: leg}
 }
 
+// saleMethods lists the distinct payment methods of a sale, in payment order.
+func saleMethods(detail data.SaleDetail) []string {
+	var out []string
+	for _, p := range detail.Payments {
+		if !slices.Contains(out, p.Method) {
+			out = append(out, p.Method)
+		}
+	}
+	return out
+}
+
+// refundDefaultMethod is the method a refund of the sale starts on: the
+// sale's one method, cash when nothing was paid, and "" when it was paid by
+// several methods (the till cannot know which part comes back, so it asks).
+func refundDefaultMethod(detail data.SaleDetail) string {
+	switch m := saleMethods(detail); len(m) {
+	case 0:
+		return "cash"
+	case 1:
+		return m[0]
+	}
+	return ""
+}
+
+// refundOnlyOpenLeg is the one payment of method that still has money left,
+// "" when there is no payment choice or more than one such payment.
+func refundOnlyOpenLeg(groups []refundLegGroup, method string) string {
+	id := ""
+	for _, g := range groups {
+		if g.Method != method {
+			continue
+		}
+		for _, l := range g.Legs {
+			if l.Remaining.Minor() <= 0 {
+				continue
+			}
+			if id != "" {
+				return ""
+			}
+			id = l.ID
+		}
+	}
+	return id
+}
+
+// refundCashWarnMethods names the sale's methods for the cash warning line,
+// "" when cash is one of them (or nothing was paid): cash is then not a
+// change of method.
+func refundCashWarnMethods(detail data.SaleDetail, locale string, labels map[string]string) string {
+	m := saleMethods(detail)
+	if len(m) == 0 || slices.Contains(m, "cash") {
+		return ""
+	}
+	names := make([]string, len(m))
+	for i, id := range m {
+		names[i] = httpx.MethodLabel(locale, labels, id)
+	}
+	return strings.Join(names, ", ")
+}
+
+// refundRecordOnlyMethods lists the sale's non-cash methods whose refund asks
+// no provider (the built-in record-only methods, or an entry whose plugin is
+// gone or declares no refund hook), for a sale that was paid through a
+// provider: one of its payments carries a provider reference, or one of its
+// methods does ask a provider. nil when the sale has no such method, and on a
+// read error (the screen then shows no warning; the refund itself is unchanged).
+func refundRecordOnlyMethods(ctx context.Context, d *common.Deps, detail data.SaleDetail) map[string]bool {
+	pr := data.NewPluginRepo(d.Db)
+	entries, err := pr.ListPaymentEntries(ctx)
+	if err != nil {
+		logging.L().Warnf("refund screen: payment entries unreadable: %v", err)
+		return nil
+	}
+	asksProvider := func(method string) bool {
+		for _, e := range entries {
+			if e.EntryKey != method || e.TriggerEvent == "" {
+				continue
+			}
+			// Same event name the refund dispatch builds (blockingPaymentEventDispatch).
+			event := strings.TrimSuffix(e.TriggerEvent, ".requested") + ".refund"
+			if plugins.SharedBus(d.Db).HasSubscribers(event) {
+				return true
+			}
+			declared, herr := pr.HasActiveHook(ctx, e.PluginID, event)
+			return herr == nil && declared
+		}
+		return false
+	}
+	providerPaid := false
+	out := map[string]bool{}
+	for _, p := range detail.Payments {
+		if p.TraceID != "" {
+			providerPaid = true
+		}
+		if p.Method == "cash" || out[p.Method] {
+			continue
+		}
+		if asksProvider(p.Method) {
+			providerPaid = true
+		} else {
+			out[p.Method] = true
+		}
+	}
+	if !providerPaid || len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // refundRequestID is the refund's idempotency identity: the client's attempt
 // id plus a digest of the payload, the sale's already-returned quantities and
 // the picked quantity per original line (ut-docs#8141). Both maps are only
@@ -2100,4 +2246,48 @@ func refundLinesForQuery(r *http.Request, lines []refundLineView) []refundLineVi
 		}
 	}
 	return lines
+}
+
+// refundSevereOpenKind returns the most severe kind ("sent" > "unconfirmed" >
+// "") over the open legs whose request id is not skip (when hasSkip), and whether any such
+// leg exists. Both the banner and the 409 text use it, so with several open
+// legs (legacy rows) they name the same leg whatever its age (ut-docs#7047 L1).
+func refundSevereOpenKind(open []data.LegEntry, skip string, hasSkip bool) (kind string, found bool) {
+	rank := map[string]int{"": 0, refundKindUnconfirmed: 1, refundKindSent: 2}
+	for _, o := range open {
+		if hasSkip && o.RequestID == skip {
+			continue
+		}
+		found = true
+		if k := refundOpenLegKind(o); rank[k] > rank[kind] {
+			kind = k
+		}
+	}
+	return kind, found
+}
+
+// refundOpenBanner picks the banner for the most severe open refund leg
+// (ut-docs#7047, ADR-0136 D9.8). "" = none: asked/unknown keep the 7692 prefill
+// notice, settled/resolved legs are not open.
+func refundOpenBanner(open []data.LegEntry) string {
+	k, _ := refundSevereOpenKind(open, "", false)
+	return k
+}
+
+const (
+	refundKindSent        = "sent"
+	refundKindUnconfirmed = "unconfirmed"
+)
+
+// refundOpenLegKind classifies one open leg, shared by the banner and the 409
+// text so they cannot drift: "sent" (captured, or warned refund_no_return),
+// "unconfirmed" (warned for any other reason), "" (asked/unknown/other).
+func refundOpenLegKind(o data.LegEntry) string {
+	switch {
+	case o.State == data.LegCaptured, o.State == data.LegWarned && o.Reason == data.LegReasonRefundNoReturn:
+		return refundKindSent
+	case o.State == data.LegWarned:
+		return refundKindUnconfirmed
+	}
+	return ""
 }

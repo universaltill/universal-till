@@ -1747,6 +1747,9 @@ var renderFiles = []string{
 	// ut-docs#6566: the card readers page and its htmx row/add/remove answers
 	// render the same list body (card_reader_settings_body.html).
 	"ui/partials/card_reader_settings_body.html",
+	// The "allow this payment plugin to connect" card of the card readers page
+	// (and, through its own file set, of a payment plugin's setup page).
+	"ui/partials/payment_connect_allow.html",
 	// ut-docs#6458: the Tap to Pay settings page and its htmx answers (setup,
 	// grant, status poll) render the same body (tap_settings_body.html).
 	"ui/partials/tap_settings_body.html",

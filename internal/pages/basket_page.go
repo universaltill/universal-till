@@ -19,10 +19,26 @@ func registerBasket(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#6925: a client that lost a tender's response asks for the
 		// sale's receipt. A plain read (New customer, auto-reset, first
 		// paint) never carries the header and keeps the live basket.
+		// ut-docs#8076 (ADR-0277): the till decides once, under one lock, and
+		// says so in X-UT-Tender-Outcome; with no valid request id (a stale
+		// client) it never says "none".
 		if r.Header.Get("X-UT-Tender-Lost") == "1" {
-			if sale, ok := d.Engine.RecoverCompletedSale(getSessionUserID(r)); ok {
+			actor := getSessionUserID(r)
+			var outcome pos.TenderOutcome
+			var sale pos.CompletedSale
+			if id := validReqID(r.Header.Get("X-UT-Tender-Request")); id != "" {
+				outcome, sale = d.Engine.TenderOutcomeFor(id, actor)
+			} else {
+				outcome, sale = d.Engine.LegacyTenderOutcome(actor)
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-UT-Tender-Outcome", string(outcome))
+			switch outcome {
+			case pos.OutcomeRecovered:
 				writeRecoveredSale(w, r, sale)
 				return
+			case pos.OutcomePending:
+				w.Header().Set("X-UT-Tender-In-Flight", "1")
 			}
 		}
 		view, err := basketViewFor(w, r)
@@ -33,7 +49,7 @@ func registerBasket(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#6909: a client that lost a tender's response re-reads the
 		// basket; this header tells it the tender is still running here, so it
 		// keeps its gate and asks again instead of showing a stale basket.
-		if d.Engine.TenderInFlight() {
+		if r.Header.Get("X-UT-Tender-Lost") != "1" && d.Engine.TenderInFlight() {
 			w.Header().Set("X-UT-Tender-In-Flight", "1")
 		}
 		_ = renderCurrentBasket(d, view, w)

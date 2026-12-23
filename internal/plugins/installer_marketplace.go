@@ -74,9 +74,11 @@ type MarketplaceInstallRequest struct {
 	// *PermissionConsentError, before anything is touched, unless every one
 	// of them is listed here. Ignored on a fresh install.
 	ConsentedPermissions []string
-	// PermissionsPreApproved: the replica plugin sync mirrors the main till,
-	// where a manager already approved the added permissions (or will see
-	// them there); the replica cannot ask. Set only with InstallInactive.
+	// PermissionsPreApproved: the additional-till plugin sync follows the main
+	// till, where a manager already approved the added permissions; the
+	// additional till cannot ask. Set by that sync only, whether the plugin
+	// lands switched on or off (independent of InstallInactive); audited
+	// with source "main_till".
 	PermissionsPreApproved bool
 }
 
@@ -732,8 +734,9 @@ func minPOSVersion(manifest *Manifest) string {
 // (amends ADR-0006): ai.tools.write:*, ai.tool.provide,
 // ai.tool.provide.write, and ai.send.* on a plugin that does not declare
 // ai.agent (a tool plugin) — the admin grants those on the plugin's
-// settings page — and device:tap_to_pay / net:payment_broker (ADR-0198 3.1),
-// which a manager grants in Settings > Tap to Pay. "First declaration" is per permission row: a version that
+// settings page — device:tap_to_pay (ADR-0198 3.1), which a manager grants in
+// Settings > Tap to Pay, and net:payment_broker on a plugin with no payment
+// entry (ADR-0198 amendment, owner 2026-12-23). "First declaration" is per permission row: a version that
 // drops a permission prunes its row, and a later version that declares it
 // again counts as a first declaration (accepted: the re-declaring manifest
 // passed marketplace review again). An uninstall drops the rows, so a
@@ -754,12 +757,37 @@ func installGrantsPermission(m *Manifest, perm string, previouslyDeclared bool) 
 		// Nobody else gets it on install; a manager cannot grant it by hand
 		// to another plugin either (the upload gate re-checks at use).
 		return IsFirstPartyRelease(m)
-	case perm == TapDevicePermission, perm == BrokerNetPermission:
+	case perm == TapDevicePermission:
 		// ADR-0198 3.1 (ut-docs#6458): inserted ungranted; a manager grants
-		// them in Settings > Tap to Pay (explicit, audited).
+		// it explicitly (audited) on Settings > Tap to Pay.
 		return false
+	case perm == BrokerNetPermission:
+		// ADR-0198 amendment (owner 2026-12-23): granted at install to a
+		// plugin that declares a payment entry (a card machine or provider
+		// plugin); the install screen names it in plain words and the
+		// install is the audited approval. Any other plugin keeps it
+		// ungranted. A row that is already there (an older install, a
+		// manual import, a revoked grant) is never granted here: a manager
+		// allows it with the "Allow" card on Settings > Payments > Card
+		// readers (internal/pages/payment_connect_allow.go). That holds
+		// while the row exists: a version that drops the permission prunes
+		// the row, and a later version that declares it again is a first
+		// declaration (see above) and is granted. THE ONE PLACE
+		// this rule lives, pinned by
+		// TestInstallGrantsPermission_BrokerGrantedOnlyWithAPaymentEntry.
+		return m != nil && m.declaresPaymentEntry()
 	}
 	return true
+}
+
+// declaresPaymentEntry: the manifest has an entry of type payment.
+func (m *Manifest) declaresPaymentEntry() bool {
+	for _, e := range m.Entries {
+		if e.Type == "payment" {
+			return true
+		}
+	}
+	return false
 }
 
 // refuseReportBelowPlan refuses a declarative report plugin on a plan below Local Plus,

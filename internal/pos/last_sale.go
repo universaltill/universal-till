@@ -20,6 +20,7 @@ type CompletedSale struct {
 	ViewHTML string
 	At       time.Time
 	gen      uint64 // recomputeGen when recorded
+	reqID    string // client tender request id (ut-docs#8076)
 }
 
 func (s *Service) lastSaleClock() time.Time {
@@ -37,6 +38,7 @@ func (s *Service) RecordCompletedSale(c CompletedSale) {
 	defer s.mu.Unlock()
 	c.At = s.lastSaleClock()
 	c.gen = s.recomputeGen
+	c.reqID = s.curTenderReq
 	s.lastSale = &c
 }
 
@@ -46,6 +48,11 @@ func (s *Service) RecordCompletedSale(c CompletedSale) {
 func (s *Service) RecoverCompletedSale(actor string) (CompletedSale, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.recoverableLocked(actor)
+}
+
+// recoverableLocked is RecoverCompletedSale's decision; the caller holds mu.
+func (s *Service) recoverableLocked(actor string) (CompletedSale, bool) {
 	c := s.lastSale
 	if c == nil || s.tenderInFlight {
 		return CompletedSale{}, false

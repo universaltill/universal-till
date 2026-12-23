@@ -283,3 +283,7 @@ func validateTapFields(m *Manifest) error {
 	}
 	return nil
 }
+
+// KnownPermission reports whether perm is a permission shape core recognises
+// (isKnownPermission), for the pages that describe a permission in words.
+func KnownPermission(perm string) bool { return isKnownPermission(perm) }

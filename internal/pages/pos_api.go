@@ -99,6 +99,9 @@ const (
 	declineCodeInvalidReader      = "invalid_reader"
 	declineCodeReaderModeMismatch = "reader_mode_mismatch"
 	declineCodeInvalidHostCred    = "invalid_host_credential"
+	// The plugin got a sale with no machine bound to it (this till has no
+	// reader for the method yet): a setup gap, never the customer's card.
+	declineCodeReaderNotBound = "reader_not_bound"
 )
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
@@ -131,6 +134,8 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_declined_not_enrolled"
 		case declineCodeNoReaderChosen:
 			return "pos.toast.payment_declined_no_reader_chosen"
+		case declineCodeReaderNotBound:
+			return "pos.toast.payment_declined_reader_not_bound"
 		case declineCodeInvalidReader:
 			return "pos.toast.payment_declined_invalid_reader"
 		case declineCodeReaderModeMismatch:
@@ -483,6 +488,19 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if err := pos.CheckPaymentCoverage(coverage); err != nil {
 		return "", err
 	}
+	// Owner bug 2026-12-23: a sale the "refuse negative stock" rule refuses is
+	// refused HERE, before any reader, fiscal start, voucher or authorize, so
+	// the cashier reads "not enough stock" at Pay and no card is charged then
+	// refunded. CompleteSale keeps its own check inside the transaction (stock
+	// can change while the customer is at the card machine); that late refusal
+	// is still compensated by the captured-leg reversal below. Skipped while
+	// the basket is locked on a possibly-charged tender: that retry must reach
+	// the provider to settle, and then be recorded or reversed.
+	if engine.TenderLock() == "" {
+		if err := pos.CheckStockAvailable(ctx, d.Db, saleInput); err != nil {
+			return "", err
+		}
+	}
 	// ut-docs#8465 (owner 2026-12-16, we are live): cash handed over above the
 	// total gives change on every tender path (Split, Cash given, kiosk, API):
 	// the excess becomes change_given on the cash legs, so takings equal the
@@ -515,6 +533,21 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		}
 		// Only the fiscal device nets change out of what it is asked to take.
 		if err := pos.CheckNonCashOvertender(coverage, cashIDs, map[string]bool{fiscal.MethodKeyOKC: true}); err != nil {
+			return "", err
+		}
+	}
+
+	// ut-docs#8655: in a tender that also has a card (or other non-cash) leg, a
+	// tracked voucher leg the sale would refuse (unknown, void, spent, balance
+	// below the leg) is refused HERE, before any reader, fiscal start or
+	// authorize, so a voucher + card split never charges the card and then
+	// sends it back. Read-only; the reservation on the main till and
+	// CompleteSale's own debit still decide at commit, and that late refusal is
+	// compensated by the captured-leg reversal below. Skipped while the basket
+	// is locked on a possibly-charged tender: that retry must reach the
+	// provider to settle, and then be recorded or reversed.
+	if engine.TenderLock() == "" {
+		if err := voucherTenderPrecheck(ctx, d, data.NewPOSRepo(d.Db), payments); err != nil {
 			return "", err
 		}
 	}
@@ -723,6 +756,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		// "approved" confirmed with the broker; tapConf is non-nil only once
 		// core itself confirmed the payment.
 		legEntry := legBase(requestID, p.MethodID, amount, payCurrency, p.ReaderRef)
+		engine.MarkTenderLegSent() // ut-docs#8076: this leg may reach a provider or reader
 		resp, dispatched, tapConf, err := tapAuthorize(withLegJournal(detached, journal.hook(legEntry)), d, p.MethodID, requestID, amount, payCurrency, payload)
 		var tapStart *tapStartFailedError
 		var tapCancelled *tapCancelledError
@@ -3010,7 +3044,10 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// body read, authorize, reversal or engine state; the defer also runs
 		// when the handler panics. The kiosk claims its own basket engine the
 		// same way (ut-docs#6923).
-		if !d.Engine.TryBeginTender() {
+		// ut-docs#8076 (ADR-0277): the client's request id; one the till has
+		// already seen or answered "did not go through" for is refused here,
+		// before anything is authorized, so that answer stays true.
+		if !d.Engine.TryBeginTenderFor(validReqID(r.Header.Get("X-UT-Tender-Request")), getSessionUserID(r)) {
 			writeTenderInFlight(w, r)
 			return
 		}
@@ -3819,7 +3856,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				log.Printf("tender: %v", err)
 				locale := httpx.ResolveLocale(w, r)
 				b := d.Engine.Basket()
-				b.ToastMessage = httpx.T(locale, "pos.toast.payment_cancelled")
+				b.ToastMessage = httpx.T(locale, "pos.toast.tap_payment_cancelled")
 				b.ToastLevel = "info"
 				basketView, _ := ui.NewBasketView(httpx.FuncsFor(locale))
 				w.Header().Set("Content-Type", "text/html")
