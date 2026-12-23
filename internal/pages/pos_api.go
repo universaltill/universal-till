@@ -99,6 +99,9 @@ const (
 	declineCodeInvalidReader      = "invalid_reader"
 	declineCodeReaderModeMismatch = "reader_mode_mismatch"
 	declineCodeInvalidHostCred    = "invalid_host_credential"
+	// The plugin got a sale with no machine bound to it (this till has no
+	// reader for the method yet): a setup gap, never the customer's card.
+	declineCodeReaderNotBound = "reader_not_bound"
 )
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
@@ -131,6 +134,8 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_declined_not_enrolled"
 		case declineCodeNoReaderChosen:
 			return "pos.toast.payment_declined_no_reader_chosen"
+		case declineCodeReaderNotBound:
+			return "pos.toast.payment_declined_reader_not_bound"
 		case declineCodeInvalidReader:
 			return "pos.toast.payment_declined_invalid_reader"
 		case declineCodeReaderModeMismatch:
