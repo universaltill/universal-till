@@ -20,7 +20,7 @@ func wrapStubT(over map[string]string) func(string) string {
 		"reports.zpaper.late_entries":     "Entries",
 		"reports.zpaper.late_sales":       "Sales (%d)",
 		"reports.zpaper.late_cleared":     "Cleared baskets (%d)",
-		"reports.zpaper.late_earliest":    "Earliest made",
+		"reports.zpaper.late_earliest":    "Earliest entry made",
 		"reports.eod.late_other_till":     "Other till %s",
 	}
 	for k, v := range over {

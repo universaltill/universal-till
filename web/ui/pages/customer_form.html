@@ -31,7 +31,8 @@
       <input type="email" name="email" value="{{ $c.Email }}" maxlength="254" dir="ltr" {{ if eq .errField "email" }}aria-invalid="true" autofocus{{ end }}>
     </label>
   </div>
-  <label class="chk"><input type="checkbox" name="marketing_consent" value="1" {{ if $c.MarketingConsent }}checked{{ end }}><span>{{ T "customers.consent.label" }}</span></label>
+  <label class="chk"><input type="checkbox" name="marketing_consent" value="1" aria-describedby="customer-consent-help" {{ if $c.MarketingConsent }}checked{{ end }}><span>{{ T "customers.consent.label" }}</span></label>
+  <p class="muted" id="customer-consent-help" data-testid="customer-consent-help">{{ T "customers.consent.help" }}</p>
 
   {{ if .dups }}
   <div class="sync-banner" role="alert">

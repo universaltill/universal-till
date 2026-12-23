@@ -3,10 +3,10 @@
   "algorithm": "sha256; surface_files = per file of the sorted fileset (web/ui/** + web/public/** + non-test internal/pages/**.go, excluding a file whose only registered routes are all unscreenshotted, ut-docs#620, testdata/ fixtures, ut-docs#1351, and dotfiles, ut-docs#659), {relpath: {sha256: sha256(file)}}, one entry per file so concurrent UI PRs merge clean, ut-docs#6654; topic hashes = sha256 of the topic markdown (en fallback); shots = per topic, the extra screenshots its English markdown references (img/<id>-<part>.png, ut-docs#2615), each also captured per locale. Full spec in e2e/tests-docs/lib.js.",
   "topics": {
     "about": {
-      "en": "aa6d12f36b6f88b201ea294ced21a4e9d6a1a6a768a7654788c682bf2fef7a1e",
-      "fa": "aa6d12f36b6f88b201ea294ced21a4e9d6a1a6a768a7654788c682bf2fef7a1e",
-      "ar": "aa6d12f36b6f88b201ea294ced21a4e9d6a1a6a768a7654788c682bf2fef7a1e",
-      "tr": "aa6d12f36b6f88b201ea294ced21a4e9d6a1a6a768a7654788c682bf2fef7a1e"
+      "en": "f4546f83190ab262287c812ac721ef72e069db9bf30aa0fc92ac370ce7e463e1",
+      "fa": "f4546f83190ab262287c812ac721ef72e069db9bf30aa0fc92ac370ce7e463e1",
+      "ar": "f4546f83190ab262287c812ac721ef72e069db9bf30aa0fc92ac370ce7e463e1",
+      "tr": "f4546f83190ab262287c812ac721ef72e069db9bf30aa0fc92ac370ce7e463e1"
     },
     "alerts": {
       "en": "a6d09a5c533f4638fb1aded94ea1b81d8b5f8b4c8a98f2532bbcc77b9d69edb7",
@@ -87,10 +87,10 @@
       "tr": "18ed30b26056dc5c8e2a4765613184acd2eece24e57af5b523360ee6804e410f"
     },
     "customers": {
-      "en": "50db63b1fa9f30fc6f8a17b73781e13ae2e09bdb22a6b36c4344d98fdd9a5c78",
-      "fa": "50db63b1fa9f30fc6f8a17b73781e13ae2e09bdb22a6b36c4344d98fdd9a5c78",
-      "ar": "50db63b1fa9f30fc6f8a17b73781e13ae2e09bdb22a6b36c4344d98fdd9a5c78",
-      "tr": "50db63b1fa9f30fc6f8a17b73781e13ae2e09bdb22a6b36c4344d98fdd9a5c78"
+      "en": "99af83ca3e7a1522a4080fca3d6c93d84caf43eaf78360d43494b8df3db5c0df",
+      "fa": "99af83ca3e7a1522a4080fca3d6c93d84caf43eaf78360d43494b8df3db5c0df",
+      "ar": "99af83ca3e7a1522a4080fca3d6c93d84caf43eaf78360d43494b8df3db5c0df",
+      "tr": "99af83ca3e7a1522a4080fca3d6c93d84caf43eaf78360d43494b8df3db5c0df"
     },
     "designer": {
       "en": "b05e8d5662edf478a90c41dcfd4e40e834ef232a08affbb281c77b999f1b1585",
@@ -147,7 +147,7 @@
       "tr": "9a722300e0306185dd96169c801d5d674e2fe5941139781f1467b136574e38e5"
     },
     "multitill": {
-      "en": "442a355e074b1c2427c6d226ee1504cdf525b97db8a8e39af983c3ebee76bb97",
+      "en": "6f6144b8c2e3ca1cf576af24c5f683570f478dcc11635bb22a93abd4c84869f6",
       "fa": "268fe26a9cef33ac32276707b3a7b8cc848dedb14e945162d0da7d59c43047a8",
       "ar": "57c2dc97d3fb535c17c0f23900f5a398ba10b0f54b9dc66c7a2f8a9dafa6689c",
       "tr": "b6c50a109b42607b1afd80944976ba0ad0f1898b3403d38d31313113983ec51c"
@@ -1974,7 +1974,7 @@
       "sha256": "9a4d9fa3e4e0b2bea0d92f58bd40bada182f2e3bd2058ac5bb370734efd74215"
     },
     "web/ui/pages/about.html": {
-      "sha256": "45ad315c43b7cc52cd4262a72f712c927c043d090160d3b2b8bf5d89f91b0d78"
+      "sha256": "77878bee796f72fba60fc139f551574f9d6b2f18c90a5f79f87a593170d36d9a"
     },
     "web/ui/pages/about_licences.html": {
       "sha256": "4a3739925096d44af95db84bdd2cb7869ed182fbceaca91895149bb2d9bc5455"
@@ -2025,7 +2025,7 @@
       "sha256": "e2c2613a1185179d6be94cb1e82a4a912556090cb46e1563fe340c61a902de32"
     },
     "web/ui/pages/customer_form.html": {
-      "sha256": "6cdc594832eefe62be7193c6dc098ab62d3ff971762b326b4e7a305c8777c423"
+      "sha256": "4336e445d457a0f8db7dc49e4ad2ad7e088e106d57476cd7edb5028d3c5c5708"
     },
     "web/ui/pages/customers.html": {
       "sha256": "03a2098e00feea996161841d8db7316680412e5ab4ec8e1e7c4484e255811bcf"
@@ -2487,7 +2487,7 @@
       "sha256": "775835a79e633423d14048ac2b6d5891ca88df2e6dc775029c55884279961caa"
     },
     "web/ui/partials/pluginview/controls.html": {
-      "sha256": "385b9783e1d69c6945ef361d794c303700d8888ce2f854b17bca0383ba2d25cc"
+      "sha256": "8dba9f9b8bbf9486a193925ed98b3040b4805cb1ed22d4ddb619095a28819b78"
     },
     "web/ui/partials/pluginview/data.html": {
       "sha256": "7763b1ff3b7df5318d5c3702ea9c578e0b7ec8ef488b973cfbbe83b8dbfa1888"
