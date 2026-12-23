@@ -46,15 +46,18 @@ func (f *fakeDeleteStore) TrackedSnapshots(context.Context) ([]data.CloudSnapsho
 	}
 	return out, nil
 }
-func (f *fakeDeleteStore) ObserveSwitch(_ context.Context, p, n string, on bool, _ time.Time) (bool, error) {
+func (f *fakeDeleteStore) ObserveSwitch(_ context.Context, p, n string, sw data.CloudSnapshotSwitch, _ time.Time) (bool, error) {
 	k := key(p, n)
-	if on {
-		if f.state[k] == "" {
+	switch sw {
+	case data.SnapshotSwitchOn:
+		if f.state[k] == "" || f.state[k] == "idle" {
 			f.state[k] = "armed"
 		}
 		return false, nil
+	case data.SnapshotSwitchUnknown:
+		return false, nil
 	}
-	created := f.state[k] == "armed"
+	created := f.state[k] == "armed" || (f.state[k] == "" && sw == data.SnapshotSwitchOffGrantHeld)
 	if created {
 		f.state[k] = "pending"
 	}
@@ -77,7 +80,7 @@ func (f *fakeDeleteStore) PendingDeletes(_ context.Context, now time.Time, _ int
 }
 func (f *fakeDeleteStore) DoneDelete(_ context.Context, p, n string) error {
 	f.done = append(f.done, key(p, n))
-	delete(f.state, key(p, n))
+	f.state[key(p, n)] = "idle"
 	return nil
 }
 func (f *fakeDeleteStore) DeleteFailed(_ context.Context, p, n string, retryAt time.Time) error {
@@ -88,16 +91,29 @@ func (f *fakeDeleteStore) DeleteFailed(_ context.Context, p, n string, retryAt t
 
 func ref(p, n string) data.CloudSnapshotRef { return data.CloudSnapshotRef{PluginID: p, Name: n} }
 
-// switches answers the switch state per "plugin/name": "on", "off", or
-// unknown when missing.
+// switches answers the switch state per "plugin/name": "on", "off",
+// "held" (off, grant held), or unknown when missing.
 func switches(m map[string]string, now time.Time, declared ...data.CloudSnapshotRef) DeleteOptions {
 	return DeleteOptions{
 		Now:      func() time.Time { return now },
 		Declared: func(context.Context) []data.CloudSnapshotRef { return declared },
-		SwitchState: func(_ context.Context, p, n string) (bool, bool) {
-			v, ok := m[key(p, n)]
-			return v == "on", ok
+		SwitchState: func(_ context.Context, p, n string) data.CloudSnapshotSwitch {
+			return map[string]data.CloudSnapshotSwitch{"on": data.SnapshotSwitchOn, "off": data.SnapshotSwitchOff, "held": data.SnapshotSwitchOffGrantHeld}[m[key(p, n)]]
 		},
+	}
+}
+
+// First sight off with the grant held owes one delete, once.
+func TestRunDeletes_FirstSightOffWithGrantHeld(t *testing.T) {
+	st, now := newStore(), time.Now()
+	var calls []string
+	decl := []data.CloudSnapshotRef{ref("p", "held"), ref("p", "off")}
+	sw := map[string]string{"p/held": "held", "p/off": "off"}
+	for range 3 {
+		RunDeletes(context.Background(), st, recorder(&calls, nil), switches(sw, now, decl...))
+	}
+	if len(calls) != 1 || calls[0] != "p/held" {
+		t.Fatalf("calls %v, want one delete of p/held", calls)
 	}
 }
 
@@ -153,7 +169,7 @@ func TestRunDeletes_NeverOnOrUnknownDeletesNothing(t *testing.T) {
 // sent and the put dropped.
 func TestRunDeletes_QueuedPutGoesFirstWhileOn(t *testing.T) {
 	st, now := newStore(), time.Now()
-	st.state["p/a"], st.queued["p/a"] = "pending", true
+	st.state["p/a"], st.queued["p/a"] = "pending", true // fixture
 	var calls []string
 	decl := []data.CloudSnapshotRef{ref("p", "a")}
 	RunDeletes(context.Background(), st, recorder(&calls, nil), switches(map[string]string{"p/a": "on"}, now, decl...))

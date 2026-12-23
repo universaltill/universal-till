@@ -63,37 +63,39 @@ func TestCloudSnapshotUploadAllowed_8637(t *testing.T) {
 // those itself.
 func TestCloudSnapshotSwitchState_8637(t *testing.T) {
 	cases := []struct {
-		name      string
-		mut       func(*cloudOpts)
-		snap      string
-		on, known bool
+		name string
+		mut  func(*cloudOpts)
+		snap string
+		want data.CloudSnapshotSwitch
 	}{
-		{"all open", func(*cloudOpts) {}, "availability", true, true},
-		{"plugin's own setting off", func(o *cloudOpts) { o.settingOn = false }, "availability", false, true},
-		{"cloud:records revoked", func(o *cloudOpts) { o.granted = false }, "availability", false, true},
-		{"plan lacks the capability: the cloud knows", func(o *cloudOpts) { o.plan = false }, "availability", true, true},
-		{"not first party: the cloud knows", func(o *cloudOpts) { o.firstParty = false }, "availability", true, true},
-		{"satellite till", func(o *cloudOpts) { o.replica = true; o.settingOn = false }, "availability", false, false},
-		{"name no longer declared", func(*cloudOpts) {}, "other", false, false},
+		{"all open", func(*cloudOpts) {}, "availability", data.SnapshotSwitchOn},
+		{"plugin's own setting off: grant held", func(o *cloudOpts) { o.settingOn = false }, "availability", data.SnapshotSwitchOffGrantHeld},
+		{"cloud:records revoked", func(o *cloudOpts) { o.granted = false }, "availability", data.SnapshotSwitchOff},
+		{"revoked and setting off", func(o *cloudOpts) { o.granted = false; o.settingOn = false }, "availability", data.SnapshotSwitchOff},
+		{"plan lacks the capability: the cloud knows", func(o *cloudOpts) { o.plan = false }, "availability", data.SnapshotSwitchOn},
+		{"not first party: the cloud knows", func(o *cloudOpts) { o.firstParty = false }, "availability", data.SnapshotSwitchOn},
+		{"satellite till", func(o *cloudOpts) { o.replica = true; o.settingOn = false }, "availability", data.SnapshotSwitchUnknown},
+		{"name no longer declared", func(*cloudOpts) {}, "other", data.SnapshotSwitchUnknown},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			o := allowed()
 			c.mut(&o)
 			e := newCloudEnv(t, o)
-			on, known := CloudSnapshotSwitchState(context.Background(), e.d, cloudPlugin, c.snap)
-			if on != c.on || known != c.known {
-				t.Fatalf("on %v known %v, want %v %v", on, known, c.on, c.known)
+			if got := CloudSnapshotSwitchState(context.Background(), e.d, cloudPlugin, c.snap); got != c.want {
+				t.Fatalf("switch %v, want %v", got, c.want)
 			}
 		})
 	}
 	t.Run("plugin switched off", func(t *testing.T) {
-		e := newCloudEnv(t, allowed())
+		o := allowed()
+		o.settingOn = false
+		e := newCloudEnv(t, o)
 		if _, err := e.d.Exec(`UPDATE plugins SET is_active = 0 WHERE id = ?`, cloudPlugin); err != nil {
 			t.Fatal(err)
 		}
-		if on, known := CloudSnapshotSwitchState(context.Background(), e.d, cloudPlugin, "availability"); on || !known {
-			t.Fatalf("on %v known %v: a plugin switched off is off", on, known)
+		if got := CloudSnapshotSwitchState(context.Background(), e.d, cloudPlugin, "availability"); got != data.SnapshotSwitchOff {
+			t.Fatalf("switch %v: a plugin switched off is off without a held grant", got)
 		}
 	})
 }

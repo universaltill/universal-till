@@ -59,7 +59,7 @@ type PluginSnapshotEnv struct {
 	// Declared and SwitchState feed the switch-off deletes (ADR-0270
 	// section 5; plugins.CloudSnapshotDeclared, CloudSnapshotSwitchState).
 	Declared    func(ctx context.Context) []data.CloudSnapshotRef
-	SwitchState func(ctx context.Context, pluginID, name string) (on, known bool)
+	SwitchState func(ctx context.Context, pluginID, name string) data.CloudSnapshotSwitch
 }
 
 var pluginSnapshotEnv atomic.Pointer[PluginSnapshotEnv]

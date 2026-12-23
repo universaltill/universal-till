@@ -123,8 +123,29 @@ type CloudSnapshotRef struct{ PluginID, Name string }
 // Switch-off deletes (ADR-0270 section 5, contract B2, review G1/G2):
 // plugin_cloud_snapshot_switch holds, per declared snapshot, "armed" (seen
 // switched on, or an upload accepted: a switch-off must delete it in the
-// cloud) or "pending" (a delete is owed, with its own retry). Only the main
-// till writes it.
+// cloud), "pending" (a delete is owed, with its own retry) or "idle" (the
+// cloud answered the delete; nothing more until seen on). Only the main till
+// writes it.
+
+// CloudSnapshotSwitch is what the till sees of one declared snapshot's
+// upload switch.
+type CloudSnapshotSwitch int
+
+const (
+	// SnapshotSwitchUnknown: the till cannot or must not tell (a satellite,
+	// an undeclared name, a read error); nothing changes.
+	SnapshotSwitchUnknown CloudSnapshotSwitch = iota
+	// SnapshotSwitchOn: the upload is switched on.
+	SnapshotSwitchOn
+	// SnapshotSwitchOff: off, and the plugin does not hold the cloud:records
+	// grant (or is switched off or gone).
+	SnapshotSwitchOff
+	// SnapshotSwitchOffGrantHeld: off only by the plugin's own setting; the
+	// plugin is active and holds the grant. At first sight this owes one
+	// delete (a restored, re-enrolled or replacement main till whose
+	// predecessor may have uploaded it).
+	SnapshotSwitchOffGrantHeld
+)
 
 // CloudSnapshotPendingDelete is one delete owed. Queued: a put of the same
 // snapshot is queued (if the upload is on, it goes first and its acceptance
@@ -136,28 +157,46 @@ type CloudSnapshotPendingDelete struct {
 }
 
 // ObserveSwitch records what the till sees now for one declared snapshot.
-// on: armed, unless a delete is pending (only an accepted upload or the
-// cloud's answer clears that). off: an armed snapshot gets a pending delete
-// (queued reports that one was created), and while a delete is pending its
-// queued row is dropped, so nothing more is uploaded.
-func (r *CloudSnapshotRepo) ObserveSwitch(ctx context.Context, pluginID, name string, on bool, now time.Time) (queued bool, err error) {
-	if on {
+// On: armed, unless a delete is pending (only an accepted upload or the
+// cloud's answer clears that); idle becomes armed. Off: an armed snapshot
+// gets a pending delete, and so does one never seen before if the plugin
+// holds the grant (SnapshotSwitchOffGrantHeld, first sight); queued reports
+// that a delete was created. While a delete is pending, the snapshot's
+// queued row is dropped, so nothing more is uploaded. Unknown: nothing.
+func (r *CloudSnapshotRepo) ObserveSwitch(ctx context.Context, pluginID, name string, sw CloudSnapshotSwitch, now time.Time) (queued bool, err error) {
+	switch sw {
+	case SnapshotSwitchOn:
 		_, err := r.db.ExecContext(ctx, `
-INSERT OR IGNORE INTO plugin_cloud_snapshot_switch (plugin_id, name, state) VALUES (?, ?, 'armed')`, pluginID, name)
+INSERT INTO plugin_cloud_snapshot_switch (plugin_id, name, state) VALUES (?, ?, 'armed')
+ON CONFLICT (plugin_id, name) DO UPDATE SET state = 'armed' WHERE state = 'idle'`, pluginID, name)
 		return false, err
+	case SnapshotSwitchOff, SnapshotSwitchOffGrantHeld:
+	default:
+		return false, nil
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
+	ts := recTS(now)
 	res, err := tx.ExecContext(ctx, `
 UPDATE plugin_cloud_snapshot_switch SET state = 'pending', queued_at = ?, retry_at = '', tries = 0
-WHERE plugin_id = ? AND name = ? AND state = 'armed'`, recTS(now), pluginID, name)
+WHERE plugin_id = ? AND name = ? AND state = 'armed'`, ts, pluginID, name)
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
+	if sw == SnapshotSwitchOffGrantHeld {
+		res, err := tx.ExecContext(ctx, `
+INSERT OR IGNORE INTO plugin_cloud_snapshot_switch (plugin_id, name, state, queued_at) VALUES (?, ?, 'pending', ?)`,
+			pluginID, name, ts)
+		if err != nil {
+			return false, err
+		}
+		m, _ := res.RowsAffected()
+		n += m
+	}
 	if _, err := tx.ExecContext(ctx, `
 DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ? AND name = ? AND EXISTS (
   SELECT 1 FROM plugin_cloud_snapshot_switch s WHERE s.plugin_id = ? AND s.name = ? AND s.state = 'pending')`,
@@ -167,8 +206,7 @@ DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ? AND name = ? AND EXISTS (
 	return n > 0, tx.Commit()
 }
 
-// TrackedSnapshots lists every snapshot with switch state (armed or
-// pending), so a plugin no longer listed as declared (switched off, its
+// TrackedSnapshots lists every snapshot with switch state, so a plugin no longer listed as declared (switched off, its
 // manifest unreadable) is still looked at.
 func (r *CloudSnapshotRepo) TrackedSnapshots(ctx context.Context) ([]CloudSnapshotRef, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT plugin_id, name FROM plugin_cloud_snapshot_switch ORDER BY plugin_id, name`)
@@ -211,9 +249,11 @@ ORDER BY s.queued_at, s.plugin_id, s.name LIMIT ?`, recTS(now), limit)
 }
 
 // DoneDelete records the cloud's final answer to a delete: nothing is owed,
-// and nothing more until the snapshot is seen switched on again.
+// and nothing more until the snapshot is seen switched on again (idle).
 func (r *CloudSnapshotRepo) DoneDelete(ctx context.Context, pluginID, name string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot_switch WHERE plugin_id = ? AND name = ? AND state = 'pending'`, pluginID, name)
+	_, err := r.db.ExecContext(ctx, `
+UPDATE plugin_cloud_snapshot_switch SET state = 'idle', queued_at = '', retry_at = '', tries = 0
+WHERE plugin_id = ? AND name = ? AND state = 'pending'`, pluginID, name)
 	return err
 }
 
@@ -242,13 +282,15 @@ WHERE plugin_id = ? AND state = 'armed'`, ts, pluginID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-INSERT OR IGNORE INTO plugin_cloud_snapshot_switch (plugin_id, name, state, queued_at)
-SELECT plugin_id, name, 'pending', ? FROM plugin_cloud_snapshot WHERE plugin_id = ?`, ts, pluginID); err != nil {
+INSERT INTO plugin_cloud_snapshot_switch (plugin_id, name, state, queued_at)
+SELECT plugin_id, name, 'pending', ? FROM plugin_cloud_snapshot WHERE plugin_id = ?
+ON CONFLICT (plugin_id, name) DO UPDATE SET state = 'pending', queued_at = excluded.queued_at WHERE state = 'idle'`, ts, pluginID); err != nil {
 		return err
 	}
 	for _, n := range onNames {
 		if _, err := tx.ExecContext(ctx, `
-INSERT OR IGNORE INTO plugin_cloud_snapshot_switch (plugin_id, name, state, queued_at) VALUES (?, ?, 'pending', ?)`,
+INSERT INTO plugin_cloud_snapshot_switch (plugin_id, name, state, queued_at) VALUES (?, ?, 'pending', ?)
+ON CONFLICT (plugin_id, name) DO UPDATE SET state = 'pending', queued_at = excluded.queued_at WHERE state = 'idle'`,
 			pluginID, n, ts); err != nil {
 			return err
 		}

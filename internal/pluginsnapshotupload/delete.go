@@ -19,6 +19,9 @@ import (
 // plugin's own setting, its cloud:records grant, the plugin switched off, or
 // uninstalled), the till asks the cloud to delete it, once per switch-off,
 // whether or not this till ever uploaded it (an earlier main till may have).
+// At first sight, a snapshot that is off only by the plugin's own setting
+// while it holds the grant owes one delete too (a restored, re-enrolled or
+// replacement main till).
 // RunDeletes watches the switch of every declared or tracked snapshot and
 // sends the deletes owed. A pending delete is cleared only by the cloud's
 // answer or by an accepted upload of the same snapshot (MarkSent). While a
@@ -30,7 +33,7 @@ import (
 // DeleteStore is the delete side of the queue (data.CloudSnapshotRepo).
 type DeleteStore interface {
 	TrackedSnapshots(ctx context.Context) ([]data.CloudSnapshotRef, error)
-	ObserveSwitch(ctx context.Context, pluginID, name string, on bool, now time.Time) (queued bool, err error)
+	ObserveSwitch(ctx context.Context, pluginID, name string, sw data.CloudSnapshotSwitch, now time.Time) (queued bool, err error)
 	PendingDeletes(ctx context.Context, now time.Time, limit int) ([]data.CloudSnapshotPendingDelete, error)
 	DoneDelete(ctx context.Context, pluginID, name string) error
 	DeleteFailed(ctx context.Context, pluginID, name string, retryAt time.Time) error
@@ -49,10 +52,9 @@ type DeleteOptions struct {
 	// watched too.
 	Declared func(ctx context.Context) []data.CloudSnapshotRef
 	// SwitchState is what the till sees of one snapshot's switch
-	// (plugins.CloudSnapshotSwitchState). known false: nothing changes for
-	// it. nil (not checked this run): no state changes, and a delete whose
+	// (plugins.CloudSnapshotSwitchState). Unknown: nothing changes for it. nil (not checked this run): no state changes, and a delete whose
 	// put is queued waits for the next check; other deletes are sent.
-	SwitchState func(ctx context.Context, pluginID, name string) (on, known bool)
+	SwitchState func(ctx context.Context, pluginID, name string) data.CloudSnapshotSwitch
 }
 
 // deleteRetryBase and deleteRetryCap bound one pending delete's own
@@ -99,12 +101,12 @@ func RunDeletes(ctx context.Context, store DeleteStore, del Deleter, o DeleteOpt
 				continue
 			}
 			seen[r] = true
-			isOn, known := o.SwitchState(ctx, r.PluginID, r.Name)
-			if !known {
+			sw := o.SwitchState(ctx, r.PluginID, r.Name)
+			if sw == data.SnapshotSwitchUnknown {
 				continue
 			}
-			on[r] = isOn
-			if _, err := store.ObserveSwitch(ctx, r.PluginID, r.Name, isOn, now()); err != nil {
+			on[r] = sw == data.SnapshotSwitchOn
+			if _, err := store.ObserveSwitch(ctx, r.PluginID, r.Name, sw, now()); err != nil {
 				res.Failed, res.Err = true, err
 				return res
 			}

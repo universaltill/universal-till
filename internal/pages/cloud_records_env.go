@@ -40,7 +40,7 @@ func cloudRecordsSnapshotEnv(d *common.Deps) *cloudsync.PluginSnapshotEnv {
 		Declared: func(ctx context.Context) []data.CloudSnapshotRef {
 			return plugins.CloudSnapshotDeclared(ctx, d.Db)
 		},
-		SwitchState: func(ctx context.Context, pluginID, name string) (bool, bool) {
+		SwitchState: func(ctx context.Context, pluginID, name string) data.CloudSnapshotSwitch {
 			return plugins.CloudSnapshotSwitchState(ctx, d.Db, pluginID, name)
 		},
 	}

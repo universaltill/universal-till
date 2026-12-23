@@ -5,14 +5,14 @@
 --   armed   the upload was seen switched on (or a put was accepted): a
 --           switch-off must delete the snapshot in the cloud.
 --   pending a delete is owed; retry_at/tries are its own backoff. Cleared
---           when the cloud answered it, or when a put of the same snapshot
---           was accepted (that upload replaced the cloud's copy).
--- No row: never seen on, or the delete was answered while it is off. No
--- payload: only which snapshot.
+--           when the cloud answered it (idle), or when a put of the same
+--           snapshot was accepted (armed: that upload replaced the copy).
+--   idle    the cloud answered the delete: nothing more until seen on.
+-- No row: never seen. No payload: only which snapshot.
 CREATE TABLE IF NOT EXISTS plugin_cloud_snapshot_switch (
     plugin_id  TEXT NOT NULL,
     name       TEXT NOT NULL,
-    state      TEXT NOT NULL CHECK (state IN ('armed', 'pending')),
+    state      TEXT NOT NULL CHECK (state IN ('armed', 'pending', 'idle')),
     queued_at  TEXT NOT NULL DEFAULT '',
     retry_at   TEXT NOT NULL DEFAULT '',
     tries      INTEGER NOT NULL DEFAULT 0,

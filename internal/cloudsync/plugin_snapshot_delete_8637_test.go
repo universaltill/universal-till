@@ -118,9 +118,8 @@ func delSetup(t *testing.T, names ...string) *delEnv {
 			}
 			return out
 		},
-		SwitchState: func(_ context.Context, _, n string) (bool, bool) {
-			v := e.get(n)
-			return v == "on", v != ""
+		SwitchState: func(_ context.Context, _, n string) data.CloudSnapshotSwitch {
+			return map[string]data.CloudSnapshotSwitch{"on": data.SnapshotSwitchOn, "off": data.SnapshotSwitchOff, "held": data.SnapshotSwitchOffGrantHeld}[e.get(n)]
 		},
 	})
 	prevNow, prevEvery := pluginSnapshotNow, pluginSnapshotObserveEvery
@@ -217,7 +216,51 @@ func TestPluginSnapshotNeverSentButOnIsDeletedOnSwitchOff(t *testing.T) {
 	}
 }
 
-// Never seen on (off since the till first looked, or unknown): no delete.
+// First sight (a restored, re-enrolled or replacement main till): off only
+// by the plugin's own setting, grant held -> one delete, none later. Off
+// without the grant, on, or a satellite -> none.
+func TestPluginSnapshotFirstSightOffWithGrantHeld(t *testing.T) {
+	t.Run("grant held, setting off", func(t *testing.T) {
+		d := openMigratedDB(t, "snapdel-first.db")
+		env := delSetup(t)
+		env.set("feed", "held")
+		feed := &delFeed{}
+		url := delServer(t, feed)
+		for range 3 {
+			runUpload(t, url, d.DB)
+		}
+		if puts, dels := feed.counts(); puts != 0 || dels != 1 {
+			t.Fatalf("puts %d dels %d, want exactly one delete", puts, dels)
+		}
+	})
+	t.Run("setting on", func(t *testing.T) {
+		d := openMigratedDB(t, "snapdel-first-on.db")
+		delSetup(t)
+		feed := &delFeed{}
+		url := delServer(t, feed)
+		runUpload(t, url, d.DB)
+		if _, dels := feed.counts(); dels != 0 {
+			t.Fatal("a delete while on")
+		}
+	})
+	t.Run("satellite", func(t *testing.T) {
+		d := openMigratedDB(t, "snapdel-first-sat.db")
+		env := delSetup(t)
+		env.set("feed", "held")
+		if err := data.NewSettingsRepo(d.DB).Set(context.Background(), "sync.primary_url", "http://main"); err != nil {
+			t.Fatal(err)
+		}
+		feed := &delFeed{}
+		url := delServer(t, feed)
+		runUpload(t, url, d.DB)
+		if _, dels := feed.counts(); dels != 0 {
+			t.Fatal("a satellite till sent a delete")
+		}
+	})
+}
+
+// Never seen on, without the grant (off since the till first looked), or
+// unknown: no delete.
 func TestPluginSnapshotNeverOnIsNotDeleted(t *testing.T) {
 	d := openMigratedDB(t, "snapdel-never-on.db")
 	env := delSetup(t, "feed", "unknown")
@@ -403,7 +446,7 @@ func TestPluginSnapshotSwitchIsCheckedAtMostEveryInterval(t *testing.T) {
 	var checks atomic.Int32
 	e := pluginSnapshotEnv.Load()
 	inner := e.SwitchState
-	e.SwitchState = func(ctx context.Context, p, n string) (bool, bool) {
+	e.SwitchState = func(ctx context.Context, p, n string) data.CloudSnapshotSwitch {
 		checks.Add(1)
 		return inner(ctx, p, n)
 	}

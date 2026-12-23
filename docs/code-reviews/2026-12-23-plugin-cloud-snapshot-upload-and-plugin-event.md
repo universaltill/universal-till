@@ -105,8 +105,8 @@ as printed (long lines shortened, file:line prefixes dropped on some).
 
 `origin/main` took 172 (`172_report_definitions_print.sql`), so this branch's
 migration became `173_plugin_cloud_snapshot_retry.sql` with its checksum
-pinned again (merge commit 1a81ccb09). A to E need no new migration; F adds
-174.
+pinned again (merge commit 1a81ccb09). A to E need no new migration; F and G
+add 174.
 
 ### A. A failure that passes lost the event for good
 
@@ -302,38 +302,23 @@ B2, "Feature off", in the shared booking contract (temp/booking-contract-1223.md
 Before: the per-upload gate only stopped sending, so the cloud kept the last
 upload.
 
-Fix (commit e3e51c514):
+Fix (commit e3e51c514; its state handling was redone by G below, so the
+first design is described only briefly here):
 
-- Migration `174_plugin_cloud_snapshot_delete.sql` adds a pending-delete
-  table: one row per (plugin, name), no payload. Its checksum is pinned and
-  it is in the reimport manifest. 174 was free on `origin/main` (last there:
-  172).
-- `data.CloudSnapshotRepo`:
-  - `Withdraw` drops the queued row and records the delete in one
-    transaction (contract rule 1).
-  - `DeleteForPlugin` (uninstall) records a delete for every row the cloud
-    holds (`sent_rev > 0`) before it purges the rows.
-  - `Put` drops a pending delete: a put means the switch is back on
-    (rule 2), so no PUT ever follows its own DELETE.
-  - `SentSnapshots`, `PendingDeletes` and `DoneDelete` complete the set.
-- `plugins.CloudSnapshotSwitchedOff` is true when the plugin is switched
-  off, `cloud:records` is revoked, or the plugin's own `requires_setting` is
-  off. It is false on a satellite, for a plan or first-party lapse (the
-  cloud knows those itself), for an undeclared name, and on any read
-  failure.
-- `pluginsnapshotupload.RunDeletes` withdraws the sent snapshots that were
-  switched off, then sends the pending deletes. `NewHTTPDeleter` sends
+- A pending-delete table, a `Withdraw` that dropped the queued row and
+  recorded the delete, `Put` dropping a pending delete, and deletes only for
+  snapshots this till had uploaded (`sent_rev > 0`). G replaced all four.
+- `NewHTTPDeleter` sends
   `DELETE …/v1/stores/plugin-records/snapshot?store_id&plugin_id&name` with
-  the device bearer credential and no body. How it treats each answer:
+  the device bearer credential and no body. How it treats each answer
+  (unchanged by G):
   - done: 200, 400, 403 `main_till_required` / `device_credential_required`
     / `consumer_unknown`, 404, 405;
   - pause: 429 (`Retry-After`, floor 60 s, cap 1 h);
   - kept pending: 401, 5xx, any other status, network errors.
 - `cloudsync.uploadPluginSnapshots` runs the deletes before the uploads. It
   runs on the main till with complete enrolment only, from the 2 s loop
-  (backoff 30 s to 5 min) and at every check-in. Logs carry counts and
-  answer codes only.
-- `internal/pages` wires `SwitchedOff` (`cloudRecordsSnapshotEnv`).
+  and at every check-in. Logs carry counts and answer codes only.
 
 Red (each written first, run against symbols stubbed to do nothing):
 
@@ -366,18 +351,121 @@ Two things this record states plainly:
   because the data-layer change it rests on was already in. Its red is the
   data test above.
 
-Decisions (asked of the coordinator; both accepted as built, 2026-12-23):
+Decisions (asked of the coordinator, 2026-12-23):
 
 - A 403 with a code the table does not list is kept pending and retried,
-  per the "any other status" row.
-- The contract says one call "per declared function snapshot". The till
-  sends one only for a snapshot it uploaded (`sent_rev > 0`), as the
-  coordinator's test list asks ("never-sent snapshot → no DELETE"). A
-  snapshot that a previous main till uploaded is therefore not deleted by
-  this till. The cloud's own hourly sweep and its 72 h / 90 day rules cover
-  that case.
+  per the "any other status" row. Accepted, still in force.
+- "Only snapshots this till uploaded" was accepted first, then replaced by
+  the coordinator's G2 (below): every declared function snapshot is deleted
+  on switch-off.
+
+### G. Independent review of F: three fixes
+
+The coordinator's independent review of F found three faults. The F state
+was redone; migration 174 was rewritten before anything merged or was
+pushed (it is `174_plugin_cloud_snapshot_switch.sql` now, checksum
+`65f1f074…` after H, pinned; reimport manifest entry renamed).
+
+- G1. Off, on, off again before the new put uploaded left the old copy in
+  the cloud, because the queued put cleared the pending delete. Now a
+  pending delete is cleared only by the cloud's answer to it or by an
+  accepted upload of the same snapshot (`MarkSent`). While both exist: upload
+  on, the queued put goes first (its acceptance clears the delete); upload
+  off, the delete is sent and the queued put dropped.
+- G2. Deletes were sent only for snapshots this till had uploaded. Now
+  every declared `purpose: function` snapshot of a plugin that asked for
+  `cloud:records` is watched (`plugins.CloudSnapshotDeclared`;
+  `CloudSnapshotSwitchState` gives on/off/unknown, unknown on a satellite,
+  for an undeclared name or on a read error). Once seen on, a switch-off
+  owes one delete, persisted (state `armed` → `pending`); after the cloud's
+  answer nothing more is sent until it is seen on again. Uninstall reads the
+  manifest first and owes a delete for every snapshot armed, queued, or on at
+  that moment. A plugin that never asked for `cloud:records`, or declares no
+  function snapshot, gets none; a satellite sends none.
+- G3. A delete that stayed pending ended the run before any upload. Now each
+  delete has its own backoff (30 s doubling, at most 1 h, tries counted in
+  the table) and the run goes on with other deletes and every upload; only a
+  429 pauses everything. Kept deletes are logged (codes and counts) and a 401
+  is still reported to the refusal tracker; they no longer back off the loop.
+- Also: the switch check reads plugin manifests, so it runs at most every
+  30 s, not on every 2 s tick. Between checks, a delete whose put is queued
+  waits for the next check.
+
+### H. First sight with the grant held (coordinator narrowing of the gap)
+
+A restored, re-enrolled or replacement main till never saw the switch on,
+so a snapshot its predecessor uploaded was not deleted. Now, at the main
+till's first sight of a declared function snapshot that is off only by the
+plugin's own setting while the plugin is active and holds `cloud:records`
+(`data.SnapshotSwitchOffGrantHeld`), one delete is owed, once, persisted.
+`CloudSnapshotSwitchState` now returns on / off / off-grant-held / unknown.
+A new `idle` state (the cloud answered; nothing more until seen on) keeps a
+first-sight delete from repeating; migration 174's CHECK gained `idle`
+(still unpushed; checksum re-pinned). Uninstall turns an idle snapshot that
+is queued or on back into a pending delete.
+
+Red (tests first; the runner passed the new state through as plain off):
+
+```
+--- FAIL: TestCloudSnapshotSwitch_FirstSightOffWithGrantHeldOwesOneDelete  queued false err <nil>, want one delete at first sight
+--- FAIL: TestCloudSnapshotSwitchState_8637/{all_open,plugin's_own_setting_off:_grant_held,cloud:records_revoked,revoked_and_setting_off,plan…,not_first_party…,plugin_switched_off}
+--- FAIL: TestRunDeletes_FirstSightOffWithGrantHeld                          calls [], want one delete of p/held
+--- FAIL: TestPluginSnapshotFirstSightOffWithGrantHeld/grant_held,_setting_off  puts 0 dels 0, want exactly one delete
+```
+
+Green: all PASS. "Setting on" and "satellite" (cloudsync) and "first sight
+without the grant" (data, runner, `TestPluginSnapshotNeverOnIsNotDeleted`)
+pass by design.
+
+Rule 2 as implemented (the sentence for the contract): "A pending DELETE is
+cleared only by the cloud's answer to it or when a PUT of the same snapshot
+is accepted; while both are pending, the till sends the PUT first if the
+feature is on, and sends the DELETE and drops the queued PUT if it is off."
+
+Red (tests changed first, new symbols stubbed to do nothing):
+
+```
+--- FAIL: TestCloudSnapshotSwitch_OffQueuesOneDeleteOnlyAfterOn        queued false err <nil>, want a new delete
+--- FAIL: TestCloudSnapshotSwitch_OffOnOffBeforeUploadKeepsTheDelete   pending []: a queued put must not clear the delete
+--- FAIL: TestCloudSnapshotSwitch_AcceptedUploadClearsTheDelete        the accepted upload must re-arm the delete
+--- FAIL: TestCloudSnapshotSwitch_FailedDeleteWaitsForItsOwnRetry      pending [], want it back with one try counted
+--- FAIL: TestCloudSnapshotDeleteForPlugin_QueuesDeletes               pending []
+--- FAIL: TestCloudSnapshotSwitchState_8637/{all_open,plugin's_own_setting_off,cloud:records_revoked,plan_lacks…,not_first_party…,plugin_switched_off}
+--- FAIL: TestCloudSnapshotDeclared_8637                               declared [], want {com.universaltill.cloudtest availability}
+--- FAIL: TestUninstallQueuesCloudSnapshotDeletes_8637/never_put,_but_on  pending [], want one delete for the declared snapshot
+--- FAIL: TestRunDeletes_DeclaredSnapshotSwitchedOffIsDeletedOnce      calls [], want one delete of p/a
+--- FAIL: TestRunDeletes_QueuedPutGoesFirstWhileOn                     off sends the delete and drops the put
+--- FAIL: TestRunDeletes_Answers/{deleted,final_refusal,server_error,unknown_403,network_error,rate_limited}
+--- FAIL: TestPluginSnapshotSwitchedOffIsDeletedOnceAndReArmedByAnUpload  dels 0, want one delete once switched off
+--- FAIL: TestPluginSnapshotNeverSentButOnIsDeletedOnSwitchOff         puts 0 dels 0, want one delete for the declared snapshot
+--- FAIL: TestPluginSnapshotOffOnOff/{off_again_before_upload,upload_accepted}
+--- FAIL: TestPluginSnapshotFailingDeleteDoesNotBlockUploads           puts 1 dels 0: the other snapshot must still be uploaded
+--- FAIL: TestPluginSnapshotDeleteAnswers/{Service_Unavailable,Forbidden_something_new,Forbidden_main_till_required,Not_Found}
+--- FAIL: TestPluginSnapshotSwitchIsCheckedAtMostEveryInterval         switch checked 2 times within the interval, want 1
+```
+
+Green: all PASS, with every other test in `internal/data`,
+`internal/pluginsnapshotupload` and the cloudsync snapshot tests.
+`TestPluginSnapshotNeverOnIsNotDeleted`, the satellite and uninstall
+cloudsync tests and `TestRunDeletes_NeverOnOrUnknownDeletesNothing` pass by
+design. `TestCloudRecordsSnapshotEnv_Wired` (pages) was updated in the same
+step as the wiring, so it had no separate red. Restart: the state is in the
+table, so the data tests cover it (each step is a separate repository call
+on the same database); the 30 s check spacing is in memory and a restart
+checks at once.
 
 ### Accepted without change
+
+- A put that lands in the moment between the switch check and the switch
+  being recorded off is dropped with the queued row; the plugin puts again
+  on its next trigger (coordinator note on F).
+- Remaining gap after H: a plugin whose `cloud:records` grant was revoked
+  before this till first looked gets no delete from this till (declined at
+  install cannot be told apart from revoked); the cloud's own 72 h / 90 day
+  rules cover it.
+- While the upload is on but the queued put is refused or held by the
+  cloud's gate, a pending delete waits behind it; the cloud keeps its old
+  copy until the put is accepted or the switch goes off.
 
 - A till with no `sync.primary_url` that the cloud does not treat as the
   main till retries hourly, with an amber chip. The chip says the data is

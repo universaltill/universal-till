@@ -195,39 +195,43 @@ func CloudSnapshotUploadAllowed(ctx context.Context, db *sql.DB, pluginID, name 
 
 // CloudSnapshotSwitchState is what the till sees of a declared snapshot's
 // upload switch (ADR-0270 section 5, contract B2 "feature off" (b), review
-// G2). off: the plugin is switched off or not installed, it no longer holds
-// cloud:records, or its own requires_setting is off. on: none of those.
-// known is false on a satellite, for a name the installed manifest does not
-// declare as a function snapshot, and on any read failure: nothing is
-// decided on a guess. The plan and the first-party check are not part of
+// G2). Off: the plugin is switched off or not installed, or it no longer
+// holds cloud:records. OffGrantHeld: active, holds the grant, and only its
+// own requires_setting is off (at first sight this owes one delete). On:
+// none of those. Unknown on a satellite, for a name the installed manifest
+// does not declare as a function snapshot, and on any read failure: nothing
+// is decided on a guess. The plan and the first-party check are not part of
 // it: the cloud knows those itself.
-func CloudSnapshotSwitchState(ctx context.Context, db *sql.DB, pluginID, name string) (on, known bool) {
+func CloudSnapshotSwitchState(ctx context.Context, db *sql.DB, pluginID, name string) data.CloudSnapshotSwitch {
 	if replica, err := data.NewSettingsRepo(db).IsReplica(ctx); err != nil || replica {
-		return false, false
+		return data.SnapshotSwitchUnknown
 	}
 	active, err := data.NewPluginRepo(db).PluginActive(ctx, pluginID)
 	if err != nil {
-		return false, false
+		return data.SnapshotSwitchUnknown
 	}
 	if !active {
-		return false, true
+		return data.SnapshotSwitchOff
 	}
 	granted, err := CheckPermissionGranted(ctx, db, pluginID, CloudRecordsPermission)
 	if err != nil {
-		return false, false
+		return data.SnapshotSwitchUnknown
 	}
 	if !granted {
-		return false, true
+		return data.SnapshotSwitchOff
 	}
 	decl, ok := functionSnapshotDecl(ctx, db, pluginID, name)
 	if !ok {
-		return false, false
+		return data.SnapshotSwitchUnknown
 	}
 	raw, found, err := data.NewPluginRepo(db).GetPluginSetting(ctx, pluginID, decl.RequiresSetting)
 	if err != nil {
-		return false, false
+		return data.SnapshotSwitchUnknown
 	}
-	return found && settingIsOn(raw), true
+	if found && settingIsOn(raw) {
+		return data.SnapshotSwitchOn
+	}
+	return data.SnapshotSwitchOffGrantHeld
 }
 
 // CloudSnapshotDeclared lists the declared function snapshots of every
@@ -253,7 +257,7 @@ func CloudSnapshotDeclared(ctx context.Context, db *sql.DB) []data.CloudSnapshot
 func cloudSnapshotOnNames(ctx context.Context, db *sql.DB, pluginID string) []string {
 	var out []string
 	for _, n := range functionSnapshotNames(ctx, db, pluginID) {
-		if on, known := CloudSnapshotSwitchState(ctx, db, pluginID, n); on && known {
+		if CloudSnapshotSwitchState(ctx, db, pluginID, n) == data.SnapshotSwitchOn {
 			out = append(out, n)
 		}
 	}

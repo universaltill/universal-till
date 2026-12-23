@@ -22,7 +22,11 @@ func pending(t *testing.T, r *CloudSnapshotRepo, now time.Time) []CloudSnapshotP
 
 func observe(t *testing.T, r *CloudSnapshotRepo, p, n string, on bool, now time.Time) {
 	t.Helper()
-	if _, err := r.ObserveSwitch(context.Background(), p, n, on, now); err != nil {
+	sw := SnapshotSwitchOff
+	if on {
+		sw = SnapshotSwitchOn
+	}
+	if _, err := r.ObserveSwitch(context.Background(), p, n, sw, now); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -40,7 +44,7 @@ func TestCloudSnapshotSwitch_OffQueuesOneDeleteOnlyAfterOn(t *testing.T) {
 	if _, _, err := r.Put(ctx, "p", "a", []byte(`{"v":1}`), now); err != nil {
 		t.Fatal(err)
 	}
-	queued, err := r.ObserveSwitch(ctx, "p", "a", false, now)
+	queued, err := r.ObserveSwitch(ctx, "p", "a", SnapshotSwitchOff, now)
 	if err != nil || !queued {
 		t.Fatalf("queued %v err %v, want a new delete", queued, err)
 	}
@@ -52,7 +56,7 @@ func TestCloudSnapshotSwitch_OffQueuesOneDeleteOnlyAfterOn(t *testing.T) {
 		t.Fatalf("rows %v: nothing more may be uploaded once off", st)
 	}
 	// Still off on later ticks: nothing more.
-	if queued, _ := r.ObserveSwitch(ctx, "p", "a", false, now); queued {
+	if queued, _ := r.ObserveSwitch(ctx, "p", "a", SnapshotSwitchOff, now); queued {
 		t.Fatal("a second delete for the same switch-off")
 	}
 }
@@ -93,7 +97,7 @@ func TestCloudSnapshotSwitch_AcceptedUploadClearsTheDelete(t *testing.T) {
 	if got := pending(t, r, now); len(got) != 0 {
 		t.Fatalf("pending %v after an accepted upload", got)
 	}
-	if queued, _ := r.ObserveSwitch(ctx, "p", "a", false, now); !queued {
+	if queued, _ := r.ObserveSwitch(ctx, "p", "a", SnapshotSwitchOff, now); !queued {
 		t.Fatal("the accepted upload must re-arm the delete")
 	}
 }
@@ -119,13 +123,43 @@ func TestCloudSnapshotSwitch_FailedDeleteWaitsForItsOwnRetry(t *testing.T) {
 	if got := pending(t, r, now.Add(time.Hour)); len(got) != 0 {
 		t.Fatalf("pending after done: %v", got)
 	}
-	// Answered while still off: no second delete until it is seen on again.
-	if queued, _ := r.ObserveSwitch(ctx, "p", "a", false, now); queued {
-		t.Fatal("deleted again without being switched on")
+	// Answered while still off: no second delete until it is seen on again,
+	// not even as a "first sight" with the grant held.
+	for _, sw := range []CloudSnapshotSwitch{SnapshotSwitchOff, SnapshotSwitchOffGrantHeld} {
+		if queued, _ := r.ObserveSwitch(ctx, "p", "a", sw, now); queued {
+			t.Fatalf("deleted again without being switched on (%v)", sw)
+		}
 	}
-	tracked, err := r.TrackedSnapshots(ctx)
-	if err != nil || len(tracked) != 0 {
-		t.Fatalf("tracked %v err %v", tracked, err)
+	observe(t, r, "p", "a", true, now)
+	if queued, _ := r.ObserveSwitch(ctx, "p", "a", SnapshotSwitchOff, now); !queued {
+		t.Fatal("seen on again: a switch-off must delete again")
+	}
+}
+
+// First sight (a restored, re-enrolled or replacement main till): off with
+// the cloud:records grant held (only the plugin's own setting off) owes one
+// delete, once; off without the grant owes none.
+func TestCloudSnapshotSwitch_FirstSightOffWithGrantHeldOwesOneDelete(t *testing.T) {
+	r := NewCloudSnapshotRepo(openMigratedDB(t, "snap-switch-first.db").DB)
+	ctx, now := context.Background(), snapNow()
+	queued, err := r.ObserveSwitch(ctx, "p", "held", SnapshotSwitchOffGrantHeld, now)
+	if err != nil || !queued {
+		t.Fatalf("queued %v err %v, want one delete at first sight", queued, err)
+	}
+	if queued, _ := r.ObserveSwitch(ctx, "p", "nogrant", SnapshotSwitchOff, now); queued {
+		t.Fatal("a delete without the grant")
+	}
+	if got := pending(t, r, now); len(got) != 1 || got[0].Name != "held" {
+		t.Fatalf("pending %+v", got)
+	}
+	if err := r.DoneDelete(ctx, "p", "held"); err != nil {
+		t.Fatal(err)
+	}
+	if queued, _ := r.ObserveSwitch(ctx, "p", "held", SnapshotSwitchOffGrantHeld, now); queued {
+		t.Fatal("a second first-sight delete")
+	}
+	if got := pending(t, r, now); len(got) != 0 {
+		t.Fatalf("pending %+v", got)
 	}
 }
 
