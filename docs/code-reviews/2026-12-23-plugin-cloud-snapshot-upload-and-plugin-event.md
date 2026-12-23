@@ -8,7 +8,7 @@ Branch: `debug/online-booking` (universal-till). Diff: `git diff origin/main...H
 
 1. Upload step of the plugin cloud snapshot queue (ut-docs#8637). The queue
    repository gains `Sendable`, `MarkSent`, `MarkRefused` and `Overdue`;
-   migration `171_plugin_cloud_snapshot_retry.sql` adds `retry_at` (checksum
+   migration `173_plugin_cloud_snapshot_retry.sql` adds `retry_at` (checksum
    pinned in `internal/db/shipped_migrations_test.go`). The shop's gate is asked
    again for every upload (`CloudSnapshotUploadAllowed`), and
    `internal/pluginsnapshotupload` sends each queued revision.
@@ -55,7 +55,7 @@ claim more than that report and the tests passing now.
 - `internal/cloudsync/plugin_snapshot_upload_8637_test.go`
 - `internal/cloudsync/plugin_event_3162_test.go`
 - `internal/data/plugin_cloud_snapshot_upload_test.go`
-- `internal/db/shipped_migrations_test.go` (checksum pin for migration 171)
+- `internal/db/shipped_migrations_test.go` (checksum pin for migration 173)
 - `internal/pluginsnapshotupload/upload_test.go`
 - `internal/plugineventdeliver/deliver_test.go`
 - `internal/plugins/cloud_snapshot_upload_gate_test.go`

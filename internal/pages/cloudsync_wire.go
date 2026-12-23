@@ -1546,6 +1546,8 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		RemovePlugin: func(ctx context.Context, pluginID string) (string, error) {
 			return cloudRemovePlugin(ctx, d, pluginID)
 		},
+		// ADR-0280 §3.3: the report plugins the report feed asks for.
+		ReportPlugins: reportPluginHost{d: d},
 		// Remote price edit (cloud Catalog table): the same single-column
 		// update a local price change makes; the next snapshot push (hash
 		// gate) reflects it back to the cloud automatically.

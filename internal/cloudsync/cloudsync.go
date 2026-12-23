@@ -40,6 +40,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
 	"github.com/universaltill/universal-till/internal/pos"
+	"github.com/universaltill/universal-till/internal/reportlib"
 	"github.com/universaltill/universal-till/internal/shopdetails"
 )
 
@@ -136,9 +137,12 @@ type Hooks struct {
 	// written. An older cloud sends none of the fields: the zero
 	// TillSettingCond means today's unconditional write.
 	SetTillSettingCond func(ctx context.Context, key, value string, expect *string, cond TillSettingCond) (string, error)
-	InstallPlugin      func(ctx context.Context, listingID string) (string, error)
-	RemovePlugin       func(ctx context.Context, pluginID string) (string, error)
-	SetPrice           func(ctx context.Context, itemID string, priceMinor int64) (string, error)
+	// ReportPlugins installs the report plugins the report feed asks for
+	// (ADR-0280 §3.3) through the normal marketplace install; nil = none.
+	ReportPlugins reportlib.PluginHost
+	InstallPlugin func(ctx context.Context, listingID string) (string, error)
+	RemovePlugin  func(ctx context.Context, pluginID string) (string, error)
+	SetPrice      func(ctx context.Context, itemID string, priceMinor int64) (string, error)
 	// AdjustStock handles "adjust_stock" {item_id, qty_delta, reason,
 	// location_id?, variant_id?}; variantID/locationID are "" when absent
 	// (an older cloud) — the till then picks the location as before
@@ -925,6 +929,13 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// them. A 304 tick skips it too (ut-docs#2827): it is a network read
 	// every time, and the check-in's floor POST brings it back within
 	// checkinFloor.
+	// Report definitions as data (ADR-0280 §3.3, ut-docs#7947): the shop's
+	// own reports and the report plugins the cloud wants here. The cloud's
+	// dynamic_reports_enabled switch (404) and plan (403) gate it; a failure
+	// keeps the cached definitions and never fails the check-in.
+	if plan.post && !refusedMidTick {
+		syncReportFeed(ctx, cfg, db, hooks.ReportPlugins)
+	}
 	if plan.post && issueStatusPullDue(ctx, db, settings, checkinNow()) {
 		if pullIssueReportStatuses(ctx, cfg, db) {
 			markIssueStatusSwept(ctx, settings, checkinNow())
