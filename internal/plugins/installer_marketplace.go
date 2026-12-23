@@ -73,9 +73,11 @@ type MarketplaceInstallRequest struct {
 	// *PermissionConsentError, before anything is touched, unless every one
 	// of them is listed here. Ignored on a fresh install.
 	ConsentedPermissions []string
-	// PermissionsPreApproved: the replica plugin sync mirrors the main till,
-	// where a manager already approved the added permissions (or will see
-	// them there); the replica cannot ask. Set only with InstallInactive.
+	// PermissionsPreApproved: the additional-till plugin sync follows the main
+	// till, where a manager already approved the added permissions; the
+	// additional till cannot ask. Set by that sync only, whether the plugin
+	// lands switched on or off (independent of InstallInactive); audited
+	// with source "main_till".
 	PermissionsPreApproved bool
 }
 
