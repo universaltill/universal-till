@@ -467,3 +467,11 @@ func TestPluginSnapshotSwitchIsCheckedAtMostEveryInterval(t *testing.T) {
 		t.Fatalf("checks %d dels %d after the interval", checks.Load(), dels)
 	}
 }
+
+// resetPluginSnapshotObserved forgets the last switch check (test helper,
+// kept out of the build like resetPluginSnapshotHold).
+func resetPluginSnapshotObserved() {
+	pluginSnapshotObserved.mu.Lock()
+	pluginSnapshotObserved.last = time.Time{}
+	pluginSnapshotObserved.mu.Unlock()
+}

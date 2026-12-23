@@ -524,6 +524,12 @@ at once, as a check of existing behaviour. `TestTickPluginEvent_NotReadyThenAnsw
 now moves its clock past the spacing before the second ask, as the new rule
 requires.
 
+Gate finding after I: `guard-deadcode-baseline` reported
+`resetPluginSnapshotObserved` (added with the G switch-check spacing) as
+unreachable in the build: it is a test helper, so it moved to the cloudsync
+test file next to `resetPluginSnapshotHold`. The earlier full guard run on
+5d6f2ffb0 did not flag it; why is unverified.
+
 ### Accepted without change
 
 - A DELETE can be sent while the feature is back on when nothing is queued;

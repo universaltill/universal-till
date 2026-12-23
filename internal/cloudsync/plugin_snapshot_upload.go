@@ -89,12 +89,6 @@ func pluginSnapshotObserveDue(now time.Time) bool {
 	return true
 }
 
-func resetPluginSnapshotObserved() {
-	pluginSnapshotObserved.mu.Lock()
-	pluginSnapshotObserved.last = time.Time{}
-	pluginSnapshotObserved.mu.Unlock()
-}
-
 // SetPluginSnapshotEnv registers the environment (nil clears it: nothing is
 // sent).
 func SetPluginSnapshotEnv(env *PluginSnapshotEnv) { pluginSnapshotEnv.Store(env) }
