@@ -81,6 +81,9 @@
   <button id="report-tab-tax" class="btn secondary" role="tab" aria-selected="false" aria-controls="report-tab-panel" hx-get="/ui/reports/tab/tax?{{ $qs }}" hx-target="#report-tab-panel" hx-swap="innerHTML" data-action="activate-tab:report-tab-panel">{{ T "reports.tab.tax" }}</button>
   <button id="report-tab-forecast" class="btn secondary" role="tab" aria-selected="false" aria-controls="report-tab-panel" hx-get="/ui/reports/tab/forecast?{{ $qs }}" hx-target="#report-tab-panel" hx-swap="innerHTML" data-action="activate-tab:report-tab-panel">{{ T "reports.tab.forecast" }}</button>
   <button id="report-tab-payments" class="btn secondary" role="tab" aria-selected="false" aria-controls="report-tab-panel" hx-get="/ui/reports/tab/payments?{{ $qs }}" hx-target="#report-tab-panel" hx-swap="innerHTML" data-action="activate-tab:report-tab-panel">{{ T "reports.tab.payments" }}</button>
+  {{/* ut-docs#7947: reports delivered as data (templates, later the cloud
+       and report plugins), run offline over this till's sales. */}}
+  <button id="report-tab-library" class="btn secondary" role="tab" aria-selected="false" aria-controls="report-tab-panel" hx-get="/ui/reports/tab/library" hx-target="#report-tab-panel" hx-swap="innerHTML" data-action="activate-tab:report-tab-panel">{{ T "reports.tab.library" }}</button>
   <button id="report-tab-tips" class="btn secondary" role="tab" aria-selected="false" aria-controls="report-tab-panel" hx-get="/ui/reports/tab/tips?{{ $qs }}" hx-target="#report-tab-panel" hx-swap="innerHTML" data-action="activate-tab:report-tab-panel">{{ T "reports.tab.tips" }}</button>
   {{/* ut-docs#988: "yüzde usulü" is a Türkiye-only obligation (İş Kanunu
        4857 art. 51), so this tab is gated on the shop's configured country

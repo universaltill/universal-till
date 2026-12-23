@@ -18,6 +18,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
@@ -436,6 +437,11 @@ func (i *MarketplaceInstaller) installBundleFile(ctx context.Context, spec bundl
 	if err := RefuseCodeRuntime(manifest.Runtime); err != nil {
 		return nil, err
 	}
+	// ADR-0280: a report plugin needs Local Plus (the cloud refuses the
+	// download too; this is the till's own check, offline included).
+	if err := i.refuseReportBelowPlan(ctx, manifest); err != nil {
+		return nil, err
+	}
 	if manifest.Signature != spec.Signature {
 		return nil, fmt.Errorf("signature mismatch between marketplace metadata and manifest")
 	}
@@ -782,4 +788,17 @@ func (m *Manifest) declaresPaymentEntry() bool {
 		}
 	}
 	return false
+}
+
+// refuseReportBelowPlan refuses a declarative report plugin on a plan below Local Plus,
+// read from the till's cached entitlement (offline grace included).
+func (i *MarketplaceInstaller) refuseReportBelowPlan(ctx context.Context, manifest *Manifest) error {
+	if !manifest.IsDeclarativeReport() {
+		return nil
+	}
+	plan := entitlement.EffectivePlan(ctx, data.NewSettingsRepo(i.db), time.Now())
+	if !entitlement.PlanAtLeast(plan, entitlement.Plan(ReportPlanFloor)) {
+		return ErrReportNeedsPlan
+	}
+	return nil
 }

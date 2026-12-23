@@ -398,7 +398,12 @@ func TestRefundPage_WarnedOrCapturedLegGetsNoPrefillNoNotice_7692(t *testing.T) 
 			}
 			page := getRefundPage(t, rig, receipt)
 			if id, text := noticeOf(page); id != "" {
-				t.Fatalf("notice = %q %q, want none for a %s leg", id, text, state)
+				t.Fatalf("notice = %q %q, want no prefill notice for a %s leg", id, text, state)
+			}
+			// ut-docs#7047: the warning banner replaces the missing prefill notice.
+			wantBanner := map[string]string{data.LegWarned: "refund-open-unconfirmed", data.LegCaptured: "refund-open-sent"}[state]
+			if got := bannerOf(page); got != wantBanner {
+				t.Fatalf("banner = %q, want %q for a %s leg", got, wantBanner, state)
 			}
 			f := formFromPage(t, page, receipt)
 			// Un-prefilled lines default to their remaining quantity; the open refund

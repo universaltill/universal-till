@@ -1912,6 +1912,11 @@ var partialDeps = map[string][]string{
 	"ui/partials/orders_list.html": {"ui/partials/delivery_card.html"},
 	// ut-docs#7101: the gallery viewer includes its slide template.
 	"ui/partials/item_gallery.html": {"ui/partials/item_gallery_slide.html"},
+	// ut-docs#7947: the Reports library's report list, sent with the tab and
+	// again (out of band) with every run so the chosen chip is marked.
+	"ui/partials/reports_tab_library.html":    {"ui/partials/reports_library_chips.html"},
+	"ui/partials/reports_library_result.html": {"ui/partials/reports_library_chips.html"},
+	"ui/partials/reports_library_lines.html":  {"ui/partials/reports_library_chips.html"},
 }
 
 // RenderContentFragment renders just the "content" define block of a full
