@@ -80,11 +80,29 @@
 
     <div class="field-pair" style="margin-top:.6rem">
       <label>{{ T "refund.method" }}
-        <select name="method">
-          {{ range .Methods }}<option value="{{ . }}"{{ if eq . $.PrefillMethod }} selected{{ end }}>{{ methodLabel $.MethodLabels . }}</option>{{ end }}
+        {{/* Starts on the sale's own method; a sale paid by several methods asks (required, no default). */}}
+        <select name="method"{{ if not .PrefillMethod }} required{{ end }}>
+          {{ if not .PrefillMethod }}<option value="" disabled selected>{{ T "refund.method.choose" }}</option>{{ end }}
+          {{ range .Methods }}<option value="{{ . }}"{{ if eq . $.PrefillMethod }} selected{{ end }}{{ if index $.RecordOnly . }} data-record-only{{ end }}>{{ methodLabel $.MethodLabels . }}</option>{{ end }}
         </select>
       </label>
     </div>
+    {{/* Cash picked for a sale that was not paid in cash: say so before Refund is tapped. Shown by the script below; the status wrapper stays so the change is announced. */}}
+    {{ if .CashWarnMethod }}
+    <div role="status">
+      <div class="pos-notice info" id="refund-cash-warning" data-persist data-testid="refund-cash-warning" hidden>
+        <span class="notice-text"><span aria-hidden="true">⚠</span> {{ printfBDI (T "refund.warning.cash_not_original") .CashWarnMethod }}</span>
+      </div>
+    </div>
+    {{ end }}
+    {{/* A method that asks no provider, on a sale paid through one: the refund is only recorded. Visible at once when that method is the preselected one. */}}
+    {{ if .RecordOnly }}
+    <div role="status">
+      <div class="pos-notice info" id="refund-record-only-warning" data-persist data-testid="refund-record-only-warning"{{ if not (index .RecordOnly .PrefillMethod) }} hidden{{ end }}>
+        <span class="notice-text"><span aria-hidden="true">⚠</span> {{ T "refund.warning.record_only" }}</span>
+      </div>
+    </div>
+    {{ end }}
 
     {{ range .LegGroups }}
     <fieldset class="refund-legs" data-legs-for="{{ .Method }}" data-testid="refund-legs" hidden disabled>
@@ -187,7 +205,7 @@ document.body.addEventListener('htmx:sendError', function (ev) {
 // for the selected method; a disabled fieldset neither validates nor submits.
 // The required-pick bubble asks the legend's question in the till's language.
 (function () {
-  var T6648 = { pick: "{{ T "refund.leg.legend" }}" };
+  var T6648 = { pick: "{{ T "refund.leg.legend" }}", method: "{{ T "refund.method.choose" }}" };
   var form = document.getElementById('refund-form');
   var sel = form && form.querySelector('select[name="method"]');
   function sync() {
@@ -195,10 +213,20 @@ document.body.addEventListener('htmx:sendError', function (ev) {
       var on = !!sel && fs.getAttribute('data-legs-for') === sel.value;
       fs.hidden = !on; fs.disabled = !on;
     });
+    // Cash for a sale that was not paid in cash: the warning line shows.
+    var warn = document.getElementById('refund-cash-warning');
+    if (warn) warn.hidden = !(sel && sel.value === 'cash');
+    var rec = document.getElementById('refund-record-only-warning');
+    var opt = sel && sel.selectedOptions[0];
+    if (rec) rec.hidden = !(opt && opt.hasAttribute('data-record-only'));
   }
   // A refusal about the previous method's payments no longer applies.
   function clearMsg() { var m = document.getElementById('refund-msg'); if (m) m.textContent = ''; }
-  if (sel) { sel.addEventListener('change', function () { sync(); clearMsg(); }); sync(); }
+  if (sel) {
+    sel.addEventListener('change', function () { sel.setCustomValidity(''); sync(); clearMsg(); });
+    sel.addEventListener('invalid', function () { sel.setCustomValidity(T6648.method); });
+    sync();
+  }
   var radios = document.querySelectorAll('#refund-form input[name=refund_leg]');
   radios.forEach(function (r) {
     r.addEventListener('invalid', function () { r.setCustomValidity(T6648.pick); });

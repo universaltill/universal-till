@@ -84,7 +84,7 @@ func openTwoLine(t *testing.T, leg string) (*refCardRig, string, []string) {
 
 var (
 	pageQty    = regexp.MustCompile(`<input type="number" name="qty_(\d+)" value="([^"]*)"`)
-	pageMethod = regexp.MustCompile(`<option value="([^"]*)" selected>`)
+	pageMethod = regexp.MustCompile(`<option value="([^"]*)" selected[ >]`)
 	pageRadio  = regexp.MustCompile(`name="refund_leg" value="([^"]*)"([^>]*)>`)
 	pageNotice = regexp.MustCompile(`(?s)data-testid="(refund-open-(?:prefilled|unmatched))">(.*?)</div>`)
 )
