@@ -198,3 +198,21 @@ func TestCloudSnapshotDeleteForPlugin_QueuesDeletes(t *testing.T) {
 		t.Fatalf("pending %+v", got)
 	}
 }
+
+// Review I5 (a), contract B2 rule 1: a switch-off drops the queued row even
+// for a snapshot never seen on (grant revoked before the first look); no
+// delete is owed for it.
+func TestCloudSnapshotSwitch_OffDropsTheQueuedRowWithoutADelete(t *testing.T) {
+	r := NewCloudSnapshotRepo(openMigratedDB(t, "snap-switch-drop.db").DB)
+	ctx, now := context.Background(), snapNow()
+	if _, _, err := r.Put(ctx, "p", "a", []byte(`{"v":1}`), now); err != nil {
+		t.Fatal(err)
+	}
+	observe(t, r, "p", "a", false, now)
+	if st, _ := r.Status(ctx, "p"); len(st) != 0 {
+		t.Fatalf("rows %v: a switch-off must drop the queued row", st)
+	}
+	if got := pending(t, r, now); len(got) != 0 {
+		t.Fatalf("pending %+v for a snapshot never seen on", got)
+	}
+}

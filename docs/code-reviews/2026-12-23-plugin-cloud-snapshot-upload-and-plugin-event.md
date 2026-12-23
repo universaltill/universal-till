@@ -460,7 +460,85 @@ table, so the data tests cover it (each step is a separate repository call
 on the same database); the 30 s check spacing is in memory and a restart
 checks at once.
 
+### I. Independent review of the core fixes: plugin_event retry
+
+The coordinator's review found the snapshot DELETE logic sound and asked
+for these plugin_event fixes.
+
+- I1. The bound counted ticks, and every CloudSyncNow kick runs a tick, so
+  5 tries could burn in a minute during a plugin update. Now the bound is
+  time: a not-ready directive is asked at most once per minute
+  (`pluginEventRetrySpacing`; ticks in between skip it, mark untouched), and
+  it is answered failed only when BOTH 5 tries were made AND 2 hours passed
+  since the first (`pluginEventMinWait`, which must not be shorter than the
+  cloud's 2-hour request lifetime). The mark is "<tries> <first> <last>" on
+  the database, so a restart keeps it; an older two-field mark reads its
+  first try as the last. The plugin is idempotent per event, so asking again
+  is safe, also after a timed-out ask it had already committed.
+- I2. Each not-ready ask can block 15 s. After the first not-ready answer
+  from a plugin in a tick, that plugin's other plugin_event directives wait
+  for the next tick (pending, marks untouched).
+- I3. A failed first-party check was final even when the package could not
+  be read or verified right now. `tapFirstPartyVerdict` now says yes / no /
+  unknown: no reserved prefix, no marketplace key, or a verified release
+  without the first-party signature is a final "no"; an unreadable or
+  unverifiable package (a package being replaced reads like an edited one)
+  or no active build is "unknown", which `plugineventdeliver` turns into
+  not-ready (bounded by I1, never delivered meanwhile). So a tampered
+  package is answered failed after 2 hours, never delivered. The 30 s pass
+  cache is now keyed to the installed build (active version plus the
+  manifest file's size and modification time), so an install, update,
+  rollback or uninstall makes a cached pass miss. That covers every install
+  path without a hook in each, which is why it was done this way rather
+  than by clearing the cache in each install, update and uninstall path.
+- I4. Decision, no code change: a reply over 512 bytes is a plugin fault. It
+  is posted as failed with the fixed message `plugin_error: reply too long`
+  (the cloud reads only short results) and audited. The first-party
+  plugin's replies are under 300 bytes. The posted message cannot be invalid
+  JSON: an answer is posted only after `json.Compact` accepts it, and the
+  refusal is a fixed plain message.
+- I5 (a). A switch-off now always drops the snapshot's queued row (contract
+  B2 rule 1), also for a snapshot never seen on (grant revoked before the
+  first look); no delete is owed for it.
+- I5 (b). Verified by a test: the tries marks are written without a change
+  context, so they never enter the setting history the cloud receives
+  (`ChangeLogToUpload`); the prefix is also per-till (never LAN-synced). No
+  other path uploads settings in bulk from this till (searched `SettingsRepo.All`
+  callers: the settings page and the settings service only).
+
+Red (tests first):
+
+```
+--- FAIL: TestTickPluginEvent_NotReadyIsAskedAgainThenFinalOnce/{plugin_error,plugin_not_installed}  try 5 posted [… status:failed …], want the directive left pending
+--- FAIL: TestTickPluginEvent_KicksWithinTheSpacingAskOnce        5 kicks within a minute asked 5 times, want 1
+--- FAIL: TestTickPluginEvent_HungPluginIsAskedOncePerTick         one tick asked a hung plugin 3 times, want 1
+--- FAIL: TestDeliver_FirstPartyUnverifiableIsNotReady             err event_not_allowed, want not ready (plugin_error)
+--- FAIL: TestPluginEventPorts_FirstPartyVerdict                   ok false err <nil>, want not ready
+--- FAIL: TestTapFirstPartyVerified_RealSignatures (verdict part)  …payment-lookalike: verdict 0, want 2 (and forged, not-ours, good)
+--- FAIL: TestTapFirstPartyCache_ReplacedBuildIsCheckedAgain       checks 1: a replaced build passed on the old entry
+--- FAIL: TestCloudSnapshotSwitch_OffDropsTheQueuedRowWithoutADelete  rows [{a …}]: a switch-off must drop the queued row
+```
+
+Green: all PASS. `TestTickPluginEvent_TriesMarkIsNotUploaded` (I5 b) passed
+at once, as a check of existing behaviour. `TestTickPluginEvent_NotReadyThenAnswered`
+now moves its clock past the spacing before the second ask, as the new rule
+requires.
+
 ### Accepted without change
+
+- A DELETE can be sent while the feature is back on when nothing is queued;
+  the page reopens on the plugin's next put (at most 15 minutes). Contract
+  B2 rule 2 now reads "cleared only by the cloud's answer or an accepted
+  PUT" (coordinator).
+- A pending DELETE stays while the cloud keeps refusing the PUT; the cloud's
+  sweep covers it.
+- A snapshot renamed by a plugin update gets no DELETE for its old name; the
+  cloud's 72 h / 90 day rules cover it.
+- The DELETE backoff is 30 s doubling to 1 h, not B2's wording; the
+  coordinator aligns the contract.
+- The cloud will re-queue the announcement of a cloud-confirmed booking whose
+  delivery failed (being built on the cloud side), so a final failed answer
+  after 2 hours no longer loses an instant-mode booking.
 
 - A put that lands in the moment between the switch check and the switch
   being recorded off is dropped with the queued row; the plugin puts again

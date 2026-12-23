@@ -66,14 +66,28 @@ func (e *pluginEventNotReady) Is(target error) bool { return target == ErrPlugin
 // posted if the plugin never becomes ready.
 func PluginEventNotReady(code string) error { return &pluginEventNotReady{code: code} }
 
-// pluginEventMaxTries bounds the asks per directive id for a plugin that is
-// not ready. One ask per tick (tickInterval, 2 minutes) spans about ten
-// minutes: enough for a plugin to reload during an update, short enough that
-// an event the plugin will never take is answered soon.
-const pluginEventMaxTries = 5
+// A plugin that is not ready is asked again, bounded by time, not by ticks
+// (independent review I1: every CloudSyncNow kick runs a tick, so a tick
+// count burns out in a minute during an update):
+//
+//   - pluginEventRetrySpacing: a not-ready directive is asked at most once
+//     per this; ticks in between skip it.
+//   - It is answered failed only once BOTH pluginEventMaxTries asks were made
+//     AND pluginEventMinWait passed since the first ask.
+//
+// pluginEventMinWait must not be shorter than the longest time a cloud event
+// can still be answered usefully: the cloud's request lifetime is 2 hours.
+// The plugin is idempotent per event, so asking again is safe, also after a
+// timed-out ask it had already committed (asking again repairs that).
+const (
+	pluginEventMaxTries     = 5
+	pluginEventRetrySpacing = time.Minute
+	pluginEventMinWait      = 2 * time.Hour
+)
 
 // PluginEventTriesPrefix keys a not-ready plugin_event's try count (settings
-// key + directive id; value "<tries> <first try, RFC 3339 UTC>"). On the
+// key + directive id; value "<tries> <first try> <last try>", RFC 3339 UTC;
+// an older two-field value reads its first try as the last). On the
 // database so a restart does not reset the bound; this till's own
 // bookkeeping (data.PerTillSettingPrefixes keeps it off the LAN).
 const PluginEventTriesPrefix = data.PluginEventTriesSettingPrefix
@@ -106,40 +120,80 @@ func resolvePluginEventTries(ctx context.Context, settings *data.SettingsRepo, d
 	}
 	tries, first := 0, now
 	if found {
-		if n, t, ok := parsePluginEventTries(v); ok {
+		if n, t, _, ok := parsePluginEventTries(v); ok {
 			tries, first = n, t
 		}
 	}
 	tries++
 	forgetStalePluginEventTries(ctx, settings, now)
-	if tries >= pluginEventMaxTries {
+	if tries >= pluginEventMaxTries && now.Sub(first) >= pluginEventMinWait {
 		if err := settings.Delete(ctx, key); err != nil {
 			logging.L().Warnf("cloudsync: directive %s: clear its tries mark: %v", d.ID, err)
 		}
-		logging.L().Warnf("cloudsync: directive %s (plugin_event): plugin not ready after %d tries, answered as failed", d.ID, tries)
+		logging.L().Warnf("cloudsync: directive %s (plugin_event): plugin not ready after %d tries over %s, answered as failed", d.ID, tries, now.Sub(first).Round(time.Second))
 		return "failed"
 	}
-	if err := settings.Set(ctx, key, strconv.Itoa(tries)+" "+first.Format(time.RFC3339Nano)); err != nil {
+	if err := settings.Set(ctx, key, strconv.Itoa(tries)+" "+first.Format(time.RFC3339Nano)+" "+now.Format(time.RFC3339Nano)); err != nil {
 		logging.L().Warnf("cloudsync: directive %s: store its tries mark: %v", d.ID, err)
 	}
-	logging.L().Infof("cloudsync: directive %s (plugin_event): plugin not ready (try %d of %d), asked again next tick", d.ID, tries, pluginEventMaxTries)
+	logging.L().Infof("cloudsync: directive %s (plugin_event): plugin not ready (try %d), asked again in %s or later", d.ID, tries, pluginEventRetrySpacing)
 	return statusRetry
 }
 
-func parsePluginEventTries(v string) (int, time.Time, bool) {
+// pluginEventWaits reports whether a plugin_event must not be asked in this
+// tick: its plugin already answered not ready earlier in this tick (I2: each
+// ask may block 15 s), or its last not-ready ask is within
+// pluginEventRetrySpacing (I1). Its mark is untouched; it stays pending.
+func pluginEventWaits(ctx context.Context, settings *data.SettingsRepo, d directive, applied *appliedKinds) bool {
+	if d.Type != "plugin_event" {
+		return false
+	}
+	if ev, ok := decodePluginEvent(d); ok && applied.notReadyPlugins[ev.PluginID] {
+		return true
+	}
+	v, found, err := settings.Get(ctx, PluginEventTriesPrefix+d.ID)
+	if err != nil || !found {
+		return false
+	}
+	_, _, last, ok := parsePluginEventTries(v)
+	return ok && notYetNow().UTC().Sub(last) < pluginEventRetrySpacing
+}
+
+// notePluginNotReady records, for the rest of this tick, that d's plugin
+// answered not ready (pluginEventWaits).
+func notePluginNotReady(d directive, applied *appliedKinds) {
+	ev, ok := decodePluginEvent(d)
+	if !ok {
+		return
+	}
+	if applied.notReadyPlugins == nil {
+		applied.notReadyPlugins = map[string]bool{}
+	}
+	applied.notReadyPlugins[ev.PluginID] = true
+}
+
+// parsePluginEventTries reads a tries mark: count, first and last ask.
+func parsePluginEventTries(v string) (int, time.Time, time.Time, bool) {
 	n, ts, ok := strings.Cut(v, " ")
 	if !ok {
-		return 0, time.Time{}, false
+		return 0, time.Time{}, time.Time{}, false
 	}
 	tries, err := strconv.Atoi(n)
 	if err != nil || tries < 0 {
-		return 0, time.Time{}, false
+		return 0, time.Time{}, time.Time{}, false
 	}
-	t, err := time.Parse(time.RFC3339Nano, ts)
+	firstS, lastS, hasLast := strings.Cut(ts, " ")
+	first, err := time.Parse(time.RFC3339Nano, firstS)
 	if err != nil {
-		return 0, time.Time{}, false
+		return 0, time.Time{}, time.Time{}, false
 	}
-	return tries, t, true
+	last := first
+	if hasLast {
+		if last, err = time.Parse(time.RFC3339Nano, lastS); err != nil {
+			return 0, time.Time{}, time.Time{}, false
+		}
+	}
+	return tries, first, last, true
 }
 
 // forgetStalePluginEventTries deletes marks of directives the cloud no longer
@@ -150,7 +204,7 @@ func forgetStalePluginEventTries(ctx context.Context, settings *data.SettingsRep
 		return
 	}
 	for k, v := range marks {
-		if _, t, ok := parsePluginEventTries(v); ok && now.Sub(t) < notYetForget {
+		if _, _, t, ok := parsePluginEventTries(v); ok && now.Sub(t) < notYetForget {
 			continue
 		}
 		_ = settings.Delete(ctx, k)

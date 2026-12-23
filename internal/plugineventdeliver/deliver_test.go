@@ -20,6 +20,7 @@ const (
 type fakePorts struct {
 	replica, active, hook, nameOK bool
 	firstParty                    bool
+	firstPartyErr                 error
 	perms                         map[string]bool
 	dbErr                         error
 	reply                         []byte
@@ -43,8 +44,10 @@ func (f *fakePorts) IsReplica(context.Context) (bool, error) { return f.replica,
 func (f *fakePorts) PluginActive(context.Context, string) (bool, error) {
 	return f.active, f.dbErr
 }
-func (f *fakePorts) EventNameAllowed(string, string) bool    { return f.nameOK }
-func (f *fakePorts) FirstParty(context.Context, string) bool { return f.firstParty }
+func (f *fakePorts) EventNameAllowed(string, string) bool { return f.nameOK }
+func (f *fakePorts) FirstParty(context.Context, string) (bool, error) {
+	return f.firstParty, f.firstPartyErr
+}
 func (f *fakePorts) PermissionGranted(_ context.Context, _ string, p string) (bool, error) {
 	return f.perms[p], f.dbErr
 }
@@ -220,5 +223,27 @@ func TestDeliver_AuditCarriesNoContent(t *testing.T) {
 		if strings.Contains(all, "canary") {
 			t.Fatalf("content leaked: %s", all)
 		}
+	}
+}
+
+// I3: "verified NOT first-party" is final; "could not verify right now" (the
+// package unreadable or mid-update) is not ready, retried within the cloud's
+// time bound, never delivered meanwhile.
+func TestDeliver_FirstPartyUnverifiableIsNotReady(t *testing.T) {
+	p := ok()
+	p.firstParty, p.firstPartyErr = false, errors.New("package unreadable")
+	_, err := Deliver(context.Background(), p, Event{PluginID: pid, Event: event, Payload: []byte(`{}`)})
+	var nr *NotReadyError
+	if !errors.As(err, &nr) || nr.Code != CodePluginError {
+		t.Fatalf("err %v, want not ready (%s)", err, CodePluginError)
+	}
+	if p.asked != 0 {
+		t.Fatal("the plugin was asked without a verified first-party release")
+	}
+	p = ok()
+	p.firstParty = false
+	_, err = Deliver(context.Background(), p, Event{PluginID: pid, Event: event, Payload: []byte(`{}`)})
+	if errors.As(err, &nr) || err == nil || err.Error() != CodeEventNotAllowed {
+		t.Fatalf("err %v, want the final %s", err, CodeEventNotAllowed)
 	}
 }

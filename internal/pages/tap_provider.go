@@ -3,6 +3,9 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -11,6 +14,7 @@ import (
 	"github.com/universaltill/universal-till/internal/devicepay"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -73,51 +77,107 @@ const tapFirstPartyTTL = 30 * time.Second
 var tapFirstParty = tapFirstPartyVerified
 
 func tapFirstPartyVerified(ctx context.Context, d *common.Deps, pluginID string) bool {
+	return tapFirstPartyVerdict(ctx, d, pluginID) == firstPartyYes
+}
+
+// firstPartyVerdict tells a release verified as NOT first-party (final)
+// from one that could not be verified right now (review I3).
+type firstPartyVerdict int
+
+const (
+	// firstPartyUnknown: the package or manifest could not be read or did
+	// not verify now (being replaced by an update reads the same as an
+	// edited package), or the plugin has no active build.
+	firstPartyUnknown firstPartyVerdict = iota
+	firstPartyYes
+	// firstPartyNo: no reserved id prefix, no marketplace key to verify
+	// with, or a verified release without the first-party signature.
+	firstPartyNo
+)
+
+func tapFirstPartyVerdict(ctx context.Context, d *common.Deps, pluginID string) firstPartyVerdict {
 	if d == nil || d.Db == nil || d.Cfg == nil || !strings.HasPrefix(pluginID, plugins.FirstPartyIDPrefix) {
-		return false
+		return firstPartyNo
 	}
 	mv, err := plugins.NewManifestVerifier(enroll.Effective(d.Cfg).Marketplace.PublicKey)
 	if err != nil {
-		return false
+		return firstPartyNo
 	}
 	m, ok, err := plugins.VerifiedManifestSettings(ctx, d.Db, mv, pluginID)
 	if err != nil || !ok {
-		return false
+		return firstPartyUnknown
 	}
-	return plugins.IsFirstPartyRelease(m)
+	if plugins.IsFirstPartyRelease(m) {
+		return firstPartyYes
+	}
+	return firstPartyNo
 }
 
+// tapFirstPartyVerdictFn is the verdict the plugin_event port asks after a
+// failed check (a var so a test can stand in for the package).
+var tapFirstPartyVerdictFn = tapFirstPartyVerdict
+
 // tapFirstPartyCache holds passing checks only (a refusal is never cached),
-// keyed by plugin id; bounded by the number of tap entries, and cleared
-// whole past tapFirstPartyCacheMax.
+// keyed by plugin id, each for one installed build (tapBuildKey: an
+// install, update or uninstall in between makes the entry miss; review I3);
+// bounded by the number of tap entries, and cleared whole past
+// tapFirstPartyCacheMax.
 var tapFirstPartyCache = struct {
 	sync.Mutex
 	until map[string]time.Time
-}{until: map[string]time.Time{}}
+	build map[string]string
+}{until: map[string]time.Time{}, build: map[string]string{}}
+
+// tapBuildKey names the plugin's installed build: active version plus the
+// manifest file's size and modification time ("" when unknown: no reuse).
+func tapBuildKey(ctx context.Context, d *common.Deps, pluginID string) string {
+	if d == nil || d.Db == nil {
+		return ""
+	}
+	version, ok, err := data.NewPluginRepo(d.Db).GetActivePluginVersion(ctx, pluginID)
+	if err != nil || !ok {
+		return ""
+	}
+	base := filepath.Clean(paths.Plugins())
+	path := filepath.Join(base, pluginID, version, "manifest.json")
+	if !strings.HasPrefix(path, base+string(os.PathSeparator)) {
+		return ""
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return version + "|" + strconv.FormatInt(fi.Size(), 10) + "|" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
+}
 
 const tapFirstPartyCacheMax = 16
 
 func tapFirstPartyCached(ctx context.Context, d *common.Deps, pluginID string, fresh bool) bool {
 	now := time.Now()
-	if !fresh {
+	build := tapBuildKey(ctx, d, pluginID)
+	if !fresh && build != "" {
 		tapFirstPartyCache.Lock()
 		u, ok := tapFirstPartyCache.until[pluginID]
+		b := tapFirstPartyCache.build[pluginID]
 		tapFirstPartyCache.Unlock()
-		if ok && now.Before(u) {
+		if ok && now.Before(u) && b == build {
 			return true
 		}
 	}
 	ok := tapFirstParty(ctx, d, pluginID)
 	tapFirstPartyCache.Lock()
 	defer tapFirstPartyCache.Unlock()
-	if !ok {
+	if !ok || build == "" {
 		delete(tapFirstPartyCache.until, pluginID)
-		return false
+		delete(tapFirstPartyCache.build, pluginID)
+		return ok
 	}
 	if len(tapFirstPartyCache.until) >= tapFirstPartyCacheMax {
 		tapFirstPartyCache.until = map[string]time.Time{}
+		tapFirstPartyCache.build = map[string]string{}
 	}
 	tapFirstPartyCache.until[pluginID] = now.Add(tapFirstPartyTTL)
+	tapFirstPartyCache.build[pluginID] = build
 	return true
 }
 

@@ -213,6 +213,72 @@ func TestTapFirstPartyVerified_RealSignatures(t *testing.T) {
 	if tapFirstPartyVerified(ctx, dp, plugins.FirstPartyIDPrefix+"payment-demo") {
 		t.Fatal("an edited package was still accepted")
 	}
+
+	// Review I3: the verdict tells "verified NOT first-party" (final) from
+	// "could not verify now" (a package being replaced reads as edited).
+	for id, want := range map[string]firstPartyVerdict{
+		plugins.FirstPartyIDPrefix + "payment-lookalike": firstPartyNo,
+		plugins.FirstPartyIDPrefix + "payment-forged":    firstPartyNo,
+		plugins.FirstPartyIDPrefix + "payment-demo":      firstPartyUnknown, // edited above
+		plugins.FirstPartyIDPrefix + "payment-absent":    firstPartyUnknown,
+		"com.example.not-ours":                           firstPartyNo,
+	} {
+		if got := tapFirstPartyVerdict(ctx, dp, id); got != want {
+			t.Errorf("%s: verdict %v, want %v", id, got, want)
+		}
+	}
+	install(plugins.FirstPartyIDPrefix+"payment-good", fPriv)
+	if got := tapFirstPartyVerdict(ctx, dp, plugins.FirstPartyIDPrefix+"payment-good"); got != firstPartyYes {
+		t.Errorf("verdict %v for a first-party release", got)
+	}
+}
+
+// Review I3: a cached pass belongs to one installed build. A replaced build
+// (manifest rewritten: install or update) or an uninstall is checked again.
+func TestTapFirstPartyCache_ReplacedBuildIsCheckedAgain(t *testing.T) {
+	_, dp := newPluginSettingsTestDeps(t)
+	root := t.TempDir()
+	prev := paths.DataDir()
+	paths.Init(root)
+	t.Cleanup(func() { paths.Init(prev) })
+	id := plugins.FirstPartyIDPrefix + "cache-demo"
+	dir := filepath.Join(root, "plugins", id, "1.0.0")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(dir, "manifest.json")
+	if err := os.WriteFile(manifest, []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dp.Db.Exec(`INSERT INTO plugin_catalog(id,version,name,description,runtime,entrypoint,package_url,sha256,author,website,tags_json,is_deprecated,min_pos_version,api_version,published_at) VALUES(?,'1.0.0','C','d','wasm','entry','url','sha','a','s','[]',0,'0.0.0','1',datetime('now'))`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dp.Db.Exec(`INSERT INTO plugins(id,name,version,entrypoint,is_active) VALUES(?,'C','1.0.0','entry',1)`, id); err != nil {
+		t.Fatal(err)
+	}
+	checks := 0
+	stubTapFirstParty(t, func(string) bool { checks++; return true })
+	ctx := context.Background()
+	tapFirstPartyCached(ctx, dp, id, false)
+	tapFirstPartyCached(ctx, dp, id, false)
+	if checks != 1 {
+		t.Fatalf("checks %d, want the pass reused", checks)
+	}
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(manifest, later, later); err != nil {
+		t.Fatal(err)
+	}
+	tapFirstPartyCached(ctx, dp, id, false)
+	if checks != 2 {
+		t.Fatalf("checks %d: a replaced build passed on the old entry", checks)
+	}
+	if _, err := dp.Db.Exec(`DELETE FROM plugins WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	tapFirstPartyCached(ctx, dp, id, false)
+	if checks != 3 {
+		t.Fatalf("checks %d: an uninstalled plugin passed on the old entry", checks)
+	}
 }
 
 // resetTapFirstPartyCache drops every cached check (test helper: no production
@@ -220,5 +286,6 @@ func TestTapFirstPartyVerified_RealSignatures(t *testing.T) {
 func resetTapFirstPartyCache() {
 	tapFirstPartyCache.Lock()
 	tapFirstPartyCache.until = map[string]time.Time{}
+	tapFirstPartyCache.build = map[string]string{}
 	tapFirstPartyCache.Unlock()
 }

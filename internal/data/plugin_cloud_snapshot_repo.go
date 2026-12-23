@@ -161,8 +161,8 @@ type CloudSnapshotPendingDelete struct {
 // cloud's answer clears that); idle becomes armed. Off: an armed snapshot
 // gets a pending delete, and so does one never seen before if the plugin
 // holds the grant (SnapshotSwitchOffGrantHeld, first sight); queued reports
-// that a delete was created. While a delete is pending, the snapshot's
-// queued row is dropped, so nothing more is uploaded. Unknown: nothing.
+// that a delete was created. Off always drops the snapshot's queued row
+// (contract B2 rule 1), so nothing more is uploaded. Unknown: nothing.
 func (r *CloudSnapshotRepo) ObserveSwitch(ctx context.Context, pluginID, name string, sw CloudSnapshotSwitch, now time.Time) (queued bool, err error) {
 	switch sw {
 	case SnapshotSwitchOn:
@@ -197,10 +197,9 @@ INSERT OR IGNORE INTO plugin_cloud_snapshot_switch (plugin_id, name, state, queu
 		m, _ := res.RowsAffected()
 		n += m
 	}
-	if _, err := tx.ExecContext(ctx, `
-DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ? AND name = ? AND EXISTS (
-  SELECT 1 FROM plugin_cloud_snapshot_switch s WHERE s.plugin_id = ? AND s.name = ? AND s.state = 'pending')`,
-		pluginID, name, pluginID, name); err != nil {
+	// Contract B2 rule 1: switched off, the queued row is dropped (also for
+	// a snapshot never seen on; review I5 a).
+	if _, err := tx.ExecContext(ctx, `DELETE FROM plugin_cloud_snapshot WHERE plugin_id = ? AND name = ?`, pluginID, name); err != nil {
 		return false, err
 	}
 	return n > 0, tx.Commit()

@@ -26,6 +26,9 @@ const cloudPluginEventTimeout = 15 * time.Second
 
 type pluginEventPorts struct{ d *common.Deps }
 
+// errFirstPartyUnverified: the installed release could not be verified now.
+var errFirstPartyUnverified = errors.New("first-party release not verifiable now")
+
 func (p pluginEventPorts) IsReplica(ctx context.Context) (bool, error) {
 	return data.NewSettingsRepo(p.d.Db).IsReplica(ctx)
 }
@@ -42,8 +45,16 @@ func (p pluginEventPorts) EventNameAllowed(pluginID, event string) bool {
 // (cloudRecordsEnv.FirstParty): the installed release verifies again and
 // carries the first-party publisher signature (independent review
 // 2026-12-23 B). A refusal is never cached.
-func (p pluginEventPorts) FirstParty(ctx context.Context, pluginID string) bool {
-	return tapFirstPartyCached(ctx, p.d, pluginID, false)
+func (p pluginEventPorts) FirstParty(ctx context.Context, pluginID string) (bool, error) {
+	if tapFirstPartyCached(ctx, p.d, pluginID, false) {
+		return true, nil
+	}
+	// Review I3: a release that could not be verified right now (being
+	// replaced, unreadable) is not ready; only a verified "not ours" is final.
+	if tapFirstPartyVerdictFn(ctx, p.d, pluginID) == firstPartyUnknown {
+		return false, errFirstPartyUnverified
+	}
+	return false, nil
 }
 
 func (p pluginEventPorts) PermissionGranted(ctx context.Context, pluginID, permission string) (bool, error) {

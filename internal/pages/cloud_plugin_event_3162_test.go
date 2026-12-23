@@ -242,3 +242,25 @@ func TestCloudPluginEvent_PassingStatesAreNotReady(t *testing.T) {
 		})
 	}
 }
+
+// Review I3: the plugin_event port reports "could not verify now" as an
+// error (not ready), "verified not first-party" as a plain false (final).
+func TestPluginEventPorts_FirstPartyVerdict(t *testing.T) {
+	_, dp := newPluginSettingsTestDeps(t)
+	stubTapFirstParty(t, func(string) bool { return false })
+	prev := tapFirstPartyVerdictFn
+	t.Cleanup(func() { tapFirstPartyVerdictFn = prev })
+	ports := pluginEventPorts{d: dp}
+	tapFirstPartyVerdictFn = func(context.Context, *common.Deps, string) firstPartyVerdict { return firstPartyUnknown }
+	if ok, err := ports.FirstParty(context.Background(), "com.example.x"); ok || err == nil {
+		t.Fatalf("ok %v err %v, want not ready", ok, err)
+	}
+	tapFirstPartyVerdictFn = func(context.Context, *common.Deps, string) firstPartyVerdict { return firstPartyNo }
+	if ok, err := ports.FirstParty(context.Background(), "com.example.x"); ok || err != nil {
+		t.Fatalf("ok %v err %v, want a final no", ok, err)
+	}
+	stubTapFirstParty(t, func(string) bool { return true })
+	if ok, err := ports.FirstParty(context.Background(), "com.example.x"); !ok || err != nil {
+		t.Fatalf("ok %v err %v, want yes", ok, err)
+	}
+}

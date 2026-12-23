@@ -76,7 +76,10 @@ type Ports interface {
 	// FirstParty: the plugin's installed release verifies now as a release
 	// of Universal Till's own (the gate cloud_snapshot_put uses). Only such
 	// a plugin receives a cloud event (independent review 2026-12-23 B).
-	FirstParty(ctx context.Context, pluginID string) bool
+	// An error: it could not be verified right now (the package unreadable
+	// or being replaced): not ready, never delivered meanwhile (review I3).
+	// false with no error: verified NOT first-party, final.
+	FirstParty(ctx context.Context, pluginID string) (bool, error)
 	PermissionGranted(ctx context.Context, pluginID, permission string) (bool, error)
 	// HasHook: the plugin's installed manifest subscribes to the event.
 	HasHook(ctx context.Context, pluginID, event string) (bool, error)
@@ -101,6 +104,11 @@ func Deliver(ctx context.Context, p Ports, e Event) (string, error) {
 	code, err := check(ctx, p, e)
 	if err != nil {
 		return "", ErrRetry
+	}
+	if code == codeFirstPartyUnverified {
+		// Mid-update or unreadable now: asked again, bounded by the caller.
+		p.Audit(ctx, e.PluginID, e.Event, CodePluginError)
+		return "", &NotReadyError{Code: CodePluginError}
 	}
 	if code == CodePluginNotInstalled {
 		// Switched off or not loaded yet may be a moment (an update).
@@ -129,6 +137,10 @@ func Deliver(ctx context.Context, p Ports, e Event) (string, error) {
 	return answer.String(), nil
 }
 
+// codeFirstPartyUnverified is check's internal answer for a release that
+// could not be verified right now; it never leaves this package.
+const codeFirstPartyUnverified = "first_party_unverified"
+
 // check returns the refusal code ("" = deliver), or an error when the till
 // could not tell.
 func check(ctx context.Context, p Ports, e Event) (string, error) {
@@ -149,7 +161,11 @@ func check(ctx context.Context, p Ports, e Event) (string, error) {
 	if !p.EventNameAllowed(e.PluginID, e.Event) {
 		return CodeEventNotAllowed, nil
 	}
-	if !p.FirstParty(ctx, e.PluginID) {
+	fp, err := p.FirstParty(ctx, e.PluginID)
+	if err != nil {
+		return codeFirstPartyUnverified, nil
+	}
+	if !fp {
 		return CodeEventNotAllowed, nil
 	}
 	for _, perm := range []string{PermCloudDirective, PermEventsReceive} {
