@@ -71,12 +71,6 @@ var pluginSnapshotHold struct {
 	until time.Time
 }
 
-func resetPluginSnapshotHold() {
-	pluginSnapshotHold.mu.Lock()
-	pluginSnapshotHold.until = time.Time{}
-	pluginSnapshotHold.mu.Unlock()
-}
-
 // pluginSnapshotRunning serialises upload runs (the loop and the check-in).
 var pluginSnapshotRunning sync.Mutex
 

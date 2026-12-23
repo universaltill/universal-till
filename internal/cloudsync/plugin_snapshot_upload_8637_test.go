@@ -87,6 +87,13 @@ func snapServer(t *testing.T, feed *snapFeed) string {
 	return srv.URL
 }
 
+// resetPluginSnapshotHold ends the pause a 429 asked for.
+func resetPluginSnapshotHold() {
+	pluginSnapshotHold.mu.Lock()
+	pluginSnapshotHold.until = time.Time{}
+	pluginSnapshotHold.mu.Unlock()
+}
+
 // snapSetup opens the gate and clears the shared pause.
 func snapSetup(t *testing.T, allowed bool) {
 	t.Helper()
