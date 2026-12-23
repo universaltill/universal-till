@@ -133,3 +133,11 @@ internal/procrestart/procrestart.go: unreachable func: SetRestarter
 internal/secrets/keystore.go: unreachable func: KeyStore.Exists
 internal/secrets/keystore.go: unreachable func: KeyStore.Path
 internal/server/server.go: unreachable func: WithBoundAddr
+reportspec/assistant.go: unreachable func: AssistantDatasets
+reportspec/builtin.go: unreachable func: Builtin
+reportspec/builtin.go: unreachable func: BuiltinByID
+reportspec/definition.go: unreachable func: CanonicalDefinition
+reportspec/plugin_entry.go: unreachable func: EntryConfig
+reportspec/print.go: unreachable func: PrintStylesFor
+reportspec/spec_codec.go: unreachable func: DerivedParts
+reportspec/window.go: unreachable func: Presets
