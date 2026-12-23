@@ -32,10 +32,10 @@ func lifecycleFixture(t *testing.T, id string, keepYears int, reason string) (ba
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Exec(context.Background(), `CREATE TABLE logbook(v TEXT)`); err != nil {
+	if _, err := st.Exec(context.Background(), `CREATE TABLE records(v TEXT)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Exec(context.Background(), `INSERT INTO logbook VALUES ('entry')`); err != nil {
+	if _, err := st.Exec(context.Background(), `INSERT INTO records VALUES ('entry')`); err != nil {
 		t.Fatal(err)
 	}
 
