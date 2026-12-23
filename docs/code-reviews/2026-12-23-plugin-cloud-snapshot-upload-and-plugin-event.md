@@ -21,8 +21,10 @@ Branch: `debug/online-booking` (universal-till). Diff: `git diff origin/main...H
    knows no plugin. `internal/plugineventdeliver` checks that the plugin is
    installed and active, that the event is in the plugin's own namespace, that
    it holds `cloud:directive` and `events:receive` and has an active hook, then
-   asks that one plugin. Its JSON answer (cut at 512 bytes) is the result
-   message. The audit row carries plugin, event and result, never the payload.
+   asks that one plugin. It must also be a verified first-party release
+   (second review, B). Its JSON answer (at most 512 bytes; a longer one is
+   refused, never cut: second review, C) is the result message. The audit row
+   carries plugin, event and result, never the payload.
 4. Cloud sync status chip: a refused snapshot revision, or one unsent for 10
    minutes, turns the chip amber with one line ("Some updates are waiting to
    reach the cloud"). A revision held by the gate is not a failure and is
@@ -45,7 +47,10 @@ Branch: `debug/online-booking` (universal-till). Diff: `git diff origin/main...H
   the main till. On the main till it runs on the generic apply path: the
   plugin's reply is posted as the directive result, the first result is stored
   by directive id, and a re-delivery re-posts the stored result without asking
-  the plugin again. A till-state failure (`till_busy`) leaves it pending.
+  the plugin again. A till-state failure (`till_busy`) leaves it pending. A
+  plugin that is not ready (timed out, no free call slot, not on the bus,
+  switched off) leaves it pending too, for at most 5 asks per directive id
+  (second review, A).
 
 ## Tests
 
@@ -88,6 +93,185 @@ logged the result message at Info for every directive type; for `plugin_event`
 that message is the plugin's own reply (plugin content), so it now logs the
 status only. The reply still reaches the cloud; other directive types are
 unchanged. Core stays neutral (no plugin id in core Go).
+
+## Independent review (second, 2026-12-23)
+
+A second, independent review of the till side. Each finding below was fixed
+test-first: the test was written, run and seen failing for the stated
+reason, then the code was changed and the test passed. Red output is quoted
+as printed (long lines shortened, file:line prefixes dropped on some).
+
+### Migration clash: renumbered to 173
+
+`origin/main` took 172 (`172_report_definitions_print.sql`), so this branch's
+migration became `173_plugin_cloud_snapshot_retry.sql` with its checksum
+pinned again (merge commit 1a81ccb09). The fixes below need no new migration
+(174 stays free).
+
+### A. A failure that passes lost the event for good
+
+Before: any failed `plugin_event` result was stored as final for its
+directive id, and the cloud never queues it again. A plugin that timed out,
+had no free call slot, was not on the bus while reloading during an update,
+or was switched off for a moment lost the event.
+
+Fix (commit 5e3a23abb):
+
+- `internal/plugineventdeliver`: new `ErrNotReady` / `*NotReadyError{Code}`.
+  It covers: the plugin is not active (`plugin_not_installed`); the ask fails
+  with `context.DeadlineExceeded` or `context.Canceled` (the till stopping);
+  or a port error wraps `ErrNotReady` (`plugin_error`).
+- `internal/pages/cloud_plugin_event.go`: the `Ask` port reports these as
+  `ErrNotReady`:
+  - a runtime state that passes (`plugins.IsPassingCallError`: no free call
+    slot, the guest killed at its deadline (wazero exit code for deadline or
+    cancel), `ErrModuleNotLoaded`);
+  - an unanswered ask when the plugin is not subscribed on the bus.
+
+  A plugin on the bus that answers nothing has declined, and that stays
+  final.
+- `internal/cloudsync`: `ErrPluginEventNotReady` maps to the internal status
+  `not_ready`. `resolvePluginEventTries` counts asks per directive id in
+  per-till settings (`cloudsync.event_tries.<id>` = "<tries> <first try>").
+  The prefix is in `data.PerTillSettingPrefixes`, so the count never crosses
+  the LAN and it survives a restart.
+  - Below 5 tries the directive stays pending: nothing is stored or posted,
+    and the next tick asks again.
+  - On the 5th try the last code (`plugin_error` or `plugin_not_installed`)
+    is stored and posted once as `failed`. A re-delivery re-posts it without
+    asking.
+  - Any final outcome clears the mark. A mark older than 7 days (the
+    directive was withdrawn) is swept. The till-busy retry is not counted.
+
+  With the 2-minute tick, 5 tries take about 10 minutes.
+
+Red (`internal/cloudsync`, only the symbols stubbed, a not-ready error still final):
+
+```
+--- FAIL: TestTickPluginEvent_NotReadyIsAskedAgainThenFinalOnce/plugin_error
+    plugin_event_tries_test.go:42: try 1 posted [map[directive_id:pe-t1 message:plugin_error status:failed store_id:store-1]], want the directive left pending
+--- FAIL: TestTickPluginEvent_NotReadyIsAskedAgainThenFinalOnce/plugin_not_installed
+    plugin_event_tries_test.go:42: try 1 posted [map[directive_id:pe-t1 message:plugin_not_installed status:failed store_id:store-1]], want the directive left pending
+--- FAIL: TestTickPluginEvent_NotReadyThenAnswered
+    plugin_event_tries_test.go:81: not ready posted [map[directive_id:pe-t2 message:plugin_error status:failed store_id:store-1]]
+--- FAIL: TestTickPluginEvent_WithdrawnDirectivesTriesMarkIsForgotten
+    plugin_event_tries_test.go:138: a week-old tries mark was kept
+--- FAIL: TestPluginEventTriesPrefixIsPerTill
+    plugin_event_tries_test.go:152: cloudsync.event_tries. is not in data.PerTillSettingPrefixes
+```
+
+Red (`internal/plugineventdeliver`, only the sentinel declared):
+
+```
+--- FAIL: TestDeliver_PassingPluginStatesAreNotReady/call_timed_out
+    deliver_test.go:197: got "" err plugin_error, want ErrNotReady with text plugin_error
+--- FAIL: TestDeliver_PassingPluginStatesAreNotReady/port_says_not_ready_(no_call_slot,_not_on_the_bus)
+    deliver_test.go:197: got "" err plugin_error, want ErrNotReady with text plugin_error
+--- FAIL: TestDeliver_PassingPluginStatesAreNotReady/plugin_switched_off
+    deliver_test.go:197: got "" err plugin_not_installed, want ErrNotReady with text plugin_not_installed
+--- FAIL: TestDeliver_PassingPluginStatesAreNotReady/call_cancelled_(the_till_is_stopping)   (added after, own red run)
+    deliver_test.go:198: got "" err plugin_error, want ErrNotReady with text plugin_error
+```
+
+Red (`internal/pages`, against the real bus):
+
+```
+--- FAIL: TestCloudPluginEvent_PassingStatesAreNotReady/switched_off_for_a_moment
+    err plugin_not_installed, want not-ready with code plugin_not_installed
+--- FAIL: TestCloudPluginEvent_PassingStatesAreNotReady/not_on_the_bus_(reloading)
+    err plugin_error, want not-ready with code plugin_error
+--- FAIL: TestCloudPluginEvent_PassingStatesAreNotReady/no_free_call_slot   (also guest_deadline, module_reloading)
+    err plugin_error, want not-ready with code plugin_error
+```
+
+Green: all of the above now PASS. These also pass:
+
+- `TestTickPluginEvent_DeclineAndRefusalAreFinalAtOnce`: a decline and a
+  refusal are posted on the first tick, with no mark.
+- `TestTickPluginEvent_TillBusyDoesNotCountATry`.
+- `TestCloudPluginEvent_Refusals`: "plugin answers nothing (declines)" and
+  "plugin fails for its own reason" are final, not not-ready.
+- The existing `TestTickPluginEvent_*` tests.
+
+### B. plugin_event had no first-party check
+
+Before: delivery checked only the namespace, `cloud:directive`,
+`events:receive` and the hook.
+
+Fix (commit 5e3a23abb): the Ports gain `FirstParty`, checked after the
+namespace. `internal/pages` wires it to `tapFirstPartyCached`. That is the
+same gate `cloud_snapshot_put` uses through `cloudRecordsEnv.FirstParty`, and
+a refusal is never cached. A plugin that is not a verified first-party
+release gets `event_not_allowed`: it is never asked, and its audit row
+carries the refusal code, never the payload. Core stays neutral:
+`guard-core-neutral.sh` passes, and no plugin id or feature word was added.
+
+Red:
+
+```
+--- FAIL: TestDeliver_Refusals/not_a_first-party_release
+    deliver_test.go:105: got "{\"result\":\"accepted\"}" err <nil>, want event_not_allowed
+--- FAIL: TestCloudPluginEvent_NotFirstPartyIsRefused
+    cloud_plugin_event_3162_test.go:192: err <nil> asks 1, want event_not_allowed and no ask
+```
+
+Green: both PASS. The other pages tests stand in for a first-party release
+with the existing `stubTapFirstParty`.
+
+### C. The reply was cut blindly at 512 bytes
+
+Before: `cut` shortened the compact JSON, which can make invalid JSON.
+
+Fix (commit 5e3a23abb):
+
+- A reply over `MaxAnswerBytes` is refused with the fixed message
+  `plugin_error: reply too long` (`MsgReplyTooLong`), status `failed`,
+  audit `plugin_error`.
+- A reply of exactly 512 bytes passes whole.
+- `cut` is removed.
+
+The cloud treats `failed` as "booking unchanged", the same as any plugin
+error (ut-cloud `bookinghost.ApplyResult`).
+
+Red:
+
+```
+--- FAIL: TestDeliver_LongAnswerIsAFixedMarker
+    deliver_test.go:158: got "{\"result\":\"ééé…" err <nil>, want no answer and the reply-too-long marker
+```
+
+Green: PASS.
+
+### D. The wording said "the till keeps trying"
+
+That is not true for a snapshot the cloud refused with 400/413: the till does
+not send it again until the plugin puts new content. Behaviour is unchanged.
+
+The wording changed (commit fb6855263) in
+`status.cloud_sync.data_waiting_hint` (en.json; the en.meta description was
+updated, no placeholder) and in step 3 of `web/help/en/claim.md`. Both now
+say the till tries again by itself, except for data the cloud turned down,
+which waits until the add-on has new data to send.
+
+Red (new assertion in `TestCloudSyncChip_SaysWhenQueuedDataIsNotReachingTheCloud`):
+
+```
+--- FAIL: TestCloudSyncChip_SaysWhenQueuedDataIsNotReachingTheCloud
+    the hint must say refused data waits for new data, not that the till keeps trying
+```
+
+Green: PASS. The docs-shots manifest was regenerated for the claim topic and
+the changed surface files.
+
+### Accepted without change
+
+- A till with no `sync.primary_url` that the cloud does not treat as the
+  main till retries hourly, with an amber chip. The chip says the data is
+  waiting; selling is not affected.
+- After a gate re-opens, the upload can be up to 1 h late (the 403/404
+  retry interval).
+- Plugin stderr goes to the till log as it is. This is the runtime's
+  existing behaviour for every plugin, not specific to this branch.
 
 ## Known follow-ups
 
