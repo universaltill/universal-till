@@ -1401,6 +1401,13 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			} else {
 				tracker.note(refundCtx, legEntry, data.LegDeclined)
 			}
+			if declineKey == "refund.error.provider_declined" {
+				// "Choose another method" would pay twice if an earlier refund of
+				// this sale did go through. Not known counts as yes.
+				if had, herr := legRepo.HadUnconfirmedRefund(refundCtx, detail.ID); had || herr != nil {
+					declineKey = "refund.error.declined_earlier_unconfirmed"
+				}
+			}
 			// ut-docs#950: `blocked` is a plugin-originated error -- whatever
 			// text a third-party payment plugin's payment.<key>.refund hook
 			// returned -- so it must never reach the operator verbatim, same

@@ -583,6 +583,24 @@ ORDER BY j.seq LIMIT ?`, lo, strings.TrimSuffix(lo, ":")+";", LegReasonManagerRe
 	return out, rows.Err()
 }
 
+// HadUnconfirmedRefund reports whether a refund of this original sale was once
+// unknown or handed to a manager, and never became a recorded return: the money
+// may have gone back all the same.
+func (r *PaymentLegJournalRepo) HadUnconfirmedRefund(ctx context.Context, saleID string) (bool, error) {
+	lo := LegRefundKeyPrefix + saleID + ":"
+	hi := LegRefundKeyPrefix + saleID + ";" // see OpenRefundLegs
+	var had bool
+	err := r.db.QueryRowContext(ctx, `
+SELECT EXISTS (SELECT 1 FROM payment_leg_journal j
+WHERE j.request_id >= ? AND j.request_id < ? AND j.state IN (?, ?, ?)
+  AND NOT EXISTS (SELECT 1 FROM payment_leg_journal n WHERE n.request_id = j.request_id AND n.state = ?))`,
+		lo, hi, LegUnknown, LegWarned, LegResolved, LegSettled).Scan(&had)
+	if err != nil {
+		return false, fmt.Errorf("unconfirmed refunds of a sale: %w", err)
+	}
+	return had, nil
+}
+
 // PendingRefundSales returns the original sale ids (among saleIDs) that have a
 // refund leg whose newest state is unknown or warned: the provider may have
 // paid the customer back but the outcome is not settled (ut-docs#7064). One
