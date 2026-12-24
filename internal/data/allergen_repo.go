@@ -46,7 +46,7 @@ type AllergenEdit struct {
 }
 
 // AllergenRepo reads and writes allergen declarations; the only code that
-// touches the allergen_declaration columns (migration 175).
+// touches the allergen_declaration columns (migration 179).
 type AllergenRepo struct{ db *sql.DB }
 
 func NewAllergenRepo(db *sql.DB) *AllergenRepo { return &AllergenRepo{db: db} }

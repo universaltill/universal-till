@@ -1,7 +1,7 @@
 # Review: allergen declarations on items, variants and options (ut-docs#8365)
 
 - Date: 2026-12-24
-- Scope: branch `feat/8365-allergen-declarations`: `internal/allergens`, migration `175_allergen_declaration.sql`,
+- Scope: branch `feat/8365-allergen-declarations`: `internal/allergens`, migration `179_allergen_declaration.sql`,
   `internal/data/allergen_repo.go` and the save and sync repositories, cloud sync (snapshot, `save_item` directive,
   option report, entitlement `catalog_allergens`), LAN sync, the allergen box on the item and modifier screens, help
   topic `allergens`, `docs/data-model.md`.
@@ -25,7 +25,8 @@ stale or in conflict reads not declared, never none. The words "allergen free" a
 
 ## Risks for the reviewer
 
-- **Migration number 175** leaves 173 and 174 to PR 3120. Merge after it, or renumber.
+- **Migration number 179** (was 175; the lead's list of 2026-12-24). 173 to 178 belong to other branches. The runner refuses
+  to boot on a file below the highest applied number, so merge only when every lower number is in main.
 - `versionBefore` in the snapshot tests replaces `top-1`, which assumed migration numbers have no gap.
 - The editor shows only while the cloud switch is on. The value is stored and synced either way.
 - In a cloud-mastered organisation the declaration is not shared with other shops' main tills.
@@ -39,7 +40,7 @@ literal of type Block`, and for a create sent twice `res {Created:true AllergenC
 
 Screenshots: `make docs-shots` needs the Linux reference fonts and could not run on the author's Mac. The surface
 record was refreshed instead: the new markup on the Catalogue and Modifiers pages is inside `{{ if .AllergensOn }}`,
-off by default and in the screenshot run, so no shot changes. The panel itself was not opened in a browser.
+off by default and in the screenshot run, so no shot changes. The panel is opened in Chromium by the browser test below.
 
 ## Independent review, 2026-12-24, and the fixes
 
@@ -58,6 +59,8 @@ Not done: a way for cashiers to look allergens up while selling.
 
 Red first: `Parse("{\"allergens\":[]}") = &{Allergens:[] ...}, want not declared`; `rename item: declaration
 "{\"allergens\":[],...}", want cleared=true`; `undefined: catalogInSync`. The browser test was written before the fix but
-ran only after it; its red was then shown by taking the fix out (see "Browser test").
+first ran after it. With the fix taken out all four tests fail (Nuts "Expected: checked, Received: unchecked"; label height
+"Expected: >= 44, Received: 21.875"); with it all four pass.
 
-Merge order: PR 3120 (migrations 173 and 174) in the same or an earlier release than this one (175).
+Merge order: every migration below 179 (PR 3120, the card slip branch, PR 3140, online ordering) in the same or an earlier
+release.

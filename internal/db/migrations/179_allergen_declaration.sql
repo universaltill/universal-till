@@ -1,4 +1,4 @@
--- 175_allergen_declaration.sql — ut-docs#8365 (ADR-0269 §9): what an item, a
+-- 179_allergen_declaration.sql — ut-docs#8365 (ADR-0269 §9): what an item, a
 -- variant or a modifier option contains, as a person declared it.
 --
 --   * NULL = NOT DECLARED: the default, for every row that exists today too.
@@ -9,7 +9,7 @@
 -- copies (LAN sync, backup, re-import) then move the whole declaration or
 -- none of it. Only internal/data's AllergenRepo reads and writes it; it reads
 -- a damaged value as not declared. ADD COLUMN re-runs safely (ut-docs#1412).
--- (173 and 174 belong to another change.)
+-- (173 to 178 belong to other changes.)
 --
 -- The three tables are in adminTables already (their sync_admin_version
 -- triggers fire on any update). A replica that upgrades after its main till
