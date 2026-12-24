@@ -34,6 +34,12 @@
 
 - Seen red first: `internal/languard`, "LAN /o/abc123: got 418, want 403" (and the static paths). The other new
   tests did not compile before the code existed; that red run was not recorded.
+- Independent review of `d01ce7da2`, each fixed with a test that failed first: a reprint of an old receipt carried a
+  QR that never works (now none, `TestReprintOfAnOldReceiptHasNoTrackingQR`); an order refunded in full kept its last
+  status (now "cancelled" from the time of the refund, a part refund changes nothing,
+  `TestOrderTrackingRefundedOrderIsCancelled`); help and page used different words for the counter in German and
+  Arabic, and the Arabic kiosk said "table" where English says "counter". New test for the receipt setting on a
+  replica (`TestReplicaMintsOnlyWhenAQRWillBeShown`).
 - Quick push, seen red first against a do-nothing loop: `not within 5 s: the whole list once`; `orders board: asked =
   false, want true`.
 - Second driven run, with the quick push: 1.3 to 4.7 s from the action to the phone (18 measurements: new order,

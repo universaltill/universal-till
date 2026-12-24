@@ -16,7 +16,7 @@ Customers scan a QR code to follow their order's status on their own phone: afte
 ## How it works
 
 1. When a customer completes an order at the self-order kiosk, the confirmation screen shows a QR code next to the order number (the confirmation stays up for about 20 seconds, long enough to scan).
-2. When your staff ring up a sale at the till, the receipt carries a QR code with the line **Scan to track your order**: on the printed receipt and on the receipt shown on screen after payment. Reprinting the receipt prints the same QR. This depends on the receipt setting described in the notes below.
+2. When your staff ring up a sale at the till, the receipt carries a QR code with the line **Scan to track your order**: on the printed receipt and on the receipt shown on screen after payment. Reprinting the receipt prints the same QR, as long as the page still shows the order. This depends on the receipt setting described in the notes below.
 3. Scanning it opens a small page of our cloud on the customer's phone, over mobile data or any Wi-Fi, showing the order number, large, and its current status — the same statuses your staff set on the **Orders** screen: preparing, ready, collected.
 4. The page updates itself. The till reports a change at once, so a new order or a tap on **Ready** usually shows within 10 seconds. With a poor internet connection it can take 2 minutes or longer. A page opened before that says so and keeps checking.
 5. The link opens in the language the kiosk was being used in. The receipt's link, printed or shown on screen after payment, opens in the shop's language.
@@ -25,7 +25,7 @@ Customers scan a QR code to follow their order's status on their own phone: afte
 ## What the customer can and can't see
 
 - The page shows **only the order number and its status** — no names, no items, no prices, no payment details. The link is a long random code that can't be guessed, and each one belongs to a single order.
-- Once the order is collected (or cancelled), the link keeps working for about 2 hours and then stops answering — an old receipt's QR doesn't stay live forever.
+- If you refund an order in full, the page shows it as cancelled. Once the order is collected (or cancelled), the link keeps working for about 2 hours and then stops answering — an old receipt's QR doesn't stay live forever.
 
 ## Notes
 
@@ -33,4 +33,4 @@ Customers scan a QR code to follow their order's status on their own phone: afte
 - The QR needs a till that is linked to our cloud and online. While the till is offline, the page keeps showing the last status it was told. The till's own network address never appears on a QR code or a receipt.
 - Every till of the shop can show the QR: the main till, an additional till and a self-order kiosk. An additional till passes its orders on to the main till, which reports them, so the main till must be switched on. After an update, an additional till can take a few hours to start showing the QR.
 - The **Order tracking QR (Shop plan and up)** box in the [Receipt designer](/help/designer) turns the QR on till receipts on or off. Until you first save the receipt designer, it is on, unless your shop doesn't ask "dine in or takeaway" (retail and service shops start with that question switched off), in which case it is off. Saving the designer keeps the box as it is shown. Receipts of refunds and voided sales never carry a QR. The box is greyed out on a till without the plan or without a link to our cloud.
-- An order nobody tracks on the **Orders** screen (the usual case for an everyday sale at the till) stops answering 12 hours after the sale. Once your staff set its status, the rules above apply instead.
+- An order nobody tracks on the **Orders** screen (the usual case for an everyday sale at the till) stops answering 12 hours after the sale. Once your staff set its status, the rules above apply instead. An open order whose status has not changed for two weeks stops showing.
