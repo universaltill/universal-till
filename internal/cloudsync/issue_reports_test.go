@@ -1556,3 +1556,37 @@ func TestUploadIssueReportRestartIsOneLogsLine(t *testing.T) {
 		t.Fatalf("no line %q in %v", want, gotLogs)
 	}
 }
+
+// ut-docs#8757: the partner_notice part says which support-partner text the
+// reporter saw. A bundle saved without one (an older till, a crash report)
+// sends no part, so the cloud keeps that report staff-only.
+func TestUploadIssueReport_PartnerNotice(t *testing.T) {
+	for _, tc := range []struct {
+		notice string
+		want   []string
+	}{{"1", []string{"1"}}, {"", nil}} {
+		t.Run("notice="+tc.notice, func(t *testing.T) {
+			withTempPendingDir(t)
+			if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "n", PartnerNotice: tc.notice}); err != nil {
+				t.Fatalf("SaveReport: %v", err)
+			}
+			bundles, err := issuereport.Pending()
+			if err != nil || len(bundles) != 1 {
+				t.Fatalf("Pending: %v (%d)", err, len(bundles))
+			}
+			var got []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseMultipartForm(10 << 20)
+				got = append([]string(nil), r.MultipartForm.Value["partner_notice"]...)
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer srv.Close()
+			if err := uploadIssueReport(context.Background(), registeredCfg(srv.URL), bundles[0]); err != nil {
+				t.Fatalf("uploadIssueReport: %v", err)
+			}
+			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
+				t.Fatalf("partner_notice parts = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

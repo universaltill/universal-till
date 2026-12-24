@@ -208,9 +208,18 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 			locale = ""
 		}
 
+		// Sent by the panel only when it showed the text (ut-docs#8757): a missing
+		// field (a cached old panel) means the reporter was not told, and so does
+		// a version this build does not show in this language.
+		partnerNotice := r.FormValue("partner_notice")
+		if n := httpx.PartnerNoticeFor(httpx.ResolveLocale(w, r)); n == nil || n.Version != partnerNotice {
+			partnerNotice = ""
+		}
+
 		id, err := issuereport.SaveReport(issuereport.SaveInput{
 			Note: note, Locale: locale, Video: video, Images: images,
-			ContactEmail: contactEmail.Email,
+			ContactEmail:  contactEmail.Email,
+			PartnerNotice: partnerNotice,
 			// A missing field (a cached old panel) means include (ut-docs#7792).
 			IncludeActivity: r.FormValue("include_activity") != "0",
 		})
