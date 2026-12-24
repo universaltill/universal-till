@@ -112,13 +112,14 @@ const cachedSettingsPublisher = "publishCachedSettings"
 // notSettingsDerived are httpx's Init*/Set* globals that are NOT derived
 // from a settings row, so they have nothing to re-derive after a sync.
 var notSettingsDerived = map[string]string{
-	"InitI18n":           "wires the translator itself; the default-locale half is republished via SetDefaultLocale",
-	"InitKiosk":          "UT_KIOSK env var, not a setting",
-	"InitRailAmendments": "wires a live accessor (reads Deps on every render), not a cached value",
-	"InitRailVisibility": "wires a live per-request permission checker (ut-docs#3079), not a cached value",
-	"InitBrowserPrint":   "wires a live per-request check (Pi appliance + loopback + cached lpstat probe, ut-docs#6154), not a cached setting",
-	"InitWindowToggle":   "wires a live per-request check (loopback + attached shell + settings grant, ut-docs#3735), not a cached value",
-	"InitTranslateMode":  "wires a live per-request translate-mode check (cookie + permission + kiosk mode, ut-docs#4370), not a cached value",
+	"InitI18n":                "wires the translator itself; the default-locale half is republished via SetDefaultLocale",
+	"InitKiosk":               "UT_KIOSK env var, not a setting",
+	"InitRailAmendments":      "wires a live accessor (reads Deps on every render), not a cached value",
+	"InitRailVisibility":      "wires a live per-request permission checker (ut-docs#3079), not a cached value",
+	"InitBrowserPrint":        "wires a live per-request check (Pi appliance + loopback + cached lpstat probe, ut-docs#6154), not a cached setting",
+	"InitWindowToggle":        "wires a live per-request check (loopback + attached shell + settings grant, ut-docs#3735), not a cached value",
+	"InitTranslateMode":       "wires a live per-request translate-mode check (cookie + permission + kiosk mode, ut-docs#4370), not a cached value",
+	"SetPartnerNoticeForTest": "test seam for a compiled constant (ut-docs#8757); shipped code never calls it (TestPartnerNoticeIsSetOnlyByTests)",
 }
 
 // TestCachedSettingsGlobals_AllPublishedByOneHelper (ut-docs#2790 guard):
