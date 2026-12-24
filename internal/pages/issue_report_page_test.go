@@ -900,3 +900,124 @@ func TestIssueReportPost_CarriesLastRestartFromDB(t *testing.T) {
 		t.Fatalf("meta.json names the approver: %s", raw)
 	}
 }
+
+// turnPartnerNoticeOn is the till release that carries the notice.
+func turnPartnerNoticeOn(t *testing.T) {
+	t.Helper()
+	was := httpx.PartnerNoticeOn.Swap(true)
+	t.Cleanup(func() { httpx.PartnerNoticeOn.Store(was) })
+}
+
+// reportPanel renders the report panel in a language.
+func reportPanel(t *testing.T, lang string) string {
+	t.Helper()
+	_ = newIssueReportTestMux(t)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/?lang="+lang, nil)
+	httpx.Render("ui/pages/report_issue.html", map[string]any{"title": "x", "theme": "default"})(rec, req)
+	return rec.Body.String()
+}
+
+// ut-docs#8757: this build ships neither the notice nor the marker. Turning it
+// on takes the wording Legal approved and a till release.
+func TestBugReportPanel_DefaultBuildHasNoPartnerNotice(t *testing.T) {
+	if httpx.PartnerNoticeInBuild {
+		t.Fatal("the partner notice is compiled in: that needs the approved wording (ut-docs#8757)")
+	}
+	body := reportPanel(t, "en")
+	for _, not := range []string{"ir-partner-notice", "partner_notice", "support partner"} {
+		if strings.Contains(body, not) {
+			t.Errorf("the default build renders %q", not)
+		}
+	}
+}
+
+func TestBugReportPanel_SaysTheSupportPartnerCanRead(t *testing.T) {
+	turnPartnerNoticeOn(t)
+	body := reportPanel(t, "en")
+	i := strings.Index(body, `id="ir-partner-notice"`)
+	if i < 0 {
+		t.Fatal("the panel does not say who can read the report (#ir-partner-notice missing)")
+	}
+	el := body[i:]
+	el = el[:strings.Index(el, "</p>")]
+	if !strings.Contains(el, `data-notice-version="1"`) {
+		t.Errorf("notice carries no version: %s", el)
+	}
+	for _, want := range []string{"support partner", "email address"} {
+		if !strings.Contains(el, want) {
+			t.Errorf("notice does not say %q: %s", want, el)
+		}
+	}
+	// The required email field follows it, so nobody reaches the end of the
+	// form without passing the text.
+	if c := strings.Index(body, `id="ir-contact"`); c < i {
+		t.Errorf("notice at %d must come before the contact field at %d", i, c)
+	}
+}
+
+// A till in a language the text is not translated to tells the reporter nothing
+// they can be expected to read, so it shows no English text and sends no marker.
+func TestBugReportPanel_NoPartnerNoticeWithoutATranslation(t *testing.T) {
+	turnPartnerNoticeOn(t)
+	for _, lang := range []string{"fa", "tr", "ar"} {
+		if _, ok := httpx.TExact(lang, "issuereport.partner_notice_v1"); ok {
+			continue // translated since: the notice belongs there
+		}
+		if body := reportPanel(t, lang); strings.Contains(body, "partner-notice") || strings.Contains(body, "partner_notice") {
+			t.Errorf("%s: the panel carries the untranslated notice", lang)
+		}
+	}
+}
+
+// ut-docs#8757: only a panel that showed the text sends its version. A page
+// cached from an older till sends none, and that report stays staff-only. The
+// save checks again: the build must carry the notice and the language must have
+// the text, whatever the page sent.
+func TestIssueReportAPI_PartnerNotice(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		on   bool
+		lang string
+		send []string
+		want string
+	}{
+		{"shown", true, "en", []string{"1"}, "1"},
+		{"old panel", true, "en", nil, ""},
+		{"malformed", true, "en", []string{"yes"}, ""},
+		{"another version", true, "en", []string{"2"}, ""},
+		{"default build", false, "en", []string{"1"}, ""},
+		{"language without the text", true, "fa", []string{"1"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.on {
+				turnPartnerNoticeOn(t)
+			}
+			if _, ok := httpx.TExact("fa", "issuereport.partner_notice_v1"); ok && tc.lang == "fa" {
+				t.Skip("translated since")
+			}
+			withTempIssueReportDir(t)
+			mux := newIssueReportTestMux(t)
+			body := &bytes.Buffer{}
+			w := multipart.NewWriter(body)
+			_ = w.WriteField("note", "printer jammed")
+			_ = w.WriteField("contact_email", "owner@shop.example")
+			for _, v := range tc.send {
+				_ = w.WriteField("partner_notice", v)
+			}
+			_ = w.Close()
+			req := httptest.NewRequest(http.MethodPost, "/api/issue-reports?lang="+tc.lang, body)
+			req.Header.Set("Content-Type", w.FormDataContentType())
+			req = auth.WithUser(req, auth.User{ID: "mgr-1", Role: "manager"})
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
+			}
+			bundles, _ := issuereport.Pending()
+			if len(bundles) != 1 || bundles[0].Meta.PartnerNotice != tc.want {
+				t.Fatalf("bundles = %+v, want partner notice %q", bundles, tc.want)
+			}
+		})
+	}
+}

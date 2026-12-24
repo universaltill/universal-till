@@ -40,6 +40,10 @@ specs across projects, each against its own server(s):
 - **plugins** (`run-till-plugins.sh`, port 8107, docs-shots only) — a till with
   a seeded offline catalogue snapshot for the plugins topic's store shots
   (ut-docs#335).
+- **partner-notice** (`run-till-partner-notice.sh`, port 8113) — a till built
+  from `partner_notice_till` with the support partner notice of the report
+  panel on, for `bugreport-partner-notice-8757.spec.ts` (ut-docs#8757); the
+  shipped build has it compiled off.
 - **delivery** (`run-till-delivery.sh`, port 8108) — a till with seeded
   delivery orders for `delivery-board-geometry-6988.spec.ts` (ut-docs#6988);
   the delivery strip shows on every screen of that till, so it gets its own

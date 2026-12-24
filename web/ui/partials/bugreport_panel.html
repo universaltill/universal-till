@@ -54,6 +54,14 @@
     </div>
     <!-- Empty inline span costs no line box until a message lands in it. -->
     <div><span id="ir-status" aria-live="polite" class="muted"></span></div>
+    {{- /* ut-docs#8757: who can read the report. Nothing is rendered unless this
+         build carries the notice and the language has its text
+         (httpx.PartnerNoticeFor). Small and short so the whole text is on
+         screen as the panel opens, at 1024x600 too; the version is sent only
+         once it has been (partnerNoticeSeen). */ -}}
+    {{- with partnernotice }}
+    <p id="ir-partner-notice" class="muted" data-notice-version="{{ .Version }}">{{ .Text }}</p>
+    {{- end }}
     <!-- ut-docs#7815/#7914: required contact email, prefilled with the shop email.
          Loaded once, the first time the panel opens (initCapture fires
          ut-bugreport-open), so it costs no request per page view and sits
@@ -188,6 +196,27 @@
         if (draft) draft.set({ contact_email: e.target.value });
       });
     }
+
+    {{- with partnernotice }}
+    // ut-docs#8757: a notice below the panel's fold told nobody anything. The
+    // observer clips to the scrolling panel; no observer = never claimed.
+    // "Seen" belongs to one report: resetDraft starts the watch again, and a
+    // notice that is on screen then counts at once.
+    var partnerNoticeSeen = false;
+    var noticeEl = document.getElementById('ir-partner-notice');
+    var noticeObs = window.IntersectionObserver && new IntersectionObserver(function (entries) {
+      if (!entries.some(function (e) { return e.intersectionRatio >= 0.95; })) return;
+      partnerNoticeSeen = true;
+      noticeObs.disconnect();
+    }, { threshold: [0.95, 1] });
+    function watchPartnerNotice() {
+      partnerNoticeSeen = false;
+      if (!noticeEl || !noticeObs) return;
+      noticeObs.disconnect();
+      noticeObs.observe(noticeEl);
+    }
+    watchPartnerNotice();
+    {{- end }}
 
     var SCREEN_MAX_MS = 60000; // 60s
     var SCREENSHOT_MAX = 12;   // ut-docs#2342: a draft now persists, so bound it
@@ -375,6 +404,9 @@
       var inclReset = document.getElementById('ir-include-activity');
       if (inclReset) inclReset.checked = true; // the next report starts ticked
       if (draft) { draft.clearBlobs(); draft.set({ note: '', contact_email: undefined, include_activity: undefined }); }
+      {{- with partnernotice }}
+      watchPartnerNotice();
+      {{- end }}
     }
 
     // ut-docs#2342: restore what the previous document left in the draft
@@ -617,6 +649,10 @@
       fd.append('contact_email', email);
       var incl = document.getElementById('ir-include-activity');
       fd.append('include_activity', (incl && !incl.checked) ? '0' : '1');
+      {{- with partnernotice }}
+      var pn = document.getElementById('ir-partner-notice');
+      if (pn && partnerNoticeSeen) fd.append('partner_notice', pn.getAttribute('data-notice-version') || '');
+      {{- end }}
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');
