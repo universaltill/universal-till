@@ -36,5 +36,9 @@ expect "a bad table line refuses" 1 "$TMP/with" v0.46.0
 # The real table holds on this tree.
 got=0; bash "$GUARD" v0.46.0 >"$TMP/out" 2>&1 || got=$?
 if [ -f internal/pluginsecretapply/pertill.go ]; then want=0; else want=1; fi
-[ "$got" = "$want" ] && echo "ok: real table, exit ${got}" || { echo "FAIL: real table: exit ${got}, want ${want}"; cat "$TMP/out"; fail=1; }
+if [ "$got" = "$want" ]; then
+    echo "ok: real table, exit ${got}"
+else
+    echo "FAIL: real table: exit ${got}, want ${want}"; cat "$TMP/out"; fail=1
+fi
 exit "$fail"
