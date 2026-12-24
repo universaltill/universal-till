@@ -36,7 +36,7 @@ import (
 //     with an audit row and a warning → hostErrQuota.
 //   - A published event (hop > 0) is ordinary work: never the reserved
 //     sale-path call slot, never the payment-gate/export/import deadline
-//     floors (isSalePathCall, timeoutForEvent).
+//     floors (isSalePathCall, callDeadline).
 const (
 	// maxPublishPayload is the payload cap (64 KiB); over it → hostErrInvalid.
 	maxPublishPayload = 64 << 10

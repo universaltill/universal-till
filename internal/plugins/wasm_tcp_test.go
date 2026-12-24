@@ -638,12 +638,12 @@ func TestHostTCPCloseAllOnPluginVersionUpdate(t *testing.T) {
 }
 
 // Sync populates hasTCP from granted tcp: permissions the same way it does
-// hasNet from net:, and timeoutFor widens the deadline for either.
+// hasNet from net:, and callDeadline widens the deadline for either.
 func TestWasmRuntimeTCPTimeoutWidening(t *testing.T) {
 	w := NewWasmRuntime(t.TempDir())
 	const pluginID = "com.test.tcptimeout"
 
-	if got := w.timeoutFor(pluginID, "payment.zvt.authorize"); got != 2*time.Second {
+	if got := deadlineOf(w, pluginID, "payment.zvt.authorize"); got != 2*time.Second {
 		t.Fatalf("default timeout = %v, want 2s", got)
 	}
 	w.mu.Lock()
@@ -653,12 +653,12 @@ func TestWasmRuntimeTCPTimeoutWidening(t *testing.T) {
 	// plugin gets the paymentGateTimeout floor (30s), not the generic 10s
 	// netTimeout — a real chip-and-PIN authorization routinely takes
 	// longer than 10s on its own.
-	if got := w.timeoutFor(pluginID, "payment.zvt.authorize"); got != 30*time.Second {
+	if got := deadlineOf(w, pluginID, "payment.zvt.authorize"); got != 30*time.Second {
 		t.Fatalf("tcp-permitted authorize timeout = %v, want paymentGateTimeout 30s", got)
 	}
 	// A non-authorize/refund event for the same plugin still gets the
 	// plain netTimeout — the widening is scoped to the payment-gate class.
-	if got := w.timeoutFor(pluginID, "some.other.event"); got != 10*time.Second {
+	if got := deadlineOf(w, pluginID, "some.other.event"); got != 10*time.Second {
 		t.Fatalf("tcp-permitted non-gate timeout = %v, want netTimeout 10s", got)
 	}
 }

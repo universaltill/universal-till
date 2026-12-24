@@ -69,6 +69,12 @@
       .selforder-cart-total { font-weight:800; font-size:1.1rem; }
       .selforder-checkout { width:100%; min-height:52px; margin-block-start:.75rem; }
       .selforder-cart-empty { text-align:center; }
+      /* ut-docs#8740: the payment picker while the checkout request is open. */
+      .payment-picker-waiting, .payment-picker-unknown { display:none; }
+      .payment-picker-waiting { font-size:1.2rem; font-weight:700; margin-block:1.25rem; outline:none; }
+      [data-pay-state="waiting"] .payment-picker-waiting { display:block; }
+      [data-pay-state="unknown"] .payment-picker-unknown { display:flex; }
+      [data-pay-state] > h3, [data-pay-state] [data-pay-choice], [data-pay-state="waiting"] [data-pay-leave] { display:none; }
       @media (max-width: 720px) {
         .selforder-shop-main { grid-template-columns:1fr; }
         .selforder-cart { position:static; }
@@ -166,19 +172,56 @@
       // sitting at the table without touching the phone for a minute
       // doesn't silently unbind the table (and with it the forced
       // pay-at-counter checkout). See the handler for the full story.
+      //
+      // ut-docs#8740: not while a checkout request is open. The customer is
+      // on the card machine, maybe for minutes, and does not touch this
+      // screen; the reset cleared the basket under the payment, and the
+      // approved card was then reversed with no sale.
       (function () {
         var secs = {{ .idleResetSecs }};
         var resetURL = {{ .idleResetURL }};
-        if (!secs || secs <= 0) return;
-        var timer;
+        var timer, paying = 0;
         function reset() {
           clearTimeout(timer);
+          if (paying || !secs || secs <= 0) return;
           timer = setTimeout(function () { window.location.href = resetURL; }, secs * 1000);
         }
         ['pointerdown', 'keydown', 'touchstart'].forEach(function (evt) {
           document.addEventListener(evt, reset, { passive: true });
         });
         reset();
+
+        var modal = document.getElementById('selforder-modal');
+        document.body.addEventListener('htmx:beforeRequest', function (ev) {
+          var d = ev.detail || {};
+          var path = String((d.pathInfo && d.pathInfo.requestPath) || '').split('?')[0];
+          if (path !== '/api/self-order/checkout' || !d.requestConfig || d.requestConfig.verb !== 'post') return;
+          paying++;
+          reset();
+          var picker = modal.querySelector('.payment-picker');
+          var waiting = picker && picker.querySelector('.payment-picker-waiting');
+          if (waiting) {
+            picker.dataset.payState = 'waiting';
+            waiting.focus();
+          }
+          // loadend, not an htmx event: it comes after an answer, an error,
+          // an abort and a timeout alike, so the timer always runs again.
+          d.xhr.addEventListener('loadend', function () {
+            paying--;
+            reset();
+            // Still this picker: no answer to show was swapped in. The card
+            // may have been charged, so no second payment is offered; 429 is
+            // the one refusal that comes before any payment.
+            if (!waiting || !waiting.isConnected) return;
+            if (d.xhr.status === 429) delete picker.dataset.payState;
+            else picker.dataset.payState = 'unknown';
+          });
+        });
+        // Nothing closes the window meanwhile: Escape, or Android's Back.
+        modal.addEventListener('cancel', function (e) { if (paying) e.preventDefault(); });
+        document.addEventListener('keydown', function (e) {
+          if (paying && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); }
+        }, true);
       })();
     </script>
   </body>

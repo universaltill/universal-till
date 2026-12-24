@@ -213,7 +213,7 @@
       "tr": "86848964271c4b93b410f710458692be5a659bb2f709281800f32fb7a1bea21b"
     },
     "self-order": {
-      "en": "640a00455de67e18599794b4b0920959e3b13c93763b4f50d87d86104ca54063",
+      "en": "13f8ee6f699c1dd18ca99e0b1a5af4c47c3a8eadcd2328c6eef76d7620df49cf",
       "fa": "ddb0083e178e068b1c35ad3fcab7109a5ef3d20788978cdbc889ecbda924341f",
       "ar": "cb2938c0514b2d8f8a93d2662c81c215d44de5d9f99fcd694f0dc0c3461677f5",
       "tr": "f0c5842c57f01c0d55d15fe23912cbbdbb2e67fbd6e016e177b4ab988ad22a31"
@@ -273,7 +273,7 @@
       "tr": "7568067a7b2a7c87871494647f38224e4c06c09cb6f0b65c7631587ac4e31574"
     },
     "users": {
-      "en": "2117f663b90aa6fc93eb7dbb6c7000ece3d3a4e551ffd131b84c2daa948dc449",
+      "en": "4a4e057866b34f2c89fc585639ae334da77119cc8770615f64f3fe7b0cec6f6f",
       "fa": "1f7d9cc549a768eeb7a76941b64986f57e5c65b7dcda543a848ac9ac099a6788",
       "ar": "ce0ece10e64f1f9777950c69dfc007a4eec13eb49f9d98f4b66d027693e1631f",
       "tr": "8e13cd698961523d1be2767a58feef35a1ab849223343dc3790e3975d4468256"
@@ -552,7 +552,7 @@
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "4301a1af8a9b50cce8413c756150eac159c49b8588da04444e9b771d3f8ae783"
+      "sha256": "00dacb0851daf5616f462ee6af821886fb7b2d0221364a8163a41ae52867b7e9"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -618,7 +618,7 @@
       "sha256": "ae14b08f4ee37ccc21349503c68b9e324fbe9c82b8b9253b529015d21e9aa801"
     },
     "internal/pages/fiscal_sign_hook.go": {
-      "sha256": "64a2ad4d42627a8657d5cc2ac202e24f66835346bafe135c2d91da68d72238f2"
+      "sha256": "dfdb603bc3639229308a9fe737a9ee46dcbc4f91a2203b984c5397a9affafef4"
     },
     "internal/pages/fiscal_sign_journal.go": {
       "sha256": "297148a82213382dfae6fe6db9179aa3fcb540c3927db186112749925b1c6547"
@@ -933,10 +933,10 @@
       "sha256": "8fc63aa9acc57b167c81f053448fe13c4a6a8be95f0559d8d8902f973300e07f"
     },
     "internal/pages/settings_page.go": {
-      "sha256": "a3df5ced481913c3727aabdcff70ed96c6f8c1b3cd0c46f0213d8ba983859b30"
+      "sha256": "783e91226e7a0ef302622717ef5375fbfff27f68ee007dfdcfedbdccce2af9ea"
     },
     "internal/pages/settings_shopwide_lock.go": {
-      "sha256": "afbb4ac17034c744e356f20356008d56c922d04cd39c04837b3586fb76ed6a08"
+      "sha256": "7b004485c24d18acece970f44c5693b23ca61f405cd0edb85c066696fbcc2b3e"
     },
     "internal/pages/settings_stepup.go": {
       "sha256": "c64b4e444bd904b7faf747cb64decb0aaf84a1d5fa53e09c174dbd7dececf96a"
@@ -1152,7 +1152,7 @@
       "sha256": "1aeffb8eab14a3af2def14b4345d3451593554a12c9c45d6470aa62d8f5838e0"
     },
     "web/public/app.js": {
-      "sha256": "a9880ef4f3301826db6f561e16b2d37a1a60947d92c49af743db859f64b8d379"
+      "sha256": "a262fef6eca024aeaec34f9a7a2f5f53de3197981f6f21d2fae4ab25e80f8f26"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -2202,10 +2202,10 @@
       "sha256": "74085fa6d421cd31707cb84115ecb1bfe58d99fc370d4c7a22ff4a3fdac74a48"
     },
     "web/ui/pages/self_order_shop.html": {
-      "sha256": "201f47fb9135eb173ce6aee03e1d7e3ca13283cacc471b926c0a24a2a6db3575"
+      "sha256": "b4930b11a9e20917d09cb44eadef292cbc09f903cd7f761dcde613ce0c779d3d"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "2c7d499da3d2b43fabf6383fc92e3cb6dcd9d6502eab3d9a8ff4194372bd84b0"
+      "sha256": "29667742ce7e32d6d321200a92c2136688fe3b97b9fc4a29a87010244414f8fe"
     },
     "web/ui/pages/setup.html": {
       "sha256": "bdccb00b5f1712643798b33691591165b5fe1e59c0b66c3352d9ab5a20760b73"
@@ -2598,7 +2598,7 @@
       "sha256": "99aacb2154f6857d5d778ee4811faddb9ba956114d03e0e4528fdc71290396a2"
     },
     "web/ui/partials/self_order_payment_picker.html": {
-      "sha256": "8c36219094a63a55edf459aad33ac890755775de8050c647ab0b8cbf4450a882"
+      "sha256": "ede0aa54ef9b70fc32e55692a3cf4b44d60164909214d0469ba95ba561a4053e"
     },
     "web/ui/partials/session_chip.html": {
       "sha256": "ec6dfe19c64a6df36361847831d11f1b02803ea276ded04f83fe5a6bb4aaee6d"

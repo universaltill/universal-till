@@ -131,7 +131,7 @@ test.describe('tender checking status (ut-docs#8076)', () => {
   // ---- ADR-0277: the request id, the deadline and the two slots ----------
 
   // Short check timings for the spec (read at use time by app.js).
-  async function fastCheck(page, ms: { recheck?: number; read?: number; giveUp?: number }) {
+  async function fastCheck(page, ms: { recheck?: number; read?: number; giveUp?: number; pending?: number }) {
     await page.addInitScript((m) => { (window as any).__utTenderCheckMs = m; }, ms);
   }
 
@@ -183,7 +183,7 @@ test.describe('tender checking status (ut-docs#8076)', () => {
   });
 
   test('no answer by the deadline: unknown, spoken as an alert', async ({ page }) => {
-    await fastCheck(page, { recheck: 200, read: 1000, giveUp: 2500 });
+    await fastCheck(page, { recheck: 200, read: 1000, giveUp: 2500, pending: 2500 });
     await scanItem(page);
     await answerReads(page, 'pending');
     await payAndLose(page);
@@ -191,6 +191,38 @@ test.describe('tender checking status (ut-docs#8076)', () => {
     await expect(slot).toContainText('cannot tell if this sale was paid', { timeout: 10_000 });
     await expect(slot).toHaveAttribute('role', 'alert');
     await expect(slot).not.toContainText('was not paid');
+  });
+
+  // ut-docs#8740: "pending" means a payment still runs, up to minutes on the
+  // card machine. It has its own, longer limit; the short one is for a till
+  // that does not answer.
+  test('pending answers keep the check going past the no-answer limit, then it ends', async ({ page }) => {
+    await fastCheck(page, { recheck: 200, read: 1000, giveUp: 1200, pending: 5000 });
+    await scanItem(page);
+    await answerReads(page, 'pending');
+    await payAndLose(page);
+    const slot = page.getByTestId('payment-check');
+    await expect(slot).toContainText('Checking with the till');
+    await page.waitForTimeout(3000); // well past giveUp
+    await expect(slot).toContainText('Checking with the till');
+    await expect(slot).toContainText('cannot tell if this sale was paid', { timeout: 10_000 });
+  });
+
+  test('a till that goes silent after "pending" is unknown after the no-answer limit', async ({ page }) => {
+    await fastCheck(page, { recheck: 200, read: 500, giveUp: 1500, pending: 60_000 });
+    await scanItem(page);
+    let n = 0;
+    await page.route('**/ui/basket', async (route) => {
+      if (route.request().headers()['x-ut-tender-lost'] === undefined) { await route.continue(); return; }
+      if (++n > 3) { await route.abort('connectionreset'); return; }
+      const res = await route.fetch();
+      await route.fulfill({ response: res, headers: { ...res.headers(), 'x-ut-tender-outcome': 'pending', 'x-ut-tender-in-flight': '1' } });
+    });
+    await payAndLose(page);
+    const slot = page.getByTestId('payment-check');
+    await expect(slot).toContainText('Checking with the till');
+    await expect(slot).toContainText('cannot tell if this sale was paid', { timeout: 10_000 });
+    expect(n).toBeGreaterThan(3);
   });
 
   test('the status bar stays usable while checking', async ({ page }) => {
@@ -455,7 +487,7 @@ test.describe('tender checking status (ut-docs#8076)', () => {
   // ---- Round 2 (review M1-M3, UX S1-S5, Tester notes) ---------------------
 
   test('an unknown verdict stays when Pay is reopened, inside the window, until dismissed', async ({ page }) => {
-    await fastCheck(page, { recheck: 200, read: 800, giveUp: 1500 });
+    await fastCheck(page, { recheck: 200, read: 800, giveUp: 1500, pending: 1500 });
     await scanItem(page);
     await answerReads(page, 'pending');
     await payAndLose(page);
@@ -477,7 +509,7 @@ test.describe('tender checking status (ut-docs#8076)', () => {
   // R2-L1: an unknown verdict belongs to the sale it was about. New customer
   // (/api/pos/reset) ends it; it must not show in the next sale's Pay window.
   test('an unknown verdict ends at New customer, not in the next sale\'s Pay window', async ({ page }) => {
-    await fastCheck(page, { recheck: 200, read: 800, giveUp: 1500 });
+    await fastCheck(page, { recheck: 200, read: 800, giveUp: 1500, pending: 1500 });
     await scanItem(page);
     await answerReads(page, 'pending');
     await payAndLose(page);

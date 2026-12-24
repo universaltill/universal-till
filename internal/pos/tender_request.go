@@ -29,8 +29,8 @@ const (
 )
 
 const (
-	// tenderReqRetention: the client never asks after ~68 s, so 30 min is
-	// about 26x that. tenderReqCap bounds memory.
+	// tenderReqRetention: the client never asks after ~338 s (app.js
+	// PENDING_MAX_MS plus one read), so 30 min is about 5x that. tenderReqCap bounds memory.
 	tenderReqRetention = 30 * time.Minute
 	tenderReqCap       = 256
 )
@@ -42,6 +42,16 @@ type tenderReq struct {
 	legSent       bool
 	spent         bool // a tombstone: the till answered "none" for this id
 	at            time.Time
+}
+
+// TenderResent reports whether a refused tender POST is a copy of one the till
+// already took from actor under the same request id: running, or ended without
+// the page having its answer. A spent id is not one: its page was answered.
+func (s *Service) TenderResent(reqID, actor string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.tenderReqs[reqID]
+	return reqID != "" && r != nil && !r.spent && r.actor == actor
 }
 
 // MarkTenderLegSent records that a payment leg of the current tender is about

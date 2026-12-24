@@ -680,8 +680,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// compensating action (reversals, voucher release) and everything after
 	// the sale commits run on it, so a client that disconnects once the
 	// provider may have charged cannot lose the record or the reversal.
-	// Bounded by the plugin's own call timeout (WasmRuntime.timeoutFor:
-	// 30 s for a card leg, 120 s for tap). Pre-authorize gates stay on ctx.
+	// Bounded by the plugin's own call deadline (WasmRuntime.callDeadline:
+	// 30 s for a card leg, 120 s for tap, up to 285 s for an entry that
+	// declares its own wait, ut-docs#8740). Pre-authorize gates stay on ctx.
 	detached := context.WithoutCancel(ctx)
 	var deviceEvidence *fiscal.DeviceEvidence
 	// capturedLegs records every leg whose payment.<key>.authorize actually
@@ -3065,7 +3066,14 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#8076 (ADR-0277): the client's request id; one the till has
 		// already seen or answered "did not go through" for is refused here,
 		// before anything is authorized, so that answer stays true.
-		if !d.Engine.TryBeginTenderFor(validReqID(r.Header.Get("X-UT-Tender-Request")), getSessionUserID(r)) {
+		tenderReqID := validReqID(r.Header.Get("X-UT-Tender-Request"))
+		if !d.Engine.TryBeginTenderFor(tenderReqID, getSessionUserID(r)) {
+			// ut-docs#8740: a browser resends a POST by itself when its
+			// connection drops. Tell the page this 409 answers the copy, so
+			// it checks on its payment instead of forgetting it.
+			if d.Engine.TenderResent(tenderReqID, getSessionUserID(r)) {
+				w.Header().Set("X-UT-Tender-Resent", "1")
+			}
 			writeTenderInFlight(w, r)
 			return
 		}

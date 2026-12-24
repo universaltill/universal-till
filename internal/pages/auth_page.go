@@ -467,8 +467,13 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 	// cookie is SameSite=Lax, so a cross-site form can't send it. Revokes
 	// only the caller's session and records it as an idle lock.
 	mux.HandleFunc("POST /api/auth/idle-lock", func(w http.ResponseWriter, r *http.Request) {
-		if c, err := r.Cookie(auth.CookieName); err == nil {
-			svc.IdleLock(r.Context(), c.Value)
+		if c, err := r.Cookie(auth.CookieName); err == nil && !svc.IdleLock(r.Context(), c.Value) {
+			// ut-docs#8740: this session's own tender is still waiting for the
+			// card machine in another window. Nothing is locked and the cookie
+			// stays; this window reloads at the start.
+			w.Header().Set("X-UT-Lock-To", "/")
+			w.WriteHeader(http.StatusNoContent)
+			return
 		}
 		setSessionCookie(w, "", -1)
 		// ut-docs#4307: tells app.js's timer where to go instead of /login

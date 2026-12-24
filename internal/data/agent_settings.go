@@ -176,6 +176,14 @@ var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 		LabelKey: "settings.payments.tip_presets", HintKey: "settings.payments.tip_presets_help", Kind: AgentSettingText,
 		Default: "10,15,20",
 		Type:    SettingTypeText, Tier: SettingTierSensitive},
+	// ut-docs#8740: how long the card machine may wait for the customer, in
+	// whole minutes (card_wait.go). It changes only a waiting time, never an
+	// amount or a provider, so the cloud may write it.
+	{Key: CardWaitMinutesKey, Region: "settings-payments-card-wait",
+		LabelKey: "settings.payments.card_wait", HintKey: "settings.payments.card_wait_help", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeInt, Tier: SettingTierNormal, RemoteWritable: true,
+		Min: CardWaitMinutesMin, Max: CardWaitMinutesMax, Unit: "minutes", Default: "4",
+		MinTillVersion: "0.45.1"},
 	{Key: SaleDisplayNoSchemeKey, Region: "settings-order-no",
 		LabelKey: "settings.order_no.title", HintKey: "settings.order_no.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeEnum, Tier: SettingTierNormal, RemoteWritable: true,
