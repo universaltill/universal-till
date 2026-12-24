@@ -2269,6 +2269,7 @@
   "pos.toast.item_not_found": "Item not found",
   "pos.toast.noncash_overtender": "A card or other non-cash payment can't be more than the amount still due. Lower the amount, or take the rest as cash.",
   "pos.toast.plugin_line_needs_choice": "This item needs a size or option. Pick it on the sell screen instead.",
+  "pos.toast.payment_locked_same_request": "A card payment for this sale is still unclear. Pay again with the same reference to settle it. The reference cannot be changed until then.",
   "pos.toast.payment_outcome_unknown": "The card may have been charged. Tap Pay again to settle it. Do not take another payment.",
   "pos.toast.payment_journal_unavailable": "This till could not record the card payment safely, so it was not taken. Nothing was charged. Try again, or use another method.",
   "pos.toast.zero_total_with_tax": "This sale comes to 0.00 but still carries VAT, so it was not recorded. Lower the discount, or ask a manager.",

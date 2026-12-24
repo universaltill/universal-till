@@ -63,6 +63,23 @@ func (e *paymentDeclinedError) Error() string {
 // until it settles, and no other payment may be taken meanwhile.
 type paymentOutcomeUnknownError struct {
 	Method string
+	// RequestChanged: a retry of a locked sale that would be a new request
+	// (its reference or another payload field changed); refused unasked.
+	RequestChanged bool
+}
+
+// legIndexOf reads i from a leg request id "<attemptID>:<i>:<digest>".
+func legIndexOf(requestID, attemptID string) (int, bool) {
+	rest, ok := strings.CutPrefix(requestID, attemptID+":")
+	if !ok {
+		return 0, false
+	}
+	n, _, ok := strings.Cut(rest, ":")
+	if !ok {
+		return 0, false
+	}
+	i, err := strconv.Atoi(n)
+	return i, err == nil && i >= 0
 }
 
 func (e *paymentOutcomeUnknownError) Error() string {
@@ -713,8 +730,10 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	legRequestIDs := make([]string, len(payments))
 	// ut-docs#6653 (ADR-0136 Decision 8): the durable journal of these legs.
 	journal := newLegJournalTracker(d)
-	for i, p := range payments {
-		amount := p.Amount
+	// legRequest builds leg i's authorize payload and its request id (the
+	// payload digest). Also used before any dispatch to check a locked retry.
+	legRequest := func(i int, p pos.PaymentInput) (payload map[string]any, amount money.Money, payCurrency, requestID string, err error) {
+		amount = p.Amount
 		if p.MethodID == fiscal.MethodKeyOKC {
 			// ut-docs#1764: the device must be told the actual sale amount,
 			// not the gross cash handed over -- net out change here so this
@@ -723,7 +742,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// Amount==Total invariant for a normal, non-split tender.
 			amount = amount.Sub(p.ChangeGiven)
 		}
-		payload := map[string]any{
+		payload = map[string]any{
 			"method":    p.MethodID,
 			"amount":    amount.Minor(),
 			"reference": p.Reference,
@@ -731,7 +750,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		// ut-docs#5033: the sale's currency, so a payment plugin need not read
 		// it from view:shop. The kiosk path sets it per payment only, hence
 		// the fallback; a malformed value is omitted, never forwarded.
-		payCurrency := saleInput.Currency
+		payCurrency = saleInput.Currency
 		if payCurrency == "" {
 			payCurrency = p.Currency
 		}
@@ -766,10 +785,44 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		// than silently falling back to a less-safe key.
 		payloadBytes, err := json.Marshal(payload)
 		if err != nil {
-			return "", fmt.Errorf("marshal authorize payload for idempotency key: %w", err)
+			return nil, money.FromMinor(0), "", "", fmt.Errorf("marshal authorize payload for idempotency key: %w", err)
 		}
 		payloadDigest := sha256.Sum256(payloadBytes)
-		requestID := fmt.Sprintf("%s:%d:%x", attemptID, i, payloadDigest[:8])
+		requestID = fmt.Sprintf("%s:%d:%x", attemptID, i, payloadDigest[:8])
+		return payload, amount, payCurrency, requestID, nil
+	}
+	// Review 2026-12-24: on a locked sale every leg already asked must be asked
+	// again under its own request id. A changed reference (or anything else in
+	// the payload) would be a new request the provider could charge a second
+	// time, so it is refused before any plugin is asked; the sale stays locked.
+	if engine.TenderLock() == tenderSig {
+		pending := engine.PendingTender()
+		byIndex := map[int]string{}
+		for _, l := range pending.Captured {
+			if idx, ok := legIndexOf(l.RequestID, attemptID); ok {
+				byIndex[idx] = l.RequestID
+			}
+		}
+		for _, l := range pending.Unknown {
+			if idx, ok := legIndexOf(l.RequestID, attemptID); ok {
+				byIndex[idx] = l.RequestID
+			}
+		}
+		for i, p := range payments {
+			_, _, _, rid, err := legRequest(i, p)
+			if err != nil {
+				return "", err
+			}
+			if want, ok := byIndex[i]; ok && want != rid {
+				return "", &paymentOutcomeUnknownError{Method: p.MethodID, RequestChanged: true}
+			}
+		}
+	}
+	for i, p := range payments {
+		payload, amount, payCurrency, requestID, err := legRequest(i, p)
+		if err != nil {
+			return "", err
+		}
 		asked[requestID] = true
 		// ut-docs#6455: a tap entry's dispatch is bound by this gate and its
 		// "approved" confirmed with the broker; tapConf is non-nil only once
@@ -884,6 +937,17 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			if exitErr != nil {
 				kickKeyPullOnDecline(exitErr.DeclineCode())
 				noteHostCredentialDecline(ctx, d, p.MethodID, exitErr.DeclineCode())
+			}
+			// Review 2026-12-24: a locked sale with a leg still unknown that this
+			// try never reached stays locked. That leg may have charged the card,
+			// so nothing is returned or freed until it is asked again and settled.
+			if engine.TenderLock() == tenderSig {
+				if open := unknownNotAsked(engine.PendingTender().Unknown, asked); len(open) > 0 {
+					engine.LockTender(tenderSig, pos.PendingTender{Captured: capturedLegs})
+					ownCaptured = false
+					logging.L().Warnf("tender: method %q refused on a retry, but %d payment(s) of this sale are still of unknown outcome and were not asked again: the sale stays locked (first: authorize_request_id %s)", p.MethodID, len(open), open[0].RequestID)
+					return "", &paymentOutcomeUnknownError{Method: open[0].MethodID}
+				}
 			}
 			// A definitive decline: earlier approved legs are returned and the
 			// request ids are spent (ut-docs#6602).
@@ -3967,6 +4031,9 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 					// A locked tap payment shows its own pending screen
 					// (ut-docs#6455); every other card plugin keeps the toast.
 					b.ToastMessage = httpx.T(locale, "pos.toast.payment_outcome_unknown")
+					if unknown.RequestChanged {
+						b.ToastMessage = httpx.T(locale, "pos.toast.payment_locked_same_request")
+					}
 					b.ToastLevel = "error"
 				}
 				basketView, _ := ui.NewBasketView(httpx.FuncsFor(locale))
