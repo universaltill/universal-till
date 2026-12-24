@@ -11,10 +11,10 @@
   help topic say Pro.
 
 ## Risks for the reviewer
-- ut-cloud's half has no switch: from its deploy on, table codes answer for Pro
-  and up only. Release this till change before it or with it. Between the two, a
-  shop on Shop sees a message where the cloud would still serve it.
-- Codes that a shop on Shop printed stop working at the ut-cloud deploy.
+- ut-cloud's half waits for its switch `online_ordering_pro_enabled` (off). The
+  till cannot read that switch, so merge and release this change only when it goes
+  on. Released earlier, a shop on Shop sees a message where the cloud still serves it.
+- Codes that a shop on Shop printed stop working when the switch goes on.
 - Never a sale gate: it only decides whether the dialog shows a code.
 - PR 3126 (order tracking) touches the same files; the later one merges by hand.
 
