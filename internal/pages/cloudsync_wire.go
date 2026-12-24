@@ -1855,20 +1855,18 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 				"kiosk_pinned": kiosk.KioskPinned(),
 			}
 			// ADR-0214 (ut-docs#6969): the manifest-declared global plugin
-			// settings, never a secret value. Omitted on an error (the cloud
-			// keeps its last report). See pluginsettingsreport.
-			if rep, err := pluginsettingsreport.Collect(ctx, d.Db); err != nil {
+			// settings, never a secret value, and (ut-docs#7436 review rounds
+			// 4 and 5) every installed plugin with its install id and the
+			// complete marker. One consistent pair or none: when the list
+			// cannot be read the settings report is left out too, and the
+			// cloud keeps its last report and removes nothing.
+			if list, err := collectPluginList(ctx, d.Db); err != nil {
+				logging.L().Warnf("cloudsync: plugin_list: %v", err)
+			} else if rep, err := pluginsettingsreport.Collect(ctx, d.Db); err != nil {
 				logging.L().Warnf("cloudsync: plugin_settings report: %v", err)
+				extra["plugin_list"] = list
 			} else {
 				extra["plugin_settings"] = rep
-			}
-			// ut-docs#7436 review round 4: every installed plugin (ids and
-			// versions) with the complete marker, beside plugin_settings, so
-			// the cloud learns of a plugin with nothing to report and of a
-			// removal. Omitted on an error (the cloud then removes nothing).
-			if list, err := pluginsettingsreport.List(ctx, d.Db); err != nil {
-				logging.L().Warnf("cloudsync: plugin_list: %v", err)
-			} else {
 				extra["plugin_list"] = list
 			}
 			// ut-docs#2472 (ADR-0095 Decision 2, read side): the applied
@@ -3481,3 +3479,6 @@ func cloudCreateItem(ctx context.Context, d *common.Deps, name string, priceMino
 	}
 	return "created " + name, nil
 }
+
+// collectPluginList reads the check-in's plugin_list (a variable for tests).
+var collectPluginList = pluginsettingsreport.List

@@ -16,6 +16,9 @@ const MaxListed = 200
 type ListedPlugin struct {
 	ID      string `json:"id"`
 	Version string `json:"version"`
+	// InstallID is this install's random id (round 5): the cloud takes
+	// another id for the same plugin as a reinstall. Omitted while unset.
+	InstallID string `json:"install_id,omitempty"`
 }
 
 // PluginList is the check-in's plugin_list (ut-docs#7436 review round 4,
@@ -23,7 +26,7 @@ type ListedPlugin struct {
 // report and a disabled one (its settings stay on this till), and whether
 // it is all of them. The cloud ends this till's per-till rows only for a
 // plugin a complete list no longer names, so the list is complete only when
-// nothing was left out. Ids and versions only.
+// nothing was left out. Ids, versions and install ids only.
 type PluginList struct {
 	Complete bool           `json:"complete"`
 	Plugins  []ListedPlugin `json:"plugins"`
@@ -39,7 +42,7 @@ func ListOf(rows []data.ManagedPluginRow) PluginList {
 			continue
 		}
 		seen[r.ID] = true
-		out.Plugins = append(out.Plugins, ListedPlugin{ID: r.ID, Version: r.Version})
+		out.Plugins = append(out.Plugins, ListedPlugin{ID: r.ID, Version: r.Version, InstallID: r.InstallID})
 	}
 	sort.Slice(out.Plugins, func(i, j int) bool { return out.Plugins[i].ID < out.Plugins[j].ID })
 	if len(out.Plugins) >= MaxListed {

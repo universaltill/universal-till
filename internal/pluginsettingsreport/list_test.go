@@ -13,15 +13,16 @@ import (
 // plugin a complete list no longer names.
 func TestListOf_EveryInstalledPluginAndComplete(t *testing.T) {
 	got := ListOf([]data.ManagedPluginRow{
-		{ID: "com.example.pay", Version: "1.2.0", IsActive: true},
-		{ID: "com.example.off", Version: "0.9.0", IsActive: false},
+		{ID: "com.example.pay", Version: "1.2.0", IsActive: true, InstallID: "0123456789abcdef0123456789abcdef"},
+		{ID: "com.example.off", Version: "0.9.0", IsActive: false, InstallID: "fedcba9876543210fedcba9876543210"},
 		{ID: "com.example.pay", Version: "1.2.0", IsActive: true},
 		{ID: "", Version: "1.0.0", IsActive: true},
 	})
 	if !got.Complete {
 		t.Fatalf("list not complete: %+v", got)
 	}
-	want := []ListedPlugin{{ID: "com.example.off", Version: "0.9.0"}, {ID: "com.example.pay", Version: "1.2.0"}}
+	want := []ListedPlugin{{ID: "com.example.off", Version: "0.9.0", InstallID: "fedcba9876543210fedcba9876543210"},
+		{ID: "com.example.pay", Version: "1.2.0", InstallID: "0123456789abcdef0123456789abcdef"}}
 	if fmt.Sprint(got.Plugins) != fmt.Sprint(want) {
 		t.Fatalf("plugins %+v, want %+v (sorted, unique, a disabled plugin keeps its rows so it is listed)", got.Plugins, want)
 	}
