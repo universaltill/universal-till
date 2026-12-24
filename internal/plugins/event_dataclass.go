@@ -55,8 +55,10 @@ var eventDataClasses = map[string][]string{
 	// the plugin's own non-secret settings (ADR-0121 S5, ut-docs#4160)
 	"ui.settings.options.ask": {},
 	// a settings test id the operator pressed (ADR-0121 S5, ut-docs#5961)
-	"ui.settings.test.ask":  {},
-	"plugin.button.pressed": {},
+	"ui.settings.test.ask": {},
+	// an action's declared, non-secret input typed in my. (ut-docs#7436)
+	"ui.settings.action.ask": {},
+	"plugin.button.pressed":  {},
 	// the outcome of the agent's own proposal
 	"agent.action.result": {},
 }

@@ -104,6 +104,9 @@ type Manifest struct {
 	SettingsTabs  []ManifestSettingsTab  `json:"settings_tabs,omitempty"`
 	SettingsTests []ManifestSettingsTest `json:"settings_tests,omitempty"`
 	SettingsSetup *ManifestSettingsSetup `json:"settings_setup,omitempty"`
+	// Actions are the per-till actions my. can start (settings_actions.go,
+	// ADR-0214 D6, ut-docs#7436). omitempty; mirrored in CanonicalManifest.
+	Actions []ManifestAction `json:"actions,omitempty"`
 
 	// Sales channels (ADR-0169, ut-docs#4759): where the plugin runs, and
 	// the adapter block of a `channel` plugin (manifest_channel.go). All

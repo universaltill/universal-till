@@ -418,6 +418,7 @@ func TestNotifyOnChange_ParsedOnMarketplaceAndBundledInstall(t *testing.T) {
 	for _, s := range []string{
 		`{"key":"k","type":"secret","notify_on_change":true}`,
 		`{"key":"k","scope":"global","notify_on_change":true}`,
+		`{"key":"k","scope":"register","notify_on_change":true}`, // shop-config-v1 4.4 (ut-docs#7436)
 	} {
 		pErr, vErr = bothInstallPaths(t, v2Manifest(s, ""))
 		if pErr != nil || vErr != nil {
@@ -428,7 +429,6 @@ func TestNotifyOnChange_ParsedOnMarketplaceAndBundledInstall(t *testing.T) {
 
 func TestNotifyOnChange_RefusedShapes(t *testing.T) {
 	cases := []struct{ name, settings string }{
-		{"register scope", `{"key":"k","scope":"register","notify_on_change":true}`},
 		{"user scope", `{"key":"k","scope":"user","notify_on_change":true}`},
 		{"list type", `{"key":"conns","type":"list","notify_on_change":true,` + v2ListFields + `}`},
 		{"map type", `{"key":"m","type":"map","map_over":"tax_codes","notify_on_change":true,"value":{"type":"percent"}}`},
