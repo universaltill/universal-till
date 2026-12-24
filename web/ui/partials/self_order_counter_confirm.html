@@ -10,11 +10,13 @@
        kept for shape-parity with the sibling screen and in case a future
        counter-mode audit trail wants it. -->
   <form data-pay-choice hx-post="/api/self-order/checkout" hx-target="#selforder-modal" hx-swap="innerHTML" hx-include="#selforder-offline-flag" hx-disabled-elt="find button[type=submit]">
+    <input type="hidden" name="basket" value="{{ .Basket }}">
     <button type="submit" class="btn primary payment-picker-method">
       {{ T "selforder.counter.place_order" }}
     </button>
   </form>
   <!-- ut-docs#8740: shown by self_order_shop.html when no answer came back. -->
+  <div class="pos-notice info payment-picker-busy" role="status" data-persist data-testid="kiosk-busy"><span class="notice-text">{{ T "selforder.checkout.busy" }}</span></div>
   <div class="pos-notice error payment-picker-unknown" role="alert" data-testid="kiosk-order-unknown"><span class="notice-text">{{ T "selforder.counter.order_unknown" }}</span></div>
   <button type="button" class="btn secondary"
           data-action="close-clear:selforder-modal">

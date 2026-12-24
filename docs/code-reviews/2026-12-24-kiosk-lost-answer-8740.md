@@ -28,6 +28,20 @@ in the basket checked out **that** basket. The request id closes this too.
 Found by the new tests: in counter mode an order whose connection dropped was not placed at all ("failed to place order").
 The same context change fixes it.
 
+## Independent review, round 2 (of 3c84da526)
+
+| Finding | Done |
+|---|---|
+| Medium. Detaching the whole request from its connection let a checkout that reaches the till after the kiosk gave up and reset run and pay (a full POST, then a closed connection: 1 card request, 1 sale). | The request keeps its own context. Just before the payment or the order starts, the till refuses (409) when the connection has closed, when the request is past its deadline, or when it was made for another basket; only from that moment is it detached. Nothing is charged or placed then: a card customer gets "please try again" with the payment methods of the basket as it is now, a pay-at-counter customer "ask at the counter". |
+| (same) Bind the request to its basket. | The picker's form carries `basket`, a hash of the basket's payment attempt id (never the id, which keys card requests). It changes when the basket is reset for the next customer; a window drawn after a failed payment carries the new one. |
+| (same) A deadline from the kiosk. | `X-UT-Tender-Deadline`, in the till's clock: the page gets the till's time with the page and adds 30 s to the tap. The reviewer asked for sent time plus 330 s; 330 s is the whole wait, 300 s of it on the card machine, so a payment that starts 300 s late would run on after the page stopped waiting. 30 s is the part of the window that is not card wait. A deadline more than 35 s ahead is refused as well. |
+| (same) Half-close test against a real server. | `TestKioskCheckout_HalfClosedConnectionPaysNothing_8740`: a real TCP client sends the whole checkout and half-closes; the till sees its context cancelled and starts nothing. The counter test now wants "ask at the counter" with nothing placed. |
+| Low. One address could fill the 256 given-up ids in about 13 minutes; a real "given up" then got 409 and the page did not ask again. | A given-up id leaves after 10 minutes (the deadline refuses a late checkout anyway), each address keeps only its newest 8, and the page asks again on 409. |
+| Low. A second screen on the same basket said "could not confirm, do not pay again" although nothing happened. | The till marks that 409 (`X-UT-Kiosk-Busy: 1`); the page shows "This order is being completed on another screen right now. Please wait a moment, then try again." and the choices again, unless it has a checkout of its own running (a double tap). |
+| `selforder.counter.order_unknown` is English only. | As CLAUDE.md asks: English in `en.json`, its description in `en.meta.json`; other languages come only through Weblate and are never added in a code pull request. Requested in ut-translations#39, with the new `selforder.checkout.busy`. |
+| (tests) | Red first for each item, in Go and in the browser (the page without its change: no deadline header, no busy notice). Fourteen mutations of the new checks were tried; the tests catch all fourteen, after two more tests were added for the two that first survived (an order detached only after the start, and a given-up id leaving by its own age). |
+| webkit-phone failed in `phone-orders-cards-3357` (cashier `/orders`, `htmx:sendError`). | That spec drives only the cashier screen, which this change does not touch; the same job passed on other pull requests the same evening. Run again with this push. |
+
 ## Choices
 
 - The answers are kept beside the route (`kiosk_checkout_answers.go`), not on the basket engine as for the cashier.

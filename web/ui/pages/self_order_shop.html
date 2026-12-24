@@ -70,7 +70,8 @@
       .selforder-checkout { width:100%; min-height:52px; margin-block-start:.75rem; }
       .selforder-cart-empty { text-align:center; }
       /* ut-docs#8740: the payment picker while the checkout request is open. */
-      .payment-picker-waiting, .payment-picker-unknown { display:none; }
+      .payment-picker-waiting, .payment-picker-unknown, .payment-picker-busy { display:none; }
+      [data-pay-busy]:not([data-pay-state]) .payment-picker-busy { display:flex; }
       .payment-picker-waiting { font-size:1.2rem; font-weight:700; margin-block:1.25rem; outline:none; }
       [data-pay-state="waiting"] .payment-picker-waiting { display:block; }
       [data-pay-state="unknown"] .payment-picker-unknown { display:flex; }
@@ -200,16 +201,22 @@
           for (var i = 0; i < 16; i++) h += (b[i] < 16 ? '0' : '') + b[i].toString(16);
           return h;
         }
+        // The till starts a checkout only until this deadline, in the till's
+        // clock (it gave its time with this page): one that reaches it later
+        // could run after this page stopped waiting, or on the next
+        // customer's basket. The form also names the basket it was drawn for.
+        var tillOffset = {{ .tillNowMs }} - Date.now(), START_MS = {{ .startWindowMs }};
         document.body.addEventListener('htmx:configRequest', function (ev) {
           var d = ev.detail || {};
           if (d.verb === 'post' && String(d.path).split('?')[0] === '/api/self-order/checkout') {
             d.headers['X-UT-Tender-Request'] = mintId();
+            d.headers['X-UT-Tender-Deadline'] = String(Date.now() + tillOffset + START_MS);
           }
         });
 
         // No answer came: tell the till this id is given up, so a checkout that
         // is still on its way never runs on a later basket. Repeated until the
-        // till has it or the kiosk resets.
+        // till has it or the kiosk resets (409: the till had no room yet).
         function giveUp(id) {
           var x = new XMLHttpRequest();
           x.open('POST', '/api/self-order/checkout');
@@ -217,7 +224,7 @@
           x.setRequestHeader('X-UT-Tender-Lost', '1');
           x.timeout = 5000;
           x.onloadend = function () {
-            if (x.status === 0 || x.status === 429 || x.status >= 500) setTimeout(function () { giveUp(id); }, 5000);
+            if (x.status === 0 || x.status === 409 || x.status === 429 || x.status >= 500) setTimeout(function () { giveUp(id); }, 5000);
           };
           x.send();
         }
@@ -235,6 +242,7 @@
           paying++;
           reset();
           var picker = modal.querySelector('.payment-picker');
+          if (picker) delete picker.dataset.payBusy;
           var waiting = picker && picker.querySelector('.payment-picker-waiting');
           if (waiting) {
             picker.dataset.payState = 'waiting';
@@ -253,8 +261,12 @@
             // counter: no second order); 429 is the one refusal that comes
             // before any payment.
             if (!picker || !picker.isConnected) return;
-            if (d.xhr.status === 429) delete picker.dataset.payState;
+            var busy = d.xhr.status === 409 && d.xhr.getResponseHeader('X-UT-Kiosk-Busy') === '1';
+            if (busy && paying) return; // this page's own other checkout runs
+            if (d.xhr.status === 429 || busy) delete picker.dataset.payState;
             else picker.dataset.payState = 'unknown';
+            // Another screen is checking out this basket: nothing happened here.
+            if (busy) picker.dataset.payBusy = '1';
           });
         });
         // Nothing closes the window meanwhile: Escape, or Android's Back.

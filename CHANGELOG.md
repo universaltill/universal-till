@@ -174,8 +174,13 @@ Release notes for the till. Versions come from the release tag
   - Self-order kiosk, a connection that hangs without closing: the window ends
     after 330 s with "Do not pay again" and the kiosk resets as usual. Before,
     it waited for ever.
-  - Self-order kiosk, a checkout the kiosk has given up never runs if it
-    arrives late, and an order on a dropped connection keeps its own number.
+  - Self-order kiosk, a checkout that reaches the till late never runs: each
+    one names the basket it was made for and must start within 30 s of the
+    tap; one whose connection has already closed does not start either. An
+    order on a connection that drops after the start keeps its own number.
+  - Self-order kiosk, two screens on one basket: the second one says "This
+    order is being completed on another screen right now", not "do not pay
+    again".
   - Self-order kiosk, pay at the counter: an order with no answer, or one the
     till no longer has, now says "Please ask at the counter before you order
     again". Before, the window showed nothing or stayed open.

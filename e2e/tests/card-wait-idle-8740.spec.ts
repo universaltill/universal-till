@@ -126,11 +126,15 @@ test('kiosk: a dropped connection ends the wait, offers no second payment and re
 test('kiosk: a connection that hangs without closing ends in "do not pay again", then the reset', async ({ browser }) => {
   const { ctx, k } = await kioskAtPicker(browser, true);
   try {
-    const posts: { id: string; lost?: string }[] = [];
-    await k.route('**/api/self-order/checkout', (r) => { // never answered, never closed
+    const posts: { id: string; lost?: string; deadline: number; body: string }[] = [];
+    let lostAnswers = [409]; // the till has no room yet the first time: the page asks again
+    await k.route('**/api/self-order/checkout', (r) => {
       const h = r.request().headers();
-      posts.push({ id: h['x-ut-tender-request'], lost: h['x-ut-tender-lost'] });
+      posts.push({ id: h['x-ut-tender-request'], lost: h['x-ut-tender-lost'], deadline: Number(h['x-ut-tender-deadline']), body: r.request().postData() || '' });
+      if (h['x-ut-tender-lost']) r.fulfill({ status: lostAnswers.shift() ?? 204 });
+      // the checkout itself: never answered, never closed
     });
+    const sent = Date.now();
     await card(k).click();
     const waiting = picker(k).getByTestId('kiosk-card-waiting');
     await k.clock.runFor(320_000); // the longest card wait is 300 s
@@ -142,8 +146,20 @@ test('kiosk: a connection that hangs without closing ends in "do not pay again",
     await expect(card(k)).toBeHidden();
     // The till is told, so the checkout can no longer run if it arrives late.
     expect(posts).toHaveLength(2);
-    expect(posts[1]).toEqual({ id: posts[0].id, lost: '1' });
-    expect(posts[0]).toEqual({ id: expect.stringMatching(/^[0-9a-f]{32}$/), lost: undefined });
+    expect(posts[1]).toMatchObject({ id: posts[0].id, lost: '1' });
+    expect(posts[0]).toMatchObject({ id: expect.stringMatching(/^[0-9a-f]{32}$/), lost: undefined });
+    // It names its basket and must start within 30 s, in the till's clock
+    // (same machine here).
+    expect(posts[0].body).toMatch(/(^|&)basket=[0-9a-f]{32}(&|$)/);
+    expect(posts[0].deadline - sent).toBeGreaterThan(25_000);
+    expect(posts[0].deadline - sent).toBeLessThan(40_000);
+    // A touch keeps the kiosk from resetting; the refused "given up" is sent again.
+    await k.mouse.click(5, 5);
+    await k.clock.runFor(3000);
+    await k.mouse.click(5, 5);
+    await k.clock.runFor(3000);
+    await expect.poll(() => posts.length).toBe(3);
+    expect(posts[2]).toMatchObject({ id: posts[0].id, lost: '1' });
     await k.clock.runFor(5000);
     await k.waitForURL((u) => u.pathname === '/self-order', { timeout: 10_000 });
   } finally {
@@ -182,6 +198,39 @@ test('kiosk: a refusal ends the wait and lets the customer choose again', async 
     await expect(card(k)).toBeVisible();
     await expect(picker(k).getByTestId('kiosk-card-waiting')).toBeHidden();
     await k.waitForURL((u) => u.pathname === '/self-order', { timeout: 10_000 });
+  } finally {
+    await ctx.close();
+  }
+});
+
+// The real till refuses a checkout that comes too late, before any payment,
+// and says so: try again.
+test('kiosk: a checkout past its deadline starts nothing and offers to try again', async ({ browser }) => {
+  const { ctx, k } = await kioskAtPicker(browser);
+  try {
+    await k.route('**/api/self-order/checkout', (r) => r.continue({
+      headers: { ...r.request().headers(), 'x-ut-tender-deadline': String(Date.now() - 1000) },
+    }));
+    const answered = k.waitForResponse((r) => r.url().includes('/api/self-order/checkout') && r.request().method() === 'POST');
+    await card(k).click();
+    expect((await answered).status()).toBe(409);
+    await expect(picker(k)).toContainText('please try again');
+    await expect(card(k)).toBeVisible();
+    await expect(picker(k).getByTestId('kiosk-card-unknown')).toBeHidden();
+  } finally {
+    await ctx.close();
+  }
+});
+
+// Another screen is checking out the same basket: "busy", not "do not pay again".
+test('kiosk: busy on another screen says try again', async ({ browser }) => {
+  const { ctx, k } = await kioskAtPicker(browser);
+  try {
+    await k.route('**/api/self-order/checkout', (r) => r.fulfill({ status: 409, headers: { 'X-UT-Kiosk-Busy': '1', 'HX-Reswap': 'none' }, body: '' }));
+    await card(k).click();
+    await expect(picker(k).getByTestId('kiosk-busy')).toContainText('another screen');
+    await expect(picker(k).getByTestId('kiosk-card-unknown')).toBeHidden();
+    await expect(card(k)).toBeVisible();
   } finally {
     await ctx.close();
   }

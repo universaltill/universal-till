@@ -282,6 +282,10 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			"Categories":    cats,
 			"idleResetSecs": d.CurrentState().KioskIdleResetSeconds,
 			"idleResetURL":  idleResetURL,
+			// ut-docs#8740: the page gives each checkout a deadline in the
+			// till's clock (X-UT-Tender-Deadline).
+			"tillNowMs":     time.Now().UnixMilli(),
+			"startWindowMs": kioskStartWindow.Milliseconds(),
 		})(w, r)
 	})
 
@@ -560,7 +564,7 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 				// cookie outlives a table guest's completed session.
 				key = "selforder.counter.order_unknown"
 			}
-			renderKioskOrderGone(w, r, key)
+			renderKioskOrderGone(w, r, http.StatusBadRequest, key)
 			return
 		}
 		if selfOrderForcesCounterCheckout(d, eng) {
@@ -575,14 +579,11 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			renderKioskPaymentPickerBlocked(w, r, eng, "age_check.kiosk_blocked")
 			return
 		}
-		methods, err := repo.ListActiveNonCashPaymentMethods(r.Context())
+		methods, err := kioskCheckoutMethods(r.Context(), d, repo)
 		if err != nil {
 			http.Error(w, "failed to load payment methods", http.StatusInternalServerError)
 			return
 		}
-		methods = withoutTapEntries(r.Context(), d, methods)      // ut-docs#6455 G-6: a kiosk never offers a tap entry
-		methods = withoutExternalCardMethod(methods)              // ut-docs#6755: nor the shop's own terminal
-		methods = kioskAuthorizedMethods(r.Context(), d, methods) // ut-docs#7589 (dark flag)
 		renderKioskPaymentPicker(w, r, eng, methods, "")
 	})
 
@@ -617,7 +618,7 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			// The page gave this checkout up: it never pays from now on. The
 			// answer says nothing about the order; the page already told the
 			// customer to see the cashier.
-			if !checkoutAnswers.spend(reqID, time.Now()) {
+			if !checkoutAnswers.spend(reqID, sourceOf(r), time.Now()) {
 				refuseKioskCheckout(w, http.StatusConflict)
 				return
 			}
@@ -634,9 +635,6 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			defer close(answer.done)
 			w = answer.record(w)
 		}
-		// A dropped connection cancels this request, but its copy waits for
-		// the answer: the order is finished, and its number read, regardless.
-		r = r.WithContext(context.WithoutCancel(r.Context()))
 		// eng is this request's basket; token is non-empty only when it is
 		// a table-QR guest session (ADR-0103), which a completed checkout
 		// must remove rather than reset (releaseSelfOrderSession).
@@ -644,16 +642,47 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#6923: claim the basket's own engine (KioskEngine or this
 		// table session's), never the cashier's (ADR-0020, #449).
 		if !eng.TryBeginTender() {
+			// Another screen is checking out this basket: the page says
+			// "busy, try again" (only when it has no checkout of its own
+			// running), never "could not confirm".
+			w.Header().Set("X-UT-Kiosk-Busy", "1")
 			refuseKioskCheckout(w, http.StatusConflict)
 			return
 		}
 		defer eng.EndTender()
+		counter := selfOrderForcesCounterCheckout(d, eng)
+		// refuseStart: the checkout did not start and will not. Nothing was
+		// charged or placed; a copy the browser resent gets this answer too.
+		refuseStart := func() bool {
+			if kioskCheckoutBeforeStart != nil {
+				kioskCheckoutBeforeStart(r.Context())
+			}
+			why := kioskWhyNotStart(r, eng, reqID, time.Now())
+			if why == "" {
+				return false
+			}
+			logging.L().Warnf("self-order checkout: not started, %s", why)
+			if counter {
+				renderKioskOrderGone(w, r, http.StatusConflict, "selforder.counter.order_unknown")
+				return true
+			}
+			methods, _ := kioskCheckoutMethods(context.WithoutCancel(r.Context()), d, repo)
+			w.WriteHeader(http.StatusConflict)
+			renderKioskPaymentPicker(w, r, eng, methods, "selforder.checkout.failed")
+			return true
+		}
+		if len(eng.Lines()) != 0 && refuseStart() {
+			return
+		}
 		// ut-docs#582/#815: counter-order checkout is a COMPLETELY separate
 		// path -- checked before any method/ListActiveNonCashPaymentMethods
 		// code runs -- because it creates no sale/payment at all. Kiosk
 		// (default) mode below this branch is byte-identical to before
 		// these cards for a session with no table bound.
-		if selfOrderForcesCounterCheckout(d, eng) {
+		if counter {
+			// Started from here on: a drop no longer cancels the order, and
+			// its copy gets the C-number.
+			r = r.WithContext(context.WithoutCancel(r.Context()))
 			completeCounterOrderCheckout(w, r, d, eng, token)
 			return
 		}
@@ -676,14 +705,11 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 
-		methods, err := repo.ListActiveNonCashPaymentMethods(r.Context())
+		methods, err := kioskCheckoutMethods(r.Context(), d, repo)
 		if err != nil {
 			http.Error(w, "failed to load payment methods", http.StatusInternalServerError)
 			return
 		}
-		methods = withoutTapEntries(r.Context(), d, methods)      // ut-docs#6455 G-6: a kiosk never offers a tap entry
-		methods = withoutExternalCardMethod(methods)              // ut-docs#6755: nor the shop's own terminal
-		methods = kioskAuthorizedMethods(r.Context(), d, methods) // ut-docs#7589 (dark flag)
 		methodValid := false
 		for _, m := range methods {
 			if m.ID == method {
@@ -799,6 +825,13 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			AllowNegativeInventory: allowNegative,
 			ActorID:                "kiosk",
 		}
+		if refuseStart() {
+			return
+		}
+		// Started from here on: a dropped connection no longer cancels the
+		// payment, and the confirmation (the order's number, read below) is
+		// built for the copy the browser resends (ut-docs#8740).
+		r = r.WithContext(context.WithoutCancel(r.Context()))
 		// ut-docs#4705: the customer's receipt prints in their language
 		// pick (ut-docs#4200). Always written, "" for no pick, so a pick
 		// left on this shared walk-up basket by a failed checkout never
@@ -929,7 +962,8 @@ func selfOrderForcesCounterCheckout(d *common.Deps, eng *pos.Service) bool {
 // above: no payment methods to choose, just one big "place order" button.
 func renderKioskCounterConfirmPicker(w http.ResponseWriter, r *http.Request, eng *pos.Service) {
 	httpx.RenderPartial("ui/partials/self_order_counter_confirm.html", map[string]any{
-		"Total": eng.Basket().Total,
+		"Total":  eng.Basket().Total,
+		"Basket": kioskBasketToken(eng),
 	})(w, r)
 }
 
@@ -1001,7 +1035,7 @@ func completeCounterOrderCheckout(w http.ResponseWriter, r *http.Request, d *com
 	// add landing in between be parked as sent although no ticket showed it.
 	snap := eng.Snapshot()
 	if len(snap.Lines) == 0 {
-		renderKioskOrderGone(w, r, "selforder.counter.order_unknown")
+		renderKioskOrderGone(w, r, http.StatusBadRequest, "selforder.counter.order_unknown")
 		return
 	}
 	// ut-docs#4705: the parked order carries the customer's language pick,
@@ -1529,7 +1563,21 @@ func renderKioskPaymentPicker(w http.ResponseWriter, r *http.Request, eng *pos.S
 		"Methods": methods,
 		"Total":   eng.Basket().Total,
 		"ErrKey":  errKey,
+		"Basket":  kioskBasketToken(eng),
 	})(w, r)
+}
+
+// kioskCheckoutMethods is what a kiosk may offer: the shop's active non-cash
+// methods, never a tap entry (ut-docs#6455 G-6) or the shop's own terminal
+// (ut-docs#6755), and only authorized ones (ut-docs#7589, dark flag).
+func kioskCheckoutMethods(ctx context.Context, d *common.Deps, repo *data.POSRepo) ([]data.PaymentMethod, error) {
+	methods, err := repo.ListActiveNonCashPaymentMethods(ctx)
+	if err != nil {
+		return nil, err
+	}
+	methods = withoutTapEntries(ctx, d, methods)
+	methods = withoutExternalCardMethod(methods)
+	return kioskAuthorizedMethods(ctx, d, methods), nil
 }
 
 // renderKioskPaymentPickerBlocked renders the picker with errKey and no
@@ -1543,10 +1591,11 @@ func renderKioskPaymentPickerBlocked(w http.ResponseWriter, r *http.Request, eng
 	})(w, r)
 }
 
-// renderKioskOrderGone answers for a basket the till no longer has: a 400 with
+// renderKioskOrderGone answers for a basket the till no longer has (or an order
+// that did not start): status with
 // the message and no total (it would be zero) and nothing to tap but Cancel.
-func renderKioskOrderGone(w http.ResponseWriter, r *http.Request, key string) {
-	w.WriteHeader(http.StatusBadRequest)
+func renderKioskOrderGone(w http.ResponseWriter, r *http.Request, status int, key string) {
+	w.WriteHeader(status)
 	httpx.RenderPartial("ui/partials/self_order_payment_picker.html", map[string]any{
 		"ErrKey":  key,
 		"Blocked": true,
