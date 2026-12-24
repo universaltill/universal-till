@@ -75,3 +75,26 @@ Wording from ut-docs `legal-reviews/2026-12-24-allergen-declarations-8365.md` (7
   and the new menu texts.
 
 Red first: `panel lacks "None of the 14 allergens is an ingredient"`, `panel lacks "No allergen information"`.
+
+## Second review (Fable), 2026-12-24
+
+Read on e220d3f8f; fixed in new commits.
+
+- H-A, every rename clears: triggers in `179_allergen_declaration.sql` clear a renamed item, variant or option, and the
+  options of a renamed modifier group, on every path, unless the same write sets a new value (a person who saw both, a
+  replica copying its main till). A save that renames and declares together resolves against the value before the
+  save. `TestAllergenKeptByOrdinaryEdits` no longer renames; `TestAllergenClearedByEveryRename` covers SaveItem,
+  SaveVariant, SaveGroup (option and group) and plain SQL. Red: `renamed variant still declares
+  "{\"allergens\":[],...}"`, `audit rows for the clear = 0, <nil>; want 1`. Migration checksum pin updated.
+- M-B, audit: `AllergenRepo.SetAs` and the item save write `allergens_declared` (with the conflict) inside the
+  transaction and return its error; every clear writes `allergens_cleared`. The handler no longer drops the audit
+  error. `TestAllergenAudit` was written after the code (not red first). The conflict sentence of `cloudSaveItem` is
+  pinned as the text ut-cloud reads.
+- M-C, merge order: this PR first. ut-cloud's `TestReferenceMirrorsPOS` and `TestTillMirrorListMatchesCatalogue` need
+  this branch's reference list. The PR's `cloud-mirror:none` line is wrong and changes when the ut-cloud PR exists
+  (the cloud repo is private; no PR is opened from here).
+- M-D: `TestCheckinCarriesCatalogInSync` (main sends it, a replica never, no plugin field replaces it) and
+  `TestCatalogOutOfSyncIsReportedInTheSameTick` on the extracted `reportAfterDirectives`. Red: `undefined:
+  reportAfterDirectives` (build).
+- Low: a rename while the switch is off clears too (the triggers do not read the switch); RELEASING.md step 5 names
+  `SaveItemAllergensMinTillVersion`.
