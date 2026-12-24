@@ -256,6 +256,9 @@ func kioskAuthorizedMethods(ctx context.Context, d *common.Deps, methods []data.
 
 func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /self-order/shop", func(w http.ResponseWriter, r *http.Request) {
+		// ut-docs#8740: the page carries the till's time for its checkout
+		// deadlines; a cached copy would carry an old one.
+		w.Header().Set("Cache-Control", "no-store")
 		cats, _ := data.NewCatalogRepo(d.Db).ReadLookup(r.Context(), "categories")
 		// idleResetURL (ut-docs#815 review finding, BLOCKER 2): the idle
 		// timer sends this page back to /self-order, which Reset()s the
@@ -568,7 +571,7 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if selfOrderForcesCounterCheckout(d, eng) {
-			renderKioskCounterConfirmPicker(w, r, eng)
+			renderKioskCounterConfirmPicker(w, r, eng, "")
 			return
 		}
 		// ut-docs#3396: a basket holding an age-restricted item can never
@@ -604,7 +607,15 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#8740: a copy the browser resent by itself never pays. It is
 		// looked up before the limiter: after a 429 the page offers the
 		// payment methods again, and the first request may have paid.
-		reqID := validReqID(r.Header.Get("X-UT-Tender-Request"))
+		// Every answer carries the till's time: the page computes its
+		// deadlines in it and re-syncs after a clock step.
+		w = &kioskTillNowWriter{ResponseWriter: w}
+		rawID := r.Header.Get("X-UT-Tender-Request")
+		reqID := validReqID(rawID)
+		// A request WITHOUT an id comes from a kiosk page loaded before the
+		// first release with universal-till#3130, whose page sends it (the
+		// floor). It gets no deadline or basket check. Required from the
+		// release after the floor: ut-docs#8808.
 		lost := r.Header.Get("X-UT-Tender-Lost") == "1"
 		if lost && reqID == "" {
 			refuseKioskCheckout(w, http.StatusBadRequest)
@@ -612,6 +623,11 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 		}
 		if !(reqID != "" && checkoutAnswers.known(reqID)) && !checkoutLimiter.allow(sourceOf(r)) {
 			refuseKioskCheckout(w, http.StatusTooManyRequests)
+			return
+		}
+		if rawID != "" && reqID == "" {
+			// Not a page of ours: kiosk pages send 32 lowercase hex.
+			refuseKioskCheckout(w, http.StatusBadRequest)
 			return
 		}
 		if lost {
@@ -663,7 +679,8 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			}
 			logging.L().Warnf("self-order checkout: not started, %s", why)
 			if counter {
-				renderKioskOrderGone(w, r, http.StatusConflict, "selforder.counter.order_unknown")
+				w.WriteHeader(http.StatusConflict)
+				renderKioskCounterConfirmPicker(w, r, eng, "selforder.checkout.failed")
 				return true
 			}
 			methods, _ := kioskCheckoutMethods(context.WithoutCancel(r.Context()), d, repo)
@@ -959,8 +976,9 @@ func selfOrderForcesCounterCheckout(d *common.Deps, eng *pos.Service) bool {
 // renderKioskCounterConfirmPicker renders the "pay at counter" confirm
 // screen (ut-docs#582) — the counter-mode twin of renderKioskPaymentPicker
 // above: no payment methods to choose, just one big "place order" button.
-func renderKioskCounterConfirmPicker(w http.ResponseWriter, r *http.Request, eng *pos.Service) {
+func renderKioskCounterConfirmPicker(w http.ResponseWriter, r *http.Request, eng *pos.Service, errKey string) {
 	httpx.RenderPartial("ui/partials/self_order_counter_confirm.html", map[string]any{
+		"ErrKey": errKey,
 		"Total":  eng.Basket().Total,
 		"Basket": kioskBasketToken(eng),
 	})(w, r)

@@ -26,15 +26,14 @@ import (
 // sent it, so an answer never reaches another customer.
 const (
 	kioskAnswerRetention = 30 * time.Minute // as the cashier's request ids
-	kioskAnswerCap       = 256
 	// A given-up id only guards against a checkout that is still on its way;
 	// the deadline below refuses that one anyway, so ten minutes is ample.
 	// Each address keeps its newest few, so one address cannot fill the table.
 	kioskSpentRetention = 10 * time.Minute
 	kioskSpentPerSource = 8
 	// kioskStartWindow: a checkout must START within this time of the tap
-	// (X-UT-Tender-Deadline). The page waits 330 s in all: up to 300 s on
-	// the card machine plus 30 s to save the sale. A checkout that reaches
+	// (X-UT-Tender-Deadline). The page waits 360 s in all: up to 30 s to
+	// start, 300 s on the card machine, then saving. A checkout that reaches
 	// the till later than this would run on after the page stopped waiting,
 	// or, after the kiosk reset, on the next customer's basket.
 	kioskStartWindow = 30 * time.Second
@@ -83,6 +82,9 @@ func kioskWhyNotStart(r *http.Request, eng *pos.Service, reqID string, now time.
 	}
 	return ""
 }
+
+// kioskAnswerCap bounds the table (a variable for tests).
+var kioskAnswerCap = 256
 
 type kioskAnswers struct {
 	mu   sync.Mutex
@@ -140,7 +142,8 @@ func (k *kioskAnswers) spend(id, source string, now time.Time) bool {
 	if n >= kioskSpentPerSource {
 		delete(k.byID, oldestID)
 	}
-	if len(k.byID) >= kioskAnswerCap {
+	k.pruneLocked(now)
+	if len(k.byID) >= kioskAnswerCap { // all running checkouts: ask again
 		return false
 	}
 	a := &kioskAnswer{at: now, spent: true, source: source, done: make(chan struct{})}
@@ -150,8 +153,9 @@ func (k *kioskAnswers) spend(id, source string, now time.Time) bool {
 }
 
 // pruneLocked makes room for one more id: it drops what is past its retention
-// and, at the cap, the oldest answer. Never a running checkout; a spent id
-// leaves by its own retention or its address's cap (spend).
+// and, at the cap, a given-up id (the busiest address's oldest, so many
+// addresses cannot push out the answers of real checkouts), else the oldest
+// kept answer. Never a running checkout.
 func (k *kioskAnswers) pruneLocked(now time.Time) {
 	oldestID := ""
 	for i, a := range k.byID {
@@ -168,10 +172,66 @@ func (k *kioskAnswers) pruneLocked(now time.Time) {
 			oldestID = i
 		}
 	}
-	if len(k.byID) >= kioskAnswerCap && oldestID != "" {
+	if len(k.byID) >= kioskAnswerCap && !k.evictBusiestSpentLocked() && oldestID != "" {
 		delete(k.byID, oldestID)
 	}
 }
+
+// evictBusiestSpentLocked drops the oldest given-up id of the address with the
+// most of them (on a tie, the one whose oldest is oldest). false: none left.
+func (k *kioskAnswers) evictBusiestSpentLocked() bool {
+	count := map[string]int{}
+	oldest := map[string]string{}
+	for i, a := range k.byID {
+		if !a.spent {
+			continue
+		}
+		count[a.source]++
+		if o, ok := oldest[a.source]; !ok || a.at.Before(k.byID[o].at) {
+			oldest[a.source] = i
+		}
+	}
+	busiest := ""
+	for src, n := range count {
+		if busiest == "" || n > count[busiest] || (n == count[busiest] && k.byID[oldest[src]].at.Before(k.byID[oldest[busiest]].at)) {
+			busiest = src
+		}
+	}
+	if busiest == "" {
+		return false
+	}
+	delete(k.byID, oldest[busiest])
+	return true
+}
+
+// kioskTillNow puts the till's clock (unix ms) on a kiosk checkout answer.
+func kioskTillNow(w http.ResponseWriter) {
+	w.Header().Set("X-UT-Till-Now", strconv.FormatInt(time.Now().UnixMilli(), 10))
+}
+
+// kioskTillNowWriter stamps the till's time when the answer is written, not
+// when the request arrived: a decline can come after a 300 s card wait.
+type kioskTillNowWriter struct {
+	http.ResponseWriter
+	stamped bool
+}
+
+func (w *kioskTillNowWriter) WriteHeader(status int) {
+	if !w.stamped {
+		w.stamped = true
+		kioskTillNow(w.ResponseWriter)
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *kioskTillNowWriter) Write(b []byte) (int, error) {
+	if !w.stamped {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *kioskTillNowWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (k *kioskAnswers) known(id string) bool {
 	k.mu.Lock()
@@ -194,6 +254,7 @@ func (a *kioskAnswer) replay(w http.ResponseWriter, r *http.Request) {
 	for key, v := range a.header {
 		w.Header()[key] = append([]string(nil), v...)
 	}
+	kioskTillNow(w) // the copy's own time, not the first answer's
 	w.WriteHeader(a.status)
 	_, _ = w.Write(a.body.Bytes())
 }

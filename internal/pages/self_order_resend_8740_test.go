@@ -414,7 +414,7 @@ func TestKioskCounter_EmptyBasketSaysAskAtTheCounter_8740(t *testing.T) {
 }
 
 // The connection was lost before the order started: nothing is placed, and
-// the browser's copy is told to ask at the counter.
+// the browser's copy is told so: try again, with Place order.
 func TestKioskCounter_DroppedBeforeTheOrderPlacesNothing_8740(t *testing.T) {
 	h := newCounterHeldHarness(t)
 	h.fillWalkUpBasket()
@@ -423,7 +423,9 @@ func TestKioskCounter_DroppedBeforeTheOrderPlacesNothing_8740(t *testing.T) {
 	first := kioskCheckout(ctx, h.mux, h.dp.KioskEngine, tReqA, false)
 	copied := kioskCheckout(context.Background(), h.mux, h.dp.KioskEngine, tReqA, false)
 	for name, rec := range map[string]*httptest.ResponseRecorder{"first": first, "copy": copied} {
-		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, kioskCounterUnknown) || strings.Contains(body, "<form") {
+		body := rec.Body.String()
+		if rec.Code != http.StatusConflict || !strings.Contains(body, `data-pay-choice>Something went wrong completing your order — please try again.`) ||
+			!strings.Contains(body, "Place order") {
 			t.Errorf("%s = %d: %s", name, rec.Code, body)
 		}
 	}
@@ -444,31 +446,34 @@ func TestKioskAnswers_ReplayKeepsHeaders_8740(t *testing.T) {
 	close(a.done)
 	copied := httptest.NewRecorder()
 	a.replay(copied, httptest.NewRequest(http.MethodPost, "/", nil))
+	copied.Header().Del("X-UT-Till-Now") // the copy's own clock, see the round 3 test
 	if copied.Code != http.StatusConflict || copied.Body.String() != "body" || !reflect.DeepEqual(copied.Header(), first.Header()) {
 		t.Fatalf("copy = %d %q %v, want the first answer %v", copied.Code, copied.Body.String(), copied.Header(), first.Header())
 	}
 }
 
-func TestKioskAnswers_EvictsTheOldestAndNoSpentId_8740(t *testing.T) {
+// At the cap a given-up id goes first (the deadline and the basket token
+// still refuse its late checkout), then the oldest kept answer.
+func TestKioskAnswers_EvictsGivenUpThenTheOldest_8740(t *testing.T) {
 	now := time.Now()
 	k := newKioskAnswers()
 	k.spend("spent", "192.0.2.9", now)
-	for i := 0; i <= kioskAnswerCap; i++ {
+	for i := 0; i < kioskAnswerCap; i++ {
 		a, _ := k.begin(fmt.Sprint(i), now.Add(time.Duration(i+1)*time.Second))
 		close(a.done)
 	}
+	if k.known("spent") || !k.known("0") {
+		t.Error("at the cap the given-up id must go before any kept answer")
+	}
+	for i := 0; i < 2; i++ {
+		a, _ := k.begin(fmt.Sprint("n", i), now.Add(time.Duration(kioskAnswerCap+1+i)*time.Second))
+		close(a.done)
+	}
 	if k.known("0") || k.known("1") {
-		t.Error("the oldest answers must go first")
+		t.Error("the oldest answers must go next")
 	}
-	if !k.known("2") || !k.known(fmt.Sprint(kioskAnswerCap)) {
+	if !k.known("2") || !k.known("n0") || !k.known("n1") {
 		t.Error("newer answers must stay")
-	}
-	if !k.known("spent") {
-		t.Error("a spent id leaves only by the retention")
-	}
-	k.begin("next", now.Add(kioskAnswerRetention+time.Second))
-	if k.known("spent") {
-		t.Error("a spent id must leave by the retention")
 	}
 }
 
