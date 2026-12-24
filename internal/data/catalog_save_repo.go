@@ -524,6 +524,9 @@ func (r *CatalogRepo) saveItemTx(ctx context.Context, tx *sql.Tx, p ItemPatch, b
 		res.Changed = append(res.Changed, "tags")
 	}
 	if p.Allergens != nil {
+		if res.Created {
+			p.Allergens = &AllergenEdit{Next: p.Allergens.Next} // nothing here to conflict with
+		}
 		if res.AllergenConflict, err = editAllergensTx(ctx, tx, AllergenItem, p.ID, *p.Allergens); err != nil {
 			return res, err
 		}

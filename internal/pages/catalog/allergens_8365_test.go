@@ -119,7 +119,7 @@ func TestAllergenPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := tagsGet(mux, "/api/catalog/allergens-panel?item_id="+item, tagsManager).Body.String()
-	for _, want := range []string{"No allergens declared", "Allergens not declared", "Cake", "Large", `value="cereals_gluten"`, `value="molluscs"`} {
+	for _, want := range []string{"Declared: none of the listed allergens", "Allergens not declared", "Cake", "Large", `value="cereals_gluten"`, `value="molluscs"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("panel lacks %q", want)
 		}

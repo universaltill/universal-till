@@ -17,7 +17,7 @@ You see **Allergens** only when this feature is switched on for your shop.
 ## The three answers
 
 - **Allergens not declared:** nobody has said anything yet. Every item starts like this, and the menu says so.
-- **No allergens declared:** you checked, and the food contains none of the allergens on the list.
+- **Declared: none of the listed allergens:** you checked, and the food contains none of the allergens on the list.
 - **Contains:** you tick each allergen it contains.
 
 You can also tick what the food **may contain** by accident, and what it is suitable for: vegetarian, vegan, halal or kosher.
@@ -27,7 +27,7 @@ You can also tick what the food **may contain** by accident, and what it is suit
 1. Open an item. Under its details, find **Allergens** and tap the item's name.
 2. Choose one of the three answers. For **Contains:**, tick the allergens.
 3. Tap **Save** in that box. It saves only the allergens; the item's other fields have their own save.
-4. If the item has variants, open each one and say what it adds to the item. A large cake with nuts on top adds nuts. If a variant adds nothing, choose **No allergens declared**.
+4. If the item has variants, open each one and say what it adds to the item. A large cake with nuts on top adds nuts. If a variant adds nothing, choose **Declared: none of the listed allergens**.
 5. For modifier options, such as oat milk or extra cheese, open **Modifiers** and then **Allergens** under the option.
 
 ## Good to know
@@ -37,5 +37,5 @@ You can also tick what the food **may contain** by accident, and what it is suit
 - If two people change the same allergens at the same time, neither change is kept. The item goes back to **Allergens not declared**, and you are asked to declare it again.
 - An import or a sync that changes an item's name or description also puts it back to **Allergens not declared**, because it may now be a different product. A copied item starts there too.
 - The menu always asks customers to speak to your staff about allergens before they order. Make sure your staff can answer.
-- The list has the 14 allergens in UK and EU law. Under **Cereals containing gluten** and **Nuts** the law also asks you to name the cereal or nut. Put that in the item's description, for example "contains wheat and almonds".
+- The list has the 14 allergens in UK and EU law. Under **Cereals containing gluten** and **Nuts** the law also asks you to name the cereal or nut, for example wheat or almonds. The menu can't show that yet, so say it on a notice or have your staff tell customers.
 - For another country, check your local rules.

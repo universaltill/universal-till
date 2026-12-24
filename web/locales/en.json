@@ -7216,7 +7216,7 @@
   "allergens.title": "Allergens",
   "allergens.intro": "Say what this item contains. Until you do, the online menu says \"Allergens not declared\". Check it again whenever the recipe changes.",
   "allergens.not_declared": "Allergens not declared",
-  "allergens.none_declared": "No allergens declared",
+  "allergens.none_declared": "Declared: none of the listed allergens",
   "allergens.contains": "Contains:",
   "allergens.may_contain": "May contain:",
   "allergens.dietary": "Suitable for",

@@ -313,3 +313,15 @@ func TestAllergenRepoRefusesUnknown(t *testing.T) {
 		t.Error("an unknown kind was accepted")
 	}
 }
+
+// A create re-sent whole carries what the person saw in the cloud; on a till
+// that never had the item there is nothing to conflict with.
+func TestAllergenDirectiveCreateTakesTheDeclaration(t *testing.T) {
+	d := openMigratedDB(t, "till.db")
+	name, price, milk := "Cake", int64(300), decl(t, "milk")
+	res, err := NewCatalogRepo(d.DB).SaveItem(context.Background(), ItemPatch{ID: "new", Create: true, Name: &name, PriceMinor: &price,
+		Allergens: &AllergenEdit{Seen: milk, Next: milk}})
+	if err != nil || res.AllergenConflict || !storedDecl(t, d, AllergenItem, "new").Equal(milk) {
+		t.Fatalf("res %+v err %v stored %q", res, err, storedDecl(t, d, AllergenItem, "new").Encode())
+	}
+}
