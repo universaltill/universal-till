@@ -1243,6 +1243,12 @@ func remoteModifierGroupsReport(ctx context.Context, d *common.Deps) []map[strin
 	if len(groups) > remoteReportMaxGroups {
 		groups = groups[:remoteReportMaxGroups]
 	}
+	// ut-docs#8365: each option's allergen declaration, the catalogue
+	// snapshot's three keys. A read error reports not declared.
+	declared, err := data.NewAllergenRepo(d.Db).All(ctx, data.AllergenOption)
+	if err != nil {
+		logging.L().Warnf("cloudsync: modifier option allergens report failed: %v", err)
+	}
 	out := make([]map[string]any, 0, len(groups))
 	for _, g := range groups {
 		opts := g.Options
@@ -1251,13 +1257,20 @@ func remoteModifierGroupsReport(ctx context.Context, d *common.Deps) []map[strin
 		}
 		options := make([]map[string]any, 0, len(opts))
 		for _, o := range opts {
-			options = append(options, map[string]any{
+			row := map[string]any{
 				"id":                o.ID,
 				"name":              o.Name,
 				"price_delta_minor": o.PriceDeltaMinor,
 				"sort_order":        o.SortOrder,
 				"active":            o.IsActive,
-			})
+				"allergens":         nil, // not declared
+				"may_contain":       nil,
+				"dietary":           nil,
+			}
+			if a := declared[o.ID]; a != nil {
+				row["allergens"], row["may_contain"], row["dietary"] = a.Allergens, a.MayContain, a.Dietary
+			}
+			options = append(options, row)
 		}
 		categoryIDs := make([]string, 0, len(g.Categories))
 		for _, c := range g.Categories {

@@ -154,14 +154,15 @@ func TestBlockValues(t *testing.T) {
 		KeyCatalogMaster: "till",
 		// No catalog_changes: the cloud is not known to accept item tags.
 		KeyCatalogTagsUpload: "false",
+		KeyCatalogAllergens:  "false",
 	}
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s = %q, want %q", k, got[k], v)
 		}
 	}
-	if len(got) != 10 {
-		t.Errorf("Values returned %d keys, want exactly 10: %v", len(got), got)
+	if len(got) != 11 {
+		t.Errorf("Values returned %d keys, want exactly 11: %v", len(got), got)
 	}
 
 	// null expiry → empty string.

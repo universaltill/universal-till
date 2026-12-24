@@ -497,6 +497,11 @@
              openCatalogRow with ?item_id=, emptied by clearForm; hidden
              for a not-yet-saved item like every item-bound panel. */}}
         <div class="item-form-needs-item" id="item-plugin-slot"></div>
+{{- if .AllergensOn }}
+        {{/* ut-docs#8365: the item's and its variants' allergen declarations,
+             filled by openCatalogRow, emptied by clearForm; its own save. */}}
+        <div class="item-form-needs-item" id="item-allergens-slot"></div>
+{{- end }}
       </div>
 
       <!-- ut-docs#1956: the variants/barcodes/cost panel
@@ -1194,6 +1199,9 @@
     // ut-docs#3872: drop A's plugin panels too.
     var pluginSlot = document.getElementById('item-plugin-slot');
     if (pluginSlot) pluginSlot.innerHTML = '';
+{{- if .AllergensOn }}
+    document.getElementById('item-allergens-slot').innerHTML = '';
+{{- end }}
     modifiersLoading = '';
     document.querySelectorAll('.pick-item').forEach(function (el) { el.value = ''; });
     ['image-item-id', 'labels-item-id', 'keypad-item-id'].forEach(function (id) {
@@ -1441,6 +1449,12 @@
       htmx.ajax('GET', '/ui/slot/item.edit.actions?item_id=' + encodeURIComponent(row.dataset.id),
         { target: '#item-plugin-slot', swap: 'innerHTML' });
     }
+{{- if .AllergensOn }}
+    // Emptied first, so item A's declaration never shows under item B.
+    document.getElementById('item-allergens-slot').innerHTML = '';
+    htmx.ajax('GET', '/api/catalog/allergens-panel?item_id=' + encodeURIComponent(row.dataset.id),
+      { source: '#item-form', target: '#item-allergens-slot', swap: 'innerHTML' });
+{{- end }}
     var imgLabel = document.getElementById('image-item-label');
     if (imgLabel) { imgLabel.value = row.dataset.name; document.getElementById('image-item-id').value = row.dataset.id; clearPendingImage(); }
     refreshBuiltinIconState(row.dataset.id);

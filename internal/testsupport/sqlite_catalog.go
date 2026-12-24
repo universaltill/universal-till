@@ -26,11 +26,11 @@ func NewCatalogTestDB(t *testing.T) *sql.DB {
 		// resolver's every lookup tier reads it onto the basket line.
 		// icon (migration 066, ut-docs#3584): SetItemPicture/ItemIcons.
 		// item_type (migration 071, ut-docs#4214): gift voucher items.
-		`CREATE TABLE items (id TEXT PRIMARY KEY, sku TEXT UNIQUE, name TEXT NOT NULL, description TEXT, category_id TEXT, brand_id TEXT, unit TEXT NOT NULL DEFAULT 'each', base_price INTEGER NOT NULL, cost_price INTEGER, tax_code_id TEXT, lead_time_days INTEGER NOT NULL DEFAULT 0, reorder_level INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, is_weighed INTEGER NOT NULL DEFAULT 0, is_sample_data INTEGER NOT NULL DEFAULT 0, stock_untracked INTEGER NOT NULL DEFAULT 0, sell_screen_hidden INTEGER NOT NULL DEFAULT 0, sell_screen_removed INTEGER NOT NULL DEFAULT 0, age_restricted INTEGER NOT NULL DEFAULT 0, item_type TEXT NOT NULL DEFAULT 'standard' CHECK (item_type IN ('standard','gift_voucher')), color TEXT, updated_at TEXT, net_quantity_value INTEGER, net_quantity_unit TEXT, icon TEXT);`,
+		`CREATE TABLE items (id TEXT PRIMARY KEY, sku TEXT UNIQUE, name TEXT NOT NULL, description TEXT, category_id TEXT, brand_id TEXT, unit TEXT NOT NULL DEFAULT 'each', base_price INTEGER NOT NULL, cost_price INTEGER, tax_code_id TEXT, lead_time_days INTEGER NOT NULL DEFAULT 0, reorder_level INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, is_weighed INTEGER NOT NULL DEFAULT 0, is_sample_data INTEGER NOT NULL DEFAULT 0, stock_untracked INTEGER NOT NULL DEFAULT 0, sell_screen_hidden INTEGER NOT NULL DEFAULT 0, sell_screen_removed INTEGER NOT NULL DEFAULT 0, age_restricted INTEGER NOT NULL DEFAULT 0, item_type TEXT NOT NULL DEFAULT 'standard' CHECK (item_type IN ('standard','gift_voucher')), color TEXT, updated_at TEXT, net_quantity_value INTEGER, net_quantity_unit TEXT, icon TEXT, allergen_declaration TEXT);`,
 		// directive_results (migration 088, ut-docs#4797): cloudsync.Tick reads it
 		// before applying any generic directive.
 		`CREATE TABLE directive_results (directive_id TEXT PRIMARY KEY, directive_type TEXT NOT NULL, status TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', message_key TEXT NOT NULL DEFAULT '', posted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);`,
-		`CREATE TABLE item_variants (id TEXT PRIMARY KEY, item_id TEXT NOT NULL, sku TEXT UNIQUE, name TEXT NOT NULL, price INTEGER NOT NULL, cost_price INTEGER, is_active INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT '', retired_with_item INTEGER NOT NULL DEFAULT 0);`,
+		`CREATE TABLE item_variants (id TEXT PRIMARY KEY, item_id TEXT NOT NULL, sku TEXT UNIQUE, name TEXT NOT NULL, price INTEGER NOT NULL, cost_price INTEGER, is_active INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT '', retired_with_item INTEGER NOT NULL DEFAULT 0, allergen_declaration TEXT);`,
 		`CREATE TABLE item_barcodes (barcode TEXT PRIMARY KEY, item_id TEXT NOT NULL, barcode_type TEXT, is_primary INTEGER NOT NULL DEFAULT 0);`,
 		`CREATE TABLE variant_barcodes (barcode TEXT PRIMARY KEY, variant_id TEXT NOT NULL, barcode_type TEXT, is_primary INTEGER NOT NULL DEFAULT 0);`,
 		`CREATE TABLE item_images (id TEXT PRIMARY KEY, item_id TEXT NOT NULL, path TEXT NOT NULL, role TEXT DEFAULT 'thumbnail', sort_order INTEGER NOT NULL DEFAULT 0, alt TEXT NOT NULL DEFAULT '', variant_id TEXT NOT NULL DEFAULT '');`, // alt/variant_id: migration 119 (ut-docs#7101)
@@ -59,7 +59,7 @@ func NewCatalogTestDB(t *testing.T) *sql.DB {
 		// migration 034) was missing from this fixture — a hard group delete
 		// left its options behind here while the real schema cascades them.
 		// Same fixture-drift class as ut-docs#2209 above.
-		`CREATE TABLE item_modifier_options (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, name TEXT NOT NULL, price_delta_minor INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, FOREIGN KEY (group_id) REFERENCES item_modifier_groups (id) ON DELETE CASCADE);`,
+		`CREATE TABLE item_modifier_options (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, name TEXT NOT NULL, price_delta_minor INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, allergen_declaration TEXT, FOREIGN KEY (group_id) REFERENCES item_modifier_groups (id) ON DELETE CASCADE);`,
 		// Mirrors migration 025 (ADR-0090, ut-docs#2013): which items use a
 		// modifier group — ModifierRepo reads membership through this table,
 		// so a fixture that inserts a group row directly must add its link

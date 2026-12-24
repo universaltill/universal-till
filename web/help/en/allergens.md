@@ -1,0 +1,41 @@
+---
+id: allergens
+title: Allergens
+section: Setting up your shop
+order: 113
+public: true
+summary: "Say which allergens an item, a variant or a modifier option contains, so the online menu can show it."
+keywords: [allergens, allergy, contains, may contain, gluten, nuts, milk, vegan, vegetarian, halal, kosher, menu]
+---
+
+# Allergens
+
+If you sell food, you must be able to tell customers which allergens it contains. Here you record that for each item, so the menu your customers open on their phone can show it. Managers and admins only.
+
+You see **Allergens** only when this feature is switched on for your shop.
+
+## The three answers
+
+- **Allergens not declared:** nobody has said anything yet. Every item starts like this, and the menu says so.
+- **No allergens declared:** you checked, and the food contains none of the allergens on the list.
+- **Contains:** you tick each allergen it contains.
+
+You can also tick what the food **may contain** by accident, and what it is suitable for: vegetarian, vegan, halal or kosher.
+
+## How to use it
+
+1. Open an item. Under its details, find **Allergens** and tap the item's name.
+2. Choose one of the three answers. For **Contains:**, tick the allergens.
+3. Tap **Save** in that box. It saves only the allergens; the item's other fields have their own save.
+4. If the item has variants, open each one and say what it adds to the item. A large cake with nuts on top adds nuts. If a variant adds nothing, choose **No allergens declared**.
+5. For modifier options, such as oat milk or extra cheese, open **Modifiers** and then **Allergens** under the option.
+
+## Good to know
+
+- The menu shows a variant or an option as declared only when the item is declared too. If one part is missing, that part says **Allergens not declared**.
+- Check the allergens again whenever you change a recipe or a supplier. The till can't know that you did.
+- If two people change the same allergens at the same time, neither change is kept. The item goes back to **Allergens not declared**, and you are asked to declare it again.
+- An import or a sync that changes an item's name or description also puts it back to **Allergens not declared**, because it may now be a different product. A copied item starts there too.
+- The menu always asks customers to speak to your staff about allergens before they order. Make sure your staff can answer.
+- The list has the 14 allergens in UK and EU law. Under **Cereals containing gluten** and **Nuts** the law also asks you to name the cereal or nut. Put that in the item's description, for example "contains wheat and almonds".
+- For another country, check your local rules.

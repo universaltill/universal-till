@@ -27,6 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/allergens"
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/config"
@@ -2486,6 +2487,26 @@ type snapshotVariantRow struct {
 	PriceMinor int64    `json:"price_minor"`
 	Active     bool     `json:"active"`
 	Barcodes   []string `json:"barcodes"`
+	snapshotAllergens
+}
+
+// snapshotAllergens is an allergen declaration on the wire (ut-docs#8365).
+// allergens: null = not declared, [] = a person declared none of the list,
+// else the list; may_contain and dietary are null exactly when it is. All
+// three keys are always present: a row without them is an older till's and
+// the cloud keeps what it has. A variant's declaration is its own (what it
+// adds to the item), never the item's copied down.
+type snapshotAllergens struct {
+	Allergens  []string `json:"allergens"`
+	MayContain []string `json:"may_contain"`
+	Dietary    []string `json:"dietary"`
+}
+
+func wireAllergens(d *allergens.Declaration) snapshotAllergens {
+	if d == nil {
+		return snapshotAllergens{}
+	}
+	return snapshotAllergens{Allergens: d.Allergens, MayContain: d.MayContain, Dietary: d.Dietary}
 }
 
 type snapshotItemRow struct {
@@ -2562,6 +2583,7 @@ type snapshotItemRow struct {
 	// item when the till could not work the positions out. A hidden item
 	// keeps its slot, so it has a value.
 	TilePos *int `json:"tile_pos,omitempty"`
+	snapshotAllergens
 }
 
 // snapshotNetQuantity is an item's net quantity on the wire (ut-docs#3504):
@@ -2690,6 +2712,18 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 	if tagsErr != nil {
 		logging.L().Warnf("cloudsync: snapshot item tags: %v", tagsErr)
 	}
+	// Allergens (ut-docs#8365): unlike the fields above, a read error does
+	// not keep the cloud's older value. It reports not declared: a value
+	// nobody can confirm any more must not stay on a public menu.
+	allergenRepo := data.NewAllergenRepo(db)
+	itemAllergens, err := allergenRepo.All(ctx, data.AllergenItem)
+	if err != nil {
+		logging.L().Warnf("cloudsync: snapshot item allergens: %v", err)
+	}
+	variantAllergens, err := allergenRepo.All(ctx, data.AllergenVariant)
+	if err != nil {
+		logging.L().Warnf("cloudsync: snapshot variant allergens: %v", err)
+	}
 	rows := make([]snapshotItemRow, 0, len(items))
 	for _, it := range items {
 		row := snapshotItemRow{
@@ -2705,6 +2739,8 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 			Icon:         iconid.EffectiveIcon(thumbs[it.ID], it.Icon),
 			IconStored:   it.Icon,
 			SellScreen:   it.SellScreen,
+
+			snapshotAllergens: wireAllergens(itemAllergens[it.ID]),
 		}
 		if len(it.Barcodes) > 0 {
 			row.Barcode = it.Barcodes[0]
@@ -2733,6 +2769,7 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 		for _, v := range it.Variants {
 			row.Variants = append(row.Variants, snapshotVariantRow{
 				ID: v.ID, Name: v.Name, SKU: v.SKU, PriceMinor: v.PriceMinor, Active: v.Active, Barcodes: v.Barcodes,
+				snapshotAllergens: wireAllergens(variantAllergens[v.ID]),
 			})
 		}
 		rows = append(rows, row)

@@ -115,7 +115,22 @@ const (
 	// the field ahead of the cloud. Per-till like the rest of
 	// "entitlement."; read through CatalogTagsUpload. NEVER a sale gate.
 	KeyCatalogTagsUpload = "entitlement.catalog_tags_upload"
+	// KeyCatalogAllergens: "true" | "false" — the runtime switch of the
+	// allergen editor (ut-docs#8365), default off, turned on in the cloud's
+	// admin app without a till release. Always written, so a cloud that
+	// stops sending it hides the editor again. It gates the EDITOR only:
+	// stored declarations stay, sync and are reported either way. Per-till
+	// like the rest of "entitlement."; read through CatalogAllergens. NEVER
+	// a sale gate.
+	KeyCatalogAllergens = "entitlement.catalog_allergens"
 )
+
+// CatalogAllergens reports whether the allergen editor is switched on
+// (KeyCatalogAllergens). No row, any other value or a read error is false.
+func CatalogAllergens(ctx context.Context, r Reader) bool {
+	v, found, err := r.Get(ctx, KeyCatalogAllergens)
+	return err == nil && found && v == "true"
+}
 
 // CatalogTagsUpload reports whether the cloud last said it accepts an
 // item's tags in a catalogue change upload (KeyCatalogTagsUpload). No row,
@@ -512,6 +527,9 @@ type Block struct {
 	// and never rejects the block. Only the item list's "tags" entry is
 	// read today (acceptsItemTags, ut-docs#7870).
 	CatalogChanges json.RawMessage `json:"catalog_changes"`
+	// CatalogAllergens switches the allergen editor on (ut-docs#8365). Raw
+	// like Claimed: anything but the JSON boolean true is off.
+	CatalogAllergens json.RawMessage `json:"catalog_allergens"`
 }
 
 // acceptsItemTags reports whether catalog_changes.fields.item lists "tags".
@@ -584,10 +602,11 @@ func (b Block) catalogMaster() string {
 	return s
 }
 
-// Values validates b and returns the settings rows to write: ten always
+// Values validates b and returns the settings rows to write: eleven always
 // (the four ADR-0060 §4 rows, ADR-0117 §2's cloud_link tier/mode, ADR-0162
-// §1's catalog_master, ADR-0163's shop currency and decimals, and whether
-// the cloud accepts item tags in a change upload) plus an eleventh,
+// §1's catalog_master, ADR-0163's shop currency and decimals, whether the
+// cloud accepts item tags in a change upload, and the allergen editor's
+// switch) plus a twelfth,
 // KeyStoreClaimed, only when the block carries a boolean `claimed` — leaving
 // it out is how the last value is kept (SetMany writes just the map's keys).
 // last_confirmed_at = now (UTC). An unknown plan or status is an error — the
@@ -614,6 +633,7 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 		}
 	}
 	tier := LinkTier(b.CloudLink)
+	allergensOn, _ := rawBool(b.CatalogAllergens)
 	m := map[string]string{
 		KeyPlan:               string(plan),
 		KeySubscriptionStatus: status,
@@ -629,6 +649,7 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 		// Always written, "false" included: a cloud that stops listing the
 		// field (a rollback) must stop the upload, not leave it on.
 		KeyCatalogTagsUpload: strconv.FormatBool(b.acceptsItemTags()),
+		KeyCatalogAllergens:  strconv.FormatBool(allergensOn),
 	}
 	if b.LinkWantedForS != nil { // present (0 included) = the cloud's current answer; absent = keep the last, it expires by itself
 		m[KeyCloudLinkWantedUntil] = LinkWantedUntil(now, *b.LinkWantedForS)

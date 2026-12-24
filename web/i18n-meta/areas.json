@@ -44,6 +44,7 @@
       "description": "Items, categories, modifiers, stock, promotions, vouchers, imports and the menu designer.",
       "namespaces": [
         "catalog",
+        "allergens",
         "categories",
         "items",
         "products",

@@ -1213,6 +1213,18 @@ WHERE id = ?
 	return nil
 }
 
+// OptionName returns an option's name; found is false when there is none.
+func (r *ModifierRepo) OptionName(ctx context.Context, id string) (name string, found bool, err error) {
+	err = r.db.QueryRowContext(ctx, `SELECT name FROM item_modifier_options WHERE id = ?`, id).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("modifier option name: %w", err)
+	}
+	return name, true, nil
+}
+
 // DeleteOption removes a single option.
 func (r *ModifierRepo) DeleteOption(ctx context.Context, id string) error {
 	if id == "" {

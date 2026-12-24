@@ -44,6 +44,9 @@ type ModifierGroupSave struct {
 	// name against the other active groups, as a rename does.
 	SortOrder *int
 	Active    *bool
+	// clearRenamedAllergens (SaveGroupTx, the pull): an option that gets
+	// another name loses its allergen declaration (clearStaleAllergensTx).
+	clearRenamedAllergens bool
 }
 
 // ModifierGroupSaveResult reports what SaveGroup did.
@@ -87,6 +90,7 @@ func (r *ModifierRepo) SaveGroupTx(ctx context.Context, tx *sql.Tx, p ModifierGr
 	if err != nil {
 		return ModifierGroupSaveResult{}, err
 	}
+	p.clearRenamedAllergens = true
 	return saveGroupTx(ctx, tx, p)
 }
 
@@ -214,7 +218,7 @@ func saveGroupTx(ctx context.Context, tx *sql.Tx, p ModifierGroupSave) (Modifier
 	}
 
 	if p.Options != nil {
-		if err := replaceOptionsTx(ctx, tx, p.ID, *p.Options); err != nil {
+		if err := replaceOptionsTx(ctx, tx, p.ID, *p.Options, p.clearRenamedAllergens); err != nil {
 			return res, err
 		}
 		res.Changed = append(res.Changed, "options")
@@ -291,7 +295,7 @@ func validateOptions(opts []ModifierOption) error {
 }
 
 // replaceOptionsTx makes opts the group's full ordered option set.
-func replaceOptionsTx(ctx context.Context, tx *sql.Tx, groupID string, opts []ModifierOption) error {
+func replaceOptionsTx(ctx context.Context, tx *sql.Tx, groupID string, opts []ModifierOption, clearRenamedAllergens bool) error {
 	rows, err := tx.QueryContext(ctx, `SELECT id, name FROM item_modifier_options WHERE group_id = ?`, groupID)
 	if err != nil {
 		return fmt.Errorf("save modifier group: read options: %w", err)
@@ -330,7 +334,12 @@ func replaceOptionsTx(ctx context.Context, tx *sql.Tx, groupID string, opts []Mo
 		id := strings.TrimSpace(o.ID)
 		name := checked[id]
 		listed[id] = true
-		if _, ok := stored[id]; ok {
+		if prev, ok := stored[id]; ok {
+			if clearRenamedAllergens && name != prev {
+				if err := clearStaleAllergensTx(ctx, tx, AllergenOption, id); err != nil {
+					return err
+				}
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE item_modifier_options SET name = ?, price_delta_minor = ?, sort_order = ?, is_active = ? WHERE id = ?`,
 				name, o.PriceDeltaMinor, i, boolToInt(o.IsActive), id); err != nil {
 				return fmt.Errorf("save modifier group: update option: %w", err)

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/universaltill/universal-till/internal/allergens"
 	"github.com/universaltill/universal-till/internal/androidupdate"
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/cloudsync"
@@ -2866,6 +2867,14 @@ func TestRemoteConfigReport_CategoriesGroupsStationsLinked(t *testing.T) {
 	if _, err := mods.CreateOption(ctx, "opt_oat", "grp_milk", "Oat", 40, 1); err != nil {
 		t.Fatalf("create Oat: %v", err)
 	}
+	none, err := allergens.New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.NewAllergenRepo(dp.Db).Set(ctx, data.AllergenOption, "opt_oat", nil, none); err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err := mods.CreateOption(ctx, "opt_soy", "grp_milk", "Soy", 0, 0); err != nil {
 		t.Fatalf("create Soy: %v", err)
 	}
@@ -2974,7 +2983,14 @@ func TestRemoteConfigReport_CategoriesGroupsStationsLinked(t *testing.T) {
 	if err := json.Unmarshal(groupObjs[0], &milkObj); err != nil {
 		t.Fatalf("decode Milk options: %v", err)
 	}
-	assertExactKeys(t, "Milk.options[0]", milkObj.Options[0], "id", "name", "price_delta_minor", "sort_order", "active")
+	assertExactKeys(t, "Milk.options[0]", milkObj.Options[0], "id", "name", "price_delta_minor", "sort_order", "active",
+		"allergens", "may_contain", "dietary")
+	// ut-docs#8365: nobody declared Soy, somebody declared Oat has none.
+	for i, want := range []string{`"allergens":null`, `"allergens":[]`} {
+		if !strings.Contains(string(milkObj.Options[i]), want) {
+			t.Errorf("Milk.options[%d] = %s, want %s", i, milkObj.Options[i], want)
+		}
+	}
 	if len(milk.CategoryIDs) != 1 || milk.CategoryIDs[0] != drinksID {
 		t.Fatalf("Milk.category_ids = %v", milk.CategoryIDs)
 	}
