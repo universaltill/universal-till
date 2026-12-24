@@ -101,6 +101,30 @@ func TestMaskLogsKnowsTheEscapedForms(t *testing.T) {
 	}
 }
 
+// Turkish writes i and I with and without a dot, and lower-casing "İ" gives
+// "i", "i" with a combining dot, or itself, depending on who does it.
+func TestMaskLogsFindsATurkishNameInAnyCase(t *testing.T) {
+	setPrivateValues(t, func(string) (PrivateValues, error) {
+		return PrivateValues{People: []string{"İbrahim", "Işık Example"}}, nil
+	})
+	for in, want := range map[string]string{
+		"login ibrahim refused":                      "login [name] refused",
+		"login İBRAHİM refused":                      "login [name] refused",
+		"login IBRAHIM refused":                      "login [name] refused",
+		"login i\u0307brahim refused":                "login [name] refused",
+		"login ışık example refused":                 "login [name] refused",
+		"login IŞIK EXAMPLE refused":                 "login [name] refused",
+		"GET /x?u=%C4%B0brahim bad":                  "GET /x?u=[name] bad",
+		"GET /x?u=i%C5%9F%C4%B1k%20example":          "GET /x?u=[name]",
+		"GET /x?u=%C4%B1%C5%9F%C4%B1k%20example bad": "GET /x?u=[name] bad",
+		"ibrahimova stays":                           "ibrahimova stays",
+	} {
+		if got := maskOne(in); got != want {
+			t.Errorf("mask(%q)\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
 // A very long line is cut, and the cut leaves no half of a name behind.
 func TestMaskLogsCutsALongLine(t *testing.T) {
 	setPrivateValues(t, func(string) (PrivateValues, error) { return PrivateValues{People: []string{"Jordan Example"}}, nil })
