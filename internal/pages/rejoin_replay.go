@@ -258,6 +258,10 @@ func postJournal(ctx context.Context, client *http.Client, url, bearer string, b
 	if resp.StatusCode == http.StatusRequestEntityTooLarge {
 		return fmt.Errorf("%w: %s answered %s", errPayloadTooLarge, url, resp.Status)
 	}
+	if resp.Header.Get(SyncRefusalHeader) == SyncRefusalMainTillOutdated {
+		// ut-docs#8648: named, so the join says why it stopped.
+		return fmt.Errorf("%w: %s answered %s — update the main till first", errMainTillOutdated, url, resp.Status)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s answered %s", url, resp.Status)
 	}

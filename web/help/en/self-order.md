@@ -60,8 +60,8 @@ On an Android tablet the screen is pinned only after setup is finished and a man
 
 If 🔒 cannot be reached (for example on an error page), touch and hold the top-right corner of the screen for 3 seconds to open the sign-in screen.
 
-1. Tap 🔒. It is on the start screen, the shop screen and inside every kiosk dialog. Enter a PIN.
-2. Another user's PIN puts the till back to Register and opens the sale screen.
+1. Tap 🔒. It is on the start screen, the shop screen and inside every kiosk dialog. Enter a manager's PIN. Give the **Self-order kiosk** user's PIN only to people who may turn a till into a kiosk: anyone who knows it can do that, and only a manager can turn it back.
+2. A manager's PIN puts the till back to Register and opens the sale screen. Any other PIN (a cashier's, for example) is refused with "Only a manager can take this till out of kiosk mode": the till stays a kiosk and nobody is signed in.
 3. On a satellite, a manager's PIN opens Settings and the kiosk stays (tap 🔒 to hand it back to customers). Other PINs are refused with a message saying the till is a satellite. (With the coming change that is off by default, a satellite behaves like step 2; see [Multiple tills](/help/multitill).)
 4. In a locked full-screen window, use "**Locked out? Return to desktop**" on the sign-in screen, or **Exit to OS window** in Display settings. See [Users, PINs & shifts](/help/users) and [Languages & display](/help/display).
 

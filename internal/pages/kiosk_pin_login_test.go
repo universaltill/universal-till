@@ -15,8 +15,9 @@ import (
 
 // ut-docs#3136: the device mode follows who signs in. The seeded "kiosk"
 // user's PIN puts the till into self-order kiosk mode (persisted, like the
-// Settings switch); any other user's PIN on a self-order till puts it back
-// into normal till mode and lands on the sale screen.
+// Settings switch); a manager's PIN through the kiosk's lock link puts it back
+// into normal till mode and lands on the sale screen (ut-docs#8613: a manager,
+// not any other user).
 
 func kioskSetPIN(t *testing.T, svc *auth.Service, userID, pin string) {
 	t.Helper()
@@ -146,43 +147,91 @@ func TestKioskPINLogin_EntersSelfOrderModeWithoutASession(t *testing.T) {
 	}
 }
 
-func TestKioskPINLogin_OtherUserRestoresTillMode(t *testing.T) {
-	for _, tc := range []struct {
-		name, pin, next string
-	}{
-		{"manager via kiosk exit", "4321", "kiosk"},
-		{"cashier via kiosk exit", "1234", "kiosk"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dp, _, h := kioskLoginHarness(t)
-			if rec := kioskPostLogin(h, "9090", "", nil); rec.Header().Get("Location") != "/self-order" {
-				t.Fatalf("setup: kiosk login → %q", rec.Header().Get("Location"))
-			}
+func TestKioskPINLogin_ManagerRestoresTillMode(t *testing.T) {
+	dp, _, h := kioskLoginHarness(t)
+	if rec := kioskPostLogin(h, "9090", "", nil); rec.Header().Get("Location") != "/self-order" {
+		t.Fatalf("setup: kiosk login → %q", rec.Header().Get("Location"))
+	}
 
-			rec := kioskPostLogin(h, tc.pin, tc.next, nil)
-			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
-				t.Fatalf("login = %d → %q, want 303 → / (the sale screen)", rec.Code, rec.Header().Get("Location"))
-			}
-			if got := kioskDisplayMode(t, dp); got != "" {
-				t.Fatalf("display.mode after %s = %q, want \"\" (normal till mode)", tc.name, got)
-			}
-			cookie := kioskSessionCookie(rec)
-			if cookie == nil || cookie.Value == "" {
-				t.Fatal("a non-kiosk login must still sign the operator in")
-			}
-			// Following the redirect shows the sale screen, not the kiosk.
-			root := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodGet, "/", nil)
-			req.AddCookie(cookie)
-			h.ServeHTTP(root, req)
-			if root.Code != http.StatusOK {
-				t.Fatalf("GET / after leaving kiosk mode = %d → %q, want the sale screen (200)", root.Code, root.Header().Get("Location"))
-			}
-			var n int
-			if err := dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='kiosk_mode_exited'`).Scan(&n); err != nil || n != 1 {
-				t.Fatalf("kiosk_mode_exited audit rows = %d (err %v), want 1", n, err)
-			}
-		})
+	rec := kioskPostLogin(h, "4321", "kiosk", nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+		t.Fatalf("login = %d → %q, want 303 → / (the sale screen)", rec.Code, rec.Header().Get("Location"))
+	}
+	if got := kioskDisplayMode(t, dp); got != "" {
+		t.Fatalf("display.mode after a manager PIN = %q, want \"\" (normal till mode)", got)
+	}
+	cookie := kioskSessionCookie(rec)
+	if cookie == nil || cookie.Value == "" {
+		t.Fatal("a manager login must still sign the operator in")
+	}
+	// Following the redirect shows the sale screen, not the kiosk.
+	root := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(cookie)
+	h.ServeHTTP(root, req)
+	if root.Code != http.StatusOK {
+		t.Fatalf("GET / after leaving kiosk mode = %d → %q, want the sale screen (200)", root.Code, root.Header().Get("Location"))
+	}
+	var n int
+	if err := dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='kiosk_mode_exited'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("kiosk_mode_exited audit rows = %d (err %v), want 1", n, err)
+	}
+}
+
+// kioskExitRefused asserts a PIN through the kiosk lock was refused as "not a
+// manager" (ut-docs#8613, ADR-0251 section 2): the keypad again with the
+// reason, no session, the till still a kiosk, one audit row.
+func kioskExitRefused(t *testing.T, dp *common.Deps, h http.Handler, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if rec.Code == http.StatusSeeOther {
+		t.Fatalf("cashier PIN via the kiosk lock redirected to %q, want the sign-in page with the refusal", rec.Header().Get("Location"))
+	}
+	if !strings.Contains(rec.Body.String(), "Only a manager can take this till out of kiosk mode") {
+		t.Fatalf("cashier PIN via the kiosk lock: %d, body lacks the manager-only message:\n%s", rec.Code, rec.Body)
+	}
+	// The kiosk's own back-out stays on the refused keypad (next=kiosk kept).
+	if !strings.Contains(rec.Body.String(), `name="next" value="kiosk"`) {
+		t.Fatalf("the refused keypad lost next=kiosk:\n%s", rec.Body)
+	}
+	if c := kioskSessionCookie(rec); c != nil && c.Value != "" {
+		t.Fatal("a refused kiosk exit set a session cookie")
+	}
+	var live int
+	if err := dp.Db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE user_id IN (SELECT id FROM users WHERE username='cash') AND revoked_at IS NULL`).Scan(&live); err != nil || live != 0 {
+		t.Fatalf("cashier has %d live sessions (err %v) after a refused kiosk exit, want 0", live, err)
+	}
+	if got := kioskDisplayMode(t, dp); got != "self_order" {
+		t.Fatalf("display.mode = %q after a refused kiosk exit, want self_order", got)
+	}
+	var exited, refused int
+	if err := dp.Db.QueryRow(`SELECT
+		(SELECT COUNT(*) FROM audit_log WHERE action='kiosk_mode_exited'),
+		(SELECT COUNT(*) FROM audit_log WHERE action='kiosk_exit_refused')`).Scan(&exited, &refused); err != nil {
+		t.Fatal(err)
+	}
+	if exited != 0 || refused != 1 {
+		t.Fatalf("audit rows: kiosk_mode_exited=%d kiosk_exit_refused=%d, want 0 and 1", exited, refused)
+	}
+	// The kiosk is still what an anonymous "/" opens.
+	root := httptest.NewRecorder()
+	h.ServeHTTP(root, httptest.NewRequest(http.MethodGet, "/", nil))
+	if root.Header().Get("Location") != "/self-order" {
+		t.Fatalf("anonymous / after a refused kiosk exit → %q, want /self-order", root.Header().Get("Location"))
+	}
+}
+
+// ut-docs#8613, ADR-0251 section 2: the kiosk is left only behind the lock
+// icon AND a manager PIN. A cashier's PIN there changes nothing.
+func TestKioskPINLogin_CashierCannotLeaveKioskMode(t *testing.T) {
+	dp, _, h := kioskLoginHarness(t)
+	initTillRoleI18n(t)
+	if rec := kioskPostLogin(h, "9090", "", nil); rec.Header().Get("Location") != "/self-order" {
+		t.Fatalf("setup: kiosk login → %q", rec.Header().Get("Location"))
+	}
+	kioskExitRefused(t, dp, h, kioskPostLogin(h, "1234", "kiosk", nil))
+	// A manager still can, right after.
+	if rec := kioskPostLogin(h, "4321", "kiosk", nil); rec.Header().Get("Location") != "/" {
+		t.Fatalf("manager PIN after a refused cashier → %q, want /", rec.Header().Get("Location"))
 	}
 }
 
@@ -460,10 +509,11 @@ func TestKioskPINLogin_AnyRoleEntersSelfOrderWithoutChangingRole(t *testing.T) {
 }
 
 // Switch on (ADR-0251): a satellite in kiosk mode is no maintenance-only
-// kiosk any more. Any staff PIN through the kiosk lock takes it back to
+// kiosk any more. A manager PIN through the kiosk lock takes it back to
 // Register like on a main till (kiosk_mode_exited), and locking goes to the
-// staff keypad, not back to the kiosk.
-func TestKioskPINLogin_SwitchOnSatelliteCashierExitsToRegister(t *testing.T) {
+// staff keypad, not back to the kiosk. A cashier's PIN is refused there as on
+// every till (ut-docs#8613).
+func TestKioskPINLogin_SwitchOnSatelliteManagerExitsToRegister(t *testing.T) {
 	dp, _, h := kioskLoginHarness(t)
 	initTillRoleI18n(t)
 	kioskJoinAs(t, dp, "satellite")
@@ -471,9 +521,10 @@ func TestKioskPINLogin_SwitchOnSatelliteCashierExitsToRegister(t *testing.T) {
 	if rec := kioskPostLogin(h, "9090", "", nil); rec.Header().Get("Location") != "/self-order" {
 		t.Fatalf("setup: kiosk login → %q", rec.Header().Get("Location"))
 	}
-	rec := kioskPostLogin(h, "1234", "kiosk", nil)
+	kioskExitRefused(t, dp, h, kioskPostLogin(h, "1234", "kiosk", nil))
+	rec := kioskPostLogin(h, "4321", "kiosk", nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
-		t.Fatalf("cashier PIN via the kiosk lock = %d → %q, want 303 → /", rec.Code, rec.Header().Get("Location"))
+		t.Fatalf("manager PIN via the kiosk lock = %d → %q, want 303 → /", rec.Code, rec.Header().Get("Location"))
 	}
 	if got := kioskDisplayMode(t, dp); got != "" {
 		t.Fatalf("display.mode = %q, want \"\" (Register)", got)
@@ -487,7 +538,7 @@ func TestKioskPINLogin_SwitchOnSatelliteCashierExitsToRegister(t *testing.T) {
 	}
 	cookie := kioskSessionCookie(rec)
 	if cookie == nil || cookie.Value == "" {
-		t.Fatal("the cashier was not signed in")
+		t.Fatal("the manager was not signed in")
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
 	req.AddCookie(cookie)
