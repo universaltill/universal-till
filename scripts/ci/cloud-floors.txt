@@ -5,3 +5,12 @@
 # claims.PluginPerTillMinTillVersion / PluginActionsMinPOSVersion = 0.46.0:
 0.46.0 internal/pluginsecretapply/pertill.go owner_checked
 0.46.0 internal/pluginsecretapply/pertill.go run_plugin_action
+# ut-docs#7436 review rounds 4 and 5: the shop configuration record's
+# money-routing mail reads the till's complete plugin list with a random
+# install id per plugin install. SHOP_CONFIG_RECORD_ENABLED is one value for
+# all shops: a till below 0.46.0 gets the version fallback, and its first
+# check-in with the list is a baseline, so no per-shop gate is needed. These
+# lines only make sure 0.46.0 is never tagged without the list:
+0.46.0 internal/pages/cloudsync_wire.go extra["plugin_list"]
+0.46.0 internal/pluginsettingsreport/list.go install_id
+0.46.0 internal/db/migrations/177_directive_results_data.sql install_id
