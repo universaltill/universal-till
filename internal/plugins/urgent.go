@@ -14,7 +14,7 @@ import (
 	"github.com/universaltill/universal-till/internal/buildinfo"
 )
 
-// Urgent safety fixes for payment plugins (ADR-0284; contract: ut-docs
+// Urgent safety fixes for payment plugins (ADR-0287; contract: ut-docs
 // reference/contracts/plugin-urgent-updates-feed.md). The feed says which
 // releases Universal Till marked as urgent. It is a hint, never a permission:
 // VerifyUrgentRelease decides on the downloaded, signature-verified manifest.
@@ -130,7 +130,7 @@ func TillCanRun(minVersion string) bool {
 // AddedPermissions are the permission rows next declares and the installed
 // manifest does not, sorted. It counts every declared row, also one that
 // would only be stored and not granted: an update that installs by itself
-// may not ask for anything new (ADR-0284).
+// may not ask for anything new (ADR-0287).
 func AddedPermissions(installed, next *Manifest) []string {
 	have := map[string]bool{}
 	for _, p := range installed.declaredPermissionRows() {

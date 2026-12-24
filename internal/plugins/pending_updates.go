@@ -40,7 +40,7 @@ type PendingUpdateStatus struct {
 
 var pendingUpdateState atomic.Value // PendingUpdateStatus
 
-// urgentWaiting: an urgent payment plugin fix waits for a person (ADR-0284).
+// urgentWaiting: an urgent payment plugin fix waits for a person (ADR-0287).
 var urgentWaiting atomic.Bool
 
 // PublishUrgentWaiting records it for the status bar.

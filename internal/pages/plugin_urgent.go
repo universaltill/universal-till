@@ -19,7 +19,7 @@ import (
 )
 
 // Urgent safety fixes for our own payment plugins install by themselves while
-// the till is idle (ADR-0284). Every other plugin update waits for a manager.
+// the till is idle (ADR-0287). Every other plugin update waits for a manager.
 //
 // Order of one switch: download, verify and compile while the shop sells;
 // then close the gate (no changing request inside, no call into the plugin,

@@ -1159,7 +1159,7 @@ func TestBaseLayout_UpdateFailureBannerIsSticky_7793(t *testing.T) {
 	}
 }
 
-// ADR-0284: an urgent payment fix that waits for a manager replaces the
+// ADR-0287: an urgent payment fix that waits for a manager replaces the
 // ordinary plugin-update chip; staff without the permission see neither.
 func TestStatusBar_UrgentPluginChipReplacesTheOrdinaryOne(t *testing.T) {
 	before := plugins.CurrentPendingUpdates()

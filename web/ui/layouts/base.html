@@ -1311,7 +1311,7 @@
       <a class="sb-item sb-power" href="/help/power-supply" title="{{ T "status.psu_underpowered_hint" }}">⚡&nbsp;{{ T "status.psu_underpowered" }}</a>
       {{ end }}
       {{ if and urgentpluginwaiting (allowed "plugin_management") }}
-      <!-- ADR-0284: the plugin-update chip in its urgent form: a payment fix
+      <!-- ADR-0287: the plugin-update chip in its urgent form: a payment fix
            waits for a manager (new permission, a payment to check, it did
            not start). It replaces the ordinary one. -->
       <a class="sb-item sb-plugin-update" href="/plugins" data-testid="sb-plugin-urgent"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.plugin_urgent_waiting" }}</a>

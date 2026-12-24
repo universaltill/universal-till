@@ -141,7 +141,7 @@ func (g *wasmCallGate) release(pluginID string) {
 }
 
 // tryHold keeps every new call into pluginID waiting until release, while its
-// files are replaced (ADR-0284). Refused while a call into it runs or it is
+// files are replaced (ADR-0287). Refused while a call into it runs or it is
 // held already. A call that waited then runs on the version loaded by then.
 func (g *wasmCallGate) tryHold(pluginID string) (release func(), ok bool) {
 	g.mu.Lock()

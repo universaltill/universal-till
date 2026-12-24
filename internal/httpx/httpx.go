@@ -208,7 +208,7 @@ var baseFuncs = template.FuncMap{
 	// pattern as updateavailable/latestversion above, just for plugins
 	// instead of the core app.
 	"pluginupdatesavailable": func() bool { return plugins.CurrentPendingUpdates().Count > 0 },
-	// urgentpluginwaiting: an urgent payment plugin fix needs a manager (ADR-0284).
+	// urgentpluginwaiting: an urgent payment plugin fix needs a manager (ADR-0287).
 	"urgentpluginwaiting": plugins.UrgentWaiting,
 	"pluginupdatescount":  func() int { return plugins.CurrentPendingUpdates().Count },
 	// languagepackupdateavailable: a language pack normally auto-applies

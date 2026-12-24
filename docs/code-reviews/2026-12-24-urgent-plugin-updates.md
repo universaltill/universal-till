@@ -1,4 +1,4 @@
-# Urgent payment plugin fixes install by themselves (ADR-0284)
+# Urgent payment plugin fixes install by themselves (ADR-0287)
 
 **Date**: 2026-12-24. **Independent review**: pending.
 

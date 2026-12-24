@@ -1,6 +1,6 @@
 // Package switchgate lets the till replace a running part (a payment plugin)
 // at a moment when no request that changes something is being served
-// (ADR-0284). Requests count themselves in and out; the switch closes the
+// (ADR-0287). Requests count themselves in and out; the switch closes the
 // gate only while nobody is inside, and new ones wait until it opens again.
 package switchgate
 

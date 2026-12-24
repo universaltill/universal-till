@@ -17,7 +17,7 @@ import (
 // Plugins. The audit row stays.
 const urgentDoneShown = 30 * 24 * time.Hour
 
-// urgentNoticeView feeds partials/plugin_urgent_notice.html (ADR-0284).
+// urgentNoticeView feeds partials/plugin_urgent_notice.html (ADR-0287).
 type urgentNoticeView struct {
 	Waiting, Done []urgentNoticeLine
 }

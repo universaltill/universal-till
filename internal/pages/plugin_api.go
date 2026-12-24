@@ -1159,7 +1159,7 @@ func handleRollbackPlugin(d *common.Deps) http.HandlerFunc {
 			return
 		}
 
-		// ADR-0284: an urgent update never undoes a manager's rollback.
+		// ADR-0287: an urgent update never undoes a manager's rollback.
 		holdUrgentAfterRollback(ctx, d, pluginID, left, req.Version)
 
 		// ut-docs#1370: a rollback is an activation of the restored version.

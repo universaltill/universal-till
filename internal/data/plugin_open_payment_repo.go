@@ -8,7 +8,7 @@ import (
 )
 
 // PluginOpenPaymentRepo answers whether money may still be moving through a
-// payment plugin (ADR-0284): such a plugin is not switched to another version
+// payment plugin (ADR-0287): such a plugin is not switched to another version
 // by itself.
 type PluginOpenPaymentRepo struct{ db *sql.DB }
 

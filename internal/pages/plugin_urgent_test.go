@@ -132,6 +132,7 @@ func (r *urgentRig) wantWaiting(version, code string) {
 
 func newUrgentRig(t *testing.T) *urgentRig {
 	t.Helper()
+	t.Setenv("UT_AUTH", "off") // the Plugins page and the rollback route need a manager
 	initTestPaths(t)
 	r := &urgentRig{t: t, guest: buildTaxAskGuest(t)}
 	fPub, fPriv, err := ed25519.GenerateKey(rand.Reader)

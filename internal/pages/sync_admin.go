@@ -1543,7 +1543,7 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 				}
 				continue
 			}
-			if errors.Is(err, errUrgentBusy) { // ADR-0284: a sale or payment is open; next tick again
+			if errors.Is(err, errUrgentBusy) { // ADR-0287: a sale or payment is open; next tick again
 				converged = false
 				continue
 			}

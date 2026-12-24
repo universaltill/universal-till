@@ -360,7 +360,7 @@ func TestCashierCancelFitsBesideARunningAuthorizeOnAMobileTill(t *testing.T) {
 	relCancel()
 }
 
-// ADR-0284: while a payment plugin's files are switched, no call into it runs
+// ADR-0287: while a payment plugin's files are switched, no call into it runs
 // and none is lost: the hold is refused while a call runs, a new call waits.
 func TestWasmHoldIsExclusivePerPlugin(t *testing.T) {
 	g := newWasmCallGate(4, 8)

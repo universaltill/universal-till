@@ -58,7 +58,7 @@ type Deps struct {
 	PluginMu sync.RWMutex
 
 	// SwitchGate holds back changing requests for the few seconds a payment
-	// plugin is replaced on an idle till (ADR-0284). nil = no such switch.
+	// plugin is replaced on an idle till (ADR-0287). nil = no such switch.
 	SwitchGate *switchgate.Gate
 
 	Cfg      *config.Config

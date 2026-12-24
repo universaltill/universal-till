@@ -12,7 +12,7 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
-// What this till remembers about urgent payment plugin updates (ADR-0284).
+// What this till remembers about urgent payment plugin updates (ADR-0287).
 // One settings row of this till's own (data.PerTillSettingPrefixes).
 const urgentStateKey = "plugin_urgent.state"
 
@@ -145,7 +145,7 @@ func publishUrgentWaiting(st urgentState) {
 }
 
 // holdUrgentAfterRollback remembers the version a manager went back from
-// (ADR-0284 section 5), so it is not installed by itself again.
+// (ADR-0287 section 5), so it is not installed by itself again.
 func holdUrgentAfterRollback(ctx context.Context, d *common.Deps, pluginID, left, target string) {
 	if d.Settings == nil || !plugins.VersionNewer(left, target) {
 		return

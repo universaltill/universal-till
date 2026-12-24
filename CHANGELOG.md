@@ -7,7 +7,7 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
-- **Urgent fixes of our own payment plugins install by themselves (ADR-0284).**
+- **Urgent fixes of our own payment plugins install by themselves (ADR-0287).**
   Only versions Universal Till marked as urgent, only while no sale, order,
   payment or refund is open, and only when the version asks for no new
   permission; otherwise the status bar and **Plugins** say that an urgent
