@@ -2992,6 +2992,7 @@
   "selforder.confirm.receipt": "Order number",
   "selforder.confirm.title": "Order placed!",
   "selforder.counter.hint": "There's nothing to pay here — place your order and pay when you collect it at the counter.",
+  "selforder.counter.order_unknown": "We could not confirm your order. Please ask at the counter before you order again.",
   "selforder.counter.place_order": "Place order",
   "selforder.counter.title": "Pay at the counter",
   "selforder.decrease": "Decrease quantity",

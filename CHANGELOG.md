@@ -174,6 +174,11 @@ Release notes for the till. Versions come from the release tag
   - Self-order kiosk, a connection that hangs without closing: the window ends
     after 330 s with "Do not pay again" and the kiosk resets as usual. Before,
     it waited for ever.
+  - Self-order kiosk, a checkout the kiosk has given up never runs if it
+    arrives late, and an order on a dropped connection keeps its own number.
+  - Self-order kiosk, pay at the counter: an order with no answer, or one the
+    till no longer has, now says "Please ask at the counter before you order
+    again". Before, the window showed nothing or stayed open.
 
 - **Create payee asked with a red button (ut-docs#7314).** In Reports >
   Tips, the confirm for **Create payee and use** now has the normal button

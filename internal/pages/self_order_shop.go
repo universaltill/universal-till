@@ -554,8 +554,13 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 		if len(eng.Lines()) == 0 {
 			// The page still lists items the till no longer has: usually an
 			// order that was paid while its answer was lost (ut-docs#8740).
-			w.WriteHeader(http.StatusBadRequest)
-			renderKioskPaymentPickerBlocked(w, r, eng, "selforder.checkout.outcome_unknown")
+			key := "selforder.checkout.outcome_unknown"
+			if _, err := r.Cookie(selfOrderSessionCookie); err == nil || selfOrderForcesCounterCheckout(d, eng) {
+				// Pay at the counter: no card payment to speak of. The
+				// cookie outlives a table guest's completed session.
+				key = "selforder.counter.order_unknown"
+			}
+			renderKioskOrderGone(w, r, key)
 			return
 		}
 		if selfOrderForcesCounterCheckout(d, eng) {
@@ -599,8 +604,24 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 		// looked up before the limiter: after a 429 the page offers the
 		// payment methods again, and the first request may have paid.
 		reqID := validReqID(r.Header.Get("X-UT-Tender-Request"))
+		lost := r.Header.Get("X-UT-Tender-Lost") == "1"
+		if lost && reqID == "" {
+			refuseKioskCheckout(w, http.StatusBadRequest)
+			return
+		}
 		if !(reqID != "" && checkoutAnswers.known(reqID)) && !checkoutLimiter.allow(sourceOf(r)) {
 			refuseKioskCheckout(w, http.StatusTooManyRequests)
+			return
+		}
+		if lost {
+			// The page gave this checkout up: it never pays from now on. The
+			// answer says nothing about the order; the page already told the
+			// customer to see the cashier.
+			if !checkoutAnswers.spend(reqID, time.Now()) {
+				refuseKioskCheckout(w, http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		_ = r.ParseForm()
@@ -613,6 +634,9 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			defer close(answer.done)
 			w = answer.record(w)
 		}
+		// A dropped connection cancels this request, but its copy waits for
+		// the answer: the order is finished, and its number read, regardless.
+		r = r.WithContext(context.WithoutCancel(r.Context()))
 		// eng is this request's basket; token is non-empty only when it is
 		// a table-QR guest session (ADR-0103), which a completed checkout
 		// must remove rather than reset (releaseSelfOrderSession).
@@ -977,7 +1001,7 @@ func completeCounterOrderCheckout(w http.ResponseWriter, r *http.Request, d *com
 	// add landing in between be parked as sent although no ticket showed it.
 	snap := eng.Snapshot()
 	if len(snap.Lines) == 0 {
-		refuseKioskCheckout(w, http.StatusBadRequest)
+		renderKioskOrderGone(w, r, "selforder.counter.order_unknown")
 		return
 	}
 	// ut-docs#4705: the parked order carries the customer's language pick,
@@ -1516,6 +1540,17 @@ func renderKioskPaymentPickerBlocked(w http.ResponseWriter, r *http.Request, eng
 		"Total":   eng.Basket().Total,
 		"ErrKey":  errKey,
 		"Blocked": true,
+	})(w, r)
+}
+
+// renderKioskOrderGone answers for a basket the till no longer has: a 400 with
+// the message and no total (it would be zero) and nothing to tap but Cancel.
+func renderKioskOrderGone(w http.ResponseWriter, r *http.Request, key string) {
+	w.WriteHeader(http.StatusBadRequest)
+	httpx.RenderPartial("ui/partials/self_order_payment_picker.html", map[string]any{
+		"ErrKey":  key,
+		"Blocked": true,
+		"Gone":    true,
 	})(w, r)
 }
 

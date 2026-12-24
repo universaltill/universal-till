@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -77,13 +78,22 @@ func (r *kioskResendRig) fill() {
 }
 
 func (r *kioskResendRig) pay(id string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/api/self-order/checkout", strings.NewReader("method=demopay"))
+	return kioskCheckout(context.Background(), r.mux, id, false)
+}
+
+// kioskCheckout posts a checkout with a request id; lost says instead that the
+// page gave this id up (X-UT-Tender-Lost).
+func kioskCheckout(ctx context.Context, mux http.Handler, id string, lost bool) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/self-order/checkout", strings.NewReader("method=demopay")).WithContext(ctx)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if id != "" {
 		req.Header.Set("X-UT-Tender-Request", id)
 	}
+	if lost {
+		req.Header.Set("X-UT-Tender-Lost", "1")
+	}
 	rec := httptest.NewRecorder()
-	r.mux.ServeHTTP(rec, req)
+	mux.ServeHTTP(rec, req)
 	return rec
 }
 
@@ -290,5 +300,148 @@ func TestKioskAnswers_NoAnswerAndLimits_8740(t *testing.T) {
 	k.begin("next", now.Add(24*time.Hour))
 	if n := len(k.byID); n != 2 {
 		t.Fatalf("kept %d answers past the retention, want the running and the new one", n)
+	}
+}
+
+// The connection drops while the customer pays, so the first request's context
+// is cancelled: the order number must still be the order's, not the sale's id.
+func TestKioskResend_AfterADropShowsTheOrderNumber_8740(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := newKioskResendRig(t, func() (json.RawMessage, error) {
+		cancel()
+		return approveCard()
+	})
+	kioskCheckout(ctx, r.mux, tReqA, false)
+	if ctx.Err() == nil || r.sales() != 1 {
+		t.Fatalf("setup: want one sale on a dropped connection, have %d", r.sales())
+	}
+	var saleID, number string
+	if err := r.dp.Db.QueryRow(`SELECT id, COALESCE(NULLIF(display_no,''), receipt_no) FROM sales`).Scan(&saleID, &number); err != nil {
+		t.Fatal(err)
+	}
+	body := r.pay(tReqA).Body.String()
+	if number == "" || strings.Contains(body, saleID) || !strings.Contains(body, `dir="ltr">`+number+`</span>`) {
+		t.Fatalf("want order number %q, not the sale id %s: %s", number, saleID, body)
+	}
+}
+
+// The page gave the checkout up; the POST itself arrives only now, on whatever
+// basket is there. Its id is spent, as on the cashier screen.
+func TestKioskGivenUp_ALateFirstRequestNeverPays_8740(t *testing.T) {
+	r := newKioskResendRig(t, approveCard)
+	if rec := kioskCheckout(context.Background(), r.mux, tReqA, true); rec.Code != http.StatusNoContent {
+		t.Fatalf("giving up = %d, want 204: %s", rec.Code, rec.Body.String())
+	}
+	late := r.pay(tReqA)
+	if late.Code != http.StatusConflict {
+		t.Fatalf("late checkout = %d, want 409: %s", late.Code, late.Body.String())
+	}
+	assertKioskRefusalPaintsNothing(t, late)
+	if r.sales() != 0 || r.calls.Load() != 0 || len(r.dp.KioskEngine.Lines()) != 1 {
+		t.Fatalf("sales=%d authorize=%d lines=%d, want 0, 0 and the basket kept", r.sales(), r.calls.Load(), len(r.dp.KioskEngine.Lines()))
+	}
+	if rec := r.pay(tReqB); rec.Code != http.StatusOK {
+		t.Fatalf("the next checkout = %d", rec.Code)
+	}
+}
+
+// Giving up never pays by itself, needs a valid id, and changes nothing about
+// an order the till has already taken.
+func TestKioskGivenUp_KeepsAKnownAnswer_8740(t *testing.T) {
+	r := newKioskResendRig(t, approveCard)
+	for _, id := range []string{"", "nonsense"} {
+		kioskCheckout(context.Background(), r.mux, id, true)
+	}
+	if r.sales() != 0 || r.calls.Load() != 0 {
+		t.Fatal("giving up must never pay")
+	}
+	first := r.pay(tReqA)
+	kioskCheckout(context.Background(), r.mux, tReqA, true)
+	if again := r.pay(tReqA); again.Code != http.StatusOK || again.Body.String() != first.Body.String() {
+		t.Fatalf("copy = %d: %s", again.Code, again.Body.String())
+	}
+}
+
+const kioskCounterUnknown = "We could not confirm your order"
+
+// Counter mode takes no card payment, so no message may speak of one.
+func TestKioskCounter_EmptyBasketSaysAskAtTheCounter_8740(t *testing.T) {
+	h := newCounterHeldHarness(t)
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"opening the window": kioskGet(h.mux, "/api/self-order/checkout"),
+		"Place order":        h.post("/api/self-order/checkout", ""),
+	} {
+		body := rec.Body.String()
+		if rec.Code != http.StatusBadRequest || rec.Header().Get("HX-Reswap") != "" ||
+			!strings.Contains(body, kioskCounterUnknown) || strings.Contains(body, "card payment") || strings.Contains(body, "<form") {
+			t.Errorf("%s = %d %q: %s", name, rec.Code, rec.Header().Get("HX-Reswap"), body)
+		}
+	}
+	// A table guest whose order completed: the session is gone, its cookie is
+	// not, and the till itself is in card mode.
+	h.dp.State.KioskPaymentMode = common.KioskPaymentModeKiosk
+	req := httptest.NewRequest(http.MethodGet, "/api/self-order/checkout", nil)
+	req.AddCookie(&http.Cookie{Name: selfOrderSessionCookie, Value: "gone"})
+	rec := httptest.NewRecorder()
+	h.mux.ServeHTTP(rec, req)
+	if body := rec.Body.String(); !strings.Contains(body, kioskCounterUnknown) || strings.Contains(body, "card payment") {
+		t.Errorf("table guest: %s", body)
+	}
+}
+
+// A drop while the order is placed must not lose it either.
+func TestKioskCounter_DroppedOrderIsPlacedOnce_8740(t *testing.T) {
+	h := newCounterHeldHarness(t)
+	h.fillWalkUpBasket()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	kioskCheckout(ctx, h.mux, tReqA, false)
+	rec := kioskCheckout(context.Background(), h.mux, tReqA, false)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "C-1") {
+		t.Fatalf("copy = %d: %s", rec.Code, rec.Body.String())
+	}
+	if n := h.countCounterRows(); n != 1 {
+		t.Fatalf("orders = %d, want 1", n)
+	}
+}
+
+func TestKioskAnswers_ReplayKeepsHeaders_8740(t *testing.T) {
+	a, _ := newKioskAnswers().begin("x", time.Now())
+	first := httptest.NewRecorder()
+	w := a.record(first)
+	w.Header().Set("Content-Type", "text/html")
+	w.Header().Add("Set-Cookie", "a=1")
+	w.Header().Add("Set-Cookie", "b=2")
+	w.WriteHeader(http.StatusConflict)
+	_, _ = w.Write([]byte("body"))
+	close(a.done)
+	copied := httptest.NewRecorder()
+	a.replay(copied, httptest.NewRequest(http.MethodPost, "/", nil))
+	if copied.Code != http.StatusConflict || copied.Body.String() != "body" || !reflect.DeepEqual(copied.Header(), first.Header()) {
+		t.Fatalf("copy = %d %q %v, want the first answer %v", copied.Code, copied.Body.String(), copied.Header(), first.Header())
+	}
+}
+
+func TestKioskAnswers_EvictsTheOldestAndNoSpentId_8740(t *testing.T) {
+	now := time.Now()
+	k := newKioskAnswers()
+	k.spend("spent", now)
+	for i := 0; i <= kioskAnswerCap; i++ {
+		a, _ := k.begin(fmt.Sprint(i), now.Add(time.Duration(i+1)*time.Second))
+		close(a.done)
+	}
+	if k.known("0") || k.known("1") {
+		t.Error("the oldest answers must go first")
+	}
+	if !k.known("2") || !k.known(fmt.Sprint(kioskAnswerCap)) {
+		t.Error("newer answers must stay")
+	}
+	if !k.known("spent") {
+		t.Error("a spent id leaves only by the retention")
+	}
+	k.begin("next", now.Add(kioskAnswerRetention+time.Second))
+	if k.known("spent") {
+		t.Error("a spent id must leave by the retention")
 	}
 }

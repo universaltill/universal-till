@@ -1,6 +1,6 @@
 <div class="payment-picker">
   <h3>{{ if .Blocked }}{{ T "selforder.counter.title" }}{{ else }}{{ T "selforder.checkout.title" }}{{ end }}</h3>
-  <p class="payment-picker-total">{{ T "basket.total" }}: {{ money .Total }}</p>
+  {{ if not .Gone }}<p class="payment-picker-total">{{ T "basket.total" }}: {{ money .Total }}</p>{{ end }}
   {{ if .Blocked }}
   {{/* ut-docs#3396: nothing is payable here, so the reason is the picker's
        content, inline -- not the floating toast, which would sit over the

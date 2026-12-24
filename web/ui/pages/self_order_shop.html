@@ -207,6 +207,21 @@
           }
         });
 
+        // No answer came: tell the till this id is given up, so a checkout that
+        // is still on its way never runs on a later basket. Repeated until the
+        // till has it or the kiosk resets.
+        function giveUp(id) {
+          var x = new XMLHttpRequest();
+          x.open('POST', '/api/self-order/checkout');
+          x.setRequestHeader('X-UT-Tender-Request', id);
+          x.setRequestHeader('X-UT-Tender-Lost', '1');
+          x.timeout = 5000;
+          x.onloadend = function () {
+            if (x.status === 0 || x.status === 429 || x.status >= 500) setTimeout(function () { giveUp(id); }, 5000);
+          };
+          x.send();
+        }
+
         // A connection can hang without closing; loadend then never comes.
         // The longest card wait is 300 s; the rest is time to save the sale,
         // the same limit as the cashier screen's check (app.js PENDING_MAX_MS).
@@ -232,10 +247,12 @@
             clearTimeout(limit);
             paying--;
             reset();
+            if (d.xhr.status === 0) giveUp(d.requestConfig.headers['X-UT-Tender-Request']);
             // Still this picker: no answer to show was swapped in. The card
-            // may have been charged, so no second payment is offered; 429 is
-            // the one refusal that comes before any payment.
-            if (!waiting || !waiting.isConnected) return;
+            // may have been charged, so no second payment is offered (at the
+            // counter: no second order); 429 is the one refusal that comes
+            // before any payment.
+            if (!picker || !picker.isConnected) return;
             if (d.xhr.status === 429) delete picker.dataset.payState;
             else picker.dataset.payState = 'unknown';
           });

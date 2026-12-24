@@ -58,7 +58,7 @@ async function cutProxy(want: string, seen: net.Socket[]): Promise<{ url: string
 
 // ---------------------------------------------------------------- kiosk
 
-async function kioskAtPicker(browser: Browser, fakeClock = false, baseURL = till.url): Promise<{ ctx: BrowserContext; k: Page }> {
+async function kioskAtPicker(browser: Browser, fakeClock = false, baseURL = till.url, offers = ''): Promise<{ ctx: BrowserContext; k: Page }> {
   const ctx = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 1024, height: 600 } });
   const k = await ctx.newPage();
   await k.emulateMedia({ reducedMotion: 'reduce' });
@@ -67,7 +67,7 @@ async function kioskAtPicker(browser: Browser, fakeClock = false, baseURL = till
   expect((await k.request.post('/api/self-order/scan', { form: { code: BARCODE } })).ok()).toBe(true);
   await k.goto('/self-order/shop');
   await k.locator('#selforder-cart .selforder-checkout').click();
-  await expect(card(k)).toBeVisible();
+  await expect(offers ? picker(k).getByRole('button', { name: offers }) : card(k)).toBeVisible();
   return { ctx, k };
 }
 
@@ -126,7 +126,11 @@ test('kiosk: a dropped connection ends the wait, offers no second payment and re
 test('kiosk: a connection that hangs without closing ends in "do not pay again", then the reset', async ({ browser }) => {
   const { ctx, k } = await kioskAtPicker(browser, true);
   try {
-    await k.route('**/api/self-order/checkout', () => {}); // never answered, never closed
+    const posts: { id: string; lost?: string }[] = [];
+    await k.route('**/api/self-order/checkout', (r) => { // never answered, never closed
+      const h = r.request().headers();
+      posts.push({ id: h['x-ut-tender-request'], lost: h['x-ut-tender-lost'] });
+    });
     await card(k).click();
     const waiting = picker(k).getByTestId('kiosk-card-waiting');
     await k.clock.runFor(320_000); // the longest card wait is 300 s
@@ -136,6 +140,10 @@ test('kiosk: a connection that hangs without closing ends in "do not pay again",
     await expect(picker(k).getByTestId('kiosk-card-unknown')).toContainText('Do not pay again');
     await expect(waiting).toBeHidden();
     await expect(card(k)).toBeHidden();
+    // The till is told, so the checkout can no longer run if it arrives late.
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toEqual({ id: posts[0].id, lost: '1' });
+    expect(posts[0]).toEqual({ id: expect.stringMatching(/^[0-9a-f]{32}$/), lost: undefined });
     await k.clock.runFor(5000);
     await k.waitForURL((u) => u.pathname === '/self-order', { timeout: 10_000 });
   } finally {
@@ -156,6 +164,8 @@ test('kiosk: the connection drops during the payment, the order still arrives', 
     posts[0].destroy();
     await expect.poll(() => posts.length, 'the browser resends the checkout').toBe(2);
     await expect(picker(k)).toContainText('Order placed', { timeout: 25_000 });
+    // The order's own short number, not the sale's internal id.
+    await expect(picker(k).locator('.order-no-value')).toHaveText(/^\d{1,6}$/);
   } finally {
     await ctx.close();
     proxy.close();
@@ -176,6 +186,43 @@ test('kiosk: a refusal ends the wait and lets the customer choose again', async 
     await ctx.close();
   }
 });
+
+// Pay at the counter: the same lost answer, but no payment to speak of.
+for (const how of ['hangs', 'finds no order'] as const) {
+  test(`kiosk, pay at the counter: a Place order that ${how} says ask at the counter`, async ({ browser }) => {
+    const admin = await browser.newContext({ baseURL: till.url });
+    const a = await admin.newPage();
+    await login(a);
+    const mode = (m: string) => a.request.post('/api/settings/kiosk-payment-mode', { form: { mode: m } });
+    expect((await mode('counter')).ok()).toBe(true);
+    const { ctx, k } = await kioskAtPicker(browser, true, till.url, 'Place order');
+    try {
+      const place = picker(k).getByRole('button', { name: 'Place order' });
+      const message = picker(k).getByText('We could not confirm your order. Please ask at the counter');
+      if (how === 'hangs') {
+        await k.route('**/api/self-order/checkout', () => {});
+        await place.click();
+        await expect(place).toBeDisabled(); // no second order meanwhile
+        await k.clock.runFor(320_000);
+        await expect(message).toBeHidden();
+        await k.clock.runFor(11_000);
+      } else {
+        // Another screen of this till started a new order.
+        expect((await a.request.get('/self-order')).ok()).toBe(true);
+        await place.click();
+      }
+      await expect(message).toBeVisible();
+      await expect(place).toBeHidden();
+      await expect(picker(k)).not.toContainText('card');
+      await k.clock.runFor(5000);
+      await k.waitForURL((u) => u.pathname === '/self-order', { timeout: 10_000 });
+    } finally {
+      await mode('kiosk');
+      await admin.close();
+      await ctx.close();
+    }
+  });
+}
 
 // ------------------------------------------------------------- auto-lock
 

@@ -28,9 +28,10 @@ type kioskAnswers struct {
 }
 
 // kioskAnswer is one checkout's answer; its fields are readable once done is
-// closed. status 0: the request ended without an answer.
+// closed. status 0: the request ended without an answer, or never ran (spent).
 type kioskAnswer struct {
 	at     time.Time
+	spent  bool
 	done   chan struct{}
 	status int
 	header http.Header
@@ -40,13 +41,41 @@ type kioskAnswer struct {
 func newKioskAnswers() *kioskAnswers { return &kioskAnswers{byID: map[string]*kioskAnswer{}} }
 
 // begin registers id, or returns the answer already registered for it
-// (isCopy). Running requests are never evicted.
+// (isCopy).
 func (k *kioskAnswers) begin(id string, now time.Time) (a *kioskAnswer, isCopy bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if a := k.byID[id]; a != nil {
 		return a, true
 	}
+	k.pruneLocked(now)
+	a = &kioskAnswer{at: now, done: make(chan struct{})}
+	k.byID[id] = a
+	return a, false
+}
+
+// spend marks an id the page gave up before the till had it, so a checkout
+// that arrives late never runs on whatever basket is there by then. An id the
+// till has keeps its answer. false: there is no room to remember it.
+func (k *kioskAnswers) spend(id string, now time.Time) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.byID[id] != nil {
+		return true
+	}
+	k.pruneLocked(now)
+	if len(k.byID) >= kioskAnswerCap {
+		return false
+	}
+	a := &kioskAnswer{at: now, spent: true, done: make(chan struct{})}
+	close(a.done)
+	k.byID[id] = a
+	return true
+}
+
+// pruneLocked makes room for one more id: it drops what is past the retention
+// and, at the cap, the oldest answer. Never a running checkout or a spent id.
+func (k *kioskAnswers) pruneLocked(now time.Time) {
 	oldestID := ""
 	for i, a := range k.byID {
 		select {
@@ -56,6 +85,8 @@ func (k *kioskAnswers) begin(id string, now time.Time) (a *kioskAnswer, isCopy b
 		}
 		if now.Sub(a.at) > kioskAnswerRetention {
 			delete(k.byID, i)
+		} else if a.spent {
+			continue
 		} else if oldestID == "" || a.at.Before(k.byID[oldestID].at) {
 			oldestID = i
 		}
@@ -63,9 +94,6 @@ func (k *kioskAnswers) begin(id string, now time.Time) (a *kioskAnswer, isCopy b
 	if len(k.byID) >= kioskAnswerCap && oldestID != "" {
 		delete(k.byID, oldestID)
 	}
-	a = &kioskAnswer{at: now, done: make(chan struct{})}
-	k.byID[id] = a
-	return a, false
 }
 
 func (k *kioskAnswers) known(id string) bool {
