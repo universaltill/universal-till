@@ -33,12 +33,19 @@ expect "non-semver refuses" 1 "$TMP/with" 0.46.0
 expect "no tag is a usage error" 2 "$TMP/with"
 printf '0.46 a/b.go\n' >"$TMP/floors.txt"
 expect "a bad table line refuses" 1 "$TMP/with" v0.46.0
-# The real table holds on this tree.
-got=0; bash "$GUARD" v0.46.0 >"$TMP/out" 2>&1 || got=$?
-if [ -f internal/pluginsecretapply/pertill.go ]; then want=0; else want=1; fi
-if [ "$got" = "$want" ]; then
-    echo "ok: real table, exit ${got}"
+# The real table is well formed on this tree (below the floor only the lines
+# are checked); at the floor it may name only missing markers, never a bad
+# line: whether the code is in depends on which pull requests have merged.
+got=0; bash "$GUARD" v0.45.9 >"$TMP/out" 2>&1 || got=$?
+if [ "$got" = 0 ]; then
+    echo "ok: real table well formed"
 else
-    echo "FAIL: real table: exit ${got}, want ${want}"; cat "$TMP/out"; fail=1
+    echo "FAIL: real table: exit ${got}"; cat "$TMP/out"; fail=1
+fi
+bash "$GUARD" v0.46.0 >"$TMP/out" 2>&1 || true
+if grep -q "bad line" "$TMP/out"; then
+    echo "FAIL: real table at the floor"; cat "$TMP/out"; fail=1
+else
+    echo "ok: real table at the floor names only missing markers"
 fi
 exit "$fail"
