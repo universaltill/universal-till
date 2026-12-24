@@ -138,8 +138,9 @@ type LiveTrackedOrder struct {
 // tracking token whose
 // status view the visible callback still considers live. The liveness rule
 // (pos.OrderTrackingVisible — terminal statuses expire 2h after their last
-// write, an untracked "" sale 12h after it was created, but a TRACKED live
-// status stays visible no matter how old, ut-docs#527/#908) reaches this
+// write, an untracked "" sale 12h after it was created, a TRACKED live
+// status 14 days after its last change, ut-docs#527/#908/#4238; a voided sale
+// reads "cancelled" from voided_at) reaches this
 // method as a callback rather than a direct import, exactly like
 // ApplyOrderStatus's allowed callback and for the same reason: internal/pos
 // imports internal/data, so importing it back would be a cycle. Ordering is
@@ -153,10 +154,9 @@ type LiveTrackedOrder struct {
 // one of terminalStatuses. ut-docs#908 added untrackedCutoff, the same prune
 // for untracked (empty order_status) rows on created_at (counter receipts mint a token
 // for nearly every sale, and almost none are ever tracked). A tracked live
-// row (new/preparing/ready) is never bounded by either cutoff, matching
-// OrderTrackingVisible's "stays visible no matter how old" rule for those
-// statuses exactly, so this can never disagree with the callback it still
-// runs. An empty terminalStatuses / zero untrackedCutoff leaves that part
+// row (new/preparing/ready) is never bounded by either cutoff; the
+// callback alone ends it after 14 days (SQL keeps more, never fewer, so this
+// can never disagree with the callback it still runs). An empty terminalStatuses / zero untrackedCutoff leaves that part
 // of the query unbounded (fails open, not closed — a caller that can't yet
 // name its bound gets every row, not a silently-empty result).
 func (r *POSRepo) ListLiveTrackedOrders(ctx context.Context, terminalStatuses []string, terminalCutoff, untrackedCutoff time.Time, visible func(TrackedOrder) bool) ([]LiveTrackedOrder, error) {
@@ -196,14 +196,19 @@ func (r *POSRepo) ListLiveTrackedOrdersSince(ctx context.Context, since time.Tim
 
 func liveTrackedOrdersQuery(terminalStatuses []string, terminalCutoff, untrackedCutoff, since time.Time) (string, []any) {
 	query := `
-SELECT tracking_token, receipt_no, COALESCE(NULLIF(display_no, ''), receipt_no), order_status, COALESCE(order_status_updated_at, ''), created_at,
+SELECT tracking_token, receipt_no, COALESCE(NULLIF(display_no, ''), receipt_no),
+  CASE WHEN status = 'voided' THEN 'cancelled' ELSE order_status END,
+  CASE WHEN status = 'voided' THEN COALESCE(voided_at, '') ELSE COALESCE(order_status_updated_at, '') END, created_at,
   COALESCE((SELECT CASE WHEN sales.total > 0 AND SUM(b.total) >= sales.total THEN strftime('%Y-%m-%dT%H:%M:%SZ', MAX(b.created_at)) END
     FROM sale_links k JOIN sales b ON b.id = k.sale_id AND b.sale_type = 'return' AND b.status = 'completed'
     WHERE k.original_sale_id = sales.id), '')
 FROM sales
-WHERE tracking_token IS NOT NULL AND tracking_token != '' AND status != 'voided'
+WHERE tracking_token IS NOT NULL AND tracking_token != ''
+  AND (status != 'voided' OR COALESCE(voided_at, '') >= ?)
 `
-	args := []any{}
+	// ut-docs#4238 review T3: a voided sale reads "cancelled" from the time of
+	// the void, for as long as a finished order does (terminalCutoff).
+	args := []any{terminalCutoff.UTC().Format("2006-01-02T15:04:05Z07:00")}
 	if len(terminalStatuses) > 0 {
 		placeholders := make([]string, len(terminalStatuses))
 		for i, s := range terminalStatuses {
@@ -225,7 +230,7 @@ WHERE tracking_token IS NOT NULL AND tracking_token != '' AND status != 'voided'
 		// "...10:00:00Z", the opposite of chronological order) — if that ever
 		// changes, this needs a real time comparison, not a text one. (The
 		// untracked bound below already uses one.)
-		query += `  AND (order_status NOT IN (` + strings.Join(placeholders, ",") + `)
+		query += `  AND (status = 'voided' OR order_status NOT IN (` + strings.Join(placeholders, ",") + `)
        OR COALESCE(NULLIF(order_status_updated_at, ''), created_at) >= ?)
 `
 		args = append(args, terminalCutoff.UTC().Format("2006-01-02T15:04:05Z07:00"))

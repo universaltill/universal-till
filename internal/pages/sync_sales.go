@@ -985,11 +985,11 @@ func warnIfTopUpVoucherUnsound(ctx context.Context, repo *data.POSRepo, in pos.S
 		}
 		switch {
 		case v.Status == "void":
-			logging.L().Warnf("voucher top-up on a void voucher: %q was topped up by %s after it was voided (balance now %s, status still void) — a manager should refund the customer or reissue the voucher",
-				vi.VoucherID, source, money.FromMinor(v.BalanceMinor))
+			logging.L().Warnf("voucher top-up on a void voucher: %q was topped up by %s after it was voided (status still void) — a manager should refund the customer or reissue the voucher",
+				logging.MaskVoucher(vi.VoucherID), source)
 		case v.BalanceMinor > pos.MaxVoucherIssueAmount.Minor():
-			logging.L().Warnf("voucher top-up over the limit: %q balance is %s after %s, above the maximum voucher balance — a manager should refund the customer or reissue the voucher",
-				vi.VoucherID, money.FromMinor(v.BalanceMinor), source)
+			logging.L().Warnf("voucher top-up over the limit: %q is above the maximum voucher balance after %s — a manager should refund the customer or reissue the voucher",
+				logging.MaskVoucher(vi.VoucherID), source)
 		}
 	}
 }
@@ -1011,8 +1011,8 @@ func warnIfVoucherOverdrawnReason(ctx context.Context, repo *data.POSRepo, in po
 		if err != nil || v.BalanceMinor >= 0 {
 			continue
 		}
-		logging.L().Warnf("voucher overdrawn: %q balance went to %s after %s — %s",
-			p.VoucherID, money.FromMinor(v.BalanceMinor), source, reason)
+		logging.L().Warnf("voucher overdrawn: %q went below zero after %s — %s",
+			logging.MaskVoucher(p.VoucherID), source, reason)
 	}
 }
 
@@ -1055,12 +1055,12 @@ func registerSyncSales(mux *http.ServeMux, d *common.Deps) {
 			if !logging.HasOpenProblem(problemKey) {
 				logging.L().WarnProblemf(problemKey,
 					"sync: till %s runs a newer version and sent a sale (receipt %s, journal version %d) that this main till (journal version %d) cannot read — update this main till; that till's sales wait on it until then, nothing is lost or set aside",
-					till.Name, newer.Sale.ReceiptNo, newer.ContractVersion, journalContractSupported)
+					till.ID, newer.Sale.ReceiptNo, newer.ContractVersion, journalContractSupported)
 				_ = posRepo.InsertAudit(r.Context(), nil, "system", "till", till.ID, "sales_sync_refused_newer_version",
 					map[string]any{"entry_version": newer.ContractVersion, "supported_version": journalContractSupported, "batch": len(rawBatch)},
 					time.Now().UTC().Format(time.RFC3339), "")
 			} else {
-				logging.L().Infof("sync: batch from %s refused again: journal version %d is newer than this main till's %d", till.Name, newer.ContractVersion, journalContractSupported)
+				logging.L().Infof("sync: batch from %s refused again: journal version %d is newer than this main till's %d", till.ID, newer.ContractVersion, journalContractSupported)
 			}
 			w.Header().Set(SyncRefusalHeader, SyncRefusalMainTillOutdated)
 			common.LocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.main_till_outdated")
@@ -1074,7 +1074,7 @@ func registerSyncSales(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		if logging.ResolveProblems(problemKey) > 0 {
-			logging.L().Infof("sync: till %s's sales are readable again on this main till", till.Name)
+			logging.L().Infof("sync: till %s's sales are readable again on this main till", till.ID)
 		}
 		// ut-docs#7597: a keyed Problem never ages out, so one left open when
 		// the switch went OFF is resolved here (in memory only).
@@ -1091,7 +1091,7 @@ func registerSyncSales(mux *http.ServeMux, d *common.Deps) {
 		for _, j := range batch {
 			ok, quarantineReason, err := applyJournalWith(r.Context(), d, till.ID, j, widened)
 			if err != nil {
-				logging.L().Errorf("sync apply %s from %s: %v", j.Sale.ReceiptNo, till.Name, err)
+				logging.L().Errorf("sync apply %s from %s: %v", j.Sale.ReceiptNo, till.ID, err)
 				common.LocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.apply_failed")
 				return
 			}

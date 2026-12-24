@@ -24,7 +24,7 @@ Müşteri bir QR kodu okutarak siparişinin durumunu kendi telefonundan izler: s
 ## Müşteri neyi görür, neyi görmez
 
 - Sayfa **yalnızca sipariş numarasını ve durumunu** gösterir — isim, ürün, fiyat veya ödeme bilgisi yoktur. Bağlantı, tahmin edilemeyen uzun ve rastgele bir koddur; her kod yalnızca tek bir siparişe aittir.
-- Bir siparişin tutarını tamamen iade ederseniz sayfa onu iptal edilmiş olarak gösterir. Sipariş teslim edildikten (veya iptal edildikten) sonra bağlantı yaklaşık 2 saat daha çalışır, sonra yanıt vermez — eski bir fişin QR kodu sonsuza dek açık kalmaz.
+- Bir siparişin tutarını tamamen iade ederseniz veya satışı iptal ederseniz sayfa onu iptal edilmiş olarak gösterir. Tam iadeden sonra personeliniz yine bir durum seçerse (yemek yine de gelirken yapılan bir jest iadesi), sayfa o durumu gösterir. Sipariş teslim edildikten (veya iptal edildikten) sonra bağlantı yaklaşık 2 saat daha çalışır, sonra yanıt vermez — eski bir fişin QR kodu sonsuza dek açık kalmaz.
 
 ## Notlar
 

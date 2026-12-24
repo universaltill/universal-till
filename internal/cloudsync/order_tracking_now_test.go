@@ -24,11 +24,25 @@ type changesCloud struct {
 	changes   []map[string]any
 	snapshots int
 	other     []string
-	status    int // non-zero: the answer to a change
+	status    int    // non-zero: the answer to a change
+	body      string // with status: the answer's body
 	old       bool
+	at        []time.Time   // when each call came
+	hang      chan struct{} // non-nil: every call waits for it, or its caller to give up
 }
 
 func (c *changesCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
+	c.at = append(c.at, time.Now())
+	hang := c.hang
+	c.mu.Unlock()
+	if hang != nil {
+		select {
+		case <-hang:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var b struct {
@@ -44,6 +58,7 @@ func (c *changesCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.changes = append(c.changes, map[string]any{"orders": b.Orders, "removed": b.Removed})
 		if c.status != 0 {
 			w.WriteHeader(c.status)
+			_, _ = w.Write([]byte(c.body))
 			return
 		}
 	default:
@@ -210,9 +225,12 @@ func TestOrderTrackingNowCombinesAndStaysIdle(t *testing.T) {
 // whole list.
 func TestOrderTrackingNowFallsBackToTheWholeList(t *testing.T) {
 	for name, spoil := range map[string]func(*changesCloud){
-		"old cloud":    func(c *changesCloud) { c.old = true },
-		"over the cap": func(c *changesCloud) { c.status = http.StatusConflict },
-		"rows differ":  func(c *changesCloud) { c.rows["ffffffffffffffffffffffffffffffff"] = map[string]any{"status": "new"} },
+		"old cloud": func(c *changesCloud) { c.old = true },
+		// Review T1: an older cloud answers an unknown till route 401 with
+		// no code.
+		"old cloud, 401": func(c *changesCloud) { c.status = http.StatusUnauthorized },
+		"over the cap":   func(c *changesCloud) { c.status = http.StatusConflict },
+		"rows differ":    func(c *changesCloud) { c.rows["ffffffffffffffffffffffffffffffff"] = map[string]any{"status": "new"} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var a string
@@ -342,7 +360,7 @@ func TestOrderTrackingRefundedOrderIsCancelled(t *testing.T) {
 		refund(d, "r-done", "done", at(time.Minute), 500)
 		refund(d, "r-old", "old", at(3*time.Hour), 500)
 	})
-	if _, err := e.db.Exec(`UPDATE sales SET order_status_updated_at = ? WHERE sale_type = 'sale'`, at(30*time.Minute)); err != nil {
+	if _, err := e.db.Exec(`UPDATE sales SET order_status_updated_at = CASE id WHEN 'old' THEN ? ELSE ? END WHERE sale_type = 'sale'`, at(4*time.Hour), at(30*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	e.nudge()

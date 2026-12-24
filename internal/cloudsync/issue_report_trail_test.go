@@ -1,6 +1,9 @@
 package cloudsync
 
 import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -75,5 +78,85 @@ func TestMergedLogLines_RestartLineSortedByTime(t *testing.T) {
 func TestMergedLogLines_NilRestartUnchanged(t *testing.T) {
 	if got := mergedLogLines(nil, nil, nil); len(got) != 0 {
 		t.Fatalf("%v", got)
+	}
+}
+
+// ut-docs#8773: a bundle an older till saved holds the lines as written.
+func TestMergedLogLinesMasksAnOldBundle(t *testing.T) {
+	orig := issuereport.PrivateValuesLookup
+	t.Cleanup(func() { issuereport.PrivateValuesLookup = orig })
+	issuereport.PrivateValuesLookup = func(string) (issuereport.PrivateValues, error) {
+		return issuereport.PrivateValues{Tills: []string{"Bar South"}}, nil
+	}
+	at := time.Date(2024, 3, 1, 10, 0, 0, 0, time.UTC)
+	logs, err := reportLogs("r-1", []logging.Problem{{At: at, Level: "WARN",
+		Msg: `voucher overdrawn: "GS-2026-004711" balance went to -12.50 after sale R-7 from Bar South`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := mergedLogLines(logs, nil, nil)
+	want := "2024-03-01T10:00:00Z\tWARN\tvoucher overdrawn: \"…4711\" balance went to [amount] after sale R-7 from [till]"
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
+// Names that could not be looked up stay on the till: the report waits a few
+// ticks, then goes without its log lines (ut-docs#8773 review).
+func TestUploadPendingWaitsForTheNamesThenDropsTheLines(t *testing.T) {
+	withTempPendingDir(t)
+	db := openMigratedDB(t, "issue_reports_mask.db").DB
+	logging.ResetRecent()
+	t.Cleanup(logging.ResetRecent)
+	orig := issuereport.PrivateValuesLookup
+	t.Cleanup(func() { issuereport.PrivateValuesLookup = orig })
+	var lookupErr error = errors.New("database is locked")
+	issuereport.PrivateValuesLookup = func(string) (issuereport.PrivateValues, error) {
+		return issuereport.PrivateValues{}, lookupErr
+	}
+	var sent [][]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Error(err)
+		}
+		sent = append(sent, r.MultipartForm.Value["logs"])
+	}))
+	defer srv.Close()
+	save := func() {
+		t.Helper()
+		logging.L().Errorf("odd line about Bar South")
+		if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tick := func() { uploadPendingIssueReports(t.Context(), registeredCfg(srv.URL), db) }
+
+	save()
+	for i := 1; i < issuereport.MaxMaskFailCount; i++ {
+		tick()
+		if len(sent) != 0 {
+			t.Fatalf("tick %d: the report went out with %q", i, sent)
+		}
+	}
+	pending, err := issuereport.Pending()
+	if err != nil || len(pending) != 1 || pending[0].Meta.UploadFailReason != "" {
+		t.Fatalf("pending %+v, %v: want one report, not shown as failing", pending, err)
+	}
+	tick()
+	if len(sent) != 1 || len(sent[0]) != 1 || !strings.Contains(sent[0][0], "left out") {
+		t.Fatalf("sent %q, want one line that says the lines were left out", sent)
+	}
+
+	// The names come back in time: the lines go, masked.
+	sent = nil
+	save()
+	tick()
+	lookupErr = nil
+	issuereport.PrivateValuesLookup = func(string) (issuereport.PrivateValues, error) {
+		return issuereport.PrivateValues{Tills: []string{"Bar South"}}, nil
+	}
+	tick()
+	if len(sent) != 1 || !strings.Contains(strings.Join(sent[0], "|"), "odd line about [till]") || strings.Contains(strings.Join(sent[0], "|"), "Bar South") {
+		t.Fatalf("sent %q", sent)
 	}
 }

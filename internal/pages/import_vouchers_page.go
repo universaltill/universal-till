@@ -293,7 +293,7 @@ func splitExistingVoucherCodes(ctx context.Context, repo *data.POSRepo, items []
 			// own issue (a generic "could not verify" reads better to an
 			// operator than either silently dropping the row or crashing
 			// the whole preview) and log the real error for diagnosis.
-			logging.L().Errorf("[vouchers-import] preview existence check for %q: %v", it.Code, err)
+			logging.L().Errorf("[vouchers-import] preview existence check for %q: %v", logging.MaskVoucher(it.Code), err)
 			existing = append(existing, catimport.VoucherBalanceRowIssue{RowNum: it.RowNum, Code: it.Code, Reason: voucherImportIssueCheckFailed})
 		}
 	}

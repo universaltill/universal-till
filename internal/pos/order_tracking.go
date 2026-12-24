@@ -49,12 +49,19 @@ func OrderTrackingTerminalStatuses() []string {
 // sales.
 const OrderTrackingUntrackedExpiry = 12 * time.Hour
 
+// OrderTrackingOpenExpiry (ut-docs#4238 review C2) is how long an order staff
+// moved and never finished stays visible after its last status change. The
+// cloud keeps an order no longer than this, so a till that listed it for
+// ever would bring it back there with a fresh time.
+const OrderTrackingOpenExpiry = 14 * 24 * time.Hour
+
 // OrderTrackingVisible reports whether a tracking token should still resolve.
 // Three cases, each keyed off the timestamp that matters for it (all RFC3339;
 // createdAt also accepts SQLite's datetime('now') shape, the sales column's
 // default):
-//   - a TRACKED live order (new/preparing/ready) is always visible, no
-//     matter how old — staff are working it, the customer is waiting;
+//   - a TRACKED live order (new/preparing/ready) is visible for
+//     OrderTrackingOpenExpiry after its last status change (createdAt when
+//     that does not parse);
 //   - a terminal order expires OrderTrackingExpiry after its last status
 //     write (statusUpdatedAt);
 //   - an UNTRACKED order ("") expires OrderTrackingUntrackedExpiry after the
@@ -71,7 +78,14 @@ func OrderTrackingVisible(status, statusUpdatedAt, createdAt string, now time.Ti
 		return now.Sub(at) <= OrderTrackingUntrackedExpiry
 	}
 	if !OrderTrackingTerminal(status) {
-		return true
+		at, err := time.Parse(time.RFC3339, statusUpdatedAt)
+		if err != nil {
+			var ok bool
+			if at, ok = parseOrderTrackingTime(createdAt); !ok {
+				return false
+			}
+		}
+		return now.Sub(at) <= OrderTrackingOpenExpiry
 	}
 	at, err := time.Parse(time.RFC3339, statusUpdatedAt)
 	if err != nil {

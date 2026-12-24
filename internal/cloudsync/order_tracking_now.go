@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"sync"
@@ -39,13 +40,13 @@ var (
 	orderTrackingGap = 2 * time.Second
 	// orderTrackingRetry is the first wait after a failed call; it doubles.
 	orderTrackingRetry = 5 * time.Second
+	// orderTrackingTimeout bounds one call, so a dead line is given up soon.
+	orderTrackingTimeout = 10 * time.Second
 )
 
 const (
 	// orderTrackingRetries: after these the check-in delivers the change.
 	orderTrackingRetries = 3
-	// orderTrackingTimeout bounds one call, so a dead line is given up soon.
-	orderTrackingTimeout = 10 * time.Second
 	// orderTrackingRecent is how far back a quick call reads sales. Older
 	// orders that are still open are carried over from the last whole read:
 	// reading every sale the shop ever made after each order would load a
@@ -59,14 +60,27 @@ const (
 // trackingStateT is what the cloud holds as far as this till knows. mu also
 // makes the quick call and the check-in's take turns.
 type trackingStateT struct {
-	mu       sync.Mutex
+	turn     chan struct{}                    // capacity 1: held while a call runs; see lock
 	key      string                           // endpoint and store it belongs to
 	sales    []data.LiveTrackedOrder          // the last list of sales, before the cap; nil = not read yet
 	sent     map[string]data.LiveTrackedOrder // by token; nil = unknown, send the whole list
 	oldUntil time.Time
 }
 
-var trackingState trackingStateT
+var trackingState = trackingStateT{turn: make(chan struct{}, 1)}
+
+// lock waits for the turn, or for ctx to end: a check-in never waits longer
+// than its own deadline behind a quick call to a hanging cloud (review T4).
+func (st *trackingStateT) lock(ctx context.Context) error {
+	select {
+	case st.turn <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (st *trackingStateT) unlock() { <-st.turn }
 
 // StartOrderTracking sends changed orders whenever kick fires (capacity 1:
 // kicks coalesce). Cancelled with ctx; the goroutine registers on wg.
@@ -98,7 +112,7 @@ func StartOrderTracking(ctx context.Context, cfg *config.Config, db *sql.DB, kic
 				if try == orderTrackingRetries || !worthRetrying(err) {
 					break
 				}
-				if !sleepCtx(ctx, max(wait, min(retryAfterHint(err), time.Minute))) {
+				if !sleepCtx(ctx, max(retryJitter(wait), min(retryAfterHint(err), time.Minute))) {
 					return
 				}
 				wait *= 2
@@ -148,8 +162,10 @@ func pushOrderTrackingNow(ctx context.Context, cfg *config.Config, db *sql.DB) e
 // only the newer sales (orderTrackingRecent).
 func pushOrderTracking(ctx context.Context, cfg *config.Config, db *sql.DB, recent bool) error {
 	st := &trackingState
-	st.mu.Lock()
-	defer st.mu.Unlock()
+	if err := st.lock(ctx); err != nil {
+		return err
+	}
+	defer st.unlock()
 	m := enroll.Effective(cfg).Marketplace
 	if key := strings.TrimRight(m.EndpointURL, "/") + "|" + m.StoreID; st.key != key {
 		st.key, st.sales, st.sent, st.oldUntil = key, nil, nil, time.Time{}
@@ -178,8 +194,10 @@ func pushOrderTracking(ctx context.Context, cfg *config.Config, db *sql.DB, rece
 		st.remember(orders)
 		return nil // unchanged since the last successful push
 	}
+	// The changes call only where the cloud says it serves the page: an
+	// older cloud has no such route (review T1). The whole list it knows.
 	done := false
-	if st.sent != nil && now.After(st.oldUntil) {
+	if st.sent != nil && now.After(st.oldUntil) && entitlement.OrderTrackingPage(ctx, settings) {
 		if done, err = st.sendChanges(ctx, cfg, m.StoreID, orders, now); err != nil {
 			return err
 		}
@@ -226,11 +244,14 @@ func (st *trackingStateT) sendChanges(ctx context.Context, cfg *config.Config, s
 	body, err := post(ctx, cfg, "/v1/stores/order-tracking-changes", payload)
 	var se *statusError
 	if errors.As(err, &se) {
-		switch se.StatusCode {
-		case http.StatusNotFound, http.StatusMethodNotAllowed:
+		switch {
+		case se.StatusCode == http.StatusNotFound, se.StatusCode == http.StatusMethodNotAllowed,
+			// An older cloud answers a till route it does not know 401
+			// without a code (review T1); a refused credential carries one.
+			se.StatusCode == http.StatusUnauthorized && se.Code == "":
 			st.oldUntil = now.Add(orderTrackingAskOld)
 			return false, nil
-		case http.StatusBadRequest, http.StatusConflict:
+		case se.StatusCode == http.StatusBadRequest, se.StatusCode == http.StatusConflict:
 			return false, nil
 		}
 	}
@@ -300,9 +321,17 @@ func liveTrackedSales(ctx context.Context, db *sql.DB, known []data.LiveTrackedO
 // refundedIsCancelled: an open order whose money went back in full is one the
 // customer no longer waits for.
 func refundedIsCancelled(o data.TrackedOrder) data.TrackedOrder {
-	if o.RefundedAt != "" && !pos.OrderTrackingTerminal(o.Status) {
-		o.Status, o.StatusUpdatedAt = pos.OrderStatusCancelled, o.RefundedAt
+	if o.RefundedAt == "" || pos.OrderTrackingTerminal(o.Status) {
+		return o
 	}
+	// A status tapped after the refund (a goodwill refund, the food still
+	// coming) is what the customer sees (review T3).
+	tapped, err1 := time.Parse(time.RFC3339, o.StatusUpdatedAt)
+	refunded, err2 := time.Parse(time.RFC3339, o.RefundedAt)
+	if err1 == nil && err2 == nil && tapped.After(refunded) {
+		return o
+	}
+	o.Status, o.StatusUpdatedAt = pos.OrderStatusCancelled, o.RefundedAt
 	return o
 }
 
@@ -330,4 +359,10 @@ func withHeldOrders(ctx context.Context, db *sql.DB, sales []data.LiveTrackedOrd
 	held = held[max(0, len(held)-orderTrackingMaxOrders):]
 	sales = sales[max(0, len(sales)+len(held)-orderTrackingMaxOrders):]
 	return append(sales[:len(sales):len(sales)], held...), nil
+}
+
+// retryJitter spreads a wait over 0.8 to 1.2 times d, so tills that failed
+// together do not all come back at the same moment (review T2).
+func retryJitter(d time.Duration) time.Duration {
+	return time.Duration(float64(d) * (0.8 + 0.4*rand.Float64()))
 }

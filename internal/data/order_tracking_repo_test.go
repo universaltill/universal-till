@@ -166,8 +166,8 @@ func TestListLiveTrackedOrders(t *testing.T) {
 // ut-docs#1321: terminalStatuses + terminalCutoff let SQL prune old terminal
 // rows before they ever reach Go — but ONLY terminal ones. A non-terminal
 // row must reach the callback (and this test's own visible-tracking
-// callback) no matter how old, exactly matching pos.OrderTrackingVisible's
-// "preparing is live regardless of timestamp" rule (order_tracking_test.go)
+// callback) however old: the SQL never bounds it, the callback alone ends it
+// (pos.OrderTrackingVisible, 14 days since the last change, ut-docs#4238)
 // — this is the SQL-side prune's own correctness proof: it must never
 // disagree with what the callback would have decided.
 func TestListLiveTrackedOrders_PrunesOldTerminalRowsInSQL(t *testing.T) {
