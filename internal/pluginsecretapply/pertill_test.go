@@ -16,7 +16,7 @@ import (
 
 // Per-till directives (shop-config-v1 4.4/4.5, ut-docs#7436). The vector is
 // byte-identical in ut-docs and ut-cloud: change all three together.
-const perTillVectorSHA = "6af7c2a9ea93509d56cd55bc89c45ea3abc7a37e10a9204066423b65ed22bf83"
+const perTillVectorSHA = "e1f10cb47766b0f2cadf565479762e802a4c4245cbc70fef3a72117c29f61172"
 
 type perTillVector struct {
 	Store    string `json:"store_external_id"`
@@ -59,6 +59,7 @@ func payManifest() *plugins.Manifest {
 	return &plugins.Manifest{
 		Settings: []plugins.ManifestSetting{
 			{Key: "location_label", Type: "text", Scope: "register", NotifyOnChange: true},
+			{Key: "screen_label", Type: "text", Scope: "register"},
 			{Key: "merchant", Type: "text", Scope: "global"},
 			{Key: "till_token", Type: "text", Scope: "register"},
 			{Key: "till_secret", Type: "secret", Scope: "register"},
@@ -205,15 +206,25 @@ func TestPrepareAction_Rules(t *testing.T) {
 		"unknown":          {"reboot", nil, "action_not_declared"},
 		"missing input":    {"pair_reader", nil, "invalid_value"},
 		"undeclared input": {"pair_reader", map[string]string{"pairing_code": "A", "x": "1"}, "invalid_value"},
+		// Review H1: an owner_only action runs only when the cloud sealed its owner check.
+		"owner action, unchecked": {"pair_owner", nil, "not_allowed"},
+		"owner action, checked":   {"pair_owner+checked", nil, ""},
 	} {
 		r := newPerTillRig(t, v, 0, 100)
-		_, err := r.p.prepareActionPlain(context.Background(), TillDirective{PluginID: v.PluginID, Name: c.action},
-			actionPlain{V: 1, DeviceID: v.Tills[0].DeviceID, Exp: 200, Action: c.action, Input: c.input})
+		action, checked := strings.CutSuffix(c.action, "+checked")
+		_, err := r.p.prepareActionPlain(context.Background(), TillDirective{PluginID: v.PluginID, Name: action},
+			actionPlain{V: 1, DeviceID: v.Tills[0].DeviceID, Exp: 200, Action: action, Input: c.input, OwnerChecked: checked})
 		if got := errText(err); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
+	// The sealed action name must be the one in the clear payload (review T5).
 	r := newPerTillRig(t, v, 0, 100)
+	if _, err := r.p.prepareActionPlain(context.Background(), TillDirective{PluginID: v.PluginID, Name: "pair_reader"},
+		actionPlain{V: 1, DeviceID: v.Tills[0].DeviceID, Exp: 200, Action: "test:connection"}); errText(err) != "open_failed" {
+		t.Errorf("another sealed action name: %v, want open_failed", err)
+	}
+	r = newPerTillRig(t, v, 0, 100)
 	r.p.Manifest = func(context.Context, string) (*plugins.Manifest, bool, error) { return nil, false, errors.New("disk") }
 	_, err := r.p.prepareActionPlain(context.Background(), TillDirective{PluginID: v.PluginID, Name: "pair_reader"},
 		actionPlain{V: 1, DeviceID: v.Tills[0].DeviceID, Exp: 200, Action: "pair_reader"})
@@ -233,7 +244,7 @@ func TestRunAction_Answers(t *testing.T) {
 			in["pairing_code"] = "7K3QX9"
 		}
 		a, err := r.p.prepareActionPlain(context.Background(), TillDirective{PluginID: v.PluginID, Name: action},
-			actionPlain{V: 1, DeviceID: v.Tills[0].DeviceID, Exp: 200, Action: action, Input: in})
+			actionPlain{V: 1, DeviceID: v.Tills[0].DeviceID, Exp: 200, Action: action, Input: in, OwnerChecked: action == "pair_owner"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -246,7 +257,13 @@ func TestRunAction_Answers(t *testing.T) {
 		ok            bool
 		writes        int
 	}{
-		"ok":                    {"pair_reader", `{"ok":true,"message":"pay.paired","writes":{"location_label":"Front"}}`, nil, "", "pay.paired", true, 1},
+		"ok": {"pair_reader", `{"ok":true,"message":"pay.paired","writes":{"screen_label":"Front"}}`, nil, "", "pay.paired", true, 1},
+		// Review H2: a money-routing setting is written only by an owner_only action.
+		"money write, plain action": {"pair_reader", `{"ok":true,"writes":{"location_label":"Front"}}`, nil, "invalid_value", "plugin.action.failed", false, 0},
+		"money write, owner action": {"pair_owner", `{"ok":true,"writes":{"location_label":"Front"}}`, nil, "", "", true, 1},
+		// Review T15: a reader needs a method and a ref, printable and short.
+		"reader without ref":    {"pair_owner", `{"ok":true,"reader":{"method":"paycard","ref":"","label":"F"}}`, nil, "action_malformed", "plugin.action.failed", false, 0},
+		"reader control char":   {"pair_owner", `{"ok":true,"reader":{"method":"paycard","ref":"r\u0007","label":"F"}}`, nil, "action_malformed", "plugin.action.failed", false, 0},
 		"plugin says no":        {"pair_reader", `{"ok":false}`, nil, "", "plugin.action.failed", false, 0},
 		"timeout":               {"pair_reader", "", context.DeadlineExceeded, "action_timeout", "plugin.action.timeout", false, 0},
 		"no answer":             {"pair_reader", "", nil, "action_malformed", "plugin.action.failed", false, 0},
@@ -256,10 +273,10 @@ func TestRunAction_Answers(t *testing.T) {
 		"no ok":                 {"pair_reader", `{}`, nil, "action_malformed", "plugin.action.failed", false, 0},
 		"write to a global key": {"pair_reader", `{"ok":true,"writes":{"merchant":"x"}}`, nil, "invalid_value", "plugin.action.failed", false, 0},
 		"write to a secret":     {"pair_reader", `{"ok":true,"writes":{"till_token":"` + canary + `"}}`, nil, "invalid_value", "plugin.action.failed", false, 0},
-		"one bad write":         {"pair_reader", `{"ok":true,"writes":{"location_label":"x","nope":"y"}}`, nil, "invalid_value", "plugin.action.failed", false, 0},
+		"one bad write":         {"pair_reader", `{"ok":true,"writes":{"screen_label":"x","nope":"y"}}`, nil, "invalid_value", "plugin.action.failed", false, 0},
 		"test ok":               {"test:connection", `{"ok":true,"message":"pay.test_ok"}`, nil, "", "pay.test_ok", true, 0},
 		"test foreign message":  {"test:connection", `{"ok":true,"message":"` + canary + `"}`, nil, "", "", true, 0},
-		"test cannot write":     {"test:connection", `{"ok":true,"writes":{"location_label":"x"}}`, nil, "action_malformed", "plugin.action.failed", false, 0},
+		"test cannot write":     {"test:connection", `{"ok":true,"writes":{"screen_label":"x"}}`, nil, "action_malformed", "plugin.action.failed", false, 0},
 		// Decided 2026-12-24 (ut-docs#7436): pairing a reader moves card payments, so only an owner_only action may.
 		"reader, plain action": {"pair_reader", `{"ok":true,"reader":{"method":"paycard","ref":"rdr_1","label":"Front"}}`, nil, "action_malformed", "plugin.action.failed", false, 0},
 		"reader from a test":   {"test:connection", `{"ok":true,"reader":{"method":"paycard","ref":"rdr_1","label":"Front"}}`, nil, "action_malformed", "plugin.action.failed", false, 0},
@@ -293,5 +310,35 @@ func TestSlots(t *testing.T) {
 	s.Release("d1")
 	if s.Running("d1") || !s.Take("d4", "p3") {
 		t.Fatal("a released slot is free again")
+	}
+}
+
+// Review T14b: an owner_only action that did its job is itself in the notice;
+// a plain one or a failed one is not.
+func TestNotifyRun_OwnerOnlyAction(t *testing.T) {
+	v := loadPerTill(t)
+	for name, c := range map[string]struct {
+		action string
+		ok     bool
+		want   string
+	}{
+		"owner ok":     {"pair_owner", true, "action:pair_owner"},
+		"owner failed": {"pair_owner", false, ""},
+		"plain ok":     {"pair_reader", true, ""},
+	} {
+		r := newPerTillRig(t, v, 0, 100)
+		in := map[string]string{}
+		if c.action == "pair_reader" {
+			in["pairing_code"] = "A"
+		}
+		a, err := r.p.prepareActionPlain(context.Background(), TillDirective{PluginID: v.PluginID, Name: c.action},
+			actionPlain{V: 1, DeviceID: v.Tills[0].DeviceID, Exp: 200, Action: c.action, Input: in, OwnerChecked: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.p.NotifyRun(context.Background(), a, c.ok, nil)
+		if got := strings.Join(r.note, ","); got != c.want {
+			t.Errorf("%s: notice %q, want %q", name, got, c.want)
+		}
 	}
 }

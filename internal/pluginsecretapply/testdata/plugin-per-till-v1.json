@@ -148,9 +148,10 @@
         "action": "pair_reader",
         "input": {
           "pairing_code": "7K3QX9"
-        }
+        },
+        "owner_checked": true
       },
-      "secret_sealed": "v1.26939fd751b5ff5e.I0iENG09nd2xJMLg_bEtV34tKsdwZqPbPpB3679fgUU.nxWZaqI9sKP1O80LskfccSPrUsnbGQchUBLugsFZrY1pbOeU4Kgpx8mejhN7I3B3cfiA8max6omdg2nxsQRQA3b4DZE-ZpjA4SAXb8B-RQr5XdTFA4Yf40XSWKsnBrqFXsPOIX6y5iM_dPGBEi7EEXRwqnA8dEFFhl9hag",
+      "secret_sealed": "v1.26939fd751b5ff5e.I0iENG09nd2xJMLg_bEtV34tKsdwZqPbPpB3679fgUU.nxWZaqI9sKP1O80LskfccSPrUsnbGQchUBLugsFZrY1pbOeU4Kgpx8mejhN7I3B3cfiA8max6omdg2nxsQRQA3b4DZE-ZpjA4SAXb8B-RQr5XdTFA4Yf40XSWKsnBrqFXsPOIX6y5iM_dPHQyvwZAx6j97M0A24VYf1S-LRabJ5B9VNIYoV8Kq_4_9AI9Lm6_w",
       "want": ""
     },
     {

@@ -108,6 +108,9 @@ type actionPlain struct {
 	Exp      int64             `json:"exp"`
 	Action   string            `json:"action"`
 	Input    map[string]string `json:"input"`
+	// OwnerChecked: the cloud checked the shop owner and a fresh sign-in
+	// (shop-config-v1 4.5); an owner_only action without it is refused.
+	OwnerChecked bool `json:"owner_checked"`
 }
 
 // decodeStrict refuses an unknown field and trailing data.
@@ -279,6 +282,11 @@ func (p *PerTill) prepareActionPlain(ctx context.Context, d TillDirective, pt ac
 	if !a.decl.ValidInput(pt.Input) {
 		return Action{}, fail(ReasonInvalidValue)
 	}
+	// An owner_only action moves card payments: it runs only when the cloud
+	// sealed that it checked the owner and a fresh sign-in (review H1).
+	if a.decl.OwnerOnly && !pt.OwnerChecked {
+		return Action{}, fail(ReasonNotAllowed)
+	}
 	return a, nil
 }
 
@@ -402,6 +410,10 @@ func (p *PerTill) actionOutcome(a Action, raw []byte) ActionOutcome {
 	for _, k := range keys {
 		decl, ok := a.decls.Settings[k]
 		if !ok || !registerWritable(k, decl) || !printable(ans.Writes[k], maxValueBytes) {
+			return actionFailed(ReasonInvalidValue, MessageActionFailed)
+		}
+		// A money-routing setting is written only by an owner_only action (review H2).
+		if decl.NotifyOnChange && !a.decl.OwnerOnly {
 			return actionFailed(ReasonInvalidValue, MessageActionFailed)
 		}
 		val, err := encode(decl, ans.Writes[k], false)
