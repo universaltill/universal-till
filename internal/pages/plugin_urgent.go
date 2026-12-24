@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,6 +12,7 @@ import (
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/netaccess"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -39,7 +39,7 @@ var (
 	urgentErrorRetry   = 15 * time.Minute
 	urgentInstallLimit = 15 * time.Minute
 
-	urgentHTTPClient = &http.Client{Timeout: 20 * time.Second}
+	urgentHTTPClient = netaccess.NewClient(20 * time.Second)
 	urgentHealthyFn  = urgentHealthy
 	urgentBlockerFn  = urgentBlocker
 )

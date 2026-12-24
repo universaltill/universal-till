@@ -57,8 +57,8 @@ func TestFetchUrgentUpdates(t *testing.T) {
 	get := func() ([]UrgentUpdate, error) {
 		return FetchUrgentUpdates(context.Background(), srv.Client(), srv.URL+"/")
 	}
-	// The contract page's example, byte for byte, plus unusable entries.
-	body = `{"data":{"updates":[{"listing_id":"7b0c6f0e-2d55-4c1a-9d8e-3f1a2b4c5d6e","plugin_id":"com.universaltill.payment-example","version":"1.14.0","min_pos_version":"0.36.3","reason":"Fixes a refund that could be sent twice.","marked_at":"2026-12-24T10:00:00Z","new_field":1},
+	// The contract page's example (older date), plus unusable entries.
+	body = `{"data":{"updates":[{"listing_id":"7b0c6f0e-2d55-4c1a-9d8e-3f1a2b4c5d6e","plugin_id":"com.universaltill.payment-example","version":"1.14.0","min_pos_version":"0.36.3","reason":"Fixes a refund that could be sent twice.","marked_at":"2026-01-24T10:00:00Z","new_field":1},
 {"listing_id":"","plugin_id":"com.universaltill.x","version":"1.0.0"},{"listing_id":"l","plugin_id":"../x","version":"1.0.0"},{"listing_id":"l","plugin_id":"com.universaltill.x","version":"../1"}]},"error":null}`
 	got, err := get()
 	if err != nil || len(got) != 1 || got[0].Version != "1.14.0" || got[0].MinPOSVersion != "0.36.3" || got[0].MarkedAt.IsZero() {

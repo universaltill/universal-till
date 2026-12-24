@@ -234,14 +234,23 @@ func TestUrgent_WaitsWhileSomethingIsOpen(t *testing.T) {
 	r.publish("1.14.0", nil)
 	r.mark("1.14.0")
 
+	record := func() plugins.InstallStatusRecord {
+		rec, _, err := plugins.NewInstallStatusStore(r.dp.Db).Get(t.Context(), urgentTestListing)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec.UpdatedAt = ""
+		return rec
+	}
+	before := record()
 	leave := r.dp.SwitchGate.Enter(t.Context(), time.Second) // a changing request is running
 	r.tick()
 	if v := r.version(); v != "1.13.0" {
 		t.Fatalf("switched during a request: %q", v)
 	}
 	r.wantWaiting("1.14.0", urgentWaitSale)
-	if rec, _, _ := plugins.NewInstallStatusStore(r.dp.Db).Get(t.Context(), urgentTestListing); rec.State != plugins.InstallStateActive || rec.CurrentVersion != "1.13.0" || rec.TargetVersion != "1.13.0" || rec.MessageKey != "" {
-		t.Fatalf("waiting left the install record as %+v", rec)
+	if after := record(); after != before {
+		t.Fatalf("waiting changed the install record from %+v to %+v", before, after)
 	}
 	leave()
 

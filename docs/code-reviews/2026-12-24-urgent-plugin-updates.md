@@ -16,6 +16,7 @@
 - **Going back**: health means installed, not marked broken, module loaded, tender still there. It does not prove that the provider answers.
 - **Trust**: without the publisher key in the build, or without `publisher_signature` on the release, nothing installs. Both are missing today, so shops only see the notice.
 - **Additional till**: it checks that the module compiles before the switch, but has no return step of its own afterwards.
+- **Footer chip**: the urgent text replaces the ordinary plugin-update chip and keeps its class, so the footer-chip guard (ADR-0193) sees no new chip. It is a state (something waits), not an event.
 - A dev build (`devplugins`) accepts the id prefix alone, as in ADR-0266.
 
 ## Tests
