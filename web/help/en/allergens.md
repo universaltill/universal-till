@@ -36,7 +36,7 @@ You can also tick what the food **may contain** by accident, and what it is suit
 
 - Declare the item first. If a variant or an option adds nothing, the menu says so only when the item is declared too. Until then it says "No allergen information here. Ask staff."
 - If two people change the same allergens at the same time, neither change is kept. The item goes back to **No allergen information**, and you are asked to declare it again.
-- An import or a sync that changes an item's name or description also puts it back to **No allergen information**, because it may now be a different product. A copied item starts there too.
+- Renaming an item, a variant, a modifier option or a modifier group puts its allergens back to **No allergen information**, wherever the rename is made (here, in my., by an import or a sync), because it may now be a different product. If you rename and declare in the same Save, the till says so: open the item and declare them again. An import or a sync that changes the description does the same. A copied item starts there too.
 - The menu always asks customers to speak to your staff about allergens before they order. Make sure your staff can answer.
 - The list has the 14 allergens in UK and EU law.
 - For another country, check your local rules.

@@ -193,3 +193,27 @@ func TestOtherCatalogueFormsKeepAllergens(t *testing.T) {
 		}
 	}
 }
+
+// Review round 3: a Save on the till's item form that renames a declared item
+// clears its allergens (migration 179), and the form is told so it can say it.
+func TestItemFormRenameTellsAllergensCleared(t *testing.T) {
+	mux, d, item := allergenShop(t)
+	milk, _ := allergens.New([]string{"milk"}, nil, nil)
+	if _, err := data.NewAllergenRepo(d.Db).Set(t.Context(), "item", item, nil, milk); err != nil {
+		t.Fatal(err)
+	}
+	rec := tagsPost(mux, "/api/catalog/item/update", url.Values{"id": {item}, "name": {"Cheese cake"}, "price": {"450"}}, tagsManager)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if got := rec.Header().Get("HX-Trigger"); !strings.Contains(got, "allergens-cleared") {
+		t.Fatalf("HX-Trigger = %q, want allergens-cleared", got)
+	}
+	if got := storedAllergens(t, d, "item", item); got != "" {
+		t.Fatalf("renamed item still declares %q", got)
+	}
+	rec = tagsPost(mux, "/api/catalog/item/update", url.Values{"id": {item}, "name": {"Cheese cake"}, "price": {"500"}}, tagsManager)
+	if got := rec.Header().Get("HX-Trigger"); strings.Contains(got, "allergens-cleared") {
+		t.Fatalf("an ordinary save says %q", got)
+	}
+}

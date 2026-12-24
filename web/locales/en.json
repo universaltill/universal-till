@@ -7224,6 +7224,7 @@
   "allergens.option_hint": "Say what this option adds to the item it is chosen for.",
   "allergens.save": "Save allergens",
   "allergens.saved": "Allergens saved",
+  "allergens.renamed_cleared": "Saved. The new name may be a different product, so its allergens are now not declared. Open the item and declare them again.",
   "allergens.conflict": "Someone else changed these allergens at the same time, so they are now not declared. Check them and declare them again.",
   "allergens.error.unclear": "Your choice and the ticked boxes do not match. Choose \"Contains\" and tick the allergens, or untick them all.",
   "allergens.error.dietary": "A \"suitable for\" choice does not fit an allergen you ticked, for example vegan and milk.",

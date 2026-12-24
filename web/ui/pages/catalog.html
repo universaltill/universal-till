@@ -1054,6 +1054,9 @@
     dismiss: "{{ T "notice.dismiss" }}",
     itemFormSaving: "{{ T "catalog.item_form.saving" }}",
     itemFormSaved: "{{ T "catalog.item_form.saved" }}",
+{{- if .AllergensOn }}
+    allergensCleared: "{{ T "allergens.renamed_cleared" }}",
+{{- end }}
     itemFormErrorGeneric: "{{ T "catalog.error.server" }}",
     keypadNoTarget: "{{ T "catalog.keypad.no_target" }}",
     keypadFailedGeneric: "{{ T "catalog.keypad.failed_generic" }}",
@@ -1588,6 +1591,10 @@
     // conflict, the item stays open and nothing else is saved. Only with the
     // switch on: switched off, this page is byte for byte main's.
     var allergensSlot = document.getElementById('item-allergens-slot');
+    // A rename clears the item's allergens; the save answers allergens-cleared.
+    var allergensCleared = false;
+    var onAllergensCleared = function () { allergensCleared = true; };
+    document.body.addEventListener('allergens-cleared', onAllergensCleared);
     window.UT.saveAllergens(allergensSlot).then(function (saved) {
       if (saved) return htmx.ajax('POST', url, { source: '#item-form', target: '#catalog-table', swap: 'none' });
       failed = true;
@@ -1622,7 +1629,13 @@
             followItemStamp(document.getElementById('item-id').value, sentBase, savedRow.dataset.updatedAt || '');
           }
         }
+{{- if .AllergensOn }}
+        document.body.removeEventListener('allergens-cleared', onAllergensCleared);
+        if (allergensCleared) renderNotice(msg, 'error', NOTICE_MSG.allergensCleared);
+        else renderNotice(msg, 'success', NOTICE_MSG.itemFormSaved);
+{{- else }}
         renderNotice(msg, 'success', NOTICE_MSG.itemFormSaved);
+{{- end }}
         filterRows();
         // ut-docs#1901 UX fix: the form is now a full-screen dialog, not
         // an always-visible side panel — leaving it open after a
