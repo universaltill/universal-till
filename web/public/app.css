@@ -7204,6 +7204,8 @@ html.ir-cover-check *, html.ir-cover-check *::before, html.ir-cover-check *::aft
 .bugreport-partner-confirm input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
 /* Stays in the page while empty, or a screen reader would not announce it. */
 #ir-partner-refused { margin: 0; }
+/* A focus or scroll into view stops below the panel's sticky head (phones). */
+.bugreport-partner-confirm, #ir-partner-refused { scroll-margin-block: 4.5rem .5rem; }
 /* ut-docs#7792: "attach my recent steps" tick; 44px touch row, logical only. */
 .bugreport-activity { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .5rem; }
 .bugreport-activity input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
