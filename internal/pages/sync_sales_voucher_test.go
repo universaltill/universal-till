@@ -210,7 +210,7 @@ func TestApplyJournal_DoubleRedemptionRaceForceAppliesAndSurfacesProblem(t *test
 		t.Fatalf("balance after first replay = %d, want 200", balance)
 	}
 	// An in-balance redemption is not a Problem.
-	if n := recentMatches("GS-RACE"); n != 0 {
+	if n := recentMatches("voucher overdrawn"); n != 0 {
 		t.Fatalf("first (covered) replay logged %d voucher Problems, want 0\nrecent: %+v", n, logging.Recent())
 	}
 
@@ -232,8 +232,11 @@ func TestApplyJournal_DoubleRedemptionRaceForceAppliesAndSurfacesProblem(t *test
 	// The overdraft surfaces as a back-office Problem naming the voucher,
 	// the source sale and the till (logging.Recent() feeds the Problems
 	// panel, same plumbing as warnIfStockNegative).
-	if n := recentMatches("GS-RACE", "T3-RACE-1", "till-3"); n != 1 {
+	if n := recentMatches("voucher overdrawn", "…RACE", "T3-RACE-1", "till-3"); n != 1 {
 		t.Fatalf("expected exactly one Problem naming GS-RACE for T3-RACE-1 from till-3, got %d\nrecent: %+v", n, logging.Recent())
+	}
+	if n := recentMatches("GS-RACE"); n != 0 { // ut-docs#8773
+		t.Fatalf("a Problem shows the whole voucher number: %+v", logging.Recent())
 	}
 	// The sale itself committed — the journal batch is not poisoned.
 	var count int
@@ -300,8 +303,11 @@ func TestApplyJournal_ExactDrainThenRacingRedemptionForceApplies(t *testing.T) {
 	if balance != -500 || status != "redeemed" {
 		t.Fatalf("after second forced replay: balance=%d status=%q, want -500/'redeemed'", balance, status)
 	}
-	if n := recentMatches("GS-DRAIN", "T3-DRAIN-1", "till-3"); n != 1 {
+	if n := recentMatches("voucher overdrawn", "…RAIN", "T3-DRAIN-1", "till-3"); n != 1 {
 		t.Fatalf("expected exactly one Problem naming GS-DRAIN for T3-DRAIN-1 from till-3, got %d\nrecent: %+v", n, logging.Recent())
+	}
+	if n := recentMatches("GS-DRAIN"); n != 0 { // ut-docs#8773
+		t.Fatalf("a Problem shows the whole voucher number: %+v", logging.Recent())
 	}
 	// The journal is not poisoned: the sale committed and the cursor logic
 	// (StartSyncPush) would advance past this entry.

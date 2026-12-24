@@ -114,7 +114,7 @@ func ForwardElevated(w http.ResponseWriter, r *http.Request, d *common.Deps, app
 	form.Del("override_pin")
 	route, id, ok := Resolve(r.Method, r.URL.Path, form)
 	if !ok {
-		logging.L().Errorf("catalog sync: %s %s is not a write-through route — change refused", r.Method, r.URL.Path)
+		logging.L().Errorf("catalog sync: %s %s is not a write-through route — change refused", r.Method, logging.MaskPath(r.URL.Path))
 		refuse(w, r, http.StatusConflict, MsgRefused)
 		return true
 	}
