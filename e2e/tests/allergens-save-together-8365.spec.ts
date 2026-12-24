@@ -28,7 +28,7 @@ test.beforeAll(async () => {
   if (bin !== PREBUILT_BIN) execFileSync('go', ['build', '-o', bin, REPO_ROOT], { cwd: REPO_ROOT, stdio: 'inherit' });
   child = spawn(bin, [], {
     cwd: dataDir, stdio: 'ignore',
-    env: { ...env, UT_LISTEN_ADDR: `127.0.0.1:${PORT}`, UT_OPEN_BROWSER: '0', UT_LAN_DISCOVERY: '0', UT_UPDATE_CHECK: '0' },
+    env: { ...env, UT_LISTEN_ADDR: `127.0.0.1:${PORT}`, UT_OPEN_BROWSER: '0', UT_LAN_DISCOVERY: '0', UT_UPDATE_CHECK: '0', UT_NEVER_REGISTER: '1' },
   });
   for (let i = 0; i < 120 && !(await isHealthy(URL)); i++) await new Promise((r) => setTimeout(r, 500));
 });
