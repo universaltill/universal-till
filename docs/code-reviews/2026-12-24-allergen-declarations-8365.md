@@ -64,3 +64,14 @@ first ran after it. With the fix taken out all four tests fail (Nuts "Expected: 
 
 Merge order: every migration below 179 (PR 3120, the card slip branch, PR 3140, online ordering) in the same or an earlier
 release.
+
+## Legal decision, 2026-12-24
+
+Wording from ut-docs `legal-reviews/2026-12-24-allergen-declarations-8365.md` (7.5, second read 7.8):
+
+- Editor labels: "No allergen information" and "None of the 14 allergens is an ingredient" (the help's words for the
+  answer, 7.5); `allergens.intro` quotes the new menu text. The guest's own sentences live in ut-cloud.
+- Help (en): the paragraphs of 7.5 (responsibility, cereals and nuts, the four claims, "May contain", keep it on paper)
+  and the new menu texts.
+
+Red first: `panel lacks "None of the 14 allergens is an ingredient"`, `panel lacks "No allergen information"`.
