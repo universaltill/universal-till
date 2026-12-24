@@ -38,6 +38,7 @@ type onlineOrderCard struct {
 	ReadyText     string
 	Ready         bool
 	NotSent       bool
+	ToldExpired   bool // the cloud refused the accept: the customer read "not accepted" (review H2)
 }
 
 type onlineOrdersBoard struct {
@@ -91,6 +92,7 @@ func buildOnlineOrdersBoard(ctx context.Context, d *common.Deps, r *http.Request
 	for _, o := range open {
 		c := onlineOrderCardOf(o)
 		c.DisplayNo, c.Ready, c.NotSent = o.DisplayNo, o.Stage == data.OnlineOrderReady, !o.Sent
+		c.ToldExpired = o.Refusal == data.OnlineOrderToldExpired
 		c.ReadyText, _, _ = deliveryClock(locale, o.ReadyAt, now)
 		b.InProgress = append(b.InProgress, c)
 	}

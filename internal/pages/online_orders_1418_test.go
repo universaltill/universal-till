@@ -383,3 +383,24 @@ func TestOnlineOrders_WhoMayDoWhat(t *testing.T) {
 		t.Errorf("a cashier's page = %d", rec.Code)
 	}
 }
+
+// Review H2: when the cloud refused the accept because the customer had read
+// "not accepted", the accepted order tells staff so.
+func TestOnlineOrder_AcceptedTooLateIsShown(t *testing.T) {
+	h := newOnlineHarness(t)
+	h.pickup("p1", 900, cakeLine)
+	if rec := h.req(http.MethodPost, "/ui/online-orders/p1/accept", "minutes", "15"); rec.Code != 200 {
+		t.Fatalf("accept = %d %s", rec.Code, rec.Body)
+	}
+	h.dp.WaitForAsyncWork()
+	want := "The customer was told that this order was not accepted"
+	if b := h.board(); strings.Contains(b, want) || !strings.Contains(b, `id="online-order-p1"`) {
+		t.Fatalf("before the cloud refused the accept: %s", b)
+	}
+	if err := data.NewOnlineOrdersRepo(h.d.DB).MarkToldExpired(context.Background(), "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if b := h.board(); !strings.Contains(b, want) || !strings.Contains(b, `data-testid="online-order-told-expired"`) {
+		t.Fatalf("board: %s", b)
+	}
+}

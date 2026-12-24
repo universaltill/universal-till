@@ -5341,6 +5341,7 @@
   "online_orders.col.open": "To hand over",
   "online_orders.take_payment": "Open orders",
   "online_orders.not_sent": "The customer has not been told yet. This till is sending your answer.",
+  "online_orders.told_expired": "The customer was told that this order was not accepted, because the answer came too late. Call the customer or cancel the order.",
   "online_orders.offline": "This till has not reached the internet for a while. Website orders may not arrive and customers may not get your answer.",
   "online_orders.off.title": "Your website does not take orders",
   "online_orders.off.body": "If you turn this on, customers can order from the menu on your website and pay when they collect. Somebody must be at this till during opening hours to answer orders, and somebody must answer the phone for questions about allergens.",

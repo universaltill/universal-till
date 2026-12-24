@@ -89,6 +89,7 @@
           <header class="delivery-card-head"><h3 class="delivery-card-title" tabindex="-1"><span dir="ltr">{{ .DisplayNo }}</span> <span class="muted" dir="ltr">{{ moneyIn .Total .Currency }}</span></h3>
             <div class="delivery-pills"><span class="channel-order-status">{{ if .Ready }}{{ T "channel_orders.status.ready" }}{{ else }}{{ T "channel_orders.status.preparing" }}{{ end }}</span></div></header>
           {{ if .ReadyText }}<p class="delivery-ready-by">{{ TM "delivery.ready_by" "time" .ReadyText }}</p>{{ end }}
+          {{ if .ToldExpired }}<p class="delivery-alert" data-testid="online-order-told-expired"><span aria-hidden="true">⚠</span> {{ T "online_orders.told_expired" }}</p>{{ end }}
           {{ if .NotSent }}<p class="delivery-alert" data-testid="online-order-not-sent"><span aria-hidden="true">⚠</span> {{ T "online_orders.not_sent" }}</p>{{ end }}
           {{ template "online_order_lines" .Lines }}
           <div class="delivery-actions">

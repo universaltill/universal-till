@@ -20,6 +20,7 @@ func pickupDirective(id, order string, lines ...map[string]any) map[string]any {
 	p := d["payload"].(map[string]any)
 	delete(p, "table_token")
 	p["kind"], p["quoted_total_minor"], p["expires_at"] = "pickup", 900, time.Now().Add(10*time.Minute).UTC().Format(time.RFC3339)
+	p["expires_in_s"] = 600
 	return d
 }
 
@@ -32,7 +33,8 @@ func TestDecodeGuestOrder_Pickup(t *testing.T) {
 		"no total":       func(p map[string]any) { delete(p, "quoted_total_minor") },
 		"negative total": func(p map[string]any) { p["quoted_total_minor"] = -1 },
 		"broken total":   func(p map[string]any) { p["quoted_total_minor"] = 1.5 },
-		"no expiry":      func(p map[string]any) { delete(p, "expires_at") },
+		"no time left":   func(p map[string]any) { delete(p, "expires_in_s") },
+		"negative time":  func(p map[string]any) { p["expires_in_s"] = -1 },
 		"unknown kind":   func(p map[string]any) { p["kind"] = "delivery" },
 		"kind not text":  func(p map[string]any) { p["kind"] = 1 },
 	} {
@@ -168,5 +170,54 @@ func TestSnapshotItemUnavailableUntil(t *testing.T) {
 	}
 	if b, _ := json.Marshal(snapshotItemRow{}); strings.Contains(string(b), "unavailable_until") {
 		t.Fatalf("an item on sale carries the field: %s", b)
+	}
+}
+
+// Review H2: the till counts down from the seconds the cloud says are left,
+// on its own clock; the cloud's expires_at is not compared with a till clock
+// that may be minutes wrong.
+func TestDecodeGuestOrder_PickupCountsDownFromTimeLeft(t *testing.T) {
+	d := pickupDirective("d1", "g1", guestLine("itm-1", 2))
+	p := d["payload"].(map[string]any)
+	p["expires_at"] = time.Now().Add(-9 * time.Minute).UTC().Format(time.RFC3339) // as a till 9 minutes fast or slow would read it
+	p["expires_in_s"] = 420
+	o, refusal := decodeGuestOrder(toDirective(t, d))
+	if left := time.Until(o.ExpiresAt); refusal != "" || left < 418*time.Second || left > 420*time.Second {
+		t.Fatalf("expires in %v (%q)", left, refusal)
+	}
+}
+
+// Review H2: an accept the cloud refuses because the customer was already
+// told "not accepted" is marked on the order, so staff see it; it is not retried.
+func TestTick_PickupAcceptTooLateIsShown(t *testing.T) {
+	d := pickupDirective("d1", "g1", guestLine("itm-1", 1))
+	// The cloud no longer hands over an expired order: the second tick only
+	// shows whether the refused result is retried.
+	cloud := &guestCloud{batches: [][]map[string]any{{d}, {}}, resultStatus: func(string) int { return 409 }}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	db := openMigratedDB(t, "pickuplate.db").DB
+	ctx := context.Background()
+	hooks := Hooks{GuestOrder: func(context.Context, GuestOrder) (GuestOrderOutcome, error) { return GuestOrderOutcome{Waiting: true}, nil }}
+	now := time.Now()
+	repo := data.NewOnlineOrdersRepo(db)
+	if err := repo.Add(ctx, data.OnlineOrder{ID: "g1", DirectiveID: "d1", LinesJSON: "[]", PreviewJSON: "[]", Currency: "EUR", ExpiresAt: now.Add(time.Minute).UTC().Format(time.RFC3339)}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Accept(ctx, "g1", "", data.OnlineOrderAcceptance{CounterOrderID: "hold-1", DisplayNo: "C-1", TrackingToken: "tok", Currency: "EUR", TotalMinor: 900}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := Tick(ctx, testCfg(srv.URL), db, hooks); err != nil {
+		t.Fatal(err)
+	}
+	o, _, err := repo.Get(ctx, "g1")
+	if err != nil || o.Refusal != data.OnlineOrderToldExpired || o.State != data.OnlineOrderAccepted {
+		t.Fatalf("order = %+v %v", o, err)
+	}
+	if err := Tick(ctx, testCfg(srv.URL), db, hooks); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(cloud.snapshot()); n != 1 {
+		t.Errorf("%d result posts, want 1 (not retried)", n)
 	}
 }

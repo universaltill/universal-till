@@ -25,6 +25,10 @@ const (
 	// OnlineOrderNoAnswer is the refusal the cloud gets for an order nobody
 	// answered in time (cloudsync.GuestOrderOther).
 	OnlineOrderNoAnswer = "other"
+	// OnlineOrderToldExpired is the refusal of an ACCEPTED order: the cloud
+	// refused the accept because the customer had already read "not
+	// accepted" (ut-docs#8787, review H2). Staff see it on the order.
+	OnlineOrderToldExpired = "customer_told_expired"
 
 	onlineOrderRetention = 7 * 24 * time.Hour
 )
@@ -260,4 +264,13 @@ func (r *OnlineOrdersRepo) StageOfCounterOrder(ctx context.Context, heldID strin
 		return "", fmt.Errorf("online order stage: %w", err)
 	}
 	return s, nil
+}
+
+// MarkToldExpired notes on an accepted order that the cloud refused the
+// accept: the customer had already been told "not accepted".
+func (r *OnlineOrdersRepo) MarkToldExpired(ctx context.Context, id string) error {
+	if _, err := r.db.ExecContext(ctx, `UPDATE online_orders SET refusal = ? WHERE id = ? AND state = 'accepted'`, OnlineOrderToldExpired, id); err != nil {
+		return fmt.Errorf("online order told expired: %w", err)
+	}
+	return nil
 }

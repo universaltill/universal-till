@@ -219,6 +219,12 @@ func (g *guestCloud) handler() http.Handler {
 			status = g.resultStatus(id)
 		}
 		g.mu.Unlock()
+		if status == http.StatusConflict { // the cloud's answer to an accept after the expiry (ut-docs#8787)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"data":null,"error":{"code":"order_expired","message":"x"}}`))
+			return
+		}
 		if status != http.StatusOK {
 			w.WriteHeader(status)
 			return

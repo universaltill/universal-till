@@ -73,14 +73,16 @@ var guestOrderRefusals = map[string]bool{
 // covers the cloud's 32-hex id with room to spare; maxGuestOrderRefLen
 // bounds every other id the payload carries.
 const (
-	maxGuestOrderLines      = 50
-	maxGuestOrderQty        = 99
-	maxGuestOrderOptions    = 20
-	maxGuestOrderIDLen      = 64
-	maxGuestOrderRefLen     = 128
-	maxGuestOrderLocaleLen  = 35 // a BCP-47 tag (ut-docs#4715)
-	maxGuestOrderTotal      = 1e12
-	maxGuestOrdersPerTick   = 10
+	maxGuestOrderLines     = 50
+	maxGuestOrderQty       = 99
+	maxGuestOrderOptions   = 20
+	maxGuestOrderIDLen     = 64
+	maxGuestOrderRefLen    = 128
+	maxGuestOrderLocaleLen = 35 // a BCP-47 tag (ut-docs#4715)
+	maxGuestOrderTotal     = 1e12
+	maxGuestOrdersPerTick  = 10
+	// maxPickupSecondsLeft bounds expires_in_s: the cloud's expiry is 10 minutes.
+	maxPickupSecondsLeft    = 3600
 	maxGuestResultRetries   = 20
 	guestOrderNotSupportedM = "guest_order is not supported on this till"
 )
@@ -175,12 +177,16 @@ func decodeGuestOrder(d directive) (o GuestOrder, refusal string) {
 		}
 	case "pickup":
 		quoted, ok := d.Payload["quoted_total_minor"].(float64)
-		expires, _ := d.Payload["expires_at"].(string)
-		at, err := time.Parse(time.RFC3339, expires)
-		if !ok || quoted < 0 || quoted > maxGuestOrderTotal || quoted != math.Trunc(quoted) || err != nil {
+		// The seconds left when the cloud handed the order over: counted
+		// down on this till's clock, never compared with the cloud's time,
+		// so a till clock minutes wrong neither refuses early nor accepts
+		// after the customer read "not accepted" (review H2).
+		left, okLeft := d.Payload["expires_in_s"].(float64)
+		if !ok || quoted < 0 || quoted > maxGuestOrderTotal || quoted != math.Trunc(quoted) ||
+			!okLeft || left < 0 || left > maxPickupSecondsLeft || left != math.Trunc(left) {
 			return GuestOrder{}, GuestOrderBadOrder
 		}
-		o.Pickup, o.QuotedMinor, o.ExpiresAt = true, int64(quoted), at
+		o.Pickup, o.QuotedMinor, o.ExpiresAt = true, int64(quoted), time.Now().Add(time.Duration(left)*time.Second)
 	default:
 		return GuestOrder{}, GuestOrderBadOrder
 	}
@@ -390,7 +396,14 @@ func postStoredGuestOrderResult(ctx context.Context, cfg *config.Config, repo *d
 		logging.L().Warnf("cloudsync: guest_order %s result not delivered (retried next tick): %v", g.GuestOrderID, err)
 		return false
 	}
-	if err != nil && se.StatusCode == http.StatusNotFound {
+	if err != nil && se.StatusCode == http.StatusConflict && se.Code == "order_expired" && g.Status == "applied" {
+		// The customer had already read "not accepted": staff must see
+		// that on the order they accepted (review H2).
+		logging.L().Warnf("cloudsync: guest_order %s was accepted after the customer was told it was not", g.GuestOrderID)
+		if merr := repo.OnlineOrders().MarkToldExpired(ctx, g.GuestOrderID); merr != nil {
+			logging.L().Warnf("cloudsync: guest_order %s: mark told expired: %v", g.GuestOrderID, merr)
+		}
+	} else if err != nil && se.StatusCode == http.StatusNotFound {
 		logging.L().Infof("cloudsync: guest_order %s result: the cloud no longer holds directive %s (404); not retried", g.GuestOrderID, directiveID)
 	} else if err != nil {
 		logging.L().Warnf("cloudsync: guest_order %s result refused by the cloud (%d); not retried: %v", g.GuestOrderID, se.StatusCode, err)

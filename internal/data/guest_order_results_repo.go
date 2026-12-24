@@ -142,3 +142,6 @@ WHERE (posted = 1 AND created_at < ?) OR (posted = 0 AND created_at < ?)`,
 	}
 	return nil
 }
+
+// OnlineOrders is the website orders repo on the same database.
+func (r *GuestOrderResultsRepo) OnlineOrders() *OnlineOrdersRepo { return &OnlineOrdersRepo{db: r.db} }
