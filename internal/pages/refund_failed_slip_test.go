@@ -18,8 +18,9 @@ func TestRefund_RefusedPrintsTheProvidersSlip(t *testing.T) {
 		name, stdout string
 		jobs         int
 	}{
-		{"refused with a slip", `{"decline_code":"payment_failed","receipt_text":"PROVIDER SLIP\nDECLINED 05"}`, 1},
-		{"refused, no slip: as before", `{"decline_code":"payment_failed"}`, 0},
+		{"refused with a slip", `{"decline_code":"refund_denied","receipt_text":"PROVIDER SLIP\nDECLINED 05"}`, 1},
+		{"refused, no slip: as before", `{"decline_code":"refund_denied"}`, 0},
+		{"a reason core does not know is unknown", `{"decline_code":"refund_failed","receipt_text":"PROVIDER SLIP"}`, 0},
 		{"unknown: nothing is claimed on paper", `{"decline_code":"refund_outcome_unknown","receipt_text":"PROVIDER SLIP"}`, 0},
 		{"part of it went back", `{"decline_code":"refund_partial","receipt_text":"PROVIDER SLIP"}`, 0},
 	} {

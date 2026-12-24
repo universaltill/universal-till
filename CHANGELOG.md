@@ -7,6 +7,10 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Paper for a refused card refund (ut-docs#8595).** When the card provider
+  refuses a refund and sends its own slip, the till prints it once for the
+  customer, headed "REFUND NOT MADE". Nothing prints when the result is not
+  known, or when the plugin sends no slip.
 - **The shop chooses how long the card machine waits (ut-docs#8740).**
   **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
   4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,
