@@ -291,7 +291,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			// failure here isn't invisible server-side too (ut-docs#795
 			// review S-NEW: a 200-with-message response must not also be a
 			// silent one for genuine errors).
-			logging.L().Errorf("create user %q: %v", username, err)
+			logging.L().Errorf("create user: %v", err)
 			usersRespondError(w, r, "users.error.create")
 			return
 		}

@@ -1241,7 +1241,7 @@ func (r *AuthRepo) FindPayee(ctx context.Context, label string) (id string, foun
 	case err != nil:
 		return "", false, fmt.Errorf("find payee: %w", err)
 	case role != PayeeRole:
-		return "", false, fmt.Errorf("find payee: username %q: %w", username, ErrPayeeKeyHeldByLogin)
+		return "", false, fmt.Errorf("find payee: %w", ErrPayeeKeyHeldByLogin)
 	}
 	return id, true, nil
 }

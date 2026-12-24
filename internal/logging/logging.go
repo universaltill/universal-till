@@ -246,6 +246,9 @@ func remember(level Level, key, msg string) {
 	if level < Warn {
 		return
 	}
+	// This text leaves the till, so it names no voucher, person or till
+	// (ut-docs#8773). The till's own log file keeps the line as written.
+	msg = MaskLine(msg)
 	recentMu.Lock()
 	defer recentMu.Unlock()
 	// clock.Now (not time.Now) so the back-office "recent problems" panel's

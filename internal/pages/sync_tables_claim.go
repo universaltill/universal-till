@@ -80,7 +80,7 @@ func registerSyncTablesClaim(mux *http.ServeMux, d *common.Deps) {
 		}
 		claimed, err := posRepo.ClaimTableForTill(r.Context(), tableID, till.ID, time.Now().Add(-tillClaimTTL))
 		if err != nil {
-			logging.L().Errorf("sync table claim %s from %s: %v", tableID, till.Name, err)
+			logging.L().Errorf("sync table claim %s from %s: %v", tableID, till.ID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}
@@ -109,7 +109,7 @@ func registerSyncTablesClaim(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if err := posRepo.ReleaseTableClaimForTill(r.Context(), tableID, till.ID); err != nil {
-			logging.L().Errorf("sync table release %s from %s: %v", tableID, till.Name, err)
+			logging.L().Errorf("sync table release %s from %s: %v", tableID, till.ID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}
@@ -149,7 +149,7 @@ func registerSyncTablesClaim(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		if err := posRepo.ReleaseAllTableClaimsForTill(r.Context(), till.ID, keep); err != nil {
-			logging.L().Errorf("sync table release-all from %s: %v", till.Name, err)
+			logging.L().Errorf("sync table release-all from %s: %v", till.ID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}

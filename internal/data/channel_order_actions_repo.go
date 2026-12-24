@@ -447,6 +447,14 @@ func (r *ChannelOrderActionsRepo) AnswerApplied(ctx context.Context, actionID st
 	if err != nil {
 		return fmt.Errorf("record applied channel action: %w", err)
 	}
+	// A partly refunded order keeps that status through every step, so no later
+	// revision says how far it got: the answer does (ut-docs#7757).
+	if rank := channelActionRank[action]; rank > 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE channel_orders SET fulfilment_rank = ? WHERE id = ? AND status = 'partially_refunded' AND order_kind <> 'delivery' AND fulfilment_rank < ?`,
+			rank, orderID, rank); err != nil {
+			return fmt.Errorf("record channel order step: %w", err)
+		}
+	}
 	if revision >= 1 {
 		if _, err := tx.ExecContext(ctx, `UPDATE channel_order_actions SET base_revision = ? WHERE order_id = ? AND state = 'pending' AND base_revision < ?`,
 			revision, orderID, revision); err != nil {
