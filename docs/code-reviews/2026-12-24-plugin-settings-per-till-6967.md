@@ -45,3 +45,13 @@ between check-ins (kicked). The till reported version 0.46.0, which is not relea
 | Money-routing field | one mail per change, from my. and from the till, without a value |
 
 The driver was temporary and is not committed.
+
+## Follow-up 2026-12-24 (coordinator)
+
+- Decided by Fable for the owner: an action that changes where card payments go is owner-only with step-up. Built in
+  ut-cloud (401 `step_up_required`), ut-my-shop (sign-in prompt first, input never kept), universal-till (a `reader` answer
+  only from an `owner_only` action). Each red first.
+- Help and legal record now say exactly: the key is not sealed in the browser; ut-cloud holds it in memory for one request,
+  checks it and seals it; a kept copy can be opened by ut-cloud.
+- The #287 regression on ut-my-shop main is not reachable while `SHOP_CONFIG_RECORD_ENABLED` is off (every edit route answers
+  404 `not_enabled`, the v2 schema fields are not served); it ships with this train, before the switch.
