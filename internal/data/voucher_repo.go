@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 )
@@ -1665,6 +1666,57 @@ ORDER BY t.rowid`, topUpReversalIDPrefix, saleID)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("voucher top-ups in sale: %w", err)
+	}
+	return out, nil
+}
+
+// voucherIDScanned is a test seam: called for every number VoucherIDsIn reads.
+var voucherIDScanned = func() {}
+
+// VoucherIDsIn returns the voucher numbers that occur in text, in any
+// letter case. A bug report uses it to find the numbers its log lines must
+// not carry (ut-docs#8773). On an error, such as the caller's time running
+// out, it returns the numbers found so far with it.
+//
+// Compared here and not with SQL instr, which took a second for 20,000
+// vouchers. The text is searched for a number only when it has every word of
+// that number: searching it 20,000 times took 3 seconds with 50 panic stacks.
+func (r *POSRepo) VoucherIDsIn(ctx context.Context, text string) ([]string, error) {
+	text = strings.ToLower(text)
+	notWord := func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) }
+	words := map[string]struct{}{}
+	for w := range strings.FieldsFuncSeq(text, notWord) {
+		words[w] = struct{}{}
+	}
+	occurs := func(id string) bool {
+		for w := range strings.FieldsFuncSeq(id, notWord) {
+			if _, ok := words[w]; !ok {
+				return false
+			}
+		}
+		return strings.Contains(text, id)
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT id FROM vouchers WHERE id <> ''`)
+	if err != nil {
+		return nil, fmt.Errorf("voucher ids in text: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return out, fmt.Errorf("voucher ids in text: %w", err)
+		}
+		if occurs(strings.ToLower(id)) {
+			out = append(out, id)
+		}
+		voucherIDScanned()
+		if err := ctx.Err(); err != nil {
+			return out, fmt.Errorf("voucher ids in text: %w", err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return out, fmt.Errorf("voucher ids in text: %w", err)
 	}
 	return out, nil
 }

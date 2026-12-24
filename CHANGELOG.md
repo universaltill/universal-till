@@ -7,6 +7,10 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
+  A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
+  till then checks the path parameter against the sale's own payment. Other
+  plugins are unchanged.
 - **The shop chooses how long the card machine waits (ut-docs#8740).**
   **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
   4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,
@@ -165,6 +169,10 @@ Release notes for the till. Versions come from the release tag
   several tills, another till of the shop does not know about the open refund. With
   the plugin switched off, repeating an unclear payment or refund is no longer
   recorded as paid or refunded.
+- **Turkish fiscal device: a refused refund now says why.** The plugin (0.1.2)
+  answered every failed sale and refund without a reason. It now sends a code: refused
+  by the device, no connection, not set up, or "not known" when the
+  device was asked and gave no clear answer.
 - **A long card payment no longer runs into another timer (ut-docs#8740).**
   All three happened with the earlier 2 minute wait too.
   - Self-order kiosk: the idle reset is paused while the checkout request is
