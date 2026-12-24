@@ -40,7 +40,7 @@ func TestOnlineOrderAlert_StaysPinnedUntilHandled(t *testing.T) {
 	id := e.order("W1", "new", 0)
 	for i := 0; i < 2; i++ { // looking at it does not clear it
 		body := e.strip(manager)
-		for _, want := range []string{alertMark, "New online order", "#W1", `href="/channel-orders/` + id + `"`, `data-web-count="1"`, `data-web-latest="2`} {
+		for _, want := range []string{alertMark, "New online order", "#W1", `href="/channel-orders/` + id + `"`, `data-web-count="1"`, `data-web-ids="` + id + `"`} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("read %d lacks %q: %s", i, want, body)
 			}
@@ -69,6 +69,43 @@ func TestOnlineOrderAlert_StaysPinnedUntilHandled(t *testing.T) {
 	}
 	if strings.Contains(e.strip(manager), alertMark) {
 		t.Fatal("a cancelled order is still pinned")
+	}
+}
+
+// ut-docs#7757: money given back for a part does not send the rest. An order
+// partly refunded before anyone accepted it is still waiting.
+func TestOnlineOrderAlert_APartRefundBeforeTheAcceptKeepsIt(t *testing.T) {
+	e := newDeliveryUITestEnv(t)
+	e.alertOn()
+	accepted := e.order("W0", "accepted", 1)
+	id := e.order("W1", "new", 0)
+	for _, o := range []string{accepted, id} {
+		if _, err := e.d.Db.Exec(`UPDATE channel_orders SET status='partially_refunded' WHERE id=?`, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := e.strip(manager)
+	if !strings.Contains(body, `href="/channel-orders/`+id+`"`) || !strings.Contains(body, `data-web-count="1"`) {
+		t.Fatalf("the order nobody accepted is gone, or the accepted one is back: %s", body)
+	}
+	if rec := e.post(id, manager, url.Values{"action": {"accept"}}); rec.Code >= 400 {
+		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(e.strip(manager), alertMark) {
+		t.Fatal("still pinned after the accept")
+	}
+	// The cloud applied it. The order stays partly refunded, so only the answer
+	// tells this till that it was accepted: it must not come back.
+	repo := data.NewChannelOrderActionsRepo(e.d.Db)
+	pending, err := repo.SendableBatch(context.Background(), 5)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending %+v, %v", pending, err)
+	}
+	if err := repo.AnswerApplied(context.Background(), pending[0].ActionID, 2, ""); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(e.strip(manager), alertMark) {
+		t.Fatal("the accepted order is pinned again")
 	}
 }
 
@@ -151,16 +188,17 @@ func TestOnlineOrderAlert_NeverOnCustomerScreens(t *testing.T) {
 	}
 }
 
-func TestOnlineOrdersWaiting_NamesTheOldestAndTheNewestArrival(t *testing.T) {
+// The clock may be wrong: what is new is told by the order, not by its time.
+func TestOnlineOrdersWaiting_NamesTheOldestAndTheNewestArrivals(t *testing.T) {
 	e := newDeliveryUITestEnv(t)
 	first, second := e.order("W1", "new", 0), e.order("W2", "new", 0)
-	for id, at := range map[string]string{first: "2031-01-01T10:00:00Z", second: "2031-01-01T11:00:00Z"} {
+	for id, at := range map[string]string{first: "2031-01-01T10:00:00Z", second: "2031-01-01T09:00:00Z"} {
 		if _, err := e.d.Db.Exec(`UPDATE channel_orders SET created_at=? WHERE id=?`, at, id); err != nil {
 			t.Fatal(err)
 		}
 	}
 	w, err := data.NewChannelOrdersRepo(e.d.Db).OnlineOrdersWaiting(context.Background())
-	if err != nil || w.Count != 2 || w.ID != first || w.OrderNumber != "#W1" || w.LatestAt != "2031-01-01T11:00:00Z" {
+	if err != nil || w.Count != 2 || w.ID != first || w.OrderNumber != "#W1" || strings.Join(w.IDs, " ") != second+" "+first {
 		t.Fatalf("%+v, %v", w, err)
 	}
 }

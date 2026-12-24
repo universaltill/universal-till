@@ -54,14 +54,40 @@
   // clampMinutes keeps a stepper value within [min, max].
   function clampMinutes(v, min, max) { return Math.min(max, Math.max(min, v)); }
 
-  // isNewer: an online order recorded after the last one announced (UTC
-  // timestamps of one format, so text order is time order).
-  function isNewer(latest, seen) { return !!latest && latest > (seen || ''); }
+  // onlineOrderAlert (ut-docs#4947) returns the step that tells a page what is
+  // new among the ids of the waiting online orders: it answers whether to
+  // announce, and rings once. What was rung for is kept in store (every page
+  // and window of this till shares it), so the next page stays silent. It is
+  // told by the order's id, never its time: a clock that was ahead must not
+  // silence later orders. ring() answers false while the browser blocks sound:
+  // it is asked again at the next step.
+  var WEB_SEEN = 'ut-online-orders-seen';
+  function onlineOrderAlert(store) {
+    var kept = '';
+    function read() {
+      try { kept = store.getItem(WEB_SEEN) || ''; } catch (e) { /* private mode: this page remembers */ }
+      return kept;
+    }
+    function write(ids) {
+      kept = ids.join(' ');
+      try { store.setItem(WEB_SEEN, kept); } catch (e) { /* private mode */ }
+    }
+    function anyNew(ids, seen) { return ids.some(function (id) { return seen.split(' ').indexOf(id) < 0; }); }
+    var said = read();
+    return function (ids, soundOn, ring) {
+      var tell = anyNew(ids, said);
+      said = ids.join(' ');
+      if (!anyNew(ids, read()) || !soundOn || ring()) {
+        if (kept !== ids.join(' ')) write(ids);
+      }
+      return tell;
+    };
+  }
 
   function fill(pattern, name, value) { return String(pattern || '').split('{' + name + '}').join(value); }
 
   var api = { remainingMs: remainingMs, mmss: mmss, crossedThreshold: crossedThreshold,
-    chimeEveryMs: chimeEveryMs, clampMinutes: clampMinutes, fill: fill, isNewer: isNewer, URGENT_BELOW_S: URGENT_BELOW_S };
+    chimeEveryMs: chimeEveryMs, clampMinutes: clampMinutes, fill: fill, onlineOrderAlert: onlineOrderAlert, URGENT_BELOW_S: URGENT_BELOW_S };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   if (!root.document) return;
   var doc = root.document;
@@ -74,12 +100,11 @@
   var dismissed = {};
   try { dismissed = JSON.parse(root.sessionStorage.getItem('ut-delivery-dismissed') || '{}') || {}; } catch (e) { dismissed = {}; }
 
-  // Online orders (ut-docs#4947): the newest order this screen has announced and
-  // sounded. Stored, so opening the next page does not sound again.
-  var WEB_SEEN = 'ut-online-order-seen';
-  var webSaid = '';
-  var webRang = '';
-  try { webSaid = webRang = root.localStorage.getItem(WEB_SEEN) || ''; } catch (e) { /* private mode */ }
+  // Reading root.localStorage may itself throw; the step then remembers alone.
+  var webAlert = onlineOrderAlert({
+    getItem: function (k) { return root.localStorage.getItem(k); },
+    setItem: function (k, v) { root.localStorage.setItem(k, v); }
+  });
 
   function rootOf(el) { return el.closest('[data-server-now-ms]'); }
 
@@ -151,17 +176,11 @@
   // that blocks sound rings after the first touch of the screen instead.
   function tickOnlineOrders() {
     var sr = doc.querySelector('.delivery-strip-root');
-    var latest = sr && sr.getAttribute('data-web-latest');
-    if (!latest) return;
-    if (isNewer(latest, webSaid)) {
-      webSaid = latest;
-      var title = sr.querySelector('[data-web-title]');
-      if (title) announce(title.textContent.trim());
-    }
-    if (isNewer(latest, webRang) && (sr.getAttribute('data-sound') !== 'on' || chime())) {
-      webRang = latest;
-      try { root.localStorage.setItem(WEB_SEEN, latest); } catch (e) { /* private mode */ }
-    }
+    if (!sr) return;
+    var ids = (sr.getAttribute('data-web-ids') || '').split(' ').filter(Boolean);
+    if (!webAlert(ids, sr.getAttribute('data-sound') === 'on', chime)) return;
+    var title = sr.querySelector('[data-web-title]');
+    if (title) announce(title.textContent.trim());
   }
 
   function tickStrip(now) {

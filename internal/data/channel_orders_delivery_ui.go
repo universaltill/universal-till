@@ -57,32 +57,53 @@ ORDER BY CASE WHEN o.accept_by = '' THEN 1 ELSE 0 END, o.accept_by, o.placed_at,
 	return count, head, true, nil
 }
 
+// maxOnlineOrderIDs bounds the ids in the strip.
+const maxOnlineOrderIDs = 200
+
 // OnlineOrdersWaiting is what the till's online order alert names (ut-docs#4947).
 type OnlineOrdersWaiting struct {
 	Count int
 	// ID and OrderNumber are the order that has waited longest.
 	ID, OrderNumber string
-	// LatestAt is when the newest waiting order was recorded here (UTC): the
-	// alert sounds once when it moves on.
-	LatestAt string
+	// IDs are the waiting orders, newest recorded first, at most
+	// maxOnlineOrderIDs: the alert sounds once for an id it has not seen. Never
+	// a time: a till whose clock was once ahead would stay silent.
+	IDs []string
 }
 
 // OnlineOrdersWaiting returns the web shop orders nobody has handled: status
-// new and no accept or cancel queued. Delivery orders have their own alert.
+// new, or partly refunded before anyone accepted them (the rest is still to be
+// sent), and no accept or cancel queued. Delivery orders have their own alert.
 // A refused accept is no longer pending, so its order waits again.
 func (r *ChannelOrdersRepo) OnlineOrdersWaiting(ctx context.Context) (OnlineOrdersWaiting, error) {
 	const where = `
-WHERE o.order_kind <> 'delivery' AND o.status = 'new'
+WHERE o.order_kind <> 'delivery' AND (o.status = 'new' OR (o.status = 'partially_refunded' AND o.fulfilment_rank = 0))
   AND NOT EXISTS (SELECT 1 FROM channel_order_actions a WHERE a.order_id = o.id AND a.state = 'pending' AND a.action IN ('accept','cancel'))`
 	var w OnlineOrdersWaiting
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(o.created_at), '') FROM channel_orders o`+where).Scan(&w.Count, &w.LatestAt); err != nil {
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM channel_orders o`+where).Scan(&w.Count); err != nil {
 		return OnlineOrdersWaiting{}, fmt.Errorf("online orders waiting: %w", err)
 	}
 	if w.Count == 0 {
 		return w, nil
 	}
-	if err := r.db.QueryRowContext(ctx, `SELECT o.id, o.order_number FROM channel_orders o`+where+` ORDER BY o.created_at, o.id LIMIT 1`).Scan(&w.ID, &w.OrderNumber); err != nil {
+	// rowid is the order of recording, whatever the clock said.
+	if err := r.db.QueryRowContext(ctx, `SELECT o.id, o.order_number FROM channel_orders o`+where+` ORDER BY o.rowid LIMIT 1`).Scan(&w.ID, &w.OrderNumber); err != nil {
 		return OnlineOrdersWaiting{}, fmt.Errorf("oldest online order waiting: %w", err)
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT o.id FROM channel_orders o`+where+` ORDER BY o.rowid DESC LIMIT ?`, maxOnlineOrderIDs)
+	if err != nil {
+		return OnlineOrdersWaiting{}, fmt.Errorf("online orders waiting: ids: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return OnlineOrdersWaiting{}, fmt.Errorf("online orders waiting: ids: %w", err)
+		}
+		w.IDs = append(w.IDs, id)
+	}
+	if err := rows.Err(); err != nil {
+		return OnlineOrdersWaiting{}, fmt.Errorf("online orders waiting: ids: %w", err)
 	}
 	return w, nil
 }

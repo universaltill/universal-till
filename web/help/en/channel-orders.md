@@ -32,7 +32,7 @@ Orders appear here only after your shop has added the channel's plugin in my. (P
 The till can tell you when a web shop order arrives. It is off until you turn it on: open **Online orders** on the main till and tap **Turn on alerts for new online orders** (this needs permission to change settings). Only the main till can show it.
 
 - A strip appears at the top of every screen of this till: **New online order** with its number, or how many are waiting. Everyone signed in sees it. It never stops a sale.
-- It stays until someone accepts or cancels the order, here, in my.universaltill.com or in the online shop. Looking at the order does not clear it. If the online shop refuses the accept, the alert comes back.
+- It stays until someone accepts or cancels the order, here, in my.universaltill.com or in the online shop. Looking at the order does not clear it. If the online shop refuses the accept, the alert comes back. An order that was partly refunded before anyone accepted it stays too: the rest is still to be sent.
 - **Open** shows the order, or the list when several wait. People who may not see Reports are told to ask a manager.
 - A new order sounds once. **Sound for new orders** on the delivery board also silences this. If the browser blocks sound, it plays after you touch the screen.
 - The strip shows the order number only, never a customer's name.

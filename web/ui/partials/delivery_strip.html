@@ -9,7 +9,7 @@
 <div class="delivery-strip-root" data-testid="delivery-strip-root"
      hx-get="/ui/delivery/strip" hx-trigger="every {{ if or .Busy .Web.Count }}5s{{ else }}30s{{ end }}, delivery-changed from:body, orders-push from:body"
      hx-target="#delivery-strip" hx-swap="innerHTML"
-     data-server-now-ms="{{ .ServerNowMS }}" data-count="{{ .Count }}" data-head-id="{{ .Head.ID }}" data-web-count="{{ .Web.Count }}" data-web-latest="{{ .Web.LatestAt }}" data-sound="{{ if .SoundOn }}on{{ else }}off{{ end }}"
+     data-server-now-ms="{{ .ServerNowMS }}" data-count="{{ .Count }}" data-head-id="{{ .Head.ID }}" data-web-count="{{ .Web.Count }}" data-web-ids="{{ range $i, $id := .Web.IDs }}{{ if $i }} {{ end }}{{ $id }}{{ end }}" data-sound="{{ if .SoundOn }}on{{ else }}off{{ end }}"
      data-t-remaining="{{ .JS.Remaining }}" data-t-urgent="{{ .JS.Urgent }}" data-t-expired="{{ .JS.Expired }}">
 {{ if .Show }}
 <div class="delivery-strip{{ if .Urgent }} is-urgent{{ end }}{{ if .Silent }} is-silent{{ end }}" data-testid="delivery-strip">
