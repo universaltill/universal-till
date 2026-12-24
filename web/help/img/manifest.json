@@ -384,7 +384,7 @@
       "sha256": "b535aba399ac4f33026808020c92ac3f379ec4048e958fea559c295ed0d9fd5c"
     },
     "internal/pages/catalog/handlers.go": {
-      "sha256": "857be936bc27b30c6e2aa70b1eb4eed94cb728c84f5268b52fb832eb73f19b9f"
+      "sha256": "963eb5d4ba1e3a7088118f63ed174aad4cbbf31f310989c84fce8ea14073985b"
     },
     "internal/pages/catalog/row_oob.go": {
       "sha256": "7ce0912f9175d42a7be37efa4cd9209e195cb073e2b856256aa90874607be9fb"
@@ -396,7 +396,7 @@
       "sha256": "482f39d5954d52bfbc66a234094da0baa66201a06db9f3a3f64bef741fa2b931"
     },
     "internal/pages/catalogsync/catalogsync.go": {
-      "sha256": "1bb93990046029a82c4fe493e77d790756ab3a56d77eb1c25ce96c7791642cdc"
+      "sha256": "732fbfd7b9e1abc9e053b7b17fb125c50e41fc01d6a1e23a17002010e9009ff3"
     },
     "internal/pages/catalogsync/forward.go": {
       "sha256": "49346c71fcad741046e6190217d442ff97e00d3e3668f7a8f5c5b19229184117"
@@ -453,7 +453,7 @@
       "sha256": "d4f8bf51ba17687ebdb6d9046490168d82849a15f7748480060a719a8b4a5cb2"
     },
     "internal/pages/cloudsync_catalog_wire.go": {
-      "sha256": "b32c0532a070ef74cd6ef63810472a823b4eb25321a69ea579bb1089f82ac758"
+      "sha256": "73c8a709ffb32c88d0d2bc52cf1da8270ae7b2eef2c5757fe3c171250448dd16"
     },
     "internal/pages/cloudsync_install_reason_6975.go": {
       "sha256": "25cdf5817ecec73564f0d93910e2f39c27a8db05e0262f45633f433bd45b3b96"
@@ -468,7 +468,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "41448d572277d718d3dd701f9d10bac2341cdad2f47bde7dd442b7371de02e45"
+      "sha256": "402a51a6cd80188520e06bd1e4dccb4019e54cc4aded026fabad85378be8e0b4"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -1995,7 +1995,7 @@
       "sha256": "3ac272eb25685de088179a292303bc9dffe9bed55cf83075b06418dd1c9c1131"
     },
     "web/ui/pages/catalog.html": {
-      "sha256": "8021d61a7c7a77b6fc8fa99009699ebecb0c7b0e46c0cbbf09085ce3468b7dc1"
+      "sha256": "8e06b36b79212c044e3da6adb5d50860e86568d8c52b82207e70e6af9c27e186"
     },
     "web/ui/pages/categories.html": {
       "sha256": "42fb517482c0b6dc1dd3aadf1ed1094413dde23116a6954ad9796b3c9a59ed2a"
@@ -2109,7 +2109,7 @@
       "sha256": "3c6947a0f38a1382bcbb8338251f6e699766146f940b8e37901744883c1e7adc"
     },
     "web/ui/pages/modifiers.html": {
-      "sha256": "c2c2c32e67062f53068e33970c198c992fcc7810a76c8feb6f58ef7655527282"
+      "sha256": "98a6f8b8a04b5d737d2a296a1d3635e7febdb7a01adbd6271fed14d6659b58a8"
     },
     "web/ui/pages/move_approval.html": {
       "sha256": "e4c487c146c87dab87155cc59ac7bea3725b99212f0c6dc36c0eeb2d4af15678"
@@ -2248,6 +2248,9 @@
     },
     "web/ui/partials/admin_tree.html": {
       "sha256": "8ad3af9304815fd798db2ea40394e8678b4961e5447f372ec017d41fc7c776f3"
+    },
+    "web/ui/partials/allergen_panel.html": {
+      "sha256": "6368148d1738c92882c2cdc618e4fdfc45937e24c5d8e05c2d0151e6bcbc4a90"
     },
     "web/ui/partials/backup_cloud_card.html": {
       "sha256": "01dc7da185c7f85675bba3199189fdf36bc68d2b81fc1fc1b2c9f27c132e78ca"
