@@ -60,19 +60,19 @@ func TestAuthorizeWaitWidensOnlyThatEntrysAuthorize(t *testing.T) {
 	w.hasNet = map[string]bool{id: true} // Sync sets it from a granted net:* permission
 	w.refreshTapEntries(context.Background(), d)
 
-	if got := w.timeoutFor(id, "payment.machine.authorize"); got != 165*time.Second {
+	if got := deadlineOf(w, id, "payment.machine.authorize"); got != 165*time.Second {
 		t.Fatalf("declared authorize wait: got %v, want 165s", got)
 	}
-	if got := w.timeoutFor(id, "payment.machine.refund"); got != paymentGateTimeout {
+	if got := deadlineOf(w, id, "payment.machine.refund"); got != paymentGateTimeout {
 		t.Fatalf("the refund of that entry keeps its own deadline, got %v", got)
 	}
-	if got := w.timeoutFor(id, "payment.plain_card.authorize"); got != paymentGateTimeout {
+	if got := deadlineOf(w, id, "payment.plain_card.authorize"); got != paymentGateTimeout {
 		t.Fatalf("an entry that declares nothing keeps 30 s, got %v", got)
 	}
-	if got := w.timeoutFor(id, "payment.machine.readers"); got >= paymentGateTimeout {
+	if got := deadlineOf(w, id, "payment.machine.readers"); got >= paymentGateTimeout {
 		t.Fatalf("a non-gate event got %v", got)
 	}
-	if got := w.timeoutFor("com.other.plugin", "payment.machine.authorize"); got >= paymentGateTimeout {
+	if got := deadlineOf(w, "com.other.plugin", "payment.machine.authorize"); got >= paymentGateTimeout {
 		t.Fatalf("another plugin using the same entry key got %v", got)
 	}
 }
@@ -93,7 +93,7 @@ func TestAuthorizeWaitNeedsANetworkPermission(t *testing.T) {
 	w := NewWasmRuntime(t.TempDir())
 	w.db = d
 	w.refreshTapEntries(context.Background(), d)
-	if got := w.timeoutFor(id, "payment.machine.authorize"); got >= paymentGateTimeout {
+	if got := deadlineOf(w, id, "payment.machine.authorize"); got >= paymentGateTimeout {
 		t.Fatalf("no network permission: got %v", got)
 	}
 }
@@ -211,23 +211,23 @@ func TestCardWaitSettingBoundsTheDeclaredAuthorizeWait(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if got := w.timeoutFor(id, "payment.machine.authorize"); got != c.want {
+		if got := deadlineOf(w, id, "payment.machine.authorize"); got != c.want {
 			t.Errorf("setting %q: authorize deadline %v, want %v", c.stored, got, c.want)
 		}
 		if c.want < AuthorizeWaitMin || c.want > AuthorizeWaitMax {
 			t.Errorf("setting %q: %v is outside the authorize wait bounds", c.stored, c.want)
 		}
 		// Never more than the entry declared, whatever the shop chose.
-		if got := w.timeoutFor(id, "payment.short.authorize"); got != 100*time.Second {
+		if got := deadlineOf(w, id, "payment.short.authorize"); got != 100*time.Second {
 			t.Errorf("setting %q: an entry declaring 100 s got %v", c.stored, got)
 		}
-		if got := w.timeoutFor(id, "payment.plain_card.authorize"); got != paymentGateTimeout {
+		if got := deadlineOf(w, id, "payment.plain_card.authorize"); got != paymentGateTimeout {
 			t.Errorf("setting %q: an entry that declares nothing got %v, want 30 s", c.stored, got)
 		}
-		if got := w.timeoutFor(id, "payment.tap.authorize"); got != TapGateTimeout {
+		if got := deadlineOf(w, id, "payment.tap.authorize"); got != TapGateTimeout {
 			t.Errorf("setting %q: a tap entry got %v, want %v", c.stored, got, TapGateTimeout)
 		}
-		if got := w.timeoutFor(id, "payment.machine.refund"); got != paymentGateTimeout {
+		if got := deadlineOf(w, id, "payment.machine.refund"); got != paymentGateTimeout {
 			t.Errorf("setting %q: the refund got %v, want 30 s", c.stored, got)
 		}
 	}
@@ -272,4 +272,10 @@ func TestCardWaitDeadlineAndPayloadAreOneValue(t *testing.T) {
 	if timeout, _ := w.callDeadline(id, Event{Type: "payment.machine.authorize", Payload: []byte(`{}`)}); timeout != 285*time.Second {
 		t.Fatalf("an unusable setting must give the default, got %v", timeout)
 	}
+}
+
+// deadlineOf is the deadline a core-raised call of eventType really gets.
+func deadlineOf(w *WasmRuntime, pluginID, eventType string) time.Duration {
+	d, _ := w.callDeadline(pluginID, Event{Type: eventType})
+	return d
 }

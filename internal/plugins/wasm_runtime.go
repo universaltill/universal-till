@@ -206,19 +206,11 @@ func isPaymentGateClassEvent(eventType string) bool {
 	return strings.HasSuffix(eventType, ".authorize") || strings.HasSuffix(eventType, ".refund")
 }
 
-// timeoutFor picks the deadline HandleEvent gives eventType for pluginID:
-// the net:* permission widening applies as before, then the export/report
-// or import class floor is applied on top (never narrows a wider net
-// timeout, only ensures a data-transfer-class event gets at least its own
-// floor — import's floor is far larger than export's, so these are checked
-// as two separate floors rather than one shared "data transfer class").
-func (w *WasmRuntime) timeoutFor(pluginID, eventType string) time.Duration {
-	return w.timeoutWithWait(pluginID, eventType, w.authorizeWait(pluginID, eventType))
-}
-
-// timeoutWithWait is timeoutFor with the entry's authorize wait already read
-// (authorizeWait), so one call reads the shop's card wait exactly once
-// (callDeadline).
+// timeoutWithWait picks the deadline of a core-raised eventType for pluginID:
+// the net:* permission widening applies first, then the payment gate, tap,
+// export/report and import class floors are applied on top (never narrowing a
+// wider net timeout). wait is the entry's authorize wait, already read by
+// callDeadline (authorizeWait), so one call reads the shop's card wait once.
 func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Duration) time.Duration {
 	timeout, netPermitted := w.baseTimeout(pluginID)
 	// paymentGateTimeout only widens a NET/TCP-PERMITTED plugin's own
