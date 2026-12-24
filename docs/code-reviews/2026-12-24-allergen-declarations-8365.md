@@ -98,3 +98,8 @@ Read on e220d3f8f; fixed in new commits.
   reportAfterDirectives` (build).
 - Low: a rename while the switch is off clears too (the triggers do not read the switch); RELEASING.md step 5 names
   `SaveItemAllergensMinTillVersion`.
+- Found by the wider test run: a trigger on the group table broke the replay of migration 034 (it rebuilds the options
+  table), so `SaveGroup`, the only writer of group names, clears the options of a renamed group; the triggers are
+  `IF NOT EXISTS` so a replay restores them. The item page's save script changed the switched-off page
+  (`TestItemsRail_SwitchOffIsByteIdenticalToMain`); it is now inside the switch. The allergen routes were not
+  classified for demo mode (`TestDemoRouteClassification`). Plain SQL that renames a group does not clear its options.
