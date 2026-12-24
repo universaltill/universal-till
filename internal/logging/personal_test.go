@@ -107,7 +107,7 @@ func TestMaskLine(t *testing.T) {
 		`[page-error] GET /items/42 500: load item: locked`:                 `[page-error] GET /items/42 500: load item: locked`,
 		`printer device "/dev/usb/lp0" is busy`:                             `printer device "/dev/usb/lp0" is busy`,
 		`list users: database is locked`:                                    `list users: database is locked`,
-		`backup at 2026-12-24 12:00:01 took 1234 ms, order 100245, v0.45.1`: `backup at 2026-12-24 12:00:01 took 1234 ms, order 100245, v0.45.1`,
+		`backup at 2019-03-04 12:00:01 took 1234 ms, order 100245, v0.45.1`: `backup at 2019-03-04 12:00:01 took 1234 ms, order 100245, v0.45.1`,
 		`sale R-7 total 12.50 at 0x1f00 tid 4096 8192 16384`:                `sale R-7 total 12.50 at 0x1f00 tid 4096 8192 16384`,
 		`the gift card was refused`:                                         `the gift card was refused`,
 	} {
