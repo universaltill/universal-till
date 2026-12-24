@@ -383,6 +383,12 @@ func (p *PerTill) actionOutcome(a Action, raw []byte) ActionOutcome {
 		(ans.Message != "" && !slices.Contains(a.decl.Messages, ans.Message)) {
 		return actionFailed(ReasonActionMalformed, MessageActionFailed)
 	}
+	// A paired reader moves where card payments go: only an owner_only action,
+	// which the cloud lets an owner start after a fresh sign-in, may name one
+	// (ut-docs#7436, decided 2026-12-24).
+	if ans.Reader != nil && (a.decl == nil || !a.decl.OwnerOnly) {
+		return actionFailed(ReasonActionMalformed, MessageActionFailed)
+	}
 	if r := ans.Reader; r != nil && (r.Method == "" || r.Ref == "" || !printable(r.Method, maxReaderFieldBytes) ||
 		!printable(r.Ref, maxReaderFieldBytes) || !printable(r.Label, maxReaderFieldBytes)) {
 		return actionFailed(ReasonActionMalformed, MessageActionFailed)

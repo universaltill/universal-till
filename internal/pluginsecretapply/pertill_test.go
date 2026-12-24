@@ -66,7 +66,8 @@ func payManifest() *plugins.Manifest {
 		SettingsTests: []plugins.ManifestSettingsTest{{ID: "connection", Label: "l"}, {ID: "rec", Label: "l", Record: true}},
 		Hooks:         []plugins.ManifestHook{{Event: plugins.SettingsActionAskEvent}, {Event: plugins.SettingsTestAskEvent}},
 		Actions: []plugins.ManifestAction{{ID: "pair_reader", Label: "l", Messages: []string{"pay.paired"},
-			Input: []plugins.ManifestActionInput{{Key: "pairing_code", Type: "text", Label: "l", Required: true, MaxLen: 12}}}},
+			Input: []plugins.ManifestActionInput{{Key: "pairing_code", Type: "text", Label: "l", Required: true, MaxLen: 12}}},
+			{ID: "pair_owner", Label: "l", OwnerOnly: true}},
 	}
 }
 
@@ -259,6 +260,9 @@ func TestRunAction_Answers(t *testing.T) {
 		"test ok":               {"test:connection", `{"ok":true,"message":"pay.test_ok"}`, nil, "", "pay.test_ok", true, 0},
 		"test foreign message":  {"test:connection", `{"ok":true,"message":"` + canary + `"}`, nil, "", "", true, 0},
 		"test cannot write":     {"test:connection", `{"ok":true,"writes":{"location_label":"x"}}`, nil, "action_malformed", "plugin.action.failed", false, 0},
+		// Decided 2026-12-24 (ut-docs#7436): pairing a reader moves card payments, so only an owner_only action may.
+		"reader, plain action": {"pair_reader", `{"ok":true,"reader":{"method":"paycard","ref":"rdr_1","label":"Front"}}`, nil, "action_malformed", "plugin.action.failed", false, 0},
+		"reader from a test":   {"test:connection", `{"ok":true,"reader":{"method":"paycard","ref":"rdr_1","label":"Front"}}`, nil, "action_malformed", "plugin.action.failed", false, 0},
 	} {
 		got := run(c.action, c.reply, c.err)
 		if got.Reason != c.reason || got.MessageKey != c.msg || got.OK != c.ok || len(got.Writes) != c.writes {
@@ -268,7 +272,7 @@ func TestRunAction_Answers(t *testing.T) {
 			t.Errorf("%s: the answer's text left the till", name)
 		}
 	}
-	got := run("pair_reader", `{"ok":true,"reader":{"method":"paycard","ref":"rdr_1","label":"Front"}}`, nil)
+	got := run("pair_owner", `{"ok":true,"reader":{"method":"paycard","ref":"rdr_1","label":"Front"}}`, nil)
 	if got.Reader == nil || got.Reader.Ref != "rdr_1" || got.Reader.Method != "paycard" {
 		t.Fatalf("reader = %+v", got.Reader)
 	}
