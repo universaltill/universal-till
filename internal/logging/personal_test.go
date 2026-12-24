@@ -31,6 +31,10 @@ func TestMaskPath(t *testing.T) {
 		"/api/vouchers/import":                     "/api/vouchers/import",
 		"/api/vouchers/export":                     "/api/vouchers/export",
 		"/items/42":                                "/items/42",
+		// A decoded path: the number's own slashes are not the route's.
+		"/vouchers/GS/2026/004711/adjust": "/vouchers/…4711/adjust",
+		"/api/vouchers/GS/2026/004711":    "/api/vouchers/…4711",
+		"/items?voucher=GS-2026-004711":   "/items?voucher=…4711",
 	} {
 		if got := MaskPath(in); got != want {
 			t.Errorf("MaskPath(%q) = %q, want %q", in, got, want)
@@ -62,6 +66,20 @@ func TestMaskLine(t *testing.T) {
 		`open C:\Users\Anna Schmidt\AppData\till.db: denied`: `open C:\Users\[name]\AppData\till.db: denied`,
 		`open "C:\\Users\\Anna\\AppData\\till.db": denied`:   `open "C:\\Users\\[name]\\AppData\\till.db": denied`,
 		`open C:\Users\Anna Schmidt`:                         `open C:\Users\[name]`,
+		// JSON keeps its form.
+		`body {"voucher_id":"GS-2026-004711","amount":5}`:          `body {"voucher_id":"…4711","amount":5}`,
+		`body {"voucher": {"id": "GS-2026-004711"}}`:               `body {"voucher": {"id": "…4711"}}`,
+		`reply "{\"voucher_code\":\"GS-2026-004711\"}"`:            `reply "{\"voucher_code\":\"…4711\"}"`,
+		`Get "https://10.0.0.5/x?voucher=GS-2026-004711&a=1": EOF`: `Get "https://10.0.0.5/x?voucher=…4711&a=1": EOF`,
+		`lookup voucher_id=GS-2026-004711: boom`:                   `lookup voucher_id=…4711: boom`,
+		`voucher "GS/2026/004711" is void`:                         `voucher "…4711" is void`,
+		`sync voucher redeem GS/2026/004711 for sale s-1: boom`:    `sync voucher redeem …4711 for sale s-1: boom`,
+		`GET /api/sync/vouchers/GS/2026/004711/redeem 500`:         `GET /api/sync/vouchers/…4711/redeem 500`,
+		`voucher import "/var/lib/till/list.csv": denied`:          `voucher import "/var/lib/till/list.csv": denied`,
+		`voucher call "https://10.0.0.5/api/x": EOF`:               `voucher call "https://10.0.0.5/api/x": EOF`,
+		`open /Users/Jane Doe/Library/till.db: denied`:             `open /Users/[name]/Library/till.db: denied`,
+		`open "/home/jane van doe/till.db": denied`:                `open "/home/[name]/till.db": denied`,
+		`copy /home/anna to /tmp/x`:                                `copy /home/[name] to /tmp/x`,
 		// Untouched: nothing here names a person or a voucher.
 		`sync: main till unreachable since 10:00`:           `sync: main till unreachable since 10:00`,
 		`stock went to -3 after sale R-7, expected 4`:       `stock went to -3 after sale R-7, expected 4`,

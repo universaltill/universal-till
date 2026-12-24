@@ -1,18 +1,25 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/db"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/issuereport"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/paths"
+	"github.com/universaltill/universal-till/internal/plugins"
 )
 
 // ut-docs#8773: from a real shop database to the meta.json that is uploaded,
@@ -95,5 +102,37 @@ func TestReportPrivateValues_KeepsWhatItCouldRead(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(got.People, ","), "jdoe") {
 		t.Errorf("People = %q", got.People)
+	}
+}
+
+// The hook the running till installs, not one a test wrote: Init sets it, and
+// it reads this shop's database.
+func TestInitInstallsThePrivateValuesLookup(t *testing.T) {
+	chdirRoot(t)
+	paths.Init(t.TempDir())
+	d := &db.DB{DB: openPagesTestDB(t)}
+	defer d.Close()
+	if _, err := d.DB.Exec(`INSERT INTO users(id,username,display_name,role,is_active) VALUES('u1','jdoe','Jordan Example','cashier',1)`); err != nil {
+		t.Fatal(err)
+	}
+	orig := issuereport.PrivateValuesLookup
+	t.Cleanup(func() { issuereport.PrivateValuesLookup = orig })
+	issuereport.PrivateValuesLookup = nil
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	cfg := &config.Config{Theme: "default", Locales: config.Locales{Currency: "GBP", TaxRateBP: 2000}}
+	pm, err := plugins.Init(ctx, cfg, d.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	Init(ctx, ctx, cfg, pm, d.DB, nil, &wg)
+	t.Cleanup(func() { httpx.InitRailVisibility(nil) })
+	if issuereport.PrivateValuesLookup == nil {
+		t.Fatal("Init installs no lookup")
+	}
+	got, err := issuereport.MaskLogs([]logging.Problem{{Msg: "odd line about Jordan Example"}})
+	if err != nil || got[0].Msg != "odd line about [name]" {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 }

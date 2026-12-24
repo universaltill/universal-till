@@ -150,6 +150,9 @@ type Meta struct {
 	// URL/host, isn't translated, and isn't meant for a shop owner to read
 	// verbatim).
 	UploadFailReason string `json:"upload_fail_reason,omitempty"`
+	// MaskFailCount counts the upload ticks at which the shop's names could
+	// not be read to take them out of Logs (RecordMaskFailure).
+	MaskFailCount int `json:"mask_fail_count,omitempty"`
 	// DiagnosticSessionID / DiagnosticEvents are the OPTIONAL diagnostic-
 	// mode attachment (ADR-0092 §6, till side; ut-docs#2169): the id of the
 	// diagnostic session locally active at capture time and its most recent
@@ -291,7 +294,11 @@ func saveBundleFiles(dir, id string, in SaveInput) error {
 			return fmt.Errorf("issuereport: write %s: %w", name, err)
 		}
 	}
-	meta := Meta{ID: id, Note: note, Locale: locale, AppVersion: buildinfo.Version, ContactEmail: in.ContactEmail, PartnerNotice: normalizePartnerNotice(in.PartnerNotice), CreatedAt: time.Now().UTC(), Logs: MaskLogs(logging.Recent())}
+	logs, err := MaskLogs(logging.Recent())
+	if err != nil { // the upload masks again before anything leaves the till
+		logging.L().Warnf("issue report: log lines saved without the shop's names taken out: %v", err)
+	}
+	meta := Meta{ID: id, Note: note, Locale: locale, AppVersion: buildinfo.Version, ContactEmail: in.ContactEmail, PartnerNotice: normalizePartnerNotice(in.PartnerNotice), CreatedAt: time.Now().UTC(), Logs: logs}
 	// ADR-0092 §6: attach the active diagnostic session's recent events,
 	// if any. A read-only snapshot — nothing is consumed from the queue.
 	meta.DiagnosticSessionID, meta.DiagnosticEvents = diagnostics.RecentForIssueReport()
