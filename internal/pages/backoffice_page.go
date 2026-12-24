@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -65,6 +66,11 @@ func registerBackofficePage(mux *http.ServeMux, d *common.Deps) {
 			startup = TillStartupInfo(r.Context(), d.Cfg, d.Settings, logging.RememberedStartup().EnvFile).Line()
 		}
 
+		problemsView := buildProblemsView(httpx.RequestLocale(r), problems, startup)
+		if len(problems) > 0 {
+			problemsView.showTillNames(tillNamesByID(r.Context(), d))
+		}
+
 		httpx.Render("ui/pages/backoffice.html", map[string]any{
 			"title":        httpx.T(httpx.RequestLocale(r), "page.title.back_office"),
 			"theme":        d.ResolvedTheme(r),
@@ -76,7 +82,20 @@ func registerBackofficePage(mux *http.ServeMux, d *common.Deps) {
 			"WeekTotal":    weekTotal,
 			"WeekCount":    weekCount,
 			"LowStock":     low,
-			"ProblemsView": buildProblemsView(httpx.RequestLocale(r), problems, startup),
+			"ProblemsView": problemsView,
 		})(w, r)
 	})
+}
+
+// tillNamesByID is best effort: without it the card shows the ids alone.
+func tillNamesByID(ctx context.Context, d *common.Deps) map[string]string {
+	tills, err := data.NewTillsRepo(d.Db).ListTills(ctx)
+	if err != nil {
+		logging.L().Debugf("problems card: till names: %v", err)
+	}
+	names := make(map[string]string, len(tills))
+	for _, t := range tills {
+		names[t.ID] = t.Name
+	}
+	return names
 }
