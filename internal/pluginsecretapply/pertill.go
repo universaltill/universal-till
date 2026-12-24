@@ -100,6 +100,9 @@ type settingPlain struct {
 	BaseVer    *int64  `json:"base_ver"`
 	BaseOrigin *string `json:"base_origin"`
 	Value      *string `json:"value"`
+	// OwnerChecked: the cloud checked the owner and a fresh sign-in; a
+	// notify_on_change setting is refused without it (shop-config-v1 4.4).
+	OwnerChecked bool `json:"owner_checked"`
 }
 
 type actionPlain struct {
@@ -213,7 +216,9 @@ func (p *PerTill) applySettingPlain(ctx context.Context, d TillDirective, pt set
 		return 0, err
 	}
 	decls := DeclaredFrom(m)
-	if decl, ok := decls.Settings[d.Name]; ok && !registerWritable(d.Name, decl) {
+	if decl, ok := decls.Settings[d.Name]; ok && (!registerWritable(d.Name, decl) || decl.NotifyOnChange && !pt.OwnerChecked) {
+		// A money-routing setting of this till (by THIS till's manifest) is
+		// written only when the cloud sealed its owner check (round 2 L1).
 		return 0, fail(ReasonNotAllowed)
 	}
 	a := &Applier{Settings: p.Settings, Notify: p.Notify, scope: registerScope,

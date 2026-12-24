@@ -35,9 +35,10 @@
         "ver": 4,
         "base_ver": 3,
         "base_origin": "cloud",
-        "value": "Front counter"
+        "value": "Front counter",
+        "owner_checked": true
       },
-      "secret_sealed": "v1.26939fd751b5ff5e.0UHIlTE5_eUrWeDXom_-PDKa00wSNvuPOu14MdqW_lM.y8B27du-kI6piVLo3kiPAbwYd8mw18YprwnI83yT5IY1HCq6mGnKoEKqMxUX9_56Hl9BHyCekw4F0egAfG2Bf0acrdMAkJgPQf6n1lo6r2jPdJGCpPpZ9EsAKpD2hCfhtl4G3Horpkv9Vj6N59V5EnRMy_sWXSyXyaPicZIWsCPiegc2Q5TukH3FybF34jDKtQ",
+      "secret_sealed": "v1.26939fd751b5ff5e.0UHIlTE5_eUrWeDXom_-PDKa00wSNvuPOu14MdqW_lM.y8B27du-kI6piVLo3kiPAbwYd8mw18YprwnI83yT5IY1HCq6mGnKoEKqMxUX9_56Hl9BHyCekw4F0egAfG2Bf0acrdMAkJgPQf6n1lo6r2jPdJGCpPpZ9EsAKpD2hCfhtl4G3Horpkv9Vj6N59V5EnRMy_sWXSyXyaPicZIWsCOzMO9JLPPtgIzZp1WiNFz2q-a8IG-1rtJmDq2Pnj_CCcgXTLNp6w",
       "want": ""
     },
     {
@@ -57,9 +58,10 @@
         "op": "clear",
         "ver": 4,
         "base_ver": 3,
-        "base_origin": "till"
+        "base_origin": "till",
+        "owner_checked": true
       },
-      "secret_sealed": "v1.26939fd751b5ff5e.MU1l0YcE-dr6GkxulqVdh6JLOJr2Dqghf3p6QzQim2E.zdRWz2ay8tABLpXO2Lc4HgQY6POd-haQAXvZZZ-OPXWxJ3_wgBXW1PAxOyz8ZUDiCumBLuQR8cikZNdiLf756bj46TUQXJx8DNfQxVw98iD3fk9qRfoEenrYK5PQTospYoT5yS2IFiaGpLsHS-3QjX_VyQtR3kEGfnU",
+      "secret_sealed": "v1.26939fd751b5ff5e.MU1l0YcE-dr6GkxulqVdh6JLOJr2Dqghf3p6QzQim2E.zdRWz2ay8tABLpXO2Lc4HgQY6POd-haQAXvZZZ-OPXWxJ3_wgBXW1PAxOyz8ZUDiCumBLuQR8cikZNdiLf756bj46TUQXJx8DNfQxVw98iD3fk9qRfoEenrYK5PQTospYoT5yS2IFiaG9RBRnEV_fXeJw02n4tzqCxGG1bwk4vXoIyQczG0xDrsj5Jif54I",
       "want": ""
     },
     {
@@ -80,9 +82,10 @@
         "ver": 4,
         "base_ver": 3,
         "base_origin": "cloud",
-        "value": "Front counter"
+        "value": "Front counter",
+        "owner_checked": true
       },
-      "secret_sealed": "v1.795a38a1418fed88.0z-lF8S4HbdiqucWergeHYTrNZJBK0_1PdH0Hgt1Exk.PALkl3JY3JAd9f4AVlHVv8w6r7kLYquy3E4KQBsm7i2KKJjazt6SAEGXZeUxDgJKf2Tp49RKS9rSMCXF1Y_GAdQDtbUHcz379rH2ZwD5TVFflUAY0q53Tgc7y6OtfJjzykVxZNKkjXSOwDnr-pxx5TdPJiLPQek7OwJGLnov0_0VfJbc-EEihV1Qrc1dFDD5",
+      "secret_sealed": "v1.795a38a1418fed88.0z-lF8S4HbdiqucWergeHYTrNZJBK0_1PdH0Hgt1Exk.PALkl3JY3JAd9f4AVlHVv8w6r7kLYquy3E4KQBsm7i2KKJjazt6SAEGXZeUxDgJKf2Tp49RKS9rSMCXF1Y_GAdQDtbUHcz379rH2ZwD5TVFflUAY0q53Tgc7y6OtfJjzykVxZNKkjXSOwDnr-pxx5TdPJiLPQek7OwJGLnov06yedrvXb4v6gvPjRK-tmhHfrYkJJz9VzAdS7--MZog9S_I6_4WI",
       "want": ""
     },
     {
@@ -103,9 +106,10 @@
         "ver": 4,
         "base_ver": 3,
         "base_origin": "cloud",
-        "value": "Front counter"
+        "value": "Front counter",
+        "owner_checked": true
       },
-      "secret_sealed": "v1.26939fd751b5ff5e.DQtLgAbi1EpcbDY9KiwhAexb_ZWdiMQYcp_1xVN1yzI.25MmAm2Xn_l3Atss-AUI8yie7YWRHfGBaD7-VQ3nHYdp_vyUkB47LTzAp1G_883WaZXVOUT2P8dlS0mMmMcChGe92tP8Xs8lFK2lWlVyf2wikFHZiHJ8GgrsBLb-HO7qkEjy77EoRlDw3aBsQ7xAlZ18WpTEZWJSba-ENBC60pq1ZVrsoZ8ilCLIk4_y-zeakA",
+      "secret_sealed": "v1.26939fd751b5ff5e.DQtLgAbi1EpcbDY9KiwhAexb_ZWdiMQYcp_1xVN1yzI.25MmAm2Xn_l3Atss-AUI8yie7YWRHfGBaD7-VQ3nHYdp_vyUkB47LTzAp1G_883WaZXVOUT2P8dlS0mMmMcChGe92tP8Xs8lFK2lWlVyf2wikFHZiHJ8GgrsBLb-HO7qkEjy77EoRlDw3aBsQ7xAlZ18WpTEZWJSba-ENBC60prkhgZSp89UqjiJhsMY3Y_eHnk7DPCtrqLl2ne-qefo2Sh-D-Sphg",
       "want": "kid_mismatch"
     },
     {
@@ -126,9 +130,10 @@
         "ver": 4,
         "base_ver": 3,
         "base_origin": "cloud",
-        "value": "Front counter"
+        "value": "Front counter",
+        "owner_checked": true
       },
-      "secret_sealed": "v1.26939fd751b5ff5e.uLnE4PH6E1oQF9IeEcud_cW9PAU0KeVyK6iFAk-NCzY.XhuePYXKIDmvaNqlMf4VWGo-A_xes8kfOBY0yOTyIJiavGcFYjmcD-c3m_suwRAv1ZahLr8yZWKQLUZ5PT7p7L2JsWzwr1HUMKrNu8jmuZbefTXCXl15zsM_y--4sUnlCe-fnllf0FpK4Hg-Fn866e0d5dxdJjjNxyY3bWZNGwHgqJnkh-lOF8N-EyzRnjnCYA",
+      "secret_sealed": "v1.26939fd751b5ff5e.uLnE4PH6E1oQF9IeEcud_cW9PAU0KeVyK6iFAk-NCzY.XhuePYXKIDmvaNqlMf4VWGo-A_xes8kfOBY0yOTyIJiavGcFYjmcD-c3m_suwRAv1ZahLr8yZWKQLUZ5PT7p7L2JsWzwr1HUMKrNu8jmuZbefTXCXl15zsM_y--4sUnlCe-fnllf0FpK4Hg-Fn866e0d5dxdJjjNxyY3bWZNGwGxgGx-QfbCJBa6LIe1sA27HPgRLF5SBPKezcS3EpKLmjJaKF44wA",
       "want": "expired"
     },
     {

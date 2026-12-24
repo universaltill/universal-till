@@ -16,7 +16,7 @@ import (
 
 // Per-till directives (shop-config-v1 4.4/4.5, ut-docs#7436). The vector is
 // byte-identical in ut-docs and ut-cloud: change all three together.
-const perTillVectorSHA = "e1f10cb47766b0f2cadf565479762e802a4c4245cbc70fef3a72117c29f61172"
+const perTillVectorSHA = "849dc084450a6f829af756c8f187e61d3a1060ebb80188d213703d0778617df2"
 
 type perTillVector struct {
 	Store    string `json:"store_external_id"`
@@ -150,7 +150,7 @@ func TestPerTillVector(t *testing.T) {
 
 func TestPerTillSetting_Rules(t *testing.T) {
 	v := loadPerTill(t)
-	base := settingPlain{V: 1, DeviceID: v.Tills[0].DeviceID, Exp: 200, Op: "set", Ver: 5, BaseVer: ptr(int64(3)), Value: ptr("x")}
+	base := settingPlain{V: 1, DeviceID: v.Tills[0].DeviceID, Exp: 200, Op: "set", Ver: 5, BaseVer: ptr(int64(3)), Value: ptr("x"), OwnerChecked: true}
 	for name, c := range map[string]struct {
 		key  string
 		mod  func(*settingPlain)
@@ -169,6 +169,9 @@ func TestPerTillSetting_Rules(t *testing.T) {
 		"no value":          {"location_label", func(p *settingPlain) { p.Value = nil }, "open_failed"},
 		"clear with value":  {"location_label", func(p *settingPlain) { p.Op = "clear" }, "open_failed"},
 		"origin is unknown": {"location_label", func(p *settingPlain) { p.BaseOrigin = ptr("default") }, "open_failed"},
+		// Round 2 L1: a money-routing setting needs the cloud's sealed owner mark.
+		"money, unchecked": {"location_label", func(p *settingPlain) { p.OwnerChecked = false }, "not_allowed"},
+		"plain, unchecked": {"screen_label", func(p *settingPlain) { p.OwnerChecked = false }, ""},
 	} {
 		r := newPerTillRig(t, v, 0, 100)
 		p := base
