@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/logging"
 )
@@ -18,7 +19,8 @@ func setPrivateValues(t *testing.T, fn func(string) (PrivateValues, error)) {
 }
 
 func maskOne(msg string) string {
-	return MaskLogs([]logging.Problem{{Level: "ERROR", Msg: msg}})[0].Msg
+	out, _ := MaskLogs([]logging.Problem{{Level: "ERROR", Msg: msg}})
+	return out[0].Msg
 }
 
 func TestMaskLogsRemovesTheShopsOwnValues(t *testing.T) {
@@ -57,6 +59,86 @@ func TestMaskLogsStillMasksWhenTheLookupFails(t *testing.T) {
 	setPrivateValues(t, func(string) (PrivateValues, error) { return PrivateValues{}, errors.New("database is locked") })
 	if got := maskOne(`create user "anna": locked`); got != `create user "[name]": locked` {
 		t.Errorf("got %q", got)
+	}
+}
+
+// What was read before the failure is used, and the caller hears of it.
+func TestMaskLogsUsesAPartialResult(t *testing.T) {
+	setPrivateValues(t, func(string) (PrivateValues, error) {
+		return PrivateValues{People: []string{"anna"}}, errors.New("out of time")
+	})
+	out, err := MaskLogs([]logging.Problem{{Msg: "login anna"}})
+	if err == nil {
+		t.Error("the failed lookup was not reported")
+	}
+	if out[0].Msg != "login [name]" {
+		t.Errorf("got %q", out[0].Msg)
+	}
+}
+
+// A value inside a URL or a quoted string is written differently.
+func TestMaskLogsKnowsTheEscapedForms(t *testing.T) {
+	var asked string
+	setPrivateValues(t, func(text string) (PrivateValues, error) {
+		asked = text
+		return PrivateValues{People: []string{"Jürgen Example"}, Tills: []string{`Bar "Süd"`}, Vouchers: []string{"GS/2026/004711"}}, nil
+	})
+	for in, want := range map[string]string{
+		"GET /x?u=J%C3%BCrgen%20Example&a=1 failed": "GET /x?u=[name]&a=1 failed",
+		"GET /x?u=j%c3%bcrgen+example failed":       "GET /x?u=[name] failed",
+		"GET /x?q=for%20J%C3%BCrgen%20Example bad":  "GET /x?q=for%20[name] bad",
+		`till "Bar \"Süd\"" gone`:                   `till "[till]" gone`,
+		`body "a\nJürgen Example"`:                  `body "a\n[name]"`,
+		`body "J\u00fcrgen Example"`:                `body "[name]"`,
+		"code GS%2F2026%2F004711 refused":           "code …4711 refused",
+	} {
+		if got := maskOne(in); got != want {
+			t.Errorf("mask(%q)\n got %q\nwant %q", in, got, want)
+		}
+	}
+	if maskOne("code GS%2F2026%2F004711 refused"); !strings.Contains(asked, "GS/2026/004711") {
+		t.Errorf("the lookup cannot find an escaped number in %q", asked)
+	}
+}
+
+// A very long line is cut, and the cut leaves no half of a name behind.
+func TestMaskLogsCutsALongLine(t *testing.T) {
+	setPrivateValues(t, func(string) (PrivateValues, error) { return PrivateValues{People: []string{"Jordan Example"}}, nil })
+	for shift := range 20 {
+		for _, at := range []int{maxLineBytes, maxLineBytes + cutMargin} {
+			got := maskOne(strings.Repeat("ü", (at-shift)/2) + " Jordan Example " + strings.Repeat("y ", 2000))
+			if len(got) > maxLineBytes+len("…") || !strings.HasSuffix(got, "…") || !utf8.ValidString(got) {
+				t.Fatalf("shift %d: %d bytes, valid %v", shift, len(got), utf8.ValidString(got))
+			}
+			if strings.Contains(got, "Jord") {
+				t.Fatalf("shift %d: half a name is left", shift)
+			}
+		}
+	}
+}
+
+func TestMaskFailuresCountAndClear(t *testing.T) {
+	withTempPendingDir(t)
+	id, err := SaveReport(SaveInput{Note: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := RecordMaskFailure(id), RecordMaskFailure(id); a != 1 || b != 2 {
+		t.Fatalf("counts %d %d", a, b)
+	}
+	maskFailMemory.clear(id) // a restarted till reads the file
+	if n := RecordMaskFailure(id); n != 3 {
+		t.Fatalf("after a restart: %d", n)
+	}
+	orig := writeMeta
+	writeMeta = func(string, Meta) error { return errors.New("disk full") }
+	if a, b := RecordMaskFailure(id), RecordMaskFailure(id); a != 4 || b != 5 {
+		t.Fatalf("on a full disk: %d %d", a, b)
+	}
+	writeMeta = orig
+	ClearMaskFailure(id)
+	if n := RecordMaskFailure(id); n != 1 {
+		t.Fatalf("after clearing: %d", n)
 	}
 }
 
