@@ -274,6 +274,12 @@ is 2: the event id is `reversal:<id>:<n>` and the tap broker key
 the provider's dedupe. A `warned` leg is never re-sent. On an additional till a
 refused tap reversal writes `reversing` then `reverse_failed` (reason
 `main_till_only`), sends nothing, and Retry there answers 409.
+**Check** (`POST /api/pay/legs/check`, ut-docs#6577; `warned`/`till_restarted` only,
+fresh manager PIN, audited `payment_leg_check`) asks `payment.<key>.status` where
+the plugin declares it. `SettleByStatus` then writes `captured` or `declined` with
+reason `status_checked`; a captured leg is reversed once like any other. Boot asks
+the same question for `asked`/`unknown` legs before it warns. Never for a tap leg,
+a refund leg or a leg with any `reversing` row.
 **Resolve** (`POST /api/pay/legs/resolve`, `warned` or `reverse_failed`, fresh
 manager PIN, audited `payment_leg_resolve`) appends `resolved` with reason
 `manager_resolved`; the optional one-line note (200 runes) is in the audit only.

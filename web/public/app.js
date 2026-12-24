@@ -2630,7 +2630,7 @@ document.addEventListener('click', function(e){
                             '/api/update/apply', '/api/setup/update-apply',
                             '/api/pos/tender', '/api/refund', '/api/self-order/checkout',
                             '/api/sync/join', '/api/setup/join',
-                            '/api/pay/legs/resolve',
+                            '/api/pay/legs/resolve', '/api/pay/legs/check',
                             '/api/fiscal/device/export',
                             '/manager/pay/tap/resolve',
                             '/pay/tap/check',

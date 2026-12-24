@@ -682,7 +682,7 @@ func (w *WasmRuntime) Sync(ctx context.Context, db *sql.DB) {
 				// ut-docs#6566: payment.<key>.readers, the card reader registry's
 				// read-only state op, is awaited by the reader picker.
 				if strings.HasSuffix(evName, ".authorize") || strings.HasSuffix(evName, ".ask") || strings.HasSuffix(evName, ".refund") ||
-					(strings.HasPrefix(evName, "payment.") && strings.HasSuffix(evName, ".readers")) {
+					(strings.HasPrefix(evName, "payment.") && strings.HasSuffix(evName, ".readers")) || isPaymentSeamEvent(evName) {
 					bus.SetEventMode(evName, Blocking)
 				}
 			}
@@ -1311,7 +1311,7 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 // discipline every other value-returning hook gets.
 func wasmResultLogLine(pluginID, eventType, out string) string {
 	if !strings.HasSuffix(eventType, ".ask") && !strings.HasSuffix(eventType, ".authorize") && !strings.HasSuffix(eventType, ".refund") &&
-		eventType != FiscalSignStartEvent {
+		eventType != FiscalSignStartEvent && !isPaymentSeamEvent(eventType) {
 		return fmt.Sprintf("[wasm:%s] result: %s", pluginID, out)
 	}
 	return fmt.Sprintf("[wasm:%s] result (%s, %d bytes): %s", pluginID, eventType, len(out), safeAskResultForLog(out))

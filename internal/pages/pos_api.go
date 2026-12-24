@@ -182,6 +182,20 @@ func tenderSignature(payments []pos.PaymentInput) string {
 	return b.String()
 }
 
+// lockedOn reports whether the sale is locked on requestID: its outcome is
+// unknown and this tender asks for the very same payment again.
+func lockedOn(engine *pos.Service, requestID string) bool {
+	if engine.TenderLock() == "" {
+		return false
+	}
+	for _, u := range engine.PendingTender().Unknown {
+		if u.RequestID == requestID {
+			return true
+		}
+	}
+	return false
+}
+
 // fiscalDeviceNoReceiptError signals the ut-docs#1779 fail-closed backstop:
 // a fiscal-device payment method (fiscal.MethodKeyOKC) approved the tender
 // but its answer carried no valid `fiscal_device` receipt. Distinct from
@@ -775,8 +789,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		// "approved" confirmed with the broker; tapConf is non-nil only once
 		// core itself confirmed the payment.
 		legEntry := legBase(requestID, p.MethodID, amount, payCurrency, p.ReaderRef)
-		engine.MarkTenderLegSent() // ut-docs#8076: this leg may reach a provider or reader
-		resp, dispatched, tapConf, err := tapAuthorize(withLegJournal(detached, journal.hook(legEntry)), d, p.MethodID, requestID, amount, payCurrency, payload)
+		legEntry.TipMinor = authorizeTipMinor(p) // inside amount; a later status question repeats it
+		engine.MarkTenderLegSent()               // ut-docs#8076: this leg may reach a provider or reader
+		resp, dispatched, tapConf, err := authorizeLeg(withLegJournal(detached, journal.hook(legEntry)), d, lockedOn(engine, requestID), legEntry, payload)
 		var tapStart *tapStartFailedError
 		var tapCancelled *tapCancelledError
 		var tapPending *pos.PaymentPendingError
@@ -850,7 +865,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// plugin answer that is not outcome_unknown) settles the question.
 			// A timeout, an unloaded plugin, a DB or permission error says
 			// nothing about the money, so the lock and request id stay.
-			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && exitErr == nil) {
+			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && (exitErr == nil || errors.Is(err, errHostCredentialUnavailable))) {
 				isUnknown = true
 			}
 			if isUnknown {

@@ -1767,8 +1767,12 @@ func blockingPaymentEventDispatch(ctx context.Context, d *common.Deps, method, s
 		if suffix == "authorize" && requestID != "" {
 			// The cashier's Cancel needs to know which authorize is running
 			// (card_cancel.go); removed when this dispatch returns.
-			rid, _ := payload["reader_id"].(string)
-			defer noteAuthorizeActive(requestID, method, rid)()
+			active := activeCardAuth{Method: method}
+			active.ReaderRef, _ = payload["reader_id"].(string)
+			active.Currency, _ = payload["currency"].(string)
+			active.Amount, _ = payload["amount"].(int64)
+			active.Tip, _ = payload["tip"].(int64)
+			defer noteAuthorizeActive(requestID, active)()
 		}
 		// ADR-0260: an app-connected shop's short-lived token rides on this one
 		// call only, added to a copy at the last moment (never journaled).

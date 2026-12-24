@@ -33,8 +33,10 @@ const cancelCallTimeout = 8 * time.Second
 
 // activeCardAuth is one plugin authorize that is in flight right now.
 type activeCardAuth struct {
-	Method    string
-	ReaderRef string
+	Method      string
+	ReaderRef   string
+	Currency    string
+	Amount, Tip int64 // minor units, as sent to the plugin
 }
 
 var cardAuthActive = struct {
@@ -44,12 +46,12 @@ var cardAuthActive = struct {
 
 // noteAuthorizeActive records an authorize dispatch for the time it runs. The
 // returned func removes it (call it once the dispatch returns).
-func noteAuthorizeActive(requestID, method, readerRef string) func() {
+func noteAuthorizeActive(requestID string, a activeCardAuth) func() {
 	if requestID == "" {
 		return func() {}
 	}
 	cardAuthActive.Lock()
-	cardAuthActive.m[requestID] = activeCardAuth{Method: method, ReaderRef: readerRef}
+	cardAuthActive.m[requestID] = a
 	cardAuthActive.Unlock()
 	return func() {
 		cardAuthActive.Lock()
@@ -120,6 +122,18 @@ func registerCardCancel(mux *http.ServeMux, d *common.Deps) {
 		}
 		n := requestCardCancel(r.Context(), d)
 		b, _ := json.Marshal(map[string]any{"data": map[string]any{"requested": n > 0}, "error": nil})
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(b)
+	})
+
+	// Where the waiting payment is (ut-docs#6577), polled by the waiting panel.
+	mux.HandleFunc("GET /pay/card/progress", func(w http.ResponseWriter, r *http.Request) {
+		if !tapSignedIn(w, r) {
+			return
+		}
+		poll, progress := cardProgress(r.Context(), d)
+		b, _ := json.Marshal(map[string]any{"data": map[string]any{"poll": poll, "progress": progress}, "error": nil})
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(b)

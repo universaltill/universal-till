@@ -280,6 +280,7 @@ var demoDeniedRoutes = map[string]bool{
 	// empty on a demo till, and a refusal would show an orphan line in Settings.
 	"POST /api/pay/legs/retry":              true,
 	"POST /api/pay/legs/resolve":            true,
+	"POST /api/pay/legs/check":              true,
 	"POST /api/fiscal/sign-journal/handled": true, // ut-docs#7021
 	// ut-docs#6538: a phone card reader's progress and cancel; a demo till has no readers.
 	"GET /ui/pay/tap/remote":      true,

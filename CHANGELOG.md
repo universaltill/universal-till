@@ -7,6 +7,13 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **The till asks the card provider what happened to an unclear payment
+  (ut-docs#6577).** For a payment plugin that declares `payment.<key>.status`:
+  a payment the till lost track of is looked up instead of charged again, a
+  restart settles payments the last run left open (paid ones are sent back
+  once), and **Payments needing attention** has **Ask the provider**. While the
+  customer pays, the till says whether the card machine has the payment. An
+  unclear answer changes nothing. Plugins without the hook behave as before.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other

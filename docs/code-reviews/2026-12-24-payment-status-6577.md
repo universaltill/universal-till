@@ -1,0 +1,29 @@
+# Payment outcome lookup: payment.<key>.status (ut-docs#6577)
+
+**Change.** Where a payment plugin declares `payment.<key>.status`, the till asks it
+1. once after an authorize that ended `outcome_unknown` or was stopped at its deadline;
+2. before the machine when a locked sale is paid again (`pending` keeps it locked with no second request);
+3. at start-up for legs left `asked`/`unknown`;
+4. when a manager taps **Ask the provider** (`POST /api/pay/legs/check`, refund permission + fresh PIN, audited).
+
+While authorize runs, `GET /pay/card/progress` (signed-in operator, every 3 s, display only) shows `progress`: not on the machine, on the machine, cancelling.
+
+Only `approved` for exactly the asked amount, `declined` or `cancelled` closes anything. Contract: ut-docs
+`payment-provider-contract.md`, core seams section A; ADR-0201 §3 and ADR-0136 amendments (Proposed).
+
+**Also fixed.** An app-connected shop whose access token is missing got a till-made decline. On a sale locked
+on an unknown payment that decline counted as the provider's answer and unlocked the sale. It now stays unknown.
+
+**Risks to look at**
+- *Money goes back automatically* after a restart when the provider says "approved" (the existing rule for a captured leg, ADR-0136 9.5). Guards: the journal row must
+  be unchanged since it was read, no reversal may ever have started, the event id is the leg's fixed `reversal:<id>`.
+- New journal move `warned -> captured|declined`, only with reason `status_checked`.
+- A plugin that answers `declined` when it only failed to reach the provider would free a paid sale. The contract forbids it; core cannot detect it. Check this in each plugin review.
+- `not_found` right after a call is treated as "maybe too early"; on a later retry it allows the same request id to the machine.
+- The progress look is a second call into the plugin during authorize, in the sale-path class like Cancel. On a phone or tablet (2 slots per plugin) a Cancel pressed during a look waits for it, at most 4 s.
+- Personal data: none added. The answer is logged through the authorize redaction.
+
+**Tests.** With the lookup switched off: `the machine was asked 2 times, want once`; `leg = warned/"till_restarted", want reversed/""`;
+`reversal = [], want 150 (120 + 30 tip)`. Files: `payment_status_test.go`, `payment_seams_test.go`. Tested against fakes only, no provider.
+
+Independent review: pending.
