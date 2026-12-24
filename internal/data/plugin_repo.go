@@ -86,13 +86,13 @@ INSERT INTO plugins (
     id, name, version, install_state, description,
     author, website, entrypoint, runtime,
     installed_from_url, installed_sha256, is_active,
-    trust_level, installed_at, updated_at
+    trust_level, installed_at, updated_at, install_id
 )
 SELECT
     pc.id, pc.name, pc.version, 'installed', pc.description,
     pc.author, pc.website, pc.entrypoint, pc.runtime,
     pc.package_url, pc.sha256, 1,
-    'trusted', ?, ?
+    'trusted', ?, ?, lower(hex(randomblob(16)))
 FROM plugin_catalog pc
 WHERE pc.id = ?
 ON CONFLICT(id) DO UPDATE SET
@@ -126,9 +126,9 @@ INSERT INTO plugins (
     id, name, version, install_state, description,
     author, website, entrypoint, runtime,
     installed_from_url, installed_sha256, is_active,
-    trust_level, installed_at, updated_at
+    trust_level, installed_at, updated_at, install_id
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, lower(hex(randomblob(16))))
 ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     version = excluded.version,
@@ -1957,13 +1957,16 @@ type ManagedPluginRow struct {
 	// import records no checksum and a file:// URL.
 	InstalledSHA256  string
 	InstalledFromURL string
+	// InstallID is the random id of this install (ut-docs#7436 round 5):
+	// made at install, kept by an update, gone at uninstall.
+	InstallID string
 }
 
 // ListManagedPlugins returns every plugin row regardless of active state.
 func (r *PluginRepo) ListManagedPlugins(ctx context.Context) ([]ManagedPluginRow, error) {
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, name, version, is_active, trust_level, install_state, COALESCE(author, ''), COALESCE(runtime, ''),
-       COALESCE(installed_sha256, ''), COALESCE(installed_from_url, '')
+       COALESCE(installed_sha256, ''), COALESCE(installed_from_url, ''), install_id
 FROM plugins
 ORDER BY name COLLATE NOCASE
 `)
@@ -1974,7 +1977,7 @@ ORDER BY name COLLATE NOCASE
 	var res []ManagedPluginRow
 	for rows.Next() {
 		var p ManagedPluginRow
-		if err := rows.Scan(&p.ID, &p.Name, &p.Version, &p.IsActive, &p.TrustLevel, &p.InstallState, &p.Author, &p.Runtime, &p.InstalledSHA256, &p.InstalledFromURL); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Version, &p.IsActive, &p.TrustLevel, &p.InstallState, &p.Author, &p.Runtime, &p.InstalledSHA256, &p.InstalledFromURL, &p.InstallID); err != nil {
 			return nil, pluginObs.wrap("list_managed", err)
 		}
 		res = append(res, p)
