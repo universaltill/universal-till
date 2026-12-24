@@ -32,4 +32,8 @@
 
 - Seen red first, cloudsync: `a waiting order was answered: message:bad_order status:failed`; `paused: {status:failed
   msg:bad_order}`. Pages: `outcome {Refusal:unknown_table}; an unanswered order must not be placed`; `accept = 404`.
+- `TestAvailability_NoOtherCodeReadsTheField` now names the catalogue snapshot as a reader; sale paths still may not.
+- Driven run: this till against a small fake cloud over the real sync call. Switch off: `paused`. Switch on: an order one
+  penny dearer than agreed was refused with `price_changed`, two waited, one was accepted and the cloud got `C-1`, the
+  total, the ready time and the tracking token within six seconds. Not driven: a real cloud, payment, paper.
 - The repository tests in `internal/data` were written together with the code; no separate red run.
