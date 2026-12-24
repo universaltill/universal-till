@@ -7,6 +7,12 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **A manager decides about a card refund the provider did not confirm
+  (ut-docs#8587).** Under **Payments needing attention** the manager chooses
+  **Refunded** (the till records the return, with signature, stock and receipt,
+  and does not ask the provider again) or **Not refunded** (the sale can be
+  refunded again). The next refund of that sale tells the payment plugin what
+  was decided (`closed_refunds`).
 - **The shop chooses how long the card machine waits (ut-docs#8740).**
   **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
   4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,
