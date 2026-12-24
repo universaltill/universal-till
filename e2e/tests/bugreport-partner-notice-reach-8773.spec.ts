@@ -7,6 +7,9 @@ import { openPhoneDrawer, setOskMode } from './helpers';
 // changes it still keeps the tick from counting. On the till of
 // run-till-partner-notice.sh, like the other partner notice specs.
 const box = (page: Page) => page.locator('#ir-partner-confirm');
+// !important on every declaration: the till's light effects mode (CI runs it)
+// forces filter and text-shadow off with !important, and the test style must win.
+const important = (css: string) => css.replace(/;?\s*}/g, ' !important; }').replace(/;(?!\s*!)(?=\s*[a-z-]+\s*:)/g, ' !important;');
 const panel = (page: Page) => page.getByTestId('bugreport-panel');
 
 test.afterEach(async ({ page }) => {
@@ -138,7 +141,7 @@ const CASES: [string, string, string][] = [
 for (const [name, css, js] of CASES) {
   test(`${name}: the tick does not count`, async ({ page }) => {
     await openPanel(page);
-    if (css) await page.addStyleTag({ content: css });
+    if (css) await page.addStyleTag({ content: important(css) });
     await page.evaluate((js) => {
       const d = document.createElement('div'); d.id = 'e2e-cov'; document.body.appendChild(d);
       const n = document.getElementById('ir-partner-notice')!;
