@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -96,35 +97,26 @@ func TestReceiptTrackingQROffered(t *testing.T) {
 	if receiptTrackingQROffered(ctx, dp, "sale", "voided", on) {
 		t.Fatal("a voided sale's receipt must never carry a tracking QR")
 	}
-	// Review M1: on an additional till the status is set on the main till,
-	// which never holds this sale's token (the LAN sale journal does not
-	// carry it, #4238), so the QR would never leave "untracked".
-	if err := dp.Settings.Set(ctx, "sync.primary_url", "http://primary.example"); err != nil {
-		t.Fatal(err)
-	}
-	if receiptTrackingQROffered(ctx, dp, "sale", "completed", on) {
-		t.Fatal("an additional till (following a main till) must not offer the receipt QR")
-	}
 }
 
-// newTrackingPrintDeps is a print-test till on the Shop plan with a LAN
-// address the receipt QR can point at.
+// newTrackingPrintDeps is a print-test till that may show the tracking QR,
+// with a LAN address the QR must never point at.
 func newTrackingPrintDeps(t *testing.T) *common.Deps {
 	t.Helper()
 	_, dp := newPrintAPITestDeps(t)
 	setOrderTypePromptMode(t, "top")
-	seedTrackingPlan(t, dp, entitlement.PlanShop)
+	linkTracking(t, dp)
 	dp.Cfg.ListenAddr = ":8080"
 	stubLANIP(t, "192.168.1.20", nil)
 	return dp
 }
 
-// ut-docs#4260: order tracking is cloud-only. Until the cloud tracking page
-// exists (#4238) no receipt carries a tracking link — even on a Shop till
-// with a LAN address the old QR pointed at. The gate still passes, so the
-// sale keeps its (idempotent) token for #4238 to use.
+// ut-docs#4260: order tracking is cloud-only. While the cloud does not say it
+// serves the page, no receipt carries a tracking link, never the till's own
+// address either.
 func TestBuildReceiptDoc_NoTrackingLinkUntilCloudPage(t *testing.T) {
 	dp := newTrackingPrintDeps(t)
+	setTracking(t, dp, entitlement.KeyOrderTrackingPage, "false")
 	seedReceiptSale(t, dp, "sale1", "R001", "sale", "", 120, 0, 0)
 	doc, err := buildReceiptDoc(context.Background(), dp, "R001")
 	if err != nil {
@@ -205,17 +197,8 @@ func TestDesignFromForm_ShowTrackingQR(t *testing.T) {
 	}
 }
 
-// ut-docs#4260: until the cloud tracking page exists (#4238) the designer
-// preview shows no tracking block, ticked or not, and saving the designer
-// leaves the stored choice alone (the box is disabled, so it never posts).
-func TestSampleReceiptDoc_NoTrackingQRUntilCloudPage(t *testing.T) {
-	doc := sampleReceiptDoc("My Shop", receiptDesign{ShowTrackingQR: true}, "en")
-	txt := print.RenderText(doc)
-	if strings.Contains(txt, httpx.T("en", "receipt.tracking.caption")) || len(doc.TrackingQR) != 0 || doc.TrackingURL != "" {
-		t.Fatalf("designer preview must not show a tracking block yet:\n%s", txt)
-	}
-}
-
+// ut-docs#4260: while no tracking link can exist the box is disabled and
+// never posts, so saving the designer leaves the stored choice alone.
 func TestReceiptDesignerSave_KeepsShowTrackingQR(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	mux, dp := newReceiptDesignerTestDeps(t)
@@ -246,7 +229,7 @@ func TestRenderReceipt_TrackingQRBlock(t *testing.T) {
 	chdirRoot(t)
 	funcs := httpx.FuncsFor("en")
 	lines := []pos.SaleLineInput{{Name: "Apple", Qty: 1, UnitPrice: 100}}
-	view := &receiptTrackingView{QRDataURI: "data:image/png;base64,AAAA", URL: "http://192.168.1.20:8080/o/abc?lang=en"}
+	view := &receiptTrackingView{QRDataURI: "data:image/png;base64,AAAA", URL: "https://cloud.example/o/abc?lang=en"}
 	html, err := renderReceipt(funcs, "123", lines, nil, 100, 0, 100, false, 0, "", 0, nil, false, false, false, false, nil, nil, "My Store", receiptDesign{}, "", nil, "", nil, view, "", "en", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -266,10 +249,10 @@ func TestRenderReceipt_TrackingQRBlock(t *testing.T) {
 	}
 }
 
-// End to end through the cashier tender: a Shop till mints the sale's token
-// but shows no QR until the cloud page exists (ut-docs#4260); a Local till
-// shows none and mints none.
-func TestTender_OnScreenReceiptHasNoLANTrackingQR(t *testing.T) {
+// End to end through the cashier tender: a linked Shop till mints the sale's
+// token and shows the QR of the cloud page, never the till's own address; a
+// Local till shows none and mints none.
+func TestTender_OnScreenReceiptTrackingQR(t *testing.T) {
 	for _, shop := range []bool{true, false} {
 		t.Run(map[bool]string{true: "shop", false: "local"}[shop], func(t *testing.T) {
 			chdirRoot(t)
@@ -291,7 +274,7 @@ func TestTender_OnScreenReceiptHasNoLANTrackingQR(t *testing.T) {
 			dp := &common.Deps{Cfg: cfg, Db: db, State: common.LoadState(t.Context(), setStore, cfg), Engine: engine, Pm: pm, Settings: setStore}
 			defer dp.WaitForAsyncWork()
 			if shop {
-				seedTrackingPlan(t, dp, entitlement.PlanShop)
+				linkTracking(t, dp)
 			}
 			mux := http.NewServeMux()
 			registerPOSAPI(mux, dp)
@@ -314,10 +297,13 @@ func TestTender_OnScreenReceiptHasNoLANTrackingQR(t *testing.T) {
 			}
 			body := rec.Body.String()
 			if shop {
-				// ut-docs#4260: the gate passes (token minted) but there is
-				// no cloud page yet, so no QR and never the till's address.
-				if tok == nil || strings.Contains(body, `data-testid="receipt-tracking-qr"`) || strings.Contains(body, "192.168.1.20") {
-					t.Fatalf("Shop till: expected a minted token (%v) and no tracking QR:\n%s", tok, body)
+				if tok == nil {
+					t.Fatal("Shop till: the tender minted no tracking token")
+				}
+				// The paper receipt carries the link only as a QR image: it must be the cloud page's.
+				wantQR := html.EscapeString(string(qrDataURI("https://cloud.example/o/"+*tok+"?lang=en", 160)))
+				if !strings.Contains(body, `data-testid="receipt-tracking-qr"`) || !strings.Contains(body, wantQR) || strings.Contains(body, "192.168.1.20") {
+					t.Fatalf("Shop till: expected the QR of the cloud page:\n%s", body)
 				}
 				return
 			}
@@ -325,29 +311,5 @@ func TestTender_OnScreenReceiptHasNoLANTrackingQR(t *testing.T) {
 				t.Fatalf("Local till must neither mint a token (%v) nor show a tracking QR:\n%s", tok, body)
 			}
 		})
-	}
-}
-
-// ut-docs#4260: the designer page greys the tracking box out (disabled, so
-// it never posts) and says why, until the cloud tracking page exists.
-func TestReceiptDesignerPage_TrackingBoxDisabledWithNote(t *testing.T) {
-	t.Setenv("UT_AUTH", "off")
-	mux, _ := newReceiptDesignerTestDeps(t)
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/receipt-designer", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /receipt-designer = %d", rec.Code)
-	}
-	body := rec.Body.String()
-	i := strings.Index(body, `name="show_tracking_qr"`)
-	if i < 0 {
-		t.Fatal("designer must still show the tracking box")
-	}
-	tag := body[i : i+strings.Index(body[i:], ">")]
-	if !strings.Contains(tag, "disabled") || !strings.Contains(tag, `aria-describedby="rd-tracking-note"`) {
-		t.Fatalf("tracking box must be disabled and point at its note: %s", tag)
-	}
-	if !strings.Contains(body, `id="rd-tracking-note"`) || !strings.Contains(body, httpx.T("en", "designer.receipt.tracking_qr_needs_cloud")) {
-		t.Fatal("designer must explain why the tracking box is disabled")
 	}
 }

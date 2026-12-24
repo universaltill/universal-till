@@ -582,15 +582,12 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /setup":           true,
 	"POST /api/auth/setup": true,
 	"POST /api/setup":      true,
-	// Self-order kiosk (auth-exempt), kiosk controls and display-mode switch,
-	// and anonymous order tracking /o/.
+	// Self-order kiosk (auth-exempt), kiosk controls and display-mode switch.
 	"GET /api/self-order/cart":                 true,
 	"GET /api/self-order/checkout":             true,
 	"GET /api/self-order/grid":                 true,
 	"GET /api/self-order/modifiers":            true,
 	"GET /api/tables/{id}/qr":                  true,
-	"GET /o/{token}":                           true,
-	"GET /o/{token}/status":                    true,
 	"GET /self-order":                          true,
 	"GET /self-order/language":                 true, // ut-docs#4200: kiosk language picker
 	"GET /self-order/shop":                     true,

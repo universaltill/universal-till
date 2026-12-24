@@ -506,9 +506,9 @@ The till listens on every interface (`UT_LISTEN_ADDR`, default `:8080`),
 because paired tills sync over the LAN. But only the till's own machine can
 open the UI: loopback, or one of its own interface addresses. A caller
 anywhere else on the network reaches only `/api/sync/*` (till-to-till, each
-route authenticated in its handler), `/healthz`, and, until they move to the
-cloud, the order-tracking pages (`/o/*` and the
-static files they load). Everything else, the PIN screen included, answers
+route authenticated in its handler) and `/healthz`. No customer page is among
+them: a table QR and an order-tracking QR open our cloud's pages
+(ut-docs#4338, #4238). Everything else, the PIN screen included, answers
 `403 Forbidden` before auth runs (ut-docs#4261). Only the TCP peer address
 counts; forwarded-for headers are ignored.
 The boot-failure recovery screen and its retry endpoint sit behind the same

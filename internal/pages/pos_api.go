@@ -1397,6 +1397,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			logging.L().Warnf("order tracking: sale %s could not adopt its order's tracking token: %v", receiptNo, terr)
 		}
 	}
+	// On a replica the sale must hold its token before the push below.
+	mintReplicaTrackingToken(ctx, d, receiptNo, saleInput.SaleType, engine != d.Engine)
 
 	// Stock ownership is primary-only (ut-docs#404, ADR-0036): on the
 	// primary — the till that owns stock — any resulting negative level
@@ -4246,7 +4248,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// a QR that opens the tracking page in that language too, like the
 		// thermal print's (same idempotent token).
 		if trackingView != nil && customerLocale != "" && customerLocale != locale && httpx.InstalledLocale(customerLocale) {
-			if qr, u := orderTrackingQRView(r, repo, receiptNo, customerLocale); qr != "" {
+			if qr, u := orderTrackingQRView(r, d, receiptNo, customerLocale); qr != "" {
 				trackingView.CustomerCopy = &receiptTrackingView{QRDataURI: qr, URL: u}
 			}
 		}
