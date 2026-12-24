@@ -154,10 +154,6 @@ func (imp *Importer) Import(ctx context.Context, req *ImportRequest) (*ImportRes
 	if err := RefuseCodeRuntime(manifest.Runtime); err != nil {
 		return nil, err
 	}
-	if err := refuseOnOlderTill(manifest, buildinfo.Version); err != nil {
-		return nil, err
-	}
-
 	// Verify manifest (signature check skippable only in a devplugins build). The
 	// manifest was already parsed above; VerifyManifest re-reads the file
 	// itself, so there is nothing to reopen (the old reopen leaked the new
@@ -166,6 +162,11 @@ func (imp *Importer) Import(ctx context.Context, req *ImportRequest) (*ImportRes
 		if _, err := imp.verifier.VerifyManifest(manifestPath); err != nil {
 			return nil, fmt.Errorf("manifest verification failed: %w", err)
 		}
+	}
+	// After the signature: an unsigned file is refused as such, never as
+	// "needs a newer till".
+	if err := refuseOnOlderTill(manifest, buildinfo.Version); err != nil {
+		return nil, err
 	}
 
 	result := &ImportResult{

@@ -1530,6 +1530,12 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 			}
 			preAdopted = true
 		}
+		// Checked before the download: this till already refused this version
+		// as needing a newer till; only a restart (a new till) tries again.
+		if _, refused := tillTooOldRefusals.Load(tillTooOldKey(row.ListingID, row.Version)); refused {
+			converged = false
+			continue
+		}
 		if _, err := pluginSyncInstall(ctx, d, row.ListingID, row.Version, inactive, adopt); err != nil {
 			// ADR-0169: a plugin that runs in the cloud (type `channel`) can
 			// never be installed on a till, so there is nothing to follow —
@@ -1541,6 +1547,13 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 						logging.L().Warnf("plugin sync: drop pre-adopted record %s: %v", row.ListingID, derr)
 					}
 				}
+				continue
+			}
+			if errors.Is(err, plugins.ErrTillTooOld) {
+				tillTooOldRefusals.Store(tillTooOldKey(row.ListingID, row.Version), true)
+				warnPluginSyncOnce(pluginSyncInstallKeyPrefix+row.ListingID, "plugin sync: %s (%s@%s) needs a newer version of this till; update the till. Not downloaded again until then: %v",
+					row.PluginName, row.ListingID, row.Version, err)
+				converged = false
 				continue
 			}
 			warnPluginSyncOnce(pluginSyncInstallKeyPrefix+row.ListingID, "plugin sync: install %s (%s@%s) from the marketplace failed (will retry): %v",
