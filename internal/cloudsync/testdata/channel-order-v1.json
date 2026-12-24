@@ -379,6 +379,11 @@
       "type": "boolean",
       "const": true,
       "description": "Present and true when the note was erased by an erasure request (customer_redact, shop_redact, store erasure); distinguishes it from an order that never had a note. Sent only to tills that declare the version supporting it (older tills refuse unknown keys; ADR-0215 amendment item 9). A redacted order carries no `note` (the erasure removed it); JSON Schema here cannot express that cross-field rule, so the cloud enforces it."
+    },
+    "step": {
+      "type": "string",
+      "enum": ["accepted", "picked", "packed", "shipped"],
+      "description": "The furthest fulfilment step the order reached, wherever it was taken (a till, my., the channel), for a web shop order (sales-channel-v1.md section 5.1, ut-docs#4947). Absent = not said. A till moves an order whose `status` shows a part refund (which carries no step) to it, so an order accepted or shipped elsewhere leaves the till's new-order alert; a newer revision alone never does (a note, an order edit or a payment change moves it too). Never moves an order back. Sent only to tills that declare the version supporting it (older tills refuse unknown keys)."
     }
   }
 }
