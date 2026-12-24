@@ -1152,7 +1152,7 @@
       "sha256": "1aeffb8eab14a3af2def14b4345d3451593554a12c9c45d6470aa62d8f5838e0"
     },
     "web/public/app.js": {
-      "sha256": "67c2b242bd27cac054410dcad19adfae42b63e5abea09b8f7009ee106f5d73db"
+      "sha256": "a9880ef4f3301826db6f561e16b2d37a1a60947d92c49af743db859f64b8d379"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -1782,7 +1782,7 @@
       "sha256": "e6599d9c88bba9aee5053ae534bb80e87807a590e1b7afc0ae50805c03a8fe73"
     },
     "web/public/card-reader-picker.js": {
-      "sha256": "46456926fdf372e4839cc4e81ed55a340754304348945fe7f32a38cd410e9cd2"
+      "sha256": "1ae8983a0c3bc38286adb6e7e9dbdd7ed1e9fe67ed4886e35589342af4299a99"
     },
     "web/public/category-filter.js": {
       "sha256": "1f6ccf3527b087a0237d7e0c35530bf6e88fd20fb7acaf7cb2e36737d9bf351f"

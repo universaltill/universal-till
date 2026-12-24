@@ -55,7 +55,18 @@ func isSalePathEvent(eventType string) bool {
 	}
 	return strings.HasSuffix(eventType, ".ask") ||
 		strings.HasPrefix(eventType, "fiscal.sign.") ||
-		isPaymentGateClassEvent(eventType)
+		isPaymentGateClassEvent(eventType) ||
+		isPaymentCancelEvent(eventType)
+}
+
+// isPaymentCancelEvent: payment.<key>.cancel, the cashier's Cancel of a card
+// payment (ut-docs#8740). It is a second call into the plugin whose authorize
+// is still holding a slot, so as an ordinary call it could never start on a
+// till with two slots per plugin, and the customer waited out the whole wait.
+func isPaymentCancelEvent(eventType string) bool {
+	rest, ok := strings.CutPrefix(eventType, "payment.")
+	key, isCancel := strings.CutSuffix(rest, ".cancel")
+	return ok && isCancel && key != ""
 }
 
 // wasmCallGate caps concurrent WASM calls (ADR-0121 §2). One slot per
