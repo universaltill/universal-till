@@ -40,13 +40,17 @@ var definiteRefundRefusals = map[string]bool{
 	"terminal_busy": true, "terminal_unreachable": true,
 }
 
+// alreadyRefundedOrDisputed: this call moved no money, but the customer has it
+// back, or claims it, some other way. "Choose another method" would pay twice.
+var alreadyRefundedOrDisputed = map[string]bool{"charge_already_refunded": true, "charge_disputed": true, "refund_disputed_payment": true}
+
 // errRepeatNotAsked: a payment of unknown outcome was repeated, but its plugin
 // was switched off or removed meanwhile, so nobody was asked.
 var errRepeatNotAsked = errors.New("payment of unknown outcome repeated, but its plugin is switched off")
 
 // refundDeclineKey picks the operator text for a refund hook that did not
-// approve, and with it the journal state: provider_declined is a refusal, the
-// other two are unknown. delivered: a plugin was asked at all. wasUnknown: this
+// approve, and with it the journal state: outcome_unknown and
+// partial are unknown, the other two are refusals. delivered: a plugin was asked at all. wasUnknown: this
 // is a repeat of a refund whose outcome is not known; a refusal of the repeat
 // says nothing about the first call, so only an approval or a manager closes
 // it. The code is only ever compared, never shown.
@@ -61,6 +65,8 @@ func refundDeclineKey(err error, delivered, wasUnknown bool) string {
 		return "refund.error.partial"
 	case wasUnknown:
 		return "refund.error.outcome_unknown"
+	case alreadyRefundedOrDisputed[code] && !errors.Is(err, plugins.ErrHandlerKilled):
+		return "refund.error.provider_already_refunded"
 	case !delivered, definiteRefundRefusals[code] && !errors.Is(err, plugins.ErrHandlerKilled):
 		return "refund.error.provider_declined"
 	}

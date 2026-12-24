@@ -1200,6 +1200,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			key := "refund.error.refunded_not_recorded"
 			if cur.State != data.LegWarned {
 				key = "refund.error.already_sent" // still recording, or a manager already handled it
+				if cur.State == data.LegResolved {
+					// Closed after a check at the provider, whose answer the till
+					// does not know: never claim that the money went back.
+					key = "refund.error.closed_by_manager"
+				}
 			} else if cur.Reason == data.LegReasonRestart {
 				// ut-docs#7398: boot warned a leg it could not settle: the outcome is
 				// unknown, so never say the money was refunded.
