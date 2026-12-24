@@ -905,7 +905,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// A catalogue the cloud just stopped accepting is reported now too
 	// (ut-docs#8365): guests must not read its old allergens until the next
 	// tick. Accepted again can wait for that tick.
-	if (applied.deviceReport || (isMainTill && wasInSync && !catalogInSync())) && !refusedMidTick {
+	if reportAfterDirectives(applied.deviceReport, isMainTill, wasInSync, catalogInSync(), refusedMidTick) {
 		if err := pushDeviceReportIfChanged(ctx, cfg, settings, hooks, sum, hashErr == nil); err != nil {
 			pushRefused(ctx, settings, err, windowSeen)
 			logPushError("device report after directives", err)
@@ -3237,4 +3237,12 @@ func ackShopDetailsWithdrawal(ctx context.Context, settings *data.SettingsRepo, 
 	if err := settings.Set(ctx, shopdetails.KeyWithdrawPending, ""); err != nil {
 		logging.L().Debugf("cloudsync: shop details withdrawal ack not recorded: %v", err)
 	}
+}
+
+// reportAfterDirectives says whether tick posts the device report again after
+// the directives: a directive changed it, or the main till's catalogue has
+// just stopped being the one the cloud accepted (ut-docs#8365). Never after
+// a refusal in this tick.
+func reportAfterDirectives(directiveChanged, isMainTill, wasInSync, inSyncNow, refusedMidTick bool) bool {
+	return (directiveChanged || (isMainTill && wasInSync && !inSyncNow)) && !refusedMidTick
 }
