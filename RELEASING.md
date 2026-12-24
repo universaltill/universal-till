@@ -61,6 +61,13 @@ managers, and the GitHub Release body leads with it.
    the same change (ut-docs `reference/translation.md`). A missing translation
    falls back to English, but ship them.
 4. Merge to `main`, then release.
+5. Minimum till versions the cloud waits for: when this release is the first
+   to carry a migration that a cloud directive depends on, set the cloud's
+   constant to this version in the same week (ut-cloud, with its test).
+   Today: `SaveItemAllergensMinTillVersion` in ut-cloud
+   `internal/claims/item_allergens.go` names the first release with migration
+   `179_allergen_declaration.sql` (ut-docs#8365); until it is set right, my.
+   refuses or wrongly allows allergen edits.
 
 **`release.yml` refuses a release without it:** `prepare` runs
 `scripts/ci/guard-release-notes.sh <tag>` — before creating the tag on the
