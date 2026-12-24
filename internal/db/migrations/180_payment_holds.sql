@@ -1,4 +1,4 @@
--- 178_payment_holds.sql — ut-docs#8590 (ADR-0201 §3 amendment 2026-12-24,
+-- 180_payment_holds.sql — ut-docs#8590 (ADR-0201 §3 amendment 2026-12-24,
 -- payment-provider-contract.md section C): money reserved on a customer's card
 -- that is not a sale and not a payment. No receipt, no fiscal signature, no
 -- revenue: a sale captures it later, or it is released.

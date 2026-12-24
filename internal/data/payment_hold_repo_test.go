@@ -17,7 +17,7 @@ func newHoldDB(t *testing.T) *sql.DB {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	mig, err := os.ReadFile("../db/migrations/178_payment_holds.sql")
+	mig, err := os.ReadFile("../db/migrations/180_payment_holds.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
