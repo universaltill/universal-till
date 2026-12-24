@@ -310,43 +310,23 @@ func TestListLiveTrackedOrders_PrunesOldUntrackedRowsInSQL(t *testing.T) {
 	}
 }
 
-// Lookup by a valid token returns status-only order data; an unknown or
-// empty token returns found=false with NO error — a guessed token must get
-// the exact same not-found response as a malformed one, never a
-// distinguishable failure (anonymous, unauthenticated surface).
-func TestLookupOrderByTrackingToken(t *testing.T) {
-	d := openOrderStatusDB(t, "tracking_token_lookup.db")
+// OrderTrackingToken reads and never mints; an unknown receipt is an error.
+func TestOrderTrackingToken(t *testing.T) {
+	d := openOrderStatusDB(t, "tracking_token_read.db")
 	seedOrderStatusSale(t, d, "sale-1", "R-0001")
 	ctx := context.Background()
 	repo := NewPOSRepo(d.DB)
-
-	tok, err := repo.EnsureOrderTrackingToken(ctx, "R-0001")
+	if tok, err := repo.OrderTrackingToken(ctx, "R-0001"); err != nil || tok != "" {
+		t.Fatalf("untokened sale = %q, %v, want none", tok, err)
+	}
+	want, err := repo.EnsureOrderTrackingToken(ctx, "R-0001")
 	if err != nil {
-		t.Fatalf("EnsureOrderTrackingToken: %v", err)
+		t.Fatal(err)
 	}
-	if applied, _, err := repo.ApplyOrderStatus(ctx, "R-0001", "preparing", "u-alice", "2026-08-23T10:00:00Z",
-		func(string) bool { return true }); err != nil || !applied {
-		t.Fatalf("seed status: applied=%v err=%v", applied, err)
+	if tok, err := repo.OrderTrackingToken(ctx, "R-0001"); err != nil || tok != want {
+		t.Fatalf("token = %q, %v, want %q", tok, err, want)
 	}
-
-	o, found, err := repo.LookupOrderByTrackingToken(ctx, tok)
-	if err != nil {
-		t.Fatalf("LookupOrderByTrackingToken: %v", err)
-	}
-	if !found {
-		t.Fatal("want found=true for a valid token")
-	}
-	if o.ReceiptNo != "R-0001" || o.Status != "preparing" || o.StatusUpdatedAt != "2026-08-23T10:00:00Z" || o.CreatedAt == "" {
-		t.Fatalf("tracked order = %+v, want R-0001/preparing/@10:00 with a created_at", o)
-	}
-
-	for _, bad := range []string{"", "deadbeefdeadbeefdeadbeefdeadbeef", "not-a-token"} {
-		o, found, err := repo.LookupOrderByTrackingToken(ctx, bad)
-		if err != nil {
-			t.Fatalf("token %q: want no error, got %v", bad, err)
-		}
-		if found {
-			t.Fatalf("token %q: want found=false, got %+v", bad, o)
-		}
+	if _, err := repo.OrderTrackingToken(ctx, "R-9999"); err == nil {
+		t.Fatal("an unknown receipt must be an error")
 	}
 }

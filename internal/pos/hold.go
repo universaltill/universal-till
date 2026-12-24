@@ -121,7 +121,7 @@ type BasketSnapshot struct {
 	// every resume and re-park keeps it, and the tender path hands it to
 	// the paid sale (sales.tracking_token), so the QR the customer scanned
 	// at the kiosk keeps working once the order is paid. Until then
-	// /o/{token} finds the order through this payload field.
+	// the cloud push reports the parked order by this payload field.
 	TrackingToken string `json:"tracking_token,omitempty"`
 	// CustomerLocale (ut-docs#4705) is the language a self-order kiosk
 	// customer picked (ut-docs#4200) for a pay-at-counter order, "" when
