@@ -150,6 +150,12 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **A plugin made for a newer till is refused, with a clear message
+  (ut-docs#3288).** The till now compares a plugin's `min_pos_version` with its
+  own version when a plugin is installed, updated or imported from a file. It
+  used to compare with a fixed number, so the check never worked. The installed
+  version stays. Development builds are not limited, and `1.0.0`, the
+  placeholder in the early plugins, still means "any till".
 - **A long card payment no longer runs into another timer (ut-docs#8740).**
   All three happened with the earlier 2 minute wait too.
   - Self-order kiosk: the idle reset is paused while the checkout request is
