@@ -59,6 +59,9 @@ const (
 	LegReasonReversalFailed  = "reversal_failed"
 	LegReasonNoRefundPlugin  = "no_refund_plugin"
 	LegReasonManagerResolved = "manager_resolved"
+	// LegReasonSaleAbandoned: the sale was cleared, parked or replaced while the
+	// outcome of this leg was unknown; a manager settles it (ut-docs#6577).
+	LegReasonSaleAbandoned = "sale_abandoned"
 	// LegReasonStatusChecked: the provider answered payment.<key>.status about a
 	// leg the last run left open (ADR-0136 9.2 amendment 2026-12-24, ut-docs#6577).
 	LegReasonStatusChecked = "status_checked"
@@ -234,6 +237,10 @@ func appendTx(ctx context.Context, tx *sql.Tx, cur, e LegEntry, now time.Time) (
 	// ...and refund_no_return is written on no other move.
 	if e.Reason == LegReasonRefundNoReturn && !(cur.State == LegCaptured && e.State == LegWarned) {
 		return cur, fmt.Errorf("%w: reason %q is only for %q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegCaptured, LegWarned, cur.State, e.State)
+	}
+	// sale_abandoned is for unknown -> warned only (ut-docs#6577).
+	if e.Reason == LegReasonSaleAbandoned && !(cur.State == LegUnknown && e.State == LegWarned) {
+		return cur, fmt.Errorf("%w: reason %q is only for %q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegUnknown, LegWarned, cur.State, e.State)
 	}
 	// ...and the tap reason is written on no other move.
 	if e.Reason == LegReasonTapChargedNoSale && !(cur.State == LegCaptured && e.State == LegWarned) {
@@ -415,7 +422,7 @@ func (r *PaymentLegJournalRepo) AppendChain(ctx context.Context, from LegEntry, 
 }
 
 // StatusCheckable reports whether a payment.<key>.status answer may still settle
-// the leg: it is asked, unknown or warned by a restart, not a refund leg, and no
+// the leg: it is asked, unknown, or warned by a restart or a cleared sale, not a refund leg, and no
 // reversal of it was ever started (then "approved" would not say whether the
 // money already went back). ut-docs#6577.
 func (r *PaymentLegJournalRepo) StatusCheckable(ctx context.Context, requestID string) (bool, error) {
@@ -431,7 +438,7 @@ func statusCheckable(ctx context.Context, q legQuerier, cur LegEntry) (bool, err
 	case strings.HasPrefix(cur.RequestID, LegRefundKeyPrefix):
 		return false, nil
 	case cur.State == LegAsked, cur.State == LegUnknown:
-	case cur.State == LegWarned && cur.Reason == LegReasonRestart:
+	case cur.State == LegWarned && (cur.Reason == LegReasonRestart || cur.Reason == LegReasonSaleAbandoned):
 	default:
 		return false, nil
 	}

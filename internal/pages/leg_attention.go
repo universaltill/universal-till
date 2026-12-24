@@ -141,6 +141,8 @@ func legReasonKey(reason string) string {
 		return "" // the row's explanation carries the meaning (ut-docs#7028, ut-docs#7041)
 	case data.LegReasonRestart:
 		return "pay.attention.reason.till_restarted"
+	case data.LegReasonSaleAbandoned:
+		return "pay.attention.reason.sale_abandoned"
 	case data.LegReasonReversalFailed:
 		return "pay.attention.reason.reversal_failed"
 	case data.LegReasonMainTillOnly:
@@ -226,7 +228,7 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 	rows := make([]legRow, 0, len(entries))
 	hasStatus := map[string]bool{}
 	checkable := func(e data.LegEntry) bool {
-		if e.State != data.LegWarned || e.Reason != data.LegReasonRestart || open[e.RequestID] {
+		if e.State != data.LegWarned || open[e.RequestID] {
 			return false
 		}
 		has, seen := hasStatus[e.MethodID]

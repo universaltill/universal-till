@@ -6179,6 +6179,7 @@
   "pay.attention.explain.reverse_failed": "The till tried to refund this card payment and it did not go through. The customer may still be charged.",
   "pay.attention.explain.warned": "The till restarted before it could confirm this payment. The customer may have been charged.",
   "pay.attention.check_first": "Check with your provider first. If the refund already went through, do not try again: the customer would be refunded twice.",
+  "pay.attention.reason.sale_abandoned": "The sale was cleared before the payment was confirmed",
   "pay.attention.reason.till_restarted": "The till was restarted during the payment",
   "pay.attention.reason.reversal_failed": "The provider refused the refund or did not answer",
   "pay.attention.reason.main_till_only": "This card payment can only be refunded on the main till",

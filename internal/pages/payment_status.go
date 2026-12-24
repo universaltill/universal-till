@@ -168,6 +168,11 @@ func authorizeLeg(ctx context.Context, d *common.Deps, wasUnknown bool, leg data
 		}
 	}
 	resp, dispatched, conf, err := tapAuthorize(ctx, d, leg.MethodID, leg.RequestID, amount, leg.Currency, payload)
+	if err == nil && !dispatched && wasUnknown {
+		// The plugin was switched off or removed meanwhile, so nobody was asked.
+		// Never record that as paid: the sale stays locked (New sale frees it).
+		return nil, false, nil, verdictError(paymentVerdict{Status: verdictPending})
+	}
 	if err == nil || !hasStatus || !authorizeEndedUnknown(err) {
 		return resp, dispatched, conf, err
 	}

@@ -2232,6 +2232,7 @@
   "pay.attention.explain.reverse_failed": {"description": "Sentence in a listed row: the refund failed and the customer may still be charged.", "review": "standard"},
   "pay.attention.explain.warned": {"description": "Sentence in a listed row: a restart left the payment unconfirmed.", "review": "standard"},
   "pay.attention.check_first": {"description": "Warning above the Try refund again button; trying again after a refund that already went through would refund twice.", "review": "standard"},
+  "pay.attention.reason.sale_abandoned": {"description": "Reason line on a payment needing attention: the cashier cleared, parked or replaced the sale while the card payment's result was not known.", "review": "standard"},
   "pay.attention.reason.till_restarted": {"description": "Reason line in a listed row: the till restarted while the payment was in progress.", "review": "standard"},
   "pay.attention.reason.reversal_failed": {"description": "Reason line in a listed row: the payment provider refused the refund or did not answer.", "review": "standard"},
   "pay.attention.reason.main_till_only": {"description": "Reason line in a listed row: an additional till cannot send a card tap refund.", "review": "standard"},

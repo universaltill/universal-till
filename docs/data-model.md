@@ -278,7 +278,8 @@ refused tap reversal writes `reversing` then `reverse_failed` (reason
 fresh manager PIN, audited `payment_leg_check`) asks `payment.<key>.status` where
 the plugin declares it. `SettleByStatus` then writes `captured` or `declined` with
 reason `status_checked`; a captured leg is reversed once like any other. Boot asks
-the same question for `asked`/`unknown` legs before it warns. Never for a tap leg,
+the same question for `asked`/`unknown` legs before it warns. A sale that is cleared,
+parked or replaced writes `unknown -> warned` with reason `sale_abandoned` at once. Never for a tap leg,
 a refund leg or a leg with any `reversing` row.
 **Resolve** (`POST /api/pay/legs/resolve`, `warned` or `reverse_failed`, fresh
 manager PIN, audited `payment_leg_resolve`) appends `resolved` with reason

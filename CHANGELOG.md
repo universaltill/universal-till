@@ -14,6 +14,11 @@ Release notes for the till. Versions come from the release tag
   once), and **Payments needing attention** has **Ask the provider**. While the
   customer pays, the till says whether the card machine has the payment. An
   unclear answer changes nothing. Plugins without the hook behave as before.
+- **An unclear card payment always has a way out (ut-docs#6577).** When the sale
+  is cleared, the payment appears under **Payments needing attention** at once,
+  not after the next restart, also when the plugin is off or not connected. A
+  second **Pay** after the plugin was switched off no longer records the sale as
+  paid.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other

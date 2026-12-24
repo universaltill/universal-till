@@ -14,6 +14,10 @@ Only `approved` for exactly the asked amount, `declined` or `cancelled` closes a
 **Also fixed.** An app-connected shop whose access token is missing got a till-made decline. On a sale locked
 on an unknown payment that decline counted as the provider's answer and unlocked the sale. It now stays unknown.
 
+**No answer never traps the shop.** A failed call, `not_available`, no output, or a plugin switched off keeps the sale locked; New sale frees the till and the
+payment is listed for a manager at once (`unknown -> warned`, reason `sale_abandoned`), where Mark as handled needs no plugin.
+Found while testing this, older than this change: with the plugin switched off, a second Pay recorded the locked sale as **paid** without asking anyone. It stays locked now.
+
 **Risks to look at**
 - *Money goes back automatically* after a restart when the provider says "approved" (the existing rule for a captured leg, ADR-0136 9.5). Guards: the journal row must
   be unchanged since it was read, no reversal may ever have started, the event id is the leg's fixed `reversal:<id>`.
