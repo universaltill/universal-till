@@ -7,6 +7,10 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **A payment plugin is told what is already refunded (ut-docs#8595).** Each
+  entry of `original_payments` on a refund carries `refunded_amount`, what this
+  till has booked as refunded on that payment. It is left out when the till does
+  not know it per payment. Older plugins ignore it.
 - **The shop chooses how long the card machine waits (ut-docs#8740).**
   **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
   4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,

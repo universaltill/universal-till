@@ -1049,6 +1049,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		}
 		var originalPayments []map[string]any
 		var legRefunds []data.RefundLegRefund
+		var booked []*int64 // per entry of originalPayments
 		if len(legs) < 2 {
 			// 0 or 1 legs: no choice to make, refund_leg is ignored. ut-docs#7591:
 			// the one leg can only take back what it has left.
@@ -1059,6 +1060,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 					return
 				}
 				originalPayments = append(originalPayments, refundLegEntry(l))
+				booked = append(booked, l.Booked)
 			}
 		} else {
 			caps := make([]int64, len(legs))
@@ -1104,6 +1106,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 					e := refundLegEntry(l)
 					e["refund_amount"] = alloc[i]
 					originalPayments = append(originalPayments, e)
+					booked = append(booked, l.Booked)
 					legRefunds = append(legRefunds, data.RefundLegRefund{OriginalPaymentID: l.PaymentID, Amount: alloc[i]})
 				}
 			}
@@ -1180,6 +1183,14 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			if requestID, err = refundRequestID(refundAttemptID, refundPayload, guard.returnedQtyByLine, choices.QtyByLine); err != nil {
 				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
 				return
+			}
+		}
+		// ut-docs#8595: what is already booked on each payment. Added after the key
+		// above, so a repeat of an open refund keeps its id, also one an older
+		// till version asked.
+		for i, b := range booked {
+			if b != nil {
+				originalPayments[i]["refunded_amount"] = *b
 			}
 		}
 		refundCtx := context.WithoutCancel(r.Context())
@@ -1874,6 +1885,7 @@ type refundLeg struct {
 	Amount     int64  // minor units (DB boundary; netRefundLegCaps works in int64)
 	TipAmount  int64
 	Remaining  int64
+	Booked     *int64 // refunded on this payment so far; nil: not known per payment
 }
 
 // refundLegsFor returns the sale's legs of method in payment order with what
@@ -1882,7 +1894,11 @@ type refundLeg struct {
 // netted like several (ut-docs#7591), so its Remaining is what it has left.
 func refundLegsFor(ctx context.Context, repo *data.POSRepo, detail data.SaleDetail, method string) ([]refundLeg, error) {
 	var legs []refundLeg
+	ofMethod := 0 // payments of method, with a provider reference or not
 	for _, op := range detail.Payments {
+		if op.Method == method {
+			ofMethod++
+		}
 		if op.Method == method && op.TraceID != "" {
 			legs = append(legs, refundLeg{
 				PaymentID: op.ID, TraceID: op.TraceID, TerminalID: op.TerminalID,
@@ -1906,6 +1922,14 @@ func refundLegsFor(ctx context.Context, repo *data.POSRepo, detail data.SaleDeta
 		amounts[i] = l.Amount
 		recorded[i] = recordedByLeg[l.PaymentID]
 		recordedSum += recorded[i]
+	}
+	for i := range legs {
+		switch {
+		case methodRefunded == 0 || ofMethod == 1:
+			legs[i].Booked = &methodRefunded
+		case methodRefunded == recordedSum:
+			legs[i].Booked = &recorded[i]
+		}
 	}
 	unrecorded := methodRefunded - recordedSum
 	if unrecorded < 0 {
