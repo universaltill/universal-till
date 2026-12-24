@@ -730,7 +730,8 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	refusedMidTick := false
 	wasInSync := catalogInSync()
 	if isMainTill {
-		if err := pushSnapshotIfChanged(ctx, cfg, db, hooks.ItemTilePositions); err != nil {
+		var err error
+		if wasInSync, err = pushMainSnapshot(ctx, cfg, db, hooks.ItemTilePositions); err != nil {
 			refusedMidTick = pushRefused(ctx, settings, err, windowSeen)
 			logPushError("snapshot push", err)
 		}
@@ -3245,4 +3246,12 @@ func ackShopDetailsWithdrawal(ctx context.Context, settings *data.SettingsRepo, 
 // a refusal in this tick.
 func reportAfterDirectives(directiveChanged, isMainTill, wasInSync, inSyncNow, refusedMidTick bool) bool {
 	return (directiveChanged || (isMainTill && wasInSync && !inSyncNow)) && !refusedMidTick
+}
+
+// pushMainSnapshot is the main till's snapshot push in tick. It returns
+// whether the catalogue was in sync before the push, which tick hands to
+// reportAfterDirectives (ut-docs#8365).
+func pushMainSnapshot(ctx context.Context, cfg *config.Config, db *sql.DB, tilePositions func(context.Context) (map[string]int, error)) (wasInSync bool, err error) {
+	wasInSync = catalogInSync()
+	return wasInSync, pushSnapshotIfChanged(ctx, cfg, db, tilePositions)
 }

@@ -153,6 +153,11 @@ func TestAllergenClearedByEveryRename(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		"group (UpdateGroup, the till's modifier form)": func(t *testing.T, d *db.DB) {
+			if err := NewModifierRepo(d.DB).UpdateGroup(ctx, "grp", "Nut butter", false, 0, 1, 0, true); err != nil {
+				t.Fatal(err)
+			}
+		},
 		"item (plain SQL)": func(t *testing.T, d *db.DB) { mustExec(t, d, `UPDATE items SET name = 'Tart' WHERE id = 'itm'`) },
 		"variant (plain SQL)": func(t *testing.T, d *db.DB) {
 			mustExec(t, d, `UPDATE item_variants SET name = 'Tiny' WHERE id = 'var'`)
@@ -164,7 +169,7 @@ func TestAllergenClearedByEveryRename(t *testing.T) {
 	cleared := map[string]string{
 		"item (SaveItem)": AllergenItem, "item (plain SQL)": AllergenItem,
 		"variant (SaveVariant)": AllergenVariant, "variant (plain SQL)": AllergenVariant,
-		"option (SaveGroup)": AllergenOption, "option (plain SQL)": AllergenOption, "group (SaveGroup)": AllergenOption,
+		"option (SaveGroup)": AllergenOption, "option (plain SQL)": AllergenOption, "group (SaveGroup)": AllergenOption, "group (UpdateGroup, the till's modifier form)": AllergenOption,
 	}
 	for name, rename := range renames {
 		t.Run(name, func(t *testing.T) {
@@ -202,6 +207,12 @@ func TestAllergenRenameWithDeclarationKeepsIt(t *testing.T) {
 	if got := storedDecl(t, d, AllergenItem, "itm"); !got.Equal(decl(t, "milk")) {
 		t.Fatalf("renamed and declared item reads %q", got.Encode())
 	}
+	// The item trigger's own clause: a write with the new name and a new value.
+	mustExec(t, d, `UPDATE items SET name = 'Tart', allergen_declaration = '{"allergens":["eggs"],"may_contain":[],"dietary":[]}' WHERE id = 'itm'`)
+	if got := storedDecl(t, d, AllergenItem, "itm"); !got.Equal(decl(t, "eggs")) {
+		t.Fatalf("an item written with its new name and value reads %q", got.Encode())
+	}
+	declare(t, d, AllergenVariant, "var", decl(t))
 	mustExec(t, d, `UPDATE item_variants SET name = 'Huge', allergen_declaration = '{"allergens":["nuts"],"may_contain":[],"dietary":[]}' WHERE id = 'var'`)
 	if got := storedDecl(t, d, AllergenVariant, "var"); !got.Equal(decl(t, "nuts")) {
 		t.Fatalf("a row written with its new name and value reads %q", got.Encode())
