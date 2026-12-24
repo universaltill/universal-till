@@ -17,7 +17,7 @@ Müşteri bir QR kodu okutarak siparişinin durumunu kendi telefonundan izler: s
 1. Müşteri siparişini self servis kioskta tamamladığında, onay ekranı sipariş numarasının yanında bir QR kodu gösterir (onay ekranı yaklaşık 20 saniye açık kalır; okutmak için yeterli).
 2. Personeliniz kasada bir satış girdiğinde, fişte **Siparişinizi takip etmek için kodu okutun** satırıyla birlikte bir QR kodu bulunur: hem yazdırılan fişte hem de ödemeden sonra ekranda gösterilen fişte. Fişi yeniden yazdırmak aynı QR kodunu yazdırır. Bu, aşağıdaki notlarda açıklanan fiş ayarına bağlıdır.
 3. Kod okutulunca müşterinin telefonunda, mobil veriyle veya herhangi bir Wi-Fi ağıyla, bulutumuzun sipariş numarasını ve güncel durumunu gösteren küçük bir sayfası açılır — personelinizin **Siparişler** ekranında işaretlediği durumların aynısı: hazırlanıyor, hazır, teslim edildi.
-4. Sayfa kendini günceller. Kasa bir değişikliği buluta bir sonraki bağlantısında bildirir; bu yüzden yeni bir siparişin veya "Hazır" dokunuşunun görünmesi yaklaşık 2 dakikayı bulabilir. Daha önce açılan sayfa bunu söyler ve denetlemeye devam eder.
+4. Sayfa kendini günceller. Kasa bir değişikliği hemen bildirir; bu yüzden yeni bir sipariş veya "Hazır" dokunuşu genellikle 10 saniye içinde görünür. İnternet bağlantısı zayıfsa 2 dakika veya daha uzun sürebilir. Daha önce açılan sayfa bunu söyler ve denetlemeye devam eder.
 5. Bağlantı, kioskun kullanıldığı dilde açılır. Yazdırılan bir fişin bağlantısı mağazanın dilinde açılır.
 6. Müşteri kasada ödemeyi seçtiyse, personeliniz siparişin ödemesini alana kadar sayfa **Kasada ödeme bekleniyor** gösterir. Ondan sonra siparişin durumunu diğer siparişlerdeki gibi gösterir. Yaklaşık 2 saatten uzun süre ödenmeyen bir sipariş, ödenene kadar sayfada görünmez.
 

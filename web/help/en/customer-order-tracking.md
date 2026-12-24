@@ -18,7 +18,7 @@ Customers scan a QR code to follow their order's status on their own phone: afte
 1. When a customer completes an order at the self-order kiosk, the confirmation screen shows a QR code next to the order number (the confirmation stays up for about 20 seconds, long enough to scan).
 2. When your staff ring up a sale at the till, the receipt carries a QR code with the line **Scan to track your order**: on the printed receipt and on the receipt shown on screen after payment. Reprinting the receipt prints the same QR. This depends on the receipt setting described in the notes below.
 3. Scanning it opens a small page of our cloud on the customer's phone, over mobile data or any Wi-Fi, showing the order number, large, and its current status — the same statuses your staff set on the **Orders** screen: preparing, ready, collected.
-4. The page updates itself. The till reports a change with its next check-in, so a new order or a tap on **Ready** can take up to about 2 minutes to show. A page opened before that says so and keeps checking.
+4. The page updates itself. The till reports a change at once, so a new order or a tap on **Ready** usually shows within 10 seconds. With a poor internet connection it can take 2 minutes or longer. A page opened before that says so and keeps checking.
 5. The link opens in the language the kiosk was being used in. The receipt's link, printed or shown on screen after payment, opens in the shop's language.
 6. If the customer chose to pay at the counter, the page shows **Waiting for payment at the counter** until your staff take payment for the order. From then on it shows the order's status like any other order. An order left unpaid for more than about 2 hours stops showing on the page until it is paid.
 
