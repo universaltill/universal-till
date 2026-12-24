@@ -103,3 +103,17 @@ Read on e220d3f8f; fixed in new commits.
   `IF NOT EXISTS` so a replay restores them. The item page's save script changed the switched-off page
   (`TestItemsRail_SwitchOffIsByteIdenticalToMain`); it is now inside the switch. The allergen routes were not
   classified for demo mode (`TestDemoRouteClassification`). Plain SQL that renames a group does not clear its options.
+
+## Third review, 2026-12-24
+
+- High: `ModifierRepo.UpdateGroup` (the till's modifier form) now clears a renamed group's options with an audit row,
+  in one transaction. Red: `renamed option still declares "{\"allergens\":[],...}"` for the new UpdateGroup case.
+  Writers of a group name: `SaveGroup`, `UpdateGroup`, the two inserts (new groups), the replica's LAN apply and a
+  backup restore (whole rows, values included).
+- The item form: a Save that renames a declared item answers `HX-Trigger: allergens-cleared` and the form shows
+  `allergens.renamed_cleared` instead of Saved (switched off the page stays main's). Red: `HX-Trigger = "", want
+  allergens-cleared`.
+- Pinned: the item trigger's keep clause (mutation check: without it the test reads `""`), and the tick's hand-over of
+  wasInSync through the extracted `pushMainSnapshot` (red: `undefined: pushMainSnapshot`).
+- Merged origin/main `f3ca80688` once; `web/help/img/manifest.json` took main's side and the surface hashes were
+  refreshed (`Docs-Shots-Unchanged: true`). Main is at migration 172, so the PR still waits for 173 to 178.
