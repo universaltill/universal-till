@@ -85,3 +85,35 @@ func TestTender_LockedSplitStaysLockedWhileALegIsUnknown(t *testing.T) {
 		t.Fatalf("ids = %v", ids)
 	}
 }
+
+// Three legs: 0 captured, 1 captured, 2 unknown. On the retry leg 1 is refused
+// while leg 2 is still unknown: the sale stays locked and leg 0 is not
+// refunded (the captured legs stay with the locked sale).
+func TestTender_LockedThreeLegsKeepsLegZeroWhenLegOneDeclines(t *testing.T) {
+	mux, dp := newFiscalSignDeps(t)
+	refunds, authIDs := seedCardPluginWithAnswerFunc(t, dp, nil, func(n int) string {
+		switch n {
+		case 3:
+			return "UNKNOWN"
+		case 5:
+			return "REALDECLINE" // the retry's leg 1
+		}
+		return `{"provider":"demopay","outcome":"approved"}`
+	})
+	if _, err := dp.Engine.Scan("ABC"); err != nil {
+		t.Fatal(err)
+	}
+	three := `{"payments":[{"method":"demopay","amount":40},{"method":"demopay","amount":40},{"method":"demopay","amount":40}]}`
+	postTender(t, mux, three)
+	lock := dp.Engine.TenderLock()
+	postTender(t, mux, three)
+	if lock == "" || dp.Engine.TenderLock() != lock {
+		t.Fatal("the sale was freed")
+	}
+	if got := refunds(); len(got) != 0 {
+		t.Fatalf("leg 0 was refunded: %+v (ids %v)", got, authIDs())
+	}
+	if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 0 {
+		t.Fatalf("sales = %d", n)
+	}
+}
