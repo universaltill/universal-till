@@ -128,20 +128,31 @@ func (s *deliveryStrip) addWebsiteOrders(ctx context.Context, d *common.Deps, lo
 	return nil
 }
 
-// onlineOrdersGate answers for every route here: main till, switched on by
-// the cloud, for a write the till's own page, and the permission if one is
-// needed.
-func onlineOrdersGate(w http.ResponseWriter, r *http.Request, d *common.Deps, action string) bool {
+// onlineOrdersOpen answers for every route here: main till, switched on by
+// the cloud, and for a write the till's own page.
+func onlineOrdersOpen(w http.ResponseWriter, r *http.Request, d *common.Deps) bool {
 	deliveryNoStore(w)
 	switch {
 	case !onlineOrdersOffered(r.Context(), d):
 		http.NotFound(w, r)
-	case r.Method == http.MethodPost && !sameOriginRequest(r), action != "" && !canPerform(d, r, action):
+	case r.Method == http.MethodPost && !sameOriginRequest(r):
 		onlineOrdersError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
 	default:
 		return true
 	}
 	return false
+}
+
+// onlineOrdersGate is onlineOrdersOpen for a route that needs a permission.
+func onlineOrdersGate(w http.ResponseWriter, r *http.Request, d *common.Deps, action string) bool {
+	if !onlineOrdersOpen(w, r, d) {
+		return false
+	}
+	if !canPerform(d, r, action) {
+		onlineOrdersError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
+		return false
+	}
+	return true
 }
 
 func onlineOrdersError(w http.ResponseWriter, r *http.Request, status int, key string) {
@@ -181,7 +192,7 @@ func registerOnlineOrders(mux *http.ServeMux, d *common.Deps) {
 	}
 
 	mux.HandleFunc("GET /ui/online-orders/board", func(w http.ResponseWriter, r *http.Request) {
-		if !onlineOrdersGate(w, r, d, "") {
+		if !onlineOrdersOpen(w, r, d) {
 			return
 		}
 		b, err := buildOnlineOrdersBoard(r.Context(), d, r, httpx.ResolveLocale(w, r))
@@ -193,7 +204,7 @@ func registerOnlineOrders(mux *http.ServeMux, d *common.Deps) {
 	})
 
 	mux.HandleFunc("POST /ui/online-orders/{id}/accept", func(w http.ResponseWriter, r *http.Request) {
-		if !onlineOrdersGate(w, r, d, "") {
+		if !onlineOrdersOpen(w, r, d) {
 			return
 		}
 		minutes, ok := formMinutes(r, "minutes", data.DeliveryMaxPrepMinutes)
@@ -206,7 +217,7 @@ func registerOnlineOrders(mux *http.ServeMux, d *common.Deps) {
 	})
 
 	mux.HandleFunc("POST /ui/online-orders/{id}/refuse", func(w http.ResponseWriter, r *http.Request) {
-		if !onlineOrdersGate(w, r, d, "") {
+		if !onlineOrdersOpen(w, r, d) {
 			return
 		}
 		reason := r.PostFormValue("reason")
@@ -219,7 +230,7 @@ func registerOnlineOrders(mux *http.ServeMux, d *common.Deps) {
 	})
 
 	mux.HandleFunc("POST /ui/online-orders/{id}/ready", func(w http.ResponseWriter, r *http.Request) {
-		if !onlineOrdersGate(w, r, d, "") {
+		if !onlineOrdersOpen(w, r, d) {
 			return
 		}
 		if _, err := data.NewOnlineOrdersRepo(d.Db).MarkReady(r.Context(), r.PathValue("id"), deliveryUINow()); err != nil {
