@@ -25,7 +25,8 @@ import (
 //     currency} on a refund); the cloud checks it against the op's amount;
 //   - the refund reference: the op and JSON pointer the entry declares
 //     (connect.relay_refund {op, ref}) must name the tender's own payment, and
-//     that op runs only inside a refund dispatch;
+//     that op runs only inside a refund dispatch. The pointer reads the body;
+//     "/params/<name>" reads the call's path parameter (ut-docs#8587);
 //   - the shape: op name, an envelope with only the four keys, a JSON object
 //     body, the request cap.
 //
@@ -104,7 +105,7 @@ func relayCall(ctx context.Context, provider, op string, plugin []byte) ([]byte,
 		if !bound || b.Kind != BindRefund {
 			return nil, ErrNoDispatch
 		}
-		if b.PI == "" || pointerString(env.Body, refPtr) != b.PI {
+		if b.PI == "" || refundReference(env, refPtr) != b.PI {
 			return nil, ErrForeignPI
 		}
 	}
@@ -123,6 +124,16 @@ func relayCall(ctx context.Context, provider, op string, plugin []byte) ([]byte,
 	// CallerCore: the answer is the cloud's {status, body}, not the tap
 	// neutral envelope (FilterForWASM would drop every provider field).
 	return send(ctx, CallerCore, http.MethodPost, "/v1/integrations/"+provider+"/relay/"+op, "relay "+provider+"/"+op, body)
+}
+
+// refundReference is the payment a refund envelope names: the path parameter
+// for a ref of exactly "/params/<name>" (a provider that carries it in the URL,
+// ut-docs#8587), else the string at that pointer of the body. "" = none named.
+func refundReference(env relayEnvelope, ptr string) string {
+	if name, ok := strings.CutPrefix(ptr, "/params/"); ok && name != "" && !strings.Contains(name, "/") {
+		return env.Params[name]
+	}
+	return pointerString(env.Body, ptr)
 }
 
 // pointerString reads the string at an RFC 6901 pointer of a JSON object
