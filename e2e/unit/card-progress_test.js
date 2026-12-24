@@ -18,3 +18,7 @@ test('the other words keep their lines', () => {
   assert.strictEqual(progressAttr('on_machine', false), 'data-on-machine');
   assert.strictEqual(progressAttr('', true), '');
 });
+
+test('a cancel the machine has gets the cancel line, never "the customer can pay now"', () => {
+  assert.strictEqual(progressAttr('on_machine', true), 'data-cancel-on-machine');
+});

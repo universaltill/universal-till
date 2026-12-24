@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/universaltill/universal-till/internal/buildinfo"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -62,6 +63,9 @@ type readerPickerView struct {
 	Auto       bool              `json:"auto"` // exactly one selectable reader, nothing pinned: no picker
 	Selectable int               `json:"selectable"`
 	Total      money.Money       `json:"-"`
+	// WaitMinutes: the most minutes a card result can take (the shop's
+	// card wait plus its closing margin, rounded up), for the cancel lines.
+	WaitMinutes int `json:"-"`
 }
 
 func reasonKeyFor(s cardreaders.State, plugin string) string {
@@ -125,6 +129,7 @@ func buildReaderPicker(ctx context.Context, d *common.Deps, method string) (read
 	if d.Engine != nil {
 		view.Total = d.Engine.Basket().Total
 	}
+	view.WaitMinutes = cardResultMinutes(ctx, d)
 
 	// A tender locked on an unknown outcome is pinned to its reader.
 	pinnedID := ""
@@ -952,4 +957,15 @@ func readersMethod(ctx context.Context, d *common.Deps, want string) string {
 		return ""
 	}
 	return found
+}
+
+// cardResultMinutes is the most minutes a card result can take after Pay or
+// Cancel: data.CardWait (the shop's minutes plus the closing margin), rounded
+// up (ut-docs#8548).
+func cardResultMinutes(ctx context.Context, d *common.Deps) int {
+	raw := ""
+	if d != nil && d.Settings != nil {
+		raw, _, _ = d.Settings.Get(ctx, data.CardWaitMinutesKey)
+	}
+	return int(math.Ceil(data.CardWait(raw).Minutes()))
 }

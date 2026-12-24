@@ -466,6 +466,7 @@
   function progressAttr(word, cancelAsked) {
     if (!word) return '';
     if (cancelAsked && word === 'not_on_machine') return 'data-cancel-not-on-machine';
+    if (cancelAsked && word === 'on_machine') return 'data-cancel-on-machine';
     return 'data-' + String(word).replace(/_/g, '-');
   }
   var api = { progressAttr: progressAttr };

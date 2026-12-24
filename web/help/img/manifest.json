@@ -381,7 +381,7 @@
       "sha256": "8353c251d81e03e8f851c00c382255633d8673b41a7fe9a5148351d901e1d3b4"
     },
     "internal/pages/card_readers_page.go": {
-      "sha256": "b535aba399ac4f33026808020c92ac3f379ec4048e958fea559c295ed0d9fd5c"
+      "sha256": "e6374e06dc9bcfe4c9f87abf92f03b9d8f08b665ef657a3360dae3a22f890083"
     },
     "internal/pages/catalog/handlers.go": {
       "sha256": "857be936bc27b30c6e2aa70b1eb4eed94cb728c84f5268b52fb832eb73f19b9f"
@@ -1788,7 +1788,7 @@
       "sha256": "e6599d9c88bba9aee5053ae534bb80e87807a590e1b7afc0ae50805c03a8fe73"
     },
     "web/public/card-reader-picker.js": {
-      "sha256": "a6258b45cf3f84f236220d2b65635e3af4d752e19fe8789966539535354a0fc4"
+      "sha256": "ca2c9aea4e1424a4bd289ce14fb882f94dbc04a7400404624994e4003c508a68"
     },
     "web/public/category-filter.js": {
       "sha256": "1f6ccf3527b087a0237d7e0c35530bf6e88fd20fb7acaf7cb2e36737d9bf351f"
@@ -2286,7 +2286,7 @@
       "sha256": "2bd8e3eead030a6a7ddf6eea9ae0031ee178c7aea244123bf86c815719b20caf"
     },
     "web/ui/partials/card_reader_picker.html": {
-      "sha256": "5c0513ae00a1d268985c8f2207c61283c91358bd4c971d835039263a5ecd5a92"
+      "sha256": "1897f4df81e3391170eee9d7820326cce9a684f29fb7d56946fe72daa2b5e793"
     },
     "web/ui/partials/card_reader_settings_body.html": {
       "sha256": "11a5cbad41aa852948d8b283fbde9aaedfd2e7fa342f05b5f4874d2aab2d5922"
