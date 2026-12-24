@@ -15,7 +15,7 @@ import (
 )
 
 func main() {
-	httpx.SetPartnerNoticeForTest(true)
+	httpx.PartnerNoticeOn.Store(true)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	if err := app.Run(ctx); err != nil {

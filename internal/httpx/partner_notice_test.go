@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// The setter exists for tests only: a call in shipped code would turn the
+// The variable is set by tests only: a store in shipped code would turn the
 // notice on without the approved wording (ut-docs#8757).
 func TestPartnerNoticeIsSetOnlyByTests(t *testing.T) {
 	root := filepath.Join("..", "..")
@@ -30,7 +30,7 @@ func TestPartnerNoticeIsSetOnlyByTests(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(b), "SetPartnerNoticeForTest(") {
+		if strings.Contains(string(b), "PartnerNoticeOn.Store(") {
 			rel, _ := filepath.Rel(root, p)
 			found = append(found, filepath.ToSlash(rel))
 		}
@@ -41,6 +41,6 @@ func TestPartnerNoticeIsSetOnlyByTests(t *testing.T) {
 	}
 	want := []string{"e2e/partner_notice_till/main.go", "internal/httpx/partner_notice.go"}
 	if strings.Join(found, " ") != strings.Join(want, " ") {
-		t.Fatalf("SetPartnerNoticeForTest is in %v, want only %v", found, want)
+		t.Fatalf("PartnerNoticeOn is stored in %v, want only %v", found, want)
 	}
 }

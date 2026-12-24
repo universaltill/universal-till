@@ -19,9 +19,12 @@ const PartnerNoticeInBuild = false
 
 const partnerNoticeVersion = "1"
 
-var partnerNoticeOn atomic.Bool
+// PartnerNoticeOn starts as the constant. Only tests, and the browser tests'
+// own till (e2e/partner_notice_till), store another value: shipped code never
+// does (TestPartnerNoticeIsSetOnlyByTests).
+var PartnerNoticeOn atomic.Bool
 
-func init() { partnerNoticeOn.Store(PartnerNoticeInBuild) }
+func init() { PartnerNoticeOn.Store(PartnerNoticeInBuild) }
 
 // PartnerNotice is the text the report panel shows and the version it sends.
 type PartnerNotice struct{ Text, Version string }
@@ -30,7 +33,7 @@ type PartnerNotice struct{ Text, Version string }
 // build does not carry it or the language has no text of its own: an English
 // text on a Persian till tells nobody anything.
 func PartnerNoticeFor(locale string) *PartnerNotice {
-	if !partnerNoticeOn.Load() {
+	if !PartnerNoticeOn.Load() {
 		return nil
 	}
 	text, ok := TExact(locale, "issuereport.partner_notice")
@@ -38,12 +41,4 @@ func PartnerNoticeFor(locale string) *PartnerNotice {
 		return nil
 	}
 	return &PartnerNotice{Text: text, Version: partnerNoticeVersion}
-}
-
-// SetPartnerNoticeForTest turns the notice on or off for a test, or for the
-// browser tests' own till (e2e/partner_notice_till). Shipped code never calls
-// it (TestPartnerNoticeIsSetOnlyByTests).
-func SetPartnerNoticeForTest(on bool) (restore func()) {
-	was := partnerNoticeOn.Swap(on)
-	return func() { partnerNoticeOn.Store(was) }
 }

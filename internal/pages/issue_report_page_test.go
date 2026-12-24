@@ -901,6 +901,13 @@ func TestIssueReportPost_CarriesLastRestartFromDB(t *testing.T) {
 	}
 }
 
+// turnPartnerNoticeOn is the till release that carries the notice.
+func turnPartnerNoticeOn(t *testing.T) {
+	t.Helper()
+	was := httpx.PartnerNoticeOn.Swap(true)
+	t.Cleanup(func() { httpx.PartnerNoticeOn.Store(was) })
+}
+
 // reportPanel renders the report panel in a language.
 func reportPanel(t *testing.T, lang string) string {
 	t.Helper()
@@ -926,7 +933,7 @@ func TestBugReportPanel_DefaultBuildHasNoPartnerNotice(t *testing.T) {
 }
 
 func TestBugReportPanel_SaysTheSupportPartnerCanRead(t *testing.T) {
-	t.Cleanup(httpx.SetPartnerNoticeForTest(true))
+	turnPartnerNoticeOn(t)
 	body := reportPanel(t, "en")
 	i := strings.Index(body, `id="ir-partner-notice"`)
 	if i < 0 {
@@ -952,7 +959,7 @@ func TestBugReportPanel_SaysTheSupportPartnerCanRead(t *testing.T) {
 // A till in a language the text is not translated to tells the reporter nothing
 // they can be expected to read, so it shows no English text and sends no marker.
 func TestBugReportPanel_NoPartnerNoticeWithoutATranslation(t *testing.T) {
-	t.Cleanup(httpx.SetPartnerNoticeForTest(true))
+	turnPartnerNoticeOn(t)
 	for _, lang := range []string{"fa", "tr", "ar"} {
 		if _, ok := httpx.TExact(lang, "issuereport.partner_notice"); ok {
 			continue // translated since: the notice belongs there
@@ -984,7 +991,7 @@ func TestIssueReportAPI_PartnerNotice(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.on {
-				t.Cleanup(httpx.SetPartnerNoticeForTest(true))
+				turnPartnerNoticeOn(t)
 			}
 			if _, ok := httpx.TExact("fa", "issuereport.partner_notice"); ok && tc.lang == "fa" {
 				t.Skip("translated since")

@@ -12,7 +12,7 @@ A partner reads a report only with both: this notice in a till release, and the 
 
 ## Checked
 
-- Go: the default build shows no notice and stores no marker even when the page sends one; the "on" path through `SetPartnerNoticeForTest`; a guard test that only the browser tests' own till (`e2e/partner_notice_till`) calls it.
+- Go: the default build shows no notice and stores no marker even when the page sends one; the "on" path through `PartnerNoticeOn`, a variable that starts as the constant; a guard test that only the browser tests' own till (`e2e/partner_notice_till`) sets it.
 - Playwright: the default till (no notice, no marker), and a till with the notice on (`partner-notice` project): shown and sent, cut off and not sent, whole on screen at 1024x600, 1280x720, 1280x800 and 360x740, the next report starts as not told, Persian without a translation.
 
 ## Before turning it on
