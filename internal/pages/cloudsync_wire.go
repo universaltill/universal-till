@@ -1862,6 +1862,15 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			} else {
 				extra["plugin_settings"] = rep
 			}
+			// ut-docs#7436 review round 4: every installed plugin (ids and
+			// versions) with the complete marker, beside plugin_settings, so
+			// the cloud learns of a plugin with nothing to report and of a
+			// removal. Omitted on an error (the cloud then removes nothing).
+			if list, err := pluginsettingsreport.List(ctx, d.Db); err != nil {
+				logging.L().Warnf("cloudsync: plugin_list: %v", err)
+			} else {
+				extra["plugin_list"] = list
+			}
 			// ut-docs#2472 (ADR-0095 Decision 2, read side): the applied
 			// menu configuration — categories with their modifier-group and
 			// kitchen-station links, every modifier group with options and
