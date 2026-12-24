@@ -6,7 +6,7 @@ order: 16
 public: true
 summary: "Orders taken on your web shop or marketplaces and recorded on this till: what was ordered, how it is progressing and what it did to your stock."
 routes: [/channel-orders, /channel-orders/{id}]
-keywords: [delivery order, delivery platform, delivery board, new delivery order, countdown, accept by, chime, sound, mute, pickup code, kitchen display, collection, kitchen, rejected, preparing, ready, collected, online orders, web shop, webshop, marketplace, channel, shopify, order number, refund, restock, stock, not a sale, accept, pick, pack, ship, tracking, cancel, discount, discount code, promotion, campaign]
+keywords: [delivery order, delivery platform, delivery board, new delivery order, countdown, accept by, chime, sound, mute, pickup code, kitchen display, collection, kitchen, rejected, preparing, ready, collected, online orders, alert, new online order, notification, web shop, webshop, marketplace, channel, shopify, order number, refund, restock, stock, not a sale, accept, pick, pack, ship, tracking, cancel, discount, discount code, promotion, campaign]
 ---
 
 # Online orders
@@ -26,6 +26,16 @@ Orders appear here only after your shop has added the channel's plugin in my. (P
 7. **Cancel it.** **Cancel order…** opens a form: choose a reason, decide whether the items go back into stock (ticked by default) and tap **Cancel this order**. This also cancels the order at the online shop and cannot be undone. A shipped order cannot be cancelled.
 8. **Waiting to be sent.** After a tap, a dashed chip such as **Shipping not sent yet** appears and the status stays as it was. The action is saved on this till and sent to the online shop as soon as the till is online. The status changes when the shop confirms it, and stock changes only then.
 9. **If the shop says no.** A notice tells you why (for example, the order was already cancelled) and the order shows **Not accepted** in the list. Tap **Dismiss** once you have read it. If the online shop cannot take a shipment or a cancel automatically, the notice asks you to make the same change in the online shop's own admin.
+
+## The alert for new online orders
+
+The till can tell you when a web shop order arrives. It is off until you turn it on: open **Online orders** on the main till and tap **Turn on alerts for new online orders** (this needs permission to change settings). Only the main till can show it.
+
+- A strip appears at the top of every screen of this till: **New online order** with its number, or how many are waiting. Everyone signed in sees it. It never stops a sale.
+- It stays until someone accepts or cancels the order, here, in my.universaltill.com or in the online shop. Looking at the order does not clear it. If the online shop refuses the accept, the alert comes back.
+- **Open** shows the order, or the list when several wait. People who may not see Reports are told to ask a manager.
+- A new order sounds once. **Sound for new orders** on the delivery board also silences this. If the browser blocks sound, it plays after you touch the screen.
+- The strip shows the order number only, never a customer's name.
 
 ## Delivery orders
 

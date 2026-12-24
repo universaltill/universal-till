@@ -7,9 +7,9 @@
      readers hear the thresholds through #delivery-announce (base.html),
      written by delivery.js, not this re-rendered content. */}}
 <div class="delivery-strip-root" data-testid="delivery-strip-root"
-     hx-get="/ui/delivery/strip" hx-trigger="every {{ if .Busy }}5s{{ else }}30s{{ end }}, delivery-changed from:body, orders-push from:body"
+     hx-get="/ui/delivery/strip" hx-trigger="every {{ if or .Busy .Web.Count }}5s{{ else }}30s{{ end }}, delivery-changed from:body, orders-push from:body"
      hx-target="#delivery-strip" hx-swap="innerHTML"
-     data-server-now-ms="{{ .ServerNowMS }}" data-count="{{ .Count }}" data-head-id="{{ .Head.ID }}" data-sound="{{ if .SoundOn }}on{{ else }}off{{ end }}"
+     data-server-now-ms="{{ .ServerNowMS }}" data-count="{{ .Count }}" data-head-id="{{ .Head.ID }}" data-web-count="{{ .Web.Count }}" data-web-latest="{{ .Web.LatestAt }}" data-sound="{{ if .SoundOn }}on{{ else }}off{{ end }}"
      data-t-remaining="{{ .JS.Remaining }}" data-t-urgent="{{ .JS.Urgent }}" data-t-expired="{{ .JS.Expired }}">
 {{ if .Show }}
 <div class="delivery-strip{{ if .Urgent }} is-urgent{{ end }}{{ if .Silent }} is-silent{{ end }}" data-testid="delivery-strip">
@@ -40,6 +40,17 @@
   <span class="delivery-strip-silent" data-testid="delivery-strip-silent"><span aria-hidden="true">⚠</span> {{ T "delivery.silent.title" }}{{ if .SilentSince }} {{ TM "delivery.silent.since" "time" .SilentSince }}{{ end }}</span>
   {{ if not .Count }}<a class="btn delivery-btn-text" href="{{ .BoardURL }}">{{ T "delivery.strip.open" }}</a>{{ end }}
   {{ end }}
+</div>
+{{ end }}
+{{/* ut-docs#4947: web shop orders nobody has handled. No countdown: the
+     channel sets no deadline. Order number only, never a customer. */}}
+{{ if .Web.Count }}
+<div class="delivery-strip" data-testid="online-order-alert">
+  <span class="delivery-strip-icon" aria-hidden="true">🛒</span>
+  <span class="delivery-strip-title" data-web-title>{{ if eq .Web.Count 1 }}{{ T "channel_orders.alert.one" }}{{ else }}{{ TM "channel_orders.alert.many_plural" "count" .Web.Count }}{{ end }}</span>
+  <span class="delivery-strip-from" dir="auto">{{ .Web.OrderNumber }}</span>
+  {{ if .WebURL }}<a class="btn primary delivery-btn" href="{{ .WebURL }}" data-testid="online-order-alert-open">{{ T "delivery.strip.open" }}</a>
+  {{ else }}<span class="muted">{{ T "channel_orders.alert.ask_manager" }}</span>{{ end }}
 </div>
 {{ end }}
 </div>

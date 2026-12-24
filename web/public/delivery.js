@@ -54,10 +54,14 @@
   // clampMinutes keeps a stepper value within [min, max].
   function clampMinutes(v, min, max) { return Math.min(max, Math.max(min, v)); }
 
+  // isNewer: an online order recorded after the last one announced (UTC
+  // timestamps of one format, so text order is time order).
+  function isNewer(latest, seen) { return !!latest && latest > (seen || ''); }
+
   function fill(pattern, name, value) { return String(pattern || '').split('{' + name + '}').join(value); }
 
   var api = { remainingMs: remainingMs, mmss: mmss, crossedThreshold: crossedThreshold,
-    chimeEveryMs: chimeEveryMs, clampMinutes: clampMinutes, fill: fill, URGENT_BELOW_S: URGENT_BELOW_S };
+    chimeEveryMs: chimeEveryMs, clampMinutes: clampMinutes, fill: fill, isNewer: isNewer, URGENT_BELOW_S: URGENT_BELOW_S };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   if (!root.document) return;
   var doc = root.document;
@@ -69,6 +73,13 @@
   var audio = null;
   var dismissed = {};
   try { dismissed = JSON.parse(root.sessionStorage.getItem('ut-delivery-dismissed') || '{}') || {}; } catch (e) { dismissed = {}; }
+
+  // Online orders (ut-docs#4947): the newest order this screen has announced and
+  // sounded. Stored, so opening the next page does not sound again.
+  var WEB_SEEN = 'ut-online-order-seen';
+  var webSaid = '';
+  var webRang = '';
+  try { webSaid = webRang = root.localStorage.getItem(WEB_SEEN) || ''; } catch (e) { /* private mode */ }
 
   function rootOf(el) { return el.closest('[data-server-now-ms]'); }
 
@@ -118,9 +129,9 @@
 
   function chime() {
     var ctx = ensureAudio();
-    if (!ctx) return;
+    if (!ctx) return false;
     if (ctx.state === 'suspended') { ctx.resume().catch(function () {}); }
-    if (ctx.state !== 'running') return;
+    if (ctx.state !== 'running') return false;
     [[880, 0], [660, 0.18]].forEach(function (tone) {
       var o = ctx.createOscillator();
       var g = ctx.createGain();
@@ -133,6 +144,24 @@
       o.connect(g); g.connect(ctx.destination);
       o.start(t0); o.stop(t0 + 0.17);
     });
+    return true;
+  }
+
+  // tickOnlineOrders announces and sounds a new online order once. A browser
+  // that blocks sound rings after the first touch of the screen instead.
+  function tickOnlineOrders() {
+    var sr = doc.querySelector('.delivery-strip-root');
+    var latest = sr && sr.getAttribute('data-web-latest');
+    if (!latest) return;
+    if (isNewer(latest, webSaid)) {
+      webSaid = latest;
+      var title = sr.querySelector('[data-web-title]');
+      if (title) announce(title.textContent.trim());
+    }
+    if (isNewer(latest, webRang) && (sr.getAttribute('data-sound') !== 'on' || chime())) {
+      webRang = latest;
+      try { root.localStorage.setItem(WEB_SEEN, latest); } catch (e) { /* private mode */ }
+    }
   }
 
   function tickStrip(now) {
@@ -191,6 +220,7 @@
   function tick() {
     var now = Date.now();
     tickStrip(now);
+    tickOnlineOrders();
     tickBoard(now);
   }
 
