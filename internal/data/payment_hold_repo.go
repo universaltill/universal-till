@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// ut-docs#8590: payment_holds (migration 173). A hold reserves money on a card;
+// ut-docs#8590: payment_holds (migration 178). A hold reserves money on a card;
 // it is not a sale and not a payment. The row is its own journal: see the
 // migration for the never-twice rule this repo enforces.
 
