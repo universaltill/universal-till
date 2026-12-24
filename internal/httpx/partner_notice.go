@@ -24,6 +24,10 @@ const PartnerNoticeInBuild = false
 // key, so an old translation is never sent as the new version.
 const partnerNoticeTextID = "issuereport.partner_notice_v1"
 
+// partnerConfirmTextID is the box a person ticks under that text (ut-docs#8773).
+// It goes with the same version.
+const partnerConfirmTextID = "issuereport.partner_confirm_v1"
+
 var partnerNoticeVersion = strings.TrimPrefix(partnerNoticeTextID, "issuereport.partner_notice_v")
 
 // PartnerNoticeOn starts as the constant. Only tests, and the browser tests'
@@ -33,11 +37,12 @@ var PartnerNoticeOn atomic.Bool
 
 func init() { PartnerNoticeOn.Store(PartnerNoticeInBuild) }
 
-// PartnerNotice is the text the report panel shows and the version it sends.
-type PartnerNotice struct{ Text, Version string }
+// PartnerNotice is the text the report panel shows, the label of the box that
+// confirms it, and the version a ticked box sends.
+type PartnerNotice struct{ Text, Confirm, Version string }
 
 // PartnerNoticeFor returns the notice in exactly this language, or nil when the
-// build does not carry it or the language has no text of its own: an English
+// build does not carry it or the language lacks the text or the box's label: an English
 // text on a Persian till tells nobody anything.
 func PartnerNoticeFor(locale string) *PartnerNotice {
 	if !PartnerNoticeOn.Load() {
@@ -47,5 +52,9 @@ func PartnerNoticeFor(locale string) *PartnerNotice {
 	if !ok || text == "" {
 		return nil
 	}
-	return &PartnerNotice{Text: text, Version: partnerNoticeVersion}
+	confirm, ok := TExact(locale, partnerConfirmTextID)
+	if !ok || confirm == "" {
+		return nil
+	}
+	return &PartnerNotice{Text: text, Confirm: confirm, Version: partnerNoticeVersion}
 }

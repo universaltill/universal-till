@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/universaltill/universal-till/internal/config"
 )
 
 // partnerNoticeUses lists the non-test Go files under root that name
@@ -90,5 +92,40 @@ func TestPartnerNoticeKeyNamesItsVersion(t *testing.T) {
 	}
 	if want := "issuereport.partner_notice_v" + partnerNoticeVersion; len(got) != 1 || got[0] != want {
 		t.Fatalf("notice text keys in en.json = %v, want only %s", got, want)
+	}
+}
+
+// The box belongs to the text (ut-docs#8773): a language with only one of the
+// two shows no notice, and the box's text names the same version.
+func TestPartnerNoticeNeedsTheTextAndTheBox(t *testing.T) {
+	if want := "issuereport.partner_confirm_v" + partnerNoticeVersion; partnerConfirmTextID != want {
+		t.Fatalf("the box's text is %s, want %s", partnerConfirmTextID, want)
+	}
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"en": `{"issuereport.partner_notice_v1": "text", "issuereport.partner_confirm_v1": "box"}`,
+		"de": `{"issuereport.partner_notice_v1": "Text"}`,
+		"tr": `{"issuereport.partner_confirm_v1": "kutu"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name+".json"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	i18n, err := config.NewI18n(dir, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := translator()
+	InitI18n(i18n, "en")
+	t.Cleanup(func() { InitI18n(was, "en") })
+	on := PartnerNoticeOn.Swap(true)
+	t.Cleanup(func() { PartnerNoticeOn.Store(on) })
+	if n := PartnerNoticeFor("en"); n == nil || n.Text != "text" || n.Confirm != "box" || n.Version != "1" {
+		t.Errorf("en: %+v", n)
+	}
+	for _, l := range []string{"de", "tr"} {
+		if n := PartnerNoticeFor(l); n != nil {
+			t.Errorf("%s: a notice with half of its texts: %+v", l, n)
+		}
 	}
 }

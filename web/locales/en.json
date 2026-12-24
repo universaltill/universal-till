@@ -1393,6 +1393,7 @@
   "issuereport.nav_label": "Report an issue",
   "issuereport.note_label": "What went wrong?",
   "issuereport.note_placeholder": "Describe what happened, e.g. which screen, what you tapped…",
+  "issuereport.partner_confirm_v1": "I have read this.",
   "issuereport.partner_notice_v1": "Universal Till and your shop's support partner, now or later, can read all of this report, including your email address.",
   "issuereport.panel_close": "Close",
   "issuereport.panel_title": "Report an issue",
