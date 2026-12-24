@@ -44,6 +44,16 @@ type tenderReq struct {
 	at            time.Time
 }
 
+// TenderResent reports whether a refused tender POST is a copy of one the till
+// already took from actor under the same request id: running, or ended without
+// the page having its answer. A spent id is not one: its page was answered.
+func (s *Service) TenderResent(reqID, actor string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.tenderReqs[reqID]
+	return reqID != "" && r != nil && !r.spent && r.actor == actor
+}
+
 // MarkTenderLegSent records that a payment leg of the current tender is about
 // to be sent to a provider or reader (it may be charged, reversed or locked).
 // A no-op for a tender with no request id.

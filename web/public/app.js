@@ -888,6 +888,13 @@ window.utCurrency = (function(){
           window.location.href = '/login';
           return;
         }
+        // ut-docs#8740: the browser resent the POST after a drop and this 409
+        // is the copy's; the payment itself still runs or its answer is lost.
+        if (response.headers.get('X-UT-Tender-Resent') === '1') {
+          setStatus('', 'info');
+          lostResponse = true;
+          return;
+        }
         var text = await response.text();
         if (window.utTenderAnswered) window.utTenderAnswered(); // ut-docs#8076: headers AND body arrived, so it was answered
         var genericFailure = msg.msgPaymentFailed;
@@ -2119,7 +2126,10 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
       // htmx 1.9.12 fires afterRequest first on abort/error/timeout, with
       // detail.error set (never detail.failed) and the xhr at status 0.
       var aborted = ev.type !== 'htmx:afterRequest' || !!d.error || (d.xhr && d.xhr.status === 0);
-      if (aborted) { lost(); return; }
+      // ut-docs#8740: the browser resent the POST after a drop; this is the
+      // till's refusal of the copy, not the answer to the payment.
+      var copy = !aborted && d.xhr.getResponseHeader('X-UT-Tender-Resent') === '1';
+      if (aborted || copy) { lost(); return; }
       xhr = null;
       cur = null;
       release();

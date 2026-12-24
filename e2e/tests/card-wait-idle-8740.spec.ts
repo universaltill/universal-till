@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { startWorkerTill, type WorkerTill } from './worker-till';
+import net from 'net';
 import { markTourDone } from './helpers';
 
 // ut-docs#8740: a customer may take minutes on the card machine. No timer of
@@ -126,8 +127,8 @@ test('kiosk: a refusal ends the wait and lets the customer choose again', async 
 // The setting's shortest step is a minute; the page's own timer is what is
 // tested here, so give this page a 3 s one. (The server's half: internal/auth
 // tender_idle_test.go.)
-async function cashier(browser: Browser): Promise<{ ctx: BrowserContext; p: Page; locks: string[] }> {
-  const ctx = await browser.newContext({ baseURL: till.url, viewport: { width: 1280, height: 800 } });
+async function cashier(browser: Browser, baseURL = till.url): Promise<{ ctx: BrowserContext; p: Page; locks: string[] }> {
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
   const p = await ctx.newPage();
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await login(p);
@@ -147,19 +148,23 @@ async function cashier(browser: Browser): Promise<{ ctx: BrowserContext; p: Page
   return { ctx, p, locks };
 }
 
+// 0.50 in cash, the exact rest by card (a card payment gives no change).
+async function paySplit(p: Page) {
+  await p.locator('.tender .tab', { hasText: /split/i }).click();
+  const total = Number(await p.locator('#basket .total').first().getAttribute('data-minor'));
+  for (const [method, minor] of [['cash', 50], ['e2eslow', total - 50]] as const) {
+    await p.locator('#split-tender-form select[name="method"]').selectOption(method);
+    await p.locator('#split-tender-form input[name="amount"]').fill((minor / 100).toFixed(2));
+    await p.locator('#split-tender-add').click();
+  }
+  await expect(p.locator('.payment-pill')).toHaveCount(2);
+  await p.locator('#split-tender-submit').click();
+}
+
 test('cashier: a split payment on the card machine does not lock the till', async ({ browser }) => {
   const { ctx, p, locks } = await cashier(browser);
   try {
-    await p.locator('.tender .tab', { hasText: /split/i }).click();
-    // 0.50 in cash, the exact rest by card (a card payment gives no change).
-    const total = Number(await p.locator('#basket .total').first().getAttribute('data-minor'));
-    for (const [method, minor] of [['cash', 50], ['e2eslow', total - 50]] as const) {
-      await p.locator('#split-tender-form select[name="method"]').selectOption(method);
-      await p.locator('#split-tender-form input[name="amount"]').fill((minor / 100).toFixed(2));
-      await p.locator('#split-tender-add').click();
-    }
-    await expect(p.locator('.payment-pill')).toHaveCount(2);
-    await p.locator('#split-tender-submit').click();
+    await paySplit(p);
     // The page checks every 5 s; with a 3 s lock it would fire at 5 s.
     await p.waitForTimeout(7000);
     expect(locks, 'idle-lock posts during the payment').toEqual([]);
@@ -171,3 +176,35 @@ test('cashier: a split payment on the card machine does not lock the till', asyn
     await ctx.close();
   }
 });
+
+// A real cut at TCP level, not route.abort: Chromium then resends the POST by
+// itself, the till refuses the copy with 409, and the page must not take that
+// 409 for the answer to its payment.
+for (const kind of ['single', 'split'] as const) {
+  test(`cashier: the connection drops during a ${kind} card payment, the receipt still arrives`, async ({ browser }) => {
+    const target = new URL(till.url);
+    const tenders: net.Socket[] = [];
+    const proxy = net.createServer((c) => {
+      const up = net.connect(Number(target.port), target.hostname);
+      const end = () => { c.destroy(); up.destroy(); };
+      c.on('data', (b) => { if (b.includes('POST /api/pos/tender')) tenders.push(c); up.write(b); });
+      up.on('data', (b) => c.write(b));
+      for (const s of [c, up]) { s.on('close', end); s.on('error', end); }
+    });
+    await new Promise<void>((ok) => proxy.listen(0, '127.0.0.1', ok));
+    const { ctx, p } = await cashier(browser, `http://127.0.0.1:${(proxy.address() as net.AddressInfo).port}`);
+    try {
+      if (kind === 'single') await p.locator('#payment-overlay button[data-method=e2eslow]').click();
+      else await paySplit(p);
+      await expect.poll(() => tenders.length).toBe(1);
+      await p.waitForTimeout(1000);
+      tenders[0].destroy();
+      await expect(p.getByTestId('payment-check')).toContainText('Checking with the till');
+      await expect(p.locator('#basket.receipt-view')).toBeVisible({ timeout: 25_000 });
+      await expect(p.getByTestId('receipt-recovered-notice')).toBeVisible();
+    } finally {
+      await ctx.close();
+      proxy.close();
+    }
+  });
+}

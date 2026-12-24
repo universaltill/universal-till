@@ -3066,7 +3066,14 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#8076 (ADR-0277): the client's request id; one the till has
 		// already seen or answered "did not go through" for is refused here,
 		// before anything is authorized, so that answer stays true.
-		if !d.Engine.TryBeginTenderFor(validReqID(r.Header.Get("X-UT-Tender-Request")), getSessionUserID(r)) {
+		tenderReqID := validReqID(r.Header.Get("X-UT-Tender-Request"))
+		if !d.Engine.TryBeginTenderFor(tenderReqID, getSessionUserID(r)) {
+			// ut-docs#8740: a browser resends a POST by itself when its
+			// connection drops. Tell the page this 409 answers the copy, so
+			// it checks on its payment instead of forgetting it.
+			if d.Engine.TenderResent(tenderReqID, getSessionUserID(r)) {
+				w.Header().Set("X-UT-Tender-Resent", "1")
+			}
 			writeTenderInFlight(w, r)
 			return
 		}

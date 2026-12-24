@@ -158,3 +158,43 @@ func TestTenderOutcome_RefusedBeforeAnyProviderIsNone_8076(t *testing.T) {
 	}
 	wantOutcome(t, e.lostBasketReq(e.cashier, tReqA, true), "none")
 }
+
+// ut-docs#8740: a browser resends a POST by itself when its connection drops
+// (seen in Chromium). The till refuses the copy, and says that it is a copy:
+// the page must keep watching the first one, not take the 409 as its answer.
+func TestTenderResend_IsMarkedAsACopy_8740(t *testing.T) {
+	e := tapRig(t)
+	registerBasket(e.mux, e.dp)
+	body := tenderBody(leg("tapstripe", 120, ""))
+	resent := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("status = %d, want 409", rec.Code)
+		}
+		return rec.Header().Get("X-UT-Tender-Resent")
+	}
+	if !e.dp.Engine.TryBeginTenderFor(tReqA, e.cashier.ID) {
+		t.Fatal("claim refused")
+	}
+	if got := resent(e.tenderWith(t, tReqA, body, false)); got != "1" {
+		t.Fatalf("copy of the running tender: X-UT-Tender-Resent = %q, want 1", got)
+	}
+	if got := resent(e.tenderWith(t, tReqB, body, false)); got != "" {
+		t.Fatalf("another tender is not a copy, got %q", got)
+	}
+	if got := resent(e.tenderWith(t, "", body, false)); got != "" {
+		t.Fatalf("a tender without an id is not a copy, got %q", got)
+	}
+	e.dp.Engine.EndTender()
+	if got := resent(e.tenderWith(t, tReqA, body, false)); got != "1" {
+		t.Fatalf("copy after the first ended: X-UT-Tender-Resent = %q, want 1", got)
+	}
+	// Already answered "did not go through": final, nothing left to watch.
+	wantOutcome(t, e.lostBasketReq(e.cashier, tReqB, true), "none")
+	if got := resent(e.tenderWith(t, tReqB, body, false)); got != "" {
+		t.Fatalf("a spent id is not a running copy, got %q", got)
+	}
+	if e.sales(t) != 0 {
+		t.Fatal("a refused copy must save nothing")
+	}
+}

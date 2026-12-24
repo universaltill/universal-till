@@ -161,7 +161,10 @@ Release notes for the till. Versions come from the release tag
     Nothing else keeps a session open longer than before.
   - Lost connection while paying: the screen keeps checking while the till
     answers that the payment still runs, up to 330 s (ADR-0277, amended). A
-    till that does not answer is still given up after 60 s.
+    till that does not answer is still given up after 60 s. When the browser
+    itself resends the payment request after a drop, the screen now starts
+    this check too; before, it took the till's refusal of the copy as the
+    answer and stopped watching the payment.
 
 - **Create payee asked with a red button (ut-docs#7314).** In Reports >
   Tips, the confirm for **Create payee and use** now has the normal button
