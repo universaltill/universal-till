@@ -472,7 +472,9 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
 			return res, fmt.Errorf("insert channel order: %w", err)
 		}
 	} else {
-		if err := tx.QueryRowContext(ctx, `SELECT status, fulfilment_rank FROM channel_orders WHERE id = ?`, res.OrderID).Scan(&storedStatus, &storedRank); err != nil {
+		var storedRevision, storedRefund int64
+		if err := tx.QueryRowContext(ctx, `SELECT status, fulfilment_rank, revision, refund_total_minor FROM channel_orders WHERE id = ?`, res.OrderID).
+			Scan(&storedStatus, &storedRank, &storedRevision, &storedRefund); err != nil {
 			return res, fmt.Errorf("read channel order status: %w", err)
 		}
 		if isDelivery {
@@ -480,6 +482,17 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
 			res.LateCancel = nextStatus == "cancelled" && storedStatus != "cancelled" && nextRank >= deliveryRank["preparing"]
 		} else {
 			nextStatus, nextRank = nextChannelStatus(storedStatus, status, storedRank)
+			// ut-docs#4947 review N4: an order partly refunded before anyone
+			// accepted it keeps that status through every step, and the order
+			// message carries no step. A newer revision whose refund total did
+			// not move is someone's action elsewhere (an accept in my., a
+			// shipment at the channel): the order is handled, so it leaves the
+			// online order alert. A further refund moves the total and changes
+			// nothing here.
+			if storedStatus == "partially_refunded" && nextStatus == "partially_refunded" && nextRank == 0 &&
+				in.Revision > storedRevision && in.RefundTotal.Minor() == storedRefund {
+				nextRank = channelChainRank["accepted"]
+			}
 		}
 		changedAt := "status_changed_at"
 		args := []any{}
