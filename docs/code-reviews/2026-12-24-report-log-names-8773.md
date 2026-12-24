@@ -30,4 +30,4 @@ A bug report carries the till's last 50 warning and error lines. They could hold
 
 ## Tests
 
-Each test failed first. New: `internal/logging` (shapes, ring, source check with planted calls), `internal/issuereport` (exact values, failed lookup, saved report), `internal/cloudsync` (an old bundle), `internal/data` (voucher lookup), `internal/pages` (a real shop database to `meta.json`).
+Each new test failed first. Four old assertions in `internal/pages` expected the full voucher number or used it to prove absence; they now read the last 4 characters. New: `internal/logging` (shapes, ring, source check with planted calls), `internal/issuereport` (exact values, failed lookup, saved report), `internal/cloudsync` (an old bundle), `internal/data` (voucher lookup), `internal/pages` (a real shop database to `meta.json`).
