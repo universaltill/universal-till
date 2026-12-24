@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -92,6 +93,12 @@ func seedCardPluginWithAnswerFunc(t *testing.T, dp *common.Deps, refundErr error
 				}
 				if a == "REALDECLINE" {
 					return nil, &plugins.HandlerExitError{Code: 2, Stdout: json.RawMessage(`{"decline_code":"card_declined"}`)}
+				}
+				if a == "CRASH" {
+					return nil, fmt.Errorf("%w: unreachable", plugins.ErrHandlerCrashed)
+				}
+				if code, ok := strings.CutPrefix(a, "CODE:"); ok {
+					return nil, &plugins.HandlerExitError{Code: 2, Stdout: json.RawMessage(`{"decline_code":"` + code + `"}`)}
 				}
 				if a == "TIMEOUT" {
 					return nil, errors.New("context deadline exceeded")

@@ -182,6 +182,20 @@ func tenderSignature(payments []pos.PaymentInput) string {
 	return b.String()
 }
 
+// lockedOn reports whether the sale is locked on requestID: its outcome is
+// unknown and this tender asks for the very same payment again.
+func lockedOn(engine *pos.Service, requestID string) bool {
+	if engine.TenderLock() == "" {
+		return false
+	}
+	for _, u := range engine.PendingTender().Unknown {
+		if u.RequestID == requestID {
+			return true
+		}
+	}
+	return false
+}
+
 // fiscalDeviceNoReceiptError signals the ut-docs#1779 fail-closed backstop:
 // a fiscal-device payment method (fiscal.MethodKeyOKC) approved the tender
 // but its answer carried no valid `fiscal_device` receipt. Distinct from
@@ -777,6 +791,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		legEntry := legBase(requestID, p.MethodID, amount, payCurrency, p.ReaderRef)
 		engine.MarkTenderLegSent() // ut-docs#8076: this leg may reach a provider or reader
 		resp, dispatched, tapConf, err := tapAuthorize(withLegJournal(detached, journal.hook(legEntry)), d, p.MethodID, requestID, amount, payCurrency, payload)
+		if err == nil && !dispatched && lockedOn(engine, requestID) {
+			err = errRepeatNotAsked // never record a payment nobody confirmed; the sale stays locked
+		}
 		var tapStart *tapStartFailedError
 		var tapCancelled *tapCancelledError
 		var tapPending *pos.PaymentPendingError
@@ -850,7 +867,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// plugin answer that is not outcome_unknown) settles the question.
 			// A timeout, an unloaded plugin, a DB or permission error says
 			// nothing about the money, so the lock and request id stay.
-			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && exitErr == nil) {
+			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && (exitErr == nil || retryNotSent[exitErr.DeclineCode()])) {
 				isUnknown = true
 			}
 			if isUnknown {
@@ -5318,10 +5335,22 @@ func withDetail(m map[string]any, kv ...any) map[string]any {
 
 // authorizeOutcomeUnknown reports whether a failed authorize says nothing about
 // the money: the handler was killed at its deadline (it may have left a live
-// request at the provider, review T1 2026-12-17), or the tender is already
+// request at the provider, review T1 2026-12-17) or crashed, or the tender is already
 // locked and the failure was not a plugin answer.
 func authorizeOutcomeUnknown(err error, lockedNoAnswer bool) bool {
-	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled)
+	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled) || errors.Is(err, plugins.ErrHandlerCrashed)
+}
+
+// retryNotSent are decline codes that say this call never reached the card. On
+// a sale locked on an unknown payment they prove nothing about the FIRST call,
+// so they do not free it; a verdict (card_declined, cancelled, reader_timeout,
+// payment_failed, ...) does.
+var retryNotSent = map[string]bool{
+	declineCodeNoReader: true, declineCodeReaderOffline: true, declineCodeReaderBusy: true, declineCodeAuthFailed: true,
+	declineCodeNoSecretKey: true, declineCodeInvalidSecretKey: true, declineCodeNetworkError: true,
+	declineCodeReaderNotReady: true, declineCodeReaderNotForeground: true, declineCodeNotOnboarded: true, declineCodeNotEnrolled: true,
+	declineCodeNoReaderChosen: true, declineCodeInvalidReader: true, declineCodeReaderModeMismatch: true,
+	declineCodeInvalidHostCred: true, declineCodeReaderNotBound: true,
 }
 
 // recordShrinkageRemoval writes a removal's shrinkage event and, for comp and

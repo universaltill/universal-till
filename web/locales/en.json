@@ -6217,6 +6217,7 @@
   "pay.attention.charged_no_sale.summary": "Record the %s (%s) card payment as charged with no sale. The till does not refund it and sends nothing to the payment service. Only continue once you have refunded it in your payment provider's dashboard.",
   "pay.attention.state.refund_no_return": "Refunded, no return recorded",
   "pay.attention.explain.refund_no_return": "The customer's money was refunded by the payment provider, but the till could not record the return, so stock and totals do not show it. Do not refund it again. Note it for your records, then mark it as handled.",
+  "pay.attention.explain.refund_open": "The provider did not confirm this refund, so the customer may already have been paid back. Repeat the same refund to ask again. Or check with your provider and then mark it as handled: after that the sale can be refunded again.",
   "pay.attention.explain.refund_unconfirmed": "The till restarted during this refund, so it does not know if the money went back to the customer. Check with your provider before refunding again: the customer could be refunded twice.",
   "pay.attention.original_receipt": "Refund of receipt %s",
   "pay.attention.refund.summary": "Mark the %s (%s) refund as handled. Nothing is sent to the provider. The money was already refunded: do not refund it again.",

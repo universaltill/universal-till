@@ -175,8 +175,8 @@ refund's provider idempotency key; a refund with no request id gets a minted
 one), so it never collides with an authorize id and the original sale is read
 from the key (`data.RefundLegKey` / `RefundLegOriginalSale`). `asked` is written
 before the refund hook (fail closed), `captured` on approval with the plugin's
-`transaction_ref` when it reports one, `unknown`/`declined` on a provider
-answer (the cashier's retry re-asks under the same key, `ask` + 1), and `settled`
+`transaction_ref` when it reports one, `declined` on a definite refusal
+(`definiteRefundRefusals`) of a first ask, `unknown` on every other answer (the cashier's retry re-asks under the same key, `ask` + 1), and `settled`
 inside the return sale's `CompleteSale` transaction. If the return does not
 commit after the provider refunded, `/api/refund` appends `warned` with reason
 `refund_no_return` at once, and boot does the same for a `captured` refund leg;
@@ -229,7 +229,8 @@ card data. A cloud copy for paid shops is a follow-up (ut-docs#8609).
 
 *Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
 migration, every move is an INSERT in the 9.2 set).* A manager (permission
-`refund`) sees the legs whose newest row is `reverse_failed` or `warned`, oldest
+`refund`) sees the legs whose newest row is `reverse_failed` or `warned`, and refund
+legs that are `unknown` (Resolve writes `warned` then `resolved`, under the sale's refund lock), oldest
 first, in the Settings -> Payments card "Payments needing attention"
 (`GET /ui/settings/payment-attention`, an empty fragment for anyone else and
 when the list is empty) and in `GET /api/pay/attempts/attention`, which gains
