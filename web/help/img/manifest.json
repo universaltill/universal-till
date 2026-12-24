@@ -333,7 +333,7 @@
   },
   "surface_files": {
     "internal/pages/abandoned_tender.go": {
-      "sha256": "f480dd376e68f01a78ef37ac8e8bb8f126d7d8e52321bdd0aff6c8e1ec3ee6be"
+      "sha256": "fda4c4af8b877a0f217a57bce13b9ea06221f5d1fc15bc53b8ae159900965d62"
     },
     "internal/pages/about_page.go": {
       "sha256": "0b6cf49709729d0ff0e98c9c5ab75cef04d9826db06c1225d5197e38c2066965"
@@ -552,7 +552,7 @@
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "00dacb0851daf5616f462ee6af821886fb7b2d0221364a8163a41ae52867b7e9"
+      "sha256": "e920ce5e85d7385cc09547b6233744f7b101071205f3cc21eff4330d7af617d1"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -717,7 +717,7 @@
       "sha256": "12e63ec04f6ff17c91af6dbbdd056ead3b592499c2b1ddb5989944c1dbd610b4"
     },
     "internal/pages/leg_reconcile.go": {
-      "sha256": "48d45841737be6f4051d4cc28349c416c54bf319aba10f1fb391d002bc9d5f2b"
+      "sha256": "18d46fe232511fef99a3f875458f7559655778cdd83245c9f9be37da6d91e55e"
     },
     "internal/pages/link_status.go": {
       "sha256": "c1adc60d002054ca6ca6f17ad8c388911b504d4ce66cc57e3e03bcc9c7fa8d2d"
@@ -797,6 +797,9 @@
     "internal/pages/payment_leg_journal.go": {
       "sha256": "b4341cba22c2b2ace15f91fa345582677d4c5b3365c56e8a5f8f0a843be572fd"
     },
+    "internal/pages/payment_status.go": {
+      "sha256": "1f640972942af8b401c3641e2056a204b7f183350c61fa595328180ce9a91d17"
+    },
     "internal/pages/permission_groups.go": {
       "sha256": "fbd08b5572042772aaf6e2c38ef676e178fdfa8099ff55cb06eae87878f8fd0f"
     },
@@ -858,7 +861,7 @@
       "sha256": "bcf7079678428941bce66ef3dc8d53644bdbf7213c83129f00bc8d58dc4dd413"
     },
     "internal/pages/provider_credential.go": {
-      "sha256": "b22ea5befc63eedb5a928a1242c8615b8e38a347768c1b2b1e7b0896247bad06"
+      "sha256": "35edbb04d5d76ce1acd83ecd95f38e7b6e8effa2599a19f1e16516b378e7ede8"
     },
     "internal/pages/provides_resolve.go": {
       "sha256": "be4081c8a579a1b7d0894851655f11c55b297d2d674df79ad8a59e2f02316ec8"
@@ -889,6 +892,9 @@
     },
     "internal/pages/refund_lock.go": {
       "sha256": "ee5db569a5059c38608c608ad95d3d6b6b508c038169715650088a6e0e70505d"
+    },
+    "internal/pages/refund_refusal.go": {
+      "sha256": "c1891c894229f3a44c8b45e977fd108c7eabc23c5c4aa04a1a5065907056938b"
     },
     "internal/pages/register_blocked.go": {
       "sha256": "59f70ae4063cd9e7f068d2f82b2bd4f0c4e3d9735e1db1949c620bb61fade2a8"
@@ -1152,7 +1158,7 @@
       "sha256": "55ea114827df5127652fc6436de9b0c94fc8fa1c0b39f40c934da9d39f4efba7"
     },
     "web/public/app.js": {
-      "sha256": "a262fef6eca024aeaec34f9a7a2f5f53de3197981f6f21d2fae4ab25e80f8f26"
+      "sha256": "dd2534767121622a531963c91a2ce48d51e2b5aff2aaa0981a15e06083bc649f"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -1782,7 +1788,7 @@
       "sha256": "e6599d9c88bba9aee5053ae534bb80e87807a590e1b7afc0ae50805c03a8fe73"
     },
     "web/public/card-reader-picker.js": {
-      "sha256": "1ae8983a0c3bc38286adb6e7e9dbdd7ed1e9fe67ed4886e35589342af4299a99"
+      "sha256": "a6258b45cf3f84f236220d2b65635e3af4d752e19fe8789966539535354a0fc4"
     },
     "web/public/category-filter.js": {
       "sha256": "1f6ccf3527b087a0237d7e0c35530bf6e88fd20fb7acaf7cb2e36737d9bf351f"
@@ -2280,7 +2286,7 @@
       "sha256": "2bd8e3eead030a6a7ddf6eea9ae0031ee178c7aea244123bf86c815719b20caf"
     },
     "web/ui/partials/card_reader_picker.html": {
-      "sha256": "af158ff13c97e80ebe617422e0d7633474acceaf5298ee37e95e2d38b2df69e2"
+      "sha256": "5c0513ae00a1d268985c8f2207c61283c91358bd4c971d835039263a5ecd5a92"
     },
     "web/ui/partials/card_reader_settings_body.html": {
       "sha256": "11a5cbad41aa852948d8b283fbde9aaedfd2e7fa342f05b5f4874d2aab2d5922"
@@ -2454,7 +2460,7 @@
       "sha256": "c73f6d2129c150973afb6f0232efb19295811ec17de5ecf0bc6fc4ee3f31329c"
     },
     "web/ui/partials/payment_attention.html": {
-      "sha256": "e1068332c5bd753cc19701608343bcc690b57f64f2b4bc315cb5792328f0729b"
+      "sha256": "8e42d2d8102e2d675e4ed1020cd516cac783d170d89642edc7a23906de26150f"
     },
     "web/ui/partials/payment_connect_allow.html": {
       "sha256": "b727ab90bc86642154c9a15081ee4d851cebc39b671fde8e23762b3f4a04d8f4"
