@@ -45,6 +45,7 @@
 - Second driven run, with the quick push: 1.3 to 4.7 s from the action to the phone (18 measurements: new order,
   payment, status tap on either till). A change is about 240 bytes; 75 idle seconds made no tracking call; a tap with
   the cloud off answered in 3 ms and the change arrived 14 s after the cloud came back.
+- Third driven run, with the final code of both repos: 0.5 to 4.7 s (18 measurements).
 - First driven run, before it, 2026-12-24: local cloud (SQLite), a main till, a replica joined to it, 390 x 844 browser.
   Replica kiosk order, pay at the counter: the phone showed "not yet", then "Waiting for payment at the counter"
   (90 s), kept it while the cashier took the payment on the main till, then "Order received" (115 s) and "Ready"
