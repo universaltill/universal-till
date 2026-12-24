@@ -1,5 +1,5 @@
 <div class="payment-picker">
-  <h3 data-pay-choice>{{ if .Blocked }}{{ T "selforder.counter.title" }}{{ else }}{{ T "selforder.checkout.title" }}{{ end }}</h3>
+  <h3>{{ if .Blocked }}{{ T "selforder.counter.title" }}{{ else }}{{ T "selforder.checkout.title" }}{{ end }}</h3>
   <p class="payment-picker-total">{{ T "basket.total" }}: {{ money .Total }}</p>
   {{ if .Blocked }}
   {{/* ut-docs#3396: nothing is payable here, so the reason is the picker's

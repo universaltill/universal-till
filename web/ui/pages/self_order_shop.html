@@ -74,7 +74,7 @@
       .payment-picker-waiting { font-size:1.2rem; font-weight:700; margin-block:1.25rem; outline:none; }
       [data-pay-state="waiting"] .payment-picker-waiting { display:block; }
       [data-pay-state="unknown"] .payment-picker-unknown { display:flex; }
-      [data-pay-state] [data-pay-choice], [data-pay-state="waiting"] [data-pay-leave] { display:none; }
+      [data-pay-state] > h3, [data-pay-state] [data-pay-choice], [data-pay-state="waiting"] [data-pay-leave] { display:none; }
       @media (max-width: 720px) {
         .selforder-shop-main { grid-template-columns:1fr; }
         .selforder-cart { position:static; }

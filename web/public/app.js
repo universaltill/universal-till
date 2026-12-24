@@ -3202,10 +3202,11 @@ utSellCamera(function(){
     // ADR-0235: while the customer pays on the reader's own screen no input
     // reaches this page; suspend the lock and restart the count on resume.
     // ut-docs#8740: the same while the till waits for a card machine with the
-    // tender request still open (card-reader-picker.js), and for every other
-    // tender, a split payment included: utTenderPending is the gate's own
-    // state, so it ends with the request (or with its bounded check).
-    if (window.__readerPaying || window.__cardWaiting || (window.utTenderPending && window.utTenderPending())) { last = Date.now(); return; }
+    // tender request still open (card-reader-picker.js).
+    if (window.__readerPaying || window.__cardWaiting) { last = Date.now(); return; }
+    // ... and for every other tender, a split payment included: this is the
+    // gate's own state, so it ends with the request (or its bounded check).
+    if (window.utTenderPending && window.utTenderPending()) { last = Date.now(); return; }
     if (locking || (Date.now() - last) / 1000 <= secs) return;
     // ut-docs#2935: a display board (kitchen display, order board) is
     // watched, not touched. It keeps running; the server narrows its idle

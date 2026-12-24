@@ -1152,7 +1152,7 @@
       "sha256": "1aeffb8eab14a3af2def14b4345d3451593554a12c9c45d6470aa62d8f5838e0"
     },
     "web/public/app.js": {
-      "sha256": "4d7b8bc6293d04f8215940344cc01dac0af60e9039fa5d50d7004b72add34039"
+      "sha256": "a262fef6eca024aeaec34f9a7a2f5f53de3197981f6f21d2fae4ab25e80f8f26"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -2202,7 +2202,7 @@
       "sha256": "74085fa6d421cd31707cb84115ecb1bfe58d99fc370d4c7a22ff4a3fdac74a48"
     },
     "web/ui/pages/self_order_shop.html": {
-      "sha256": "676a328c5e81b08616373e3130b3812b438c33be1ee0a8b5041d86b8122cecda"
+      "sha256": "b4930b11a9e20917d09cb44eadef292cbc09f903cd7f761dcde613ce0c779d3d"
     },
     "web/ui/pages/settings.html": {
       "sha256": "29667742ce7e32d6d321200a92c2136688fe3b97b9fc4a29a87010244414f8fe"
@@ -2598,7 +2598,7 @@
       "sha256": "99aacb2154f6857d5d778ee4811faddb9ba956114d03e0e4528fdc71290396a2"
     },
     "web/ui/partials/self_order_payment_picker.html": {
-      "sha256": "77fad56a686add8cd0948b2deae47b22b2eb0bec0e9331a5edf98a293767d234"
+      "sha256": "ede0aa54ef9b70fc32e55692a3cf4b44d60164909214d0469ba95ba561a4053e"
     },
     "web/ui/partials/session_chip.html": {
       "sha256": "ec6dfe19c64a6df36361847831d11f1b02803ea276ded04f83fe5a6bb4aaee6d"
