@@ -140,6 +140,41 @@ type LiveTrackedOrder struct {
 // of the query unbounded (fails open, not closed — a caller that can't yet
 // name its bound gets every row, not a silently-empty result).
 func (r *POSRepo) ListLiveTrackedOrders(ctx context.Context, terminalStatuses []string, terminalCutoff, untrackedCutoff time.Time, visible func(TrackedOrder) bool) ([]LiveTrackedOrder, error) {
+	return r.ListLiveTrackedOrdersSince(ctx, time.Time{}, terminalStatuses, terminalCutoff, untrackedCutoff, visible)
+}
+
+// TrackedSince is the lower bound on created_at that
+// ListLiveTrackedOrdersSince uses for since: its day, which sorts before both
+// shapes created_at is stored in (RFC3339 and SQLite's datetime('now')).
+func TrackedSince(since time.Time) string { return since.UTC().Format("2006-01-02") }
+
+// ListLiveTrackedOrdersSince is ListLiveTrackedOrders for sales created since
+// (TrackedSince), found by the created_at index: cheap enough to run after
+// every order (ut-docs#4238). A zero since reads every sale.
+func (r *POSRepo) ListLiveTrackedOrdersSince(ctx context.Context, since time.Time, terminalStatuses []string, terminalCutoff, untrackedCutoff time.Time, visible func(TrackedOrder) bool) ([]LiveTrackedOrder, error) {
+	query, args := liveTrackedOrdersQuery(terminalStatuses, terminalCutoff, untrackedCutoff, since)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list live tracked orders: %w", err)
+	}
+	defer rows.Close()
+	out := []LiveTrackedOrder{}
+	for rows.Next() {
+		var o LiveTrackedOrder
+		if err := rows.Scan(&o.Token, &o.ReceiptNo, &o.DisplayNo, &o.Status, &o.StatusUpdatedAt, &o.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan live tracked order: %w", err)
+		}
+		if visible(o.TrackedOrder) {
+			out = append(out, o)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list live tracked orders: %w", err)
+	}
+	return out, nil
+}
+
+func liveTrackedOrdersQuery(terminalStatuses []string, terminalCutoff, untrackedCutoff, since time.Time) (string, []any) {
 	query := `
 SELECT tracking_token, receipt_no, COALESCE(NULLIF(display_no, ''), receipt_no), order_status, COALESCE(order_status_updated_at, ''), created_at
 FROM sales
@@ -185,26 +220,12 @@ WHERE tracking_token IS NOT NULL AND tracking_token != '' AND status != 'voided'
 `
 		args = append(args, untrackedCutoff.UTC().Format(time.RFC3339))
 	}
-	query += `ORDER BY created_at ASC, receipt_no ASC`
-	rows, err := r.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list live tracked orders: %w", err)
+	if !since.IsZero() {
+		query += `  AND created_at >= ?
+`
+		args = append(args, TrackedSince(since))
 	}
-	defer rows.Close()
-	out := []LiveTrackedOrder{}
-	for rows.Next() {
-		var o LiveTrackedOrder
-		if err := rows.Scan(&o.Token, &o.ReceiptNo, &o.DisplayNo, &o.Status, &o.StatusUpdatedAt, &o.CreatedAt); err != nil {
-			return nil, fmt.Errorf("scan live tracked order: %w", err)
-		}
-		if visible(o.TrackedOrder) {
-			out = append(out, o)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list live tracked orders: %w", err)
-	}
-	return out, nil
+	return query + `ORDER BY created_at ASC, receipt_no ASC`, args
 }
 
 // AdoptOrderTrackingToken (ut-docs#4206) gives a just-tendered sale the

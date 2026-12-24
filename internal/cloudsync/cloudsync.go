@@ -39,7 +39,6 @@ import (
 	"github.com/universaltill/universal-till/internal/iconid"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
-	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/reportlib"
 	"github.com/universaltill/universal-till/internal/shopdetails"
 )
@@ -2818,73 +2817,15 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 // longer list whole. A variable only so a test can lower it.
 var orderTrackingMaxOrders = 2000
 
-// pushOrderTrackingIfChanged uploads the shop's currently-visible order
-// tracking rows (ADR-0070: token, receipt_no, display_no, status,
+// pushOrderTrackingIfChanged is the check-in's order-tracking push: the shop's
+// currently visible orders (ADR-0070: token, receipt_no, display_no, status,
 // status_updated_at, nothing else), the pay-at-counter orders still waiting
-// for payment among them (ut-docs#4238), when they differ from
-// what the cloud already has, tracked via a content hash in settings like
-// pushSnapshotIfChanged. An empty orders ARRAY (never null/absent) is a
-// meaningful payload: the cloud replaces-on-push, so it's the delete signal
-// that clears aged-out tokens within one tick. The liveness rule is
-// pos.OrderTrackingVisible, applied via ListLiveTrackedOrders' callback.
+// for payment among them (ut-docs#4238), when they differ from what the cloud
+// already has, tracked via a content hash in settings like
+// pushSnapshotIfChanged. It reads every sale, so it also ages orders out and
+// makes good whatever the quick calls (order_tracking_now.go) left undone.
 func pushOrderTrackingIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB) error {
-	eff := enroll.Effective(cfg)
-	m := eff.Marketplace
-
-	now := time.Now().UTC()
-	// ut-docs#1321: bound the SQL side to what could ever pass the callback
-	// below — a terminal row older than OrderTrackingExpiry can never be
-	// visible, so there's no reason to fetch and marshal it every tick just
-	// to filter it back out in Go. ut-docs#908: likewise an untracked ("")
-	// row created more than OrderTrackingUntrackedExpiry ago — counter
-	// receipts mint a token for nearly every sale, so without this bound
-	// the push would grow forever. Tracked live rows (new/preparing/ready)
-	// are deliberately never bounded (data.ListLiveTrackedOrders' own doc
-	// comment) — matches OrderTrackingVisible exactly, just pushed into SQL.
-	live, err := data.NewPOSRepo(db).ListLiveTrackedOrders(ctx,
-		pos.OrderTrackingTerminalStatuses(), now.Add(-pos.OrderTrackingExpiry),
-		now.Add(-pos.OrderTrackingUntrackedExpiry),
-		func(o data.TrackedOrder) bool {
-			return pos.OrderTrackingVisible(o.Status, o.StatusUpdatedAt, o.CreatedAt, now)
-		})
-	if err != nil {
-		return err
-	}
-	held, err := data.NewPOSRepo(db).ListTrackedHeldOrders(ctx, now.Add(-pos.OrderTrackingExpiry))
-	if err != nil {
-		return err
-	}
-	for i := range held {
-		held[i].Status = pos.OrderTrackingAwaitingPayment
-	}
-	// Over the limit the newest orders win: held ones first, then sales from
-	// the end of the oldest-first list.
-	held = held[max(0, len(held)-orderTrackingMaxOrders):]
-	live = live[max(0, len(live)+len(held)-orderTrackingMaxOrders):]
-	live = append(live, held...)
-	orders := make([]map[string]any, 0, len(live))
-	for _, o := range live {
-		orders = append(orders, map[string]any{
-			"token":             o.Token,
-			"receipt_no":        o.ReceiptNo,
-			"display_no":        o.DisplayNo,
-			"status":            o.Status,
-			"status_updated_at": o.StatusUpdatedAt,
-		})
-	}
-	payload, _ := json.Marshal(map[string]any{"store_id": m.StoreID, "orders": orders})
-
-	sum := sha256.Sum256(payload)
-	hash := hex.EncodeToString(sum[:])
-	settings := data.NewSettingsRepo(db)
-	if prev, _, _ := settings.Get(ctx, "cloudsync.order_tracking_hash"); prev == hash {
-		return nil // unchanged since the last successful push
-	}
-	if _, err := post(ctx, cfg, "/v1/stores/order-tracking-snapshot", payload); err != nil {
-		return err
-	}
-	logging.L().Infof("cloudsync: order tracking snapshot pushed (%d orders)", len(orders))
-	return settings.Set(ctx, "cloudsync.order_tracking_hash", hash)
+	return pushOrderTracking(ctx, cfg, db, false)
 }
 
 // postResult reports one directive outcome. resultData is the result's
