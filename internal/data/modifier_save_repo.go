@@ -141,7 +141,7 @@ func saveGroupTx(ctx context.Context, tx *sql.Tx, p ModifierGroupSave) (Modifier
 	var minSel, maxSel int
 	err := tx.QueryRowContext(ctx, `SELECT name, required, min_select, max_select, is_active FROM item_modifier_groups WHERE id = ?`, p.ID).
 		Scan(&name, &required, &minSel, &maxSel, &active)
-	exists := true
+	exists, storedName := true, name
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		if !p.Create {
@@ -197,6 +197,15 @@ func saveGroupTx(ctx context.Context, tx *sql.Tx, p ModifierGroupSave) (Modifier
 	}
 	if required && minSel < 1 {
 		return res, errors.New("a required modifier group must ask for at least 1 choice")
+	}
+	if exists && name != storedName {
+		// A renamed group may offer other things: its options' allergen
+		// declarations go (ut-docs#8365, review H-A). Options themselves clear
+		// in migration 179's trigger; a trigger on the group table cannot
+		// name the options table (migration 034 rebuilds both).
+		if err := clearGroupOptionsAllergensTx(ctx, tx, p.ID); err != nil {
+			return res, err
+		}
 	}
 	if exists {
 		if _, err := tx.ExecContext(ctx, `UPDATE item_modifier_groups SET name = ?, required = ?, min_select = ?, max_select = ?, is_active = ?, updated_at = datetime('now') WHERE id = ?`,

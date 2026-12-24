@@ -156,6 +156,7 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	"POST /api/catalog/allergens": true, // ut-docs#8365: writes an allergen declaration
 	// A visitor must not change the shared demo menu.
 	"POST /api/settings/menu/tile-hide":      true,
 	"POST /api/settings/recent-changes/undo": true, // ADR-0254: writes settings, so never in the shared demo
@@ -883,6 +884,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /api/catalog/barcode-backfill":               true,
 	"GET /api/catalog/sku-backfill":                   true,
 	"GET /api/catalog/tags":                           true, // ut-docs#7870: a read of the till's own tag list
+	"GET /api/catalog/allergens-panel":                true, // ut-docs#8365: a read of the item's allergen panel
 	"GET /api/catalog/export":                         true,
 	"GET /api/catalog/item-variants":                  true,
 	"GET /api/catalog/item/icon-state":                true,

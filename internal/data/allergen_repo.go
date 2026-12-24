@@ -188,3 +188,38 @@ func clearStaleAllergensTx(ctx context.Context, tx *sql.Tx, kind, id string) err
 	}
 	return auditAllergensTx(ctx, tx, "", kind, id, "allergens_cleared", map[string]any{"reason": "changed by an import or a sync", "was": cur})
 }
+
+// clearGroupOptionsAllergensTx clears, with an audit row each, the
+// declarations of every option of a modifier group that is being renamed.
+func clearGroupOptionsAllergensTx(ctx context.Context, tx *sql.Tx, groupID string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM item_modifier_options WHERE group_id = ? AND allergen_declaration IS NOT NULL`, groupID)
+	if err != nil {
+		return fmt.Errorf("allergen declaration: group options: %w", err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return fmt.Errorf("allergen declaration: group options: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("allergen declaration: group options: %w", err)
+	}
+	for _, id := range ids {
+		cur, _, err := getAllergens(ctx, tx, AllergenOption, id)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, allergenSQL[AllergenOption].set, nil, id); err != nil {
+			return fmt.Errorf("allergen declaration: clear option: %w", err)
+		}
+		if err := auditAllergensTx(ctx, tx, "", AllergenOption, id, "allergens_cleared", map[string]any{"reason": "group renamed", "was": cur}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -27,6 +27,9 @@ func NewCatalogTestDB(t *testing.T) *sql.DB {
 		// icon (migration 066, ut-docs#3584): SetItemPicture/ItemIcons.
 		// item_type (migration 071, ut-docs#4214): gift voucher items.
 		`CREATE TABLE items (id TEXT PRIMARY KEY, sku TEXT UNIQUE, name TEXT NOT NULL, description TEXT, category_id TEXT, brand_id TEXT, unit TEXT NOT NULL DEFAULT 'each', base_price INTEGER NOT NULL, cost_price INTEGER, tax_code_id TEXT, lead_time_days INTEGER NOT NULL DEFAULT 0, reorder_level INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, is_weighed INTEGER NOT NULL DEFAULT 0, is_sample_data INTEGER NOT NULL DEFAULT 0, stock_untracked INTEGER NOT NULL DEFAULT 0, sell_screen_hidden INTEGER NOT NULL DEFAULT 0, sell_screen_removed INTEGER NOT NULL DEFAULT 0, age_restricted INTEGER NOT NULL DEFAULT 0, item_type TEXT NOT NULL DEFAULT 'standard' CHECK (item_type IN ('standard','gift_voucher')), color TEXT, updated_at TEXT, net_quantity_value INTEGER, net_quantity_unit TEXT, icon TEXT, allergen_declaration TEXT);`,
+		// audit_log (001): allergen edits and clears write their audit row in
+		// the same transaction (ut-docs#8365).
+		`CREATE TABLE audit_log (id TEXT PRIMARY KEY, actor_id TEXT, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, action TEXT NOT NULL, data_json TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), blocked_actor_id TEXT)`,
 		// directive_results (migration 088, ut-docs#4797): cloudsync.Tick reads it
 		// before applying any generic directive.
 		`CREATE TABLE directive_results (directive_id TEXT PRIMARY KEY, directive_type TEXT NOT NULL, status TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', message_key TEXT NOT NULL DEFAULT '', posted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);`,
