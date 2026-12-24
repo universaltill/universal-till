@@ -9441,7 +9441,7 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 .delivery-switch { display: flex; gap: .5rem; margin-block-end: .75rem; }
 .delivery-switch [aria-current="page"] { font-weight: 700; text-decoration: underline; text-underline-offset: .25em; }
 .delivery-banner { margin-block-end: .75rem; }
-.delivery-board-tools { display: flex; justify-content: flex-end; margin-block-end: .5rem; }
+.delivery-board-tools { display: flex; justify-content: flex-end; align-items: flex-start; margin-block-end: .5rem; }
 .delivery-board-tools [aria-pressed="false"] { text-decoration: line-through; }
 .delivery-columns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; align-items: start; }
 .delivery-columns.online-orders-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
