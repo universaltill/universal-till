@@ -41,12 +41,12 @@ Self-order fits counter-service cafés, bakeries and quick-service shops, where 
    ![The options picker open on an item with pack sizes](img/self-order-options.png)
 
 5. **Cart.** Each line has − and + for the quantity and ✕ to remove it, and shows the item's photo or icon, the same picture as its tile. The cart carries a **Dine in** / **Takeaway** toggle; the toggle is hidden if your shop doesn't ask dine in or takeaway; this is recorded on the receipt, journal and kitchen ticket, and changes the tax only if a tax plugin for your region uses it. Below are **Subtotal**, **Service Charge** (only when you set one, or a plugin adds a levy), **Tax** and **Total**. The total is exactly what is charged, the same as a sale at the till. An empty cart says "Your cart is empty — tap an item to add it."
-6. **Pay at the kiosk.** Tap **Checkout** and the kiosk shows "**Choose a payment method**". Every active payment method except cash is offered (card, gift card, voucher…). Tap **Cancel** or a method.
+6. **Pay at the kiosk.** Tap **Checkout** and the kiosk shows "**Choose a payment method**". Every active payment method except cash is offered (card, gift card, voucher…). Tap **Cancel** or a method. While the card machine waits for the customer, the window shows "**Waiting for the card machine. Please pay there. To stop, cancel on the card machine.**" and has no **Cancel** button of its own, and the kiosk does not reset. If the kiosk gets no answer, it says it could not confirm the payment and sends the customer to the cashier: look for the sale in the **Journal** before you charge them again.
 
    ![The kiosk's payment method picker](img/self-order-checkout.png)
 
 7. **Confirmation.** "**Order placed!**" with the **Order number**, a plain number such as 12, and **Done**. The kiosk returns to the start screen by itself after about 20 seconds. There is no tracking QR yet; see [Customer order tracking](/help/customer-order-tracking).
-8. **Left alone.** After the idle reset time with no touch, the kiosk goes back to the start screen, the basket is cleared and the language returns to the shop's.
+8. **Left alone.** After the idle reset time with no touch (it does not count while a payment is open), the kiosk goes back to the start screen, the basket is cleared and the language returns to the shop's.
 
 ## Pay at the counter
 
