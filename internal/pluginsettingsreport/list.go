@@ -19,7 +19,7 @@ type ListedPlugin struct {
 }
 
 // PluginList is the check-in's plugin_list (ut-docs#7436 review round 4,
-// shop-config-v1 4.3): every installed plugin, also one with nothing to
+// shop-config-v1 4.4): every installed plugin, also one with nothing to
 // report and a disabled one (its settings stay on this till), and whether
 // it is all of them. The cloud ends this till's per-till rows only for a
 // plugin a complete list no longer names, so the list is complete only when
