@@ -20,11 +20,11 @@ import (
 // (ut-docs#7385).
 const PartnerNoticeInBuild = false
 
-// partnerNoticeKey is the text and names its version: a new wording gets a new
+// partnerNoticeTextID is the text and names its version: a new wording gets a new
 // key, so an old translation is never sent as the new version.
-const partnerNoticeKey = "issuereport.partner_notice_v1"
+const partnerNoticeTextID = "issuereport.partner_notice_v1"
 
-var partnerNoticeVersion = strings.TrimPrefix(partnerNoticeKey, "issuereport.partner_notice_v")
+var partnerNoticeVersion = strings.TrimPrefix(partnerNoticeTextID, "issuereport.partner_notice_v")
 
 // PartnerNoticeOn starts as the constant. Only tests, and the browser tests'
 // own till (e2e/partner_notice_till), store another value: shipped code never
@@ -43,7 +43,7 @@ func PartnerNoticeFor(locale string) *PartnerNotice {
 	if !PartnerNoticeOn.Load() {
 		return nil
 	}
-	text, ok := TExact(locale, partnerNoticeKey)
+	text, ok := TExact(locale, partnerNoticeTextID)
 	if !ok || text == "" {
 		return nil
 	}
