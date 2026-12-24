@@ -160,3 +160,47 @@ func TestUploadPendingWaitsForTheNamesThenDropsTheLines(t *testing.T) {
 		t.Fatalf("sent %q", sent)
 	}
 }
+
+// Only ticks in a row count: names that were readable in between start the
+// wait again, or one locked database a day would cost a waiting report its
+// log lines.
+func TestUploadPendingCountsMaskFailuresInARow(t *testing.T) {
+	withTempPendingDir(t)
+	db := openMigratedDB(t, "issue_reports_mask_row.db").DB
+	logging.ResetRecent()
+	t.Cleanup(logging.ResetRecent)
+	orig := issuereport.PrivateValuesLookup
+	t.Cleanup(func() { issuereport.PrivateValuesLookup = orig })
+	var lookupErr error
+	issuereport.PrivateValuesLookup = func(string) (issuereport.PrivateValues, error) {
+		return issuereport.PrivateValues{}, lookupErr
+	}
+	posts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		posts++
+		w.WriteHeader(http.StatusServiceUnavailable) // the report stays
+	}))
+	defer srv.Close()
+	logging.L().Errorf("odd line")
+	if _, err := issuereport.SaveReport(issuereport.SaveInput{Note: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	tick := func(err error) {
+		lookupErr = err
+		uploadPendingIssueReports(t.Context(), registeredCfg(srv.URL), db)
+	}
+	locked := errors.New("database is locked")
+	for i := 1; i < issuereport.MaxMaskFailCount; i++ {
+		tick(locked)
+	}
+	tick(nil)
+	if posts != 1 {
+		t.Fatalf("%d posts with readable names, want 1", posts)
+	}
+	for i := 1; i < issuereport.MaxMaskFailCount; i++ {
+		tick(locked)
+	}
+	if posts != 1 {
+		t.Fatal("the report went out before the names had their full wait")
+	}
+}
