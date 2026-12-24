@@ -15,7 +15,7 @@ Müşteri bir QR kodu okutarak siparişinin durumunu kendi telefonundan izler: s
 ## Nasıl çalışır
 
 1. Müşteri siparişini self servis kioskta tamamladığında, onay ekranı sipariş numarasının yanında bir QR kodu gösterir (onay ekranı yaklaşık 20 saniye açık kalır; okutmak için yeterli).
-2. Personeliniz kasada bir satış girdiğinde, fişte **Siparişinizi takip etmek için kodu okutun** satırıyla birlikte bir QR kodu bulunur: hem yazdırılan fişte hem de ödemeden sonra ekranda gösterilen fişte. Fişi yeniden yazdırmak aynı QR kodunu yazdırır. Bu, aşağıdaki notlarda açıklanan fiş ayarına bağlıdır.
+2. Personeliniz kasada bir satış girdiğinde, fişte **Siparişinizi takip etmek için kodu okutun** satırıyla birlikte bir QR kodu bulunur: hem yazdırılan fişte hem de ödemeden sonra ekranda gösterilen fişte. Sayfa siparişi göstermeye devam ettiği sürece fişi yeniden yazdırmak aynı QR kodunu yazdırır. Bu, aşağıdaki notlarda açıklanan fiş ayarına bağlıdır.
 3. Kod okutulunca müşterinin telefonunda, mobil veriyle veya herhangi bir Wi-Fi ağıyla, bulutumuzun sipariş numarasını ve güncel durumunu gösteren küçük bir sayfası açılır — personelinizin **Siparişler** ekranında işaretlediği durumların aynısı: hazırlanıyor, hazır, teslim edildi.
 4. Sayfa kendini günceller. Kasa bir değişikliği hemen bildirir; bu yüzden yeni bir sipariş veya "Hazır" dokunuşu genellikle 10 saniye içinde görünür. İnternet bağlantısı zayıfsa 2 dakika veya daha uzun sürebilir. Daha önce açılan sayfa bunu söyler ve denetlemeye devam eder.
 5. Bağlantı, kioskun kullanıldığı dilde açılır. Yazdırılan bir fişin bağlantısı mağazanın dilinde açılır.
@@ -24,7 +24,7 @@ Müşteri bir QR kodu okutarak siparişinin durumunu kendi telefonundan izler: s
 ## Müşteri neyi görür, neyi görmez
 
 - Sayfa **yalnızca sipariş numarasını ve durumunu** gösterir — isim, ürün, fiyat veya ödeme bilgisi yoktur. Bağlantı, tahmin edilemeyen uzun ve rastgele bir koddur; her kod yalnızca tek bir siparişe aittir.
-- Sipariş teslim edildikten (veya iptal edildikten) sonra bağlantı yaklaşık 2 saat daha çalışır, sonra yanıt vermez — eski bir fişin QR kodu sonsuza dek açık kalmaz.
+- Bir siparişin tutarını tamamen iade ederseniz sayfa onu iptal edilmiş olarak gösterir. Sipariş teslim edildikten (veya iptal edildikten) sonra bağlantı yaklaşık 2 saat daha çalışır, sonra yanıt vermez — eski bir fişin QR kodu sonsuza dek açık kalmaz.
 
 ## Notlar
 
@@ -32,4 +32,4 @@ Müşteri bir QR kodu okutarak siparişinin durumunu kendi telefonundan izler: s
 - QR kodu için kasanın bulutumuza bağlı ve çevrimiçi olması gerekir. Kasa çevrimdışıyken sayfa bildirilen son durumu göstermeye devam eder. Kasanın kendi ağ adresi hiçbir QR kodunda ya da fişte görünmez.
 - Mağazanın her kasası QR kodunu gösterebilir: ana kasa, ek kasa ve self servis kiosk. Ek kasa siparişlerini ana kasaya iletir, buluta ana kasa bildirir; bu yüzden ana kasa açık olmalıdır. Bir güncellemeden sonra ek kasanın QR kodunu göstermeye başlaması birkaç saat sürebilir.
 - [Fiş tasarımcısı](/help/designer) içindeki **Sipariş takip QR kodu (Shop planı ve üstü)** kutusu, kasa fişlerindeki QR kodunu açar veya kapatır. Fiş tasarımcısını ilk kez kaydedene kadar açıktır; ancak mağazanız "Burada mı, paket mi" diye sormuyorsa (perakende ve hizmet mağazaları bu soru kapalı olarak başlar) kapalıdır. Tasarımcıyı kaydetmek kutuyu gösterildiği gibi bırakır. İadelerin ve iptal edilen satışların fişlerinde asla QR kodu bulunmaz. Planı olmayan veya bulutumuza bağlı olmayan bir kasada kutu soluk görünür ve seçilemez.
-- Kimsenin **Siparişler** ekranında takip etmediği bir sipariş (kasadaki gündelik bir satış için olağan durum), satıştan 12 saat sonra yanıt vermez. Personeliniz durumunu belirlediği anda bunun yerine yukarıdaki kurallar geçerli olur.
+- Kimsenin **Siparişler** ekranında takip etmediği bir sipariş (kasadaki gündelik bir satış için olağan durum), satıştan 12 saat sonra yanıt vermez. Personeliniz durumunu belirlediği anda bunun yerine yukarıdaki kurallar geçerli olur. Durumu iki hafta boyunca değişmeyen açık bir sipariş artık gösterilmez.

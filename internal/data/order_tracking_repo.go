@@ -29,6 +29,9 @@ type TrackedOrder struct {
 	Status          string
 	StatusUpdatedAt string
 	CreatedAt       string
+	// RefundedAt is when the last refund paid the whole total back, "" while
+	// something is left. A refund never touches the order's own status.
+	RefundedAt string
 }
 
 // NewOrderTrackingToken mints 16 bytes of crypto/rand as lowercase hex — the
@@ -106,6 +109,23 @@ func (r *POSRepo) OrderTrackingToken(ctx context.Context, receiptNo string) (str
 	return tok.String, nil
 }
 
+// TrackedSale is what decides whether a sale's receipt may still offer a
+// tracking QR: its token ("" when it has none) and its status with the times
+// the liveness rule needs. An unknown receipt is an error.
+func (r *POSRepo) TrackedSale(ctx context.Context, receiptNo string) (LiveTrackedOrder, error) {
+	o := LiveTrackedOrder{TrackedOrder: TrackedOrder{ReceiptNo: receiptNo}}
+	err := r.db.QueryRowContext(ctx, `
+SELECT COALESCE(tracking_token, ''), order_status, COALESCE(order_status_updated_at, ''), created_at
+FROM sales WHERE receipt_no = ?`, receiptNo).Scan(&o.Token, &o.Status, &o.StatusUpdatedAt, &o.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return o, fmt.Errorf("tracked sale: no sale with receipt %q", receiptNo)
+	}
+	if err != nil {
+		return o, fmt.Errorf("tracked sale: read: %w", err)
+	}
+	return o, nil
+}
+
 // LiveTrackedOrder is a TrackedOrder plus its tracking token — the row shape
 // the cloud relay push (ADR-0070, ut-docs#907) reports upstream: the cloud
 // stores the token as the lookup key.
@@ -161,7 +181,7 @@ func (r *POSRepo) ListLiveTrackedOrdersSince(ctx context.Context, since time.Tim
 	out := []LiveTrackedOrder{}
 	for rows.Next() {
 		var o LiveTrackedOrder
-		if err := rows.Scan(&o.Token, &o.ReceiptNo, &o.DisplayNo, &o.Status, &o.StatusUpdatedAt, &o.CreatedAt); err != nil {
+		if err := rows.Scan(&o.Token, &o.ReceiptNo, &o.DisplayNo, &o.Status, &o.StatusUpdatedAt, &o.CreatedAt, &o.RefundedAt); err != nil {
 			return nil, fmt.Errorf("scan live tracked order: %w", err)
 		}
 		if visible(o.TrackedOrder) {
@@ -176,7 +196,10 @@ func (r *POSRepo) ListLiveTrackedOrdersSince(ctx context.Context, since time.Tim
 
 func liveTrackedOrdersQuery(terminalStatuses []string, terminalCutoff, untrackedCutoff, since time.Time) (string, []any) {
 	query := `
-SELECT tracking_token, receipt_no, COALESCE(NULLIF(display_no, ''), receipt_no), order_status, COALESCE(order_status_updated_at, ''), created_at
+SELECT tracking_token, receipt_no, COALESCE(NULLIF(display_no, ''), receipt_no), order_status, COALESCE(order_status_updated_at, ''), created_at,
+  COALESCE((SELECT CASE WHEN sales.total > 0 AND SUM(b.total) >= sales.total THEN strftime('%Y-%m-%dT%H:%M:%SZ', MAX(b.created_at)) END
+    FROM sale_links k JOIN sales b ON b.id = k.sale_id AND b.sale_type = 'return' AND b.status = 'completed'
+    WHERE k.original_sale_id = sales.id), '')
 FROM sales
 WHERE tracking_token IS NOT NULL AND tracking_token != '' AND status != 'voided'
 `

@@ -274,6 +274,7 @@ func trackingRows(orders []data.LiveTrackedOrder) []map[string]any {
 // waits for the check-in, which passes nil.
 func liveTrackedSales(ctx context.Context, db *sql.DB, known []data.LiveTrackedOrder, now time.Time) ([]data.LiveTrackedOrder, error) {
 	visible := func(o data.TrackedOrder) bool {
+		o = refundedIsCancelled(o)
 		return pos.OrderTrackingVisible(o.Status, o.StatusUpdatedAt, o.CreatedAt, now)
 	}
 	var since time.Time
@@ -290,7 +291,19 @@ func liveTrackedSales(ctx context.Context, db *sql.DB, known []data.LiveTrackedO
 	recent, err := data.NewPOSRepo(db).ListLiveTrackedOrdersSince(ctx, since,
 		pos.OrderTrackingTerminalStatuses(), now.Add(-pos.OrderTrackingExpiry),
 		now.Add(-pos.OrderTrackingUntrackedExpiry), visible)
+	for i := range recent {
+		recent[i].TrackedOrder = refundedIsCancelled(recent[i].TrackedOrder)
+	}
 	return append(out, recent...), err
+}
+
+// refundedIsCancelled: an open order whose money went back in full is one the
+// customer no longer waits for.
+func refundedIsCancelled(o data.TrackedOrder) data.TrackedOrder {
+	if o.RefundedAt != "" && !pos.OrderTrackingTerminal(o.Status) {
+		o.Status, o.StatusUpdatedAt = pos.OrderStatusCancelled, o.RefundedAt
+	}
+	return o
 }
 
 // withHeldOrders adds the orders waiting for payment and keeps to the cloud's

@@ -312,3 +312,51 @@ func TestOrderTrackingNowKeepsOldOpenOrders(t *testing.T) {
 		t.Errorf("the check-in sent again: %d changes, %d lists", c, s)
 	}
 }
+
+// An order whose money was paid back in full reads "cancelled" on the
+// customer's page, from the time of the refund; a part refund changes nothing.
+func TestOrderTrackingRefundedOrderIsCancelled(t *testing.T) {
+	cloud := &changesCloud{}
+	now := time.Now().UTC()
+	at := func(ago time.Duration) string { return now.Add(-ago).Format(time.RFC3339) }
+	sale := func(d *sql.DB, id, typ, status, tok, created string, total int) {
+		t.Helper()
+		if _, err := d.Exec(`INSERT INTO sales (id, receipt_no, status, sale_type, currency, subtotal, discount_total, tax_total, total, created_at, order_status, tracking_token) VALUES (?,?,'completed',?,'GBP',?,0,0,?,?,?,NULLIF(?,''))`,
+			id, id, typ, total, total, created, status, tok); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refund := func(d *sql.DB, id, original, created string, total int) {
+		t.Helper()
+		sale(d, id, "return", "", "", created, total)
+		if _, err := d.Exec(`INSERT INTO sale_links (id, sale_id, original_sale_id, reason) VALUES (?,?,?,'')`, id+"-l", id, original); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := startNow(t, cloud, func(d *sql.DB) {
+		sale(d, "full", "sale", "preparing", "tok-full", at(time.Hour), 500)
+		sale(d, "part", "sale", "ready", "tok-part", at(time.Hour), 500)
+		sale(d, "done", "sale", "collected", "tok-done", at(time.Hour), 500)
+		sale(d, "old", "sale", "preparing", "tok-old", at(5*time.Hour), 500)
+		refund(d, "r-part", "part", at(time.Minute), 200)
+		refund(d, "r-done", "done", at(time.Minute), 500)
+		refund(d, "r-old", "old", at(3*time.Hour), 500)
+	})
+	if _, err := e.db.Exec(`UPDATE sales SET order_status_updated_at = ? WHERE sale_type = 'sale'`, at(30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	e.nudge()
+	eventually(t, "the first list", func() bool { return cloud.statusOf("tok-full") == "preparing" })
+	if cloud.statusOf("tok-part") != "ready" || cloud.statusOf("tok-done") != "collected" || cloud.statusOf("tok-old") != nil {
+		t.Errorf("part %v, collected %v, refunded 3 h ago %v; want ready, collected and gone", cloud.statusOf("tok-part"), cloud.statusOf("tok-done"), cloud.statusOf("tok-old"))
+	}
+	refund(e.db, "r-1", "full", at(time.Minute), 200)
+	refund(e.db, "r-2", "full", at(0), 300)
+	e.nudge()
+	eventually(t, "the refund", func() bool { return cloud.statusOf("tok-full") == "cancelled" })
+	cloud.mu.Lock()
+	defer cloud.mu.Unlock()
+	if got := cloud.rows["tok-full"]["status_updated_at"]; got != at(0) {
+		t.Errorf("cancelled at %v, want the last refund's time %s", got, at(0))
+	}
+}
