@@ -69,3 +69,12 @@ The driver was temporary and is not committed.
 Shared vector re-pinned (sha256 e1f10cb47766b0f2cadf565479762e802a4c4245cbc70fef3a72117c29f61172). Migration 177 kept.
 Tests run: `pluginsecretapply`, `pages` (PerTill, PluginAction, CloudPluginSecret), `plugins`, `data`, guard test.
 Independent review: pending.
+
+## Fable review round 2 (2026-12-24)
+
+- B1: `guard-cloud-floors_test.sh` used `A && B || C` (shellcheck 0.11.0 SC2015, which CI fails on); now if/else, shellcheck
+  clean. Same commit on `ci/6967-cloud-floor-guard` (PR #3144).
+- L1: a per-till write to a setting that this till's manifest marks `notify_on_change` needs the cloud's sealed
+  `owner_checked`, else `not_allowed`. Vector re-pinned (sha256 849dc084...).
+- Tests run: `pluginsecretapply`, `pages` (PerTill, PluginAction, CloudPluginSecret), shellcheck, guard test. Independent
+  review: pending.
