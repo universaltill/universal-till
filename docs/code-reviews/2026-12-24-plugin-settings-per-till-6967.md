@@ -1,0 +1,47 @@
+# Review record: plugin settings per till, plugin actions, core collisions (ut-docs#6967)
+
+Date: 2026-12-24. Independent review: **pending**. Cards: ut-docs#7581, #7436, #7507, #7435.
+
+## What changed
+
+- Core settings: a cloud write with the same `ver` as a till edit is refused as `conflict`, never written over it (#7581).
+- `set_till_plugin_setting`: one register-scope setting of this till only. `run_plugin_action`: one declared action or
+  "Test connection", off the check-in path, at most once per directive; a restart in between reports `action_interrupted`.
+- Manifest `actions`, `notify_on_change` on register scope, SDK types. Register rows are in the settings report.
+- A pairing action can add a card reader to this till's registry, only for a payment method its own plugin serves.
+- Migration 177 adds `directive_results.data`.
+
+Nothing is served to a till until ut-cloud's `SHOP_CONFIG_RECORD_ENABLED` is on, which it is not.
+
+## Risks for the reviewer
+
+- **Signing:** `actions` is in the signed manifest. ut-cloud's mirror must be merged with it. Tills below 0.46.0 refuse such a
+  manifest; the marketplace enforces the floor.
+- **Payments:** pairing changes where a card payment goes. Check `addReader` (method ownership) and the `owner_only` notice.
+- **Secrets:** a register setting that is secret or credential-named is refused; logs and audit rows carry ids and codes only.
+- **At most once:** the marker is written before the ask, the result with the action's writes in one transaction.
+- The first release with this code must be **0.46.0 or later**: the cloud's floors name that version.
+
+## Tests
+
+Shared vector `plugin-per-till-v1.json` through the real wiring; `internal/pluginsecretapply`, `internal/cloudsync`,
+`internal/plugins`, `internal/data`, `internal/pages` (targeted), `sdk/plugin`. The manifest `actions` checks were written before
+their test; the test was then proven by removing the checks.
+
+## The full round (2026-12-24)
+
+Real till code (check-in loop, sync client, repositories, signed manifest) and the real my. page, against the real cloud
+handlers on SQLite, all over HTTP. Faked: the plugin's answers, sign-in, the catalogue lookup, the key store, the time
+between check-ins (kicked). The till reported version 0.46.0, which is not released.
+
+| Step | Result |
+|---|---|
+| Changed on the till | my. shows it |
+| Changed in my. | the till holds it, `ver` 3, origin cloud |
+| Both at once (both `ver` 5) | the till keeps its own value and answers conflict; my. shows both; "Keep the till's value" clears it |
+| One till's own setting | only that till's row changes |
+| Test connection, Pair a reader | asked once each; the value the action wrote and "The reader is paired." show in my. |
+| Pairing code | not in directives, audit rows, store metadata, cloud logs or any answer to my. |
+| Money-routing field | one mail per change, from my. and from the till, without a value |
+
+The driver was temporary and is not committed.
