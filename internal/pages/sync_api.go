@@ -565,7 +565,7 @@ func refusePlainSyncWhenClosed(w http.ResponseWriter, r *http.Request, repo *dat
 		return false
 	}
 	if plainClosureRefusedWarned.CompareAndSwap(false, true) {
-		logging.L().Warnf("sync: refused a plain-HTTP %s %s: every paired till uses pinned TLS, so plain-HTTP peer sync is closed (ADR-0114 §7)", r.Method, r.URL.Path)
+		logging.L().Warnf("sync: refused a plain-HTTP %s %s: every paired till uses pinned TLS, so plain-HTTP peer sync is closed (ADR-0114 §7)", r.Method, logging.MaskPath(r.URL.Path))
 	}
 	writePlainRefusal(w, plainRefusedTLSOnly, "plain HTTP sync is closed on this till; use pinned TLS on the same port")
 	return true
@@ -941,7 +941,7 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		nameTaken := sameName
 		if strings.EqualFold(name, primaryName) || nameTaken {
 			common.LogAndLocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.name_taken", "sync_api",
-				fmt.Errorf("till name %q already in use", name))
+				errors.New("till name already in use"))
 			return
 		}
 		// An approve-to-pair token carries the manager's final role from the
