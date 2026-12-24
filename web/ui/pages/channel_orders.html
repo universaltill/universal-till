@@ -9,16 +9,20 @@
      The board (view=delivery) is floor work: every signed-in role may open
      it; "All orders" stays with the people who may see Reports. */}}
 <div class="page-head">
-  <h1>{{ if eq .View "delivery" }}{{ T "delivery.board.title" }}{{ else }}{{ T "channel_orders.title" }}{{ end }} {{ helpLink "channel-orders" }}</h1>
+  <h1>{{ if eq .View "delivery" }}{{ T "delivery.board.title" }}{{ else if eq .View "website" }}{{ T "online_orders.title" }}{{ else }}{{ T "channel_orders.title" }}{{ end }} {{ helpLink "channel-orders" }}</h1>
 </div>
 {{ if .ShowSwitch }}
 <nav class="delivery-switch" aria-label="{{ T "channel_orders.title" }}">
-  {{ if .CanSeeAll }}<a class="btn delivery-btn-text" href="/channel-orders"{{ if ne .View "delivery" }} aria-current="page"{{ end }} data-testid="delivery-tab-all">{{ T "delivery.board.tab_all" }}</a>{{ end }}
-  <a class="btn delivery-btn-text" href="/channel-orders?view=delivery"{{ if eq .View "delivery" }} aria-current="page"{{ end }} data-testid="delivery-tab-delivery">{{ T "delivery.board.tab_delivery" }}</a>
+  {{ if .CanSeeAll }}<a class="btn delivery-btn-text" href="/channel-orders"{{ if eq .View "" }} aria-current="page"{{ end }} data-testid="delivery-tab-all">{{ T "delivery.board.tab_all" }}</a>{{ end }}
+  {{ if .HasDelivery }}<a class="btn delivery-btn-text" href="/channel-orders?view=delivery"{{ if eq .View "delivery" }} aria-current="page"{{ end }} data-testid="delivery-tab-delivery">{{ T "delivery.board.tab_delivery" }}</a>{{ end }}
+  {{ if .HasWebsite }}<a class="btn delivery-btn-text" href="/channel-orders?view=website"{{ if eq .View "website" }} aria-current="page"{{ end }} data-testid="delivery-tab-website">{{ T "online_orders.tab" }}</a>{{ end }}
 </nav>
 {{ end }}
 {{ if eq .View "delivery" }}
 {{ template "delivery_board" .Board }}
+{{ else if eq .View "website" }}
+{{ template "online_orders_board" .Website }}
+{{ if .Website.CanManage }}{{ template "online_orders_find" . }}{{ end }}
 {{ else }}
 <p class="muted channel-orders-intro">{{ T "channel_orders.intro_actions" }}</p>
 <div class="card">

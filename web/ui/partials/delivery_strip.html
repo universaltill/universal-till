@@ -15,8 +15,8 @@
 <div class="delivery-strip{{ if .Urgent }} is-urgent{{ end }}{{ if .Silent }} is-silent{{ end }}" data-testid="delivery-strip">
   {{ if .Count }}
   <span class="delivery-strip-icon" aria-hidden="true">🔔</span>
-  <span class="delivery-strip-title" data-strip-title>{{ if eq .Count 1 }}{{ T "delivery.strip.one" }}{{ else }}{{ TM "delivery.strip.many_plural" "count" .Count }}{{ end }}</span>
-  <span class="delivery-strip-from" dir="auto">{{ TM "delivery.strip.from" "platform" .Platform "number" .Head.OrderNumber }}</span>
+  <span class="delivery-strip-title" data-strip-title>{{ if and .Website (lt .Website .Count) }}{{ TM "online_orders.strip.mixed_plural" "count" .Count }}{{ else if eq .Website 1 }}{{ T "online_orders.strip.one" }}{{ else if .Website }}{{ TM "online_orders.strip.many_plural" "count" .Count }}{{ else if eq .Count 1 }}{{ T "delivery.strip.one" }}{{ else }}{{ TM "delivery.strip.many_plural" "count" .Count }}{{ end }}</span>
+  <span class="delivery-strip-from" dir="auto">{{ if .WebsiteHead }}{{ T "online_orders.strip.from" }}{{ else }}{{ TM "delivery.strip.from" "platform" .Platform "number" .Head.OrderNumber }}{{ end }}</span>
   <span class="delivery-countdown{{ if .Urgent }} is-urgent{{ end }}"{{ if not .NoDeadline }} data-accept-by-ms="{{ .AcceptByMS }}"{{ end }}>
     {{ if .NoDeadline }}<span>{{ T "delivery.countdown.none" }}</span>
     {{ else }}<span class="delivery-countdown-icon" aria-hidden="true" data-countdown-icon>{{ if .Urgent }}⚠{{ else }}⏱{{ end }}</span>

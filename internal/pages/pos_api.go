@@ -399,6 +399,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// order-tracking token (placed on a Shop-plan till); read before
 	// engine.Reset() below, handed to the sale once it is committed.
 	trackingToken := engine.OrderTrackingToken()
+	resumedOrderID := engine.HeldOrigin().ID
 	// ut-docs#4705: a self-order customer's language pick (the kiosk's own
 	// basket, or a pay-at-counter order resumed here) — only their printed
 	// receipt uses it. Read before engine.Reset() below, like the token.
@@ -1397,6 +1398,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			logging.L().Warnf("order tracking: sale %s could not adopt its order's tracking token: %v", receiptNo, terr)
 		}
 	}
+	carryOnlineOrderStage(ctx, d, resumedOrderID, receiptNo, actorID)
 	// On a replica the sale must hold its token before the push below.
 	mintReplicaTrackingToken(ctx, d, receiptNo, saleInput.SaleType, engine != d.Engine)
 

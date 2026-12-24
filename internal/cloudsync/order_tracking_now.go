@@ -300,8 +300,19 @@ func withHeldOrders(ctx context.Context, db *sql.DB, sales []data.LiveTrackedOrd
 	if err != nil {
 		return nil, err
 	}
+	// A website order is prepared before it is paid (ut-docs#1418), so its
+	// customer sees how far the kitchen is.
+	stages := map[string]data.OnlineOrderStage{}
+	if len(held) > 0 {
+		if stages, err = data.NewOnlineOrdersRepo(db).StagesByToken(ctx); err != nil {
+			return nil, err
+		}
+	}
 	for i := range held {
 		held[i].Status = pos.OrderTrackingAwaitingPayment
+		if s, ok := stages[held[i].Token]; ok {
+			held[i].Status, held[i].StatusUpdatedAt = s.Stage, s.At
+		}
 	}
 	held = held[max(0, len(held)-orderTrackingMaxOrders):]
 	sales = sales[max(0, len(sales)+len(held)-orderTrackingMaxOrders):]

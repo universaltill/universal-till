@@ -1,0 +1,172 @@
+package cloudsync
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/testsupport"
+)
+
+// ut-docs#1418 (ADR-0285): an order for pickup rides the guest_order
+// directive, but a person answers it.
+
+func pickupDirective(id, order string, lines ...map[string]any) map[string]any {
+	d := guestDirective(id, order, lines...)
+	p := d["payload"].(map[string]any)
+	delete(p, "table_token")
+	p["kind"], p["quoted_total_minor"], p["expires_at"] = "pickup", 900, time.Now().Add(10*time.Minute).UTC().Format(time.RFC3339)
+	return d
+}
+
+func TestDecodeGuestOrder_Pickup(t *testing.T) {
+	o, refusal := decodeGuestOrder(toDirective(t, pickupDirective("d1", "g1", guestLine("itm-1", 2))))
+	if refusal != "" || !o.Pickup || o.QuotedMinor != 900 || time.Until(o.ExpiresAt) < 9*time.Minute || len(o.Lines) != 1 || o.TableToken != "" {
+		t.Fatalf("decoded %+v %q", o, refusal)
+	}
+	for name, change := range map[string]func(map[string]any){
+		"no total":       func(p map[string]any) { delete(p, "quoted_total_minor") },
+		"negative total": func(p map[string]any) { p["quoted_total_minor"] = -1 },
+		"broken total":   func(p map[string]any) { p["quoted_total_minor"] = 1.5 },
+		"no expiry":      func(p map[string]any) { delete(p, "expires_at") },
+		"unknown kind":   func(p map[string]any) { p["kind"] = "delivery" },
+		"kind not text":  func(p map[string]any) { p["kind"] = 1 },
+	} {
+		d := pickupDirective("d1", "g1", guestLine("itm-1", 2))
+		change(d["payload"].(map[string]any))
+		if _, refusal := decodeGuestOrder(toDirective(t, d)); refusal != GuestOrderBadOrder {
+			t.Errorf("%s: refusal %q", name, refusal)
+		}
+	}
+}
+
+// Nothing is answered while the order waits; the accepted order's answer
+// carries the tracking token and the time.
+func TestTick_PickupWaitsForAPerson(t *testing.T) {
+	d := pickupDirective("d1", "g1", guestLine("itm-1", 1))
+	cloud := &guestCloud{batches: [][]map[string]any{{d}, {d}}}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	db := openMigratedDB(t, "pickup.db").DB
+	ctx := context.Background()
+	hooks := Hooks{GuestOrder: func(context.Context, GuestOrder) (GuestOrderOutcome, error) {
+		return GuestOrderOutcome{Waiting: true}, nil
+	}}
+	if err := Tick(ctx, testCfg(srv.URL), db, hooks); err != nil {
+		t.Fatal(err)
+	}
+	if got := cloud.snapshot(); len(got) != 0 {
+		t.Fatalf("a waiting order was answered: %v", got)
+	}
+	now := time.Now()
+	repo := data.NewOnlineOrdersRepo(db)
+	if err := repo.Add(ctx, data.OnlineOrder{ID: "g1", DirectiveID: "d1", LinesJSON: "[]", PreviewJSON: "[]", Currency: "EUR", ExpiresAt: now.Add(time.Minute).UTC().Format(time.RFC3339)}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Accept(ctx, "g1", "", data.OnlineOrderAcceptance{CounterOrderID: "hold-1", DisplayNo: "C-1", TrackingToken: "tok", Currency: "EUR", ReadyAt: "2026-01-01T10:00:00Z", TotalMinor: 900}, now); err != nil { // fixed-date:ok opaque text
+		t.Fatal(err)
+	}
+	if err := Tick(ctx, testCfg(srv.URL), db, hooks); err != nil {
+		t.Fatal(err)
+	}
+	got := cloud.snapshot()
+	if len(got) != 1 || got[0]["directive_id"] != "d1" || got[0]["status"] != "applied" {
+		t.Fatalf("results = %v", got)
+	}
+	if obj, _ := got[0]["data"].(map[string]any); obj["display_no"] != "C-1" || obj["tracking_token"] != "tok" || obj["ready_at"] != "2026-01-01T10:00:00Z" {
+		t.Fatalf("answer = %v", got[0])
+	}
+}
+
+// Ten waiting pickups must not hold up a table's order.
+func TestTick_WaitingPickupsDoNotBlockTables(t *testing.T) {
+	var batch []map[string]any
+	for _, id := range []string{"a", "b", "c", "e", "f", "g", "h", "i", "j", "k"} {
+		batch = append(batch, pickupDirective("d-"+id, "p-"+id, guestLine("itm-1", 1)))
+	}
+	cloud := &guestCloud{batches: [][]map[string]any{append(batch, guestDirective("d-t", "t1", guestLine("itm-1", 1)))}}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	hooks := Hooks{GuestOrder: func(_ context.Context, o GuestOrder) (GuestOrderOutcome, error) {
+		return GuestOrderOutcome{Waiting: o.Pickup, DisplayNo: "C-1", Currency: "EUR"}, nil
+	}}
+	if err := Tick(context.Background(), testCfg(srv.URL), openMigratedDB(t, "pickup2.db").DB, hooks); err != nil {
+		t.Fatal(err)
+	}
+	if got := cloud.snapshot(); len(got) != 1 || got[0]["directive_id"] != "d-t" {
+		t.Fatalf("results = %v", got)
+	}
+}
+
+func TestApplyGuestOrder_PickupRefusals(t *testing.T) {
+	d := toDirective(t, pickupDirective("d1", "g1", guestLine("itm-1", 1)))
+	for _, code := range []string{GuestOrderPaused, GuestOrderPriceChanged, GuestOrderBusy, GuestOrderSoldOut, GuestOrderClosing, GuestOrderOther} {
+		h := Hooks{GuestOrder: func(context.Context, GuestOrder) (GuestOrderOutcome, error) {
+			return GuestOrderOutcome{Refusal: code}, nil
+		}}
+		if r := applyGuestOrder(context.Background(), d, h); r.status != "failed" || r.msg != code {
+			t.Errorf("%s: %+v", code, r)
+		}
+	}
+}
+
+func TestBuildSyncRequest_OnlineOrdersMainTillOnly(t *testing.T) {
+	ctx, settings := context.Background(), data.NewSettingsRepo(testDB(t))
+	hooks := Hooks{DeviceExtra: func(context.Context) map[string]any {
+		return map[string]any{OnlineOrdersField: map[string]any{"enabled": true}}
+	}}
+	if _, ok := buildSyncRequest(ctx, testCfg(""), settings, hooks).devices[0][OnlineOrdersField]; !ok {
+		t.Fatal("main till dropped online_orders")
+	}
+	if err := settings.Set(ctx, "sync.primary_url", "http://main:8080"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := buildSyncRequest(ctx, testCfg(""), settings, hooks).devices[0][OnlineOrdersField]; ok {
+		t.Fatal("a replica reported online_orders")
+	}
+}
+
+// A website order is made before it is paid, so its customer sees the
+// kitchen's state instead of "waiting for payment".
+func TestOrderTrackingPushShowsTheKitchenStageOfAWebsiteOrder(t *testing.T) {
+	d := openMigratedDB(t, "tracking-online.db").DB
+	ctx, now := context.Background(), time.Now().UTC().Truncate(time.Second)
+	const tok = "33333333333333333333333333333333"
+	holdTracked(t, d, "hold-1", tok, "C-3", now.Add(-time.Minute))
+	repo := data.NewOnlineOrdersRepo(d)
+	if err := repo.Add(ctx, data.OnlineOrder{ID: "g1", DirectiveID: "d1", LinesJSON: "[]", PreviewJSON: "[]", Currency: "EUR", ExpiresAt: now.Add(time.Minute).Format(time.RFC3339)}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Accept(ctx, "g1", "", data.OnlineOrderAcceptance{CounterOrderID: "hold-1", DisplayNo: "C-3", TrackingToken: tok, Currency: "EUR"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := pushedTracking(t, d)[tok]; got["status"] != "preparing" {
+		t.Fatalf("accepted order = %v", got)
+	}
+	if _, err := repo.MarkReady(ctx, "g1", now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if got := pushedTracking(t, d)[tok]; got["status"] != "ready" || got["status_updated_at"] != now.Add(time.Second).Format(time.RFC3339) {
+		t.Fatalf("ready order = %v", got)
+	}
+}
+
+func TestSnapshotItemUnavailableUntil(t *testing.T) {
+	db := testsupport.NewCatalogTestDB(t)
+	testsupport.SeedItem(t, db, testsupport.ItemSeed{ID: "on", SKU: "on", Name: "On", BasePrice: 100, IsActive: true})
+	testsupport.SeedItem(t, db, testsupport.ItemSeed{ID: "off", SKU: "off", Name: "Off", BasePrice: 100, IsActive: true})
+	if _, err := db.Exec(`UPDATE items SET unavailable_until = ? WHERE id = 'off'`, data.UnavailableIndefinitely); err != nil {
+		t.Fatal(err)
+	}
+	items, err := data.NewCatalogRepo(db).CatalogSnapshotItems(context.Background())
+	if err != nil || len(items) != 2 || items[0].UnavailableUntil != data.UnavailableIndefinitely || items[1].UnavailableUntil != "" {
+		t.Fatalf("items = %+v %v", items, err)
+	}
+	if b, _ := json.Marshal(snapshotItemRow{}); strings.Contains(string(b), "unavailable_until") {
+		t.Fatalf("an item on sale carries the field: %s", b)
+	}
+}

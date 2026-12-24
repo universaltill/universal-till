@@ -72,7 +72,8 @@
         "kitchendisplay",
         "tracking",
         "channel_orders",
-        "delivery"
+        "delivery",
+        "online_orders"
       ]
     },
     "reports": {

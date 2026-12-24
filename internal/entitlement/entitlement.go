@@ -122,6 +122,11 @@ const (
 	// so a till never shows a QR that opens nothing. Per-till like the rest
 	// of "entitlement."; read through OrderTrackingPage. NEVER a sale gate.
 	KeyOrderTrackingPage = "entitlement.order_tracking_page"
+	// KeyOnlineOrders: "true" | "false" — whether the cloud takes orders for
+	// pickup from this shop's website (the block's online_orders;
+	// ut-docs#1418, ADR-0285). Always written, "false" when absent. Read
+	// through OnlineOrders. NEVER a sale gate.
+	KeyOnlineOrders = "entitlement.online_orders"
 	// KeyMainTillOrderTrackingPage: the same answer as this replica's MAIN
 	// till last vouched it (Cached.OrderTrackingPage). Kept apart from the
 	// replica's own KeyOrderTrackingPage: a replica's order reaches the
@@ -140,6 +145,10 @@ func isTrue(ctx context.Context, r Reader, key string) bool {
 func OrderTrackingPage(ctx context.Context, r Reader) bool {
 	return isTrue(ctx, r, KeyOrderTrackingPage)
 }
+
+// OnlineOrders reports whether the cloud last said it takes orders from this
+// shop's website (KeyOnlineOrders).
+func OnlineOrders(ctx context.Context, r Reader) bool { return isTrue(ctx, r, KeyOnlineOrders) }
 
 // MainTillOrderTrackingPage is OrderTrackingPage as this replica's main till
 // vouched it (KeyMainTillOrderTrackingPage).
@@ -546,6 +555,14 @@ type Block struct {
 	// order-tracking page for this store (ut-docs#4238). Raw like Claimed;
 	// anything but a JSON true is false.
 	OrderTrackingPage json.RawMessage `json:"order_tracking_page"`
+	// OnlineOrders says whether the cloud takes orders from the shop's
+	// website (ut-docs#1418). Raw like OrderTrackingPage.
+	OnlineOrders json.RawMessage `json:"online_orders"`
+}
+
+func (b Block) onlineOrders() bool {
+	v, _ := rawBool(b.OnlineOrders)
+	return v
 }
 
 func (b Block) orderTrackingPage() bool {
@@ -669,6 +686,7 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 		// field (a rollback) must stop the upload, not leave it on.
 		KeyCatalogTagsUpload: strconv.FormatBool(b.acceptsItemTags()),
 		KeyOrderTrackingPage: strconv.FormatBool(b.orderTrackingPage()),
+		KeyOnlineOrders:      strconv.FormatBool(b.onlineOrders()),
 	}
 	if b.LinkWantedForS != nil { // present (0 included) = the cloud's current answer; absent = keep the last, it expires by itself
 		m[KeyCloudLinkWantedUntil] = LinkWantedUntil(now, *b.LinkWantedForS)

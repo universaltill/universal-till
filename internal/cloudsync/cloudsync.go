@@ -843,12 +843,16 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			continue
 		}
 		if d.Type == "guest_order" {
-			if guestOrders >= maxGuestOrdersPerTick {
-				// Left pending with no result post: the cloud delivers it
-				// again on the next check-in.
-				continue
+			// An order for pickup stays pending until a person answers it, so
+			// it never takes the place of a table's order.
+			if d.Payload["kind"] != "pickup" {
+				if guestOrders >= maxGuestOrdersPerTick {
+					// Left pending with no result post: the cloud delivers it
+					// again on the next check-in.
+					continue
+				}
+				guestOrders++
 			}
-			guestOrders++
 			if id, _ := d.Payload["guest_order_id"].(string); id != "" {
 				guestAnswered[strings.TrimSpace(id)] = true
 			}
@@ -1980,6 +1984,7 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		// ADR-0159 §1 (ut-docs#4337): same rule for the guest tables —
 		// absent on a replica's report, so the cloud keeps the main till's.
 		delete(device, GuestTablesKey)
+		delete(device, OnlineOrdersField)
 	}
 	// A LOCAL diagnostic-mode stop (ADR-0092 §1, ut-docs#2169) is reported
 	// best-effort here — on the device record of the very next heartbeat,
@@ -2493,6 +2498,9 @@ type snapshotItemRow struct {
 	Active         bool   `json:"active"`
 	IsWeighed      bool   `json:"is_weighed"`
 	StockUntracked bool   `json:"stock_untracked"`
+	// UnavailableUntil (ut-docs#1418): sold out until this time (RFC 3339),
+	// left out when the item is on sale. Customer-facing pages read it.
+	UnavailableUntil string `json:"unavailable_until,omitempty"`
 	// AgeRestricted (ut-docs#3340/#3395) lets my.'s catalog views see (and,
 	// in a future change, set) the staff-ID-check flag — read-only on this
 	// side of the wire for now; the cloud's own ingest/display is separate
@@ -2700,6 +2708,8 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 			Icon:         iconid.EffectiveIcon(thumbs[it.ID], it.Icon),
 			IconStored:   it.Icon,
 			SellScreen:   it.SellScreen,
+
+			UnavailableUntil: it.UnavailableUntil,
 		}
 		if len(it.Barcodes) > 0 {
 			row.Barcode = it.Barcodes[0]

@@ -6,7 +6,7 @@ order: 16
 public: true
 summary: "Orders taken on your web shop or marketplaces and recorded on this till: what was ordered, how it is progressing and what it did to your stock."
 routes: [/channel-orders, /channel-orders/{id}]
-keywords: [delivery order, delivery platform, delivery board, new delivery order, countdown, accept by, chime, sound, mute, pickup code, kitchen display, collection, kitchen, rejected, preparing, ready, collected, online orders, web shop, webshop, marketplace, channel, shopify, order number, refund, restock, stock, not a sale, accept, pick, pack, ship, tracking, cancel, discount, discount code, promotion, campaign]
+keywords: [website order, order for pickup, pay at the counter, sold out, pause orders, delivery order, delivery platform, delivery board, new delivery order, countdown, accept by, chime, sound, mute, pickup code, kitchen display, collection, kitchen, rejected, preparing, ready, collected, online orders, web shop, webshop, marketplace, channel, shopify, order number, refund, restock, stock, not a sale, accept, pick, pack, ship, tracking, cancel, discount, discount code, promotion, campaign]
 ---
 
 # Online orders
@@ -71,6 +71,22 @@ Accepted delivery orders also appear on every kitchen display, above the till's 
 - If the platform cancels an order after you accepted it, the order says **The platform cancelled this after you accepted. Stop preparing unless told otherwise.** (and, on the order's own page, **Cancelled after cooking started**).
 - If an item on a delivery order is not in your catalogue, this till rejects the order for you and says so on the order, and your stock is not changed.
 - Delivery orders are not till sales and take nothing from the drawer. The fulfilment buttons above are for web shop orders; delivery orders are answered on the delivery board.
+
+## Orders from your website
+
+If your shop has a website with a menu from Universal Till and orders on the website are available for your shop, **Online orders** also shows a **Website** tab on the main till. Customers order on your website, pick the order up and pay at the counter. Nothing is paid online.
+
+1. **Turn it on.** Open the **Website** tab and tap **Take orders on the website** (managers). It is off until you do this. Your website needs an address and a phone number, because customers must know who they order from and must be able to ask about allergens. Somebody must be at this till during opening hours to answer orders.
+2. **Answer an order.** A new order shows in the strip at the top of every screen and under **New**, with the items, the total and a countdown of about nine minutes. Tap **Accept, ready in 20 min**, or **Change time** to choose 15, 20, 30 or 45 minutes. The customer then sees the order number and the time. If nobody answers in time, the customer is told that the order was not accepted.
+3. **Reject an order.** Tap **Reject** and choose **Too busy**, **Sold out**, **Closing soon** or **Other**. The customer sees it at once.
+4. **Prepare it.** The kitchen ticket prints when you accept. The order moves to **To hand over**. Tap **Order ready** when it is ready: the customer's page changes too.
+5. **Take payment.** The order is in **Open orders** under its number, like every order that is paid at the counter. Open it there and take payment as usual. If the customer never comes, delete it there.
+
+- **Prices.** This till checks every order against its own prices. If something costs more than the customer saw, or is not sold any more, the till rejects the order by itself and the customer is asked to order again. Items that need an age check cannot be ordered on the website.
+- **Pause.** **Pause** stops new orders for 15, 30 or 60 minutes, or until you tap **Resume**. Your website says that you are not taking orders. Connected delivery platforms are paused too.
+- **Sold out.** Under **Mark an item as sold out**, find the item and tap **Sold out today**. It cannot be ordered online until 4 o'clock the next morning, or until you tap **Back on sale**. You can still sell it at the till.
+- **Offline.** If this till has no internet, website orders do not arrive and the customer is told after about ten minutes that the order was not accepted. If you accepted an order just before the connection dropped, it says **The customer has not been told yet** until the till is online again.
+- Pausing and sold out need permission to manage stock. Everyone signed in can answer orders.
 
 ## Notes
 

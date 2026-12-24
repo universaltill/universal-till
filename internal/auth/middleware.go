@@ -437,6 +437,7 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/shop-currency-chip":          true, // shop currency differs, every 60 s (ut-docs#4539)
 	"/ui/backup-cloud-restore/status": true, // cloud restore progress poll (ut-docs#5066)
 	"/ui/delivery/strip":              true, // delivery alert strip, every base.html page, 5 s / 30 s (ut-docs#7486)
+	"/ui/online-orders/board":         true, // website orders board, 5 s / 15 s (ut-docs#1418)
 	"/ui/delivery/board":              true, // delivery board fragment, 5 s / 15 s (ut-docs#7486)
 	// Settings → Language download chip, every 3 s (ut-docs#4477).
 	"/ui/settings/language-install": true,

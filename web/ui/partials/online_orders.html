@@ -1,0 +1,138 @@
+{{/* Website orders for pickup (ADR-0285, ut-docs#1418): the board at
+     /channel-orders?view=website and its own re-fetch GET
+     /ui/online-orders/board. Same card styles, countdown and poll pattern as
+     the delivery board (delivery.js looks for data-server-now-ms and
+     data-accept-by-ms). */}}
+{{ define "online_orders_board" }}
+<div id="online-orders-board" class="delivery-board" data-testid="online-orders-board"
+     hx-get="/ui/online-orders/board" hx-trigger="every {{ if .Waiting }}5s{{ else }}15s{{ end }}, delivery-changed from:body"
+     hx-swap="outerHTML" hx-history="false" data-server-now-ms="{{ .ServerNowMS }}"
+     data-t-remaining="{{ .JS.Remaining }}" data-t-urgent="{{ .JS.Urgent }}" data-t-expired="{{ .JS.Expired }}">
+  <span id="online-orders-msg" class="delivery-msg" aria-live="polite"></span>
+  {{ if .Silent }}<p class="notice-block-warn delivery-banner" role="status" data-testid="online-orders-offline"><span aria-hidden="true">⚠</span> {{ T "online_orders.offline" }}</p>{{ end }}
+  {{ if not .Enabled }}
+  <div class="notice-block-warn delivery-banner" data-testid="online-orders-off">
+    <p><strong>{{ T "online_orders.off.title" }}</strong></p>
+    <p>{{ T "online_orders.off.body" }}</p>
+    {{ if .CanEnable }}<button type="button" class="btn primary delivery-btn" data-testid="online-orders-enable" hx-post="/ui/online-orders/enabled" hx-vals='{{ jsonVals "enabled" "on" }}' hx-target="#online-orders-msg" hx-swap="innerHTML">{{ T "online_orders.enable" }}</button>
+    {{ else }}<p class="muted">{{ T "online_orders.off.manager" }}</p>{{ end }}
+  </div>
+  {{ else if .Paused }}
+  <div class="notice-block-warn delivery-banner" data-testid="online-orders-paused">
+    <p><span aria-hidden="true">⚠</span> <strong>{{ if .PausedText }}{{ TM "online_orders.paused_until" "time" .PausedText }}{{ else }}{{ T "online_orders.paused" }}{{ end }}</strong></p>
+    {{ if .CanManage }}<button type="button" class="btn primary delivery-btn" data-testid="online-orders-resume" hx-post="/ui/online-orders/service" hx-vals='{{ jsonVals "state" "open" }}' hx-target="#online-orders-msg" hx-swap="innerHTML">{{ T "online_orders.resume" }}</button>{{ end }}
+  </div>
+  {{ else }}
+  <div class="delivery-board-tools">
+    {{ if .CanManage }}
+    <details class="delivery-panel" data-panel="online-pause">
+      <summary class="btn delivery-btn-text" data-testid="online-orders-pause">{{ T "online_orders.pause" }}</summary>
+      <div class="delivery-panel-body" role="group" aria-label="{{ T "online_orders.pause" }}">
+        <p class="muted">{{ T "online_orders.pause_help" }}</p>
+        <div class="delivery-chips">
+          {{ range .PausePresets }}<button type="button" class="btn delivery-btn" hx-post="/ui/online-orders/service" hx-vals='{{ jsonVals "state" "paused" "minutes" . }}' hx-target="#online-orders-msg" hx-swap="innerHTML">{{ TM "delivery.action.minutes" "minutes" . }}</button>{{ end }}
+          <button type="button" class="btn delivery-btn" hx-post="/ui/online-orders/service" hx-vals='{{ jsonVals "state" "paused" }}' hx-target="#online-orders-msg" hx-swap="innerHTML">{{ T "online_orders.pause_open_end" }}</button>
+        </div>
+        <button type="button" class="btn delivery-btn-text" data-panel-close>{{ T "delivery.action.back" }}</button>
+      </div>
+    </details>
+    {{ end }}
+    {{ if .CanEnable }}<button type="button" class="btn delivery-btn-text" data-testid="online-orders-disable" hx-post="/ui/online-orders/enabled" hx-vals='{{ jsonVals "enabled" "off" }}' hx-target="#online-orders-msg" hx-swap="innerHTML">{{ T "online_orders.disable" }}</button>{{ end }}
+  </div>
+  {{ end }}
+
+  <div class="delivery-columns online-orders-columns">
+    <details class="delivery-col" data-col="new" data-panel="online-col-new" open>
+      <summary class="delivery-col-head"><span>{{ T "delivery.col.new" }}</span> <span class="delivery-col-count" dir="ltr">{{ len .Waiting }}</span></summary>
+      <div class="delivery-col-body">
+        {{ $b := . }}
+        {{ range .Waiting }}{{ $id := .ID }}
+        <article class="delivery-card is-new{{ if .Urgent }} is-urgent{{ end }}" id="online-order-{{ .ID }}" data-order-id="{{ .ID }}" data-accept-by-ms="{{ .AcceptByMS }}" data-testid="online-order-waiting">
+          <header class="delivery-card-head"><h3 class="delivery-card-title" tabindex="-1">{{ T "online_orders.pickup" }} <span dir="ltr">{{ moneyIn .Total .Currency }}</span></h3>
+            <div class="delivery-pills"><span class="channel-order-status">{{ T "online_orders.pay_at_counter" }}</span></div></header>
+          <p class="delivery-countdown{{ if .Urgent }} is-urgent{{ end }}">
+            <span class="delivery-countdown-icon" aria-hidden="true" data-countdown-icon>{{ if .Urgent }}⚠{{ else }}⏱{{ end }}</span>
+            <span class="delivery-countdown-label">{{ T "delivery.countdown.label" }}</span>
+            <span class="delivery-countdown-time" dir="ltr" data-countdown-text>{{ .RemainingText }}</span>
+            <span class="delivery-countdown-urgent" data-countdown-urgent{{ if not .Urgent }} hidden{{ end }}>{{ T "delivery.countdown.urgent" }}</span>
+          </p>
+          {{ template "online_order_lines" .Lines }}
+          <div class="delivery-actions">
+            <button type="button" class="btn primary delivery-btn" data-delivery-action="accept" hx-post="/ui/online-orders/{{ $id }}/accept" hx-vals='{{ jsonVals "minutes" $b.DefaultMinutes }}' hx-target="#online-msg-{{ $id }}" hx-swap="innerHTML" hx-disabled-elt="this">{{ TM "delivery.action.accept" "minutes" $b.DefaultMinutes }}</button>
+            <details class="delivery-panel" data-panel="online-time-{{ $id }}">
+              <summary class="btn delivery-btn-text" data-delivery-action="time-open">{{ T "delivery.action.change_time" }}</summary>
+              <div class="delivery-panel-body" role="group" aria-label="{{ T "delivery.action.change_time" }}">
+                <div class="delivery-chips">{{ range $b.Presets }}<button type="button" class="btn delivery-btn" data-delivery-preset="{{ . }}" hx-post="/ui/online-orders/{{ $id }}/accept" hx-vals='{{ jsonVals "minutes" . }}' hx-target="#online-msg-{{ $id }}" hx-swap="innerHTML" hx-disabled-elt="this">{{ TM "delivery.action.accept" "minutes" . }}</button>{{ end }}</div>
+                <button type="button" class="btn delivery-btn-text" data-panel-close>{{ T "delivery.action.back" }}</button>
+              </div>
+            </details>
+            <details class="delivery-panel delivery-panel-reject" data-panel="online-refuse-{{ $id }}">
+              <summary class="btn delivery-btn delivery-btn-reject" data-delivery-action="reject-open"><span aria-hidden="true">✕</span> {{ T "delivery.action.reject" }}</summary>
+              <div class="delivery-panel-body" role="group" aria-labelledby="online-refuse-h-{{ $id }}">
+                <p id="online-refuse-h-{{ $id }}" class="delivery-panel-title">{{ T "delivery.reject.title" }}</p>
+                <p class="muted">{{ T "online_orders.refuse_help" }}</p>
+                <div class="delivery-chips">{{ range $b.Reasons }}<button type="button" class="btn delivery-btn" data-delivery-reason="{{ . }}" hx-post="/ui/online-orders/{{ $id }}/refuse" hx-vals='{{ jsonVals "reason" . }}' hx-target="#online-msg-{{ $id }}" hx-swap="innerHTML">{{ T (printf "online_orders.refuse.%s" .) }}</button>{{ end }}</div>
+                <button type="button" class="btn delivery-btn-text" data-panel-close>{{ T "delivery.action.back" }}</button>
+              </div>
+            </details>
+          </div>
+          <span id="online-msg-{{ $id }}" class="delivery-msg" aria-live="polite"></span>
+        </article>
+        {{ else }}<p class="muted">{{ T "online_orders.none_waiting" }}</p>{{ end }}
+      </div>
+    </details>
+    <details class="delivery-col" data-col="preparing" data-panel="online-col-open" open>
+      <summary class="delivery-col-head"><span>{{ T "online_orders.col.open" }}</span> <span class="delivery-col-count" dir="ltr">{{ len .InProgress }}</span></summary>
+      <div class="delivery-col-body">
+        {{ range .InProgress }}
+        <article class="delivery-card" id="online-order-{{ .ID }}" data-order-id="{{ .ID }}" data-testid="online-order-open">
+          <header class="delivery-card-head"><h3 class="delivery-card-title" tabindex="-1"><span dir="ltr">{{ .DisplayNo }}</span> <span class="muted" dir="ltr">{{ moneyIn .Total .Currency }}</span></h3>
+            <div class="delivery-pills"><span class="channel-order-status">{{ if .Ready }}{{ T "channel_orders.status.ready" }}{{ else }}{{ T "channel_orders.status.preparing" }}{{ end }}</span></div></header>
+          {{ if .ReadyText }}<p class="delivery-ready-by">{{ TM "delivery.ready_by" "time" .ReadyText }}</p>{{ end }}
+          {{ if .NotSent }}<p class="delivery-alert" data-testid="online-order-not-sent"><span aria-hidden="true">⚠</span> {{ T "online_orders.not_sent" }}</p>{{ end }}
+          {{ template "online_order_lines" .Lines }}
+          <div class="delivery-actions">
+            {{ if not .Ready }}<button type="button" class="btn primary delivery-btn" data-delivery-action="ready" hx-post="/ui/online-orders/{{ .ID }}/ready" hx-target="#online-msg-{{ .ID }}" hx-swap="innerHTML">{{ T "delivery.action.ready" }}</button>{{ end }}
+            <a class="btn delivery-btn-text" href="/open-orders">{{ T "online_orders.take_payment" }}</a>
+          </div>
+          <span id="online-msg-{{ .ID }}" class="delivery-msg" aria-live="polite"></span>
+        </article>
+        {{ else }}<p class="muted">{{ T "online_orders.none_open" }}</p>{{ end }}
+      </div>
+    </details>
+  </div>
+
+  {{ if .SoldOut }}
+  <section class="delivery-ended" aria-labelledby="online-sold-out-h" data-testid="online-orders-sold-out">
+    <h2 id="online-sold-out-h" class="delivery-ended-title">{{ T "online_orders.sold_out.title" }}</h2>
+    <ul class="delivery-ended-list">{{ range .SoldOut }}<li class="delivery-ended-item"><span dir="auto">{{ .Name }}</span>
+      {{ if $b.CanManage }}<button type="button" class="btn delivery-btn-text" hx-post="/ui/online-orders/items/{{ .ID }}/sold-out" hx-vals='{{ jsonVals "sold_out" "0" }}' hx-target="#online-orders-msg" hx-swap="innerHTML">{{ T "online_orders.sold_out.back" }}</button>{{ end }}</li>{{ end }}</ul>
+  </section>
+  {{ end }}
+</div>
+{{ end }}
+
+{{ define "online_order_lines" }}
+<ul class="delivery-lines">{{ range . }}<li class="delivery-line"><span class="delivery-qty" dir="ltr">{{ qty .Qty }}×</span> <span class="delivery-line-name">{{ .Name }}</span>
+  {{ if .Modifiers }}<ul class="delivery-mods">{{ range .Modifiers }}<li>{{ . }}</li>{{ end }}</ul>{{ end }}</li>{{ end }}</ul>
+{{ end }}
+
+{{/* Outside the board, so its poll never clears what somebody is typing. */}}
+{{ define "online_orders_find" }}
+<section class="card" aria-labelledby="online-find-h" data-testid="online-orders-find">
+  <h2 id="online-find-h" class="delivery-ended-title">{{ T "online_orders.sold_out.find" }}</h2>
+  <p class="muted">{{ T "online_orders.sold_out.help" }}</p>
+  <form role="search" hx-get="/ui/online-orders/items" hx-trigger="submit, input changed delay:400ms from:#online-find-q, delivery-changed from:body" hx-target="#online-orders-found" hx-swap="innerHTML">
+    <label for="online-find-q">{{ T "online_orders.sold_out.search" }}</label>
+    <input type="search" id="online-find-q" name="q" autocomplete="off">
+  </form>
+  <div id="online-orders-found" aria-live="polite"></div>
+</section>
+{{ end }}
+
+{{ define "online_orders_items" }}
+{{ if .Items }}<ul class="delivery-ended-list">{{ range .Items }}<li class="delivery-ended-item"><span dir="auto">{{ .Name }}</span>
+  {{ if .Until }}<span class="muted">{{ T "online_orders.sold_out.is" }}</span>
+  {{ else }}<button type="button" class="btn delivery-btn-text" hx-post="/ui/online-orders/items/{{ .ID }}/sold-out" hx-vals='{{ jsonVals "sold_out" "1" }}' hx-target="#online-orders-msg" hx-swap="innerHTML">{{ T "online_orders.sold_out.today" }}</button>{{ end }}</li>{{ end }}</ul>
+{{ else if .Query }}<p class="muted">{{ T "online_orders.sold_out.nothing" }}</p>{{ end }}
+{{ end }}

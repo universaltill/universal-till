@@ -37,8 +37,12 @@ type GuestOrderResult struct {
 	DisplayNo    string
 	TotalMinor   int64
 	Currency     string
-	Posted       bool
-	CreatedAt    string
+	// TrackingToken and ReadyAt belong to an accepted website order
+	// (online_orders_repo.go); "" for a table order.
+	TrackingToken string
+	ReadyAt       string
+	Posted        bool
+	CreatedAt     string
 }
 
 // GuestOrderResultsRepo owns all SQL for guest_order_results.
@@ -58,15 +62,23 @@ func (r *GuestOrderResultsRepo) Save(ctx context.Context, res GuestOrderResult) 
 	if res.GuestOrderID == "" {
 		return errors.New("save guest order result: empty guest order id")
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	if _, err := r.db.ExecContext(ctx, `
-INSERT INTO guest_order_results (guest_order_id, directive_id, status, message, display_no, total_minor, currency, posted, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
-ON CONFLICT(guest_order_id) DO NOTHING`,
-		res.GuestOrderID, res.DirectiveID, res.Status, res.Message, res.DisplayNo, res.TotalMinor, res.Currency, now); err != nil {
-		return fmt.Errorf("save guest order result: %w", err)
+	if err := saveGuestOrderResult(ctx, r.db, res, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		return err
 	}
 	return r.Prune(ctx)
+}
+
+func saveGuestOrderResult(ctx context.Context, x interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, res GuestOrderResult, at string) error {
+	if _, err := x.ExecContext(ctx, `
+INSERT INTO guest_order_results (guest_order_id, directive_id, status, message, display_no, total_minor, currency, tracking_token, ready_at, posted, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+ON CONFLICT(guest_order_id) DO NOTHING`,
+		res.GuestOrderID, res.DirectiveID, res.Status, res.Message, res.DisplayNo, res.TotalMinor, res.Currency, res.TrackingToken, res.ReadyAt, at); err != nil {
+		return fmt.Errorf("save guest order result: %w", err)
+	}
+	return nil
 }
 
 // Get returns the stored result for guestOrderID; found=false when none.
@@ -74,9 +86,9 @@ func (r *GuestOrderResultsRepo) Get(ctx context.Context, guestOrderID string) (G
 	var g GuestOrderResult
 	var posted int
 	err := r.db.QueryRowContext(ctx, `
-SELECT guest_order_id, directive_id, status, message, display_no, total_minor, currency, posted, created_at
+SELECT guest_order_id, directive_id, status, message, display_no, total_minor, currency, tracking_token, ready_at, posted, created_at
 FROM guest_order_results WHERE guest_order_id = ?`, guestOrderID).
-		Scan(&g.GuestOrderID, &g.DirectiveID, &g.Status, &g.Message, &g.DisplayNo, &g.TotalMinor, &g.Currency, &posted, &g.CreatedAt)
+		Scan(&g.GuestOrderID, &g.DirectiveID, &g.Status, &g.Message, &g.DisplayNo, &g.TotalMinor, &g.Currency, &g.TrackingToken, &g.ReadyAt, &posted, &g.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return GuestOrderResult{}, false, nil
 	}
@@ -91,7 +103,7 @@ FROM guest_order_results WHERE guest_order_id = ?`, guestOrderID).
 // oldest first.
 func (r *GuestOrderResultsRepo) ListUnposted(ctx context.Context, limit int) ([]GuestOrderResult, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT guest_order_id, directive_id, status, message, display_no, total_minor, currency, created_at
+SELECT guest_order_id, directive_id, status, message, display_no, total_minor, currency, tracking_token, ready_at, created_at
 FROM guest_order_results WHERE posted = 0 ORDER BY created_at, guest_order_id LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list unposted guest order results: %w", err)
@@ -100,7 +112,7 @@ FROM guest_order_results WHERE posted = 0 ORDER BY created_at, guest_order_id LI
 	var out []GuestOrderResult
 	for rows.Next() {
 		var g GuestOrderResult
-		if err := rows.Scan(&g.GuestOrderID, &g.DirectiveID, &g.Status, &g.Message, &g.DisplayNo, &g.TotalMinor, &g.Currency, &g.CreatedAt); err != nil {
+		if err := rows.Scan(&g.GuestOrderID, &g.DirectiveID, &g.Status, &g.Message, &g.DisplayNo, &g.TotalMinor, &g.Currency, &g.TrackingToken, &g.ReadyAt, &g.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan unposted guest order result: %w", err)
 		}
 		out = append(out, g)

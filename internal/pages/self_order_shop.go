@@ -1028,6 +1028,9 @@ type counterOrderRequest struct {
 	// by counterOrderTicketTimeout per order). false = the LAN path's
 	// synchronous print before parking.
 	AsyncTicket bool
+	// KitchenNow prints the kitchen ticket at placement for an order without
+	// a table: a website order is cooked before the customer comes to pay.
+	KitchenNow bool
 }
 
 // counterOrderPlaced is placeCounterOrder's outcome. Snap is the payload as
@@ -1088,7 +1091,7 @@ func placeCounterOrder(ctx context.Context, d *common.Deps, req counterOrderRequ
 	if len(snap.Lines) == 0 {
 		return counterOrderPlaced{}, errors.New("basket is empty")
 	}
-	tableBound := snap.TableID != ""
+	ticketNow := snap.TableID != "" || req.KitchenNow
 	orderLines, markSentToKitchen := counterOrderTicketFromSnapshot(&snap)
 
 	// One id for both rows, so a held sale can always be traced back to
@@ -1146,7 +1149,7 @@ func placeCounterOrder(ctx context.Context, d *common.Deps, req counterOrderRequ
 	// is not. The failed order's row is removed (ut-docs#2714), so the
 	// guest's retry carries the same C-number as that stray ticket.
 	sentToKitchen := false
-	if tableBound && !req.AsyncTicket {
+	if ticketNow && !req.AsyncTicket {
 		sent, perr := printCounterOrderTicket(ctx, d, order)
 		if perr != nil {
 			logging.L().Warnf("self-order counter checkout: kitchen ticket for %s not printed, it will print at payment: %v", order.DisplayNo, perr)
@@ -1199,7 +1202,7 @@ func placeCounterOrder(ctx context.Context, d *common.Deps, req counterOrderRequ
 		return counterOrderPlaced{}, err
 	}
 	placed := counterOrderPlaced{Order: order, Snap: snap, SentToKitchen: sentToKitchen}
-	if tableBound && req.AsyncTicket {
+	if ticketNow && req.AsyncTicket {
 		placed.TicketDone = printCounterOrderTicketAfterPark(ctx, d, order, snap, string(payload))
 	}
 	return placed, nil

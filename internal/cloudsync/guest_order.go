@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
@@ -22,11 +23,15 @@ import (
 // database and prices the order from the till's own catalogue. order_type
 // and any price field in the payload are ignored, as is any unknown field.
 //
+// kind "pickup" (ut-docs#1418, ADR-0285) is an order for pickup from the
+// shop's website: no table, and a person at the till accepts or refuses it,
+// so its directive stays pending until then.
+//
 // Main-till only (mainTillOnlyTypes). At most maxGuestOrdersPerTick are
 // applied per check-in; the rest stay pending (no result post) and the
 // cloud delivers them again on the next one.
 //
-// Results: a refusal is "failed" with exactly one of the three codes below
+// Results: a refusal is "failed" with exactly one of the codes below
 // as its message; a placed order is "applied" with the result's data
 // object {display_no, total_minor, currency}. Every result is stored
 // (data.GuestOrderResultsRepo) before it is posted, so a re-delivered
@@ -46,7 +51,23 @@ const (
 	// GuestOrderBadOrder: the order's shape or bounds, or a modifier
 	// group's min/max rule, are violated.
 	GuestOrderBadOrder = "bad_order"
+
+	// An order for pickup from the shop's website (ut-docs#1418, ADR-0285)
+	// can also be refused with these; busy, sold_out, closing and other are
+	// what a person at the till may choose.
+	GuestOrderPaused       = "paused"
+	GuestOrderPriceChanged = "price_changed"
+	GuestOrderBusy         = "busy"
+	GuestOrderSoldOut      = "sold_out"
+	GuestOrderClosing      = "closing"
+	GuestOrderOther        = "other"
 )
+
+var guestOrderRefusals = map[string]bool{
+	GuestOrderUnknownTable: true, GuestOrderItemUnavailable: true, GuestOrderBadOrder: true,
+	GuestOrderPaused: true, GuestOrderPriceChanged: true, GuestOrderBusy: true,
+	GuestOrderSoldOut: true, GuestOrderClosing: true, GuestOrderOther: true,
+}
 
 // Bounds re-checked on the till (ADR-0159 §4, binding). maxGuestOrderIDLen
 // covers the cloud's 32-hex id with room to spare; maxGuestOrderRefLen
@@ -58,6 +79,7 @@ const (
 	maxGuestOrderIDLen      = 64
 	maxGuestOrderRefLen     = 128
 	maxGuestOrderLocaleLen  = 35 // a BCP-47 tag (ut-docs#4715)
+	maxGuestOrderTotal      = 1e12
 	maxGuestOrdersPerTick   = 10
 	maxGuestResultRetries   = 20
 	guestOrderNotSupportedM = "guest_order is not supported on this till"
@@ -70,6 +92,12 @@ const (
 // — never has it cleared by one.
 const GuestTablesKey = "guest_tables"
 
+// OnlineOrdersField is the device-report field that tells the cloud whether
+// the shop takes orders from its website now (ut-docs#1418): {enabled,
+// paused, paused_until, prep_minutes, utc_offset_min}. Main till only, like
+// GuestTablesKey.
+const OnlineOrdersField = "online_orders"
+
 // GuestOrder is a decoded, bounds-checked guest_order payload. Nothing in
 // it is trusted beyond its shape: the hook resolves every id itself.
 type GuestOrder struct {
@@ -80,6 +108,12 @@ type GuestOrder struct {
 	// Locale is the guest page's language (BCP-47, e.g. "de-DE"); "" when
 	// absent — untrusted, matched by the hook (ut-docs#4715).
 	Locale string
+	// Pickup: an order for pickup from the shop's website. It has no table;
+	// QuotedMinor is the total the customer agreed to and ExpiresAt when the
+	// cloud gives up on it.
+	Pickup      bool
+	QuotedMinor int64
+	ExpiresAt   time.Time
 }
 
 // GuestOrderLine is one ordered line: an item, an optional variant, an
@@ -99,6 +133,9 @@ type GuestOrderOutcome struct {
 	DisplayNo  string
 	TotalMinor int64
 	Currency   string
+	// Waiting: a person at the till must answer first. No result is stored
+	// or posted yet; the directive stays pending.
+	Waiting bool
 }
 
 // guestOrderIDOK accepts the cloud's GuestOrder id shape: 1..64 chars of
@@ -129,9 +166,22 @@ func decodeGuestOrder(d directive) (o GuestOrder, refusal string) {
 	if !guestOrderIDOK(id) {
 		return GuestOrder{}, GuestOrderBadOrder
 	}
-	token, ok := d.Payload["table_token"].(string)
-	token = strings.TrimSpace(token)
-	if !ok || !guestRefOK(token) {
+	o = GuestOrder{ID: id, DirectiveID: d.ID}
+	switch kind := d.Payload["kind"]; kind {
+	case nil, "table":
+		token, ok := d.Payload["table_token"].(string)
+		if o.TableToken = strings.TrimSpace(token); !ok || !guestRefOK(o.TableToken) {
+			return GuestOrder{}, GuestOrderBadOrder
+		}
+	case "pickup":
+		quoted, ok := d.Payload["quoted_total_minor"].(float64)
+		expires, _ := d.Payload["expires_at"].(string)
+		at, err := time.Parse(time.RFC3339, expires)
+		if !ok || quoted < 0 || quoted > maxGuestOrderTotal || quoted != math.Trunc(quoted) || err != nil {
+			return GuestOrder{}, GuestOrderBadOrder
+		}
+		o.Pickup, o.QuotedMinor, o.ExpiresAt = true, int64(quoted), at
+	default:
 		return GuestOrder{}, GuestOrderBadOrder
 	}
 	var raw []byte
@@ -158,7 +208,7 @@ func decodeGuestOrder(d directive) (o GuestOrder, refusal string) {
 	if len(wire) < 1 || len(wire) > maxGuestOrderLines {
 		return GuestOrder{}, GuestOrderBadOrder
 	}
-	o = GuestOrder{ID: id, DirectiveID: d.ID, TableToken: token, Lines: make([]GuestOrderLine, 0, len(wire))}
+	o.Lines = make([]GuestOrderLine, 0, len(wire))
 	for _, w := range wire {
 		if w.ItemID == nil || !guestRefOK(strings.TrimSpace(*w.ItemID)) || w.Qty == nil {
 			return GuestOrder{}, GuestOrderBadOrder
@@ -254,9 +304,12 @@ func applyGuestOrder(ctx context.Context, d directive, hooks Hooks) guestOrderRe
 		logging.L().Warnf("cloudsync: guest_order %s left pending (internal error, retried next tick): %v", o.ID, err)
 		return guestOrderResult{deferred: true, guestOrderID: o.ID}
 	}
+	if out.Waiting {
+		return guestOrderResult{deferred: true, guestOrderID: o.ID}
+	}
 	if out.Refusal != "" {
 		msg := out.Refusal
-		if msg != GuestOrderUnknownTable && msg != GuestOrderItemUnavailable && msg != GuestOrderBadOrder {
+		if !guestOrderRefusals[msg] {
 			msg = GuestOrderBadOrder
 		}
 		return guestOrderResult{status: "failed", msg: msg, guestOrderID: o.ID}
@@ -324,6 +377,12 @@ func postStoredGuestOrderResult(ctx context.Context, cfg *config.Config, repo *d
 	var dataObj map[string]any
 	if g.Status == "applied" {
 		dataObj = guestOrderData(g.DisplayNo, g.TotalMinor, g.Currency)
+		if g.TrackingToken != "" {
+			dataObj["tracking_token"] = g.TrackingToken
+		}
+		if g.ReadyAt != "" {
+			dataObj["ready_at"] = g.ReadyAt
+		}
 	}
 	err := postResult(ctx, cfg, directiveID, g.Status, g.Message, dataObj)
 	var se *statusError

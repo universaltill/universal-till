@@ -65,8 +65,8 @@ func TestBlockValuesCloudLinkDefaultsToPeriodic(t *testing.T) {
 	if got[KeyCloudLinkMode] != "" {
 		t.Fatalf("cloud_link mode = %q, want empty", got[KeyCloudLinkMode])
 	}
-	if len(got) != 11 {
-		t.Fatalf("Values returned %d keys, want exactly 11: %v", len(got), got)
+	if len(got) != 12 {
+		t.Fatalf("Values returned %d keys, want exactly 12: %v", len(got), got)
 	}
 }
 
