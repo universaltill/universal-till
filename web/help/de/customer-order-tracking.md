@@ -25,7 +25,7 @@ Kunden scannen einen QR-Code, um den Status ihrer Bestellung auf ihrem eigenen T
 ## Was der Kunde sehen kann und was nicht
 
 - Die Seite zeigt **nur die Bestellnummer und ihren Status** — keine Namen, keine Artikel, keine Preise, keine Zahlungsdetails. Der Link ist ein langer, zufälliger Code, der nicht erraten werden kann, und jeder gehört zu genau einer Bestellung.
-- Erstatten Sie eine Bestellung vollständig, zeigt die Seite sie als storniert. Sobald die Bestellung abgeholt (oder storniert) wurde, funktioniert der Link noch etwa 2 Stunden lang und antwortet danach nicht mehr — der QR-Code eines alten Belegs bleibt nicht ewig aktiv.
+- Erstatten Sie eine Bestellung vollständig oder stornieren Sie den Verkauf, zeigt die Seite sie als storniert. Setzt Ihr Team nach einer vollständigen Erstattung noch einen Status (eine Kulanzerstattung, das Essen kommt trotzdem), zeigt die Seite diesen Status. Sobald die Bestellung abgeholt (oder storniert) wurde, funktioniert der Link noch etwa 2 Stunden lang und antwortet danach nicht mehr — der QR-Code eines alten Belegs bleibt nicht ewig aktiv.
 
 ## Hinweise
 

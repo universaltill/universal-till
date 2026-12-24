@@ -25,7 +25,7 @@ Customers scan a QR code to follow their order's status on their own phone: afte
 ## What the customer can and can't see
 
 - The page shows **only the order number and its status** — no names, no items, no prices, no payment details. The link is a long random code that can't be guessed, and each one belongs to a single order.
-- If you refund an order in full, the page shows it as cancelled. Once the order is collected (or cancelled), the link keeps working for about 2 hours and then stops answering — an old receipt's QR doesn't stay live forever.
+- If you refund an order in full, or void the sale, the page shows it as cancelled. If your staff set a status after a full refund (a goodwill refund with the food still coming), the page shows that status. Once the order is collected (or cancelled), the link keeps working for about 2 hours and then stops answering — an old receipt's QR doesn't stay live forever.
 
 ## Notes
 
