@@ -961,7 +961,7 @@ func TestBugReportPanel_SaysTheSupportPartnerCanRead(t *testing.T) {
 func TestBugReportPanel_NoPartnerNoticeWithoutATranslation(t *testing.T) {
 	turnPartnerNoticeOn(t)
 	for _, lang := range []string{"fa", "tr", "ar"} {
-		if _, ok := httpx.TExact(lang, "issuereport.partner_notice"); ok {
+		if _, ok := httpx.TExact(lang, "issuereport.partner_notice_v1"); ok {
 			continue // translated since: the notice belongs there
 		}
 		if body := reportPanel(t, lang); strings.Contains(body, "partner-notice") || strings.Contains(body, "partner_notice") {
@@ -993,7 +993,7 @@ func TestIssueReportAPI_PartnerNotice(t *testing.T) {
 			if tc.on {
 				turnPartnerNoticeOn(t)
 			}
-			if _, ok := httpx.TExact("fa", "issuereport.partner_notice"); ok && tc.lang == "fa" {
+			if _, ok := httpx.TExact("fa", "issuereport.partner_notice_v1"); ok && tc.lang == "fa" {
 				t.Skip("translated since")
 			}
 			withTempIssueReportDir(t)

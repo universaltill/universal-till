@@ -1,6 +1,9 @@
 package httpx
 
-import "sync/atomic"
+import (
+	"strings"
+	"sync/atomic"
+)
 
 // PartnerNoticeInBuild says whether this till release tells a reporter that the
 // shop's support partner can read the report (ut-docs#8757). It is the one
@@ -10,14 +13,18 @@ import "sync/atomic"
 //
 // Turn it on only with the wording Legal approved, in a till release, together
 // with the help topic bug-reporting and its screenshots. If the approved text
-// tells the reporter something else, raise partnerNoticeVersion here and in
-// ut-cloud (bugreports.partnerNoticeVersions).
+// tells the reporter something else, give it a new key (_v2) and add that
+// version in ut-cloud (bugreports.partnerNoticeVersions).
 //
 // It moves to the check-in's feature_flags once a till receives those
 // (ut-docs#7385).
 const PartnerNoticeInBuild = false
 
-const partnerNoticeVersion = "1"
+// partnerNoticeKey is the text and names its version: a new wording gets a new
+// key, so an old translation is never sent as the new version.
+const partnerNoticeKey = "issuereport.partner_notice_v1"
+
+var partnerNoticeVersion = strings.TrimPrefix(partnerNoticeKey, "issuereport.partner_notice_v")
 
 // PartnerNoticeOn starts as the constant. Only tests, and the browser tests'
 // own till (e2e/partner_notice_till), store another value: shipped code never
@@ -36,7 +43,7 @@ func PartnerNoticeFor(locale string) *PartnerNotice {
 	if !PartnerNoticeOn.Load() {
 		return nil
 	}
-	text, ok := TExact(locale, "issuereport.partner_notice")
+	text, ok := TExact(locale, partnerNoticeKey)
 	if !ok || text == "" {
 		return nil
 	}

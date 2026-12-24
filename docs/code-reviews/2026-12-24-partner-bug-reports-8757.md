@@ -21,6 +21,7 @@ A partner reads a report only with both: this notice in a till release, and the 
 - Add the paragraph about it to the help topic `bug-reporting` and retake its pictures.
 - Translate it: a till in a language without the text shows nothing and sends nothing.
 - A change of meaning needs a new version here and in ut-cloud (`partnerNoticeVersions`).
+- Finish ut-docs#8773: a covered notice counts as seen, and what log lines hold.
 - It moves to the check-in's feature flags when a till receives those.
 
 ## Independent review, 2026-12-24
@@ -33,4 +34,23 @@ Read by a reviewer other than the author. Findings on this PR, all fixed here wi
 
 The reviewer found that the tenant border, the server switch, the media routes, the audit and the migration hold.
 
-**Not checked by the reviewer:** the review as passed to the author does not list what was left unchecked, so nothing beyond the line above may be read as reviewed. The fixes below the findings were made after that review and were not read by the reviewer.
+**Second look, 2026-12-24:** the fixes were read again and the change approved, with a few small points, listed below and fixed after it.
+
+- **N1.** One version number for all languages: an old translation could be sent as the new version. Each version has its own text key now (`issuereport.partner_notice_v1`), and the version is read from the key.
+- **N3.** The guard test saw only `Store(`. It now reports any use of `PartnerNoticeOn` outside the two allowed files; tested with swap, compare-and-swap and a pointer.
+- **Open, before the notice is turned on:** something drawn over the notice still counts as seen (ut-docs#8773).
+
+**Not checked by the reviewer:**
+
+- the full suites, race detector and linters; ut-cloud CI on e05c7a0b
+- the migration on a copy of production, on its Postgres version or during a rolling deploy
+- query speed with many reports or shops
+- the author's Playwright specs
+- ut-cloud#1474 together with ut-cloud#1469 after the fixes
+- an old till with a new cloud and the reverse (read, not run)
+- real hardware, iOS, Android, kiosk, on-screen keyboard, screen readers
+- the notice in a real translation
+- the German and Turkish help text in the partner app
+- whether log lines can hold device ids or personal data that a partner would see (the author has since looked: they can, ut-docs#8773)
+- video in browsers other than Chromium
+- whether the legal wording is right
