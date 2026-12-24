@@ -490,7 +490,9 @@ func attachFile(w *multipart.Writer, field, filename, path string) error {
 // mergedLogLines turns a bundle's warn/error logs (newest first, as
 // logging.Recent returns them) and its action trail (oldest first) into the
 // `logs` wire lines "RFC3339<TAB>level<TAB>msg", merged by time oldest first.
-// Ties keep capture order (logs, then trail). Every message is redacted; trail
+// Ties keep capture order (logs, then trail). Every message is redacted,
+// and personal values are masked here too: an older till's bundle was saved
+// without that (ut-docs#8773). Trail
 // lines carry level "action", the last restart (ut-docs#8118) level "restart".
 func mergedLogLines(logs []logging.Problem, trail []actiontrail.Entry, restart *issuereport.Restart) []string {
 	type row struct {
@@ -498,10 +500,11 @@ func mergedLogLines(logs []logging.Problem, trail []actiontrail.Entry, restart *
 		line string
 	}
 	const layout = "2006-01-02T15:04:05Z07:00"
+	logs = issuereport.MaskLogs(logs)
 	rows := make([]row, 0, len(logs)+len(trail))
 	for i := len(logs) - 1; i >= 0; i-- {
 		p := logs[i]
-		rows = append(rows, row{p.At, p.At.Format(layout) + "\t" + p.Level + "\t" + logging.Redact(p.Msg)})
+		rows = append(rows, row{p.At, p.At.Format(layout) + "\t" + p.Level + "\t" + p.Msg})
 	}
 	for _, e := range trail {
 		rows = append(rows, row{e.At, e.At.Format(layout) + "\taction\t" + logging.Redact(e.Line())})

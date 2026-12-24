@@ -77,3 +77,19 @@ func TestMergedLogLines_NilRestartUnchanged(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+// ut-docs#8773: a bundle an older till saved holds the lines as written.
+func TestMergedLogLinesMasksAnOldBundle(t *testing.T) {
+	orig := issuereport.PrivateValuesLookup
+	t.Cleanup(func() { issuereport.PrivateValuesLookup = orig })
+	issuereport.PrivateValuesLookup = func(string) (issuereport.PrivateValues, error) {
+		return issuereport.PrivateValues{Tills: []string{"Bar South"}}, nil
+	}
+	at := time.Date(2024, 3, 1, 10, 0, 0, 0, time.UTC)
+	got := mergedLogLines([]logging.Problem{{At: at, Level: "WARN",
+		Msg: `voucher overdrawn: "GS-2026-004711" balance went to -12.50 after sale R-7 from Bar South`}}, nil, nil)
+	want := "2024-03-01T10:00:00Z\tWARN\tvoucher overdrawn: \"…4711\" balance went to [amount] after sale R-7 from [till]"
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}

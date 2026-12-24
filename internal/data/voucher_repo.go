@@ -1668,3 +1668,30 @@ ORDER BY t.rowid`, topUpReversalIDPrefix, saleID)
 	}
 	return out, nil
 }
+
+// VoucherIDsIn returns the voucher numbers that occur in text, in any
+// letter case. A bug report uses it to find the numbers its log lines must
+// not carry (ut-docs#8773). Compared here and not with SQL instr, which took
+// a second for 20,000 vouchers.
+func (r *POSRepo) VoucherIDsIn(ctx context.Context, text string) ([]string, error) {
+	text = strings.ToLower(text)
+	rows, err := r.db.QueryContext(ctx, `SELECT id FROM vouchers WHERE id <> ''`)
+	if err != nil {
+		return nil, fmt.Errorf("voucher ids in text: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("voucher ids in text: %w", err)
+		}
+		if strings.Contains(text, strings.ToLower(id)) {
+			out = append(out, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("voucher ids in text: %w", err)
+	}
+	return out, nil
+}
