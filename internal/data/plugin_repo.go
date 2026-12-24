@@ -1173,13 +1173,19 @@ type PluginSettingMeta struct {
 // seeded manifest default nobody edited (no unreported local edit exists);
 // otherwise the stored ver. origin is the stored origin.
 func (r *PluginRepo) PluginSettingVer(ctx context.Context, pluginID, key string) (ver int64, origin string, found bool, err error) {
-	return r.settingVer(ctx, nil, pluginID, key)
+	return r.settingVer(ctx, nil, pluginID, key, "global")
 }
 
-func (r *PluginRepo) settingVer(ctx context.Context, tx *sql.Tx, pluginID, key string) (ver int64, origin string, found bool, err error) {
+// PluginSettingScopedVer is PluginSettingVer for one scope; "register" is
+// this till's own row (shop-config-v1 4.4).
+func (r *PluginRepo) PluginSettingScopedVer(ctx context.Context, pluginID, key, scope string) (ver int64, origin string, found bool, err error) {
+	return r.settingVer(ctx, nil, pluginID, key, scope)
+}
+
+func (r *PluginRepo) settingVer(ctx context.Context, tx *sql.Tx, pluginID, key, scope string) (ver int64, origin string, found bool, err error) {
 	err = r.executor(tx).QueryRowContext(ctx, `
-SELECT ver, origin FROM plugin_settings WHERE plugin_id = ? AND key = ? AND scope = 'global' LIMIT 1`,
-		pluginID, key).Scan(&ver, &origin)
+SELECT ver, origin FROM plugin_settings WHERE plugin_id = ? AND key = ? AND scope = ? LIMIT 1`,
+		pluginID, key, scope).Scan(&ver, &origin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, "", false, nil
 	}
@@ -1203,7 +1209,7 @@ SELECT ver, origin FROM plugin_settings WHERE plugin_id = ? AND key = ? AND scop
 // Same per-row semantics as UpsertPluginSettingScoped (owns its own
 // transaction; don't call it while holding one on the same DB).
 func (r *PluginRepo) SavePluginSettingsBatch(ctx context.Context, pluginID string, writes []PluginSettingWrite) (changedKeys []string, err error) {
-	return r.savePluginSettingsBatch(ctx, pluginID, writes, nil)
+	return r.savePluginSettingsBatch(ctx, pluginID, "global", writes, nil, nil)
 }
 
 // SavePluginSettingsBatchChecked is SavePluginSettingsBatch with a guard run
@@ -1215,14 +1221,47 @@ func (r *PluginRepo) SavePluginSettingsBatch(ctx context.Context, pluginID strin
 // between the version check and the write is never overwritten.
 func (r *PluginRepo) SavePluginSettingsBatchChecked(ctx context.Context, pluginID string, writes []PluginSettingWrite,
 	check func(localMeta func(key string) (int64, string, error)) error) ([]string, error) {
-	return r.savePluginSettingsBatch(ctx, pluginID, writes, check)
+	return r.savePluginSettingsBatch(ctx, pluginID, "global", writes, check, nil)
 }
 
-func (r *PluginRepo) savePluginSettingsBatch(ctx context.Context, pluginID string, writes []PluginSettingWrite,
-	check func(localMeta func(key string) (int64, string, error)) error) (changedKeys []string, err error) {
+// SavePluginSettingsBatchCheckedScope is SavePluginSettingsBatchChecked with
+// localMeta reading the rows of scope instead of the global ones.
+func (r *PluginRepo) SavePluginSettingsBatchCheckedScope(ctx context.Context, pluginID, scope string, writes []PluginSettingWrite,
+	check func(localMeta func(key string) (int64, string, error)) error) ([]string, error) {
+	return r.savePluginSettingsBatch(ctx, pluginID, scope, writes, check, nil)
+}
+
+// FinishPluginAction stores a plugin action's register writes and its result
+// in ONE transaction (shop-config-v1 4.5 step 9), replacing the marker
+// DirectiveResultsRepo.Begin left. dataJSON builds the result's data block from
+// the written keys' new versions. Without a marker nothing is written.
+func (r *PluginRepo) FinishPluginAction(ctx context.Context, pluginID string, writes []PluginSettingWrite, res DirectiveResult,
+	dataJSON func(vers map[string]int64) string) (changedKeys []string, err error) {
+	return r.savePluginSettingsBatch(ctx, pluginID, "register", writes, nil, func(tx *sql.Tx) error {
+		vers := make(map[string]int64, len(writes))
+		for _, w := range writes {
+			ver, _, _, err := r.settingVer(ctx, tx, pluginID, w.Key, w.Scope)
+			if err != nil {
+				return err
+			}
+			vers[w.Key] = ver
+		}
+		res.Data = dataJSON(vers)
+		n, err := finishDirective(ctx, tx, res)
+		if err == nil && n != 1 {
+			err = errors.New("plugin action: no in-flight marker")
+		}
+		return err
+	})
+}
+
+// savePluginSettingsBatch: scope is what check's localMeta reads; finish, when
+// set, runs inside the transaction after the upserts.
+func (r *PluginRepo) savePluginSettingsBatch(ctx context.Context, pluginID, scope string, writes []PluginSettingWrite,
+	check func(localMeta func(key string) (int64, string, error)) error, finish func(tx *sql.Tx) error) (changedKeys []string, err error) {
 	done := pluginObs.trace("save_settings_batch")
 	defer func() { done(err) }()
-	if len(writes) == 0 {
+	if len(writes) == 0 && finish == nil {
 		return nil, nil
 	}
 	sealed := make([]string, len(writes))
@@ -1239,7 +1278,7 @@ func (r *PluginRepo) savePluginSettingsBatch(ctx context.Context, pluginID strin
 	defer tx.Rollback()
 	if check != nil {
 		if err = check(func(key string) (int64, string, error) {
-			ver, origin, _, e := r.settingVer(ctx, tx, pluginID, key)
+			ver, origin, _, e := r.settingVer(ctx, tx, pluginID, key, scope)
 			return ver, origin, e
 		}); err != nil {
 			return nil, err
@@ -1255,6 +1294,11 @@ func (r *PluginRepo) savePluginSettingsBatch(ctx context.Context, pluginID strin
 		if changed && !seen[w.Key] {
 			seen[w.Key] = true
 			changedKeys = append(changedKeys, w.Key)
+		}
+	}
+	if finish != nil {
+		if err = finish(tx); err != nil {
+			return nil, err
 		}
 	}
 	if err = tx.Commit(); err != nil {

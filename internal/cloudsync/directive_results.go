@@ -81,7 +81,7 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 // postStoredDirectiveResult posts a stored result under its directive id and
 // marks it posted once the cloud acknowledged it.
 func postStoredDirectiveResult(ctx context.Context, cfg *config.Config, repo *data.DirectiveResultsRepo, r data.DirectiveResult) {
-	err := postResult(ctx, cfg, r.DirectiveID, r.Status, r.Message, resultKeyData(r.MessageKey))
+	err := postResult(ctx, cfg, r.DirectiveID, r.Status, r.Message, storedResultData(r))
 	var se *statusError
 	switch {
 	case err == nil:

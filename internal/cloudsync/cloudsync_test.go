@@ -50,7 +50,7 @@ func testDB(t *testing.T) *sql.DB {
 	}
 	// Tick reads directive_results before applying (ut-docs#4797); a DB
 	// without it leaves every generic directive pending, by design.
-	if _, err := db.Exec(`CREATE TABLE directive_results (directive_id TEXT PRIMARY KEY, directive_type TEXT NOT NULL, status TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', message_key TEXT NOT NULL DEFAULT '', posted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`); err != nil {
+	if _, err := db.Exec(`CREATE TABLE directive_results (directive_id TEXT PRIMARY KEY, directive_type TEXT NOT NULL, status TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', message_key TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '', posted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`); err != nil {
 		t.Fatalf("create directive_results: %v", err)
 	}
 	// ADR-0200: the change-event outbox (migration 105).
@@ -66,6 +66,8 @@ type fakeCloud struct {
 	mu         sync.Mutex
 	syncBodies []map[string]any
 	results    []map[string]string
+	// resultData is each result post's data block, by index; nil when absent.
+	resultData []map[string]any
 	directives []map[string]any
 	snapshots  []map[string]any
 	tracking   []map[string]any
@@ -161,10 +163,18 @@ func (f *fakeCloud) handler() http.Handler {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"ok": true}})
 	})
 	mux.HandleFunc("/v1/stores/directives/result", func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		var raw map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&raw)
+		body := map[string]string{}
+		for k, v := range raw {
+			if str, ok := v.(string); ok {
+				body[k] = str
+			}
+		}
+		dataBlock, _ := raw["data"].(map[string]any)
 		f.mu.Lock()
 		f.results = append(f.results, body)
+		f.resultData = append(f.resultData, dataBlock)
 		f.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"ok": true}})
 	})

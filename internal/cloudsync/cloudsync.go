@@ -374,6 +374,15 @@ type Hooks struct {
 	// only decodes the envelope. A failure's text must be a bare reason
 	// code; ErrPluginSecretRetry leaves the directive pending.
 	SetPluginSecret func(ctx context.Context, d PluginSecretDirective) (string, error)
+	// SetPerTillValue handles "set_till_plugin_setting" (shop-config-v1 4.4,
+	// ut-docs#7436) on any till: same error rules as SetPluginSecret.
+	SetPerTillValue func(ctx context.Context, d PerTillDirective) (string, error)
+	// StartPluginAction handles "run_plugin_action" (4.5): it checks the
+	// directive, stores the in-flight marker and starts a worker, never waiting
+	// for the plugin; the worker stores the result, then calls done, which posts
+	// it. PluginActionRunning tells a live run from a marker left by a restart.
+	StartPluginAction   func(ctx context.Context, d PerTillDirective, done func()) (PluginActionStart, string)
+	PluginActionRunning func(directiveID string) bool
 	// The custom role directives (ADR-0128 §3, ut-docs#3165): main-till
 	// only. SaveRole creates or replaces an origin='cloud' role and its
 	// complete grant set; DeleteRole removes one no user holds. Each runs
@@ -858,6 +867,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 				guestAnswered[strings.TrimSpace(id)] = true
 			}
 			handleGuestOrder(ctx, cfg, db, d, hooks)
+			continue
+		}
+		if d.Type == typePluginAction {
+			handlePluginAction(ctx, cfg, db, d, hooks)
 			continue
 		}
 		handleGenericDirective(ctx, cfg, db, d, hooks, &fetchDeferred, &applied)
@@ -1694,13 +1707,17 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if msg, err = hooks.ApplyChannelOrder(ctx, o); err != nil {
 			return statusRetry, err.Error()
 		}
-	case "set_till_plugin_setting", "run_plugin_action":
-		// shop-config-v1 §4.4 (ut-docs#7436): any-till, device-targeted
-		// (deviceTargetedTypes). Not wired in this build: terminal failed,
-		// nothing decoded, opened or applied — the outcome §4.4 "Old till"
-		// names. The cloud never serves either below
-		// PluginPerTillMinTillVersion; slices 3/4 add decoders and hooks.
-		return "failed", d.Type + " is not supported on this till"
+	case typePerTillValue:
+		if hooks.SetPerTillValue == nil {
+			return "failed", d.Type + " is not supported on this till"
+		}
+		in, ok := decodePerTill(d, "setting_key")
+		if !ok {
+			return "failed", "open_failed"
+		}
+		if msg, err = hooks.SetPerTillValue(ctx, in); errors.Is(err, ErrPluginSecretRetry) {
+			return statusRetry, err.Error()
+		}
 	default:
 		return "failed", "unknown directive type " + d.Type
 	}
