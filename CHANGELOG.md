@@ -160,6 +160,10 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **A Turkish fiscal device answer that is not a clear "no" keeps a refund open.** Only an explicit refusal from
+  the device counts as refused; an empty or odd answer, or one that says the device timed out, is unclear and goes
+  to a manager. A plugin version that needs a newer till is no longer downloaded again on every sync by a joined
+  till, and a plugin whose minimum till version is not a version is refused.
 - **A plugin made for a newer till is refused, with a clear message
   (ut-docs#3288).** The till now compares a plugin's `min_pos_version` with its
   own version when a plugin is installed, updated or imported from a file. It
