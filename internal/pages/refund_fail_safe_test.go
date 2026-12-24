@@ -69,12 +69,16 @@ func TestRefund_AnythingButADefiniteReasonStaysOpen(t *testing.T) {
 func TestRefund_DefiniteReasonsDoNotLockTheSale(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	for code := range definiteRefundRefusals {
+		want := "refund.error.provider_declined"
+		if alreadyRefundedOrDisputed[code] {
+			want = "refund.error.provider_already_refunded"
+		}
 		t.Run(code, func(t *testing.T) {
 			rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
 			receipt := rig.sellOne(t)
 			rig.setRefundError(refundCode(code))
 			rec := rig.postRefund(t, receipt, "att-1")
-			if !strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) || len(rig.refundLegs(t, data.LegDeclined)) != 1 {
+			if !strings.Contains(bodyText(rec), enText(t, want)) || len(rig.refundLegs(t, data.LegDeclined)) != 1 {
 				t.Fatalf("answer = %d %s, want a plain refusal", rec.Code, rec.Body.String())
 			}
 			refundErrOverrides.Delete(rig.dp.Db)
@@ -206,6 +210,10 @@ func TestRefund_AfterTheManagerClosedTheUnknownOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	refundErrOverrides.Delete(rig.dp.Db)
+	// The form that is still open must not claim that the money went back.
+	if rec := rig.postRefund(t, receipt, "att-1"); rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.closed_by_manager")) {
+		t.Fatalf("the old form = %d %s", rec.Code, rec.Body.String())
+	}
 	if rec := rig.postRefund(t, receipt, "att-2"); rec.Code >= 400 {
 		t.Fatalf("a new refund = %d %s", rec.Code, rec.Body.String())
 	}
@@ -232,7 +240,8 @@ func TestTender_LockedSaleIsNotFreedByARefusalOfTheRetry(t *testing.T) {
 		free bool
 	}{{"invalid_secret_key", false}, {"reader_offline", false}, {"reader_busy", false}, {"network_error", false}, {"no_reader", false},
 		{"invalid_host_credential", false}, {"terminal_unreachable", false}, {"terminal_busy", false}, {"provider_unavailable", false},
-		{"not_configured", false}, {"a_word_core_does_not_know", false}, {"declined", true}, {"cancelled_on_terminal", true}, {"card_declined", true}, {"cancelled", true}, {"reader_timeout", true}, {"payment_failed", true}} {
+		{"not_configured", false}, {"reader_unreachable", false}, {"reader_error", false}, {"no_api_key", false}, {"currency_mismatch", false},
+		{"reader_not_ready", false}, {"not_enrolled", false}, {"no_reader_chosen", false}, {"reader_mode_mismatch", false}, {"", false}, {"a_word_core_does_not_know", false}, {"declined", true}, {"cancelled_on_terminal", true}, {"card_declined", true}, {"cancelled", true}, {"reader_timeout", true}, {"payment_failed", true}} {
 		mux, dp := newFiscalSignDeps(t)
 		seedCardPluginWithAnswerFunc(t, dp, nil, func(n int) string {
 			if n == 1 {
@@ -281,4 +290,47 @@ func TestRepeatOfAnUnknownPaymentWithThePluginSwitchedOff(t *testing.T) {
 			t.Fatalf("recorded as paid without asking anyone: sales = %d, locked = %v", n, dp.Engine.TenderLock() != "")
 		}
 	})
+}
+
+// Already refunded or disputed: no money moved now, but it must not be paid by
+// another method either, so it never says "try again or choose another method".
+func TestRefund_AlreadyRefundedOrDisputedSaysDoNotPayAgain(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	for _, code := range []string{"charge_already_refunded", "charge_disputed", "refund_disputed_payment"} {
+		rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
+		receipt := rig.sellOne(t)
+		rig.setRefundError(refundCode(code))
+		rec := rig.postRefund(t, receipt, "att-1")
+		if rec.Code != http.StatusPaymentRequired || !strings.Contains(bodyText(rec), enText(t, "refund.error.provider_already_refunded")) {
+			t.Errorf("%s: %d %s", code, rec.Code, rec.Body.String())
+		}
+		if n := len(rig.refundLegs(t, data.LegDeclined)); n != 1 {
+			t.Errorf("%s: declined legs = %d, want 1", code, n)
+		}
+	}
+}
+
+// A handler stopped at its deadline may have printed a refusal first; what it
+// did after that is not known.
+func TestRefund_StoppedHandlerIsUnknownWhateverItPrinted(t *testing.T) {
+	err := errors.Join(plugins.ErrHandlerKilled, refundCode("refund_denied"))
+	if got := refundDeclineKey(err, true, false); got != "refund.error.outcome_unknown" {
+		t.Errorf("killed after printing a refusal = %q", got)
+	}
+}
+
+// The "unknown" row can be missing (the write failed): a leg still "asked" is a
+// refund nobody confirmed too, so a refusal of the repeat does not close it.
+func TestRefund_AskedLegIsAsOpenAsAnUnknownOne(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
+	receipt := rig.sellOne(t)
+	rig.setRefundError(refundCode("outcome_unknown"))
+	rig.postRefund(t, receipt, "att-1")
+	rig.exec(t, `DELETE FROM payment_leg_journal WHERE state = 'unknown'`)
+	rig.setRefundError(refundCode("refund_denied"))
+	rec := rig.postRefund(t, receipt, "att-1")
+	if !strings.Contains(bodyText(rec), enText(t, "refund.error.outcome_unknown")) || len(rig.refundLegs(t, data.LegDeclined)) != 0 {
+		t.Fatalf("closed by a refusal of the repeat: %d %s", rec.Code, rec.Body.String())
+	}
 }

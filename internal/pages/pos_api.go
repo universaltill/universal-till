@@ -5344,10 +5344,10 @@ func authorizeOutcomeUnknown(err error, lockedNoAnswer bool) bool {
 // paymentVerdicts are the decline codes that say how the payment itself ended.
 // On a sale locked on an unknown payment only these free it: any other code
 // ("could not be sent", "not set up", a word core does not know) is about the
-// repeat and proves nothing about the FIRST call. "" is a plugin that answers
-// a decline without a code, as older ones do.
+// repeat and proves nothing about the FIRST call. The same goes for a decline
+// without a code.
 var paymentVerdicts = map[string]bool{
-	"": true, "declined": true, "cancelled_on_terminal": true, declineCodeCancelled: true,
+	"declined": true, "cancelled_on_terminal": true, declineCodeCancelled: true,
 	declineCodeCardDeclined: true, declineCodeInsufficientFunds: true, declineCodeExpiredCard: true, declineCodePinRequired: true,
 	declineCodeReaderTimeout: true, declineCodePaymentFailed: true,
 }
