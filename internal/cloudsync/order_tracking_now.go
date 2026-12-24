@@ -42,6 +42,9 @@ var (
 	orderTrackingRetry = 5 * time.Second
 	// orderTrackingTimeout bounds one call, so a dead line is given up soon.
 	orderTrackingTimeout = 10 * time.Second
+	// orderTrackingCheckinTimeout bounds the check-in's whole tracking step,
+	// the wait for its turn included.
+	orderTrackingCheckinTimeout = 10 * time.Second
 )
 
 const (
@@ -199,17 +202,47 @@ func pushOrderTracking(ctx context.Context, cfg *config.Config, db *sql.DB, rece
 	done := false
 	if st.sent != nil && now.After(st.oldUntil) && entitlement.OrderTrackingPage(ctx, settings) {
 		if done, err = st.sendChanges(ctx, cfg, m.StoreID, orders, now); err != nil {
-			return err
+			return noteTrackingRefusal(ctx, settings, err)
 		}
 	}
 	if !done {
 		if _, err := post(ctx, cfg, "/v1/stores/order-tracking-snapshot", payload); err != nil {
-			return err
+			return noteTrackingRefusal(ctx, settings, err)
 		}
 		logging.L().Infof("cloudsync: order tracking snapshot pushed (%d orders)", len(orders))
 	}
 	st.remember(orders)
+	if err := noteTrackingRefusal(ctx, settings, nil); err != nil {
+		return err
+	}
 	return settings.Set(ctx, "cloudsync.order_tracking_hash", hash)
+}
+
+// KeyOrderTrackingRefused holds "main_till_required" while the cloud refuses
+// this till's order list because it has another till recorded as the shop's
+// main till (ut-docs#4238 round 3, N4). The till then prints no tracking QR
+// and the receipt designer tells the manager why; the next list that gets
+// through clears it.
+const KeyOrderTrackingRefused = "cloudsync.order_tracking_refused"
+
+// noteTrackingRefusal records or clears KeyOrderTrackingRefused from a call's
+// result and returns err (or a failed write of the setting on success).
+func noteTrackingRefusal(ctx context.Context, settings *data.SettingsRepo, err error) error {
+	var se *statusError
+	if errors.As(err, &se) && se.StatusCode == http.StatusForbidden && se.Code == "main_till_required" {
+		if prev, _, _ := settings.Get(ctx, KeyOrderTrackingRefused); prev != "main_till_required" {
+			logging.L().Warnf("cloudsync: order tracking refused: the cloud has another till recorded as this shop's main till; no tracking QR until that changes")
+			_ = settings.Set(ctx, KeyOrderTrackingRefused, "main_till_required")
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if prev, _, _ := settings.Get(ctx, KeyOrderTrackingRefused); prev != "" {
+		return settings.Set(ctx, KeyOrderTrackingRefused, "")
+	}
+	return nil
 }
 
 func (st *trackingStateT) remember(orders []data.LiveTrackedOrder) {
@@ -261,9 +294,14 @@ func (st *trackingStateT) sendChanges(ctx context.Context, cfg *config.Config, s
 	var answer struct {
 		Data struct {
 			OrderCount *int `json:"order_count"`
+			// KeptNewer: orders the cloud did not write because it holds a
+			// newer status, after this till's clock went back (round 3,
+			// N5). The whole list, which the cloud writes as it is, repairs
+			// them at once.
+			KeptNewer int `json:"kept_newer"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(body, &answer) != nil || answer.Data.OrderCount == nil || *answer.Data.OrderCount != len(orders) {
+	if json.Unmarshal(body, &answer) != nil || answer.Data.OrderCount == nil || *answer.Data.OrderCount != len(orders) || answer.Data.KeptNewer > 0 {
 		return false, nil
 	}
 	logging.L().Debugf("cloudsync: order tracking changes pushed (%d changed, %d removed)", len(changed), len(removed))

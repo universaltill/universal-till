@@ -11,6 +11,7 @@ import (
 
 	qrcode "github.com/skip2/go-qrcode"
 
+	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/entitlement"
@@ -124,7 +125,7 @@ func orderTrackingCloudBase(ctx context.Context, d *common.Deps) string {
 		if !entitlement.MainTillOrderTrackingPage(ctx, d.Settings) {
 			return ""
 		}
-	} else if !tableQRRegistered() || !entitlement.OrderTrackingPage(ctx, d.Settings) {
+	} else if !tableQRRegistered() || !entitlement.OrderTrackingPage(ctx, d.Settings) || orderTrackingRefusedHere(ctx, d) {
 		return ""
 	}
 	base, _ := guestTableBase(enroll.Effective(d.Cfg).Marketplace.EndpointURL)
@@ -244,4 +245,25 @@ func receiptTrackingScreenView(r *http.Request, d *common.Deps, receiptNo, saleT
 		return nil
 	}
 	return &receiptTrackingView{QRDataURI: qr, URL: u}
+}
+
+// trackingQRNoteKey is the receipt designer's note under the greyed-out
+// tracking box: "" while this till can show the QR, the main-till notice while
+// the cloud refuses this till's order list as not the shop's main till
+// (ut-docs#4238 round 3, N4), else the plan note.
+func trackingQRNoteKey(ctx context.Context, d *common.Deps) string {
+	if orderTrackingCloudBase(ctx, d) != "" {
+		return ""
+	}
+	if d.SyncPrimaryURL(ctx) == "" && orderTrackingRefusedHere(ctx, d) {
+		return "designer.receipt.tracking_qr_main_till_required"
+	}
+	return "designer.receipt.tracking_qr_needs_plan"
+}
+
+// orderTrackingRefusedHere: the cloud answered this main till's order list
+// main_till_required (cloudsync.KeyOrderTrackingRefused).
+func orderTrackingRefusedHere(ctx context.Context, d *common.Deps) bool {
+	v, _, err := d.Settings.Get(ctx, cloudsync.KeyOrderTrackingRefused)
+	return err == nil && v == "main_till_required"
 }

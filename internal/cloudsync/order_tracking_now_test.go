@@ -19,16 +19,19 @@ import (
 
 // changesCloud keeps a store's orders like the real one and counts calls.
 type changesCloud struct {
-	mu        sync.Mutex
-	rows      map[string]map[string]any
-	changes   []map[string]any
-	snapshots int
-	other     []string
-	status    int    // non-zero: the answer to a change
-	body      string // with status: the answer's body
-	old       bool
-	at        []time.Time   // when each call came
-	hang      chan struct{} // non-nil: every call waits for it, or its caller to give up
+	mu         sync.Mutex
+	rows       map[string]map[string]any
+	changes    []map[string]any
+	snapshots  int
+	other      []string
+	status     int    // non-zero: the answer to a change
+	body       string // with status: the answer's body
+	old        bool
+	snapStatus int           // non-zero: the answer to a whole list
+	snapBody   string        // with snapStatus: the answer's body
+	keptNewer  int           // reported in the answer to a change
+	at         []time.Time   // when each call came
+	hang       chan struct{} // non-nil: every call waits for it, or its caller to give up
 }
 
 func (c *changesCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -53,6 +56,11 @@ func (c *changesCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/v1/stores/order-tracking-snapshot":
 		c.snapshots++
+		if c.snapStatus != 0 {
+			w.WriteHeader(c.snapStatus)
+			_, _ = w.Write([]byte(c.snapBody))
+			return
+		}
 		c.rows = map[string]map[string]any{}
 	case r.URL.Path == "/v1/stores/order-tracking-changes" && !c.old:
 		c.changes = append(c.changes, map[string]any{"orders": b.Orders, "removed": b.Removed})
@@ -72,7 +80,7 @@ func (c *changesCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, t := range b.Removed {
 		delete(c.rows, t)
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"ok": true, "order_count": len(c.rows)}})
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"ok": true, "order_count": len(c.rows), "kept_newer": c.keptNewer}})
 }
 
 func (c *changesCloud) counts() (changes, snapshots int) {

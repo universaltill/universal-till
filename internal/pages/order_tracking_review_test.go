@@ -62,3 +62,21 @@ func TestReplicaMintsOnlyWhenAQRWillBeShown(t *testing.T) {
 		}
 	}
 }
+
+// Round 3 N4: while the cloud answers main_till_required (it has another till
+// recorded as the shop's main till), this till prints no tracking QR and the
+// receipt designer says why.
+func TestNoTrackingQRWhileTheCloudRefusesThisMainTill(t *testing.T) {
+	dp := newTrackingPrintDeps(t)
+	seedReceiptSale(t, dp, "s1", "R-1", "sale", "", 120, 0, 0)
+	if orderTrackingCloudBase(context.Background(), dp) == "" {
+		t.Fatal("no tracking base before the refusal; the test setup shows no QR at all")
+	}
+	setTracking(t, dp, "cloudsync.order_tracking_refused", "main_till_required")
+	if base := orderTrackingCloudBase(context.Background(), dp); base != "" {
+		t.Errorf("tracking base = %q while the cloud refuses this till, want none", base)
+	}
+	if got := trackingQRNoteKey(context.Background(), dp); got != "designer.receipt.tracking_qr_main_till_required" {
+		t.Errorf("designer note = %q, want the main-till notice", got)
+	}
+}

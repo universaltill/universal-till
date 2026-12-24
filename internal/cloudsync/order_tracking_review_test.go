@@ -157,9 +157,9 @@ func TestOrderTrackingNowAsksAnOldCloudOnceAndSendsRemovals(t *testing.T) {
 func TestOrderTrackingGivesUpOnAHangingCloud(t *testing.T) {
 	cloud := &changesCloud{}
 	e := startNow(t, cloud, func(d *sql.DB) { seedTrackedSale(t, d, "s1", "R-1", "preparing", nowISO(0)) })
-	timeout := orderTrackingTimeout
-	orderTrackingTimeout = 150 * time.Millisecond
-	t.Cleanup(func() { orderTrackingTimeout = timeout })
+	timeout, checkin := orderTrackingTimeout, orderTrackingCheckinTimeout
+	orderTrackingTimeout, orderTrackingCheckinTimeout = 150*time.Millisecond, 150*time.Millisecond
+	t.Cleanup(func() { orderTrackingTimeout, orderTrackingCheckinTimeout = timeout, checkin })
 	hang := make(chan struct{})
 	cloud.mu.Lock()
 	cloud.hang = hang
@@ -170,8 +170,8 @@ func TestOrderTrackingGivesUpOnAHangingCloud(t *testing.T) {
 	eventually(t, "the loop's call given up and tried again", func() bool { return len(cloud.times()) >= 2 })
 	started := time.Now()
 	err := pushOrderTrackingIfChanged(context.Background(), testCfg(e.url), e.db)
-	if took := time.Since(started); took > 3*orderTrackingTimeout {
-		t.Errorf("the check-in's tracking step took %v behind a hanging cloud, want about %v", took, orderTrackingTimeout)
+	if took := time.Since(started); took > 3*orderTrackingCheckinTimeout {
+		t.Errorf("the check-in's tracking step took %v behind a hanging cloud, want about %v", took, orderTrackingCheckinTimeout)
 	}
 	if err == nil {
 		t.Error("the check-in reported success with nothing sent")
@@ -237,4 +237,64 @@ func TestOrderTrackingOpenOrderEndsAfterFourteenDays(t *testing.T) {
 	if cloud.statusOf(old) != nil || cloud.statusOf(recent) != "preparing" {
 		t.Errorf("15 days since the last change %v, 13 days %v; want gone and preparing", cloud.statusOf(old), cloud.statusOf(recent))
 	}
+}
+
+// Round 3 N6: the check-in's deadline holds while it waits for its turn behind
+// a quick call that hangs longer than the check-in may wait.
+func TestOrderTrackingCheckinDoesNotWaitForTheTurn(t *testing.T) {
+	cloud := &changesCloud{}
+	e := startNow(t, cloud, func(d *sql.DB) { seedTrackedSale(t, d, "s1", "R-1", "preparing", nowISO(0)) })
+	timeout, checkin := orderTrackingTimeout, orderTrackingCheckinTimeout
+	orderTrackingTimeout, orderTrackingCheckinTimeout = 3*time.Second, 150*time.Millisecond
+	t.Cleanup(func() { orderTrackingTimeout, orderTrackingCheckinTimeout = timeout, checkin })
+	hang := make(chan struct{})
+	cloud.mu.Lock()
+	cloud.hang = hang
+	cloud.mu.Unlock()
+	t.Cleanup(func() { close(hang) })
+	e.nudge()
+	eventually(t, "the loop's call", func() bool { return len(cloud.times()) == 1 })
+	started := time.Now()
+	_ = pushOrderTrackingIfChanged(context.Background(), testCfg(e.url), e.db)
+	if took := time.Since(started); took > time.Second {
+		t.Errorf("the check-in waited %v for its turn, want about %v", took, orderTrackingCheckinTimeout)
+	}
+}
+
+// Round 3 N4: the cloud's main_till_required is remembered, so the till
+// prints no QR, and forgotten once a list gets through.
+func TestOrderTrackingRemembersMainTillRequired(t *testing.T) {
+	cloud := &changesCloud{snapStatus: http.StatusForbidden, snapBody: `{"error":{"code":"main_till_required"}}`}
+	e := startNow(t, cloud, func(d *sql.DB) { seedTrackedSale(t, d, "s1", "R-1", "preparing", nowISO(0)) })
+	refused := func() string {
+		v, _, _ := data.NewSettingsRepo(e.db).Get(context.Background(), "cloudsync.order_tracking_refused")
+		return v
+	}
+	e.nudge()
+	eventually(t, "the refusal remembered", func() bool { return refused() == "main_till_required" })
+	cloud.mu.Lock()
+	cloud.snapStatus = 0
+	cloud.mu.Unlock()
+	if err := pushOrderTrackingIfChanged(context.Background(), testCfg(e.url), e.db); err != nil {
+		t.Fatal(err)
+	}
+	if got := refused(); got != "" {
+		t.Errorf("after a list got through: %q, want cleared", got)
+	}
+}
+
+// Round 3 N5: when the cloud kept a newer status than a change carried (the
+// till's clock went back), the till sends its whole list at once, and the
+// cloud writes that as it is.
+func TestOrderTrackingKeptNewerSendsTheWholeList(t *testing.T) {
+	cloud := &changesCloud{}
+	e := startNow(t, cloud, func(d *sql.DB) { seedTrackedSale(t, d, "s1", "R-1", "preparing", nowISO(0)) })
+	e.nudge()
+	eventually(t, "the first list", func() bool { _, s := cloud.counts(); return s == 1 })
+	cloud.mu.Lock()
+	cloud.keptNewer = 1
+	cloud.mu.Unlock()
+	setStatus(t, e.db, "R-1", "ready")
+	e.nudge()
+	eventually(t, "a whole list after kept_newer", func() bool { c, s := cloud.counts(); return c == 1 && s == 2 })
 }

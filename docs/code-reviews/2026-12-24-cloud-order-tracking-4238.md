@@ -75,3 +75,18 @@
 - Fixed test dates of 2026-08-28 became yesterday (past 14 days now).
 - Merged `origin/main` again; the docs-shots manifest takes the merged `internal/pages/init.go` hash, no pixel
   changed.
+
+## Third review (2026-12-24, Fable): the till's part of N4 to N6
+
+- N4, red: `tracking base = "https://cloud.example" while the cloud refuses this till`; `not within 5 s: the
+  refusal remembered`. A `403 main_till_required` on either tracking call is kept in
+  `cloudsync.order_tracking_refused`; the main till then prints no tracking QR and the receipt designer tells
+  the manager why (new string, help line in five languages). The next list that gets through clears it.
+- N5, red: `not within 5 s: a whole list after kept_newer`. A changes answer with `kept_newer` above 0 makes
+  the till send its whole list at once, which the cloud writes as it is.
+- N6, red: `the check-in waited 3.00469s for its turn`. The check-in's deadline is its own variable
+  (`orderTrackingCheckinTimeout`, 10 s), so the test can make a quick call hang longer than the check-in may wait.
+- Mutants killed: the turn ignoring the deadline, kept_newer ignored, the refusal not remembered, the refusal
+  never cleared.
+- Not done: the notification centre row (the centre is off by default per till); the notice is the designer
+  note and the help topic.

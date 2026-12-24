@@ -33,7 +33,7 @@
             <option value="right"{{ if eq .D.LogoAlign "right" }} selected{{ end }}>{{ T "designer.receipt.logo_right" }}</option>
           </select></label>
         <label><input type="checkbox" name="show_tracking_qr" {{ if .D.ShowTrackingQR }}checked{{ end }}{{ if not .TrackingAvailable }} disabled aria-describedby="rd-tracking-note"{{ end }}> {{ T "designer.receipt.show_tracking_qr" }}</label>
-        {{ if not .TrackingAvailable }}<small id="rd-tracking-note" class="muted">{{ T "designer.receipt.tracking_qr_needs_plan" }}</small>{{ end }}
+        {{ if not .TrackingAvailable }}<small id="rd-tracking-note" class="muted">{{ if eq .TrackingNote "designer.receipt.tracking_qr_main_till_required" }}{{ T "designer.receipt.tracking_qr_main_till_required" }}{{ else }}{{ T "designer.receipt.tracking_qr_needs_plan" }}{{ end }}</small>{{ end }}
       </div>
       <div class="rd-actions">
         <button class="btn primary" type="button"

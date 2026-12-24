@@ -2828,7 +2828,7 @@ func pushOrderTrackingIfChanged(ctx context.Context, cfg *config.Config, db *sql
 	// One deadline for the whole step, the wait for a quick call's turn
 	// included: a hanging cloud costs the check-in this long, not every
 	// call's own timeout one after another (ut-docs#4238 review T4).
-	ctx, cancel := context.WithTimeout(ctx, orderTrackingTimeout)
+	ctx, cancel := context.WithTimeout(ctx, orderTrackingCheckinTimeout)
 	defer cancel()
 	return pushOrderTracking(ctx, cfg, db, false)
 }

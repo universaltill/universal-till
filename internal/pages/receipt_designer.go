@@ -228,6 +228,7 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 			"ShopName":          shopNameOrEmpty(r.Context(), d),
 			"LogoV":             logoV,
 			"TrackingAvailable": tracking,
+			"TrackingNote":      trackingQRNoteKey(r.Context(), d),
 			"Preview":           designerPreviewHTML(shopNameOrEmpty(r.Context(), d), preview, httpx.DefaultLocale()),
 			"SlipTextHint":      fmt.Sprintf(httpx.T(httpx.RequestLocale(r), "designer.receipt.voucher_slip_text_hint"), maxVoucherSlipTextLines, maxVoucherSlipTextRunes),
 		})(w, r)
