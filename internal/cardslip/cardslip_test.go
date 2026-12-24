@@ -75,3 +75,24 @@ func TestShareableBoundsAndControls(t *testing.T) {
 		}
 	}
 }
+
+// Reviewer, ut-docs#8722: the edges of clause (a) that the shared vectors do
+// not reach (changing 2 to 3, 6 to 9 or 19 to 20 in the rule left all 41
+// green). Every number here passes the Luhn check, so only the first digit
+// or the length decides. To be added to the shared vectors in ut-docs.
+func TestWithheldBrandRangeAndLengthEdges(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		want       bool
+	}{
+		{"first digit 2 (lowest brand digit)", "MC 2223000048400011", true},
+		{"first digit 6 (highest brand digit)", "UP 6222000000000009", true},
+		{"first digit 7", "ID 7000000000000005", false},
+		{"first digit 1", "ID 1000000000000008", false},
+		{"one unbroken group of 20 digits, Luhn valid as a whole", "ID 40000000000000000002", false},
+	} {
+		if got := Withheld(c.text); got != c.want {
+			t.Errorf("%s: Withheld = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

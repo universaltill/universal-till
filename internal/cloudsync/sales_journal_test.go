@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/logging"
 )
 
 // ADR-0276: till-side producer for the cloud sales journal. Drives
@@ -519,5 +520,62 @@ func TestPushSalesJournal_SlipChangeResendsOnce(t *testing.T) {
 	pushSalesJournal(context.Background(), cfg, f.db)
 	if n := cloud.count(); n != 2 {
 		t.Fatalf("posts after an unchanged round = %d, want 2", n)
+	}
+}
+
+// Reviewer, ut-docs#8722: what the upgrade does to a card sale the cloud
+// already holds. The pending check compares the fingerprint of the sales row
+// (salesJournalFPExpr), never the payments, so a held card sale is not even
+// read again just because its payment has a slip: no upload on upgrade, and
+// its ledger hash stays the pre-upgrade one.
+func TestPushSalesJournal_HeldCardSaleWithSlipNotResentOnUpgrade(t *testing.T) {
+	freshJournal(t)
+	cloud := &journalCloud{}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := cardSlipFixture(t, "journal-held-slip.db", "CARDHOLDER COPY\nAUTH CODE 123456")
+	ctx := context.Background()
+	repo := data.NewPOSRepo(f.db)
+	pending, err := repo.SalesJournalPendingList(ctx, 10, time.Now())
+	if err != nil || len(pending) != 2 {
+		t.Fatalf("pending = %v, %v", pending, err)
+	}
+	for _, p := range pending { // held before the upgrade: the current fingerprint, the old (slip-less) hash
+		if err := repo.RecordSalesJournalUpload(ctx, p.SaleID, 1, "hash-before-upgrade", p.SourceFP, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	pushSalesJournal(ctx, testCfg(srv.URL), f.db)
+
+	if n := cloud.count() + cloud.probeCount(); n != 0 {
+		t.Fatalf("requests = %d, want 0: a held card sale is not sent again for its slip", n)
+	}
+}
+
+// The slip text never reaches the log, sent or withheld: the warning names
+// the sale and the count only (ADR-0276 Amendment 2026-12-24 item 4).
+func TestPushSalesJournal_SlipTextNeverLogged(t *testing.T) {
+	for _, slip := range []string{"SECRETSLIP COPY\nAUTH CODE 987654", "SECRETSLIP COPY\nVISA 4111 1111 1111 1111"} {
+		freshJournal(t)
+		buf := &lockedBuf{}
+		restore := logging.CaptureForTest(buf)
+		cloud := &journalCloud{}
+		srv := httptest.NewServer(cloud.handler())
+		f := cardSlipFixture(t, "journal-slip-log.db", slip)
+
+		pushSalesJournal(context.Background(), testCfg(srv.URL), f.db)
+		srv.Close()
+		restore()
+
+		out := buf.String()
+		for _, leak := range []string{"SECRETSLIP", "987654", "4111", "1111 1111"} {
+			if strings.Contains(out, leak) {
+				t.Fatalf("the log carries slip text (%q)", leak)
+			}
+		}
+		if withheld := strings.Contains(slip, "4111"); withheld != strings.Contains(out, "sale s-today: 1 card slip(s) withheld") {
+			t.Fatalf("withheld warning present = %v, want %v", !withheld, withheld)
+		}
 	}
 }

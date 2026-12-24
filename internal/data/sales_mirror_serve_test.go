@@ -184,3 +184,46 @@ func TestMirrorServeCarriesSlipText(t *testing.T) {
 		t.Fatal("s3: a payment without a slip must serve null")
 	}
 }
+
+// Reviewer, ut-docs#8722: a re-sync page can hold hundreds of sales, and a
+// plugin whose slips all trip the guard would write one warning per payment
+// per served page. One call logs one line: how many slips were withheld and
+// a few sale ids, never the slip text (ADR-0276 Amendment 2026-12-24 item 4).
+func TestMirrorServeWithheldSlipsLogOneLineNeverTheText(t *testing.T) {
+	d, err := db.Open(testsupport.MigratedDBFile(t, "mirror_slip_log.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := d.DB.Exec(`INSERT OR IGNORE INTO payment_methods (id, name, type, is_active) VALUES ('card', 'Card', 'card', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for i := 1; i <= 8; i++ {
+		id := fmt.Sprintf("w%d", i)
+		ids = append(ids, id)
+		if _, err := d.DB.Exec(`INSERT INTO sales (id, receipt_no, status, subtotal, total, local_date) VALUES (?, ?, 'completed', 5, 5, '2026-10-26')`,
+			id, fmt.Sprintf("%09d", i)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.DB.Exec(`INSERT INTO payments (id, sale_id, method_id, amount, currency, local_date, receipt_text) VALUES (?, ?, 'card', 5, 'GBP', '2026-10-26', ?)`,
+			"p-"+id, id, "SECRETSLIP COPY\nVISA 4111 1111 1111 1111"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logs := captureLogs(t)
+	got, err := NewSalesMirrorRepo(d.DB).LoadMirrorSales(context.Background(), ids, MirrorSource{MainTillID: "main-1"})
+	if err != nil || len(got) != 8 {
+		t.Fatalf("load = %d sales, %v", len(got), err)
+	}
+	out := logs.String()
+	if n := strings.Count(out, "card slip"); n != 1 {
+		t.Fatalf("withheld slips logged %d lines, want 1 for the whole call:\n%s", n, out)
+	}
+	if !strings.Contains(out, "8 card slip(s) withheld") || !strings.Contains(out, "w1") {
+		t.Fatalf("the line must carry the count and a sale id:\n%s", out)
+	}
+	if strings.Contains(out, "SECRETSLIP") || strings.Contains(out, "4111") || strings.Contains(out, "1111") {
+		t.Fatal("the log carries slip text")
+	}
+}

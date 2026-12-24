@@ -95,9 +95,9 @@ cloud row. `TestJournalSaleClassifiesEverySaleDetailField` now classifies
 - `Shareable` also refuses invalid UTF-8. The till's capture
   (`pluginReportedReceiptText`) already drops invalid bytes, so a stored slip
   never has any; this only makes the rune bound unambiguous.
-- The guard runs once more on every serve of the LAN copy, so a slip with a
-  card number logs a warning each time a page with that sale is served.
-  Sale and payment ids only.
+- The guard runs once more on every serve of the LAN copy. Changed by the
+  Reviewer (finding R1 below): one warning per served page with the count
+  and up to five sale ids, not one per payment.
 
 ## Depends on
 
@@ -116,7 +116,7 @@ Dev self-review of the full diff: SQL only in `internal/data` and the
 migration; mirror tables named only in `sales_mirror_repo*.go`; no amount
 types touched; the slip text never reaches a log line (both warnings carry
 ids and counts only); no structured card field added to any wire. An
-independent Reviewer pass is still owed by the pipeline before merge.
+independent Reviewer pass followed: see "Independent review" at the end.
 
 ## Gate
 
@@ -154,3 +154,166 @@ HEAD 495fff54 (41 cases, byte-identical) before the final run.
 - `guard-fixed-dates` first flagged the changed never-list line in
   `cloud_link_sale_detail_test.go` (a date in its trailing comment); the
   comment now cites ut-docs#8722 instead.
+
+## Independent review (Reviewer: Fable 5.2; the Dev was Opus)
+
+Scope: `git diff origin/main...HEAD` at 8e1ebb434 (merge bc29728f8 of the
+archive-slip branch, migration 175, plus the feature). Read against ut-docs
+`origin/main` (fe30aded): ADR-0276 Amendment 2026-12-24, ADR-0155 Amendment
+2026-12-24, `pos-lan-sales-mirror` 1.3.0, the 41 shared vectors.
+
+Verdict: **approve, with the fixes below committed on top**. No blocker.
+
+### Checked and found right
+
+- Guard equals ADR item 4: ASCII digits only; chain regex and every run of
+  whole neighbouring groups, 12 to 19 digits, first digit 2 to 6, Luhn; the
+  masked clause with rune count 12 or more and no upper limit; separators
+  one space or one dash. `testdata/slip-pan-guard-v1.json` is byte-identical
+  to ut-docs `origin/main` (`cmp`).
+- Slip text is never logged: both warnings carry ids and counts; no error
+  string wraps a slip (SQL errors carry no parameters). Now pinned by tests
+  on both paths (R3).
+- Cloud row: payments map field by field; `masked_pan`, `auth_code`,
+  `reference`, `terminal_id`, `trace_id`, `voucher_id`, `paid_at`,
+  `tip_recipient` are never mapped and the classification test fails on a new
+  or stale field. `ReceiptText` stays on the live sale detail's never-list.
+- Hash: `omitempty` on a plain string keeps a payment without a slip byte
+  for byte as before (the legacy-struct test encodes the old four-field
+  payment; field order is the same because `Payments` is the last field).
+- One LAN serve point: `LoadMirrorSales` is the only reader behind the feed
+  (`sync_sales_mirror.go:371`) and the state pages (`:563`). The cloud guard
+  sits in `journalSaleOf`, before the hash and the upload.
+- Migration 176: one `ADD COLUMN`, applied once by the versioned runner,
+  checksum pinned; 175 the same on `payments_archive`, and
+  `resetArchiveTables` drives both the archive and the restore, so the slip
+  survives both. `reimport_manifest.go` needs no change (no new table).
+- Adopt on promote copies the column; the pages test reprints it.
+- Mixed versions: an older receiver decodes with plain `json.Unmarshal` (no
+  `DisallowUnknownFields` in `sync_sales_mirror_pull.go`), so it ignores the
+  key; an older main sends no key, the new receiver stores NULL. There is no
+  digest over a record, so the extra key cannot cause a re-sync loop.
+- SQL only in `internal/data` and the migrations; mirror tables only in
+  `sales_mirror_repo*.go`; no money type touched; no till screen, no i18n
+  key; nothing on the sale path (offline-first unaffected).
+  `internal/cloudsync/cloudsync.go`, `internal/pages/sync_sales.go` and
+  `sync_api.go` are untouched (open PR #3118).
+- No real shop or client name in test data; no secret literal.
+
+### The Dev's first deviation is true; what the ADR must say
+
+`salesJournalPendingWhere` (`internal/data/sales_journal_repo.go`) makes a
+sale pending only when it has no ledger row, when the fingerprint of its
+`sales` row moved (status, total, voided_at, customer, till, receipt and
+display number), or when the cloud refused it and the back-off passed.
+Payments are not in the fingerprint. The content hash (which does include
+the slip) is computed only for a sale that is already pending. So:
+
+- **Upgrade: no card sale the cloud already holds is sent again.** It is not
+  even read. Pinned by the new
+  `TestPushSalesJournal_HeldCardSaleWithSlipNotResentOnUpgrade` (zero
+  requests, probe included).
+- Such a sale goes again only when its `sales` row changes later (a void, a
+  customer attached, a receipt number). Then its hash differs because of the
+  slip and it is sent once at `rev + 1` with `receipt_text`; the cloud keeps
+  the first rev's payments, so it still has no slip there.
+- A sale the cloud refused before the upgrade is retried with its slip.
+
+ADR-0276 Amendment item 3 says the opposite ("A sale already held with a
+slip on the till gets a new hash and is sent once more at `rev + 1`"). The
+outcome it accepts is the same; the sentence should read:
+
+> A sale the cloud already holds is not sent again because of its slip: the
+> till chooses what to re-read from a fingerprint of the sale's own row
+> (status, total, void time, customer, till, receipt and display number),
+> which does not cover payments, so the upgrade itself causes no upload.
+> Such a sale is built again only when that fingerprint moves (for example a
+> void or a customer attached later); its hash then differs because of the
+> slip and it is sent once at `rev + 1` with `receipt_text`. The cloud keeps
+> the lines and payments of the first `rev` (unchanged rule above), so a
+> card sale first held before the upgrade stays without its slip in the
+> cloud. A sale the cloud had refused is retried with its slip.
+
+Two smaller wording points for the same amendment, item 4: the till also
+withholds a slip that is not valid UTF-8 (JSON would otherwise replace the
+bad bytes, so the text would no longer be "as printed"); and for the LAN
+copy the warning is one line per served page with the count and up to five
+sale ids.
+
+### Findings
+
+- **R1 (low, fixed): LAN warning once per payment per served page.** A plugin
+  whose slips all trip the guard (for example a merchant id that passes the
+  Luhn check) wrote one line per card payment for every additional till, and
+  hundreds at once on a re-sync page. `LoadMirrorSales` now logs one line per
+  call: the count and up to five sale ids (`mirrorWithheldLogIDs`). Red
+  first: `TestMirrorServeWithheldSlipsLogOneLineNeverTheText` ("logged 8
+  lines, want 1"). The cloud path already logs once per sale built, and a
+  held sale is not rebuilt, so it needed no change.
+- **R2 (low, fixed here; follow-up in ut-docs): the shared vectors do not
+  reach three edges of clause (a).** Changing the lowest first digit 2 to 3,
+  the highest 6 to 9, or the length limit 19 to 20 left all 41 vectors
+  green, so the till and the cloud could differ there unseen. Added
+  `TestWithheldBrandRangeAndLengthEdges` (Luhn-valid numbers starting 2, 6,
+  7 and 1, and one unbroken 20-digit group); each of the three mutations now
+  fails it. The same five cases belong in the ut-docs vectors file, with the
+  PR that adds the copies to `check-vendored-copies.sh` (the vendored file
+  here stays byte-identical until then).
+- **R3 (low, fixed): nothing pinned "the slip text is never logged" or the
+  upgrade behaviour.** Added `TestPushSalesJournal_SlipTextNeverLogged`
+  (sent and withheld slips; fails when the warning is made to carry the
+  text) and the held-card-sale test named above.
+- **R4 (low, fixed): help text.** `web/help/en/printing.md` "Card slip text
+  on the receipt" now says the slip goes with the copy of every sale and
+  that a slip that seems to hold a full card number is left out of the copy.
+- **R5 (info, accepted): `Shareable` refuses invalid UTF-8.** Correct and
+  safer than the ADR's wording; ADR text above.
+- **R6 (info, accepted): the receiving till stores the slip the main till
+  sent without running the guard again.** The contract puts the guard on
+  the serving side; after a promote the new main till guards again before it
+  serves or uploads.
+
+### TDD claims re-verified (code under test changed back, test run, restored)
+
+| Change put back | Test | Result |
+|---|---|---|
+| LAN guard bypassed in `LoadMirrorSales` | `TestMirrorServeCarriesSlipText` | FAIL "s2: a slip with a card number is served" |
+| adopt SQL without `receipt_text` | `TestMirrorAdoptCopiesSlipText` | FAIL "adopted slip = {Valid:false}" |
+| `resetArchiveTables` without `receipt_text` (#8721) | `TestResetThenRestoreRoundTrip_ReceiptText` | FAIL "archived receipt_text = \"\"" |
+| `omitempty` dropped | `TestPushSalesJournal_SaleWithoutSlipHashUnchanged` | FAIL "posts = 1, want 0" |
+| cloud guard bypassed | `TestPushSalesJournal_WithholdsSlipWithCardNumber` | FAIL "a slip with a card number was sent" |
+| slip not mapped onto the row | `TestPushSalesJournal_CarriesSlipText`, `..._SlipChangeResendsOnce` | FAIL "receipt_text = <nil>" (both) |
+| clause (b) floor 12 to 13; (a) floor 12 to 13; limit 19 to 18; highest digit 6 to 5 | `TestWithheldMatchesSharedVectors` | FAIL (each) |
+
+All green again after restore; `git status` showed only the Reviewer's own
+changes.
+
+Pre-flight: till user-visible behaviour: `web/help/en/printing.md` updated
+(no screen changed, so no screenshots); `en.json` key: n/a (none added);
+ADR: amended in ut-docs already, item 3 correction deferred to a ut-docs
+change (text above); reference page: `pos-lan-sales-mirror` 1.3.0 in
+ut-docs, updated; README: n/a (no claim changed); review record: this file.
+
+### Gate after the fixes (local, macOS, 2026-12-24)
+
+- `gofmt -l .` empty; `go build ./...`, `go vet ./...` OK; `golangci-lint
+  run ./...` 0 issues; `shellcheck scripts/ci/*.sh` 0 issues.
+- `go test -count=1 -timeout 45m`, one package at a time, with
+  `CHANNEL_ORDER_SCHEMA` and `DOCS_DIR` pointing at a `git archive` of
+  ut-docs `origin/main` in a fresh temp dir: `internal/cardslip` ok,
+  `internal/cloudsync` ok, `internal/data` ok, `internal/db` ok.
+  `internal/pages`: only the tests this change touches
+  (`-run 'SalesMirror|Help|CloudLinkSaleDetail|ReceiptText'`): ok. The full
+  `internal/pages` run was not repeated by the Reviewer.
+- Guards: data-access, sales-mirror-isolation, fixed-dates,
+  deadcode-baseline-growth, migration-version-collision, card-data-schema,
+  private-repo-links, mail-addresses, help-topics, help-drift,
+  compliance-claims: all pass.
+
+### Deferred
+
+- ut-docs: correct ADR-0276 Amendment item 3 (text above) and the two item 4
+  wording points; add the five edge cases of R2 to the shared vectors
+  (then re-copy here and in ut-cloud).
+- Merge `main` after universal-till#3120 (migrations 173, 174) lands and
+  re-run the gate; that branch was not merged in here.

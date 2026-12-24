@@ -17,6 +17,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -564,6 +565,10 @@ func (r *SalesMirrorRepo) LoadMirrorSaleHeaders(ctx context.Context, ids []strin
 	return out, nil
 }
 
+// mirrorWithheldLogIDs bounds the sale ids named in LoadMirrorSales' one
+// "card slip withheld" warning.
+const mirrorWithheldLogIDs = 5
+
 // LoadMirrorSales reads the CURRENT state of the given sales (completed or
 // voided only) with every child, in batched reads: one query per table per
 // chunk of 500 ids, never one per sale. Ids not found (moved by a history
@@ -636,6 +641,7 @@ func (r *SalesMirrorRepo) LoadMirrorSales(ctx context.Context, ids []string, src
 	}); err != nil {
 		return nil, err
 	}
+	withheld, withheldSales := 0, []string(nil)
 	if err := eachMirrorChunk(found, func(chunk []string) error {
 		rows, err := r.db.QueryContext(ctx, fmt.Sprintf(mirrorLoadPaymentsSQL, mirrorPlaceholders(len(chunk))), mirrorArgs(chunk)...)
 		if err != nil {
@@ -651,14 +657,17 @@ func (r *SalesMirrorRepo) LoadMirrorSales(ctx context.Context, ids []string, src
 			}
 			// This is the one serve point of the copy (feed and state pages):
 			// the card-number guard runs here (ADR-0276 Amendment 2026-12-24
-			// item 7). A slip it refuses is served as null; the sale id is
-			// logged, never the text.
+			// item 7). A slip it refuses is served as null and counted for
+			// the one warning below.
 			if p.ReceiptText != nil {
 				if slip, ok := cardslip.Shareable(*p.ReceiptText); ok {
 					p.ReceiptText = &slip
 				} else {
 					if *p.ReceiptText != "" {
-						logging.L().Warnf("sales mirror: sale %s payment %s: card slip withheld (card-number guard, bound or control character)", saleID, p.ID)
+						withheld++
+						if len(withheldSales) < mirrorWithheldLogIDs && !slices.Contains(withheldSales, saleID) {
+							withheldSales = append(withheldSales, saleID)
+						}
 					}
 					p.ReceiptText = nil
 				}
@@ -670,6 +679,13 @@ func (r *SalesMirrorRepo) LoadMirrorSales(ctx context.Context, ids []string, src
 		return rows.Err()
 	}); err != nil {
 		return nil, err
+	}
+	if withheld > 0 {
+		// One line per call, not per payment: a re-sync page holds hundreds
+		// of sales. The count and a few sale ids only: the slip text is
+		// never logged.
+		logging.L().Warnf("sales mirror: %d card slip(s) withheld from the copy (card-number guard, bound or control character); sales: %s",
+			withheld, strings.Join(withheldSales, ", "))
 	}
 	if err := eachMirrorChunk(found, func(chunk []string) error {
 		rows, err := r.db.QueryContext(ctx, fmt.Sprintf(mirrorLoadChargesSQL, mirrorPlaceholders(len(chunk))), mirrorArgs(chunk)...)
