@@ -7,7 +7,9 @@
 #                                [--expect-cert-sha256 HEX] [--allow-unsigned]
 #
 # Checks (exit 1 on any failure, every failure printed):
-#   - the manifest declares NO REQUEST_INSTALL_PACKAGES, no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS and no update FileProvider,
+#   - the manifest declares NO REQUEST_INSTALL_PACKAGES, UPDATE_PACKAGES_WITHOUT_USER_ACTION, INSTALL_PACKAGES or
+#     DELETE_PACKAGES (Play updates the app; no-tap self-update is sideload-only, ut-docs#8494),
+#     no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS and no update FileProvider,
 #     and is stamped install_channel=play (a sideload bundle is refused)
 #   - targetSdkVersion >= 36 (TARGET_SDK_MIN) and minSdk 24
 #   - native libs: arm64-v8a present, and no 32-bit ABI without its 64-bit twin
@@ -34,7 +36,7 @@ while [ $# -gt 0 ]; do
     --expect-version-code) want_vc="${2:?}"; shift 2 ;;
     --expect-cert-sha256) want_cert="$(printf '%s' "${2:?}" | tr -d ':' | tr 'A-F' 'a-f')"; shift 2 ;;
     --allow-unsigned) allow_unsigned=1; shift ;;
-    -h|--help) sed -n 2,25p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,27p "$0"; exit 0 ;;
     -*) echo "check-aab: unknown flag $1" >&2; exit 2 ;;
     *) aab="$1"; shift ;;
   esac
@@ -77,9 +79,15 @@ fi
 ok "manifest read via $src"
 
 # --- permissions -------------------------------------------------------------
-if grep -q 'REQUEST_INSTALL_PACKAGES' "$work/manifest.txt"; then
-  fail "manifest declares REQUEST_INSTALL_PACKAGES"
-else ok "no REQUEST_INSTALL_PACKAGES"; fi
+# The Play build is updated by Google Play only (ADR-0194 §2.4, ut-docs#6409).
+# No install / uninstall permission of any kind, each matched by its exact
+# name: the tap-to-install one, and the three behind an install with no tap
+# (ut-docs#8494, sideload flavors only).
+for perm in REQUEST_INSTALL_PACKAGES UPDATE_PACKAGES_WITHOUT_USER_ACTION INSTALL_PACKAGES DELETE_PACKAGES; do
+  if grep -Eq "android\\.permission\\.${perm}([^A-Z_]|\$)" "$work/manifest.txt"; then
+    fail "manifest declares ${perm}"
+  else ok "no ${perm}"; fi
+done
 # ADR-0228 Decision 4 (ut-docs#7327): Play restricts the battery-optimisation
 # exemption permission; only the sideload / iMin flavours may declare it.
 if grep -q 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS' "$work/manifest.txt"; then

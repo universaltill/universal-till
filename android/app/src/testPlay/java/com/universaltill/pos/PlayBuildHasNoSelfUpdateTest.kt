@@ -44,6 +44,11 @@ class PlayBuildHasNoSelfUpdateTest {
             "ACTION_VIEW_PACKAGE",
             "application/vnd.android.package-archive",
             "PackageInstaller",
+            // ut-docs#8494: the no-tap update (PackageInstaller session) is sideload-only.
+            "USER_ACTION_NOT_REQUIRED",
+            "UPDATE_PACKAGES_WITHOUT_USER_ACTION",
+            "INSTALL_PACKAGES",
+            "DELETE_PACKAGES",
             "UpdateLogic",
             "launchPackageInstaller",
             "downloadAndInstallUpdate",
@@ -54,13 +59,18 @@ class PlayBuildHasNoSelfUpdateTest {
             "@xml/file_paths\"",
         )
 
+    private companion object {
+        const val REMOVED_PERMISSIONS = "(REQUEST_INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT_USER_ACTION|INSTALL_PACKAGES|DELETE_PACKAGES)"
+    }
+
     /** Strips comments, then returns "path: token" for every forbidden token in code/manifest/res. */
     private fun violations(root: File): List<String> {
         val out = mutableListOf<String>()
         root.walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java", "xml") }.forEach { f ->
             val code = f.readText().replace(Regex("(?s)/\\*.*?\\*/|<!--.*?-->"), "")
-                // the one allowed mention: the play manifest REMOVING the permission
-                .replace(Regex("(?s)<uses-permission[^>]*REQUEST_INSTALL_PACKAGES[^>]*tools:node=\"remove\"[^>]*/>"), "").lines().filterNot { it.trim().startsWith("//") }
+                // the one allowed mention: the play manifest REMOVING an install permission
+                .replace(Regex("(?s)<uses-permission[^>]*android\\.permission\\.$REMOVED_PERMISSIONS\"[^>]*tools:node=\"remove\"[^>]*/>"), "")
+                .lines().filterNot { it.trim().startsWith("//") }
             for (tok in forbidden) if (code.any { it.contains(tok) }) out += "${f.path}: $tok"
             // DownloadManager is fine for backups/CSV exports, never as an APK fetcher.
             if (code.any { it.contains("DownloadManager") } && code.any { it.contains(".apk") || it.contains("package-archive") }) {
@@ -100,6 +110,13 @@ class PlayBuildHasNoSelfUpdateTest {
             }
             File(dir, "ok.kt").writeText("// REQUEST_INSTALL_PACKAGES\n/* PackageInstaller */\nval a = 1\n")
             assertEquals(emptyList<String>(), violations(dir))
+            // A removal line is the one allowed mention; the same permission DECLARED is flagged.
+            val m = File(dir, "AndroidManifest.xml")
+            m.writeText("<uses-permission android:name=\"android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION\" tools:node=\"remove\" />")
+            assertEquals(emptyList<String>(), violations(dir))
+            m.writeText("<uses-permission android:name=\"android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION\" />")
+            assertTrue(violations(dir).any { it.startsWith(m.path) })
+            m.delete()
             File(dir, "xml").mkdirs()
             File(dir, "xml/file_paths.xml").writeText("<paths/>")
             assertTrue(violations(dir).any { it.contains("update file_paths.xml") })
@@ -113,7 +130,16 @@ class PlayBuildHasNoSelfUpdateTest {
         val m = File("src/play/AndroidManifest.xml")
         assertTrue("src/play/AndroidManifest.xml missing", m.isFile)
         val t = m.readText()
-        assertTrue(Regex("REQUEST_INSTALL_PACKAGES\"[^>]*tools:node=\"remove\"").containsMatchIn(t))
+        // Belt and braces for every install permission, the no-tap ones of ut-docs#8494 included:
+        // a library or a later change that merges one in is removed from the Play bundle.
+        for (perm in listOf("REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION", "INSTALL_PACKAGES", "DELETE_PACKAGES")) {
+            assertTrue(
+                "src/play/AndroidManifest.xml must remove android.permission.$perm",
+                Regex("<uses-permission\\s+android:name=\"android\\.permission\\.$perm\"\\s+tools:node=\"remove\"\\s*/>").containsMatchIn(t),
+            )
+        }
+        // A removal line that is not a removal (no tools:node) would DECLARE the permission.
+        assertFalse(Regex("<uses-permission(?![^>]*tools:node=\"remove\")[^>]*>").containsMatchIn(t.replace(Regex("(?s)<!--.*?-->"), "")))
         assertTrue(Regex("install_channel\"[^>]*android:value=\"play\"").containsMatchIn(t))
         assertFalse(File("src/main/AndroidManifest.xml").readText().contains("install_channel"))
     }

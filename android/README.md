@@ -835,6 +835,7 @@ Google Play **App Bundle**: `./gradlew bundlePlayRelease -PinstallChannel=play`
 | versionCode | base*10 + 2 / 1 / 0 | base*10 + **5** |
 | `INSTALL_CHANNEL` | `-PinstallChannel` (default `sideload`) | hard-wired `play` |
 | `REQUEST_INSTALL_PACKAGES`, update FileProvider | yes (`src/sideload/AndroidManifest.xml`) | **absent** |
+| install with no tap (ut-docs#8494: `PackageInstaller` session, `USER_ACTION_NOT_REQUIRED`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`) | sideload only | **never**; `src/play/AndroidManifest.xml` removes it |
 | self-update code (`UpdateLogic`, `SelfUpdateActivity`, signer pins) | `src/sideload` | none; `src/play` has an inert stub |
 | signing | release key (`ANDROID_KEYSTORE_*`) | **upload** key (`ANDROID_UPLOAD_KEYSTORE_PATH/_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS`), a different key; Play App Signing re-signs with the app key (#6395) |
 | ABIs | one each / both | arm64-v8a + armeabi-v7a (64-bit always present) |
@@ -847,6 +848,27 @@ Consumption-only UI (no plan purchase, no link-out, claim code as plain text)
 is decided in Go from the channel (`internal/buildinfo.Channel`); the shell only
 hands `play` over once (TillService). Nothing in the play bundle can install
 packages.
+
+**Who updates which build.** The sideload APK updates itself; from ut-docs#8494
+it does so with no tap on Android 12 and later. That is for the sideload build
+ONLY. The Play build is updated by Google Play and by nothing else: it must
+never install, update or remove a package itself, in any form. Three checks
+enforce it:
+
+1. `scripts/ci/guard-android-play-no-self-update.sh` (every PR, no SDK): no
+   install API or permission (`PackageInstaller`, `ACTION_INSTALL_PACKAGE`,
+   the APK MIME type, `USER_ACTION_NOT_REQUIRED`, `REQUEST_INSTALL_PACKAGES`,
+   `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, `INSTALL_PACKAGES`,
+   `DELETE_PACKAGES`) in any source set except `src/sideload` and the test
+   sets; `src/play/AndroidManifest.xml` removes the four permissions;
+   `build.gradle.kts` wires `src/sideload` into `arm64`, `armv7` and
+   `universal` only. New install code goes in `src/sideload`, behind the
+   `SelfUpdateActivity` seam that `src/play` stubs.
+2. `PlayBuildHasNoSelfUpdateTest` (`./gradlew testPlayReleaseUnitTest`): the
+   update classes are not on the play classpath, and the same scan of
+   `src/main` + `src/play`.
+3. `scripts/check-aab.sh` on the built bundle: its merged manifest declares
+   none of the four permissions and no update FileProvider.
 
 Verify any bundle with `scripts/check-aab.sh <file.aab> [--allow-unsigned]
 [--expect-version-code N] [--expect-cert-sha256 HEX]` (needs aapt2 from the

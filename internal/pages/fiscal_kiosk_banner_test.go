@@ -128,7 +128,7 @@ func TestSaleScreen_FailedModeBannerWhileReportingNeeded(t *testing.T) {
 	}
 	writeFiscalStatusLast(ctx, dp, providerStatusLast{NeedsRecover: true, NeedsRecoverAt: time.Now().UTC()})
 	body := get()
-	if !strings.Contains(body, marker) || !strings.Contains(body, "an owner must run Recover") {
+	if !strings.Contains(body, marker) || !strings.Contains(body, `an owner must use &#34;Send recovery receipt&#34;.`) {
 		t.Fatalf("expected the failed-mode banner, got: %s", body)
 	}
 	// Not reachable: provider flag off, other provider -> no banner.

@@ -3184,7 +3184,9 @@ utSellCamera(function(){
   setInterval(function () {
     // ADR-0235: while the customer pays on the reader's own screen no input
     // reaches this page; suspend the lock and restart the count on resume.
-    if (window.__readerPaying) { last = Date.now(); return; }
+    // ut-docs#8740: the same while the till waits for a card machine with the
+    // tender request still open (card-reader-picker.js).
+    if (window.__readerPaying || window.__cardWaiting) { last = Date.now(); return; }
     if (locking || (Date.now() - last) / 1000 <= secs) return;
     // ut-docs#2935: a display board (kitchen display, order board) is
     // watched, not touched. It keeps running; the server narrows its idle

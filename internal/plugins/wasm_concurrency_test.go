@@ -330,3 +330,32 @@ func TestWasmQueuedEventAdmittedRunSurvivesDrainCancel(t *testing.T) {
 		t.Fatalf("admitted event with a cancelled drain context: %v", err)
 	}
 }
+
+// ut-docs#8740: the cashier's Cancel (payment.<key>.cancel) is a second call
+// into the plugin whose authorize is still running. On a phone or tablet till
+// a plugin has two slots; an ordinary call may not take the last one, so the
+// Cancel never arrived and the customer waited out the whole card wait.
+func TestCashierCancelFitsBesideARunningAuthorizeOnAMobileTill(t *testing.T) {
+	if !isSalePathEvent("payment.card.cancel") {
+		t.Fatal("payment.<key>.cancel is part of the sale")
+	}
+	for _, ev := range []string{"order.cancel", "payment.cancel", "booking.slot.cancel"} {
+		if isSalePathEvent(ev) {
+			t.Errorf("isSalePathEvent(%q) = true, want false", ev)
+		}
+	}
+	per, glob := wasmConcurrencyLimits("android")
+	g := newWasmCallGate(per, glob)
+	relAuth, err := g.acquire(context.Background(), "p", isSalePathEvent("payment.card.authorize"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relAuth()
+	ctx, stop := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer stop()
+	relCancel, err := g.acquire(ctx, "p", isSalePathEvent("payment.card.cancel"))
+	if err != nil {
+		t.Fatalf("the Cancel must get a slot while the authorize runs: %v", err)
+	}
+	relCancel()
+}

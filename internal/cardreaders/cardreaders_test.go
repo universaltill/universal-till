@@ -223,3 +223,15 @@ func TestInFlight_Len(t *testing.T) {
 		t.Fatalf("Len after release = %d", f.Len())
 	}
 }
+
+// ut-docs#8740: a provider that has no "is it on" answer says so; the picker
+// then does not word it as a failed check.
+func TestParseAnswerKeepsStateNotReported(t *testing.T) {
+	got := ParseAnswer([]byte(`{"readers":[{"reader_id":"r1","state":"unknown","reason":"state_not_reported"},{"reader_id":"r2","state":"unknown","reason":"<b>x</b>"}]}`), []string{"r1", "r2"})
+	if got["r1"].State != Unknown || got["r1"].Reason != "state_not_reported" {
+		t.Fatalf("r1: %+v", got["r1"])
+	}
+	if got["r2"].Reason != "" {
+		t.Fatalf("a plugin's own text is never kept: %+v", got["r2"])
+	}
+}
