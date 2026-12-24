@@ -4809,7 +4809,7 @@ func (r *POSRepo) CreateRegisterForEnrolment(ctx context.Context, baseName strin
 			return "", "", err
 		}
 	}
-	return "", "", fmt.Errorf("create register for enrolment: %d name candidates for %q all taken", maxAttempts, baseName)
+	return "", "", fmt.Errorf("create register for enrolment: all %d name candidates taken", maxAttempts)
 }
 
 // RenameRegister changes a register's display name; the id (and every
@@ -8067,7 +8067,7 @@ func (r *POSRepo) EnsureRegister(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
-	return "", fmt.Errorf("ensure register: %d name candidates for %q all taken", maxAttempts, base)
+	return "", fmt.Errorf("ensure register: all %d name candidates taken", maxAttempts)
 }
 
 // seededStoreName is the store.name 001_init.sql seeds before setup runs —

@@ -144,7 +144,7 @@ func registerSyncCatalog(mux *http.ServeMux, d *common.Deps) {
 		}
 
 		serverError := func(step string, err error) {
-			logging.L().Errorf("sync catalog from %s: %s: %v", till.Name, step, err)
+			logging.L().Errorf("sync catalog from %s: %s: %v", till.ID, step, err)
 			fail(http.StatusInternalServerError, "server_error", "server error")
 		}
 		// audit_log.actor_id FKs onto users: the actor must be a real user
@@ -186,7 +186,7 @@ func registerSyncCatalog(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		if !allowed {
-			logging.L().Infof("sync catalog: %s by %s (%s) from %s refused — no catalog_management on the main till", route.Pattern, holder.ID, holder.Role, till.Name)
+			logging.L().Infof("sync catalog: %s by %s (%s) from %s refused — no catalog_management on the main till", route.Pattern, holder.ID, holder.Role, till.ID)
 			fail(http.StatusForbidden, "forbidden", "actor may not make this change")
 			return
 		}
@@ -201,7 +201,7 @@ func registerSyncCatalog(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			if exists && current != in.BaseUpdatedAt {
-				logging.L().Infof("sync catalog: %s %s from %s refused — changed on the main till since the editor loaded it", route.Kind, entityID, till.Name)
+				logging.L().Infof("sync catalog: %s %s from %s refused — changed on the main till since the editor loaded it", route.Kind, entityID, till.ID)
 				fail(http.StatusConflict, catalogsync.CodeConflict, "the record changed on the main till")
 				return
 			}
@@ -263,12 +263,12 @@ func registerSyncCatalog(mux *http.ServeMux, d *common.Deps) {
 			if err != nil {
 				// Best-effort like the settings write-through: the write
 				// already succeeded.
-				logging.L().Errorf("sync catalog: audit of %s %s from %s failed: %v", route.Kind, entityID, till.Name, err)
+				logging.L().Errorf("sync catalog: audit of %s %s from %s failed: %v", route.Kind, entityID, till.ID, err)
 			}
 			d.NudgeLink(fleetlink.ScopeAdmin)
-			logging.L().Infof("sync catalog: %s (%s %s) applied from %s by %s (ut-docs#2817)", route.Pattern, route.Kind, entityID, till.Name, holder.ID)
+			logging.L().Infof("sync catalog: %s (%s %s) applied from %s by %s (ut-docs#2817)", route.Pattern, route.Kind, entityID, till.ID, holder.ID)
 		} else {
-			logging.L().Infof("sync catalog: %s from %s answered %d by the handler — relayed, not applied", route.Pattern, till.Name, cw.status)
+			logging.L().Infof("sync catalog: %s from %s answered %d by the handler — relayed, not applied", route.Pattern, till.ID, cw.status)
 		}
 		writeSyncOrdersJSON(w, http.StatusOK, answer, nil)
 	})

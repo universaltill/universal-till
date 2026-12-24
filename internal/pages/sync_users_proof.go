@@ -191,9 +191,9 @@ func enforceOperatorProof(w http.ResponseWriter, r *http.Request, d *common.Deps
 	if ref.LockedNow {
 		_ = posRepo.InsertAudit(ctx, nil, "system", "user", actor.ID, "user_apply_proof_locked_out",
 			map[string]any{"via": "till-sync", "till": till.Name}, now, "")
-		logging.L().Warnf("sync users: till %s locked out of operator proofs after repeated wrong PINs", till.Name)
+		logging.L().Warnf("sync users: till %s locked out of operator proofs after repeated wrong PINs", till.ID)
 	}
-	logging.L().Infof("sync users: %s by %s refused (%s), from %s", in.Op, actor.ID, ref.Code, till.Name)
+	logging.L().Infof("sync users: %s by %s refused (%s), from %s", in.Op, actor.ID, ref.Code, till.ID)
 	writeProofRefusal(w, ref)
 	return false
 }

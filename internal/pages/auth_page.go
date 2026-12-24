@@ -123,7 +123,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			// httpx.RenderError's exact "[page-error] METHOD PATH STATUS"
 			// shape so the whole class stays greppable.
 			logging.L().Errorf("[page-error] %s %s %d: first-boot check failed: %v",
-				r.Method, r.URL.Path, http.StatusOK, err)
+				r.Method, logging.MaskPath(r.URL.Path), http.StatusOK, err)
 			errKey, firstBoot = "auth.error.unavailable", false
 		}
 		data := map[string]any{
@@ -200,7 +200,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 	// the invalid-PIN and locked-out branches already get, so this follows
 	// the surrounding code rather than inventing a path.
 	loginUnavailable := func(w http.ResponseWriter, r *http.Request, next string, err error) {
-		logging.L().Errorf("[page-error] %s %s %d: %v", r.Method, r.URL.Path, http.StatusOK, err)
+		logging.L().Errorf("[page-error] %s %s %d: %v", r.Method, logging.MaskPath(r.URL.Path), http.StatusOK, err)
 		renderLogin(w, r, "auth.error.unavailable", next)
 	}
 
