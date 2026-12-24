@@ -165,7 +165,7 @@ func onlineOrdersError(w http.ResponseWriter, r *http.Request, status int, key s
 func onlineOrdersDone(w http.ResponseWriter, r *http.Request, errKey string, err error) {
 	switch {
 	case err != nil:
-		logging.L().Warnf("online orders: %s: %v", r.URL.Path, err)
+		logging.L().Warnf("online orders: %s: %v", logging.MaskPath(r.URL.Path), err)
 		onlineOrdersError(w, r, http.StatusInternalServerError, "delivery.err.save_failed")
 	case errKey != "":
 		onlineOrdersError(w, r, http.StatusConflict, errKey)
