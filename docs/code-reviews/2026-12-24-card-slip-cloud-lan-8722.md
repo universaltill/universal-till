@@ -317,3 +317,8 @@ ut-docs, updated; README: n/a (no claim changed); review record: this file.
   (then re-copy here and in ut-cloud).
 - Merge `main` after universal-till#3120 (migrations 173, 174) lands and
   re-run the gate; that branch was not merged in here.
+
+
+## Shared vectors: 46 cases (2026-12-24)
+
+The shared guard vectors grew from 41 to 46 (five full-number edge cases from the till review: first digit 2, 6, 7 and 1; one unbroken group of 20 digits; the first 41 unchanged). The copy here is byte-identical to ut-docs `reference/contracts/fixtures/slip-pan-guard-v1/vectors.json` and all 46 pass with no code change.

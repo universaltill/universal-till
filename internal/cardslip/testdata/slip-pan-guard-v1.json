@@ -207,6 +207,31 @@
       "name": "mask on the next line",
       "text": "SEQ 01\n************1111",
       "withheld": false
+    },
+    {
+      "name": "first digit 2 (lowest brand digit)",
+      "text": "MC 2223000048400011",
+      "withheld": true
+    },
+    {
+      "name": "first digit 6 (highest brand digit)",
+      "text": "UP 6222000000000009",
+      "withheld": true
+    },
+    {
+      "name": "first digit 7",
+      "text": "ID 7000000000000005",
+      "withheld": false
+    },
+    {
+      "name": "first digit 1",
+      "text": "ID 1000000000000008",
+      "withheld": false
+    },
+    {
+      "name": "one unbroken group of 20 digits, Luhn valid as a whole",
+      "text": "ID 40000000000000000002",
+      "withheld": false
     }
   ]
 }
