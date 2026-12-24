@@ -197,3 +197,43 @@ func TestRelay_IsNotLoggedAtInfoPerCall(t *testing.T) {
 		}
 	}
 }
+
+// ut-docs#8587: a provider whose refund names the payment in the URL path
+// declares ref "/params/<name>": core reads the call's path parameter, not the
+// body, and still refuses any other payment before anything is sent.
+func TestRelay_RefundReferenceInThePathParameter(t *testing.T) {
+	relayProvider(t, "refund", "/params/id")
+	recs := tillCloud(t, 200, `{"status":201,"body":{"status":"Refunded"}}`)
+	ctx := WithBinding(context.Background(), Binding{Kind: BindRefund, Provider: "demo", PI: "gw_1", MaxRefundMinor: 100, Currency: "GBP", RefundKey: "r1"})
+	for name, body := range map[string]string{
+		"another payment":           `{"params":{"id":"gw_OTHER"},"body":{"amount":100}}`,
+		"no reference":              `{"body":{"amount":100}}`,
+		"another parameter":         `{"params":{"other":"gw_1"},"body":{"amount":100}}`,
+		"reference only in body":    `{"body":{"id":"gw_1","params":{"id":"gw_1"},"amount":100}}`,
+		"body right, path is wrong": `{"params":{"id":"gw_OTHER"},"body":{"params":{"id":"gw_1"},"amount":100}}`,
+	} {
+		if _, err := Call(ctx, CallerHostFn, "demo", "refund", []byte(body)); !errors.Is(err, ErrForeignPI) {
+			t.Errorf("%s: err = %v, want ErrForeignPI", name, err)
+		}
+	}
+	if len(*recs) != 0 {
+		t.Fatal("a refused refund reached the cloud")
+	}
+	if _, err := Call(ctx, CallerHostFn, "demo", "refund", []byte(`{"params":{"id":"gw_1"},"body":{"amount":100},"idempotency_key":"k"}`)); err != nil {
+		t.Fatalf("the tender's own payment: %v", err)
+	}
+	if len(*recs) != 1 || !strings.Contains((*recs)[0].body, `"params":{"id":"gw_1"}`) || !strings.Contains((*recs)[0].body, `"max_refund_minor":100`) {
+		t.Fatalf("refund not forwarded bound: %+v", *recs)
+	}
+}
+
+// Only the exact two-part form names a path parameter: anything longer stays a
+// pointer into the body, as before.
+func TestRelay_RefundReferenceLongerParamsPointerIsABodyPointer(t *testing.T) {
+	relayProvider(t, "refund", "/params/id/value")
+	tillCloud(t, 200, `{"status":201,"body":{}}`)
+	ctx := WithBinding(context.Background(), Binding{Kind: BindRefund, Provider: "demo", PI: "gw_1", MaxRefundMinor: 100, Currency: "GBP", RefundKey: "r1"})
+	if _, err := Call(ctx, CallerHostFn, "demo", "refund", []byte(`{"body":{"params":{"id":{"value":"gw_1"}},"amount":100}}`)); err != nil {
+		t.Fatalf("body pointer: %v", err)
+	}
+}
