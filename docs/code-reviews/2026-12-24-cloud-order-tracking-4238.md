@@ -90,3 +90,20 @@
   never cleared.
 - Not done: the notification centre row (the centre is off by default per till); the notice is the designer
   note and the help topic.
+
+## Fourth review (2026-12-24, Fable): F2 and F3, till part
+
+- F2, red: `refused "main_till_required": relayed order_tracking_page = true, want false`. While the cloud
+  answers `main_till_required`, the entitlement the main till relays over `POST /api/sync/cloud-device` says no
+  page (`entitlement.ReadCached`), so additional tills and kiosks stop printing the QR at their next vouch (every
+  6 hours at most). The key `cloudsync.order_tracking_refused` is now declared in `entitlement`
+  (`KeyOrderTrackingRefused`, `OrderTrackingRefused`), so the relay reads it without importing cloudsync. Help
+  topic, five languages: the additional tills and kiosks stop too.
+- F3, tests for the surviving mutants, each killed: any 403 remembered (`a 403 plan_required remembered as
+  "main_till_required"`); the changes call's refusal not remembered (`the changes call refused and remembered`
+  never true); the designer's main-till notice on a replica (`replica designer note =
+  "designer.receipt.tracking_qr_main_till_required", want the plan note`).
+- The cloud now answers `409 token_conflict` when two shops race one new token: the changes call already falls
+  back to the whole list on 409, and a refused whole list is sent again at the next check-in. No till change.
+
+Risks: a replica can print the QR for up to 6 hours after its main till is refused (the vouch interval).
