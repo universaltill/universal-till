@@ -17,20 +17,21 @@ import (
 // ut-docs#4338 (ADR-0159 §1): GET /api/tables/{id}/qr is the staff-facing
 // surface that shows the code a guest scans at that table. It opens the
 // cloud's /t/<token> page, not the till (the LAN /self-order?table= link is
-// gone). Gated by the order_tracking capability (Shop and above), a
+// gone). Gated by the online_ordering capability (Pro and above, owner
+// 2026-12-24; Shop before), a
 // registered till and a usable cloud address; manager-only like every other
 // /api/tables/* route.
 
 const tableQRTestEndpoint = "https://cloud.example.test/api"
 
-// newTableQRHarness is a tables mux on a Shop plan with a registered till
+// newTableQRHarness is a tables mux on a Pro plan with a registered till
 // and a cloud endpoint. tableQRRegistered is a package seam over the
 // process-global enrol status, restored on cleanup (no t.Parallel here).
 func newTableQRHarness(t *testing.T) (*http.ServeMux, *common.Deps, *data.POSRepo) {
 	t.Helper()
 	t.Setenv("UT_AUTH", "off")
 	mux, d := newTablesTestMux(t)
-	seedTrackingPlan(t, d, entitlement.PlanShop)
+	seedTrackingPlan(t, d, entitlement.PlanPro)
 	prev := tableQRRegistered
 	tableQRRegistered = func() bool { return true }
 	t.Cleanup(func() { tableQRRegistered = prev })
@@ -133,8 +134,9 @@ func TestTablesQR_PlanGate(t *testing.T) {
 		}},
 		{"local", func(t *testing.T, d *common.Deps) { seedTrackingPlan(t, d, entitlement.PlanLocal) }},
 		{"local plus", func(t *testing.T, d *common.Deps) { seedTrackingPlan(t, d, entitlement.PlanLocalPlus) }},
+		{"shop: order tracking, not table ordering", func(t *testing.T, d *common.Deps) { seedTrackingPlan(t, d, entitlement.PlanShop) }},
 		{"lapsed past grace", func(t *testing.T, d *common.Deps) {
-			seedRetentionEntitlement(t, d, string(entitlement.PlanShop), entitlement.StatusActive,
+			seedRetentionEntitlement(t, d, string(entitlement.PlanPro), entitlement.StatusActive,
 				time.Now().Add(-entitlement.Grace-24*time.Hour))
 		}},
 	}
@@ -145,7 +147,7 @@ func TestTablesQR_PlanGate(t *testing.T) {
 			c.seed(t, d)
 			rec := getTableQR(mux, id, "")
 			body := rec.Body.String()
-			if rec.Code != http.StatusOK || !strings.Contains(body, "Shop plan or above") {
+			if rec.Code != http.StatusOK || !strings.Contains(body, "Pro plan or above") {
 				t.Fatalf("want the plan message (200), got %d: %s", rec.Code, body)
 			}
 			if strings.Contains(body, "<img") || strings.Contains(body, "/t/") {

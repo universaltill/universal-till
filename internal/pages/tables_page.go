@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"encoding/base64"
 	"html/template"
 	"log"
@@ -15,6 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -460,8 +462,8 @@ func registerTables(mux *http.ServeMux, d *common.Deps) {
 	// table. It opens the CLOUD's guest page, <cloud web base>/t/<table
 	// guest token> -- never this till (the LAN /self-order?table= link is
 	// gone) -- so the QR carries only the unguessable token: no table id, no
-	// till address. Shown only when the plan offers order_tracking (Shop and
-	// above, display-only like orderTrackingOffered's other use), the till
+	// till address. Shown only when the plan offers online_ordering (Pro and
+	// above, owner 2026-12-24; display-only like orderTrackingOffered), the till
 	// is registered, the table is enabled and the cloud address is usable;
 	// every other state is a translated message in the same dialog, never a
 	// 500. Main till only: a replica renders a message and never mints (its
@@ -498,7 +500,7 @@ func registerTables(mux *http.ServeMux, d *common.Deps) {
 			msg("tables.error.replica_use_primary")
 			return
 		}
-		if !orderTrackingOffered(r.Context(), d) {
+		if !tableOrderingOffered(r.Context(), d) {
 			msg("tables.qr.needs_plan")
 			return
 		}
@@ -536,6 +538,15 @@ func registerTables(mux *http.ServeMux, d *common.Deps) {
 			"URL":   u,
 		})(w, r)
 	})
+}
+
+// tableOrderingOffered is the plan gate on the table QR: guests order from
+// their own phone through our cloud, a Pro-and-up feature (ADR-0159 §2,
+// amended 2026-12-24). Same fail-closed plan read as orderTrackingOffered;
+// display-only, the cloud decides for itself.
+func tableOrderingOffered(ctx context.Context, d *common.Deps) bool {
+	return d != nil && d.Settings != nil &&
+		entitlement.Allows(entitlement.EffectivePlan(ctx, d.Settings, time.Now()), entitlement.CapOnlineOrdering)
 }
 
 // guestTableBase is the cloud's public web base for a till's configured API
