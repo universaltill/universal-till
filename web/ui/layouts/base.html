@@ -1310,6 +1310,12 @@
            has to be the way in (independent review finding). -->
       <a class="sb-item sb-power" href="/help/power-supply" title="{{ T "status.psu_underpowered_hint" }}">⚡&nbsp;{{ T "status.psu_underpowered" }}</a>
       {{ end }}
+      {{ if and urgentpluginwaiting (allowed "plugin_management") }}
+      <!-- ADR-0284: an urgent payment plugin fix cannot install by itself
+           (new permission, a payment to check, it did not start). A link,
+           never a modal, like the chips below. -->
+      <a class="sb-item sb-plugin-urgent" href="/plugins" data-testid="sb-plugin-urgent"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.plugin_urgent_waiting" }}</a>
+      {{ end }}
       {{ if and pluginupdatesavailable (allowed "plugin_management") }}
       <!-- ut-docs#1953: StartPluginUpdateScheduler already auto-applies
            every language-pack update silently — this chip is only what it

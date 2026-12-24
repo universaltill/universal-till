@@ -28,6 +28,7 @@ import (
 	"github.com/universaltill/universal-till/internal/readerlink"
 	"github.com/universaltill/universal-till/internal/settings"
 	"github.com/universaltill/universal-till/internal/shoptemplate"
+	"github.com/universaltill/universal-till/internal/switchgate"
 	"github.com/universaltill/universal-till/internal/ui"
 	"github.com/universaltill/universal-till/internal/uislot"
 )
@@ -55,6 +56,10 @@ type Deps struct {
 	// needs the same treatment, not just the fields a report happened to
 	// name.
 	PluginMu sync.RWMutex
+
+	// SwitchGate holds back changing requests for the few seconds a payment
+	// plugin is replaced on an idle till (ADR-0284). nil = no such switch.
+	SwitchGate *switchgate.Gate
 
 	Cfg      *config.Config
 	Pm       *plugins.Manager

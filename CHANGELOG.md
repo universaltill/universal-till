@@ -7,6 +7,15 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Urgent fixes of our own payment plugins install by themselves (ADR-0284).**
+  Only versions Universal Till marked as urgent, only while no sale, order,
+  payment or refund is open, and only when the version asks for no new
+  permission; otherwise the status bar and **Plugins** say that an urgent
+  update waits. A version that does not start is replaced by the earlier one,
+  and a manager's rollback is kept. Nothing installs until the marketplace
+  lists such a version, this build carries the first-party publisher key and
+  the release carries our publisher signature.
+
 - **The shop chooses how long the card machine waits (ut-docs#8740).**
   **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
   4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,

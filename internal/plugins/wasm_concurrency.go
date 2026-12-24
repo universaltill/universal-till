@@ -86,7 +86,8 @@ type wasmCallGate struct {
 	globalCap int
 	total     int
 	perPlugin map[string]int
-	changed   chan struct{} // closed and replaced on every release
+	held      map[string]bool // plugins being switched (tryHold)
+	changed   chan struct{}   // closed and replaced on every release
 }
 
 func newWasmCallGate(perCap, globalCap int) *wasmCallGate {
@@ -94,6 +95,7 @@ func newWasmCallGate(perCap, globalCap int) *wasmCallGate {
 		perCap:    perCap,
 		globalCap: globalCap,
 		perPlugin: map[string]int{},
+		held:      map[string]bool{},
 		changed:   make(chan struct{}),
 	}
 }
@@ -110,7 +112,7 @@ func (g *wasmCallGate) acquire(ctx context.Context, pluginID string, salePath bo
 	}
 	for {
 		g.mu.Lock()
-		if g.perPlugin[pluginID] < g.perCap-reserve && g.total < g.globalCap-reserve {
+		if !g.held[pluginID] && g.perPlugin[pluginID] < g.perCap-reserve && g.total < g.globalCap-reserve {
 			g.perPlugin[pluginID]++
 			g.total++
 			g.mu.Unlock()
@@ -136,4 +138,35 @@ func (g *wasmCallGate) release(pluginID string) {
 	}
 	close(g.changed)
 	g.changed = make(chan struct{})
+}
+
+// tryHold keeps every new call into pluginID waiting until release, while its
+// files are replaced (ADR-0284). Refused while a call into it runs or it is
+// held already. A call that waited then runs on the version loaded by then.
+func (g *wasmCallGate) tryHold(pluginID string) (release func(), ok bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.held[pluginID] || g.perPlugin[pluginID] > 0 {
+		return nil, false
+	}
+	g.held[pluginID] = true
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			delete(g.held, pluginID)
+			close(g.changed)
+			g.changed = make(chan struct{})
+		})
+	}, true
+}
+
+// TryHoldPlugin is tryHold for the till's switch. Without a runtime there is
+// no call to wait for.
+func (w *WasmRuntime) TryHoldPlugin(pluginID string) (release func(), ok bool) {
+	if w == nil || w.calls == nil {
+		return func() {}, true
+	}
+	return w.calls.tryHold(pluginID)
 }

@@ -1139,6 +1139,10 @@ func handleRollbackPlugin(d *common.Deps) http.HandlerFunc {
 			return
 		}
 
+		left, _, _, verr := data.NewSyncPluginsRepo(d.Db).InstalledPluginVersion(ctx, pluginID)
+		if verr != nil {
+			log.Printf("Warning: rollback of %s: read the version it leaves: %v", pluginID, verr)
+		}
 		rollbackMgr := plugins.NewRollbackManager(d.Db, paths.Plugins())
 		// TODO: Extract actual user from session
 		if err := rollbackMgr.Rollback(ctx, pluginID, req.Version, "system"); err != nil {
@@ -1154,6 +1158,9 @@ func handleRollbackPlugin(d *common.Deps) http.HandlerFunc {
 			http.Error(w, fmt.Sprintf("Rollback failed: %v", err), http.StatusInternalServerError)
 			return
 		}
+
+		// ADR-0284: an urgent update never undoes a manager's rollback.
+		holdUrgentAfterRollback(ctx, d, pluginID, left, req.Version)
 
 		// ut-docs#1370: a rollback is an activation of the restored version.
 		reconcileTaxDeTakeawayOverridesIfActivated(ctx, d.Db, pluginID)

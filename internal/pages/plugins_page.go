@@ -232,6 +232,8 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 			"restoredSecrets": restoredSecretsBanner(d, r),
 			// ADR-0214 D3: important plugin settings that changed.
 			"changeNotice": changeNoticeBanner(d, r, ""),
+			// ADR-0284: urgent payment plugin fixes, waiting and installed.
+			"urgentNotice": urgentNotice(d, r, time.Now()),
 		})(w, r)
 	})
 }

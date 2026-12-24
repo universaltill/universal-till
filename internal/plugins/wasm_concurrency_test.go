@@ -359,3 +359,45 @@ func TestCashierCancelFitsBesideARunningAuthorizeOnAMobileTill(t *testing.T) {
 	}
 	relCancel()
 }
+
+// ADR-0284: while a payment plugin's files are switched, no call into it runs
+// and none is lost: the hold is refused while a call runs, a new call waits.
+func TestWasmHoldIsExclusivePerPlugin(t *testing.T) {
+	g := newWasmCallGate(4, 8)
+	rel, err := g.acquire(context.Background(), "pay", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := g.tryHold("pay"); ok {
+		t.Fatal("held a plugin while a call into it was running")
+	}
+	rel()
+	free, ok := g.tryHold("pay")
+	if !ok {
+		t.Fatal("could not hold an idle plugin")
+	}
+	if _, ok := g.tryHold("pay"); ok {
+		t.Fatal("held the same plugin twice")
+	}
+	if _, err := g.acquire(shortCtx(t), "pay", true); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a sale-path call ran during the hold: %v", err)
+	}
+	other, err := g.acquire(shortCtx(t), "other", true)
+	if err != nil {
+		t.Fatalf("another plugin must not be blocked: %v", err)
+	}
+	other()
+	got := make(chan error, 1)
+	go func() {
+		r, err := g.acquire(context.Background(), "pay", true)
+		if err == nil {
+			r()
+		}
+		got <- err
+	}()
+	free()
+	free()
+	if err := <-got; err != nil {
+		t.Fatalf("the waiting call did not go on: %v", err)
+	}
+}
