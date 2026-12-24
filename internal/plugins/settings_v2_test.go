@@ -399,8 +399,8 @@ func TestSettingsV2_ShowWhenCycles(t *testing.T) {
 	}
 }
 
-// ADR-0214 D3 (ut-docs#7435): notify_on_change is a top-level, global-scope,
-// scalar setting flag; both install paths validate it identically.
+// ADR-0214 D3 (ut-docs#7435): notify_on_change is a top-level, scalar
+// setting flag of global or register scope; both install paths validate it identically.
 func TestNotifyOnChange_ParsedOnMarketplaceAndBundledInstall(t *testing.T) {
 	ok := v2Manifest(`{"key":"merchant_code","type":"text","notify_on_change":true}`, "")
 	pErr, vErr := bothInstallPaths(t, ok)
