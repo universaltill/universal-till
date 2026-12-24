@@ -901,14 +901,33 @@ func TestIssueReportPost_CarriesLastRestartFromDB(t *testing.T) {
 	}
 }
 
-// ut-docs#8757: the panel says, before Save, that the shop's support partner
-// can read the report, and carries the version of that text.
-func TestBugReportPanel_SaysTheSupportPartnerCanRead(t *testing.T) {
+// reportPanel renders the report panel in a language.
+func reportPanel(t *testing.T, lang string) string {
+	t.Helper()
 	_ = newIssueReportTestMux(t)
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req := httptest.NewRequest(http.MethodGet, "/?lang="+lang, nil)
 	httpx.Render("ui/pages/report_issue.html", map[string]any{"title": "x", "theme": "default"})(rec, req)
-	body := rec.Body.String()
+	return rec.Body.String()
+}
+
+// ut-docs#8757: this build ships neither the notice nor the marker. Turning it
+// on takes the wording Legal approved and a till release.
+func TestBugReportPanel_DefaultBuildHasNoPartnerNotice(t *testing.T) {
+	if httpx.PartnerNoticeInBuild {
+		t.Fatal("the partner notice is compiled in: that needs the approved wording (ut-docs#8757)")
+	}
+	body := reportPanel(t, "en")
+	for _, not := range []string{"ir-partner-notice", "partner_notice", "support partner"} {
+		if strings.Contains(body, not) {
+			t.Errorf("the default build renders %q", not)
+		}
+	}
+}
+
+func TestBugReportPanel_SaysTheSupportPartnerCanRead(t *testing.T) {
+	t.Cleanup(httpx.SetPartnerNoticeForTest(true))
+	body := reportPanel(t, "en")
 	i := strings.Index(body, `id="ir-partner-notice"`)
 	if i < 0 {
 		t.Fatal("the panel does not say who can read the report (#ir-partner-notice missing)")
@@ -930,15 +949,46 @@ func TestBugReportPanel_SaysTheSupportPartnerCanRead(t *testing.T) {
 	}
 }
 
+// A till in a language the text is not translated to tells the reporter nothing
+// they can be expected to read, so it shows no English text and sends no marker.
+func TestBugReportPanel_NoPartnerNoticeWithoutATranslation(t *testing.T) {
+	t.Cleanup(httpx.SetPartnerNoticeForTest(true))
+	for _, lang := range []string{"fa", "tr", "ar"} {
+		if _, ok := httpx.TExact(lang, "issuereport.partner_notice"); ok {
+			continue // translated since: the notice belongs there
+		}
+		if body := reportPanel(t, lang); strings.Contains(body, "partner-notice") || strings.Contains(body, "partner_notice") {
+			t.Errorf("%s: the panel carries the untranslated notice", lang)
+		}
+	}
+}
+
 // ut-docs#8757: only a panel that showed the text sends its version. A page
-// cached from an older till sends none, and that report stays staff-only.
+// cached from an older till sends none, and that report stays staff-only. The
+// save checks again: the build must carry the notice and the language must have
+// the text, whatever the page sent.
 func TestIssueReportAPI_PartnerNotice(t *testing.T) {
 	for _, tc := range []struct {
 		name string
+		on   bool
+		lang string
 		send []string
 		want string
-	}{{"shown", []string{"1"}, "1"}, {"old panel", nil, ""}, {"malformed", []string{"yes"}, ""}} {
+	}{
+		{"shown", true, "en", []string{"1"}, "1"},
+		{"old panel", true, "en", nil, ""},
+		{"malformed", true, "en", []string{"yes"}, ""},
+		{"another version", true, "en", []string{"2"}, ""},
+		{"default build", false, "en", []string{"1"}, ""},
+		{"language without the text", true, "fa", []string{"1"}, ""},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.on {
+				t.Cleanup(httpx.SetPartnerNoticeForTest(true))
+			}
+			if _, ok := httpx.TExact("fa", "issuereport.partner_notice"); ok && tc.lang == "fa" {
+				t.Skip("translated since")
+			}
 			withTempIssueReportDir(t)
 			mux := newIssueReportTestMux(t)
 			body := &bytes.Buffer{}
@@ -949,7 +999,7 @@ func TestIssueReportAPI_PartnerNotice(t *testing.T) {
 				_ = w.WriteField("partner_notice", v)
 			}
 			_ = w.Close()
-			req := httptest.NewRequest(http.MethodPost, "/api/issue-reports", body)
+			req := httptest.NewRequest(http.MethodPost, "/api/issue-reports?lang="+tc.lang, body)
 			req.Header.Set("Content-Type", w.FormDataContentType())
 			req = auth.WithUser(req, auth.User{ID: "mgr-1", Role: "manager"})
 			rec := httptest.NewRecorder()
