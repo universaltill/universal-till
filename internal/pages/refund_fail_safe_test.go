@@ -231,7 +231,8 @@ func TestTender_LockedSaleIsNotFreedByARefusalOfTheRetry(t *testing.T) {
 		code string
 		free bool
 	}{{"invalid_secret_key", false}, {"reader_offline", false}, {"reader_busy", false}, {"network_error", false}, {"no_reader", false},
-		{"invalid_host_credential", false}, {"card_declined", true}, {"cancelled", true}, {"reader_timeout", true}, {"payment_failed", true}} {
+		{"invalid_host_credential", false}, {"terminal_unreachable", false}, {"terminal_busy", false}, {"provider_unavailable", false},
+		{"not_configured", false}, {"a_word_core_does_not_know", false}, {"declined", true}, {"cancelled_on_terminal", true}, {"card_declined", true}, {"cancelled", true}, {"reader_timeout", true}, {"payment_failed", true}} {
 		mux, dp := newFiscalSignDeps(t)
 		seedCardPluginWithAnswerFunc(t, dp, nil, func(n int) string {
 			if n == 1 {

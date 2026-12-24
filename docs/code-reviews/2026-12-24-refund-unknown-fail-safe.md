@@ -12,8 +12,8 @@ free again and a new refund id could pay the customer twice. Reproduced in revie
 - With the plugin switched off, a repeat reached nobody and was recorded as refunded (or, on a sale, as paid). It is refused now.
 - Way out without a restart: an `unknown` refund is on **Payments needing attention**; Mark as handled (PIN) closes it. It takes the sale's refund lock, so
   it is refused while a repeat is at the provider.
-- Sale side: a trap or Go panic in `.authorize`/`.refund` is `ErrHandlerCrashed` = unknown. While a sale is locked on an unknown payment, codes that only say
-  "this call was not sent" (`retryNotSent`) no longer free it.
+- Sale side: a trap or Go panic in `.authorize`/`.refund` is `ErrHandlerCrashed` = unknown. While a sale is locked on an unknown payment, only a verdict
+  about the payment (`paymentVerdicts`: card declined, cancelled, timed out, ...) frees it. A code such as `terminal_unreachable`, or one core does not know, no longer does.
 
 **Released plugins, read at origin/main on 2026-12-24**
 

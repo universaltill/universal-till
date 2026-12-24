@@ -867,7 +867,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// plugin answer that is not outcome_unknown) settles the question.
 			// A timeout, an unloaded plugin, a DB or permission error says
 			// nothing about the money, so the lock and request id stay.
-			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && (exitErr == nil || retryNotSent[exitErr.DeclineCode()])) {
+			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && (exitErr == nil || !paymentVerdicts[exitErr.DeclineCode()])) {
 				isUnknown = true
 			}
 			if isUnknown {
@@ -5341,16 +5341,15 @@ func authorizeOutcomeUnknown(err error, lockedNoAnswer bool) bool {
 	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled) || errors.Is(err, plugins.ErrHandlerCrashed)
 }
 
-// retryNotSent are decline codes that say this call never reached the card. On
-// a sale locked on an unknown payment they prove nothing about the FIRST call,
-// so they do not free it; a verdict (card_declined, cancelled, reader_timeout,
-// payment_failed, ...) does.
-var retryNotSent = map[string]bool{
-	declineCodeNoReader: true, declineCodeReaderOffline: true, declineCodeReaderBusy: true, declineCodeAuthFailed: true,
-	declineCodeNoSecretKey: true, declineCodeInvalidSecretKey: true, declineCodeNetworkError: true,
-	declineCodeReaderNotReady: true, declineCodeReaderNotForeground: true, declineCodeNotOnboarded: true, declineCodeNotEnrolled: true,
-	declineCodeNoReaderChosen: true, declineCodeInvalidReader: true, declineCodeReaderModeMismatch: true,
-	declineCodeInvalidHostCred: true, declineCodeReaderNotBound: true,
+// paymentVerdicts are the decline codes that say how the payment itself ended.
+// On a sale locked on an unknown payment only these free it: any other code
+// ("could not be sent", "not set up", a word core does not know) is about the
+// repeat and proves nothing about the FIRST call. "" is a plugin that answers
+// a decline without a code, as older ones do.
+var paymentVerdicts = map[string]bool{
+	"": true, "declined": true, "cancelled_on_terminal": true, declineCodeCancelled: true,
+	declineCodeCardDeclined: true, declineCodeInsufficientFunds: true, declineCodeExpiredCard: true, declineCodePinRequired: true,
+	declineCodeReaderTimeout: true, declineCodePaymentFailed: true,
 }
 
 // recordShrinkageRemoval writes a removal's shrinkage event and, for comp and
