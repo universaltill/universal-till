@@ -95,17 +95,18 @@ func TestPartnerNoticeKeyNamesItsVersion(t *testing.T) {
 	}
 }
 
-// The box belongs to the text (ut-docs#8773): a language with only one of the
-// two shows no notice, and the box's text names the same version.
+// The box belongs to the text (ut-docs#8773): a language that lacks
+// one of its texts, the reason for a refused tick included, shows no notice, and the box's text names the same version.
 func TestPartnerNoticeNeedsTheTextAndTheBox(t *testing.T) {
 	if want := "issuereport.partner_confirm_v" + partnerNoticeVersion; partnerConfirmTextID != want {
 		t.Fatalf("the box's text is %s, want %s", partnerConfirmTextID, want)
 	}
 	dir := t.TempDir()
 	for name, text := range map[string]string{
-		"en": `{"issuereport.partner_notice_v1": "text", "issuereport.partner_confirm_v1": "box"}`,
+		"en": `{"issuereport.partner_notice_v1": "text", "issuereport.partner_confirm_v1": "box", "issuereport.partner_confirm_refused": "why"}`,
 		"de": `{"issuereport.partner_notice_v1": "Text"}`,
 		"tr": `{"issuereport.partner_confirm_v1": "kutu"}`,
+		"fa": `{"issuereport.partner_notice_v1": "x", "issuereport.partner_confirm_v1": "y"}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name+".json"), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -120,12 +121,12 @@ func TestPartnerNoticeNeedsTheTextAndTheBox(t *testing.T) {
 	t.Cleanup(func() { InitI18n(was, "en") })
 	on := PartnerNoticeOn.Swap(true)
 	t.Cleanup(func() { PartnerNoticeOn.Store(on) })
-	if n := PartnerNoticeFor("en"); n == nil || n.Text != "text" || n.Confirm != "box" || n.Version != "1" {
+	if n := PartnerNoticeFor("en"); n == nil || n.Text != "text" || n.Confirm != "box" || n.Refused != "why" || n.Version != "1" {
 		t.Errorf("en: %+v", n)
 	}
-	for _, l := range []string{"de", "tr"} {
+	for _, l := range []string{"de", "tr", "fa"} {
 		if n := PartnerNoticeFor(l); n != nil {
-			t.Errorf("%s: a notice with half of its texts: %+v", l, n)
+			t.Errorf("%s: a notice without all of its texts: %+v", l, n)
 		}
 	}
 }

@@ -7202,6 +7202,8 @@ html.ir-cover-check *, html.ir-cover-check *::before, html.ir-cover-check *::aft
    in one touch row: whole on screen under Save as the panel opens at 1024x600. */
 .bugreport-partner-confirm { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .25rem; font-size: .8rem; line-height: 1.25; }
 .bugreport-partner-confirm input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
+/* Stays in the page while empty, or a screen reader would not announce it. */
+#ir-partner-refused { margin: 0; }
 /* ut-docs#7792: "attach my recent steps" tick; 44px touch row, logical only. */
 .bugreport-activity { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .5rem; }
 .bugreport-activity input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }

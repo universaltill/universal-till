@@ -28,6 +28,9 @@ const partnerNoticeTextID = "issuereport.partner_notice_v1"
 // It goes with the same version.
 const partnerConfirmTextID = "issuereport.partner_confirm_v1"
 
+// partnerRefusedTextID says why a tick was taken back.
+const partnerRefusedTextID = "issuereport.partner_confirm_refused"
+
 var partnerNoticeVersion = strings.TrimPrefix(partnerNoticeTextID, "issuereport.partner_notice_v")
 
 // PartnerNoticeOn starts as the constant. Only tests, and the browser tests'
@@ -38,11 +41,12 @@ var PartnerNoticeOn atomic.Bool
 func init() { PartnerNoticeOn.Store(PartnerNoticeInBuild) }
 
 // PartnerNotice is the text the report panel shows, the label of the box that
-// confirms it, and the version a ticked box sends.
-type PartnerNotice struct{ Text, Confirm, Version string }
+// confirms it, the reason shown for a refused tick, and the version a ticked
+// box sends.
+type PartnerNotice struct{ Text, Confirm, Refused, Version string }
 
 // PartnerNoticeFor returns the notice in exactly this language, or nil when the
-// build does not carry it or the language lacks the text or the box's label: an English
+// build does not carry it or the language lacks one of its three texts: an English
 // text on a Persian till tells nobody anything.
 func PartnerNoticeFor(locale string) *PartnerNotice {
 	if !PartnerNoticeOn.Load() {
@@ -56,5 +60,9 @@ func PartnerNoticeFor(locale string) *PartnerNotice {
 	if !ok || confirm == "" {
 		return nil
 	}
-	return &PartnerNotice{Text: text, Confirm: confirm, Version: partnerNoticeVersion}
+	refused, ok := TExact(locale, partnerRefusedTextID)
+	if !ok || refused == "" {
+		return nil
+	}
+	return &PartnerNotice{Text: text, Confirm: confirm, Refused: refused, Version: partnerNoticeVersion}
 }
