@@ -32,7 +32,7 @@ You can also tick what the food **may contain** by accident, and what it is suit
 
 ## Good to know
 
-- The menu shows a variant or an option as declared only when the item is declared too. If one part is missing, that part says **Allergens not declared**.
+- Declare the item first. If a variant or an option adds nothing, the menu says so only when the item is declared too. Until then it says **Allergens not declared**.
 - Check the allergens again whenever you change a recipe or a supplier. The till can't know that you did.
 - If two people change the same allergens at the same time, neither change is kept. The item goes back to **Allergens not declared**, and you are asked to declare it again.
 - An import or a sync that changes an item's name or description also puts it back to **Allergens not declared**, because it may now be a different product. A copied item starts there too.
