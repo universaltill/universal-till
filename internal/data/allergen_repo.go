@@ -3,8 +3,12 @@ package data
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/universaltill/universal-till/internal/allergens"
 )
@@ -43,6 +47,14 @@ var allergenSQL = map[string]struct{ get, set, all string }{
 // had in front of them, Next what they want; nil = not declared.
 type AllergenEdit struct {
 	Seen, Next *allergens.Declaration
+	// Actor is the user who made the edit, for the audit ("" = my. or the
+	// system).
+	Actor string
+	// base, when set, is the value before the save this edit is part of: a
+	// rename earlier in the same save has already cleared the stored value
+	// (migration 179's triggers), and the person saw the old one.
+	base    *allergens.Declaration
+	hasBase bool
 }
 
 // AllergenRepo reads and writes allergen declarations; the only code that
@@ -89,12 +101,18 @@ func (r *AllergenRepo) All(ctx context.Context, kind string) (map[string]*allerg
 // declaration changed since the person saw it: the record is then not
 // declared (allergens.Resolve).
 func (r *AllergenRepo) Set(ctx context.Context, kind, id string, seen, next *allergens.Declaration) (conflict bool, err error) {
+	return r.SetAs(ctx, "", kind, id, seen, next)
+}
+
+// SetAs is Set on behalf of actor, who is named in the audit row written in
+// the same transaction.
+func (r *AllergenRepo) SetAs(ctx context.Context, actor, kind, id string, seen, next *allergens.Declaration) (conflict bool, err error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, fmt.Errorf("allergen declaration: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if conflict, err = editAllergensTx(ctx, tx, kind, id, AllergenEdit{Seen: seen, Next: next}); err != nil {
+	if conflict, err = editAllergensTx(ctx, tx, kind, id, AllergenEdit{Seen: seen, Next: next, Actor: actor}); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -127,20 +145,46 @@ func editAllergensTx(ctx context.Context, tx *sql.Tx, kind, id string, e Allerge
 	if !found {
 		return false, ErrAllergenRecordNotFound
 	}
+	if e.hasBase {
+		cur = e.base
+	}
 	next, conflict := allergens.Resolve(cur, e.Seen, e.Next)
 	if _, err := tx.ExecContext(ctx, allergenSQL[kind].set, nullableString(next.Encode()), id); err != nil {
 		return false, fmt.Errorf("allergen declaration: write %s: %w", kind, err)
 	}
+	// Who declared what, and when: it is food safety, so the audit row is
+	// part of the same transaction and its error is the edit's error.
+	if err := auditAllergensTx(ctx, tx, e.Actor, kind, id, "allergens_declared",
+		map[string]any{"seen": e.Seen, "declared": e.Next, "stored": next, "conflict": conflict}); err != nil {
+		return false, err
+	}
 	return conflict, nil
+}
+
+func auditAllergensTx(ctx context.Context, tx *sql.Tx, actor, kind, id, action string, payload any) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("allergen audit: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_log (id, actor_id, entity_type, entity_id, action, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		uuid.NewString(), nullIfEmpty(actor), kind, id, action, string(raw), time.Now().UTC().Format(time.RFC3339)); err != nil {
+		return fmt.Errorf("allergen audit: %w", err)
+	}
+	return nil
 }
 
 // clearStaleAllergensTx is for writers nobody confirms record by record (an
 // import, a catalogue sync, the cloud pull): when one changes what the record
-// is called or described as, it may be another product, and the declaration
-// made for the old one must not stand.
+// is described as, it may be another product, and the declaration made for
+// the old one must not stand. A rename clears in migration 179's triggers on
+// every path; this covers the description and is harmless after a rename.
 func clearStaleAllergensTx(ctx context.Context, tx *sql.Tx, kind, id string) error {
+	cur, found, err := getAllergens(ctx, tx, kind, id)
+	if err != nil || !found || cur == nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, allergenSQL[kind].set, nil, id); err != nil {
 		return fmt.Errorf("allergen declaration: clear %s: %w", kind, err)
 	}
-	return nil
+	return auditAllergensTx(ctx, tx, "", kind, id, "allergens_cleared", map[string]any{"reason": "changed by an import or a sync", "was": cur})
 }

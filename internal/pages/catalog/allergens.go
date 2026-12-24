@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/universaltill/universal-till/internal/allergens"
 	"github.com/universaltill/universal-till/internal/auth"
@@ -209,14 +208,12 @@ func registerAllergens(mux *http.ServeMux, d *common.Deps, allowed func(http.Res
 			return
 		}
 		kind, id := r.Form.Get("kind"), strings.TrimSpace(r.Form.Get("id"))
-		conflict, err := repo.Set(r.Context(), kind, id, seen, next)
+		conflict, err := repo.SetAs(r.Context(), auth.UserID(r), kind, id, seen, next)
 		if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusBadRequest, "catalog.error.invalid_request", "catalog", err)
 			return
 		}
-		// Who declared what, and when: it is food safety.
-		_ = data.NewPOSRepo(d.Db).InsertAudit(r.Context(), nil, auth.UserID(r), kind, id, "allergens_declared",
-			map[string]any{"seen": seen, "declared": next, "conflict": conflict}, time.Now().UTC().Format(time.RFC3339), "")
+		// The audit row is written by SetAs in the same transaction.
 		itemID, optionID := strings.TrimSpace(r.Form.Get("panelItem")), ""
 		switch kind {
 		case data.AllergenOption:

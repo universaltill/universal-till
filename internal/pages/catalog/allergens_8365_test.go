@@ -17,6 +17,10 @@ func allergenShop(t *testing.T) (*http.ServeMux, *common.Deps, string) {
 	t.Helper()
 	t.Setenv("UT_AUTH", "on")
 	mux, d := newCatalogMuxRealSession(t)
+	// The audit row names the user (review M-B), so the manager exists.
+	if _, err := d.Db.Exec(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES ('m1', 'm1', 'Manager', 'manager')`); err != nil {
+		t.Fatal(err)
+	}
 	if err := data.NewSettingsRepo(d.Db).Set(t.Context(), entitlement.KeyCatalogAllergens, "true"); err != nil {
 		t.Fatal(err)
 	}

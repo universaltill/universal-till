@@ -3,6 +3,8 @@ package data
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/allergens"
@@ -91,7 +93,7 @@ func TestAllergenDamagedValueIsNotDeclared(t *testing.T) {
 }
 
 // Ordinary edits (and an old my. or an old replica till, whose saves do not
-// name the field) never touch a declaration.
+// name the field) keep a declaration as long as nothing is renamed.
 func TestAllergenKeptByOrdinaryEdits(t *testing.T) {
 	ctx := context.Background()
 	d := openMigratedDB(t, "till.db")
@@ -99,14 +101,14 @@ func TestAllergenKeptByOrdinaryEdits(t *testing.T) {
 	for kind, id := range allergenRecords {
 		declare(t, d, kind, id, decl(t, "milk"))
 	}
-	name, price := "Cheese cake", int64(650)
-	if _, err := NewCatalogRepo(d.DB).SaveItem(ctx, ItemPatch{ID: "itm", Name: &name, PriceMinor: &price}); err != nil {
+	price := int64(650)
+	if _, err := NewCatalogRepo(d.DB).SaveItem(ctx, ItemPatch{ID: "itm", PriceMinor: &price}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewCatalogRepo(d.DB).SaveVariant(ctx, VariantSave{ItemID: "itm", ID: "var", PriceMinor: &price}); err != nil {
 		t.Fatal(err)
 	}
-	opts := []ModifierOption{{ID: "opt", Name: "Oat milk", IsActive: true}, {ID: "opt2", Name: "Soy", IsActive: true}}
+	opts := []ModifierOption{{ID: "opt", Name: "Oat", PriceDeltaMinor: 30, IsActive: true}, {ID: "opt2", Name: "Soy", IsActive: true}}
 	if _, err := NewModifierRepo(d.DB).SaveGroup(ctx, ModifierGroupSave{ID: "grp", Options: &opts}); err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +119,92 @@ func TestAllergenKeptByOrdinaryEdits(t *testing.T) {
 	}
 	if got := storedDecl(t, d, AllergenOption, "opt2"); got != nil {
 		t.Errorf("a new option starts as %q", got.Encode())
+	}
+}
+
+// Review H-A (2026-12-24): a renamed record may be another product, so a
+// rename clears its declaration on every path: the till form, my., an import,
+// a sync, a plugin or plain SQL. A renamed modifier group clears its options.
+// Each clear is audited.
+func TestAllergenClearedByEveryRename(t *testing.T) {
+	ctx := context.Background()
+	renames := map[string]func(t *testing.T, d *db.DB){
+		"item (SaveItem)": func(t *testing.T, d *db.DB) {
+			n := "Cheese cake"
+			if _, err := NewCatalogRepo(d.DB).SaveItem(ctx, ItemPatch{ID: "itm", Name: &n}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"variant (SaveVariant)": func(t *testing.T, d *db.DB) {
+			n := "Huge"
+			if _, err := NewCatalogRepo(d.DB).SaveVariant(ctx, VariantSave{ItemID: "itm", ID: "var", Name: &n}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"option (SaveGroup)": func(t *testing.T, d *db.DB) {
+			opts := []ModifierOption{{ID: "opt", Name: "Almond milk", IsActive: true}}
+			if _, err := NewModifierRepo(d.DB).SaveGroup(ctx, ModifierGroupSave{ID: "grp", Options: &opts}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"group (SaveGroup)": func(t *testing.T, d *db.DB) {
+			n := "Nut butter"
+			if _, err := NewModifierRepo(d.DB).SaveGroup(ctx, ModifierGroupSave{ID: "grp", Name: &n}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"item (plain SQL)": func(t *testing.T, d *db.DB) { mustExec(t, d, `UPDATE items SET name = 'Tart' WHERE id = 'itm'`) },
+		"variant (plain SQL)": func(t *testing.T, d *db.DB) {
+			mustExec(t, d, `UPDATE item_variants SET name = 'Tiny' WHERE id = 'var'`)
+		},
+		"option (plain SQL)": func(t *testing.T, d *db.DB) {
+			mustExec(t, d, `UPDATE item_modifier_options SET name = 'Almond' WHERE id = 'opt'`)
+		},
+	}
+	cleared := map[string]string{
+		"item (SaveItem)": AllergenItem, "item (plain SQL)": AllergenItem,
+		"variant (SaveVariant)": AllergenVariant, "variant (plain SQL)": AllergenVariant,
+		"option (SaveGroup)": AllergenOption, "option (plain SQL)": AllergenOption, "group (SaveGroup)": AllergenOption,
+	}
+	for name, rename := range renames {
+		t.Run(name, func(t *testing.T) {
+			d := openMigratedDB(t, "till.db")
+			seedAllergenShop(t, d)
+			for kind, id := range allergenRecords {
+				declare(t, d, kind, id, decl(t))
+			}
+			rename(t, d)
+			kind := cleared[name]
+			if got := storedDecl(t, d, kind, allergenRecords[kind]); got != nil {
+				t.Errorf("renamed %s still declares %q", kind, got.Encode())
+			}
+			var n int
+			if err := d.DB.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action = 'allergens_cleared' AND entity_type = ? AND entity_id = ?`, kind, allergenRecords[kind]).Scan(&n); err != nil || n != 1 {
+				t.Errorf("audit rows for the clear = %d, %v; want 1", n, err)
+			}
+		})
+	}
+}
+
+// A person who renames an item and declares its allergens in the same save
+// saw both together: the declaration stands. So does a replica's copy of the
+// main till's row, which carries the new name and the new value together.
+func TestAllergenRenameWithDeclarationKeepsIt(t *testing.T) {
+	ctx := context.Background()
+	d := openMigratedDB(t, "till.db")
+	seedAllergenShop(t, d)
+	declare(t, d, AllergenItem, "itm", decl(t))
+	n := "Cheese cake"
+	res, err := NewCatalogRepo(d.DB).SaveItem(ctx, ItemPatch{ID: "itm", Name: &n, Allergens: &AllergenEdit{Seen: decl(t), Next: decl(t, "milk")}})
+	if err != nil || res.AllergenConflict {
+		t.Fatalf("save: conflict=%v err=%v", res.AllergenConflict, err)
+	}
+	if got := storedDecl(t, d, AllergenItem, "itm"); !got.Equal(decl(t, "milk")) {
+		t.Fatalf("renamed and declared item reads %q", got.Encode())
+	}
+	mustExec(t, d, `UPDATE item_variants SET name = 'Huge', allergen_declaration = '{"allergens":["nuts"],"may_contain":[],"dietary":[]}' WHERE id = 'var'`)
+	if got := storedDecl(t, d, AllergenVariant, "var"); !got.Equal(decl(t, "nuts")) {
+		t.Fatalf("a row written with its new name and value reads %q", got.Encode())
 	}
 }
 
@@ -294,6 +382,7 @@ func TestAllergenLANSync(t *testing.T) {
 	apply(nil)
 	check("cleared on the main till")
 
+	mustExec(t, replica, `DROP TRIGGER trg_allergens_item_renamed`) // an older replica has neither
 	mustExec(t, replica, `ALTER TABLE items DROP COLUMN allergen_declaration`)
 	declare(t, primary, AllergenItem, "itm", decl(t, "eggs"))
 	apply(nil)
@@ -370,4 +459,50 @@ func partial(ctx context.Context, r *CatalogRepo, description, unit *string) err
 		return errors.New("item not found")
 	}
 	return err
+}
+
+// Review M-B: every declaration, conflict and clear by an import or a sync
+// leaves an audit row, written in the same transaction.
+func TestAllergenAudit(t *testing.T) {
+	ctx := context.Background()
+	d := openMigratedDB(t, "till.db")
+	seedAllergenShop(t, d)
+	mustExec(t, d, `INSERT INTO users (id, username, display_name, role, pin_hash) VALUES ('u1', 'm', 'M', 'manager', 'x')`)
+	r := NewAllergenRepo(d.DB)
+	if _, err := r.SetAs(ctx, "u1", AllergenItem, "itm", nil, decl(t, "milk")); err != nil {
+		t.Fatal(err)
+	}
+	if conflict, err := r.SetAs(ctx, "u1", AllergenItem, "itm", nil, decl(t, "eggs")); err != nil || !conflict {
+		t.Fatalf("stale edit: conflict=%v err=%v", conflict, err)
+	}
+	declare(t, d, AllergenVariant, "var", decl(t))
+	tx, err := d.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := clearStaleAllergensTx(ctx, tx, AllergenVariant, "var"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := d.DB.Query(`SELECT COALESCE(actor_id, ''), entity_type, action, data_json FROM audit_log WHERE action LIKE 'allergens_%' ORDER BY rowid`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var actor, kind, action, js string
+		if err := rows.Scan(&actor, &kind, &action, &js); err != nil {
+			t.Fatal(err)
+		}
+		conflict := strings.Contains(js, `"conflict":true`)
+		got = append(got, fmt.Sprintf("%s %s %s conflict=%v", actor, kind, action, conflict))
+	}
+	want := []string{"u1 item allergens_declared conflict=false", "u1 item allergens_declared conflict=true",
+		" variant allergens_declared conflict=false", " variant allergens_cleared conflict=false"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("audit rows\n got %q\nwant %q", got, want)
+	}
 }

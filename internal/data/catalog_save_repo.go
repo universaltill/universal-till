@@ -302,6 +302,15 @@ func (r *CatalogRepo) saveItemTx(ctx context.Context, tx *sql.Tx, p ItemPatch, b
 	if err != nil {
 		return res, err
 	}
+	if exists && p.Allergens != nil {
+		// The person saw the value as it was before this save, which may
+		// rename the item and so clear it (migration 179).
+		e := *p.Allergens
+		if e.base, _, err = getAllergens(ctx, tx, AllergenItem, p.ID); err != nil {
+			return res, err
+		}
+		e.hasBase, p.Allergens = true, &e
+	}
 	if !exists {
 		if !p.Create {
 			return res, ErrItemNotFound
