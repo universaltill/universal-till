@@ -120,3 +120,54 @@ test('kiosk: a refusal ends the wait and lets the customer choose again', async 
     await ctx.close();
   }
 });
+
+// ------------------------------------------------------------- auto-lock
+
+// The setting's shortest step is a minute; the page's own timer is what is
+// tested here, so give this page a 3 s one. (The server's half: internal/auth
+// tender_idle_test.go.)
+async function cashier(browser: Browser): Promise<{ ctx: BrowserContext; p: Page; locks: string[] }> {
+  const ctx = await browser.newContext({ baseURL: till.url, viewport: { width: 1280, height: 800 } });
+  const p = await ctx.newPage();
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await login(p);
+  const locks: string[] = [];
+  p.on('request', (r) => { if (r.url().includes('/api/auth/idle-lock')) locks.push(r.url()); });
+  await p.addInitScript(() => {
+    document.addEventListener('readystatechange', () => {
+      if (document.readyState === 'interactive' && document.body) document.body.dataset.idleLock = '3';
+    });
+  });
+  await p.request.post('/api/pos/reset');
+  await p.goto('/');
+  await p.locator('.scan-row input[name=code]').fill(BARCODE);
+  await p.locator('.scan-row button[type=submit]').click();
+  await expect(p.locator('#basket')).toContainText('Coca-Cola');
+  await p.getByTestId('payment-open').click();
+  return { ctx, p, locks };
+}
+
+test('cashier: a split payment on the card machine does not lock the till', async ({ browser }) => {
+  const { ctx, p, locks } = await cashier(browser);
+  try {
+    await p.locator('.tender .tab', { hasText: /split/i }).click();
+    // 0.50 in cash, the exact rest by card (a card payment gives no change).
+    const total = Number(await p.locator('#basket .total').first().getAttribute('data-minor'));
+    for (const [method, minor] of [['cash', 50], ['e2eslow', total - 50]] as const) {
+      await p.locator('#split-tender-form select[name="method"]').selectOption(method);
+      await p.locator('#split-tender-form input[name="amount"]').fill((minor / 100).toFixed(2));
+      await p.locator('#split-tender-add').click();
+    }
+    await expect(p.locator('.payment-pill')).toHaveCount(2);
+    await p.locator('#split-tender-submit').click();
+    // The page checks every 5 s; with a 3 s lock it would fire at 5 s.
+    await p.waitForTimeout(7000);
+    expect(locks, 'idle-lock posts during the payment').toEqual([]);
+    await expect(p.locator('#basket.receipt-view')).toBeVisible({ timeout: 25_000 });
+    // The lock still works afterwards.
+    await p.waitForURL((u) => u.pathname === '/login', { timeout: 20_000 });
+    expect(locks).toHaveLength(1);
+  } finally {
+    await ctx.close();
+  }
+});
