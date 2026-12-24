@@ -777,7 +777,7 @@
       "sha256": "770539363411544ed362df3aa9550372b14049792e697bac59e5a2f67bc95424"
     },
     "internal/pages/order_tracking.go": {
-      "sha256": "b8438afefff90e35f927c1b623b320342ff16fd4d4caf9cfedd1f9537e3c1628"
+      "sha256": "361a655ab701aca9deb9b776adbf0bdae5c908ea57b136bd06d3e4e906d5f1ad"
     },
     "internal/pages/order_type_off.go": {
       "sha256": "b331200134f555f7089bcca0d22f157d70312f2b282d5e15751a49cff751a463"
@@ -867,7 +867,7 @@
       "sha256": "74277298b9970d1c4fbeb66860344845791a651410c7ce219c71618965235166"
     },
     "internal/pages/receipt_designer.go": {
-      "sha256": "0c1c13ef6f8ff0597ab1c442b401ef97d1e0e6fbac307ef45be61b812f511443"
+      "sha256": "c329d8f7b5c920c169746d9c910d2c1887943ed5cb37dd62ea2d0695ac7b7352"
     },
     "internal/pages/receipt_paper.go": {
       "sha256": "e81530e5dc1e724d87ab583133266d98520c944e5471977bd5a826e5e62bb504"
@@ -2172,7 +2172,7 @@
       "sha256": "a78849e592abb959d07e45e1ebb73fedff4b203760649eb233335f305c54d9b3"
     },
     "web/ui/pages/receipt_designer.html": {
-      "sha256": "8a390336ce5af3c58984f3d7a122ddb9134f68f33e758ed663b0df71311916e9"
+      "sha256": "77635b5dbba739035aa26929f66e247d2ea4b7ef95f0a5116877713b28a2edbf"
     },
     "web/ui/pages/recent_changes.html": {
       "sha256": "707549b91317fd7fe87a750bc5cd9a71f12012c43b551b4de3ac0c389cf81d58"
