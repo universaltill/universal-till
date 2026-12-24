@@ -1942,12 +1942,17 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   // ut-docs#8076 (ADR-0277): cur = the tender being sent; chk = the check of a
   // tender whose answer was lost; verdict mirrors body[data-ut-tender-check].
   var cur = null, chk = null, timer = 0, watch = 0;
-  var RECHECK_MS = 1500, READ_TIMEOUT_MS = 8000, GIVE_UP_MS = 60000;
+  // ut-docs#8740: GIVE_UP_MS is how long the till may say nothing. While it
+  // answers "pending" the payment still runs (the customer is on the card
+  // machine), so the check goes on, up to PENDING_MAX_MS after the loss: the
+  // 300 s a card plugin may wait at most, plus time to save the sale.
+  var RECHECK_MS = 1500, READ_TIMEOUT_MS = 8000, GIVE_UP_MS = 60000, PENDING_MAX_MS = 330000;
   // Test override, read at use time (like __utPromptTimeoutMs).
   function cfg() {
     var o = window.__utTenderCheckMs || {};
     function pick(v, d) { return (typeof v === 'number' && isFinite(v) && v > 0) ? v : d; }
-    return { recheck: pick(o.recheck, RECHECK_MS), read: pick(o.read, READ_TIMEOUT_MS), giveUp: pick(o.giveUp, GIVE_UP_MS) };
+    return { recheck: pick(o.recheck, RECHECK_MS), read: pick(o.read, READ_TIMEOUT_MS), giveUp: pick(o.giveUp, GIVE_UP_MS),
+             pending: pick(o.pending, PENDING_MAX_MS) };
   }
   var OUTCOMES = { recovered: 1, none: 1, unknown: 1, pending: 1 };
   function report(state) {
@@ -2018,7 +2023,7 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   function lost() {
     xhr = null;
     var c = cur; cur = null;
-    chk = { id: c ? c.id : '', lines: c ? c.lines : 0, lostAt: Date.now(), reading: false };
+    chk = { id: c ? c.id : '', lines: c ? c.lines : 0, lostAt: Date.now(), heardAt: Date.now(), reading: false };
     report('checking');
     paint();
     setTimeout(read, 0);
@@ -2040,7 +2045,8 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
     var c = cfg();
     // The deadline is checked only before a read is sent, so no late receipt
     // swap can contradict an "unknown" already shown.
-    if (Date.now() - chk.lostAt >= c.giveUp) { finish('unknown'); return; }
+    var now = Date.now();
+    if (now - chk.heardAt >= c.giveUp || now - chk.lostAt >= c.pending) { finish('unknown'); return; }
     var mine = chk;
     mine.reading = true;
     var p = window.utBasketResync({ tenderLost: true, tenderReq: mine.id });
@@ -2058,6 +2064,7 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   // R0-R4. judge runs one tick after afterRequest so the swap has landed.
   function judge(mine, outcome, skipped) {
     if (chk !== mine) return;
+    if (outcome === 'pending') mine.heardAt = Date.now();
     if (!outcome || skipped || outcome === 'pending') { mine.reading = false; schedule(); return; }
     var b = document.getElementById('basket');
     var receipt = !!(b && b.classList.contains('receipt-view'));
