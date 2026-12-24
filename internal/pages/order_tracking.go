@@ -79,7 +79,11 @@ func saleTrackingTokenForQR(ctx context.Context, d *common.Deps, receiptNo strin
 	if d.SyncPrimaryURL(ctx) != "" {
 		return repo.OrderTrackingToken(ctx, receiptNo)
 	}
-	return repo.EnsureOrderTrackingToken(ctx, receiptNo)
+	tok, err := repo.EnsureOrderTrackingToken(ctx, receiptNo)
+	if err == nil {
+		d.RequestOrderTrackingPush() // the sale was announced before it had a token
+	}
+	return tok, err
 }
 
 // mintReplicaTrackingToken gives a replica's just-completed sale its tracking

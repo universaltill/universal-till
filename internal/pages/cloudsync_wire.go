@@ -1384,6 +1384,7 @@ func StartCloudSync(ctx context.Context, d *common.Deps, rederive func(context.C
 	wireCloudLinkHooks(d, &hooks)
 	wireKeyPullHooks(startKeyPull(ctx, d), &hooks)
 	cloudsync.Start(ctx, d.Cfg, d.Db, hooks, wg)
+	cloudsync.StartOrderTracking(ctx, d.Cfg, d.Db, d.OrderTrackingNow, wg)
 }
 
 // wireCloudLinkHooks connects the check-in loop to the cloud link: kicks

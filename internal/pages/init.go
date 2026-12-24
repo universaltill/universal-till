@@ -695,6 +695,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// ADR-0117 (ut-docs#2824): the main till's cloud link. Set before the
 	// server accepts requests; the sale path reads dp.CloudLink.
 	dp.CloudSyncNow = make(chan struct{}, 1)
+	dp.OrderTrackingNow = make(chan struct{}, 1)
 	// ADR-0200 (ut-docs#6559): once the background loop has registered this
 	// till, open the operator check-in window so the cloud sees its device
 	// report at once (ADR-0148 section 2), like every other registration.
