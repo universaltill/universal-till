@@ -376,6 +376,12 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	if b.Meta.ContactEmail != "" {
 		_ = w.WriteField("contact_email", b.Meta.ContactEmail)
 	}
+	// Which "your support partner can read this" text the reporter saw
+	// (ut-docs#8757). Omitted when none was shown: the cloud then keeps the
+	// report staff-only. Never back-filled for a bundle saved before the text.
+	if b.Meta.PartnerNotice != "" {
+		_ = w.WriteField("partner_notice", b.Meta.PartnerNotice)
+	}
 	_ = w.WriteField("created_at", b.Meta.CreatedAt.Format("2006-01-02T15:04:05.000000000Z07:00"))
 	if b.VideoPath != "" {
 		if err := attachFile(w, "video", "video.webm", b.VideoPath); err != nil {

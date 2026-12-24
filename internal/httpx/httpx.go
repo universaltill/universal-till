@@ -1570,6 +1570,9 @@ func FuncsFor(locale string) template.FuncMap {
 		}
 		return key
 	}
+	// {{ with partnernotice }}: the support partner notice of the report panel,
+	// nil unless this build and this language carry it (ut-docs#8757).
+	funcs["partnernotice"] = func() *PartnerNotice { return PartnerNoticeFor(locale) }
 	// {{ pluginTypeLabel .Type }}: the plugin type's label, never a raw key
 	// (ut-docs#7769).
 	funcs["pluginTypeLabel"] = func(t string) string { return PluginTypeLabel(locale, t) }

@@ -690,7 +690,7 @@
       "sha256": "edbe9a29ca772e95006e1dd19031553ef94615bffee19a899f70abf55e1912c4"
     },
     "internal/pages/issue_report_page.go": {
-      "sha256": "4e17fef8ce80b88396b964579c9e6ba18399a4b47a2b496069abf73bf2620865"
+      "sha256": "4dfd4f94ba76ef6080b8f054c5c5fa7fe37db1f4030aabdd637f8a2815557a1e"
     },
     "internal/pages/itemsnav/itemsnav.go": {
       "sha256": "c9d11f8fe1462e1dbb1d94c6de1bf4609560c0e1fe6bff6b01bb96c8bdb768d9"
@@ -1143,7 +1143,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "1739639aef5e5f02c37f0a27af95ae2743c0ef65a79f5ae64ff4ffb7333c7990"
+      "sha256": "fc067146a47fe74b25c0b7ce3d16b17ecd3764eb8952a944f662134fc07a1259"
     },
     "web/public/app.js": {
       "sha256": "a262fef6eca024aeaec34f9a7a2f5f53de3197981f6f21d2fae4ab25e80f8f26"
@@ -2262,7 +2262,7 @@
       "sha256": "7176337f1f1ea1c1a02ca4104c68da837d8163dfb26d4587bce099114b5c3afb"
     },
     "web/ui/partials/bugreport_panel.html": {
-      "sha256": "a2b1816966c909c4e3e12cb0f023f7d91cf22dbb1eae52e5d6fa4a4514f41afa"
+      "sha256": "aa72457f8196d4309bdc1079df4450c7e6fbe22db48cb9efd7c024d98310eaca"
     },
     "web/ui/partials/buttons.html": {
       "sha256": "bcd19de421bdc1569682c95706bd5c33a889411d9abf49d93064663f1f978bd1"
