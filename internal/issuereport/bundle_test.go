@@ -744,3 +744,32 @@ func TestSaveRecordsNetReachReason(t *testing.T) {
 		t.Errorf("meta.json = %s, want net_reach_reason dns", raw)
 	}
 }
+
+// ut-docs#8757: the version of the "your support partner can see this" text
+// that was on the panel is kept with the bundle; absent when none was shown.
+func TestSaveReport_PersistsPartnerNotice(t *testing.T) {
+	for in, want := range map[string]string{
+		"1": "1", " 12 ": "12", "": "", "0": "", "01": "", "-1": "", "12345": "", "1a": "", "v1": "", "１": "",
+	} {
+		t.Run(in, func(t *testing.T) {
+			withTempPendingDir(t)
+			if _, err := SaveReport(SaveInput{Note: "n", PartnerNotice: in}); err != nil {
+				t.Fatalf("SaveReport: %v", err)
+			}
+			b, err := Pending()
+			if err != nil || len(b) != 1 {
+				t.Fatalf("Pending: %v (%d)", err, len(b))
+			}
+			if got := b[0].Meta.PartnerNotice; got != want {
+				t.Fatalf("PartnerNotice for %q = %q, want %q", in, got, want)
+			}
+			raw, err := os.ReadFile(filepath.Join(b[0].Dir, "meta.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if has := strings.Contains(string(raw), "partner_notice"); has != (want != "") {
+				t.Fatalf("meta.json has partner_notice = %v for %q: %s", has, in, raw)
+			}
+		})
+	}
+}

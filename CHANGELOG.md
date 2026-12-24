@@ -166,6 +166,17 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **A card refund without a clear answer can no longer be paid twice.** The till
+  counts a refund as refused only when the payment plugin names a definite
+  reason (a card, setup or request reason from the published list). A network
+  error, a timeout, a crash, an unreadable answer or any other reason keeps the
+  refund open: repeating it uses the same id, and any other refund of the sale
+  waits. A manager sees it at once under **Payments needing attention** and can
+  mark it as handled, without a restart. On the sale side, a payment plugin that
+  crashed no longer counts as "declined", and a sale waiting on an unclear
+  payment is not freed because the retry could not reach the card machine. With
+  the plugin switched off, repeating an unclear payment or refund is no longer
+  recorded as paid or refunded.
 - **A long card payment no longer runs into another timer (ut-docs#8740).**
   All three happened with the earlier 2 minute wait too.
   - Self-order kiosk: the idle reset is paused while the checkout request is

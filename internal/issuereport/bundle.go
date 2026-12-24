@@ -100,9 +100,15 @@ type Meta struct {
 	// (shopdetails.Normalize). Empty when none was given. Lives only in
 	// this bundle's meta.json until upload: never in issue_reports_sent,
 	// never logged.
-	ContactEmail string            `json:"contact_email,omitempty"`
-	CreatedAt    time.Time         `json:"created_at"`
-	Logs         []logging.Problem `json:"logs"`
+	ContactEmail string `json:"contact_email,omitempty"`
+	// PartnerNotice is the version of the "your shop's support partner can
+	// read this report" text that was on the panel when the report was saved
+	// (ut-docs#8757). Empty for every report saved without that text (an
+	// older till, a crash report); never back-filled. The cloud shows a
+	// report to the partner only when this names a version it knows.
+	PartnerNotice string            `json:"partner_notice,omitempty"`
+	CreatedAt     time.Time         `json:"created_at"`
+	Logs          []logging.Problem `json:"logs"`
 	// NetReachReason is the closed code (dns, timeout, refused, no_route,
 	// tls, proxy, blocked, other) of the till's last failed cloud
 	// reachability probe; empty when it did not fail. Never a host or error
@@ -224,9 +230,27 @@ type SaveInput struct {
 	Video        []byte
 	Images       [][]byte
 	ContactEmail string
+	// PartnerNotice is the text version the panel showed (Meta.PartnerNotice);
+	// a value that is not 1 to 4 digits is dropped.
+	PartnerNotice string
 	// IncludeActivity attaches the action trail snapshot (ut-docs#7792).
 	// Crash/diagnostic callers leave it false.
 	IncludeActivity bool
+}
+
+// normalizePartnerNotice keeps a text version (1 to 4 ASCII digits, no leading
+// zero) and drops anything else: "not told" is the safe reading of a bad value.
+func normalizePartnerNotice(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) == 0 || len(s) > 4 || s[0] == '0' {
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return ""
+		}
+	}
+	return s
 }
 
 // SaveReport writes a new bundle to the pending queue. A typed description
@@ -267,7 +291,7 @@ func saveBundleFiles(dir, id string, in SaveInput) error {
 			return fmt.Errorf("issuereport: write %s: %w", name, err)
 		}
 	}
-	meta := Meta{ID: id, Note: note, Locale: locale, AppVersion: buildinfo.Version, ContactEmail: in.ContactEmail, CreatedAt: time.Now().UTC(), Logs: logging.Recent()}
+	meta := Meta{ID: id, Note: note, Locale: locale, AppVersion: buildinfo.Version, ContactEmail: in.ContactEmail, PartnerNotice: normalizePartnerNotice(in.PartnerNotice), CreatedAt: time.Now().UTC(), Logs: logging.Recent()}
 	// The ring already holds redacted text; redacting again (a no-op on it)
 	// keeps meta.json clean whatever reached the ring (ut-docs#3145).
 	for i := range meta.Logs {

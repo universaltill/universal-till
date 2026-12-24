@@ -1188,6 +1188,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// request id gets a minted one so it is still recorded.
 		legKey := data.RefundLegKey(detail.ID, method, cmp.Or(requestID, uuid.NewString()))
 		legRepo := data.NewPaymentLegJournalRepo(d.Db)
+		wasUnknown := false // this is a repeat of a refund the provider never confirmed
 		if cur, ok, lerr := legRepo.Latest(refundCtx, legKey); lerr != nil {
 			common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", lerr)
 			return
@@ -1211,6 +1212,8 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusConflict, key, "refund",
 				fmt.Errorf("refund %s %s (journal %s): not asked again", legKey, logMsg, cur.State))
 			return
+		} else if ok {
+			wasUnknown = cur.State == data.LegUnknown || cur.State == data.LegAsked
 		}
 		// ut-docs#7104 (ADR-0136 D9.8): while another refund of this sale is still
 		// open (asked, captured, unknown or warned under a different key), refuse
@@ -1348,6 +1351,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			refundCtx = tapRefundContext(refundCtx, d, method, pi, refundTotal.Minor(), detail.Currency, legKey)
 		}
 		refundResp, refundDelivered, blocked := blockingPaymentEventDispatch(refundCtx, d, method, "refund", requestID, refundPayload)
+		if blocked == nil && !refundDelivered && wasUnknown {
+			blocked = errRepeatNotAsked // never record a refund nobody confirmed
+		}
 		if blocked != nil {
 			var jerr *paymentJournalError
 			if errors.As(blocked, &jerr) {
@@ -1359,7 +1365,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			if errors.As(blocked, &refundExit) {
 				noteHostCredentialDecline(refundCtx, d, method, refundExit.DeclineCode())
 			}
-			declineKey := refundDeclineKey(blocked)
+			declineKey := refundDeclineKey(blocked, refundDelivered, wasUnknown)
 			if declineKey == "refund.error.outcome_unknown" || declineKey == "refund.error.partial" {
 				tracker.note(refundCtx, legEntry, data.LegUnknown)
 			} else {
@@ -1991,28 +1997,6 @@ const (
 	declineCodeRefundPartial        = "refund_partial"
 	declineCodeRefundOutcomeUnknown = "refund_outcome_unknown"
 )
-
-// refundDeclineKey picks the operator text for a refused refund hook. Only the
-// two codes that mean money may already have moved get their own text (retry
-// the same refund here, never another method); everything else, including an
-// unknown code or no code, keeps the generic decline. The code is only ever
-// compared, never shown.
-func refundDeclineKey(err error) string {
-	if errors.Is(err, plugins.ErrHandlerKilled) {
-		// Killed at its deadline: the refund may have been made (review T1).
-		return "refund.error.outcome_unknown"
-	}
-	var exitErr *plugins.HandlerExitError
-	if errors.As(err, &exitErr) {
-		switch exitErr.DeclineCode() {
-		case declineCodeRefundPartial:
-			return "refund.error.partial"
-		case declineCodeRefundOutcomeUnknown, declineCodeOutcomeUnknown:
-			return "refund.error.outcome_unknown"
-		}
-	}
-	return "refund.error.provider_declined"
-}
 
 // refundBeforeFiscalSignHook (tests only, ut-docs#6910) runs immediately
 // before the pre-ask recordCtx.Err() check, so a test can make the client

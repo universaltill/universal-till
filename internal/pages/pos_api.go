@@ -865,7 +865,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// plugin answer that is not outcome_unknown) settles the question.
 			// A timeout, an unloaded plugin, a DB or permission error says
 			// nothing about the money, so the lock and request id stay.
-			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && (exitErr == nil || errors.Is(err, errHostCredentialUnavailable))) {
+			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && (exitErr == nil || !paymentVerdicts[exitErr.DeclineCode()])) {
 				isUnknown = true
 			}
 			if isUnknown {
@@ -5333,10 +5333,21 @@ func withDetail(m map[string]any, kv ...any) map[string]any {
 
 // authorizeOutcomeUnknown reports whether a failed authorize says nothing about
 // the money: the handler was killed at its deadline (it may have left a live
-// request at the provider, review T1 2026-12-17), or the tender is already
+// request at the provider, review T1 2026-12-17) or crashed, or the tender is already
 // locked and the failure was not a plugin answer.
 func authorizeOutcomeUnknown(err error, lockedNoAnswer bool) bool {
-	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled)
+	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled) || errors.Is(err, plugins.ErrHandlerCrashed)
+}
+
+// paymentVerdicts are the decline codes that say how the payment itself ended.
+// On a sale locked on an unknown payment only these free it: any other code
+// ("could not be sent", "not set up", a word core does not know) is about the
+// repeat and proves nothing about the FIRST call. "" is a plugin that answers
+// a decline without a code, as older ones do.
+var paymentVerdicts = map[string]bool{
+	"": true, "declined": true, "cancelled_on_terminal": true, declineCodeCancelled: true,
+	declineCodeCardDeclined: true, declineCodeInsufficientFunds: true, declineCodeExpiredCard: true, declineCodePinRequired: true,
+	declineCodeReaderTimeout: true, declineCodePaymentFailed: true,
 }
 
 // recordShrinkageRemoval writes a removal's shrinkage event and, for comp and

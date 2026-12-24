@@ -182,6 +182,23 @@ test('activity trail: an untick survives a full page load', async ({ page }) => 
 // ut-docs#7815/#7914: the required contact-email field. Driven against the
 // real till; the prefill value depends on the worker's shop settings, so these
 // cases only assert what holds either way.
+// ut-docs#8757: this build ships neither the support partner notice nor its
+// marker (httpx.PartnerNoticeInBuild). The "on" path has its own till:
+// bugreport-partner-notice-8757.spec.ts.
+test('partner notice: the default build shows none and sends no marker', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('bugreport-toggle').click();
+  await expect(page.locator('#ir-contact-email')).toBeAttached();
+  await expect(page.locator('#ir-partner-notice')).toHaveCount(0);
+  await expect(page.getByTestId('bugreport-panel')).not.toContainText('support partner');
+  await page.locator('#ir-note').fill('e2e: no partner notice');
+  await page.locator('#ir-contact-email').fill('owner@shop.example');
+  const req = page.waitForRequest((r) => r.url().includes('/api/issue-reports') && r.method() === 'POST');
+  await page.locator('#ir-save-btn').click();
+  expect((await req).postData() ?? '').not.toContain('partner_notice');
+  await expect(page.locator('#ir-status')).toContainText('Saved');
+});
+
 test('contact email: blank and invalid addresses block Send inline with no request; a fixed one sends', async ({ page }) => {
   const assertClean = watchConsole(page);
   // Short till screen: the panel is capped to ~210px here and scrolls (D1).
