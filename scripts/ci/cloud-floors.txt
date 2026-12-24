@@ -1,0 +1,7 @@
+# Till versions the cloud already relies on (ut-docs#7436, review M6).
+# ut-cloud sends a feature only to a till at or above its floor; a release
+# at or above a floor must therefore carry that feature. One line each:
+#   <version> <file> <marker that the file must contain>
+# claims.PluginPerTillMinTillVersion / PluginActionsMinPOSVersion = 0.46.0:
+0.46.0 internal/pluginsecretapply/pertill.go owner_checked
+0.46.0 internal/pluginsecretapply/pertill.go run_plugin_action
