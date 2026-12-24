@@ -1375,6 +1375,8 @@ func handleImportFromFile(d *common.Deps) http.HandlerFunc {
 			if errors.Is(err, plugins.ErrCodePluginRefused) {
 				// ADR-0194: no imported code plugin on the App Store build.
 				common.LogAndLocalizedError(w, r, http.StatusForbidden, plugins.CodeInstallRefusedMsgID, "plugin_import_code_refused", err)
+			} else if errors.Is(err, plugins.ErrTillTooOld) {
+				common.LogAndLocalizedError(w, r, http.StatusConflict, plugins.TillTooOldMsgID, "plugin_import_till_too_old", err)
 			} else if errors.Is(err, plugins.ErrNoMarketplaceKey) {
 				common.LogAndLocalizedError(w, r, http.StatusBadRequest, "plugins.error.import_no_key", "plugin_import_no_key", err)
 			} else if errors.Is(err, plugins.ErrManifestUnsigned) {
