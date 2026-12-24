@@ -900,3 +900,67 @@ func TestIssueReportPost_CarriesLastRestartFromDB(t *testing.T) {
 		t.Fatalf("meta.json names the approver: %s", raw)
 	}
 }
+
+// ut-docs#8757: the panel says, before Save, that the shop's support partner
+// can read the report, and carries the version of that text.
+func TestBugReportPanel_SaysTheSupportPartnerCanRead(t *testing.T) {
+	_ = newIssueReportTestMux(t)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	httpx.Render("ui/pages/report_issue.html", map[string]any{"title": "x", "theme": "default"})(rec, req)
+	body := rec.Body.String()
+	i := strings.Index(body, `id="ir-partner-notice"`)
+	if i < 0 {
+		t.Fatal("the panel does not say who can read the report (#ir-partner-notice missing)")
+	}
+	el := body[i:]
+	el = el[:strings.Index(el, "</p>")]
+	if !strings.Contains(el, `data-notice-version="1"`) {
+		t.Errorf("notice carries no version: %s", el)
+	}
+	for _, want := range []string{"support partner", "email address"} {
+		if !strings.Contains(el, want) {
+			t.Errorf("notice does not say %q: %s", want, el)
+		}
+	}
+	// The required email field follows it, so nobody reaches the end of the
+	// form without passing the text.
+	if c := strings.Index(body, `id="ir-contact"`); c < i {
+		t.Errorf("notice at %d must come before the contact field at %d", i, c)
+	}
+}
+
+// ut-docs#8757: only a panel that showed the text sends its version. A page
+// cached from an older till sends none, and that report stays staff-only.
+func TestIssueReportAPI_PartnerNotice(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send []string
+		want string
+	}{{"shown", []string{"1"}, "1"}, {"old panel", nil, ""}, {"malformed", []string{"yes"}, ""}} {
+		t.Run(tc.name, func(t *testing.T) {
+			withTempIssueReportDir(t)
+			mux := newIssueReportTestMux(t)
+			body := &bytes.Buffer{}
+			w := multipart.NewWriter(body)
+			_ = w.WriteField("note", "printer jammed")
+			_ = w.WriteField("contact_email", "owner@shop.example")
+			for _, v := range tc.send {
+				_ = w.WriteField("partner_notice", v)
+			}
+			_ = w.Close()
+			req := httptest.NewRequest(http.MethodPost, "/api/issue-reports", body)
+			req.Header.Set("Content-Type", w.FormDataContentType())
+			req = auth.WithUser(req, auth.User{ID: "mgr-1", Role: "manager"})
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
+			}
+			bundles, _ := issuereport.Pending()
+			if len(bundles) != 1 || bundles[0].Meta.PartnerNotice != tc.want {
+				t.Fatalf("bundles = %+v, want partner notice %q", bundles, tc.want)
+			}
+		})
+	}
+}

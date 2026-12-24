@@ -182,6 +182,66 @@ test('activity trail: an untick survives a full page load', async ({ page }) => 
 // ut-docs#7815/#7914: the required contact-email field. Driven against the
 // real till; the prefill value depends on the worker's shop settings, so these
 // cases only assert what holds either way.
+// ut-docs#8757: the panel says who can read the report and sends the version of
+// that text; without the text on the page (a cached old panel) nothing is sent.
+for (const shown of [true, false]) {
+  test(`partner notice: ${shown ? 'shown, its version is sent' : 'not shown, nothing is sent'}`, async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('bugreport-toggle').click();
+    const notice = page.locator('#ir-partner-notice');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText('support partner');
+    if (!shown) await notice.evaluate((el) => el.remove());
+    await page.locator('#ir-note').fill('e2e: partner notice');
+    await page.locator('#ir-contact-email').fill('owner@shop.example');
+    const req = page.waitForRequest((r) => r.url().includes('/api/issue-reports') && r.method() === 'POST');
+    await page.locator('#ir-save-btn').click();
+    const body = (await req).postData() ?? '';
+    if (shown) expect(body).toMatch(/name="partner_notice"\r?\n\r?\n1\r?\n/);
+    else expect(body).not.toContain('partner_notice');
+    await expect(page.locator('#ir-status')).toContainText('Saved');
+  });
+}
+
+// The text must be readable as the panel opens, on the short till screens too:
+// Save sits above it, so a text below the fold tells nobody anything.
+for (const [w, h] of [[1024, 600], [1280, 720], [1280, 800], [360, 740]] as const) {
+  test(`partner notice: whole text on screen as the panel opens, ${w}x${h}`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto('/');
+    if (w < 700) await openPhoneDrawer(page);
+    await page.getByTestId('bugreport-toggle').click();
+    const panel = (await page.getByTestId('bugreport-panel').boundingBox())!;
+    const box = (await page.locator('#ir-partner-notice').boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(panel.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(panel.y + panel.height);
+  });
+}
+
+test('partner notice: cut off and never scrolled to, nothing is sent; once read, the version is', async ({ page }) => {
+  await page.goto('/');
+  // A panel too short for the text (a longer translation, large text, a small window).
+  await page.addStyleTag({ content: '#bugreport-panel { max-height: 150px !important; }' });
+  await page.getByTestId('bugreport-toggle').click();
+  await expect(page.locator('#ir-contact-email')).toHaveCount(1);
+  const save = async () => {
+    // Set and click in the page: Playwright's own actions would scroll the panel.
+    await page.evaluate(() => {
+      (document.getElementById('ir-note') as HTMLTextAreaElement).value = 'e2e: notice cut off';
+      (document.getElementById('ir-contact-email') as HTMLInputElement).value = 'owner@shop.example';
+    });
+    const req = page.waitForRequest((r) => r.url().includes('/api/issue-reports') && r.method() === 'POST');
+    await page.evaluate(() => document.getElementById('ir-save-btn')!.click());
+    const body = (await req).postData() ?? '';
+    await expect(page.locator('#ir-status')).toContainText('Saved');
+    return body;
+  };
+  expect(await save()).not.toContain('partner_notice');
+  await page.locator('#ir-partner-notice').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  expect(await save()).toMatch(/name="partner_notice"\r?\n\r?\n1\r?\n/);
+});
+
 test('contact email: blank and invalid addresses block Send inline with no request; a fixed one sends', async ({ page }) => {
   const assertClean = watchConsole(page);
   // Short till screen: the panel is capped to ~210px here and scrolls (D1).

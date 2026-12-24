@@ -54,6 +54,14 @@
     </div>
     <!-- Empty inline span costs no line box until a message lands in it. -->
     <div><span id="ir-status" aria-live="polite" class="muted"></span></div>
+    <!-- ut-docs#8757: who can read the report, said before Save. The version
+         goes with the report and the cloud shows a report to the shop's
+         support partner only when it names a text it knows, so a new wording
+         that says something different needs a new number here AND in ut-cloud
+         (bugreports.partnerNoticeVersions). Small and short so the whole text
+         is on screen as the panel opens, at 1024x600 too; the version is sent
+         only once it has been (partnerNoticeSeen). -->
+    <p id="ir-partner-notice" class="muted" data-notice-version="1">{{ T "issuereport.partner_notice" }}</p>
     <!-- ut-docs#7815/#7914: required contact email, prefilled with the shop email.
          Loaded once, the first time the panel opens (initCapture fires
          ut-bugreport-open), so it costs no request per page view and sits
@@ -187,6 +195,19 @@
         clearContactError();
         if (draft) draft.set({ contact_email: e.target.value });
       });
+    }
+
+    // ut-docs#8757: a notice below the panel's fold told nobody anything. The
+    // observer clips to the scrolling panel; no observer = never claimed.
+    var partnerNoticeSeen = false;
+    var noticeEl = document.getElementById('ir-partner-notice');
+    if (noticeEl && window.IntersectionObserver) {
+      var noticeObs = new IntersectionObserver(function (entries) {
+        if (!entries.some(function (e) { return e.intersectionRatio >= 0.95; })) return;
+        partnerNoticeSeen = true;
+        noticeObs.disconnect();
+      }, { threshold: [0.95, 1] });
+      noticeObs.observe(noticeEl);
     }
 
     var SCREEN_MAX_MS = 60000; // 60s
@@ -617,6 +638,8 @@
       fd.append('contact_email', email);
       var incl = document.getElementById('ir-include-activity');
       fd.append('include_activity', (incl && !incl.checked) ? '0' : '1');
+      var pn = document.getElementById('ir-partner-notice');
+      if (pn && partnerNoticeSeen && pn.textContent.trim()) fd.append('partner_notice', pn.getAttribute('data-notice-version') || '');
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');

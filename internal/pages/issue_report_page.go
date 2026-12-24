@@ -211,6 +211,9 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 		id, err := issuereport.SaveReport(issuereport.SaveInput{
 			Note: note, Locale: locale, Video: video, Images: images,
 			ContactEmail: contactEmail.Email,
+			// Sent by the panel only when it showed the text (ut-docs#8757): a
+			// missing field (a cached old panel) means the reporter was not told.
+			PartnerNotice: r.FormValue("partner_notice"),
 			// A missing field (a cached old panel) means include (ut-docs#7792).
 			IncludeActivity: r.FormValue("include_activity") != "0",
 		})

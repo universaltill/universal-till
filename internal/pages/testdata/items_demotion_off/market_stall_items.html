@@ -4627,6 +4627,8 @@
     
     <div><span id="ir-status" aria-live="polite" class="muted"></span></div>
     
+    <p id="ir-partner-notice" class="muted" data-notice-version="1">Universal Till and your shop&#39;s support partner, now or later, can read all of this report, including your email address.</p>
+    
     <div id="ir-contact" hx-get="/ui/bugreport-contact" hx-trigger="ut-bugreport-open once from:body"></div>
   </div>
 
@@ -4742,6 +4744,19 @@
         clearContactError();
         if (draft) draft.set({ contact_email: e.target.value });
       });
+    }
+
+    
+    
+    var partnerNoticeSeen = false;
+    var noticeEl = document.getElementById('ir-partner-notice');
+    if (noticeEl && window.IntersectionObserver) {
+      var noticeObs = new IntersectionObserver(function (entries) {
+        if (!entries.some(function (e) { return e.intersectionRatio >= 0.95; })) return;
+        partnerNoticeSeen = true;
+        noticeObs.disconnect();
+      }, { threshold: [0.95, 1] });
+      noticeObs.observe(noticeEl);
     }
 
     var SCREEN_MAX_MS = 60000; 
@@ -5172,6 +5187,8 @@
       fd.append('contact_email', email);
       var incl = document.getElementById('ir-include-activity');
       fd.append('include_activity', (incl && !incl.checked) ? '0' : '1');
+      var pn = document.getElementById('ir-partner-notice');
+      if (pn && partnerNoticeSeen && pn.textContent.trim()) fd.append('partner_notice', pn.getAttribute('data-notice-version') || '');
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {
         fd.append('image', s.blob, 'image-' + i + '.png');
