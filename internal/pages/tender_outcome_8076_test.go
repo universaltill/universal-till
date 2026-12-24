@@ -182,6 +182,14 @@ func TestTenderResend_IsMarkedAsACopy_8740(t *testing.T) {
 	if got := resent(e.tenderWith(t, tReqB, body, false)); got != "" {
 		t.Fatalf("another tender is not a copy, got %q", got)
 	}
+	// The same id from another cashier is not that cashier's copy.
+	asManager := httptest.NewRequest(http.MethodPost, "/api/pos/tender", strings.NewReader(body))
+	asManager.Header.Set("X-UT-Tender-Request", tReqA)
+	mrec := httptest.NewRecorder()
+	e.mux.ServeHTTP(mrec, auth.WithUser(asManager, e.manager))
+	if got := resent(mrec); got != "" {
+		t.Fatalf("another cashier's request is not a copy, got %q", got)
+	}
 	if got := resent(e.tenderWith(t, "", body, false)); got != "" {
 		t.Fatalf("a tender without an id is not a copy, got %q", got)
 	}

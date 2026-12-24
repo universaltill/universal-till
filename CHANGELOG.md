@@ -165,6 +165,15 @@ Release notes for the till. Versions come from the release tag
     itself resends the payment request after a drop, the screen now starts
     this check too; before, it took the till's refusal of the copy as the
     answer and stopped watching the payment.
+  - Self-order kiosk, lost answer: each checkout now has a request id like the
+    cashier's. When the browser resends a checkout after a drop, the till never
+    pays the copy: it waits for the first payment and shows that order. Before,
+    a customer who had paid saw an untranslated "basket is empty", a copy after
+    a decline started a second card request, and a late copy could pay the next
+    customer's basket.
+  - Self-order kiosk, a connection that hangs without closing: the window ends
+    after 330 s with "Do not pay again" and the kiosk resets as usual. Before,
+    it waited for ever.
 
 - **Create payee asked with a red button (ut-docs#7314).** In Reports >
   Tips, the confirm for **Create payee and use** now has the normal button

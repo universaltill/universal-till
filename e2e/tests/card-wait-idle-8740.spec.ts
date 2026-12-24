@@ -41,12 +41,28 @@ async function login(p: Page) {
   await markTourDone(p);
 }
 
+// cutProxy stands between the browser and the till; every connection that
+// carries want is added to seen, so a test can cut it.
+async function cutProxy(want: string, seen: net.Socket[]): Promise<{ url: string; close: () => void }> {
+  const target = new URL(till.url);
+  const srv = net.createServer((c) => {
+    const up = net.connect(Number(target.port), target.hostname);
+    const end = () => { c.destroy(); up.destroy(); };
+    c.on('data', (b) => { if (b.includes(want)) seen.push(c); up.write(b); });
+    up.on('data', (b) => c.write(b));
+    for (const s of [c, up]) { s.on('close', end); s.on('error', end); }
+  });
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
+  return { url: `http://127.0.0.1:${(srv.address() as net.AddressInfo).port}`, close: () => { srv.close(); } };
+}
+
 // ---------------------------------------------------------------- kiosk
 
-async function kioskAtPicker(browser: Browser): Promise<{ ctx: BrowserContext; k: Page }> {
-  const ctx = await browser.newContext({ baseURL: till.url, hasTouch: true, viewport: { width: 1024, height: 600 } });
+async function kioskAtPicker(browser: Browser, fakeClock = false, baseURL = till.url): Promise<{ ctx: BrowserContext; k: Page }> {
+  const ctx = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 1024, height: 600 } });
   const k = await ctx.newPage();
   await k.emulateMedia({ reducedMotion: 'reduce' });
+  if (fakeClock) await k.clock.install();
   await k.goto('/self-order');
   expect((await k.request.post('/api/self-order/scan', { form: { code: BARCODE } })).ok()).toBe(true);
   await k.goto('/self-order/shop');
@@ -104,6 +120,45 @@ test('kiosk: a dropped connection ends the wait, offers no second payment and re
     await k.waitForURL((u) => u.pathname === '/self-order', { timeout: 10_000 });
   } finally {
     await ctx.close();
+  }
+});
+
+test('kiosk: a connection that hangs without closing ends in "do not pay again", then the reset', async ({ browser }) => {
+  const { ctx, k } = await kioskAtPicker(browser, true);
+  try {
+    await k.route('**/api/self-order/checkout', () => {}); // never answered, never closed
+    await card(k).click();
+    const waiting = picker(k).getByTestId('kiosk-card-waiting');
+    await k.clock.runFor(320_000); // the longest card wait is 300 s
+    await expect(waiting).toBeVisible();
+    expect(new URL(k.url()).pathname).toBe('/self-order/shop');
+    await k.clock.runFor(11_000);
+    await expect(picker(k).getByTestId('kiosk-card-unknown')).toContainText('Do not pay again');
+    await expect(waiting).toBeHidden();
+    await expect(card(k)).toBeHidden();
+    await k.clock.runFor(5000);
+    await k.waitForURL((u) => u.pathname === '/self-order', { timeout: 10_000 });
+  } finally {
+    await ctx.close();
+  }
+});
+
+// A real cut: Chromium resends the checkout by itself. The copy waits for the
+// payment that runs and shows its order.
+test('kiosk: the connection drops during the payment, the order still arrives', async ({ browser }) => {
+  const posts: net.Socket[] = [];
+  const proxy = await cutProxy('POST /api/self-order/checkout', posts);
+  const { ctx, k } = await kioskAtPicker(browser, false, proxy.url);
+  try {
+    await card(k).click();
+    await expect.poll(() => posts.length).toBe(1);
+    await k.waitForTimeout(1000);
+    posts[0].destroy();
+    await expect.poll(() => posts.length, 'the browser resends the checkout').toBe(2);
+    await expect(picker(k)).toContainText('Order placed', { timeout: 25_000 });
+  } finally {
+    await ctx.close();
+    proxy.close();
   }
 });
 
@@ -182,17 +237,9 @@ test('cashier: a split payment on the card machine does not lock the till', asyn
 // 409 for the answer to its payment.
 for (const kind of ['single', 'split'] as const) {
   test(`cashier: the connection drops during a ${kind} card payment, the receipt still arrives`, async ({ browser }) => {
-    const target = new URL(till.url);
     const tenders: net.Socket[] = [];
-    const proxy = net.createServer((c) => {
-      const up = net.connect(Number(target.port), target.hostname);
-      const end = () => { c.destroy(); up.destroy(); };
-      c.on('data', (b) => { if (b.includes('POST /api/pos/tender')) tenders.push(c); up.write(b); });
-      up.on('data', (b) => c.write(b));
-      for (const s of [c, up]) { s.on('close', end); s.on('error', end); }
-    });
-    await new Promise<void>((ok) => proxy.listen(0, '127.0.0.1', ok));
-    const { ctx, p } = await cashier(browser, `http://127.0.0.1:${(proxy.address() as net.AddressInfo).port}`);
+    const proxy = await cutProxy('POST /api/pos/tender', tenders);
+    const { ctx, p } = await cashier(browser, proxy.url);
     try {
       if (kind === 'single') await p.locator('#payment-overlay button[data-method=e2eslow]').click();
       else await paySplit(p);

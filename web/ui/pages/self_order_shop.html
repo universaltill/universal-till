@@ -191,6 +191,27 @@
         });
         reset();
 
+        // One id per checkout, like the cashier screen (ADR-0277). A browser
+        // resends a POST by itself when its connection drops; by this id the
+        // till knows the copy, never pays it, and answers with the order.
+        function mintId() {
+          var b = new Uint8Array(16), h = '';
+          window.crypto.getRandomValues(b); // works on plain http too
+          for (var i = 0; i < 16; i++) h += (b[i] < 16 ? '0' : '') + b[i].toString(16);
+          return h;
+        }
+        document.body.addEventListener('htmx:configRequest', function (ev) {
+          var d = ev.detail || {};
+          if (d.verb === 'post' && String(d.path).split('?')[0] === '/api/self-order/checkout') {
+            d.headers['X-UT-Tender-Request'] = mintId();
+          }
+        });
+
+        // A connection can hang without closing; loadend then never comes.
+        // The longest card wait is 300 s; the rest is time to save the sale,
+        // the same limit as the cashier screen's check (app.js PENDING_MAX_MS).
+        var PAY_MAX_MS = 330000;
+
         var modal = document.getElementById('selforder-modal');
         document.body.addEventListener('htmx:beforeRequest', function (ev) {
           var d = ev.detail || {};
@@ -206,7 +227,9 @@
           }
           // loadend, not an htmx event: it comes after an answer, an error,
           // an abort and a timeout alike, so the timer always runs again.
+          var limit = setTimeout(function () { d.xhr.abort(); }, PAY_MAX_MS);
           d.xhr.addEventListener('loadend', function () {
+            clearTimeout(limit);
             paying--;
             reset();
             // Still this picker: no answer to show was swapped in. The card

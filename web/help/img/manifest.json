@@ -710,6 +710,9 @@
     "internal/pages/keyed_inflight.go": {
       "sha256": "b6965103dceaae5cff2f9bdca57c1c990219c5699d470b36257e3a569b8abde0"
     },
+    "internal/pages/kiosk_checkout_answers.go": {
+      "sha256": "0d6c77306d2a320400a5399e3f89bd6f428dfea6f563b2c2d7eb74669d5fa656"
+    },
     "internal/pages/kiosk_pin_ready.go": {
       "sha256": "76137ed88036c67b08a58390c6125df454e83e67c8e502fb82c80e54e32f6e4f"
     },
@@ -2202,7 +2205,7 @@
       "sha256": "74085fa6d421cd31707cb84115ecb1bfe58d99fc370d4c7a22ff4a3fdac74a48"
     },
     "web/ui/pages/self_order_shop.html": {
-      "sha256": "b4930b11a9e20917d09cb44eadef292cbc09f903cd7f761dcde613ce0c779d3d"
+      "sha256": "b51f7666a7cf2b41246cb9b9f5ad8e8bf8f7e72a6621aa8d0d34f7e9eb1d73aa"
     },
     "web/ui/pages/settings.html": {
       "sha256": "29667742ce7e32d6d321200a92c2136688fe3b97b9fc4a29a87010244414f8fe"

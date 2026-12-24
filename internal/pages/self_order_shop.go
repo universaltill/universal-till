@@ -552,7 +552,10 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /api/self-order/checkout", func(w http.ResponseWriter, r *http.Request) {
 		eng := selfOrderEngine(d, r)
 		if len(eng.Lines()) == 0 {
-			http.Error(w, "basket is empty", http.StatusBadRequest)
+			// The page still lists items the till no longer has: usually an
+			// order that was paid while its answer was lost (ut-docs#8740).
+			w.WriteHeader(http.StatusBadRequest)
+			renderKioskPaymentPickerBlocked(w, r, eng, "selforder.checkout.outcome_unknown")
 			return
 		}
 		if selfOrderForcesCounterCheckout(d, eng) {
@@ -590,12 +593,26 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	// second order for the same basket. The limiter is per mux, like every
 	// other limiter here.
 	checkoutLimiter := newPairRateLimiter(time.Minute, 20)
+	checkoutAnswers := newKioskAnswers()
 	mux.HandleFunc("POST /api/self-order/checkout", func(w http.ResponseWriter, r *http.Request) {
-		if !checkoutLimiter.allow(sourceOf(r)) {
+		// ut-docs#8740: a copy the browser resent by itself never pays. It is
+		// looked up before the limiter: after a 429 the page offers the
+		// payment methods again, and the first request may have paid.
+		reqID := validReqID(r.Header.Get("X-UT-Tender-Request"))
+		if !(reqID != "" && checkoutAnswers.known(reqID)) && !checkoutLimiter.allow(sourceOf(r)) {
 			refuseKioskCheckout(w, http.StatusTooManyRequests)
 			return
 		}
 		_ = r.ParseForm()
+		if reqID != "" {
+			answer, isCopy := checkoutAnswers.begin(reqID, time.Now())
+			if isCopy {
+				answer.replay(w, r)
+				return
+			}
+			defer close(answer.done)
+			w = answer.record(w)
+		}
 		// eng is this request's basket; token is non-empty only when it is
 		// a table-QR guest session (ADR-0103), which a completed checkout
 		// must remove rather than reset (releaseSelfOrderSession).
@@ -629,7 +646,9 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 
 		lines := eng.Lines()
 		if len(lines) == 0 {
-			http.Error(w, "basket is empty", http.StatusBadRequest)
+			// Nothing to pay for. The page shows its own translated message;
+			// after a till restart this can be a copy of a paid order.
+			refuseKioskCheckout(w, http.StatusBadRequest)
 			return
 		}
 
@@ -958,7 +977,7 @@ func completeCounterOrderCheckout(w http.ResponseWriter, r *http.Request, d *com
 	// add landing in between be parked as sent although no ticket showed it.
 	snap := eng.Snapshot()
 	if len(snap.Lines) == 0 {
-		http.Error(w, "basket is empty", http.StatusBadRequest)
+		refuseKioskCheckout(w, http.StatusBadRequest)
 		return
 	}
 	// ut-docs#4705: the parked order carries the customer's language pick,
