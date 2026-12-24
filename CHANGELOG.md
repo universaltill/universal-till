@@ -11,6 +11,12 @@ Release notes for the till. Versions come from the release tag
   entry of `original_payments` on a refund carries `refunded_amount`, what this
   till has booked as refunded on that payment. It is left out when the till does
   not know it per payment. Older plugins ignore it.
+- **A manager decides about a card refund the provider did not confirm
+  (ut-docs#8587).** Under **Payments needing attention** the manager chooses
+  **Refunded** (the till records the return, with signature, stock and receipt,
+  and does not ask the provider again) or **Not refunded** (the sale can be
+  refunded again). The next refund of that sale tells the payment plugin what
+  was decided (`closed_refunds`).
 - **The shop chooses how long the card machine waits (ut-docs#8740).**
   **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
   4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,
@@ -154,7 +160,7 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
-- **A card refund without a clear answer can no longer be paid twice.** The till
+- **A card refund without a clear answer stays open on this till.** The till
   counts a refund as refused only when the payment plugin names a definite
   reason (a card, setup or request reason from the published list). A network
   error, a timeout, a crash, an unreadable answer or any other reason keeps the
@@ -162,7 +168,9 @@ Release notes for the till. Versions come from the release tag
   waits. A manager sees it at once under **Payments needing attention** and can
   mark it as handled, without a restart. On the sale side, a payment plugin that
   crashed no longer counts as "declined", and a sale waiting on an unclear
-  payment is not freed because the retry could not reach the card machine. With
+  payment is freed only by a result for that payment. A payment the provider
+  calls already refunded or disputed has its own text: do not pay it again. With
+  several tills, another till of the shop does not know about the open refund. With
   the plugin switched off, repeating an unclear payment or refund is no longer
   recorded as paid or refunded.
 - **A long card payment no longer runs into another timer (ut-docs#8740).**

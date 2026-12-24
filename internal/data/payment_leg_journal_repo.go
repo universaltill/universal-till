@@ -59,6 +59,10 @@ const (
 	LegReasonReversalFailed  = "reversal_failed"
 	LegReasonNoRefundPlugin  = "no_refund_plugin"
 	LegReasonManagerResolved = "manager_resolved"
+	// What a manager decided about a refund the provider did not confirm
+	// (ADR-0136 D9.8): settled with its return, or resolved without one.
+	LegReasonManagerRefunded    = "manager_refunded"
+	LegReasonManagerNotRefunded = "manager_not_refunded"
 
 	legJournalScanMax = 1000
 )
@@ -445,8 +449,8 @@ func (r *PaymentLegJournalRepo) AskLeg(ctx context.Context, e LegEntry) (began b
 // has a settled row for this sale (the receipt-number retry re-runs the whole
 // transaction). Amount, method, currency, reference and reader are copied from
 // the leg's newest row. An id with no row is skipped: nothing was journaled
-// for it.
-func (r *PaymentLegJournalRepo) SettleLegsTx(ctx context.Context, tx *sql.Tx, saleID string, requestIDs []string) error {
+// for it. reason is "" but for a refund a manager confirmed.
+func (r *PaymentLegJournalRepo) SettleLegsTx(ctx context.Context, tx *sql.Tx, saleID string, requestIDs []string, reason string) error {
 	now := time.Now()
 	for _, id := range requestIDs {
 		if id == "" {
@@ -459,7 +463,7 @@ func (r *PaymentLegJournalRepo) SettleLegsTx(ctx context.Context, tx *sql.Tx, sa
 		if cur.State == "" || (cur.State == LegSettled && cur.SaleID == saleID) {
 			continue
 		}
-		cur.State, cur.SaleID, cur.Reason = LegSettled, saleID, ""
+		cur.State, cur.SaleID, cur.Reason = LegSettled, saleID, reason
 		if err := insertLeg(ctx, tx, cur, now); err != nil {
 			return err
 		}
@@ -545,6 +549,34 @@ ORDER BY j.seq LIMIT ?`, lo, hi, LegAsked, LegCaptured, LegUnknown, LegWarned, l
 		e, err := scanLeg(rows)
 		if err != nil {
 			return nil, fmt.Errorf("scan open refund leg: %w", err)
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// DecidedRefundLegs returns the refund legs of one original sale and method that
+// a manager closed with a decision (newest row's reason), oldest first.
+func (r *PaymentLegJournalRepo) DecidedRefundLegs(ctx context.Context, saleID, method string) ([]LegEntry, error) {
+	if saleID == "" || method == "" {
+		return nil, nil
+	}
+	lo := RefundLegKey(saleID, method, "")
+	rows, err := r.db.QueryContext(ctx, `
+SELECT `+legCols+` FROM payment_leg_journal j
+WHERE j.request_id >= ? AND j.request_id < ?
+  AND j.reason IN (?, ?)
+  AND NOT EXISTS (SELECT 1 FROM payment_leg_journal n WHERE n.request_id = j.request_id AND n.seq > j.seq)
+ORDER BY j.seq LIMIT ?`, lo, strings.TrimSuffix(lo, ":")+";", LegReasonManagerRefunded, LegReasonManagerNotRefunded, legJournalScanMax)
+	if err != nil {
+		return nil, fmt.Errorf("list decided refund legs: %w", err)
+	}
+	defer rows.Close()
+	var out []LegEntry
+	for rows.Next() {
+		e, err := scanLeg(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan decided refund leg: %w", err)
 		}
 		out = append(out, e)
 	}

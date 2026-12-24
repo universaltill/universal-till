@@ -875,7 +875,8 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// #7085): checked below, after every refusable input error, because
 		// it covers values only known by then. A non-HTMX client has no
 		// prompt to show, so it is refused here, before any PIN look-up.
-		if !authOff && r.Header.Get("HX-Request") == "" && !canPerform(d, r, "refund") {
+		confirmed := managerRefundFrom(r.Context()) // a manager's "Refunded": see refund_decision.go
+		if confirmed == nil && !authOff && r.Header.Get("HX-Request") == "" && !canPerform(d, r, "refund") {
 			http.Error(w, "manager PIN required", http.StatusForbidden)
 			return
 		}
@@ -1193,6 +1194,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				originalPayments[i]["refunded_amount"] = *b
 			}
 		}
+		if confirmed != nil && data.RefundLegKey(detail.ID, method, requestID) != confirmed.legKey {
+			// Another amount, line or earlier return than the refund that was sent.
+			common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.confirmed_changed", "refund", errConfirmedRefundChanged)
+			return
+		}
 		refundCtx := context.WithoutCancel(r.Context())
 		// ut-docs#7041 (ADR-0136 Decision 9.8): a provider refund is a journaled
 		// leg under refund:<original sale>:<method>:<request id>. A refund with no
@@ -1203,6 +1209,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		if cur, ok, lerr := legRepo.Latest(refundCtx, legKey); lerr != nil {
 			common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", lerr)
 			return
+		} else if confirmed != nil {
+			if cur.State != data.LegUnknown && (cur.State != data.LegWarned || isRefundNoReturnLeg(cur)) {
+				common.LogAndLocalizedError(w, r, http.StatusConflict, "pay.attention.not_resolvable", "refund",
+					fmt.Errorf("refund %s is %q, not open any more", legKey, cur.State))
+				return
+			}
 		} else if ok && (cur.State == data.LegWarned || cur.State == data.LegResolved || cur.State == data.LegCaptured) {
 			// The provider already refunded this exact refund: never ask it again.
 			// captured too (review, ut-docs#7041): AskLeg would let a captured key
@@ -1211,6 +1223,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			key := "refund.error.refunded_not_recorded"
 			if cur.State != data.LegWarned {
 				key = "refund.error.already_sent" // still recording, or a manager already handled it
+				if cur.State == data.LegResolved {
+					// Closed after a check at the provider, whose answer the till
+					// does not know: never claim that the money went back.
+					key = "refund.error.closed_by_manager"
+				}
 			} else if cur.Reason == data.LegReasonRestart {
 				// ut-docs#7398: boot warned a leg it could not settle: the outcome is
 				// unknown, so never say the money was refunded.
@@ -1265,7 +1282,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// if every bound value is unchanged.
 		actorID := getSessionUserID(r)
 		blockedActorID := ""
-		if !authOff {
+		if confirmed != nil { // approved by PIN at the manager's list
+			actorID, blockedActorID = confirmed.managerID, confirmed.blockedID
+		} else if !authOff {
 			locale := httpx.ResolveLocale(w, r)
 			hidden := refundApprovalFields(detail, method, r.Form)
 			// The summary names the method as the screen does (UX M1); the
@@ -1361,7 +1380,18 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			pi, _ := originalPayments[0]["transaction_ref"].(string)
 			refundCtx = tapRefundContext(refundCtx, d, method, pi, refundTotal.Minor(), detail.Currency, legKey)
 		}
-		refundResp, refundDelivered, blocked := blockingPaymentEventDispatch(refundCtx, d, method, "refund", requestID, refundPayload)
+		var refundResp json.RawMessage
+		var refundDelivered bool
+		var blocked error
+		if confirmed != nil {
+			refundDelivered = true // the money went back already: never ask again
+		} else {
+			// After the key above, so it never changes a repeat's id.
+			if closed := closedRefunds(refundCtx, legRepo, detail.ID, method); len(closed) > 0 {
+				refundPayload["closed_refunds"] = closed
+			}
+			refundResp, refundDelivered, blocked = blockingPaymentEventDispatch(refundCtx, d, method, "refund", requestID, refundPayload)
+		}
 		if blocked == nil && !refundDelivered && wasUnknown {
 			blocked = errRepeatNotAsked // never record a refund nobody confirmed
 		}
@@ -1393,7 +1423,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusPaymentRequired, declineKey, "refund", blocked)
 			return
 		}
-		if refundDelivered {
+		if refundDelivered && confirmed == nil {
 			if ref, ok := pluginReportedTransactionRef(refundResp); ok {
 				legEntry.TransactionRef = ref
 			}
@@ -1503,6 +1533,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// Closed atomically with the return (settled row inside CompleteSale's
 			// transaction); a key with no row is skipped (ut-docs#7041).
 			saleInput.LegRequestIDs = []string{legKey}
+			if confirmed != nil {
+				saleInput.LegReason = data.LegReasonManagerRefunded
+			}
 		}
 
 		// fiscal.sign.ask (ADR-0044 Decision 1, ut-docs#999/#1405): a refund
@@ -1563,7 +1596,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// The provider already sent the money back: durable, listed record,
 			// and a message that says so (never the generic tender toast, which
 			// reads like nothing happened and invites a second refund).
-			warnRefundNoReturn(context.WithoutCancel(recordCtx), d, legEntry, err)
+			if confirmed == nil { // a confirmed one stays listed as it was
+				warnRefundNoReturn(context.WithoutCancel(recordCtx), d, legEntry, err)
+			}
 			recordFiscalSignedNoSale(context.WithoutCancel(recordCtx), d, saleInput, signRes, actorID, err) // ut-docs#7021
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.refunded_not_recorded", "refund", err)
 			return
@@ -1665,6 +1700,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		d.RequestSyncPush()
 		newReceipt, _, _, _, _ := repo.SaleTotals(recordCtx, saleID)
 		refundAuditPayload := map[string]any{"original": detail.ReceiptNo, "amount": refundTotal.Minor(), "method": method}
+		if confirmed != nil {
+			refundAuditPayload["confirmed_by_manager"] = true // the provider was not asked again
+		}
 		refundAuditAt := time.Now().UTC().Format(time.RFC3339)
 		if blockedActorID != "" {
 			_ = repo.InsertAuditElevated(recordCtx, nil, actorID, blockedActorID, "sale", newReceipt, "refund",
