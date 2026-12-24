@@ -404,3 +404,36 @@ func TestOnlineOrder_AcceptedTooLateIsShown(t *testing.T) {
 		t.Fatalf("board: %s", b)
 	}
 }
+
+// Review H1: "Website only" pauses orders from the shop's website and leaves
+// the delivery platforms open.
+func TestOnlineOrders_WebsiteOnlyPause(t *testing.T) {
+	h := newOnlineHarness(t)
+	ctx := context.Background()
+	if !strings.Contains(h.board(), `data-testid="online-orders-pause-website"`) {
+		t.Fatal("no website-only pause")
+	}
+	if rec := h.req(http.MethodPost, "/ui/online-orders/service", "state", "paused", "scope", "website", "minutes", "20"); rec.Code != 200 || !h.kicked() {
+		t.Fatalf("pause = %d %s", rec.Code, rec.Body)
+	}
+	if rep, _ := remoteOnlineOrdersReport(ctx, h.dp); rep["paused"] != true || rep["paused_until"] != h.now.Add(20*time.Minute).UTC().Format(time.RFC3339) {
+		t.Fatalf("report = %v", rep)
+	}
+	if st, _ := data.NewDeliveryAvailabilityRepo(h.d.DB).Service(ctx); st.PausedAt(h.now) {
+		t.Fatal("the delivery platforms are paused too")
+	}
+	if out := h.pickup("p1", 900, cakeLine); out.Refusal != cloudsync.GuestOrderPaused {
+		t.Fatalf("an order while the website is paused: %+v", out)
+	}
+	b := h.board()
+	if !strings.Contains(b, "Website orders are paused") || !strings.Contains(b, `data-testid="online-orders-resume"`) {
+		t.Fatalf("board: %s", b)
+	}
+	h.req(http.MethodPost, "/ui/online-orders/service", "state", "open", "scope", "website")
+	if rep, _ := remoteOnlineOrdersReport(ctx, h.dp); rep["paused"] != false {
+		t.Fatalf("after resume: %v", rep)
+	}
+	if out := h.pickup("p2", 900, cakeLine); !out.Waiting {
+		t.Fatalf("after resume: %+v", out)
+	}
+}

@@ -46,6 +46,7 @@ type onlineOrdersBoard struct {
 	Enabled, CanEnable    bool
 	CanManage             bool
 	Paused                bool
+	WebsiteOnly           bool // paused from the website only (review H1)
 	PausedText            string
 	Silent                bool
 	Waiting, InProgress   []onlineOrderCard
@@ -69,6 +70,11 @@ func buildOnlineOrdersBoard(ctx context.Context, d *common.Deps, r *http.Request
 	b.Silent = b.Enabled && deliveryTillSilent(ctx, d, now)
 	if b.Paused {
 		if text, _, ok := deliveryClock(locale, st.Until, now); ok {
+			b.PausedText = text
+		}
+	} else if web, until := websitePause(ctx, d, now); web {
+		b.Paused, b.WebsiteOnly = true, true
+		if text, _, ok := deliveryClock(locale, until, now); ok && until != "" {
 			b.PausedText = text
 		}
 	}
@@ -247,12 +253,32 @@ func registerOnlineOrders(mux *http.ServeMux, d *common.Deps) {
 		if !onlineOrdersGate(w, r, d, "stock_management") {
 			return
 		}
+		now := deliveryUINow()
+		if r.PostFormValue("scope") == "website" {
+			v := ""
+			if r.PostFormValue("state") == data.ServicePaused {
+				v = "open"
+				if r.PostFormValue("minutes") != "" {
+					m, ok := formMinutes(r, "minutes", 24*60)
+					if !ok {
+						bad(w, r)
+						return
+					}
+					v = now.Add(time.Duration(m) * time.Minute).UTC().Format(time.RFC3339)
+				}
+			}
+			err := d.Settings.Set(r.Context(), websitePauseKey, v)
+			if err == nil {
+				kickCloudSync(d)
+			}
+			onlineOrdersDone(w, r, "", err)
+			return
+		}
 		st, err := avail.Service(r.Context())
 		if err != nil {
 			onlineOrdersDone(w, r, "", err)
 			return
 		}
-		now := deliveryUINow()
 		st.State, st.Reason, st.Until = data.ServiceOpen, "", ""
 		if r.PostFormValue("state") == data.ServicePaused {
 			st.State, st.Reason = data.ServicePaused, "busy"

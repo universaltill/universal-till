@@ -31,6 +31,28 @@ import (
 // websiteOrdersKey is the shop's own switch: "on", anything else is off.
 const websiteOrdersKey = "delivery.online_orders"
 
+// websitePauseKey pauses orders from the shop's website only, not the
+// delivery platforms (review H1): "" = not paused, "open" = until resumed,
+// else the RFC 3339 end.
+const websitePauseKey = "delivery.online_orders_paused_until"
+
+// websitePause reads the website-only pause: paused at now, and its end
+// ("" = until resumed).
+func websitePause(ctx context.Context, d *common.Deps, now time.Time) (paused bool, until string) {
+	v, _, _ := d.Settings.Get(ctx, websitePauseKey)
+	switch v {
+	case "":
+		return false, ""
+	case "open":
+		return true, ""
+	}
+	end, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return true, "" // unreadable: paused rather than open by mistake
+	}
+	return now.Before(end), v
+}
+
 const (
 	// onlineOrderMargin is how long before the cloud gives an order up this
 	// till does. Without it an order accepted in the last second could be one
@@ -75,6 +97,11 @@ func remoteOnlineOrdersReport(ctx context.Context, d *common.Deps) (map[string]a
 		"prep_minutes": onlineOrderPrepMinutes(st), "utc_offset_min": offset / 60}
 	if st.PausedAt(now) && st.Until != "" {
 		rep["paused_until"] = st.Until
+	} else if web, until := websitePause(ctx, d, now); web && !st.PausedAt(now) {
+		rep["paused"] = true
+		if until != "" {
+			rep["paused_until"] = until
+		}
 	}
 	return rep, true
 }
@@ -108,7 +135,7 @@ func cloudPickupOrder(ctx context.Context, d *common.Deps, o cloudsync.GuestOrde
 	if err != nil {
 		return cloudsync.GuestOrderOutcome{}, err
 	}
-	if !onlineOrdersOffered(ctx, d) || !onlineOrdersEnabled(ctx, d) || st.PausedAt(now) {
+	if web, _ := websitePause(ctx, d, now); !onlineOrdersOffered(ctx, d) || !onlineOrdersEnabled(ctx, d) || st.PausedAt(now) || web {
 		return refuseGuestOrder(cloudsync.GuestOrderPaused), nil
 	}
 	expires := o.ExpiresAt.Add(-onlineOrderMargin)
