@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "rule": "ADR-0276 Amendment 2026-12-24 item 4",
+  "note": "withheld=true: the payment travels without receipt_text. Every implementation (universal-till, ut-cloud) must give exactly these answers. Digits are ASCII 0-9 only; lengths count characters (code points), not bytes. Non-ASCII characters are written as \\u escapes in this file.",
+  "cases": [
+    {
+      "name": "masked last four only",
+      "text": "CARDHOLDER COPY\nVISA ************1111\nAUTH CODE 123456\nAID A0000000031010\nTID 12345678\nMID 000123456789012",
+      "withheld": false
+    },
+    {
+      "name": "full number, no separator",
+      "text": "VISA 4111111111111111",
+      "withheld": true
+    },
+    {
+      "name": "full number, spaces",
+      "text": "4111 1111 1111 1111",
+      "withheld": true
+    },
+    {
+      "name": "full number, dashes",
+      "text": "4111-1111-1111-1111",
+      "withheld": true
+    },
+    {
+      "name": "full number, mixed separators",
+      "text": "4111 1111-1111 1111",
+      "withheld": true
+    },
+    {
+      "name": "full number glued to a quantity",
+      "text": "qty 2 4111111111111111",
+      "withheld": true
+    },
+    {
+      "name": "full number followed by a letter",
+      "text": "4111111111111111X",
+      "withheld": true
+    },
+    {
+      "name": "Mastercard test number",
+      "text": "5500 0000 0000 0004",
+      "withheld": true
+    },
+    {
+      "name": "American Express test number",
+      "text": "378282246310005",
+      "withheld": true
+    },
+    {
+      "name": "12 digits, Luhn valid, brand range",
+      "text": "CARD 501800000009",
+      "withheld": true
+    },
+    {
+      "name": "19 digits, Luhn valid, brand range",
+      "text": "CARD 5018000000000000007",
+      "withheld": true
+    },
+    {
+      "name": "16 digits failing Luhn",
+      "text": "4111111111111112",
+      "withheld": false
+    },
+    {
+      "name": "16 digits, Luhn valid, first digit 1",
+      "text": "1234567890123452",
+      "withheld": false
+    },
+    {
+      "name": "11 digits, Luhn valid, brand range",
+      "text": "41111111112",
+      "withheld": false
+    },
+    {
+      "name": "unbroken run of 20 digits is an id",
+      "text": "REF 12345678901234567890",
+      "withheld": false
+    },
+    {
+      "name": "first six and last four shown",
+      "text": "411111******1111",
+      "withheld": true
+    },
+    {
+      "name": "leading digits with grouped mask",
+      "text": "4111 11** **** 1111",
+      "withheld": true
+    },
+    {
+      "name": "mask then card sequence number",
+      "text": "************1111 00",
+      "withheld": false
+    },
+    {
+      "name": "mask letters, last four",
+      "text": "XXXX XXXX XXXX 1111",
+      "withheld": false
+    },
+    {
+      "name": "date and time",
+      "text": "24/12/2026 15:30\n2026-12-24 15:30",
+      "withheld": false
+    },
+    {
+      "name": "amount line",
+      "text": "TOTAL GBP 12.50\nTax 20 x 2",
+      "withheld": false
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "withheld": false
+    },
+    {
+      "name": "full number preceded by a letter",
+      "text": "A4111111111111111",
+      "withheld": true
+    },
+    {
+      "name": "full number after other digit groups",
+      "text": "1234 4111 1111 1111 1111",
+      "withheld": true
+    },
+    {
+      "name": "19 digits in groups",
+      "text": "6799 9901 0000 0000 019",
+      "withheld": true
+    },
+    {
+      "name": "extra digits glued in front, no separator",
+      "text": "004111111111111111",
+      "withheld": false
+    },
+    {
+      "name": "full number split across lines is not joined",
+      "text": "4111 1111\n1111 1111",
+      "withheld": false
+    },
+    {
+      "name": "full number with two spaces between groups is not joined",
+      "text": "4111  1111  1111  1111",
+      "withheld": false
+    },
+    {
+      "name": "full number with dots is not joined",
+      "text": "4111.1111.1111.1111",
+      "withheld": false
+    },
+    {
+      "name": "fullwidth digits are not digits",
+      "text": "\uff14\uff11\uff11\uff11\uff11\uff11\uff11\uff11\uff11\uff11\uff11\uff11\uff11\uff11\uff11\uff11",
+      "withheld": false
+    },
+    {
+      "name": "leading digits, mask letters",
+      "text": "411111XXXXXX1111",
+      "withheld": true
+    },
+    {
+      "name": "leading digits, hash mask in groups",
+      "text": "4111 11## #### 1111",
+      "withheld": true
+    },
+    {
+      "name": "leading digits, bullet mask",
+      "text": "411111\u2022\u2022\u2022\u2022\u2022\u20221111",
+      "withheld": true
+    },
+    {
+      "name": "bullet mask, 11 characters (count characters, not bytes)",
+      "text": "411\u2022\u2022\u2022\u2022\u2022111",
+      "withheld": false
+    },
+    {
+      "name": "leading digits, 12 characters",
+      "text": "4111****1111",
+      "withheld": true
+    },
+    {
+      "name": "leading digits, 11 characters",
+      "text": "411****1111",
+      "withheld": false
+    },
+    {
+      "name": "leading digits after another number",
+      "text": "TID 12345678 411111******1111",
+      "withheld": true
+    },
+    {
+      "name": "leading digits before another number",
+      "text": "411111******1111 123456",
+      "withheld": true
+    },
+    {
+      "name": "known over-match: a number, one space, then a masked number",
+      "text": "01 ************1111",
+      "withheld": true
+    },
+    {
+      "name": "known over-match: long number times a quantity",
+      "text": "1234567890123 x 2",
+      "withheld": true
+    },
+    {
+      "name": "mask on the next line",
+      "text": "SEQ 01\n************1111",
+      "withheld": false
+    }
+  ]
+}

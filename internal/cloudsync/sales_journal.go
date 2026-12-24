@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/cardslip"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
@@ -32,8 +33,9 @@ var salesJournalClass = newHeldClass("sales journal", salesJournalPath, 5*time.M
 
 // JournalSale is one sales-journal row on the wire: ADR-0155 §3's allow-list
 // (the same fields as the on-demand sale detail) plus the return link and
-// the customer reference. Payment references, card-present fields, voucher
-// and user ids and per-line staff never travel
+// the customer reference. Payment references and structured card fields,
+// voucher and user ids and per-line staff never travel; the slip text does,
+// behind cardslip (ADR-0276 Amendment 2026-12-24)
 // (TestJournalSaleClassifiesEverySaleDetailField pins that).
 type JournalSale struct {
 	SaleID             string               `json:"sale_id"`
@@ -83,13 +85,20 @@ type JournalSalePayment struct {
 	AmountMinor      int64  `json:"amount_minor"`
 	ChangeGivenMinor int64  `json:"change_given_minor"`
 	TipMinor         int64  `json:"tip_minor"`
+	// ReceiptText is the card slip as the till printed it, only when
+	// cardslip.Shareable lets it travel (ADR-0276 Amendment 2026-12-24).
+	// omitempty is load-bearing: a payment without a slip encodes exactly
+	// as before the field existed, so a held sale's hash does not move.
+	ReceiptText string `json:"receipt_text,omitempty"`
 }
 
 // journalSaleOf maps a sale onto the journal row, field by field — never by
 // marshalling s (data.SaleDetail is the LAN journal contract and carries
 // what the cloud must never see). A return's header totals are negative,
-// as in ADR-0155; created_at is RFC 3339 UTC.
-func journalSaleOf(s data.SaleDetail, p data.SaleProvenance, x data.SalesJournalExtras) JournalSale {
+// as in ADR-0155; created_at is RFC 3339 UTC. withheld counts the payments
+// whose slip did not pass cardslip.Shareable and travel without it; the
+// caller logs that count, never the text.
+func journalSaleOf(s data.SaleDetail, p data.SaleProvenance, x data.SalesJournalExtras) (row JournalSale, withheld int) {
 	refund := s.SaleType == "return"
 	signed := func(v int64) int64 {
 		if refund && v > 0 {
@@ -122,11 +131,16 @@ func journalSaleOf(s data.SaleDetail, p data.SaleProvenance, x data.SalesJournal
 		})
 	}
 	for _, pm := range s.Payments {
+		slip, ok := cardslip.Shareable(pm.ReceiptText)
+		if !ok && pm.ReceiptText != "" {
+			withheld++
+		}
 		out.Payments = append(out.Payments, JournalSalePayment{
 			Method: pm.Method, AmountMinor: pm.Amount, ChangeGivenMinor: pm.ChangeGiven, TipMinor: pm.TipAmount,
+			ReceiptText: slip,
 		})
 	}
-	return out
+	return out, withheld
 }
 
 type journalBatch struct {
@@ -238,7 +252,11 @@ func buildJournalRow(ctx context.Context, repo *data.POSRepo, p data.SalesJourna
 	if err != nil {
 		return journalQueued{}, false, err
 	}
-	row := journalSaleOf(detail, prov, extras)
+	row, withheld := journalSaleOf(detail, prov, extras)
+	if withheld > 0 {
+		// The sale id and the count only: the slip text is never logged.
+		logging.L().Warnf("cloudsync: sales journal: sale %s: %d card slip(s) withheld (card-number guard, bound or control character)", p.SaleID, withheld)
+	}
 	body, err := json.Marshal(row) // Rev is 0 here: the hash is of the content alone
 	if err != nil {
 		return journalQueued{}, false, err

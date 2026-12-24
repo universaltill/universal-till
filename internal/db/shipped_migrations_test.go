@@ -201,6 +201,7 @@ var shippedMigrationChecksums = map[int]string{
 	172: "e5cde7e4075ebdf9846dbc55bb863aaf17dbc7704593b8601142426598fa7654",
 	// 173, 174: taken by a change merging beside this one (ut-docs#8596).
 	175: "9b24c52f5b7cd5920f27021f090b0fb28c6e920108b40d22dfd9998d72709014",
+	176: "ef6aac5920d67692edcf778c6a9e2cbccd346f63eb8a17a40f346401b48a033e",
 }
 
 // shippedMigrationProblems is the check behind TestShippedMigrationsUnchanged,

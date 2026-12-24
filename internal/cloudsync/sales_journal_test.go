@@ -2,11 +2,14 @@ package cloudsync
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -295,22 +298,226 @@ func TestPushSalesJournal_ARefusedSaleDoesNotBlockTheQueue(t *testing.T) {
 }
 
 // ADR-0155 §3's never-list holds for the journal too: every field of the LAN
-// sale detail is classified as sent or kept off the wire, so a field added
-// later cannot leak by accident.
+// sale detail, its lines and its payments is classified as sent or kept off
+// the wire, so a field added later cannot leak by accident, and a list that
+// names a field which no longer exists fails too. The one card-present
+// payment field that travels is ReceiptText, the slip as printed, behind
+// internal/cardslip (ADR-0276 Amendment 2026-12-24); the structured card
+// fields stay kept.
 func TestJournalSaleClassifiesEverySaleDetailField(t *testing.T) {
-	sent := map[string]bool{"ID": true, "ReceiptNo": true, "DisplayNo": true, "Status": true, "SaleType": true, "OrderType": true,
-		"TableLabel": true, "Currency": true, "Subtotal": true, "DiscountTotal": true, "TaxTotal": true, "Total": true,
-		"ServiceCharge": true, "CreatedAt": true, "RegisterID": true, "Lines": true, "Payments": true}
-	kept := map[string]bool{"TenderType": true, "TableID": true, "Offline": true, "SyncStatus": true, "ServiceChargeTaxBasisBP": true,
-		"VoucherIssueTotal": true, "TaxInclusive": true, "CashierID": true, "Charges": true, "VoucherIssues": true,
-		// TestMode (ut-docs#8080): the test-shop stamp stays on the till in this
-		// slice, as on the cloud link (ADR-0155 section 3); sending it is a later slice.
-		"TestMode": true}
-	rt := reflect.TypeOf(data.SaleDetail{})
-	for i := 0; i < rt.NumField(); i++ {
-		n := rt.Field(i).Name
-		if !sent[n] && !kept[n] {
-			t.Errorf("data.SaleDetail.%s is not classified for the cloud journal: add it to sent (and map it) or kept (ADR-0276)", n)
+	for _, tc := range []struct {
+		typ        reflect.Type
+		sent, kept []string
+	}{
+		{reflect.TypeOf(data.SaleDetail{}),
+			[]string{"ID", "ReceiptNo", "DisplayNo", "Status", "SaleType", "OrderType", "TableLabel", "Currency", "Subtotal",
+				"DiscountTotal", "TaxTotal", "Total", "ServiceCharge", "CreatedAt", "RegisterID", "Lines", "Payments"},
+			[]string{"TenderType", "TableID", "Offline", "SyncStatus", "ServiceChargeTaxBasisBP", "VoucherIssueTotal",
+				"TaxInclusive", "CashierID", "Charges", "VoucherIssues",
+				// TestMode (ut-docs#8080): the test-shop stamp stays on the till in this
+				// slice, as on the cloud link (ADR-0155 section 3); sending it is a later slice.
+				"TestMode"}},
+		{reflect.TypeOf(data.SaleDetailLine{}),
+			[]string{"Name", "SKU", "ItemID", "VariantID", "Qty", "UnitPrice", "LineDiscount", "TaxRateBP", "TaxAmount",
+				"LineTotal", "Modifiers", "OrderType"},
+			[]string{"ID", "PluginRef", "PluginRefBy", "StaffID", "StaffName"}},
+		{reflect.TypeOf(data.SaleDetailPayment{}),
+			[]string{"Method", "Amount", "ChangeGiven", "TipAmount", "ReceiptText"},
+			[]string{"ID", "Reference", "MaskedPAN", "AuthCode", "TerminalID", "TraceID", "VoucherID", "PaidAt", "TipRecipient"}},
+	} {
+		seen := map[string]bool{}
+		for i := range tc.typ.NumField() {
+			n := tc.typ.Field(i).Name
+			seen[n] = true
+			if slices.Contains(tc.sent, n) == slices.Contains(tc.kept, n) {
+				t.Errorf("data.%s.%s is not classified for the cloud journal exactly once: add it to sent (and map it) or kept (ADR-0276)", tc.typ.Name(), n)
+			}
 		}
+		for _, n := range append(append([]string{}, tc.sent...), tc.kept...) {
+			if !seen[n] {
+				t.Errorf("the classification names data.%s.%s, which no longer exists", tc.typ.Name(), n)
+			}
+		}
+	}
+}
+
+// cardSlipFixture turns s-today into a card sale carrying every card field
+// and the given slip.
+func cardSlipFixture(t *testing.T, name, slip string) aggFixture {
+	t.Helper()
+	f := seedAggFixture(t, name)
+	aggExec(t, f.db, `INSERT OR IGNORE INTO payment_methods (id, name, type, is_active) VALUES ('card', 'Card', 'card', 1)`)
+	aggExec(t, f.db, `UPDATE payments SET method_id = 'card', reference = 'REF-SECRET', masked_pan = 'VISA **** 1111',
+  auth_code = 'AUTH-SECRET', terminal_id = 'TID-SECRET', trace_id = 'TRACE-SECRET', receipt_text = ? WHERE sale_id = 's-today'`, slip)
+	return f
+}
+
+// journalPaymentOf returns the first payment of sale id in the posted rows.
+func journalPaymentOf(t *testing.T, posts []journalPost, id string) map[string]any {
+	t.Helper()
+	for _, p := range posts {
+		for _, r := range p.rows {
+			if r["sale_id"] == id {
+				pays, _ := r["payments"].([]any)
+				if len(pays) != 1 {
+					t.Fatalf("%s payments = %v", id, pays)
+				}
+				return pays[0].(map[string]any)
+			}
+		}
+	}
+	t.Fatalf("%s not posted", id)
+	return nil
+}
+
+// ADR-0276 Amendment 2026-12-24: the slip text travels on the payment; the
+// structured card fields never do.
+func TestPushSalesJournal_CarriesSlipText(t *testing.T) {
+	freshJournal(t)
+	cloud := &journalCloud{}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	const slip = "VISA ************1111\nAUTH CODE 123456"
+	f := cardSlipFixture(t, "journal-slip.db", slip)
+
+	pushSalesJournal(context.Background(), testCfg(srv.URL), f.db)
+
+	posts := cloud.all()
+	if got := journalPaymentOf(t, posts, "s-today")["receipt_text"]; got != slip {
+		t.Fatalf("payment receipt_text = %v, want the stored slip", got)
+	}
+	if _, ok := journalPaymentOf(t, posts, "s-prev")["receipt_text"]; ok {
+		t.Fatal("a payment without a slip carries a receipt_text key")
+	}
+	for _, leak := range []string{"masked_pan", "auth_code", "terminal_id", "trace_id", "\"reference\"", "REF-SECRET",
+		"AUTH-SECRET", "TID-SECRET", "TRACE-SECRET", "VISA **** 1111"} {
+		if strings.Contains(string(posts[0].raw), leak) {
+			t.Fatalf("wire carries %q", leak)
+		}
+	}
+}
+
+// A slip holding a full card number, or one showing leading digits, is
+// withheld: the sale goes, its payment without receipt_text.
+func TestPushSalesJournal_WithholdsSlipWithCardNumber(t *testing.T) {
+	for _, slip := range []string{"CARDHOLDER COPY\nVISA 4111 1111 1111 1111\nAUTH 123456", "VISA 411111******1111"} {
+		freshJournal(t)
+		cloud := &journalCloud{}
+		srv := httptest.NewServer(cloud.handler())
+		f := cardSlipFixture(t, "journal-slip-pan.db", slip)
+
+		pushSalesJournal(context.Background(), testCfg(srv.URL), f.db)
+		srv.Close()
+
+		posts := cloud.all()
+		if _, ok := journalPaymentOf(t, posts, "s-today")["receipt_text"]; ok {
+			t.Fatal("a slip with a card number was sent")
+		}
+		if strings.Contains(string(posts[0].raw), "4111") || strings.Contains(string(posts[0].raw), "CARDHOLDER") {
+			t.Fatal("the wire carries the withheld slip")
+		}
+		if _, held, _ := data.NewPOSRepo(f.db).SalesJournalUploadCounts(context.Background()); held != 2 {
+			t.Fatalf("held = %d, want both sales (a withheld slip never holds a sale back)", held)
+		}
+	}
+}
+
+// legacyJournalSale encodes a row exactly as the till did before the slip
+// (a payment had four fields): the hash a held sale carries in the ledger.
+type legacyJournalPayment struct {
+	Method           string `json:"method"`
+	AmountMinor      int64  `json:"amount_minor"`
+	ChangeGivenMinor int64  `json:"change_given_minor"`
+	TipMinor         int64  `json:"tip_minor"`
+}
+
+type legacyJournalSale struct {
+	JournalSale
+	Payments []legacyJournalPayment `json:"payments"`
+}
+
+// A sale without a slip encodes byte for byte as before the change, so the
+// sales the cloud already holds are not sent again.
+func TestPushSalesJournal_SaleWithoutSlipHashUnchanged(t *testing.T) {
+	freshJournal(t)
+	cloud := &journalCloud{}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := seedAggFixture(t, "journal-legacy-hash.db")
+	ctx := context.Background()
+	repo := data.NewPOSRepo(f.db)
+	pending, err := repo.SalesJournalPendingList(ctx, 10, time.Now())
+	if err != nil || len(pending) != 2 {
+		t.Fatalf("pending = %v, %v", pending, err)
+	}
+	for _, p := range pending {
+		detail, _, err := repo.GetSaleDetailByID(ctx, p.SaleID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prov, _, _ := repo.SaleProvenance(ctx, p.SaleID)
+		extras, _ := repo.SalesJournalExtrasFor(ctx, p.SaleID)
+		row, _ := journalSaleOf(detail, prov, extras)
+		legacy := legacyJournalSale{JournalSale: row}
+		for _, pm := range row.Payments {
+			legacy.Payments = append(legacy.Payments, legacyJournalPayment{pm.Method, pm.AmountMinor, pm.ChangeGivenMinor, pm.TipMinor})
+		}
+		body, err := json.Marshal(legacy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(body)
+		// A stale fingerprint makes both sales pending: they are read, mapped
+		// and hashed, and must match the legacy hash.
+		if err := repo.RecordSalesJournalUpload(ctx, p.SaleID, 1, hex.EncodeToString(sum[:]), "fp-before-upgrade", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	pushSalesJournal(ctx, testCfg(srv.URL), f.db)
+
+	if n := cloud.count(); n != 0 {
+		t.Fatalf("posts = %d, want 0: a sale without a slip must hash exactly as before", n)
+	}
+	if pend, _ := repo.SalesJournalPendingList(ctx, 10, time.Now()); len(pend) != 0 {
+		t.Fatalf("still pending after the round: %v", pend)
+	}
+}
+
+// A slip is part of the row's content: a held card sale whose slip appears
+// later goes again at rev+1 the next time its sale changes (the ledger's
+// fingerprint covers the sales row, not the payments), once, then nothing.
+func TestPushSalesJournal_SlipChangeResendsOnce(t *testing.T) {
+	freshJournal(t)
+	cloud := &journalCloud{}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	f := cardSlipFixture(t, "journal-slip-later.db", "")
+	aggExec(t, f.db, `UPDATE payments SET receipt_text = NULL WHERE sale_id = 's-today'`)
+	cfg := testCfg(srv.URL)
+	pushSalesJournal(context.Background(), cfg, f.db)
+	if n := cloud.count(); n != 1 {
+		t.Fatalf("first round posts = %d, want 1", n)
+	}
+
+	aggExec(t, f.db, `UPDATE payments SET receipt_text = 'CARDHOLDER COPY' WHERE sale_id = 's-today'`)
+	aggExec(t, f.db, `UPDATE sales SET status = 'voided', voided_at = ? WHERE id = 's-today'`, aggAt(time.Now()))
+	salesJournalClass.reset()
+	pushSalesJournal(context.Background(), cfg, f.db)
+	posts := cloud.all()
+	if len(posts) != 2 || len(posts[1].rows) != 1 {
+		t.Fatalf("posts = %d, want one more batch with one row", len(posts))
+	}
+	if r := posts[1].rows[0]; r["sale_id"] != "s-today" || r["rev"] != float64(2) {
+		t.Fatalf("resent row = %v", r)
+	}
+	if got := journalPaymentOf(t, posts[1:], "s-today")["receipt_text"]; got != "CARDHOLDER COPY" {
+		t.Fatalf("rev 2 receipt_text = %v", got)
+	}
+
+	salesJournalClass.reset()
+	pushSalesJournal(context.Background(), cfg, f.db)
+	if n := cloud.count(); n != 2 {
+		t.Fatalf("posts after an unchanged round = %d, want 2", n)
 	}
 }

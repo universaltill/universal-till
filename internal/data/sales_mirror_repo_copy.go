@@ -526,10 +526,10 @@ VALUES (?,?,?,?,?,?,?)`, m.ID, l.ID, m.GroupID, m.OptionID, m.GroupNameSnapshot,
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO mirror_payments (id, sale_id, method_id, amount, currency, change_given, tip_amount, tip_recipient, paid_at,
-  local_date, voucher_id, reference, masked_pan, auth_code, terminal_id, trace_id)
-VALUES (?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?)`,
+  local_date, voucher_id, reference, masked_pan, auth_code, terminal_id, trace_id, receipt_text)
+VALUES (?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?)`,
 			p.ID, s.ID, p.MethodID, p.Amount, p.Currency, p.ChangeGiven, p.TipAmount, tip, p.PaidAt,
-			p.LocalDate, p.VoucherID, p.Reference, p.MaskedPAN, p.AuthCode, p.TerminalID, p.TraceID); err != nil {
+			p.LocalDate, p.VoucherID, p.Reference, p.MaskedPAN, p.AuthCode, p.TerminalID, p.TraceID, p.ReceiptText); err != nil {
 			return false, fmt.Errorf("mirror sale %s: payment %s: %w", s.ID, p.ID, err)
 		}
 	}
@@ -767,9 +767,9 @@ FROM mirror_sale_lines WHERE sale_id = ? ORDER BY line_no`,
 SELECT m.id, m.sale_line_id, m.group_id, m.option_id, m.group_name_snapshot, m.option_name_snapshot, m.price_delta_minor
 FROM mirror_sale_line_modifiers m JOIN mirror_sale_lines l ON l.id = m.sale_line_id WHERE l.sale_id = ?`,
 	`INSERT INTO payments (id, sale_id, method_id, amount, currency, change_given, tip_amount, tip_recipient, paid_at,
-  local_date, voucher_id, reference, masked_pan, auth_code, terminal_id, trace_id)
+  local_date, voucher_id, reference, masked_pan, auth_code, terminal_id, trace_id, receipt_text)
 SELECT id, sale_id, method_id, amount, currency, change_given, tip_amount, tip_recipient, paid_at,
-  local_date, voucher_id, reference, masked_pan, auth_code, terminal_id, trace_id
+  local_date, voucher_id, reference, masked_pan, auth_code, terminal_id, trace_id, receipt_text
 FROM mirror_payments WHERE sale_id = ?`,
 	`INSERT INTO sale_charges (sale_id, seq, key, label, amount_minor, tax_basis_bp, base)
 SELECT sale_id, seq, key, label, amount_minor, tax_basis_bp, base FROM mirror_sale_charges WHERE sale_id = ?`,
