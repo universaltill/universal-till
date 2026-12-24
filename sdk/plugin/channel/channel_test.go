@@ -483,6 +483,32 @@ func TestAckRefundedAmountMinorIsOptionalOnTheWire(t *testing.T) {
 	}
 }
 
+// ut-docs#7757: a create's ack says whether the product was only linked.
+// Omitted when unset (an older host never sees it); refused beside an error.
+func TestAckLinkedIsOptionalOnTheWireAndNeverBesideAnError(t *testing.T) {
+	if b, _ := json.Marshal(Ack{ExternalID: "v-1"}); strings.Contains(string(b), "linked") {
+		t.Fatalf("an unset linked was sent: %s", b)
+	}
+	yes, no := true, false
+	for v, want := range map[*bool]string{&yes: `"linked":true`, &no: `"linked":false`} {
+		if b, _ := json.Marshal(Ack{ExternalID: "v-1", Linked: v}); !strings.Contains(string(b), want) {
+			t.Fatalf("want %s on the wire: %s", want, b)
+		}
+	}
+	h := NewFakeHost()
+	h.Outbox = []OutboxOp{{ID: "op-c", Kind: OpListingUpsert}, {ID: "op-e", Kind: OpListingUpsert}}
+	UseFakeHost(t, h)
+	if err := OutboxAck("op-c", Ack{ExternalID: "v-1", Linked: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Acks["op-c"].Linked; got == nil || !*got {
+		t.Fatalf("the host did not receive linked: %v", got)
+	}
+	if err := OutboxAck("op-e", Ack{Linked: &yes, Error: &AckError{Code: "channel_error"}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("linked beside an error: want ErrInvalid, got %v", err)
+	}
+}
+
 // ut-docs#4904: the fake host refuses an amount the cloud host refuses, so an
 // adapter's unit tests see the same -4 the real host answers.
 func TestFakeHostRefusesARefundedAmountTheCloudHostRefuses(t *testing.T) {
