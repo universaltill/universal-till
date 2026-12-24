@@ -113,6 +113,7 @@ var reimportManifest = []manifestEntry{
 	{name: "payee_kept_local", class: classMutable},
 	{name: "payment_attempts", class: classMutable, money: []string{"amount_minor"}},
 	{name: "payment_leg_journal", class: classImmutable, money: []string{"amount_minor", "tip_minor"}},
+	{name: "payment_holds", class: classMutable, money: []string{"amount_minor", "op_amount_minor", "captured_minor"}},
 	{name: "payment_methods", class: classMutable},
 	{name: "peer_closes", class: classMutable}, // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
 	{name: "pending_pairings", class: classSecret},
