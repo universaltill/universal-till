@@ -128,6 +128,11 @@ const (
 	// cloud only through a main till new enough to pass its token on, and
 	// an older one never says true. Read through MainTillOrderTrackingPage.
 	KeyMainTillOrderTrackingPage = "entitlement.main_till_order_tracking_page"
+	// KeyOrderTrackingRefused holds "main_till_required" while the cloud
+	// refuses this till's order-tracking writes because it is not the
+	// store's recorded main till (written by cloudsync, ut-docs#4238 round
+	// 3; here so the relay can read it without importing cloudsync).
+	KeyOrderTrackingRefused = "cloudsync.order_tracking_refused"
 )
 
 func isTrue(ctx context.Context, r Reader, key string) bool {
@@ -139,6 +144,14 @@ func isTrue(ctx context.Context, r Reader, key string) bool {
 // customer order-tracking page for this store (KeyOrderTrackingPage).
 func OrderTrackingPage(ctx context.Context, r Reader) bool {
 	return isTrue(ctx, r, KeyOrderTrackingPage)
+}
+
+// OrderTrackingRefused reports whether the cloud last refused this till's
+// order-tracking writes with main_till_required (KeyOrderTrackingRefused).
+// Any other refusal, no row or a read error is false.
+func OrderTrackingRefused(ctx context.Context, r Reader) bool {
+	v, found, err := r.Get(ctx, KeyOrderTrackingRefused)
+	return err == nil && found && v == "main_till_required"
 }
 
 // MainTillOrderTrackingPage is OrderTrackingPage as this replica's main till
@@ -756,7 +769,10 @@ func ReadCached(ctx context.Context, r Reader) (c Cached, ok bool) {
 	if v, known := StoreClaimed(ctx, r); known {
 		c.Claimed = &v
 	}
-	c.OrderTrackingPage = OrderTrackingPage(ctx, r)
+	// A main till the cloud refuses as not the store's main till prints no
+	// QR itself, and vouches the same to its replicas and kiosks (ut-docs#4238
+	// round 4, F2).
+	c.OrderTrackingPage = OrderTrackingPage(ctx, r) && !OrderTrackingRefused(ctx, r)
 	return c, true
 }
 

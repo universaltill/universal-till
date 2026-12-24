@@ -80,3 +80,25 @@ func TestNoTrackingQRWhileTheCloudRefusesThisMainTill(t *testing.T) {
 		t.Errorf("designer note = %q, want the main-till notice", got)
 	}
 }
+
+// Round 4 F2 and F3: a replica follows its main till's vouched word, which
+// carries the main till's refusal; and the designer's main-till notice is
+// for the refused main till only, never on a replica (a replica sends no
+// list of its own), which keeps the plan note.
+func TestReplicaFollowsTheRefusedMainTillAndKeepsThePlanNote(t *testing.T) {
+	dp := newTrackingPrintDeps(t)
+	setTracking(t, dp, "sync.primary_url", "http://192.0.2.1:8080")
+	setTracking(t, dp, entitlement.KeyMainTillOrderTrackingPage, "true")
+	if orderTrackingCloudBase(context.Background(), dp) == "" {
+		t.Fatal("no tracking base on a replica whose main till vouches the page; the setup shows no QR at all")
+	}
+	// What the refused main till now vouches (entitlement.ReadCached).
+	setTracking(t, dp, entitlement.KeyMainTillOrderTrackingPage, "false")
+	setTracking(t, dp, "cloudsync.order_tracking_refused", "main_till_required")
+	if base := orderTrackingCloudBase(context.Background(), dp); base != "" {
+		t.Errorf("replica tracking base = %q while its main till is refused, want none", base)
+	}
+	if got := trackingQRNoteKey(context.Background(), dp); got != "designer.receipt.tracking_qr_needs_plan" {
+		t.Errorf("replica designer note = %q, want the plan note", got)
+	}
+}

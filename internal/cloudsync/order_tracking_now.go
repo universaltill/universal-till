@@ -223,7 +223,7 @@ func pushOrderTracking(ctx context.Context, cfg *config.Config, db *sql.DB, rece
 // main till (ut-docs#4238 round 3, N4). The till then prints no tracking QR
 // and the receipt designer tells the manager why; the next list that gets
 // through clears it.
-const KeyOrderTrackingRefused = "cloudsync.order_tracking_refused"
+const KeyOrderTrackingRefused = entitlement.KeyOrderTrackingRefused
 
 // noteTrackingRefusal records or clears KeyOrderTrackingRefused from a call's
 // result and returns err (or a failed write of the setting on success).
