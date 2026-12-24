@@ -21,3 +21,14 @@ test('no tip, or an unreadable one, adds nothing', () => {
 test('an unreadable total is not invented', () => {
   assert.ok(Number.isNaN(amountMinor('', '20')));
 });
+
+// ut-docs#8548 follow-up: the own-terminal prompt ("Type %s into your
+// terminal") shows the same sum; the amount is set apart for bidi.
+const { promptParts } = require('../../web/public/card-reader-picker.js');
+
+test('the own-terminal prompt is split around the amount', () => {
+  assert.deepStrictEqual(promptParts('Type %s into your terminal, then tap the result.'), ['Type ', ' into your terminal, then tap the result.']);
+  assert.deepStrictEqual(promptParts('%s eingeben'), ['', ' eingeben']);
+  assert.deepStrictEqual(promptParts('no placeholder'), null);
+  assert.deepStrictEqual(promptParts(''), null);
+});
