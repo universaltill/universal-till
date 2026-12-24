@@ -78,3 +78,17 @@ Independent review: pending.
   `owner_checked`, else `not_allowed`. Vector re-pinned (sha256 849dc084...).
 - Tests run: `pluginsecretapply`, `pages` (PerTill, PluginAction, CloudPluginSecret), shellcheck, guard test. Independent
   review: pending.
+
+## Fable review round 5 (2026-12-24)
+
+- Install id: migration 177 (this PR's number, not on main yet, re-pinned) adds `plugins.install_id` and gives every
+  plugin installed before it a random one; both insert paths make one at install, an update keeps it, uninstall drops
+  it with the row. `ListManagedPlugins` returns it. PR 3153 sends it in `plugin_list`. Red first: `p.InstallID
+  undefined`, `no such column: install_id`.
+- Floor lines for the plugin list and install id (from PR 3144) so 0.46.0 cannot be tagged without them; the
+  real-table guard test checks the table is well formed whatever has merged.
+- `TestSetFromCloud_ContractVector` read its vector by a relative path while other tests change the working directory;
+  now an absolute path (the full `internal/data` run passes).
+- Known: 19 `internal/db` tests fail with `ledger watermark = 172 after migrateUpTo(176)` on this branch until
+  migrations 173 to 176 merge (they open at "newest minus one"); unchanged by this round.
+- Independent review: pending.
