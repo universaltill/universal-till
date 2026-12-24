@@ -13,7 +13,10 @@ test.beforeEach(async ({ page }) => {
   await expect(box(page)).toBeVisible();
 });
 
-const style = (page: Page, css: string) => page.addStyleTag({ content: css }).then((h) => h.evaluate((el) => { (el as HTMLElement).id = 'e2e-style'; }));
+// !important on every declaration: the till's light effects mode (CI runs it)
+// forces filter and text-shadow off with !important, and the test style must win.
+const important = (css: string) => css.replace(/;?\s*}/g, ' !important; }').replace(/;(?!\s*!)(?=\s*[a-z-]+\s*:)/g, ' !important;');
+const style = (page: Page, css: string) => page.addStyleTag({ content: important(css) }).then((h) => h.evaluate((el) => { (el as HTMLElement).id = 'e2e-style'; }));
 const unstyle = (page: Page) => page.evaluate(() => document.getElementById('e2e-style')!.remove());
 
 test('a refused tick says why, announced and on screen, and the next good tick clears it', async ({ page }) => {
@@ -57,9 +60,9 @@ for (const [name, css] of [
   ['text with a transparent fill', '#ir-partner-notice { -webkit-text-fill-color: rgba(0, 0, 0, .05); }'],
   ['text in the colour of the panel', '#ir-partner-notice { color: #fff; } #bugreport-panel { background: #fff; }'],
   ['zero opacity', '#ir-partner-notice { opacity: 0; }'],
-  ['a faint row', '.bugreport-partner-confirm { opacity: .3; }'],
+  ['a faint row', '#bugreport-panel .bugreport-partner-confirm { opacity: .3; }'],
   ['blurred text', '#ir-partner-notice { filter: blur(6px); }'],
-  ['a blurred row', '.bugreport-partner-confirm { filter: blur(6px); }'],
+  ['a blurred row', '#bugreport-panel .bugreport-partner-confirm { filter: blur(6px); }'],
 ] as const) {
   test(`${name} cannot be confirmed`, async ({ page }) => {
     await style(page, css);
