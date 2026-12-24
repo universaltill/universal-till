@@ -27,6 +27,23 @@ func latestEmbeddedVersion(t *testing.T) int {
 	return migs[len(migs)-1].Version
 }
 
+// versionBefore is the embedded version just below v: the numbers may have
+// gaps (another open change can own the ones between).
+func versionBefore(t *testing.T, v int) int {
+	t.Helper()
+	migs, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := 0
+	for _, m := range migs {
+		if m.Version < v {
+			prev = max(prev, m.Version)
+		}
+	}
+	return prev
+}
+
 // newDBAtVersion builds a file DB migrated up to v through the real runner,
 // seeds a few anchor rows, closes it and returns its path.
 func newDBAtVersion(t *testing.T, v int) string {
@@ -89,7 +106,7 @@ func stubSeams(t *testing.T) {
 func TestPreMigrationSnapshot_TakenBeforePendingMigrations(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, versionBefore(t, top))
 	d, err := openSnap(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -100,8 +117,8 @@ func TestPreMigrationSnapshot_TakenBeforePendingMigrations(t *testing.T) {
 		t.Fatalf("ListSnapshots = %v, %v; want one record", recs, err)
 	}
 	r := recs[0]
-	if r.FromVersion != top-1 || r.ToVersion != top {
-		t.Errorf("from/to = %d/%d, want %d/%d", r.FromVersion, r.ToVersion, top-1, top)
+	if r.FromVersion != versionBefore(t, top) || r.ToVersion != top {
+		t.Errorf("from/to = %d/%d, want %d/%d", r.FromVersion, r.ToVersion, versionBefore(t, top), top)
 	}
 	if r.AnchorCounts["sales"] != 2 || r.AnchorCounts["items"] != 1 {
 		t.Errorf("anchor counts = %v", r.AnchorCounts)
@@ -109,8 +126,8 @@ func TestPreMigrationSnapshot_TakenBeforePendingMigrations(t *testing.T) {
 	if err := VerifySnapshot(path, r); err != nil {
 		t.Errorf("fresh snapshot does not verify: %v", err)
 	}
-	if got := ledgerMax(t, filepath.Join(SnapshotsDir(path), r.File)); got != top-1 {
-		t.Errorf("snapshot ledger = %d, want %d (it must be the PRE-migration state)", got, top-1)
+	if got := ledgerMax(t, filepath.Join(SnapshotsDir(path), r.File)); got != versionBefore(t, top) {
+		t.Errorf("snapshot ledger = %d, want %d (it must be the PRE-migration state)", got, versionBefore(t, top))
 	}
 	if got := ledgerMax(t, path); got != top {
 		t.Errorf("live ledger = %d, want %d", got, top)
@@ -148,7 +165,7 @@ func TestPreMigrationSnapshot_InjectedFailureLeavesNoTrustedFile(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			stubSeams(t)
 			top := latestEmbeddedVersion(t)
-			path := newDBAtVersion(t, top-1)
+			path := newDBAtVersion(t, versionBefore(t, top))
 			snapshotStageHook = func(s, _ string) error {
 				if s == stage {
 					return errors.New("injected")
@@ -161,8 +178,8 @@ func TestPreMigrationSnapshot_InjectedFailureLeavesNoTrustedFile(t *testing.T) {
 				}
 				t.Fatalf("Open err = %v, want ErrSnapshotFailed", err)
 			}
-			if got := ledgerMax(t, path); got != top-1 {
-				t.Errorf("ledger = %d, want %d: a migration ran without a snapshot", got, top-1)
+			if got := ledgerMax(t, path); got != versionBefore(t, top) {
+				t.Errorf("ledger = %d, want %d: a migration ran without a snapshot", got, versionBefore(t, top))
 			}
 			if f := snapshotFiles(t, path); len(f) != 0 {
 				t.Errorf("files left behind: %v", f)
@@ -177,7 +194,7 @@ func TestPreMigrationSnapshot_InjectedFailureLeavesNoTrustedFile(t *testing.T) {
 func TestPreMigrationSnapshot_DiskLowRefusesMigration(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, versionBefore(t, top))
 	// plant an old snapshot and a backup that must survive the refusal
 	dir := SnapshotsDir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -203,8 +220,8 @@ func TestPreMigrationSnapshot_DiskLowRefusesMigration(t *testing.T) {
 		}
 		t.Fatalf("Open err = %v, want ErrMigrationDiskLow", err)
 	}
-	if got := ledgerMax(t, path); got != top-1 {
-		t.Errorf("ledger = %d, want %d", got, top-1)
+	if got := ledgerMax(t, path); got != versionBefore(t, top) {
+		t.Errorf("ledger = %d, want %d", got, versionBefore(t, top))
 	}
 	for _, p := range []string{planted, backup} {
 		if _, err := os.Stat(p); err != nil {
@@ -219,7 +236,7 @@ func TestPreMigrationSnapshot_DiskLowRefusesMigration(t *testing.T) {
 func TestPreMigrationSnapshot_DiskProbeUnsupportedProceeds(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, versionBefore(t, top))
 	snapshotDiskProbe = func(string) (diskspace.Usage, error) { return diskspace.Usage{}, diskspace.ErrUnsupported }
 	d, err := openSnap(path)
 	if err != nil {
@@ -234,7 +251,7 @@ func TestPreMigrationSnapshot_DiskProbeUnsupportedProceeds(t *testing.T) {
 func TestPreMigrationSnapshot_DiskExactlyEnoughProceeds(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, versionBefore(t, top))
 	var need uint64
 	for _, p := range []string{path, path + "-wal"} {
 		if fi, err := os.Stat(p); err == nil {
@@ -254,7 +271,7 @@ func TestPreMigrationSnapshot_DiskExactlyEnoughProceeds(t *testing.T) {
 func TestVerifySnapshot_CorruptBytesDetectedAndUntrusted(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, versionBefore(t, top))
 	live, err := openRaw(path)
 	if err != nil {
 		t.Fatal(err)
@@ -301,7 +318,7 @@ func TestVerifySnapshot_CorruptBytesDetectedAndUntrusted(t *testing.T) {
 func TestTakeSnapshot_IntegrityFailureRefusesMigration(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, versionBefore(t, top))
 	snapshotStageHook = func(s, wip string) error {
 		if s != "vacuumed" {
 			return nil
@@ -322,8 +339,8 @@ func TestTakeSnapshot_IntegrityFailureRefusesMigration(t *testing.T) {
 		}
 		t.Fatalf("err = %v, want ErrSnapshotFailed", err)
 	}
-	if got := ledgerMax(t, path); got != top-1 {
-		t.Errorf("ledger = %d, want %d", got, top-1)
+	if got := ledgerMax(t, path); got != versionBefore(t, top) {
+		t.Errorf("ledger = %d, want %d", got, versionBefore(t, top))
 	}
 	if f := snapshotFiles(t, path); len(f) != 0 {
 		t.Errorf("files left: %v", f)
@@ -333,7 +350,7 @@ func TestTakeSnapshot_IntegrityFailureRefusesMigration(t *testing.T) {
 func TestTakeSnapshot_AnchorCountMismatchRefuses(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, versionBefore(t, top))
 	snapshotStageHook = func(s, wip string) error {
 		if s != "vacuumed" {
 			return nil
@@ -353,7 +370,7 @@ func TestTakeSnapshot_AnchorCountMismatchRefuses(t *testing.T) {
 		}
 		t.Fatalf("err = %v, want ErrSnapshotFailed naming sales", err)
 	}
-	if got := ledgerMax(t, path); got != top-1 {
+	if got := ledgerMax(t, path); got != versionBefore(t, top) {
 		t.Errorf("ledger = %d", got)
 	}
 }
@@ -418,7 +435,7 @@ func TestPruneSnapshots_KeepsNewestThreePlusPinned(t *testing.T) {
 func TestSnapshotIndex_CorruptJSONFailsTowardKeeping(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, versionBefore(t, top))
 	dir := SnapshotsDir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -446,7 +463,7 @@ func TestSnapshotIndex_CorruptJSONFailsTowardKeeping(t *testing.T) {
 func TestPreMigrationSnapshot_WALSourceVerifiesReadOnly(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, versionBefore(t, top))
 	live, err := openRaw(path)
 	if err != nil {
 		t.Fatal(err)
@@ -458,7 +475,7 @@ func TestPreMigrationSnapshot_WALSourceVerifiesReadOnly(t *testing.T) {
 	if _, err := live.Exec(`INSERT INTO sales (id, receipt_no, subtotal, total) VALUES ('w1','RW',1,1)`); err != nil {
 		t.Fatal(err)
 	}
-	r, err := TakePreMigrationSnapshot(live.DB, path, top-1, top)
+	r, err := TakePreMigrationSnapshot(live.DB, path, versionBefore(t, top), top)
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -483,7 +500,7 @@ func TestPreMigrationSnapshot_KillDuringSnapshot_LiveUntouched(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			stubSeams(t)
 			top := latestEmbeddedVersion(t)
-			path := newDBAtVersion(t, top-1)
+			path := newDBAtVersion(t, versionBefore(t, top))
 			cmd := exec.Command(os.Args[0], "-test.run=^TestHelperSnapshotKill$")
 			cmd.Env = append(os.Environ(), "UT_SNAPSHOT_KILL_STAGE="+stage, "UT_SNAPSHOT_KILL_DB="+path)
 			err := cmd.Run()
@@ -491,8 +508,8 @@ func TestPreMigrationSnapshot_KillDuringSnapshot_LiveUntouched(t *testing.T) {
 			if !errors.As(err, &ee) || ee.ExitCode() != 137 {
 				t.Fatalf("child err = %v, want exit 137", err)
 			}
-			if got := ledgerMax(t, path); got != top-1 {
-				t.Fatalf("ledger = %d, want %d", got, top-1)
+			if got := ledgerMax(t, path); got != versionBefore(t, top) {
+				t.Fatalf("ledger = %d, want %d", got, versionBefore(t, top))
 			}
 			ro, err := OpenReadOnly(path)
 			if err != nil {
