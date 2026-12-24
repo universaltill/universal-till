@@ -1149,10 +1149,10 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "55ea114827df5127652fc6436de9b0c94fc8fa1c0b39f40c934da9d39f4efba7"
+      "sha256": "8862ee945f62095c9a48f897ea29fa189c68ec02ac2bfab1b21e06f21bc93909"
     },
     "web/public/app.js": {
-      "sha256": "a262fef6eca024aeaec34f9a7a2f5f53de3197981f6f21d2fae4ab25e80f8f26"
+      "sha256": "3dfdb4e5d5c7bb0e474c77525cba9571ff0ad1227c32343c8db315040c9d4a07"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -1995,7 +1995,7 @@
       "sha256": "3ac272eb25685de088179a292303bc9dffe9bed55cf83075b06418dd1c9c1131"
     },
     "web/ui/pages/catalog.html": {
-      "sha256": "8e06b36b79212c044e3da6adb5d50860e86568d8c52b82207e70e6af9c27e186"
+      "sha256": "1b60e0fe6ad5306b7ca9359af00f2c4c7be7b2d9ed242e849711dab02c15e580"
     },
     "web/ui/pages/categories.html": {
       "sha256": "42fb517482c0b6dc1dd3aadf1ed1094413dde23116a6954ad9796b3c9a59ed2a"
@@ -2250,7 +2250,7 @@
       "sha256": "8ad3af9304815fd798db2ea40394e8678b4961e5447f372ec017d41fc7c776f3"
     },
     "web/ui/partials/allergen_panel.html": {
-      "sha256": "6368148d1738c92882c2cdc618e4fdfc45937e24c5d8e05c2d0151e6bcbc4a90"
+      "sha256": "81b6e3afa029276c559da5d9792a613e87549a32fc7597edd1ae7c28720c25db"
     },
     "web/ui/partials/backup_cloud_card.html": {
       "sha256": "01dc7da185c7f85675bba3199189fdf36bc68d2b81fc1fc1b2c9f27c132e78ca"

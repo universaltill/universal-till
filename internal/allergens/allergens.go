@@ -146,7 +146,8 @@ func (d *Declaration) Encode() string {
 // declaration is nil: not declared, never "none".
 func Parse(raw string) *Declaration {
 	var in *Declaration
-	if raw == "" || json.Unmarshal([]byte(raw), &in) != nil || in == nil || in.Allergens == nil {
+	if raw == "" || json.Unmarshal([]byte(raw), &in) != nil || in == nil ||
+		in.Allergens == nil || in.MayContain == nil || in.Dietary == nil {
 		return nil
 	}
 	d, err := New(in.Allergens, in.MayContain, in.Dietary)

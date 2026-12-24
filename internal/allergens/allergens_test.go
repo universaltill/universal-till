@@ -37,7 +37,8 @@ func TestThreeStatesRoundTrip(t *testing.T) {
 // Food safety: whatever cannot be read is "not declared", never "none".
 func TestParseDamagedIsNotDeclared(t *testing.T) {
 	for _, raw := range []string{"", "null", "[]", "{}", `{"allergens":null}`, `{"allergens":"milk"}`, `{"allergens":["milk"`,
-		`{"may_contain":["milk"]}`, `{"allergens":["Milk and eggs"]}`, `{"allergens":[],"may_contain":[7]}`, `{"allergens":[""]}`} {
+		`{"may_contain":["milk"]}`, `{"allergens":["Milk and eggs"]}`, `{"allergens":[],"may_contain":[7]}`, `{"allergens":[]}`, `{"allergens":[],"may_contain":[]}`,
+		`{"allergens":[],"dietary":[]}`, `{"allergens":["milk"],"may_contain":null,"dietary":[]}`, `{"allergens":[""]}`} {
 		if d := Parse(raw); d != nil {
 			t.Errorf("Parse(%q) = %+v, want not declared", raw, d)
 		}

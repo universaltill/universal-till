@@ -159,8 +159,8 @@ func TestAllergenEditorGates(t *testing.T) {
 		t.Error("a refused save wrote something")
 	}
 	page = tagsGet(mux, "/catalog", tagsManager).Body.String()
-	if strings.Contains(page, "allergens") {
-		t.Error("switched off: the page mentions allergens")
+	if strings.Contains(page, `id="item-allergens-slot"`) || strings.Contains(page, "/api/catalog/allergens") {
+		t.Error("switched off: the page still offers the allergen editor")
 	}
 }
 

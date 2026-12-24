@@ -19,8 +19,9 @@ import (
 
 // The allergen editor (ut-docs#8365, ADR-0269 §9): a panel of its own on the
 // item form (the item and its variants) and on /modifiers (one option), with
-// its own save. It is deliberately not part of the item form's save: no
-// other save can then touch a declaration, however old the till or the page.
+// its own request, so no item save can touch a declaration, however old the
+// till or the page. On the screen every Save sends an edited one first
+// (app.js, UT.saveAllergens; X-UT-Allergens tells it the outcome).
 
 type allergenChoice struct {
 	Code, Label string
@@ -223,6 +224,11 @@ func registerAllergens(mux *http.ServeMux, d *common.Deps, allowed func(http.Res
 		case data.AllergenItem:
 			itemID = id
 		}
+		outcome := "saved"
+		if conflict {
+			outcome = "conflict"
+		}
+		w.Header().Set("X-UT-Allergens", outcome)
 		render(w, r, itemID, optionID, allergenPanel{Saved: !conflict, Conflict: conflict})
 	})
 }

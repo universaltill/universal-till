@@ -1583,7 +1583,15 @@
     // ut-docs#3606: the stamp this save sends, so the Variants tab's item
     // panel forms that showed the same stamp can follow the save below.
     var sentBase = document.getElementById('item-base-updated-at').value;
-    htmx.ajax('POST', url, { source: '#item-form', target: '#catalog-table', swap: 'none' })
+    // ut-docs#8365: the edited allergens first. If they are refused or in
+    // conflict, the item stays open and nothing else is saved.
+    var allergensSlot = document.getElementById('item-allergens-slot');
+    window.UT.saveAllergens(allergensSlot).then(function (saved) {
+      if (saved) return htmx.ajax('POST', url, { source: '#item-form', target: '#catalog-table', swap: 'none' });
+      failed = true;
+      var conflict = allergensSlot.querySelector('[data-allergen-conflict]');
+      if (conflict) renderNotice(msg, 'error', conflict.textContent);
+    })
       .then(function () {
         submit.disabled = false;
         document.body.removeEventListener('htmx:responseError', markFailed);

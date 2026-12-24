@@ -7222,6 +7222,7 @@
   "allergens.dietary": "Suitable for",
   "allergens.variant_hint": "Say what this variant adds to the item. The menu shows the variant as declared only when both the item and the variant are.",
   "allergens.option_hint": "Say what this option adds to the item it is chosen for.",
+  "allergens.save": "Save allergens",
   "allergens.saved": "Allergens saved",
   "allergens.conflict": "Someone else changed these allergens at the same time, so they are now not declared. Check them and declare them again.",
   "allergens.error.unclear": "Your choice and the ticked boxes do not match. Choose \"Contains\" and tick the allergens, or untick them all.",

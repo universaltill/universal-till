@@ -40,3 +40,24 @@ literal of type Block`, and for a create sent twice `res {Created:true AllergenC
 Screenshots: `make docs-shots` needs the Linux reference fonts and could not run on the author's Mac. The surface
 record was refreshed instead: the new markup on the Catalogue and Modifiers pages is inside `{{ if .AllergensOn }}`,
 off by default and in the screenshot run, so no shot changes. The panel itself was not opened in a browser.
+
+## Independent review, 2026-12-24, and the fixes
+
+Verdict: may ship with the switch off; the switch stays off until these are fixed. The fixes have had no second review.
+
+| Finding | Fix | Test |
+|---|---|---|
+| H1 the item's green Save dropped edited allergens | every Save on the screen saves edited allergens first (`UT.saveAllergens`, `app.js`); refused or in conflict = the item stays open, nothing else is saved | `e2e/tests/allergens-save-together-8365.spec.ts` |
+| H3 no limit on an old declaration | the main till reports `catalog_in_sync`; losing it is reported in the same tick | `TestCatalogInSyncIsReported` |
+| M1 `rename_item`, `update_item_details` kept the declaration | another name or description clears it | `TestAllergenClearedByCloudRenameAndDescription` |
+| M2 `{"allergens":[]}` alone was accepted | all three lists are needed | `TestParse*` in `internal/allergens` |
+| M4 help | German record and notice, UK notice | - |
+| Low: touch size | labels and summary at least 44 px | same browser test |
+
+Not done: a way for cashiers to look allergens up while selling.
+
+Red first: `Parse("{\"allergens\":[]}") = &{Allergens:[] ...}, want not declared`; `rename item: declaration
+"{\"allergens\":[],...}", want cleared=true`; `undefined: catalogInSync`. The browser test was written before the fix but
+ran only after it; its red was then shown by taking the fix out (see "Browser test").
+
+Merge order: PR 3120 (migrations 173 and 174) in the same or an earlier release than this one (175).

@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/allergens"
@@ -324,4 +325,49 @@ func TestAllergenDirectiveCreateTakesTheDeclaration(t *testing.T) {
 	if err != nil || res.AllergenConflict || !storedDecl(t, d, AllergenItem, "new").Equal(milk) {
 		t.Fatalf("res %+v err %v stored %q", res, err, storedDecl(t, d, AllergenItem, "new").Encode())
 	}
+}
+
+// The cloud's older single-field directives (rename_item,
+// update_item_details) are foreign writers too: another name or description
+// may be another product. Everything else keeps the declaration.
+func TestAllergenClearedByCloudRenameAndDescription(t *testing.T) {
+	ctx, none := context.Background(), decl(t)
+	str := func(s string) *string { return &s }
+	for name, tc := range map[string]struct {
+		change func(*CatalogRepo) error
+		kind   string
+		clears bool
+	}{
+		"rename item":        {func(r *CatalogRepo) error { return r.SetItemName(ctx, "itm", "Almond cake") }, AllergenItem, true},
+		"rename variant":     {func(r *CatalogRepo) error { return r.SetItemName(ctx, "var", "With almonds") }, AllergenVariant, true},
+		"same item name":     {func(r *CatalogRepo) error { return sameName(ctx, r, "itm") }, AllergenItem, false},
+		"description":        {func(r *CatalogRepo) error { return partial(ctx, r, str("with almonds"), nil) }, AllergenItem, true},
+		"unit, not the text": {func(r *CatalogRepo) error { return partial(ctx, r, nil, str("kg")) }, AllergenItem, false},
+	} {
+		d := openMigratedDB(t, "till.db")
+		seedAllergenShop(t, d)
+		declare(t, d, tc.kind, allergenRecords[tc.kind], none)
+		if err := tc.change(NewCatalogRepo(d.DB)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := storedDecl(t, d, tc.kind, allergenRecords[tc.kind]); (got == nil) != tc.clears {
+			t.Errorf("%s: declaration %q, want cleared=%v", name, got.Encode(), tc.clears)
+		}
+	}
+}
+
+func sameName(ctx context.Context, r *CatalogRepo, id string) error {
+	l, _, err := r.GetItemLabel(ctx, id)
+	if err != nil {
+		return err
+	}
+	return r.SetItemName(ctx, id, l.Name)
+}
+
+func partial(ctx context.Context, r *CatalogRepo, description, unit *string) error {
+	ok, err := r.UpdateItemPartial(ctx, "itm", nil, description, unit, nil, nil, nil)
+	if err == nil && !ok {
+		return errors.New("item not found")
+	}
+	return err
 }

@@ -26,7 +26,7 @@ You can also tick what the food **may contain** by accident, and what it is suit
 
 1. Open an item. Under its details, find **Allergens** and tap the item's name.
 2. Choose one of the three answers. For **Contains:**, tick the allergens.
-3. Tap **Save** in that box. It saves only the allergens; the item's other fields have their own save.
+3. Tap **Save Changes** for the whole item, or **Save allergens** for the allergens only. If the till can't accept the allergens, it says why and the item stays open.
 4. If the item has variants, open each one and say what it adds to the item. A large cake with nuts on top adds nuts. If a variant adds nothing, choose **Declared: none of the listed allergens**.
 5. For modifier options, such as oat milk or extra cheese, open **Modifiers** and then **Allergens** under the option.
 
@@ -39,3 +39,10 @@ You can also tick what the food **may contain** by accident, and what it is suit
 - The menu always asks customers to speak to your staff about allergens before they order. Make sure your staff can answer.
 - The list has the 14 allergens in UK and EU law. Under **Cereals containing gluten** and **Nuts** the law also asks you to name the cereal or nut, for example wheat or almonds. The menu can't show that yet, so say it on a notice or have your staff tell customers.
 - For another country, check your local rules.
+
+## What the law asks you to do as well
+
+The online menu does not replace these duties.
+
+- **United Kingdom:** if your staff tell customers about allergens by word of mouth, a notice, menu or label must say that they can ask. It must be easy to see where customers choose their food. (Food Information Regulations 2014, regulation 5, for England; Scotland, Wales and Northern Ireland have their own regulations.)
+- **Germany:** if your staff tell customers by word of mouth, you need two more things. Keep a written or electronic record, for each food, of the ingredients on the allergen list, and show it to customers and inspectors who ask. Also put up a clear notice that staff can tell customers and that the record can be seen. (LMIDV, section 4.)

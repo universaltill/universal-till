@@ -3933,6 +3933,7 @@
   "allergens.dietary": {"description": "Heading of the dietary choices (vegetarian, vegan, halal, kosher).", "review": "legal"},
   "allergens.variant_hint": {"description": "Hint above a variant's allergen declaration.", "review": "legal"},
   "allergens.option_hint": {"description": "Hint above a modifier option's allergen declaration.", "review": "legal"},
+  "allergens.save": {"description": "Button that saves only the allergens of this record.", "review": "standard"},
   "allergens.saved": {"description": "Shown after an allergen declaration was saved.", "review": "standard"},
   "allergens.conflict": {"description": "Warning after two people changed the same allergen declaration. Neither change is kept.", "review": "legal"},
   "allergens.error.unclear": {"description": "Error when the chosen allergen state and the ticked allergens disagree. 'Contains' is the choice named allergens.contains.", "review": "standard"},

@@ -7,9 +7,10 @@
      against the ticked boxes, and it refuses anything unclear. "seen" is the
      declaration this form was drawn from, so a change made meanwhile on
      another screen ends as not declared, never as a silent overwrite. The
-     wording is never "allergen free". */}}
+     wording is never "allergen free". Every other Save on the screen saves
+     an edited form here too (app.js, UT.saveAllergens). */}}
 {{ define "allergen_panel" }}{{ $p := . }}<div id="{{ .Target }}" class="allergen-panel" data-testid="allergen-panel">
-  {{ if .Conflict }}<p class="option-set-pick-msg" role="alert">{{ T "allergens.conflict" }}</p>{{ end }}
+  {{ if .Conflict }}<p class="option-set-pick-msg" role="alert" data-allergen-conflict>{{ T "allergens.conflict" }}</p>{{ end }}
   {{ if .Saved }}<p class="option-set-pick-msg" role="status">{{ T "allergens.saved" }}</p>{{ end }}
   {{ if .ItemID }}
   <div class="muted catalog-detail-label">{{ T "allergens.title" }} {{ helpLink "allergens" }}</div>
@@ -21,7 +22,7 @@
     <summary><strong>{{ .Name }}</strong>: {{ .StateText }}</summary>
     {{ if eq .Kind "variant" }}<p class="muted">{{ T "allergens.variant_hint" }}</p>{{ end }}
     {{ if eq .Kind "option" }}<p class="muted">{{ T "allergens.option_hint" }}</p>{{ end }}
-    <form hx-post="/api/catalog/allergens" hx-target="#{{ $p.Target }}" hx-swap="outerHTML">
+    <form data-allergen-form hx-post="/api/catalog/allergens" hx-target="#{{ $p.Target }}" hx-swap="outerHTML">
       <input type="hidden" name="kind" value="{{ .Kind }}">
       <input type="hidden" name="id" value="{{ .ID }}">
       <input type="hidden" name="panelItem" value="{{ $p.ItemID }}">
@@ -42,7 +43,7 @@
       <div class="field-checks" role="group" aria-label="{{ T "allergens.dietary" }}">
         {{ range .Dietary }}<label><input type="checkbox" name="dietary" value="{{ .Code }}"{{ if .Checked }} checked{{ end }}> {{ .Label }}</label>{{ end }}
       </div>
-      <button class="btn secondary" type="submit">{{ T "common.save" }}</button>
+      <button class="btn secondary" type="submit">{{ T "allergens.save" }}</button>
     </form>
   </details>
   {{ end }}
