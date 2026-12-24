@@ -54,9 +54,9 @@ func enforceSettingsOperatorProof(w http.ResponseWriter, r *http.Request, posRep
 	if ref.LockedNow {
 		_ = posRepo.InsertAudit(ctx, nil, "system", "settings", prover.ID, "settings_apply_proof_locked_out",
 			map[string]any{"via": "till-sync", "till": till.Name}, now, "")
-		logging.L().Warnf("sync settings: till %s locked out of operator proofs after repeated wrong PINs", till.Name)
+		logging.L().Warnf("sync settings: till %s locked out of operator proofs after repeated wrong PINs", till.ID)
 	}
-	logging.L().Infof("sync settings: change by %s refused (%s), from %s", prover.ID, ref.Code, till.Name)
+	logging.L().Infof("sync settings: change by %s refused (%s), from %s", prover.ID, ref.Code, till.ID)
 	writeProofRefusal(w, ref)
 	return false
 }
