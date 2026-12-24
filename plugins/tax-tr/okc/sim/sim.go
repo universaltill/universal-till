@@ -40,6 +40,9 @@ type Options struct {
 	// Nothing is counted as printed when the override yields no usable
 	// number, matching a real device that didn't actually print.
 	ReceiptNoOverride *string
+	// RawAnswer, when not empty, is sent as-is (one line) to every request:
+	// a bridge that answers something other than the protocol.
+	RawAnswer string
 }
 
 // Server is one simulated device listening on a loopback (or LAN) port.
@@ -145,6 +148,12 @@ func (s *Server) serve(conn net.Conn) {
 			// go test -race timeout dump).
 			<-s.closed
 			return
+		}
+		if s.opts.RawAnswer != "" {
+			if _, err := conn.Write([]byte(s.opts.RawAnswer + "\n")); err != nil {
+				return
+			}
+			continue
 		}
 		resp := s.handle(line)
 		if s.opts.Delay > 0 {

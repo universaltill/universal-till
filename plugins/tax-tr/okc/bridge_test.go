@@ -1,6 +1,7 @@
 package okc_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -354,4 +355,49 @@ func TestConfigNormalize(t *testing.T) {
 	if c.Port != 4711 {
 		t.Fatalf("out-of-range port kept: %d", c.Port)
 	}
+}
+
+// Only an explicit "ok": false is the device saying no; anything else that is
+// not a success is an unclear answer. A refusal that names a timeout is not final.
+func TestBridgeRefund_OnlyAnExplicitFalseIsARefusal(t *testing.T) {
+	for raw, declined := range map[string]bool{
+		`{"ok":false,"error":"paper out"}`:       true,
+		`{"ok":false}`:                           true,
+		`{}`:                                     false,
+		`null`:                                   false,
+		`{"ok":null}`:                            false,
+		`{"status":"printed","receipt_no":"17"}`: false,
+		`{"ok":false,"error":"timeout waiting for device"}`: false,
+		`{"ok":false,"error":"Device timed out"}`:           false,
+	} {
+		s := startSim(t, sim.Options{RawAnswer: raw})
+		d := okc.NewBridgeDriver(netTransport{}, okc.Config{Host: "127.0.0.1", Port: s.Port()})
+		_, err := d.Refund(okc.RefundRequest{RequestID: "r1", Currency: "TRY", Amount: 100, OriginalSaleID: "s1", OriginalReceipt: "1"})
+		if err == nil {
+			t.Errorf("%s: no error", raw)
+			continue
+		}
+		if got := errors.Is(err, okc.ErrDeviceDeclined); got != declined {
+			t.Errorf("%s: declined = %v (%v), want %v", raw, got, err, declined)
+		}
+		code := decodeCode(t, okc.RefundRefusal(err))
+		want := "outcome_unknown"
+		if declined {
+			want = "refund_denied"
+		}
+		if code != want {
+			t.Errorf("%s: code = %s, want %s", raw, code, want)
+		}
+	}
+}
+
+func decodeCode(t *testing.T, b []byte) string {
+	t.Helper()
+	var v struct {
+		DeclineCode string `json:"decline_code"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v.DeclineCode
 }

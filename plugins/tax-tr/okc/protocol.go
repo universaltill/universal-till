@@ -138,6 +138,10 @@ var (
 	// ErrDeviceUnreachable: no answer at all — the till must NOT complete
 	// the sale (fail closed), but the basket is kept for a retry.
 	ErrDeviceUnreachable = errors.New("okc: device unreachable")
+	// ErrUnclearAnswer: the device or bridge answered, but not with an
+	// explicit ok true or false, or with a refusal that says it stopped
+	// waiting. The device may have printed: the outcome is unknown.
+	ErrUnclearAnswer = errors.New("okc: unclear answer")
 	// ErrNotConnected (always together with ErrDeviceUnreachable): no
 	// connection was made, so the request never left the till.
 	ErrNotConnected = errors.New("okc: no connection to the device")

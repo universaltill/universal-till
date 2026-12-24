@@ -29,6 +29,10 @@ import (
 //
 // or       {"ok":false,"error":"paper out"}
 //
+// Only a JSON true or false in "ok" counts. Anything else, and an "ok": false
+// whose error says the bridge stopped waiting (a timeout), is unclear: the
+// device may have printed.
+//
 // Other ops: "refund" (same shape, receipt_kind "iade_fisi"), "status",
 // "z_close". A request is answered exactly once; a request_id the device
 // has already printed for is answered with the original evidence again
@@ -72,7 +76,7 @@ func refundMessage(req RefundRequest) bridgeRequest {
 // bridgeResponse is likewise flat (Evidence's and Status's serial/maker/z_no
 // would collide if embedded).
 type bridgeResponse struct {
-	OK            bool   `json:"ok"`
+	OK            *bool  `json:"ok"` // only a JSON true or false counts
 	Error         string `json:"error,omitempty"`
 	Kind          string `json:"kind,omitempty"`
 	Maker         string `json:"maker,omitempty"`
@@ -202,14 +206,34 @@ func roundTripOn(conn io.ReadWriter, req bridgeRequest) (bridgeResponse, error) 
 		}
 		return bridgeResponse{}, fmt.Errorf("%w: unparseable answer %q", ErrDeviceUnreachable, strings.TrimSpace(string(line)))
 	}
-	if !resp.OK {
+	if resp.OK == nil {
+		// {}, null, {"ok":null} or another shape: the device may have printed.
+		return bridgeResponse{}, fmt.Errorf("%w: no ok field in %q", ErrUnclearAnswer, strings.TrimSpace(string(line)))
+	}
+	if !*resp.OK {
 		msg := resp.Error
 		if msg == "" {
 			msg = "no reason given"
 		}
+		if refusalNotFinal(msg) {
+			return bridgeResponse{}, fmt.Errorf("%w: %s", ErrUnclearAnswer, msg)
+		}
 		return bridgeResponse{}, fmt.Errorf("%w: %s", ErrDeviceDeclined, msg)
 	}
 	return resp, nil
+}
+
+// refusalNotFinal: an "ok": false whose reason says the bridge stopped waiting
+// for the device, which may still print. Protocol v0 has no error code, so
+// the reason text is read.
+func refusalNotFinal(msg string) bool {
+	m := strings.ToLower(msg)
+	for _, w := range []string{"timeout", "timed out", "time out", "no answer", "no response", "unknown"} {
+		if strings.Contains(m, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // normalizeEvidence fills the constant fields a maker's answer may omit.
