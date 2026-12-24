@@ -43,6 +43,8 @@ cases; `invalid_secret_key: legs = [], want still unknown after ask 2`; `the rep
 - H3, first part: the list says not to refund again if the provider shows the refund. Next PR: the manager chooses Refunded or Not refunded.
 - M3, not covered: an open refund is known only to the till that sent it. Another till can refund the same sale. Own card in ut-docs.
 - M4: the texts name the way out, and a form left open after a manager closed the refund no longer says that the money went back.
+- A refusal no longer suggests another method when an earlier refund of the sale was never confirmed, also if a manager closed it: the provider must be checked before cash is paid.
+- App connection (dark today): without a token, or with a refused one, a locked sale stays locked, and a refused token is dropped so that the next Pay fetches a new one.
 - New tests for the mutations that survived: crash marking through the real runtime, a leg still `asked`, a handler stopped after it printed a refusal, codes that free a sale.
 
 Independent review: pending.

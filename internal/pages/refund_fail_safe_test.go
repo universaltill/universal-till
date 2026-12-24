@@ -334,3 +334,75 @@ func TestRefund_AskedLegIsAsOpenAsAnUnknownOne(t *testing.T) {
 		t.Fatalf("closed by a refusal of the repeat: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// A refusal must not point to cash when an earlier refund of the sale was never
+// confirmed: that one may have gone through (a plugin sends refund_not_sent
+// exactly then, because it still has its own open record).
+func TestRefund_RefusalAfterAnUnconfirmedRefundWarnsBeforeCash(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
+	receipt := rig.sellOne(t)
+	rig.setRefundError(refundCode("refund_not_sent"))
+	if rec := rig.postRefund(t, receipt, "att-0"); !strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) {
+		t.Fatalf("no earlier unconfirmed refund = %s, want the plain text", bodyText(rec))
+	}
+	rig.setRefundError(refundCode("outcome_unknown"))
+	rig.postRefund(t, receipt, "att-1")
+	leg, unlock, ok := closeOpenRefundLeg(t.Context(), rig.dp, rig.refundLegs(t, data.LegUnknown)[0])
+	if !ok {
+		t.Fatal("not closed")
+	}
+	unlock()
+	if err := appendLegResolved(t.Context(), data.NewPaymentLegJournalRepo(rig.dp.Db), leg); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"refund_not_sent", "refund_denied"} {
+		rig.setRefundError(refundCode(code))
+		rec := rig.postRefund(t, receipt, "att-"+code)
+		if rec.Code != http.StatusPaymentRequired || strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) ||
+			!strings.Contains(bodyText(rec), enText(t, "refund.error.declined_earlier_unconfirmed")) {
+			t.Errorf("%s = %d %s", code, rec.Code, bodyText(rec))
+		}
+	}
+	// Another sale is not affected.
+	rig.sell(t, `[{"method":"demopay","amount":120}]`)
+	if rec := rig.postRefund(t, rig.receiptNo(t, 2), "att-9"); !strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) {
+		t.Errorf("another sale = %s", bodyText(rec))
+	}
+}
+
+// A sale locked on an unknown payment, at a shop that uses the app connection:
+// neither a till without a token nor a refused token says anything about that
+// payment. The sale stays locked, and a refused token is fetched again so that
+// the next Pay can settle it.
+func TestTender_LockedSaleSurvivesAMissingOrRefusedAppToken(t *testing.T) {
+	mux, dp := pickerRig(t)
+	cloud := appShop(t, dp, "app", false)
+	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
+	rp.state = stateAnswer(nil)
+	addReader(t, dp, rp, "Front", "tmr_OK1")
+	scan(t, dp)
+	pay := func() int { return postTender(t, mux, tenderBody(leg("stripe", 120, ""))).Code }
+	locked := func(when string) {
+		t.Helper()
+		if dp.Engine.TenderLock() == "" {
+			t.Fatalf("%s: the sale is free although the card may have been charged", when)
+		}
+	}
+	rp.answer = func(int) string { return "DECLINE:outcome_unknown" }
+	pay()
+	locked("unknown")
+
+	rp.answer = func(int) string { return "DECLINE:invalid_host_credential" }
+	pulls := cloud.hits.Load()
+	pay()
+	locked("token refused by the plugin")
+
+	cloud.denyCode.Store(http.StatusTooManyRequests) // the refused token is gone and no new one comes
+	asked := len(rp.authCalls())
+	pay()
+	locked("no token on the till")
+	if n := len(rp.authCalls()); n != asked || cloud.hits.Load() == pulls {
+		t.Fatalf("the refused token was used again: calls %d -> %d, pulls %d -> %d", asked, n, pulls, cloud.hits.Load())
+	}
+}
