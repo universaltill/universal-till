@@ -34,7 +34,7 @@ var salesJournalClass = newHeldClass("sales journal", salesJournalPath, 5*time.M
 // JournalSale is one sales-journal row on the wire: ADR-0155 §3's allow-list
 // (the same fields as the on-demand sale detail) plus the return link and
 // the customer reference. Of a payment only the provider's payment id travels
-// (ADR-0284); the free-text reference, card-present fields, voucher and user
+// (ADR-0286); the free-text reference, card-present fields, voucher and user
 // ids and per-line staff never do
 // (TestJournalSaleClassifiesEverySaleDetailField pins that).
 type JournalSale struct {
@@ -86,7 +86,7 @@ type JournalSalePayment struct {
 	ChangeGivenMinor int64  `json:"change_given_minor"`
 	TipMinor         int64  `json:"tip_minor"`
 	// TransactionRef is the payment provider's own id of the payment, for the
-	// card money check in my. (ADR-0284). omitempty is load-bearing: a payment
+	// card money check in my. (ADR-0286). omitempty is load-bearing: a payment
 	// without one encodes as before the field existed, so its hash stands.
 	TransactionRef string `json:"transaction_ref,omitempty"`
 }

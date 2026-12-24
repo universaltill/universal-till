@@ -10,7 +10,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// ADR-0284: a card payment travels with the provider's payment id, so my. can
+// ADR-0286: a card payment travels with the provider's payment id, so my. can
 // compare it with the provider's own list. Nothing else of the card does.
 func TestPushSalesJournal_CarriesTheProvidersPaymentID(t *testing.T) {
 	freshJournal(t)

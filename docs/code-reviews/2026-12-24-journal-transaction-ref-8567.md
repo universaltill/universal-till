@@ -1,4 +1,4 @@
-# Review: the sales journal carries the provider's payment id (ut-docs#8567; ADR-0284, Proposed)
+# Review: the sales journal carries the provider's payment id (ut-docs#8567; ADR-0286, Proposed)
 
 Date: 2026-12-24. Independent review: **pending**.
 
