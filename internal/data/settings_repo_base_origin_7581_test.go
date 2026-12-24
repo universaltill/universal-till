@@ -7,8 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 )
+
+// coreSettingVectorPath is resolved when the package loads: other tests in
+// this package change the working directory (os.Chdir), so a relative path
+// read later can miss.
+var coreSettingVectorPath, _ = filepath.Abs("testdata/core-setting-version-v1.json")
 
 // The version rule of a conditional core-setting write (ut-docs#7581, contract
 // shop-config-v1.md 4.2). The file is byte-identical in ut-docs
@@ -16,7 +22,7 @@ import (
 const coreSettingVectorSHA = "9c742691881c9a4b23412710cc5e8cd59ffd75c1764362dc32c292a4c1d360d8"
 
 func TestSetFromCloud_ContractVector(t *testing.T) {
-	raw, err := os.ReadFile("testdata/core-setting-version-v1.json")
+	raw, err := os.ReadFile(coreSettingVectorPath)
 	if err != nil {
 		t.Fatal(err)
 	}
