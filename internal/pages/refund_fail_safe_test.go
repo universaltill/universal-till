@@ -241,7 +241,7 @@ func TestTender_LockedSaleIsNotFreedByARefusalOfTheRetry(t *testing.T) {
 	}{{"invalid_secret_key", false}, {"reader_offline", false}, {"reader_busy", false}, {"network_error", false}, {"no_reader", false},
 		{"invalid_host_credential", false}, {"terminal_unreachable", false}, {"terminal_busy", false}, {"provider_unavailable", false},
 		{"not_configured", false}, {"reader_unreachable", false}, {"reader_error", false}, {"no_api_key", false}, {"currency_mismatch", false},
-		{"reader_not_ready", false}, {"not_enrolled", false}, {"no_reader_chosen", false}, {"reader_mode_mismatch", false}, {"", false}, {"a_word_core_does_not_know", false}, {"declined", true}, {"cancelled_on_terminal", true}, {"card_declined", true}, {"cancelled", true}, {"reader_timeout", true}, {"payment_failed", true}} {
+		{"reader_not_ready", false}, {"not_enrolled", false}, {"no_reader_chosen", false}, {"reader_mode_mismatch", false}, {"", false}, {"a_word_core_does_not_know", false}, {"declined", true}, {"cancelled_on_terminal", true}, {"card_declined", true}, {"cancelled", true}, {"reader_timeout", false}, {"payment_failed", false}, {"failed", false}, {"generic_decline", false}, {"previous_attempt_settled", false}} {
 		mux, dp := newFiscalSignDeps(t)
 		seedCardPluginWithAnswerFunc(t, dp, nil, func(n int) string {
 			if n == 1 {
@@ -404,5 +404,64 @@ func TestTender_LockedSaleSurvivesAMissingOrRefusedAppToken(t *testing.T) {
 	locked("no token on the till")
 	if n := len(rp.authCalls()); n != asked || cloud.hits.Load() == pulls {
 		t.Fatalf("the refused token was used again: calls %d -> %d, pulls %d -> %d", asked, n, pulls, cloud.hits.Load())
+	}
+}
+
+// not_charged: the plugin's own proof that no try of this request took money.
+// Only a real true counts, and never beside an answer that is itself unknown.
+func TestTender_NotChargedFreesALockedSale(t *testing.T) {
+	for _, c := range []struct {
+		answer string
+		free   bool
+	}{
+		{`{"decline_code":"generic_decline","not_charged":true}`, true},
+		{`{"decline_code":"payment_failed","not_charged":true}`, true},
+		{`{"decline_code":"payment_failed"}`, false},
+		{`{"decline_code":"payment_failed","not_charged":false}`, false},
+		{`{"decline_code":"payment_failed","not_charged":null}`, false},
+		{`{"decline_code":"payment_failed","not_charged":"true"}`, false},
+		{`{"decline_code":"payment_failed","not_charged":1}`, false},
+		{`{"decline_code":"outcome_unknown","not_charged":true}`, false},
+	} {
+		mux, dp := newFiscalSignDeps(t)
+		seedCardPluginWithAnswerFunc(t, dp, nil, func(n int) string {
+			if n == 1 {
+				return "UNKNOWN"
+			}
+			return "EXIT:" + c.answer
+		})
+		if _, err := dp.Engine.Scan("ABC"); err != nil {
+			t.Fatal(err)
+		}
+		postTender(t, mux, `{"payments":[{"method":"demopay","amount":120}]}`)
+		postTender(t, mux, `{"payments":[{"method":"demopay","amount":120}]}`)
+		if free := dp.Engine.TenderLock() == ""; free != c.free {
+			t.Errorf("%s: sale free = %v, want %v", c.answer, free, c.free)
+		}
+	}
+	// Printed before the handler was stopped or crashed: it proves nothing.
+	for _, core := range []error{plugins.ErrHandlerKilled, plugins.ErrHandlerCrashed} {
+		exit := &plugins.HandlerExitError{Code: 2, Stdout: []byte(`{"decline_code":"payment_failed","not_charged":true}`)}
+		if !authorizeOutcomeUnknown(errors.Join(core, exit), !paymentVerdict(exit)) {
+			t.Errorf("%v with not_charged frees the sale", core)
+		}
+	}
+}
+
+// A tap: core itself asked the provider and it says not paid. That is the proof,
+// whatever word the plugin declined with.
+func TestTender_LockedTapIsFreedWhenCoreConfirmsNotPaid(t *testing.T) {
+	e := tapRig(t)
+	e.plugin.answer = func(int) string { return "DECLINE" }
+	e.broker.setStatus("") // not reachable: may have been charged
+	e.tender(t)
+	if e.dp.Engine.TenderLock() == "" {
+		t.Fatal("setup: not locked")
+	}
+	e.plugin.answer = func(int) string { return "DECLINE:generic_decline" }
+	e.broker.setStatus(piStatus("requires_payment_method", 0))
+	e.tender(t)
+	if e.dp.Engine.TenderLock() != "" || e.sales(t) != 0 {
+		t.Fatalf("lock = %q, sales = %d, want free and no sale", e.dp.Engine.TenderLock(), e.sales(t))
 	}
 }

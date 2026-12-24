@@ -1273,6 +1273,17 @@ func (e *HandlerExitError) DeclineCode() string {
 	return v.DeclineCode
 }
 
+// NotCharged is the stdout's not_charged: the provider confirmed that no try of
+// this request id took money. Only a JSON true counts, and never beside
+// outcome_unknown.
+func (e *HandlerExitError) NotCharged() bool {
+	var v struct {
+		DeclineCode string `json:"decline_code"`
+		NotCharged  bool   `json:"not_charged"`
+	}
+	return json.Unmarshal(e.Stdout, &v) == nil && v.NotCharged && v.DeclineCode != "outcome_unknown"
+}
+
 // maxUIAnswerBytes caps a ui.* answer (ui.view.ask / ui.action.ask, a view
 // document, ADR-0121 §7, ut-docs#3160). The renderer refuses a document
 // over 256 KiB anyway; this bound stops a plugin growing the host's memory

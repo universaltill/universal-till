@@ -193,6 +193,10 @@ func deviceRefusalAsStartFailed(err error, method string) *tapStartFailedError {
 	return nil
 }
 
+// errTapNotPaid marks a tap failure whose payment core itself looked up at the
+// provider and cancelled: nothing was charged, whatever the plugin said.
+var errTapNotPaid = errors.New("the provider confirms the tap was not paid")
+
 // tapVerifyFailure decides what a plugin failure (start_failed, a decline, a
 // timeout) means for a tap leg. With no attempt row no PaymentIntent exists,
 // so only then is start_failed "nothing charged" and a decline final. Once a
@@ -242,7 +246,7 @@ func tapVerifyFailure(ctx context.Context, d *common.Deps, repo *data.PaymentAtt
 			reason, state = "cancelled", data.AttemptCancelled
 		}
 		settleAttempt(ctx, repo, requestID, state, reason)
-		return resp, dispatched, nil, original
+		return resp, dispatched, nil, fmt.Errorf("%w: %w", errTapNotPaid, original)
 	case tapPaid:
 		conf, cerr := pos.ConfirmTap(ctx, repo, requestID)
 		var pe *pos.PaymentPendingError

@@ -867,7 +867,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// plugin answer that is not outcome_unknown) settles the question.
 			// A timeout, an unloaded plugin, a DB or permission error says
 			// nothing about the money, so the lock and request id stay.
-			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && (exitErr == nil || !paymentVerdicts[exitErr.DeclineCode()])) {
+			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && !paymentVerdict(err)) {
 				isUnknown = true
 			}
 			// ADR-0258: a missing provider key is fetched from the cloud in the
@@ -5346,11 +5346,18 @@ func authorizeOutcomeUnknown(err error, lockedNoAnswer bool) bool {
 // On a sale locked on an unknown payment only these free it: any other code
 // ("could not be sent", "not set up", a word core does not know) is about the
 // repeat and proves nothing about the FIRST call. The same goes for a decline
-// without a code.
+// without a code. reader_timeout and payment_failed are not here: a plugin also
+// sends them when the provider reports a lost connection or gives no reason.
+// A plugin that has the proof says so with not_charged.
 var paymentVerdicts = map[string]bool{
 	"declined": true, "cancelled_on_terminal": true, declineCodeCancelled: true,
 	declineCodeCardDeclined: true, declineCodeInsufficientFunds: true, declineCodeExpiredCard: true, declineCodePinRequired: true,
-	declineCodeReaderTimeout: true, declineCodePaymentFailed: true,
+}
+
+// paymentVerdict: err proves that a locked sale was not paid.
+func paymentVerdict(err error) bool {
+	var exitErr *plugins.HandlerExitError
+	return errors.Is(err, errTapNotPaid) || errors.As(err, &exitErr) && (paymentVerdicts[exitErr.DeclineCode()] || exitErr.NotCharged())
 }
 
 // recordShrinkageRemoval writes a removal's shrinkage event and, for comp and

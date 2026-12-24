@@ -100,6 +100,9 @@ func seedCardPluginWithAnswerFunc(t *testing.T, dp *common.Deps, refundErr error
 				if code, ok := strings.CutPrefix(a, "CODE:"); ok {
 					return nil, &plugins.HandlerExitError{Code: 2, Stdout: json.RawMessage(`{"decline_code":"` + code + `"}`)}
 				}
+				if out, ok := strings.CutPrefix(a, "EXIT:"); ok {
+					return nil, &plugins.HandlerExitError{Code: 2, Stdout: json.RawMessage(out)}
+				}
 				if a == "TIMEOUT" {
 					return nil, errors.New("context deadline exceeded")
 				}
