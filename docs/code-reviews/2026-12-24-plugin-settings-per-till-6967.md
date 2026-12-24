@@ -55,3 +55,17 @@ The driver was temporary and is not committed.
   checks it and seals it; a kept copy can be opened by ut-cloud.
 - The #287 regression on ut-my-shop main is not reachable while `SHOP_CONFIG_RECORD_ENABLED` is off (every edit route answers
   404 `not_enabled`, the v2 schema fields are not served); it ships with this train, before the switch.
+
+## Fable review fixes 2026-12-24
+
+| Finding | Fix |
+|---|---|
+| H1 | an `owner_only` action runs only with `owner_checked` in its sealed plaintext, else `not_allowed` (red: `owner action, unchecked: "", want "not_allowed"`) |
+| H2 | a write to a `notify_on_change` setting only from an `owner_only` action, else `invalid_value` (red: `money write, plain action: {OK:true ...}`) |
+| T5, T14b, T15 | tests: sealed action name bound, owner-only notice, reader fields; each check fails its test when removed |
+| M6 | `scripts/ci/guard-cloud-floors.sh` in `release.yml`: a tag at or above 0.46.0 needs the per-till code (`cloud-floors.txt`); test in CI. Also on its own branch `ci/6967-cloud-floor-guard` for main, so it holds before this PR merges |
+| low: removed reader | pairing a reader the shop removed restores it (red: `paired, but the reader is still removed: [] <nil>`) |
+
+Shared vector re-pinned (sha256 e1f10cb47766b0f2cadf565479762e802a4c4245cbc70fef3a72117c29f61172). Migration 177 kept.
+Tests run: `pluginsecretapply`, `pages` (PerTill, PluginAction, CloudPluginSecret), `plugins`, `data`, guard test.
+Independent review: pending.
