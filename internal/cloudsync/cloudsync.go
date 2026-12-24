@@ -738,13 +738,9 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		// (ADR-0070 decision 2) and every till of a shop shares one
 		// marketplace StoreID, so a second pusher would delete the first's
 		// rows every tick. Exactly one till per shop may push; the primary
-		// is that till. Known consequence, deliberately NOT claimed away:
-		// tracking_token and order_status do not travel on the LAN sale
-		// journal (data.SaleDetail carries neither), so a self-order sale
-		// taken on a REPLICA is not relayed — its /o/{token} keeps working
-		// on the shop's LAN, it just gets no off-LAN fallback. Widening
-		// that needs a per-till key on the cloud row set — a follow-up
-		// card, not something this gate quietly covers.
+		// is that till. A replica's orders reach it with their tracking
+		// token: a sale on the LAN sale journal, a pay-at-counter order as
+		// a held sale (ut-docs#4238).
 		if !refusedMidTick {
 			if err := pushOrderTrackingIfChanged(ctx, cfg, db); err != nil {
 				refusedMidTick = pushRefused(ctx, settings, err, windowSeen)
@@ -2818,15 +2814,19 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 	return settings.Set(ctx, "cloudsync.snapshot_hash", hash)
 }
 
+// orderTrackingMaxOrders is the cloud's limit for one push: it refuses a
+// longer list whole. A variable only so a test can lower it.
+var orderTrackingMaxOrders = 2000
+
 // pushOrderTrackingIfChanged uploads the shop's currently-visible order
-// tracking rows (ADR-0070: token, receipt_no, status, status_updated_at —
-// exactly data.TrackedOrder's shape, nothing added) when they differ from
+// tracking rows (ADR-0070: token, receipt_no, display_no, status,
+// status_updated_at, nothing else), the pay-at-counter orders still waiting
+// for payment among them (ut-docs#4238), when they differ from
 // what the cloud already has, tracked via a content hash in settings like
 // pushSnapshotIfChanged. An empty orders ARRAY (never null/absent) is a
 // meaningful payload: the cloud replaces-on-push, so it's the delete signal
-// that clears aged-out tokens within one tick. The liveness rule is the LAN
-// page's own (pos.OrderTrackingVisible), applied via ListLiveTrackedOrders'
-// callback.
+// that clears aged-out tokens within one tick. The liveness rule is
+// pos.OrderTrackingVisible, applied via ListLiveTrackedOrders' callback.
 func pushOrderTrackingIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB) error {
 	eff := enroll.Effective(cfg)
 	m := eff.Marketplace
@@ -2850,11 +2850,24 @@ func pushOrderTrackingIfChanged(ctx context.Context, cfg *config.Config, db *sql
 	if err != nil {
 		return err
 	}
+	held, err := data.NewPOSRepo(db).ListTrackedHeldOrders(ctx, now.Add(-pos.OrderTrackingExpiry))
+	if err != nil {
+		return err
+	}
+	for i := range held {
+		held[i].Status = pos.OrderTrackingAwaitingPayment
+	}
+	// Over the limit the newest orders win: held ones first, then sales from
+	// the end of the oldest-first list.
+	held = held[max(0, len(held)-orderTrackingMaxOrders):]
+	live = live[max(0, len(live)+len(held)-orderTrackingMaxOrders):]
+	live = append(live, held...)
 	orders := make([]map[string]any, 0, len(live))
 	for _, o := range live {
 		orders = append(orders, map[string]any{
 			"token":             o.Token,
 			"receipt_no":        o.ReceiptNo,
+			"display_no":        o.DisplayNo,
 			"status":            o.Status,
 			"status_updated_at": o.StatusUpdatedAt,
 		})
