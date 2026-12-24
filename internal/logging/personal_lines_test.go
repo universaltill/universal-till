@@ -15,7 +15,7 @@ import (
 // a bug report carries that ring to our support staff and to a shop's partner
 // (ut-docs#8773). So such a line must not be given a gift voucher number, a
 // voucher balance, a staff login name, a till's name, a device id or a raw
-// request path. MaskVoucher and MaskPath are the allowed ways to name a
+// request path or URL. MaskVoucher and MaskPath are the allowed ways to name a
 // voucher or a path; name a till by its id.
 //
 // The check reads argument names, so it finds the ordinary spelling of the
@@ -42,15 +42,25 @@ func f() {
 	logging.L().Infof("ok %s", till.Name)
 	logging.L().Errorf("ok item %s", id)
 	logging.L().Errorf("ok %d", len(username))
+	logging.L().Errorf("h %s", r.RequestURI)
+	logging.L().Errorf("i %s", r.URL.String())
+	logging.L().Errorf("j %s", r.URL)
+	d.log.Warnf("k %s", till.Name)
+	s.Logger.Errorf("l %s", username)
+	logging.L().Errorf("ok %t %s", username == "", logging.MaskPath(r.RequestURI))
+	logging.L().Errorf("ok %s", tillName) // personal-log: allow a fixed word, never a shop's text
+	// personal-log: allow the same, on the line above
+	logging.L().Errorf("ok %s", tillName)
+	logging.L().Errorf("m %s", tillName) // personal-log: allow
 }`
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "p.go", src, 0)
+	file, err := parser.ParseFile(fset, "p.go", src, parser.ParseComments)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := personalArgsIn(fset, file)
-	if len(got) != 7 {
-		t.Fatalf("found %d planted calls, want 7:\n%s", len(got), strings.Join(got, "\n"))
+	if len(got) != 13 {
+		t.Fatalf("found %d planted calls, want 13:\n%s", len(got), strings.Join(got, "\n"))
 	}
 }
 
@@ -72,7 +82,7 @@ func personalLogArgs(t *testing.T, root string) []string {
 			return nil
 		}
 		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, path, nil, 0)
+		file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
 		if err != nil {
 			return err
 		}
@@ -102,15 +112,27 @@ var (
 	voucherLineNames = map[string]bool{"id": true, "number": true, "code": true, "vid": true}
 )
 
+// allowRe is the escape for a call the check misreads. The reason is required.
+var allowRe = regexp.MustCompile(`^//\s*personal-log: allow \S+`)
+
 func personalArgsIn(fset *token.FileSet, file *ast.File) []string {
 	var out []string
+	allowed := map[int]bool{}
+	for _, g := range file.Comments {
+		for _, c := range g.List {
+			if allowRe.MatchString(c.Text) {
+				line := fset.Position(c.Pos()).Line
+				allowed[line], allowed[line+1] = true, true
+			}
+		}
+	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
 		}
 		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || !problemMethods[sel.Sel.Name] || !isLogger(sel.X) {
+		if !ok || !problemMethods[sel.Sel.Name] || !isLogger(sel.X) || allowed[fset.Position(call.Pos()).Line] {
 			return true
 		}
 		aboutVoucher := false
@@ -140,6 +162,8 @@ func isLogger(x ast.Expr) bool {
 		}
 	case *ast.Ident:
 		return loggerNames[x.Name]
+	case *ast.SelectorExpr: // a field: d.log, s.Logger
+		return loggerNames[strings.ToLower(x.Sel.Name)]
 	}
 	return false
 }
@@ -151,6 +175,11 @@ func personalArg(a ast.Expr, aboutVoucher bool) string {
 			return false
 		}
 		switch x := n.(type) {
+		case *ast.BinaryExpr: // a comparison logs true or false, not the value
+			switch x.Op {
+			case token.EQL, token.NEQ, token.LSS, token.GTR, token.LEQ, token.GEQ:
+				return false
+			}
 		case *ast.CallExpr:
 			switch f := x.Fun.(type) {
 			case *ast.Ident:
@@ -170,7 +199,9 @@ func personalArg(a ast.Expr, aboutVoucher bool) string {
 			switch {
 			case personalNames[strings.ToLower(name)],
 				strings.EqualFold(owner, "till") && name == "Name",
-				owner == "URL" && name == "Path",
+				owner == "URL" && (name == "Path" || name == "String"),
+				name == "URL" && (owner == "r" || owner == "req"),
+				name == "RequestURI",
 				aboutVoucher && name == "Code":
 				found = owner + "." + name
 			}
