@@ -298,3 +298,38 @@ func TestOrderTrackingKeptNewerSendsTheWholeList(t *testing.T) {
 	e.nudge()
 	eventually(t, "a whole list after kept_newer", func() bool { c, s := cloud.counts(); return c == 1 && s == 2 })
 }
+
+// Round 4 F3: only the code main_till_required is remembered, not any 403.
+func TestOrderTrackingRemembersOnlyMainTillRequired(t *testing.T) {
+	cloud := &changesCloud{snapStatus: http.StatusForbidden, snapBody: `{"error":{"code":"plan_required"}}`}
+	e := startNow(t, cloud, func(d *sql.DB) { seedTrackedSale(t, d, "s1", "R-1", "preparing", nowISO(0)) })
+	e.nudge()
+	eventually(t, "the refused list", func() bool { _, s := cloud.counts(); return s >= 1 })
+	if err := pushOrderTrackingIfChanged(context.Background(), testCfg(e.url), e.db); err == nil {
+		t.Fatal("a refused list reported no error")
+	}
+	if v, _, _ := data.NewSettingsRepo(e.db).Get(context.Background(), "cloudsync.order_tracking_refused"); v != "" {
+		t.Errorf("a 403 plan_required remembered as %q, want nothing", v)
+	}
+}
+
+// Round 4 F3: the refusal on the changes call is remembered as well as the
+// one on the whole list.
+func TestOrderTrackingRemembersMainTillRequiredOnChanges(t *testing.T) {
+	cloud := &changesCloud{}
+	e := startNow(t, cloud, func(d *sql.DB) { seedTrackedSale(t, d, "s1", "R-1", "preparing", nowISO(0)) })
+	e.nudge()
+	eventually(t, "the first list", func() bool { _, s := cloud.counts(); return s == 1 })
+	cloud.mu.Lock()
+	cloud.status, cloud.body = http.StatusForbidden, `{"error":{"code":"main_till_required"}}`
+	cloud.mu.Unlock()
+	setStatus(t, e.db, "R-1", "ready")
+	e.nudge()
+	eventually(t, "the changes call refused and remembered", func() bool {
+		v, _, _ := data.NewSettingsRepo(e.db).Get(context.Background(), "cloudsync.order_tracking_refused")
+		return v == "main_till_required"
+	})
+	if c, s := cloud.counts(); c == 0 || s != 1 {
+		t.Errorf("changes %d, lists %d: want the refusal from the changes call, no second list", c, s)
+	}
+}
