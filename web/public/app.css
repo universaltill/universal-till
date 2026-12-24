@@ -9397,6 +9397,7 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 .delivery-strip { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block-end: .5rem;
   padding-block: .5rem; padding-inline: .75rem; background: var(--warning-tint); color: var(--text);
   border: 2px solid var(--warning); border-radius: var(--radius); font-size: 1rem; }
+.online-order-alert-switch { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block-end: .75rem; }
 .delivery-strip.is-urgent { background: var(--danger-tint); border-color: var(--danger); }
 .delivery-strip.is-silent:not(.is-urgent) { border-style: dashed; }
 .delivery-strip-title { font-weight: 700; font-size: 1.125rem; }
