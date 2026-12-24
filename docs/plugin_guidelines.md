@@ -313,6 +313,22 @@ decline is definitive: nothing was charged, the basket is kept.
 | `reader_offline` | The card reader is not connected. Nothing was charged. Check that it is on and online, or choose another payment method. |
 | `reader_busy` | The card reader is busy with another payment. Nothing was charged. Wait a moment and try again. |
 | `auth_failed` | The card payment service refused this till's connection. Nothing was charged. Choose another payment method, or ask a manager to check the card payment settings. |
+| `cancelled` | Payment cancelled on the card machine. Nothing was charged. The sale is still open. |
+| `card_declined`, `insufficient_funds`, `expired_card`, `pin_required` | Card declined. Nothing was charged. Try another card or choose another payment method. (One text: the cashier is never told why a card was refused.) |
+| `reader_timeout` | The card machine waited too long and stopped the payment. Nothing was charged. Tap Pay to try again. |
+| `payment_failed` | The payment did not go through on the card machine. Try again or choose another payment method. (Use it only for a FINAL failure the provider reported; the text does not promise that nothing was charged.) |
+
+**How long authorize may run.** The till stops `payment.<method>.authorize`
+after 30 s. A provider whose customer needs longer on the card machine (a tip
+screen, a PIN, finding the card) declares it on its payment entry:
+`"config": {"authorize_wait_seconds": 165}`. The till bounds the value (30 s
+to 300 s), gives that entry's authorize call this deadline, and sends the
+bounded value back in the payload as `authorize_wait_seconds`, so the plugin
+can stop in time: follow the payment until a final answer, near the end ask
+the provider to cancel and keep reading, and print `reader_timeout` only when
+the provider confirmed nothing was charged. A till older than v0.45.1 sends no
+value and stops the call at 30 s. While the call runs the cashier sees the
+waiting panel with Cancel (`payment.<method>.cancel`).
 
 `outcome_unknown` is different: it means the card may have been charged and
 locks the till on that tender until it settles. Never print it for a refusal.

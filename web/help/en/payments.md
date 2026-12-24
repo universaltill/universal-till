@@ -50,6 +50,13 @@ While the till waits for the customer to pay on a card machine, a panel shows **
 - The customer had already paid: the payment goes through and the sale completes. Cancel never undoes a payment.
 - The machine does not answer: the till says it does not know whether the customer was charged and keeps the sale locked on that payment until it is settled (see [Card readers](/help/card-readers)). Never take the payment again before you have checked.
 
+The till waits as long as the card machine is still busy with the customer (a tip screen, a PIN, finding the card), for a time the card provider sets (30 seconds for most, about two minutes for card machines that ask for a tip or a PIN first). What it shows next is what the machine reported:
+
+- Cancelled on the machine by the customer or by you: **Payment cancelled on the card machine. Nothing was charged.**
+- The card was refused: **Card declined. Nothing was charged.** The till never shows why a card was refused.
+- Nobody finished in time: the till asks the machine to stop and says **The card machine waited too long and stopped the payment. Nothing was charged.** Tap **Pay** to try again.
+- The machine reported another failure: **The payment did not go through on the card machine.** Try again or use another payment method.
+
 A card machine whose plugin cannot be stopped from the till shows **This card machine cannot be stopped from the till**; cancel on the card machine itself.
 
 ## Install, set up and update a card plugin

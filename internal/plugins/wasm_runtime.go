@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -87,6 +88,10 @@ type WasmRuntime struct {
 	// tapEntries is plugin id → payment entry keys declaring tap: true
 	// (ut-docs#6455); their authorize/refund dispatches get TapGateTimeout.
 	tapEntries map[string]map[string]bool
+	// authWait is plugin id → payment entry key → the authorize wait that
+	// entry declares (AuthorizeWaitFromConfig, ut-docs#8740). Tap entries keep
+	// TapGateTimeout and are not listed.
+	authWait map[string]map[string]time.Duration
 	// relayPlugins: plugins with an active payment entry reached through the
 	// cloud relay (isRelayEntryConfig); they get the network deadlines.
 	relayPlugins map[string]bool
@@ -217,6 +222,12 @@ func (w *WasmRuntime) timeoutFor(pluginID, eventType string) time.Duration {
 	if w.isTapGateEvent(pluginID, eventType) && timeout < TapGateTimeout {
 		timeout = TapGateTimeout
 	}
+	// ut-docs#8740: the entry's own declared authorize wait. Like the gate
+	// floor above it only widens, and only for a plugin that can reach a
+	// machine at all.
+	if wait := w.authorizeWait(pluginID, eventType); netPermitted && timeout < wait {
+		timeout = wait
+	}
 	if isExportClassEvent(eventType) && timeout < exportTimeout {
 		timeout = exportTimeout
 	}
@@ -249,6 +260,51 @@ func (w *WasmRuntime) isTapGateEvent(pluginID, eventType string) bool {
 	return w.tapEntries[pluginID][key]
 }
 
+// authorizeWait is the authorize wait declared by the entry eventType belongs
+// to, 0 when it declares none or eventType is not that entry's authorize.
+func (w *WasmRuntime) authorizeWait(pluginID, eventType string) time.Duration {
+	rest, ok := strings.CutPrefix(eventType, "payment.")
+	key, isAuth := strings.CutSuffix(rest, ".authorize")
+	if !ok || !isAuth {
+		return 0
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.authWait[pluginID][key]
+}
+
+// withAuthorizeWait tells the plugin, in the payload of its own
+// payment.<key>.authorize call, the deadline that call really gets when the
+// entry's declared wait widened it (ut-docs#8740): AuthorizeWaitField, whole
+// seconds. The runtime that sets the deadline writes the value, so the two
+// cannot disagree; a value that came in with the payload is never believed.
+// Every other event is returned untouched.
+func (w *WasmRuntime) withAuthorizeWait(pluginID string, ev Event) Event {
+	rest, ok := strings.CutPrefix(ev.Type, "payment.")
+	if !ok || !strings.HasSuffix(rest, ".authorize") {
+		return ev
+	}
+	wait := w.authorizeWait(pluginID, ev.Type)
+	granted := wait > 0 && w.timeoutForEvent(pluginID, ev) >= wait
+	if !granted && !bytes.Contains(ev.Payload, []byte(AuthorizeWaitField)) {
+		return ev
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(ev.Payload, &m); err != nil || m == nil {
+		return ev // not an object: nothing to tell, the plugin assumes 30 s
+	}
+	delete(m, AuthorizeWaitField)
+	if granted {
+		m[AuthorizeWaitField] = json.RawMessage(strconv.Itoa(int(wait / time.Second)))
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return ev
+	}
+	ev.Payload = out
+	return ev
+}
+
 // refreshTapEntries re-reads which active payment entries declare tap: true.
 // Sync calls it after every plugin change; a failed read keeps the last good
 // set (an entry is never silently downgraded to the short deadline by a
@@ -261,11 +317,18 @@ func (w *WasmRuntime) refreshTapEntries(ctx context.Context, db *sql.DB) {
 	}
 	next := map[string]map[string]bool{}
 	relay := map[string]bool{}
+	waits := map[string]map[string]time.Duration{}
 	for _, r := range rows {
 		if isRelayEntryConfig(r.ConfigJSON) {
 			relay[r.PluginID] = true
 		}
 		if !IsTapEntryConfig(r.ConfigJSON) {
+			if d, ok := AuthorizeWaitFromConfig(r.ConfigJSON); ok {
+				if waits[r.PluginID] == nil {
+					waits[r.PluginID] = map[string]time.Duration{}
+				}
+				waits[r.PluginID][r.EntryKey] = d
+			}
 			continue
 		}
 		if next[r.PluginID] == nil {
@@ -275,6 +338,7 @@ func (w *WasmRuntime) refreshTapEntries(ctx context.Context, db *sql.DB) {
 	}
 	w.mu.Lock()
 	w.tapEntries = next
+	w.authWait = waits
 	w.relayPlugins = relay
 	w.mu.Unlock()
 }
@@ -928,6 +992,7 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 		return nil, err
 	}
 	timeout := w.timeoutForEvent(pluginID, ev)
+	ev = w.withAuthorizeWait(pluginID, ev)
 	salePath := isSalePathCall(ev) // a published event (hop > 0) never is
 	answerCap := answerCapFor(ev.Type)
 	job, isJob := JobFrom(ctx)
