@@ -1,10 +1,10 @@
 # Alert for a new online order on the till (ut-docs#4947, #4724)
 
-Independent review: pending.
+Independent review: 2026-12-24; its findings are fixed below, a second look is pending.
 
 ## What changed
-- The strip on every staff screen also pins web shop orders nobody has handled: status `new` with no accept or
-  cancel queued. It clears when someone accepts or cancels, here, in my. or at the online shop, and returns when
+- The strip on every staff screen also pins web shop orders nobody has handled: status `new`, or partly refunded
+  before anyone accepted it, with no accept or cancel queued. It clears when someone accepts or cancels, here, in my. or at the online shop, and returns when
   the online shop refuses the accept.
 - A new order sounds once. The browser remembers it, so opening the next page is silent. If sound is blocked, it
   plays after the first touch.
@@ -36,3 +36,17 @@ Red first: `TypeError: d.isNewer is not a function`; then
 Guards from `ci.yml` run locally, except three that need Linux tools or a pull request
 (apt sources, armv7 seccomp, cloud mirror link). `guard-sdk-hostfns` fails against the old ut-docs checkout on this Mac; this change does not touch
 the SDK or the host functions.
+
+## After the independent review
+- **M3** An order partly refunded before the accept left the alert. It now stays. The order keeps the status partly
+  refunded through every step, so an applied answer now records the step (`AnswerApplied`), or the alert would return.
+  Red: `the order nobody accepted is gone, or the accepted one is back`.
+  Known rest: such an order accepted in my. stays pinned here until someone also taps Accept on the till. The order
+  message to the till has no step field, and an older till would refuse a new one.
+- **Low, sound once** and **clock ahead.** What was announced is remembered by order id, not by time. Seven unit tests;
+  each of four mutations (never stored, a blocked sound counted as played, announced again, kept list not updated)
+  fails at least one of them. An order that waits again after a refused accept now sounds again.
+- **B1** The help pictures were taken again with `make docs-shots` in a Linux container with the reference fonts.
+  The page shows the same content as before (demo data only; the harness till has no main-till role, so the switch is
+  not in the picture). All 276 pictures differ only in text anti-aliasing between machines, so only the manifest is
+  committed, as on `main`.
