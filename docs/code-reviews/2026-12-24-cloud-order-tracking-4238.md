@@ -54,3 +54,24 @@
 - Red on the author's machine only: `TestChannelOrderVendoredSchemaIsCurrent` and `guard-sdk-hostfns.sh` compare
   with the neighbouring ut-docs checkout, which was out of date. The vendored schema equals ut-docs `main`.
 - Not run: the full Playwright suite; a real phone; a printed receipt.
+
+## Second review (2026-12-24, Fable): changes and their tests
+
+- T1, red: `check-in without the page: 1 changes calls, 1 lists; want 0 and 2`; the fallback case "old cloud,
+  401": `not within 5 s: a second whole list`. The changes call runs only while `order_tracking_page` is true,
+  on the check-in too; an uncoded 401 on it counts as an older cloud.
+- T2: tests for the settle time, the 2 s gap, 401 with a code and 403 not retried, 429 and 503 retried, an old
+  cloud asked once, removed tokens sent, the per-call timeout (`order_tracking_review_test.go`). Mutants
+  killed: gap 0, settle 0, timeout off, 401/403 retried, 429 not retried, old cloud asked every time, removed
+  not sent, changes call without the flag, uncoded 401 not read as old, tap after refund ignored. Survives:
+  dropping the jitter from the loop (the jitter function itself is tested: `only 1 different waits in 50`).
+- T3, red: `not within 5 s: the tap and the void`. A status set after a full refund shows; a voided sale is
+  sent as cancelled from `voided_at` (SQL in `liveTrackedOrdersQuery`).
+- T4, red: `the check-in's tracking step took 30.16s behind a hanging cloud`. One 10 s deadline for the step;
+  the turn is a channel, so waiting for it ends with the deadline.
+- C2, red: `15 days since the last change preparing`. `pos.OrderTrackingVisible`: an open order 14 days after
+  its last change (`OrderTrackingOpenExpiry`); its table test changed from "live regardless of timestamp".
+- Help in five languages: a void and a status after a full refund.
+- Fixed test dates of 2026-08-28 became yesterday (past 14 days now).
+- Merged `origin/main` again; the docs-shots manifest takes the merged `internal/pages/init.go` hash, no pixel
+  changed.
