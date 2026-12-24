@@ -35,5 +35,8 @@
 - `TestAvailability_NoOtherCodeReadsTheField` now names the catalogue snapshot as a reader; sale paths still may not.
 - Driven run: this till against a small fake cloud over the real sync call. Switch off: `paused`. Switch on: an order one
   penny dearer than agreed was refused with `price_changed`, two waited, one was accepted and the cloud got `C-1`, the
-  total, the ready time and the tracking token within six seconds. Not driven: a real cloud, payment, paper.
+  total, the ready time and the tracking token within six seconds.
+- Then the same till against a local build of the paired cloud, with a phone-size browser as the customer: on the till
+  after 16 s, the customer's answer 4 s after accepting, "Ready" on the tracking page 3 s after the tap. Not driven:
+  payment of such an order (covered by a Go test only), a printed kitchen ticket, an additional till.
 - The repository tests in `internal/data` were written together with the code; no separate red run.
