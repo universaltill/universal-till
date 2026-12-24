@@ -108,7 +108,7 @@ func handleGiftVoucherScan(w http.ResponseWriter, r *http.Request, d *common.Dep
 		}
 		inUse, err := giftVoucherNumberInUse(r.Context(), d, repo, number, true)
 		if err != nil {
-			logging.L().Errorf("gift voucher: check number %q: %v", number, err)
+			logging.L().Errorf("gift voucher: check number %q: %v", logging.MaskVoucher(number), err)
 			fail(httpx.T(locale, "pos.gift_voucher.error.check_failed"))
 			return
 		}
