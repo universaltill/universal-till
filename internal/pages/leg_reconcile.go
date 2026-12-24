@@ -91,6 +91,8 @@ func ReconcilePaymentLegs(ctx context.Context, d *common.Deps, startedAt time.Ti
 			reconcileGuarded(ctx, d, repo, row, &res)
 		}
 	}
+	// ut-docs#8590: open holds are listed, never sent again by themselves.
+	listOpenHoldsAtBoot(ctx, d)
 	if res != (LegReconcileResult{}) {
 		logging.L().Infof("payment legs: boot reconciliation: %d returned, %d could not be returned, %d need a human at the provider, %d charged tap payment(s) with no sale listed for a manager, %d tap payment(s) left captured, %d tap payment(s) already decided, closed, %d refund(s) sent back with no return recorded listed for a manager (ut-docs#6653, ut-docs#7028, ut-docs#7027, ut-docs#7041)", res.Reversed, res.ReverseFailed, res.Warned, res.TapChargedNoSale, res.TapLeftToManager, res.Closed, res.RefundNoReturn)
 	}

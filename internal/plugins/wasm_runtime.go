@@ -203,7 +203,21 @@ const paymentGateTimeout = 30 * time.Second
 // isPaymentGateClassEvent reports whether eventType is a payment
 // authorize/refund gate event — see paymentGateTimeout.
 func isPaymentGateClassEvent(eventType string) bool {
-	return strings.HasSuffix(eventType, ".authorize") || strings.HasSuffix(eventType, ".refund")
+	return strings.HasSuffix(eventType, ".authorize") || strings.HasSuffix(eventType, ".refund") || isHoldOpEvent(eventType)
+}
+
+// isHoldOpEvent: payment.<key>.capture or payment.<key>.release, a held
+// payment's second step (ut-docs#8590). Core waits for its answer like an
+// authorize; an exit answer carries its error code.
+func isHoldOpEvent(eventType string) bool {
+	return strings.HasPrefix(eventType, "payment.") && (strings.HasSuffix(eventType, ".capture") || strings.HasSuffix(eventType, ".release"))
+}
+
+// isBlockingHookEvent: Sync runs these hooks blocking, the caller waits for
+// the answer.
+func isBlockingHookEvent(evName string) bool {
+	return isPaymentGateClassEvent(evName) || strings.HasSuffix(evName, ".ask") ||
+		(strings.HasPrefix(evName, "payment.") && strings.HasSuffix(evName, ".readers"))
 }
 
 // timeoutWithWait picks the deadline of a core-raised eventType for pluginID:
@@ -681,8 +695,8 @@ func (w *WasmRuntime) Sync(ctx context.Context, db *sql.DB) {
 			for _, evName := range events {
 				// ut-docs#6566: payment.<key>.readers, the card reader registry's
 				// read-only state op, is awaited by the reader picker.
-				if strings.HasSuffix(evName, ".authorize") || strings.HasSuffix(evName, ".ask") || strings.HasSuffix(evName, ".refund") ||
-					(strings.HasPrefix(evName, "payment.") && strings.HasSuffix(evName, ".readers")) {
+				// ut-docs#8590: a hold's capture and release too.
+				if isBlockingHookEvent(evName) {
 					bus.SetEventMode(evName, Blocking)
 				}
 			}
@@ -1193,7 +1207,7 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 		// charged). Keep the stdout on the error so core can tell that apart
 		// from a plain decline; the line is logged through the same redaction.
 		var exitErr *sys.ExitError
-		if (strings.HasSuffix(ev.Type, ".authorize") || strings.HasSuffix(ev.Type, ".refund")) && errors.As(runErr, &exitErr) {
+		if isPaymentGateClassEvent(ev.Type) && errors.As(runErr, &exitErr) {
 			if out := strings.TrimSpace(stdout.buf.String()); out != "" {
 				logging.L().Infof("%s", wasmResultLogLine(pluginID, ev.Type, out))
 				return nil, &HandlerExitError{Code: int(exitErr.ExitCode()), Stdout: json.RawMessage(out), err: runErr}

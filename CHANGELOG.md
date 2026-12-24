@@ -7,6 +7,10 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Groundwork for held payments, switched off (ut-docs#8590).** A card plugin can now reserve money on a card and capture or
+  release it later. A hold is never a sale: it makes no receipt, no fiscal signature and no revenue. A capture or release is
+  written down before the plugin is asked, so it can never run twice, also after a restart. There is no screen for it yet, and
+  it stays off until the setting `payments.holds_enabled` is switched on.
 - **The shop chooses how long the card machine waits (ut-docs#8740).**
   **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
   4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,
