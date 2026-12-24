@@ -869,6 +869,13 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			if !isUnknown && !errors.As(err, &ended) && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && (exitErr == nil || !paymentVerdicts[exitErr.DeclineCode()])) {
 				isUnknown = true
 			}
+			// ADR-0258: a missing provider key is fetched from the cloud in the
+			// background for the NEXT attempt; this sale never waits for it.
+			// Also while the sale stays locked: the next Pay needs a working key.
+			if exitErr != nil {
+				kickKeyPullOnDecline(exitErr.DeclineCode())
+				noteHostCredentialDecline(ctx, d, p.MethodID, exitErr.DeclineCode())
+			}
 			if isUnknown {
 				journal.note(detached, legEntry, data.LegUnknown)
 			} else {
@@ -896,12 +903,6 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				ownCaptured = false
 				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %d, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, amount.Minor(), requestID)
 				return "", &paymentOutcomeUnknownError{Method: p.MethodID}
-			}
-			// ADR-0258: a missing provider key is fetched from the cloud in the
-			// background for the NEXT attempt; this sale never waits for it.
-			if exitErr != nil {
-				kickKeyPullOnDecline(exitErr.DeclineCode())
-				noteHostCredentialDecline(ctx, d, p.MethodID, exitErr.DeclineCode())
 			}
 			// A definitive decline: earlier approved legs are returned and the
 			// request ids are spent (ut-docs#6602).
