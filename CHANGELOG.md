@@ -19,6 +19,10 @@ Release notes for the till. Versions come from the release tag
   not after the next restart, also when the plugin is off or not connected. A
   second **Pay** after the plugin was switched off no longer records the sale as
   paid.
+- **A card payment left behind is cancelled at the machine (ut-docs#6577).** New
+  sale now asks the plugin to cancel a payment that may still be waiting, and
+  **Pay** sends a lost Cancel again. Once the provider says a payment was
+  cancelled or declined, the next **Pay** is a new payment.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other

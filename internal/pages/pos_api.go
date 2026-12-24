@@ -865,7 +865,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// plugin answer that is not outcome_unknown) settles the question.
 			// A timeout, an unloaded plugin, a DB or permission error says
 			// nothing about the money, so the lock and request id stay.
-			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && (exitErr == nil || !paymentVerdicts[exitErr.DeclineCode()])) {
+			var ended *paymentEndedError
+			if !isUnknown && !errors.As(err, &ended) && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && (exitErr == nil || !paymentVerdicts[exitErr.DeclineCode()])) {
 				isUnknown = true
 			}
 			if isUnknown {
@@ -877,7 +878,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				// The basket was abandoned while this leg was in flight: do
 				// not re-lock or settle the basket that replaced it.
 				if isUnknown {
-					warnUnknownLegs([]pos.UnknownLeg{{MethodID: p.MethodID, Currency: payCurrency, RequestID: requestID, Amount: amount}}, "tender abandoned during authorize")
+					left := []pos.UnknownLeg{{MethodID: p.MethodID, Currency: payCurrency, RequestID: requestID, Amount: amount, Tap: isTapLeg}}
+					warnUnknownLegs(left, "tender abandoned during authorize")
+					listUnknownLegs(detached, d, left)
 				}
 				why = "tender refused (the basket was abandoned during authorize)"
 				return "", &tenderAbandonedError{}
@@ -906,6 +909,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// a leg captured on an earlier attempt and not re-asked this time
 			capturedLegs = unionCaptured(capturedLegs, stash.Captured)
 			warnUnknownLegs(unknownNotAsked(stash.Unknown, asked), "tender declined")
+			if ended != nil {
+				engine.RotateTenderAttemptIDIf(attemptID)
+			}
 			why = "tender refused (a later leg was declined)"
 			return "", &paymentDeclinedError{
 				Method: p.MethodID, Tap: isTapLeg && exitErr != nil,

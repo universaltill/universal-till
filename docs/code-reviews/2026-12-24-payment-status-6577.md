@@ -30,4 +30,12 @@ Found while testing this, older than this change: with the plugin switched off, 
 **Tests.** With the lookup switched off: `the machine was asked 2 times, want once`; `leg = warned/"till_restarted", want reversed/""`;
 `reversal = [], want 150 (120 + 30 tip)`. Files: `payment_status_test.go`, `payment_seams_test.go`. Tested against fakes only, no provider.
 
+**Added after the first version**
+- New sale (also park, clear, and a basket dropped while the card call ran) sends `payment.<key>.cancel` for a payment of unknown outcome, in the background.
+- Pay again repeats a lost cancel: only if the cashier had cancelled this payment and `.status` still says `pending`; then `.status` is asked once more.
+- A final `.status` answer spends the request id, and frees the sale whatever decline code comes with it.
+- The refund fail-safe change (PR 3128) is merged in; this branch must follow it.
+- Risk: the cancel after New sale is one try. If it is lost, the customer can still pay the old request. The payment is on the manager's list, where **Ask the provider** finds it.
+- Red first: `cancel calls = [], want one`; `after a Cancel: 0 new cancel calls, locked true`; `request ids [one], want a second try with its own id`.
+
 Independent review: pending.

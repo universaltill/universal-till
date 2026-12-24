@@ -144,8 +144,20 @@ func verdictError(v paymentVerdict) error {
 		code = declineCodeCancelled
 	}
 	out, _ := json.Marshal(map[string]string{"decline_code": code})
-	return &plugins.HandlerExitError{Code: 2, Stdout: out}
+	exit := &plugins.HandlerExitError{Code: 2, Stdout: out}
+	if code == declineCodeOutcomeUnknown {
+		return exit
+	}
+	return &paymentEndedError{exit}
 }
+
+// paymentEndedError: the provider said this payment is over and nothing was
+// charged. It settles the leg whatever its decline code, and its request id is
+// spent: the next Pay is a new payment.
+type paymentEndedError struct{ exit *plugins.HandlerExitError }
+
+func (e *paymentEndedError) Error() string { return "payment ended at the provider: " + e.exit.Error() }
+func (e *paymentEndedError) Unwrap() error { return e.exit }
 
 // authorizeLeg is tapAuthorize that asks payment.<key>.status where the plugin
 // declares it: before the machine when this very request is the one the sale is
@@ -158,7 +170,14 @@ func authorizeLeg(ctx context.Context, d *common.Deps, wasUnknown bool, leg data
 		if err := askLegJournal(ctx, leg.MethodID); err != nil {
 			return nil, false, nil, err
 		}
-		switch v := askPaymentStatus(ctx, d, statusQuestionOf(leg), paymentStatusTimeout); v.Status {
+		v := askPaymentStatus(ctx, d, statusQuestionOf(leg), paymentStatusTimeout)
+		if v.Status == verdictPending && wasCancelAsked(leg.RequestID) {
+			// The cashier cancelled this payment and it is still open: the cancel
+			// was lost. Status never cancels, so send it again and look once more.
+			cancelPayment(ctx, d, leg.MethodID, leg.RequestID, leg.ReaderRef)
+			v = askPaymentStatus(ctx, d, statusQuestionOf(leg), paymentStatusTimeout)
+		}
+		switch v.Status {
 		case verdictApproved:
 			return v.Resp, true, nil, nil
 		case verdictNotFound:
