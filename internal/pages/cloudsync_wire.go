@@ -1431,6 +1431,7 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 	// by main-till hooks behind requirePrimaryDirective (user directives,
 	// set_plugin_secret, import_customers).
 	directiveKeys := directivekey.Shared()
+	perTill := newPerTillRuntime(d, directiveKeys)
 	return cloudsync.Hooks{
 		// ADR-0176: the notices pull asks for the till's default UI language.
 		NoticeLang: httpx.DefaultLocale,
@@ -1739,6 +1740,12 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		SetPluginSecret: func(ctx context.Context, in cloudsync.PluginSecretDirective) (string, error) {
 			return cloudSetPluginSecret(ctx, d, directiveKeys, in)
 		},
+		// set_till_plugin_setting / run_plugin_action (shop-config-v1 4.4/4.5,
+		// ut-docs#7436): any till role, this till's own rows. See
+		// cloud_plugin_per_till.go.
+		SetPerTillValue:     perTill.setValue,
+		StartPluginAction:   perTill.startAction,
+		PluginActionRunning: perTill.running,
 		// The custom role directives (ADR-0128 §3): main-till only, one
 		// transaction each, audited, idempotent. See
 		// cloud_role_directives.go.

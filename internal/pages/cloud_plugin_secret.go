@@ -68,16 +68,20 @@ func (s pluginSecretSettings) SaveChecked(ctx context.Context, pluginID string, 
 // (a release binary's compiled key wins, ADR-0158); no network is touched.
 func verifiedManifestSeam(d *common.Deps) pluginsecretapply.Manifest {
 	return pluginsecretapply.ManifestFunc(func(ctx context.Context, pluginID string) (pluginsecretapply.Declared, error) {
-		mv, err := plugins.NewManifestVerifier(enroll.Effective(d.Cfg).Marketplace.PublicKey)
-		if err != nil {
-			return pluginsecretapply.Declared{}, fmt.Errorf("%w: %v", plugins.ErrManifestUnverified, err)
-		}
-		man, installed, err := plugins.VerifiedManifestSettings(ctx, d.Db, mv, pluginID)
+		man, installed, err := verifiedManifest(ctx, d, pluginID)
 		if err != nil || !installed {
 			return pluginsecretapply.Declared{}, err
 		}
 		return pluginsecretapply.DeclaredFrom(man), nil
 	})
+}
+
+func verifiedManifest(ctx context.Context, d *common.Deps, pluginID string) (*plugins.Manifest, bool, error) {
+	mv, err := plugins.NewManifestVerifier(enroll.Effective(d.Cfg).Marketplace.PublicKey)
+	if err != nil {
+		return nil, false, fmt.Errorf("%w: %v", plugins.ErrManifestUnverified, err)
+	}
+	return plugins.VerifiedManifestSettings(ctx, d.Db, mv, pluginID)
 }
 
 func newPluginSecretApplier(d *common.Deps, keys *directivekey.Store) *pluginsecretapply.Applier {

@@ -47,7 +47,16 @@ func main() {
   else: read the saved key with `SettingsGet`) and answer
   `plugin.SettingsTestAnswer` (`OK`, optional `Message` = a key of your own
   locale bundle, optional `Field` = a visible top-level setting to mark).
-  10 s; no answer or a malformed one shows "Couldn't run the test".
+  10 s; no answer or a malformed one shows "Couldn't run the test". The owner
+  can start the same test for one till from my.; the plugin sees no difference.
+- **Actions** (`actions` in the manifest): hook `ui.settings.action.ask`
+  (+ `events:receive`). Started in my. for one till, for example to pair a card
+  reader. Decode `plugin.SettingsActionRequest` (`Action`, `Input` = the
+  declared input, checked), answer `plugin.SettingsActionAnswer` (`OK`, optional
+  `Message` = one of the action's `messages`, optional `Writes` = up to 4 of
+  your register-scope settings, optional `Reader` = the reader just paired).
+  Asked at most once per start, 10 s; an answer with anything else in it is
+  refused whole.
 
 Reference (every host function, permissions, limits): ut-docs
 `reference/plugin-host-functions.md`.

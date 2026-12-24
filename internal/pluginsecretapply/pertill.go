@@ -410,12 +410,20 @@ func (p *PerTill) actionOutcome(a Action, raw []byte) ActionOutcome {
 	return out
 }
 
-// NotifyWritten tells the notifier which written keys are money-routing.
-func (p *PerTill) NotifyWritten(ctx context.Context, a Action, changed []string) {
+// NoticeActionPrefix marks an action among a change notice's keys.
+const NoticeActionPrefix = "action:"
+
+// NotifyRun tells the notifier about a finished action (ok = it did its job):
+// the money-routing settings it wrote, and an owner_only action itself.
+func (p *PerTill) NotifyRun(ctx context.Context, a Action, ok bool, changed []string) {
 	if p.Notify == nil {
 		return
 	}
-	if keys := NotifyKeys(a.decls, changed); len(keys) > 0 {
+	keys := NotifyKeys(a.decls, changed)
+	if ok && a.decl != nil && a.decl.OwnerOnly {
+		keys = append(keys, NoticeActionPrefix+a.ID)
+	}
+	if len(keys) > 0 {
 		p.Notify.SettingsChanged(ctx, a.PluginID, keys, originCloud, 0)
 	}
 }
