@@ -16,6 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/print"
 )
 
@@ -74,10 +75,16 @@ func orderTrackingQRView(r *http.Request, d *common.Deps, receiptNo, locale stri
 // a single till) mints it on first use. A replica only reads it: its sale has
 // already gone to the main till, with the token mintReplicaTrackingToken gave
 // it, and a token minted later would name an order the cloud never hears of.
+// "" for an order the customer's page no longer shows (a reprint of an old
+// receipt): its QR would never work.
 func saleTrackingTokenForQR(ctx context.Context, d *common.Deps, receiptNo string) (string, error) {
 	repo := data.NewPOSRepo(d.Db)
+	o, err := repo.TrackedSale(ctx, receiptNo)
+	if err != nil || !pos.OrderTrackingVisible(o.Status, o.StatusUpdatedAt, o.CreatedAt, time.Now()) {
+		return "", err
+	}
 	if d.SyncPrimaryURL(ctx) != "" {
-		return repo.OrderTrackingToken(ctx, receiptNo)
+		return o.Token, nil
 	}
 	tok, err := repo.EnsureOrderTrackingToken(ctx, receiptNo)
 	if err == nil {
