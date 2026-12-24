@@ -50,7 +50,7 @@ While the till waits for the customer to pay on a card machine, a panel shows **
 - The customer had already paid: the payment goes through and the sale completes. Cancel never undoes a payment.
 - The machine does not answer: the till says it does not know whether the customer was charged and keeps the sale locked on that payment until it is settled (see [Card readers](/help/card-readers)). Never take the payment again before you have checked.
 
-The till waits as long as the card machine is still busy with the customer (a tip screen, a PIN, finding the card), for a time the card provider sets (30 seconds for most, about two minutes for card machines that ask for a tip or a PIN first). What it shows next is what the machine reported:
+The till waits as long as the card machine is still busy with the customer (a tip screen, a PIN, finding the card), for a limited time: 30 seconds for most card providers, and 2, 3 or 4 minutes for card machines that ask for a tip or a PIN first (see "How long the card machine waits" below). What it shows next is what the machine reported:
 
 - Cancelled on the machine by the customer or by you: **Payment cancelled on the card machine. Nothing was charged.**
 - The card was refused: **Card declined. Nothing was charged.** The till never shows why a card was refused.
@@ -58,6 +58,15 @@ The till waits as long as the card machine is still busy with the customer (a ti
 - The machine reported another failure: **The payment did not go through on the card machine.** Try again or use another payment method.
 
 A card machine whose plugin cannot be stopped from the till shows **This card machine cannot be stopped from the till**; cancel on the card machine itself.
+
+## How long the card machine waits
+
+A manager chooses how long the customer has to pay on the card machine: **Settings → Payments → Wait for the customer on the card machine**, then **2 minutes**, **3 minutes** or **4 minutes**, then **Apply**. Until you choose, it is 4 minutes.
+
+- The time is for the customer: the tip screen, the PIN and finding the card. When it is over, the till asks the card machine to stop and waits a little longer for its answer, so the message can come up to 45 seconds after the chosen time.
+- It applies only to card machines that wait for the customer. Card providers that answer within 30 seconds, tap to pay on a phone and your own terminal are not changed.
+- The setting is for the whole shop. On a joined till it is saved through the main till, and it applies from the next card payment; a payment that is already waiting keeps the time it started with.
+- Choose a shorter time if a forgotten payment should free the till sooner. You can always stop a waiting payment yourself with **Cancel**.
 
 ## Install, set up and update a card plugin
 

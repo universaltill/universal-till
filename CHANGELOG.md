@@ -7,6 +7,15 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **The shop chooses how long the card machine waits (ut-docs#8740).**
+  **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
+  4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,
+  manager PIN, also changeable from the shop account). It applies only to a
+  payment method whose plugin declares its own wait
+  (`authorize_wait_seconds`); the till grants the chosen minutes plus 45 s for
+  the plugin to cancel and read the result, never more than the plugin
+  declared, and writes the same value into the call it sets the deadline for.
+  Other card payments and tap to pay are unchanged.
 - **Unsigned sales list and export (owner decision 2026-12-11).** Managers get
   **Menu > Administration > Unsigned sales**: every sale completed while the
   signer was unreachable or signing was switched off, with a date filter, a CSV

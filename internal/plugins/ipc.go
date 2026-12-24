@@ -207,7 +207,7 @@ type Event struct {
 	// (ADR-0121 §8, ut-docs#3161). A tick is ordinary work whatever its name
 	// — a plugin may name one `<id>.foo.ask` — so it never takes a reserved
 	// sale-path slot or an event-class deadline floor (isSalePathCall,
-	// timeoutForEvent). Host-side only: never serialised.
+	// callDeadline). Host-side only: never serialised.
 	Scheduled bool `json:"-"`
 	// Publisher is the plugin that raised a hop > 0 event through
 	// event_publish (set by EnqueuePublished). Plugin ids can nest, so the

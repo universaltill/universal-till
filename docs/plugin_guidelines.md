@@ -327,7 +327,19 @@ bounded value back in the payload as `authorize_wait_seconds`, so the plugin
 can stop in time: follow the payment until a final answer, near the end ask
 the provider to cancel and keep reading, and print `reader_timeout` only when
 the provider confirmed nothing was charged. A till older than v0.45.1 sends no
-value and stops the call at 30 s. While the call runs the cashier sees the
+value and stops the call at 30 s.
+
+The shop also has a say (ut-docs#8740): **Settings → Payments → Wait for the
+customer on the card machine**, 2, 3 or 4 minutes (setting
+`payments.card_wait_minutes`, default 4). The till turns the minutes into a
+deadline by adding 45 s for the plugin's closing work (165 s, 225 s or 285 s)
+and gives the call the smaller of that and the value the entry declares. So
+declare the longest wait your plugin can handle (285 s lets the shop use all
+three choices), never read the setting yourself, and always plan by the
+`authorize_wait_seconds` of the payload: it is the deadline of that one call,
+read once, and does not change while the call runs. Spend the last 45 s on the
+cancel request and on reading its result; the customer gets the rest. An entry
+that declares no wait is not affected by the setting. While the call runs the cashier sees the
 waiting panel with Cancel (`payment.<method>.cancel`).
 
 `outcome_unknown` is different: it means the card may have been charged and

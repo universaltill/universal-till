@@ -835,6 +835,7 @@ func TestCloudSetTillSetting_WhitelistedKeysWrite(t *testing.T) {
 		{keyReceiptHeader3, "", ""}, // blank clears a line, same as the local designer
 		{keyReceiptFooter, "Thank you!", "Thank you!"},
 		{common.KeyKioskIdleReset, "90", "90"},
+		{data.CardWaitMinutesKey, " 3 ", "3"}, // ut-docs#8740: whole minutes, 2..4
 		{data.OrderTypePromptModeKey, data.OrderTypePromptModeBeforeItem, data.OrderTypePromptModeBeforeItem},
 		{common.KeyBrowsingMode, common.BrowsingModeStripOverflow, common.BrowsingModeStripOverflow}, // ut-docs#2499: verbatim, one of the three modes
 		{common.KeyBrowsingMode, common.BrowsingModeAllFilterChips, common.BrowsingModeAllFilterChips},

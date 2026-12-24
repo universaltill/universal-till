@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/data"
 )
 
 // ut-docs#8740: a payment entry may declare how long its authorize may wait
@@ -115,7 +117,8 @@ func TestAuthorizeWaitIsStampedByTheRuntimeThatSetsTheDeadline(t *testing.T) {
 	w.refreshTapEntries(context.Background(), d)
 	seconds := func(ev Event) (float64, bool) {
 		var m map[string]any
-		if err := json.Unmarshal(w.withAuthorizeWait(id, ev).Payload, &m); err != nil {
+		_, told := w.callDeadline(id, ev)
+		if err := json.Unmarshal(told.Payload, &m); err != nil {
 			t.Fatal(err)
 		}
 		v, ok := m[AuthorizeWaitField].(float64)
@@ -148,7 +151,125 @@ func TestAuthorizeWaitIsStampedByTheRuntimeThatSetsTheDeadline(t *testing.T) {
 			t.Fatalf("%s (hop %d) must carry no wait", ev.Type, ev.Hop)
 		}
 	}
-	if got := w.withAuthorizeWait(id, Event{Type: "sale.completed", Payload: []byte(`{"a": 1}`)}); string(got.Payload) != `{"a": 1}` {
+	if _, got := w.callDeadline(id, Event{Type: "sale.completed", Payload: []byte(`{"a": 1}`)}); string(got.Payload) != `{"a": 1}` {
 		t.Fatalf("other events are not touched, got %s", got.Payload)
+	}
+}
+
+// ut-docs#8740: the shop chooses how long the card machine may wait for the
+// customer (data.CardWaitMinutesKey: 2, 3 or 4 minutes, default 4). The
+// granted wait is those minutes plus the plugin's closing margin, never more
+// than the entry declared; an entry that declares nothing is not touched.
+func authWaitRuntime(t *testing.T, id string, entries map[string]string) *WasmRuntime {
+	t.Helper()
+	d := hostfnTestDB(t)
+	seedPlugin(t, d, id)
+	for key, cfg := range entries {
+		if _, err := d.Exec(`INSERT INTO plugin_entries (id, plugin_id, type, key, label, trigger_event, config_json, is_active)
+			VALUES (?, ?, 'payment', ?, ?, ?, ?, 1)`, "e-"+key, id, key, key, "payment."+key+".requested", cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.Exec(`UPDATE plugins SET is_active = 1 WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	w := NewWasmRuntime(t.TempDir())
+	w.db = d
+	w.hasNet = map[string]bool{id: true}
+	w.refreshTapEntries(context.Background(), d)
+	return w
+}
+
+func TestCardWaitSettingBoundsTheDeclaredAuthorizeWait(t *testing.T) {
+	const id = "com.test.cardwait"
+	w := authWaitRuntime(t, id, map[string]string{
+		"machine":    `{"authorize_wait_seconds":285}`,
+		"short":      `{"authorize_wait_seconds":100}`,
+		"plain_card": `{}`,
+		"tap":        `{"tap":true,"authorize_wait_seconds":285}`,
+	})
+	settings := data.NewSettingsRepo(w.db)
+	for _, c := range []struct {
+		stored string // "" = never set
+		want   time.Duration
+	}{
+		{"", 285 * time.Second}, // default 4 minutes
+		{"4", 285 * time.Second},
+		{"3", 225 * time.Second},
+		{"2", 165 * time.Second},
+		// An invalid stored value is the default; the authorize never fails on it.
+		{"1", 285 * time.Second},
+		{"5", 285 * time.Second},
+		{"0", 285 * time.Second},
+		{"-3", 285 * time.Second},
+		{"3.5", 285 * time.Second},
+		{"three", 285 * time.Second},
+		{" 2 ", 165 * time.Second},
+	} {
+		if c.stored != "" {
+			if err := settings.Set(context.Background(), data.CardWaitMinutesKey, c.stored); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := w.timeoutFor(id, "payment.machine.authorize"); got != c.want {
+			t.Errorf("setting %q: authorize deadline %v, want %v", c.stored, got, c.want)
+		}
+		if c.want < AuthorizeWaitMin || c.want > AuthorizeWaitMax {
+			t.Errorf("setting %q: %v is outside the authorize wait bounds", c.stored, c.want)
+		}
+		// Never more than the entry declared, whatever the shop chose.
+		if got := w.timeoutFor(id, "payment.short.authorize"); got != 100*time.Second {
+			t.Errorf("setting %q: an entry declaring 100 s got %v", c.stored, got)
+		}
+		if got := w.timeoutFor(id, "payment.plain_card.authorize"); got != paymentGateTimeout {
+			t.Errorf("setting %q: an entry that declares nothing got %v, want 30 s", c.stored, got)
+		}
+		if got := w.timeoutFor(id, "payment.tap.authorize"); got != TapGateTimeout {
+			t.Errorf("setting %q: a tap entry got %v, want %v", c.stored, got, TapGateTimeout)
+		}
+		if got := w.timeoutFor(id, "payment.machine.refund"); got != paymentGateTimeout {
+			t.Errorf("setting %q: the refund got %v, want 30 s", c.stored, got)
+		}
+	}
+}
+
+// One call, one value: the deadline the call gets and the wait written into
+// its payload come from a single read of the setting, so a change that lands
+// while the call is being prepared cannot make the plugin plan for a longer
+// call than it has.
+func TestCardWaitDeadlineAndPayloadAreOneValue(t *testing.T) {
+	const id = "com.test.cardwait.one"
+	w := authWaitRuntime(t, id, map[string]string{"machine": `{"authorize_wait_seconds":285}`})
+	// The setting changes between every read: 2 minutes, then 4, then 2 ...
+	reads := 0
+	w.cardWait = func() time.Duration {
+		reads++
+		if reads%2 == 1 {
+			return 165 * time.Second
+		}
+		return 285 * time.Second
+	}
+	for i := 0; i < 4; i++ {
+		before := reads
+		timeout, ev := w.callDeadline(id, Event{Type: "payment.machine.authorize", Payload: []byte(`{"amount":100}`)})
+		var m map[string]any
+		if err := json.Unmarshal(ev.Payload, &m); err != nil {
+			t.Fatal(err)
+		}
+		told, ok := m[AuthorizeWaitField].(float64)
+		if !ok {
+			t.Fatalf("call %d: the payload carries no wait: %s", i, ev.Payload)
+		}
+		if time.Duration(told)*time.Second != timeout {
+			t.Fatalf("call %d: deadline %v but the plugin was told %v s", i, timeout, told)
+		}
+		if reads-before != 1 {
+			t.Fatalf("call %d: the setting was read %d times, want once", i, reads-before)
+		}
+	}
+	// A reader that fails or answers nonsense never fails or shortens the call below the gate.
+	w.cardWait = func() time.Duration { return 0 }
+	if timeout, _ := w.callDeadline(id, Event{Type: "payment.machine.authorize", Payload: []byte(`{}`)}); timeout != 285*time.Second {
+		t.Fatalf("an unusable setting must give the default, got %v", timeout)
 	}
 }
