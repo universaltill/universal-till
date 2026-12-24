@@ -637,7 +637,7 @@ func TestCredentialSourceWrite_DropsHeldToken(t *testing.T) {
 		// (ut-docs#8214 slice R1); SetFromCloud and SetMany are the other
 		// repo paths a later directive or a local save takes.
 		"SetFromCloud": func(dp *common.Deps) error {
-			return dp.Settings.SetFromCloud(ctx, "payments.stripe.credential_source", "app", nil, nil)
+			return dp.Settings.SetFromCloud(ctx, "payments.stripe.credential_source", "app", nil, nil, "")
 		},
 		"SetMany": func(dp *common.Deps) error {
 			return dp.Settings.SetMany(ctx, map[string]string{"payments.stripe.credential_source": "app"})

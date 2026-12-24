@@ -176,7 +176,7 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 		return "", &cloudsync.ReasonError{Key: cloudsync.ReasonSettingTierMismatch,
 			Message: key + " has a different protection tier on this till; nothing was changed"}
 	}
-	if err := settingVersionRefusal(key, d.Settings.CheckCloudVersion(ctx, key, cond.Ver, cond.BaseVer)); err != nil {
+	if err := settingVersionRefusal(key, d.Settings.CheckCloudVersion(ctx, key, cond.Ver, cond.BaseVer, cond.BaseOrigin)); err != nil {
 		return "", err
 	}
 	if expect != nil {
@@ -285,7 +285,7 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 		}
 	}
 	// settings-write:allow a cloud set_till_setting directive: a shop-wide key reaches this only on a main till (refuseShopWideDirectiveOnAdditionalTill, ut-docs#2998); a per-till key is local by definition
-	if err := settingVersionRefusal(key, d.Settings.SetFromCloud(ctx, key, value, cond.Ver, cond.BaseVer)); err != nil {
+	if err := settingVersionRefusal(key, d.Settings.SetFromCloud(ctx, key, value, cond.Ver, cond.BaseVer, cond.BaseOrigin)); err != nil {
 		return "", err
 	}
 	auditRemoteTillSetting(ctx, d, key, oldValue, value)

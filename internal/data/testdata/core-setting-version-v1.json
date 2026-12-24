@@ -1,0 +1,16 @@
+{
+  "contract": "shop-config-v1.md section 4.2 (ut-docs#7581): the version rule of a conditional set_till_setting",
+  "version": 1,
+  "note": "till = the setting_meta row of the key (absent = never written: reads as ver 1, origin till). directive = the version fields of the payload. want = applied or the refusal code; on a refusal nothing is written. Byte-identical in ut-docs, universal-till and ut-cloud.",
+  "cases": [
+    {"name": "newer_applies", "till": {"ver": 2, "origin": "till"}, "directive": {"ver": 3, "base_ver": 2, "base_origin": "till"}, "want": "applied"},
+    {"name": "over_own_cloud_row_applies", "till": {"ver": 3, "origin": "cloud"}, "directive": {"ver": 4, "base_ver": 3, "base_origin": "cloud"}, "want": "applied"},
+    {"name": "never_written_first_edit_applies", "till": null, "directive": {"ver": 2, "base_ver": 1}, "want": "applied"},
+    {"name": "never_written_reported_base_applies", "till": null, "directive": {"ver": 2, "base_ver": 1, "base_origin": "till"}, "want": "applied"},
+    {"name": "older_base_conflict", "till": {"ver": 3, "origin": "till"}, "directive": {"ver": 5, "base_ver": 2, "base_origin": "till"}, "want": "conflict"},
+    {"name": "equal_ver_other_origin_conflict", "till": {"ver": 3, "origin": "till"}, "directive": {"ver": 4, "base_ver": 3, "base_origin": "cloud"}, "want": "conflict"},
+    {"name": "equal_ver_other_origin_reverse_conflict", "till": {"ver": 3, "origin": "cloud"}, "directive": {"ver": 4, "base_ver": 3, "base_origin": "till"}, "want": "conflict"},
+    {"name": "equal_ver_no_origin_legacy_applies", "till": {"ver": 3, "origin": "till"}, "directive": {"ver": 4, "base_ver": 3}, "want": "applied"},
+    {"name": "not_newer_stale", "till": {"ver": 5, "origin": "cloud"}, "directive": {"ver": 5, "base_ver": 5, "base_origin": "cloud"}, "want": "stale_version"}
+  ]
+}

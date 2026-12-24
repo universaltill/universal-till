@@ -1028,7 +1028,7 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if hooks.SetTillSettingCond != nil {
 			cond, ok := tillSettingCondFrom(d.Payload)
 			if !ok {
-				return "failed", "ver and base_ver must be whole numbers of at least 1, tier a string"
+				return "failed", "ver and base_ver must be whole numbers of at least 1, base_origin cloud or till, tier a string"
 			}
 			msg, err = hooks.SetTillSettingCond(ctx, key, str("value"), expect, cond)
 			noteReason(ctx, err)
