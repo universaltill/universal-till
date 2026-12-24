@@ -242,7 +242,7 @@ func reserveVoucherOnPrimary(ctx context.Context, d *common.Deps, client *http.C
 		return data.Voucher{}, false, false, nil
 	}
 	if err != nil {
-		logging.L().Debugf("voucher proxy: primary unreachable on reserve %s for sale %s (%v) — treating as a possible reservation (will be released on any later failure)", voucherID, saleID, err)
+		logging.L().Debugf("voucher proxy: primary unreachable on reserve %s for sale %s (%v) — treating as a possible reservation (will be released on any later failure)", logging.MaskVoucher(voucherID), saleID, err)
 		return data.Voucher{}, false, true, nil
 	}
 	defer resp.Body.Close()
@@ -257,7 +257,7 @@ func reserveVoucherOnPrimary(ctx context.Context, d *common.Deps, client *http.C
 			// commit on every other path) — this is a CONFIRMED reservation
 			// whose response body was merely lost in transit, not a maybe.
 			// The caller must release it on any later failure.
-			logging.L().Debugf("voucher proxy: primary committed reserve %s for sale %s but the response body was malformed — using local, will release on any later failure", voucherID, saleID)
+			logging.L().Debugf("voucher proxy: primary committed reserve %s for sale %s but the response body was malformed — using local, will release on any later failure", logging.MaskVoucher(voucherID), saleID)
 			return data.Voucher{}, false, true, nil
 		}
 		return voucherFromSyncRow(*out.Data), true, false, nil
@@ -285,7 +285,7 @@ func reserveVoucherOnPrimary(ctx context.Context, d *common.Deps, client *http.C
 			// primary already committed (independent review finding).
 			return data.Voucher{}, false, false, fmt.Errorf("voucher %q retried at a different amount than the primary already recorded: %w", voucherID, data.ErrVoucherRedemptionAmountMismatch)
 		}
-		logging.L().Debugf("voucher proxy: primary refused reserve %s for sale %s with unrecognised reason %q — using local", voucherID, saleID, out.Error)
+		logging.L().Debugf("voucher proxy: primary refused reserve %s for sale %s with unrecognised reason %q — using local", logging.MaskVoucher(voucherID), saleID, out.Error)
 		return data.Voucher{}, false, false, nil
 	default:
 		logging.L().Debugf("voucher proxy: primary answered %s on reserve %s for sale %s — using local", resp.Status, voucherID, saleID)
@@ -317,12 +317,12 @@ func releaseVoucherOnPrimary(ctx context.Context, d *common.Deps, client *http.C
 		return
 	}
 	if err != nil {
-		logging.L().Warnf("voucher reservation release failed: %q for sale %s could not reach the primary (%v) — the primary may hold a debit with no sale behind it (ADR-0084 Decision 4)", voucherID, saleID, err)
+		logging.L().Warnf("voucher reservation release failed: %q for sale %s could not reach the primary (%v) — the primary may hold a debit with no sale behind it (ADR-0084 Decision 4)", logging.MaskVoucher(voucherID), saleID, err)
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		logging.L().Warnf("voucher reservation release failed: %q for sale %s — primary answered %s — the primary may hold a debit with no sale behind it (ADR-0084 Decision 4)", voucherID, saleID, resp.Status)
+		logging.L().Warnf("voucher reservation release failed: %q for sale %s — primary answered %s — the primary may hold a debit with no sale behind it (ADR-0084 Decision 4)", logging.MaskVoucher(voucherID), saleID, resp.Status)
 	}
 }
 
@@ -383,7 +383,7 @@ func voucherRedeemWriteThrough(ctx context.Context, d *common.Deps, repo *data.P
 		// right now is a till that cannot complete ANY sale, voucher or
 		// not. Logged, never silently treated as if the mirror had
 		// succeeded.
-		logging.L().Debugf("voucher proxy: local mirror of primary-reserved %s failed: %v", voucherID, mirrorErr)
+		logging.L().Debugf("voucher proxy: local mirror of primary-reserved %s failed: %v", logging.MaskVoucher(voucherID), mirrorErr)
 	}
 	return true, false, nil
 }
@@ -524,10 +524,10 @@ func adjustVoucherOnPrimary(ctx context.Context, d *common.Deps, client *http.Cl
 	}
 	if err != nil {
 		if voucherRequestNeverSent(err) {
-			logging.L().Infof("voucher correction %s: main till unreachable: %v", in.VoucherID, err)
+			logging.L().Infof("voucher correction %s: main till unreachable: %v", logging.MaskVoucher(in.VoucherID), err)
 			return data.Voucher{}, true, errVoucherPrimaryUnreachable
 		}
-		logging.L().Warnf("voucher correction %s (%s): sent to the main till but no answer (%v) — it may or may not have been applied there", in.VoucherID, in.ID, err)
+		logging.L().Warnf("voucher correction %s (%s): sent to the main till but no answer (%v) — it may or may not have been applied there", logging.MaskVoucher(in.VoucherID), in.ID, err)
 		return data.Voucher{}, true, errVoucherPrimaryUnknown
 	}
 	defer resp.Body.Close()
@@ -557,10 +557,10 @@ func adjustVoucherOnPrimary(ctx context.Context, d *common.Deps, client *http.Cl
 	case resp.StatusCode >= 400 && resp.StatusCode < 500:
 		// Every 4xx path on /adjust (bad body, unauthorized, an unknown
 		// refusal from a newer main till) returns before its commit.
-		logging.L().Warnf("voucher correction %s: main till refused with %s (%v) — nothing applied", in.VoucherID, resp.Status, out.Error)
+		logging.L().Warnf("voucher correction %s: main till refused with %s (%v) — nothing applied", logging.MaskVoucher(in.VoucherID), resp.Status, out.Error)
 		return data.Voucher{}, true, errVoucherPrimaryUnreachable
 	}
-	logging.L().Warnf("voucher correction %s (%s): main till answered %s (%v) — it may or may not have been applied there", in.VoucherID, in.ID, resp.Status, out.Error)
+	logging.L().Warnf("voucher correction %s (%s): main till answered %s (%v) — it may or may not have been applied there", logging.MaskVoucher(in.VoucherID), in.ID, resp.Status, out.Error)
 	return data.Voucher{}, true, errVoucherPrimaryUnknown
 }
 
