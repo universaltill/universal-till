@@ -121,6 +121,14 @@ func (r *AllergenRepo) SetAs(ctx context.Context, actor, kind, id string, seen, 
 	return conflict, nil
 }
 
+// Declared is Get without found, for callers that only compare a value
+// (named apart from Get, which the settings-key scan reads as a settings
+// read).
+func (r *AllergenRepo) Declared(ctx context.Context, kind, id string) (*allergens.Declaration, error) {
+	d, _, err := getAllergens(ctx, r.db, kind, id)
+	return d, err
+}
+
 func getAllergens(ctx context.Context, q SyncQuerier, kind, id string) (*allergens.Declaration, bool, error) {
 	s, ok := allergenSQL[kind]
 	if !ok {

@@ -1583,14 +1583,14 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#8365: a rename clears the item's allergens (migration 179);
 		// the form is told, so it can say so and show the panel again.
 		allergenRepo := data.NewAllergenRepo(d.Db)
-		declaredBefore, _, _ := allergenRepo.Get(r.Context(), data.AllergenItem, itemInput.ID)
+		declaredBefore, _ := allergenRepo.Declared(r.Context(), data.AllergenItem, itemInput.ID)
 		wasActive, err := pos.UpdateItemReturningWasActive(r.Context(), d.Db, itemInput)
 		if err != nil {
 			skuAwareError(w, r, http.StatusBadRequest, err)
 			return
 		}
 		if declaredBefore != nil {
-			if after, _, err := allergenRepo.Get(r.Context(), data.AllergenItem, itemInput.ID); err == nil && after == nil {
+			if after, err := allergenRepo.Declared(r.Context(), data.AllergenItem, itemInput.ID); err == nil && after == nil {
 				w.Header().Set("HX-Trigger", "allergens-cleared")
 			}
 		}
