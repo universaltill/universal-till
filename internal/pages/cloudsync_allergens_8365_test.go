@@ -19,7 +19,9 @@ func TestCloudSaveItem_AllergenConflictIsReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	msg, err := cloudSaveItem(t.Context(), dp, data.ItemPatch{ID: "itm1", Allergens: &data.AllergenEdit{Next: none}})
-	if err != nil || !strings.Contains(msg, "now not declared") {
+	// ut-cloud reads this part of the result (claims.tillAllergenConflict)
+	// to tell the person in my. (review M-B): it is a contract.
+	if err != nil || !strings.Contains(msg, "; its allergens were changed on the till as well") {
 		t.Fatalf("msg %q err %v", msg, err)
 	}
 	var stored any
