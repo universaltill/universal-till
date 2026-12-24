@@ -189,6 +189,20 @@ func (r *perTillRuntime) addReader(ctx context.Context, pluginID string, out plu
 		return refuse(pluginsecretapply.ReasonInvalidValue)
 	case err != nil || res.Outcome == data.DiscoveredLimit:
 		return refuse(pluginsecretapply.ReasonWriteFailed)
+	case res.Outcome == data.DiscoveredAlreadyPresent:
+		// Discovery never brings back a reader the shop removed; an explicit
+		// pairing by the owner does, or it reports that it did not.
+		repo := data.NewCardReaderRepo(r.d.Db)
+		cur, err := repo.GetByRef(ctx, method, out.Reader.Ref)
+		if err != nil {
+			return refuse(pluginsecretapply.ReasonWriteFailed)
+		}
+		if cur.RemovedAt != "" {
+			if _, err := repo.Create(ctx, data.CardReader{MethodKey: method, PluginID: pluginID, ReaderRef: out.Reader.Ref, Name: name,
+				Kind: data.CardReaderKindCloud, Transport: data.CardReaderTransportInternet, Source: data.CardReaderSourceAuto}); err != nil {
+				return refuse(pluginsecretapply.ReasonWriteFailed)
+			}
+		}
 	}
 	return out
 }

@@ -210,6 +210,32 @@ func TestPluginAction_PairsAReaderAndWrites(t *testing.T) {
 	}
 }
 
+// Review (2026-12-24, low): pairing a reader the shop removed earlier brings
+// it back; it never reports success while the reader stays removed.
+func TestPluginAction_PairingARemovedReaderRestoresIt(t *testing.T) {
+	e := newPerTillEnv(t)
+	repo := data.NewCardReaderRepo(e.dp.Db)
+	ctx := context.Background()
+	if _, err := repo.AddDiscovered(ctx, data.DiscoveredReader{MethodKey: "paycard", PluginID: perTillPlugin, ReaderRef: "rdr_1", Name: "Old"}); err != nil {
+		t.Fatal(err)
+	}
+	old, err := repo.GetByRef(ctx, "paycard", "rdr_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.SoftRemove(ctx, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.reply = `{"ok":true,"message":"pay.paired","reader":{"method":"paycard","ref":"rdr_1","label":"Front"}}`
+	if res := e.run(t, "action_ok"); res.Status != "applied" {
+		t.Fatalf("result %+v", res)
+	}
+	readers, err := repo.ListActiveByMethod(ctx, "paycard")
+	if err != nil || len(readers) != 1 || readers[0].ReaderRef != "rdr_1" {
+		t.Fatalf("paired, but the reader is still removed: %+v %v", readers, err)
+	}
+}
+
 func TestPluginAction_ForeignPaymentMethodIsNotPaired(t *testing.T) {
 	for _, method := range []string{"othercard", data.PaymentMethodCardExternal} {
 		e := newPerTillEnv(t)
