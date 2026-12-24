@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,12 @@ type journalSale struct {
 	// omitempty keeps such an entry's bytes unchanged when it is stored
 	// (payload_json) and sent on.
 	ContractVersion int `json:"contract_version,omitempty"`
+	// TrackingToken is the customer's order-tracking token of this sale
+	// (ut-docs#4238), so the main till, which alone reports orders to the
+	// cloud, can report this one. Here and not in SaleDetail, which other
+	// surfaces serialise: whoever holds it can read the order's status. An
+	// older main till drops it.
+	TrackingToken string `json:"tracking_token,omitempty"`
 }
 
 // JournalContractVersion is the newest journal entry shape this build writes
@@ -177,6 +184,8 @@ func buildJournal(ctx context.Context, repo *data.POSRepo, receiptNo string) (jo
 	j := journalSale{Sale: detail, ContractVersion: JournalContractVersion}
 	if detail.SaleType == "return" {
 		j.OriginalSaleID, _ = repo.OriginalSaleIDFor(ctx, detail.ID)
+	} else if j.TrackingToken, err = repo.OrderTrackingToken(ctx, receiptNo); err != nil {
+		return journalSale{}, false, err
 	}
 	return j, true, nil
 }
@@ -595,6 +604,9 @@ func applyJournalWith(ctx context.Context, d *common.Deps, tillID string, j jour
 		if err == nil && widened {
 			clearJournalFailure(ctx, repo, j.Sale.ID)
 		}
+		if err == nil {
+			adoptJournaledTrackingToken(ctx, repo, j)
+		}
 		return false, "", err
 	}
 	// ut-docs#2067: the replayed sale draws from the location assigned to
@@ -845,7 +857,23 @@ func applyJournalWith(ctx context.Context, d *common.Deps, tillID string, j jour
 	// (already-applied) journal entry publishes at most once, never a
 	// duplicate frame on the wire for a sale the my. panel already showed.
 	publishJournaledSale(ctx, d, repo, j.Sale, tillID)
+	adoptJournaledTrackingToken(ctx, repo, j)
 	return true, "", repo.SetSaleProvenance(ctx, j.Sale.ID, tillID, j.Sale.CreatedAt)
+}
+
+var journaledTrackingToken = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// adoptJournaledTrackingToken gives the main till's copy of a replica's sale
+// the customer's tracking token (ut-docs#4238). Best-effort: a missing or
+// malformed token costs the customer the status page, never the sale. No
+// token in the log: it is the customer's capability.
+func adoptJournaledTrackingToken(ctx context.Context, repo *data.POSRepo, j journalSale) {
+	if !journaledTrackingToken.MatchString(j.TrackingToken) {
+		return
+	}
+	if _, err := repo.AdoptOrderTrackingToken(ctx, j.Sale.ReceiptNo, j.TrackingToken); err != nil {
+		logging.L().Warnf("order tracking: journaled sale %s could not adopt its tracking token: %v", j.Sale.ReceiptNo, err)
+	}
 }
 
 // liveSaleMaxAge bounds which journaled replica sales count as live for the

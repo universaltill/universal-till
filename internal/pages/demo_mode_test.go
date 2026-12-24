@@ -191,7 +191,6 @@ func TestDemoAlwaysDeniedSurfaces(t *testing.T) {
 		"POST /api/setup/join",
 		"GET /self-order",
 		"POST /api/self-order/checkout",
-		"GET /o/{token}",
 		"POST /api/pos/identify/plugin",
 		"POST /api/update/check",
 		"POST /api/update/apply",

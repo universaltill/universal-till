@@ -20,10 +20,8 @@
 //
 // Scope (ut-docs#1329): wired from base.html only, the shared layout most
 // pages render through (including Settings, where the #1228 freeze was
-// observed). Five standalone documents do NOT load this script — login.html,
-// setup.html, self_order.html, self_order_shop.html, and order_tracking.html
-// (the last is deliberate beyond just "standalone": it's an anonymous
-// customer's own phone, not till hardware this card cares about). That is a
+// observed). Four standalone documents do NOT load this script — login.html,
+// setup.html, self_order.html and self_order_shop.html. That is a
 // deliberate, documented gap for this card, not an oversight (see the
 // card's PR body). A future card can extend coverage there if ever needed.
 (function () {

@@ -535,9 +535,7 @@ func TestInit_EveryRegisteredRouteOutsideTheSyncSurfaceIs403ForALANCaller(t *tes
 		t.Fatalf("route scan found too few routes (%d): the regexp or the layout changed", len(routes["GET"])+len(routes["POST"]))
 	}
 	insideSurface := func(p string) bool {
-		return p == "/healthz" || strings.HasPrefix(p, "/api/sync/") || strings.HasPrefix(p, "/o/") ||
-			strings.HasPrefix(p, "/public/") || strings.HasPrefix(p, "/themes/") ||
-			strings.HasPrefix(p, "/plugin-icons/") || strings.HasPrefix(p, "/plugin-fonts/")
+		return p == "/healthz" || strings.HasPrefix(p, "/api/sync/")
 	}
 	checked := 0
 	for method, paths := range routes {
