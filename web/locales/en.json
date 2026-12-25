@@ -869,7 +869,7 @@
   "designer.receipt.show_staff": "Show who did each item (staff name)",
   "designer.receipt.show_tax": "Show subtotal and tax lines",
   "designer.receipt.show_tracking_qr": "Order tracking QR (Shop plan and up)",
-  "designer.receipt.tracking_qr_needs_plan": "Needs the Shop plan or higher, on a till linked to our cloud.",
+  "designer.receipt.tracking_qr_needs_plan": "Not available yet. It needs the Shop plan or higher, a till linked to our cloud, and order tracking switched on for your shop.",
   "designer.receipt.tracking_qr_main_till_required": "Our cloud has another till recorded as your shop's main till, so receipts carry no tracking QR. See Help, Customer order tracking.",
   "designer.receipt.title": "Receipt designer",
   "designer.reorder_hint": "Changes show on the sale screen at once.",
