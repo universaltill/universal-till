@@ -322,3 +322,30 @@ ut-docs, updated; README: n/a (no claim changed); review record: this file.
 ## Shared vectors: 46 cases (2026-12-24)
 
 The shared guard vectors grew from 41 to 46 (five full-number edge cases from the till review: first digit 2, 6, 7 and 1; one unbroken group of 20 digits; the first 41 unchanged). The copy here is byte-identical to ut-docs `reference/contracts/fixtures/slip-pan-guard-v1/vectors.json` and all 46 pass with no code change.
+
+## Merge of main before the PR (2026-12-25)
+
+`origin/main` (4af7dec7e, 49 commits, among them #3118 which changed
+`internal/cloudsync/cloudsync.go`, `internal/pages/sync_sales.go` and
+`sync_api.go`) merged in at 026f926d4. No conflict; `CHANGELOG.md` merged by
+itself and the entry is still under Unreleased. Main still ends at migration
+172, so the numbers stay 175 and 176 and the pins in
+`shipped_migrations_test.go` are unchanged; this branch defines no 173 or 174
+(#3120 holds them and merges first).
+
+Gate on the merge result (local, macOS): `gofmt -l` empty, `go build ./...`
+OK; `go vet` and `golangci-lint run` on `internal/cardslip`, `cloudsync`,
+`data`, `db` and `pages`: OK, 0 issues. `go test -count=1`:
+`internal/cardslip`, `internal/data`, `internal/db/...` and the full
+`internal/pages` ok. `internal/cloudsync` ok with `CHANNEL_ORDER_SCHEMA`
+pointing at ut-docs `origin/main` (ffde8cf7); without it only
+`TestChannelOrderVendoredSchemaIsCurrent` fails, because the shared ut-docs
+checkout on this machine is on an old branch. Guards
+migration-version-collision, data-access, sales-mirror-isolation,
+card-data-schema and fixed-dates pass. The shared vectors are byte-identical
+to ut-docs `origin/main`.
+
+Independent review state: the Reviewer read the diff at 8e1ebb434 and
+committed the fixes at 660d58ea3. Not read by an independent reviewer:
+3588bc238 (vectors file 41 to 46 cases, test data only) and how the merged
+code of #3118 meets this change.
