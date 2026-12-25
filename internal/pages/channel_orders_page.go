@@ -57,13 +57,15 @@ func registerChannelOrdersPage(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		httpx.Render("ui/pages/channel_orders.html", map[string]any{
-			"title":      httpx.T(httpx.RequestLocale(r), "page.title.channel_orders"),
-			"theme":      d.ResolvedTheme(r),
-			"menuItems":  d.MenuSnapshot(),
-			"View":       "",
-			"ShowSwitch": hasDelivery,
-			"CanSeeAll":  canSeeAll,
-			"Orders":     orders,
+			"title":       httpx.T(httpx.RequestLocale(r), "page.title.channel_orders"),
+			"theme":       d.ResolvedTheme(r),
+			"menuItems":   d.MenuSnapshot(),
+			"View":        "",
+			"ShowSwitch":  hasDelivery,
+			"CanSeeAll":   canSeeAll,
+			"Orders":      orders,
+			"AlertOn":     onlineOrderAlertOn(r, d),
+			"CanSetAlert": channelActionsHere(r.Context(), d) && canPerform(d, r, "settings"),
 		})(w, r)
 	})
 

@@ -429,6 +429,10 @@ type deliveryStrip struct {
 	SoundOn       bool
 	BoardURL      string
 	JS            deliveryJSText
+	// Web is the online order alert beside the delivery one (ut-docs#4947):
+	// zero while this till's switch is off.
+	Web    data.OnlineOrdersWaiting
+	WebURL string // "" = this person may not open online orders
 }
 
 func buildDeliveryStrip(ctx context.Context, d *common.Deps, locale string) (deliveryStrip, error) {
@@ -492,6 +496,9 @@ func registerDeliveryUI(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /ui/delivery/strip", func(w http.ResponseWriter, r *http.Request) {
 		locale := httpx.ResolveLocale(w, r)
 		s, err := buildDeliveryStrip(r.Context(), d, locale)
+		if err == nil {
+			err = addOnlineOrderAlert(r, d, &s)
+		}
 		deliveryNoStore(w)
 		if err != nil {
 			logging.L().Warnf("delivery strip: %v", err)
@@ -550,6 +557,8 @@ func registerDeliveryUI(mux *http.ServeMux, d *common.Deps) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 	})
+
+	registerOnlineOrderAlert(mux, d)
 
 	mux.HandleFunc("POST /ui/delivery/sound", func(w http.ResponseWriter, r *http.Request) {
 		if !sameOriginRequest(r) || !canPerform(d, r, "settings") {
