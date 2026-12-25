@@ -66,6 +66,12 @@ const (
 	// nobody said what happened, so it is undecided (ut-docs#8587).
 	LegReasonManagerRefunded    = "manager_refunded"
 	LegReasonManagerNotRefunded = "manager_not_refunded"
+	// LegReasonManagerSame: the refund is the return named by the row's sale_id,
+	// which was recorded already (on another till, or under a later refund).
+	LegReasonManagerSame = "manager_same_refund"
+	// LegReasonRefundPartial is on an unknown refund leg of which a part was sent.
+	// Later rows do not repeat it: see RefundFacts.
+	LegReasonRefundPartial = "refund_partial"
 
 	legJournalScanMax = 1000
 )
@@ -107,16 +113,23 @@ const legTerminalSQL = `'settled','reversed','declined','resolved'`
 
 // refundHeldSQL: a resolved refund leg that still holds its sale, because the
 // money went back and no return is recorded, or because nobody said what happened
-// (undecided). Another refund could pay the customer twice, so such a leg blocks
-// the sale's other refunds and is not swept. An undecided one holds the sale for
-// LegJournalRetention after it was closed, the time every closed leg was kept
-// before ut-docs#8587; a payment plugin still finds a later double refund by
+// (undecided), or because its return is not among this till's sales, so what is
+// left is not known. Another refund could pay the customer twice, so such a leg
+// blocks the sale's other refunds and is not swept. An undecided one holds the
+// sale for LegJournalRetention after it was closed, the time every closed leg was
+// kept before ut-docs#8587; a payment plugin still finds a later double refund by
 // refunded_amount. Takes refundHeldArgs.
-const refundHeldSQL = `(j.state = ? AND (j.reason = ? OR (j.reason = ? AND j.at >= ?)) AND j.request_id >= ? AND j.request_id < ?)`
+const refundHeldSQL = `(j.state = ? AND (j.reason = ? OR (j.reason = ? AND j.at >= ?)
+  OR (j.reason = ? AND NOT EXISTS (SELECT 1 FROM sales rs WHERE rs.id = j.sale_id AND rs.status = 'completed')))
+  AND j.request_id >= ? AND j.request_id < ?)`
 
-func refundHeldArgs(now time.Time) []any {
-	return []any{LegResolved, LegReasonManagerRefunded, LegReasonManagerResolved, legTS(now.Add(-LegJournalRetention)), LegRefundKeyPrefix, strings.TrimSuffix(LegRefundKeyPrefix, ":") + ";"}
+// refundHeldArgs: an undecided refund counts when it was closed since closedSince.
+func refundHeldArgs(closedSince time.Time) []any {
+	return []any{LegResolved, LegReasonManagerRefunded, LegReasonManagerResolved, legTS(closedSince), LegReasonManagerSame, LegRefundKeyPrefix, legRefundKeyEnd}
 }
+
+// legRefundKeyEnd: [LegRefundKeyPrefix, legRefundKeyEnd) is every refund key.
+const legRefundKeyEnd = "refund;"
 
 // RefundLegKey is the journal key of a refund leg: the tap refund key
 // `refund:<original sale id>:<method>:<request id>` (ut-docs#7041).
@@ -172,6 +185,14 @@ type LegEntry struct {
 	SaleID         string
 	Reason         string
 	At             time.Time
+	Facts          RefundFacts // filled by OpenRefundLegs only
+}
+
+// RefundFacts are what the provider once told the till about a refund leg,
+// whatever its newest row says.
+type RefundFacts struct {
+	Confirmed bool // it was made
+	Partial   bool // only a part of it was made
 }
 
 // PaymentLegJournalRepo owns all SQL for payment_leg_journal.
@@ -277,12 +298,14 @@ func appendTx(ctx context.Context, tx *sql.Tx, cur, e LegEntry, now time.Time) (
 		return cur, err
 	}
 	if e.State == LegAsked {
+		// An undecided refund is never deleted, however old it looks: a clock that
+		// once ran far ahead must not lose it.
 		if _, err := tx.ExecContext(ctx, `
 DELETE FROM payment_leg_journal WHERE request_id IN (
   SELECT j.request_id FROM payment_leg_journal j
   WHERE j.seq = (SELECT MAX(seq) FROM payment_leg_journal WHERE request_id = j.request_id)
     AND j.state IN (`+legTerminalSQL+`) AND j.at < ? AND NOT `+refundHeldSQL+`)`,
-			append([]any{legTS(now.Add(-LegJournalRetention))}, refundHeldArgs(now)...)...); err != nil {
+			append([]any{legTS(now.Add(-LegJournalRetention))}, refundHeldArgs(time.Time{})...)...); err != nil {
 			return cur, fmt.Errorf("%w: sweep: %v", ErrJournalWrite, err)
 		}
 	}
@@ -557,7 +580,7 @@ SELECT `+legCols+` FROM payment_leg_journal j
 WHERE j.request_id >= ? AND j.request_id < ?
   AND (j.state IN (?, ?, ?, ?) OR `+refundHeldSQL+`)
   AND NOT EXISTS (SELECT 1 FROM payment_leg_journal n WHERE n.request_id = j.request_id AND n.seq > j.seq)
-ORDER BY j.seq LIMIT ?`, append(append([]any{lo, hi, LegAsked, LegCaptured, LegUnknown, LegWarned}, refundHeldArgs(time.Now())...), legJournalScanMax)...)
+ORDER BY j.seq LIMIT ?`, append(append([]any{lo, hi, LegAsked, LegCaptured, LegUnknown, LegWarned}, refundHeldArgs(time.Now().Add(-LegJournalRetention))...), legJournalScanMax)...)
 	if err != nil {
 		return nil, fmt.Errorf("list open refund legs: %w", err)
 	}
@@ -570,12 +593,20 @@ ORDER BY j.seq LIMIT ?`, append(append([]any{lo, hi, LegAsked, LegCaptured, LegU
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].Facts, err = r.RefundFacts(ctx, out[i].RequestID); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // refundLegsWithReason returns the refund legs with a key in [lo, hi) whose
-// newest row carries one of reasons, oldest first.
-func (r *PaymentLegJournalRepo) refundLegsWithReason(ctx context.Context, lo, hi string, reasons ...string) ([]LegEntry, error) {
+// newest row carries one of reasons, oldest first. and is one more condition.
+func (r *PaymentLegJournalRepo) refundLegsWithReason(ctx context.Context, lo, hi, and string, andArgs []any, reasons ...string) ([]LegEntry, error) {
 	args := []any{lo, hi}
 	for _, s := range reasons {
 		args = append(args, s)
@@ -583,9 +614,9 @@ func (r *PaymentLegJournalRepo) refundLegsWithReason(ctx context.Context, lo, hi
 	rows, err := r.db.QueryContext(ctx, `
 SELECT `+legCols+` FROM payment_leg_journal j
 WHERE j.request_id >= ? AND j.request_id < ?
-  AND j.reason IN (`+strings.TrimSuffix(strings.Repeat("?,", len(reasons)), ",")+`)
+  AND j.reason IN (`+strings.TrimSuffix(strings.Repeat("?,", len(reasons)), ",")+`) `+and+`
   AND NOT EXISTS (SELECT 1 FROM payment_leg_journal n WHERE n.request_id = j.request_id AND n.seq > j.seq)
-ORDER BY j.seq LIMIT ?`, append(args, legJournalScanMax)...)
+ORDER BY j.seq LIMIT ?`, append(append(args, andArgs...), legJournalScanMax)...)
 	if err != nil {
 		return nil, fmt.Errorf("list decided refund legs: %w", err)
 	}
@@ -608,19 +639,26 @@ func (r *PaymentLegJournalRepo) DecidedRefundLegs(ctx context.Context, saleID, m
 		return nil, nil
 	}
 	lo := RefundLegKey(saleID, method, "")
-	return r.refundLegsWithReason(ctx, lo, strings.TrimSuffix(lo, ":")+";", LegReasonManagerRefunded, LegReasonManagerNotRefunded)
+	return r.refundLegsWithReason(ctx, lo, strings.TrimSuffix(lo, ":")+";", "", nil, LegReasonManagerRefunded, LegReasonManagerNotRefunded, LegReasonManagerSame)
 }
 
-// AllDecidedRefundLegs is DecidedRefundLegs over every sale.
-func (r *PaymentLegJournalRepo) AllDecidedRefundLegs(ctx context.Context) ([]LegEntry, error) {
-	return r.refundLegsWithReason(ctx, LegRefundKeyPrefix, strings.TrimSuffix(LegRefundKeyPrefix, ":")+";", LegReasonManagerRefunded, LegReasonManagerNotRefunded)
+// AllDecidedRefundLegs is DecidedRefundLegs over every sale: first the legs that
+// hold their sale (refundHeldSQL), then the others.
+func (r *PaymentLegJournalRepo) AllDecidedRefundLegs(ctx context.Context) (holding, others []LegEntry, err error) {
+	held := refundHeldArgs(time.Time{})
+	reasons := []string{LegReasonManagerRefunded, LegReasonManagerNotRefunded, LegReasonManagerSame}
+	if holding, err = r.refundLegsWithReason(ctx, LegRefundKeyPrefix, legRefundKeyEnd, "AND "+refundHeldSQL, held, reasons...); err != nil {
+		return nil, nil, err
+	}
+	others, err = r.refundLegsWithReason(ctx, LegRefundKeyPrefix, legRefundKeyEnd, "AND NOT "+refundHeldSQL, held, reasons...)
+	return holding, others, err
 }
 
 // UndecidedRefundLegs returns the refunds an older till version closed with Mark
 // as handled in the last LegJournalRetention: nobody said whether the money went
 // back (refundHeldSQL).
 func (r *PaymentLegJournalRepo) UndecidedRefundLegs(ctx context.Context) ([]LegEntry, error) {
-	legs, err := r.refundLegsWithReason(ctx, LegRefundKeyPrefix, strings.TrimSuffix(LegRefundKeyPrefix, ":")+";", LegReasonManagerResolved)
+	legs, err := r.refundLegsWithReason(ctx, LegRefundKeyPrefix, legRefundKeyEnd, "", nil, LegReasonManagerResolved)
 	since := time.Now().Add(-LegJournalRetention)
 	return slices.DeleteFunc(legs, func(e LegEntry) bool { return e.At.Before(since) }), err
 }
@@ -630,42 +668,36 @@ type LikeReturn struct {
 	SaleID, ReceiptNo string
 	TillName          string // "" = not known
 	Here              bool   // recorded on this till
+	Counted           bool   // among this till's sales, so it knows what is left
+	At                time.Time
 }
 
-// likeReturnSlack allows for tills whose clocks differ.
-const likeReturnSlack = 10 * time.Minute
-
-// likeReturnWhere: a completed return of one sale, paid back by one method with
-// one amount, not earlier than a time. Aliases: k link, s sale, p payment.
-const likeReturnWhere = ` WHERE k.original_sale_id = ? AND s.sale_type = 'return' AND s.status = 'completed'
-  AND p.method_id = ? AND datetime(s.created_at) >= datetime(?)`
-
-func likeReturnArgs(e LegEntry, since time.Time) []any {
-	sale, _ := RefundLegOriginalSale(e.RequestID)
-	return []any{sale, e.MethodID, since.Add(-likeReturnSlack).UTC().Format(time.RFC3339)}
-}
-
-// FirstAsked is when the leg was first sent.
-func (r *PaymentLegJournalRepo) FirstAsked(ctx context.Context, requestID string) (time.Time, error) {
-	var at string
-	if err := r.db.QueryRowContext(ctx, `SELECT MIN(at) FROM payment_leg_journal WHERE request_id = ?`, requestID).Scan(&at); err != nil {
-		return time.Time{}, fmt.Errorf("read payment leg journal: %w", err)
-	}
-	return time.Parse(time.RFC3339Nano, at)
-}
+// likeReturnWhere: a completed return of one sale, paid back by one method. No
+// limit in time: the clocks of two tills can differ by anything, so a person
+// compares the times. Aliases: k link, s sale, p payment.
+const likeReturnWhere = ` WHERE k.original_sale_id = ? AND s.sale_type = 'return' AND s.status = 'completed' AND p.method_id = ?`
 
 // LikeReturns lists the returns among this till's sales (on a main till: also
 // those of the other tills) that may be refund leg e: same sale, method and
-// amount, recorded since it was first sent. A return this till's journal ties
-// to another refund is not one.
-func (r *PaymentLegJournalRepo) LikeReturns(ctx context.Context, e LegEntry, since time.Time) ([]LikeReturn, error) {
-	args := append(likeReturnArgs(e, since), LegRefundKeyPrefix, strings.TrimSuffix(LegRefundKeyPrefix, ":")+";", LegSettled, e.AmountMinor)
+// amount. Left out are
+//   - a return this till's journal ties to another refund and that was recorded
+//     before e was sent. One recorded later may be e all the same: a plugin can
+//     answer "approved" for a new refund because it found e, without sending it.
+//   - a return paid back to another payment of the sale than e, when both are
+//     known.
+func (r *PaymentLegJournalRepo) LikeReturns(ctx context.Context, e LegEntry) ([]LikeReturn, error) {
+	sale, _ := RefundLegOriginalSale(e.RequestID)
 	return scanLikeReturns(r.db.QueryContext(ctx, `
-SELECT s.id, s.receipt_no, COALESCE(t.name, ''), COALESCE(s.till_id, '') = ''
+SELECT s.id, s.receipt_no, COALESCE(t.name, ''), COALESCE(s.till_id, '') = '', 1, s.created_at
 FROM sale_links k JOIN sales s ON s.id = k.sale_id JOIN payments p ON p.sale_id = s.id LEFT JOIN tills t ON t.id = s.till_id`+
 		likeReturnWhere+`
-  AND NOT EXISTS (SELECT 1 FROM payment_leg_journal n WHERE n.request_id >= ? AND n.request_id < ? AND n.state = ? AND n.sale_id = s.id)
-GROUP BY s.id HAVING SUM(ABS(p.amount)) = ? ORDER BY s.created_at, s.id`, args...))
+  AND NOT EXISTS (SELECT 1 FROM payment_leg_journal n WHERE n.request_id >= ? AND n.request_id < ? AND n.state = ? AND n.sale_id = s.id
+    AND n.seq < (SELECT MIN(seq) FROM payment_leg_journal WHERE request_id = ?))
+  AND NOT EXISTS (SELECT 1 FROM refund_leg_choices c JOIN refund_leg_refunds x ON x.return_sale_id = s.id
+    WHERE c.request_id = ? AND c.refund_leg NOT IN ('', 'all')
+    GROUP BY c.request_id HAVING SUM(x.original_payment_id = c.refund_leg) = 0)
+GROUP BY s.id HAVING SUM(ABS(p.amount)) = ? ORDER BY s.created_at, s.id`,
+		sale, e.MethodID, LegRefundKeyPrefix, legRefundKeyEnd, LegSettled, e.RequestID, e.RequestID, e.AmountMinor))
 }
 
 func scanLikeReturns(rows *sql.Rows, err error) ([]LikeReturn, error) {
@@ -676,9 +708,11 @@ func scanLikeReturns(rows *sql.Rows, err error) ([]LikeReturn, error) {
 	var out []LikeReturn
 	for rows.Next() {
 		var l LikeReturn
-		if err := rows.Scan(&l.SaleID, &l.ReceiptNo, &l.TillName, &l.Here); err != nil {
+		var at string
+		if err := rows.Scan(&l.SaleID, &l.ReceiptNo, &l.TillName, &l.Here, &l.Counted, &at); err != nil {
 			return nil, fmt.Errorf("scan return like a refund: %w", err)
 		}
+		l.At, _ = time.Parse(time.RFC3339Nano, at)
 		out = append(out, l)
 	}
 	return out, rows.Err()
@@ -689,29 +723,36 @@ func IsUndecidedRefund(e LegEntry) bool {
 	return e.State == LegResolved && e.Reason == LegReasonManagerResolved && strings.HasPrefix(e.RequestID, LegRefundKeyPrefix)
 }
 
-// WasCaptured reports whether the provider ever approved this leg.
-func (r *PaymentLegJournalRepo) WasCaptured(ctx context.Context, requestID string) (bool, error) {
-	var was bool
-	if err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM payment_leg_journal WHERE request_id = ? AND state = ?)`, requestID, LegCaptured).Scan(&was); err != nil {
-		return false, fmt.Errorf("read payment leg journal: %w", err)
+// RefundFacts reads what the provider once said about this refund leg.
+func (r *PaymentLegJournalRepo) RefundFacts(ctx context.Context, requestID string) (RefundFacts, error) {
+	var f RefundFacts
+	if err := r.db.QueryRowContext(ctx, `
+SELECT EXISTS (SELECT 1 FROM payment_leg_journal WHERE request_id = ? AND state = ?),
+       EXISTS (SELECT 1 FROM payment_leg_journal WHERE request_id = ? AND reason = ?)`, requestID, LegCaptured, requestID, LegReasonRefundPartial).Scan(&f.Confirmed, &f.Partial); err != nil {
+		return RefundFacts{}, fmt.Errorf("read payment leg journal: %w", err)
 	}
-	return was, nil
+	f.Partial = f.Partial && !f.Confirmed // a repeat finished it
+	return f, nil
 }
 
-// DecideRefund closes a refund leg with a manager's decision (reason
-// LegReasonManagerRefunded or LegReasonManagerNotRefunded) without a return, or
-// changes an earlier decision. from must still be the leg's newest row. inTx runs
+// DecideRefund closes a refund leg with a manager's decision without recording a
+// return, or changes an earlier decision. reason is LegReasonManagerRefunded,
+// LegReasonManagerNotRefunded or, with the id of the return it is,
+// LegReasonManagerSame. from must still be the leg's newest row. inTx runs
 // in the same transaction (the audit row): both are written or none. A leg
 // whose return is recorded (settled), or that is still being sent, is
-// ErrLegJournalTransition; so is "not refunded" for a leg the provider approved.
-func (r *PaymentLegJournalRepo) DecideRefund(ctx context.Context, from LegEntry, reason string, inTx func(*sql.Tx) error) error {
-	if (reason != LegReasonManagerRefunded && reason != LegReasonManagerNotRefunded) || !strings.HasPrefix(from.RequestID, LegRefundKeyPrefix) {
+// ErrLegJournalTransition; so is "not refunded" for a leg the provider made, in
+// full or in part.
+func (r *PaymentLegJournalRepo) DecideRefund(ctx context.Context, from LegEntry, reason, returnID string, inTx func(*sql.Tx) error) error {
+	if (reason != LegReasonManagerRefunded && reason != LegReasonManagerNotRefunded && reason != LegReasonManagerSame) ||
+		(reason == LegReasonManagerSame) != (returnID != "") || !strings.HasPrefix(from.RequestID, LegRefundKeyPrefix) {
 		return ErrLegJournalInvalid
 	}
-	was, err := r.WasCaptured(ctx, from.RequestID)
+	facts, err := r.RefundFacts(ctx, from.RequestID)
 	if err != nil {
 		return err
 	}
+	was := facts.Confirmed || facts.Partial
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("%w: begin: %v", ErrJournalWrite, err)
@@ -725,7 +766,7 @@ func (r *PaymentLegJournalRepo) DecideRefund(ctx context.Context, from LegEntry,
 		return fmt.Errorf("%w: %q (%s) -> %q (%s)", ErrLegJournalTransition, cur.State, cur.Reason, LegResolved, reason)
 	}
 	next := cur
-	next.State, next.Reason, next.SaleID = LegResolved, reason, ""
+	next.State, next.Reason, next.SaleID = LegResolved, reason, returnID
 	if err := insertLeg(ctx, tx, next, time.Now()); err != nil {
 		return err
 	}
@@ -748,13 +789,13 @@ func RefundDecisionOpen(e LegEntry) bool {
 	case LegUnknown, LegWarned:
 		return true
 	case LegResolved:
-		return e.Reason == LegReasonManagerResolved || e.Reason == LegReasonManagerRefunded || e.Reason == LegReasonManagerNotRefunded
+		return slices.Contains([]string{LegReasonManagerResolved, LegReasonManagerRefunded, LegReasonManagerNotRefunded, LegReasonManagerSame}, e.Reason)
 	}
 	return false
 }
 
 // HadUnconfirmedRefund reports whether a refund of this original sale was once
-// unknown or handed to a manager, and never became a recorded return: the money
+// unknown or handed to a manager, and has no recorded return: the money
 // may have gone back all the same.
 func (r *PaymentLegJournalRepo) HadUnconfirmedRefund(ctx context.Context, saleID string) (bool, error) {
 	lo := LegRefundKeyPrefix + saleID + ":"
@@ -763,8 +804,9 @@ func (r *PaymentLegJournalRepo) HadUnconfirmedRefund(ctx context.Context, saleID
 	err := r.db.QueryRowContext(ctx, `
 SELECT EXISTS (SELECT 1 FROM payment_leg_journal j
 WHERE j.request_id >= ? AND j.request_id < ? AND j.state IN (?, ?, ?)
-  AND NOT EXISTS (SELECT 1 FROM payment_leg_journal n WHERE n.request_id = j.request_id AND n.state = ?))`,
-		lo, hi, LegUnknown, LegWarned, LegResolved, LegSettled).Scan(&had)
+  AND NOT EXISTS (SELECT 1 FROM payment_leg_journal n WHERE n.request_id = j.request_id AND n.state = ?)
+  AND (SELECT n.reason FROM payment_leg_journal n WHERE n.request_id = j.request_id ORDER BY n.seq DESC LIMIT 1) <> ?)`,
+		lo, hi, LegUnknown, LegWarned, LegResolved, LegSettled, LegReasonManagerSame).Scan(&had)
 	if err != nil {
 		return false, fmt.Errorf("unconfirmed refunds of a sale: %w", err)
 	}

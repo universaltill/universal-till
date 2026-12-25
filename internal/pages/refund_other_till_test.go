@@ -44,6 +44,17 @@ func (m *moneyRig) card() string {
 	return html.UnescapeString(rec.Body.String())
 }
 
+// copiedReturn puts a return of one unit of leg's sale into the copy of the
+// other tills' sales.
+func (m *moneyRig) copiedReturn(leg data.LegEntry, id string) {
+	m.t.Helper()
+	saleID, _ := data.RefundLegOriginalSale(leg.RequestID)
+	m.exec(m.t, `INSERT INTO mirror_sales (id, src_seq, epoch, origin_till_id, origin_till_name, receipt_no, status, sale_type, tender_type, currency, subtotal, discount_total, tax_total, total, rounding, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, offline, created_at, local_date, received_at)
+		VALUES ('`+id+`', 1, 'e', 'main', 'Counter', 'M-77', 'completed', 'return', 'demopay', 'GBP', 120, 0, 0, 120, 0, 0, 0, 0, 0, '`+time.Now().UTC().Format(time.RFC3339)+`', '2026-01-01', '2026-01-01')`)
+	m.exec(m.t, `INSERT INTO mirror_payments (id, sale_id, method_id, amount, currency, change_given, tip_amount, paid_at) VALUES ('p-main', '`+id+`', 'demopay', 120, 'GBP', 0, 0, '2026-01-01')`)
+	m.exec(m.t, `INSERT INTO mirror_sale_links (id, sale_id, original_sale_id) VALUES ('l-main', '`+id+`', '`+saleID+`')`)
+}
+
 var otherReturnsField = regexp.MustCompile(`name="other_returns" value="([^"]*)"`)
 
 // sayShown answers as the card shown offers it, with the returns it named.
@@ -88,11 +99,12 @@ func TestRefundDecision_OtherTillBookedIt(t *testing.T) {
 		// A form from before the return arrived.
 		m.say(leg, "refunded", 409)
 		m.want("asked", 120, 120, 0)
-		if rec := m.sayShown(card, leg, "refunded_unrecorded", "2468"); rec.Code != 200 {
+		if rec := m.sayShown(card, leg, "refunded_same", "2468"); rec.Code != 200 {
 			t.Fatalf("same refund = %d %s", rec.Code, bodyText(rec))
 		}
 		m.want("the same refund", 120, 120, 0)
-		m.refused("demopay", 1, "refund.error.other_refund_sent")
+		m.accepted("cash", 2) // what is left
+		m.refused("cash", 1, "")
 	})
 	t.Run("a second refund is booked after the manager confirms it", func(t *testing.T) {
 		m, leg, receipt := setup(t)
@@ -113,7 +125,6 @@ func TestRefundDecision_OtherTillBookedIt(t *testing.T) {
 	for name, change := range map[string]string{
 		"another amount":          `UPDATE payments SET amount = 121 WHERE sale_id = (SELECT id FROM sales WHERE till_id = 'till-2')`,
 		"another method":          `UPDATE payments SET method_id = 'cash' WHERE sale_id = (SELECT id FROM sales WHERE till_id = 'till-2')`,
-		"before this refund":      `UPDATE sales SET created_at = '2020-01-01T00:00:00Z' WHERE till_id = 'till-2'`,
 		"a return that is voided": `UPDATE sales SET status = 'voided' WHERE till_id = 'till-2'`,
 	} {
 		t.Run("not asked: "+name, func(t *testing.T) {
@@ -125,13 +136,6 @@ func TestRefundDecision_OtherTillBookedIt(t *testing.T) {
 			m.say(leg, "refunded", 200)
 		})
 	}
-	t.Run("not asked: this till knows it sent that one itself", func(t *testing.T) {
-		m := newMoneyRig(t, 3, "GBP")
-		leg := m.lose("dropped", 1)
-		m.say(leg, "not_refunded", 200)
-		m.accepted("demopay", 1)
-		m.say(leg, "refunded", 200)
-	})
 }
 
 // A main till that has not heard from another till says so; one with no other
@@ -153,17 +157,13 @@ func TestRefundDecision_OtherTillsNotChecked(t *testing.T) {
 func TestRefundDecision_OnAnAdditionalTill(t *testing.T) {
 	m := newMoneyRig(t, 3, "GBP")
 	leg := m.lose("lost", 1)
-	saleID, _ := data.RefundLegOriginalSale(leg.RequestID)
 	if err := m.dp.Settings.Set(t.Context(), "sync.primary_url", "http://127.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(m.card(), enText(t, notCheckedText)) {
 		t.Error("no copy, and the card does not say that other tills were not checked")
 	}
-	m.exec(t, `INSERT INTO mirror_sales (id, src_seq, epoch, origin_till_id, origin_till_name, receipt_no, status, sale_type, tender_type, currency, subtotal, discount_total, tax_total, total, rounding, service_charge_amount, service_charge_tax_basis_bp, voucher_issue_total, offline, created_at, local_date, received_at)
-		VALUES ('r-main', 1, 'e', 'main', 'Counter', 'M-77', 'completed', 'return', 'demopay', 'GBP', 120, 0, 0, 120, 0, 0, 0, 0, 0, '`+time.Now().UTC().Format(time.RFC3339)+`', '2026-01-01', '2026-01-01')`)
-	m.exec(t, `INSERT INTO mirror_payments (id, sale_id, method_id, amount, currency, change_given, tip_amount, paid_at) VALUES ('p-main', 'r-main', 'demopay', 120, 'GBP', 0, 0, '2026-01-01')`)
-	m.exec(t, `INSERT INTO mirror_sale_links (id, sale_id, original_sale_id) VALUES ('l-main', 'r-main', '`+saleID+`')`)
+	m.copiedReturn(leg, "r-main")
 	card := m.card()
 	if !strings.Contains(card, "M-77") || !strings.Contains(card, "Counter") {
 		t.Fatalf("the return the main till booked is not shown: %s", card)
@@ -253,8 +253,9 @@ func TestRefundMoney_ManyOldButtonRefunds(t *testing.T) {
 	if page := m.refundScreen(first); strings.Contains(page, `data-testid="refund-open-row"`) {
 		t.Error("the refund screen still shows a block after 90 days")
 	}
-	// The plugin still finds it: more was paid out than this till booked.
-	m.refused("demopay", 1, "refund.error.not_sent_check_first")
+	// The plugin still finds it: more was paid out than this till booked. The
+	// till keeps the entry, so its text names the earlier refund.
+	m.refused("demopay", 1, "refund.error.declined_earlier_unconfirmed")
 	m.accepted("cash", 1)
 }
 

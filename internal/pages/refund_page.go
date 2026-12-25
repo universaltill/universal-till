@@ -1211,8 +1211,10 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		refundCtx := context.WithoutCancel(r.Context())
 		// ut-docs#7041 (ADR-0136 Decision 9.8): a provider refund is a journaled
 		// leg under refund:<original sale>:<method>:<request id>. A refund with no
-		// request id gets a minted one so it is still recorded.
-		legKey := data.RefundLegKey(detail.ID, method, cmp.Or(requestID, uuid.NewString()))
+		// attempt id gets a minted request id, so it is still recorded, and the
+		// plugin is asked under the id closed_refunds names later (ut-docs#8587).
+		requestID = cmp.Or(requestID, uuid.NewString())
+		legKey := data.RefundLegKey(detail.ID, method, requestID)
 		if confirmed != nil {
 			legKey = confirmed.leg.RequestID // the sale may have another return since
 		}
@@ -1225,6 +1227,18 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			if !data.RefundDecisionOpen(cur) {
 				common.LogAndLocalizedError(w, r, http.StatusConflict, "pay.attention.not_resolvable", "refund",
 					fmt.Errorf("refund %s is %q, not open any more", legKey, cur.State))
+				return
+			}
+			// Compared again under the sale's lock: another till's return may have
+			// arrived since the manager answered.
+			now, oerr := otherReturnsOf(refundCtx, d, cur)
+			if oerr != nil {
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", oerr)
+				return
+			}
+			if now.Key() != confirmed.others.Key() {
+				confirmed.othersChanged = true
+				common.LogAndLocalizedError(w, r, http.StatusConflict, "pay.attention.other_return.appeared", "refund", errOtherReturnsChanged)
 				return
 			}
 		} else if ok && (cur.State == data.LegWarned || cur.State == data.LegResolved || cur.State == data.LegCaptured) {
@@ -1411,7 +1425,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			}
 			return nil
 		})
-		if len(originalPayments) == 1 && requestID != "" {
+		if len(originalPayments) == 1 && refundAttemptID != "" {
 			pi, _ := originalPayments[0]["transaction_ref"].(string)
 			refundCtx = tapRefundContext(refundCtx, d, method, pi, refundTotal.Minor(), detail.Currency, legKey)
 		}
@@ -1438,6 +1452,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				noteHostCredentialDecline(refundCtx, d, method, refundExit.DeclineCode())
 			}
 			declineKey := refundDeclineKey(blocked, refundDelivered, wasUnknown)
+			if declineKey == "refund.error.partial" {
+				legEntry.Reason = data.LegReasonRefundPartial
+			}
 			if declineKey == "refund.error.outcome_unknown" || declineKey == "refund.error.partial" {
 				tracker.note(refundCtx, legEntry, data.LegUnknown)
 			} else {
@@ -2376,6 +2393,10 @@ func refundOpenRows(ctx context.Context, d *common.Deps, locale string, open []d
 	for _, e := range open {
 		row := refundOpenRow{Text: fmt.Sprintf(httpx.T(locale, "refund.notice.open_row"), legAmount(e, locale), httpx.MethodLabel(locale, labels, e.MethodID), httpx.FormatDateTime(e.At.Local(), locale))}
 		switch {
+		case e.Facts.Partial:
+			row.NoteKey = "refund.notice.open_row_partial"
+		case data.IsUndecidedRefund(e) && e.Facts.Confirmed:
+			row.NoteKey = "refund.notice.open_row_confirmed"
 		case data.IsUndecidedRefund(e):
 			row.NoteKey = "refund.notice.open_row_undecided"
 		case e.State == data.LegResolved:
@@ -2394,13 +2415,13 @@ const (
 // refundOpenLegKind classifies one open leg, shared by the banner and the 409
 // text so they cannot drift: "sent" (captured, or warned refund_no_return),
 // "unconfirmed" (warned for any other reason, or closed by an older till without
-// saying what happened), "" (asked/unknown/other). A closed one that went back
-// with no return recorded is "sent".
+// saying what happened), "" (asked/unknown/other). Any other closed one that is
+// still open here went back to the customer, so it is "sent".
 func refundOpenLegKind(o data.LegEntry) string {
 	switch {
 	case o.State == data.LegCaptured, o.State == data.LegWarned && o.Reason == data.LegReasonRefundNoReturn:
 		return refundKindSent
-	case o.State == data.LegResolved && o.Reason == data.LegReasonManagerRefunded:
+	case o.State == data.LegResolved && (o.Facts.Confirmed || !data.IsUndecidedRefund(o)):
 		return refundKindSent
 	case o.State == data.LegWarned, data.IsUndecidedRefund(o):
 		return refundKindUnconfirmed
