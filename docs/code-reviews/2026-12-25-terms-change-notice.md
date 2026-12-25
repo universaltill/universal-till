@@ -168,6 +168,9 @@ Each with a test that failed first. ADR-0289 decisions 4, 5, 6 and 12 are update
 - **One clock for both days.** "First shown on" was the till's local day, the last day a UK day. Both are UK days now.
   Red (a till in Sydney): `told on 10/01/2025, last day 08/02/2025; want 9 January and 8 February`.
 - **Zone data.** The build carries `time/tzdata`: 393 KB more on Linux arm64 (99.94 to 100.34 MB, stripped).
+  Side effect: on a system with `TZ` set but no zone files (this repo's own Docker image) Go could not read `TZ` and
+  used UTC. Local dates now follow `TZ` there, so the business day moves once, at the update. Systems with zone files,
+  or without `TZ`, see no change.
 - **Write race.** Every change of the record goes through `termsnotice.Update`: read, change and save under one lock.
   A failed read is an error and writes nothing; before, it would have saved an empty record.
 - **Test gaps.** "The same day" and the last day counted in UTC: both mutants survived, both fail now. The race in the

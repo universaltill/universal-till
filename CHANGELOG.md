@@ -188,6 +188,11 @@ Release notes for the till. Versions come from the release tag
 
 ### Changed
 
+- **Local dates follow `TZ` on a system without time zone files.** The till now
+  carries the time zone data itself. Where `TZ` is set but the system has no
+  zone files (for example the till's own Docker image), local dates used UTC
+  until now; from this update they follow `TZ`, so the business day moves once,
+  at the update. Other systems see no change.
 - **Table QR codes now open the cloud — reprint the ones you printed
   (ut-docs#4338, ADR-0159).** The QR on the Tables page opens your shop's
   ordering page in the cloud, so it needs the Shop plan or above and a till
