@@ -516,3 +516,57 @@ func (m *moneyRig) age(days int) {
 	m.t.Helper()
 	m.rewriteJournal(`at = '` + time.Now().UTC().AddDate(0, 0, -days).Format("2006-01-02T15:04:05.000000000Z") + `'`)
 }
+
+// closed_refunds names every refund a manager closed on the sale, also one on
+// another card payment than the one refunded now (ut-docs#8818): the plugin
+// asks the provider about it, and nothing is paid on top.
+func TestRefundDecision_ClosedOnAnotherPaymentIsSent(t *testing.T) {
+	rig := newChoiceRig(t)
+	registerLegAttention(rig.mux, rig.dp)
+	seedOperatorWithPIN(t, rig.dp.AuthSvc)
+	rig.sell(t, `[{"method":"demopay","amount":240},{"method":"demopay","amount":240}]`)
+	receipt := rig.receiptNo(t, 1)
+	ids := legPaymentIDs(t, rig, receipt)
+	prov := &ledgerProvider{paid: map[string]int64{}}
+	var last map[string]any
+	refundAnswerOverrides.Store(rig.dp.Db, func(id string, p map[string]any) (json.RawMessage, error) {
+		last = p
+		for _, e := range p["original_payments"].([]any) {
+			delete(e.(map[string]any), "refunded_amount") // only closed_refunds can stop it
+		}
+		return prov.answer(id, p)
+	})
+	t.Cleanup(func() { refundAnswerOverrides.Delete(rig.dp.Db) })
+	closed := func() string {
+		raw, err := json.Marshal(last["closed_refunds"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	lose := func(attempt, payment, decision string) string {
+		t.Helper()
+		prov.mode = "lost"
+		if rec := rig.postRefundForm(t, receipt, attempt, 1, payment, "demopay"); rec.Code != http.StatusPaymentRequired {
+			t.Fatalf("lost refund = %d %s", rec.Code, bodyText(rec))
+		}
+		prov.mode = ""
+		leg := rig.refundLegs(t, data.LegUnknown)[0]
+		if rec := rig.decide(t, leg.RequestID, decision); rec.Code != 200 {
+			t.Fatalf("%s = %d %s", decision, rec.Code, bodyText(rec))
+		}
+		sale, _ := data.RefundLegOriginalSale(leg.RequestID)
+		return strings.TrimPrefix(leg.RequestID, data.RefundLegKey(sale, "demopay", ""))
+	}
+	first := lose("a1", ids[0], "refunded")
+	second := lose("a2", ids[1], "not_refunded") // wrong: it was paid
+	for i, payment := range ids {
+		rec := rig.postRefundForm(t, receipt, fmt.Sprintf("b%d", i), 1, payment, "demopay")
+		if rec.Code != http.StatusPaymentRequired || prov.total() != 240 {
+			t.Errorf("refund on payment %d = %d, paid out %d, want refused and 240", i+1, rec.Code, prov.total())
+		}
+		if want := fmt.Sprintf(`[{"decision":"refunded","refund_id":%q},{"decision":"not_refunded","refund_id":%q}]`, first, second); closed() != want {
+			t.Errorf("refund on payment %d: closed_refunds = %s, want %s", i+1, closed(), want)
+		}
+	}
+}
