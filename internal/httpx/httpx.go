@@ -208,7 +208,9 @@ var baseFuncs = template.FuncMap{
 	// pattern as updateavailable/latestversion above, just for plugins
 	// instead of the core app.
 	"pluginupdatesavailable": func() bool { return plugins.CurrentPendingUpdates().Count > 0 },
-	"pluginupdatescount":     func() int { return plugins.CurrentPendingUpdates().Count },
+	// urgentpluginwaiting: an urgent payment plugin fix needs a manager (ADR-0287).
+	"urgentpluginwaiting": plugins.UrgentWaiting,
+	"pluginupdatescount":  func() int { return plugins.CurrentPendingUpdates().Count },
 	// languagepackupdateavailable: a language pack normally auto-applies
 	// silently (see pluginupdatesavailable above), so this is only true in
 	// the two cases that leave one pending anyway — a joined till, which
@@ -1722,6 +1724,7 @@ var renderFiles = []string{
 	// ADR-0214 D3: the important-plugin-setting-changed notice (Plugins page
 	// and a plugin's settings page).
 	"ui/partials/plugin_change_notice.html",
+	"ui/partials/plugin_urgent_notice.html",
 	// ut-docs#6332 S7: the shop-type tile group (setup step 5 + Settings pick
 	// step) and the Settings/Menu undo banner are included by file name.
 	"ui/partials/shop_type_tiles.html",

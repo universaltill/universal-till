@@ -2021,7 +2021,11 @@ func cloudInstallListingVersion(ctx context.Context, d *common.Deps, listingID, 
 // manager approved it on the main till and an additional till cannot approve
 // or update by hand (ut-docs#8631). Every other caller still asks.
 func cloudSyncInstallPluginVersion(ctx context.Context, d *common.Deps, listingID, version string, inactive bool, adoptPaymentKeys []string) (string, error) {
-	return cloudInstallPluginVersionFollowing(ctx, d, listingID, version, nil, inactive, adoptPaymentKeys, true, "", true)
+	// ADR-0287: an urgent payment fix is switched in only while this till is
+	// idle too; every other version follows as before (pre stays nil).
+	return followUrgentInstall(ctx, d, listingID, version, func(pre plugins.PreInstallCheck) (string, error) {
+		return cloudInstallPluginVersionFollowing(ctx, d, listingID, version, pre, inactive, adoptPaymentKeys, true, "", true)
+	})
 }
 
 // cloudInstallPluginVersionChecked is cloudInstallPluginVersion with an

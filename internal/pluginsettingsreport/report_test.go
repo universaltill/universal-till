@@ -276,3 +276,12 @@ func TestBuild_ReportsTheRowsRealVerOriginAt(t *testing.T) {
 		}
 	}
 }
+
+// ADR-0287 review L5: a payment plugin without settings is still reported
+// (with an empty list), other plugins without settings are not.
+func TestBuildReportsAPaymentPluginWithoutSettings(t *testing.T) {
+	got := Build([]Plugin{{ID: "com.example.pay", Version: "1.0.0", Payment: true}, {ID: "com.example.other", Version: "2.0.0"}})
+	if len(got) != 1 || got[0].ID != "com.example.pay" || got[0].Version != "1.0.0" || got[0].Settings == nil || len(got[0].Settings) != 0 {
+		t.Fatalf("got %#v", got)
+	}
+}

@@ -361,6 +361,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	setupSettingHistory(ctx, setStore)
 	migrateShopOverrides(ctx, setStore)
 	dp := &common.Deps{
+		SwitchGate:    newSwitchGate(),
 		ShopTemplates: shopTemplates,
 		Cfg:           cfg,
 		Pm:            pm,
@@ -749,6 +750,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	StartEODScheduler(bgCtx, dp, wg)                                                                             // background Z-report (docs: G30); joined by app.Run's drain
 	netaccess.StartService("auto-update scheduler", func() { StartAutoUpdateScheduler(bgCtx, dp, wg) })          // background unattended update (ut-docs#79); joined by app.Run's drain
 	netaccess.StartService("plugin update scheduler", func() { StartPluginUpdateScheduler(bgCtx, dp, wg) })      // background installed-plugin update check + language-pack auto-apply (ut-docs#1953); joined by app.Run's drain
+	netaccess.StartService("urgent payment plugin updates", func() { StartUrgentPluginUpdates(bgCtx, dp, wg) })  // ADR-0287: urgent fixes of our own payment plugins, only while the till is idle; joined by app.Run's drain
 	StartFiscalSignReconcileSweep(bgCtx, dp, wg)                                                                 // periodic fiscal.sign.reconcile.ask sweep over backend-failure unsigned sales (ADR-0077 D3, ut-docs#1520); joined by app.Run's drain
 	backfillRegionalLocaleFromCountry(ctx, dp)                                                                   // ut-docs#5751: unconfirmed same-language locale takes the country's region (en-US -> en-GB); before #1892's backfill and the base-plugin retry
 	backfillLocaleConfirmedForDivergedPendingTills(ctx, dp)                                                      // ut-docs#1892: one-time backfill before any pending language install can silently override a pre-#1074 manual locale choice
@@ -877,7 +879,9 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// Boosted navigation (ADR-0098) is addressed per response, innermost so
 	// auth's own HX-Redirect for an expired session is untouched.
 	// The action trail (ut-docs#7792) wraps mux directly: only there is r.Pattern set.
-	boosted := httpx.BoostedNavigation(catalogKickWrap(actiontrail.Middleware(mux, trailSkip), dp))
+	// The switch gate (ADR-0287) sits next to them: only signed-in, allowed
+	// requests reach it, so nobody outside can keep an update waiting.
+	boosted := httpx.BoostedNavigation(catalogKickWrap(dp.SwitchGate.Middleware(actiontrail.Middleware(mux, trailSkip)), dp))
 	// Public demo mode (ADR-0113, ut-docs#2687): the demo middleware is the
 	// outermost handler inside recoverMiddleware, installed only in demo
 	// mode — with demo off the chain is exactly what it always was.

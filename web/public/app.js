@@ -2565,6 +2565,18 @@ document.addEventListener('click', function(e){
     // with the tender-in-flight trigger, which shows the basket's own
     // "Payment in progress" notice; no generic server-error banner on top.
     var rx = ev.detail && ev.detail.xhr;
+    // ADR-0287 review M2: the request waited for an urgent payment plugin
+    // switch that was still running, so it did not run. Say so, plainly.
+    // The till sends the cashier's text already translated (plain text), so
+    // the page markup stays as it was.
+    if (rx && rx.status === 503 && rx.getResponseHeader && rx.getResponseHeader('X-UT-Payment-Switch') === '1') {
+      showAlert('server');
+      var updBody = typeof rx.responseText === 'string' ? rx.responseText.trim() : '';
+      var updBox = document.getElementById('pos-alert');
+      var updText = updBox && updBox.querySelector('.notice-text');
+      if (updText && updBody && updBody.length <= 300) updText.textContent = updBody;
+      return;
+    }
     if (rx && rx.status === 409 && rx.getResponseHeader &&
         (rx.getResponseHeader('HX-Trigger') || '').indexOf('tender-in-flight') !== -1) return;
     // ut-docs#6962: a tender refused from inside the payment overlay answers

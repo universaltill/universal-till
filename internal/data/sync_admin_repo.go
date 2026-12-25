@@ -938,6 +938,8 @@ var PerTillSettingPrefixes = []string{
 	// ADR-0214 D3 (ut-docs#7435): the important-plugin-setting notices raised
 	// on THIS till (a local list, never reported, never synced).
 	"plugins.change_notices",
+	// ADR-0287: what THIS till installed, tried or was told to leave.
+	"plugin_urgent.",
 	// ut-docs#6538: whether THIS main till takes phone card reader pairing.
 	"card_readers.phone_pairing",
 	// ut-docs#6538 phase 2: the phone of its main THIS additional till used
