@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/print"
@@ -276,7 +277,113 @@ func ActiveCurrency() CurrencyInfo {
 			code = s
 		}
 	}
-	return CurrencyByCode(code).resolveDisplay(CurrencyDisplayMode())
+	return CurrencyByCode(code).withOwnSymbol(CurrencyDisplayMode())
+}
+
+// withOwnSymbol is resolveDisplay with the shop's own symbol for c's
+// currency, when it has one (store.currency_own_symbol): the shop's text and
+// position replace the registry's under every display mode but "code".
+func (c CurrencyInfo) withOwnSymbol(mode string) CurrencyInfo {
+	if mode != CurrencyDisplayCode {
+		if o, _ := currencyOwnSymbol.Load().(ownCurrencySymbol); o.code != "" && o.code == c.Code {
+			c.Display, c.Suffix, c.PreferCode = o.text, o.after, false
+			return c
+		}
+	}
+	return c.resolveDisplay(mode)
+}
+
+// ownCurrencySymbol is the published store.currency_own_symbol.
+type ownCurrencySymbol struct {
+	code, text string
+	after      bool
+}
+
+// currencyOwnSymbol holds an ownCurrencySymbol (zero value: none).
+var currencyOwnSymbol atomic.Value
+
+// Own-symbol positions as stored in the record.
+const (
+	CurrencySymbolBefore = "before"
+	CurrencySymbolAfter  = "after"
+	// currencyOwnSymbolMaxRunes bounds the shop's text: long enough for a
+	// word such as "ریال" or "FRw", short enough for a receipt column.
+	currencyOwnSymbolMaxRunes = 8
+)
+
+// validOwnSymbolText reports whether s can be written as a currency symbol:
+// 1 to 8 letters, combining marks, currency signs, '.' or '/'. No digit (it
+// would read as part of the amount), no space, no markup or control
+// character, no bidi control.
+func validOwnSymbolText(s string) bool {
+	n := 0
+	for _, r := range s {
+		n++
+		if !(unicode.IsLetter(r) || unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r) || unicode.Is(unicode.Sc, r) || r == '.' || r == '/') {
+			return false
+		}
+	}
+	return n >= 1 && n <= currencyOwnSymbolMaxRunes
+}
+
+// CurrencyOwnSymbolRecord builds the stored record for a shop's own symbol
+// of currency code: "CODE:before:TEXT" or "CODE:after:TEXT". The code is in
+// the record so the text never applies to another currency. An error means
+// the text or the code cannot be stored.
+func CurrencyOwnSymbolRecord(code, text string, after bool) (string, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	text = strings.TrimSpace(text)
+	if !isCurrencyCodeShape(code) {
+		return "", fmt.Errorf("currency own symbol: bad currency code %q", code)
+	}
+	if !validOwnSymbolText(text) {
+		return "", fmt.Errorf("currency own symbol: %q cannot be a currency symbol", text)
+	}
+	pos := CurrencySymbolBefore
+	if after {
+		pos = CurrencySymbolAfter
+	}
+	return code + ":" + pos + ":" + text, nil
+}
+
+// ParseCurrencyOwnSymbol reads a stored record; ok is false for an empty or
+// malformed one.
+func ParseCurrencyOwnSymbol(record string) (code, text string, after, ok bool) {
+	parts := strings.SplitN(record, ":", 3)
+	if len(parts) != 3 || !isCurrencyCodeShape(parts[0]) || !validOwnSymbolText(parts[2]) {
+		return "", "", false, false
+	}
+	switch parts[1] {
+	case CurrencySymbolBefore:
+	case CurrencySymbolAfter:
+		after = true
+	default:
+		return "", "", false, false
+	}
+	return parts[0], parts[2], after, true
+}
+
+func isCurrencyCodeShape(code string) bool {
+	if len(code) != 3 {
+		return false
+	}
+	for i := 0; i < 3; i++ {
+		if code[i] < 'A' || code[i] > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// InitCurrencyOwnSymbol publishes the shop's own symbol record; an empty or
+// malformed record publishes none.
+func InitCurrencyOwnSymbol(record string) {
+	code, text, after, ok := ParseCurrencyOwnSymbol(record)
+	if !ok {
+		currencyOwnSymbol.Store(ownCurrencySymbol{})
+		return
+	}
+	currencyOwnSymbol.Store(ownCurrencySymbol{code: code, text: text, after: after})
 }
 
 // Currency display modes (store.currency_display, ut-docs#5410).
@@ -572,7 +679,7 @@ func FormatMoneyIn(minor int64, code, locale string) string {
 		// amount that arrives with its own code is in ISO's units.
 		c.Decimals = isoMinorUnits(c.Code)
 	}
-	return formatMoneyCurrency(minor, c.resolveDisplay(CurrencyDisplayMode()), locale, true)
+	return formatMoneyCurrency(minor, c.withOwnSymbol(CurrencyDisplayMode()), locale, true)
 }
 
 // FormatMoneyInDisplay is FormatMoneyIn for on-screen HTML: the same RTL
@@ -580,7 +687,7 @@ func FormatMoneyIn(minor int64, code, locale string) string {
 // negative prefix amount in a named currency ("USD ١٢٫٥٠" on an ar till).
 func FormatMoneyInDisplay(minor int64, code, locale string) string {
 	s := FormatMoneyIn(minor, code, locale)
-	c := CurrencyByCode(code).resolveDisplay(CurrencyDisplayMode())
+	c := CurrencyByCode(code).withOwnSymbol(CurrencyDisplayMode())
 	if rtlIsolatePrefix(minor, c, locale) {
 		return "\u2066" + s + "\u2069"
 	}
