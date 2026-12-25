@@ -1556,6 +1556,14 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 				converged = false
 				continue
 			}
+			if errors.Is(err, plugins.ErrBadMinTill) {
+				// The signed manifest of this version never changes.
+				tillTooOldRefusals.Store(tillTooOldKey(row.ListingID, row.Version), true)
+				warnPluginSyncOnce(pluginSyncInstallKeyPrefix+row.ListingID, "plugin sync: %s (%s@%s) gives a minimum till version that is not a version number; the publisher must fix it. Not downloaded again: %v",
+					row.PluginName, row.ListingID, row.Version, err)
+				converged = false
+				continue
+			}
 			warnPluginSyncOnce(pluginSyncInstallKeyPrefix+row.ListingID, "plugin sync: install %s (%s@%s) from the marketplace failed (will retry): %v",
 				row.PluginName, row.ListingID, row.Version, err)
 			converged = false

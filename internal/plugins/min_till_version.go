@@ -17,6 +17,40 @@ var ErrBadMinTill = errors.New("plugin manifest min_pos_version is not a version
 // TillTooOldMsgID is the translated message for ErrTillTooOld.
 const TillTooOldMsgID = "plugins.install.error.till_too_old"
 
+// BadMinTillMsgID is the translated message for ErrBadMinTill.
+const BadMinTillMsgID = "plugins.install.error.bad_min_till"
+
+// badMinTillError carries the value that is not a version.
+type badMinTillError struct{ id, version, value string }
+
+func (e *badMinTillError) Error() string {
+	return fmt.Sprintf("%v: %s %s has %q", ErrBadMinTill, e.id, e.version, e.value)
+}
+
+func (e *badMinTillError) Unwrap() error { return ErrBadMinTill }
+
+// BadMinTillValue returns the min_pos_version err refused, for an operator
+// message: at most 40 characters, anything but letters, digits, '.', '-',
+// '_', '+' and spaces turned into '?', so it is safe in any page.
+func BadMinTillValue(err error) (string, bool) {
+	var b *badMinTillError
+	if !errors.As(err, &b) {
+		return "", false
+	}
+	out := []rune{}
+	for _, r := range b.value {
+		if len(out) == 40 {
+			break
+		}
+		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune(".-_+ ", r)) {
+			out = append(out, r)
+		} else {
+			out = append(out, '?')
+		}
+	}
+	return string(out), true
+}
+
 // placeholderMinTill is the min_pos_version the early plugins and the old
 // developer template carry. No till ever had that version, so it means "any".
 var placeholderMinTill = [3]int{1, 0, 0}
@@ -33,7 +67,7 @@ func refuseOnOlderTill(m *Manifest, till string) error {
 	}
 	min, ok := parseTillVersion(m.MinPOSVersion)
 	if !ok {
-		return fmt.Errorf("%w: %s %s has %q", ErrBadMinTill, m.ID, m.Version, m.MinPOSVersion)
+		return &badMinTillError{id: m.ID, version: m.Version, value: m.MinPOSVersion}
 	}
 	if min == placeholderMinTill {
 		return nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -277,6 +278,11 @@ func ClassifyInstallError(err error, hasOwner bool) InstallFailure {
 	// ut-docs#3288: a retry helps only after the till is updated.
 	if errors.Is(err, ErrTillTooOld) {
 		return InstallFailure{MessageKey: TillTooOldMsgID, Message: "This plugin version needs a newer version of the till.", Retryable: false, Status: http.StatusConflict}
+	}
+
+	// A min_pos_version that is not a version never becomes valid.
+	if v, ok := BadMinTillValue(err); ok || errors.Is(err, ErrBadMinTill) {
+		return InstallFailure{MessageKey: BadMinTillMsgID, Message: fmt.Sprintf("This plugin version gives its minimum till version as %q, which is not a version number.", v), Retryable: false, Status: http.StatusConflict}
 	}
 
 	// ut-docs#5658: a revoked release stays refused until another version is installed.

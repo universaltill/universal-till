@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
@@ -124,5 +126,30 @@ func TestImport_SignatureBeforeMinVersion(t *testing.T) {
 	_, err = imp.Import(t.Context(), &ImportRequest{FilePath: archive, TrustLevel: "untrusted", Uploader: "tester"})
 	if err == nil || errors.Is(err, ErrTillTooOld) {
 		t.Fatalf("err = %v, want the signature refusal", err)
+	}
+}
+
+// A min_pos_version that is not a version gets its own message, is never
+// retryable, and the bad value can be shown, reduced to safe characters
+// (review of #3172, 2026-12-25).
+func TestBadMinTill_MessageNamesTheValue(t *testing.T) {
+	err := refuseOnOlderTill(&Manifest{ID: "com.test.p", Version: "1.0.0", MinPOSVersion: "latest<b>"}, "0.45.0")
+	if !errors.Is(err, ErrBadMinTill) {
+		t.Fatalf("err = %v, want ErrBadMinTill", err)
+	}
+	v, ok := BadMinTillValue(err)
+	if !ok || v != "latest?b?" {
+		t.Fatalf("BadMinTillValue = %q %v, want \"latest?b?\" true", v, ok)
+	}
+	if v, ok := BadMinTillValue(ErrTillTooOld); ok || v != "" {
+		t.Fatalf("BadMinTillValue(other) = %q %v", v, ok)
+	}
+	long, _ := BadMinTillValue(refuseOnOlderTill(&Manifest{MinPOSVersion: strings.Repeat("x", 100)}, "0.45.0"))
+	if len(long) > 40 {
+		t.Fatalf("value not cut: %d chars", len(long))
+	}
+	f := ClassifyInstallError(fmt.Errorf("install: %w", err), true)
+	if f.MessageKey != BadMinTillMsgID || f.Retryable || !strings.Contains(f.Message, "latest?b?") {
+		t.Fatalf("failure = %+v", f)
 	}
 }
