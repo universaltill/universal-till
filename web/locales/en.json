@@ -5341,7 +5341,7 @@
   "online_orders.col.open": "To hand over",
   "online_orders.take_payment": "Open orders",
   "online_orders.not_sent": "The customer has not been told yet. This till is sending your answer.",
-  "online_orders.told_expired": "The customer was told that this order was not accepted, because the answer came too late. Call the customer or cancel the order.",
+  "online_orders.told_expired": "The customer was told that this order was not accepted. They may not come. Cancel the order unless they arrive.",
   "online_orders.pause_website_help": "Website only: your website stops taking orders, connected delivery platforms keep taking them.",
   "online_orders.paused_website": "Website orders are paused",
   "online_orders.paused_website_until": "Website orders are paused until {time}",

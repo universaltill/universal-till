@@ -356,6 +356,27 @@ func withHeldOrders(ctx context.Context, db *sql.DB, sales []data.LiveTrackedOrd
 			held[i].Status, held[i].StatusUpdatedAt = s.Stage, s.At
 		}
 	}
+	// Review N6(a): a website order whose parked order the shop cancelled
+	// reads "cancelled", for as long as a finished order does; never one
+	// whose token is still listed (paid, or parked again).
+	cancelled, err := data.NewOnlineOrdersRepo(db).CancelledSince(ctx, now.Add(-pos.OrderTrackingExpiry))
+	if err != nil {
+		return nil, err
+	}
+	if len(cancelled) > 0 {
+		listed := map[string]bool{}
+		for _, o := range sales {
+			listed[o.Token] = true
+		}
+		for _, o := range held {
+			listed[o.Token] = true
+		}
+		for _, o := range cancelled {
+			if !listed[o.Token] {
+				held = append(held, o)
+			}
+		}
+	}
 	held = held[max(0, len(held)-orderTrackingMaxOrders):]
 	sales = sales[max(0, len(sales)+len(held)-orderTrackingMaxOrders):]
 	return append(sales[:len(sales):len(sales)], held...), nil

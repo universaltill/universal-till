@@ -477,6 +477,14 @@ func cancelHeldSale(ctx context.Context, d *common.Deps, repo *data.HeldSalesRep
 		logging.L().Errorf("record cancel of held order %s: %v", held.ID, err)
 	}
 	dispatchFiscalOrderCancel(ctx, d, held.ID, offline)
+	// Review N6(a): a website order's customer is told that the shop
+	// cancelled it (its tracking reads "cancelled"). Website orders live on
+	// the main till only: on another till this finds nothing.
+	if n, err := data.NewOnlineOrdersRepo(d.Db).MarkCancelled(ctx, held.ID, time.Now()); err != nil {
+		logging.L().Errorf("cancel held order %s: mark the website order: %v", held.ID, err)
+	} else if n > 0 {
+		kickCloudSync(d)
+	}
 	return cancelOK
 }
 

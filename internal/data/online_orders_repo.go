@@ -258,6 +258,42 @@ func (r *OnlineOrdersRepo) StagesByToken(ctx context.Context) (map[string]Online
 	return out, rows.Err()
 }
 
+// OnlineOrderCancelled is the stage of an accepted order whose parked order
+// the shop cancelled (review N6(a)).
+const OnlineOrderCancelled = "cancelled"
+
+// MarkCancelled records that the shop cancelled the parked order heldID of an
+// accepted website order; n is 0 when heldID did not come from the website.
+func (r *OnlineOrdersRepo) MarkCancelled(ctx context.Context, heldID string, now time.Time) (int64, error) {
+	res, err := r.db.ExecContext(ctx, `UPDATE online_orders SET stage = 'cancelled', stage_at = ?
+WHERE counter_order_id = ? AND counter_order_id <> '' AND state = 'accepted' AND stage <> 'cancelled'`, onlineOrderTime(now), heldID)
+	if err != nil {
+		return 0, fmt.Errorf("online order cancelled: %w", err)
+	}
+	return res.RowsAffected()
+}
+
+// CancelledSince returns the cancelled website orders a customer can follow,
+// cancelled at or after since, in the shape of the tracking list.
+func (r *OnlineOrdersRepo) CancelledSince(ctx context.Context, since time.Time) ([]LiveTrackedOrder, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT tracking_token, display_no, stage_at, received_at FROM online_orders
+WHERE state = 'accepted' AND stage = 'cancelled' AND tracking_token <> '' AND stage_at >= ? ORDER BY stage_at, id`, onlineOrderTime(since))
+	if err != nil {
+		return nil, fmt.Errorf("cancelled online orders: %w", err)
+	}
+	defer rows.Close()
+	var out []LiveTrackedOrder
+	for rows.Next() {
+		o := LiveTrackedOrder{TrackedOrder: TrackedOrder{Status: OnlineOrderCancelled}}
+		if err := rows.Scan(&o.Token, &o.DisplayNo, &o.StatusUpdatedAt, &o.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan cancelled online order: %w", err)
+		}
+		o.ReceiptNo = o.DisplayNo
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
 // StageOfCounterOrder returns the stage of the order parked under heldID, ""
 // when it did not come from the website.
 func (r *OnlineOrdersRepo) StageOfCounterOrder(ctx context.Context, heldID string) (string, error) {

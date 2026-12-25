@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS online_orders (
     counter_order_id TEXT NOT NULL DEFAULT '',
     display_no       TEXT NOT NULL DEFAULT '',
     tracking_token   TEXT NOT NULL DEFAULT '',
-    stage            TEXT NOT NULL DEFAULT '' CHECK (stage IN ('', 'preparing', 'ready')),
+    stage            TEXT NOT NULL DEFAULT '' CHECK (stage IN ('', 'preparing', 'ready', 'cancelled')),
     stage_at         TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_online_orders_state ON online_orders(state, expires_at);

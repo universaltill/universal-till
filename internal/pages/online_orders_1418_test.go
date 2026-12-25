@@ -393,7 +393,7 @@ func TestOnlineOrder_AcceptedTooLateIsShown(t *testing.T) {
 		t.Fatalf("accept = %d %s", rec.Code, rec.Body)
 	}
 	h.dp.WaitForAsyncWork()
-	want := "The customer was told that this order was not accepted"
+	want := "The customer was told that this order was not accepted. They may not come. Cancel the order unless they arrive." // review N6
 	if b := h.board(); strings.Contains(b, want) || !strings.Contains(b, `id="online-order-p1"`) {
 		t.Fatalf("before the cloud refused the accept: %s", b)
 	}
@@ -485,5 +485,25 @@ func TestOnlineOrders_LimitReachedIsShown(t *testing.T) {
 	setTracking(t, h.dp, cloudsync.OnlineOrdersLimitedKey, h.now.Add(-20*time.Minute).UTC().Format(time.RFC3339))
 	if strings.Contains(h.board(), want) {
 		t.Error("an old sign is still shown")
+	}
+}
+
+// Review N6(a): the shop cancels the parked order of an accepted website
+// order; the customer's tracking then reads "cancelled".
+func TestOnlineOrder_CancelledParkedOrderIsMarked(t *testing.T) {
+	h := newOnlineHarness(t)
+	h.pickup("p1", 1500, cakeLine)
+	if rec := h.req(http.MethodPost, "/ui/online-orders/p1/accept", "minutes", "30"); rec.Code != 200 {
+		t.Fatalf("accept = %d %s", rec.Code, rec.Body)
+	}
+	h.dp.WaitForAsyncWork()
+	heldID := mustCounterID(t, h.guestHarness, "p1")
+	repo := data.NewHeldSalesRepo(h.d.DB)
+	if got := cancelHeldSale(context.Background(), h.dp, repo, data.NewPOSRepo(h.d.DB), heldID, elevationCheck{Outcome: allowed}, false, nil); got != cancelOK {
+		t.Fatalf("cancel = %v", got)
+	}
+	got, err := data.NewOnlineOrdersRepo(h.d.DB).CancelledSince(context.Background(), h.now.Add(-time.Hour))
+	if err != nil || len(got) != 1 || got[0].Status != "cancelled" {
+		t.Fatalf("cancelled website orders = %+v %v", got, err)
 	}
 }

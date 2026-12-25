@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/data"
 )
 
 func pushedTracking(t *testing.T, d *sql.DB) map[string]map[string]any {
@@ -102,5 +104,37 @@ func TestOrderTrackingPushStaysUnderTheCloudsLimit(t *testing.T) {
 	got := pushedTracking(t, d)
 	if len(got) != 3 || got[waiting] == nil || got[toks[3]] == nil || got[toks[2]] == nil {
 		t.Fatalf("pushed %v, want the waiting order and the two newest sales", got)
+	}
+}
+
+// Review N6(a): an accepted website order whose parked order the shop
+// cancelled reaches the cloud as "cancelled", for as long as a finished order
+// does.
+func TestOrderTrackingPushCarriesCancelledWebsiteOrders(t *testing.T) {
+	d := openMigratedDB(t, "cloudsync-tracking-cancelled.db").DB
+	ctx, now := context.Background(), time.Now().UTC().Truncate(time.Second)
+	const tok, old = "33333333333333333333333333333333", "44444444444444444444444444444444"
+	repo := data.NewOnlineOrdersRepo(d)
+	for id, token := range map[string]string{"g1": tok, "g2": old} {
+		if err := repo.Add(ctx, data.OnlineOrder{ID: id, DirectiveID: "dir-" + id, LinesJSON: "[]", QuotedMinor: 300, Currency: "EUR",
+			ReceivedAt: now.Format(time.RFC3339), ExpiresAt: now.Add(9 * time.Minute).Format(time.RFC3339)}, now); err != nil {
+			t.Fatal(err)
+		}
+		if done, err := repo.Accept(ctx, id, "", data.OnlineOrderAcceptance{CounterOrderID: "hold-" + id, DisplayNo: "C-" + id, TrackingToken: token, TotalMinor: 300, Currency: "EUR"}, now); !done || err != nil {
+			t.Fatal(done, err)
+		}
+	}
+	if _, err := repo.MarkCancelled(ctx, "hold-g1", now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.MarkCancelled(ctx, "hold-g2", now.Add(-3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	got := pushedTracking(t, d)
+	if s := got[tok]; s == nil || s["status"] != "cancelled" || s["display_no"] != "C-g1" || s["status_updated_at"] != now.Add(-time.Minute).Format(time.RFC3339) {
+		t.Errorf("cancelled website order = %v (all %v)", s, got)
+	}
+	if got[old] != nil {
+		t.Errorf("a cancellation older than the tracking expiry is still pushed: %v", got[old])
 	}
 }

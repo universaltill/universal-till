@@ -87,3 +87,32 @@ func TestOnlineOrders_ExpireAndRefuse(t *testing.T) {
 		t.Fatal("a row past seven days was kept")
 	}
 }
+
+// Review N6(a): the shop cancels the parked order of an accepted website
+// order; its customer's tracking reads "cancelled" from then on.
+func TestOnlineOrders_CancelledOrderIsTracked(t *testing.T) {
+	dbo, _ := openTablesTestDB(t)
+	ctx, now := context.Background(), time.Now().UTC().Truncate(time.Second)
+	r := NewOnlineOrdersRepo(dbo.DB)
+	addOnline(t, r, "g1", now, 9*time.Minute)
+	addOnline(t, r, "g2", now, 9*time.Minute)
+	for id, hold := range map[string]string{"g1": "hold-1", "g2": "hold-2"} {
+		a := OnlineOrderAcceptance{CounterOrderID: hold, DisplayNo: "C-" + id, TrackingToken: "tok-" + id, TotalMinor: 300, Currency: "EUR", ReadyAt: onlineOrderTime(now.Add(20 * time.Minute))}
+		if done, err := r.Accept(ctx, id, "", a, now); !done || err != nil {
+			t.Fatalf("accept %s = %v %v", id, done, err)
+		}
+	}
+	if n, err := r.MarkCancelled(ctx, "hold-1", now.Add(time.Minute)); n != 1 || err != nil {
+		t.Fatalf("mark = %d %v", n, err)
+	}
+	if n, _ := r.MarkCancelled(ctx, "hold-x", now); n != 0 {
+		t.Error("an order not from the website was marked")
+	}
+	got, err := r.CancelledSince(ctx, now.Add(-time.Hour))
+	if err != nil || len(got) != 1 || got[0].Token != "tok-g1" || got[0].DisplayNo != "C-g1" || got[0].Status != "cancelled" || got[0].StatusUpdatedAt != onlineOrderTime(now.Add(time.Minute)) {
+		t.Fatalf("cancelled = %+v %v", got, err)
+	}
+	if got, _ := r.CancelledSince(ctx, now.Add(2*time.Minute)); len(got) != 0 {
+		t.Errorf("an old cancellation is still tracked: %+v", got)
+	}
+}
