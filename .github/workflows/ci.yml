@@ -86,6 +86,8 @@ jobs:
         run: shellcheck scripts/ci/*.sh
       - name: Release-notes guard regression test (ut-docs#3091)
         run: bash scripts/ci/guard-release-notes_test.sh
+      - name: Cloud-floor guard regression test (ut-docs#7436)
+        run: bash scripts/ci/guard-cloud-floors_test.sh
       - name: Latest-stable-tag helper self-test (ut-docs#1807)
         run: bash scripts/ci/latest-stable-tag_test.sh
       - name: Release checksums completeness check regression test (ut-docs#2863)

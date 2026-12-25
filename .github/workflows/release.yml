@@ -93,6 +93,8 @@ jobs:
             # release notes (web/release-notes/en/<tag>.md) — this checkout
             # IS the tag. Refused here, before anything is built.
             bash scripts/ci/guard-release-notes.sh "${TAG}"
+            # ut-docs#7436: a tag at or above a cloud floor carries that code.
+            bash scripts/ci/guard-cloud-floors.sh "${TAG}"
           else
             if [ -n "${{ inputs.version }}" ]; then
               VERSION="${{ inputs.version }}"
@@ -119,6 +121,7 @@ jobs:
             # ut-docs#3091: refuse BEFORE the tag is created — the commit
             # about to be tagged must carry web/release-notes/en/<tag>.md.
             bash scripts/ci/guard-release-notes.sh "${TAG}"
+            bash scripts/ci/guard-cloud-floors.sh "${TAG}"
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git tag -a "${TAG}" -m "Release ${TAG}"
