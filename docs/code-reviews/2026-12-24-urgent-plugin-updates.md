@@ -66,3 +66,8 @@ The review found one High and several Medium and Low findings. All three repos m
 - **Tests for the surviving mutants**: T03 and T05 (`TestUrgent_SlowAfterTheFilesAreSwitched`, the reviewer's probe), T12 (`TestUrgent_RawManifestCheckIsCalled`) and T16 (`TestUrgent_MainTillFailureAfterTheGateCounts`). Each fails with its mutant applied. The rig now uses the till's real gate (`newSwitchGate`).
 - **Correction**: `GET /api/plugin-switch` is on the demo **deny** list, not the allow-list as I reported in round 2. Deny is right: a demo till never switches a payment plugin.
 - **Red runs**: "no audit row for a stuck switch", a refusal while stuck that read "a payment plugin is updating", "called=false installed=1.14.0" (T12), and nested unknown keys accepted (3 cases).
+
+## Reviewer finding 2026-12-25: flaky slow-switch test (3166, 3170)
+- **Fixed in the code**: `TestUrgent_SlowSwitchIsGivenUp` failed in 5 of 40 runs, because a give-up faster than 1 ms rounds both times to 0 and the undone audit row then left out `gate_closed_ms` and `restore_ms`. `auditUrgent` now always writes both on `plugin_urgent_update_undone`, 0 included. Other actions are unchanged.
+- **Red runs**: `-count=200` before the fix failed 42 of 200 on this machine ("audit … does not say how long the gate was closed"). The new `TestUrgent_UndoneAuditAlwaysCarriesTheTimes` failed with `undone audit {"from":"1.13.0","reason":"test","to":"1.14.0"} leaves out a time under a millisecond`. After the fix: 0 of 200, twice, on this branch and 0 of 200 on the round-4 branch.
+- Screenshot record: `plugin_urgent.go` changed (audit only, no pixel), manifest entry refreshed with `write-manifest.js`.

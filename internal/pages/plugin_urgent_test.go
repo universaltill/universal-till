@@ -1187,3 +1187,18 @@ func TestUrgent_StuckSwitchIsReported(t *testing.T) {
 		t.Fatal("still marked stuck after the switch ended")
 	}
 }
+
+// Reviewer finding on 3166: a give-up faster than a millisecond rounds both
+// times to 0, and the undone row then left them out. The undone row always
+// says both times, 0 included.
+func TestUrgent_UndoneAuditAlwaysCarriesTheTimes(t *testing.T) {
+	r := newUrgentRig(t)
+	auditUrgent(context.Background(), r.dp, "plugin_urgent_update_undone", urgentTestPlugin, urgentSwitch{From: "1.13.0", To: "1.14.0", Reason: "test"}, nil)
+	var payload string
+	if err := r.dp.Db.QueryRow(`SELECT data_json FROM audit_log WHERE entity_id = ? AND action = 'plugin_urgent_update_undone'`, urgentTestPlugin).Scan(&payload); err != nil {
+		t.Fatalf("no undone audit row: %v", err)
+	}
+	if !strings.Contains(payload, `"gate_closed_ms":0`) || !strings.Contains(payload, `"restore_ms":0`) {
+		t.Fatalf("undone audit %s leaves out a time under a millisecond", payload)
+	}
+}
