@@ -151,6 +151,16 @@ func respondSettingsSyncFragment(w http.ResponseWriter, r *http.Request, err err
 	return true
 }
 
+// settingsRefreshingKey is what a refused state save says while this
+// till's in-memory settings are behind its store (common.ErrStateStale: a
+// skipped re-derive is being retried): "Settings are being refreshed. Try
+// again in a moment.", with 503 and a Retry-After of the first retry wait.
+// Nothing was written; the same save works once the retry has caught up.
+const (
+	settingsRefreshingKey        = "settings.error.refreshing"
+	settingsRefreshingRetryAfter = "2"
+)
+
 // respondSettingsSyncError answers a failed write-through on a handler
 // whose error shape is a text body (the upsert card renders it; every
 // other Settings card's save-error step shows it next to the card, which is
@@ -158,6 +168,11 @@ func respondSettingsSyncFragment(w http.ResponseWriter, r *http.Request, err err
 // main till could not be reached. False when err is not a write-through
 // failure.
 func respondSettingsSyncError(w http.ResponseWriter, r *http.Request, err error) bool {
+	if errors.Is(err, common.ErrStateStale) {
+		w.Header().Set("Retry-After", settingsRefreshingRetryAfter)
+		httpx.RefuseText(w, httpx.T(httpx.ResolveLocale(w, r), settingsRefreshingKey), http.StatusServiceUnavailable)
+		return true
+	}
 	se, ok := settingsSyncFailure(err)
 	if !ok {
 		return false
@@ -174,6 +189,11 @@ func respondSettingsSyncError(w http.ResponseWriter, r *http.Request, err error)
 // page's form posts), with respondSettingsSyncError's statuses. False when
 // err is not a write-through failure.
 func respondSettingsSyncPage(w http.ResponseWriter, r *http.Request, err error) bool {
+	if errors.Is(err, common.ErrStateStale) {
+		w.Header().Set("Retry-After", settingsRefreshingRetryAfter)
+		httpx.RenderError(w, r, http.StatusServiceUnavailable, settingsRefreshingKey, err)
+		return true
+	}
 	se, ok := settingsSyncFailure(err)
 	if !ok {
 		return false

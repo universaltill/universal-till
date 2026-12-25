@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/actiontrail"
@@ -609,7 +608,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// settings write-through re-derives this till's cached globals exactly
 	// like a LAN pull or cloud directive does; StartSyncPull/StartCloudSync
 	// below take the same hook.
-	rederiveSettings := newRederiveSettings(dp, authDisabled, i18n)
+	rederiveSettings := newRederiveSettings(bgCtx, dp, authDisabled, i18n)
 	registerSyncSettings(mux, dp, rederiveSettings) // additional-till shop-wide settings write-through, main-till side (ut-docs#2791)
 	dp.MainTillUnreachable = func(ctx context.Context) bool {
 		return tillFollowsMain(ctx, dp) && replicaLinkView(ctx, dp).mainTillGone()
@@ -922,32 +921,100 @@ var (
 	rederiveRetryMaxWait = 30 * time.Second
 )
 
-// retrySkippedRederive runs rederive again, with a fresh context, until one
-// run has read the store (common.StateStale is false). One goroutine per
-// re-derive function at a time (retrying); it ends as soon as the state is
-// no longer behind the store, whoever cleared it (its own run, a pull, a
-// directive).
-func retrySkippedRederive(store *settings.Store, retrying *atomic.Bool, rederive func(context.Context)) {
-	if !retrying.CompareAndSwap(false, true) {
+// rederiveRetry runs a skipped settings re-derive again until one run has
+// read the store (stale answers false), waiting 2 s, 4 s, 8 s, 16 s and
+// then 30 s between tries. It belongs to the till's background work: its
+// waits and its runs hang off bg, so it stops at shutdown and starts
+// nothing after it.
+//
+// One retry at a time. "Is one running" and "is the state still behind"
+// are read and changed together under mu: a re-derive that fails just as
+// the retry sees "caught up" either finds the retry still running before
+// that look, or starts a new one after it. There is no moment where the
+// mark stays with nobody retrying.
+type rederiveRetry struct {
+	bg    context.Context
+	stale func() bool                               // common.StateStale for this till's store
+	run   func(context.Context)                     // the re-derive
+	wait  func(context.Context, time.Duration) bool // waitOrDone; a test records the waits
+
+	mu       sync.Mutex
+	running  bool
+	nextWait time.Duration // survives a recovered panic, so the waits keep growing
+}
+
+func (r *rederiveRetry) isRunning() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.running
+}
+
+// start begins a retry unless one runs or the till is shutting down.
+func (r *rederiveRetry) start() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.running || r.bg.Err() != nil {
 		return
+	}
+	r.running = true
+	if r.nextWait <= 0 {
+		r.nextWait = rederiveRetryWait
 	}
 	go func() {
 		defer logging.RecoverAndLog("pages.rederiveRetry")
-		defer retrying.Store(false)
-		wait := rederiveRetryWait
-		for common.StateStale(store) {
-			time.Sleep(wait)
-			if !common.StateStale(store) {
-				return
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			rederive(ctx)
-			cancel()
-			if wait *= 2; wait > rederiveRetryMaxWait {
-				wait = rederiveRetryMaxWait
-			}
-		}
+		r.loop()
 	}()
+}
+
+// finished reports, and records in the same step, that the retry is over:
+// the state is no longer behind the store, or the till is shutting down.
+func (r *rederiveRetry) finished() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.bg.Err() == nil && r.stale() {
+		return false
+	}
+	r.running = false
+	r.nextWait = 0
+	return true
+}
+
+func (r *rederiveRetry) loop() {
+	clean := false
+	defer func() {
+		if clean {
+			return
+		}
+		// A run panicked (the caller's RecoverAndLog logs it). The state is
+		// still behind the store: let go and start again, with the next,
+		// longer wait first.
+		r.mu.Lock()
+		r.running = false
+		r.mu.Unlock()
+		r.start()
+	}()
+	for !r.finished() {
+		wait := r.nextWait
+		if r.nextWait *= 2; r.nextWait > rederiveRetryMaxWait {
+			r.nextWait = rederiveRetryMaxWait
+		}
+		if !r.wait(r.bg, wait) {
+			// Shutdown cut the wait short: let go, run nothing more.
+			r.mu.Lock()
+			r.running = false
+			r.mu.Unlock()
+			break
+		}
+		if r.finished() {
+			break
+		}
+		ctx, cancel := context.WithTimeout(r.bg, 15*time.Second)
+		func() {
+			defer cancel()
+			r.run(ctx)
+		}()
+	}
+	clean = true
 }
 
 // newRederiveSettings builds the shared settings re-derive: everything
@@ -961,12 +1028,11 @@ func retrySkippedRederive(store *settings.Store, retrying *atomic.Bool, rederive
 // channel, so a directive setting kiosk left the Settings page claiming
 // kiosk with a shell attached while the window stayed put until the next
 // restart. Everything it needs beyond Deps travels as explicit params.
-func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) func(context.Context) {
-	var (
-		rederive func(context.Context)
-		retrying atomic.Bool
-	)
-	rederive = func(c context.Context) {
+func newRederiveSettings(bgCtx context.Context, dp *common.Deps, authDisabled bool, i18n *config.I18n) func(context.Context) {
+	// A skipped re-derive is tried again by itself, on the till's background
+	// context (it stops at shutdown).
+	retry := &rederiveRetry{bg: bgCtx, wait: waitOrDone, stale: func() bool { return common.StateStale(dp.Settings) }}
+	rederive := func(c context.Context) {
 		// A read that fails (a cancelled context, a locked or faulty
 		// database) must change nothing: the unchecked LoadState answered
 		// every setting's default, so one failed re-derive put an RWF till
@@ -981,7 +1047,7 @@ func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) 
 			// (common.SaveState), and tried again until one read succeeds.
 			common.MarkStateStale(dp.Settings, true)
 			logging.L().Errorf("settings re-derive skipped, the till keeps its current settings and tries again: %v", loadErr)
-			retrySkippedRederive(dp.Settings, &retrying, rederive)
+			retry.start()
 			return
 		}
 		common.MarkStateStale(dp.Settings, false)
@@ -1045,6 +1111,7 @@ func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) 
 		// the cached Menu amendments, not only the settings row.
 		dp.ReloadMenuAmendments(c)
 	}
+	retry.run = rederive
 	return rederive
 }
 

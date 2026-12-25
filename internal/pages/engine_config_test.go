@@ -134,7 +134,7 @@ func TestRederiveSettings_CatchesUpKioskWhenEngineAlreadyMatches(t *testing.T) {
 	setTaxRate(t, d, 25)
 	want := engineConfigFor(common.LoadState(t.Context(), d.Settings, d.Cfg))
 	d.Engine.SetConfig(want) // the cashier engine is already current...
-	newRederiveSettings(d, true, i18n)(context.Background())
+	newRederiveSettings(t.Context(), d, true, i18n)(context.Background())
 
 	assertEnginesOnTaxRate(t, d, sess, 2500) // ...the kiosk and session must follow
 }

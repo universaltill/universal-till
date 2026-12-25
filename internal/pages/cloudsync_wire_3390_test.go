@@ -230,7 +230,7 @@ func TestCloudSetTillSetting_3390_StateKeysTakeLiveEffect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rederive := newRederiveSettings(d, true, i18n)
+	rederive := newRederiveSettings(t.Context(), d, true, i18n)
 	for key, v := range map[string]string{
 		common.KeyIdleLock:               "7",
 		common.KeyAllowNegativeInventory: "true",

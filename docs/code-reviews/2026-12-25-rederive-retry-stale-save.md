@@ -62,4 +62,47 @@ Red first, all three: `TestRederiveSettings_SkippedRederiveIsRetried`,
 mark; an earlier test's retry then blocked the next test's, which is why the
 mark is keyed by store.
 
+## Money review, second pass (same day)
+
+- **Letting go and looking at the mark are one step.** The retry was an
+  atomic flag released by a deferred call after the loop had already seen
+  "caught up". A re-derive failing in between marked the state and asked
+  for a retry while the flag was still held, and the mark then stayed with
+  nobody retrying. `rederiveRetry` now reads the mark and releases
+  `running` under one mutex, and `start` takes the same mutex.
+  `TestRederiveRetry_ASkipWhileTheRetryEndsIsStillRetried` forces that
+  order (red before: "stale true, running false, runs 1").
+- **A panic in a run restarts the retry.** Before, the recovered panic
+  ended the goroutine and the mark stayed. Now the loop lets go and starts
+  again; the wait keeps growing across the restart, so a re-derive that
+  panics every time is tried at most every 30 s
+  (`TestRederiveRetry_GoesOnAfterAPanic`).
+- **The retry belongs to the till's background context.**
+  `newRederiveSettings` takes `bgCtx`; the waits use `waitOrDone(bgCtx)`
+  and each run gets a 15 s context under `bgCtx`. No `time.Sleep`, no
+  `context.Background()`. After shutdown it runs nothing and starts
+  nothing (`TestRederiveRetry_StopsAtShutdown`,
+  `TestRederiveSettings_RetryStopsWithTheBackgroundContext`). The retry
+  goroutine is not added to the app's WaitGroup: a run in flight at
+  shutdown ends through its context, as a directive-driven re-derive does.
+- **The refused save says why.** `respondSettingsSyncError` and
+  `respondSettingsSyncPage` answer `common.ErrStateStale` with 503,
+  `Retry-After: 2` and the translated `settings.error.refreshing`
+  ("Settings are being refreshed. Try again in a moment."), marked as a
+  refusal so the card shows it. Every `saveStateThrough` caller in
+  `settings_page.go` goes through the first; the import page's currency
+  confirmation and the setup wizard's save answer the same key.
+  `setup_base_plugins.go` (derived language after a language-pack install)
+  only logs, as before: it has no response of its own.
+  (`TestSettingsSave_WhileBehindTheStoreSaysTryAgain`: three handlers.)
+- **Tests for the surviving mutants**:
+  `TestSaveStateThrough_AdditionalTillBehindItsStoreSendsNothing` (the
+  refusal on an additional till: no call to the main till, nothing written
+  on either), `TestRederiveRetry_RunsUntilCaughtUpWithGrowingWaits` (seven
+  runs; waits 2, 4, 8, 16, 30, 30, 30 s),
+  `TestRederiveRetry_ALaterSkipIsRetriedAgain` (the release),
+  `TestRederiveRetry_OneAtATime`.
+- Not done: the 503 was not looked at in a browser; the import page and
+  setup wizard answers have no test of their own.
+
 Independent review: pending.

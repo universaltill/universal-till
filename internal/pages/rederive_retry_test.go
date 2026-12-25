@@ -18,6 +18,14 @@ import (
 // store) whose re-derive is skipped because the read fails.
 func rederiveFixture(t *testing.T, retryWait time.Duration) (*http.ServeMux, *common.Deps) {
 	t.Helper()
+	return rederiveFixtureWith(t, retryWait, nil)
+}
+
+// rederiveFixtureWith is rederiveFixture with the re-derive's background
+// context in the caller's hands: afterSkip gets its cancel function right
+// after the skipped re-derive.
+func rederiveFixtureWith(t *testing.T, retryWait time.Duration, afterSkip func(stop context.CancelFunc)) (*http.ServeMux, *common.Deps) {
+	t.Helper()
 	mux, _, d := newFullAuthDeps(t)
 	t.Cleanup(httpx.SnapshotStateForTests())
 	t.Cleanup(forgetCurrencyDecimalsForTests)
@@ -35,7 +43,9 @@ func rederiveFixture(t *testing.T, retryWait time.Duration) (*http.ServeMux, *co
 	if err != nil {
 		t.Fatal(err)
 	}
-	rederive := newRederiveSettings(d, true, i18n)
+	bg, stop := context.WithCancel(t.Context())
+	t.Cleanup(stop)
+	rederive := newRederiveSettings(bg, d, true, i18n)
 	rederive(ctx)
 	if d.CurrentState().Currency != "RWF" || common.StateStale(d.Settings) {
 		t.Fatalf("healthy re-derive: currency %q, stale %v", d.CurrentState().Currency, common.StateStale(d.Settings))
@@ -51,6 +61,9 @@ func rederiveFixture(t *testing.T, retryWait time.Duration) (*http.ServeMux, *co
 	}
 	if !common.StateStale(d.Settings) {
 		t.Fatal("a skipped re-derive must mark the in-memory settings as behind the store")
+	}
+	if afterSkip != nil {
+		afterSkip(stop)
 	}
 	return mux, d
 }
@@ -102,7 +115,7 @@ func TestSettingsSave_WhileBehindTheStoreWritesNothingStale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newRederiveSettings(d, true, i18n)(ctx)
+	newRederiveSettings(t.Context(), d, true, i18n)(ctx)
 	if common.StateStale(d.Settings) || d.CurrentState().Currency != "UGX" {
 		t.Fatalf("after a healthy re-derive: stale %v, currency %q", common.StateStale(d.Settings), d.CurrentState().Currency)
 	}

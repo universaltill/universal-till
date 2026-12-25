@@ -2593,6 +2593,11 @@ func importCurrencyActor(r *http.Request) elevationCheck {
 // write-through's own message and status when the main till refused or was
 // away, otherwise the handler's generic 500.
 func respondImportCurrencySaveError(w http.ResponseWriter, r *http.Request, T func(string) string, err error) {
+	if errors.Is(err, common.ErrStateStale) {
+		w.Header().Set("Retry-After", settingsRefreshingRetryAfter)
+		http.Error(w, T(settingsRefreshingKey), http.StatusServiceUnavailable)
+		return
+	}
 	if se, ok := settingsSyncFailure(err); ok {
 		http.Error(w, settingsSyncMessage(r, w, se), settingsSyncStatus(se))
 		return

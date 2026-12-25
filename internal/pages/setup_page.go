@@ -811,6 +811,10 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		}
 		st.TaxInclusive = r.Form.Get("tax_inclusive") != "off"
 		if err := common.SaveState(r.Context(), d.Settings, st); err != nil {
+			if errors.Is(err, common.ErrStateStale) {
+				renderWizard(w, r, settingsRefreshingKey, "")
+				return
+			}
 			renderWizard(w, r, "setup.error.save_failed", "")
 			return
 		}

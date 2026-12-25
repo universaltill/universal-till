@@ -174,7 +174,9 @@ Release notes for the till. Versions come from the release tag
 - **A settings change the till could not read is tried again, and a save
   cannot undo it.** When a settings re-derive is skipped because the read
   failed, the till now retries it by itself (2 s, doubling to 30 s) until
-  one read succeeds. Until then a Settings save is refused: a state save
+  one read succeeds, and stops when the till shuts down. Until then a
+  Settings save answers "Settings are being refreshed. Try again in a
+  moment." and writes nothing: a state save
   rewrites every setting from memory and would have written the old values
   back over the ones that arrived from the main till or the cloud. The
   currency start check also stops waiting as soon as its context ends.

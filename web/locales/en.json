@@ -3444,6 +3444,7 @@
   "settings.error.main_till_tls_required": "This till's link to the main till isn't secured, so it can't send a PIN. Pair this till with the main till again, or make this change on the main till.",
   "settings.error.main_till_unreachable": "Can't reach the main till — change this setting on the main till, or try again when it's back.",
   "settings.error.save_failed": "Could not save — please try again.",
+  "settings.error.refreshing": "Settings are being refreshed. Try again in a moment.",
   "settings.fiscal_signer.missing.install_btn": "Install plugin",
   "settings.fiscal_signer.missing.message": "This shop is set up to trade as the legal system of record, but no fiscal-signing plugin is installed — sales are not being signed. Install the country's tax plugin to fix this.",
   "settings.fiscal_signer.missing.title": "No fiscal signer installed",
