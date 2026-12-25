@@ -172,8 +172,6 @@ func TestUrgentManifestChanges(t *testing.T) {
 			m.Signature, m.ContentDigest, m.ContentSignature, m.PublisherSignature, m.ArtifactHash = "a", "b", "c", "d", "e"
 		}),
 		"a permission less": same(func(m *Manifest) { m.Permissions = []string{"storage"} }),
-		"a hook less":       same(func(m *Manifest) { m.Hooks = nil }),
-		"a host less":       same(func(m *Manifest) { m.Hosts = nil }),
 	} {
 		if got := UrgentManifestChanges(installed, m); len(got) != 0 {
 			t.Errorf("%s: refused for %v", name, got)
@@ -183,7 +181,11 @@ func TestUrgentManifestChanges(t *testing.T) {
 		m    *Manifest
 		want string
 	}{
-		"new hook": {same(func(m *Manifest) { m.Hooks = append(m.Hooks, ManifestHook{Event: "sale.completed", Action: "x"}) }), "hooks"},
+		"new hook":             {same(func(m *Manifest) { m.Hooks = append(m.Hooks, ManifestHook{Event: "sale.completed", Action: "x"}) }), "hooks"},
+		"a hook less":          {same(func(m *Manifest) { m.Hooks = nil }), "hooks"},
+		"duplicate hook":       {same(func(m *Manifest) { m.Hooks = append(m.Hooks, m.Hooks[0]) }), "hooks"},
+		"a host less":          {same(func(m *Manifest) { m.Hosts = nil }), "hosts"},
+		"duplicate permission": {same(func(m *Manifest) { m.Permissions = []string{"storage", "storage"} }), "permissions"},
 		"second tender": {same(func(m *Manifest) {
 			m.Entries = append(m.Entries, ManifestEntry{Type: "payment", Key: "pay2", Label: "Pay 2"})
 		}), "entries"},
@@ -238,5 +240,37 @@ func TestUrgentMigrationsChanged(t *testing.T) {
 	}
 	if err := UrgentMigrationsChanged(t.TempDir(), t.TempDir(), &Manifest{}); err != nil {
 		t.Fatalf("no db block: %v", err)
+	}
+}
+
+// are known to be harmless.
+func TestUrgentRawManifestChanged(t *testing.T) {
+	write := func(raw string) string {
+		d := t.TempDir()
+		if err := os.WriteFile(filepath.Join(d, "manifest.json"), []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	old := write(`{"id":"x","version":"1.0.0","locales":["en"],"connector":{"a":1}}`)
+	for name, next := range map[string]string{
+		"same":              `{"id":"x","version":"1.1.0","locales":["en"],"connector":{"a":1}}`,
+		"locales changed":   `{"id":"x","version":"1.1.0","locales":["en","de"],"countries":["GB"],"connector":{"a":1}}`,
+		"known key changed": `{"id":"x","version":"1.1.0","description":"new","locales":["en"],"connector":{"a":1}}`,
+	} {
+		if err := UrgentRawManifestChanged(old, write(next)); err != nil {
+			t.Errorf("%s: refused: %v", name, err)
+		}
+	}
+	for name, next := range map[string]string{
+		"unknown key changed": `{"id":"x","version":"1.1.0","locales":["en"],"connector":{"a":2}}`,
+		"unknown key added":   `{"id":"x","version":"1.1.0","locales":["en"],"connector":{"a":1},"resources":["r"]}`,
+		"unknown key gone":    `{"id":"x","version":"1.1.0","locales":["en"]}`,
+		"not json":            `{`,
+	} {
+		var r *UrgentRefusal
+		if err := UrgentRawManifestChanged(old, write(next)); !errors.As(err, &r) {
+			t.Errorf("%s: %v, want a refusal", name, err)
+		}
 	}
 }

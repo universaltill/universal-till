@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -201,10 +203,14 @@ var urgentFreeFields = map[string]bool{
 	"signature": true, "artifact_hash": true, "content_digest": true, "content_signature": true, "publisher_signature": true,
 }
 
-// Lists of rights an urgent version may shorten but never lengthen.
-var urgentShrinkFields = map[string]bool{
-	"permissions": true, "hooks": true, "provides": true, "schedules": true, "hosts": true, "link_hosts": true,
-}
+// Lists of rights an urgent version may shorten but never lengthen. Only the
+// permissions: a hook, host or schedule that goes away changes what happens
+// to a sale (a removed authorize hook lets a sale complete without
+// authorisation), so those must stay identical (review R5).
+var urgentShrinkFields = map[string]bool{"permissions": true}
+
+// Lists in which an urgent version may not name an item twice (review R5).
+var urgentNoDuplicateFields = map[string]bool{"permissions": true, "hooks": true}
 
 // UrgentManifestChanges names the manifest fields (JSON keys, sorted) in which
 // next could do more than installed, or keeps its data differently (reviewer
@@ -234,6 +240,8 @@ func UrgentManifestChanges(installed, next *Manifest) []string {
 			if !subsetOf(providerRows(next), providerRows(installed)) {
 				out = append(out, k)
 			}
+		case urgentNoDuplicateFields[k] && hasDuplicate(rawItems(b[k])):
+			out = append(out, k)
 		case urgentShrinkFields[k]:
 			if !subsetOf(rawItems(b[k]), rawItems(a[k])) {
 				out = append(out, k)
@@ -269,6 +277,92 @@ func rawItems(raw json.RawMessage) []string {
 		out = append(out, string(it))
 	}
 	return out
+}
+
+func hasDuplicate(items []string) bool {
+	seen := map[string]bool{}
+	for _, x := range items {
+		if seen[x] {
+			return true
+		}
+		seen[x] = true
+	}
+	return false
+}
+
+// urgentRawHarmless are manifest keys the Manifest struct does not read and
+// that are known not to change what a plugin may do: its shipped languages
+// and the countries it is offered in (review R6).
+var urgentRawHarmless = map[string]bool{"locales": true, "countries": true}
+
+// manifestKeys are the JSON keys the Manifest struct reads.
+var manifestKeys = func() map[string]bool {
+	out := map[string]bool{}
+	t := reflect.TypeOf(Manifest{})
+	for i := 0; i < t.NumField(); i++ {
+		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ","); name != "" && name != "-" {
+			out[name] = true
+		}
+	}
+	return out
+}()
+
+// UrgentRawManifestChanged compares the raw manifest.json of the installed
+// version and the urgent one on the keys the Manifest struct does not read:
+// ParseManifest drops such a key, so UrgentManifestChanges cannot see it. A
+// key that is added, removed or changed refuses the urgent install, except
+// the harmless ones (review R6).
+func UrgentRawManifestChanged(installedDir, nextDir string) error {
+	a, errA := rawManifest(installedDir)
+	b, errB := rawManifest(nextDir)
+	if errA != nil || errB != nil {
+		return &UrgentRefusal{Code: "permissions", Detail: "manifest cannot be compared"}
+	}
+	var changed []string
+	keys := map[string]bool{}
+	for k := range a {
+		keys[k] = true
+	}
+	for k := range b {
+		keys[k] = true
+	}
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		if manifestKeys[k] || urgentRawHarmless[k] {
+			continue
+		}
+		if !jsonEqual(a[k], b[k]) {
+			changed = append(changed, k)
+		}
+	}
+	if len(changed) > 0 {
+		return &UrgentRefusal{Code: "permissions", Detail: "changes " + strings.Join(changed, ", ")}
+	}
+	return nil
+}
+
+func rawManifest(dir string) (map[string]json.RawMessage, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// jsonEqual compares two JSON values by meaning (key order and spacing aside);
+// a missing value equals only a missing value.
+func jsonEqual(a, b json.RawMessage) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
 }
 
 func providerRows(m *Manifest) []string {
