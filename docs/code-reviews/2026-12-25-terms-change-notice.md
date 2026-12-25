@@ -63,7 +63,7 @@
   each, both compare a vendored schema with a sibling docs checkout that is not at the same commit on this
   machine (`TestVendoredSchemaIsCurrent`, `TestChannelOrderVendoredSchemaIsCurrent`); and `internal/pages` and
   `internal/plugins` hit go's default 10-minute limit on a loaded machine (CI gives them 20 to 60 minutes).
-  `internal/pages` was then run alone with `-timeout 40m`; see the PR for the result. `internal/plugins` is not
+  `internal/pages` was then run alone with `-timeout 40m`: green (700 s). `internal/plugins` is not
   touched by this change and was not rerun.
 - Guards run locally: i18n, i18n-meta, help-topics, fixed-dates, mail-addresses, core-neutral, rtl-logical-css,
   no-showmodal, data-access, deadcode-baseline, notification-footer-chips, private-repo-links: green.
