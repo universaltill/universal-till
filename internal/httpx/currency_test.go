@@ -30,7 +30,7 @@ func TestFormatMoney(t *testing.T) {
 		{"JPY", "en-US", -300, "-¥300"},
 		{"JPY", "fa", -300, "-¥۳۰۰"},
 		{"JPY", "ar", -300, "-¥٣٠٠"},
-		{"KWD", "fa", -50, "-KWD ۰٫۵۰"},
+		{"KWD", "fa", -50, "-KWD ۰٫۰۵۰"},
 		{"IRR", "fa", -12345, "-۱۲٬۳۴۵ ریال"},
 		{"XYZ", "en-US", -199, "-XYZ 1.99"},
 		// rial: no subunit, word AFTER the number (renders left of the
@@ -75,7 +75,7 @@ func TestFormatMoneyDisplay(t *testing.T) {
 	}{
 		{"JPY", "fa", -300, lri + "-¥۳۰۰" + pdi},
 		{"JPY", "ar", -300, lri + "-¥٣٠٠" + pdi},
-		{"KWD", "fa", -50, lri + "-KWD ۰٫۵۰" + pdi},
+		{"KWD", "fa", -50, lri + "-KWD ۰٫۰۵۰" + pdi},
 		{"GBP", "fa-IR", -4250, lri + "-£۴۲٫۵۰" + pdi},
 		{"IRR", "fa", -12345, "-۱۲٬۳۴۵ ریال"},
 		{"JPY", "fa", 300, "¥۳۰۰"},

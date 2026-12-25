@@ -73,8 +73,11 @@ func TestSetupWizard_AnyOfferedISOCurrency(t *testing.T) {
 			t.Errorf("setup wizard lacks %q", want)
 		}
 	}
-	if strings.Contains(body, `<option value="KWD"`) {
-		t.Error("a three-decimal currency is offered in the setup wizard")
+	if !strings.Contains(body, `<option value="KWD"`) {
+		t.Error("the setup wizard lacks the three-decimal Kuwaiti dinar")
+	}
+	if strings.Contains(body, `<option value="CLF"`) {
+		t.Error("a fund code is offered in the setup wizard")
 	}
 
 	rec := postForm(mux, "/api/setup", url.Values{

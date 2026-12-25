@@ -1,0 +1,78 @@
+# Three-decimal currencies on the till (2026-12-25)
+
+Branch `feat/three-decimal-currencies`, on top of the any-ISO-currency change
+(`docs/code-reviews/2026-12-25-any-iso-currency.md`), which held the six
+three-decimal currencies in the data file but did not offer them.
+
+## What changed
+
+- `internal/httpx/currencies.json`: BHD, JOD, KWD, LYD, OMR and TND are
+  offered (the `not_offered` note is gone) with `decimals: 3` and
+  `legacy_decimals: 2`. Earlier builds wrote any code they did not know with
+  two decimals, so a till that already has sales under one of these codes
+  keeps two decimals by the existing rule
+  (`internal/pages/currency_decimals_in_force.go`); no new rule was added.
+- `internal/httpx/currency.go`: the loader accepts an offered row with 0, 2
+  or 3 decimals and refuses any other number (1 and 4 are refused).
+- `internal/pages/payment_currency_decimals_gate.go` (new), called in
+  `completeTender` right after the duplicate-voucher check and before any
+  leg is authorized: when the currency in force has more than two decimals
+  and a payment's method is a plugin payment entry, the whole tender is
+  refused with a `paymentDeclinedError` carrying
+  `pos.toast.payment_plugin_three_decimals` (402 on the till; the kiosk
+  shows its generic declined text). A failed plugin-list read refuses the
+  tender, as the authorize gate itself does.
+- `internal/pluginview`: comment and test example only (the rule is unchanged:
+  a plugin view may name only a currency the till offers; KWD now is one).
+- Help (`web/help/en/display.md`), `CHANGELOG.md`, one locale key with its
+  metadata.
+
+## Why the payment plugin refusal
+
+The authorize payload carries `amount` in minor units and `currency`
+(`internal/pages/pos_api.go`). It does not carry the number of decimals, and
+a plugin manifest has no field to declare which currencies or exponents the
+plugin handles. A plugin written for 100 minor units to the major unit would
+charge ten times off in a three-decimal currency; providers also have their
+own rules for these currencies. Not one of the payment plugins was read or
+run with three decimals in this change (they live in other repositories).
+Refusing before the plugin is asked is the safe state; opening it needs a
+manifest declaration and a test per plugin.
+
+## What was checked with three decimals
+
+- Formatting, printing form, typed-amount parsing and the input pattern
+  (`internal/httpx/currency_three_decimals_test.go`).
+- One sale end to end: typed price, 5 % included tax, total, cash change,
+  stored sale, receipt (`TestKWDSale_EndToEnd`).
+- Settings save for all six codes; pickers offer KWD and not a fund code.
+- The plugin refusal: single plugin leg, split with cash first, cash alone,
+  and a legacy two-decimal dinar till that is still asked.
+- A search of Go code, templates and scripts for `/100`, `*100`, `%.2f`,
+  `toFixed(2)` and `step="0.01"` on money found none; the browser helper
+  (`web/public/app.js`, `window.utCurrency`) takes its decimals from the page.
+
+## Not checked, not built
+
+- **No cash rounding.** The smallest coin in these countries is larger than
+  one minor unit (unverified per country; no source was read). The till has
+  no cash-rounding feature for any currency, so a cash total is not rounded.
+- **Cloud online payments** for a shop on one of these currencies were not
+  read (the cloud's card code has a note that a zero- or three-decimal
+  currency needs its exponent reviewed).
+- The kiosk shows its generic declined text, not the specific message.
+- The pay screen still shows plugin payment buttons on such a till; the
+  refusal comes when one is used.
+- Fiscal plugins and exports were not run with three decimals.
+- The browser screens were not driven by hand or by a browser test.
+- A till given one of these codes by hand on an earlier build, with no
+  completed sale yet, moves to three decimals at the update; prices already
+  entered then read ten times smaller (same rule and same risk as for the
+  currencies without decimals in the first change).
+
+## Tests
+
+Red first: the loader panicked on an offered three-decimal row; the plugin
+tender in KWD completed a sale (200) before the gate existed.
+
+Independent review: pending.

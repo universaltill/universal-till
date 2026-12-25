@@ -73,7 +73,7 @@ func TestDecodeViewAnswer_Refusals(t *testing.T) {
 		{"long literal", doc(`{"type":"text","text":{"literal":"` + long + `"}}`), "exceeds"},
 		{"bad notice level", doc(`{"type":"notice","level":"fatal","text":{"literal":"x"}}`), "level"},
 		{"bad currency", doc(`{"type":"stat_tiles","tiles":[{"label":{"literal":"x"},"value":{"minor":1,"currency":"eur"}}]}`), "currency"},
-		{"currency not in the till's registry (KWD has 3 decimals; would render 10x off)", doc(`{"type":"stat_tiles","tiles":[{"label":{"literal":"x"},"value":{"minor":1234,"currency":"KWD"}}]}`), "currency"},
+		{"currency not in the till's registry (CLF has 4 decimals; would render 100x off)", doc(`{"type":"stat_tiles","tiles":[{"label":{"literal":"x"},"value":{"minor":1234,"currency":"CLF"}}]}`), "currency"},
 		{"unknown currency in a table", doc(`{"type":"table","columns":[{"label":{"literal":"c"},"kind":"money"}],"rows":[[{"minor":1,"currency":"XYZ"}]]}`), "currency"},
 		{"negative money field value (the input cannot submit it)", doc(`{"type":"form","action":"save","submit":{"literal":"s"},"fields":[{"name":"a","label":{"literal":"x"},"kind":"money","value":-250}]}`), "value"},
 		{"money float", doc(`{"type":"stat_tiles","tiles":[{"label":{"literal":"x"},"value":{"minor":1.5,"currency":"EUR"}}]}`), "minor"},

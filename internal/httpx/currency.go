@@ -62,8 +62,8 @@ type CurrencyInfo struct {
 // written as the ISO code before the number ("KES 1,500.00"). An entry with
 // not_offered stays in the table (an amount that arrives in that currency
 // still formats with the right exponent) but no picker offers it: funds,
-// metals, units of account, and the three-decimal currencies, which are not
-// yet checked end to end on the till.
+// metals and units of account. The offered currencies have 0, 2 or 3 decimals
+// (three: BHD, JOD, KWD, LYD, OMR, TND).
 //
 // An embedded file rather than a database table: the list is the same for
 // every shop, changes only when ISO amends it, and a new till build is how a
@@ -128,9 +128,9 @@ func mustLoadCurrencies(raw []byte) ([]CurrencyInfo, map[string]currencyRecord) 
 		if r.NotOffered != "" {
 			continue
 		}
-		// Only 0 and 2 decimals are checked end to end on the till.
-		if r.Decimals > 2 {
-			panic("httpx: currencies.json: " + r.Code + " is offered with more than two decimals")
+		// Only 0, 2 and 3 decimals are checked end to end on the till.
+		if r.Decimals != 0 && r.Decimals != 2 && r.Decimals != 3 {
+			panic("httpx: currencies.json: " + r.Code + " is offered with decimals the till has not been checked with")
 		}
 		c := CurrencyInfo{Code: r.Code, Name: r.Name, Display: r.Symbol, Suffix: r.Suffix,
 			Decimals: r.Decimals, PreferCode: r.PreferCode, Denominations: r.Denominations, Curated: r.Curated,

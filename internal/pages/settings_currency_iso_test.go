@@ -11,7 +11,7 @@ import (
 )
 
 // Every ISO 4217 currency with 0 or 2 decimals can be chosen in Settings; a
-// code the picker does not offer (three decimals, a fund, not a currency) is
+// code the picker does not offer (a fund, a metal, not a currency) is
 // refused with a 400 and changes nothing, instead of being stored and then
 // written with a guessed two decimals.
 func TestSettingsSave_AnyOfferedISOCurrency(t *testing.T) {
@@ -19,7 +19,7 @@ func TestSettingsSave_AnyOfferedISOCurrency(t *testing.T) {
 	defer httpx.SnapshotStateForTests()()
 
 	before := d.CurrentState().Currency
-	for _, bad := range []string{"KWD", "BHD", "XAU", "ZZZ", "RW"} {
+	for _, bad := range []string{"CLF", "USN", "XAU", "ZZZ", "RW"} {
 		rec := postForm(mux, "/api/settings/save", url.Values{"currency": {bad}}, &mgrUser)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("currency=%q = %d, want 400", bad, rec.Code)
@@ -28,7 +28,7 @@ func TestSettingsSave_AnyOfferedISOCurrency(t *testing.T) {
 			t.Fatalf("a refused currency %q changed the till to %q", bad, got)
 		}
 	}
-	for _, bad := range []string{"KWD", "ZZZ"} {
+	for _, bad := range []string{"CLF", "ZZZ"} {
 		rec := postForm(mux, "/api/settings/upsert", url.Values{"key": {common.KeyCurrency}, "value": {bad}}, &mgrUser)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("upsert store.currency=%q = %d, want 400", bad, rec.Code)
@@ -70,8 +70,11 @@ func TestSettingsPage_CurrencyPickerGroupsAndSearch(t *testing.T) {
 			t.Errorf("settings page lacks %q", want)
 		}
 	}
-	if strings.Contains(body, `<option value="KWD"`) {
-		t.Error("a three-decimal currency is offered in the picker")
+	if !strings.Contains(body, `<option value="KWD"`) {
+		t.Error("the picker lacks the three-decimal Kuwaiti dinar")
+	}
+	if strings.Contains(body, `<option value="CLF"`) {
+		t.Error("a fund code is offered in the picker")
 	}
 	commonAt, other := strings.Index(body, `<option value="RWF"`), strings.Index(body, `<optgroup label="All other currencies">`)
 	if commonAt < 0 || other < 0 || commonAt > other {

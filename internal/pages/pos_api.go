@@ -675,6 +675,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if err := pos.DuplicateVoucherPaymentError(saleInput.Payments); err != nil {
 		return "", err
 	}
+	// A three-decimal currency never reaches a payment plugin: refused here,
+	// before any leg is authorized (pluginPaymentDecimalsGate).
+	if err := pluginPaymentDecimalsGate(ctx, d, payments); err != nil {
+		return "", err
+	}
 	// ut-docs#6805: detached keeps the request's values (session, locale,
 	// paybroker binding) without its cancellation. Authorize dispatch, every
 	// compensating action (reversals, voucher release) and everything after

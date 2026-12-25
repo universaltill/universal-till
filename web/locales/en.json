@@ -2277,6 +2277,7 @@
   "pos.toast.payment_timed_out": "The card machine waited too long and stopped the payment. Nothing was charged. Tap Pay to try again.",
   "pos.toast.payment_failed_on_reader": "The payment did not go through on the card machine. Try again or choose another payment method.",
   "pos.toast.tap_payment_cancelled": "Card payment cancelled. Nothing was charged. The sale is still open.",
+  "pos.toast.payment_plugin_three_decimals": "This payment method does not work yet in a currency with three decimals. Nothing was charged. Take the payment another way, for example cash.",
   "pos.toast.payment_declined": "Payment declined — try again or choose another method",
   "pos.toast.payment_declined_no_reader": "No card reader is set up on this till. Nothing was charged. Choose another payment method, or ask a manager to set up a card reader.",
   "pos.toast.payment_declined_reader_offline": "The card reader is not connected. Nothing was charged. Check that it is on and online, or choose another payment method.",
