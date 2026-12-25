@@ -39,3 +39,21 @@ The review found one High and several Medium and Low findings. All three repos m
 - **Trust facts**: our publisher key already exists (ut-infra #200, a Key Vault secret mounted on the cloud). The cloud signs at staff approval (ut-cloud #1456). Signing inside plugin pipelines was rejected by the owner on 2026-12-23. The till gets the public key at build time from branch `feat/8428-publisher-key-ldflags`. The owner accepted ADR-0287 on 2026-12-24.
 - **Red runs**: build failures `undefined: UrgentManifestChanges` and `undefined: Gate.Wait`/`Refuse`. Then 7 page tests failed on behaviour (M1, M2, L1, L2, L3, L5, L6), and later the retry cap failed with "still tried again after 3 given-up switches".
 - **Still not tested**: the sale-screen alert in a browser, a real slow switch on a Raspberry Pi, and the held-payments table from PR 3143 itself (the test uses a stand-in table with only the id, method_id and state columns).
+
+## Round 2 review 2026-12-25 and fixes (follow-up branch `feat/urgent-plugin-updates-r2`, based on 3dbca2c13)
+- **R1, fixed**: the switch ends AT the limit. A clock that starts when the gate closes cancels the install context at `urgentSwitchBudget` (15 s), so the installer stops at its next step. An unfinished switch is undone: the old version is put back if the new one got in. The gate is closed for the limit plus the restore. Both times are logged and stored in the audit entry (`gate_closed_ms`, `restore_ms`). The cancel is cooperative: a step already running, such as a file move or the plugin reload, finishes first. The restore has no hard cap of its own, because cutting a restore short would leave a half-switched plugin. It is measured instead.
+- **R2, fixed**: the additional till has the same saved count of 3 tries. After that it stops and downloads nothing more.
+- **R3, fixed**: a slow give-up never fails a version for good. The till stops trying by itself and raises the manager notice (wait code `quiet`: "A payment update is waiting. Install it when the till is quiet"). The same notice follows 3 failures for other reasons. Only a load failure is final.
+- **R4, fixed**: `GET /api/plugin-switch` tells the sale screen whether a switch holds the gate. A changing htmx request that has waited 2 s asks it and shows "The payment plugin is updating. This takes a few seconds." in `#pos-alert`. This is script only, so the golden pages are unchanged. It was not tested in a browser.
+- **R5, fixed**: hooks, hosts, link hosts, schedules and provides must be identical between versions. Only permissions may shrink. A version with a duplicate hook or permission is refused.
+- **R6, fixed**: the raw manifest JSON is compared on the keys the struct does not read, so an unknown key that is added, removed or changed blocks. The allow-list is `locales` and `countries`. The plugin repos also use `connector` and `resources`; those block if they change.
+- **R7, done**: `TestUrgent_ChangedDataMigrationsWaitForAManager` (N07) and `TestUrgent_AdditionalTillGoesBackAfterASlowSwitch` (N17).
+- **Red runs**:
+  - the switch ran 10.29 s against a 300 ms limit (R1);
+  - "tried again by itself after a slow switch" (R3);
+  - "the migration check was not called" (N07);
+  - "installed 1.14.0 although it drops a hook" (R5);
+  - "downloaded again by itself after a slow switch" (N17);
+  - "kept trying" (R2);
+  - "closed gate: false" (R4);
+  - `undefined: UrgentRawManifestChanged` (R6).

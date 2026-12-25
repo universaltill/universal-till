@@ -11,10 +11,11 @@ Release notes for the till. Versions come from the release tag
   Only versions Universal Till marked as urgent, only while no sale, order,
   payment or refund is open, and only when the version asks for no new
   permission, tender, hook, host, setting or data migration; otherwise the
-  status bar and **Plugins** say that an urgent update waits. A request that
-  meets a switch running longer than 15 s is refused with "The payment plugin
-  is updating" and the switch is given up; additional tills switch any
-  payment plugin version only while idle. A version that does not start is replaced by the earlier one,
+  status bar and **Plugins** say that an urgent update waits. A switch is
+  stopped at 15 s and the earlier version is put back; a waiting request
+  shows "The payment plugin is updating" after 2 s. A stopped switch, or one
+  that failed three times, waits for a manager. Additional tills switch any
+  payment plugin version only while idle, with the same limits. A version that does not start is replaced by the earlier one,
   and a manager's rollback is kept. Nothing installs until the marketplace
   lists such a version, this build carries the first-party publisher key and
   the release carries our publisher signature.
