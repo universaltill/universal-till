@@ -6,7 +6,7 @@ order: 140
 public: true
 summary: The whole till speaks English, Türkçe, فارسی and العربية — including right-to-left layout — and adapts to touch screens with an on-screen keyboard and adjustable text size.
 routes: [/settings, /name-shop]
-keywords: [theme, scale, kiosk, screen, osk, keyboard, effects, animation, raspberry pi]
+keywords: [currency, money, symbol, franc, iso 4217, theme, scale, kiosk, screen, osk, keyboard, effects, animation, raspberry pi]
 ---
 
 # Languages & display
@@ -54,7 +54,16 @@ Settings shows a list of its sections on one side and the section you're looking
 22. Network access: the till only opens on its own screen. Another phone, tablet or computer on the shop's network that types in the till's address gets a short "Forbidden" answer, with no sign-in screen. That way nobody on the shop Wi-Fi can try PINs. Other tills paired with this one still sync over the network as before, and guests' phones still reach the order-tracking pages (and the files they load). Table ordering no longer goes through the till: the table QR opens your shop's page in the cloud. Your router should not forward the till's port (8080) to the internet; check it has no port-forwarding, DMZ or UPnP rule for the till. To manage the shop from elsewhere, use my.universaltill.com.
 23. **Android tablets, keep the screen on:** while the till app is open the screen stays on and no longer follows the tablet's own few-second screen timeout. Settings → Display → **Keep the screen on** sets how long the till may sit untouched before it lets the tablet sleep (15 minutes to 8 hours, default 2 hours; **Never** keeps it on for as long as the app is open). Touching the screen starts the time again. This is per device, only shows inside the Android app, and also applies on a self-order kiosk, where a screen that has gone to sleep after the timeout needs the power button, so choose Never there. Leaving the app, or pressing the power button, still turns the screen off as usual.
 
-## Restart the till
+## Currency
+
+**Settings → Currency** lists every currency of the ISO 4217 standard that has no decimals or two decimals, about 150 of them. Type a name or the three-letter code (for example `RWF` or `Kenyan`) in **Search currencies** to narrow the list, choose the currency and tap **Apply**. The first-run setup offers the same list on the country step, so a shop whose country has no tile chooses **Other** and then its own currency.
+
+- The currencies under **Common currencies** have their own symbol or word (for example `£12.50` or `FRw 1,500`). Every other currency is written with its code before the number (`KES 1,500.00`).
+- A currency without decimals, such as the Rwandan franc, takes whole numbers only in every price and amount field.
+- Changing the currency does not convert existing prices: amounts stay as entered, only the label and the decimals change. Choose the currency before you enter prices.
+- Currencies with three decimals (Bahraini, Jordanian, Kuwaiti, Libyan and Tunisian dinar, Omani rial) are not offered yet.
+- Choosing a currency does not choose tax rules. You set your own tax rate (or none) in **Settings**, whatever your country.
+- When you close a shift you always type the total cash you counted. The optional count by note and coin is offered only for the common currencies that have a list of notes and coins.
 
 The same restart is also on the left rail: see [Power panel](/help/power), which adds **Close app** and, on a Raspberry Pi set up for it, **Turn off the device**.
 

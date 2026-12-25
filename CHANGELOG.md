@@ -7,6 +7,16 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Every currency with no decimals or two decimals can be chosen.**
+  **Settings > Currency** and the first-run setup now list every such currency
+  of ISO 4217 (about 150, from the list published 2026-09-17), with a search
+  field; the thirteen that were there stay first. The Rwandan franc has its
+  own entry (`FRw 1,500`); every other new currency is written with its code
+  (`KES 1,500.00`). The list is one data file inside the till
+  (`internal/httpx/currencies.json`). Three-decimal currencies are not offered
+  yet. A currency without a list of notes and coins closes a shift on the
+  counted total alone. A currency code the till does not offer is now refused
+  when saved (it used to be stored and written with two decimals).
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other

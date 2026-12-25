@@ -1,0 +1,110 @@
+# Every ISO 4217 currency with 0 or 2 decimals (2026-12-25)
+
+Branch `feat/any-iso-currency`. Reason: a shop that sells in Rwandan francs
+could not use the till, because the currency came from a fixed list of
+thirteen. The owner asked for every country, and for the list to be data.
+
+## What changed
+
+- `internal/httpx/currencies.json` is the currency table, embedded in the
+  till. The registry in `internal/httpx/currency.go` is built from it at
+  start. It holds the thirteen curated entries first (unchanged values), a
+  curated RWF entry, then every other code of ISO 4217 list one.
+- Source of the list: ISO 4217 "List one: Current currency & funds" as
+  published by SIX, the ISO 4217 maintenance agency, `Pblshd="2026-09-17"`,
+  downloaded 2026-12-25 from
+  `https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml`.
+  The same file is `internal/httpx/testdata/iso4217-list-one.xml`;
+  `TestCurrencyData_HoldsEveryActiveISOCode` holds the data file to it (178
+  codes, name and exponent).
+- Offered in the pickers: 150 currencies (13 curated, RWF, 136 generic). A
+  generic entry has ISO's English name and exponent and is written with its
+  code before the number (`KES 1,500.00`). No symbol was invented.
+- Not offered, but kept in the table so an amount that arrives in that
+  currency still formats with the right exponent: the six three-decimal
+  currencies (BHD, JOD, KWD, LYD, OMR, TND), ten funds (BOV, CHE, CHW, CLF,
+  COU, MXV, USN, UYI, UYW, XAD) and thirteen codes with no minor unit
+  (metals, units of account, XTS, XXX).
+- Deliberate differences from ISO, as before: IQD and AFN use 0 decimals
+  (`iso_decimals` records ISO's 3 and 2); IRT is not an ISO code (`non_iso`).
+- RWF: name "Rwandan Franc (FRw)", symbol "FRw", 0 decimals. Denominations
+  are empty and marked UNVERIFIED: the National Bank of Rwanda's site
+  (`https://www.bnr.rw`) answered HTTP 403 to automated reading on
+  2026-12-25, so its list was not read at the source.
+- Pickers: Settings > Currency and the country step of first-run setup show
+  two groups (common, all other) with a search field
+  (`web/public/currency-picker.js`). The setup picker writes the same hidden
+  `currency` field the country tiles write and sets `currency_touched`.
+- `POST /api/settings/save` and the raw settings table refuse a currency
+  code the till does not offer (400). Before, any text was stored and then
+  written with a guessed two decimals.
+- Shift close: the per-note count grid (and its `count_protocol` field) is
+  rendered only for a currency that has a denominations list. The counted
+  total field is unchanged and required. `Denominations` has no other user
+  in the code (no quick-cash buttons or cash rounding read it).
+- Two displays that wrote a fixed two decimals now use the shop currency:
+  the voucher-scan toast (`internal/pages/pos_api.go`) and the amount column
+  of the promotions list (`internal/pages/promotions_page.go`).
+
+## Embedded file or database table
+
+Embedded file. The list is the same for every shop and changes only when ISO
+amends it; a till learns of a change through a new build either way. A table
+would add a migration, a replica copy and a backup of data that holds
+nothing of the shop. What is the shop's own (the chosen code, `store.currency`,
+and `store.currency_display`) is already in the settings table.
+
+## Two-decimal assumptions searched for
+
+Search: `/ 100`, `* 100`, `%.2f`, `%02d`, `toFixed(2)`, `Math.round(..100)`
+outside `currency.go`, in `internal/`, `cmd/`, `web/public/*.js`, `web/ui/`.
+
+- Fixed: `internal/pages/pos_api.go` voucher-scan toast
+  (`money.FromMinor(..).String()`).
+- Fixed: `internal/pages/promotions_page.go` list amount
+  (`money.FromMinor(..).Format()`).
+- Not fixed: `internal/money/money.go` `Money.Format` / `String` always
+  write two decimals. No other user-facing caller was found after the two
+  fixes; log lines may still print through it.
+- Not money (percent, basis points, stock quantity, clock): `httpx.go:108`,
+  `eod_api.go:243`, `promotions_page.go:360`, `settings_page.go:671`,
+  `taxrate.go:27`, `pos_repo.go:569`, `pos/sales.go:1013`, `sync_sales.go:922`,
+  `sync_shrinkage_stock.go:170,174`, `basket.html:396`, `inventory.html:451`,
+  `index.html:975`, and the `%02d` clock formats.
+- Sale journal (`internal/cloudsync/sales_journal.go`): carries the ISO code
+  and minor units per sale, no exponent per row. The sync heartbeat carries
+  `currency` and `currency_decimals` (`internal/pages/cloudsync_wire.go`).
+
+## Tests
+
+- New: `internal/httpx/currency_iso_test.go`,
+  `internal/pages/settings_currency_iso_test.go`,
+  `internal/pages/currency_iso_pages_test.go`,
+  `internal/pages/currency_rwf_e2e_test.go` (one RWF sale: price entry, 18 %
+  tax included, total, cash change, stored sale, receipt text, print format),
+  `internal/cloudsync/sales_journal_rwf_test.go`.
+- Changed: `TestCurrencyRegistry_DenominationsPresentAndDescending` (only the
+  thirteen first entries must have a list), the voucher toast expectation.
+
+## Risks for the reviewer
+
+- Money: 136 currencies are newly selectable. The formatting path is the one
+  JPY, IRR and GBP already use; the RWF sale test passed without a code
+  change in that path.
+- Card payments: not checked in this change. Whether each card plugin
+  refuses a currency it does not support was not tested.
+- The search script takes non-matching options out of the list and puts them
+  back. It was not driven in a browser or on a touch screen in this change.
+- The import page's currency confirmation select now has 150 flat options
+  without a search field.
+- No personal data, sign-in or public page is touched.
+
+## Not done
+
+- Three-decimal currencies (not offered).
+- RWF denominations (unverified).
+- The shop's own symbol, custom non-ISO currencies, other repos.
+- Help screenshots (`make docs-shots`) and browser tests were not run.
+- Translations of the new help section and locale keys (Weblate).
+
+Independent review: pending.
