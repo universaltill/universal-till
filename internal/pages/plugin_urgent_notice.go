@@ -38,6 +38,8 @@ var urgentWhyKeys = map[string]string{
 	urgentWaitTillOld:    "plugins.urgent.why.till_too_old",
 	urgentWaitFailed:     "plugins.urgent.why.failed",
 	urgentWaitRolledBack: "plugins.urgent.why.rolled_back",
+	urgentWaitQuiet:      "plugins.urgent.why.quiet",
+	urgentWaitStuck:      "plugins.urgent.why.stuck",
 }
 
 // urgentNotice builds the notice, nil when there is nothing to say. A failure

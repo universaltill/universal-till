@@ -31,6 +31,16 @@ type Gate struct {
 	opened chan struct{} // non-nil while closed; closed when it opens
 }
 
+// Closed reports whether a switch holds the gate closed now.
+func (g *Gate) Closed() bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.opened != nil
+}
+
 // Enter counts one request in, waiting at most max while the gate is closed.
 // ok=false: the gate was still closed at max (or ctx ended); the request is
 // not inside and must not run. The caller always calls leave; calling it

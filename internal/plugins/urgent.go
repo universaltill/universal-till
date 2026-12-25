@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -201,10 +203,14 @@ var urgentFreeFields = map[string]bool{
 	"signature": true, "artifact_hash": true, "content_digest": true, "content_signature": true, "publisher_signature": true,
 }
 
-// Lists of rights an urgent version may shorten but never lengthen.
-var urgentShrinkFields = map[string]bool{
-	"permissions": true, "hooks": true, "provides": true, "schedules": true, "hosts": true, "link_hosts": true,
-}
+// Lists of rights an urgent version may shorten but never lengthen. Only the
+// permissions: a hook, host or schedule that goes away changes what happens
+// to a sale (a removed authorize hook lets a sale complete without
+// authorisation), so those must stay identical (review R5).
+var urgentShrinkFields = map[string]bool{"permissions": true}
+
+// Lists in which an urgent version may not name an item twice (review R5).
+var urgentNoDuplicateFields = map[string]bool{"permissions": true, "hooks": true}
 
 // UrgentManifestChanges names the manifest fields (JSON keys, sorted) in which
 // next could do more than installed, or keeps its data differently (reviewer
@@ -234,6 +240,8 @@ func UrgentManifestChanges(installed, next *Manifest) []string {
 			if !subsetOf(providerRows(next), providerRows(installed)) {
 				out = append(out, k)
 			}
+		case urgentNoDuplicateFields[k] && hasDuplicate(rawItems(b[k])):
+			out = append(out, k)
 		case urgentShrinkFields[k]:
 			if !subsetOf(rawItems(b[k]), rawItems(a[k])) {
 				out = append(out, k)
@@ -269,6 +277,133 @@ func rawItems(raw json.RawMessage) []string {
 		out = append(out, string(it))
 	}
 	return out
+}
+
+func hasDuplicate(items []string) bool {
+	seen := map[string]bool{}
+	for _, x := range items {
+		if seen[x] {
+			return true
+		}
+		seen[x] = true
+	}
+	return false
+}
+
+// urgentRawHarmless are manifest keys the Manifest struct does not read and
+// that are known not to change what a plugin may do: its shipped languages
+// and the countries it is offered in (review R6).
+var urgentRawHarmless = map[string]bool{"locales": true, "countries": true}
+
+// UrgentRawManifestChanged compares the raw manifest.json of the installed
+// version and the urgent one on everything the Manifest struct does not read,
+// at any depth: ParseManifest drops an unknown key, at the top or inside an
+// entry, hook or setting, so UrgentManifestChanges cannot see it. Any
+// difference in that unknown part refuses the urgent install, except the
+// harmless top-level keys (review R6 and round 3).
+func UrgentRawManifestChanged(installedDir, nextDir string) error {
+	a, errA := unknownManifestPart(installedDir)
+	b, errB := unknownManifestPart(nextDir)
+	if errA != nil || errB != nil {
+		return &UrgentRefusal{Code: "permissions", Detail: "manifest cannot be compared"}
+	}
+	keys := map[string]bool{}
+	for k := range a {
+		keys[k] = true
+	}
+	for k := range b {
+		keys[k] = true
+	}
+	var changed []string
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		if !reflect.DeepEqual(a[k], b[k]) {
+			changed = append(changed, k)
+		}
+	}
+	if len(changed) > 0 {
+		return &UrgentRefusal{Code: "permissions", Detail: "changes " + strings.Join(changed, ", ")}
+	}
+	return nil
+}
+
+// unknownManifestPart is the part of dir/manifest.json the Manifest struct
+// does not read, without the harmless top-level keys, keyed by top-level key.
+func unknownManifestPart(dir string) (map[string]any, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return nil, err
+	}
+	var whole any
+	if err := json.Unmarshal(raw, &whole); err != nil {
+		return nil, err
+	}
+	var m Manifest
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	again, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	var known any
+	if err := json.Unmarshal(again, &known); err != nil {
+		return nil, err
+	}
+	top, ok := whole.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("manifest is not an object")
+	}
+	for k := range urgentRawHarmless {
+		delete(top, k)
+	}
+	out, _ := unknownPart(top, known).(map[string]any)
+	if out == nil {
+		out = map[string]any{}
+	}
+	return out, nil
+}
+
+// unknownPart keeps what raw has and known (the same manifest after a parse
+// and a marshal) does not: whole subtrees under unknown keys, and unknown keys
+// inside known objects and list items. nil = nothing unknown.
+func unknownPart(raw, known any) any {
+	switch r := raw.(type) {
+	case map[string]any:
+		k, _ := known.(map[string]any)
+		out := map[string]any{}
+		for key, v := range r {
+			kv, ok := k[key]
+			if !ok {
+				out[key] = v
+				continue
+			}
+			if u := unknownPart(v, kv); u != nil {
+				out[key] = u
+			}
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	case []any:
+		k, _ := known.([]any)
+		out := make([]any, len(r))
+		found := false
+		for i, v := range r {
+			if i >= len(k) {
+				out[i], found = v, true
+				continue
+			}
+			if u := unknownPart(v, k[i]); u != nil {
+				out[i], found = u, true
+			}
+		}
+		if !found {
+			return nil
+		}
+		return out
+	}
+	return nil
 }
 
 func providerRows(m *Manifest) []string {

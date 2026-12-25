@@ -2023,7 +2023,7 @@ func cloudInstallListingVersion(ctx context.Context, d *common.Deps, listingID, 
 func cloudSyncInstallPluginVersion(ctx context.Context, d *common.Deps, listingID, version string, inactive bool, adoptPaymentKeys []string) (string, error) {
 	// ADR-0287: an urgent payment fix is switched in only while this till is
 	// idle too; every other version follows as before (pre stays nil).
-	return followUrgentInstall(ctx, d, listingID, version, func(pre plugins.PreInstallCheck) (string, error) {
+	return followUrgentInstall(ctx, d, listingID, version, func(ctx context.Context, pre plugins.PreInstallCheck) (string, error) {
 		return cloudInstallPluginVersionFollowing(ctx, d, listingID, version, pre, inactive, adoptPaymentKeys, true, "", true)
 	})
 }
