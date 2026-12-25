@@ -111,6 +111,9 @@ func channelNoteText(s string) bool {
 	return true
 }
 
+// channelOrderSteps are the values of the order's optional step (ut-docs#4947).
+var channelOrderSteps = map[string]bool{"accepted": true, "picked": true, "packed": true, "shipped": true}
+
 var channelPaymentStates = map[string]bool{
 	"pending": true, "authorized": true, "paid": true, "partially_refunded": true, "refunded": true, "voided": true,
 }
@@ -206,6 +209,13 @@ func decodeChannelOrder(d directive) (ChannelOrderDirective, string) {
 			return out, "redacted: invalid"
 		}
 		in.Redacted = true
+	}
+	if v, present := d.Payload["step"]; present {
+		step, ok := v.(string)
+		if !ok || !channelOrderSteps[step] {
+			return out, "step: invalid"
+		}
+		in.Step = step
 	}
 
 	rawLines, ok := d.Payload["lines"].([]any)

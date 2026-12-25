@@ -161,6 +161,11 @@ type ChannelOrderInput struct {
 	// Redacted: the cloud erased the note on an erasure request (contract
 	// top-level `redacted: true`). Every note is blanked at once.
 	Redacted bool
+	// Step is the furthest fulfilment step the order reached, wherever it was
+	// taken (the till, my., the channel): accepted, picked, packed or shipped;
+	// "" = not said (contract `step`, ut-docs#4947). It moves the step of an
+	// order whose status shows a part refund, which carries no step of its own.
+	Step string
 }
 
 // ChannelNegativeStock is a line whose sale movement left on-hand stock below zero.
@@ -452,6 +457,9 @@ func (r *ChannelOrdersRepo) Apply(ctx context.Context, in ChannelOrderInput) (Ch
 	if isNew {
 		res.OrderID = uuid.NewString()
 		nextRank = chainRankFor(isDelivery, status)
+		if !isDelivery && status == "partially_refunded" && channelChainRank[in.Step] > nextRank {
+			nextRank = channelChainRank[in.Step] // first seen already refunded in part (R3)
+		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO channel_orders (id, connection_id, plugin_key, external_order_id, external_version, revision, last_directive_id,
   order_number, placed_at, currency, status, payment_state, shipping_minor, shipping_tax_bp, shipping_tax_included,
@@ -480,6 +488,14 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
 			res.LateCancel = nextStatus == "cancelled" && storedStatus != "cancelled" && nextRank >= deliveryRank["preparing"]
 		} else {
 			nextStatus, nextRank = nextChannelStatus(storedStatus, status, storedRank)
+			// ut-docs#4947 review N4, round 3 R3: an order partly refunded keeps
+			// that status through every step; only the order message's step
+			// says someone took one (an accept in my., a shipment at the
+			// channel). A newer revision alone does not: a note, an order edit
+			// or a payment change moves it too. Without a step the rank stays.
+			if nextStatus == "partially_refunded" && channelChainRank[in.Step] > nextRank {
+				nextRank = channelChainRank[in.Step]
+			}
 		}
 		changedAt := "status_changed_at"
 		args := []any{}
