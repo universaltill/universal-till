@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 )
 
@@ -91,5 +92,19 @@ func TestSetupWizard_AnyOfferedISOCurrency(t *testing.T) {
 	}
 	if got := httpx.FormatMoney(1500, "en-GB"); got != "FRw 1,500" {
 		t.Fatalf("1500 after setup = %q, want %q", got, "FRw 1,500")
+	}
+}
+
+// A fixed-amount promotion's list column writes the amount in the shop's
+// currency: 500 francs is "FRw 500", never "5.00".
+func TestPromotionView_AmountInShopCurrency(t *testing.T) {
+	t.Cleanup(func() { httpx.InitCurrency("GBP") })
+	httpx.InitCurrency("RWF")
+	if got := newPromotionView(data.PromotionAdmin{Type: "amount", Value: 500}, "en-GB").ValueDisplay; got != "FRw 500" {
+		t.Errorf("RWF promotion amount = %q, want %q", got, "FRw 500")
+	}
+	httpx.InitCurrency("GBP")
+	if got := newPromotionView(data.PromotionAdmin{Type: "amount", Value: 500}, "en-GB").ValueDisplay; got != "£5.00" {
+		t.Errorf("GBP promotion amount = %q, want %q", got, "£5.00")
 	}
 }

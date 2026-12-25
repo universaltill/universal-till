@@ -45,7 +45,7 @@ func TestScanAPI_VoucherFoundActive_SetsPendingVoucherAndSuccessToast(t *testing
 	}
 
 	body := rec.Body.String()
-	wantMsg := fmt.Sprintf(httpx.T("en", "pos.toast.voucher_scan_found"), "GS-1234", money.FromMinor(1500).String())
+	wantMsg := fmt.Sprintf(httpx.T("en", "pos.toast.voucher_scan_found"), "GS-1234", httpx.FormatMoney(1500, "en"))
 	if !strings.Contains(body, wantMsg) {
 		t.Fatalf("expected success toast %q in response, got: %s", wantMsg, body)
 	}
@@ -165,7 +165,7 @@ func TestScanAPI_VoucherCrossTillFallback_ResolvesFromPrimary(t *testing.T) {
 	if got := dp.Engine.Basket().VoucherBalance; got != money.FromMinor(3000) {
 		t.Fatalf("PendingVoucherBalance = %v, want 3000", got)
 	}
-	wantMsg := fmt.Sprintf(httpx.T("en", "pos.toast.voucher_scan_found"), "GS-REMOTE", money.FromMinor(3000).String())
+	wantMsg := fmt.Sprintf(httpx.T("en", "pos.toast.voucher_scan_found"), "GS-REMOTE", httpx.FormatMoney(3000, "en"))
 	if !strings.Contains(rec.Body.String(), wantMsg) {
 		t.Fatalf("expected success toast %q in response, got: %s", wantMsg, rec.Body.String())
 	}
