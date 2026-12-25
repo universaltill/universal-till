@@ -57,10 +57,14 @@
     {{- /* ut-docs#8757: who can read the report. Nothing is rendered unless this
          build carries the notice and the language has its text
          (httpx.PartnerNoticeFor). Small and short so the whole text is on
-         screen as the panel opens, at 1024x600 too; the version is sent only
-         once it has been (partnerNoticeSeen). */ -}}
+         screen as the panel opens, at 1024x600 too. The version is sent only
+         when the person ticked the box with nothing over the text
+         (noticeUncovered, ut-docs#8773); without the tick the report is
+         still saved and stays with Universal Till. */ -}}
     {{- with partnernotice }}
-    <p id="ir-partner-notice" class="muted" data-notice-version="{{ .Version }}">{{ .Text }}</p>
+    <label class="bugreport-partner-confirm"><input type="checkbox" id="ir-partner-confirm" autocomplete="off">
+      <span><span id="ir-partner-notice" class="muted" data-notice-version="{{ .Version }}">{{ .Text }}</span> <strong>{{ .Confirm }}</strong></span></label>
+    <p id="ir-partner-refused" class="field-error-msg" role="alert"></p>
     {{- end }}
     <!-- ut-docs#7815/#7914: required contact email, prefilled with the shop email.
          Loaded once, the first time the panel opens (initCapture fires
@@ -198,24 +202,128 @@
     }
 
     {{- with partnernotice }}
-    // ut-docs#8757: a notice below the panel's fold told nobody anything. The
-    // observer clips to the scrolling panel; no observer = never claimed.
-    // "Seen" belongs to one report: resetDraft starts the watch again, and a
-    // notice that is on screen then counts at once.
-    var partnerNoticeSeen = false;
+    // ut-docs#8757/#8773: the notice counts only when a person ticked the box
+    // while every word of the text was in sight and readable. The tick belongs to one
+    // report: resetDraft and a new page start without it.
     var noticeEl = document.getElementById('ir-partner-notice');
-    var noticeObs = window.IntersectionObserver && new IntersectionObserver(function (entries) {
-      if (!entries.some(function (e) { return e.intersectionRatio >= 0.95; })) return;
-      partnerNoticeSeen = true;
-      noticeObs.disconnect();
-    }, { threshold: [0.95, 1] });
-    function watchPartnerNotice() {
-      partnerNoticeSeen = false;
-      if (!noticeEl || !noticeObs) return;
-      noticeObs.disconnect();
-      noticeObs.observe(noticeEl);
+    var noticeBox = document.getElementById('ir-partner-confirm');
+    var refusedEl = document.getElementById('ir-partner-refused');
+    var partnerNoticeRead = false;
+    // Whether el hides what is under it: it paints something of its own. A
+    // frame that only positions its children does not.
+    function paints(el) {
+      for (var e = el; e; e = e.parentElement) if (getComputedStyle(e).opacity === '0') return false;
+      var c = getComputedStyle(el);
+      if (/^(IMG|VIDEO|CANVAS|IFRAME|EMBED|OBJECT|INPUT|TEXTAREA|SELECT|svg)$/.test(el.nodeName) || el.ownerSVGElement) return true;
+      if (c.backgroundImage !== 'none' || c.boxShadow !== 'none' || (c.backdropFilter && c.backdropFilter !== 'none')) return true;
+      if (!/^(transparent|rgba\(.*, 0\))$/.test(c.backgroundColor)) return true;
+      return Array.prototype.some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.data.trim() !== ''; });
     }
-    watchPartnerNotice();
+    // Whether a person can make the text out: big enough, not faded, blurred or
+    // in the colour of what is behind it. The limits are far below any theme or
+    // text size of the till; they catch a hidden text, not a poor design.
+    function noticeReadable(lines) {
+      var shown = 1, behind = [];
+      for (var e = noticeEl; e; e = e.parentElement) {
+        var c = getComputedStyle(e);
+        shown *= parseFloat(c.opacity);
+        if (c.filter && c.filter !== 'none') return false;
+        if ((c.maskImage || c.webkitMaskImage || 'none') !== 'none') return false;
+        behind.unshift(c.backgroundColor);
+      }
+      if (!(shown >= 0.9)) return false;
+      var width = 0;
+      if (!lines.every(function (l) { width += l.width; return l.height >= 11; })) return false;
+      if (width / noticeEl.textContent.trim().length < 3) return false;
+      // Drawn on one pixel, so that every way to write a colour is understood.
+      var cv = document.createElement('canvas');
+      cv.width = cv.height = 1;
+      var g = cv.getContext('2d', { willReadFrequently: true });
+      if (!g) return false;
+      function lightness(colour) {
+        g.fillStyle = colour;
+        g.fillRect(0, 0, 1, 1);
+        var p = Array.prototype.map.call(g.getImageData(0, 0, 1, 1).data, function (v) {
+          v /= 255;
+          return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+      }
+      var back = lightness('#fff');
+      behind.forEach(function (colour) { back = lightness(colour); });
+      var text = getComputedStyle(noticeEl);
+      var fore = lightness(text.webkitTextFillColor || text.color);
+      return (Math.max(back, fore) + 0.05) / (Math.min(back, fore) + 0.05) >= 2;
+    }
+    function noticeUncovered() {
+      if (!noticeEl || document.visibilityState !== 'visible') return false;
+      // The guided tour dims the page with a shadow, which no hit test sees.
+      if (document.querySelector('.ut-tour-ring')) return false;
+      var range = document.createRange();
+      range.selectNodeContents(noticeEl);
+      var lines = Array.prototype.filter.call(range.getClientRects(), function (l) { return l.width > 0 && l.height > 0; });
+      if (!lines.length || !noticeReadable(lines)) return false;
+      // A system keyboard shrinks only the visual viewport.
+      var vv = window.visualViewport;
+      var view = vv ? { l: vv.offsetLeft, t: vv.offsetTop, r: vv.offsetLeft + vv.width, b: vv.offsetTop + vv.height }
+        : { l: 0, t: 0, r: window.innerWidth, b: window.innerHeight };
+      // Some covers let taps through, and a hit test would miss them: for this
+      // one check everything on the page is hit (app.css).
+      document.documentElement.classList.add('ir-cover-check');
+      try {
+        return lines.every(function (l) {
+          for (var x = l.left + 1; ; x = Math.min(x + 8, l.right - 1)) {
+            for (var f = 0.2; f < 1; f += 0.3) {
+              var y = l.top + l.height * f;
+              if (x < view.l || x > view.r || y < view.t || y > view.b) return false;
+              var hits = document.elementsFromPoint(x, y), i = hits.indexOf(noticeEl);
+              if (i < 0 || hits.slice(0, i).some(paints)) return false;
+            }
+            if (x >= l.right - 1) return true;
+          }
+        });
+      } finally { document.documentElement.classList.remove('ir-cover-check'); }
+    }
+    // The click tells a person's tick from a script's: a change event that
+    // follows element.click() is marked as trusted. A click on the text makes
+    // the browser click the box, so there the first click is the one to ask.
+    var personClick = false, textClick = null;
+    if (noticeBox) noticeBox.closest('label').addEventListener('click', function (e) {
+      if (e.target !== noticeBox) {
+        textClick = e.isTrusted;
+        setTimeout(function () { textClick = null; }, 0);
+        return;
+      }
+      personClick = textClick === null ? e.isTrusted : textClick;
+      textClick = null;
+    });
+    var refusedTimer = 0;
+    function sayRefused(text) {
+      clearTimeout(refusedTimer);
+      if (!refusedEl) return;
+      refusedEl.textContent = '';
+      // A moment later, so that the same words are announced a second time.
+      if (text) refusedTimer = setTimeout(function () {
+        refusedEl.textContent = text;
+        refusedEl.scrollIntoView({ block: 'nearest' });
+        noticeEl.scrollIntoView({ block: 'nearest' }); // last: the next tick needs the text in view
+      }, 50);
+    }
+    if (noticeBox) noticeBox.addEventListener('change', function (e) {
+      partnerNoticeRead = noticeBox.checked && e.isTrusted && personClick && noticeUncovered();
+      personClick = false;
+      var refused = noticeBox.checked && !partnerNoticeRead;
+      if (refused) {
+        noticeBox.checked = false;
+        noticeEl.scrollIntoView({ block: 'nearest' }); // cut off in the panel: show it, then the tick works
+      }
+      sayRefused(refused ? "{{ .Refused }}" : '');
+    });
+    function resetPartnerNotice() {
+      partnerNoticeRead = false;
+      sayRefused('');
+      if (noticeBox) noticeBox.checked = false;
+    }
     {{- end }}
 
     var SCREEN_MAX_MS = 60000; // 60s
@@ -405,7 +513,7 @@
       if (inclReset) inclReset.checked = true; // the next report starts ticked
       if (draft) { draft.clearBlobs(); draft.set({ note: '', contact_email: undefined, include_activity: undefined }); }
       {{- with partnernotice }}
-      watchPartnerNotice();
+      resetPartnerNotice();
       {{- end }}
     }
 
@@ -651,7 +759,7 @@
       fd.append('include_activity', (incl && !incl.checked) ? '0' : '1');
       {{- with partnernotice }}
       var pn = document.getElementById('ir-partner-notice');
-      if (pn && partnerNoticeSeen) fd.append('partner_notice', pn.getAttribute('data-notice-version') || '');
+      if (pn && partnerNoticeRead) fd.append('partner_notice', pn.getAttribute('data-notice-version') || '');
       {{- end }}
       if (screenBlob) fd.append('video', screenBlob, 'video.webm');
       screenshots.forEach(function (s, i) {

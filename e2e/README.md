@@ -42,7 +42,8 @@ specs across projects, each against its own server(s):
   (ut-docs#335).
 - **partner-notice** (`run-till-partner-notice.sh`, port 8113) — a till built
   from `partner_notice_till` with the support partner notice of the report
-  panel on, for `bugreport-partner-notice-8757.spec.ts` (ut-docs#8757); the
+  panel on, for `bugreport-partner-notice-8757.spec.ts` (ut-docs#8757) and
+  `bugreport-partner-notice-covered-8773.spec.ts` (ut-docs#8773); the
   shipped build has it compiled off.
 - **delivery** (`run-till-delivery.sh`, port 8108) — a till with seeded
   delivery orders for `delivery-board-geometry-6988.spec.ts` (ut-docs#6988);

@@ -7196,8 +7196,14 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
   touch-action: auto; user-select: auto; }
 .bugreport-close:hover, .bugreport-close:focus-visible { background: var(--surface-2, #f8fafc); color: inherit; }
 .bugreport-nav-note { font-weight: 600; }
-/* ut-docs#8757: whole text visible under Save as the panel opens at 1024x600. */
-#ir-partner-notice { margin-block: .25rem 0; font-size: .8rem; line-height: 1.25; }
+/* For the one moment the page checks that nothing lies over the text. */
+html.ir-cover-check *, html.ir-cover-check *::before, html.ir-cover-check *::after { pointer-events: auto !important; }
+/* ut-docs#8757/#8773: who can read the report, and the tick that confirms it,
+   in one touch row: whole on screen under Save as the panel opens at 1024x600. */
+.bugreport-partner-confirm { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .25rem; font-size: .8rem; line-height: 1.25; }
+.bugreport-partner-confirm input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
+/* Stays in the page while empty, or a screen reader would not announce it. */
+#ir-partner-refused { margin: 0; }
 /* ut-docs#7792: "attach my recent steps" tick; 44px touch row, logical only. */
 .bugreport-activity { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .5rem; }
 .bugreport-activity input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
