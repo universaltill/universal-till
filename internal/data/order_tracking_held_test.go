@@ -39,9 +39,8 @@ func TestAdoptOrderTrackingToken(t *testing.T) {
 	if err != nil || !adopted {
 		t.Fatalf("adopt: adopted=%v err=%v", adopted, err)
 	}
-	o, found, err := repo.LookupOrderByTrackingToken(ctx, "0123456789abcdef0123456789abcdef")
-	if err != nil || !found || o.ReceiptNo != "R-0001" {
-		t.Fatalf("lookup after adopt: %+v found=%v err=%v", o, found, err)
+	if tok, err := repo.OrderTrackingToken(ctx, "R-0001"); err != nil || tok != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("token after adopt = %q, %v", tok, err)
 	}
 
 	// Guarded: an already-tokened sale keeps its token.
@@ -72,15 +71,18 @@ func TestAdoptOrderTrackingToken(t *testing.T) {
 	}
 }
 
-// A held order whose payload carries the token resolves to its customer
-// order number; unknown tokens, empty tokens and held rows with an
-// unparseable payload never match (and never error).
-func TestLookupHeldOrderByTrackingToken(t *testing.T) {
+// A held order whose payload carries a token is listed by its customer order
+// number only; one without a token, with an unparseable payload, last written
+// before the bound (a replica kiosk's mirror of an order the main till already
+// claimed must not wait forever, ut-docs#4206 review) or whose token a sale
+// already holds is not.
+func TestListTrackedHeldOrders(t *testing.T) {
 	d := openOrderStatusDB(t, "tracking_token_held.db")
 	ctx := context.Background()
 	held := NewHeldSalesRepo(d.DB)
+	const tok = "0123456789abcdef0123456789abcdef"
 	for _, h := range []HeldSale{
-		{ID: "hold-1", Label: "C-7 · Takeaway", Payload: `{"lines":[],"total":0,"display_no":"C-7","tracking_token":"0123456789abcdef0123456789abcdef"}`},
+		{ID: "hold-1", Label: "C-7 · Takeaway", Payload: `{"lines":[],"total":0,"display_no":"C-7","tracking_token":"` + tok + `"}`},
 		{ID: "hold-2", Label: "Table 4", Payload: `{"lines":[],"total":0}`},
 		{ID: "hold-3", Label: "broken", Payload: `not json`},
 	} {
@@ -89,32 +91,30 @@ func TestLookupHeldOrderByTrackingToken(t *testing.T) {
 		}
 	}
 	repo := NewPOSRepo(d.DB)
-
-	o, found, err := repo.LookupHeldOrderByTrackingToken(ctx, "0123456789abcdef0123456789abcdef", time.Now().Add(-time.Hour))
-	if err != nil || !found {
-		t.Fatalf("lookup: found=%v err=%v", found, err)
+	list := func(notBefore time.Time) []LiveTrackedOrder {
+		t.Helper()
+		l, err := repo.ListTrackedHeldOrders(ctx, notBefore)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
 	}
-	if o.DisplayNo != "C-7" {
-		t.Fatalf("display no = %q, want C-7", o.DisplayNo)
+	hourAgo := time.Now().Add(-time.Hour)
+	l := list(hourAgo)
+	if len(l) != 1 || l[0].Token != tok || l[0].DisplayNo != "C-7" || l[0].ReceiptNo != "C-7" {
+		t.Fatalf("list = %+v, want hold-1 as C-7", l)
 	}
-	if o.ReceiptNo == "hold-1" {
-		t.Fatal("the held row's internal id must not be exposed as the receipt number")
+	if _, err := time.Parse(time.RFC3339, l[0].StatusUpdatedAt); err != nil {
+		t.Fatalf("status time %q is not RFC3339", l[0].StatusUpdatedAt)
 	}
-	// A row last written before notBefore is no answer: a replica kiosk's
-	// mirror of an order the primary already claimed must not say
-	// "waiting for payment" forever (ut-docs#4206 review).
-	if _, found, err := repo.LookupHeldOrderByTrackingToken(ctx, "0123456789abcdef0123456789abcdef", time.Now().Add(time.Minute)); err != nil || found {
-		t.Fatalf("stale held row must not resolve: found=%v err=%v", found, err)
+	if l := list(time.Now().Add(time.Minute)); len(l) != 0 {
+		t.Fatalf("stale held row listed: %+v", l)
 	}
-	if _, err := d.DB.Exec(`UPDATE held_sales SET updated_at = '2026-01-01 00:00:00' WHERE id = 'hold-1'`); err != nil {
+	seedOrderStatusSale(t, d, "sale-1", "R-0001")
+	if _, err := repo.AdoptOrderTrackingToken(ctx, "R-0001", tok); err != nil {
 		t.Fatal(err)
 	}
-	if _, found, err := repo.LookupHeldOrderByTrackingToken(ctx, "0123456789abcdef0123456789abcdef", time.Now().Add(-2*time.Hour)); err != nil || found {
-		t.Fatalf("held row older than the bound must not resolve: found=%v err=%v", found, err)
-	}
-	for _, tok := range []string{"", "ffffffffffffffffffffffffffffffff", "C-7"} {
-		if _, found, err := repo.LookupHeldOrderByTrackingToken(ctx, tok, time.Now().Add(-time.Hour)); err != nil || found {
-			t.Fatalf("token %q: found=%v err=%v", tok, found, err)
-		}
+	if l := list(hourAgo); len(l) != 0 {
+		t.Fatalf("a paid order is still listed as waiting: %+v", l)
 	}
 }

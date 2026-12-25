@@ -714,6 +714,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// ADR-0117 (ut-docs#2824): the main till's cloud link. Set before the
 	// server accepts requests; the sale path reads dp.CloudLink.
 	dp.CloudSyncNow = make(chan struct{}, 1)
+	dp.OrderTrackingNow = make(chan struct{}, 1)
 	// ADR-0200 (ut-docs#6559): once the background loop has registered this
 	// till, open the operator check-in window so the cloud sees its device
 	// report at once (ADR-0148 section 2), like every other registration.
@@ -827,7 +828,6 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerJournal(mux, dp)
 	registerAgentProposals(mux, dp) // AI-agent confirm card routes (ADR-0153 Decision 3, ut-docs#2838)
 	registerOrderStatus(mux, dp)    // order lifecycle status one-tap surface (ut-docs#526)
-	registerOrderTracking(mux, dp)  // anonymous customer tracking page /o/{token}, auth-exempt (ut-docs#527)
 	registerHealth(mux)
 	registerWindowState(mux, dp) // desktop shell reads this pre-login at launch (ut-docs#611)
 	registerReloadReason(mux)    // ut-docs#2788: base.html reports why a whole page just reloaded

@@ -205,13 +205,6 @@ input, textarea, [contenteditable] {
 @media (pointer: fine) {
   code, pre { -webkit-user-select: text; user-select: text; }
 }
-/* The customer order-tracking page is an anonymous customer's OWN PHONE,
-   not an operator surface (order_tracking.html's own header, ut-docs#527)
-   — a customer may legitimately select/copy their receipt number. The
-   operator-surface rationale above deliberately does not apply there
-   (independent review finding). */
-body.tracking-screen { -webkit-user-select: text; user-select: text; }
-
 .muted { color: var(--muted); }
 .empty { text-align: center; color: var(--muted); padding: .75rem 0; }
 .tag {
@@ -281,7 +274,7 @@ body.tracking-screen { -webkit-user-select: text; user-select: text; }
 body { padding-inline-start: var(--rail-width); }
 /* ...but only pages that actually RENDER the rail should pay for it. The
    rule above is on bare `body`, while `.nav` comes from base.html — and
-   login.html / setup.html / order_tracking.html are standalone pages that
+   login.html / setup.html are standalone pages that
    load app.css WITHOUT base.html, so they have no rail at all. Independent
    review (2026-08-31) measured `padding-inline-start: 80.36px` with no
    `.nav` in the DOM on /login and /setup at 1280x800 and 1024x600: since
@@ -290,7 +283,7 @@ body { padding-inline-start: var(--rail-width); }
    ~40px off true centre on the first screen a new shop owner ever sees.
    (self_order*.html escape this only by accident — their own `padding`
    shorthand happens to reset it — so they are not listed here.) */
-body.login-screen, body.tracking-screen { padding-inline-start: 0; }
+body.login-screen { padding-inline-start: 0; }
 .statusbar { padding-inline-start: calc(var(--rail-width) + 1rem); }
 
 /* ============================================================================
@@ -308,8 +301,8 @@ body.login-screen, body.tracking-screen { padding-inline-start: 0; }
    real targets: (1) Chrome on the pilot tablet read the incoming page's
    opt-in before this 244K stylesheet had arrived and aborted every
    transition INTO a till page ("ViewTransition opt-in disabled"); (2) the
-   pages that load this file WITHOUT base.html (login, setup, self-order,
-   order tracking) have none of the script's guards -- reduced-motion
+   pages that load this file WITHOUT base.html (login, setup,
+   self-order) have none of the script's guards -- reduced-motion
    skip, watchdog, settled promises -- so an opt-in here gave them
    transitions that surfaced as uncaught "Transition was skipped" errors
    and, in headless Chromium, never revealed at all. The rules below are

@@ -10,7 +10,7 @@
 // handlers.sh keeps them out of web/ui and pins the listeners below.
 //
 // Loaded on every page from base.html, and by every standalone document
-// (setup.html, login.html, self_order*.html, order_tracking.html) itself.
+// (setup.html, login.html, self_order*.html) itself.
 // A no-op on a page that carries none of the attributes.
 //
 // ---- The attributes ------------------------------------------------------

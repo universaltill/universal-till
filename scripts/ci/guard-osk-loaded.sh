@@ -13,8 +13,8 @@
 # operated at all.
 #
 # UNLIKE guard-autofill-suppression.sh, this guard is INPUT-AWARE, not a
-# blanket "every standalone document" rule: self_order.html,
-# self_order_shop.html and order_tracking.html are also standalone
+# blanket "every standalone document" rule: self_order.html and
+# self_order_shop.html are also standalone
 # documents but ship zero text-like inputs today, so requiring osk.js
 # there would be enforcing a no-op. A standalone document only needs
 # osk.js once it actually has something to type into — mirroring osk.js's

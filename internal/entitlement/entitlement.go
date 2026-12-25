@@ -115,7 +115,50 @@ const (
 	// the field ahead of the cloud. Per-till like the rest of
 	// "entitlement."; read through CatalogTagsUpload. NEVER a sale gate.
 	KeyCatalogTagsUpload = "entitlement.catalog_tags_upload"
+	// KeyOrderTrackingPage: "true" | "false" — whether the cloud serves the
+	// customer order-tracking page /o/{token} for this store (the block's
+	// order_tracking_page; ADR-0070 amendment 2026-12-24, ut-docs#4238).
+	// Always written, "false" when absent (an older or rolled-back cloud),
+	// so a till never shows a QR that opens nothing. Per-till like the rest
+	// of "entitlement."; read through OrderTrackingPage. NEVER a sale gate.
+	KeyOrderTrackingPage = "entitlement.order_tracking_page"
+	// KeyMainTillOrderTrackingPage: the same answer as this replica's MAIN
+	// till last vouched it (Cached.OrderTrackingPage). Kept apart from the
+	// replica's own KeyOrderTrackingPage: a replica's order reaches the
+	// cloud only through a main till new enough to pass its token on, and
+	// an older one never says true. Read through MainTillOrderTrackingPage.
+	KeyMainTillOrderTrackingPage = "entitlement.main_till_order_tracking_page"
+	// KeyOrderTrackingRefused holds "main_till_required" while the cloud
+	// refuses this till's order-tracking writes because it is not the
+	// store's recorded main till (written by cloudsync, ut-docs#4238 round
+	// 3; here so the relay can read it without importing cloudsync).
+	KeyOrderTrackingRefused = "cloudsync.order_tracking_refused"
 )
+
+func isTrue(ctx context.Context, r Reader, key string) bool {
+	v, found, err := r.Get(ctx, key)
+	return err == nil && found && v == "true"
+}
+
+// OrderTrackingPage reports whether the cloud last said it serves the
+// customer order-tracking page for this store (KeyOrderTrackingPage).
+func OrderTrackingPage(ctx context.Context, r Reader) bool {
+	return isTrue(ctx, r, KeyOrderTrackingPage)
+}
+
+// OrderTrackingRefused reports whether the cloud last refused this till's
+// order-tracking writes with main_till_required (KeyOrderTrackingRefused).
+// Any other refusal, no row or a read error is false.
+func OrderTrackingRefused(ctx context.Context, r Reader) bool {
+	v, found, err := r.Get(ctx, KeyOrderTrackingRefused)
+	return err == nil && found && v == "main_till_required"
+}
+
+// MainTillOrderTrackingPage is OrderTrackingPage as this replica's main till
+// vouched it (KeyMainTillOrderTrackingPage).
+func MainTillOrderTrackingPage(ctx context.Context, r Reader) bool {
+	return isTrue(ctx, r, KeyMainTillOrderTrackingPage)
+}
 
 // CatalogTagsUpload reports whether the cloud last said it accepts an
 // item's tags in a catalogue change upload (KeyCatalogTagsUpload). No row,
@@ -512,6 +555,15 @@ type Block struct {
 	// and never rejects the block. Only the item list's "tags" entry is
 	// read today (acceptsItemTags, ut-docs#7870).
 	CatalogChanges json.RawMessage `json:"catalog_changes"`
+	// OrderTrackingPage says whether the cloud serves the customer
+	// order-tracking page for this store (ut-docs#4238). Raw like Claimed;
+	// anything but a JSON true is false.
+	OrderTrackingPage json.RawMessage `json:"order_tracking_page"`
+}
+
+func (b Block) orderTrackingPage() bool {
+	v, _ := rawBool(b.OrderTrackingPage)
+	return v
 }
 
 // acceptsItemTags reports whether catalog_changes.fields.item lists "tags".
@@ -629,6 +681,7 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 		// Always written, "false" included: a cloud that stops listing the
 		// field (a rollback) must stop the upload, not leave it on.
 		KeyCatalogTagsUpload: strconv.FormatBool(b.acceptsItemTags()),
+		KeyOrderTrackingPage: strconv.FormatBool(b.orderTrackingPage()),
 	}
 	if b.LinkWantedForS != nil { // present (0 included) = the cloud's current answer; absent = keep the last, it expires by itself
 		m[KeyCloudLinkWantedUntil] = LinkWantedUntil(now, *b.LinkWantedForS)
@@ -687,6 +740,9 @@ type Cached struct {
 	// this till was never told. A relay without it leaves the receiver's
 	// own value alone.
 	Claimed *bool `json:"claimed,omitempty"`
+	// OrderTrackingPage is KeyOrderTrackingPage relayed (ut-docs#4238). An
+	// older main till does not send it: false, so its replicas show no QR.
+	OrderTrackingPage bool `json:"order_tracking_page,omitempty"`
 }
 
 // ReadCached reads the four settings rows, plus KeyStoreClaimed when known. ok is false when the cache was
@@ -713,6 +769,10 @@ func ReadCached(ctx context.Context, r Reader) (c Cached, ok bool) {
 	if v, known := StoreClaimed(ctx, r); known {
 		c.Claimed = &v
 	}
+	// A main till the cloud refuses as not the store's main till prints no
+	// QR itself, and vouches the same to its replicas and kiosks (ut-docs#4238
+	// round 4, F2).
+	c.OrderTrackingPage = OrderTrackingPage(ctx, r) && !OrderTrackingRefused(ctx, r)
 	return c, true
 }
 
