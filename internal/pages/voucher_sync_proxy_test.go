@@ -526,7 +526,7 @@ func TestPOSTender_CrossTillVoucherRedemption_FailedReleaseSurfacesProblem(t *te
 	if rec := postTenderJSON(t, mux, `{"payments":[{"method":"voucher","amount":300,"voucher_id":"GS-BROKEN"}]}`); rec.Code != http.StatusOK {
 		t.Fatalf("tender: %d %s", rec.Code, rec.Body.String())
 	}
-	if n := recentMatches("voucher reservation release failed", "GS-BROKEN"); n != 1 {
+	if n := recentMatches("voucher reservation release failed", "…OKEN"); n != 1 {
 		t.Fatalf("expected exactly one Problem naming the unreleased GS-BROKEN reservation, got %d\nrecent: %+v", n, logging.Recent())
 	}
 }

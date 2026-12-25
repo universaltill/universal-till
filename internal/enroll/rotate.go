@@ -63,10 +63,7 @@ func ApplyRotatedCredential(ctx context.Context, kv Settings, deviceID, token st
 	own, current, pinned := cur.DeviceID, cur.Token, tokenExplicit
 	mu.RUnlock()
 	if own == "" || deviceID != own {
-		if len(deviceID) > 64 {
-			deviceID = deviceID[:64] + "…"
-		}
-		log.Warnf("enrolment: ignored a cloud credential for device %q; this till is %q (ADR-0116 D4)", deviceID, own)
+		log.Warnf("enrolment: ignored a cloud credential for another device than this till (ADR-0116 D4)")
 		return
 	}
 	if !validRotatedToken(token) {

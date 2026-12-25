@@ -330,6 +330,11 @@
           "minimum": 0,
           "description": "Tip in minor units; informational, outside total_minor."
         },
+        "amount_due_minor": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "What is still to be collected from the customer (a cash order), as the platform stated it; informational, outside total_minor. Absent when the platform stated nothing. Refused by a till until it implements it: the cloud omits it from what a till is served (sales-channel-v1 section 14, ut-docs#6988)."
+        },
         "fees": {
           "type": "array",
           "maxItems": 20,
@@ -379,6 +384,10 @@
       "type": "boolean",
       "const": true,
       "description": "Present and true when the note was erased by an erasure request (customer_redact, shop_redact, store erasure); distinguishes it from an order that never had a note. Sent only to tills that declare the version supporting it (older tills refuse unknown keys; ADR-0215 amendment item 9). A redacted order carries no `note` (the erasure removed it); JSON Schema here cannot express that cross-field rule, so the cloud enforces it."
+    },
+    "never_auto_accept": {
+      "type": "boolean",
+      "description": "Set by the connector when a person must accept the order (a note, a test order, an order not paid by the platform). Read by the cloud, which never auto-accepts such an order; removed before the order is served to a till (sales-channel-v1 section 14 item 10)."
     },
     "step": {
       "type": "string",

@@ -101,8 +101,8 @@ func registerSyncNoSales(mux *http.ServeMux, d *common.Deps) {
 		applied, skipped, rejected := 0, 0, 0
 		for _, j := range batch {
 			if bad := invalidJournalNoSale(j); bad != "" {
-				logging.L().Warnf("no-sale journal entry %q from till %s (%s) rejected: invalid %s — skipping (ut-docs#3562)",
-					j.ID, till.Name, till.ID, bad)
+				logging.L().Warnf("no-sale journal entry %q from till %s rejected: invalid %s — skipping (ut-docs#3562)",
+					j.ID, till.ID, bad)
 				rejected++
 				continue
 			}
@@ -112,7 +112,7 @@ func registerSyncNoSales(mux *http.ServeMux, d *common.Deps) {
 				ActorID: j.ActorID, ApproverID: j.ApproverID, Reason: j.Reason,
 			})
 			if err != nil {
-				logging.L().Errorf("sync no-sale apply %s from %s: %v", j.ID, till.Name, err)
+				logging.L().Errorf("sync no-sale apply %s from %s: %v", j.ID, till.ID, err)
 				common.LocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.apply_failed")
 				return
 			}

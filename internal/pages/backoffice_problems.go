@@ -2,6 +2,7 @@ package pages
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -159,6 +160,40 @@ func buildProblemsView(locale string, problems []logging.Problem, startupLine st
 	v.SupportText = problemsSupportText(locale, v, problems, startupLine)
 	return v
 }
+
+// showTillNames writes a till's name next to its id in the lines drawn on the
+// card (ut-docs#8773): log lines name a till by the id, which a manager cannot
+// match to a till. SupportText keeps the bare ids, because it leaves the shop.
+func (v *problemsView) showTillNames(names map[string]string) {
+	if len(names) == 0 {
+		return
+	}
+	named := func(s string) string {
+		return tillIDRe.ReplaceAllStringFunc(s, func(id string) string {
+			if n := names[id]; n != "" {
+				return n + " (" + id + ")"
+			}
+			return id
+		})
+	}
+	for _, g := range v.Groups {
+		for i := range g.Lines {
+			l := &g.Lines[i]
+			for j := range l.Raw {
+				l.Raw[j] = named(l.Raw[j])
+			}
+			if l.Snippet != "" { // from the whole message, or the cut splits an id
+				if _, msg, ok := strings.Cut(l.Raw[0], " "); ok {
+					_, msg, _ = strings.Cut(msg, " ")
+					l.Snippet = snippetOf(msg)
+				}
+			}
+		}
+	}
+}
+
+// tillIDRe finds whole words that can be a till's id.
+var tillIDRe = regexp.MustCompile(`[\pL\d_]+(?:-[\pL\d_]+)*`)
 
 // problemsSupportText is the plain-text block behind "Copy for support".
 func problemsSupportText(locale string, v problemsView, problems []logging.Problem, startupLine string) string {

@@ -195,12 +195,15 @@ func TestApplyChannelOrder_RoutesBothTypesToTheHook(t *testing.T) {
 // so the strict decoder must keep refusing them (ut-docs#7632); the drift
 // tests below skip them in the schema-to-decoder direction and
 // TestChannelOrderDecoderRefusesUndeclaredContractKeys pins the refusal.
-// Remove an entry here when the till implements the key. Empty since
-// contract 1.1.0 declares redacted, delivery.writeback and
-// delivery.expired_by_platform and the decoder accepts them.
+// Remove an entry here when the till implements the key. Contract 1.1.0's
+// redacted, delivery.writeback and delivery.expired_by_platform are accepted.
+// ADR-0215 amendment 2026-12-24 (ut-docs#6988): never_auto_accept is read by
+// the cloud and never served to a till; delivery.amount_due_minor (what a cash
+// order still has to collect) is omitted by the cloud until a till implements
+// it.
 var (
-	undeclaredTopLevelKeys = map[string]bool{}
-	undeclaredDeliveryKeys = map[string]bool{}
+	undeclaredTopLevelKeys = map[string]bool{"never_auto_accept": true}
+	undeclaredDeliveryKeys = map[string]bool{"amount_due_minor": true}
 )
 
 // The decoder's field sets must equal the contract schema's, and the fixture
