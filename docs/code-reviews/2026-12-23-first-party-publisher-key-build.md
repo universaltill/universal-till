@@ -1,7 +1,7 @@
 # Review: first-party publisher key compiled into every release build (ut-docs#8428)
 
-Date: 2026-12-23. Status: STUB, awaiting the independent review (Reviewer
-role, different model). Nothing pushed, no PR, no release run.
+Date: 2026-12-23, updated 2026-12-25 (merged origin/main, pushed, PR opened). Status: awaiting the independent review (Reviewer
+role, different model). No release run.
 
 Author: Claude Opus 5.5 (Dev). Reviewer: not yet assigned.
 
@@ -93,3 +93,19 @@ scripts bite. Recorded and fixed so far:
   release; a changed live key ships with only a warning).
 
 (Reviewer to complete the full record.)
+
+## 2026-12-25: updated to main, pushed
+
+Merged `origin/main` (no conflict). Run again after the merge, all green:
+`resolve-publisher-key_test.sh`, `guard-publisher-key-stamped_test.sh`,
+`release-marketplace-key_test.sh`, `ios-testflight-workflow_test.sh`, the
+guards `guard-publisher-key-stamped` (11 stamps paired),
+`guard-release-key-stamped`, `guard-builddate-stamped`,
+`guard-channel-stamped`, `guard-ci-tests-sandboxed`, shellcheck on the two
+new scripts, `go test ./packaging/ ./internal/plugins/marketplace/
+./internal/buildinfo/`. Not run: actionlint, a release or nightly run.
+
+Merge condition, unchanged: on 2026-12-25 the endpoint still answers 401
+(ut-cloud#1456 is not deployed) and the variable is not set, so merging now
+breaks the nightly and every release at "Resolve first-party publisher key".
+Merge after ut-cloud#1456 is live and the endpoint answers 200.

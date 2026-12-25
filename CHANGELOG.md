@@ -7,6 +7,12 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Release tills carry our publisher key (ut-docs#8428).** Every release
+  build now compiles in Universal Till's own plugin-publisher public key
+  beside the marketplace key, and a release without it fails. With it a till
+  can tell our own plugins from others: Tap to Pay setup, a plugin's cloud
+  records and urgent payment fixes that install by themselves (ADR-0287) need
+  it. Source builds are unchanged.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other
