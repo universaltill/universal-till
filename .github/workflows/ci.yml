@@ -274,6 +274,13 @@ jobs:
         run: bash scripts/ci/guard-migration-tag-compare.sh
       - name: Migration tag-compare guard regression test
         run: bash scripts/ci/guard-migration-tag-compare_test.sh
+      # A pull request adds exactly the next migration numbers after its
+      # base's highest, without a hole: a till skips every file at or below
+      # its highest applied number, and the nightly builds from main.
+      - name: Migration-order guard
+        run: bash scripts/ci/guard-migration-order.sh
+      - name: Migration-order guard regression test
+        run: bash scripts/ci/guard-migration-order_test.sh
       # ADR-0127 §7c (ut-docs#3372): no migration names a card number,
       # BIN/IIN, CVV/CVC, track data or PIN block -- card data is PSP-vault only.
       - name: Card-data schema guard
