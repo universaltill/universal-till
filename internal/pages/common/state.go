@@ -142,6 +142,15 @@ const (
 	// prices as the default — this key is what import_page.go gates on
 	// before committing.
 	KeyCurrencyConfirmed = "store.currency_confirmed"
+	// KeyCurrencyDecimalsInForce records, as "CODE:N", the decimals the
+	// SHOP uses for its currency, decided once. Shop-wide like store.currency
+	// (the "store." family syncs from the main till): every till of a shop
+	// must write amounts the same way. Written by a change of currency (the
+	// data file's decimals), and at start where there is no record yet (two
+	// decimals when the shop already has sales under a code that earlier
+	// builds wrote with two; the data file's otherwise). It never flips
+	// later, so stored amounts keep their meaning.
+	KeyCurrencyDecimalsInForce = "store.currency_decimals_in_force"
 	// KeyPendingBasePlugins holds the JSON list of still-pending country
 	// base-plugin auto-installs (ut-docs#591): populated by the setup wizard
 	// the instant a country with a base plugin (basePluginsForCountry) is

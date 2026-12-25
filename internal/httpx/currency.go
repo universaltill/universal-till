@@ -1,10 +1,14 @@
 package httpx
 
 import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/print"
@@ -36,67 +40,135 @@ type CurrencyInfo struct {
 	// denominations, not just a different symbol or decimal count — so
 	// every registry entry lists its own.
 	Denominations []int64
+	// Curated marks an entry with its own symbol and placement; the pickers
+	// list these first, under their own group.
+	Curated bool
+	// Countries is ISO 4217's country and entity names for the code, joined
+	// with "; " and in ISO's own upper case: what the picker's search reads,
+	// so "Rwanda" finds RWF. Empty for a code ISO does not carry.
+	Countries string
 }
 
-// The registry the Settings picker offers. Minor units in the database are
-// the smallest unit of the SELECTED currency: pence for GBP, whole rials for
-// IRR, whole tomans for IRT — switching currency does not convert amounts.
-var currencyRegistry = []CurrencyInfo{
-	{Code: "GBP", Name: "British Pound (£)", Display: "£", Decimals: 2,
-		// Notes: £50,20,10,5. Coins: £2,1, 50p,20p,10p,5p,2p,1p.
-		Denominations: []int64{5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1}},
-	{Code: "USD", Name: "US Dollar ($)", Display: "$", Decimals: 2,
-		// Notes: $100,50,20,10,5,1. Coins: 25c,10c,5c,1c.
-		Denominations: []int64{10000, 5000, 2000, 1000, 500, 100, 25, 10, 5, 1}},
-	{Code: "EUR", Name: "Euro (€)", Display: "€", Decimals: 2,
-		// Notes: €200,100,50,20,10,5. Coins: €2,1, 50c,20c,10c,5c,2c,1c.
-		// €500 excluded — issuance discontinued in 2019; still legal
-		// tender but actively withdrawn, so not a till-drawer row. €200
-		// is NOT in that category (current Europa-series note, still
-		// issued), so it is listed — review of ut-docs#1291.
-		Denominations: []int64{20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1}},
-	{Code: "IRR", Name: "Iranian Rial (ریال)", Display: "ریال", Suffix: true, PreferCode: true, Decimals: 0,
-		// Rial coins are obsolete; only banknotes circulate.
-		Denominations: []int64{1000000, 500000, 100000, 50000, 20000, 10000, 5000, 2000, 1000}},
-	{Code: "IRT", Name: "Iranian Toman (تومان)", Display: "تومان", Suffix: true, PreferCode: true, Decimals: 0,
-		// Same physical notes as IRR, quoted at 1/10th (1 toman = 10 rials).
-		Denominations: []int64{100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100}},
-	{Code: "TRY", Name: "Turkish Lira (₺)", Display: "₺", Decimals: 2,
-		// Notes: ₺200,100,50,20,10,5. Coins: ₺1, 50kr,25kr,10kr,5kr.
-		Denominations: []int64{20000, 10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5}},
-	{Code: "AED", Name: "UAE Dirham (د.إ)", Display: "د.إ", Suffix: true, PreferCode: true, Decimals: 2,
-		// Notes: 1000,500,200,100,50,20,10,5. Coins: 1dh, 50,25 fils.
-		Denominations: []int64{100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 100, 50, 25}},
-	{Code: "SAR", Name: "Saudi Riyal (ر.س)", Display: "ر.س", Suffix: true, PreferCode: true, Decimals: 2,
-		// Notes: 500,200,100,50,10,5,1. Coins: 2 and 1 riyal, then
-		// 50,25,10,5,1 halala. The 2-riyal coin (200 halalas, sixth
-		// series 2016) was missing from the first draft — review of
-		// ut-docs#1291.
-		Denominations: []int64{50000, 20000, 10000, 5000, 1000, 500, 200, 100, 50, 25, 10, 5, 1}},
-	{Code: "IQD", Name: "Iraqi Dinar (د.ع)", Display: "د.ع", Suffix: true, PreferCode: true, Decimals: 0,
-		// Fils coins are obsolete; only banknotes circulate.
-		Denominations: []int64{50000, 25000, 10000, 5000, 1000, 500, 250}},
-	{Code: "AFN", Name: "Afghan Afghani (؋)", Display: "؋", Suffix: true, PreferCode: true, Decimals: 0,
-		// Notes: 1000..10. Coins: 5,2,1 (rarely seen but still legal tender).
-		Denominations: []int64{1000, 500, 100, 50, 20, 10, 5, 2, 1}},
-	{Code: "INR", Name: "Indian Rupee (₹)", Display: "₹", Decimals: 2,
-		// Notes: 500,200,100,50,20,10 (2000 excluded — withdrawn from
-		// circulation). Coins: 20,10,5,2,1 rupee (paise coins obsolete);
-		// the ₹20/₹10 coin values coincide with the ₹20/₹10 note values,
-		// so each appears once.
-		Denominations: []int64{50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100}},
-	{Code: "PKR", Name: "Pakistani Rupee (₨)", Display: "₨", Decimals: 2,
-		// Notes: 5000,1000,500,100,50,20,10. Coins: 10,5,2,1 rupee (paisa
-		// coins obsolete); the ₨10 coin value coincides with the ₨10 note.
-		Denominations: []int64{500000, 100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100}},
-	{Code: "JPY", Name: "Japanese Yen (¥)", Display: "¥", Decimals: 0,
-		// Notes: 10000,5000,1000 (2000 excluded — rare, not commonly
-		// stocked in a till). Coins: 500,100,50,10,5,1.
-		Denominations: []int64{10000, 5000, 1000, 500, 100, 50, 10, 5, 1}},
+// currencies.json is the till's currency table: DATA, not code. It holds the
+// curated entries first (own symbol, placement and, where verified, the
+// circulating notes and coins), then every other code of ISO 4217 "List one:
+// Current currency & funds" as published by SIX, the ISO 4217 maintenance
+// agency (Pblshd 2026-09-17, downloaded 2026-12-25 from
+// https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml;
+// the same file is testdata/iso4217-list-one.xml, and
+// TestCurrencyData_HoldsEveryActiveISOCode holds the two together).
+//
+// A generic entry has ISO's English name and exponent and no symbol: it is
+// written as the ISO code before the number ("KES 1,500.00"). An entry with
+// not_offered stays in the table (an amount that arrives in that currency
+// still formats with the right exponent) but no picker offers it: funds,
+// metals, units of account, and the three-decimal currencies, which are not
+// yet checked end to end on the till.
+//
+// An embedded file rather than a database table: the list is the same for
+// every shop, changes only when ISO amends it, and a new till build is how a
+// till learns anything new, so a table would be a second copy to migrate,
+// replicate and back up with nothing shop-specific in it.
+//
+//go:embed currencies.json
+var currenciesJSON []byte
+
+// currencyRecord is one row of currencies.json.
+type currencyRecord struct {
+	Code          string  `json:"code"`
+	Name          string  `json:"name"`
+	Symbol        string  `json:"symbol"`
+	Suffix        bool    `json:"suffix"`
+	PreferCode    bool    `json:"prefer_code"`
+	Decimals      int     `json:"decimals"`
+	ISODecimals   *int    `json:"iso_decimals"` // ISO's exponent where Decimals deliberately differs
+	NonISO        bool    `json:"non_iso"`
+	Curated       bool    `json:"curated"`
+	NotOffered    string  `json:"not_offered"` // reason; empty = offered
+	Note          string  `json:"note"`
+	Denominations []int64 `json:"denominations"`
+	// Countries is ISO's country and entity names for the code.
+	Countries []string `json:"countries"`
+	// LegacyDecimals is the decimals a till build from before this file
+	// wrote the code with, where that differs from Decimals: such a build
+	// accepted any text as the currency and wrote an unknown code with two
+	// decimals. A till that already sold that way keeps it
+	// (InitCurrencyDecimalsInForce).
+	LegacyDecimals *int `json:"legacy_decimals"`
 }
 
-// Currencies returns the registry for the Settings picker.
+// The registry the pickers offer, and every row by code. Minor units in the
+// database are the smallest unit of the SELECTED currency: pence for GBP,
+// whole rials for IRR, whole francs for RWF -- switching currency does not
+// convert amounts.
+var currencyRegistry, currencyRecords = mustLoadCurrencies(currenciesJSON)
+
+func mustLoadCurrencies(raw []byte) ([]CurrencyInfo, map[string]currencyRecord) {
+	var rows []currencyRecord
+	// A key the loader does not know is refused, not dropped: a misspelt
+	// "decimals" would otherwise load as 0.
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rows); err != nil {
+		panic("httpx: currencies.json: " + err.Error())
+	}
+	offered := make([]CurrencyInfo, 0, len(rows))
+	byCode := make(map[string]currencyRecord, len(rows))
+	for _, r := range rows {
+		if len(r.Code) != 3 || r.Code != strings.ToUpper(r.Code) || r.Name == "" || r.Decimals < 0 {
+			panic("httpx: currencies.json: bad row " + r.Code)
+		}
+		if _, dup := byCode[r.Code]; dup {
+			panic("httpx: currencies.json: duplicate code " + r.Code)
+		}
+		if r.LegacyDecimals != nil && (*r.LegacyDecimals < 0 || *r.LegacyDecimals > 2) {
+			panic("httpx: currencies.json: bad legacy_decimals on " + r.Code)
+		}
+		byCode[r.Code] = r
+		if r.NotOffered != "" {
+			continue
+		}
+		// Only 0 and 2 decimals are checked end to end on the till.
+		if r.Decimals > 2 {
+			panic("httpx: currencies.json: " + r.Code + " is offered with more than two decimals")
+		}
+		c := CurrencyInfo{Code: r.Code, Name: r.Name, Display: r.Symbol, Suffix: r.Suffix,
+			Decimals: r.Decimals, PreferCode: r.PreferCode, Denominations: r.Denominations, Curated: r.Curated,
+			Countries: strings.Join(r.Countries, "; ")}
+		if c.Display == "" {
+			// No invented symbols: a generic entry is written with its code.
+			c.Display, c.Suffix = r.Code, false
+		}
+		offered = append(offered, c)
+	}
+	return offered, byCode
+}
+
+// currencyRecordByCode returns the data-file row for an exact upper-case
+// code, offered or not.
+func currencyRecordByCode(code string) (currencyRecord, bool) {
+	r, ok := currencyRecords[code]
+	return r, ok
+}
+
+// Currencies returns the currencies the Settings and setup pickers offer:
+// the curated entries first, then the rest of ISO 4217 by name.
 func Currencies() []CurrencyInfo { return currencyRegistry }
+
+// CurrenciesCommon and CurrenciesOther split Currencies for a picker's two
+// groups: the curated entries, then the rest of ISO 4217.
+func CurrenciesCommon() []CurrencyInfo { return currenciesWhere(true) }
+func CurrenciesOther() []CurrencyInfo  { return currenciesWhere(false) }
+
+func currenciesWhere(curated bool) []CurrencyInfo {
+	var out []CurrencyInfo
+	for _, c := range currencyRegistry {
+		if c.Curated == curated {
+			out = append(out, c)
+		}
+	}
+	return out
+}
 
 // CurrencyByCode resolves a code; unknown codes fall back to "CODE 1.23".
 // This fallback makes CurrencyByCode unsuitable as a validity check on its
@@ -108,28 +180,82 @@ func CurrencyByCode(code string) CurrencyInfo {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	for _, c := range currencyRegistry {
 		if c.Code == code {
+			if n, legacy := decimalsInForce(code); legacy && n != c.Decimals {
+				// This till sold under the code before the data file knew
+				// it: it keeps the decimals and the code prefix it had.
+				return CurrencyInfo{Code: code, Name: code, Display: code + " ", Decimals: n}
+			}
 			return c
 		}
 	}
 	return CurrencyInfo{Code: code, Name: code, Display: code + " ", Decimals: 2}
 }
 
-// isoMinorUnits is the ISO 4217 minor-unit exponent of a code the registry
-// does not carry, for an amount that arrives with its own currency (a channel
-// order, a plugin cell). Only the currencies that are not two-decimal are
-// listed; everything else is 2.
+// currencyDecimalsOverride is the till's stored decision for its own
+// currency (store.currency_decimals_in_force), published at start and on
+// every currency save.
+type currencyDecimalsOverride struct {
+	code     string
+	decimals int
+}
+
+var currencyInForce atomic.Value // currencyDecimalsOverride
+
+// InitCurrencyDecimalsInForce publishes the decimals this till uses for
+// code. They differ from the data file's only on a till that already had
+// sales under a code which earlier builds wrote with two decimals: showing
+// such a till's stored amounts with the file's decimals would change every
+// one of them a hundredfold. An empty code clears it.
+func InitCurrencyDecimalsInForce(code string, decimals int) {
+	currencyInForce.Store(currencyDecimalsOverride{code: strings.ToUpper(strings.TrimSpace(code)), decimals: decimals})
+}
+
+func decimalsInForce(code string) (int, bool) {
+	o, ok := currencyInForce.Load().(currencyDecimalsOverride)
+	if !ok || o.code == "" || o.code != code {
+		return 0, false
+	}
+	return o.decimals, true
+}
+
+// CurrencyDecimalsOnFile is the data file's decimals for an offered code,
+// whatever this till's stored decision says; 2 for any other code.
+func CurrencyDecimalsOnFile(code string) int {
+	r, ok := currencyRecordByCode(strings.ToUpper(strings.TrimSpace(code)))
+	if !ok || r.NotOffered != "" {
+		return 2
+	}
+	return r.Decimals
+}
+
+// LegacyCurrencyDecimals is the decimals a till build from before the data
+// file wrote code with; differs is false when that is what the file says
+// too (every code those builds knew, every two-decimal code, and a code the
+// pickers do not offer).
+func LegacyCurrencyDecimals(code string) (decimals int, differs bool) {
+	r, ok := currencyRecordByCode(strings.ToUpper(strings.TrimSpace(code)))
+	if !ok || r.NotOffered != "" || r.LegacyDecimals == nil || *r.LegacyDecimals == r.Decimals {
+		return 0, false
+	}
+	return *r.LegacyDecimals, true
+}
+
+// isoMinorUnits is the ISO 4217 minor-unit exponent of a code the pickers
+// do not offer, for an amount that arrives with its own currency (a channel
+// order, a plugin cell): read from the data file, 2 for a code it does not
+// hold.
 func isoMinorUnits(code string) int {
-	switch code {
-	case "BIF", "CLP", "DJF", "GNF", "ISK", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF", "JPY":
-		return 0
-	case "BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND":
-		return 3
+	if r, ok := currencyRecordByCode(code); ok {
+		if r.ISODecimals != nil {
+			return *r.ISODecimals
+		}
+		return r.Decimals
 	}
 	return 2
 }
 
-// IsKnownCurrency reports whether code is a real entry in the registry (the
-// only set the Settings/setup currency pickers actually offer) — unlike
+// IsKnownCurrency reports whether code is a currency the pickers offer (a
+// row of currencies.json without not_offered) — unlike
 // CurrencyByCode, this genuinely rejects an unrecognised code instead of
 // silently fabricating a plausible-looking CurrencyInfo for it.
 func IsKnownCurrency(code string) bool {
@@ -438,10 +564,12 @@ func formatMoney(minor int64, locale string, digitShape bool) string {
 // "CODE 1.23" (CurrencyByCode's fallback).
 func FormatMoneyIn(minor int64, code, locale string) string {
 	c := CurrencyByCode(code)
-	if !IsKnownCurrency(code) {
+	if _, legacy := decimalsInForce(c.Code); !IsKnownCurrency(code) || legacy {
 		// Not offered by the pickers: the ISO 4217 exponent, so a KWD amount
 		// is 12.500, not 125.00 (ut-docs#4768). CurrencyByCode keeps its
-		// two-decimal fallback for the active-currency paths.
+		// two-decimal fallback for the active-currency paths. The same holds
+		// on a till that keeps its earlier decimals for its own currency: an
+		// amount that arrives with its own code is in ISO's units.
 		c.Decimals = isoMinorUnits(c.Code)
 	}
 	return formatMoneyCurrency(minor, c.resolveDisplay(CurrencyDisplayMode()), locale, true)

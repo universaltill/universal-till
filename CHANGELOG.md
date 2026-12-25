@@ -13,6 +13,26 @@ Release notes for the till. Versions come from the release tag
   tried while the shop is offline can then be a plain refusal, not an open
   question. Everything not proven stays the general error, and older plugins see
   no change.
+- **Every currency with no decimals or two decimals can be chosen.**
+  **Settings > Currency** and the first-run setup now list every such currency
+  of ISO 4217 (about 150, from the list published 2026-09-17), with a search
+  field; the thirteen that were there stay first. The Rwandan franc has its
+  own entry (`FRw 1,500`); every other new currency is written with its code
+  (`KES 1,500.00`). The list is one data file inside the till
+  (`internal/httpx/currencies.json`). Three-decimal currencies are not offered
+  yet. A currency without a list of notes and coins closes a shift on the
+  counted total alone. A currency code the till does not offer is now refused
+  when saved (it used to be stored and written with two decimals).
+  A till that already has sales under a currency code it was given by hand
+  (for example `RWF`, written with two decimals until now) keeps those two
+  decimals after the update (shop-wide `store.currency_decimals_in_force`).
+  Saving the same currency again on such a shop is refused; a settings read
+  fault never changes the decimals in force, and a till that cannot read the
+  record at start does not start. The search also finds a currency by
+  country name.
+  In the first-run setup the currencies are touch buttons, not a drop-down
+  list: the chosen currency's button is shown and the search shows the
+  matching ones.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other
