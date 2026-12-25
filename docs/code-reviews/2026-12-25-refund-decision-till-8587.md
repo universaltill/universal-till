@@ -167,4 +167,12 @@ the payment of 2.90 is not named by 2.90
 offered after a total that is too low
 ```
 
-42 deliberate faults were put into the code. Two more tests came from it: a refund that is missing on one or another payment is unclear, and a refund the provider confirmed counts although it has no return yet. Two faults are not found by a test: leaving out, at the PIN, the comparison with what the dialog said, or the question about the other tills. Both are now asked just before the PIN as well, so the second time only matters if something changes between the two.
+42 deliberate faults were put into the code. Two more tests came from it: a refund that is missing on one or another payment is unclear, and a refund the provider confirmed counts although it has no return yet. Two faults were not found by a test until the sixth review: leaving out, at the PIN, the comparison with what the dialog said, or the question about the other tills. `refund_total_lock_8587_test.go` finds both now.
+
+## Sixth review: accepted
+
+**Sixth review (61f3e91d0): accepted**, no fix needed before the release train. Three low notes:
+
+- N1, done in the train: the reviewer's probe is a test (`TestRefundTotal_ChangesWhileWaitingForTheSaleLock`). It changes the data while the PIN request waits for the sale's lock. With either fault put back, it fails (200 instead of 409).
+- N2, later: a cancelled payment with a tip. The text says to enter its whole amount, but the till then finds the tip unexplained. Nothing changes and the sale stays closed; the way out is "Refunded, but not recorded here".
+- N3, known limit: two cards of the same method and another till's return, which does not say which card. A total that is too low on one card cannot be told from a true one. A real fix is to sync the payment of a return.
