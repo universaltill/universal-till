@@ -1,6 +1,15 @@
 {{ define "content" }}
 <h1>{{ T "settings.title" }}</h1>
 <p id="settings-save-error" class="login-error" role="alert" hidden>{{ T "settings.error.save_failed" }}</p>
+{{/* ADR-0289: a terms change notice nobody has read yet. State, not event:
+     not dismissible, gone once a manager pressed "I have read this". It does
+     not depend on the notification centre, and stays after "Later". */}}
+{{ if .termsNotice }}
+<div class="sync-banner" data-testid="settings-terms-notice" role="region" aria-label="{{ T "terms.notice.title" }}">
+  <p>{{ T "terms.notice.settings_row" }}</p>
+  <a class="btn" href="{{ .termsNotice.href }}">{{ T "terms.notice.settings_row_action" }}</a>
+</div>
+{{ end }}
 {{/* ut-docs#6551: Android till, update available: say so at the TOP of
      Settings (above the two-pane shell) so a manager does not have to hunt for
      the status-bar chip. State, not event: not dismissible, gone once current.

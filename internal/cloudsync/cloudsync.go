@@ -3191,6 +3191,12 @@ func Start(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks, wg 
 			}
 			contacted, err := tick(ctx, cfg, db, hooks)
 			logTickError(err)
+			// ADR-0289: only after a check-in that reached the cloud, so
+			// the till's contact rules decide when this may run at all.
+			// Before AfterTick, which raises what was pulled.
+			if contacted && err == nil {
+				syncTermsNotices(ctx, cfg, data.NewSettingsRepo(db), hooks.NoticeLang)
+			}
 			if hooks.AfterTick != nil {
 				hooks.AfterTick(ctx, contacted, err)
 			}

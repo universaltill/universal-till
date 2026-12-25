@@ -2004,6 +2004,11 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			rolesGate.commit(ctx, contacted, err)
 			qbGate.commit(ctx, contacted, err)
 			configGate.commit(ctx, contacted, err)
+			// ADR-0289: cloudsync pulled the terms change notices before
+			// this hook; raise or resolve their notification rows.
+			if contacted && err == nil {
+				publishTermsNotices(ctx, d)
+			}
 		},
 		// ADR-0163 amendment 2026-10-16 (ut-docs#4539): adopt the shop's
 		// currency from my. before the first sale, else report it.

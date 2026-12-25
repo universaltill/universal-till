@@ -42,6 +42,26 @@ Release notes for the till. Versions come from the release tag
   the data stays in a queue, and the cloud sync chip in the status bar turns
   amber with "Some updates are waiting to reach the cloud" when something was
   refused or has waited more than 10 minutes. Migrations 173 and 174.
+
+- **The till can tell a manager about a new version of our terms (ADR-0289).**
+  When Universal Till publishes a new version of the Merchant Terms or of the
+  Data Processing Agreement, the till opens a notice page for a manager right
+  after sign-in, or at the first admin page they open: what changed, the date
+  it applies from, the last day to end the terms without charge (30 days from the day the shop was
+  first shown the notice), and the address of the full text with a QR code.
+  **I have read this** records who, when and which version on the till and
+  sends the cloud the notice, the times and the role. Never during a sale,
+  never for a cashier, never in the demo or on a self-order kiosk, at most once
+  a day, and it stops
+  opening by itself after three times **Later**, except once in the last seven
+  days before the version applies to the shop and once on the first day it
+  applies. While a notice is unread, a row at the top of Settings links to it;
+  it is also a row in Notifications when the notification centre is on. The
+  first showing is recorded and audited too (user, role, language, release and
+  a SHA-256 of the text shown). The day a shop was told is set by the cloud's
+  clock, so a till clock that is behind cannot shorten the 30 days. Nothing is
+  shown yet: the cloud's switch is off and this release carries no notice of
+  its own.
 - **A plugin can learn that nothing was sent.** A plugin that adds
   `report_not_sent` to an `http_request` gets its own code when no connection was
   ever made (the name did not resolve, connection refused, no route). A refund
@@ -248,6 +268,11 @@ Release notes for the till. Versions come from the release tag
 
 ### Changed
 
+- **Local dates follow `TZ` on a system without time zone files.** The till now
+  carries the time zone data itself. Where `TZ` is set but the system has no
+  zone files (for example the till's own Docker image), local dates used UTC
+  until now; from this update they follow `TZ`, so the business day moves once,
+  at the update. Other systems see no change.
 - **Table QR codes now open the cloud — reprint the ones you printed
   (ut-docs#4338, ADR-0159).** The QR on the Tables page opens your shop's
   ordering page in the cloud, so it needs the Shop plan or above and a till

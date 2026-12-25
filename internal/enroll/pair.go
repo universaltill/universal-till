@@ -19,6 +19,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/shoptype"
+	"github.com/universaltill/universal-till/internal/termsnotice"
 )
 
 // Pairing a till with a shop (ADR-0116 D5/D6, ut-docs#3523).
@@ -199,7 +200,7 @@ func pair(ctx context.Context, cfg *config.Config, kv Settings, code, rejoinID s
 	if a.rejoined != nil && rejoinID != "" {
 		adoptRejoinedName(ctx, kv, a.rejoined)
 	}
-	storeLeft(oldStore, storeID)
+	storeLeft(ctx, kv, oldStore, storeID)
 	logging.ResolveProblems(ProblemKeyPairFailed)
 	log.Infof("enrolment: this till is now paired with store %s as device %s (ADR-0222 §9)", storeID, id)
 	kickApprovalKeyReport(context.WithoutCancel(ctx), m, nil) // ut-docs#5127
@@ -288,10 +289,22 @@ func PairPrecheck(ctx context.Context, cfg *config.Config, kv Settings, code str
 // left shop's key file.
 var OnStoreLeft func(oldStoreID string)
 
-// storeLeft runs OnStoreLeft after a pairing committed newStore, when the
-// till really changed shop (oldStore known and different).
-func storeLeft(oldStore, newStore string) {
+// storeLeft runs after a pairing committed newStore: it drops the terms
+// notice record of another shop, and runs OnStoreLeft when the till really
+// changed shop (oldStore known and different).
+func storeLeft(ctx context.Context, kv Settings, oldStore, newStore string) {
 	oldStore, newStore = strings.TrimSpace(oldStore), strings.TrimSpace(newStore)
+	// ADR-0289: what this till showed for the old shop is no showing for the
+	// new one.
+	termsnotice.LeaveShop(func(key string) string {
+		v, _, _ := kv.Get(ctx, key)
+		return v
+	}, func(key, value string) {
+		if err := kv.Set(ctx, key, value); err != nil {
+			// Not lost: the value names its shop and is not used for another.
+			logging.L().Warnf("enrolment: clear the old shop's %s: %v", key, err)
+		}
+	}, oldStore, newStore)
 	if OnStoreLeft != nil && oldStore != "" && oldStore != newStore {
 		OnStoreLeft(oldStore)
 	}
@@ -879,7 +892,7 @@ func (p *FirstTillPairing) Commit(ctx context.Context, cfg *config.Config, kv Se
 	if p.Rejoined != nil {
 		adoptRejoinedName(ctx, kv, p.Rejoined)
 	}
-	storeLeft(oldStore, p.StoreID)
+	storeLeft(ctx, kv, oldStore, p.StoreID)
 	logging.ResolveProblems(ProblemKeyPairFailed)
 	logging.L().Infof("enrolment: this till is now paired with store %s as device %s (ADR-0166)", p.StoreID, p.DeviceID)
 	return CurrentStatus(), nil
