@@ -1211,6 +1211,7 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 	}
 	if runErr != nil {
 		runErr = markGateKill(ev.Type, cctx.Err(), runErr)
+		runErr = markGateCrash(ev.Type, runErr, strings.TrimSpace(stdout.buf.String()) != "")
 		// ut-docs#6600: a payment authorize that exits non-zero may still have
 		// printed a decline_code (outcome_unknown: the card may have been
 		// charged). Keep the stdout on the error so core can tell that apart
@@ -1245,6 +1246,28 @@ func markGateKill(eventType string, ctxErr, runErr error) error {
 	return fmt.Errorf("%w: %w", ErrHandlerKilled, runErr)
 }
 
+// ErrHandlerCrashed marks a payment gate handler that ended without deciding: a
+// WASM trap, or a Go panic (exit code 2 and no answer). It may have reached the
+// provider first, so the money outcome is UNKNOWN, never a decline.
+var ErrHandlerCrashed = errors.New("wasm handler crashed before it answered")
+
+// goPanicExitCode is what the Go runtime exits with after a panic.
+const goPanicExitCode = 2
+
+// markGateCrash wraps runErr with ErrHandlerCrashed when a payment authorize or
+// refund handler trapped or panicked. A silent exit with another code stays the
+// plain refusal the contract always allowed.
+func markGateCrash(eventType string, runErr error, answered bool) error {
+	if !isPaymentGateClassEvent(eventType) || errors.Is(runErr, ErrHandlerKilled) {
+		return runErr
+	}
+	var exitErr *sys.ExitError
+	if errors.As(runErr, &exitErr) && (answered || exitErr.ExitCode() != goPanicExitCode) {
+		return runErr
+	}
+	return fmt.Errorf("%w: %w", ErrHandlerCrashed, runErr)
+}
+
 // HandlerExitError is a wasm handler that exited non-zero after printing an
 // answer (ut-docs#6600, #6647). Only produced for ".authorize" and ".refund" events, where the
 // stdout carries a decline_code core must read.
@@ -1271,6 +1294,17 @@ func (e *HandlerExitError) DeclineCode() string {
 		return ""
 	}
 	return v.DeclineCode
+}
+
+// NotCharged is the stdout's not_charged: the provider confirmed that no try of
+// this request id took money. Only a JSON true counts, and never beside
+// outcome_unknown.
+func (e *HandlerExitError) NotCharged() bool {
+	var v struct {
+		DeclineCode string `json:"decline_code"`
+		NotCharged  bool   `json:"not_charged"`
+	}
+	return json.Unmarshal(e.Stdout, &v) == nil && v.NotCharged && v.DeclineCode != "outcome_unknown"
 }
 
 // maxUIAnswerBytes caps a ui.* answer (ui.view.ask / ui.action.ask, a view

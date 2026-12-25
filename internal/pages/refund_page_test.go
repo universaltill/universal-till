@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -1748,7 +1749,7 @@ func TestPostRefund_ProviderRefundDeclinedShowsLocalizedMessageNotRawError(t *te
 	if _, err := bus.SubscribeWithHandler(context.Background(), "com.universaltill.payment-demo",
 		[]string{"payment.demopay.refund"},
 		func(ctx context.Context, ev plugins.Event) (json.RawMessage, error) {
-			return nil, errors.New("demopay: refund window expired, contact the customer's bank")
+			return nil, fmt.Errorf("demopay: refund window expired, contact the customer's bank: %w", refundCode("refund_denied"))
 		}); err != nil {
 		t.Fatal(err)
 	}
@@ -2214,7 +2215,7 @@ func TestPostRefund_ChangedRefundAmountOnSameAttemptGetsDifferentIdempotencyKey(
 			}
 			_ = json.Unmarshal(ev.Payload, &p)
 			seenAmounts = append(seenAmounts, p.Amount)
-			return nil, errors.New("demopay: provider declined")
+			return nil, refundCode("refund_denied")
 		}); err != nil {
 		t.Fatal(err)
 	}
