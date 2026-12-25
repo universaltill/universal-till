@@ -8,7 +8,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -116,6 +119,8 @@ func TestVerifyUrgentRelease(t *testing.T) {
 		{"another type", "not_ours", build(func(m *Manifest) { m.CanonicalType = "tax" }, true)},
 		{"needs a newer till", "till_too_old", build(func(m *Manifest) { m.MinPOSVersion = "0.46.0" }, true)},
 		{"new permission", "permissions", build(func(m *Manifest) { m.Permissions = []string{"events:receive", "customers:read"} }, true)},
+		{"new hook, same permissions", "permissions", build(func(m *Manifest) { m.Hooks = []ManifestHook{{Event: "sale.completed", Action: "x"}} }, true)},
+		{"second tender", "permissions", build(func(m *Manifest) { m.Entries = []ManifestEntry{{Type: "payment", Key: "two", Label: "Two"}} }, true)},
 	} {
 		var r *UrgentRefusal
 		if err := VerifyUrgentRelease(installed, c.m, want); !errors.As(err, &r) || r.Code != c.code {
@@ -142,5 +147,96 @@ func TestAddedPermissionsCountsProviderRows(t *testing.T) {
 	}
 	if got := AddedPermissions(&a, &b); len(got) != 1 || !strings.Contains(got[0], "api.example.com") {
 		t.Fatalf("provider permission not seen: %v", got)
+	}
+}
+
+// Reviewer H1 and M3 (ADR-0287): an urgent version may not do anything the
+// installed one could not. Lists of rights may shrink; everything else that
+// changes what the plugin does, or how it keeps its data, must stay the same.
+func TestUrgentManifestChanges(t *testing.T) {
+	base := func() *Manifest {
+		return &Manifest{
+			ID: "com.universaltill.payment-x", Name: "Pay", Version: "1.13.0", Runtime: "wasm", CanonicalType: "payment",
+			Permissions: []string{"events:receive", "storage"},
+			Hooks:       []ManifestHook{{Event: "payment.authorize", Action: "authorize"}},
+			Entries:     []ManifestEntry{{Type: "payment", Key: "pay", Label: "Pay"}},
+			Hosts:       []string{"api.example.com"},
+			Settings:    []ManifestSetting{{Key: "account", Type: "string"}},
+		}
+	}
+	installed := base()
+	same := func(edit func(*Manifest)) *Manifest { m := base(); edit(m); return m }
+	for name, m := range map[string]*Manifest{
+		"only version and texts": same(func(m *Manifest) {
+			m.Version, m.Description, m.Name, m.Website, m.MinPOSVersion = "1.14.0", "fixed", "Pay 2", "https://x", "0.40.0"
+			m.Signature, m.ContentDigest, m.ContentSignature, m.PublisherSignature, m.ArtifactHash = "a", "b", "c", "d", "e"
+		}),
+		"a permission less": same(func(m *Manifest) { m.Permissions = []string{"storage"} }),
+		"a hook less":       same(func(m *Manifest) { m.Hooks = nil }),
+		"a host less":       same(func(m *Manifest) { m.Hosts = nil }),
+	} {
+		if got := UrgentManifestChanges(installed, m); len(got) != 0 {
+			t.Errorf("%s: refused for %v", name, got)
+		}
+	}
+	for name, c := range map[string]struct {
+		m    *Manifest
+		want string
+	}{
+		"new hook": {same(func(m *Manifest) { m.Hooks = append(m.Hooks, ManifestHook{Event: "sale.completed", Action: "x"}) }), "hooks"},
+		"second tender": {same(func(m *Manifest) {
+			m.Entries = append(m.Entries, ManifestEntry{Type: "payment", Key: "pay2", Label: "Pay 2"})
+		}), "entries"},
+		"a tender less":      {same(func(m *Manifest) { m.Entries = nil }), "entries"},
+		"new permission":     {same(func(m *Manifest) { m.Permissions = append(m.Permissions, "customers:read") }), "permissions"},
+		"provider host":      {same(func(m *Manifest) { m.ProviderPermissions = map[string][]string{"sumup": {"net:api.example.com"}} }), "provider_permissions"},
+		"new host":           {same(func(m *Manifest) { m.Hosts = append(m.Hosts, "evil.example.com") }), "hosts"},
+		"new schedule":       {same(func(m *Manifest) { m.Schedules = []ManifestSchedule{{}} }), "schedules"},
+		"provides more":      {same(func(m *Manifest) { m.Provides = []string{"x"} }), "provides"},
+		"db block":           {same(func(m *Manifest) { m.DB = &ManifestDB{Migrations: "migrations"} }), "db"},
+		"setting changed":    {same(func(m *Manifest) { m.Settings[0].Type = "secret" }), "settings"},
+		"settings migration": {same(func(m *Manifest) { m.MigrateSettings = []ManifestSettingMigration{{}} }), "migrate_settings"},
+		"another runtime":    {same(func(m *Manifest) { m.Runtime = "go" }), "runtime"},
+	} {
+		got := UrgentManifestChanges(installed, c.m)
+		if !slices.Contains(got, c.want) {
+			t.Errorf("%s: changes = %v, want %s among them", name, got, c.want)
+		}
+	}
+}
+
+// Reviewer M3: the db block names a folder; changed migration files in that
+// folder change how the plugin keeps its data, so the version goes the manual way.
+func TestUrgentMigrationsChanged(t *testing.T) {
+	m := &Manifest{DB: &ManifestDB{Migrations: "migrations"}}
+	dir := func(files map[string]string) string {
+		d := t.TempDir()
+		for name, body := range files {
+			p := filepath.Join(d, "migrations", name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return d
+	}
+	old := dir(map[string]string{"001.sql": "create table a(x)"})
+	if err := UrgentMigrationsChanged(old, dir(map[string]string{"001.sql": "create table a(x)"}), m); err != nil {
+		t.Fatalf("same migrations refused: %v", err)
+	}
+	for name, next := range map[string]string{
+		"edited": dir(map[string]string{"001.sql": "create table a(y)"}),
+		"added":  dir(map[string]string{"001.sql": "create table a(x)", "002.sql": "alter table a"}),
+		"gone":   dir(map[string]string{}),
+	} {
+		var r *UrgentRefusal
+		if err := UrgentMigrationsChanged(old, next, m); !errors.As(err, &r) {
+			t.Errorf("%s: %v, want a refusal", name, err)
+		}
+	}
+	if err := UrgentMigrationsChanged(t.TempDir(), t.TempDir(), &Manifest{}); err != nil {
+		t.Fatalf("no db block: %v", err)
 	}
 }

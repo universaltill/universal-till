@@ -2,10 +2,17 @@ package plugins
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -180,5 +187,154 @@ func VerifyUrgentRelease(installed, next *Manifest, want UrgentUpdate) error {
 	if added := AddedPermissions(installed, next); len(added) > 0 {
 		return refuse("permissions", "%s", strings.Join(added, ", "))
 	}
+	if changed := UrgentManifestChanges(installed, next); len(changed) > 0 {
+		return refuse("permissions", "changes %s", strings.Join(changed, ", "))
+	}
 	return nil
+}
+
+// Manifest fields an urgent version may change freely: none of them changes
+// what the plugin may do or how it keeps its data. min_pos_version is checked
+// on its own (TillCanRun).
+var urgentFreeFields = map[string]bool{
+	"version": true, "name": true, "description": true, "website": true, "min_pos_version": true,
+	"signature": true, "artifact_hash": true, "content_digest": true, "content_signature": true, "publisher_signature": true,
+}
+
+// Lists of rights an urgent version may shorten but never lengthen.
+var urgentShrinkFields = map[string]bool{
+	"permissions": true, "hooks": true, "provides": true, "schedules": true, "hosts": true, "link_hosts": true,
+}
+
+// UrgentManifestChanges names the manifest fields (JSON keys, sorted) in which
+// next could do more than installed, or keeps its data differently (reviewer
+// H1 and M3 of ADR-0287). Empty = next may replace installed without a
+// manager. Every field not named above must be identical, so a field added to
+// the manifest later blocks until somebody decides it is harmless.
+func UrgentManifestChanges(installed, next *Manifest) []string {
+	a, errA := manifestFields(installed)
+	b, errB := manifestFields(next)
+	if errA != nil || errB != nil {
+		return []string{"manifest"}
+	}
+	keys := map[string]bool{}
+	for k := range a {
+		keys[k] = true
+	}
+	for k := range b {
+		keys[k] = true
+	}
+	var out []string
+	for k := range keys {
+		if urgentFreeFields[k] {
+			continue
+		}
+		switch {
+		case k == "provider_permissions":
+			if !subsetOf(providerRows(next), providerRows(installed)) {
+				out = append(out, k)
+			}
+		case urgentShrinkFields[k]:
+			if !subsetOf(rawItems(b[k]), rawItems(a[k])) {
+				out = append(out, k)
+			}
+		case string(a[k]) != string(b[k]):
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func manifestFields(m *Manifest) (map[string]json.RawMessage, error) {
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]json.RawMessage
+	return out, json.Unmarshal(raw, &out)
+}
+
+// rawItems is a JSON list as its items' canonical text; anything else is one item.
+func rawItems(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
+		return []string{string(raw)}
+	}
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		out = append(out, string(it))
+	}
+	return out
+}
+
+func providerRows(m *Manifest) []string {
+	var out []string
+	for key, hosts := range m.ProviderPermissions {
+		for _, h := range hosts {
+			out = append(out, key+"\x00"+h)
+		}
+	}
+	return out
+}
+
+func subsetOf(small, big []string) bool {
+	have := map[string]bool{}
+	for _, x := range big {
+		have[x] = true
+	}
+	for _, x := range small {
+		if !have[x] {
+			return false
+		}
+	}
+	return true
+}
+
+// UrgentMigrationsChanged refuses an urgent version whose plugin data
+// migrations (the files in the folder its db block names) differ from the
+// installed version's: such a fix goes the manual way (reviewer M3).
+func UrgentMigrationsChanged(installedDir, nextDir string, next *Manifest) error {
+	if next == nil || next.DB == nil || next.DB.Migrations == "" {
+		return nil
+	}
+	a, errA := migrationSums(installedDir, next.DB.Migrations)
+	b, errB := migrationSums(nextDir, next.DB.Migrations)
+	if errA != nil || errB != nil || !maps.Equal(a, b) {
+		return &UrgentRefusal{Code: "permissions", Detail: "plugin data migrations differ"}
+	}
+	return nil
+}
+
+// migrationSums maps each file under dir/rel to its sha256. A missing folder
+// is empty; any other read error fails.
+func migrationSums(dir, rel string) (map[string]string, error) {
+	root := filepath.Join(dir, filepath.FromSlash(rel))
+	if !strings.HasPrefix(filepath.Clean(root), filepath.Clean(dir)+string(os.PathSeparator)) {
+		return nil, fmt.Errorf("migrations folder %q leaves the package", rel)
+	}
+	out := map[string]string{}
+	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			if p == root && errors.Is(err, fs.ErrNotExist) {
+				return fs.SkipDir
+			}
+			return err
+		}
+		if e.IsDir() {
+			return nil
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		name, _ := filepath.Rel(root, p)
+		sum := sha256.Sum256(raw)
+		out[filepath.ToSlash(name)] = hex.EncodeToString(sum[:])
+		return nil
+	})
+	return out, err
 }
