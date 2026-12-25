@@ -76,16 +76,19 @@ func refundMessage(req RefundRequest) bridgeRequest {
 // bridgeResponse is likewise flat (Evidence's and Status's serial/maker/z_no
 // would collide if embedded).
 type bridgeResponse struct {
-	OK            *bool  `json:"ok"` // only a JSON true or false counts
-	Error         string `json:"error,omitempty"`
-	Kind          string `json:"kind,omitempty"`
-	Maker         string `json:"maker,omitempty"`
-	Serial        string `json:"serial,omitempty"`
-	ReceiptNo     string `json:"receipt_no,omitempty"`
-	ReceiptKind   string `json:"receipt_kind,omitempty"`
-	ZNo           int64  `json:"z_no,omitempty"`
-	IssuedAt      string `json:"issued_at,omitempty"`
-	ReceiptsToday int64  `json:"receipts_today,omitempty"`
+	OK    *bool  `json:"ok"` // only a JSON true or false counts
+	Error string `json:"error,omitempty"`
+	// Final: only a JSON true says the device did nothing (no print, no
+	// money moved). An ok:false without it is an unclear answer.
+	Final         json.RawMessage `json:"final,omitempty"`
+	Kind          string          `json:"kind,omitempty"`
+	Maker         string          `json:"maker,omitempty"`
+	Serial        string          `json:"serial,omitempty"`
+	ReceiptNo     string          `json:"receipt_no,omitempty"`
+	ReceiptKind   string          `json:"receipt_kind,omitempty"`
+	ZNo           int64           `json:"z_no,omitempty"`
+	IssuedAt      string          `json:"issued_at,omitempty"`
+	ReceiptsToday int64           `json:"receipts_today,omitempty"`
 }
 
 func (r bridgeResponse) evidence() Evidence {
@@ -215,25 +218,16 @@ func roundTripOn(conn io.ReadWriter, req bridgeRequest) (bridgeResponse, error) 
 		if msg == "" {
 			msg = "no reason given"
 		}
-		if refusalNotFinal(msg) {
-			return bridgeResponse{}, fmt.Errorf("%w: %s", ErrUnclearAnswer, msg)
+		// Fail-safe (review 2026-12-25): a refusal is firm only when the
+		// bridge marks it "final": true. Any other ok:false (a bridge that
+		// stopped waiting, a busy device, a reason in any language) may
+		// still end in a print or a payback, so the outcome is unknown.
+		if strings.TrimSpace(string(resp.Final)) != "true" {
+			return bridgeResponse{}, fmt.Errorf("%w: refusal not marked final: %s", ErrUnclearAnswer, msg)
 		}
 		return bridgeResponse{}, fmt.Errorf("%w: %s", ErrDeviceDeclined, msg)
 	}
 	return resp, nil
-}
-
-// refusalNotFinal: an "ok": false whose reason says the bridge stopped waiting
-// for the device, which may still print. Protocol v0 has no error code, so
-// the reason text is read.
-func refusalNotFinal(msg string) bool {
-	m := strings.ToLower(msg)
-	for _, w := range []string{"timeout", "timed out", "time out", "no answer", "no response", "unknown"} {
-		if strings.Contains(m, w) {
-			return true
-		}
-	}
-	return false
 }
 
 // normalizeEvidence fills the constant fields a maker's answer may omit.

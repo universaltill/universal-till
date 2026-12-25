@@ -295,7 +295,7 @@ func okcDeclineCode(t *testing.T, err error) string {
 }
 
 // The codes the real wasm prints, read from its answer (review 2026-12-24):
-// only an explicit "ok": false from the device is a firm refusal; an event the
+// only "ok": false with "final": true from the device is a firm refusal; an event the
 // plugin could not read is not sent, with a code that fits the event.
 func TestOKCPlugin_RefundCodesFromTheWasm(t *testing.T) {
 	guest := buildOKCPlugin(t)
@@ -310,11 +310,13 @@ func TestOKCPlugin_RefundCodesFromTheWasm(t *testing.T) {
 	w.mu.Unlock()
 	refund := map[string]any{"method": "okc", "amount": 1500, "currency": "TRY", "original_sale_id": "s1", "original_receipt": "0000001", "plugin_id": pluginID}
 	for raw, want := range map[string]string{
-		`{"ok":false,"error":"paper out"}`:       "refund_denied",
-		`{}`:                                     "outcome_unknown",
-		`null`:                                   "outcome_unknown",
-		`{"ok":null}`:                            "outcome_unknown",
-		`{"status":"printed","receipt_no":"17"}`: "outcome_unknown",
+		`{"ok":false,"final":true,"error":"paper out"}`: "refund_denied",
+		`{"ok":false,"error":"paper out"}`:              "outcome_unknown",
+		`{"ok":false,"error":"zaman aşımı"}`:            "outcome_unknown",
+		`{}`:                                            "outcome_unknown",
+		`null`:                                          "outcome_unknown",
+		`{"ok":null}`:                                   "outcome_unknown",
+		`{"status":"printed","receipt_no":"17"}`:        "outcome_unknown",
 		`{"ok":false,"error":"timeout waiting for device"}`: "outcome_unknown",
 	} {
 		s := startOKCSim(t, sim.Options{RawAnswer: raw})

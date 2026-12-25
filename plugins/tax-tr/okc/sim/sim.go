@@ -26,7 +26,7 @@ type Options struct {
 	Maker  string
 	// ZNo is the starting daily-report counter.
 	ZNo int64
-	// DeclineAll makes every sale/refund answer {"ok":false}.
+	// DeclineAll makes every sale/refund answer {"ok":false,"final":true}.
 	DeclineAll bool
 	// Silent accepts connections and never answers — the "device hung"
 	// case the plugin's read timeout must cover.
@@ -184,7 +184,7 @@ func (s *Server) handle(line []byte) answer {
 		} `json:"lines"`
 	}
 	if err := json.Unmarshal(line, &req); err != nil {
-		return answer{"ok": false, "error": "unparseable request"}
+		return answer{"ok": false, "final": true, "error": "unparseable request"}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -202,17 +202,17 @@ func (s *Server) handle(line []byte) answer {
 			}
 		}
 		if s.opts.DeclineAll {
-			return answer{"ok": false, "error": "declined by device (simulator decline mode)"}
+			return answer{"ok": false, "final": true, "error": "declined by device (simulator decline mode)"}
 		}
 		if req.Op == "sale" {
 			if req.Amount <= 0 {
-				return answer{"ok": false, "error": "amount must be positive"}
+				return answer{"ok": false, "final": true, "error": "amount must be positive"}
 			}
 			if req.Total != 0 && req.Amount != req.Total {
-				return answer{"ok": false, "error": "split tender not supported"}
+				return answer{"ok": false, "final": true, "error": "split tender not supported"}
 			}
 			if len(req.Lines) == 0 {
-				return answer{"ok": false, "error": "a fiscal receipt needs at least one line"}
+				return answer{"ok": false, "final": true, "error": "a fiscal receipt needs at least one line"}
 			}
 		}
 		no := fmt.Sprintf("%07d", s.receiptNo+1)
@@ -244,6 +244,6 @@ func (s *Server) handle(line []byte) answer {
 		}
 		return resp
 	default:
-		return answer{"ok": false, "error": "unknown op " + strings.TrimSpace(req.Op)}
+		return answer{"ok": false, "final": true, "error": "unknown op " + strings.TrimSpace(req.Op)}
 	}
 }

@@ -51,33 +51,43 @@ Core persists `fiscal_device` verbatim (`data.FiscalDeviceReceipt`).
 (invoice-documented sale).
 
 **Refusal** on stdout, exit 1: `{"outcome":"declined","decline_code":"…"}`.
-`refund_denied` (sale: `declined`) when the device answered `ok:false`;
-`terminal_unreachable` when no connection was made; `not_configured` and
-`invalid_amount` when the plugin did not ask the device; `outcome_unknown` for
-everything after the request was sent without a clear answer (no answer, an
-unreadable or malformed one, or `ok:true` without a receipt number). The till
-then keeps the sale or refund open, and a repeat carries the same
-`request_id`, so the device answers with the first result.
+`refund_denied` (sale: `declined`) only when the device answered `ok:false`
+**and** `"final": true`; `terminal_unreachable` when no connection was made;
+`not_configured` and `invalid_amount` when the plugin did not ask the device;
+`outcome_unknown` for everything after the request was sent without a firm
+answer (no answer, an unreadable or malformed one, `ok:true` without a receipt
+number, or `ok:false` without `"final": true`). The till then keeps the sale
+or refund open, and a repeat carries the same `request_id`, so the device
+answers with the first result.
+
+**When is a refusal firm?** Fail-safe: only when the bridge says so in a
+machine-readable way, with `"final": true` next to `"ok": false`. That means
+the device did nothing: no receipt printed, no money taken or paid back, and
+nothing still running. The `error` text is never read for this, in any
+language. A bridge that stops waiting for the device, a busy device, or a
+device that may still print must answer `ok:false` without `final` (or not
+answer): the till then treats the outcome as unknown instead of refused. The
+simulator (`okc/sim`, `scripts/okc-sim`) sends `"final": true` on all of its
+own refusals.
 
 **Rules the plugin enforces:** the ÖKC method must take the whole sale
-(`amount == total`) — the device prints one fiscal receipt per sale, so a
-split tender across the device and another method is refused; a device that
-declines, times out or is unreachable refuses the tender (basket kept, the
-cashier retries); a retried authorize carries the same event id, which the
-device side uses as an idempotency key so nothing prints twice; **a device
-answer with no usable `receipt_no` (empty, missing, or whitespace-only)
-refuses the tender exactly like a decline** (ut-docs#1763) — `{"ok":true}`
-alone is not a receipt, and a bridge author's wire response MUST NOT treat
-it as one. This is enforced in the reference `bridge` driver itself
-(`okc.BridgeDriver.Sale`/`Refund`), so it holds regardless of what core does
-with the answer. **A response that is syntactically valid JSON but has a
-wrong-typed field** (e.g. a buggy maker bridge sending `receipt_no` as a
-JSON number instead of a string) is a *distinct* decline reason
-(`okc.ErrMalformedResponse`), logged separately from a genuine
-unreachable/no-answer device (`okc.ErrDeviceUnreachable`) — the device
-likely DID answer, and may have already printed, so this is not the class
-of failure a maker bridge author should treat as "just retry" without first
-checking the field type their bridge is actually sending (ut-docs#1782).
+(`amount == total`): the device prints one fiscal receipt per sale, so a
+split tender across the device and another method is refused before the
+device is asked (`invalid_amount`). A firm refusal or no connection refuses
+the tender (basket kept, the cashier retries). Once the request was sent, a
+timeout, an unreadable answer or a refusal not marked final keeps the sale
+locked as unknown (`outcome_unknown`): pay again with the same request and
+the device answers with its first result, because a retried authorize
+carries the same event id, which the device side uses as an idempotency key
+so nothing prints twice. **A device answer with no usable `receipt_no`**
+(empty, missing, or whitespace-only) is not a receipt (ut-docs#1763):
+`{"ok":true}` alone never completes a sale, and since the device may have
+printed, it is unknown, not refused. **A response that is valid JSON with a
+wrong-typed field** (for example `receipt_no` as a number) is logged as
+`okc.ErrMalformedResponse`, separately from a device that never answered
+(`okc.ErrDeviceUnreachable`) (ut-docs#1782): the device likely did answer and
+may have printed, so a bridge author fixes the field type rather than
+telling operators to retry.
 
 ## Drivers (`okc.driver`)
 

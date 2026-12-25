@@ -86,6 +86,20 @@ func TestBridgeSale_IdempotentOnRequestID(t *testing.T) {
 	}
 }
 
+// A sale refused without "final": true may still have printed: unclear, so
+// the till keeps the sale locked instead of freeing it (review 2026-12-25).
+func TestBridgeSale_PlainFalseIsUnclear(t *testing.T) {
+	s := startSim(t, sim.Options{RawAnswer: `{"ok":false,"error":"device busy, still printing"}`})
+	d := okc.NewBridgeDriver(netTransport{}, okc.Config{Host: "127.0.0.1", Port: s.Port()})
+	_, err := d.Sale(sale(1))
+	if !errors.Is(err, okc.ErrUnclearAnswer) || errors.Is(err, okc.ErrDeviceDeclined) {
+		t.Fatalf("err = %v, want ErrUnclearAnswer only", err)
+	}
+	if code := decodeCode(t, okc.SaleRefusal(err)); code != "outcome_unknown" {
+		t.Fatalf("sale code = %s, want outcome_unknown", code)
+	}
+}
+
 func TestBridgeSale_DeclinedByDevice(t *testing.T) {
 	s := startSim(t, sim.Options{DeclineAll: true})
 	d := okc.NewBridgeDriver(netTransport{}, okc.Config{Host: "127.0.0.1", Port: s.Port()})
@@ -357,18 +371,26 @@ func TestConfigNormalize(t *testing.T) {
 	}
 }
 
-// Only an explicit "ok": false is the device saying no; anything else that is
-// not a success is an unclear answer. A refusal that names a timeout is not final.
-func TestBridgeRefund_OnlyAnExplicitFalseIsARefusal(t *testing.T) {
+// Only "ok": false together with "final": true is the device saying no for
+// certain (review 2026-12-25). Any other answer that is not a success is an
+// unclear answer, whatever language its error text is in: the device may still
+// print or pay back.
+func TestBridgeRefund_OnlyAFinalFalseIsARefusal(t *testing.T) {
 	for raw, declined := range map[string]bool{
-		`{"ok":false,"error":"paper out"}`:       true,
-		`{"ok":false}`:                           true,
-		`{}`:                                     false,
-		`null`:                                   false,
-		`{"ok":null}`:                            false,
-		`{"status":"printed","receipt_no":"17"}`: false,
-		`{"ok":false,"error":"timeout waiting for device"}`: false,
-		`{"ok":false,"error":"Device timed out"}`:           false,
+		`{"ok":false,"final":true,"error":"paper out"}`:      true,
+		`{"ok":false,"final":true}`:                          true,
+		`{"ok":false,"error":"paper out"}`:                   false,
+		`{"ok":false}`:                                       false,
+		`{"ok":false,"final":false,"error":"paper out"}`:     false,
+		`{"ok":false,"final":"true"}`:                        false,
+		`{"ok":false,"error":"zaman aşımı"}`:                 false,
+		`{"ok":false,"error":"device busy, still printing"}`: false,
+		`{"ok":false,"error":"pending"}`:                     false,
+		`{}`:                                                 false,
+		`null`:                                               false,
+		`{"ok":null}`:                                        false,
+		`{"status":"printed","receipt_no":"17"}`:             false,
+		`{"ok":false,"error":"timeout waiting for device"}`:  false,
 	} {
 		s := startSim(t, sim.Options{RawAnswer: raw})
 		d := okc.NewBridgeDriver(netTransport{}, okc.Config{Host: "127.0.0.1", Port: s.Port()})
