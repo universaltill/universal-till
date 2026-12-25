@@ -610,6 +610,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	}
 
 	settings := data.NewSettingsRepo(db)
+	noteWebsiteOrders(ctx, settings) // review N2: faster check-in while on
 	// ADR-0148 (ut-docs#3615): only a paid store checks in periodically; an
 	// unpaid one only inside an operator window, or once at start-up when
 	// its version or the local date changed since its last answered

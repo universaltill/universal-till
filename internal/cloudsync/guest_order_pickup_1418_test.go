@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/testsupport"
 )
 
@@ -239,5 +240,30 @@ func TestTick_OnlineOrdersLimitIsKept(t *testing.T) {
 		if _, err := time.Parse(time.RFC3339, v); (err == nil) != limited {
 			t.Errorf("limited %v: kept %q", limited, v)
 		}
+	}
+}
+
+// Review N2: while this till takes website orders it checks in at least
+// every websiteOrdersTick (jitter included it stays under the cloud's 150 s
+// presence window); otherwise the normal tick.
+func TestScheduler_FasterWhileWebsiteOrdersAreOn(t *testing.T) {
+	db := openMigratedDB(t, "fasttick.db").DB
+	ctx := context.Background()
+	settings := data.NewSettingsRepo(db)
+	s := &scheduler{rng: func() float64 { return 1 }} // the longest jitter
+	noteWebsiteOrders(ctx, settings)
+	if got := s.next(nil); got < tickInterval() {
+		t.Errorf("off: wait %v", got)
+	}
+	_ = settings.Set(ctx, entitlement.KeyOnlineOrders, "true")
+	_ = settings.Set(ctx, "delivery.online_orders", "on")
+	noteWebsiteOrders(ctx, settings)
+	if got := s.next(nil); got >= 150*time.Second || got > websiteOrdersTick*6/5 {
+		t.Errorf("on: wait %v", got)
+	}
+	_ = settings.Set(ctx, "delivery.online_orders", "off")
+	noteWebsiteOrders(ctx, settings)
+	if got := s.next(nil); got < tickInterval() {
+		t.Errorf("turned off: wait %v", got)
 	}
 }
