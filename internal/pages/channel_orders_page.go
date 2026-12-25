@@ -26,10 +26,34 @@ func registerChannelOrdersPage(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /channel-orders", func(w http.ResponseWriter, r *http.Request) {
 		hasDelivery, _ := repo.HasDeliveryOrders(r.Context())
 		canSeeAll := canPerform(d, r, "reports")
+		// ut-docs#1418: the website orders board is floor work too.
+		hasWebsite := onlineOrdersOffered(r.Context(), d)
+		view := r.URL.Query().Get("view")
+		if hasWebsite && (view == "website" || (view == "" && !canSeeAll)) {
+			locale := httpx.ResolveLocale(w, r)
+			board, err := buildOnlineOrdersBoard(r.Context(), d, r, locale)
+			deliveryNoStore(w)
+			if err != nil {
+				httpx.RenderError(w, r, http.StatusInternalServerError, "channel_orders.error.load_failed", err)
+				return
+			}
+			httpx.Render("ui/pages/channel_orders.html", map[string]any{
+				"title":       httpx.T(locale, "online_orders.title"),
+				"theme":       d.ResolvedTheme(r),
+				"menuItems":   d.MenuSnapshot(),
+				"View":        "website",
+				"ShowSwitch":  true,
+				"HasDelivery": hasDelivery,
+				"HasWebsite":  true,
+				"CanSeeAll":   canSeeAll,
+				"Website":     board,
+			})(w, r)
+			return
+		}
 		// ut-docs#7486: the delivery board is floor work like the delivery
 		// API's taps (every signed-in role; the auth middleware has already
 		// required a session). The list of all orders keeps its gate.
-		if r.URL.Query().Get("view") == "delivery" {
+		if view == "delivery" {
 			locale := httpx.ResolveLocale(w, r)
 			board, err := buildDeliveryBoard(r.Context(), d, r, locale)
 			deliveryNoStore(w)
@@ -38,13 +62,15 @@ func registerChannelOrdersPage(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			httpx.Render("ui/pages/channel_orders.html", map[string]any{
-				"title":      httpx.T(locale, "page.title.delivery_board"),
-				"theme":      d.ResolvedTheme(r),
-				"menuItems":  d.MenuSnapshot(),
-				"View":       "delivery",
-				"ShowSwitch": true,
-				"CanSeeAll":  canSeeAll,
-				"Board":      board,
+				"title":       httpx.T(locale, "page.title.delivery_board"),
+				"theme":       d.ResolvedTheme(r),
+				"menuItems":   d.MenuSnapshot(),
+				"View":        "delivery",
+				"ShowSwitch":  true,
+				"HasDelivery": true,
+				"HasWebsite":  hasWebsite,
+				"CanSeeAll":   canSeeAll,
+				"Board":       board,
 			})(w, r)
 			return
 		}
@@ -61,7 +87,9 @@ func registerChannelOrdersPage(mux *http.ServeMux, d *common.Deps) {
 			"theme":       d.ResolvedTheme(r),
 			"menuItems":   d.MenuSnapshot(),
 			"View":        "",
-			"ShowSwitch":  hasDelivery,
+			"ShowSwitch":  hasDelivery || hasWebsite,
+			"HasDelivery": hasDelivery,
+			"HasWebsite":  hasWebsite,
 			"CanSeeAll":   canSeeAll,
 			"Orders":      orders,
 			"AlertOn":     onlineOrderAlertOn(r, d),

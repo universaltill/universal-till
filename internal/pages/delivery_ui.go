@@ -415,6 +415,8 @@ type deliveryStrip struct {
 	Show          bool
 	Busy          bool
 	Count         int
+	Website       int  // how many of Count are website orders (online_orders_ui.go)
+	WebsiteHead   bool // Head is a website order
 	Head          data.DeliveryStripHead
 	Platform      string // deliveryPlatformName of Head
 	AcceptByMS    int64
@@ -449,6 +451,9 @@ func buildDeliveryStrip(ctx context.Context, d *common.Deps, locale string) (del
 		s.Platform = deliveryPlatformName(locale, head.OriginChannel, head.Aggregator)
 		s.AcceptByMS, s.RemainingText, s.Urgent, s.TimeUp, s.NoDeadline = deliveryCountdown(locale, head.AcceptBy, now)
 		s.BoardURL += "#delivery-order-" + head.ID
+	}
+	if err := s.addWebsiteOrders(ctx, d, locale, now); err != nil {
+		return s, err
 	}
 	if s.MainTill && channelActionsHere(ctx, d) {
 		if has, _ := repo.HasDeliveryOrders(ctx); has && deliveryTillSilent(ctx, d, now) {

@@ -309,20 +309,24 @@ func (st *trackingStateT) sendChanges(ctx context.Context, cfg *config.Config, s
 }
 
 func sameTrackedOrder(a, b data.LiveTrackedOrder) bool {
-	return a.ReceiptNo == b.ReceiptNo && a.DisplayNo == b.DisplayNo && a.Status == b.Status && a.StatusUpdatedAt == b.StatusUpdatedAt
+	return a.ReceiptNo == b.ReceiptNo && a.DisplayNo == b.DisplayNo && a.Status == b.Status && a.StatusUpdatedAt == b.StatusUpdatedAt && a.Unpaid == b.Unpaid
 }
 
-// trackingRows is the wire shape: these five fields and nothing else.
+// trackingRows is the wire shape: these five fields, and unpaid when true.
 func trackingRows(orders []data.LiveTrackedOrder) []map[string]any {
 	rows := make([]map[string]any, 0, len(orders))
 	for _, o := range orders {
-		rows = append(rows, map[string]any{
+		row := map[string]any{
 			"token":             o.Token,
 			"receipt_no":        o.ReceiptNo,
 			"display_no":        o.DisplayNo,
 			"status":            o.Status,
 			"status_updated_at": o.StatusUpdatedAt,
-		})
+		}
+		if o.Unpaid {
+			row["unpaid"] = true // only then "nothing to pay" (ut-docs#8787)
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }
@@ -380,8 +384,40 @@ func withHeldOrders(ctx context.Context, db *sql.DB, sales []data.LiveTrackedOrd
 	if err != nil {
 		return nil, err
 	}
+	// A website order is prepared before it is paid (ut-docs#1418), so its
+	// customer sees how far the kitchen is.
+	stages := map[string]data.OnlineOrderStage{}
+	if len(held) > 0 {
+		if stages, err = data.NewOnlineOrdersRepo(db).StagesByToken(ctx); err != nil {
+			return nil, err
+		}
+	}
 	for i := range held {
 		held[i].Status = pos.OrderTrackingAwaitingPayment
+		if s, ok := stages[held[i].Token]; ok {
+			held[i].Status, held[i].StatusUpdatedAt = s.Stage, s.At
+		}
+	}
+	// Review N6(a): a website order whose parked order the shop cancelled
+	// reads "cancelled", for as long as a finished order does; never one
+	// whose token is still listed (paid, or parked again).
+	cancelled, err := data.NewOnlineOrdersRepo(db).CancelledSince(ctx, now.Add(-pos.OrderTrackingExpiry))
+	if err != nil {
+		return nil, err
+	}
+	if len(cancelled) > 0 {
+		listed := map[string]bool{}
+		for _, o := range sales {
+			listed[o.Token] = true
+		}
+		for _, o := range held {
+			listed[o.Token] = true
+		}
+		for _, o := range cancelled {
+			if !listed[o.Token] {
+				held = append(held, o)
+			}
+		}
 	}
 	held = held[max(0, len(held)-orderTrackingMaxOrders):]
 	sales = sales[max(0, len(sales)+len(held)-orderTrackingMaxOrders):]

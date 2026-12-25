@@ -162,8 +162,8 @@ func TestBlockValues(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, got[k], v)
 		}
 	}
-	if len(got) != 11 {
-		t.Errorf("Values returned %d keys, want exactly 11: %v", len(got), got)
+	if len(got) != 12 {
+		t.Errorf("Values returned %d keys, want exactly 12: %v", len(got), got)
 	}
 
 	// null expiry → empty string.

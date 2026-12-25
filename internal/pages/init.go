@@ -803,6 +803,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerAuditPage(mux, dp)             // manager-only audit-trail browse/filter page
 	registerChannelOrdersPage(mux, dp)     // manager-only read-only Online orders list (ADR-0169 §9, ut-docs#4768)
 	registerDeliveryAPI(mux, dp)           // delivery order state-machine JSON API (ADR-0215, ut-docs#6581)
+	registerOnlineOrders(mux, dp)          // website orders for pickup (ADR-0285, ut-docs#1418)
 	registerDeliveryUI(mux, dp)            // delivery strip, board fragment, taps (ut-docs#7486)
 	registerNotificationsSettings(mux, dp) // POST /api/settings/notifications: the dark switch of the notification centre (ADR-0193)
 	registerNotificationsPages(mux, dp)    // the notification centre: page, bell, strip, toast (ADR-0193, ut-docs#6385)

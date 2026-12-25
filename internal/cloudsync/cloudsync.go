@@ -624,6 +624,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	}
 
 	settings := data.NewSettingsRepo(db)
+	noteWebsiteOrders(ctx, settings) // review N2: faster check-in while on
 	// ADR-0148 (ut-docs#3615): only a paid store checks in periodically; an
 	// unpaid one only inside an operator window, or once at start-up when
 	// its version or the local date changed since its last answered
@@ -857,12 +858,16 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			continue
 		}
 		if d.Type == "guest_order" {
-			if guestOrders >= maxGuestOrdersPerTick {
-				// Left pending with no result post: the cloud delivers it
-				// again on the next check-in.
-				continue
+			// An order for pickup stays pending until a person answers it, so
+			// it never takes the place of a table's order.
+			if d.Payload["kind"] != "pickup" {
+				if guestOrders >= maxGuestOrdersPerTick {
+					// Left pending with no result post: the cloud delivers it
+					// again on the next check-in.
+					continue
+				}
+				guestOrders++
 			}
-			guestOrders++
 			if id, _ := d.Payload["guest_order_id"].(string); id != "" {
 				guestAnswered[strings.TrimSpace(id)] = true
 			}
@@ -2027,6 +2032,7 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		// ADR-0159 §1 (ut-docs#4337): same rule for the guest tables —
 		// absent on a replica's report, so the cloud keeps the main till's.
 		delete(device, GuestTablesKey)
+		delete(device, OnlineOrdersField)
 	}
 	// A LOCAL diagnostic-mode stop (ADR-0092 §1, ut-docs#2169) is reported
 	// best-effort here — on the device record of the very next heartbeat,
@@ -2138,10 +2144,22 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 			// block (ut-docs#7738); raw, so a malformed one never fails the
 			// decode of the directives beside it.
 			ShopDetails json.RawMessage `json:"shop_details"`
+			// OnlineOrdersLimited: the shop's limit of website orders is
+			// reached; new ones are refused for now (ut-docs#8787).
+			OnlineOrdersLimited bool `json:"online_orders_limited"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, fmt.Errorf("cloudsync: decode sync response: %w", err)
+	}
+	limited := ""
+	if resp.Data.OnlineOrdersLimited {
+		limited = time.Now().UTC().Format(time.RFC3339)
+	}
+	if cur, _, _ := settings.Get(ctx, OnlineOrdersLimitedKey); cur == limited {
+		// unchanged: no write on every check-in
+	} else if err := settings.Set(ctx, OnlineOrdersLimitedKey, limited); err != nil {
+		logging.L().Warnf("cloudsync: keep the website order limit sign: %v", err)
 	}
 	if req.onNotices != nil && len(resp.Data.Notices) > 0 && string(resp.Data.Notices) != "null" {
 		req.onNotices(resp.Data.Notices)
@@ -2540,6 +2558,9 @@ type snapshotItemRow struct {
 	Active         bool   `json:"active"`
 	IsWeighed      bool   `json:"is_weighed"`
 	StockUntracked bool   `json:"stock_untracked"`
+	// UnavailableUntil (ut-docs#1418): sold out until this time (RFC 3339),
+	// left out when the item is on sale. Customer-facing pages read it.
+	UnavailableUntil string `json:"unavailable_until,omitempty"`
 	// AgeRestricted (ut-docs#3340/#3395) lets my.'s catalog views see (and,
 	// in a future change, set) the staff-ID-check flag — read-only on this
 	// side of the wire for now; the cloud's own ingest/display is separate
@@ -2747,6 +2768,8 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 			Icon:         iconid.EffectiveIcon(thumbs[it.ID], it.Icon),
 			IconStored:   it.Icon,
 			SellScreen:   it.SellScreen,
+
+			UnavailableUntil: it.UnavailableUntil,
 		}
 		if len(it.Barcodes) > 0 {
 			row.Barcode = it.Barcodes[0]

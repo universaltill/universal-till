@@ -1955,6 +1955,9 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 				if tables, ok := remoteGuestTablesReport(ctx, d); ok {
 					extra[cloudsync.GuestTablesKey] = tables
 				}
+				if online, ok := remoteOnlineOrdersReport(ctx, d); ok {
+					extra[cloudsync.OnlineOrdersField] = online
+				}
 				// ADR-0128 §5 (ut-docs#3323): roles and permission actions,
 				// for my.'s role editor — only when the admin generation
 				// moved since the last report that got through (see
