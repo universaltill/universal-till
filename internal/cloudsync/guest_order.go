@@ -452,4 +452,4 @@ func retryGuestOrderResults(ctx context.Context, cfg *config.Config, db *sql.DB,
 // OnlineOrdersLimitedKey holds when the cloud last said that the shop's limit
 // of website orders is reached (RFC 3339; "" = not reached at the last full
 // check-in). The website orders board shows it to staff (review N1).
-const OnlineOrdersLimitedKey = "cloud.online_orders_limited_at"
+const OnlineOrdersLimitedKey = "cloudsync.online_orders_limited_at" // per till: the main till's own check-in state
