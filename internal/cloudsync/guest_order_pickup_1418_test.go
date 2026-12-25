@@ -2,8 +2,8 @@ package cloudsync
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -200,7 +200,9 @@ func TestTick_PickupAcceptTooLateIsShown(t *testing.T) {
 	defer srv.Close()
 	db := openMigratedDB(t, "pickuplate.db").DB
 	ctx := context.Background()
-	hooks := Hooks{GuestOrder: func(context.Context, GuestOrder) (GuestOrderOutcome, error) { return GuestOrderOutcome{Waiting: true}, nil }}
+	hooks := Hooks{GuestOrder: func(context.Context, GuestOrder) (GuestOrderOutcome, error) {
+		return GuestOrderOutcome{Waiting: true}, nil
+	}}
 	now := time.Now()
 	repo := data.NewOnlineOrdersRepo(db)
 	if err := repo.Add(ctx, data.OnlineOrder{ID: "g1", DirectiveID: "d1", LinesJSON: "[]", PreviewJSON: "[]", Currency: "EUR", ExpiresAt: now.Add(time.Minute).UTC().Format(time.RFC3339)}, now); err != nil {

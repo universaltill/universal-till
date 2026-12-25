@@ -66,7 +66,7 @@ managers, and the GitHub Release body leads with it.
    constant to this version in the same week (ut-cloud, with its test).
    Today: `SaveItemAllergensMinTillVersion` in ut-cloud
    `internal/claims/item_allergens.go` names the first release with migration
-   `179_allergen_declaration.sql` (ut-docs#8365); until it is set right, my.
+   `177_allergen_declaration.sql` (ut-docs#8365); until it is set right, my.
    refuses or wrongly allows allergen edits.
 
 **`release.yml` refuses a release without it:** `prepare` runs
