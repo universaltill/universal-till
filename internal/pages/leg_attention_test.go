@@ -2329,19 +2329,25 @@ func TestLegAttention_ResolveRefundNoReturn(t *testing.T) {
 	e := legRig(t)
 	key, _ := e.refundNoReturn(t)
 
-	rec := e.resolve(t, e.manager, key, "", "")
+	answer := func(decision, pin, note string) *httptest.ResponseRecorder {
+		return e.do(t, e.manager, http.MethodPost, "/api/pay/legs/resolve", url.Values{"request_id": {key}, "decision": {decision}, "override_pin": {pin}, "note": {note}})
+	}
+	rec := answer("refunded_unrecorded", "", "")
 	e.wantElevationPrompt(t, rec)
-	if !strings.Contains(bodyText(rec), strings.Split(enText(t, "pay.attention.refund.summary"), "%s")[2]) {
+	if !strings.Contains(bodyText(rec), strings.Split(enText(t, "pay.attention.refund_decision.summary_unrecorded"), "%s")[2]) {
 		t.Errorf("the PIN step is not the refund summary: %s", rec.Body.String())
 	}
 	if got := e.last(t, key); got.State != data.LegWarned {
 		t.Fatalf("an unauthorised resolve changed the journal: %s", got.State)
 	}
 
-	if rec := e.resolve(t, e.manager, key, dataAPITestManagerPIN, "noted"); rec.Code != 200 {
+	if rec := e.resolve(t, e.manager, key, dataAPITestManagerPIN, "noted"); rec.Code != http.StatusConflict {
+		t.Fatalf("a bare Mark as handled = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := answer("refunded_unrecorded", dataAPITestManagerPIN, "noted"); rec.Code != 200 {
 		t.Fatalf("resolve = %d %s", rec.Code, rec.Body.String())
 	}
-	if got := e.last(t, key); got.State != data.LegResolved || got.Reason != data.LegReasonManagerResolved {
+	if got := e.last(t, key); got.State != data.LegResolved || got.Reason != data.LegReasonManagerRefunded {
 		t.Fatalf("leg = %s/%q", got.State, got.Reason)
 	}
 	if a := e.audit(t, "payment_leg_resolve"); len(a) != 1 {
@@ -2350,8 +2356,8 @@ func TestLegAttention_ResolveRefundNoReturn(t *testing.T) {
 	if n := e.refundCount(); n != 0 {
 		t.Fatalf("Resolve dispatched %d refunds, want 0", n)
 	}
-	if strings.TrimSpace(e.fragment(t, e.manager).Body.String()) != "" {
-		t.Fatal("a resolved refund leg must leave the list")
+	if body := bodyText(e.fragment(t, e.manager)); strings.Contains(body, `data-testid="pay-attention-row"`) || !strings.Contains(body, `data-decision="refunded_unrecorded"`) {
+		t.Fatalf("a decided refund must leave the list and stay under the decisions: %s", body)
 	}
 }
 
@@ -2759,8 +2765,8 @@ func TestLegAttention_RestartRefundLegIsUnconfirmed_7398(t *testing.T) {
 	}
 	frag := e.fragment(t, e.manager)
 	body := bodyText(frag)
-	if !strings.Contains(body, enText(t, "pay.attention.explain.refund_unconfirmed")) {
-		t.Errorf("fragment lacks refund_unconfirmed wording: %s", body)
+	if !strings.Contains(body, enText(t, "pay.attention.explain.refund_decide")) {
+		t.Errorf("fragment lacks the not-confirmed wording: %s", body)
 	}
 	if strings.Contains(body, enText(t, "pay.attention.explain.refund_no_return")) {
 		t.Errorf("fragment claims the money was refunded: %s", body)

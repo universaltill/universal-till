@@ -1844,7 +1844,6 @@ refund.error.fiscal_cannot_sign
 refund.error.fiscal_device_no_receipt
 refund.error.fiscal_never_configured
 refund.error.fiscal_tse_failing
-refund.error.provider_declined
 refund.error.server
 refund.fully_refunded
 refund.help

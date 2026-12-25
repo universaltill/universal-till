@@ -94,6 +94,28 @@ Release notes for the till. Versions come from the release tag
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other
   plugins are unchanged.
+- **A payment plugin is told what is already refunded (ut-docs#8595).** Each
+  entry of `original_payments` on a refund carries `refunded_amount`, what this
+  till has booked as refunded on that payment. It is left out when the till does
+  not know it per payment. Older plugins ignore it.
+- **A card refund without a clear answer is closed only by saying what happened
+  (ut-docs#8587).** **Mark as handled** is gone from refunds under **Payments
+  needing attention**. A manager chooses **Refunded** (the till records the
+  return once, with signature, stock and receipt, and does not ask the provider
+  again) or **Not refunded** (the sale can be refunded again; the next refund
+  tells the payment plugin, `closed_refunds`, so it asks the provider first).
+  A refund closed with the old button is listed again, and its sale takes no
+  other refund, also not in cash, until a manager says what happened, for 90
+  days after it was closed; the refund screen lists what blocks the sale and
+  links to the manager's list. If another till already recorded a return of the
+  same amount, the manager is asked whether it is the same refund before it is
+  recorded again, and the till says when other tills could not be checked. A wrong
+  answer can be changed there, with an audit entry; a recorded return is never
+  taken back. When a plugin sends nothing because of an earlier refund
+  (`refund_not_sent`), the refund screen says not to give cash until a manager
+  has checked with the provider, instead of "try again or choose another
+  method". Needs the plugin versions that read `closed_refunds`: an older
+  plugin does not check a wrong **Not refunded**.
 - **The shop chooses how long the card machine waits (ut-docs#8740).**
   **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
   4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,

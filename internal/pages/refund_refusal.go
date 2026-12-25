@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
-	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
@@ -48,6 +47,8 @@ var alreadyRefundedOrDisputed = map[string]bool{"charge_already_refunded": true,
 // was switched off or removed meanwhile, so nobody was asked.
 var errRepeatNotAsked = errors.New("payment of unknown outcome repeated, but its plugin is switched off")
 
+const refundNotSentText = "refund.error.not_sent_check_first"
+
 // refundDeclineKey picks the operator text for a refund hook that did not
 // approve, and with it the journal state: outcome_unknown and
 // partial are unknown, all others are refusals. delivered: a plugin was asked at all. wasUnknown: this
@@ -67,6 +68,10 @@ func refundDeclineKey(err error, delivered, wasUnknown bool) string {
 		return "refund.error.outcome_unknown"
 	case alreadyRefundedOrDisputed[code] && !errors.Is(err, plugins.ErrHandlerKilled):
 		return "refund.error.provider_already_refunded"
+	case delivered && code == "refund_not_sent" && !errors.Is(err, plugins.ErrHandlerKilled):
+		// The plugin or its provider may know of an earlier refund the till does
+		// not (another till, the provider's dashboard): never point to cash.
+		return refundNotSentText
 	case delivered && isCurrencyDecline(code) && definiteRefundRefusals[code] && !errors.Is(err, plugins.ErrHandlerKilled):
 		return "refund.error.currency" // refused before any call: trying again cannot help (ut-docs#8548)
 	case !delivered, definiteRefundRefusals[code] && !errors.Is(err, plugins.ErrHandlerKilled):
@@ -76,14 +81,21 @@ func refundDeclineKey(err error, delivered, wasUnknown bool) string {
 }
 
 // attentionLegs is the manager's list: the legs to settle, plus the refunds of
-// unknown outcome, which block every other refund of their sale. (A sale leg of
-// unknown outcome is not listed: its sale is still open at the till.)
+// unknown outcome and the ones an older till version closed without saying what
+// happened (ut-docs#8587); both block every other refund of their sale. (A sale
+// leg of unknown outcome is not listed: its sale is still open at the till.)
 func attentionLegs(ctx context.Context, d *common.Deps) ([]data.LegEntry, error) {
-	rows, err := data.NewPaymentLegJournalRepo(d.Db).ListCurrent(ctx, append(slices.Clone(legAttentionStates), data.LegUnknown), attentionListMax)
+	repo := data.NewPaymentLegJournalRepo(d.Db)
+	rows, err := repo.ListCurrent(ctx, append(slices.Clone(legAttentionStates), data.LegUnknown), attentionListMax)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(rows, func(e data.LegEntry) bool { return e.State == data.LegUnknown && !isOpenRefundLeg(e) }), nil
+	rows = slices.DeleteFunc(rows, func(e data.LegEntry) bool { return e.State == data.LegUnknown && !isOpenRefundLeg(e) })
+	undecided, err := repo.UndecidedRefundLegs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(rows, undecided...), nil
 }
 
 // isOpenRefundLeg: the provider did not confirm this refund and the till has not
@@ -93,32 +105,6 @@ func isOpenRefundLeg(e data.LegEntry) bool {
 	return isRefund && e.State == data.LegUnknown
 }
 
-// refundResolveLockWait is how long Mark as handled waits for a refund of the
-// same sale that is running: a provider call must not hold up the manager.
+// refundResolveLockWait is how long a manager's decision waits for a refund of
+// the same sale that is running: a provider call must not hold up the manager.
 const refundResolveLockWait = 500 * time.Millisecond
-
-// closeOpenRefundLeg moves an unknown refund to warned so a manager's Mark as
-// handled can close it, under the lock POST /api/refund holds: a repeat that is
-// at the provider right now keeps the leg. ok=false: busy or changed.
-func closeOpenRefundLeg(ctx context.Context, d *common.Deps, cur data.LegEntry) (next data.LegEntry, unlock func(), ok bool) {
-	saleID, _ := data.RefundLegOriginalSale(cur.RequestID)
-	lctx, cancel := context.WithTimeout(ctx, refundResolveLockWait)
-	defer cancel()
-	unlock, err := refundSaleLocks.lock(lctx, saleID)
-	if err != nil {
-		return cur, nil, false
-	}
-	repo := data.NewPaymentLegJournalRepo(d.Db)
-	now, found, err := repo.Latest(ctx, cur.RequestID)
-	if err != nil || !found || now.State != data.LegUnknown {
-		unlock()
-		return cur, nil, false
-	}
-	now.State, now.At = data.LegWarned, time.Time{}
-	if err := repo.Append(ctx, now); err != nil {
-		logging.L().Errorf("payment legs resolve: open refund %s: %v", cur.RequestID, err)
-		unlock()
-		return cur, nil, false
-	}
-	return now, unlock, true
-}

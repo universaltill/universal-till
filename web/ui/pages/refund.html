@@ -43,6 +43,17 @@
   <span class="notice-text"><strong><span aria-hidden="true">⚠</span> {{ T "refund.notice.open_refund_unconfirmed_title" }}</strong> <span style="font-weight:normal">{{ T "refund.notice.open_refund_unconfirmed" }}</span></span>
 </div>
 {{ end }}
+{{/* ut-docs#8587: which refunds block this sale, and whom to call. The journal is this till's own, so the manager signs in here. */}}
+{{ if .OpenRows }}
+<div class="card refund-open-list" data-testid="refund-open-list">
+  <ul>
+    {{ range .OpenRows }}<li data-testid="refund-open-row"><bdi>{{ .Text }}</bdi>{{ if .NoteKey }} <span class="muted">({{ T .NoteKey }})</span>{{ end }}</li>
+    {{ end }}
+  </ul>
+  <p>{{ T "refund.notice.call_manager" }}</p>
+  <a class="btn btn-touch secondary" href="/settings#settings-payments" data-testid="refund-open-link">{{ T "refund.notice.open_list" }}</a>
+</div>
+{{ end }}
 
 <div class="card" style="max-width:46rem">
   <p class="muted">{{ T "refund.help" }}</p>

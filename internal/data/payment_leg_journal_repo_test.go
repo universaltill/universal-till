@@ -165,7 +165,7 @@ func TestLegJournal_SettleLegsTxWritesSaleIDAndIsIdempotent(t *testing.T) {
 	_ = r.Append(ctx, legEntry("i", LegCaptured))
 	for range 2 {
 		tx, _ := db.BeginTx(ctx, nil)
-		if err := r.SettleLegsTx(ctx, tx, "sale-1", []string{"i", "", "never-journaled"}); err != nil {
+		if err := r.SettleLegsTx(ctx, tx, "sale-1", []string{"i", "", "never-journaled"}, ""); err != nil {
 			t.Fatal(err)
 		}
 		if err := tx.Commit(); err != nil {
