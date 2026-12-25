@@ -130,3 +130,9 @@ No red against the script (the check was right and untested). Proof that the tes
 | `^.{64}$` | 31 |
 
 Checks: `resolve-publisher-key_test.sh` all passed, shellcheck clean, guard ci-tests-sandboxed passes. Test only: no script or workflow change.
+
+## 2026-12-25 (later): variable set, main merged, one guard finding fixed
+
+- ut-cloud #1456 is live; `https://cloud.universaltill.com/ui/api/publisher-key` answers 200. The repository variable `UT_FIRST_PARTY_PUBLISHER_KEY` is set to the served public key and read back equal.
+- Running the script steps of the CI `build` job locally found one real failure of this branch: `guard-pipefail-grep-q.sh` flagged `scripts/ci/ios-testflight-workflow_test.sh` (two `grep ... | head -1 | cut` lines added here). Red: `guard-pipefail-grep-q: 1 script(s)/step(s) pipe into an early-exit reader under pipefail`. Fixed with `sed -n 1p`; the guard and the iOS workflow test pass.
+- Merged origin/main (with #3171, the vendored order schema).
