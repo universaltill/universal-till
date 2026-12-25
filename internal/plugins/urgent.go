@@ -295,30 +295,18 @@ func hasDuplicate(items []string) bool {
 // and the countries it is offered in (review R6).
 var urgentRawHarmless = map[string]bool{"locales": true, "countries": true}
 
-// manifestKeys are the JSON keys the Manifest struct reads.
-var manifestKeys = func() map[string]bool {
-	out := map[string]bool{}
-	t := reflect.TypeOf(Manifest{})
-	for i := 0; i < t.NumField(); i++ {
-		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ","); name != "" && name != "-" {
-			out[name] = true
-		}
-	}
-	return out
-}()
-
 // UrgentRawManifestChanged compares the raw manifest.json of the installed
-// version and the urgent one on the keys the Manifest struct does not read:
-// ParseManifest drops such a key, so UrgentManifestChanges cannot see it. A
-// key that is added, removed or changed refuses the urgent install, except
-// the harmless ones (review R6).
+// version and the urgent one on everything the Manifest struct does not read,
+// at any depth: ParseManifest drops an unknown key, at the top or inside an
+// entry, hook or setting, so UrgentManifestChanges cannot see it. Any
+// difference in that unknown part refuses the urgent install, except the
+// harmless top-level keys (review R6 and round 3).
 func UrgentRawManifestChanged(installedDir, nextDir string) error {
-	a, errA := rawManifest(installedDir)
-	b, errB := rawManifest(nextDir)
+	a, errA := unknownManifestPart(installedDir)
+	b, errB := unknownManifestPart(nextDir)
 	if errA != nil || errB != nil {
 		return &UrgentRefusal{Code: "permissions", Detail: "manifest cannot be compared"}
 	}
-	var changed []string
 	keys := map[string]bool{}
 	for k := range a {
 		keys[k] = true
@@ -326,11 +314,9 @@ func UrgentRawManifestChanged(installedDir, nextDir string) error {
 	for k := range b {
 		keys[k] = true
 	}
+	var changed []string
 	for _, k := range slices.Sorted(maps.Keys(keys)) {
-		if manifestKeys[k] || urgentRawHarmless[k] {
-			continue
-		}
-		if !jsonEqual(a[k], b[k]) {
+		if !reflect.DeepEqual(a[k], b[k]) {
 			changed = append(changed, k)
 		}
 	}
@@ -340,29 +326,84 @@ func UrgentRawManifestChanged(installedDir, nextDir string) error {
 	return nil
 }
 
-func rawManifest(dir string) (map[string]json.RawMessage, error) {
+// unknownManifestPart is the part of dir/manifest.json the Manifest struct
+// does not read, without the harmless top-level keys, keyed by top-level key.
+func unknownManifestPart(dir string) (map[string]any, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
 	if err != nil {
 		return nil, err
 	}
-	var out map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &out); err != nil {
+	var whole any
+	if err := json.Unmarshal(raw, &whole); err != nil {
 		return nil, err
+	}
+	var m Manifest
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	again, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	var known any
+	if err := json.Unmarshal(again, &known); err != nil {
+		return nil, err
+	}
+	top, ok := whole.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("manifest is not an object")
+	}
+	for k := range urgentRawHarmless {
+		delete(top, k)
+	}
+	out, _ := unknownPart(top, known).(map[string]any)
+	if out == nil {
+		out = map[string]any{}
 	}
 	return out, nil
 }
 
-// jsonEqual compares two JSON values by meaning (key order and spacing aside);
-// a missing value equals only a missing value.
-func jsonEqual(a, b json.RawMessage) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
+// unknownPart keeps what raw has and known (the same manifest after a parse
+// and a marshal) does not: whole subtrees under unknown keys, and unknown keys
+// inside known objects and list items. nil = nothing unknown.
+func unknownPart(raw, known any) any {
+	switch r := raw.(type) {
+	case map[string]any:
+		k, _ := known.(map[string]any)
+		out := map[string]any{}
+		for key, v := range r {
+			kv, ok := k[key]
+			if !ok {
+				out[key] = v
+				continue
+			}
+			if u := unknownPart(v, kv); u != nil {
+				out[key] = u
+			}
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	case []any:
+		k, _ := known.([]any)
+		out := make([]any, len(r))
+		found := false
+		for i, v := range r {
+			if i >= len(k) {
+				out[i], found = v, true
+				continue
+			}
+			if u := unknownPart(v, k[i]); u != nil {
+				out[i], found = u, true
+			}
+		}
+		if !found {
+			return nil
+		}
+		return out
 	}
-	var x, y any
-	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
-		return false
-	}
-	return reflect.DeepEqual(x, y)
+	return nil
 }
 
 func providerRows(m *Manifest) []string {

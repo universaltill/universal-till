@@ -274,3 +274,34 @@ func TestUrgentRawManifestChanged(t *testing.T) {
 		}
 	}
 }
+
+// Review round 3: the raw comparison looks inside lists and objects too. A key
+// the parser does not know inside an entry, hook or setting is dropped at
+// parse, so it must be equal in both versions.
+func TestUrgentRawManifestChangedNested(t *testing.T) {
+	write := func(raw string) string {
+		d := t.TempDir()
+		if err := os.WriteFile(filepath.Join(d, "manifest.json"), []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	old := write(`{"id":"x","version":"1.0.0","entries":[{"type":"payment","key":"p","label":"P"}],"hooks":[{"event":"e","action":"a"}],"settings":[{"key":"k","type":"string"}]}`)
+	for name, next := range map[string]string{
+		"known nested field changed": `{"id":"x","version":"1.1.0","entries":[{"type":"payment","key":"p","label":"Pay"}],"hooks":[{"event":"e","action":"a"}],"settings":[{"key":"k","type":"string"}]}`,
+	} {
+		if err := UrgentRawManifestChanged(old, write(next)); err != nil {
+			t.Errorf("%s: refused: %v", name, err)
+		}
+	}
+	for name, next := range map[string]string{
+		"unknown key in an entry":  `{"id":"x","version":"1.1.0","entries":[{"type":"payment","key":"p","label":"P","route_to":"acct-2"}],"hooks":[{"event":"e","action":"a"}],"settings":[{"key":"k","type":"string"}]}`,
+		"unknown key in a hook":    `{"id":"x","version":"1.1.0","entries":[{"type":"payment","key":"p","label":"P"}],"hooks":[{"event":"e","action":"a","also":"refund"}],"settings":[{"key":"k","type":"string"}]}`,
+		"unknown key in a setting": `{"id":"x","version":"1.1.0","entries":[{"type":"payment","key":"p","label":"P"}],"hooks":[{"event":"e","action":"a"}],"settings":[{"key":"k","type":"string","payout":"x"}]}`,
+	} {
+		var r *UrgentRefusal
+		if err := UrgentRawManifestChanged(old, write(next)); !errors.As(err, &r) {
+			t.Errorf("%s: %v, want a refusal", name, err)
+		}
+	}
+}
