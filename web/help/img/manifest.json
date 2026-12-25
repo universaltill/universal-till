@@ -195,7 +195,7 @@
       "tr": "69c18ab2ea8b58b4bbebdd271210191dc26bdd7f7baeb130a9c802023678080d"
     },
     "plugins": {
-      "en": "06acd41b9f7245a0a2dba6268a1770dc8db204e4abfb0943460829410b771eb0",
+      "en": "23c41f8b8c4ab7002073f7da8a852e7035d51861c648ec2941cb7c8f88f41d92",
       "fa": "c4bc272c7fd3b59427fe680da5e51abfb94b2f1af0447674b7ff924d09c3bf88",
       "ar": "f18d5cc4e463edf3004efc95e3029a266b9c6b501add06a32f74f355731079e4",
       "tr": "878581bcf7ebc3cfbab6dd8fd7f03f9e901f87cddf397325a925f69f80d05e1d"
@@ -837,7 +837,7 @@
       "sha256": "07ada2b6e5fd72d570ecb5e8fed8977f489503af2671e70d3d3c6ed2494123d8"
     },
     "internal/pages/plugin_urgent.go": {
-      "sha256": "9bfd218758d4e757b6f164174fbf22ae31ea304b8d905f13ddcd08d4072043bf"
+      "sha256": "322ab1bd7ce625371e5f2bfa400131b6945959a2df818840d3f84a7448448dd0"
     },
     "internal/pages/plugin_urgent_notice.go": {
       "sha256": "fd60d25a17bdad10eb86f0c4d7ac4d9e7c582596745326214477bdc774f4fa6e"

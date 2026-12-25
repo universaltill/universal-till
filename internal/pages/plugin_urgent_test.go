@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -1185,6 +1186,143 @@ func TestUrgent_StuckSwitchIsReported(t *testing.T) {
 	}
 	if urgentStuck.Load() {
 		t.Fatal("still marked stuck after the switch ended")
+	}
+}
+
+// ---- Round 4 of the review (the reviewer's probes) ----
+
+func stuckRig(t *testing.T) *urgentRig {
+	t.Helper()
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	pb, ps := urgentSwitchBudget, urgentStuckAfter
+	urgentSwitchBudget, urgentStuckAfter = 3*time.Second, 3500*time.Millisecond
+	t.Cleanup(func() { urgentSwitchBudget, urgentStuckAfter = pb, ps; urgentStuck.Store(false) })
+	return r
+}
+
+func waitForStuck(t *testing.T, r *urgentRig) {
+	t.Helper()
+	deadline := time.Now().Add(8 * time.Second)
+	for r.audits("plugin_urgent_update_stuck") == 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if r.audits("plugin_urgent_update_stuck") == 0 {
+		t.Fatal("no stuck audit row")
+	}
+}
+
+// restarted is the till after a restart: a fresh gate and lock, the flag
+// cleared, the start-up step run.
+func (r *urgentRig) restarted() *common.Deps {
+	r.t.Helper()
+	d2 := &common.Deps{} // exported fields only: a fresh lock, like a new process
+	src, dst := reflect.ValueOf(r.dp).Elem(), reflect.ValueOf(d2).Elem()
+	for i := 0; i < src.NumField(); i++ {
+		if f := src.Type().Field(i); f.IsExported() && f.Name != "PluginMu" {
+			dst.Field(i).Set(src.Field(i))
+		}
+	}
+	d2.SwitchGate = newSwitchGate()
+	urgentStuck.Store(false)
+	urgentHealthyFn = urgentHealthy
+	finishUrgentSwitchesAtStart(r.t.Context(), d2)
+	return d2
+}
+
+// Round 4 item 1 and 3: the restore hung after the database went back. After
+// a restart the earlier version runs, the stuck notice is gone at start-up,
+// and the till does not try the same version again by itself.
+func TestUrgent_StuckVersionIsNotRetriedAfterARestart(t *testing.T) {
+	r := stuckRig(t)
+	locked := make(chan struct{})
+	urgentHealthyFn = func(ctx context.Context, d *common.Deps, id string, sw urgentSwitch) error {
+		<-ctx.Done()
+		d.PluginMu.Lock()
+		close(locked)
+		return ctx.Err()
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); r.tick() }()
+	select {
+	case <-locked:
+	case <-done:
+		t.Skip("the limit passed before the probe point (machine too slow)")
+	}
+	waitForStuck(t, r)
+	t.Cleanup(func() { r.dp.PluginMu.Unlock(); <-done })
+	if n := r.state().Tries["1.14.0"]; n != 1 {
+		t.Errorf("tries after the watchdog = %d, want 1", n)
+	}
+	d2 := r.restarted()
+	if w := r.state().Waiting; w != nil && w.Code == urgentWaitStuck {
+		t.Errorf("after start-up the notice still says stuck: %+v", w)
+	}
+	hits := r.mkt.downloadTokenHits()
+	for i := 0; i < 3; i++ {
+		urgentRetryAt.Delete(urgentTestPlugin)
+		urgentUpdateTick(t.Context(), d2)
+	}
+	if v := r.version(); v != "1.13.0" || r.mkt.downloadTokenHits() != hits {
+		t.Fatalf("tried again after the restart: %q, downloads %d -> %d", v, hits, r.mkt.downloadTokenHits())
+	}
+	r.wantWaiting("1.14.0", urgentWaitQuiet)
+}
+
+// Round 4 item 2: hung before the database went back. The restart finds the
+// new version installed, checks it and keeps it when it is healthy (the
+// power-cut rule); the stuck notice is gone.
+func TestUrgent_RestartKeepsAHealthyNewVersion(t *testing.T) {
+	r := stuckRig(t)
+	in, never := make(chan struct{}), make(chan struct{})
+	urgentHealthyFn = func(ctx context.Context, d *common.Deps, id string, sw urgentSwitch) error {
+		close(in)
+		<-never
+		return ctx.Err()
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); r.tick() }()
+	select {
+	case <-in:
+	case <-done:
+		t.Skip("the limit passed before the probe point (machine too slow)")
+	}
+	waitForStuck(t, r)
+	t.Cleanup(func() { close(never); <-done })
+	r.restarted()
+	st := r.state()
+	if v := r.version(); v != "1.14.0" {
+		t.Fatalf("a healthy new version was not kept after the restart: %q", v)
+	}
+	if st.Waiting != nil && st.Waiting.Code == urgentWaitStuck {
+		t.Fatalf("after the restart the notice still says stuck: %+v", st.Waiting)
+	}
+}
+
+// Round 4 (the reviewer's first probe): the stuck switch ends by itself; the
+// "restart the till" notice goes away with it.
+func TestUrgent_StuckSwitchThatEndsTakesTheNoticeAway(t *testing.T) {
+	r := stuckRig(t)
+	locked := make(chan struct{})
+	urgentHealthyFn = func(ctx context.Context, d *common.Deps, id string, sw urgentSwitch) error {
+		<-ctx.Done()
+		d.PluginMu.Lock()
+		close(locked)
+		return ctx.Err()
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); r.tick() }()
+	select {
+	case <-locked:
+	case <-done:
+		t.Skip("the limit passed before the probe point (machine too slow)")
+	}
+	waitForStuck(t, r)
+	r.dp.PluginMu.Unlock()
+	<-done
+	if w := r.state().Waiting; w == nil || w.Code != urgentWaitQuiet {
+		t.Fatalf("after the switch ended the notice is %+v, want the quiet one", w)
 	}
 }
 

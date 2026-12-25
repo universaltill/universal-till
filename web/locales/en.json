@@ -6467,7 +6467,7 @@
   "plugins.urgent.why.retry": "The till couldn't install it yet and tries again by itself. You can also press Update.",
   "plugins.urgent.why.payment_open": "A card payment or refund has no clear result yet. Check it under Settings > Payments first.",
   "plugins.urgent.why.permissions": "It asks for a new permission, so a manager must press Update and agree.",
-  "plugins.urgent.why.stuck": "An update of this payment plugin did not finish. Restart the till; it then puts the earlier version back by itself.",
+  "plugins.urgent.why.stuck": "An update of this payment plugin did not finish. Restart the till. After a restart the till checks the plugin: it keeps the new version if it is healthy, otherwise it goes back to the earlier one.",
   "plugins.urgent.why.manager": "This till can't install it by itself. Press Update on the plugin.",
   "plugins.urgent.why.quiet": "A payment update is waiting. Install it when the till is quiet: press Update on the plugin.",
   "plugins.urgent.why.till_too_old": "It needs a newer version of Universal Till. Update the till first.",
