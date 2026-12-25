@@ -179,7 +179,17 @@ func bookConfirmedRefund(r *http.Request, mux http.Handler, d *common.Deps, cur 
 	if err != nil || !found {
 		return "", "", fmt.Errorf("refund %s: original sale not read: %w", cur.RequestID, err)
 	}
-	form := url.Values{"receipt": {detail.ReceiptNo}, "method": {cur.MethodID}, "refund_leg": {choices.RefundLeg}, "refund_attempt_id": {attemptID}}
+	refundLeg := choices.RefundLeg
+	if total != nil { // on the payment where the money is missing
+		pic, err := refundPictureOf(ctx, d, cur)
+		if err != nil {
+			return "", "", err
+		}
+		if _, place := pic.Judge(total.Minor); place >= 0 && len(pic.Payments) > 1 {
+			refundLeg = pic.Payments[place].ID
+		}
+	}
+	form := url.Values{"receipt": {detail.ReceiptNo}, "method": {cur.MethodID}, "refund_leg": {refundLeg}, "refund_attempt_id": {attemptID}}
 	for i, l := range detail.Lines {
 		form.Set("qty_"+strconv.Itoa(i), strconv.FormatFloat(choices.QtyByLine[l.ID], 'f', -1, 64))
 	}
@@ -258,19 +268,19 @@ func resolveRefundLeg(w http.ResponseWriter, r *http.Request, mux http.Handler, 
 	}
 	var total *typedTotal
 	if decision == refundDecisionTotal {
-		minor, perr := readRefundTotal(r, cur, locale)
-		total = &typedTotal{Minor: minor, Seen: r.PostFormValue("total_seen")}
-		if perr != nil || pic.seen(minor) != total.Seen {
+		totals, perr := pic.readTotals(r, cur, locale)
+		total = &typedTotal{Minor: totals, Seen: r.PostFormValue("total_seen")}
+		if perr != nil || pic.seen(totals) != total.Seen {
 			fail(http.StatusConflict, "pay.attention.total.changed")
 			return
 		}
-		if pic.mustLook(minor) && r.PostFormValue("other_tills_looked") == "" {
+		if pic.mustLook(totals) && r.PostFormValue("other_tills_looked") == "" {
 			fail(http.StatusConflict, "pay.attention.total.look_first")
 			return
 		}
 		decision = refundDecisionNotRefunded
-		switch pic.Judge(minor) {
-		case refundUnclear: // the dialog is not offered for it
+		switch res, _ := pic.Judge(totals); res {
+		case refundUnclear, refundBelow: // the dialog is not offered for it
 			fail(http.StatusConflict, "pay.attention.total.changed")
 			return
 		case refundMissing:
@@ -294,7 +304,10 @@ func resolveRefundLeg(w http.ResponseWriter, r *http.Request, mux http.Handler, 
 		p["note"] = note
 	}
 	if total != nil {
-		p["provider_total_minor"], p["recorded_minor"] = total.Minor, pic.Recorded
+		p["provider_total_minor"], p["recorded_minor"] = sum(total.Minor), pic.Recorded()
+		if len(total.Minor) > 1 {
+			p["provider_totals_minor"] = total.Minor
+		}
 	}
 	if len(pic.Returns) > 0 {
 		p["returns_known"] = returnReceipts(pic.Returns)
@@ -333,8 +346,8 @@ func resolveRefundLeg(w http.ResponseWriter, r *http.Request, mux http.Handler, 
 		reason, returnID, done = data.LegReasonManagerRefunded, "", httpx.T(locale, "pay.attention.refund_decision.done_unrecorded")
 	case returnID != "":
 		done = httpx.T(locale, "pay.attention.total.done_held")
-	case total.Minor > pic.Recorded:
-		done = fmt.Sprintf(httpx.T(locale, "pay.attention.total.done_other"), httpx.FormatMoneyInDisplay(total.Minor-pic.Recorded, strings.ToUpper(cur.Currency), locale))
+	case sum(total.Minor) > pic.Recorded():
+		done = fmt.Sprintf(httpx.T(locale, "pay.attention.total.done_other"), httpx.FormatMoneyInDisplay(sum(total.Minor)-pic.Recorded(), strings.ToUpper(cur.Currency), locale))
 	}
 	err = repo.DecideRefund(ctx, cur, reason, returnID, func(tx *sql.Tx) error {
 		now := time.Now().UTC().Format(time.RFC3339)

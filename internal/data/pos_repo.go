@@ -8771,6 +8771,23 @@ SELECT DISTINCT method FROM owner WHERE method <> ? AND plugin_id IN (SELECT plu
 	return out, rows.Err()
 }
 
+// PluginNameOfMethod is the name of the plugin a payment method belongs to, ""
+// when there is none.
+func (r *POSRepo) PluginNameOfMethod(ctx context.Context, method string) (name string, err error) {
+	err = r.db.QueryRowContext(ctx, `
+SELECT COALESCE(name, '') FROM plugins WHERE id IN (
+  SELECT plugin_id FROM payment_methods WHERE id = ?
+  UNION SELECT plugin_id FROM plugin_entries WHERE type = 'payment' AND key = ?)
+ORDER BY id LIMIT 1`, method, method).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("plugin name of a method: %w", err)
+	}
+	return name, nil
+}
+
 // PaymentMethodNames maps every payment method id to its stored name (a T key
 // or a plugin's entry label), active or not: a sale paid with a method whose
 // plugin was later turned off still names it in history.

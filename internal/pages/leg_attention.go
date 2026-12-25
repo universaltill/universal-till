@@ -107,6 +107,12 @@ func legAttentionDTOs(ctx context.Context, d *common.Deps) ([]legAttentionDTO, e
 	return out, nil
 }
 
+// legPayment names one payment of a refund's sale, for its money field.
+type legPayment struct {
+	N     int
+	Label string
+}
+
 // legRow is one listed leg, ready for payment_attention.html.
 type legRow struct {
 	N                      int
@@ -131,10 +137,13 @@ type legRow struct {
 	Returns       string // of the sale that this till knows, for the screen
 	Currency      string // of the money field
 	Decimals      int
-	NotChecked    bool   // the other tills could not be checked for one
-	Decided       string // refundDecisionOf, for the list of decisions
-	ReturnReceipt string // of the recorded return
-	Held          bool   // closed, but a return of the sale is not among this till's sales
+	Payments      []legPayment // of the sale at the provider, named; one field each
+	OnlyNamed     bool         // the sale was also paid another way
+	Recent        bool         // another till's return may still be on its way
+	NotChecked    bool         // the other tills could not be checked for one
+	Decided       string       // refundDecisionOf, for the list of decisions
+	ReturnReceipt string       // of the recorded return
+	Held          bool         // closed, but a return of the sale is not among this till's sales
 }
 
 // legCardView is the data of payment_attention.html.
@@ -261,7 +270,12 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 				pic.NotChecked = true
 			}
 		}
+		var payments []legPayment
+		for i := range pic.Payments {
+			payments = append(payments, legPayment{N: i + 1, Label: pic.PaymentLabel(i, e.Currency, locale, labels)})
+		}
 		rows = append(rows, legRow{
+			Payments: payments, OnlyNamed: pic.Others && len(payments) > 0 && payments[0].Label != "", Recent: pic.OtherTills && !pic.NotChecked,
 			Returns: pic.Label(locale), NotChecked: pic.NotChecked, Partial: facts.Partial,
 			Currency: currencyLabel(e.Currency), Decimals: saleCurrencyDecimals(e.Currency),
 			Held:   refundDecisionOf(e) == refundDecisionNotRefunded && e.SaleID != "" && pic.Uncounted() != "",
@@ -594,8 +608,9 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		if decision == refundDecisionTotal && seen == "" {
 			r.Form.Del("override_pin") // a PIN counts only for what the dialog said
 		}
-		if decision == refundDecisionTotal && canPerform(d, r, legAttentionAction) && strings.TrimSpace(r.Form.Get("override_pin")) == "" {
-			// The total is weighed before the PIN: the dialog says what it means.
+		if decision == refundDecisionTotal && canPerform(d, r, legAttentionAction) {
+			// The totals are weighed before the PIN is looked at: the dialog says
+			// what they mean, also after a wrong PIN.
 			cur, found, err := data.NewPaymentLegJournalRepo(d.Db).Latest(r.Context(), r.PostFormValue("request_id"))
 			if _, isRefund := data.RefundLegOriginalSale(cur.RequestID); err == nil && found && isRefund {
 				var ok bool
@@ -607,7 +622,11 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		var note string
 		id, elev, ok := prelude(w, r, "resolve", summaryKey, summary, func() ([]elevationHiddenField, bool) {
 			note = strings.TrimSpace(r.Form.Get("note"))
-			return []elevationHiddenField{{Name: "note", Value: note}, {Name: "decision", Value: decision}, {Name: "reason", Value: reason}, {Name: "provider_total", Value: r.PostFormValue("provider_total")}, {Name: "other_tills_looked", Value: r.PostFormValue("other_tills_looked")}, {Name: "total_seen", Value: seen}}, validLegNote(note)
+			fields := []elevationHiddenField{{Name: "note", Value: note}, {Name: "decision", Value: decision}, {Name: "reason", Value: reason}, {Name: "other_tills_looked", Value: r.PostFormValue("other_tills_looked")}, {Name: "total_seen", Value: seen}}
+			for _, total := range r.PostForm["provider_total"] { // one per payment of the sale
+				fields = append(fields, elevationHiddenField{Name: "provider_total", Value: total})
+			}
+			return fields, validLegNote(note)
 		})
 		if !ok {
 			return

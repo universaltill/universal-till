@@ -689,10 +689,12 @@ type RecordedReturn struct {
 	Here              bool   // recorded on this till
 	Counted           bool   // among this till's sales, so it knows what is left
 	At                time.Time
-	Amount            int64 // paid back by the methods asked about, minor units
+	Amount            int64            // paid back by the methods asked about, minor units
+	ByMethod          map[string]int64 // Amount, per method
 }
 
-// recordedReturnsSQL lists the completed returns of one sale. Verbs: the table
+// recordedReturnsSQL lists the completed returns of one sale, a row for each
+// method that paid back. Verbs: the table
 // prefix, "" or "mirror_"; the columns till name, here and counted; a join; the
 // marks of the methods. Takes the methods, then the original sale's id.
 func recordedReturnsSQL(prefix, columns, join string, methods []string, saleID string) (string, []any) {
@@ -702,9 +704,11 @@ func recordedReturnsSQL(prefix, columns, join string, methods []string, saleID s
 	}
 	return `
 SELECT s.id, s.receipt_no, ` + columns + `, s.created_at,
-  COALESCE((SELECT SUM(ABS(p.amount)) FROM ` + prefix + `payments p WHERE p.sale_id = s.id AND p.method_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(methods)), ",") + `)), 0)
+  COALESCE(p.method_id, ''), COALESCE(SUM(ABS(p.amount)), 0)
 FROM ` + prefix + `sales s ` + join + `
+LEFT JOIN ` + prefix + `payments p ON p.sale_id = s.id AND p.method_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(methods)), ",") + `)
 WHERE s.id IN (SELECT sale_id FROM ` + prefix + `sale_links WHERE original_sale_id = ?) AND s.sale_type = 'return' AND s.status = 'completed'
+GROUP BY s.id, p.method_id
 ORDER BY s.created_at, s.id`, append(args, saleID)
 }
 
@@ -715,6 +719,29 @@ func (r *PaymentLegJournalRepo) RecordedReturns(ctx context.Context, saleID stri
 	return scanRecordedReturns(r.db.QueryContext(ctx, q, args...))
 }
 
+// ReturnedPerPayment is what each return of the sale sent back to each original
+// payment: return id, then payment id. A return of another till is not in it.
+func (r *PaymentLegJournalRepo) ReturnedPerPayment(ctx context.Context, saleID string) (map[string]map[string]int64, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT return_sale_id, original_payment_id, amount FROM refund_leg_refunds WHERE original_sale_id = ?`, saleID)
+	if err != nil {
+		return nil, fmt.Errorf("returned per payment: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]map[string]int64{}
+	for rows.Next() {
+		var ret, payment string
+		var amount int64
+		if err := rows.Scan(&ret, &payment, &amount); err != nil {
+			return nil, fmt.Errorf("scan returned per payment: %w", err)
+		}
+		if out[ret] == nil {
+			out[ret] = map[string]int64{}
+		}
+		out[ret][payment] += amount
+	}
+	return out, rows.Err()
+}
+
 func scanRecordedReturns(rows *sql.Rows, err error) ([]RecordedReturn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list returns of a sale: %w", err)
@@ -723,12 +750,21 @@ func scanRecordedReturns(rows *sql.Rows, err error) ([]RecordedReturn, error) {
 	var out []RecordedReturn
 	for rows.Next() {
 		var l RecordedReturn
-		var at string
-		if err := rows.Scan(&l.SaleID, &l.ReceiptNo, &l.TillName, &l.Here, &l.Counted, &at, &l.Amount); err != nil {
+		var at, method string
+		var amount int64
+		if err := rows.Scan(&l.SaleID, &l.ReceiptNo, &l.TillName, &l.Here, &l.Counted, &at, &method, &amount); err != nil {
 			return nil, fmt.Errorf("scan return of a sale: %w", err)
 		}
-		l.At, _ = time.Parse(time.RFC3339Nano, at)
-		out = append(out, l)
+		if n := len(out); n == 0 || out[n-1].SaleID != l.SaleID {
+			l.At, _ = time.Parse(time.RFC3339Nano, at)
+			l.ByMethod = map[string]int64{}
+			out = append(out, l)
+		}
+		if method != "" {
+			last := &out[len(out)-1]
+			last.Amount += amount
+			last.ByMethod[method] += amount
+		}
 	}
 	return out, rows.Err()
 }

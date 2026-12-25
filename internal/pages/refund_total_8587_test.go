@@ -21,10 +21,10 @@ import (
 
 var totalSeenField = regexp.MustCompile(`name="total_seen" value="([^"]+)"`)
 
-// ask types a total. The answer is the PIN dialog, or a refusal.
+// ask types a total, or one per payment ("1.20|0"). The answer is the PIN dialog, or a refusal.
 func (m *moneyRig) ask(leg data.LegEntry, total string, more url.Values) *httptest.ResponseRecorder {
 	m.t.Helper()
-	form := url.Values{"request_id": {leg.RequestID}, "decision": {"total"}, "provider_total": {total}}
+	form := url.Values{"request_id": {leg.RequestID}, "decision": {"total"}, "provider_total": strings.Split(total, "|")}
 	for k, v := range more {
 		form[k] = v
 	}
@@ -103,7 +103,7 @@ func TestRefundTotal_OtherCardOtherTill(t *testing.T) {
 	rig.setRefundError(refundCode("outcome_unknown"))
 	rig.postRefundForm(t, receipt, "a1", 1, ids[0], "demopay")
 	refundErrOverrides.Delete(rig.dp.Db)
-	m.total(rig.refundLegs(t, data.LegUnknown)[0], "2.40", 200)
+	m.total(rig.refundLegs(t, data.LegUnknown)[0], "1.20|1.20", 200)
 	if got := m.booked("demopay"); got != 240 {
 		t.Errorf("booked %d, the provider paid 240", got)
 	}
@@ -350,7 +350,7 @@ func TestRefundTotal_ReturnOnlyInTheCopy(t *testing.T) {
 // Cases 6 and 7: the text asks for pending refunds and the sale's currency, and
 // the field is read in that currency.
 func TestRefundTotal_TheFieldItself(t *testing.T) {
-	help := enText(t, "pay.attention.total.help")
+	help := enText(t, "pay.attention.total.help_one")
 	for _, want := range []string{"still pending", "currency of the sale", "Add up"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("the text does not say %q", want)
@@ -372,7 +372,7 @@ func TestRefundTotal_TheFieldItself(t *testing.T) {
 			m.text(answer, "pay.attention.total.invalid")
 		}
 		m.want(currency+" bad", 120, 0, 0)
-		if card := m.card(); !strings.Contains(card, fmt.Sprintf(enText(t, "pay.attention.total.label"), currency)) {
+		if card := m.card(); !strings.Contains(card, fmt.Sprintf(enText(t, "pay.attention.total.label_one"), "", currency)) {
 			t.Errorf("the field does not name %s", currency)
 		}
 	}
@@ -391,7 +391,7 @@ func TestRefundTotal_NotPrefilled(t *testing.T) {
 	if strings.Contains(card, "2.40") {
 		t.Error("the row shows the recorded total")
 	}
-	m.text(card, "pay.attention.total.question")
+	m.text(card, "pay.attention.total.question_one")
 	dialog, _ := m.total(leg, "3.60", 200)
 	m.text(dialog, "pay.attention.total.summary_made", "£3.60", "£2.40", "£1.20", "demopay")
 	m.want("end", 360, 360, 0)

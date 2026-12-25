@@ -242,7 +242,7 @@ func TestRefundDecision_ReturnArrivesBeforeTheBooking(t *testing.T) {
 	seen := m.lastLeg(t, leg.RequestID)
 	m.syncedReturn("till-2")
 	req, _ := http.NewRequest(http.MethodPost, "/", nil)
-	receipt, _, _ := bookConfirmedRefund(req, m.mux, m.dp, seen, &typedTotal{Minor: 120, Seen: "120:0:missing"}, elevationCheck{ActorID: m.manager(), ApproverID: m.manager()})
+	receipt, _, _ := bookConfirmedRefund(req, m.mux, m.dp, seen, &typedTotal{Minor: []int64{120}, Seen: "120:0:missing"}, elevationCheck{ActorID: m.manager(), ApproverID: m.manager()})
 	if receipt != "" {
 		t.Errorf("booked as %s although another till's return arrived", receipt)
 	}
