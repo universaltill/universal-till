@@ -53,6 +53,10 @@ func websitePause(ctx context.Context, d *common.Deps, now time.Time) (paused bo
 	return now.Before(end), v
 }
 
+// onlineOrdersLimitShown: how long after the cloud's last "limit reached"
+// the board still says so (the cloud's window is 10 minutes).
+const onlineOrdersLimitShown = 10 * time.Minute
+
 const (
 	// onlineOrderMargin is how long before the cloud gives an order up this
 	// till does. Without it an order accepted in the last second could be one

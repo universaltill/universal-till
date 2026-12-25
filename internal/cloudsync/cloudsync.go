@@ -2096,10 +2096,22 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 			// block (ut-docs#7738); raw, so a malformed one never fails the
 			// decode of the directives beside it.
 			ShopDetails json.RawMessage `json:"shop_details"`
+			// OnlineOrdersLimited: the shop's limit of website orders is
+			// reached; new ones are refused for now (ut-docs#8787).
+			OnlineOrdersLimited bool `json:"online_orders_limited"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, fmt.Errorf("cloudsync: decode sync response: %w", err)
+	}
+	limited := ""
+	if resp.Data.OnlineOrdersLimited {
+		limited = time.Now().UTC().Format(time.RFC3339)
+	}
+	if cur, _, _ := settings.Get(ctx, OnlineOrdersLimitedKey); cur == limited {
+		// unchanged: no write on every check-in
+	} else if err := settings.Set(ctx, OnlineOrdersLimitedKey, limited); err != nil {
+		logging.L().Warnf("cloudsync: keep the website order limit sign: %v", err)
 	}
 	if req.onNotices != nil && len(resp.Data.Notices) > 0 && string(resp.Data.Notices) != "null" {
 		req.onNotices(resp.Data.Notices)

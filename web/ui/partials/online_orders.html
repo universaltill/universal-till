@@ -47,6 +47,7 @@
   </div>
   {{ end }}
 
+  {{ if .Limited }}<p class="notice-block-warn delivery-banner" role="status" data-testid="online-orders-limited"><span aria-hidden="true">⚠</span> {{ T "online_orders.limited" }}</p>{{ end }}
   <div class="delivery-columns online-orders-columns">
     <details class="delivery-col" data-col="new" data-panel="online-col-new" open>
       <summary class="delivery-col-head"><span>{{ T "delivery.col.new" }}</span> <span class="delivery-col-count" dir="ltr">{{ len .Waiting }}</span></summary>

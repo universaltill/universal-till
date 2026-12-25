@@ -469,3 +469,21 @@ func TestOnlineOrders_PrunedOnCheckIn(t *testing.T) {
 		t.Errorf("%d old orders kept", n)
 	}
 }
+
+// Review N1: when the cloud says the shop's limit of website orders is
+// reached, the board says that new website orders are refused for now.
+func TestOnlineOrders_LimitReachedIsShown(t *testing.T) {
+	h := newOnlineHarness(t)
+	want := "Your website has taken as many orders as it may"
+	if strings.Contains(h.board(), want) {
+		t.Fatal("shown without the sign")
+	}
+	setTracking(t, h.dp, cloudsync.OnlineOrdersLimitedKey, h.now.Add(-2*time.Minute).UTC().Format(time.RFC3339))
+	if b := h.board(); !strings.Contains(b, want) || !strings.Contains(b, `data-testid="online-orders-limited"`) {
+		t.Fatalf("board: %s", b)
+	}
+	setTracking(t, h.dp, cloudsync.OnlineOrdersLimitedKey, h.now.Add(-20*time.Minute).UTC().Format(time.RFC3339))
+	if strings.Contains(h.board(), want) {
+		t.Error("an old sign is still shown")
+	}
+}

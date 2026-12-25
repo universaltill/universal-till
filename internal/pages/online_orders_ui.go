@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -47,6 +48,7 @@ type onlineOrdersBoard struct {
 	CanManage             bool
 	Paused                bool
 	WebsiteOnly           bool // paused from the website only (review H1)
+	Limited               bool // the cloud refuses new website orders: the shop's limit is reached (review N1)
 	PausedText            string
 	Silent                bool
 	Waiting, InProgress   []onlineOrderCard
@@ -68,6 +70,10 @@ func buildOnlineOrdersBoard(ctx context.Context, d *common.Deps, r *http.Request
 		CanManage: canPerform(d, r, "stock_management"), Paused: st.PausedAt(now), DefaultMinutes: onlineOrderPrepMinutes(st),
 		Presets: deliveryPrepPresets, PausePresets: []int64{15, 30, 60}, Reasons: onlineOrderRefusals, JS: deliveryJSTextFor(locale)}
 	b.Silent = b.Enabled && deliveryTillSilent(ctx, d, now)
+	if v, _, _ := d.Settings.Get(ctx, cloudsync.OnlineOrdersLimitedKey); v != "" {
+		at, err := time.Parse(time.RFC3339, v)
+		b.Limited = err == nil && now.Sub(at) < onlineOrdersLimitShown
+	}
 	if b.Paused {
 		if text, _, ok := deliveryClock(locale, st.Until, now); ok {
 			b.PausedText = text

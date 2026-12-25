@@ -221,3 +221,23 @@ func TestTick_PickupAcceptTooLateIsShown(t *testing.T) {
 		t.Errorf("%d result posts, want 1 (not retried)", n)
 	}
 }
+
+// Review N1: the cloud says with the check-in that the shop's limit of
+// website orders is reached; the till keeps when, so its staff see it.
+func TestTick_OnlineOrdersLimitIsKept(t *testing.T) {
+	db := openMigratedDB(t, "limited.db").DB
+	ctx := context.Background()
+	settings := data.NewSettingsRepo(db)
+	for _, limited := range []bool{true, false} {
+		cloud := &guestCloud{extra: map[string]any{"online_orders_limited": limited}}
+		srv := httptest.NewServer(cloud.handler())
+		if err := Tick(ctx, testCfg(srv.URL), db, Hooks{}); err != nil {
+			t.Fatal(err)
+		}
+		srv.Close()
+		v, _, _ := settings.Get(ctx, OnlineOrdersLimitedKey)
+		if _, err := time.Parse(time.RFC3339, v); (err == nil) != limited {
+			t.Errorf("limited %v: kept %q", limited, v)
+		}
+	}
+}

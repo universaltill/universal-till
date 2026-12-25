@@ -2970,6 +2970,7 @@
   "online_orders.pause_website_help": {"description": "Help above the website-only pause buttons on the website orders board.", "review": "standard"},
   "online_orders.paused_website": {"description": "Banner while only website orders are paused, open-ended.", "review": "standard"},
   "online_orders.paused_website_until": {"description": "Banner while only website orders are paused until a time. {time} is a local clock time.", "review": "standard"},
+  "online_orders.limited": {"description": "Banner on the website orders board when the cloud refuses new website orders because the shop reached its limit per 10 minutes.", "review": "standard"},
   "online_orders.offline": {"description": "Banner on the website orders board when the till is offline.", "review": "standard"},
   "online_orders.off.title": {"description": "Heading when the shop has not turned website orders on.", "review": "standard"},
   "online_orders.off.body": {"description": "Explains what turning website orders on means for the shop.", "review": "standard"},
