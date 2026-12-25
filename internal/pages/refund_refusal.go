@@ -84,9 +84,10 @@ func refundDeclineKey(err error, delivered, wasUnknown bool) string {
 // unknown outcome and the ones an older till version closed without saying what
 // happened (ut-docs#8587); both block every other refund of their sale. (A sale
 // leg of unknown outcome is not listed: its sale is still open at the till.)
+// Never cut to a page: a sale whose blocking refund is not listed stays closed.
 func attentionLegs(ctx context.Context, d *common.Deps) ([]data.LegEntry, error) {
 	repo := data.NewPaymentLegJournalRepo(d.Db)
-	rows, err := repo.ListCurrent(ctx, append(slices.Clone(legAttentionStates), data.LegUnknown), attentionListMax)
+	rows, err := repo.ListCurrent(ctx, append(slices.Clone(legAttentionStates), data.LegUnknown), 0)
 	if err != nil {
 		return nil, err
 	}

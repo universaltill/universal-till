@@ -462,7 +462,7 @@ func TestTender_LockedTapIsFreedWhenCoreConfirmsNotPaid(t *testing.T) {
 // closeNotRefunded is a manager's Not refunded without the screen.
 func closeNotRefunded(t *testing.T, db *sql.DB, leg data.LegEntry) {
 	t.Helper()
-	err := data.NewPaymentLegJournalRepo(db).DecideRefund(t.Context(), leg, data.LegReasonManagerNotRefunded, func(*sql.Tx) error { return nil })
+	err := data.NewPaymentLegJournalRepo(db).DecideRefund(t.Context(), leg, data.LegReasonManagerNotRefunded, "", func(*sql.Tx) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

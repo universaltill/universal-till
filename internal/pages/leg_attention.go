@@ -126,12 +126,15 @@ type legRow struct {
 	Undecided     bool   // an older till version marked it as handled: nobody said
 	Recordable    bool   // the till still knows the return, so "Refunded" can record it
 	Confirmed     bool   // the provider approved it: "Not refunded" is not offered
+	Partial       bool   // the provider made only a part of it: neither is that
 	Unbookable    bool   // recording failed just now: offer "Refunded, not recorded"
 	Others        string // returns that may be this refund, for the screen
 	OthersKey     string // ...and their ids, sent back with the answer
+	Elsewhere     bool   // ...and this till does not count one of them yet
 	NotChecked    bool   // the other tills could not be checked for one
 	Decided       string // refundDecisionOf, for the list of decisions
-	ReturnReceipt string // of a recorded return
+	ReturnReceipt string // of the recorded return
+	Held          bool   // "same refund", and that return is not among this till's sales
 }
 
 // legCardView is the data of payment_attention.html.
@@ -255,10 +258,25 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 				others.NotChecked = true
 			}
 		}
+		facts := data.RefundFacts{}
+		if isRefund {
+			facts = refundFacts(ctx, d, e)
+		}
+		same, held := "", false
+		if e.Reason == data.LegReasonManagerSame {
+			held = true
+			for _, l := range others.List {
+				if l.SaleID == e.SaleID {
+					same, held = l.ReceiptNo, !l.Counted
+				}
+			}
+		}
 		rows = append(rows, legRow{
 			Others: others.Label(locale), OthersKey: others.Key(), NotChecked: others.NotChecked,
+			Elsewhere: slices.ContainsFunc(others.List, func(l data.LikeReturn) bool { return !l.Counted }),
+			Partial:   facts.Partial, ReturnReceipt: same, Held: held,
 			Refund: isRefund, RefundNoReturn: isRefundNoReturnLeg(e), OriginalReceipt: receipt,
-			Undecided: data.IsUndecidedRefund(e), Recordable: isRefund && refundRecordable(ctx, d, e), Confirmed: isRefund && refundWasCaptured(ctx, d, e), Decided: refundDecisionOf(e),
+			Undecided: data.IsUndecidedRefund(e), Recordable: isRefund && refundRecordable(ctx, d, e), Confirmed: facts.Confirmed, Decided: refundDecisionOf(e),
 			N: i + 1, RequestID: e.RequestID, Amount: legAmount(e, locale), Method: method, Reason: reason,
 			RefTail: legRefTail(e.TransactionRef), State: e.State, At: e.At, Retryable: e.State == data.LegReverseFailed,
 			Tap: open[e.RequestID], ChargedNoSale: isChargedNoSaleLeg(e), ApprovedNoSale: e.State == data.LegWarned && e.Reason == data.LegReasonTapApprovedNoSale,
@@ -267,25 +285,28 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 	return rows
 }
 
-// refundWasCaptured: the provider approved this refund. A read fault counts as
-// yes: then "Not refunded" is not offered.
-func refundWasCaptured(ctx context.Context, d *common.Deps, e data.LegEntry) bool {
-	was, err := data.NewPaymentLegJournalRepo(d.Db).WasCaptured(ctx, e.RequestID)
-	return was || err != nil
+// refundFacts: a read fault counts as confirmed, so "Not refunded" is not offered.
+func refundFacts(ctx context.Context, d *common.Deps, e data.LegEntry) data.RefundFacts {
+	f, err := data.NewPaymentLegJournalRepo(d.Db).RefundFacts(ctx, e.RequestID)
+	if err != nil {
+		logging.L().Errorf("payment legs: %v", err)
+		f.Confirmed = true
+	}
+	return f
 }
 
-// decidedRows lists the refunds a manager decided, newest first, numbered after
-// the n rows above them. A read error shows none.
+// decidedRows lists the refunds a manager decided, numbered after the n rows
+// above them: first every one that keeps its sale closed, then the newest of the
+// others. A read error shows none.
 func decidedRows(ctx context.Context, d *common.Deps, locale string, n int) []legRow {
-	legs, err := data.NewPaymentLegJournalRepo(d.Db).AllDecidedRefundLegs(ctx)
+	legs, others, err := data.NewPaymentLegJournalRepo(d.Db).AllDecidedRefundLegs(ctx)
 	if err != nil {
 		logging.L().Errorf("payment legs decided refunds: %v", err)
 		return nil
 	}
 	slices.Reverse(legs)
-	if len(legs) > attentionListMax {
-		legs = legs[:attentionListMax]
-	}
+	slices.Reverse(others)
+	legs = append(legs, others[:min(len(others), attentionListMax)]...)
 	rows := legRows(ctx, d, locale, legs, nil)
 	for i := range rows {
 		rows[i].N += n
@@ -565,6 +586,11 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		switch decision {
 		case refundDecisionRefunded:
 			summaryKey = "pay.attention.refund_decision.summary_refunded"
+			if refundFacts(r.Context(), d, data.LegEntry{RequestID: r.PostFormValue("request_id")}).Partial {
+				summaryKey = "pay.attention.refund_decision.summary_whole"
+			}
+		case refundDecisionSame:
+			summaryKey = "pay.attention.other_return.summary_same"
 		case refundDecisionUnrecorded:
 			summaryKey = "pay.attention.refund_decision.summary_unrecorded"
 		case refundDecisionNotRefunded:
@@ -575,13 +601,8 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 			summaryKey = "pay.attention.tap_summary.charged"
 		}
 		others := r.PostFormValue("other_returns")
-		if others != "" {
-			switch decision {
-			case refundDecisionRefunded:
-				summaryKey = "pay.attention.other_return.summary_second"
-			case refundDecisionUnrecorded:
-				summaryKey = "pay.attention.other_return.summary_same"
-			}
+		if others != "" && decision == refundDecisionRefunded {
+			summaryKey = "pay.attention.other_return.summary_second"
 		}
 		var note string
 		id, elev, ok := prelude(w, r, "resolve", summaryKey, func() ([]elevationHiddenField, bool) {

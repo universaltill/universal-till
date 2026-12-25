@@ -940,10 +940,11 @@ WHERE datetime(m.created_at) < datetime(?)
 // LikeReturns is PaymentLegJournalRepo.LikeReturns over the copied sales of the
 // other tills: on an additional till they are not among its own sales. Only
 // shown to a manager; nothing is counted from it.
-func (r *SalesMirrorRepo) LikeReturns(ctx context.Context, e LegEntry, since time.Time) ([]LikeReturn, error) {
+func (r *SalesMirrorRepo) LikeReturns(ctx context.Context, e LegEntry) ([]LikeReturn, error) {
+	sale, _ := RefundLegOriginalSale(e.RequestID)
 	return scanLikeReturns(r.db.QueryContext(ctx, `
-SELECT s.id, s.receipt_no, s.origin_till_name, 0
+SELECT s.id, s.receipt_no, s.origin_till_name, 0, 0, s.created_at
 FROM mirror_sale_links k JOIN mirror_sales s ON s.id = k.sale_id JOIN mirror_payments p ON p.sale_id = s.id`+
 		likeReturnWhere+`
-GROUP BY s.id HAVING SUM(ABS(p.amount)) = ? ORDER BY s.created_at, s.id`, append(likeReturnArgs(e, since), e.AmountMinor)...))
+GROUP BY s.id HAVING SUM(ABS(p.amount)) = ? ORDER BY s.created_at, s.id`, sale, e.MethodID, e.AmountMinor))
 }

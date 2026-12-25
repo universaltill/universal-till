@@ -30,6 +30,8 @@ import (
 //   - refunded_unrecorded: the same, when that return cannot be recorded any
 //     more. The sale stays closed for other refunds on this till, because the
 //     till cannot tell what is left to refund.
+//   - refunded_same: the refund is a return that is recorded already. Nothing is
+//     recorded. The sale is free when that return is among this till's sales.
 //   - not_refunded: the sale is free. The next refund tells the plugin
 //     (closed_refunds), which asks the provider before it sends anything.
 //
@@ -38,11 +40,12 @@ import (
 const (
 	refundDecisionRefunded    = "refunded"
 	refundDecisionUnrecorded  = "refunded_unrecorded"
+	refundDecisionSame        = "refunded_same"
 	refundDecisionNotRefunded = "not_refunded"
 )
 
 func isRefundDecision(s string) bool {
-	return s == refundDecisionRefunded || s == refundDecisionUnrecorded || s == refundDecisionNotRefunded
+	return s == refundDecisionRefunded || s == refundDecisionUnrecorded || s == refundDecisionSame || s == refundDecisionNotRefunded
 }
 
 // refundDecisionOf names what a leg's newest row says a manager decided, for
@@ -51,6 +54,8 @@ func refundDecisionOf(e data.LegEntry) string {
 	switch {
 	case e.Reason == data.LegReasonManagerNotRefunded:
 		return refundDecisionNotRefunded
+	case e.Reason == data.LegReasonManagerSame:
+		return refundDecisionSame
 	case e.Reason == data.LegReasonManagerRefunded && e.State == data.LegSettled:
 		return refundDecisionRefunded
 	case e.Reason == data.LegReasonManagerRefunded:
@@ -59,11 +64,13 @@ func refundDecisionOf(e data.LegEntry) string {
 	return ""
 }
 
-// managerRefund is the confirmed refund POST /api/refund books: its leg and who
-// approved it. Only bookConfirmedRefund puts it in a context, so no
-// request can claim it.
+// managerRefund is the confirmed refund POST /api/refund books: its leg, the
+// returns the manager was shown and who approved it. Only bookConfirmedRefund
+// puts it in a context, so no request can claim it.
 type managerRefund struct {
 	leg                  data.LegEntry
+	others               otherReturns
+	othersChanged        bool // set by the handler: refused, because the returns are not those any more
 	managerID, blockedID string
 }
 
@@ -73,6 +80,8 @@ func managerRefundFrom(ctx context.Context) *managerRefund {
 	m, _ := ctx.Value(managerRefundKey{}).(*managerRefund)
 	return m
 }
+
+var errOtherReturnsChanged = errors.New("the returns of this sale changed since the manager saw them")
 
 // errConfirmedRefundChanged: the sale is not as it was when the refund was sent.
 var errConfirmedRefundChanged = errors.New("the sale changed since this refund was sent: the same return cannot be recorded")
@@ -113,7 +122,16 @@ func (o otherReturns) Key() string {
 	return strings.Join(ids, ",")
 }
 
-// Label lists the returns for the screen: receipt (till).
+// same picks the return a "same refund" answer is about. With several of them,
+// one that this till does not count: until it does, it does not know what is left.
+func (o otherReturns) same() data.LikeReturn {
+	if i := slices.IndexFunc(o.List, func(l data.LikeReturn) bool { return !l.Counted }); i >= 0 {
+		return o.List[i]
+	}
+	return o.List[0]
+}
+
+// Label lists the returns for the screen: receipt (till, time).
 func (o otherReturns) Label(locale string) string {
 	names := make([]string, len(o.List))
 	for i, l := range o.List {
@@ -124,7 +142,7 @@ func (o otherReturns) Label(locale string) string {
 		case till == "":
 			till = httpx.T(locale, "pay.attention.other_return.another_till")
 		}
-		names[i] = l.ReceiptNo + " (" + till + ")"
+		names[i] = l.ReceiptNo + " (" + till + ", " + httpx.FormatDateTime(l.At.Local(), locale) + ")"
 	}
 	return strings.Join(names, ", ")
 }
@@ -141,25 +159,26 @@ func (o otherReturns) receipts() []string {
 // other tills' sales as its own; an additional till has its sales copy.
 func otherReturnsOf(ctx context.Context, d *common.Deps, e data.LegEntry) (otherReturns, error) {
 	repo := data.NewPaymentLegJournalRepo(d.Db)
-	since, err := repo.FirstAsked(ctx, e.RequestID)
-	if err != nil {
-		return otherReturns{}, err
-	}
-	list, err := repo.LikeReturns(ctx, e, since)
+	list, err := repo.LikeReturns(ctx, e)
 	if err != nil {
 		return otherReturns{}, err
 	}
 	if d.SyncPrimaryURL(ctx) == "" {
 		return otherReturns{List: list, NotChecked: !otherTillsSeen(ctx, d, time.Now())}, nil
 	}
-	copied, err := data.NewSalesMirrorRepo(d.Db).LikeReturns(ctx, e, since)
+	copied, err := data.NewSalesMirrorRepo(d.Db).LikeReturns(ctx, e)
 	if err != nil {
 		return otherReturns{}, err
+	}
+	for _, l := range copied {
+		if !slices.ContainsFunc(list, func(o data.LikeReturn) bool { return o.SaleID == l.SaleID }) {
+			list = append(list, l)
+		}
 	}
 	salesMirrorPullerRef.Lock()
 	p := salesMirrorPullerRef.p
 	salesMirrorPullerRef.Unlock()
-	return otherReturns{List: append(list, copied...), NotChecked: p == nil || !salesCopyCurrent(p.Status(ctx), time.Now())}, nil
+	return otherReturns{List: list, NotChecked: p == nil || !salesCopyCurrent(p.Status(ctx), time.Now())}, nil
 }
 
 // otherTillSeenWithin: a till sends its new sales at least every 30 seconds.
@@ -196,7 +215,7 @@ func closedRefunds(ctx context.Context, repo *data.PaymentLegJournalRepo, saleID
 	out := make([]map[string]any, 0, len(legs))
 	for _, e := range legs {
 		decision := refundDecisionNotRefunded
-		if e.Reason == data.LegReasonManagerRefunded {
+		if e.Reason != data.LegReasonManagerNotRefunded {
 			decision = refundDecisionRefunded
 		}
 		out = append(out, map[string]any{"refund_id": strings.TrimPrefix(e.RequestID, data.RefundLegKey(saleID, method, "")), "decision": decision})
@@ -218,7 +237,7 @@ func (a *answerRecorder) Write(b []byte) (int, error) { return a.body.Write(b) }
 // bookConfirmedRefund records the return of cur by repeating its form against
 // the refund handler. It returns the return's receipt number, or the text the
 // refund screen would have shown.
-func bookConfirmedRefund(r *http.Request, mux http.Handler, d *common.Deps, cur data.LegEntry, elev elevationCheck) (receipt, refusal string, err error) {
+func bookConfirmedRefund(r *http.Request, mux http.Handler, d *common.Deps, cur data.LegEntry, others otherReturns, elev elevationCheck) (receipt, refusal string, err error) {
 	ctx := context.WithoutCancel(r.Context())
 	saleID, _ := data.RefundLegOriginalSale(cur.RequestID)
 	attemptID, _ := data.RefundLegAttemptID(cur.RequestID, saleID, cur.MethodID) // "" for a refund sent without one
@@ -237,7 +256,7 @@ func bookConfirmedRefund(r *http.Request, mux http.Handler, d *common.Deps, cur 
 	for i, l := range detail.Lines {
 		form.Set("qty_"+strconv.Itoa(i), strconv.FormatFloat(choices.QtyByLine[l.ID], 'f', -1, 64))
 	}
-	m := &managerRefund{leg: cur, managerID: elev.ApproverID}
+	m := &managerRefund{leg: cur, others: others, managerID: elev.ApproverID}
 	if elev.ActorID != elev.ApproverID {
 		m.blockedID = elev.ActorID
 	}
@@ -255,6 +274,9 @@ func bookConfirmedRefund(r *http.Request, mux http.Handler, d *common.Deps, cur 
 	mux.ServeHTTP(rec, req)
 	if to := rec.header.Get("HX-Redirect"); rec.status == http.StatusOK && to != "" {
 		return path.Base(to), "", nil
+	}
+	if m.othersChanged {
+		return "", "", errOtherReturnsChanged
 	}
 	return "", strings.TrimSpace(rec.body.String()), nil
 }
@@ -280,28 +302,42 @@ func resolveRefundLeg(w http.ResponseWriter, r *http.Request, mux http.Handler, 
 		fail(http.StatusConflict, "pay.attention.not_resolvable")
 		return
 	}
-	if decision == refundDecisionNotRefunded {
-		was, err := repo.WasCaptured(ctx, cur.RequestID)
+	facts, err := repo.RefundFacts(ctx, cur.RequestID)
+	if err != nil {
+		logging.L().Errorf("payment legs resolve: %v", err)
+		fail(http.StatusInternalServerError, "common.error.server")
+		return
+	}
+	if decision == refundDecisionNotRefunded && (facts.Confirmed || facts.Partial) {
+		key := "pay.attention.refund_decision.provider_confirmed"
+		if facts.Partial {
+			key = "pay.attention.refund_decision.partly_sent"
+		}
+		fail(http.StatusConflict, key)
+		return
+	}
+	if decision != refundDecisionRefunded {
+		// The lock POST /api/refund holds: a refund of this sale that is at the
+		// provider right now keeps the leg as it is. Refunded takes it there.
+		saleID, _ := data.RefundLegOriginalSale(cur.RequestID)
+		lctx, cancel := context.WithTimeout(ctx, refundResolveLockWait)
+		defer cancel()
+		unlock, err := refundSaleLocks.lock(lctx, saleID)
 		if err != nil {
-			logging.L().Errorf("payment legs resolve: %v", err)
-			fail(http.StatusInternalServerError, "common.error.server")
+			fail(http.StatusConflict, "pay.attention.in_progress")
 			return
 		}
-		if was {
-			fail(http.StatusConflict, "pay.attention.refund_decision.provider_confirmed")
-			return
-		}
+		defer unlock()
 	}
 	others := otherReturns{}
 	if decision != refundDecisionNotRefunded {
-		var err error
 		if others, err = otherReturnsOf(ctx, d, cur); err != nil {
 			logging.L().Errorf("payment legs resolve: %v", err)
 			fail(http.StatusInternalServerError, "common.error.server")
 			return
 		}
-		// Another till may have booked this very refund: the manager must have seen it.
-		if others.Key() != r.PostFormValue("other_returns") {
+		// This very refund may be recorded already: the manager must have seen it.
+		if others.Key() != r.PostFormValue("other_returns") || (decision == refundDecisionSame && len(others.List) == 0) {
 			fail(http.StatusConflict, "pay.attention.other_return.appeared")
 			return
 		}
@@ -321,12 +357,19 @@ func resolveRefundLeg(w http.ResponseWriter, r *http.Request, mux http.Handler, 
 	if len(others.List) > 0 {
 		p["other_returns"] = others.receipts()
 	}
+	if facts.Partial {
+		p["partly_sent"] = true
+	}
 	if others.NotChecked {
 		p["other_tills_checked"] = false
 	}
 
 	if decision == refundDecisionRefunded {
-		receipt, refusal, err := bookConfirmedRefund(r, mux, d, cur, elev)
+		receipt, refusal, err := bookConfirmedRefund(r, mux, d, cur, others, elev)
+		if errors.Is(err, errOtherReturnsChanged) {
+			fail(http.StatusConflict, "pay.attention.other_return.appeared")
+			return
+		}
 		if err != nil || receipt == "" {
 			// The refund screen's text speaks of refunding another way, so it is
 			// logged, not shown: the money already went back.
@@ -341,25 +384,19 @@ func resolveRefundLeg(w http.ResponseWriter, r *http.Request, mux http.Handler, 
 		return
 	}
 
-	// The lock POST /api/refund holds: a refund of this sale that is at the
-	// provider right now keeps the leg as it is.
-	saleID, _ := data.RefundLegOriginalSale(cur.RequestID)
-	lctx, cancel := context.WithTimeout(ctx, refundResolveLockWait)
-	defer cancel()
-	unlock, err := refundSaleLocks.lock(lctx, saleID)
-	if err != nil {
-		fail(http.StatusConflict, "pay.attention.in_progress")
-		return
-	}
-	defer unlock()
-	reason, done := data.LegReasonManagerNotRefunded, "pay.attention.refund_decision.done_not_refunded"
-	if decision == refundDecisionUnrecorded {
+	reason, returnID, done := data.LegReasonManagerNotRefunded, "", "pay.attention.refund_decision.done_not_refunded"
+	switch decision {
+	case refundDecisionUnrecorded:
 		reason, done = data.LegReasonManagerRefunded, "pay.attention.refund_decision.done_unrecorded"
-		if len(others.List) > 0 {
-			done = "pay.attention.other_return.done_same"
+	case refundDecisionSame:
+		same := others.same()
+		reason, returnID, done = data.LegReasonManagerSame, same.SaleID, "pay.attention.other_return.done_same"
+		if !same.Counted {
+			done = "pay.attention.other_return.done_same_elsewhere"
 		}
+		p["return_receipt"] = same.ReceiptNo
 	}
-	err = repo.DecideRefund(ctx, cur, reason, func(tx *sql.Tx) error {
+	err = repo.DecideRefund(ctx, cur, reason, returnID, func(tx *sql.Tx) error {
 		now := time.Now().UTC().Format(time.RFC3339)
 		if elev.Outcome == elevated {
 			return posRepo.InsertAuditElevated(ctx, tx, elev.ApproverID, elev.ActorID, "payment_leg", cur.RequestID, action, p, now, "")

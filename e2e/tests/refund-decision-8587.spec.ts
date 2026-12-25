@@ -157,7 +157,7 @@ test('a refund the till never knew about: nothing is sent, and no word of cash o
   receipt = (await page.locator('a[href^="/journal/"]').first().getAttribute('href'))!.replace('/journal/', '');
   const before = paid(); // the ledger still holds the first sale's refunds: more than this till booked here
   expect(await refund(1)).toBe(402);
-  await expect(page.locator('#refund-msg')).toContainText('Nothing was sent now. An earlier refund of this payment may already have paid the customer. Do not give cash');
+  await expect(page.locator('#refund-msg')).toContainText('Nothing was sent now. Either the card plugin could not send this refund, or an earlier refund of this payment may already have paid the customer. Do not give cash');
   await shot('5-not-known');
   expect(paid()).toBe(before);
 });
@@ -191,11 +191,41 @@ test('closed with the old button: the refund screen says what blocks it, and ano
     INSERT INTO payments SELECT * FROM p;
     INSERT INTO sale_links (id, sale_id, original_sale_id, reason) VALUES ('l-2', 'r-2', '${sale}', 'return');`);
   await page.getByTestId('refund-open-link').click();
-  await expect(card().getByTestId('pay-attention-other-return')).toContainText('B-000017 (Bar)');
+  await expect(card().getByTestId('pay-attention-other-return')).toContainText(/B-000017 \(Bar, .*\d\d:\d\d.*\)/);
   await expect(card().getByTestId('pay-attention-not-checked')).toBeVisible();
   await expect(card().getByTestId('pay-attention-refunded')).toHaveText('A second refund: record it too');
   await shot('7-other-till');
-  expect(await answer('pay-attention-unrecorded', '7b-pin-same')).toBe(200);
+  expect(await answer('pay-attention-same', '7b-pin-same')).toBe(200);
   await expect(card()).toContainText('nothing was recorded again');
   expect(db(`SELECT COUNT(*) FROM sale_links WHERE original_sale_id = '${sale}'`)).toBe('1');
+  await card().getByTestId('pay-attention-decided').locator('summary').click();
+  await expect(card()).toContainText('The return was already recorded: receipt B-000017');
+  await page.goto(`/refund/${receipt}`); // the sale is free again
+  await expect(page.getByTestId('refund-open-row')).toHaveCount(0);
+});
+
+test('a refund made only in part: the row says so and asks for the whole amount', async () => {
+  // A split refund cannot be made half with this plugin, so the journal is told.
+  await page.request.post('/api/pos/scan', { form: { code: BARCODE, qty: '1' } });
+  const sold = await page.request.post('/api/pos/tender', { data: { payments: [{ method: 'e2eledger', amount: price }] } });
+  expect(sold.ok(), await sold.text()).toBe(true);
+  await page.goto('/journal');
+  receipt = (await page.locator('a[href^="/journal/"]').first().getAttribute('href'))!.replace('/journal/', '');
+  made.length = 0;
+  lose = true;
+  expect(await refund(1)).toBe(402);
+  const leg = `refund:${db(`SELECT id FROM sales WHERE receipt_no = '${receipt}'`)}:e2eledger:`;
+  for (const [state, reason] of [['asked', ''], ['unknown', 'refund_partial']]) {
+    db(`INSERT INTO payment_leg_journal (request_id, ask, state, method_id, amount_minor, currency, tip_minor, reader_ref, transaction_ref, sale_id, reason, at)
+      SELECT request_id, ask + 1, '${state}', method_id, amount_minor, currency, tip_minor, reader_ref, transaction_ref, '', '${reason}', strftime('%Y-%m-%dT%H:%M:%f000000Z','now')
+      FROM payment_leg_journal WHERE request_id LIKE '${leg}%' ORDER BY seq DESC LIMIT 1`);
+  }
+  await page.goto('/settings#settings-payments');
+  const row = card().getByTestId('pay-attention-row');
+  await expect(row).toContainText('Part of this refund was sent to the customer, the rest was not.');
+  await expect(row.getByTestId('pay-attention-not-refunded')).toHaveCount(0);
+  await expect(row.getByTestId('pay-attention-refunded')).toHaveText('The whole amount was refunded');
+  await shot('8-part');
+  expect(await answer('pay-attention-refunded', '8b-pin-whole')).toBe(200);
+  await expect(card()).toContainText('Return recorded. Receipt');
 });
