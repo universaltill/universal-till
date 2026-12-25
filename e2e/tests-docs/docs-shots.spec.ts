@@ -315,7 +315,7 @@ const extraShots: Record<string, ExtraShot> = {
   // ut-docs#7320: the Payout-only workers card on the Tips tab (one unpaid
   // sample payee, deleted again in teardown; the manager-gated card needs the
   // default auth-off till, where every request is the owner).
-  'reports-payees': {
+  'tips-payees': {
     route: '/reports',
     setup: async (page) => {
       const res = await page.request.post('/api/reports/tips-payees', { form: { label: DOCS_PAYEE_NAME } });
