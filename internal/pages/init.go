@@ -41,7 +41,6 @@ import (
 	"github.com/universaltill/universal-till/internal/releasenotes"
 	"github.com/universaltill/universal-till/internal/settings"
 	"github.com/universaltill/universal-till/internal/shellguard"
-	"github.com/universaltill/universal-till/internal/switchgate"
 	"github.com/universaltill/universal-till/internal/ui"
 	"github.com/universaltill/universal-till/internal/uislot"
 	"github.com/universaltill/universal-till/web/locales"
@@ -355,7 +354,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	setupSettingHistory(ctx, setStore)
 	migrateShopOverrides(ctx, setStore)
 	dp := &common.Deps{
-		SwitchGate:    &switchgate.Gate{},
+		SwitchGate:    newSwitchGate(),
 		ShopTemplates: shopTemplates,
 		Cfg:           cfg,
 		Pm:            pm,

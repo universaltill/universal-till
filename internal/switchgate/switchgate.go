@@ -12,29 +12,38 @@ import (
 	"time"
 )
 
-// MaxWait is how long a request waits at a closed gate before it goes on
-// anyway: a till must never freeze because of an update.
+// MaxWait is how long a request waits at a closed gate. Then it is refused
+// (Refuse), never run while the switch still runs (ADR-0287 review M2): the
+// till never freezes and never takes a payment half-way through a switch.
 const MaxWait = 20 * time.Second
 
 // Gate is ready to use as its zero value. A nil *Gate lets everybody through
 // and cannot be closed.
 type Gate struct {
+	// Wait overrides MaxWait for the middleware (0 = MaxWait).
+	Wait time.Duration
+	// Refuse answers a request that waited Wait and found the gate still
+	// closed. nil = a plain 503.
+	Refuse func(http.ResponseWriter, *http.Request)
+
 	mu     sync.Mutex
 	inside int
 	opened chan struct{} // non-nil while closed; closed when it opens
 }
 
 // Enter counts one request in, waiting at most max while the gate is closed.
-// The caller must call the returned leave; calling it twice is harmless.
-func (g *Gate) Enter(ctx context.Context, max time.Duration) (leave func()) {
+// ok=false: the gate was still closed at max (or ctx ended); the request is
+// not inside and must not run. The caller always calls leave; calling it
+// twice is harmless.
+func (g *Gate) Enter(ctx context.Context, max time.Duration) (leave func(), ok bool) {
 	if g == nil {
-		return func() {}
+		return func() {}, true
 	}
 	timer := time.NewTimer(max)
 	defer timer.Stop()
-	for waiting := true; ; {
+	for {
 		g.mu.Lock()
-		if g.opened == nil || !waiting {
+		if g.opened == nil {
 			g.inside++
 			g.mu.Unlock()
 			var once sync.Once
@@ -44,16 +53,16 @@ func (g *Gate) Enter(ctx context.Context, max time.Duration) (leave func()) {
 					g.inside--
 					g.mu.Unlock()
 				})
-			}
+			}, true
 		}
 		opened := g.opened
 		g.mu.Unlock()
 		select {
 		case <-opened:
 		case <-timer.C:
-			waiting = false
+			return func() {}, false
 		case <-ctx.Done():
-			waiting = false // the handler sees the ended context itself
+			return func() {}, false
 		}
 	}
 }
@@ -92,7 +101,20 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		defer g.Enter(r.Context(), MaxWait)()
+		wait := g.Wait
+		if wait <= 0 {
+			wait = MaxWait
+		}
+		leave, ok := g.Enter(r.Context(), wait)
+		defer leave()
+		if !ok {
+			if g.Refuse != nil {
+				g.Refuse(w, r)
+			} else {
+				http.Error(w, "a payment plugin is updating, try again in a moment", http.StatusServiceUnavailable)
+			}
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }

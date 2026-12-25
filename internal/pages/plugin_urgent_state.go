@@ -52,6 +52,8 @@ type urgentSwitch struct {
 	At     time.Time `json:"at"`
 	// Tenders is how many switched-on tenders the plugin had before.
 	Tenders int `json:"tenders,omitempty"`
+	// GateClosedMS is how long the gate was closed for this switch (audit only).
+	GateClosedMS int64 `json:"gate_closed_ms,omitempty"`
 }
 
 // urgentRefused is a release this till checked and may not install by itself.
@@ -71,6 +73,9 @@ type urgentPlugin struct {
 	Refused map[string]urgentRefused `json:"refused,omitempty"`
 	// Failed lists versions that did not start here: never tried again.
 	Failed map[string]bool `json:"failed,omitempty"`
+	// Tries counts switches of a version that were given up for another
+	// reason than a load failure (review L3); at urgentMaxTries it is Failed.
+	Tries map[string]int `json:"tries,omitempty"`
 	// Switching is written right before the files are switched and removed
 	// when the switch is known good or undone, so a power cut in between is
 	// finished at the next start.

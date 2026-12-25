@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -16,6 +18,7 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
+	"github.com/universaltill/universal-till/internal/switchgate"
 )
 
 // Urgent safety fixes for our own payment plugins install by themselves while
@@ -41,37 +44,73 @@ var (
 
 	urgentHTTPClient = netaccess.NewClient(20 * time.Second)
 	urgentHealthyFn  = urgentHealthy
-	urgentBlockerFn  = urgentBlocker
+	// urgentSwitchBudget is how long a switch may keep the gate closed. It is
+	// below switchgate.MaxWait, so a request that waited for a switch that
+	// was kept never sees a refusal; a slower switch is given up (review M2).
+	urgentSwitchBudget = 15 * time.Second
+	urgentBlockerFn    = urgentBlocker
 )
 
 var (
 	errUrgentBusy   = errors.New("urgent update: the till is busy")
 	errUrgentBroken = errors.New("urgent update: the new version cannot be loaded")
+	// errUrgentSlow: the switch kept the gate closed longer than
+	// urgentSwitchBudget; it is given up and tried again later (review M2).
+	errUrgentSlow = errors.New("urgent update: the switch took too long")
 )
 
 // urgentFeed is the last list the marketplace gave this process.
 var urgentFeed struct {
-	mu    sync.Mutex
-	list  []plugins.UrgentUpdate
-	asked time.Time
+	mu      sync.Mutex
+	list    []plugins.UrgentUpdate
+	asked   time.Time
+	fetched time.Time
 }
 
+// newSwitchGate is the till's gate. A request that waited for a whole switch
+// that was still running is refused with the cashier's message (review M2);
+// the header lets the sale screen show it instead of a generic error.
+func newSwitchGate() *switchgate.Gate {
+	return &switchgate.Gate{Refuse: func(w http.ResponseWriter, r *http.Request) {
+		logging.L().Warnf("urgent update: %s %s refused, the payment plugin switch was still running", r.Method, r.URL.Path)
+		w.Header().Set("X-UT-Plugin-Updating", "1")
+		w.Header().Set("Retry-After", "5")
+		common.LocalizedError(w, r, http.StatusServiceUnavailable, "pos.error.plugin_updating")
+	}}
+}
+
+// urgentFeedMaxAge: a list older than this is no list (review L2).
+const urgentFeedMaxAge = 30 * time.Minute
+
+// urgentMaxTries: a version whose switch is given up for another reason than
+// a load failure (slow, a read error) is tried again at most this many times
+// in all, so there is never an install loop (review L3).
+const urgentMaxTries = 3
+
 // refreshUrgentFeed asks again when the last question is older than maxAge.
-// A failure keeps the list and waits for the next turn: offline tills sell on.
+// A failed question, or a list older than urgentFeedMaxAge, means "nothing is
+// urgent": nothing installs by itself on what the marketplace said long ago
+// (review L2). Offline tills sell on, they only wait for a manager.
 func refreshUrgentFeed(ctx context.Context, d *common.Deps, maxAge time.Duration) []plugins.UrgentUpdate {
 	urgentFeed.mu.Lock()
 	defer urgentFeed.mu.Unlock()
-	if d.Cfg == nil || d.Cfg.Marketplace.EndpointURL == "" || (!urgentFeed.asked.IsZero() && time.Since(urgentFeed.asked) < maxAge) {
-		return urgentFeed.list
+	if d.Cfg == nil || d.Cfg.Marketplace.EndpointURL == "" {
+		return nil
 	}
-	urgentFeed.asked = time.Now()
-	list, err := plugins.FetchUrgentUpdates(ctx, urgentHTTPClient, d.Cfg.Marketplace.EndpointURL)
-	if err != nil {
-		logging.L().Infof("%v (keeping the last list)", err)
-		return urgentFeed.list
+	if urgentFeed.asked.IsZero() || time.Since(urgentFeed.asked) >= maxAge {
+		urgentFeed.asked = time.Now()
+		list, err := plugins.FetchUrgentUpdates(ctx, urgentHTTPClient, d.Cfg.Marketplace.EndpointURL)
+		if err != nil {
+			logging.L().Infof("%v (no urgent installs until the list is read again)", err)
+			urgentFeed.list, urgentFeed.fetched = nil, time.Time{}
+			return nil
+		}
+		urgentFeed.list, urgentFeed.fetched = list, time.Now()
 	}
-	urgentFeed.list = list
-	return list
+	if urgentFeed.fetched.IsZero() || time.Since(urgentFeed.fetched) > urgentFeedMaxAge {
+		return nil
+	}
+	return urgentFeed.list
 }
 
 // urgentBlocker names why plugin id must not be switched now, "" = free.
@@ -300,6 +339,9 @@ func installUrgent(ctx context.Context, d *common.Deps, row data.ManagedPluginRo
 		if err := plugins.VerifyUrgentRelease(installed, m, u); err != nil {
 			return err
 		}
+		if err := plugins.UrgentMigrationsChanged(filepath.Join(paths.Plugins(), row.ID, row.Version), dir, m); err != nil {
+			return err
+		}
 		if err := precompileUrgent(ctx, d, m, dir); err != nil {
 			return err
 		}
@@ -313,7 +355,7 @@ func installUrgent(ctx context.Context, d *common.Deps, row data.ManagedPluginRo
 		if err != nil {
 			return err
 		}
-		open = reopen
+		open = timedOpen(row.ID, reopen)
 		// A manager's rollback is a request, so with the gate closed its note
 		// is complete: read it again.
 		if st, err := lockedUrgentState(ctx, d); err != nil {
@@ -328,11 +370,27 @@ func installUrgent(ctx context.Context, d *common.Deps, row data.ManagedPluginRo
 	if err != nil {
 		return urgentInstallFailed(ctx, d, row, sw, err, restoreRecord)
 	}
-	if !settleUrgentSwitch(ctx, d, row.ID, sw) {
-		return urgentWaitFailed
+	if code := settleUrgentSwitch(ctx, d, row.ID, sw, sw.At); code != "" {
+		if code != urgentWaitFailed {
+			urgentRetryAt.Store(row.ID, time.Now().Add(urgentBusyRetry))
+		}
+		return code
 	}
 	urgentRetryAt.Delete(row.ID)
 	return ""
+}
+
+// timedOpen wraps the gate's open so that the time it was closed is logged
+// (review M2: measured on every switch).
+func timedOpen(pluginID string, reopen func()) func() {
+	closed := time.Now()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			reopen()
+			logging.L().Infof("urgent update of %s: the till waited %d ms for the switch", pluginID, time.Since(closed).Milliseconds())
+		})
+	}
 }
 
 // keepOldVersion makes sure there is a copy to go back to; without one there
@@ -403,9 +461,19 @@ func (p *urgentPlugin) markFailed(version string) {
 }
 
 // settleUrgentSwitch checks the version that was just switched in and keeps
-// it, or goes back to the old one. Called with the gate closed.
-func settleUrgentSwitch(ctx context.Context, d *common.Deps, pluginID string, sw urgentSwitch) bool {
+// it, or goes back to the old one. Called with the gate closed. closedAt is
+// when the gate closed (zero: a switch finished at start, no budget). It
+// returns "" when the new version is kept, urgentWaitFailed when the new
+// version does not load (never tried again), and urgentWaitNetwork when the
+// switch was given up for another reason and is tried again later (review L3, M2).
+func settleUrgentSwitch(ctx context.Context, d *common.Deps, pluginID string, sw urgentSwitch, closedAt time.Time) (waitCode string) {
 	err := urgentHealthyFn(ctx, d, pluginID, sw)
+	if !closedAt.IsZero() {
+		sw.GateClosedMS = time.Since(closedAt).Milliseconds()
+		if err == nil && time.Since(closedAt) > urgentSwitchBudget {
+			err = fmt.Errorf("%w: %d ms, budget %s", errUrgentSlow, sw.GateClosedMS, urgentSwitchBudget)
+		}
+	}
 	if err == nil {
 		if e := editUrgentPlugin(ctx, d, pluginID, func(p *urgentPlugin) {
 			s := sw
@@ -415,25 +483,42 @@ func settleUrgentSwitch(ctx context.Context, d *common.Deps, pluginID string, sw
 		}
 		auditUrgent(ctx, d, "plugin_urgent_update_applied", pluginID, sw, nil)
 		logging.L().Infof("urgent update installed: %s %s -> %s (%s)", pluginID, sw.From, sw.To, sw.Reason)
-		return true
+		return ""
 	}
-	logging.L().Errorf("urgent update: %s@%s does not run, going back to %s: %v", pluginID, sw.To, sw.From, err)
+	final := errors.Is(err, errUrgentBroken)
+	if !final {
+		if e := editUrgentPlugin(ctx, d, pluginID, func(p *urgentPlugin) {
+			if p.Tries == nil {
+				p.Tries = map[string]int{}
+			}
+			p.Tries[sw.To]++
+			final = p.Tries[sw.To] >= urgentMaxTries
+		}); e != nil {
+			logging.L().Errorf("%v", e)
+		}
+	}
+	logging.L().Errorf("urgent update: %s@%s is not kept, going back to %s: %v", pluginID, sw.To, sw.From, err)
 	ctx = context.WithoutCancel(ctx) // a shutdown must not leave the shop without cards
-	// Failed first: if going back fails too, it is still never tried again.
-	if e := editUrgentPlugin(ctx, d, pluginID, func(p *urgentPlugin) { p.markFailed(sw.To) }); e != nil {
-		logging.L().Errorf("%v", e)
+	if final {
+		// Failed first: if going back fails too, it is still never tried again.
+		if e := editUrgentPlugin(ctx, d, pluginID, func(p *urgentPlugin) { p.markFailed(sw.To) }); e != nil {
+			logging.L().Errorf("%v", e)
+		}
 	}
 	if e := goBackFromUrgent(ctx, d, pluginID, sw); e != nil {
 		// Switching stays: the next start tries to go back again.
 		logging.L().Errorf("urgent update: going back to %s@%s failed: %v", pluginID, sw.From, e)
 		auditUrgent(ctx, d, "plugin_urgent_update_failed", pluginID, sw, errors.Join(err, e))
-		return false
+		return urgentWaitFailed
 	}
 	if e := editUrgentPlugin(ctx, d, pluginID, func(p *urgentPlugin) { p.Switching = nil }); e != nil {
 		logging.L().Errorf("%v", e)
 	}
 	auditUrgent(ctx, d, "plugin_urgent_update_undone", pluginID, sw, err)
-	return false
+	if final {
+		return urgentWaitFailed
+	}
+	return urgentWaitNetwork
 }
 
 func goBackFromUrgent(ctx context.Context, d *common.Deps, pluginID string, sw urgentSwitch) error {
@@ -466,23 +551,26 @@ func urgentHealthy(ctx context.Context, d *common.Deps, pluginID string, sw urge
 	case err != nil:
 		return err
 	case !installed || version != sw.To:
-		return fmt.Errorf("installed version is %q", version)
+		return fmt.Errorf("%w: installed version is %q", errUrgentBroken, version)
 	case state == data.PluginStateBroken:
-		return errors.New("the plugin is marked broken")
+		return fmt.Errorf("%w: the plugin is marked broken", errUrgentBroken)
 	}
 	m, ok, err := plugins.InstalledManifest(ctx, d.Db, pluginID)
-	if err != nil || !ok {
-		return fmt.Errorf("the plugin is not active: %v", err)
+	if err != nil {
+		return err // a read error, not the new version's fault
+	}
+	if !ok {
+		return fmt.Errorf("%w: the plugin is not active", errUrgentBroken)
 	}
 	if m.Runtime == "wasm" && d.Pm != nil && d.Pm.Wasm != nil && !d.Pm.Wasm.Loaded(pluginID, sw.To) {
-		return errors.New("the module is not loaded")
+		return fmt.Errorf("%w: the module is not loaded", errUrgentBroken)
 	}
 	n, err := data.NewPluginOpenPaymentRepo(d.Db).ActiveTenders(ctx, pluginID)
 	if err != nil {
 		return err
 	}
 	if sw.Tenders > 0 && n == 0 {
-		return errors.New("the plugin no longer offers a tender")
+		return fmt.Errorf("%w: the plugin no longer offers a tender", errUrgentBroken)
 	}
 	return nil
 }
@@ -501,6 +589,10 @@ func precompileUrgent(ctx context.Context, d *common.Deps, m *plugins.Manifest, 
 	if _, err := d.Pm.Wasm.Precompile(ctx, m.ID, m.Version, filepath.Join(dir, exe)); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		var pathErr *fs.PathError
+		if errors.As(err, &pathErr) {
+			return fmt.Errorf("urgent update: read the module: %w", err) // the disk, not the module (review L3)
 		}
 		return fmt.Errorf("%w: %w", errUrgentBroken, err)
 	}
@@ -548,7 +640,7 @@ func finishUrgentSwitches(ctx context.Context, d *common.Deps, st urgentState) {
 				continue
 			}
 		}
-		if !settleUrgentSwitch(ctx, d, id, sw) {
+		if settleUrgentSwitch(ctx, d, id, sw, time.Time{}) != "" {
 			urgentRetryAt.Store(id, time.Now().Add(urgentErrorRetry))
 		}
 		open()
@@ -573,6 +665,9 @@ func keepInstallRecord(ctx context.Context, d *common.Deps, listingID string) fu
 
 func auditUrgent(ctx context.Context, d *common.Deps, action, pluginID string, sw urgentSwitch, cause error) {
 	payload := map[string]any{"from": sw.From, "to": sw.To, "reason": sw.Reason}
+	if sw.GateClosedMS > 0 {
+		payload["gate_closed_ms"] = sw.GateClosedMS
+	}
 	if cause != nil {
 		payload["error"] = cause.Error()
 	}
@@ -582,9 +677,11 @@ func auditUrgent(ctx context.Context, d *common.Deps, action, pluginID string, s
 }
 
 // followUrgentInstall is the additional till's install of the version its
-// main till runs (convergePluginSet). For an urgent version of an installed
-// payment plugin the switch keeps the same rule on this till: errUrgentBusy
-// means "later", never a failure. Everything else follows as before.
+// main till runs (convergePluginSet). Every version change of an active
+// payment plugin waits for an idle till, whether or not the version is on
+// this till's urgent list (review M1): the main till decided the version, this
+// till decides only when. errUrgentBusy means "later", never a failure.
+// Everything else follows as before.
 func followUrgentInstall(ctx context.Context, d *common.Deps, listingID, version string, install func(plugins.PreInstallCheck) (string, error)) (string, error) {
 	rec, ok, err := plugins.NewInstallStatusStore(d.Db).Get(ctx, listingID)
 	if err != nil || !ok || rec.PluginID == "" || rec.CurrentVersion == version {
@@ -595,31 +692,49 @@ func followUrgentInstall(ctx context.Context, d *common.Deps, listingID, version
 	if err != nil || !active || installed.CanonicalType != plugins.CanonicalTypePayment {
 		return install(nil)
 	}
-	feed := refreshUrgentFeed(ctx, d, urgentFeedFresh)
-	if !plugins.IsUrgent(feed, id, version) {
-		return install(nil)
-	}
 	if urgentBlocker(ctx, d, id) != "" {
 		return "", errUrgentBusy // before anything is downloaded
 	}
 	restoreRecord := keepInstallRecord(ctx, d, listingID)
 	open := func() {}
 	defer func() { open() }()
+	var closedAt time.Time
 	msg, err := install(func(ctx context.Context, m *plugins.Manifest, dir string) error {
 		if err := precompileUrgent(ctx, d, m, dir); err != nil {
 			return err
 		}
+		if err := keepOldVersion(d, id, installed.Version); err != nil {
+			return err
+		}
 		reopen, err := closeForUrgentSwitch(ctx, d, id, urgentFollowWait)
 		if err == nil {
-			open = reopen
+			open, closedAt = timedOpen(id, reopen), time.Now()
 		}
 		return err
 	})
+	sw := urgentSwitch{From: installed.Version, To: version}
+	if err == nil && !closedAt.IsZero() && time.Since(closedAt) > urgentSwitchBudget {
+		// Too slow: the old version comes back and the set is not converged,
+		// so the next sync tries again (review M2).
+		sw.GateClosedMS = time.Since(closedAt).Milliseconds()
+		slow := fmt.Errorf("%w: %d ms, budget %s", errUrgentSlow, sw.GateClosedMS, urgentSwitchBudget)
+		if e := goBackFromUrgent(context.WithoutCancel(ctx), d, id, sw); e != nil {
+			logging.L().Errorf("urgent update: going back to %s@%s failed: %v", id, sw.From, e)
+			auditUrgent(ctx, d, "plugin_urgent_update_failed", id, sw, errors.Join(slow, e))
+			return msg, errors.Join(slow, e)
+		}
+		auditUrgent(ctx, d, "plugin_urgent_update_undone", id, sw, slow)
+		err = errUrgentBusy
+	}
 	if errors.Is(err, errUrgentBusy) {
 		restoreRecord()
 	}
 	if err == nil {
-		auditUrgent(ctx, d, "plugin_urgent_update_applied", id, urgentSwitch{From: installed.Version, To: version, Reason: urgentReason(feed, id, version)}, nil)
+		if feed := refreshUrgentFeed(ctx, d, urgentFeedFresh); plugins.IsUrgent(feed, id, version) {
+			sw.Reason = urgentReason(feed, id, version)
+			sw.GateClosedMS = time.Since(closedAt).Milliseconds()
+			auditUrgent(ctx, d, "plugin_urgent_update_applied", id, sw, nil)
+		}
 	}
 	return msg, err
 }

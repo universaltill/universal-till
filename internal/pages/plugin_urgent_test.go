@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
+	"github.com/universaltill/universal-till/internal/pluginsettingsreport"
 	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/switchgate"
 )
@@ -84,7 +86,7 @@ func (r *urgentRig) mark(versions ...string) {
 
 func resetUrgentFeed() {
 	urgentFeed.mu.Lock()
-	urgentFeed.list, urgentFeed.asked = nil, time.Time{}
+	urgentFeed.list, urgentFeed.asked, urgentFeed.fetched = nil, time.Time{}, time.Time{}
 	urgentFeed.mu.Unlock()
 	urgentRetryAt.Range(func(k, _ any) bool { urgentRetryAt.Delete(k); return true })
 }
@@ -244,7 +246,7 @@ func TestUrgent_WaitsWhileSomethingIsOpen(t *testing.T) {
 		return rec
 	}
 	before := record()
-	leave := r.dp.SwitchGate.Enter(t.Context(), time.Second) // a changing request is running
+	leave, _ := r.dp.SwitchGate.Enter(t.Context(), time.Second) // a changing request is running
 	r.tick()
 	if v := r.version(); v != "1.13.0" {
 		t.Fatalf("switched during a request: %q", v)
@@ -426,7 +428,7 @@ func TestUrgent_GoesBackWhenTheNewVersionDoesNotRun(t *testing.T) {
 	switched := ""
 	urgentHealthyFn = func(context.Context, *common.Deps, string, urgentSwitch) error {
 		switched = r.version()
-		return errors.New("does not start")
+		return fmt.Errorf("%w: does not start", errUrgentBroken)
 	}
 	r.tick()
 	if switched != "1.14.0" {
@@ -529,7 +531,7 @@ func TestUrgent_AdditionalTillFollowsButOnlyWhileIdle(t *testing.T) {
 	}
 	on := true
 	rows := []data.PluginSyncRow{{ListingID: urgentTestListing, PluginID: urgentTestPlugin, PluginName: "Test Pay", Version: "1.14.0", Enabled: &on}}
-	leave := r.dp.SwitchGate.Enter(ctx, time.Second)
+	leave, _ := r.dp.SwitchGate.Enter(ctx, time.Second)
 	if convergePluginSet(ctx, r.dp, rows) {
 		t.Fatal("converged although the switch had to wait")
 	}
@@ -583,4 +585,297 @@ func TestUrgent_EveryWaitCodeHasASentence(t *testing.T) {
 			t.Errorf("%s has no text", c)
 		}
 	}
+}
+
+// ---- Independent review of ADR-0287 (H1, M1, M2, M12, M14, M16, L1-L3, L5, L6) ----
+
+// H1: same permissions, but a new hook and a second tender: a manager decides.
+func TestUrgent_NewHookAndTenderWaitForAManager(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", func(m *plugins.Manifest) {
+		m.Hooks = append(m.Hooks, plugins.ManifestHook{Event: "sale.completed", Action: "on_sale"})
+		m.Entries = append(m.Entries, plugins.ManifestEntry{Type: "payment", Key: "testpay2", Label: "Test Pay Two"})
+	})
+	r.mark("1.14.0")
+	r.tick()
+	if v := r.version(); v != "1.13.0" {
+		t.Fatalf("installed %q, although it may do more than the installed version", v)
+	}
+	r.wantWaiting("1.14.0", urgentWaitPermission)
+}
+
+// M1: an additional till switches any version of an active payment plugin only
+// while idle, also when the version is not on its list (switch off, stale list).
+func TestUrgent_AdditionalTillWaitsForIdleForEveryPaymentVersion(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark() // nothing marked
+	ctx := t.Context()
+	if err := r.dp.Settings.Set(ctx, "sync.primary_url", "http://127.0.0.1:1"); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	rows := []data.PluginSyncRow{{ListingID: urgentTestListing, PluginID: urgentTestPlugin, PluginName: "Test Pay", Version: "1.14.0", Enabled: &on}}
+	leave, _ := r.dp.SwitchGate.Enter(ctx, time.Second)
+	convergePluginSet(ctx, r.dp, rows)
+	leave()
+	if v := r.version(); v != "1.13.0" {
+		t.Fatalf("switched the payment plugin to %q during a request", v)
+	}
+	convergePluginSet(ctx, r.dp, rows)
+	if v := r.version(); v != "1.14.0" {
+		t.Fatalf("idle, but still %q", v)
+	}
+}
+
+// M16: the additional till looks at idleness before it downloads anything.
+func TestUrgent_AdditionalTillLooksBeforeItDownloads(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	ctx := t.Context()
+	if err := r.dp.Settings.Set(ctx, "sync.primary_url", "http://127.0.0.1:1"); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	rows := []data.PluginSyncRow{{ListingID: urgentTestListing, PluginID: urgentTestPlugin, PluginName: "Test Pay", Version: "1.14.0", Enabled: &on}}
+	hits := r.mkt.downloadTokenHits()
+	shiftCloseInFlight.Add(1)
+	converged := convergePluginSet(ctx, r.dp, rows)
+	shiftCloseInFlight.Add(-1)
+	if converged || r.mkt.downloadTokenHits() != hits {
+		t.Fatalf("converged=%v, downloads %d -> %d: it downloaded while the till was busy", converged, hits, r.mkt.downloadTokenHits())
+	}
+}
+
+// M2: a switch that keeps the gate closed longer than its budget is given up:
+// the old version comes back, and the version is tried again later (it did
+// not fail to load). The time the gate was closed is in the audit entry.
+func TestUrgent_SlowSwitchIsGivenUp(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	prev := urgentSwitchBudget
+	urgentSwitchBudget = time.Nanosecond
+	r.tick()
+	urgentSwitchBudget = prev
+	if v := r.version(); v != "1.13.0" {
+		t.Fatalf("a switch over its budget was kept: %q", v)
+	}
+	if r.state().Failed["1.14.0"] {
+		t.Fatal("a slow switch marked the version as failed for good")
+	}
+	var payload string
+	if err := r.dp.Db.QueryRow(`SELECT data_json FROM audit_log WHERE entity_id = ? AND action = 'plugin_urgent_update_undone'`, urgentTestPlugin).Scan(&payload); err != nil {
+		t.Fatalf("no audit entry for the given-up switch: %v", err)
+	}
+	if !strings.Contains(payload, "gate_closed_ms") {
+		t.Fatalf("audit %s does not say how long the gate was closed", payload)
+	}
+	if open, ok := r.dp.SwitchGate.TryClose(); !ok {
+		t.Fatal("the gate stayed closed")
+	} else {
+		open()
+	}
+	r.tick()
+	if v := r.version(); v != "1.14.0" {
+		t.Fatalf("not tried again after a slow switch: %q", v)
+	}
+}
+
+// L3: only a version that does not load is given up for good; another error
+// after the switch (a database read, a full disk) goes back and tries again.
+func TestUrgent_OnlyALoadFailureIsFinal(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	urgentHealthyFn = func(context.Context, *common.Deps, string, urgentSwitch) error {
+		return errors.New("disk I/O error")
+	}
+	r.tick()
+	if v := r.version(); v != "1.13.0" {
+		t.Fatalf("kept %q after a failed check", v)
+	}
+	if r.state().Failed["1.14.0"] {
+		t.Fatal("a disk error marked the version as failed for good")
+	}
+	urgentHealthyFn = urgentHealthy
+	r.tick()
+	if v := r.version(); v != "1.14.0" {
+		t.Fatalf("not tried again: %q", v)
+	}
+}
+
+// M12: a manager's rollback that ends while the switch waits for the gate wins.
+func TestUrgent_RollbackWhileWaitingForTheGateWins(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	prev := urgentBlockerFn
+	looks := 0
+	urgentBlockerFn = func(ctx context.Context, d *common.Deps, id string) string {
+		if looks++; looks == 2 { // inside closeForUrgentSwitch, before the gate
+			if err := editUrgentPlugin(ctx, d, id, func(p *urgentPlugin) { p.Held = "1.14.0" }); err != nil {
+				t.Error(err)
+			}
+		}
+		return prev(ctx, d, id)
+	}
+	t.Cleanup(func() { urgentBlockerFn = prev })
+	r.tick()
+	if v := r.version(); v != "1.13.0" {
+		t.Fatalf("installed %q although a manager rolled it back meanwhile", v)
+	}
+}
+
+// M14: a tap payment that waits for a manager blocks the switch.
+func TestUrgent_TapPaymentNeedingAManagerBlocks(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	if _, err := data.NewPaymentAttemptRepo(r.dp.Db).Begin(t.Context(), data.PaymentAttempt{
+		Key: "tap-1", Provider: "stripe", AmountMinor: 500, Currency: "gbp", Deadline: time.Now().Add(-time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.tick()
+	if v := r.version(); v != "1.13.0" {
+		t.Fatalf("switched to %q with a tap payment waiting for a manager", v)
+	}
+	r.wantWaiting("1.14.0", urgentWaitPayment)
+}
+
+// L1: a payment of the plugin's tender blocks also when the method row has no
+// owner: the tender is routed through plugin_entries.
+func TestUrgent_UnknownLegOnAnOwnerlessMethodRowBlocks(t *testing.T) {
+	r := newUrgentRig(t)
+	ctx := t.Context()
+	if _, err := r.dp.Db.Exec(`UPDATE payment_methods SET plugin_id = NULL WHERE id = 'testpay'`); err != nil {
+		t.Fatal(err)
+	}
+	j := data.NewPaymentLegJournalRepo(r.dp.Db)
+	for _, s := range []string{data.LegAsked, data.LegUnknown} {
+		if err := j.Append(ctx, data.LegEntry{RequestID: "leg-1", State: s, MethodID: "testpay", AmountMinor: 500, Currency: "GBP"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if open, err := data.NewPluginOpenPaymentRepo(r.dp.Db).HasOpenPayment(ctx, urgentTestPlugin, time.Now()); err != nil || !open {
+		t.Fatalf("open = %v, %v: an unknown payment of the plugin's tender is not seen", open, err)
+	}
+}
+
+// L6: money held on a card (held payments, PR 3143) is open until captured or
+// released. The table does not exist on main yet: the test makes it.
+func TestUrgent_HeldPaymentBlocks(t *testing.T) {
+	r := newUrgentRig(t)
+	ctx := t.Context()
+	if _, err := r.dp.Db.Exec(`CREATE TABLE IF NOT EXISTS payment_holds (id TEXT PRIMARY KEY, method_id TEXT NOT NULL, state TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	repo := data.NewPluginOpenPaymentRepo(r.dp.Db)
+	for _, c := range []struct {
+		state string
+		open  bool
+	}{{"placing", true}, {"held", true}, {"capturing", true}, {"releasing", true}, {"unknown", true}, {"captured", false}, {"released", false}, {"gone", false}, {"declined", false}} {
+		if _, err := r.dp.Db.Exec(`DELETE FROM payment_holds; INSERT INTO payment_holds (id, method_id, state) VALUES ('h1', 'testpay', ?)`, c.state); err != nil {
+			t.Fatal(err)
+		}
+		if open, err := repo.HasOpenPayment(ctx, urgentTestPlugin, time.Now()); err != nil || open != c.open {
+			t.Errorf("hold %s: open = %v (%v), want %v", c.state, open, err, c.open)
+		}
+	}
+}
+
+// L2: a list older than 30 minutes, or one the till could not fetch, means no
+// urgent installs; nothing is kept for the life of the process.
+func TestUrgent_StaleOrFailedListInstallsNothing(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	if got := refreshUrgentFeed(t.Context(), r.dp, urgentFeedEvery); len(got) != 1 {
+		t.Fatalf("list = %+v", got)
+	}
+	r.mu.Lock()
+	r.status = http.StatusInternalServerError
+	r.mu.Unlock()
+	urgentFeed.mu.Lock()
+	urgentFeed.asked = time.Now().Add(-urgentFeedEvery - time.Minute)
+	urgentFeed.mu.Unlock()
+	if got := refreshUrgentFeed(t.Context(), r.dp, urgentFeedEvery); len(got) != 0 {
+		t.Fatalf("a failed fetch kept the old list: %+v", got)
+	}
+	r.mu.Lock()
+	r.status = 0
+	r.mu.Unlock()
+	resetUrgentFeed()
+	refreshUrgentFeed(t.Context(), r.dp, urgentFeedEvery)
+	urgentFeed.mu.Lock()
+	urgentFeed.fetched = time.Now().Add(-31 * time.Minute)
+	urgentFeed.asked = time.Now() // not due again
+	urgentFeed.mu.Unlock()
+	urgentRetryAt.Delete(urgentTestPlugin)
+	urgentUpdateTick(t.Context(), r.dp)
+	if v := r.version(); v != "1.13.0" {
+		t.Fatalf("installed %q from a list older than 30 minutes", v)
+	}
+}
+
+// L5: an active payment plugin is in the plugin report even without
+// settings, so admin can see that a till still runs an old version.
+func TestUrgent_PaymentPluginWithoutSettingsIsReported(t *testing.T) {
+	r := newUrgentRig(t)
+	rep, err := pluginsettingsreport.Collect(t.Context(), r.dp.Db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range rep {
+		if p.ID == urgentTestPlugin && p.Version == "1.13.0" {
+			return
+		}
+	}
+	t.Fatalf("report %+v lacks the payment plugin", rep)
+}
+
+// M2: a request that waited for the whole switch is refused with a message
+// for the cashier, and is not run.
+func TestUrgent_RequestRefusedWhileThePluginUpdates(t *testing.T) {
+	r := newUrgentRig(t)
+	g := newSwitchGate()
+	g.Wait = 20 * time.Millisecond
+	open, _ := g.TryClose()
+	defer open()
+	ran := false
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/pos/tender", nil)
+	g.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { ran = true })).ServeHTTP(rec, req)
+	if ran || rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "The payment plugin is updating") {
+		t.Fatalf("ran=%v code=%d body=%q", ran, rec.Code, rec.Body.String())
+	}
+	_ = r
+}
+
+// L3 without a loop: a switch given up for another reason than a load failure
+// is tried again, but only urgentMaxTries times in all for one version, also
+// across restarts (the count is in the saved state).
+func TestUrgent_RepeatedGivenUpSwitchStopsAfterThreeTries(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	urgentHealthyFn = func(context.Context, *common.Deps, string, urgentSwitch) error {
+		return context.DeadlineExceeded
+	}
+	for i := 0; i < urgentMaxTries; i++ {
+		r.tick()
+		finishUrgentSwitchesAtStart(t.Context(), r.dp)
+	}
+	if !r.state().Failed["1.14.0"] {
+		t.Fatalf("still tried again after %d given-up switches", urgentMaxTries)
+	}
+	urgentHealthyFn = urgentHealthy
+	hits := r.mkt.downloadTokenHits()
+	r.tick()
+	if v := r.version(); v != "1.13.0" || r.mkt.downloadTokenHits() != hits {
+		t.Fatalf("tried once more: %q, downloads %d -> %d", v, hits, r.mkt.downloadTokenHits())
+	}
+	r.wantWaiting("1.14.0", urgentWaitFailed)
 }

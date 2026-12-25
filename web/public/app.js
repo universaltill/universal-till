@@ -2344,7 +2344,9 @@ document.addEventListener('click', function(e){
     }
     else {
       delete alertBox.dataset.sticky;
-      msg = kind === 'network' ? alertBox.dataset.msgNetwork : alertBox.dataset.msgServer;
+      msg = kind === 'network' ? alertBox.dataset.msgNetwork
+        : kind === 'updating' ? alertBox.dataset.msgPluginUpdating // ADR-0287 review M2
+        : alertBox.dataset.msgServer;
     }
     // Unhide BEFORE writing the text: a role=alert region that changes
     // while display:none doesn't reliably announce to screen readers.
@@ -2565,6 +2567,12 @@ document.addEventListener('click', function(e){
     // with the tender-in-flight trigger, which shows the basket's own
     // "Payment in progress" notice; no generic server-error banner on top.
     var rx = ev.detail && ev.detail.xhr;
+    // ADR-0287 review M2: the request waited for an urgent payment plugin
+    // switch that was still running, so it did not run. Say so, plainly.
+    if (rx && rx.status === 503 && rx.getResponseHeader && rx.getResponseHeader('X-UT-Plugin-Updating') === '1') {
+      showAlert('updating');
+      return;
+    }
     if (rx && rx.status === 409 && rx.getResponseHeader &&
         (rx.getResponseHeader('HX-Trigger') || '').indexOf('tender-in-flight') !== -1) return;
     // ut-docs#6962: a tender refused from inside the payment overlay answers

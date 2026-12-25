@@ -10,7 +10,7 @@ import (
 
 func TestCloseOnlyWhenNobodyIsInside(t *testing.T) {
 	var g Gate
-	leave := g.Enter(context.Background(), time.Second)
+	leave, _ := g.Enter(context.Background(), time.Second)
 	if _, ok := g.TryClose(); ok {
 		t.Fatal("the gate closed while a request was inside")
 	}
@@ -36,7 +36,7 @@ func TestEnterWaitsForTheSwitchThenGoesOn(t *testing.T) {
 	var g Gate
 	open, _ := g.TryClose()
 	in := make(chan struct{})
-	go func() { g.Enter(context.Background(), 10*time.Second); close(in) }()
+	go func() { _, _ = g.Enter(context.Background(), 10*time.Second); close(in) }()
 	select {
 	case <-in:
 		t.Fatal("a request went in while the gate was closed")
@@ -53,17 +53,50 @@ func TestEnterWaitsForTheSwitchThenGoesOn(t *testing.T) {
 	}
 }
 
-// The till must never freeze, whatever the switch does.
-func TestEnterNeverWaitsLongerThanItsLimit(t *testing.T) {
+// The till must never freeze, and a request never runs while the switch still
+// runs (reviewer M2): at its limit Enter gives up and the request is not inside.
+func TestEnterGivesUpAtItsLimit(t *testing.T) {
 	var g Gate
 	open, _ := g.TryClose()
-	defer open()
-	done := make(chan struct{})
-	go func() { g.Enter(context.Background(), 20*time.Millisecond)(); close(done) }()
+	done := make(chan bool)
+	go func() { leave, ok := g.Enter(context.Background(), 20*time.Millisecond); leave(); done <- ok }()
 	select {
-	case <-done:
+	case ok := <-done:
+		if ok {
+			t.Fatal("Enter let a request in while the switch still runs")
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("a request hung at the gate")
+	}
+	open()
+	if again, ok := g.TryClose(); !ok {
+		t.Fatal("a request that gave up is counted as inside")
+	} else {
+		again()
+	}
+}
+
+// The cashier is told that the payment plugin is updating; the handler never runs.
+func TestMiddlewareRefusesWhenTheSwitchOutlastsTheWait(t *testing.T) {
+	g := Gate{Wait: 20 * time.Millisecond, Refuse: func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "updating", http.StatusServiceUnavailable)
+	}}
+	open, _ := g.TryClose()
+	defer open()
+	ran := false
+	rec := httptest.NewRecorder()
+	g.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { ran = true })).
+		ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/pos/tender", nil))
+	if ran || rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("ran=%v code=%d, want the refusal and no handler", ran, rec.Code)
+	}
+	// Without Refuse it still answers 503.
+	g.Refuse = nil
+	rec = httptest.NewRecorder()
+	g.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { ran = true })).
+		ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/x", nil))
+	if ran || rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("default: ran=%v code=%d", ran, rec.Code)
 	}
 }
 
@@ -115,7 +148,11 @@ func TestMiddlewareLeavesOnPanic(t *testing.T) {
 
 func TestNilGate(t *testing.T) {
 	var g *Gate
-	g.Enter(context.Background(), time.Second)()
+	leave, ok := g.Enter(context.Background(), time.Second)
+	leave()
+	if !ok {
+		t.Fatal("a nil gate lets everybody in")
+	}
 	if _, ok := g.TryClose(); ok {
 		t.Fatal("a nil gate cannot be closed")
 	}
