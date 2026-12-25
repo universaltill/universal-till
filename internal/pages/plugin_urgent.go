@@ -58,7 +58,12 @@ var (
 	// urgentMigrationsCheckFn is plugins.UrgentMigrationsChanged; tests
 	// check that the install calls it (review N07).
 	urgentMigrationsCheckFn = plugins.UrgentMigrationsChanged
-	urgentBlockerFn         = urgentBlocker
+	// urgentRawCheckFn is plugins.UrgentRawManifestChanged (review T12).
+	urgentRawCheckFn = plugins.UrgentRawManifestChanged
+	// urgentStuckAfter: a switch whose gate is still closed this long after it
+	// closed is stuck (a restore that hangs); see timedOpen.
+	urgentStuckAfter = 30 * time.Second
+	urgentBlockerFn  = urgentBlocker
 )
 
 var (
@@ -84,8 +89,12 @@ func urgentSwitchStatus(d *common.Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"switching": false, "message": ""}
 		if d.SwitchGate.Closed() {
+			key := "pos.notice.plugin_updating"
+			if urgentStuck.Load() {
+				key = "pos.error.plugin_stuck"
+			}
 			out["switching"] = true
-			out["message"] = httpx.T(httpx.ResolveLocale(w, r), "pos.notice.plugin_updating")
+			out["message"] = httpx.T(httpx.ResolveLocale(w, r), key)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -101,7 +110,11 @@ func newSwitchGate() *switchgate.Gate {
 		logging.L().Warnf("urgent update: %s %s refused, the payment plugin switch was still running", r.Method, r.URL.Path)
 		w.Header().Set("X-UT-Plugin-Updating", "1")
 		w.Header().Set("Retry-After", "5")
-		common.LocalizedError(w, r, http.StatusServiceUnavailable, "pos.error.plugin_updating")
+		key := "pos.error.plugin_updating"
+		if urgentStuck.Load() {
+			key = "pos.error.plugin_stuck"
+		}
+		common.LocalizedError(w, r, http.StatusServiceUnavailable, key)
 	}}
 }
 
@@ -374,7 +387,7 @@ func installUrgent(ctx context.Context, d *common.Deps, row data.ManagedPluginRo
 		if err := urgentMigrationsCheckFn(installedDir, dir, m); err != nil {
 			return err
 		}
-		if err := plugins.UrgentRawManifestChanged(installedDir, dir); err != nil {
+		if err := urgentRawCheckFn(installedDir, dir); err != nil {
 			return err
 		}
 		if err := precompileUrgent(ctx, d, m, dir); err != nil {
@@ -390,7 +403,7 @@ func installUrgent(ctx context.Context, d *common.Deps, row data.ManagedPluginRo
 		if err != nil {
 			return err
 		}
-		open, clock = timedOpen(row.ID, reopen), startSwitchClock(endSwitch)
+		open, clock = timedOpen(d, row.ID, sw, reopen), startSwitchClock(endSwitch)
 		// A manager's rollback is a request, so with the gate closed its note
 		// is complete: read it again.
 		if st, err := lockedUrgentState(ctx, d); err != nil {
@@ -423,6 +436,9 @@ func installUrgent(ctx context.Context, d *common.Deps, row data.ManagedPluginRo
 	urgentRetryAt.Delete(row.ID)
 	return ""
 }
+
+// urgentStuck is true while a switch is stuck (review round 3).
+var urgentStuck atomic.Bool
 
 // switchClock ends a switch at urgentSwitchBudget (review R1): when the
 // budget is over it cancels the switch's context, so the installer stops at
@@ -518,15 +534,38 @@ func countUrgentTry(ctx context.Context, d *common.Deps, pluginID string, sw urg
 	return code
 }
 
-// timedOpen wraps the gate's open so that the time it was closed is logged
-// (review M2: measured on every switch).
-func timedOpen(pluginID string, reopen func()) func() {
+// timedOpen wraps the gate's open: the time it was closed is logged on every
+// switch (review M2), and a watchdog reports a switch that is stuck (review
+// round 3): urgentStuckAfter after the gate closed, with the gate still
+// closed (a restore that waits on a lock held elsewhere), it writes an error
+// log and an audit row, puts up the manager notice and makes the refusal say
+// "The payment plugin update is stuck. Restart the till." The gate itself
+// stays closed: see ADR-0287 section 4 for why a cash sale is not let through.
+func timedOpen(d *common.Deps, pluginID string, sw urgentSwitch, reopen func()) func() {
 	closed := time.Now()
+	stuck := time.AfterFunc(urgentStuckAfter, func() {
+		urgentStuck.Store(true)
+		ctx := context.Background()
+		sw.GateClosedMS = time.Since(closed).Milliseconds()
+		logging.L().Errorf("urgent update of %s %s -> %s is stuck: the gate has been closed %d ms; restart the till", pluginID, sw.From, sw.To, sw.GateClosedMS)
+		auditUrgent(ctx, d, "plugin_urgent_update_stuck", pluginID, sw, errors.New("the switch did not end"))
+		if e := editUrgentPlugin(ctx, d, pluginID, func(p *urgentPlugin) {
+			p.Waiting = &urgentWaiting{Version: sw.To, Reason: sw.Reason, Code: urgentWaitStuck}
+		}); e != nil {
+			logging.L().Errorf("%v", e)
+		}
+	})
 	var once sync.Once
 	return func() {
 		once.Do(func() {
+			wasStuck := !stuck.Stop()
 			reopen()
-			logging.L().Infof("urgent update of %s: the till waited %d ms for the switch", pluginID, time.Since(closed).Milliseconds())
+			if wasStuck {
+				urgentStuck.Store(false)
+				logging.L().Warnf("urgent update of %s: the stuck switch ended after %d ms", pluginID, time.Since(closed).Milliseconds())
+			} else {
+				logging.L().Infof("urgent update of %s: the till waited %d ms for the switch", pluginID, time.Since(closed).Milliseconds())
+			}
 		})
 	}
 }
@@ -868,7 +907,7 @@ func followUrgentInstall(ctx context.Context, d *common.Deps, listingID, version
 		if err != nil {
 			return err
 		}
-		open, clock = timedOpen(id, reopen), startSwitchClock(endSwitch)
+		open, clock = timedOpen(d, id, urgentSwitch{From: installed.Version, To: version}, reopen), startSwitchClock(endSwitch)
 		return urgentSwitchStepFn(ctx)
 	})
 	feed := refreshUrgentFeed(ctx, d, urgentFeedFresh)

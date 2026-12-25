@@ -31,6 +31,8 @@ const (
 	// failed 3 times for another reason than a load failure) and leaves it to
 	// a manager, who installs it when the till is quiet (review R2, R3).
 	urgentWaitQuiet = "quiet"
+	// urgentWaitStuck: a switch did not end; the till must be restarted.
+	urgentWaitStuck = "stuck"
 )
 
 // urgentNeedsPerson: the status bar speaks up only for these. A version the

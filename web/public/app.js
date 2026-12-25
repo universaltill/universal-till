@@ -1,3 +1,49 @@
+// ADR-0287 review R4 and round 3: a changing request that waits 2 s may be
+// waiting for an urgent payment plugin switch (the till holds changing
+// requests back for its few seconds). Every changing request counts: htmx
+// ones (below) and raw fetch() calls such as the Pay button's tender and the
+// plugin camera identify (this wrapper). After 2 s the page asks the till; if
+// a switch runs, #pos-alert says so. The request goes on by itself.
+(function(){
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function' || window.fetch.__utSwitchAware) return;
+  var plainFetch = window.fetch;
+  function pathOf(u) {
+    try { return new URL(u, window.location.href).pathname; } catch (e) { return String(u || ''); }
+  }
+  window.utIsChangingRequest = function (verb, url) {
+    var v = String(verb || 'GET').toUpperCase();
+    var p = pathOf(url);
+    if (p === '/api/plugin-switch') return false;
+    return (v !== 'GET' && v !== 'HEAD') || p.indexOf('/api/pos/') === 0;
+  };
+  window.utAskPluginSwitch = function () {
+    plainFetch.call(window, '/api/plugin-switch', {credentials: 'same-origin', cache: 'no-store'})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(s){
+        if (!s || !s.switching || !s.message) return;
+        var box = document.getElementById('pos-alert');
+        var span = box && box.querySelector('.notice-text');
+        if (!span) return;
+        delete box.dataset.sticky;
+        box.hidden = false;
+        span.textContent = s.message;
+      })
+      .catch(function(){});
+  };
+  var aware = function (input, init) {
+    var url = typeof input === 'string' ? input : (input && input.url) || '';
+    var verb = (init && init.method) || (input && typeof input === 'object' && input.method) || 'GET';
+    var p = plainFetch.apply(this, arguments);
+    if (!window.utIsChangingRequest(verb, url)) return p;
+    var timer = setTimeout(window.utAskPluginSwitch, 2000);
+    var stop = function () { clearTimeout(timer); };
+    p.then(stop, stop);
+    return p;
+  };
+  aware.__utSwitchAware = true;
+  window.fetch = aware;
+})();
+
 // Currency metadata comes from <body data-currency-*> (set by base.html from
 // the configured currency). Decimals drive the major<->minor conversion:
 // GBP=2 (pence), IRR/IRT=0 (no subunit). Suffix currencies (rial/toman)
@@ -2556,33 +2602,13 @@ document.addEventListener('click', function(e){
     d.shouldSwap = true;
     d.isError = false;
   });
-  // ADR-0287 review R4: a changing request that waits 2 s may be waiting for
-  // an urgent payment plugin switch (the till holds such requests back for its
-  // few seconds). Ask the till; if a switch runs, say so in #pos-alert. The
-  // request goes on by itself; the alert heals on the next good answer.
-  function utIsChangingRequest(cfg) {
-    var verb = ((cfg && cfg.verb) || '').toLowerCase();
-    var path = (cfg && cfg.path) || '';
-    return (verb && verb !== 'get' && verb !== 'head') || path.indexOf('/api/pos/') === 0;
-  }
+  // ADR-0287 review R4: htmx requests (XMLHttpRequest, not fetch) get the
+  // same 2 s question as raw fetch() calls (see the wrapper at the top).
   document.body.addEventListener('htmx:beforeRequest', function(ev){
     var d = ev.detail || {};
-    if (!d.xhr || !utIsChangingRequest(d.requestConfig)) return;
-    d.xhr.__utSwitchTimer = setTimeout(function(){
-      if (typeof fetch !== 'function') return;
-      fetch('/api/plugin-switch', {credentials: 'same-origin', cache: 'no-store'})
-        .then(function(r){ return r.ok ? r.json() : null; })
-        .then(function(s){
-          if (!s || !s.switching || !s.message) return;
-          var box = document.getElementById('pos-alert');
-          var span = box && box.querySelector('.notice-text');
-          if (!span) return;
-          delete box.dataset.sticky;
-          box.hidden = false;
-          span.textContent = s.message;
-        })
-        .catch(function(){});
-    }, 2000);
+    var cfg = d.requestConfig || {};
+    if (!d.xhr || !window.utIsChangingRequest || !window.utIsChangingRequest(cfg.verb, cfg.path)) return;
+    d.xhr.__utSwitchTimer = setTimeout(window.utAskPluginSwitch, 2000);
   });
   document.body.addEventListener('htmx:afterRequest', function(ev){
     var x = ev.detail && ev.detail.xhr;

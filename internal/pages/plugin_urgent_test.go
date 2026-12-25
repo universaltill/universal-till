@@ -23,7 +23,6 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pluginsettingsreport"
 	"github.com/universaltill/universal-till/internal/pos"
-	"github.com/universaltill/universal-till/internal/switchgate"
 )
 
 const (
@@ -172,7 +171,7 @@ func newUrgentRig(t *testing.T) *urgentRig {
 	r.dp = newMigratedSyncDeps(t, "till.db")
 	r.dp.Cfg.Marketplace = r.mkt.config()
 	r.dp.Engine = pos.NewServiceWithResolver(pos.Config{}, nil)
-	r.dp.SwitchGate = &switchgate.Gate{}
+	r.dp.SwitchGate = newSwitchGate()
 	r.publish("1.13.0", nil)
 	if _, err := cloudInstallPlugin(t.Context(), r.dp, urgentTestListing); err != nil {
 		t.Fatalf("install 1.13.0: %v", err)
@@ -1050,5 +1049,136 @@ func (r *urgentRig) installByManager(ctx context.Context, version string) {
 	}
 	if v := r.version(); v != version {
 		r.t.Fatalf("precondition: installed %q", v)
+	}
+}
+
+// ---- Round 3 of the review ----
+
+// T03, T05 (the reviewer's probe): the limit passes after the files are
+// switched, while the new version is checked. The switch is given up, the old
+// version is back and loaded, and the version is left to a manager.
+func TestUrgent_SlowAfterTheFilesAreSwitched(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	prev := urgentSwitchBudget
+	urgentSwitchBudget = 3 * time.Second // the install itself must fit
+	t.Cleanup(func() { urgentSwitchBudget = prev })
+	urgentHealthyFn = func(ctx context.Context, d *common.Deps, id string, sw urgentSwitch) error {
+		<-ctx.Done() // the limit passes while the new version is checked
+		return urgentHealthy(ctx, d, id, sw)
+	}
+	r.tick()
+	if v := r.version(); v != "1.13.0" || !r.dp.Pm.Wasm.Loaded(urgentTestPlugin, "1.13.0") {
+		t.Fatalf("the old version is not back and loaded: %q", v)
+	}
+	if r.state().Failed["1.14.0"] {
+		t.Fatal("a slow check failed the version for good")
+	}
+	r.wantWaiting("1.14.0", urgentWaitQuiet)
+}
+
+// T12: the install calls the raw manifest comparison.
+func TestUrgent_RawManifestCheckIsCalled(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	called := false
+	urgentRawCheckFn = func(string, string) error {
+		called = true
+		return &plugins.UrgentRefusal{Code: "permissions", Detail: "changes connector"}
+	}
+	t.Cleanup(func() { urgentRawCheckFn = plugins.UrgentRawManifestChanged })
+	r.tick()
+	if !called || r.version() != "1.13.0" {
+		t.Fatalf("called=%v installed=%q", called, r.version())
+	}
+	r.wantWaiting("1.14.0", urgentWaitPermission)
+}
+
+// T16: on the main till a failure after the gate closed counts as a try; after
+// three the version is left to a manager and nothing downloads again.
+func TestUrgent_MainTillFailureAfterTheGateCounts(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	urgentSwitchStepFn = func(context.Context) error { return errors.New("disk I/O error") }
+	t.Cleanup(func() { urgentSwitchStepFn = func(context.Context) error { return nil } })
+	for i := 0; i < urgentMaxTries; i++ {
+		r.tick()
+	}
+	if n := r.state().Tries["1.14.0"]; n != urgentMaxTries {
+		t.Fatalf("tries = %d, want %d", n, urgentMaxTries)
+	}
+	urgentSwitchStepFn = func(context.Context) error { return nil }
+	hits := r.mkt.downloadTokenHits()
+	r.tick()
+	if v := r.version(); v != "1.13.0" || r.mkt.downloadTokenHits() != hits {
+		t.Fatalf("tried again: %q, downloads %d -> %d", v, hits, r.mkt.downloadTokenHits())
+	}
+	r.wantWaiting("1.14.0", urgentWaitQuiet)
+}
+
+// Round 3 item 1: a restore that hangs (the plugin lock is held elsewhere).
+// After urgentStuckAfter the till writes an error, an audit row and a manager
+// notice, and a refused request reads "The payment plugin update is stuck.
+// Restart the till." When the switch ends, the gate opens and the sentence
+// is the ordinary one again.
+func TestUrgent_StuckSwitchIsReported(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	prevB, prevS := urgentSwitchBudget, urgentStuckAfter
+	urgentSwitchBudget, urgentStuckAfter = 3*time.Second, 3500*time.Millisecond
+	t.Cleanup(func() { urgentSwitchBudget, urgentStuckAfter = prevB, prevS })
+	locked := make(chan struct{})
+	urgentHealthyFn = func(ctx context.Context, d *common.Deps, id string, sw urgentSwitch) error {
+		<-ctx.Done() // the new version is in; the limit passes
+		d.PluginMu.Lock()
+		close(locked)
+		return ctx.Err()
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); r.tick() }()
+	select {
+	case <-locked:
+	case <-done:
+		t.Skip("the limit passed before the probe point (machine too slow)")
+	}
+	refusal := func() string {
+		g := r.dp.SwitchGate
+		g.Wait = 20 * time.Millisecond
+		rec := httptest.NewRecorder()
+		g.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("a request ran during the switch") })).
+			ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/pos/tender", nil))
+		return rec.Body.String()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for r.audits("plugin_urgent_update_stuck") == 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if r.audits("plugin_urgent_update_stuck") == 0 {
+		t.Error("no audit row for a stuck switch")
+	}
+	if body := refusal(); !strings.Contains(body, "The payment plugin update is stuck. Restart the till.") {
+		t.Errorf("refusal while stuck = %q", body)
+	}
+	if w := r.state().Waiting; w == nil || w.Code != urgentWaitStuck {
+		t.Errorf("waiting = %+v, want the stuck notice", w)
+	}
+	rec := httptest.NewRecorder()
+	urgentSwitchStatus(r.dp)(rec, httptest.NewRequest(http.MethodGet, "/api/plugin-switch", nil))
+	if !strings.Contains(rec.Body.String(), "stuck") {
+		t.Errorf("status while stuck = %s", rec.Body.String())
+	}
+	r.dp.PluginMu.Unlock()
+	<-done
+	if open, ok := r.dp.SwitchGate.TryClose(); !ok {
+		t.Fatal("the gate stayed closed after the switch ended")
+	} else {
+		open()
+	}
+	if urgentStuck.Load() {
+		t.Fatal("still marked stuck after the switch ended")
 	}
 }
