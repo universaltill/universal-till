@@ -38,6 +38,9 @@ type CurrencyInfo struct {
 	// denominations, not just a different symbol or decimal count — so
 	// every registry entry lists its own.
 	Denominations []int64
+	// Curated marks an entry with its own symbol and placement; the pickers
+	// list these first, under their own group.
+	Curated bool
 }
 
 // currencies.json is the till's currency table: DATA, not code. It holds the
@@ -105,7 +108,7 @@ func mustLoadCurrencies(raw []byte) ([]CurrencyInfo, map[string]currencyRecord) 
 			continue
 		}
 		c := CurrencyInfo{Code: r.Code, Name: r.Name, Display: r.Symbol, Suffix: r.Suffix,
-			Decimals: r.Decimals, PreferCode: r.PreferCode, Denominations: r.Denominations}
+			Decimals: r.Decimals, PreferCode: r.PreferCode, Denominations: r.Denominations, Curated: r.Curated}
 		if c.Display == "" {
 			// No invented symbols: a generic entry is written with its code.
 			c.Display, c.Suffix = r.Code, false
@@ -125,6 +128,21 @@ func currencyRecordByCode(code string) (currencyRecord, bool) {
 // Currencies returns the currencies the Settings and setup pickers offer:
 // the curated entries first, then the rest of ISO 4217 by name.
 func Currencies() []CurrencyInfo { return currencyRegistry }
+
+// CurrenciesCommon and CurrenciesOther split Currencies for a picker's two
+// groups: the curated entries, then the rest of ISO 4217.
+func CurrenciesCommon() []CurrencyInfo { return currenciesWhere(true) }
+func CurrenciesOther() []CurrencyInfo  { return currenciesWhere(false) }
+
+func currenciesWhere(curated bool) []CurrencyInfo {
+	var out []CurrencyInfo
+	for _, c := range currencyRegistry {
+		if c.Curated == curated {
+			out = append(out, c)
+		}
+	}
+	return out
+}
 
 // CurrencyByCode resolves a code; unknown codes fall back to "CODE 1.23".
 // This fallback makes CurrencyByCode unsuitable as a validity check on its

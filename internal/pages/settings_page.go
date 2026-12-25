@@ -3555,6 +3555,14 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "currency_display must be one of auto, symbol, code", http.StatusBadRequest)
 			return
 		}
+		// A currency the pickers do not offer (three decimals, a fund, a
+		// typo) is a 400 before any PIN is asked for: stored, it would be
+		// written with a guessed two decimals.
+		currencyCode := strings.ToUpper(strings.TrimSpace(r.Form.Get("currency")))
+		if currencyCode != "" && !httpx.IsKnownCurrency(currencyCode) {
+			http.Error(w, "currency must be a currency code this till offers", http.StatusBadRequest)
+			return
+		}
 		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
@@ -3578,7 +3586,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// applies them together; on a main till they are written after it.
 		extra := map[string]string{}
 		follows := tillFollowsMain(r.Context(), d)
-		if v := strings.TrimSpace(r.Form.Get("currency")); v != "" {
+		if v := currencyCode; v != "" {
 			st.Currency = v
 			auditPayload["currency"] = v
 			// ut-docs#970 review (F2): this is the handler the shipped
@@ -3891,6 +3899,15 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		if key == common.KeyCurrencyDisplay && !httpx.IsCurrencyDisplayMode(value) {
 			http.Error(w, "mode must be one of auto, symbol, code", http.StatusBadRequest)
 			return
+		}
+		// The raw table is a second door to store.currency: the same rule as
+		// the currency card (a code the pickers do not offer is refused).
+		if key == common.KeyCurrency {
+			value = strings.ToUpper(strings.TrimSpace(value))
+			if !httpx.IsKnownCurrency(value) {
+				http.Error(w, "currency must be a currency code this till offers", http.StatusBadRequest)
+				return
+			}
 		}
 		// ut-docs#2499: same validate-before-persisting reasoning as the
 		// service-charge rate above. An out-of-enum browsing mode would be

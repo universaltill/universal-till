@@ -19,6 +19,7 @@
          impossible on a fresh install. Confirmed in the field on a Pi-to-Pi
          setup, 2026-08-06. scripts/ci/guard-htmx-loaded.sh enforces the rule. -->
     <script defer src="/public/vendor/htmx.min.js?v={{ assetv "public/vendor/htmx.min.js" }}"></script>
+    <script defer src="/public/currency-picker.js?v={{ assetv "public/currency-picker.js" }}"></script>
     <script defer src="/public/vendor/alpine.min.js?v={{ assetv "public/vendor/alpine.min.js" }}"></script>
     <script defer src="/public/cursor.js?v={{ assetv "public/cursor.js" }}"></script>
     <!-- ut-docs#400: see web/public/autofill.js's own comment for why this
@@ -293,6 +294,27 @@
                radio if nothing's picked yet. -->
           <button type="button" class="btn secondary" x-show="!showAllCountries" :aria-expanded="showAllCountries" @click="showAllCountries = true; $nextTick(() => ($refs.countryGrid.querySelector('[aria-checked=true]') || $refs.countryGrid.querySelector('[role=radio]')).focus())">{{ T "setup.country.show_all" }}</button>
           <input type="hidden" name="currency" :value="currency">
+          {{/* Every ISO 4217 currency with 0 or 2 decimals, the same list as
+               Settings: a country tile prefills it, and a shop whose country
+               has no tile picks its own here. Choosing one counts as the
+               operator confirming the currency (currency_touched). Not a
+               form field itself: the hidden input above is what posts. */}}
+          <div class="setup-currency">
+            <label for="setup-currency-search">{{ T "settings.currency.title" }}
+              <input type="search" id="setup-currency-search" data-currency-search="setup-currency-select" autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" placeholder="{{ T "settings.currency.search" }}" aria-label="{{ T "settings.currency.search" }}" data-testid="setup-currency-search">
+            </label>
+            <p class="muted" data-currency-none hidden role="status">{{ T "settings.currency.search_none" }}</p>
+            <select id="setup-currency-select" class="btn-touch" aria-label="{{ T "settings.currency.title" }}" data-testid="setup-currency-select"
+                    x-effect="window.utCurrencyPicker && window.utCurrencyPicker.set($el, currency)"
+                    @change="currency = $el.value; currencyTouched = true">
+              <optgroup label="{{ T "settings.currency.group_common" }}">
+              {{ range currenciesCommon }}<option value="{{ .Code }}">{{ .Name }}</option>
+              {{ end }}</optgroup>
+              <optgroup label="{{ T "settings.currency.group_other" }}">
+              {{ range currenciesOther }}<option value="{{ .Code }}">{{ .Name }}</option>
+              {{ end }}</optgroup>
+            </select>
+          </div>
           <input type="hidden" name="tax_rate_pct" :value="tax">
           <input type="hidden" name="tax_inclusive" :value="taxinc">
           <!-- ut-docs#1027: no client-side locale field — POST /setup derives
