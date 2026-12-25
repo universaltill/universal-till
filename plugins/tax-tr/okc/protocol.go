@@ -138,6 +138,9 @@ var (
 	// ErrDeviceUnreachable: no answer at all — the till must NOT complete
 	// the sale (fail closed), but the basket is kept for a retry.
 	ErrDeviceUnreachable = errors.New("okc: device unreachable")
+	// ErrNotConnected (always together with ErrDeviceUnreachable): no
+	// connection was made, so the request never left the till.
+	ErrNotConnected = errors.New("okc: no connection to the device")
 	// ErrSplitTender: the device prints one fiscal receipt for the whole
 	// sale, so the ÖKC method must be the sale's only tender.
 	ErrSplitTender = errors.New("okc: the fiscal device must take the whole sale amount (split tender not supported)")

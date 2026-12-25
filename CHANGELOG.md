@@ -154,6 +154,10 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **Turkish fiscal device: a refused refund now says why.** The plugin (0.1.2)
+  answered every failed sale and refund without a reason. It now sends a code: refused
+  by the device, no connection, not set up, or "not known" when the
+  device was asked and gave no clear answer.
 - **A long card payment no longer runs into another timer (ut-docs#8740).**
   All three happened with the earlier 2 minute wait too.
   - Self-order kiosk: the idle reset is paused while the checkout request is

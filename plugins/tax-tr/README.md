@@ -50,6 +50,15 @@ Core persists `fiscal_device` verbatim (`data.FiscalDeviceReceipt`).
 `bilgi_fisi` when the device printed an information slip instead
 (invoice-documented sale).
 
+**Refusal** on stdout, exit 1: `{"outcome":"declined","decline_code":"…"}`.
+`refund_denied` (sale: `declined`) when the device answered `ok:false`;
+`terminal_unreachable` when no connection was made; `not_configured` and
+`invalid_amount` when the plugin did not ask the device; `outcome_unknown` for
+everything after the request was sent without a clear answer (no answer, an
+unreadable or malformed one, or `ok:true` without a receipt number). The till
+then keeps the sale or refund open, and a repeat carries the same
+`request_id`, so the device answers with the first result.
+
 **Rules the plugin enforces:** the ÖKC method must take the whole sale
 (`amount == total`) — the device prints one fiscal receipt per sale, so a
 split tender across the device and another method is refused; a device that
