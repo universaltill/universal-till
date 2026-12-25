@@ -91,8 +91,13 @@ outside `currency.go`, in `internal/`, `cmd/`, `web/public/*.js`, `web/ui/`.
 - Money: 136 currencies are newly selectable. The formatting path is the one
   JPY, IRR and GBP already use; the RWF sale test passed without a code
   change in that path.
-- Card payments: not checked in this change. Whether each card plugin
-  refuses a currency it does not support was not tested.
+- Card payments: the till sends the sale's ISO code to a payment plugin in
+  the authorize payload (`"currency"`, `internal/pages/pos_api.go`, the
+  ut-docs#5033 block). A plugin manifest has no field that lists the
+  currencies a plugin supports, so the till cannot refuse before the request
+  reaches the plugin; refusing an unsupported currency is each plugin's own
+  duty today. No such gate was built in this change, and no card plugin was
+  tested for it.
 - The search script takes non-matching options out of the list and puts them
   back. It was not driven in a browser or on a touch screen in this change.
 - The import page's currency confirmation select now has 150 flat options
@@ -104,7 +109,10 @@ outside `currency.go`, in `internal/`, `cmd/`, `web/public/*.js`, `web/ui/`.
 - Three-decimal currencies (not offered).
 - RWF denominations (unverified).
 - The shop's own symbol, custom non-ISO currencies, other repos.
-- Help screenshots (`make docs-shots`) and browser tests were not run.
+- Help screenshots (`make docs-shots`), browser tests, lint and the full
+  `go test ./...` were not run locally; CI is the gate.
+- Release note `web/release-notes/en/v0.45.1.md` is added (English only, as
+  for v0.45.0).
 - Translations of the new help section and locale keys (Weblate).
 
 Independent review: pending.
