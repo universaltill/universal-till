@@ -28,7 +28,14 @@
     var x = parseInt(tip, 10);
     return isNaN(x) || x < 0 ? t : t + x;
   }
-  var api = { amountMinor: amountMinor };
+  // promptParts splits a translated prompt at its one %s (the amount), so the
+  // amount can be set in a <bdi>; null when there is no %s.
+  function promptParts(prompt) {
+    var s = String(prompt || '');
+    var i = s.indexOf('%s');
+    return i < 0 ? null : [s.slice(0, i), s.slice(i + 2)];
+  }
+  var api = { amountMinor: amountMinor, promptParts: promptParts };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   window.utCardCharge = api;
 })();
@@ -122,12 +129,29 @@
     var box = byId('card-reader-external');
     if (!box) return;
     box.hidden = !on;
+    if (on) setExternalPrompt();
     var eb = byId('card-reader-external-error');
     if (eb) { eb.textContent = ''; eb.hidden = true; }
     Array.prototype.forEach.call(box.querySelectorAll('input'), function (i) {
       i.disabled = !on;
       if (!on) i.value = '';
     });
+  }
+
+  // ut-docs#8548: the own-terminal prompt names what the customer pays, the
+  // tip chosen on the till included (the same sum as the Pay button).
+  function setExternalPrompt() {
+    var p = byId('card-reader-external-prompt');
+    var cc = window.utCardCharge;
+    var parts = p && cc ? cc.promptParts(p.getAttribute('data-prompt')) : null;
+    var amount = chargeText(byId('card-reader-confirm'));
+    if (!parts || !amount) return;
+    var bdi = document.createElement('bdi');
+    bdi.textContent = amount;
+    p.textContent = '';
+    p.appendChild(document.createTextNode(parts[0]));
+    p.appendChild(bdi);
+    p.appendChild(document.createTextNode(parts[1]));
   }
 
   // The tender footer and the Offline toggle are hidden while the picker is

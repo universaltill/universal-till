@@ -55,7 +55,7 @@
     {{/* ut-docs#6755: the shop's own terminal. Shown (and its inputs enabled)
          only while an external row is selected; Paid is the Confirm button. */}}
     {{ if not onreader }}<div id="card-reader-external" class="card-reader-external" data-testid="card-reader-external" hidden>
-      <p class="card-reader-external-prompt">{{ printfBDI (T "card_reader.external.prompt") (money .Total) }}</p>
+      <p class="card-reader-external-prompt" id="card-reader-external-prompt" data-prompt="{{ T "card_reader.external.prompt" }}">{{ printfBDI (T "card_reader.external.prompt") (money .Total) }}</p>
       <label>{{ T "card_reader.external.auth_code" }}
         <input type="text" name="auth_code" aria-describedby="card-reader-external-error" maxlength="12" pattern="[A-Za-z0-9]{0,12}" autocomplete="off" spellcheck="false" dir="ltr" disabled
                {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}>
