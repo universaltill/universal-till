@@ -7,6 +7,12 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **A plugin can learn that nothing was sent.** A plugin that adds
+  `report_not_sent` to an `http_request` gets its own code when no connection was
+  ever made (the name did not resolve, connection refused, no route). A refund
+  tried while the shop is offline can then be a plain refusal, not an open
+  question. Everything not proven stays the general error, and older plugins see
+  no change.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other

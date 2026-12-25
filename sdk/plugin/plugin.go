@@ -52,11 +52,12 @@ var (
 	ErrInvalid  = &Error{Code: -4} // invalid input or over a size cap
 	ErrQuota    = &Error{Code: -5} // quota or rate limit
 	ErrBusy     = &Error{Code: -6} // too many open handles
+	ErrNotSent  = &Error{Code: -7} // nothing left the till (HTTPRequest.ReportNotSent)
 )
 
 var codeNames = map[int32]string{
 	-1: "not found", -2: "permission denied", -3: "internal error",
-	-4: "invalid", -5: "quota exceeded", -6: "busy",
+	-4: "invalid", -5: "quota exceeded", -6: "busy", -7: "nothing was sent",
 }
 
 // ErrTruncated: a buffer-ABI call still did not fit after its one retry at
