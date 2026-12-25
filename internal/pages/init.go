@@ -950,12 +950,6 @@ type rederiveRetry struct {
 	nextWait time.Duration // survives a recovered panic, so the waits keep growing
 }
 
-func (r *rederiveRetry) isRunning() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.running
-}
-
 // start begins a retry unless one runs or the till is shutting down.
 func (r *rederiveRetry) start() {
 	r.mu.Lock()

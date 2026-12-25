@@ -357,3 +357,9 @@ func TestSaveStateThrough_AdditionalTillBehindItsStoreSendsNothing(t *testing.T)
 		t.Fatalf("main till calls after catching up = %d, want 1", n)
 	}
 }
+
+func (r *rederiveRetry) isRunning() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.running
+}
