@@ -77,7 +77,7 @@ func TestSnapshotRetention_ClockBackwardsKeepsNewRecord(t *testing.T) {
 func TestPreMigrationSnapshot_TwoOpenersSerialise(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, embeddedAtOrBelow(t, top-1))
 	snapshotStageHook = func(s, _ string) error {
 		if s == "vacuumed" || s == "renamed" {
 			time.Sleep(300 * time.Millisecond)
@@ -121,7 +121,7 @@ func TestPreMigrationSnapshot_TwoOpenersSerialise(t *testing.T) {
 func TestPreMigrationSnapshot_SweepsKeepFinalNamedFiles(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, embeddedAtOrBelow(t, top-1))
 	dir := SnapshotsDir(path)
 	_ = os.MkdirAll(dir, 0o755)
 	peer := filepath.Join(dir, "premigrate-20260101-000000.000000000-v1-v2.db")
@@ -140,7 +140,7 @@ func TestPreMigrationSnapshot_SweepsKeepFinalNamedFiles(t *testing.T) {
 func TestOpen_WithoutOptInTakesNoSnapshot(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, embeddedAtOrBelow(t, top-1))
 	d, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ func TestOpen_WithoutOptInTakesNoSnapshot(t *testing.T) {
 func TestImportBackupFile_OlderSchemaCreatesNoSnapshots(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	oldPath := newDBAtVersion(t, top-1)
+	oldPath := newDBAtVersion(t, embeddedAtOrBelow(t, top-1))
 	raw, err := os.ReadFile(oldPath)
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +375,7 @@ func TestPruneSnapshots_OnlyDeletesPremigrateNames(t *testing.T) {
 func TestPreMigrationSnapshot_TakenBeforeVerifyAppliedMigrations(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, embeddedAtOrBelow(t, top-1))
 	var order []string
 	snapshotStageHook = func(s, _ string) error { order = append(order, "snapshot:"+s); return nil }
 	old := verifyAppliedHook

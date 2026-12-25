@@ -120,7 +120,10 @@ func (r *perTillRuntime) startAction(ctx context.Context, in cloudsync.PerTillDi
 		return cloudsync.PluginActionBusy, ""
 	}
 	// The worker outlives the check-in; the ask has its own time limit.
-	go r.runAction(context.WithoutCancel(ctx), in.DirectiveID, a, done)
+	go func() {
+		defer logging.RecoverAndLog("pages.pluginAction")
+		r.runAction(context.WithoutCancel(ctx), in.DirectiveID, a, done)
+	}()
 	return cloudsync.PluginActionStarted, ""
 }
 

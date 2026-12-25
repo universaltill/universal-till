@@ -434,8 +434,11 @@
     "internal/pages/cloud_peripherals_report.go": {
       "sha256": "6680340ead268d7bc31c583c45287bb8d0c1c4b49548fe0c858580454e888c0c"
     },
+    "internal/pages/cloud_plugin_per_till.go": {
+      "sha256": "8be3cfbd0aa2b2ebe7030b3d126061df32a584242315acf3e2786834751b6f51"
+    },
     "internal/pages/cloud_plugin_secret.go": {
-      "sha256": "8d383ab7984c2b56bf1401da9b05df0b7e4021840e2abe279659c8f048a964de"
+      "sha256": "f6626e30622b107fc3345551a755e7413b765981807b6079a38d5559f0aeb32d"
     },
     "internal/pages/cloud_promotions.go": {
       "sha256": "a5f91aa4074346791eb0389ec627bd50e5f7dfa5baf632698cca19a34e5e821e"
@@ -468,7 +471,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "41448d572277d718d3dd701f9d10bac2341cdad2f47bde7dd442b7371de02e45"
+      "sha256": "83f8c2ebc290b2dfe36f2309772cd536dc3045c46dfbc3aee8cf70843ce8f54d"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
