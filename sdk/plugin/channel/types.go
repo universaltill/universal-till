@@ -188,7 +188,7 @@ type Ack struct {
 	// next refund's ceiling. Optional, and never together with Error. Send it
 	// only to a host that lists it: an older host refuses an ack object with
 	// an unknown field (-4).
-	RefundedAmountMinor *int64    `json:"refunded_amount_minor,omitempty"`
+	RefundedAmountMinor *int64 `json:"refunded_amount_minor,omitempty"`
 	// Linked is, on the success of a `listing.upsert` that created (no
 	// external_id was given), whether the channel already had the product and
 	// the adapter only linked it (true) or made it (false) (sales-channel-v1
@@ -198,8 +198,8 @@ type Ack struct {
 	// adapter that does not say; the cloud then takes it as possibly linked.
 	// Never with Error. Send it only to a host that lists it: an older host
 	// refuses an ack object with an unknown field (-4).
-	Linked *bool `json:"linked,omitempty"`
-	Error               *AckError `json:"error,omitempty"`
+	Linked *bool     `json:"linked,omitempty"`
+	Error  *AckError `json:"error,omitempty"`
 }
 
 // AckError is a failed operation.
