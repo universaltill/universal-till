@@ -41,6 +41,14 @@ type vectorFile struct {
 
 func installSignedFixture(t *testing.T, tamper bool) (pub string) {
 	t.Helper()
+	return installSignedManifest(t, plugins.Manifest{ID: "com.example.fixture", Name: "Fixture", Version: "1.0", Entrypoint: "./plugin.wasm",
+		Runtime: "wasm", CanonicalType: "page", DeviceArch: "any",
+		Settings: []plugins.ManifestSetting{{Key: "merchant_code", Type: "text", MaxLen: 32}}}, tamper)
+}
+
+// installSignedManifest writes m, signed, as an installed plugin version.
+func installSignedManifest(t *testing.T, m plugins.Manifest, tamper bool) (pub string) {
+	t.Helper()
 	pubK, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -49,16 +57,13 @@ func installSignedFixture(t *testing.T, tamper bool) (pub string) {
 	prev := paths.DataDir()
 	paths.Init(root)
 	t.Cleanup(func() { paths.Init(prev) })
-	dir := filepath.Join(root, "plugins", "com.example.fixture", "1.0")
+	dir := filepath.Join(root, "plugins", m.ID, m.Version)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "plugin.wasm"), []byte("\x00asm\x01\x00\x00\x00"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	m := plugins.Manifest{ID: "com.example.fixture", Name: "Fixture", Version: "1.0", Entrypoint: "./plugin.wasm",
-		Runtime: "wasm", CanonicalType: "page", DeviceArch: "any",
-		Settings: []plugins.ManifestSetting{{Key: "merchant_code", Type: "text", MaxLen: 32}}}
 	digest, err := plugins.ComputeContentDigest(dir)
 	if err != nil {
 		t.Fatal(err)

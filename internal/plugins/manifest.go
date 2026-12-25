@@ -104,6 +104,9 @@ type Manifest struct {
 	SettingsTabs  []ManifestSettingsTab  `json:"settings_tabs,omitempty"`
 	SettingsTests []ManifestSettingsTest `json:"settings_tests,omitempty"`
 	SettingsSetup *ManifestSettingsSetup `json:"settings_setup,omitempty"`
+	// Actions are the per-till actions my. can start (settings_actions.go,
+	// ADR-0214 D6, ut-docs#7436). omitempty; mirrored in CanonicalManifest.
+	Actions []ManifestAction `json:"actions,omitempty"`
 
 	// Sales channels (ADR-0169, ut-docs#4759): where the plugin runs, and
 	// the adapter block of a `channel` plugin (manifest_channel.go). All
@@ -424,8 +427,8 @@ type ManifestSetting struct {
 	SecretLast4 bool  `json:"secret_last4,omitempty"`
 	Report      *bool `json:"report,omitempty"`
 	// ADR-0214 D3 (ut-docs#7435): a change to this setting raises a notice on
-	// the till and an email to the shop owner. Top-level, global-scope,
-	// scalar settings only. ut-cloud's CanonicalSetting mirrors it.
+	// the till and an email to the shop owner. Top-level, global or
+	// register scope, scalar settings only. ut-cloud's CanonicalSetting mirrors it.
 	NotifyOnChange bool `json:"notify_on_change,omitempty"`
 	// LegacyKey names a core settings key this setting replaces (legacy_key.go):
 	// on install or update, when this setting is unset (or still its default) and

@@ -176,7 +176,7 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 		return "", &cloudsync.ReasonError{Key: cloudsync.ReasonSettingTierMismatch,
 			Message: key + " has a different protection tier on this till; nothing was changed"}
 	}
-	if err := settingVersionRefusal(key, d.Settings.CheckCloudVersion(ctx, key, cond.Ver, cond.BaseVer)); err != nil {
+	if err := settingVersionRefusal(key, d.Settings.CheckCloudVersion(ctx, key, cond.Ver, cond.BaseVer, cond.BaseOrigin)); err != nil {
 		return "", err
 	}
 	if expect != nil {
@@ -285,7 +285,7 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 		}
 	}
 	// settings-write:allow a cloud set_till_setting directive: a shop-wide key reaches this only on a main till (refuseShopWideDirectiveOnAdditionalTill, ut-docs#2998); a per-till key is local by definition
-	if err := settingVersionRefusal(key, d.Settings.SetFromCloud(ctx, key, value, cond.Ver, cond.BaseVer)); err != nil {
+	if err := settingVersionRefusal(key, d.Settings.SetFromCloud(ctx, key, value, cond.Ver, cond.BaseVer, cond.BaseOrigin)); err != nil {
 		return "", err
 	}
 	auditRemoteTillSetting(ctx, d, key, oldValue, value)
@@ -1431,6 +1431,7 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 	// by main-till hooks behind requirePrimaryDirective (user directives,
 	// set_plugin_secret, import_customers).
 	directiveKeys := directivekey.Shared()
+	perTill := newPerTillRuntime(d, directiveKeys)
 	return cloudsync.Hooks{
 		// ADR-0176: the notices pull asks for the till's default UI language.
 		NoticeLang: httpx.DefaultLocale,
@@ -1744,6 +1745,12 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		DeliverPluginEvent: func(ctx context.Context, e cloudsync.PluginEventDirective) (string, error) {
 			return cloudDeliverPluginEvent(ctx, d, e)
 		},
+		// set_till_plugin_setting / run_plugin_action (shop-config-v1 4.4/4.5,
+		// ut-docs#7436): any till role, this till's own rows. See
+		// cloud_plugin_per_till.go.
+		SetPerTillValue:     perTill.setValue,
+		StartPluginAction:   perTill.startAction,
+		PluginActionRunning: perTill.running,
 		// The custom role directives (ADR-0128 §3): main-till only, one
 		// transaction each, audited, idempotent. See
 		// cloud_role_directives.go.

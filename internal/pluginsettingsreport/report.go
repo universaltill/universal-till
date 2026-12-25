@@ -14,8 +14,10 @@
 //     for a declared secret whose manifest opts in and whose value is 16+
 //     characters);
 //   - a non-secret value is at most MaxValueRunes characters, a choice must
-//     be one of its options, list/map and register-scope settings are not
+//     be one of its options, list/map and user-scope settings are not
 //     reported (an over-long or invalid value drops the entry);
+//   - a register-scope setting is reported by the till that holds the row,
+//     tagged scope "register" (shop-config-v1 4.4, ut-docs#7436);
 //   - local data only, never the network; the output is sorted and
 //     deterministic so the device-report hash only moves on a real change.
 package pluginsettingsreport
@@ -52,6 +54,8 @@ const (
 	InitialVer  = 1
 	OriginTill  = "till"
 	OriginCloud = "cloud"
+	// scopeRegister tags this till's own rows on the wire (absent = global).
+	scopeRegister = "register"
 )
 
 // Setting is one reported setting. Value is set for a non-secret value (a
@@ -59,6 +63,7 @@ const (
 // withheld one.
 type Setting struct {
 	Key    string  `json:"key"`
+	Scope  string  `json:"scope,omitempty"`
 	Ver    int     `json:"ver"`
 	Origin string  `json:"origin"`
 	At     string  `json:"at,omitempty"`
@@ -90,12 +95,14 @@ type Row struct {
 }
 
 // Plugin is Build's input: the installed manifest's settings and the stored
-// global-scope rows by key.
+// global-scope rows by key. RegisterRows are this till's own register-scope
+// rows (shop-config-v1 4.4), never another till's.
 type Plugin struct {
-	ID       string
-	Version  string
-	Settings []plugins.ManifestSetting
-	Rows     map[string]Row
+	ID           string
+	Version      string
+	Settings     []plugins.ManifestSetting
+	Rows         map[string]Row
+	RegisterRows map[string]Row
 	// Payment: a payment plugin is reported even without settings, so the
 	// cloud knows its version and can list tills that miss an urgent fix
 	// (ADR-0287, review L5).
@@ -117,7 +124,15 @@ func Build(in []Plugin) []PluginEntry {
 			if len(entry.Settings) == MaxSettingsPerPlugin || total >= MaxEntries {
 				break
 			}
-			if s, ok := buildSetting(ms, p.Rows[ms.Key], hasRow(p.Rows, ms.Key)); ok {
+			rows, scope := p.Rows, ""
+			if ms.Scope == scopeRegister {
+				// Only a value this till holds itself: no row = nothing set here.
+				if rows, scope = p.RegisterRows, scopeRegister; !hasRow(rows, ms.Key) {
+					continue
+				}
+			}
+			if s, ok := buildSetting(ms, rows[ms.Key], hasRow(rows, ms.Key)); ok {
+				s.Scope = scope
 				entry.Settings = append(entry.Settings, s)
 				total++
 			}
@@ -132,8 +147,8 @@ func Build(in []Plugin) []PluginEntry {
 func hasRow(rows map[string]Row, k string) bool { _, ok := rows[k]; return ok }
 
 func buildSetting(ms plugins.ManifestSetting, row Row, found bool) (Setting, bool) {
-	if ms.Scope != "" && ms.Scope != "global" {
-		return Setting{}, false // register/user scope: per-till rows come in a later phase
+	if ms.Scope != "" && ms.Scope != "global" && ms.Scope != scopeRegister {
+		return Setting{}, false // user scope
 	}
 	if ms.Type == plugins.SettingTypeList || ms.Type == plugins.SettingTypeMap {
 		return Setting{}, false
@@ -263,10 +278,14 @@ func Collect(ctx context.Context, db *sql.DB) ([]PluginEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		p := Plugin{ID: mp.ID, Version: mp.Version, Settings: m.Settings, Rows: map[string]Row{}, Payment: payment}
+		p := Plugin{ID: mp.ID, Version: mp.Version, Settings: m.Settings, Rows: map[string]Row{}, RegisterRows: map[string]Row{}, Payment: payment}
 		for _, r := range rows {
-			if r.Scope == "global" {
-				p.Rows[r.Key] = Row{ValueJSON: r.ValueJSON, Unreadable: r.Unreadable, UpdatedAt: r.UpdatedAt, Ver: r.Ver, Origin: r.Origin, VerAt: r.VerAt}
+			row := Row{ValueJSON: r.ValueJSON, Unreadable: r.Unreadable, UpdatedAt: r.UpdatedAt, Ver: r.Ver, Origin: r.Origin, VerAt: r.VerAt}
+			switch r.Scope {
+			case "global":
+				p.Rows[r.Key] = row
+			case scopeRegister:
+				p.RegisterRows[r.Key] = row
 			}
 		}
 		in = append(in, p)

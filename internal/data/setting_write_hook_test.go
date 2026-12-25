@@ -55,7 +55,7 @@ func TestSettingWriteHook_FiresOnEveryWritePath(t *testing.T) {
 				return tx.Commit()
 			}},
 			{"SetIfReplica", func() error { return r.SetIfReplica(ctx, map[string]string{key: "34"}) }},
-			{"SetFromCloud", func() error { return r.SetFromCloud(ctx, key, "35", nil, nil) }},
+			{"SetFromCloud", func() error { return r.SetFromCloud(ctx, key, "35", nil, nil, "") }},
 			{"Delete", func() error { return r.Delete(ctx, key) }},
 		}
 		for _, p := range paths {

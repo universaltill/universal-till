@@ -17,6 +17,7 @@ var deviceReportTypes = map[string]bool{
 	"set_setting":                 true, // theme, and till_settings keys it may touch
 	"set_quick_button_layout":     true, // quick_buttons
 	"rename_till":                 true, // name
+	"set_till_plugin_setting":     true, // the till's own settings report
 	"save_kitchen_station":        true, // kitchen_stations
 	"set_kitchen_station_enabled": true, // kitchen_stations
 }

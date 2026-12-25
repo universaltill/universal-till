@@ -92,7 +92,7 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 // postStoredDirectiveResult posts a stored result under its directive id and
 // marks it posted once the cloud acknowledged it.
 func postStoredDirectiveResult(ctx context.Context, cfg *config.Config, repo *data.DirectiveResultsRepo, r data.DirectiveResult) {
-	err := postResult(ctx, cfg, r.DirectiveID, r.Status, r.Message, resultKeyData(r.MessageKey))
+	err := postResult(ctx, cfg, r.DirectiveID, r.Status, r.Message, storedResultData(r))
 	var se *statusError
 	switch {
 	case err == nil && !messageLogged(r.DirectiveType):
@@ -176,10 +176,13 @@ const (
 // has (the till refuses when its own registry says otherwise).
 type TillSettingCond struct {
 	Ver, BaseVer *int64
-	Tier         string
+	// BaseOrigin (ut-docs#7581): who wrote the row at BaseVer, cloud or till; "" =
+	// not stated (an older cloud), then an equal version never conflicts.
+	BaseOrigin string
+	Tier       string
 }
 
-// tillSettingCondFrom reads ver/base_ver/tier from a directive payload. ok is
+// tillSettingCondFrom reads ver/base_ver/base_origin/tier from a directive payload. ok is
 // false when one is present but malformed (not a whole number >= 1, or tier
 // not a string), so a bad directive is refused rather than read as
 // unconditional.
@@ -203,6 +206,15 @@ func tillSettingCondFrom(p map[string]any) (TillSettingCond, bool) {
 	}
 	if c.BaseVer, ok = num("base_ver"); !ok {
 		return c, false
+	}
+	// A malformed base_origin is refused, never read as "not stated": that would
+	// be the silent overwrite the field exists to prevent.
+	if raw, present := p["base_origin"]; present && raw != nil {
+		o, _ := raw.(string)
+		if (o != data.SettingOriginCloud && o != data.SettingOriginTill) || c.BaseVer == nil {
+			return c, false
+		}
+		c.BaseOrigin = o
 	}
 	if raw, present := p["tier"]; present && raw != nil {
 		t, isStr := raw.(string)

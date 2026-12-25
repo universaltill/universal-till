@@ -73,7 +73,7 @@ func TestSettingMeta_UnregisteredKeyHasNoMetaRow(t *testing.T) {
 
 func TestSetFromCloud_AppliesNewerVerOriginCloud(t *testing.T) {
 	r, ctx := metaRepo(t), context.Background()
-	if err := r.SetFromCloud(ctx, metaKey, "60", i64(5), i64(1)); err != nil {
+	if err := r.SetFromCloud(ctx, metaKey, "60", i64(5), i64(1), ""); err != nil {
 		t.Fatal(err)
 	}
 	if v, _, _ := r.Get(ctx, metaKey); v != "60" {
@@ -87,7 +87,7 @@ func TestSetFromCloud_AppliesNewerVerOriginCloud(t *testing.T) {
 func TestSetFromCloud_BaseVerOlderThanLocal_conflict_NothingWritten(t *testing.T) {
 	r, ctx := metaRepo(t), context.Background()
 	_ = r.Set(ctx, metaKey, "30") // local ver 2
-	err := r.SetFromCloud(ctx, metaKey, "60", i64(9), i64(1))
+	err := r.SetFromCloud(ctx, metaKey, "60", i64(9), i64(1), "")
 	if !errors.Is(err, ErrSettingConflict) {
 		t.Fatalf("err = %v, want ErrSettingConflict", err)
 	}
@@ -101,8 +101,8 @@ func TestSetFromCloud_BaseVerOlderThanLocal_conflict_NothingWritten(t *testing.T
 
 func TestSetFromCloud_VerNotNewer_stale_version(t *testing.T) {
 	r, ctx := metaRepo(t), context.Background()
-	_ = r.SetFromCloud(ctx, metaKey, "60", i64(5), i64(1))
-	err := r.SetFromCloud(ctx, metaKey, "70", i64(5), i64(5)) // base ok, ver equal
+	_ = r.SetFromCloud(ctx, metaKey, "60", i64(5), i64(1), "")
+	err := r.SetFromCloud(ctx, metaKey, "70", i64(5), i64(5), "") // base ok, ver equal
 	if !errors.Is(err, ErrSettingStaleVersion) {
 		t.Fatalf("err = %v, want ErrSettingStaleVersion", err)
 	}
@@ -114,7 +114,7 @@ func TestSetFromCloud_VerNotNewer_stale_version(t *testing.T) {
 func TestSetFromCloud_NoVer_UnconditionalAsToday_BumpsLocalVer(t *testing.T) {
 	r, ctx := metaRepo(t), context.Background()
 	_ = r.Set(ctx, metaKey, "30") // ver 2
-	if err := r.SetFromCloud(ctx, metaKey, "90", nil, nil); err != nil {
+	if err := r.SetFromCloud(ctx, metaKey, "90", nil, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if v, _, _ := r.Get(ctx, metaKey); v != "90" {
@@ -128,7 +128,7 @@ func TestSetFromCloud_NoVer_UnconditionalAsToday_BumpsLocalVer(t *testing.T) {
 func TestSetFromCloud_BaseVerEqualLocal_Applies(t *testing.T) {
 	r, ctx := metaRepo(t), context.Background()
 	_ = r.Set(ctx, metaKey, "30") // ver 2
-	if err := r.SetFromCloud(ctx, metaKey, "50", i64(3), i64(2)); err != nil {
+	if err := r.SetFromCloud(ctx, metaKey, "50", i64(3), i64(2), ""); err != nil {
 		t.Fatalf("base_ver == local ver must apply: %v", err)
 	}
 }

@@ -57,3 +57,24 @@ func TestDispatchSettingsTestAsk(t *testing.T) {
 		t.Errorf("ok answer = %s", b)
 	}
 }
+
+// ut-docs#7436: the wire shape the till's strict decoder accepts.
+func TestDispatchSettingsActionAsk(t *testing.T) {
+	h := Handlers{SettingsActionAskEvent: func(e Event) (any, error) {
+		var req SettingsActionRequest
+		if err := e.Decode(&req); err != nil {
+			return nil, err
+		}
+		if req.Action != "pair_reader" || req.Input["pairing_code"] != "7K3QX9" {
+			t.Errorf("request = %+v", req)
+		}
+		return SettingsActionAnswer{OK: true, Message: "pay.paired", Reader: &ActionReader{Method: "paycard", Ref: "rdr_1"}}, nil
+	}}
+	out, err := Dispatch(h, []byte(`{"id":"1","type":"ui.settings.action.ask","payload":{"action":"pair_reader","input":{"pairing_code":"7K3QX9"}}}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != `{"ok":true,"message":"pay.paired","reader":{"method":"paycard","ref":"rdr_1"}}` {
+		t.Errorf("answer = %s", out)
+	}
+}

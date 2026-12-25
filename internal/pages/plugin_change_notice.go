@@ -6,6 +6,7 @@ import (
 	"html"
 	"html/template"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
@@ -13,6 +14,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pluginchangenotice"
+	"github.com/universaltill/universal-till/internal/pluginsecretapply"
 )
 
 // "An important plugin setting was changed" (ADR-0214 D3, ut-docs#7435): a
@@ -124,6 +126,8 @@ func changeNoticeSentence(ctx context.Context, d *common.Deps, it pluginchangeno
 	if m := settingsFormManifest(ctx, d, it.PluginID); m != nil {
 		if decl := m.SettingDecl(it.Key); decl != nil && decl.Label != "" {
 			label = httpx.T(locale, decl.Label)
+		} else if id, ok := strings.CutPrefix(it.Key, pluginsecretapply.NoticeActionPrefix); ok && m.Action(id) != nil {
+			label = httpx.T(locale, m.Action(id).Label)
 		}
 	}
 	when := it.At
