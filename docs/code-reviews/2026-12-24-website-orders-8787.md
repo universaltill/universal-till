@@ -40,3 +40,17 @@
   after 16 s, the customer's answer 4 s after accepting, "Ready" on the tracking page 3 s after the tap. Not driven:
   payment of such an order (covered by a Go test only), a printed kitchen ticket, an additional till.
 - The repository tests in `internal/data` were written together with the code; no separate red run.
+
+## Round 3 (2026-12-25)
+
+| Finding | Fix | Red seen first |
+|---|---|---|
+| F1 "nothing to pay" for a paid order | a cancelled parked website order carries `unpaid: true`; a cancelled token that is also a paid sale or parked again shows only that | the cancelled row had no `unpaid`; a re-parked token read `cancelled` (a real bug) |
+| F3 cancel on an additional till | the claim to the main till carries `purpose: cancel`; the main till marks the website order and checks in at once; a resume claim marks nothing | build (`withClaimPurpose` undefined) |
+| F6 backoff | a failed check-in backs off from 45 s while website orders are on | `first failure while on: wait 4m0s, want at most 1m30s` |
+| Mutants | 45 s exact; faster check-in only with the entitlement; the cancel kicks a check-in | each mutant applied by hand turns its test red |
+
+F7, migration 178 edited in place: 178 is not on origin/main (checked 2026-12-25); no tag contains the commit that added it
+(`git tag --contains` is empty) and the only remote branch with it is this one. The nightly builds `origin/main`
+(`nightly.yml`, `NEW_SHA="$(git rev-parse origin/main)"`), releases are tags on main, so no released or nightly till
+has the old 178. Developer databases that ran an earlier 178 from this branch need it reset (not an issue for shops).
