@@ -67,6 +67,8 @@ func TestRefundPicture_JudgeTwoPayments(t *testing.T) {
 	otherMethod.Payments[1].Method = "n"
 	openB := two(0, 0, 0, 0)
 	openB.Open = paidOn(1, 100)
+	eitherOne := two(-1, 0, 0, 0) // a third refund was made in part
+	eitherOne.Open, eitherOne.Parts = append(paidOn(0, 150), paidOn(1, 150)...), 50
 	for name, c := range map[string]struct {
 		p      refundPicture
 		totals []int64
@@ -86,6 +88,7 @@ func TestRefundPicture_JudgeTwoPayments(t *testing.T) {
 		"another till's return anywhere":       {two(0, 0, 0, 50), []int64{100, 50}, refundMissing, asSent},
 		"that return is not there":             {two(0, 0, 0, 50), []int64{0, 0}, refundBelow, noPlace},
 		"both unknown, on two payments":        {two(-1, 0, 0, 100), []int64{100, 100}, refundUnclear, noPlace},
+		"made, on one or the other":            {eitherOne, []int64{150, 150}, refundUnclear, noPlace},
 		"one total for two":                    {two(0, 0, 0, 0), []int64{100}, refundUnclear, noPlace},
 	} {
 		if got, place := c.p.Judge(c.totals); got != c.want || place != c.place {

@@ -167,4 +167,4 @@ the payment of 2.90 is not named by 2.90
 offered after a total that is too low
 ```
 
-Two deliberate faults are not found by a test: leaving out, at the PIN, the comparison with what the dialog said, or the question about the other tills. Both are now asked just before the PIN as well, so the second time only matters if something changes between the two.
+42 deliberate faults were put into the code. Two more tests came from it: a refund that is missing on one or another payment is unclear, and a refund the provider confirmed counts although it has no return yet. Two faults are not found by a test: leaving out, at the PIN, the comparison with what the dialog said, or the question about the other tills. Both are now asked just before the PIN as well, so the second time only matters if something changes between the two.

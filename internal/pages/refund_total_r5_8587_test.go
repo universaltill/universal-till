@@ -123,6 +123,24 @@ func TestRefundTotal_UnrecordedOnlyWhenUnclear(t *testing.T) {
 	}
 }
 
+// A refund that the provider confirmed and that has no return yet explains its
+// amount: the total says nothing about the lost one, and less is too low.
+func TestRefundTotal_ConfirmedWithoutReturn(t *testing.T) {
+	m := newMoneyRig(t, 3, "GBP")
+	m.prov.dumb = true // a plugin that does not look for the first refund
+	confirmed := m.lose("lost", 1)
+	m.oldButton(confirmed)
+	m.rewriteJournal(`reason = 'x' WHERE reason = 'manager_resolved'`) // v0.45.1 did not block on it
+	leg := m.lose("dropped", 1)
+	m.rewriteJournal(`state = 'captured', reason = '' WHERE request_id = '` + confirmed.RequestID + `'`)
+	_, answer := m.total(leg, "0", 409)
+	m.text(answer, "pay.attention.total.below")
+	m.total(leg, "1.20", 200)
+	if got := m.lastLeg(t, leg.RequestID); got.Reason != data.LegReasonManagerNotRefunded || m.booked("demopay") != 0 {
+		t.Errorf("%s/%s, booked %d", got.State, got.Reason, m.booked("demopay"))
+	}
+}
+
 func TestRefundTotal_CancelledPaymentText(t *testing.T) {
 	for _, key := range []string{"help", "help_one", "help_many", "below"} {
 		if s := enText(t, "pay.attention.total."+key); !strings.Contains(s, "cancelled") || !strings.Contains(s, "refunded in full") {
