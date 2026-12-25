@@ -1870,7 +1870,7 @@
   "pos.error.order_type_off": "Bu mağazada paket seçeneği kapalı — yerinde tüketim için yiyecek veya içecek satılmıyor.",
   "pos.error.sale_not_found": "Satış bulunamadı",
   "pos.error.sale_status_transition": "Bu satış bu duruma getirilemez — tamamlanmış bir satış yalnızca iptal edilebilir.",
-  "plugins.urgent.why.stuck": "Bu ödeme eklentisinin güncellemesi bitmedi. Kasayı yeniden başlatın; kasa önceki sürümü kendiliğinden geri yükler.",
+  "plugins.urgent.why.stuck": "Bu ödeme eklentisinin güncellemesi bitmedi. Kasayı yeniden başlatın. Yeniden başlatmadan sonra kasa eklentiyi kontrol eder: yeni sürüm sağlıklıysa onu tutar, değilse önceki sürüme döner.",
   "pos.error.plugin_stuck": "Ödeme eklentisi güncellemesi takıldı. Kasayı yeniden başlatın.",
   "pos.error.server": "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
   "pos.error.void_voucher_additional_till": "Bu satışta bir hediye çeki satıldı veya bakiyesi yüklendi, bu yüzden ek kasada iptal edilemez: ana kasa çekin değerini korur. Hiçbir şey değiştirilmedi.",
