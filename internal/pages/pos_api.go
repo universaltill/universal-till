@@ -2060,7 +2060,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				// same way CustomerID is (pos.Service.resetLocked).
 				d.Engine.SetPendingVoucher(v.ID, money.FromMinor(v.BalanceMinor))
 				b := d.Engine.Basket()
-				b.ToastMessage = fmt.Sprintf(httpx.T(locale, "pos.toast.voucher_scan_found"), v.ID, money.FromMinor(v.BalanceMinor).String())
+				b.ToastMessage = fmt.Sprintf(httpx.T(locale, "pos.toast.voucher_scan_found"), v.ID, httpx.FormatMoney(v.BalanceMinor, locale))
 				b.ToastLevel = "success"
 				render(&b)
 			case found:

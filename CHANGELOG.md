@@ -10,12 +10,13 @@ Release notes for the till. Versions come from the release tag
 - **The till can tell a manager about a new version of our terms (ADR-0289).**
   When Universal Till publishes a new version of the Merchant Terms or of the
   Data Processing Agreement, the till opens a notice page for a manager right
-  after sign-in, or at the first admin page they open: what changed, the date it applies from, the
-  last day to end the terms without charge (30 days from the day the shop was
+  after sign-in, or at the first admin page they open: what changed, the date
+  it applies from, the last day to end the terms without charge (30 days from the day the shop was
   first shown the notice), and the address of the full text with a QR code.
   **I have read this** records who, when and which version on the till and
   sends the cloud the notice, the times and the role. Never during a sale,
-  never for a cashier, never in the demo or on a self-order kiosk, at most once a day, and it stops
+  never for a cashier, never in the demo or on a self-order kiosk, at most once
+  a day, and it stops
   opening by itself after three times **Later**, except once in the last seven
   days before the version applies to the shop and once on the first day it
   applies. While a notice is unread, a row at the top of Settings links to it;
@@ -25,6 +26,32 @@ Release notes for the till. Versions come from the release tag
   clock, so a till clock that is behind cannot shorten the 30 days. Nothing is
   shown yet: the cloud's switch is off and this release carries no notice of
   its own.
+- **A plugin can learn that nothing was sent.** A plugin that adds
+  `report_not_sent` to an `http_request` gets its own code when no connection was
+  ever made (the name did not resolve, connection refused, no route). A refund
+  tried while the shop is offline can then be a plain refusal, not an open
+  question. Everything not proven stays the general error, and older plugins see
+  no change.
+- **Every currency with no decimals or two decimals can be chosen.**
+  **Settings > Currency** and the first-run setup now list every such currency
+  of ISO 4217 (about 150, from the list published 2026-09-17), with a search
+  field; the thirteen that were there stay first. The Rwandan franc has its
+  own entry (`FRw 1,500`); every other new currency is written with its code
+  (`KES 1,500.00`). The list is one data file inside the till
+  (`internal/httpx/currencies.json`). Three-decimal currencies are not offered
+  yet. A currency without a list of notes and coins closes a shift on the
+  counted total alone. A currency code the till does not offer is now refused
+  when saved (it used to be stored and written with two decimals).
+  A till that already has sales under a currency code it was given by hand
+  (for example `RWF`, written with two decimals until now) keeps those two
+  decimals after the update (shop-wide `store.currency_decimals_in_force`).
+  Saving the same currency again on such a shop is refused; a settings read
+  fault never changes the decimals in force, and a till that cannot read the
+  record at start does not start. The search also finds a currency by
+  country name.
+  In the first-run setup the currencies are touch buttons, not a drop-down
+  list: the chosen currency's button is shown and the search shows the
+  matching ones.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other
@@ -172,6 +199,12 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **A plugin made for a newer till is refused, with a clear message
+  (ut-docs#3288).** The till now compares a plugin's `min_pos_version` with its
+  own version when a plugin is installed, updated or imported from a file. It
+  used to compare with a fixed number, so the check never worked. The installed
+  version stays. Development builds are not limited, and `1.0.0`, the
+  placeholder in the early plugins, still means "any till".
 - **Turkish fiscal device: a refused refund now says why.** The plugin (0.1.2)
   answered every failed sale and refund without a reason. It now sends a code: refused
   by the device, no connection, not set up, or "not known" when the

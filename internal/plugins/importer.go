@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/logging"
 )
@@ -151,6 +152,9 @@ func (imp *Importer) Import(ctx context.Context, req *ImportRequest) (*ImportRes
 	// App Store channel (ADR-0194, Apple 2.5.2): no imported code plugin.
 	// Refused here, before the live dir is touched.
 	if err := RefuseCodeRuntime(manifest.Runtime); err != nil {
+		return nil, err
+	}
+	if err := refuseOnOlderTill(manifest, buildinfo.Version); err != nil {
 		return nil, err
 	}
 

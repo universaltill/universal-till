@@ -47,6 +47,12 @@ type HTTPRequest struct {
 	URL     string
 	Headers map[string]string
 	Body    []byte
+	// ReportNotSent (HTTP only) makes a failure ErrNotSent instead of
+	// ErrInternal when it is proven that nothing left the till: the name did
+	// not resolve, the connection was refused, or there is no route. A till
+	// that does not know it answers ErrInternal, so ErrInternal always means
+	// "may have been sent".
+	ReportNotSent bool
 }
 
 // HTTPResponse is http_request's answer. The body is capped by the host
@@ -62,6 +68,7 @@ type wireRequest struct {
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers,omitempty"`
 	BodyB64 string            `json:"body_b64,omitempty"`
+	NotSent bool              `json:"report_not_sent,omitempty"`
 }
 
 type wireResponse struct {
@@ -72,8 +79,11 @@ type wireResponse struct {
 
 func (r HTTPRequest) wire(withBody bool) ([]byte, error) {
 	w := wireRequest{Method: r.Method, URL: r.URL, Headers: r.Headers}
-	if withBody && len(r.Body) > 0 {
-		w.BodyB64 = base64.StdEncoding.EncodeToString(r.Body)
+	if withBody {
+		w.NotSent = r.ReportNotSent
+		if len(r.Body) > 0 {
+			w.BodyB64 = base64.StdEncoding.EncodeToString(r.Body)
+		}
 	}
 	return json.Marshal(w)
 }

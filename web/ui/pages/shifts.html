@@ -86,6 +86,9 @@
       <label>{{ T "shifts.reason" }} <input type="text" name="skim_reason" placeholder="{{ T "shifts.skim" }}"></label>
       <label class="shifts-close-note shifts-close-wide">{{ T "shifts.note" }} <input type="text" name="note" placeholder="{{ T "shifts.note_hint" }}"></label>
       </div>
+      {{/* A currency without a denominations list (most of ISO 4217): the
+           counted total above is the whole count; no per-note grid. */}}
+      {{ if currency.Denominations }}
       <details class="catalog-extra">
         <summary>{{ T "shifts.count_protocol" }}</summary>
         <p class="muted" style="font-size:.82rem">{{ T "shifts.count_protocol_hint" }}</p>
@@ -96,6 +99,7 @@
           {{ end }}
         </div>
       </details>
+      {{ end }}
       <button type="submit" class="btn primary" style="width:100%">{{ T "shifts.close" }}</button>
     </form>
 

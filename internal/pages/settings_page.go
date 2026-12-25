@@ -3557,6 +3557,21 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "currency_display must be one of auto, symbol, code", http.StatusBadRequest)
 			return
 		}
+		// A currency the pickers do not offer (three decimals, a fund, a
+		// typo) is a 400 before any PIN is asked for: stored, it would be
+		// written with a guessed two decimals.
+		currencyCode := strings.ToUpper(strings.TrimSpace(r.Form.Get("currency")))
+		if currencyCode != "" && !httpx.IsKnownCurrency(currencyCode) {
+			http.Error(w, "currency must be a currency code this till offers", http.StatusBadRequest)
+			return
+		}
+		// Saving the SAME currency again on a shop that keeps its earlier
+		// decimals would make every stored amount read a hundred times
+		// different: refused, before any PIN is asked for.
+		if currencyCode != "" && currencyCode == d.CurrentState().Currency && currencyKeepsEarlierDecimals(r.Context(), d.Settings, currencyCode) {
+			http.Error(w, fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "settings.currency.error.keeps_earlier_decimals"), currencyCode), http.StatusConflict)
+			return
+		}
 		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
@@ -3580,7 +3595,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// applies them together; on a main till they are written after it.
 		extra := map[string]string{}
 		follows := tillFollowsMain(r.Context(), d)
-		if v := strings.TrimSpace(r.Form.Get("currency")); v != "" {
+		if v := currencyCode; v != "" {
 			st.Currency = v
 			auditPayload["currency"] = v
 			// ut-docs#970 review (F2): this is the handler the shipped
@@ -3594,6 +3609,9 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// correct for a caller that does use the raw table), but this
 			// is the one that actually matters for the real UI.
 			extra[common.KeyCurrencyConfirmed] = "true"
+			// Chosen in the currency card: the data file's decimals from
+			// now on, in the same batch so a main till applies it too.
+			extra[common.KeyCurrencyDecimalsInForce] = currencyDecimalsRecord(v, httpx.CurrencyDecimalsOnFile(v))
 		}
 		if currencyDisplay != "" {
 			st.CurrencyDisplay = currencyDisplay
@@ -3738,6 +3756,10 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			startCustomerPhoneE164BackfillForCountryChange(d) // ut-docs#3992
 		}
 		common.InitCurrencyFromState(st)
+		if currencyCode != "" {
+			// Chosen in the currency card: the data file's decimals from now on.
+			markCurrencyChosen(r.Context(), d.Settings, st.Currency)
+		}
 		// Live-apply, no restart (ut-docs#861) — st.Locale is always the
 		// current-or-just-changed value (CurrentState() seeds it when the
 		// "locale" field wasn't posted this call), same unconditional-call
@@ -3893,6 +3915,19 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		if key == common.KeyCurrencyDisplay && !httpx.IsCurrencyDisplayMode(value) {
 			http.Error(w, "mode must be one of auto, symbol, code", http.StatusBadRequest)
 			return
+		}
+		// The raw table is a second door to store.currency: the same rule as
+		// the currency card (a code the pickers do not offer is refused).
+		if key == common.KeyCurrency {
+			value = strings.ToUpper(strings.TrimSpace(value))
+			if !httpx.IsKnownCurrency(value) {
+				http.Error(w, "currency must be a currency code this till offers", http.StatusBadRequest)
+				return
+			}
+			if value == d.CurrentState().Currency && currencyKeepsEarlierDecimals(r.Context(), d.Settings, value) {
+				http.Error(w, fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "settings.currency.error.keeps_earlier_decimals"), value), http.StatusConflict)
+				return
+			}
 		}
 		// ut-docs#2499: same validate-before-persisting reasoning as the
 		// service-charge rate above. An out-of-enum browsing mode would be
@@ -4213,6 +4248,9 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		switch key {
 		case common.KeyCurrency, common.KeyCurrencyDisplay:
 			common.InitCurrencyFromState(st)
+			if key == common.KeyCurrency {
+				markCurrencyChosen(r.Context(), d.Settings, st.Currency)
+			}
 			// store.currency_confirmed was saved with the currency above.
 		case common.KeyTheme:
 			// ut-docs#2362, same class of gap as ut-docs#2121's display.mode

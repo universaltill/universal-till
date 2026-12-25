@@ -274,6 +274,11 @@ func ClassifyInstallError(err error, hasOwner bool) InstallFailure {
 		return InstallFailure{MessageKey: ReportNeedsPlanMsgID, Message: "Report plugins need the Local Plus plan or above.", Retryable: false, Status: http.StatusForbidden}
 	}
 
+	// ut-docs#3288: a retry helps only after the till is updated.
+	if errors.Is(err, ErrTillTooOld) {
+		return InstallFailure{MessageKey: TillTooOldMsgID, Message: "This plugin version needs a newer version of the till.", Retryable: false, Status: http.StatusConflict}
+	}
+
 	// ut-docs#5658: a revoked release stays refused until another version is installed.
 	if errors.Is(err, ErrRevokedRelease) {
 		return InstallFailure{MessageKey: "plugins.install.error.revoked", Message: "The marketplace has withdrawn this plugin version, so it can't be installed. Install another version.", Retryable: false}

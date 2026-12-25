@@ -9720,6 +9720,12 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .sd-field[hidden], .sd-more[hidden], .sd-grid [hidden] { display: none; }
 .setup-country-search { display: block; text-align: start; margin-block: .5rem; }
 .setup-country-search input { inline-size: 100%; min-block-size: 2.75rem; box-sizing: border-box; }
+/* Currency tiles under the country tiles: a grid of its own (not
+   .picker-grid, which on this step means the country tiles), wider than a
+   country tile because the label is a full currency name. The padding is
+   room for a tile's focus ring inside the scrolling box. */
+.setup-currency { margin-block: .75rem; }
+.setup-currency-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .5rem; padding: .25rem; max-block-size: 40vh; overflow-y: auto; }
 .setup-country-grid { max-block-size: 40vh; overflow-y: auto; }
 .sd-conflicts { border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .7rem; margin-block: .4rem; }
 .sd-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; margin-block: .3rem; }
