@@ -7,6 +7,12 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Release tills carry our publisher key (ut-docs#8428).** Every release
+  build now compiles in Universal Till's own plugin-publisher public key
+  beside the marketplace key, and a release without it fails. With it a till
+  can tell our own plugins from others: Tap to Pay setup, a plugin's cloud
+  records and urgent payment fixes that install by themselves (ADR-0287) need
+  it. Source builds are unchanged.
 - **Urgent fixes of our own payment plugins install by themselves (ADR-0287).**
   Only versions Universal Till marked as urgent, only while no sale, order,
   payment or refund is open, and only when the version asks for no new

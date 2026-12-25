@@ -75,8 +75,11 @@ else
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   key="$(printf 'ab%.0s' {1..32})"
+  # ut-docs#8428: the server also needs the first-party publisher key.
+  pubkey="$(printf 'cd%.0s' {1..32})"
   printf 'junk\n0.0.1\nmore\n' >"$tmp/shell"
-  printf 'junk\n0.0.1\n%s\n' "$key" >"$tmp/server-with-key"
+  printf 'junk\n0.0.1\n%s\n%s\n' "$key" "$pubkey" >"$tmp/server-with-key"
+  printf 'junk\n0.0.1\n%s\n' "$key" >"$tmp/server-no-pubkey"
   printf 'junk\n0.0.1\nmore\n' >"$tmp/server-no-key"
   # NOTE: the unstamped-fixture assertions below document current behaviour
   # (they passed before ut-docs#5205 too); only the literal-grep assertions
@@ -90,7 +93,7 @@ else
   mkdir -p "$tmp/ws/scripts/ci" && printf '#!/usr/bin/env bash\nexit 0\n' >"$tmp/ws/scripts/ci/check-artifact-channel.sh"
   export GITHUB_WORKSPACE="$tmp/ws"
   run_check() { # run_check <file> [key] → prints "fail=<n>"
-    VERSION=0.0.1 UT_MARKETPLACE_KEY_HEX="$key" bash -c "
+    VERSION=0.0.1 UT_MARKETPLACE_KEY_HEX="$key" UT_FIRST_PARTY_PUBLISHER_KEY_HEX="$pubkey" bash -c "
       set -euo pipefail
       fail=0
       $fn
@@ -106,6 +109,7 @@ else
   expect fail=0 "a shell with the version and no key passes" "$tmp/shell"
   expect fail=1 "a server without the key fails" "$tmp/server-no-key" key
   expect fail=0 "a server with the key passes" "$tmp/server-with-key" key
+  expect fail=1 "a server without the first-party publisher key fails (ut-docs#8428)" "$tmp/server-no-pubkey" key
   expect fail=1 "an unstamped build (line \"dev\", no version) fails" "$tmp/unstamped"
   unstamped_msg="$(VERSION=0.0.1 bash -c "
     set -euo pipefail
@@ -161,6 +165,16 @@ for goos in linux windows darwin; do
     fail "${goos} shell now links server code — it may verify plugins, give its release checks the key back: ${server//$'\n'/ }"
   fi
 done
+
+# 5. ut-docs#8428: the Android gomobile bind (release.yml android-app and
+# play-publish.yml, which has no post-build check) refuses a build that
+# stamps the marketplace key with an empty first-party publisher key.
+gradle_block="$(awk '/^val marketplaceKeyLdflag = /{on=1} on{print} on && /^}$/{exit}' android/app/build.gradle.kts)"
+if grep -qF 'require(firstPartyPublisherKeyHex.isNotEmpty())' <<<"$gradle_block"; then
+  pass "build.gradle.kts refuses the marketplace key without the publisher key"
+else
+  fail "build.gradle.kts accepts the marketplace key with an empty UT_FIRST_PARTY_PUBLISHER_KEY_HEX (ut-docs#8428)"
+fi
 
 if [ "$fails" -ne 0 ]; then
   echo "${fails} check(s) failed" >&2
