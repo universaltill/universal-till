@@ -145,7 +145,12 @@
   // picker) keep closing as before. The terminal after-request hook runs
   // after htmx has cleared that class on the form it closes.
   function closeDialog(d) { if (d && d.open && !(d.hasAttribute && d.hasAttribute('data-ut-prompt') && d.querySelector('form.htmx-request'))) d.close(); }
-  function toMinor(v) { return window.utCurrency ? window.utCurrency.toMinor(v) : v; }
+  // A field whose pattern starts "-?" allows a negative amount (the shift
+  // adjustment); every other money field refuses a minus.
+  function toMinor(v, el) {
+    var signed = !!(el && el.pattern && el.pattern.indexOf('-?') === 0);
+    return window.utCurrency ? window.utCurrency.toMinor(v, signed) : v;
+  }
   function scanFocusLater() {
     setTimeout(function () {
       var b = document.querySelector('input[name=code]');
@@ -480,10 +485,10 @@
     // A visible money field mirrors its minor-unit value into the hidden
     // field that is actually POSTed (#1249: on input, so osk.js typing
     // counts). -or-empty keeps an empty optional field empty, not 0.
-    'minor': function (ctx, id) { var h = byId(id); if (h) h.value = toMinor(ctx.el.value); },
+    'minor': function (ctx, id) { var h = byId(id); if (h) h.value = toMinor(ctx.el.value, ctx.el); },
     'minor-or-empty': function (ctx, id) {
       var h = byId(id);
-      if (h) h.value = ctx.el.value === '' ? '' : toMinor(ctx.el.value);
+      if (h) h.value = ctx.el.value === '' ? '' : toMinor(ctx.el.value, ctx.el);
     },
     // A failed toggle save puts the checkbox back.
     'toggle-checked': function (ctx) { ctx.el.checked = !ctx.el.checked; },

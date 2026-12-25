@@ -80,7 +80,10 @@ func parseCurrencyDecimalsRecord(raw string) (code string, decimals int, ok bool
 		return "", 0, false
 	}
 	d, err := strconv.Atoi(n)
-	if err != nil || d < 0 || d > 2 {
+	// 0 to 3: the decimals the data file offers (three: KWD, BHD ...). A
+	// stored "KWD:3" must read back, or the next start would take the till
+	// for one that keeps the earlier two decimals.
+	if err != nil || d < 0 || d > 3 {
 		return "", 0, false
 	}
 	return c, d, true

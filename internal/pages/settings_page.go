@@ -1396,7 +1396,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		var fixedMinor int64
 		var fixedErr error
 		if fixedRaw != "" {
-			fixedMinor, fixedErr = httpx.ParseMoneyMajor(fixedRaw, httpx.ActiveCurrency().Decimals)
+			fixedMinor, fixedErr = httpx.ParseMoneyMajorIn(fixedRaw, httpx.ActiveCurrency().Decimals, httpx.ResolveLocale(w, r))
 		}
 		if pctErr != nil || fixedErr != nil || bp > 10000 {
 			fmt.Fprintf(w, `<span class="error">✗ range</span>`)
@@ -3555,7 +3555,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "currency_display must be one of auto, symbol, code", http.StatusBadRequest)
 			return
 		}
-		// A currency the pickers do not offer (three decimals, a fund, a
+		// A currency the pickers do not offer (a fund, a
 		// typo) is a 400 before any PIN is asked for: stored, it would be
 		// written with a guessed two decimals.
 		currencyCode := strings.ToUpper(strings.TrimSpace(r.Form.Get("currency")))

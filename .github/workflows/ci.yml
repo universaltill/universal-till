@@ -995,6 +995,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
+      # internal/pages runs window.utCurrency (web/public/app.js) under node
+      # (money_browser_roundtrip_test.go). With CI set, a missing node fails
+      # that test instead of skipping it.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - name: Test ${{ matrix.name }}
         # ut-docs#7091: -json piped through gotestdur prints per-package and
         # slowest-test durations (and $GITHUB_STEP_SUMMARY); shell: bash is
@@ -1034,6 +1040,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
+      # node for the browser-side amount tests, as in test-heavy.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - name: Test internal/pages (-shuffle=${{ matrix.seed }})
         # -count=1: a cached pass would skip the run. -timeout 20m: same
         # margin as build's own internal/pages step (ut-docs#1992).

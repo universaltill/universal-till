@@ -65,6 +65,18 @@ Release notes for the till. Versions come from the release tag
   fault never changes the decimals in force, and a till that cannot read the
   record at start does not start. The search also finds a currency by
   country name.
+- **Currencies with three decimals can be chosen.** The Bahraini, Jordanian,
+  Kuwaiti, Libyan and Tunisian dinar and the Omani rial are in
+  **Settings > Currency** and the first-run setup (`KWD 1.250`; 1000 minor
+  units to the dinar). Prices, totals, tax, change, receipts and the stored
+  sale are checked end to end with three decimals. A payment method that
+  comes from a payment plugin is refused on such a till before any plugin is
+  asked (`pos.toast.payment_plugin_three_decimals`): a plugin gets minor units
+  and the code only, and none can yet declare that it handles three decimals.
+  Cash and the till's own methods work. A till that already has sales under
+  one of these codes (written with two decimals until now) keeps two decimals,
+  by the same rule as the currencies without decimals. Not built: rounding a
+  cash total to the smallest coin.
   In the first-run setup the currencies are touch buttons, not a drop-down
   list: the chosen currency's button is shown and the search shows the
   matching ones.
