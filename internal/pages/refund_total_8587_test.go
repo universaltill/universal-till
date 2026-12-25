@@ -21,10 +21,10 @@ import (
 
 var totalSeenField = regexp.MustCompile(`name="total_seen" value="([^"]+)"`)
 
-// ask types a total. The answer is the PIN dialog, or a refusal.
+// ask types a total, or one per payment ("1.20|0"). The answer is the PIN dialog, or a refusal.
 func (m *moneyRig) ask(leg data.LegEntry, total string, more url.Values) *httptest.ResponseRecorder {
 	m.t.Helper()
-	form := url.Values{"request_id": {leg.RequestID}, "decision": {"total"}, "provider_total": {total}}
+	form := url.Values{"request_id": {leg.RequestID}, "decision": {"total"}, "provider_total": strings.Split(total, "|")}
 	for k, v := range more {
 		form[k] = v
 	}
@@ -103,7 +103,7 @@ func TestRefundTotal_OtherCardOtherTill(t *testing.T) {
 	rig.setRefundError(refundCode("outcome_unknown"))
 	rig.postRefundForm(t, receipt, "a1", 1, ids[0], "demopay")
 	refundErrOverrides.Delete(rig.dp.Db)
-	m.total(rig.refundLegs(t, data.LegUnknown)[0], "2.40", 200)
+	m.total(rig.refundLegs(t, data.LegUnknown)[0], "1.20|1.20", 200)
 	if got := m.booked("demopay"); got != 240 {
 		t.Errorf("booked %d, the provider paid 240", got)
 	}

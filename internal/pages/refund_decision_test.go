@@ -49,22 +49,29 @@ func (r *refCardRig) decide(t *testing.T, id, decision string) *httptest.Respons
 		return post(url.Values{"decision": {decision}, "override_pin": {"2468"}})
 	}
 	leg := r.lastLeg(t, id)
-	sale, _ := data.RefundLegOriginalSale(id)
-	var total int64
-	if err := r.dp.Db.QueryRow(`SELECT COALESCE(SUM(p.amount), 0) FROM sale_links k JOIN sales s ON s.id = k.sale_id JOIN payments p ON p.sale_id = s.id
-		WHERE k.original_sale_id = ? AND s.sale_type = 'return' AND s.status = 'completed' AND p.method_id = ?`, sale, leg.MethodID).Scan(&total); err != nil {
+	pic, err := refundPictureOf(t.Context(), r.dp, leg)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if decision == "refunded" {
-		total += leg.AmountMinor
+	var typed []string
+	for i, p := range pic.Payments {
+		total := p.Recorded
+		if i == 0 {
+			total += pic.Loose
+		}
+		if decision == "refunded" && pic.This.On >= 0 && i == pic.This.On {
+			total += leg.AmountMinor
+		} else if decision == "refunded" && pic.This.On < 0 {
+			total += pic.Split[i]
+		}
+		typed = append(typed, minorToDecimal(total, saleCurrencyDecimals(leg.Currency)))
 	}
-	typed := strings.TrimSpace(minorToDecimal(total, saleCurrencyDecimals(leg.Currency)))
-	dialog := post(url.Values{"decision": {"total"}, "provider_total": {typed}})
+	dialog := post(url.Values{"decision": {"total"}, "provider_total": typed})
 	seen := regexp.MustCompile(`name="total_seen" value="([^"]+)"`).FindStringSubmatch(html.UnescapeString(dialog.Body.String()))
 	if seen == nil {
 		return dialog
 	}
-	return post(url.Values{"decision": {"total"}, "provider_total": {typed}, "total_seen": {seen[1]}, "override_pin": {"2468"}})
+	return post(url.Values{"decision": {"total"}, "provider_total": typed, "total_seen": {seen[1]}, "override_pin": {"2468"}})
 }
 
 func (r *refCardRig) returns(t *testing.T) int {

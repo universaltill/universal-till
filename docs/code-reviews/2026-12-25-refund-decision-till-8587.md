@@ -61,12 +61,14 @@ booked as 000000003 although another till's return arrived
 
 ## Third review: the typed total
 
+The fourth review below changes two rules of this section: one field per payment, and a lower total is unclear.
+
 **Third review (85b1d3b42): not accepted.** The number of returns the till named could be wrong: it counted another till's return on the sale's other card payment (two pieces left, cash for three was accepted), it did not mention one earlier own return (one refund booked twice), and with two open refunds that were both made no number fitted.
 
 **Now.** The manager enters one number: the total the provider shows as refunded for the sale, all card payments together, pending ones too. `refund_total.go` compares it with what is recorded:
 
 - *Recorded* = the completed returns of the sale paid back by any payment method of the same plugin (own sales, and on an additional till the sales copy, each return once), plus the refunds closed as "Refunded, but not recorded here".
-- The rest is looked for among the sale's open refunds, every combination. Not above *recorded*: nothing is missing, closed as `not_refunded`. Fits only with this refund: recorded. Fits only without it: closed, and the other one is named by its amount. Fits both ways, or not at all: nothing changes and the unexplained amount is shown.
+- The rest is looked for among the sale's open refunds, every combination. Equal to *recorded*: nothing is missing, closed as `not_refunded` (until the fourth review also when it was less). Fits only with this refund: recorded. Fits only without it: closed, and the other one is named by its amount. Fits both ways, or not at all: nothing changes and the unexplained amount is shown.
 - Equal amounts can stand for each other: the first one answered is recorded, the next one is compared with the new total. The books are right in total, though the return may carry the other refund's articles.
 - Refunds the provider confirmed count as made; one closed as nothing missing is looked at only when nothing else fits; one made in part can explain any amount up to its own. More than 12 open refunds on one sale are never weighed.
 
@@ -113,3 +115,32 @@ web/locales/en.json has no "pay.attention.total.summary_none"
 Much of that red only says that the typed total did not exist yet. 26 mutants of the new code and of the older guards are all found by the tests (two only after a test was added; three had to be repaired before they built or applied). The "other tills not checked" rule for a refund that would only be closed, and the lookup through the plugin's own entries, were red on the new code first.
 
 **Tests.** `refund_total_8587_test.go` (the reviewer's four probes, the seven cases where a total could mislead, the field, both totals changing before the PIN, old answers), `refund_total_test.go` (the comparison alone). Older tests that answered with one word now answer with the matching total.
+
+## Fourth review: one total per payment
+
+**Fourth review (ad6f3abe8): the rule is right, two holes.** A total lower than what is recorded freed the sale, and on a sale paid by two cards the total of one card could match by chance. In both, cash was then paid twice.
+
+**Now**
+
+- **Less than recorded, on any payment, answers nothing.** Nothing is closed or booked, and the text does not say what is recorded. A sale where it stays lower for ever has a recorded return that was never paid: the way out is to pay it in the provider's dashboard, then the totals agree. The till never opens such a sale by itself. Refunds the provider confirmed to the till count here too.
+- **One field per payment of the sale at the provider**, named by amount (with tip), card ending, time and the end of the provider's reference as far as they are stored. Every field must be filled, and every payment must be explained, or the whole answer is unclear. A sale with one payment has one field, as before.
+- **A refund is recorded on the payment where it is missing.** One that was sent to a known payment only counts there. One whose payment is not known is recorded where exactly its amount is missing, if that is one payment. A split refund is recorded when exactly the parts are missing that the refund form would make now. Anything else is unclear.
+- **Another till's return does not say which card it was on.** It may be on any of them; the till answers only when every reading gives the same result.
+- The dialog's text is made each time it is shown, also after a wrong PIN, and what it stands for (typed and recorded per payment, result, where to record) is compared before the PIN is looked at, under the lock, and by the refund handler.
+- The texts say that a card refund may have to wait 10 minutes, and, only in a shop with several tills, that a return made there in the last minutes may not be here yet.
+
+**Follow-up, not in this change:** `refunded_amount` only for the payments refunded now (see "Open" above).
+
+Red first, at ad6f3abe8:
+
+```
+total 0 = 200, want 409                                 (lower than booked)
+1 fields, want 2
+booked the refund that was not made                     (equal refunds on two cards)
+0|1.20: booked per card 0 0, want 0 120                 (card not known)
+total 2.40|1.20 = 409, want 200                         (split over two cards)
+total 0|0 = 200, want 409                               (another till's return is nowhere)
+the dialog speaks of Mark as handled                    (after a wrong PIN)
+```
+
+**Note.** `guard-docs-shots-determinism.sh` takes all pictures again in the working copy; it is not a read-only check.

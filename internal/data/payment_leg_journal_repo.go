@@ -715,6 +715,29 @@ func (r *PaymentLegJournalRepo) RecordedReturns(ctx context.Context, saleID stri
 	return scanRecordedReturns(r.db.QueryContext(ctx, q, args...))
 }
 
+// ReturnedPerPayment is what each return of the sale sent back to each original
+// payment: return id, then payment id. A return of another till is not in it.
+func (r *PaymentLegJournalRepo) ReturnedPerPayment(ctx context.Context, saleID string) (map[string]map[string]int64, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT return_sale_id, original_payment_id, amount FROM refund_leg_refunds WHERE original_sale_id = ?`, saleID)
+	if err != nil {
+		return nil, fmt.Errorf("returned per payment: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]map[string]int64{}
+	for rows.Next() {
+		var ret, payment string
+		var amount int64
+		if err := rows.Scan(&ret, &payment, &amount); err != nil {
+			return nil, fmt.Errorf("scan returned per payment: %w", err)
+		}
+		if out[ret] == nil {
+			out[ret] = map[string]int64{}
+		}
+		out[ret][payment] += amount
+	}
+	return out, rows.Err()
+}
+
 func scanRecordedReturns(rows *sql.Rows, err error) ([]RecordedReturn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list returns of a sale: %w", err)

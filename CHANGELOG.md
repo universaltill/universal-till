@@ -106,7 +106,9 @@ Release notes for the till. Versions come from the release tag
   once, with signature, stock and receipt, and does not ask the provider again.
   If nothing is missing, the refund is closed and the sale can be refunded again;
   the next refund tells the payment plugin (`closed_refunds`), so it asks the
-  provider first. If the totals do not answer it, nothing changes. A refund
+  provider first. A sale paid with
+  several cards has one field per payment. If the totals do not answer it, or the
+  provider shows less than is recorded, nothing changes. A refund
   closed with the old button is listed again, and its sale takes no other refund,
   also not in cash, until a manager answers, for 90 days after it was closed; the
   refund screen lists what blocks the sale and links to the manager's list. The

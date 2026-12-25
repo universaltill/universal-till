@@ -259,3 +259,41 @@ test('a refund made only in part: the row says so and waits for the whole amount
   expect(await approve('8b-pin')).toBe(200);
   await expect(card()).toContainText('Return recorded. Receipt');
 });
+
+test('a sale paid with two cards: one field for each, and all must be filled', async () => {
+  await page.request.post('/api/pos/scan', { form: { code: BARCODE, qty: '2' } });
+  const sold = await page.request.post('/api/pos/tender', { data: { payments: [{ method: 'e2eledger', amount: price }, { method: 'e2eledger', amount: price }] } });
+  expect(sold.ok(), await sold.text()).toBe(true);
+  await page.goto('/journal');
+  receipt = (await page.locator('a[href^="/journal/"]').first().getAttribute('href'))!.replace('/journal/', '');
+  made.length = 0;
+  lose = true;
+  await page.goto(`/refund/${receipt}`);
+  await page.locator('input[name=qty_0]').fill('1');
+  await page.selectOption('select[name=method]', 'e2eledger');
+  await page.locator('input[name=refund_leg]').nth(1).check(); // the second card
+  const lost = page.waitForResponse((r) => r.url().endsWith('/api/refund') && r.request().method() === 'POST');
+  await page.locator('#refund-form button[type=submit]').click();
+  expect((await lost).status()).toBe(402);
+
+  await page.goto('/settings#settings-payments');
+  const row = () => card().getByTestId('pay-attention-row');
+  await expect(row().getByTestId('pay-attention-total')).toHaveCount(2);
+  await expect(row()).toContainText('This sale has 2 payments at your payment provider.');
+  await shot('9-two-cards');
+  const check = async (first: string, second: string) => {
+    await row().getByTestId('pay-attention-looked').check(); // the other till is out of contact
+    await row().getByTestId('pay-attention-total').nth(0).fill(first);
+    await row().getByTestId('pay-attention-total').nth(1).fill(second);
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/pay/legs/resolve'));
+    await row().getByTestId('pay-attention-check').click();
+    return (await answered).status();
+  };
+  expect(await check(major(price), '')).toBe(400);
+  await expect(card()).toContainText('Enter an amount for every payment');
+  expect(await check(major(price), '0')).toBe(409); // on the wrong card
+  await check('0', major(price));
+  await expect(page.locator('#elevation-modal')).toContainText(`Payment 2: provider £${major(price)}, this till £0.00.`);
+  expect(await approve('9b-pin')).toBe(200);
+  await expect(card()).toContainText('Return recorded. Receipt');
+});
