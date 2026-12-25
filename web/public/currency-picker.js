@@ -59,6 +59,8 @@
   }
   window.utCurrencyPicker = { init: init, set: set };
   init();
-  document.addEventListener('DOMContentLoaded', init);
+  // A boosted arrival never fires DOMContentLoaded (ADR-0098): listen only
+  // while the document is still loading; init() above covers the rest.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   document.body && document.body.addEventListener('htmx:afterSettle', init);
 })();
