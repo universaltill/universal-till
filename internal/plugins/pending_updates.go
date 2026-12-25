@@ -40,6 +40,15 @@ type PendingUpdateStatus struct {
 
 var pendingUpdateState atomic.Value // PendingUpdateStatus
 
+// urgentWaiting: an urgent payment plugin fix waits for a person (ADR-0287).
+var urgentWaiting atomic.Bool
+
+// PublishUrgentWaiting records it for the status bar.
+func PublishUrgentWaiting(v bool) { urgentWaiting.Store(v) }
+
+// UrgentWaiting reports whether an urgent payment plugin fix needs a person.
+func UrgentWaiting() bool { return urgentWaiting.Load() }
+
 // CurrentPendingUpdates returns the last-known pending-update status (the
 // zero value before the background scheduler's first tick).
 func CurrentPendingUpdates() PendingUpdateStatus {

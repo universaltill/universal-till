@@ -96,6 +96,10 @@ type Plugin struct {
 	Version  string
 	Settings []plugins.ManifestSetting
 	Rows     map[string]Row
+	// Payment: a payment plugin is reported even without settings, so the
+	// cloud knows its version and can list tills that miss an urgent fix
+	// (ADR-0287, review L5).
+	Payment bool
 }
 
 // Build is the pure report builder. Never nil.
@@ -118,7 +122,7 @@ func Build(in []Plugin) []PluginEntry {
 				total++
 			}
 		}
-		if len(entry.Settings) > 0 {
+		if len(entry.Settings) > 0 || p.Payment {
 			out = append(out, entry)
 		}
 	}
@@ -248,14 +252,18 @@ func Collect(ctx context.Context, db *sql.DB) ([]PluginEntry, error) {
 			continue
 		}
 		m, ok, err := plugins.InstalledManifest(ctx, db, mp.ID)
-		if err != nil || !ok || len(m.Settings) == 0 {
+		if err != nil || !ok {
 			continue // an unreadable manifest reports nothing for that plugin
+		}
+		payment := m.CanonicalType == plugins.CanonicalTypePayment
+		if len(m.Settings) == 0 && !payment {
+			continue
 		}
 		rows, err := repo.ListPluginSettings(ctx, mp.ID)
 		if err != nil {
 			return nil, err
 		}
-		p := Plugin{ID: mp.ID, Version: mp.Version, Settings: m.Settings, Rows: map[string]Row{}}
+		p := Plugin{ID: mp.ID, Version: mp.Version, Settings: m.Settings, Rows: map[string]Row{}, Payment: payment}
 		for _, r := range rows {
 			if r.Scope == "global" {
 				p.Rows[r.Key] = Row{ValueJSON: r.ValueJSON, Unreadable: r.Unreadable, UpdatedAt: r.UpdatedAt, Ver: r.Ver, Origin: r.Origin, VerAt: r.VerAt}

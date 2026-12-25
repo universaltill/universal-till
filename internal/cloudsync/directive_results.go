@@ -48,10 +48,19 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 		postStoredDirectiveResult(ctx, cfg, repo, stored)
 		return
 	}
+	settings := data.NewSettingsRepo(db)
+	if pluginEventWaits(ctx, settings, d, applied) {
+		logging.L().Infof("cloudsync: directive %s (%s) waits: its plugin was not ready moments ago", d.ID, d.Type)
+		return
+	}
 	*fetchDeferred = false
 	var reason reasonSink
 	status, msg := apply(context.WithValue(ctx, reasonSinkKey{}, &reason), d, hooks)
-	status = resolveNotYet(ctx, data.NewSettingsRepo(db), d, status)
+	if status == statusNotReady {
+		notePluginNotReady(d, applied)
+	}
+	status = resolveNotYet(ctx, settings, d, status)
+	status = resolvePluginEventTries(ctx, settings, d, status)
 	if *fetchDeferred && status == "failed" {
 		logging.L().Warnf("cloudsync: directive %s (%s) left pending: %s", d.ID, d.Type, msg)
 		return
@@ -68,7 +77,9 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 	}
 	// A failed apply is stored too (the cloud shows it failed and the owner
 	// saves again under a new directive id), except one a hook reports as
-	// retryable (statusRetry above), which stays pending.
+	// retryable (statusRetry above), which stays pending — for a plugin_event
+	// whose plugin is not ready, bounded by pluginEventMinWait and
+	// pluginEventMaxTries.
 	stored = data.DirectiveResult{DirectiveID: d.ID, DirectiveType: d.Type, Status: status, Message: msg, MessageKey: reason.key}
 	if err := repo.Save(ctx, stored); err != nil {
 		// Same as guest orders: still report it; only the dedupe of a
@@ -84,6 +95,8 @@ func postStoredDirectiveResult(ctx context.Context, cfg *config.Config, repo *da
 	err := postResult(ctx, cfg, r.DirectiveID, r.Status, r.Message, resultKeyData(r.MessageKey))
 	var se *statusError
 	switch {
+	case err == nil && !messageLogged(r.DirectiveType):
+		logging.L().Infof("cloudsync: directive %s (%s) %s", r.DirectiveID, r.DirectiveType, r.Status)
 	case err == nil:
 		logging.L().Infof("cloudsync: directive %s (%s) %s: %s", r.DirectiveID, r.DirectiveType, r.Status, r.Message)
 	case errors.As(err, &se) && se.StatusCode == http.StatusNotFound:
@@ -104,6 +117,13 @@ func postStoredDirectiveResult(ctx context.Context, cfg *config.Config, repo *da
 	if merr := repo.MarkPosted(ctx, r.DirectiveID); merr != nil {
 		logging.L().Warnf("cloudsync: directive %s result delivered but not marked (it will be re-sent): %v", r.DirectiveID, merr)
 	}
+}
+
+// messageLogged reports whether a posted result's message may go into the
+// till log. A plugin_event result message is the plugin's own reply (plugin
+// content), so only its status is logged; it still reaches the cloud.
+func messageLogged(directiveType string) bool {
+	return directiveType != "plugin_event"
 }
 
 // ReasonError is an error a hook returns for a directive that failed for a

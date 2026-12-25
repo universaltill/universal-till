@@ -129,7 +129,23 @@ const (
 	declineCodePinRequired       = "pin_required"
 	declineCodeReaderTimeout     = "reader_timeout"
 	declineCodePaymentFailed     = "payment_failed"
+	// ut-docs#8548: the plugin refused the sale's currency before any call
+	// (the provider does not take it, or the shop's currency does not have the
+	// 2 decimals the plugin sends): nothing was charged and trying again will
+	// not help. Three spellings are in use across plugins.
+	declineCodeCurrencyUnsupported = "currency_unsupported"
+	declineCodeUnsupportedCurrency = "unsupported_currency"
+	declineCodeUnsupportedDecimals = "unsupported_decimals"
 )
+
+// isCurrencyDecline is a plugin's currency refusal (any of its spellings).
+func isCurrencyDecline(code string) bool {
+	switch code {
+	case declineCodeCurrencyUnsupported, declineCodeUnsupportedCurrency, declineCodeUnsupportedDecimals:
+		return true
+	}
+	return false
+}
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
 // cashier. The code is compared, never shown; unknown or absent codes (and a
@@ -179,6 +195,8 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_timed_out"
 		case declineCodePaymentFailed:
 			return "pos.toast.payment_failed_on_reader"
+		case declineCodeCurrencyUnsupported, declineCodeUnsupportedCurrency, declineCodeUnsupportedDecimals:
+			return "pos.toast.payment_declined_currency"
 		}
 	}
 	return "pos.toast.payment_declined"
@@ -704,6 +722,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// so no money is taken for a sale that can never complete (the check
 	// reads only VoucherIDs, which the authorize loop does not change).
 	if err := pos.DuplicateVoucherPaymentError(saleInput.Payments); err != nil {
+		return "", err
+	}
+	// A three-decimal currency never reaches a payment plugin: refused here,
+	// before any leg is authorized (pluginPaymentDecimalsGate).
+	if err := pluginPaymentDecimalsGate(ctx, d, payments); err != nil {
 		return "", err
 	}
 	// ut-docs#6805: detached keeps the request's values (session, locale,
@@ -2142,7 +2165,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				// same way CustomerID is (pos.Service.resetLocked).
 				d.Engine.SetPendingVoucher(v.ID, money.FromMinor(v.BalanceMinor))
 				b := d.Engine.Basket()
-				b.ToastMessage = fmt.Sprintf(httpx.T(locale, "pos.toast.voucher_scan_found"), v.ID, money.FromMinor(v.BalanceMinor).String())
+				b.ToastMessage = fmt.Sprintf(httpx.T(locale, "pos.toast.voucher_scan_found"), v.ID, httpx.FormatMoney(v.BalanceMinor, locale))
 				b.ToastLevel = "success"
 				render(&b)
 			case found:
@@ -3629,7 +3652,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				// units in the shop's grammar (MoneyPatternLocal); the cash
 				// handed over, change worked out by completeTender.
 				if given := strings.TrimSpace(r.Form.Get("given")); given != "" && amount == 0 {
-					amt, err := httpx.ParseMoneyMajor(given, httpx.ActiveCurrency().Decimals)
+					amt, err := httpx.ParseMoneyMajorIn(given, httpx.ActiveCurrency().Decimals, httpx.ResolveLocale(w, r))
 					if err != nil || amt <= 0 {
 						http.Error(w, "invalid amount", http.StatusBadRequest)
 						return

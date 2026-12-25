@@ -6,7 +6,7 @@ order: 140
 public: true
 summary: The whole till speaks English, Türkçe, فارسی and العربية — including right-to-left layout — and adapts to touch screens with an on-screen keyboard and adjustable text size.
 routes: [/settings, /name-shop]
-keywords: [theme, scale, kiosk, screen, osk, keyboard, effects, animation, raspberry pi]
+keywords: [currency, money, symbol, franc, iso 4217, theme, scale, kiosk, screen, osk, keyboard, effects, animation, raspberry pi]
 ---
 
 # Languages & display
@@ -54,7 +54,18 @@ Settings shows a list of its sections on one side and the section you're looking
 22. Network access: the till only opens on its own screen. Another phone, tablet or computer on the shop's network that types in the till's address gets a short "Forbidden" answer, with no sign-in screen. That way nobody on the shop Wi-Fi can try PINs. Other tills paired with this one still sync over the network as before, and guests' phones still reach the order-tracking pages (and the files they load). Table ordering no longer goes through the till: the table QR opens your shop's page in the cloud. Your router should not forward the till's port (8080) to the internet; check it has no port-forwarding, DMZ or UPnP rule for the till. To manage the shop from elsewhere, use my.universaltill.com.
 23. **Android tablets, keep the screen on:** while the till app is open the screen stays on and no longer follows the tablet's own few-second screen timeout. Settings → Display → **Keep the screen on** sets how long the till may sit untouched before it lets the tablet sleep (15 minutes to 8 hours, default 2 hours; **Never** keeps it on for as long as the app is open). Touching the screen starts the time again. This is per device, only shows inside the Android app, and also applies on a self-order kiosk, where a screen that has gone to sleep after the timeout needs the power button, so choose Never there. Leaving the app, or pressing the power button, still turns the screen off as usual.
 
-## Restart the till
+## Currency
+
+**Settings → Currency** lists every currency of the ISO 4217 standard that has no decimals, two decimals or three decimals, about 155 of them. Type a name, a country or the three-letter code (for example `RWF`, `Kenyan` or `Thailand`) in **Search currencies** to narrow the list, choose the currency and tap **Apply**. The first-run setup offers the same currencies on the country step, as buttons: it shows the button of the chosen currency, and typing in **Search currencies** shows the buttons that match, to tap. So a shop whose country has no tile chooses **Other** and then its own currency.
+
+- The currencies under **Common currencies** have their own symbol or word (for example `£12.50` or `FRw 1,500`). Every other currency is written with its code before the number (`KES 1,500.00`).
+- **Your own currency symbol:** if the till writes your currency with its code (`KES 1,500.00`) or with a symbol you do not use, type your own symbol or word in **Your own currency symbol** (up to 8 letters or currency signs, no digits or spaces, and not only dots, slashes or letters that look like digits such as `l` or `O`; for example `KSh`), choose **Before the amount** or **After the amount** and tap **Apply**. Screens and receipts then show `KSh 1,500.00` or `1,500.00 KSh`. Leave the field empty and tap **Apply** to go back to the till's own symbol. With **Currency display** set to code, the code is shown instead; a receipt printer that cannot print the symbol prints the code. The symbol belongs to the currency it was typed for: choosing another currency removes it. In a shop with several tills it is set on one till and reaches the others like every shop setting.
+- A currency without decimals, such as the Rwandan franc, takes whole numbers only in every price and amount field.
+- Changing the currency does not convert existing prices: amounts stay as entered, only the label and the decimals change. Choose the currency before you enter prices.
+- A till that was already selling under a currency code typed in by hand keeps writing amounts the way it did (for example `RWF 1,500.00`) after an update. Saving the same currency again is refused, because every recorded amount would read a hundred times larger; contact support to move such a shop to the standard form.
+- A currency with three decimals (Bahraini, Jordanian, Kuwaiti, Libyan and Tunisian dinar, Omani rial) takes up to three decimals in every price and amount field: `1.250` is one dinar and 250 fils. Three digits are read after your language's own decimal sign only: on an English till `1.250` is one dinar and 250 fils and `1,250` is refused, on a French, German or Turkish till `1,250` is that amount and `1.250` is refused, because the other form could also mean 1250. A sale in such a currency cannot be refunded through a payment plugin either. On such a till a payment method that comes from a payment plugin (a card machine, for example) is refused with a message before anything is charged, because payment plugins cannot yet say that they handle three decimals; take cash, or record a payment taken another way with one of the till's own methods. The till does not round a cash total to the smallest coin.
+- Choosing a currency does not choose tax rules. You set your own tax rate (or none) in **Settings**, whatever your country.
+- When you close a shift you always type the total cash you counted. The optional count by note and coin is offered only for the common currencies that have a list of notes and coins.
 
 The same restart is also on the left rail: see [Power panel](/help/power), which adds **Close app** and, on a Raspberry Pi set up for it, **Turn off the device**.
 

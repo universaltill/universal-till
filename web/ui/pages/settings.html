@@ -2900,11 +2900,25 @@
   {{ if index $.lockedRegions "settings-currency" }}{{ template "set-lock-note" }}{{ end }}
   <form hx-post="/api/settings/save" hx-swap="none" data-after-request="ok not-html reload:settings-save; fail save-error:settings-save-error">
     {{ $cur := currency }}
-    <select name="currency">
-      {{ range currencies }}
-      <option value="{{ .Code }}" {{ if eq .Code $cur.Code }}selected{{ end }}>{{ .Name }}</option>
+    <!-- Every ISO 4217 currency with 0 or 2 decimals (about 150): the search
+         field narrows the list, and the common ones stay in a first group. -->
+    <label class="set-row" for="settings-currency-search">{{ T "settings.currency.search" }}
+      <input type="search" id="settings-currency-search" data-currency-search="settings-currency-select" autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" data-testid="currency-search">
+    </label>
+    <p class="muted" id="settings-currency-none" data-currency-none hidden role="status">{{ T "settings.currency.search_none" }}</p>
+    <select name="currency" id="settings-currency-select" class="btn-touch" aria-label="{{ T "settings.currency.title" }}" data-testid="currency-select">
+      <optgroup label="{{ T "settings.currency.group_common" }}">
+      {{ range currenciesCommon }}
+      <option value="{{ .Code }}" data-countries="{{ .Countries }}" {{ if eq .Code $cur.Code }}selected{{ end }}>{{ .Name }}</option>
       {{ end }}
+      </optgroup>
+      <optgroup label="{{ T "settings.currency.group_other" }}">
+      {{ range currenciesOther }}
+      <option value="{{ .Code }}" data-countries="{{ .Countries }}" {{ if eq .Code $cur.Code }}selected{{ end }}>{{ .Name }}</option>
+      {{ end }}
+      </optgroup>
     </select>
+    <script src="/public/currency-picker.js?v={{ assetv "public/currency-picker.js" }}" defer></script>
     <button class="btn" type="submit">{{ T "settings.currency.apply" }}</button>
     <span id="settings-save-msg" aria-live="polite"></span>
   </form>
@@ -2926,6 +2940,23 @@
     <p class="muted" id="currency-display-help">{{ T "settings.currency_display.help" }}</p>
     <p class="muted" id="currency-display-example" data-testid="currency-display-example"><bdi>{{ range .currencyDisplayOptions }}{{ if .Selected }}{{ .Example }}{{ end }}{{ end }}</bdi></p>
     <button class="btn btn-touch" type="submit" id="currency-display-apply" aria-labelledby="currency-display-apply currency-display-title">{{ T "settings.currency.apply" }}</button>
+  </form>
+  <!-- The shop's own symbol or word for its currency, before or after the
+       number (store.currency_own_symbol). currency_symbol_set tells the
+       save that an empty text means "use the till's own". -->
+  <form hx-post="/api/settings/save" hx-swap="none" data-after-request="ok not-html reload:settings-save; fail save-error:settings-save-error">
+    <input type="hidden" name="currency_symbol_set" value="1">
+    <label class="set-row" for="currency-own-symbol"><span id="currency-own-symbol-title">{{ T "settings.currency_symbol.title" }}</span>
+      <input id="currency-own-symbol" name="currency_symbol" type="text" class="input" dir="auto" maxlength="8" autocomplete="off" autocapitalize="off" spellcheck="false" value="{{ .currencyOwnSymbol.Text }}" aria-describedby="currency-own-symbol-help">
+    </label>
+    <label class="set-row" for="currency-own-symbol-position"><span>{{ T "settings.currency_symbol.position.title" }}</span>
+      <select id="currency-own-symbol-position" name="currency_symbol_position">
+        <option value="before"{{ if not .currencyOwnSymbol.After }} selected{{ end }}>{{ T "settings.currency_symbol.position.before" }}</option>
+        <option value="after"{{ if .currencyOwnSymbol.After }} selected{{ end }}>{{ T "settings.currency_symbol.position.after" }}</option>
+      </select>
+    </label>
+    <p class="muted" id="currency-own-symbol-help">{{ T "settings.currency_symbol.help" }}</p>
+    <button class="btn btn-touch" type="submit" id="currency-own-symbol-apply" aria-labelledby="currency-own-symbol-apply currency-own-symbol-title">{{ T "settings.currency.apply" }}</button>
   </form>
   </fieldset>
   </div>

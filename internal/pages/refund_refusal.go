@@ -50,7 +50,7 @@ var errRepeatNotAsked = errors.New("payment of unknown outcome repeated, but its
 
 // refundDeclineKey picks the operator text for a refund hook that did not
 // approve, and with it the journal state: outcome_unknown and
-// partial are unknown, the other two are refusals. delivered: a plugin was asked at all. wasUnknown: this
+// partial are unknown, all others are refusals. delivered: a plugin was asked at all. wasUnknown: this
 // is a repeat of a refund whose outcome is not known; a refusal of the repeat
 // says nothing about the first call, so only an approval or a manager closes
 // it. The code is only ever compared, never shown.
@@ -67,6 +67,8 @@ func refundDeclineKey(err error, delivered, wasUnknown bool) string {
 		return "refund.error.outcome_unknown"
 	case alreadyRefundedOrDisputed[code] && !errors.Is(err, plugins.ErrHandlerKilled):
 		return "refund.error.provider_already_refunded"
+	case delivered && isCurrencyDecline(code) && definiteRefundRefusals[code] && !errors.Is(err, plugins.ErrHandlerKilled):
+		return "refund.error.currency" // refused before any call: trying again cannot help (ut-docs#8548)
 	case !delivered, definiteRefundRefusals[code] && !errors.Is(err, plugins.ErrHandlerKilled):
 		return "refund.error.provider_declined"
 	}

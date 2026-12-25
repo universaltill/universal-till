@@ -28,6 +28,7 @@ import (
 	"github.com/universaltill/universal-till/internal/readerlink"
 	"github.com/universaltill/universal-till/internal/settings"
 	"github.com/universaltill/universal-till/internal/shoptemplate"
+	"github.com/universaltill/universal-till/internal/switchgate"
 	"github.com/universaltill/universal-till/internal/ui"
 	"github.com/universaltill/universal-till/internal/uislot"
 )
@@ -55,6 +56,10 @@ type Deps struct {
 	// needs the same treatment, not just the fields a report happened to
 	// name.
 	PluginMu sync.RWMutex
+
+	// SwitchGate holds back changing requests for the few seconds a payment
+	// plugin is replaced on an idle till (ADR-0287). nil = no such switch.
+	SwitchGate *switchgate.Gate
 
 	Cfg      *config.Config
 	Pm       *plugins.Manager
@@ -413,8 +418,11 @@ type RuntimeState struct {
 	// CurrencyDisplay is store.currency_display (auto|symbol|code,
 	// ut-docs#5410); always valid after LoadState/SaveState (clamped).
 	CurrencyDisplay string
-	Country         string
-	Region          string
+	// CurrencyOwnSymbol is store.currency_own_symbol: the shop's own
+	// symbol record for its currency ("" = none).
+	CurrencyOwnSymbol string
+	Country           string
+	Region            string
 	// Locale is the shop's default locale (ut-docs#861) — settable live via
 	// Settings' Language card, distinct from a manager's own per-browser
 	// ?lang=/ut_lang cookie preference. Empty means "use the compiled-in/

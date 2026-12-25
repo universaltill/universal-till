@@ -925,7 +925,7 @@ func TestBugReportPanel_DefaultBuildHasNoPartnerNotice(t *testing.T) {
 		t.Fatal("the partner notice is compiled in: that needs the approved wording (ut-docs#8757)")
 	}
 	body := reportPanel(t, "en")
-	for _, not := range []string{"ir-partner-notice", "partner_notice", "support partner"} {
+	for _, not := range []string{"ir-partner-", "partner_notice", "support partner", "I have read this"} {
 		if strings.Contains(body, not) {
 			t.Errorf("the default build renders %q", not)
 		}
@@ -940,11 +940,11 @@ func TestBugReportPanel_SaysTheSupportPartnerCanRead(t *testing.T) {
 		t.Fatal("the panel does not say who can read the report (#ir-partner-notice missing)")
 	}
 	el := body[i:]
-	el = el[:strings.Index(el, "</p>")]
+	el = el[:strings.Index(el, "</label>")]
 	if !strings.Contains(el, `data-notice-version="1"`) {
 		t.Errorf("notice carries no version: %s", el)
 	}
-	for _, want := range []string{"support partner", "email address"} {
+	for _, want := range []string{"support partner", "email address", "I have read this."} {
 		if !strings.Contains(el, want) {
 			t.Errorf("notice does not say %q: %s", want, el)
 		}

@@ -1291,6 +1291,18 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 
+		// A sale in a three-decimal currency is never refunded through a
+		// payment plugin (pluginRefundRefusedForDecimals): refused here,
+		// before the fiscal start and before any plugin is asked. Nothing
+		// was refunded.
+		if refused, gateErr := pluginRefundRefusedForDecimals(r.Context(), d, detail.Currency, method); gateErr != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", gateErr)
+			return
+		} else if refused {
+			common.LogAndLocalizedError(w, r, http.StatusConflict, pluginRefundDecimalsKey, "refund", fmt.Errorf("refund of a %s sale through payment plugin method %q refused: three decimals", detail.Currency, method))
+			return
+		}
+
 		// fiscal.sign.start (ADR-0077 Decision 1, ut-docs#1519): fires HERE,
 		// immediately before the payment.<key>.refund webhook below —
 		// mirroring completeTender's ordering (pos_api.go): after every
@@ -1376,8 +1388,8 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			} else {
 				tracker.note(refundCtx, legEntry, data.LegDeclined)
 			}
-			if declineKey == "refund.error.provider_declined" {
-				// "Choose another method" would pay twice if an earlier refund of
+			if declineKey == "refund.error.provider_declined" || declineKey == "refund.error.currency" {
+				// "Choose another method" and "Refund another way" would pay twice if an earlier refund of
 				// this sale did go through. Not known counts as yes.
 				if had, herr := legRepo.HadUnconfirmedRefund(refundCtx, detail.ID); had || herr != nil {
 					declineKey = "refund.error.declined_earlier_unconfirmed"

@@ -34,6 +34,11 @@ const (
 	// KindAppOlderThanData: the database was written by a newer app than the
 	// one running (ut-docs#6958). The data is intact; Retry cannot help.
 	KindAppOlderThanData Kind = "app_older_than_data"
+	// KindCurrencyDecimals: the till could not read, make or store how many
+	// decimals its currency is written with (pages.ErrCurrencyDecimalsUnknown).
+	// It does not start rather than guess: a wrong reading changes every
+	// amount a hundredfold.
+	KindCurrencyDecimals Kind = "currency_decimals"
 )
 
 // Failure is what the recovery page renders and a support call references.
@@ -95,6 +100,8 @@ func Classify(err error) (Failure, bool) {
 		kind = KindDiskFull
 	case strings.Contains(msg, "run migrations:"), strings.Contains(msg, "exec migration"):
 		kind = KindMigration
+	case strings.HasPrefix(msg, "currency decimals:"):
+		kind = KindCurrencyDecimals
 	}
 
 	return Failure{

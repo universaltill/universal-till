@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -85,9 +86,6 @@ const quoted = `"((?:[^"\\]|\\.)*)"`
 var (
 	// In a whole line a path ends at a space: what follows is prose.
 	voucherURLRe = regexp.MustCompile(`(/vouchers/)([^"?\s:]+?)` + voucherActions + `(["?\s:]|$)`)
-	// JSON: "voucher_id":"X", "voucher":{"id":"X", with the quotes plain or
-	// escaped by a surrounding %q.
-	voucherJSONRe = regexp.MustCompile(`(?i)(voucher[a-z_]*\\*"\s*:\s*(?:[\[{]+\s*\\*"(?:id|code|number)\\*"\s*:\s*)?\\*")([^"\\]+)`)
 	// voucher "X" with up to 60 characters between, such as
 	// `voucher overdrawn: "X"` or `voucher redemption "X"`.
 	voucherQuotedRe = regexp.MustCompile(`(?i)(voucher[^"/\r\n]{0,60}?)` + quoted)
@@ -120,7 +118,8 @@ func MaskLine(line string) string {
 	line = maskPathNumbers(voucherURLRe, line)
 	if voucherWordRe.MatchString(line) {
 		line = maskGroup2(voucherParamRe, line)
-		line = maskGroup2(voucherJSONRe, line)
+		line = maskEncodedJSON(line)
+		line = maskJSONVouchers(line)
 		line = replaceGroups(voucherQuotedRe, line, func(g []string) string {
 			if isPathOrURL(g[2]) || isJSONPunctuation(g[2]) {
 				return g[0]
@@ -142,6 +141,116 @@ func MaskLine(line string) string {
 	line = unixHomeSpaceRe.ReplaceAllString(line, "${1}"+MaskedName+"${2}")
 	line = unixHomeRe.ReplaceAllString(line, "${1}"+MaskedName)
 	return windowsHome.ReplaceAllString(line, "${1}"+MaskedName)
+}
+
+var (
+	// "voucher_id": or "vouchers": in JSON, its quotes plain or escaped by a
+	// surrounding %q.
+	voucherKeyRe = regexp.MustCompile(`(?i)voucher[a-z_]*\\*"\s*:\s*`)
+	numberKeyRe  = regexp.MustCompile(`(?i)^(?:id|code|number|voucher.*)$`)
+	// JSON inside a URL starts with an encoded {, [ or ".
+	encodedJSONRe = regexp.MustCompile(`(?i)%(?:7B|5B|22)[^\s"'&]*`)
+	percentRe     = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2})+|\+`)
+)
+
+// maskEncodedJSON masks JSON that stands URL-encoded in a line. A part
+// without a voucher number is left as it was written.
+func maskEncodedJSON(line string) string {
+	return encodedJSONRe.ReplaceAllStringFunc(line, func(enc string) string {
+		plain := percentRe.ReplaceAllStringFunc(enc, func(p string) string {
+			if u, err := url.QueryUnescape(p); err == nil {
+				return u
+			}
+			return p
+		})
+		if masked := maskJSONVouchers(plain); masked != plain {
+			return url.QueryEscape(masked)
+		}
+		return enc
+	})
+}
+
+// maskJSONVouchers masks the numbers under every voucher key: a single
+// string, each string of a list, and the id, code or number of each object,
+// at any depth. The line may be cut off in the middle.
+func maskJSONVouchers(line string) string {
+	var b strings.Builder
+	for {
+		m := voucherKeyRe.FindStringIndex(line)
+		if m == nil {
+			b.WriteString(line)
+			return b.String()
+		}
+		b.WriteString(line[:m[1]])
+		line = line[m[1]:]
+		n := maskJSONValue(&b, line)
+		line = line[n:]
+	}
+}
+
+// maskJSONValue writes the JSON value line starts with, masked, and returns
+// how much of line it read.
+func maskJSONValue(b *strings.Builder, line string) int {
+	var open []byte // the brackets we are in
+	key := "voucher"
+	for i := 0; i < len(line); {
+		start := i
+		for i < len(line) && line[i] == '\\' {
+			i++
+		}
+		if i < len(line) && line[i] == '"' {
+			quote := line[start : i+1]
+			i++
+			text, closed, rest := jsonString(line[i:], quote)
+			next := strings.TrimLeft(rest, " \t")
+			inObject := len(open) > 0 && open[len(open)-1] == '{'
+			switch {
+			case inObject && strings.HasPrefix(next, ":"):
+				key = text
+			case !inObject || numberKeyRe.MatchString(key):
+				text = MaskVoucher(text)
+			}
+			b.WriteString(quote + text + closed)
+			i = len(line) - len(rest)
+		} else {
+			i = max(i, start+1)
+			b.WriteString(line[start:i])
+			switch c := line[start]; c {
+			case '{', '[':
+				open = append(open, c)
+			case '}', ']':
+				if len(open) > 0 {
+					open = open[:len(open)-1]
+				}
+			}
+		}
+		if len(open) == 0 {
+			return i
+		}
+	}
+	return len(line)
+}
+
+// jsonString reads a string up to its closing quote, which is written like
+// the opening one: a quote with more backslashes belongs to the text. rest is
+// what follows, and closed is empty when the line was cut inside the string.
+func jsonString(s, quote string) (text, closed, rest string) {
+	for i := 0; i < len(s); i++ {
+		start := i
+		for i < len(s) && s[i] == '\\' {
+			i++
+		}
+		if i == len(s) || s[i] != '"' {
+			continue
+		}
+		if s[start:i+1] == quote {
+			return s[:start], quote, s[i+1:]
+		}
+		if quote == `"` && (i-start)%2 == 0 { // a text that ends in backslashes
+			return s[:i], quote, s[i+1:]
+		}
+	}
+	return s, "", ""
 }
 
 // isPathOrURL tells an address in quotes from a number that has slashes.

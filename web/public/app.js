@@ -1,3 +1,49 @@
+// ADR-0287 review R4 and round 3: a changing request that waits 2 s may be
+// waiting for an urgent payment plugin switch (the till holds changing
+// requests back for its few seconds). Every changing request counts: htmx
+// ones (below) and raw fetch() calls such as the Pay button's tender and the
+// plugin camera identify (this wrapper). After 2 s the page asks the till; if
+// a switch runs, #pos-alert says so. The request goes on by itself.
+(function(){
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function' || window.fetch.__utSwitchAware) return;
+  var plainFetch = window.fetch;
+  function pathOf(u) {
+    try { return new URL(u, window.location.href).pathname; } catch (e) { return String(u || ''); }
+  }
+  window.utIsChangingRequest = function (verb, url) {
+    var v = String(verb || 'GET').toUpperCase();
+    var p = pathOf(url);
+    if (p === '/api/plugin-switch') return false;
+    return (v !== 'GET' && v !== 'HEAD') || p.indexOf('/api/pos/') === 0;
+  };
+  window.utAskPluginSwitch = function () {
+    plainFetch.call(window, '/api/plugin-switch', {credentials: 'same-origin', cache: 'no-store'})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(s){
+        if (!s || !s.switching || !s.message) return;
+        var box = document.getElementById('pos-alert');
+        var span = box && box.querySelector('.notice-text');
+        if (!span) return;
+        delete box.dataset.sticky;
+        box.hidden = false;
+        span.textContent = s.message;
+      })
+      .catch(function(){});
+  };
+  var aware = function (input, init) {
+    var url = typeof input === 'string' ? input : (input && input.url) || '';
+    var verb = (init && init.method) || (input && typeof input === 'object' && input.method) || 'GET';
+    var p = plainFetch.apply(this, arguments);
+    if (!window.utIsChangingRequest(verb, url)) return p;
+    var timer = setTimeout(window.utAskPluginSwitch, 2000);
+    var stop = function () { clearTimeout(timer); };
+    p.then(stop, stop);
+    return p;
+  };
+  aware.__utSwitchAware = true;
+  window.fetch = aware;
+})();
+
 // Currency metadata comes from <body data-currency-*> (set by base.html from
 // the configured currency). Decimals drive the major<->minor conversion:
 // GBP=2 (pence), IRR/IRT=0 (no subunit). Suffix currencies (rial/toman)
@@ -77,19 +123,30 @@ window.utCurrency = (function(){
   // (6). The field patterns refuse all of those today, but toMinor also
   // serves the tender and shift fields, so the parser must not rely on them.
   var amountRe = decimals > 0
-    ? new RegExp('^(-?)([0-9]+)(?:[.,]([0-9]{1,' + decimals + '}))?$')
+    ? new RegExp('^(-?)([0-9]+)(?:([.,])([0-9]{1,' + decimals + '}))?$')
     : /^(-?)([0-9]+)$/;
-  function parseMinor(v){
+  // signed: the field allows a leading minus (a pattern starting "-?": the
+  // shift adjustment). Without it a minus is refused, as the server's
+  // ParseMoneyMajorIn refuses it.
+  function parseMinor(v, signed){
     // A Number (basketTotal's text fallback) is already a parsed amount:
     // keep the long-standing rounding for it; only text is held to the
     // grammar.
     if (typeof v === 'number') return isFinite(v) ? Math.round(v * factor) : NaN;
     var m = amountRe.exec(String(v == null ? '' : v).trim());
     if (!m) return NaN;
-    var frac = (m[3] || '');
+    var frac = (m[4] || '');
+    // A separator followed by exactly three digits (a three-decimal
+    // currency only) is the decimal separator when it is this till's own
+    // (data-number-decimal: "1,250" on a French till, "1.250" on an English
+    // one); the other one is the thousands form there and is refused, as
+    // ParseMoneyMajorIn does on the server. toMajor's prefill always reads
+    // back.
+    if (frac.length === 3 && m[3] !== decimalSep) return NaN;
     while (frac.length < decimals) frac += '0';
     var units = parseInt(m[2] + frac, 10);
     if (!isFinite(units) || units > Number.MAX_SAFE_INTEGER) return NaN;
+    if (m[1] && !signed) return NaN;
     return m[1] ? -units : units;
   }
   return {
@@ -101,8 +158,8 @@ window.utCurrency = (function(){
     // is still refused rather than misread as 1.234. parseMinor returns NaN
     // for anything unreadable, so a caller can refuse it instead of saving 0.
     parseMinor: parseMinor,
-    toMinor: function(v){
-      var n = parseMinor(v);
+    toMinor: function(v, signed){
+      var n = parseMinor(v, signed);
       return isNaN(n) ? 0 : n;
     },
     // ut-docs#2818: an editable field's prefill, in the shop language's
@@ -1077,6 +1134,8 @@ window.utCurrency = (function(){
       var tip = currentTip(total);
       minorField.value = kind === 'custom' && tip > 0 ? String(tip) : '';
       var tooLarge = tip > total && total > 0;
+      // card-reader-picker.js (utCardCharge): the card Pay button and waiting panel add this tip.
+      row.dataset.tipMinor = tooLarge ? '0' : String(tip);
       if (customInput) customInput.setAttribute('aria-invalid', tooLarge ? 'true' : 'false');
       if (tooLarge) {
         totalEl.hidden = false;
@@ -2556,6 +2615,18 @@ document.addEventListener('click', function(e){
     d.shouldSwap = true;
     d.isError = false;
   });
+  // ADR-0287 review R4: htmx requests (XMLHttpRequest, not fetch) get the
+  // same 2 s question as raw fetch() calls (see the wrapper at the top).
+  document.body.addEventListener('htmx:beforeRequest', function(ev){
+    var d = ev.detail || {};
+    var cfg = d.requestConfig || {};
+    if (!d.xhr || !window.utIsChangingRequest || !window.utIsChangingRequest(cfg.verb, cfg.path)) return;
+    d.xhr.__utSwitchTimer = setTimeout(window.utAskPluginSwitch, 2000);
+  });
+  document.body.addEventListener('htmx:afterRequest', function(ev){
+    var x = ev.detail && ev.detail.xhr;
+    if (x && x.__utSwitchTimer) { clearTimeout(x.__utSwitchTimer); x.__utSwitchTimer = null; }
+  });
   document.body.addEventListener('htmx:responseError', function(ev){
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
     // ut-docs#5961: an element marked data-own-error shows its own inline
@@ -2565,6 +2636,18 @@ document.addEventListener('click', function(e){
     // with the tender-in-flight trigger, which shows the basket's own
     // "Payment in progress" notice; no generic server-error banner on top.
     var rx = ev.detail && ev.detail.xhr;
+    // ADR-0287 review M2: the request waited for an urgent payment plugin
+    // switch that was still running, so it did not run. Say so, plainly.
+    // The till sends the cashier's text already translated (plain text), so
+    // the page markup stays as it was.
+    if (rx && rx.status === 503 && rx.getResponseHeader && rx.getResponseHeader('X-UT-Payment-Switch') === '1') {
+      showAlert('server');
+      var updBody = typeof rx.responseText === 'string' ? rx.responseText.trim() : '';
+      var updBox = document.getElementById('pos-alert');
+      var updText = updBox && updBox.querySelector('.notice-text');
+      if (updText && updBody && updBody.length <= 300) updText.textContent = updBody;
+      return;
+    }
     if (rx && rx.status === 409 && rx.getResponseHeader &&
         (rx.getResponseHeader('HX-Trigger') || '').indexOf('tender-in-flight') !== -1) return;
     // ut-docs#6962: a tender refused from inside the payment overlay answers

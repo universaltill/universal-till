@@ -1,7 +1,11 @@
 # Universal Till POS releases (docs: architecture/packaging.md).
-# Local test: UT_MARKETPLACE_KEY_HEX="$(scripts/ci/resolve-marketplace-key.sh)" goreleaser release --snapshot --clean
-# (every build compiles the marketplace signing key in — ADR-0158; the
-# template fails when UT_MARKETPLACE_KEY_HEX is unset)
+# Local test:
+#   export UT_MARKETPLACE_KEY_HEX="$(scripts/ci/resolve-marketplace-key.sh)"
+#   export UT_FIRST_PARTY_PUBLISHER_KEY_HEX="$(scripts/ci/resolve-publisher-key.sh)"
+#   UT_RELEASE_KEYS_HEX= goreleaser release --snapshot --clean
+# (every build compiles the marketplace signing key in — ADR-0158 — and the
+# first-party publisher key — ut-docs#8428; the template fails when either
+# is unset)
 # Real release: push a v* tag — .github/workflows/release.yml runs this.
 version: 2
 
@@ -16,7 +20,7 @@ builds:
     main: .
     env: [CGO_ENABLED=0]
     flags: [-trimpath, -tags=release]
-    ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
+    ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey={{ .Env.UT_FIRST_PARTY_PUBLISHER_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
     goos: [linux]
     goarch: [amd64, arm64]
   - id: windows
@@ -24,7 +28,7 @@ builds:
     main: .
     env: [CGO_ENABLED=0]
     flags: [-trimpath, -tags=release]
-    ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=direct -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:direct -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
+    ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=direct -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:direct -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey={{ .Env.UT_FIRST_PARTY_PUBLISHER_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
     goos: [windows]
     goarch: [amd64]
     hooks:
@@ -50,7 +54,7 @@ builds:
     # Quoted: unquoted, the YAML flow sequence splits at the comma and `go build`
     # sees "release" as a package (v0.36.7 release run 46485985460).
     flags: [-trimpath, "-tags=desktop,release"]
-    ldflags: ["-s -w -H windowsgui -X github.com/universaltill/universal-till/internal/buildinfo.Channel=direct -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:direct -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
+    ldflags: ["-s -w -H windowsgui -X github.com/universaltill/universal-till/internal/buildinfo.Channel=direct -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:direct -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey={{ .Env.UT_FIRST_PARTY_PUBLISHER_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
     goos: [windows]
     goarch: [amd64]
     hooks:
@@ -69,7 +73,7 @@ builds:
     main: .
     env: [CGO_ENABLED=0]
     flags: [-trimpath, -tags=release]
-    ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
+    ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey={{ .Env.UT_FIRST_PARTY_PUBLISHER_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
     goos: [darwin]
     goarch: [arm64]
   # Friendly .deb uninstaller (ut-docs#1083): backs the shop's database up
@@ -99,7 +103,7 @@ builds:
     main: ./cmd/unitill-uninstall
     env: [CGO_ENABLED=0]
     flags: [-trimpath, -tags=release]
-    ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
+    ldflags: ["-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version={{.Version}} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate={{ .CommitDate }} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey={{ .Env.UT_MARKETPLACE_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey={{ .Env.UT_FIRST_PARTY_PUBLISHER_KEY_HEX }} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys={{ .Env.UT_RELEASE_KEYS_HEX }}"]
     goos: [linux]
     goarch: [amd64, arm64]
     hooks:

@@ -45,8 +45,11 @@ type tenderReq struct {
 }
 
 // TenderResent reports whether a refused tender POST is a copy of one the till
-// already took from actor under the same request id: running, or ended without
+// already has from actor under the same request id: running, or ended without
 // the page having its answer. A spent id is not one: its page was answered.
+// A FIRST tender refused because a basket edit did not finish in time
+// (TryBeginTenderFor's drain) is reported too, its id is registered before that
+// wait. That is safe: the page then asks what became of it, and nothing ran.
 func (s *Service) TenderResent(reqID, actor string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

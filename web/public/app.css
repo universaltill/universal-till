@@ -7196,8 +7196,14 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
   touch-action: auto; user-select: auto; }
 .bugreport-close:hover, .bugreport-close:focus-visible { background: var(--surface-2, #f8fafc); color: inherit; }
 .bugreport-nav-note { font-weight: 600; }
-/* ut-docs#8757: whole text visible under Save as the panel opens at 1024x600. */
-#ir-partner-notice { margin-block: .25rem 0; font-size: .8rem; line-height: 1.25; }
+/* For the one moment the page checks that nothing lies over the text. */
+html.ir-cover-check *, html.ir-cover-check *::before, html.ir-cover-check *::after { pointer-events: auto !important; }
+/* ut-docs#8757/#8773: who can read the report, and the tick that confirms it,
+   in one touch row: whole on screen under Save as the panel opens at 1024x600. */
+.bugreport-partner-confirm { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .25rem; font-size: .8rem; line-height: 1.25; }
+.bugreport-partner-confirm input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
+/* Stays in the page while empty, or a screen reader would not announce it. */
+#ir-partner-refused { margin: 0; }
 /* ut-docs#7792: "attach my recent steps" tick; 44px touch row, logical only. */
 .bugreport-activity { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .5rem; }
 .bugreport-activity input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
@@ -9720,6 +9726,12 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .sd-field[hidden], .sd-more[hidden], .sd-grid [hidden] { display: none; }
 .setup-country-search { display: block; text-align: start; margin-block: .5rem; }
 .setup-country-search input { inline-size: 100%; min-block-size: 2.75rem; box-sizing: border-box; }
+/* Currency tiles under the country tiles: a grid of its own (not
+   .picker-grid, which on this step means the country tiles), wider than a
+   country tile because the label is a full currency name. The padding is
+   room for a tile's focus ring inside the scrolling box. */
+.setup-currency { margin-block: .75rem; }
+.setup-currency-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .5rem; padding: .25rem; max-block-size: 40vh; overflow-y: auto; }
 .setup-country-grid { max-block-size: 40vh; overflow-y: auto; }
 .sd-conflicts { border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .7rem; margin-block: .4rem; }
 .sd-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; margin-block: .3rem; }

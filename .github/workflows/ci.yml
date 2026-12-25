@@ -27,6 +27,8 @@ jobs:
         run: node --test e2e/unit/delivery-countdown_test.js
       - name: e2e stale-dir sweep (ut-docs#7498)
         run: node --test e2e/unit/sweep-stale_test.js
+      - name: card charge with the till's tip (ut-docs#8548)
+        run: node --test e2e/unit/card-charge_test.js
       - name: time grid drag maths (one hour drags as 60 min)
         run: node --test e2e/unit/time-grid-math_test.js
       - name: Prep Go cache dirs
@@ -86,6 +88,8 @@ jobs:
         run: shellcheck scripts/ci/*.sh
       - name: Release-notes guard regression test (ut-docs#3091)
         run: bash scripts/ci/guard-release-notes_test.sh
+      - name: Cloud-floor guard regression test (ut-docs#7436)
+        run: bash scripts/ci/guard-cloud-floors_test.sh
       - name: Latest-stable-tag helper self-test (ut-docs#1807)
         run: bash scripts/ci/latest-stable-tag_test.sh
       - name: Release checksums completeness check regression test (ut-docs#2863)
@@ -94,6 +98,8 @@ jobs:
         run: bash scripts/ci/build-locale-overlay_test.sh
       - name: Marketplace signing key resolution + release wiring self-test (ADR-0158, ut-docs#4292)
         run: bash scripts/ci/resolve-marketplace-key_test.sh
+      - name: First-party publisher key resolution + release wiring self-test (ut-docs#8428)
+        run: bash scripts/ci/resolve-publisher-key_test.sh
       - name: Release key check applies to the server, not the desktop shells — wiring + behaviour test (ut-docs#4356)
         run: bash scripts/ci/release-marketplace-key_test.sh
       - name: macOS notarization never holds a release — wiring test (ut-docs#2917)
@@ -199,6 +205,10 @@ jobs:
         run: bash scripts/ci/guard-release-key-stamped.sh
       - name: Release-key stamp guard regression test (ADR-0178)
         run: bash scripts/ci/guard-release-key-stamped_test.sh
+      - name: Every marketplace-key stamp also stamps the first-party publisher key (ut-docs#8428)
+        run: bash scripts/ci/guard-publisher-key-stamped.sh
+      - name: Publisher-key stamp guard regression test (ut-docs#8428)
+        run: bash scripts/ci/guard-publisher-key-stamped_test.sh
       - name: iOS app shell locks page zoom — wiring test (ut-docs#3350)
         run: bash scripts/ci/ios-webview-zoom_test.sh
       - name: iOS bug-report screenshot bridge — wiring test (ut-docs#3355)
@@ -274,6 +284,13 @@ jobs:
         run: bash scripts/ci/guard-migration-tag-compare.sh
       - name: Migration tag-compare guard regression test
         run: bash scripts/ci/guard-migration-tag-compare_test.sh
+      # A pull request adds exactly the next migration numbers after its
+      # base's highest, without a hole: a till skips every file at or below
+      # its highest applied number, and the nightly builds from main.
+      - name: Migration-order guard
+        run: bash scripts/ci/guard-migration-order.sh
+      - name: Migration-order guard regression test
+        run: bash scripts/ci/guard-migration-order_test.sh
       # ADR-0127 §7c (ut-docs#3372): no migration names a card number,
       # BIN/IIN, CVV/CVC, track data or PIN block -- card data is PSP-vault only.
       - name: Card-data schema guard
@@ -989,6 +1006,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
+      # internal/pages runs window.utCurrency (web/public/app.js) under node
+      # (money_browser_roundtrip_test.go). With CI set, a missing node fails
+      # that test instead of skipping it.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - name: Test ${{ matrix.name }}
         # ut-docs#7091: -json piped through gotestdur prints per-package and
         # slowest-test durations (and $GITHUB_STEP_SUMMARY); shell: bash is
@@ -1028,6 +1051,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
+      # node for the browser-side amount tests, as in test-heavy.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - name: Test internal/pages (-shuffle=${{ matrix.seed }})
         # -count=1: a cached pass would skip the run. -timeout 20m: same
         # margin as build's own internal/pages step (ut-docs#1992).

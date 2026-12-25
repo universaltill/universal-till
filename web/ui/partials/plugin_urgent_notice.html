@@ -1,0 +1,18 @@
+{{/* ADR-0287: urgent fixes of payment plugins: what still waits and why, then
+     what this till installed by itself, from which version, when and why.
+     Input: .urgentNotice = *urgentNoticeView (nil renders nothing). A status
+     notice, never a modal. */}}
+{{ with .urgentNotice }}
+{{ if .Waiting }}
+<div class="notice-block-warn change-notice" role="status" data-testid="plugin-urgent-waiting">
+  <p><strong>{{ T "plugins.urgent.waiting_title" }}</strong></p>
+  <ul>{{ range .Waiting }}<li>{{ .Sentence }}{{ if .Reason }} <span dir="auto">{{ .Reason }}</span>{{ end }} {{ .Why }}</li>{{ end }}</ul>
+</div>
+{{ end }}
+{{ if .Done }}
+<div class="card change-notice" role="status" data-testid="plugin-urgent-done">
+  <p><strong>{{ T "plugins.urgent.done_title" }}</strong></p>
+  <ul>{{ range .Done }}<li>{{ .Sentence }}{{ if .Reason }} <span dir="auto">{{ .Reason }}</span>{{ end }}</li>{{ end }}</ul>
+</div>
+{{ end }}
+{{ end }}

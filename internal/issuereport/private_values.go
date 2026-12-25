@@ -88,8 +88,12 @@ func MaskLogs(logs []logging.Problem) ([]logging.Problem, error) {
 	}
 	for i := range out {
 		msg := out[i].Msg
+		folded := foldCase(msg)
 		for _, v := range values {
-			msg = v.mask(msg)
+			if strings.Contains(folded, v.fold) {
+				msg = v.mask(msg)
+				folded = foldCase(msg)
+			}
 		}
 		msg = logging.MaskLine(msg)
 		if long[i] {
@@ -142,10 +146,23 @@ func writtenForms(v string) []string {
 	return forms
 }
 
+// Turkish has i and I with and without a dot, and upper and lower case pair
+// them as no other language does, so a name is found with any of the four, in
+// plain text, URL-encoded or as \u escape.
+var (
+	dotlessI = strings.NewReplacer("İ", "i", "ı", "i", "i\u0307", "i", "%C4%B0", "i", "%C4%B1", "i", "%c4%b0", "i", "%c4%b1", "i",
+		"i%CC%87", "i", "i%cc%87", "i", `\u0130`, "i", `\u0131`, "i", `i\u0307`, "i")
+	anyI = strings.NewReplacer("i", iClass, "I", iClass)
+)
+
+const iClass = `(?:[iIİı](?:\x{0307}|%CC%87|\\u0307)?|%C4%B[01]|\\u013[01])`
+
+func foldCase(s string) string { return dotlessI.Replace(strings.ToLower(s)) }
+
 type privateValue struct {
-	re    *regexp.Regexp
-	lower string // the written form in lower case: a cheap check before re
-	mark  string
+	re   *regexp.Regexp
+	fold string // foldCase of the written form: a cheap check before re
+	mark string
 }
 
 func (pv PrivateValues) compile() []privateValue {
@@ -157,11 +174,11 @@ func (pv PrivateValues) compile() []privateValue {
 				continue
 			}
 			for i, f := range writtenForms(v) {
-				fl := flags
-				if i > 0 {
-					fl = "(?i)" // %C3 and %c3 are the same
+				re := flags + regexp.QuoteMeta(f)
+				if i > 0 || flags != "" { // %C3 and %c3 are the same
+					re = "(?i)" + anyI.Replace(regexp.QuoteMeta(dotlessI.Replace(f)))
 				}
-				out = append(out, privateValue{regexp.MustCompile(fl + regexp.QuoteMeta(f)), strings.ToLower(f), mark(v)})
+				out = append(out, privateValue{regexp.MustCompile(re), foldCase(f), mark(v)})
 			}
 		}
 	}
@@ -178,15 +195,12 @@ func (pv PrivateValues) compile() []privateValue {
 	// Exact case: "Main till" is a till's name, "the main till" is prose.
 	add(pv.Tills, "", fixed(logging.MaskedTill))
 	// Longest first, so "Anna Schmidt" goes before "Anna".
-	sort.SliceStable(out, func(i, j int) bool { return len(out[i].lower) > len(out[j].lower) })
+	sort.SliceStable(out, func(i, j int) bool { return len(out[i].fold) > len(out[j].fold) })
 	return out
 }
 
 // mask replaces v where it stands alone, not inside a longer word or number.
 func (v privateValue) mask(s string) string {
-	if !strings.Contains(strings.ToLower(s), v.lower) {
-		return s
-	}
 	var b strings.Builder
 	last := 0
 	for _, m := range v.re.FindAllStringIndex(s, -1) {

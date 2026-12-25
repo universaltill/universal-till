@@ -72,6 +72,8 @@ func TestRefund_DefiniteReasonsDoNotLockTheSale(t *testing.T) {
 		want := "refund.error.provider_declined"
 		if alreadyRefundedOrDisputed[code] {
 			want = "refund.error.provider_already_refunded"
+		} else if isCurrencyDecline(code) {
+			want = "refund.error.currency"
 		}
 		t.Run(code, func(t *testing.T) {
 			rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
@@ -313,9 +315,11 @@ func TestRefund_AlreadyRefundedOrDisputedSaysDoNotPayAgain(t *testing.T) {
 // A handler stopped at its deadline may have printed a refusal first; what it
 // did after that is not known.
 func TestRefund_StoppedHandlerIsUnknownWhateverItPrinted(t *testing.T) {
-	err := errors.Join(plugins.ErrHandlerKilled, refundCode("refund_denied"))
-	if got := refundDeclineKey(err, true, false); got != "refund.error.outcome_unknown" {
-		t.Errorf("killed after printing a refusal = %q", got)
+	for _, code := range []string{"refund_denied", "currency_unsupported"} {
+		err := errors.Join(plugins.ErrHandlerKilled, refundCode(code))
+		if got := refundDeclineKey(err, true, false); got != "refund.error.outcome_unknown" {
+			t.Errorf("killed after printing %s = %q", code, got)
+		}
 	}
 }
 
@@ -356,7 +360,7 @@ func TestRefund_RefusalAfterAnUnconfirmedRefundWarnsBeforeCash(t *testing.T) {
 	if err := appendLegResolved(t.Context(), data.NewPaymentLegJournalRepo(rig.dp.Db), leg); err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []string{"refund_not_sent", "refund_denied"} {
+	for _, code := range []string{"currency_unsupported", "refund_not_sent", "refund_denied"} {
 		rig.setRefundError(refundCode(code))
 		rec := rig.postRefund(t, receipt, "att-"+code)
 		if rec.Code != http.StatusPaymentRequired || strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) ||

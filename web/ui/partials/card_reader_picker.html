@@ -55,7 +55,7 @@
     {{/* ut-docs#6755: the shop's own terminal. Shown (and its inputs enabled)
          only while an external row is selected; Paid is the Confirm button. */}}
     {{ if not onreader }}<div id="card-reader-external" class="card-reader-external" data-testid="card-reader-external" hidden>
-      <p class="card-reader-external-prompt">{{ printfBDI (T "card_reader.external.prompt") (money .Total) }}</p>
+      <p class="card-reader-external-prompt" id="card-reader-external-prompt" data-prompt="{{ T "card_reader.external.prompt" }}">{{ printfBDI (T "card_reader.external.prompt") (money .Total) }}</p>
       <label>{{ T "card_reader.external.auth_code" }}
         <input type="text" name="auth_code" aria-describedby="card-reader-external-error" maxlength="12" pattern="[A-Za-z0-9]{0,12}" autocomplete="off" spellcheck="false" dir="ltr" disabled
                {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}>
@@ -67,7 +67,7 @@
       <button type="button" id="card-reader-external-declined" class="btn danger" data-testid="card-reader-external-declined">{{ T "card_reader.external.declined" }}</button>
     </div>{{ end }}
     <button type="submit" id="card-reader-confirm" class="btn pay-btn card-reader-confirm" data-testid="card-reader-confirm"
-            data-label-pay="{{ T "card_reader.pick.confirm_pay" }}" data-label-on="{{ T "card_reader.pick.confirm_on" }}" data-label-external="{{ T "card_reader.external.paid" }}" data-amount="{{ money .Total }}"{{ if not $def }} disabled hidden{{ end }}>
+            data-label-pay="{{ T "card_reader.pick.confirm_pay" }}" data-label-on="{{ T "card_reader.pick.confirm_on" }}" data-label-external="{{ T "card_reader.external.paid" }}" data-amount="{{ money .Total }}" data-total-minor="{{ .Total.Minor }}"{{ if not $def }} disabled hidden{{ end }}>
       {{ range .Rows }}{{ if .Default }}<span class="card-reader-confirm-pay">{{ printfBDI (T "card_reader.pick.confirm_pay") (money $.Total) }}</span><span class="card-reader-confirm-on">{{ printfBDI (T "card_reader.pick.confirm_on") .Name }}</span>{{ end }}{{ end }}
     </button>
     <button type="button" id="card-reader-back" class="btn secondary card-reader-back" data-testid="card-reader-back">{{ T "card_reader.pick.back" }}</button>
@@ -77,7 +77,7 @@
          still answers with the verdict (cancelled, paid or unknown). */}}
     <div id="card-reader-waiting" class="tap-panel card-reader-waiting" data-testid="card-reader-waiting" role="status" aria-live="assertive" hidden>
       <h3 class="card-reader-waiting-title">{{ T "card_reader.waiting.title" }}</h3>
-      <p class="tap-amount card-reader-waiting-amount" data-testid="card-reader-waiting-amount">{{ money .Total }}</p>
+      <p class="tap-amount card-reader-waiting-amount" data-testid="card-reader-waiting-amount" id="card-reader-waiting-amount">{{ money .Total }}</p>
       <p class="card-reader-waiting-hint">{{ T "card_reader.waiting.hint" }}</p>
       <p id="card-reader-waiting-note" class="muted card-reader-waiting-note" data-testid="card-reader-waiting-note" hidden>{{ T "card_reader.waiting.cannot_cancel" }}</p>
       <button type="button" id="card-reader-cancel" class="btn secondary tap-btn" data-testid="card-reader-cancel"

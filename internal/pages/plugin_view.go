@@ -636,7 +636,7 @@ func readPluginViewForm(w http.ResponseWriter, r *http.Request, entry data.PageE
 		return pluginview.Submission{}, nil, fmt.Errorf("read form: %w", err)
 	}
 	c := httpx.ActiveCurrency()
-	sub, err := pluginview.DecodePost(r.PostForm, c.Decimals, c.Code)
+	sub, err := pluginview.DecodePost(r.PostForm, c.Decimals, c.Code, httpx.RequestLocale(r))
 	return sub, []pluginUpload{}, err
 }
 

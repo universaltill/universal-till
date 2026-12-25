@@ -27,9 +27,15 @@ BUILD_DATE="${BUILD_DATE:-$(git show -s --format=%cI HEAD 2>/dev/null || true)}"
 LDFLAGS="-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version=${VERSION} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate=${BUILD_DATE}"
 # ADR-0158: release builds compile the marketplace plugin-signing key in
 # (UT_MARKETPLACE_KEY_HEX, from scripts/ci/resolve-marketplace-key.sh). Unset
-# locally = a source build that uses the env/lazy-fetch key.
+# locally = a source build that uses the env/lazy-fetch key. The first-party
+# publisher key (UT_FIRST_PARTY_PUBLISHER_KEY_HEX, resolve-publisher-key.sh,
+# ut-docs#8428) is stamped beside it.
 if [ -n "${UT_MARKETPLACE_KEY_HEX:-}" ]; then
-  LDFLAGS="$LDFLAGS -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=${UT_MARKETPLACE_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=${UT_RELEASE_KEYS_HEX:-}"
+  if [ -z "${UT_FIRST_PARTY_PUBLISHER_KEY_HEX:-}" ]; then
+    echo "build-app.sh: UT_MARKETPLACE_KEY_HEX is set but UT_FIRST_PARTY_PUBLISHER_KEY_HEX is empty (ut-docs#8428)" >&2
+    exit 1
+  fi
+  LDFLAGS="$LDFLAGS -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=${UT_MARKETPLACE_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey=${UT_FIRST_PARTY_PUBLISHER_KEY_HEX:-} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=${UT_RELEASE_KEYS_HEX:-}"
 fi
 
 echo "==> building binaries (arm64)"

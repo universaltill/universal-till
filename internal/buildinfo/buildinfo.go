@@ -4,8 +4,8 @@
 //
 //	-ldflags "-X github.com/universaltill/universal-till/internal/buildinfo.Version=<tag>"
 //
-// The other -X values are MarketplacePublicKey, BuildDate and
-// ReleasesBaseURL.
+// The other -X values are MarketplacePublicKey, FirstPartyPublisherKey,
+// BuildDate and ReleasesBaseURL.
 package buildinfo
 
 import (
@@ -72,7 +72,9 @@ var MarketplacePublicKey = ""
 // it and never relies on the marketplace having reserved the id prefix right.
 // Empty = no plugin is first-party (fail closed), except in a -tags
 // devplugins build, which falls back to the reserved id prefix for local
-// hand tests. Nothing reads the environment.
+// hand tests. Nothing reads the environment. CI resolves the value with
+// scripts/ci/resolve-publisher-key.sh, and guard-publisher-key-stamped.sh
+// keeps it stamped wherever MarketplacePublicKey is (ut-docs#8428).
 var FirstPartyPublisherKey = ""
 
 // ReleasesBaseURL is the releases API collection this build's update check
