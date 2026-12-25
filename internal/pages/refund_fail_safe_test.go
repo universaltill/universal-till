@@ -315,9 +315,11 @@ func TestRefund_AlreadyRefundedOrDisputedSaysDoNotPayAgain(t *testing.T) {
 // A handler stopped at its deadline may have printed a refusal first; what it
 // did after that is not known.
 func TestRefund_StoppedHandlerIsUnknownWhateverItPrinted(t *testing.T) {
-	err := errors.Join(plugins.ErrHandlerKilled, refundCode("refund_denied"))
-	if got := refundDeclineKey(err, true, false); got != "refund.error.outcome_unknown" {
-		t.Errorf("killed after printing a refusal = %q", got)
+	for _, code := range []string{"refund_denied", "currency_unsupported"} {
+		err := errors.Join(plugins.ErrHandlerKilled, refundCode(code))
+		if got := refundDeclineKey(err, true, false); got != "refund.error.outcome_unknown" {
+			t.Errorf("killed after printing %s = %q", code, got)
+		}
 	}
 }
 
