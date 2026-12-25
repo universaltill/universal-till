@@ -254,14 +254,19 @@ func TestMoneyPlaceholderAttr(t *testing.T) {
 
 // ut-docs#1291: the shift-close cash-count grid (shifts.html's #denom-grid)
 // used to hardcode GBP physical note/coin denominations regardless of shop
-// currency. Every registry entry must carry its own real denominations list,
-// strictly descending (largest first, the order the grid renders in) —
-// an empty or unsorted list would silently regress a currency's count-
-// protocol grid to nothing, or render it in a confusing order.
+// currency. The thirteen first curated entries must carry their own real
+// denominations list, strictly descending (largest first, the order the grid
+// renders in) — an empty or unsorted list would silently regress a
+// currency's count-protocol grid to nothing, or render it in a confusing
+// order. Every other entry (the rest of ISO 4217, and RWF until its list is
+// verified at the source) may have none: shift close then asks for the
+// counted total only (TestShiftsPage_NoDenominationGridWithoutDenominations).
 func TestCurrencyRegistry_DenominationsPresentAndDescending(t *testing.T) {
-	for _, c := range Currencies() {
+	for n, c := range Currencies() {
 		if len(c.Denominations) == 0 {
-			t.Errorf("%s: Denominations is empty", c.Code)
+			if n < 13 {
+				t.Errorf("%s: Denominations is empty", c.Code)
+			}
 			continue
 		}
 		for i, d := range c.Denominations {
