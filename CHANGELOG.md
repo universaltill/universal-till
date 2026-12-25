@@ -65,6 +65,16 @@ Release notes for the till. Versions come from the release tag
   fault never changes the decimals in force, and a till that cannot read the
   record at start does not start. The search also finds a currency by
   country name.
+- **A shop can write its currency with its own symbol.** **Settings >
+  Currency** has a new field, **Your own currency symbol**, with a choice of
+  before or after the amount (`KSh 1,500.00`, `1,500.00 KSh`). It replaces the
+  till's symbol or code on screens and receipts under the display modes
+  automatic and symbol; the mode code still shows the code, and a printer
+  that cannot print the symbol prints the code. Up to 8 letters, combining
+  marks, currency signs, `.` or `/`; digits, spaces and markup are refused.
+  Stored shop-wide as `store.currency_own_symbol` (`CODE:before:TEXT` or
+  `CODE:after:TEXT`), so it never applies to another currency; choosing
+  another currency in Settings removes it.
 - **Currencies with three decimals can be chosen.** The Bahraini, Jordanian,
   Kuwaiti, Libyan and Tunisian dinar and the Omani rial are in
   **Settings > Currency** and the first-run setup (`KWD 1.250`; 1000 minor

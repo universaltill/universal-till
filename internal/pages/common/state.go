@@ -26,8 +26,15 @@ const (
 	// (the registry decides per currency), symbol or code (ut-docs#5410).
 	// Empty reads as auto.
 	KeyCurrencyDisplay = "store.currency_display"
-	KeyCountry         = "store.country"
-	KeyRegion          = "store.region"
+	// KeyCurrencyOwnSymbol is the shop's own symbol or word for its
+	// currency and where it stands: "CODE:before:TEXT" or "CODE:after:TEXT"
+	// (httpx.CurrencyOwnSymbolRecord). Empty: the till's own symbol. The
+	// code is part of the value, so the text never applies to another
+	// currency. Shop-wide like every store.* key: an additional till gets
+	// it from the main till.
+	KeyCurrencyOwnSymbol = "store.currency_own_symbol"
+	KeyCountry           = "store.country"
+	KeyRegion            = "store.region"
 	// KeyLocale is the shop's live-switchable default locale (ut-docs#861) —
 	// same key internal/settings/runtime.go's LoadRuntimeConfig/SaveRuntimeConfig
 	// already read/wrote at boot, but until #861 nothing but that one
@@ -408,6 +415,7 @@ func LoadStateChecked(ctx context.Context, store *settings.Store, cfg *config.Co
 		Theme:                  get(KeyTheme, cfg.Theme),
 		Currency:               get(KeyCurrency, cfg.Locales.Currency),
 		CurrencyDisplay:        ClampCurrencyDisplay(get(KeyCurrencyDisplay, httpx.CurrencyDisplayAuto)),
+		CurrencyOwnSymbol:      ClampCurrencyOwnSymbol(get(KeyCurrencyOwnSymbol, "")),
 		Country:                get(KeyCountry, "GB"),
 		Region:                 get(KeyRegion, ""),
 		Locale:                 get(KeyLocale, cfg.Locales.Locale),
@@ -676,6 +684,7 @@ func StateKV(ctx context.Context, store *settings.Store, st RuntimeState) map[st
 		KeyTheme:                  st.Theme,
 		KeyCurrency:               st.Currency,
 		KeyCurrencyDisplay:        ClampCurrencyDisplay(st.CurrencyDisplay),
+		KeyCurrencyOwnSymbol:      ClampCurrencyOwnSymbol(st.CurrencyOwnSymbol),
 		KeyCountry:                st.Country,
 		KeyRegion:                 st.Region,
 		KeyLocale:                 st.Locale,
@@ -872,6 +881,17 @@ func ClampCurrencyDisplay(mode string) string {
 func InitCurrencyFromState(st RuntimeState) {
 	httpx.InitCurrency(st.Currency)
 	httpx.InitCurrencyDisplay(st.CurrencyDisplay)
+	httpx.InitCurrencyOwnSymbol(st.CurrencyOwnSymbol)
+}
+
+// ClampCurrencyOwnSymbol returns record if it is a well-formed own-symbol
+// record, else "" (no own symbol): a malformed stored value is never
+// written on a screen or a receipt.
+func ClampCurrencyOwnSymbol(record string) string {
+	if _, _, _, ok := httpx.ParseCurrencyOwnSymbol(record); ok {
+		return record
+	}
+	return ""
 }
 
 // RailRestoredPrefix marks a rail icon's key in the restored-keys setting, so

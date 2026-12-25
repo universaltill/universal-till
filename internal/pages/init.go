@@ -1137,6 +1137,7 @@ func newRederiveSettings(bgCtx context.Context, dp *common.Deps, authDisabled bo
 func publishCachedSettings(ctx context.Context, store *settings.Store, st common.RuntimeState, authDisabled bool) {
 	httpx.InitCurrency(st.Currency)
 	httpx.InitCurrencyDisplay(st.CurrencyDisplay) // ut-docs#5410
+	httpx.InitCurrencyOwnSymbol(st.CurrencyOwnSymbol)
 	// The shop's stored decimals decision for its currency
 	// (currency_decimals_in_force.go); a read fault or a missing row keeps
 	// what is in force, and settleCurrencyDecimals decides and stores it

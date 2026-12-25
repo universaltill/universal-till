@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/print"
@@ -276,7 +277,147 @@ func ActiveCurrency() CurrencyInfo {
 			code = s
 		}
 	}
-	return CurrencyByCode(code).resolveDisplay(CurrencyDisplayMode())
+	return CurrencyByCode(code).withOwnSymbol(CurrencyDisplayMode())
+}
+
+// withOwnSymbol is resolveDisplay with the shop's own symbol for c's
+// currency, when it has one (store.currency_own_symbol): the shop's text and
+// position replace the registry's under every display mode but "code".
+func (c CurrencyInfo) withOwnSymbol(mode string) CurrencyInfo {
+	if mode != CurrencyDisplayCode {
+		if o, _ := currencyOwnSymbol.Load().(ownCurrencySymbol); o.code != "" && o.code == c.Code {
+			c.Display, c.Suffix, c.PreferCode = o.text, o.after, false
+			return c
+		}
+	}
+	return c.resolveDisplay(mode)
+}
+
+// ownCurrencySymbol is the published store.currency_own_symbol.
+type ownCurrencySymbol struct {
+	code, text string
+	after      bool
+}
+
+// currencyOwnSymbol holds an ownCurrencySymbol (zero value: none).
+var currencyOwnSymbol atomic.Value
+
+// Own-symbol positions as stored in the record.
+const (
+	CurrencySymbolBefore = "before"
+	CurrencySymbolAfter  = "after"
+	// currencyOwnSymbolMaxRunes bounds the shop's text: long enough for a
+	// word such as "ریال" or "FRw", short enough for a receipt column.
+	currencyOwnSymbolMaxRunes = 8
+)
+
+// ownSymbolDigitLookalikes are letters that read as a digit or a stroke
+// when they stand alone: l I O o, the same shapes in Greek and Cyrillic, the
+// dental click and the Arabic alef. A symbol made only of these (with or
+// without '.' and '/') is refused; inside a word ("lei", "ریال") they are
+// fine. The list is the common cases, not every confusable in Unicode.
+var ownSymbolDigitLookalikes = map[rune]bool{
+	'l': true, 'I': true, 'O': true, 'o': true,
+	'\u039F': true, '\u03BF': true, '\u0399': true, // Greek Ο ο Ι
+	'\u041E': true, '\u043E': true, '\u0406': true, '\u04C0': true, '\u04CF': true, // Cyrillic О о І Ӏ ӏ
+	'\u01C0': true, // ǀ
+	'\u0627': true, // Arabic alef
+}
+
+// validOwnSymbolText reports whether s can be written as a currency symbol:
+// 1 to 8 runes, each a letter, a combining mark, a currency sign, '.' or
+// '/', and at least one of them a currency sign or a letter that cannot be
+// taken for a digit (ownSymbolDigitLookalikes). Refused: a digit (it would
+// read as part of the amount), a space, markup, control and bidi-control
+// characters; '.' or '/' alone; a combining mark without a letter before
+// it; modifier letters (category Lm) and the Lisu tone letters
+// U+A4F8..U+A4FD, which are letters to Unicode but look like '.', ',', ':'
+// and an apostrophe.
+func validOwnSymbolText(s string) bool {
+	n, strong, afterLetter := 0, false, false
+	for _, r := range s {
+		n++
+		switch {
+		case (r >= 0xA4F8 && r <= 0xA4FD) || unicode.Is(unicode.Lm, r):
+			return false
+		case unicode.Is(unicode.Sc, r):
+			strong, afterLetter = true, false
+		case unicode.IsLetter(r):
+			if !ownSymbolDigitLookalikes[r] {
+				strong = true
+			}
+			afterLetter = true
+		case unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r):
+			if !afterLetter {
+				return false
+			}
+		case r == '.' || r == '/':
+			afterLetter = false
+		default:
+			return false
+		}
+	}
+	return n >= 1 && n <= currencyOwnSymbolMaxRunes && strong
+}
+
+// CurrencyOwnSymbolRecord builds the stored record for a shop's own symbol
+// of currency code: "CODE:before:TEXT" or "CODE:after:TEXT". The code is in
+// the record so the text never applies to another currency. An error means
+// the text or the code cannot be stored.
+func CurrencyOwnSymbolRecord(code, text string, after bool) (string, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	text = strings.TrimSpace(text)
+	if !isCurrencyCodeShape(code) {
+		return "", fmt.Errorf("currency own symbol: bad currency code %q", code)
+	}
+	if !validOwnSymbolText(text) {
+		return "", fmt.Errorf("currency own symbol: %q cannot be a currency symbol", text)
+	}
+	pos := CurrencySymbolBefore
+	if after {
+		pos = CurrencySymbolAfter
+	}
+	return code + ":" + pos + ":" + text, nil
+}
+
+// ParseCurrencyOwnSymbol reads a stored record; ok is false for an empty or
+// malformed one.
+func ParseCurrencyOwnSymbol(record string) (code, text string, after, ok bool) {
+	parts := strings.SplitN(record, ":", 3)
+	if len(parts) != 3 || !isCurrencyCodeShape(parts[0]) || !validOwnSymbolText(parts[2]) {
+		return "", "", false, false
+	}
+	switch parts[1] {
+	case CurrencySymbolBefore:
+	case CurrencySymbolAfter:
+		after = true
+	default:
+		return "", "", false, false
+	}
+	return parts[0], parts[2], after, true
+}
+
+func isCurrencyCodeShape(code string) bool {
+	if len(code) != 3 {
+		return false
+	}
+	for i := 0; i < 3; i++ {
+		if code[i] < 'A' || code[i] > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// InitCurrencyOwnSymbol publishes the shop's own symbol record; an empty or
+// malformed record publishes none.
+func InitCurrencyOwnSymbol(record string) {
+	code, text, after, ok := ParseCurrencyOwnSymbol(record)
+	if !ok {
+		currencyOwnSymbol.Store(ownCurrencySymbol{})
+		return
+	}
+	currencyOwnSymbol.Store(ownCurrencySymbol{code: code, text: text, after: after})
 }
 
 // Currency display modes (store.currency_display, ut-docs#5410).
@@ -572,7 +713,7 @@ func FormatMoneyIn(minor int64, code, locale string) string {
 		// amount that arrives with its own code is in ISO's units.
 		c.Decimals = isoMinorUnits(c.Code)
 	}
-	return formatMoneyCurrency(minor, c.resolveDisplay(CurrencyDisplayMode()), locale, true)
+	return formatMoneyCurrency(minor, c.withOwnSymbol(CurrencyDisplayMode()), locale, true)
 }
 
 // FormatMoneyInDisplay is FormatMoneyIn for on-screen HTML: the same RTL
@@ -580,7 +721,7 @@ func FormatMoneyIn(minor int64, code, locale string) string {
 // negative prefix amount in a named currency ("USD ١٢٫٥٠" on an ar till).
 func FormatMoneyInDisplay(minor int64, code, locale string) string {
 	s := FormatMoneyIn(minor, code, locale)
-	c := CurrencyByCode(code).resolveDisplay(CurrencyDisplayMode())
+	c := CurrencyByCode(code).withOwnSymbol(CurrencyDisplayMode())
 	if rtlIsolatePrefix(minor, c, locale) {
 		return "\u2066" + s + "\u2069"
 	}
