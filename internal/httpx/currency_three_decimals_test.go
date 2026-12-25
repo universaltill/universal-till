@@ -109,18 +109,18 @@ func TestThreeDecimalCurrencies_CommaWithThreeDigitsIsRefused(t *testing.T) {
 			t.Errorf("ParseMoneyMajor(%q, 3) = %d, %v; want %d", raw, got, err, want)
 		}
 	}
-	re := regexp.MustCompile("^(?:" + MoneyPatternLocal(3) + ")$")
+	re := regexp.MustCompile("^(?:" + MoneyPatternLocalIn(3, "") + ")$")
 	for _, ok := range []string{"1.250", "1,25", "1,5", "2", "0.005"} {
 		if !re.MatchString(ok) {
-			t.Errorf("the local input pattern %q refuses %q", MoneyPatternLocal(3), ok)
+			t.Errorf("the local input pattern %q refuses %q", MoneyPatternLocalIn(3, ""), ok)
 		}
 	}
 	for _, bad := range []string{"1,250", "0,005", "1.2345", "1,2345"} {
 		if re.MatchString(bad) {
-			t.Errorf("the local input pattern %q accepts %q", MoneyPatternLocal(3), bad)
+			t.Errorf("the local input pattern %q accepts %q", MoneyPatternLocalIn(3, ""), bad)
 		}
 	}
-	if got := MoneyPatternLocal(2); got != `[0-9]+([.,][0-9]{1,2})?` {
-		t.Errorf("MoneyPatternLocal(2) changed: %q", got)
+	if got := MoneyPatternLocalIn(2, ""); got != `[0-9]+([.,][0-9]{1,2})?` {
+		t.Errorf("MoneyPatternLocalIn(2) changed: %q", got)
 	}
 }

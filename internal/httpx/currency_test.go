@@ -218,11 +218,11 @@ func TestMoneyPatternLocalAttr(t *testing.T) {
 		{0, true, `pattern="-?[0-9]+" data-money-local`},
 	}
 	for _, c := range cases {
-		if got := string(MoneyPatternLocalAttr(c.decimals, c.signed)); got != c.want {
+		if got := string(MoneyPatternLocalAttrIn(c.decimals, c.signed, "")); got != c.want {
 			t.Errorf("MoneyPatternLocalAttr(%d, %v) = %q, want %q", c.decimals, c.signed, got, c.want)
 		}
 	}
-	re := regexp.MustCompile(`^(?:` + MoneyPatternLocal(2) + `)$`)
+	re := regexp.MustCompile(`^(?:` + MoneyPatternLocalIn(2, "") + `)$`)
 	for _, ok := range []string{"3", "3.50", "3,50", "3,5"} {
 		if !re.MatchString(ok) {
 			t.Errorf("%q should match", ok)

@@ -79,7 +79,10 @@ window.utCurrency = (function(){
   var amountRe = decimals > 0
     ? new RegExp('^(-?)([0-9]+)(?:([.,])([0-9]{1,' + decimals + '}))?$')
     : /^(-?)([0-9]+)$/;
-  function parseMinor(v){
+  // signed: the field allows a leading minus (a pattern starting "-?": the
+  // shift adjustment). Without it a minus is refused, as the server's
+  // ParseMoneyMajorIn refuses it.
+  function parseMinor(v, signed){
     // A Number (basketTotal's text fallback) is already a parsed amount:
     // keep the long-standing rounding for it; only text is held to the
     // grammar.
@@ -97,6 +100,7 @@ window.utCurrency = (function(){
     while (frac.length < decimals) frac += '0';
     var units = parseInt(m[2] + frac, 10);
     if (!isFinite(units) || units > Number.MAX_SAFE_INTEGER) return NaN;
+    if (m[1] && !signed) return NaN;
     return m[1] ? -units : units;
   }
   return {
@@ -108,8 +112,8 @@ window.utCurrency = (function(){
     // is still refused rather than misread as 1.234. parseMinor returns NaN
     // for anything unreadable, so a caller can refuse it instead of saving 0.
     parseMinor: parseMinor,
-    toMinor: function(v){
-      var n = parseMinor(v);
+    toMinor: function(v, signed){
+      var n = parseMinor(v, signed);
       return isNaN(n) ? 0 : n;
     },
     // ut-docs#2818: an editable field's prefill, in the shop language's

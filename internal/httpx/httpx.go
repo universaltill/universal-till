@@ -1480,16 +1480,16 @@ func FuncsFor(locale string) template.FuncMap {
 	// <input>, so a future 3-decimal currency (KWD/BHD/OMR) doesn't need
 	// every call site's own hardcoded {1,2} updated (ut-docs#1274).
 	funcs["moneypattern"] = MoneyPatternAttr
-	// ut-docs#2815/#2819: comma-or-dot variant for fields read by utCurrency.toMinor or ParseMoneyMajor.
-	funcs["moneypatternlocal"] = MoneyPatternLocalAttr
 	// ut-docs#2954: same comma-or-dot grammar for percent fields read by ParsePercentBP.
 	funcs["percentpatternlocal"] = PercentPatternLocalAttr
 	// ut-docs#2818: prefill/placeholder of a moneypatternlocal field in the
 	// shop language's decimal separator ({{ majorlocal .FixedMaj }},
 	// {{ moneyplaceholderlocal currency.Decimals 0 }}).
 	funcs["majorlocal"] = func(plain string) string { return LocalizeMajor(plain, locale) }
-	// Bound to the request locale: on a three-decimal currency the pattern
-	// accepts three digits only after the locale's own decimal separator.
+	// ut-docs#2815/#2819: comma-or-dot variant for fields read by
+	// utCurrency.toMinor or ParseMoneyMajorIn. Bound to the request locale:
+	// on a three-decimal currency the pattern accepts three digits only
+	// after the locale's own decimal separator.
 	funcs["moneypatternlocal"] = func(decimals int, signed bool) template.HTMLAttr {
 		return MoneyPatternLocalAttrIn(decimals, signed, locale)
 	}

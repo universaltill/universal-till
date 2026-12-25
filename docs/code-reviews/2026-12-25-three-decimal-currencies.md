@@ -136,6 +136,52 @@ manifest declaration and a test per plugin.
   error, the handler answers 500, no plugin is asked, no return row; a
   two-decimal sale does not read the list). It passed without a code change.
 
+## Money review, third pass (same day)
+
+- **M (fixed): the plugin view's money field.** Its pattern followed the
+  request's locale (the template binding from the second pass), but its
+  prefill had a plain dot (`internal/pluginview/render.go`) and its reader
+  the dot rule (`internal/pluginview/form.go`). On a Turkish or French till
+  in a three-decimal currency the pattern refused the field's own prefill
+  and the reader refused a typed `1,250`. Prefill, pattern and reader now
+  all use the request's locale (`Prepare(locale)`,
+  `DecodeForm(..., locale)`, `DecodePost(..., locale)`).
+  `TestMoneyField_PrefillPatternAndReaderShareTheLocale` is the round trip
+  for twelve locales and 0, 2 and 3 decimals;
+  `TestDecodeForm_ThreeDecimalMoneyFollowsTheLocale` the typed cases. Both
+  red first.
+- **L (tests): one handler-level test per converted call site**: item cost,
+  modifier option price, voucher balance, voucher top-up, cash given,
+  promotion amount, payment fee, plugin settings (save and page), and the
+  template binding (`TestFuncsFor_MoneyPatternLocalIsBoundToTheLocale`).
+  Each posts with `?lang=tr` and `?lang=en` on a KWD till. Mutation check,
+  run once by hand: with `""` passed in place of the locale at every call
+  site, all of them fail. The item price itself is converted in the browser
+  and posted as minor units, so it is covered by the node-run test, not by
+  a handler test.
+- **L (fixed): browser and server agree on the edges.** One table,
+  `internal/httpx/testdata/money_edges.json`, read by both sides
+  (`TestParseMoneyMajorIn_EdgesSharedWithTheBrowser`,
+  `TestUtCurrency_BrowserAndServerAgreeOnTheEdges`).
+  - The ceiling is 2^53-1 minor units on both sides
+    (`httpx.MaxMoneyMinor`, `Number.MAX_SAFE_INTEGER`). Before, the server
+    read `999999999999999,999` as 999999999999999999 and refused a 16-digit
+    whole number the browser accepted (its limit was 15 whole digits).
+  - A leading minus is refused on both sides unless the field allows one.
+    `utCurrency.parseMinor` and `toMinor` take `signed` as a second
+    argument; `inline-actions.js` passes it for a field whose pattern starts
+    `-?` (the shift adjustment, the only signed money field). A Number
+    passed to `parseMinor` is not held to this, as before.
+- **CI.** The node-run tests now fail when `CI` is set and node is missing
+  (they still skip on a developer machine). `actions/setup-node` was added
+  to `test-heavy`, `pages-shuffle` and the release workflow's test job, and
+  `scripts/ci/ci-heavy-tests_test.sh` checks the first two.
+- The no-locale `MoneyPatternLocal` and `MoneyPatternLocalAttr` are gone:
+  only the old template binding used them.
+- Not done here: the two test gaps on the re-derive retry PR
+  (`respondSettingsSyncPage`, the setup wizard message). That code is not
+  on this branch; they need a branch cut after that PR is merged.
+
 ## Tests
 
 Red first: the loader panicked on an offered three-decimal row; the plugin

@@ -1,7 +1,11 @@
 package httpx
 
 import (
+	"encoding/json"
+	"html/template"
+	"os"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -100,6 +104,63 @@ func TestMoneyPatternLocalIn_ThreeDecimals(t *testing.T) {
 		}
 		if got := MoneyPatternLocalIn(0, loc); got != `[0-9]+` {
 			t.Errorf("MoneyPatternLocalIn(0, %s) = %q", loc, got)
+		}
+	}
+}
+
+// The templates' {{ moneypatternlocal }} is bound to the request's locale.
+func TestFuncsFor_MoneyPatternLocalIsBoundToTheLocale(t *testing.T) {
+	for locale, want := range map[string]string{
+		"tr": `pattern="[0-9]+(,[0-9]{1,3}|\.[0-9]{1,2})?" data-money-local`,
+		"fr": `pattern="[0-9]+(,[0-9]{1,3}|\.[0-9]{1,2})?" data-money-local`,
+		"en": `pattern="[0-9]+(\.[0-9]{1,3}|,[0-9]{1,2})?" data-money-local`,
+	} {
+		fn, ok := FuncsFor(locale)["moneypatternlocal"].(func(int, bool) template.HTMLAttr)
+		if !ok {
+			t.Fatalf("moneypatternlocal has an unexpected type: %T", FuncsFor(locale)["moneypatternlocal"])
+		}
+		if got := string(fn(3, false)); got != want {
+			t.Errorf("%s: moneypatternlocal 3 = %s, want %s", locale, got, want)
+		}
+		if got := string(fn(3, true)); !strings.HasPrefix(got, `pattern="-?[0-9]+(`) {
+			t.Errorf("%s: signed moneypatternlocal 3 = %s", locale, got)
+		}
+	}
+}
+
+// The edges where the browser's reader (window.utCurrency.parseMinor) and
+// this one must agree; the browser side of the same table is in
+// internal/pages (TestUtCurrency_BrowserAndServerAgreeOnTheEdges); both read
+// testdata/money_edges.json.
+//
+//   - the largest amount is 9007199254740991 minor units (2^53-1, the
+//     browser's safe integer range): above it both refuse. Before, the
+//     server read "999999999999999,999" as 999999999999999999 and refused a
+//     16-digit whole number the browser accepted;
+//   - a leading minus is refused here: ParseMoneyMajorIn reads fields that
+//     do not allow one.
+func TestParseMoneyMajorIn_EdgesSharedWithTheBrowser(t *testing.T) {
+	raw, err := os.ReadFile("testdata/money_edges.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Text     string `json:"text"`
+		Decimals int    `json:"decimals"`
+		Locale   string `json:"locale"`
+		OK       bool   `json:"ok"`
+		Want     int64  `json:"want"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) < 15 {
+		t.Fatalf("money_edges.json: %v (%d cases)", err, len(cases))
+	}
+	for _, c := range cases {
+		got, err := ParseMoneyMajorIn(c.Text, c.Decimals, c.Locale)
+		if c.OK && (err != nil || got != c.Want) {
+			t.Errorf("%s, %d decimals: ParseMoneyMajorIn(%q) = %d, %v; want %d", c.Locale, c.Decimals, c.Text, got, err, c.Want)
+		}
+		if !c.OK && err == nil {
+			t.Errorf("%s, %d decimals: ParseMoneyMajorIn(%q) = %d, want a refusal", c.Locale, c.Decimals, c.Text, got)
 		}
 	}
 }

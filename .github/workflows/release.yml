@@ -215,6 +215,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # internal/pages runs the browser's amount helper under node; with CI
+      # set a missing node fails that test (same step as ci.yml's test-heavy).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - name: Run tests before releasing
         # internal/plugins needs a longer per-package timeout than the 600s
         # default — same margin issue as ci.yml's own split Test step
