@@ -130,6 +130,8 @@ type legRow struct {
 	Unbookable    bool   // recording failed just now: offer "Refunded, not recorded"
 	Others        string // returns that may be this refund, for the screen
 	OthersKey     string // ...and their ids, sent back with the answer
+	Same, Second  int    // refunds the provider shows when this is one of them / one more
+	Taken         string // ...receipts another refund was already closed as
 	Elsewhere     bool   // ...and this till does not count one of them yet
 	NotChecked    bool   // the other tills could not be checked for one
 	Decided       string // refundDecisionOf, for the list of decisions
@@ -272,7 +274,7 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 			}
 		}
 		rows = append(rows, legRow{
-			Others: others.Label(locale), OthersKey: others.Key(), NotChecked: others.NotChecked,
+			Others: others.Label(locale), OthersKey: others.Key(), Same: len(others.List), Second: len(others.List) + 1, Taken: others.taken(), NotChecked: others.NotChecked,
 			Elsewhere: slices.ContainsFunc(others.List, func(l data.LikeReturn) bool { return !l.Counted }),
 			Partial:   facts.Partial, ReturnReceipt: same, Held: held,
 			Refund: isRefund, RefundNoReturn: isRefundNoReturnLeg(e), OriginalReceipt: receipt,
@@ -345,10 +347,11 @@ func refundLegReceipt(ctx context.Context, d *common.Deps, key string) string {
 	return detail.ReceiptNo
 }
 
-// legSummary is the PIN dialog's description of the action: amount and method.
-func legSummary(ctx context.Context, d *common.Deps, locale, key string, e data.LegEntry) string {
+// legSummary is the PIN dialog's description of the action: amount and method,
+// then what else the text takes.
+func legSummary(ctx context.Context, d *common.Deps, locale, key string, e data.LegEntry, more ...any) string {
 	method := httpx.MethodLabel(locale, paymentMethodLabels(ctx, d, locale), e.MethodID)
-	return fmt.Sprintf(httpx.T(locale, key), legAmount(e, locale), method)
+	return fmt.Sprintf(httpx.T(locale, key), append([]any{legAmount(e, locale), method}, more...)...)
 }
 
 // writeLegCard answers with the card fragment and, when set, a flash. Every
@@ -428,7 +431,7 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 	// prelude is the shared start of Retry and Resolve: permission, form, id,
 	// the leg (for the PIN dialog's summary), then the step-up PIN. ok=false
 	// means the answer was written.
-	prelude := func(w http.ResponseWriter, r *http.Request, action, summaryKey string, extra func() ([]elevationHiddenField, bool)) (id string, elev elevationCheck, ok bool) {
+	prelude := func(w http.ResponseWriter, r *http.Request, action, summaryKey string, summaryArgs []any, extra func() ([]elevationHiddenField, bool)) (id string, elev elevationCheck, ok bool) {
 		locale := httpx.ResolveLocale(w, r)
 		fail := func(status int, key string) {
 			writeLegCard(w, r, d, status, httpx.T(locale, key), true, status != http.StatusForbidden)
@@ -470,7 +473,7 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		}
 		elev = checkStepUp(d, r, legAttentionAction, strings.TrimSpace(r.Form.Get("override_pin")))
 		if elev.Outcome != elevated {
-			renderElevationPrompt(w, r, "/api/pay/legs/"+action, legAttentionMsg, legSummary(r.Context(), d, locale, summaryKey, cur), hidden, elev)
+			renderElevationPrompt(w, r, "/api/pay/legs/"+action, legAttentionMsg, legSummary(r.Context(), d, locale, summaryKey, cur, summaryArgs...), hidden, elev)
 			return "", elev, false
 		}
 		return id, elev, true
@@ -481,7 +484,7 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		fail := func(status int, key string) {
 			writeLegCard(w, r, d, status, httpx.T(locale, key), true, true)
 		}
-		id, elev, ok := prelude(w, r, "retry", "pay.attention.retry_summary", nil)
+		id, elev, ok := prelude(w, r, "retry", "pay.attention.retry_summary", nil, nil)
 		if !ok {
 			return
 		}
@@ -582,11 +585,12 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		// A tap row posts decision (and an optional reason); a plain row posts
 		// neither (ut-docs#7025).
 		decision, reason := r.PostFormValue("decision"), r.PostFormValue("reason")
-		summaryKey := "pay.attention.resolve_summary"
+		summaryKey, partial := "pay.attention.resolve_summary", false
+		var summaryArgs []any
 		switch decision {
 		case refundDecisionRefunded:
 			summaryKey = "pay.attention.refund_decision.summary_refunded"
-			if refundFacts(r.Context(), d, data.LegEntry{RequestID: r.PostFormValue("request_id")}).Partial {
+			if partial = refundFacts(r.Context(), d, data.LegEntry{RequestID: r.PostFormValue("request_id")}).Partial; partial {
 				summaryKey = "pay.attention.refund_decision.summary_whole"
 			}
 		case refundDecisionSame:
@@ -603,9 +607,16 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		others := r.PostFormValue("other_returns")
 		if others != "" && decision == refundDecisionRefunded {
 			summaryKey = "pay.attention.other_return.summary_second"
+			if partial {
+				summaryKey = "pay.attention.other_return.summary_second_whole"
+			}
+			summaryArgs = []any{strings.Count(others, ",") + 2} // the provider shows one more
+		}
+		if decision == refundDecisionSame {
+			summaryArgs = []any{len(strings.FieldsFunc(others, func(c rune) bool { return c == ',' }))}
 		}
 		var note string
-		id, elev, ok := prelude(w, r, "resolve", summaryKey, func() ([]elevationHiddenField, bool) {
+		id, elev, ok := prelude(w, r, "resolve", summaryKey, summaryArgs, func() ([]elevationHiddenField, bool) {
 			note = strings.TrimSpace(r.Form.Get("note"))
 			return []elevationHiddenField{{Name: "note", Value: note}, {Name: "decision", Value: decision}, {Name: "reason", Value: reason}, {Name: "other_returns", Value: others}}, validLegNote(note)
 		})

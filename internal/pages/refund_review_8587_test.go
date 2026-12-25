@@ -1,7 +1,9 @@
 package pages
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -104,7 +106,7 @@ func TestRefundDecision_SameRefundElsewhereFreesWhenItArrives(t *testing.T) {
 	}
 	m.copiedReturn(leg, "r-main")
 	card := m.card()
-	if !strings.Contains(card, enText(t, "pay.attention.other_return.same_elsewhere_help")) {
+	if !strings.Contains(card, fmt.Sprintf(enText(t, "pay.attention.other_return.same_elsewhere_help"), 1)) {
 		t.Errorf("the row does not say that the sale stays closed here: %s", card)
 	}
 	if rec := m.sayShown(card, leg, "refunded_same", "2468"); rec.Code != 200 {
@@ -358,4 +360,101 @@ func TestRefundDecision_ReturnArrivesBeforeTheBooking(t *testing.T) {
 		t.Errorf("booked as %s although another till's return arrived", receipt)
 	}
 	m.want("end", 120, 120, 0)
+}
+
+// Second review, N1: with several returns recorded, only the numbers tell. The
+// number counts every return of the amount, also one booked before this refund.
+func TestRefundDecision_NumbersOfSeveralReturns(t *testing.T) {
+	m := newMoneyRig(t, 5, "GBP")
+	m.otherTill("till-2", "Bar", time.Now())
+	m.accepted("demopay", 1) // booked here before the lost one
+	m.prov.dumb = true
+	leg := m.lose("dropped", 1)
+	m.say(leg, "not_refunded", 200)
+	m.syncedReturn("till-2")
+	m.syncedReturn("till-2")
+	card := m.card()
+	for key, n := range map[string]int{"pay.attention.other_return.same_help": 3, "pay.attention.other_return.second_help": 4} {
+		if want := fmt.Sprintf(enText(t, key), n); !strings.Contains(card, want) {
+			t.Errorf("the row does not say %q", want)
+		}
+	}
+	for decision, n := range map[string]int{"refunded_same": 3, "refunded": 4} {
+		if prompt := bodyText(m.sayShown(card, leg, decision, "")); !strings.Contains(prompt, fmt.Sprintf("at your provider is %d.", n)) {
+			t.Errorf("%s: the PIN dialog does not name %d: %s", decision, n, prompt)
+		}
+	}
+	if rec := m.sayShown(card, leg, "refunded_same", "2468"); rec.Code != 200 {
+		t.Fatalf("same = %d %s", rec.Code, bodyText(rec))
+	}
+	m.want("end", 360, 360, 0)
+	// N5: a refund that is a recorded return is not unconfirmed any more.
+	sale, _ := data.RefundLegOriginalSale(leg.RequestID)
+	if had, err := data.NewPaymentLegJournalRepo(m.dp.Db).HadUnconfirmedRefund(t.Context(), sale); had || err != nil {
+		t.Errorf("still counts as unconfirmed (%v)", err)
+	}
+}
+
+// N2: the row says that the return is taken already.
+func TestRefundDecision_ReturnAlreadyTaken(t *testing.T) {
+	m := newMoneyRig(t, 3, "GBP")
+	m.otherTill("till-2", "Bar", time.Now())
+	first := m.lose("dropped", 1)
+	m.say(first, "not_refunded", 200)
+	second := m.lose("dropped", 1)
+	m.say(second, "not_refunded", 200)
+	receipt := m.syncedReturn("till-2")
+	taken := fmt.Sprintf(enText(t, "pay.attention.other_return.taken"), receipt)
+	if strings.Contains(m.card(), taken) {
+		t.Error("taken by nobody yet")
+	}
+	if rec := m.sayShown(m.card(), first, "refunded_same", "2468"); rec.Code != 200 {
+		t.Fatalf("same = %d %s", rec.Code, bodyText(rec))
+	}
+	if n := strings.Count(m.card(), taken); n != 1 {
+		t.Errorf("%d rows say that the return is taken, want only the second refund's", n)
+	}
+}
+
+// N3: a partly made refund keeps the whole amount in its question.
+func TestRefundDecision_PartlyMadeWithAReturnNamed(t *testing.T) {
+	m := newMoneyRig(t, 3, "GBP")
+	m.otherTill("till-2", "Bar", time.Now())
+	leg := m.lose("dropped", 1)
+	m.say(leg, "not_refunded", 200)
+	m.syncedReturn("till-2")
+	m.rewriteJournal(`reason = 'refund_partial' WHERE state = 'unknown'`)
+	card := m.card()
+	for _, key := range []string{"pay.attention.other_return.second_whole", "pay.attention.refund_decision.whole_only"} {
+		if !strings.Contains(card, enText(t, key)) {
+			t.Errorf("the row does not say %s", key)
+		}
+	}
+	if prompt := bodyText(m.sayShown(card, leg, "refunded", "")); !strings.Contains(prompt, "whole amount") || !strings.Contains(prompt, "is 2.") {
+		t.Errorf("the PIN dialog: %s", prompt)
+	}
+}
+
+// N5: guards behind other guards.
+func TestRefundDecision_ClosedMeanwhile(t *testing.T) {
+	m := newMoneyRig(t, 3, "GBP")
+	leg := m.lose("lost", 1)
+	seen := m.lastLeg(t, leg.RequestID)
+	m.say(leg, "not_refunded", 200)
+	repo := data.NewPaymentLegJournalRepo(m.dp.Db)
+	if err := repo.DecideRefund(t.Context(), seen, data.LegReasonManagerRefunded, "", func(*sql.Tx) error { return nil }); !errors.Is(err, data.ErrLegJournalTransition) {
+		t.Errorf("an outdated answer = %v", err)
+	}
+	m.exec(t, `INSERT INTO payment_leg_journal (request_id, ask, state, method_id, amount_minor, currency, at) SELECT request_id, ask, 'declined', method_id, amount_minor, currency, at FROM payment_leg_journal WHERE request_id = '`+leg.RequestID+`' LIMIT 1`)
+	req, _ := http.NewRequest(http.MethodPost, "/", nil)
+	if receipt, _, _ := bookConfirmedRefund(req, m.mux, m.dp, seen, otherReturns{}, elevationCheck{ActorID: m.manager(), ApproverID: m.manager()}); receipt != "" {
+		t.Errorf("booked as %s, though it is not open any more", receipt)
+	}
+	o := otherReturns{List: []data.LikeReturn{{SaleID: "earlier", Counted: true, Earlier: true}, {SaleID: "here", Counted: true}, {SaleID: "copy"}}}
+	if got := o.same().SaleID; got != "copy" {
+		t.Errorf("same = %s, want the one this till does not count", got)
+	}
+	if got := (otherReturns{List: o.List[:2]}).same().SaleID; got != "here" {
+		t.Errorf("same = %s, want the one recorded after this refund", got)
+	}
 }
