@@ -3600,6 +3600,9 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// correct for a caller that does use the raw table), but this
 			// is the one that actually matters for the real UI.
 			extra[common.KeyCurrencyConfirmed] = "true"
+			// Chosen in the currency card: the data file's decimals from
+			// now on, in the same batch so a main till applies it too.
+			extra[common.KeyCurrencyDecimalsInForce] = currencyDecimalsRecord(v, httpx.CurrencyDecimalsOnFile(v))
 		}
 		if currencyDisplay != "" {
 			st.CurrencyDisplay = currencyDisplay
@@ -3744,6 +3747,10 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			startCustomerPhoneE164BackfillForCountryChange(d) // ut-docs#3992
 		}
 		common.InitCurrencyFromState(st)
+		if currencyCode != "" {
+			// Chosen in the currency card: the data file's decimals from now on.
+			markCurrencyChosen(r.Context(), d.Settings, st.Currency)
+		}
 		// Live-apply, no restart (ut-docs#861) — st.Locale is always the
 		// current-or-just-changed value (CurrentState() seeds it when the
 		// "locale" field wasn't posted this call), same unconditional-call
@@ -4228,6 +4235,9 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		switch key {
 		case common.KeyCurrency, common.KeyCurrencyDisplay:
 			common.InitCurrencyFromState(st)
+			if key == common.KeyCurrency {
+				markCurrencyChosen(r.Context(), d.Settings, st.Currency)
+			}
 			// store.currency_confirmed was saved with the currency above.
 		case common.KeyTheme:
 			// ut-docs#2362, same class of gap as ut-docs#2121's display.mode

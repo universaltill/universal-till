@@ -308,10 +308,10 @@
                     x-effect="window.utCurrencyPicker && window.utCurrencyPicker.set($el, currency)"
                     @change="currency = $el.value; currencyTouched = true">
               <optgroup label="{{ T "settings.currency.group_common" }}">
-              {{ range currenciesCommon }}<option value="{{ .Code }}">{{ .Name }}</option>
+              {{ range currenciesCommon }}<option value="{{ .Code }}" data-countries="{{ .Countries }}">{{ .Name }}</option>
               {{ end }}</optgroup>
               <optgroup label="{{ T "settings.currency.group_other" }}">
-              {{ range currenciesOther }}<option value="{{ .Code }}">{{ .Name }}</option>
+              {{ range currenciesOther }}<option value="{{ .Code }}" data-countries="{{ .Countries }}">{{ .Name }}</option>
               {{ end }}</optgroup>
             </select>
           </div>

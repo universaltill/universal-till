@@ -1,4 +1,5 @@
 // Search for a long currency <select> (about 150 ISO 4217 currencies).
+// The search reads the code, the name and the ISO country names.
 // Markup: <input type="search" data-currency-search="<select id>"> and,
 // optionally, a sibling [data-currency-none] line shown when nothing matches.
 // Options that do not match are taken out of the list (a hidden <option> is
@@ -30,7 +31,9 @@
     p.groups.forEach(function (g) {
       while (g.el.firstChild) g.el.removeChild(g.el.firstChild);
       g.options.forEach(function (o) {
-        var hit = !q || o.value.toLowerCase().indexOf(q) >= 0 || o.textContent.toLowerCase().indexOf(q) >= 0;
+        // Code, name, or one of ISO's country names (data-countries).
+        var hit = !q || o.value.toLowerCase().indexOf(q) >= 0 || o.textContent.toLowerCase().indexOf(q) >= 0 ||
+          (o.getAttribute('data-countries') || '').toLowerCase().indexOf(q) >= 0;
         if (hit) shown++;
         if (hit || o.value === keep) g.el.appendChild(o);
       });

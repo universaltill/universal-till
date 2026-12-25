@@ -2909,12 +2909,12 @@
     <select name="currency" id="settings-currency-select" class="btn-touch" aria-label="{{ T "settings.currency.title" }}" data-testid="currency-select">
       <optgroup label="{{ T "settings.currency.group_common" }}">
       {{ range currenciesCommon }}
-      <option value="{{ .Code }}" {{ if eq .Code $cur.Code }}selected{{ end }}>{{ .Name }}</option>
+      <option value="{{ .Code }}" data-countries="{{ .Countries }}" {{ if eq .Code $cur.Code }}selected{{ end }}>{{ .Name }}</option>
       {{ end }}
       </optgroup>
       <optgroup label="{{ T "settings.currency.group_other" }}">
       {{ range currenciesOther }}
-      <option value="{{ .Code }}" {{ if eq .Code $cur.Code }}selected{{ end }}>{{ .Name }}</option>
+      <option value="{{ .Code }}" data-countries="{{ .Countries }}" {{ if eq .Code $cur.Code }}selected{{ end }}>{{ .Name }}</option>
       {{ end }}
       </optgroup>
     </select>

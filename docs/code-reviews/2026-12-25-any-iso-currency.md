@@ -46,6 +46,36 @@ thirteen. The owner asked for every country, and for the list to be data.
   the voucher-scan toast (`internal/pages/pos_api.go`) and the amount column
   of the promotions list (`internal/pages/promotions_page.go`).
 
+## After the money review (same day)
+
+- **An upgraded till keeps its decimals.** Earlier builds accepted any text
+  as `store.currency` and wrote an unknown code with two decimals. Fifteen
+  such codes now have no decimals in the data file (BIF, CLP, DJF, GNF, ISK,
+  KMF, KRW, PYG, RWF, UGX, VND, VUV, XAF, XOF, XPF; `legacy_decimals: 2` in
+  the file). A till that already sold under one would have shown every
+  stored amount a hundred times larger. The decimals a till uses for its
+  currency are now decided once and stored in the settings key
+  `store.currency_decimals_in_force` as `CODE:N`
+  (`internal/pages/currency_decimals_in_force.go`):
+  - a currency save (Settings card, raw settings table, setup, import
+    confirmation, adoption from the shop account) stores the file's decimals;
+  - at start, a stored decision for the till's currency is used as it is;
+  - at start, a decision stored for another code means the currency was
+    changed since: the file's decimals;
+  - at start with no decision at all (first start of this build): the
+    earlier two decimals and the old code prefix (`RWF 1,500.00`) when the
+    till has a completed or voided sale, the file's otherwise.
+  On a read or write fault the till shows the earlier decimals for that run
+  and decides again at the next start.
+- The loader refuses an unknown key in `currencies.json` and an offered row
+  with more than two decimals.
+- Each row carries ISO's country and entity names; the picker's search reads
+  them (`data-countries`), so "Rwanda" finds RWF.
+- Risk left: an additional till decides from its own stored record and its
+  own sales. The Settings save sends the record in the same batch as the
+  currency; whether every path that copies settings from a main till also
+  copies this key was not traced.
+
 ## Embedded file or database table
 
 Embedded file. The list is the same for every shop and changes only when ISO

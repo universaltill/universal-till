@@ -1,12 +1,14 @@
 package httpx
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"fmt"
 	"html/template"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/print"
@@ -41,6 +43,10 @@ type CurrencyInfo struct {
 	// Curated marks an entry with its own symbol and placement; the pickers
 	// list these first, under their own group.
 	Curated bool
+	// Countries is ISO 4217's country and entity names for the code, joined
+	// with "; " and in ISO's own upper case: what the picker's search reads,
+	// so "Rwanda" finds RWF. Empty for a code ISO does not carry.
+	Countries string
 }
 
 // currencies.json is the till's currency table: DATA, not code. It holds the
@@ -81,6 +87,14 @@ type currencyRecord struct {
 	NotOffered    string  `json:"not_offered"` // reason; empty = offered
 	Note          string  `json:"note"`
 	Denominations []int64 `json:"denominations"`
+	// Countries is ISO's country and entity names for the code.
+	Countries []string `json:"countries"`
+	// LegacyDecimals is the decimals a till build from before this file
+	// wrote the code with, where that differs from Decimals: such a build
+	// accepted any text as the currency and wrote an unknown code with two
+	// decimals. A till that already sold that way keeps it
+	// (InitCurrencyDecimalsInForce).
+	LegacyDecimals *int `json:"legacy_decimals"`
 }
 
 // The registry the pickers offer, and every row by code. Minor units in the
@@ -91,7 +105,11 @@ var currencyRegistry, currencyRecords = mustLoadCurrencies(currenciesJSON)
 
 func mustLoadCurrencies(raw []byte) ([]CurrencyInfo, map[string]currencyRecord) {
 	var rows []currencyRecord
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	// A key the loader does not know is refused, not dropped: a misspelt
+	// "decimals" would otherwise load as 0.
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rows); err != nil {
 		panic("httpx: currencies.json: " + err.Error())
 	}
 	offered := make([]CurrencyInfo, 0, len(rows))
@@ -103,12 +121,20 @@ func mustLoadCurrencies(raw []byte) ([]CurrencyInfo, map[string]currencyRecord) 
 		if _, dup := byCode[r.Code]; dup {
 			panic("httpx: currencies.json: duplicate code " + r.Code)
 		}
+		if r.LegacyDecimals != nil && (*r.LegacyDecimals < 0 || *r.LegacyDecimals > 2) {
+			panic("httpx: currencies.json: bad legacy_decimals on " + r.Code)
+		}
 		byCode[r.Code] = r
 		if r.NotOffered != "" {
 			continue
 		}
+		// Only 0 and 2 decimals are checked end to end on the till.
+		if r.Decimals > 2 {
+			panic("httpx: currencies.json: " + r.Code + " is offered with more than two decimals")
+		}
 		c := CurrencyInfo{Code: r.Code, Name: r.Name, Display: r.Symbol, Suffix: r.Suffix,
-			Decimals: r.Decimals, PreferCode: r.PreferCode, Denominations: r.Denominations, Curated: r.Curated}
+			Decimals: r.Decimals, PreferCode: r.PreferCode, Denominations: r.Denominations, Curated: r.Curated,
+			Countries: strings.Join(r.Countries, "; ")}
 		if c.Display == "" {
 			// No invented symbols: a generic entry is written with its code.
 			c.Display, c.Suffix = r.Code, false
@@ -154,10 +180,64 @@ func CurrencyByCode(code string) CurrencyInfo {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	for _, c := range currencyRegistry {
 		if c.Code == code {
+			if n, legacy := decimalsInForce(code); legacy && n != c.Decimals {
+				// This till sold under the code before the data file knew
+				// it: it keeps the decimals and the code prefix it had.
+				return CurrencyInfo{Code: code, Name: code, Display: code + " ", Decimals: n}
+			}
 			return c
 		}
 	}
 	return CurrencyInfo{Code: code, Name: code, Display: code + " ", Decimals: 2}
+}
+
+// currencyDecimalsOverride is the till's stored decision for its own
+// currency (store.currency_decimals_in_force), published at start and on
+// every currency save.
+type currencyDecimalsOverride struct {
+	code     string
+	decimals int
+}
+
+var currencyInForce atomic.Value // currencyDecimalsOverride
+
+// InitCurrencyDecimalsInForce publishes the decimals this till uses for
+// code. They differ from the data file's only on a till that already had
+// sales under a code which earlier builds wrote with two decimals: showing
+// such a till's stored amounts with the file's decimals would change every
+// one of them a hundredfold. An empty code clears it.
+func InitCurrencyDecimalsInForce(code string, decimals int) {
+	currencyInForce.Store(currencyDecimalsOverride{code: strings.ToUpper(strings.TrimSpace(code)), decimals: decimals})
+}
+
+func decimalsInForce(code string) (int, bool) {
+	o, ok := currencyInForce.Load().(currencyDecimalsOverride)
+	if !ok || o.code == "" || o.code != code {
+		return 0, false
+	}
+	return o.decimals, true
+}
+
+// CurrencyDecimalsOnFile is the data file's decimals for an offered code,
+// whatever this till's stored decision says; 2 for any other code.
+func CurrencyDecimalsOnFile(code string) int {
+	r, ok := currencyRecordByCode(strings.ToUpper(strings.TrimSpace(code)))
+	if !ok || r.NotOffered != "" {
+		return 2
+	}
+	return r.Decimals
+}
+
+// LegacyCurrencyDecimals is the decimals a till build from before the data
+// file wrote code with; differs is false when that is what the file says
+// too (every code those builds knew, every two-decimal code, and a code the
+// pickers do not offer).
+func LegacyCurrencyDecimals(code string) (decimals int, differs bool) {
+	r, ok := currencyRecordByCode(strings.ToUpper(strings.TrimSpace(code)))
+	if !ok || r.NotOffered != "" || r.LegacyDecimals == nil || *r.LegacyDecimals == r.Decimals {
+		return 0, false
+	}
+	return *r.LegacyDecimals, true
 }
 
 // isoMinorUnits is the ISO 4217 minor-unit exponent of a code the pickers
@@ -484,10 +564,12 @@ func formatMoney(minor int64, locale string, digitShape bool) string {
 // "CODE 1.23" (CurrencyByCode's fallback).
 func FormatMoneyIn(minor int64, code, locale string) string {
 	c := CurrencyByCode(code)
-	if !IsKnownCurrency(code) {
+	if _, legacy := decimalsInForce(c.Code); !IsKnownCurrency(code) || legacy {
 		// Not offered by the pickers: the ISO 4217 exponent, so a KWD amount
 		// is 12.500, not 125.00 (ut-docs#4768). CurrencyByCode keeps its
-		// two-decimal fallback for the active-currency paths.
+		// two-decimal fallback for the active-currency paths. The same holds
+		// on a till that keeps its earlier decimals for its own currency: an
+		// amount that arrives with its own code is in ISO's units.
 		c.Decimals = isoMinorUnits(c.Code)
 	}
 	return formatMoneyCurrency(minor, c.resolveDisplay(CurrencyDisplayMode()), locale, true)

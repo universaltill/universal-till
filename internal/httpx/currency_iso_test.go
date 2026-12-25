@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -165,5 +166,77 @@ func TestCurrency_NotOfferedCodeKeepsISOExponent(t *testing.T) {
 	}
 	if got := isoMinorUnits("ZZZ"); got != 2 {
 		t.Errorf("isoMinorUnits(ZZZ) = %d, want 2", got)
+	}
+}
+
+// The loader refuses a key it does not know (a typo would otherwise be
+// dropped in silence) and an offered row with more than two decimals (not
+// checked end to end on the till).
+func TestCurrencyData_LoaderRefusesUnknownKeyAndThreeDecimalOffer(t *testing.T) {
+	mustPanic := func(name, raw string) {
+		t.Helper()
+		defer func() {
+			if recover() == nil {
+				t.Errorf("%s: the loader accepted %s", name, raw)
+			}
+		}()
+		mustLoadCurrencies([]byte(raw))
+	}
+	mustPanic("unknown key", `[{"code":"AAA","name":"A (AAA)","decimals":2,"decimal":0}]`)
+	mustPanic("three decimals offered", `[{"code":"AAA","name":"A (AAA)","decimals":3}]`)
+	mustPanic("legacy decimals above two", `[{"code":"AAA","name":"A (AAA)","decimals":0,"legacy_decimals":3}]`)
+	// Three decimals are fine on a row that is not offered.
+	if offered, all := mustLoadCurrencies([]byte(`[{"code":"AAA","name":"A (AAA)","decimals":3,"not_offered":"three decimals"}]`)); len(offered) != 0 || len(all) != 1 {
+		t.Errorf("a not-offered three-decimal row: offered %d, held %d", len(offered), len(all))
+	}
+}
+
+// Each row carries ISO's country names, so the picker's search finds a
+// currency by its country.
+func TestCurrencyData_CountryNames(t *testing.T) {
+	for code, country := range map[string]string{"RWF": "RWANDA", "NGN": "NIGERIA", "THB": "THAILAND", "EUR": "GERMANY", "GBP": "UNITED KINGDOM"} {
+		if got := CurrencyByCode(code).Countries; !strings.Contains(got, country) {
+			t.Errorf("%s countries = %q, want it to hold %q", code, got, country)
+		}
+	}
+}
+
+// A till that already sold under a code which earlier builds wrote with two
+// decimals keeps those two decimals and the old code prefix: 150000 stored
+// units stay "RWF 1,500.00", they do not become 150,000 francs.
+func TestCurrencyDecimalsInForce_LegacyTillKeepsItsDecimals(t *testing.T) {
+	defer SnapshotStateForTests()()
+	for _, code := range []string{"BIF", "CLP", "DJF", "GNF", "ISK", "KMF", "KRW", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF"} {
+		if n, differs := LegacyCurrencyDecimals(code); !differs || n != 2 {
+			t.Errorf("LegacyCurrencyDecimals(%s) = %d, %v; want 2, true", code, n, differs)
+		}
+	}
+	for _, code := range []string{"GBP", "JPY", "IRT", "IQD", "KES", "ZZZ"} {
+		if _, differs := LegacyCurrencyDecimals(code); differs {
+			t.Errorf("LegacyCurrencyDecimals(%s) differs, want no difference", code)
+		}
+	}
+
+	InitCurrency("RWF")
+	InitCurrencyDisplay(CurrencyDisplayAuto)
+	InitCurrencyDecimalsInForce("RWF", 2)
+	if got := FormatMoney(150000, "en-GB"); got != "RWF 1,500.00" {
+		t.Errorf("legacy RWF till: %q, want %q", got, "RWF 1,500.00")
+	}
+	if c := CurrencyByCode("RWF"); c.Decimals != 2 || len(c.Denominations) != 0 {
+		t.Errorf("legacy RWF = %+v, want 2 decimals", c)
+	}
+	// An amount that arrives with its own code keeps ISO's exponent, as before.
+	if got := FormatMoneyIn(1500, "RWF", "en-GB"); got != "RWF 1,500" {
+		t.Errorf("FormatMoneyIn on a legacy till = %q, want %q", got, "RWF 1,500")
+	}
+	// Another currency is not touched by RWF's marker.
+	if c := CurrencyByCode("UGX"); c.Decimals != 0 {
+		t.Errorf("UGX = %d decimals, want 0", c.Decimals)
+	}
+
+	InitCurrencyDecimalsInForce("RWF", 0)
+	if got := FormatMoney(150000, "en-GB"); got != "FRw 150,000" {
+		t.Errorf("RWF chosen in the picker: %q, want %q", got, "FRw 150,000")
 	}
 }
