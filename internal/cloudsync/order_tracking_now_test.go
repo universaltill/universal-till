@@ -100,9 +100,11 @@ type nowEnv struct {
 	db    *sql.DB
 	url   string
 	kick  chan struct{}
+	stop  func() // ends the loop and waits for it; the cleanup calls it too
 }
 
-// startNow runs the loop of a paid main till whose cloud has the page.
+// startNow runs the loop of a paid main till whose cloud has the page. It sets
+// the package's waiting times, so a loop started before must be stopped first.
 func startNow(t *testing.T, cloud *changesCloud, seed func(*sql.DB)) *nowEnv {
 	t.Helper()
 	settle, gap, retry := orderTrackingSettle, orderTrackingGap, orderTrackingRetry
@@ -119,9 +121,12 @@ func startNow(t *testing.T, cloud *changesCloud, seed func(*sql.DB)) *nowEnv {
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	StartOrderTracking(ctx, testCfg(srv.URL), d, e.kick, &wg)
-	t.Cleanup(func() {
+	e.stop = func() {
 		cancel()
 		wg.Wait()
+	}
+	t.Cleanup(func() {
+		e.stop()
 		srv.Close()
 		orderTrackingSettle, orderTrackingGap, orderTrackingRetry = settle, gap, retry
 	})

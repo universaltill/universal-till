@@ -125,6 +125,7 @@ func TestOrderTrackingNowAsksAnOldCloudOnceAndSendsRemovals(t *testing.T) {
 		t.Errorf("the old cloud was asked for the changes call %d times, want 1", asked)
 	}
 
+	e.stop() // startNow writes the waiting times this loop reads
 	fresh := &changesCloud{}
 	e2 := startNow(t, fresh, func(d *sql.DB) {
 		seedTrackedSale(t, d, "s1", "R-1", "preparing", nowISO(0))
