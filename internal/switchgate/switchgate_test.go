@@ -161,3 +161,23 @@ func TestNilGate(t *testing.T) {
 		t.Fatal("nil handler")
 	}
 }
+
+// Closed tells the sale screen whether a switch holds the gate (review R4).
+func TestClosedWhileASwitchHoldsTheGate(t *testing.T) {
+	var g Gate
+	if g.Closed() {
+		t.Fatal("a new gate is closed")
+	}
+	open, _ := g.TryClose()
+	if !g.Closed() {
+		t.Fatal("not closed during a switch")
+	}
+	open()
+	if g.Closed() {
+		t.Fatal("still closed after the switch")
+	}
+	var none *Gate
+	if none.Closed() {
+		t.Fatal("a nil gate is closed")
+	}
+}

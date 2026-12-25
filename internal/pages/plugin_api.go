@@ -32,6 +32,9 @@ import (
 )
 
 func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
+	// ADR-0287 review R4: whether an urgent payment plugin switch runs, for the
+	// sale screen's waiting request. A GET, so it never waits at the gate.
+	mux.HandleFunc("GET /api/plugin-switch", urgentSwitchStatus(d))
 	// Grant/revoke permissions
 	mux.HandleFunc("/api/plugins/permissions/grant", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

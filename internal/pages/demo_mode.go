@@ -679,6 +679,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/settings/retry-tse-provisioning":     true,
 	// Bluetooth device pairing.
 	"GET /api/bluetooth-devices":         true,
+	"GET /api/plugin-switch":             true, // ADR-0287: read-only, says whether a payment plugin switch runs
 	"GET /bluetooth-devices":             true,
 	"POST /api/bluetooth-devices/forget": true,
 	"POST /api/bluetooth-devices/pair":   true,

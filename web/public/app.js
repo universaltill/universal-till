@@ -2556,6 +2556,38 @@ document.addEventListener('click', function(e){
     d.shouldSwap = true;
     d.isError = false;
   });
+  // ADR-0287 review R4: a changing request that waits 2 s may be waiting for
+  // an urgent payment plugin switch (the till holds such requests back for its
+  // few seconds). Ask the till; if a switch runs, say so in #pos-alert. The
+  // request goes on by itself; the alert heals on the next good answer.
+  function utIsChangingRequest(cfg) {
+    var verb = ((cfg && cfg.verb) || '').toLowerCase();
+    var path = (cfg && cfg.path) || '';
+    return (verb && verb !== 'get' && verb !== 'head') || path.indexOf('/api/pos/') === 0;
+  }
+  document.body.addEventListener('htmx:beforeRequest', function(ev){
+    var d = ev.detail || {};
+    if (!d.xhr || !utIsChangingRequest(d.requestConfig)) return;
+    d.xhr.__utSwitchTimer = setTimeout(function(){
+      if (typeof fetch !== 'function') return;
+      fetch('/api/plugin-switch', {credentials: 'same-origin', cache: 'no-store'})
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(s){
+          if (!s || !s.switching || !s.message) return;
+          var box = document.getElementById('pos-alert');
+          var span = box && box.querySelector('.notice-text');
+          if (!span) return;
+          delete box.dataset.sticky;
+          box.hidden = false;
+          span.textContent = s.message;
+        })
+        .catch(function(){});
+    }, 2000);
+  });
+  document.body.addEventListener('htmx:afterRequest', function(ev){
+    var x = ev.detail && ev.detail.xhr;
+    if (x && x.__utSwitchTimer) { clearTimeout(x.__utSwitchTimer); x.__utSwitchTimer = null; }
+  });
   document.body.addEventListener('htmx:responseError', function(ev){
     if (utIsResync(ev.detail)) return; // #5458: background re-sync fails quietly
     // ut-docs#5961: an element marked data-own-error shows its own inline

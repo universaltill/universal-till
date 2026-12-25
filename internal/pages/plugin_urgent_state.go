@@ -27,6 +27,10 @@ const (
 	urgentWaitTillOld    = "till_too_old"
 	urgentWaitFailed     = "failed"
 	urgentWaitRolledBack = "rolled_back"
+	// urgentWaitQuiet: the till gave up the switch by itself (it was slow, or
+	// failed 3 times for another reason than a load failure) and leaves it to
+	// a manager, who installs it when the till is quiet (review R2, R3).
+	urgentWaitQuiet = "quiet"
 )
 
 // urgentNeedsPerson: the status bar speaks up only for these. A version the
@@ -54,6 +58,8 @@ type urgentSwitch struct {
 	Tenders int `json:"tenders,omitempty"`
 	// GateClosedMS is how long the gate was closed for this switch (audit only).
 	GateClosedMS int64 `json:"gate_closed_ms,omitempty"`
+	// RestoreMS is how long putting the old version back took (audit only).
+	RestoreMS int64 `json:"restore_ms,omitempty"`
 }
 
 // urgentRefused is a release this till checked and may not install by itself.
