@@ -19,26 +19,28 @@ When Universal Till publishes a new version of the Merchant Terms or of the Data
 - **A cashier** is not shown the notice and cannot open it.
 - **Never during a sale.** The notice never opens on the sale screen, on tables, orders, refunds or cash-up, and not while a basket or a payment is open. Selling is never stopped by a notice.
 
-A manager can also open the notice at any time: it is listed in **Notifications** (the bell) while the notification centre is switched on, and it is always at the address `/terms-notice` on the till.
+A manager can also open the notice at any time: while it has not been read, a row at the top of **Settings** links to it. It is also listed in **Notifications** (the bell) while the notification centre is switched on, and it is always at the address `/terms-notice` on the till.
 
 ## What the notice shows
 
 1. **What changed**, in a few lines written by us for that version. If there is no text in your language, the English text is shown.
-2. **The new version applies from**: the date printed on the published document.
-3. **You were first shown this notice on**: the day a manager of your shop first saw it, on any till of the shop or on my.universaltill.com.
-4. **Last day to end the terms without charge**: 30 days after that day. If you do not accept the change, you may end the Merchant Terms, and cancel any paid plan, without charge until the end of that day. Write to support@universaltill.com.
+2. **Published on**: the date printed on the published document.
+3. **You were first shown this notice on**: the day a manager of your shop first saw it, on any till of the shop or on my.universaltill.com. Our cloud sets this day when it hears from the till. Until then the page says that the dates are counted on this till; they can then only become later, never earlier.
+4. **Applies to your shop after**: 30 days after that day. Until the end of that day the version you accepted earlier continues for your shop, and you may end the Merchant Terms, and cancel any paid plan, without charge if you do not accept the change. Write to support@universaltill.com and name your shop. If your shop has an account, you can instead cancel any paid plan and remove your tills on my.universaltill.com.
 5. **The full text**: the web address, and a QR code of it. Scan the code with a phone; the till does not need to be online.
 
 ## The two buttons
 
 - **I have read this** records that a manager of your shop read the notice, and when. It is a statement of fact, not an agreement to the change. A cashier who presses it is asked for a manager PIN.
-- **Later** closes the notice. It comes back on another day. After three times the till no longer opens it by itself; it stays in Notifications until someone has read it.
+- **Later** closes the notice. It comes back on another day. After three times the till no longer opens it by itself, with two exceptions: once in the last seven days before the version applies to your shop, and once on the first day it applies. The row at the top of Settings stays until someone has read the notice.
+
+The dates do not depend on which button you press. The version applies, and the dates run, whether or not **I have read this** is pressed.
 
 Once one manager has pressed **I have read this**, the other tills of the shop stop showing the notice when they next reach the cloud. The same is true if the owner reads it on my.universaltill.com.
 
 ## What is recorded
 
-On this till: which notice and version, when it was first shown, when the button was pressed and by which user. The till sends the cloud the notice, the two times and the role (a manager), never the person's name.
+On this till: which notice and version, when it was first shown and to which user, in which language and on which till release, a fingerprint (SHA-256) of the text that was shown, when the button was pressed and by which user. The first showing and the press are each written to the till's audit log. The till sends the cloud the notice, the times, the role (a manager or the owner), the language, the release and the fingerprint, never the person's name.
 
 ## A new version of the Merchant Terms
 
@@ -46,4 +48,4 @@ A new version of the Merchant Terms is shown in the same way. Accepting it is a 
 
 ## A till that is offline
 
-An offline till shows a notice it received earlier, or one that came with a till update. Your press is kept on the till and sent when the till is next online.
+An offline till shows a notice it received earlier, or one that came with a till update. A notice that came with an update is shown only on a till whose shop accepted the Merchant Terms before that version was published. Your press is kept on the till and sent when the till is next online. Until our cloud has heard from the till, your shop counts as not yet told, so the 30 days have not started to run against you.

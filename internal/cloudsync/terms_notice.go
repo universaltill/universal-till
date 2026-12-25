@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -135,8 +136,10 @@ func storeTermsNotices(ctx context.Context, settings *data.SettingsRepo, items [
 		logging.L().Warnf("cloudsync: terms notices not stored (will retry): %v", err)
 		return
 	}
-	raw, _, _ := settings.Get(ctx, termsnotice.KeyState)
-	termsnotice.Publish(termsnotice.Merge(termsnotice.Bundled(), items), termsnotice.ParseState(raw))
+	termsnotice.PublishFrom(func(key string) string {
+		v, _, _ := settings.Get(ctx, key)
+		return v
+	})
 }
 
 // sendTermsNoticeReceipts posts what the cloud has not confirmed. A receipt
@@ -151,16 +154,23 @@ func sendTermsNoticeReceipts(ctx context.Context, settings *data.SettingsRepo, b
 	st := termsnotice.ParseState(raw)
 	var confirmed []termsnotice.Report
 	for _, r := range termsnotice.PendingReports(st) {
-		key := r.NoticeID + "|" + r.ReadAt
+		key := r.NoticeID + "|" + r.ReadAt + "|" + strconv.FormatBool(r.Stopped)
 		termsNoticeMem.Lock()
 		at, refused := termsNoticeMem.refused[key]
 		termsNoticeMem.Unlock()
 		if refused && now.Sub(at) < termsNoticeRetry {
 			continue
 		}
-		payload, _ := json.Marshal(map[string]string{
+		// The role is "manager" or "owner": the page is closed to everyone
+		// else, and a press approved with a manager PIN stores no role.
+		role := r.Role
+		if role != "owner" {
+			role = "manager"
+		}
+		payload, _ := json.Marshal(map[string]any{
 			"store_id": storeID, "notice_id": r.NoticeID, "shown_at": r.ShownAt, "read_at": r.ReadAt,
-			"actor_role": "manager", "locale": r.Locale, "app_version": r.AppVersion,
+			"actor_role": role, "locale": r.Locale, "app_version": r.AppVersion,
+			"text_sha256": r.TextSHA256, "from_build": r.FromBuild, "stopped": r.Stopped,
 		})
 		status, _, err := termsNoticeDo(ctx, http.MethodPost, base+"/receipt", token, payload)
 		switch {
@@ -187,9 +197,8 @@ func sendTermsNoticeReceipts(ctx context.Context, settings *data.SettingsRepo, b
 	cur, _, _ := settings.Get(ctx, termsnotice.KeyState)
 	latest := termsnotice.ParseState(cur)
 	for _, r := range confirmed {
-		if l, ok := latest[r.NoticeID]; ok && (r.ReadAt == "" && l.Reported == "" || r.ReadAt != "" && l.ReadAt == r.ReadAt) {
-			latest = termsnotice.MarkReported(latest, r)
-		}
+		latest = termsnotice.MarkReported(latest, r) // never moves a record back
+
 	}
 	if err := settings.SetMany(ctx, map[string]string{termsnotice.KeyState: latest.Encode()}); err != nil {
 		logging.L().Warnf("cloudsync: terms notice receipt marks not stored: %v", err)

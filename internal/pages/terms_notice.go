@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
@@ -57,9 +58,26 @@ func safeTermsNoticeNext(raw string) string {
 // loadTermsNotices reads what this till may show (the build's notices and
 // the cloud's last answer) and its own record.
 func loadTermsNotices(ctx context.Context, d *common.Deps) ([]termsnotice.Notice, termsnotice.State) {
-	pulled, _, _ := d.Settings.Get(ctx, termsnotice.KeyPulled)
-	state, _, _ := d.Settings.Get(ctx, termsnotice.KeyState)
-	return termsnotice.Merge(termsnotice.Bundled(), termsnotice.ParsePulled(pulled)), termsnotice.ParseState(state)
+	return termsnotice.Load(func(key string) string {
+		v, _, _ := d.Settings.Get(ctx, key)
+		return v
+	})
+}
+
+// termsNoticeSettingsRow is the fixed row at the top of Settings: shown to a
+// manager while a notice is unread, whether or not the notification centre
+// is on and however often "Later" was pressed (legal second read 2026-12-25,
+// mechanism 4). nil when there is nothing to show.
+func termsNoticeSettingsRow(ctx context.Context, d *common.Deps, isManager bool) map[string]any {
+	if !isManager || d == nil || d.Settings == nil || (d.Cfg != nil && d.Cfg.Demo) || !termsnotice.Waiting() {
+		return nil
+	}
+	ns, st := loadTermsNotices(ctx, d)
+	open := termsnotice.Open(ns, st)
+	if len(open) == 0 {
+		return nil
+	}
+	return map[string]any{"href": termsnotice.PathPage + "?id=" + url.QueryEscape(open[0].ID), "count": len(open)}
 }
 
 // publishTermsNotices refreshes what the till shows outside the notice page:
@@ -153,6 +171,9 @@ func termsNoticeView(n termsnotice.Notice, e termsnotice.Entry, locale string, n
 	appliesFrom, lastDay := isoDay(n.EffectiveDate, locale), isoDay(termsnotice.LastDay(told), locale)
 	v := map[string]any{
 		"id": n.ID, "version": n.Version, "kind": n.Kind, "lang": lang,
+		// The cloud's day is the shop's day. Until it answered, the dates
+		// are this till's own and can only move later.
+		"provisional": n.ToldAt == "",
 		"title":       termsnotice.Fill(text.Title, appliesFrom, lastDay, n.URL),
 		"blocks":      termsnotice.Blocks(termsnotice.Fill(text.Body, appliesFrom, lastDay, n.URL)),
 		"appliesFrom": appliesFrom, "toldOn": httpx.FormatDate(told.Local(), locale), "lastDay": lastDay,
@@ -202,9 +223,29 @@ func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 			if e := st[n.ID]; e.ReadAt == "" && n.ReadAt == "" {
 				// Rendering the full text to a manager is what "the shop
 				// was told" means; the first time stays.
-				st = termsnotice.Shown(st, n, now, prompt)
-				if err := saveTermsNoticeState(ctx, d, elevationCheck{ActorID: settingsActorID(r)}, st); err != nil {
+				elev := elevationCheck{ActorID: settingsActorID(r)}
+				role := ""
+				if u, ok := auth.FromContext(ctx); ok {
+					role = u.Role
+				}
+				var first bool
+				st, first = termsnotice.Shown(st, n, termsnotice.ShownInput{
+					Now: now, Prompt: prompt, By: elev.ActorID, Role: role, Locale: locale, AppVersion: buildinfo.Version,
+				})
+				if err := saveTermsNoticeState(ctx, d, elev, st); err != nil {
 					logging.L().Warnf("terms-notice: the showing was not stored: %v", err)
+				} else if first {
+					// What was shown, to whom and when: the till's own proof
+					// of the day the shop was told. The person stays local.
+					shown := st[n.ID]
+					settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditShown, map[string]any{
+						"notice_id": n.ID, "document": n.Document, "version": n.Version, "kind": n.Kind,
+						"shown_at": shown.ShownAt, "locale": shown.ShownLocale, "role": shown.ShownRole,
+						"app_version": shown.ShownAppVersion, "text_sha256": shown.TextSHA256, "from_build": shown.FromBuild,
+					})
+					if !enroll.Stopped(ctx, d.Settings) {
+						requestOperatorCheckin(d, operatorCheckinWindow)
+					}
 				}
 			}
 			view["notice"] = termsNoticeView(n, st[n.ID], locale, now)

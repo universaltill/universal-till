@@ -16,6 +16,8 @@
 package termsnotice
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,6 +73,7 @@ const (
 	PathPage       = "/terms-notice"
 	PathRead       = "/api/terms-notice/read"
 	PathLater      = "/api/terms-notice/later"
+	AuditShown     = "terms_notice_shown"
 	AuditRead      = "terms_notice_read"
 	AuditPostponed = "terms_notice_postponed"
 )
@@ -106,6 +109,9 @@ type Notice struct {
 	ToldAt        string          `json:"told_at"`
 	LastDay       string          `json:"last_day"`
 	ReadAt        string          `json:"read_at"`
+	// Build: this copy came with the till's build and the cloud has not
+	// served the same id. Never read from the cloud or from a stored value.
+	Build bool `json:"-"`
 }
 
 var (
@@ -208,15 +214,42 @@ var bundled = []Notice{}
 // Bundled lists the notices this build carries.
 func Bundled() []Notice { return append([]Notice(nil), bundled...) }
 
+// ForBuild picks the build's notices this till is owed: only a till that
+// accepted the Merchant Terms before the version was published accepted them
+// with an older version. A till that never accepted them has nothing that
+// could change, and one that accepted on or after the publication day
+// accepted the new version itself. acceptedAt is the till's stored
+// acceptance time (RFC 3339, enroll.AcceptedTerms). The copies are marked
+// Build.
+func ForBuild(build []Notice, acceptedAt string) []Notice {
+	accepted := parse(acceptedAt)
+	if accepted.IsZero() {
+		return nil
+	}
+	var out []Notice
+	for _, n := range build {
+		published, err := time.ParseInLocation("2006-01-02", n.EffectiveDate, ukZone)
+		if err != nil || !accepted.Before(published) {
+			continue
+		}
+		n.Build = true
+		out = append(out, n)
+	}
+	return out
+}
+
 // Merge joins the build's notices and the cloud's. A notice both carry is
-// listed once, as the cloud's copy (it knows what the shop was told). Oldest
-// version first, so a shop reads the changes in order.
+// listed once, as the cloud's copy: the cloud's entry of the same id
+// replaces the build's (it knows what the shop was told, and its text is the
+// current one). Oldest version first, so a shop reads the changes in order.
 func Merge(build, pulled []Notice) []Notice {
 	byID := map[string]Notice{}
 	for _, n := range build {
+		n.Build = true
 		byID[n.ID] = n
 	}
 	for _, n := range pulled {
+		n.Build = false
 		byID[n.ID] = n
 	}
 	out := make([]Notice, 0, len(byID))
@@ -230,6 +263,15 @@ func Merge(build, pulled []Notice) []Notice {
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+// TextHash is the SHA-256 (lower-case hex) of one language's text as shown:
+// the title, a NUL byte, the body, tokens unfilled. The cloud computes the
+// same value (ut-cloud terms.NoticeTextHash); the till stores it at the
+// first showing and sends it, so what a shop was shown can be proven later.
+func TextHash(t Text) string {
+	sum := sha256.Sum256([]byte(t.Title + "\x00" + t.Body))
+	return hex.EncodeToString(sum[:])
 }
 
 // ParsePulled decodes the stored answer of the cloud; each item is cleaned
@@ -350,8 +392,18 @@ func LastDay(told time.Time) string {
 // Entry is this till's record for one notice.
 type Entry struct {
 	Version string `json:"version"`
-	// ShownAt is the first time this till showed the full notice to a manager.
-	ShownAt string `json:"shown_at,omitempty"`
+	// ShownAt is the first time this till showed the full notice to a
+	// manager. ShownBy (the local user id; it never leaves the till),
+	// ShownRole, ShownLocale, ShownAppVersion and TextSHA256 (TextHash of the
+	// text in that language) are what was shown then, and to whom. FromBuild:
+	// the notice came with the build, not from the cloud.
+	ShownAt         string `json:"shown_at,omitempty"`
+	ShownBy         string `json:"shown_by,omitempty"`
+	ShownRole       string `json:"shown_role,omitempty"`
+	ShownLocale     string `json:"shown_locale,omitempty"`
+	ShownAppVersion string `json:"shown_app_version,omitempty"`
+	TextSHA256      string `json:"text_sha256,omitempty"`
+	FromBuild       bool   `json:"from_build,omitempty"`
 	// ReadAt, ReadBy, Role, Locale, AppVersion: the press. ReadBy is the
 	// local user id (the approver's after a PIN elevation); it never leaves
 	// the till.
@@ -363,8 +415,15 @@ type Entry struct {
 	// LaterCount and LastPromptAt drive the cadence.
 	LaterCount   int    `json:"later_count,omitempty"`
 	LastPromptAt string `json:"last_prompt_at,omitempty"`
+	// PromptedEnd and PromptedApplies: the two full pages a till still opens
+	// by itself after three times "Later" were opened.
+	PromptedEnd     bool `json:"prompted_end,omitempty"`
+	PromptedApplies bool `json:"prompted_applies,omitempty"`
 	// Reported is what the cloud has confirmed: "", "shown" or "read".
-	Reported string `json:"reported,omitempty"`
+	// StoppedReported: the cloud was told that this till stopped opening
+	// the page by itself.
+	Reported        string `json:"reported,omitempty"`
+	StoppedReported bool   `json:"stopped_reported,omitempty"`
 }
 
 // State is this till's record, by notice id.
@@ -419,17 +478,52 @@ func Open(notices []Notice, st State) []Notice {
 	return out
 }
 
-// ToldAt is the day the shop was told: the earlier of the cloud's day and
-// this till's first showing. Zero when neither exists.
+// ToldAt is the day the shop was told. The cloud's day is the shop's day
+// (the cloud takes its own receive time, so a till clock that is behind
+// cannot shorten the period). Until the cloud has answered, this till's own
+// first showing is a provisional day. Zero when neither exists.
 func ToldAt(n Notice, e Entry) time.Time {
-	cloud, local := parse(n.ToldAt), parse(e.ShownAt)
-	switch {
-	case cloud.IsZero():
-		return local
-	case local.IsZero() || cloud.Before(local):
+	if cloud := parse(n.ToldAt); !cloud.IsZero() {
 		return cloud
 	}
-	return local
+	return parse(e.ShownAt)
+}
+
+// Stopped: three times "Later". The page no longer opens by itself, except
+// for the two pages of extraDue.
+func Stopped(e Entry) bool { return e.ReadAt == "" && e.LaterCount >= MaxLater }
+
+// ReminderDays is how long before the last day a stopped notice is opened
+// once more.
+const ReminderDays = 7
+
+// extraDue names the full page a stopped notice is still owed now: "end"
+// from ReminderDays before the last day up to the last day, "applies" from
+// the day after the last day (the first day the version takes the place of
+// the earlier one for this shop). "" when none is owed. A page shown after
+// the last day settles both.
+func extraDue(n Notice, e Entry, now time.Time) string {
+	told := ToldAt(n, e)
+	if told.IsZero() {
+		return ""
+	}
+	last, err := time.ParseInLocation("2006-01-02", LastDay(told), ukZone)
+	if err != nil {
+		return ""
+	}
+	today := now.In(ukZone)
+	day := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, ukZone)
+	switch {
+	case day.After(last):
+		if !e.PromptedApplies {
+			return "applies"
+		}
+	case !day.Before(last.AddDate(0, 0, -ReminderDays)):
+		if !e.PromptedEnd {
+			return "end"
+		}
+	}
+	return ""
 }
 
 // Flags are the facts about the caller and the till the decision needs.
@@ -467,7 +561,7 @@ func Due(notices []Notice, st State, now time.Time, f Flags) Decision {
 	}
 	d.Chip = true
 	e := st[n.ID]
-	if f.Busy || e.LaterCount >= MaxLater {
+	if f.Busy || (e.LaterCount >= MaxLater && extraDue(n, e, now) == "") {
 		return d
 	}
 	if last := parse(e.LastPromptAt); !last.IsZero() && sameDay(last.In(now.Location()), now) {
@@ -483,19 +577,45 @@ func sameDay(a, b time.Time) bool {
 	return ay == by && am == bm && ad == bd
 }
 
+// ShownInput is one rendering of the full notice to a manager.
+type ShownInput struct {
+	Now time.Time
+	// Prompt: the gate opened the page (only that counts for the cadence).
+	Prompt     bool
+	By         string // local user id; never leaves the till
+	Role       string // "manager" or "owner"
+	Locale     string // language of the text that was shown
+	AppVersion string
+}
+
 // Shown records that the full notice was rendered to a manager. The first
-// time stays for ever (the day told must not move). prompt is true when the
-// gate opened the page: only that counts for the once-a-day cadence.
-func Shown(st State, n Notice, now time.Time, prompt bool) State {
+// time stays for ever, with what was shown and to whom (the day told must
+// not move, and what the shop was told must be provable). first is true for
+// that first time: the caller then writes the audit row.
+func Shown(st State, n Notice, in ShownInput) (out State, first bool) {
 	e := st[n.ID]
 	e.Version = n.Version
 	if e.ShownAt == "" {
-		e.ShownAt = stamp(now)
+		first = true
+		e.ShownAt = stamp(in.Now)
+		e.ShownBy, e.ShownRole, e.ShownAppVersion, e.FromBuild = in.By, in.Role, in.AppVersion, n.Build
+		lang, text := PickText(n, in.Locale)
+		e.ShownLocale, e.TextSHA256 = lang, TextHash(text)
 	}
-	if prompt {
-		e.LastPromptAt = stamp(now)
+	if in.Prompt {
+		// A page opened by the gate after three times "Later" is one of the
+		// two extra pages; one shown after the last day settles both.
+		if e.LaterCount >= MaxLater {
+			switch extraDue(n, e, in.Now) {
+			case "end":
+				e.PromptedEnd = true
+			case "applies":
+				e.PromptedEnd, e.PromptedApplies = true, true
+			}
+		}
+		e.LastPromptAt = stamp(in.Now)
 	}
-	return st.with(n.ID, e)
+	return st.with(n.ID, e), first
 }
 
 // Later records one "Later".
@@ -536,42 +656,64 @@ func MarkRead(st State, n Notice, in ReadInput) (out State, first bool) {
 
 // Report is what the till tells the cloud about one notice: never who.
 type Report struct {
-	NoticeID   string
-	Version    string
-	ShownAt    string
-	ReadAt     string // "" = shown only
+	NoticeID string
+	Version  string
+	ShownAt  string
+	ReadAt   string // "" = shown only
+	// Role, Locale, AppVersion: of the press for a read report, of the first
+	// showing otherwise.
 	Role       string
 	Locale     string
 	AppVersion string
+	// TextSHA256 and FromBuild: what was first shown, and whether the notice
+	// came with the build.
+	TextSHA256 string
+	FromBuild  bool
+	// Stopped: this till no longer opens the page by itself.
+	Stopped bool
 }
 
-func (r Report) level() string {
-	if r.ReadAt != "" {
-		return "read"
-	}
-	return "shown"
-}
-
-// PendingReports lists what the cloud has not confirmed yet, in id order.
+// PendingReports lists what the cloud has not confirmed yet, in id order:
+// the first showing, the press, and once the stopped state.
 func PendingReports(st State) []Report {
 	var out []Report
 	for id, e := range st {
-		if e.ShownAt == "" || e.Reported == "read" || (e.Reported == "shown" && e.ReadAt == "") {
+		if e.ShownAt == "" || e.Reported == "read" {
 			continue
 		}
-		out = append(out, Report{NoticeID: id, Version: e.Version, ShownAt: e.ShownAt, ReadAt: e.ReadAt, Role: e.Role, Locale: e.Locale, AppVersion: e.AppVersion})
+		stopped := Stopped(e)
+		if e.Reported == "shown" && e.ReadAt == "" && (!stopped || e.StoppedReported) {
+			continue
+		}
+		r := Report{NoticeID: id, Version: e.Version, ShownAt: e.ShownAt, ReadAt: e.ReadAt,
+			Role: e.ShownRole, Locale: e.ShownLocale, AppVersion: e.ShownAppVersion,
+			TextSHA256: e.TextSHA256, FromBuild: e.FromBuild, Stopped: stopped}
+		if e.ReadAt != "" {
+			r.Role, r.Locale, r.AppVersion = e.Role, e.Locale, e.AppVersion
+		}
+		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].NoticeID < out[j].NoticeID })
 	return out
 }
 
-// MarkReported records that the cloud confirmed a report.
+// MarkReported records that the cloud confirmed a report. It is applied to
+// the record as it is now, which may be newer than the report: a press made
+// meanwhile stays unreported, and a confirmation never moves a record back.
 func MarkReported(st State, r Report) State {
 	e, ok := st[r.NoticeID]
 	if !ok {
 		return st
 	}
-	e.Reported = r.level()
+	switch {
+	case r.ReadAt != "" && e.ReadAt == r.ReadAt:
+		e.Reported = "read"
+	case e.Reported == "":
+		e.Reported = "shown"
+	}
+	if r.Stopped {
+		e.StoppedReported = true
+	}
 	return st.with(r.NoticeID, e)
 }
 
@@ -585,7 +727,15 @@ func Waiting() bool { return waiting.Load() > 0 }
 // Publish sets Waiting from the till's current notices and state.
 func Publish(notices []Notice, st State) { waiting.Store(int32(len(Open(notices, st)))) }
 
-// PublishFrom sets Waiting from a settings getter (called once at start).
-func PublishFrom(get func(key string) string) {
-	Publish(Merge(Bundled(), ParsePulled(get(KeyPulled))), ParseState(get(KeyState)))
+// KeyTermsAcceptedAt is where the till stores when its operator accepted the
+// Merchant Terms (written by internal/enroll; read here for ForBuild).
+const KeyTermsAcceptedAt = "marketplace.terms_accepted_at"
+
+// Load reads this till's notices and record from a settings getter: the
+// build's notices it is owed, merged with the cloud's last answer.
+func Load(get func(key string) string) ([]Notice, State) {
+	return Merge(ForBuild(Bundled(), get(KeyTermsAcceptedAt)), ParsePulled(get(KeyPulled))), ParseState(get(KeyState))
 }
+
+// PublishFrom sets Waiting from a settings getter (called once at start).
+func PublishFrom(get func(key string) string) { Publish(Load(get)) }

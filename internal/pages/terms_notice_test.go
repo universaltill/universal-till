@@ -357,3 +357,97 @@ func TestStatusBarHasNoTermsNoticeChip(t *testing.T) {
 		t.Error("the status bar must not carry a terms notice chip (ADR-0193 decision 11)")
 	}
 }
+
+// ---- legal second read, 2026-12-25 ----
+
+// Mechanism 3: a plain first showing is recorded with what was shown and to
+// whom, and writes one audit row with the local user. A second visit, also by
+// another manager, writes nothing more.
+func TestTermsNoticePage_FirstShowingIsRecordedAndAuditedOnce(t *testing.T) {
+	mux, d := termsMux(t)
+	getAs(mux, "/terms-notice", &mgrUser)
+	e := termsState(t, d)
+	n := termsTestNotice()
+	if e.ShownBy != "m1" || e.ShownRole != "manager" || e.ShownLocale != "en-gb" || e.ShownAppVersion == "" ||
+		e.TextSHA256 != termsnotice.TextHash(n.Texts[termsnotice.FallbackLang]) || e.FromBuild {
+		t.Errorf("first showing = %+v", e)
+	}
+	var actor, payload string
+	if err := d.Db.QueryRow(`SELECT actor_id, COALESCE(data_json, '') FROM audit_log WHERE action = ?`, termsnotice.AuditShown).Scan(&actor, &payload); err != nil {
+		t.Fatalf("no audit row for the first showing: %v", err)
+	}
+	if actor != "m1" || !strings.Contains(payload, "dpa-v9.9") || !strings.Contains(payload, e.TextSHA256) {
+		t.Errorf("audit actor %q payload %s", actor, payload)
+	}
+	other := auth.User{ID: "m2", Role: "manager"}
+	getAs(mux, "/terms-notice", &other)
+	if got := auditActions(t, d, termsnotice.AuditShown); got != 1 {
+		t.Errorf("audit rows for showing = %d, want 1", got)
+	}
+	if e2 := termsState(t, d); e2.ShownBy != "m1" || e2.ShownAt != e.ShownAt {
+		t.Errorf("a second showing rewrote the first: %+v", e2)
+	}
+}
+
+// Notice text changes 2 and 8, mechanism 4: the labels, the line under the
+// dates and the line above the buttons.
+func TestTermsNoticePage_SaysThatTheDatesDoNotDependOnTheButton(t *testing.T) {
+	mux, _ := termsMux(t)
+	body := html.UnescapeString(getAs(mux, "/terms-notice", &mgrUser).Body.String())
+	for _, want := range []string{
+		"Published on", "Applies to your shop after",
+		"The dates above do not depend on which button you press.",
+		"The version applies, and the dates run, whether or not it is pressed.",
+		"name your shop",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	// Until the cloud has confirmed the day, the page says the dates are
+	// counted on this till and can only move later.
+	if !strings.Contains(body, `data-testid="terms-notice-provisional"`) {
+		t.Error("a day the cloud has not confirmed must be named as provisional")
+	}
+	n := termsTestNotice()
+	n.ToldAt, n.LastDay = "2025-03-01T08:00:00Z", "2025-03-31"
+	mux2, _ := termsMux(t, n)
+	if body := getAs(mux2, "/terms-notice", &mgrUser).Body.String(); strings.Contains(body, `data-testid="terms-notice-provisional"`) {
+		t.Error("a day the cloud confirmed is not provisional")
+	}
+}
+
+// Mechanism 4: a fixed row at the top of Settings while a notice is unread,
+// whether or not the notification centre is on, also after three times
+// "Later". It goes when the notice is read.
+func TestSettingsShowsAFixedRowUntilTheNoticeIsRead(t *testing.T) {
+	full, _, d := newFullAuthDeps(t)
+	t.Setenv("UT_AUTH", "on")
+	n := termsTestNotice()
+	st := termsnotice.State{}
+	for i := 0; i < 3; i++ {
+		st = termsnotice.Later(st, n, time.Date(2025, 2, 20, 9, 0, 0, 0, time.UTC))
+	}
+	_ = d.Settings.SetMany(t.Context(), map[string]string{
+		termsnotice.KeyPulled: termsnotice.EncodePulled([]termsnotice.Notice{n}), termsnotice.KeyState: st.Encode(), "setup.completed": "true",
+	})
+	t.Cleanup(func() { termsnotice.Publish(nil, nil) })
+	publishTermsNotices(t.Context(), d)
+	if notify.CenterOn() {
+		t.Fatal("this test needs the notification centre off (its default)")
+	}
+	body := getAs(full, "/settings", &mgrUser).Body.String()
+	i := strings.Index(body, `data-testid="settings-terms-notice"`)
+	if i < 0 {
+		t.Fatal("Settings has no terms notice row while a notice is unread")
+	}
+	if row := body[i:]; !strings.Contains(row[:strings.Index(row, "</div>")], `href="/terms-notice?id=dpa-v9.9"`) {
+		t.Error("the row must link to the notice")
+	}
+	read, _ := termsnotice.MarkRead(st, n, termsnotice.ReadInput{Now: time.Now(), By: "m1"})
+	_ = d.Settings.Set(t.Context(), termsnotice.KeyState, read.Encode())
+	publishTermsNotices(t.Context(), d)
+	if body := getAs(full, "/settings", &mgrUser).Body.String(); strings.Contains(body, `data-testid="settings-terms-notice"`) {
+		t.Error("the row must go once the notice is read")
+	}
+}

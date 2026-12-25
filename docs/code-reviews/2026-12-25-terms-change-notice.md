@@ -69,3 +69,38 @@
   no-showmodal, data-access, deadcode-baseline, notification-footer-chips, private-repo-links: green.
   `guard-sdk-hostfns.sh` is red against the same out-of-date sibling docs checkout.
 - Not run: a browser run of the page; the Android and desktop builds.
+
+## Changes after the legal second read (2026-12-25, "approve with changes")
+
+New commits on the same branch; the code review that runs on the earlier head must read these too.
+
+- **Day told.** `termsnotice.ToldAt` now takes the cloud's day when there is one, and this till's own showing
+  only until then (before: the earlier of the two). The page names a day the cloud has not confirmed as
+  provisional (`terms.notice.provisional`). The cloud takes its own receive time, so a till clock that is behind
+  cannot shorten a shop's 30 days.
+- **First showing.** `termsnotice.Shown` takes a `ShownInput` and stores, the first time only: local user, role,
+  language, till release, `TextHash` (SHA-256 of title, a NUL byte, body; the same value as the cloud's
+  `terms.NoticeTextHash`, one vector pinned in both repositories) and whether the notice came with the build.
+  The page writes the audit row `terms_notice_shown` with the local user. The receipt to the cloud carries
+  `text_sha256`, `from_build`, `stopped`, and the role, language and release of the first showing; never the user.
+- **After three times Later.** `termsnotice.Stopped`; the page still opens by itself once in the last seven days
+  before the last day and once from the first day after it (`extraDue`; one page after the last day settles
+  both; never over a sale). A fixed row at the top of Settings (`settings-terms-notice`) links to the notice
+  while it is unread, with the notification centre on or off. The stopped state is reported to the cloud once.
+- **Confirmations.** `MarkReported` never moves a record back and marks "read" only for the press it was sent
+  for; the merge condition in `cloudsync` that could resend a report for ever is gone.
+- **Build notices.** `termsnotice.ForBuild`: only for a till that accepted the Merchant Terms before the
+  version's publication day (the till stores when it accepted, not which agreement version). `Merge` lets the
+  cloud's entry of the same id replace the build's. `Bundled()` is still empty and stays so until the notice
+  text is final.
+- **Texts.** Labels "Published on" and "Applies to your shop after"; "The dates above do not depend on which
+  button you press."; the effect line adds "The version applies, and the dates run, whether or not it is
+  pressed."; how to end names the shop and, for a shop with an account, my. (the till has no action that removes
+  a shop's tills from our cloud; `tills_cloud_remove.go` only drops a ghost entry and is off by default).
+
+Failing first (messages seen before the code existed): `undefined: ShownInput`, `undefined: TextHash`,
+`undefined: ForBuild`, `undefined: Stopped`, `too many arguments in call to termsnotice.Shown`; page tests:
+`no audit row for the first showing`, `page lacks "Published on"`, `Settings has no terms notice row while a
+notice is unread`.
+
+Independent review of these commits: pending.

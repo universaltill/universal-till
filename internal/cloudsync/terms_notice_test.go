@@ -157,7 +157,7 @@ func TestTermsNotice_ReceiptIsSentOnceWithoutThePerson(t *testing.T) {
 	ctx := context.Background()
 	n := termsnotice.Notice{ID: "dpa-v9.9", Version: "dpa-v9.9"}
 	now := time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)
-	st := termsnotice.Shown(termsnotice.State{}, n, now, true)
+	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: now, Prompt: true})
 	st, _ = termsnotice.MarkRead(st, n, termsnotice.ReadInput{Now: now.Add(time.Minute), By: "user-7", Role: "manager", Locale: "en-gb", AppVersion: "0.46.0"})
 	_ = s.Set(ctx, termsnotice.KeyState, st.Encode())
 	c := &termsCloud{}
@@ -181,6 +181,46 @@ func TestTermsNotice_ReceiptIsSentOnceWithoutThePerson(t *testing.T) {
 	back, _, _ := s.Get(ctx, termsnotice.KeyState)
 	if e := termsnotice.ParseState(back)["dpa-v9.9"]; e.Reported != "read" || e.ReadBy != "user-7" {
 		t.Errorf("after the cloud confirmed: %+v; want reported=read and the local record kept", e)
+	}
+}
+
+// Legal second read, mechanisms 2 to 4: the first showing is reported with
+// the hash of the text shown, the role, the language and the release, and
+// whether the notice came with the build; the stopped state is told once.
+func TestTermsNotice_TheShowingCarriesWhatWasShownAndTheStoppedState(t *testing.T) {
+	s := termsSetup(t)
+	ctx := context.Background()
+	n := termsnotice.Notice{ID: "dpa-v9.9", Version: "dpa-v9.9", Build: true,
+		Texts: map[string]termsnotice.Text{"en-gb": {Title: "T", Body: "B"}}}
+	now := time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)
+	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: now, By: "user-7", Role: "manager", Locale: "en-gb", AppVersion: "0.46.0"})
+	_ = s.Set(ctx, termsnotice.KeyState, st.Encode())
+	c := &termsCloud{}
+	srv := httptest.NewServer(c.handler())
+	defer srv.Close()
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	if len(c.receipts) != 1 {
+		t.Fatalf("receipts sent = %d, want one", len(c.receipts))
+	}
+	r := c.receipts[0]
+	if r["text_sha256"] != termsnotice.TextHash(n.Texts["en-gb"]) || r["from_build"] != true || r["stopped"] != false ||
+		r["actor_role"] != "manager" || r["locale"] != "en-gb" || r["app_version"] != "0.46.0" || r["read_at"] != "" {
+		t.Errorf("shown receipt = %v", r)
+	}
+	if raw, _ := json.Marshal(r); strings.Contains(string(raw), "user-7") {
+		t.Errorf("the receipt names who was shown the notice: %s", raw)
+	}
+	// Three times "Later": the stopped state is sent once, then nothing.
+	back, _, _ := s.Get(ctx, termsnotice.KeyState)
+	st = termsnotice.ParseState(back)
+	for i := 0; i < 3; i++ {
+		st = termsnotice.Later(st, n, now)
+	}
+	_ = s.Set(ctx, termsnotice.KeyState, st.Encode())
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	if len(c.receipts) != 2 || c.receipts[1]["stopped"] != true {
+		t.Fatalf("after three Laters: %d receipts, last %v; want one more, with stopped", len(c.receipts), c.receipts[len(c.receipts)-1])
 	}
 }
 

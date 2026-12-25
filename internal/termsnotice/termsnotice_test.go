@@ -111,7 +111,7 @@ func TestDueNeverPromptsACashierOrDuringASale(t *testing.T) {
 func TestDuePromptsOncePerDayAndStopsAfterThreeLaters(t *testing.T) {
 	ns := []Notice{good()}
 	now := at("2025-03-02T09:00:00Z")
-	st := Shown(State{}, ns[0], now, true)
+	st := shownAt(State{}, ns[0], now, true)
 	if e := st["dpa-v9.9"]; e.ShownAt != "2025-03-02T09:00:00Z" || e.Version != "dpa-v9.9" {
 		t.Fatalf("Shown did not record the first showing: %+v", e)
 	}
@@ -123,7 +123,7 @@ func TestDuePromptsOncePerDayAndStopsAfterThreeLaters(t *testing.T) {
 		t.Errorf("the next day the page comes again: %+v", d)
 	}
 	// Showing it again never moves the day the shop was told.
-	st = Shown(st, ns[0], next, true)
+	st = shownAt(st, ns[0], next, true)
 	if st["dpa-v9.9"].ShownAt != "2025-03-02T09:00:00Z" {
 		t.Errorf("the first shown time must stay: %+v", st["dpa-v9.9"])
 	}
@@ -167,7 +167,7 @@ func TestANoticeTheShopAlreadyReadIsNotShownAgain(t *testing.T) {
 	}
 	// And the day told is the shop's, not this till's later showing.
 	n.ReadAt = ""
-	st := Shown(State{}, n, at("2025-03-05T09:00:00Z"), true)
+	st := shownAt(State{}, n, at("2025-03-05T09:00:00Z"), true)
 	if got := ToldAt(n, st[n.ID]); !got.Equal(at("2025-03-01T08:00:00Z")) {
 		t.Errorf("ToldAt = %v, want the shop's first day", got)
 	}
@@ -188,7 +188,7 @@ func TestMergeShowsANoticeOnceWhenBuildAndCloudBothCarryIt(t *testing.T) {
 func TestPendingReportsSendShownThenRead(t *testing.T) {
 	n := good()
 	now := at("2025-03-02T09:00:00Z")
-	st := Shown(State{}, n, now, true)
+	st := shownAt(State{}, n, now, true)
 	reps := PendingReports(st)
 	if len(reps) != 1 || reps[0].NoticeID != n.ID || reps[0].ReadAt != "" {
 		t.Fatalf("after showing: %+v", reps)
@@ -214,5 +214,184 @@ func TestTheBuildCarriesOnlyNoticesThatPassClean(t *testing.T) {
 		if _, err := Clean(n); err != nil {
 			t.Errorf("bundled notice %q: %v", n.ID, err)
 		}
+	}
+}
+
+// shownAt is a first showing with nothing but a time (the older tests).
+func shownAt(st State, n Notice, now time.Time, prompt bool) State {
+	out, _ := Shown(st, n, ShownInput{Now: now, Prompt: prompt})
+	return out
+}
+
+// ---- legal second read, 2026-12-25 ----
+
+// The till and the cloud hash a text the same way (ut-cloud
+// terms.NoticeTextHash): title, a NUL byte, body. This vector is pinned in
+// both repositories.
+func TestTextHashIsTheCloudsHash(t *testing.T) {
+	if got := TextHash(Text{Title: "T", Body: "B"}); got != "566d8aaca867189e7231c749040e50e503a3ed71f2d496ce6a35a6fc0cf2b18e" {
+		t.Errorf("TextHash = %s", got)
+	}
+}
+
+// Mechanism 3: what was shown is stored at the FIRST showing, not only at
+// the press: who, which role, which language, which release, and a hash of
+// the text in that language.
+func TestTheFirstShowingRecordsWhatWasShownAndToWhom(t *testing.T) {
+	n := good()
+	in := ShownInput{Now: at("2025-03-02T09:00:00Z"), By: "u1", Role: "manager", Locale: "en-gb", AppVersion: "0.46.0"}
+	st, first := Shown(State{}, n, in)
+	e := st[n.ID]
+	if !first || e.ShownAt != "2025-03-02T09:00:00Z" || e.ShownBy != "u1" || e.ShownRole != "manager" || e.ShownLocale != "en-gb" ||
+		e.ShownAppVersion != "0.46.0" || e.TextSHA256 != TextHash(n.Texts["en-gb"]) || e.FromBuild {
+		t.Errorf("first showing = %+v (first %v)", e, first)
+	}
+	// A second showing, by another person in another release, changes nothing.
+	st, first = Shown(st, n, ShownInput{Now: at("2025-03-04T09:00:00Z"), By: "u2", Role: "manager", Locale: "de-de", AppVersion: "0.47.0"})
+	if e2 := st[n.ID]; first || e2.ShownBy != "u1" || e2.ShownAt != e.ShownAt || e2.ShownAppVersion != "0.46.0" || e2.TextSHA256 != e.TextSHA256 {
+		t.Errorf("second showing = %+v (first %v)", e2, first)
+	}
+	// A notice only this build carries is marked so: the cloud then accepts
+	// the till's own time for it.
+	b := good()
+	b.Build = true
+	st, _ = Shown(State{}, b, in)
+	if !st[b.ID].FromBuild {
+		t.Error("a build notice's first showing must be marked from_build")
+	}
+	reps := PendingReports(st)
+	if len(reps) != 1 || !reps[0].FromBuild || reps[0].TextSHA256 == "" || reps[0].Role != "manager" || reps[0].Locale != "en-gb" || reps[0].AppVersion != "0.46.0" {
+		t.Errorf("the shown report = %+v", reps)
+	}
+}
+
+// Mechanism 6: a notice in the build is only for a till that accepted the
+// Merchant Terms before that version was published (it accepted with an
+// older agreement version). The cloud's copy of the same id replaces it.
+func TestABuildNoticeIsOnlyForATillThatAcceptedBeforeItWasPublished(t *testing.T) {
+	n := good() // published 2025-03-01
+	for acceptedAt, want := range map[string]int{
+		"":                     0, // never accepted the Merchant Terms: nothing to change
+		"not a time":           0,
+		"2025-02-27T10:00:00Z": 1,
+		"2025-03-01T00:00:00Z": 0, // accepted on or after publication: it accepted this version
+		"2025-06-01T10:00:00Z": 0,
+	} {
+		got := ForBuild([]Notice{n}, acceptedAt)
+		if len(got) != want || (want == 1 && !got[0].Build) {
+			t.Errorf("accepted at %q: %d notices, want %d, marked as the build's", acceptedAt, len(got), want)
+		}
+	}
+	cloud := good()
+	cloud.Texts = map[string]Text{FallbackLang: {Title: "The cloud's text", Body: "B"}}
+	merged := Merge(ForBuild([]Notice{n}, "2025-02-27T10:00:00Z"), []Notice{cloud})
+	if len(merged) != 1 || merged[0].Build || merged[0].Texts[FallbackLang].Title != "The cloud's text" {
+		t.Errorf("Merge = %+v; the cloud's entry of the same id must replace the build's", merged)
+	}
+}
+
+// Mechanism 2 on the till: the cloud's day is the shop's day. This till's own
+// showing is only a provisional day until the cloud has answered.
+func TestTheCloudsDayToldWinsOverThisTillsOwnShowing(t *testing.T) {
+	n := good()
+	st := shownAt(State{}, n, at("2025-03-01T08:00:00Z"), true)
+	if got := ToldAt(n, st[n.ID]); !got.Equal(at("2025-03-01T08:00:00Z")) {
+		t.Errorf("before the cloud answered: %v", got)
+	}
+	n.ToldAt = "2025-03-03T10:00:00Z" // the cloud received the report two days later
+	if got := ToldAt(n, st[n.ID]); !got.Equal(at("2025-03-03T10:00:00Z")) {
+		t.Errorf("ToldAt = %v, want the cloud's day although this till showed it earlier", got)
+	}
+}
+
+// Mechanism 4: after three times "Later" the page no longer opens by itself,
+// with two exceptions: once in the last seven days before the last day, and
+// once on the first day the version applies to the shop.
+func TestAfterThreeLatersThePageOpensOnceBeforeTheLastDayAndOnceWhenItApplies(t *testing.T) {
+	n := good()
+	n.ToldAt = "2025-03-02T10:00:00Z" // last day 2025-04-01
+	ns := []Notice{n}
+	st := State{}
+	for i := 0; i < 3; i++ {
+		st = Later(st, n, at("2025-03-02T10:00:00Z").Add(time.Duration(i)*24*time.Hour))
+	}
+	mgr := Flags{Manager: true}
+	if d := Due(ns, st, at("2025-03-20T09:00:00Z"), mgr); d.Prompt {
+		t.Error("twelve days before the last day: no page")
+	}
+	if !Stopped(st[n.ID]) {
+		t.Error("three times Later is the stopped state")
+	}
+	d := Due(ns, st, at("2025-03-26T09:00:00Z"), mgr)
+	if !d.Prompt {
+		t.Fatal("six days before the last day: one more page")
+	}
+	if d := Due(ns, st, at("2025-03-26T09:00:00Z"), Flags{Manager: true, Busy: true}); d.Prompt {
+		t.Error("never over a sale, also for the extra page")
+	}
+	st, _ = Shown(st, n, ShownInput{Now: at("2025-03-26T09:00:00Z"), Prompt: true})
+	if d := Due(ns, st, at("2025-03-28T09:00:00Z"), mgr); d.Prompt {
+		t.Error("the page before the last day opens once")
+	}
+	if d := Due(ns, st, at("2025-04-01T12:00:00Z"), mgr); d.Prompt {
+		t.Error("on the last day itself: no second page")
+	}
+	if d := Due(ns, st, at("2025-04-02T09:00:00Z"), mgr); !d.Prompt {
+		t.Error("the first day the version applies to the shop: one more page")
+	}
+	st, _ = Shown(st, n, ShownInput{Now: at("2025-04-02T09:00:00Z"), Prompt: true})
+	for _, day := range []string{"2025-04-03T09:00:00Z", "2025-05-01T09:00:00Z"} {
+		if d := Due(ns, st, at(day), mgr); d.Prompt {
+			t.Errorf("%s: the page must not open again by itself", day)
+		}
+	}
+	// A manager who was away for both: one page, not two on following days.
+	late := State{}
+	for i := 0; i < 3; i++ {
+		late = Later(late, n, at("2025-03-02T10:00:00Z"))
+	}
+	late, _ = Shown(late, n, ShownInput{Now: at("2025-04-10T09:00:00Z"), Prompt: true})
+	if d := Due(ns, late, at("2025-04-11T09:00:00Z"), mgr); d.Prompt {
+		t.Error("after the day it applies, one page settles both extra pages")
+	}
+}
+
+// The stopped state is told to the cloud once (admin shows it), and a
+// confirmation never moves a record backwards.
+func TestStoppedIsReportedOnceAndAConfirmationNeverDowngrades(t *testing.T) {
+	n := good()
+	now := at("2025-03-02T09:00:00Z")
+	st := shownAt(State{}, n, now, true)
+	st = MarkReported(st, PendingReports(st)[0])
+	for i := 0; i < 3; i++ {
+		st = Later(st, n, now)
+	}
+	reps := PendingReports(st)
+	if len(reps) != 1 || !reps[0].Stopped || reps[0].ReadAt != "" {
+		t.Fatalf("after three Laters the stopped state waits to be sent: %+v", reps)
+	}
+	st = MarkReported(st, reps[0])
+	if len(PendingReports(st)) != 0 {
+		t.Errorf("confirmed: nothing waits, got %+v", PendingReports(st))
+	}
+	st, _ = MarkRead(st, n, ReadInput{Now: now.Add(time.Hour), By: "u1"})
+	read := PendingReports(st)
+	if len(read) != 1 || read[0].ReadAt == "" || read[0].Stopped {
+		t.Fatalf("the press waits; a read notice is not stopped: %+v", read)
+	}
+	st = MarkReported(st, read[0])
+	// A late confirmation of the older "shown" report must not undo "read".
+	st = MarkReported(st, Report{NoticeID: n.ID})
+	if len(PendingReports(st)) != 0 || st[n.ID].Reported != "read" {
+		t.Errorf("a late shown confirmation downgraded the record: %+v", st[n.ID])
+	}
+	// A press made after a "shown" report was sent stays pending when that
+	// older report is confirmed.
+	st2 := shownAt(State{}, n, now, true)
+	sent := PendingReports(st2)[0]
+	st2, _ = MarkRead(st2, n, ReadInput{Now: now.Add(time.Minute), By: "u1"})
+	st2 = MarkReported(st2, sent)
+	if p := PendingReports(st2); len(p) != 1 || p[0].ReadAt == "" {
+		t.Errorf("the press must still wait: %+v", p)
 	}
 }

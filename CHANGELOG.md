@@ -16,9 +16,15 @@ Release notes for the till. Versions come from the release tag
   **I have read this** records who, when and which version on the till and
   sends the cloud the notice, the times and the role. Never during a sale,
   never for a cashier, never in the demo, at most once a day, and it stops
-  opening by itself after three times **Later**. The notice is also a row in
-  Notifications when the notification centre is on. Nothing is shown yet: the
-  cloud's switch is off and this release carries no notice of its own.
+  opening by itself after three times **Later**, except once in the last seven
+  days before the version applies to the shop and once on the first day it
+  applies. While a notice is unread, a row at the top of Settings links to it;
+  it is also a row in Notifications when the notification centre is on. The
+  first showing is recorded and audited too (user, role, language, release and
+  a SHA-256 of the text shown). The day a shop was told is set by the cloud's
+  clock, so a till clock that is behind cannot shorten the 30 days. Nothing is
+  shown yet: the cloud's switch is off and this release carries no notice of
+  its own.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other
