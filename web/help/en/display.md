@@ -61,7 +61,7 @@ Settings shows a list of its sections on one side and the section you're looking
 - The currencies under **Common currencies** have their own symbol or word (for example `£12.50` or `FRw 1,500`). Every other currency is written with its code before the number (`KES 1,500.00`).
 - A currency without decimals, such as the Rwandan franc, takes whole numbers only in every price and amount field.
 - Changing the currency does not convert existing prices: amounts stay as entered, only the label and the decimals change. Choose the currency before you enter prices.
-- A till that was already selling under a currency code typed in by hand keeps writing amounts the way it did (for example `RWF 1,500.00`) after an update. Choosing the currency again here switches to the standard form; amounts are not converted.
+- A till that was already selling under a currency code typed in by hand keeps writing amounts the way it did (for example `RWF 1,500.00`) after an update. Saving the same currency again is refused, because every recorded amount would read a hundred times larger; contact support to move such a shop to the standard form.
 - Currencies with three decimals (Bahraini, Jordanian, Kuwaiti, Libyan and Tunisian dinar, Omani rial) are not offered yet.
 - Choosing a currency does not choose tax rules. You set your own tax rate (or none) in **Settings**, whatever your country.
 - When you close a shift you always type the total cash you counted. The optional count by note and coin is offered only for the common currencies that have a list of notes and coins.

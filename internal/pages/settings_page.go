@@ -3563,6 +3563,13 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "currency must be a currency code this till offers", http.StatusBadRequest)
 			return
 		}
+		// Saving the SAME currency again on a shop that keeps its earlier
+		// decimals would make every stored amount read a hundred times
+		// different: refused, before any PIN is asked for.
+		if currencyCode != "" && currencyCode == d.CurrentState().Currency && currencyKeepsEarlierDecimals(r.Context(), d.Settings, currencyCode) {
+			http.Error(w, fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "settings.currency.error.keeps_earlier_decimals"), currencyCode), http.StatusConflict)
+			return
+		}
 		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
@@ -3913,6 +3920,10 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			value = strings.ToUpper(strings.TrimSpace(value))
 			if !httpx.IsKnownCurrency(value) {
 				http.Error(w, "currency must be a currency code this till offers", http.StatusBadRequest)
+				return
+			}
+			if value == d.CurrentState().Currency && currencyKeepsEarlierDecimals(r.Context(), d.Settings, value) {
+				http.Error(w, fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "settings.currency.error.keeps_earlier_decimals"), value), http.StatusConflict)
 				return
 			}
 		}

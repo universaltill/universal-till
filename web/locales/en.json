@@ -3090,6 +3090,7 @@
   "settings.cloud_staff.window_note": "A change also updates the last 14 days of your cloud reports. Staff figures already sent for older days stay there.",
   "settings.cloud_staff.works_council": "Staff sales figures can show how individual staff work. In Germany, if your business has a works council, it may need to agree before you turn this on.",
   "settings.currency.apply": "Apply",
+  "settings.currency.error.keeps_earlier_decimals": "This shop already has sales in %s written with two decimals. Saving it again would make every recorded amount a hundred times larger, so nothing was changed. Contact support to move this shop to the standard form.",
   "settings.currency.group_common": "Common currencies",
   "settings.currency.group_other": "All other currencies",
   "settings.currency.help": "How prices are written on this till: symbol or word, its position, and whether the currency has decimal subunits (pound has 100 pence; rial and toman have none).",

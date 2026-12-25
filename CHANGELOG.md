@@ -19,9 +19,11 @@ Release notes for the till. Versions come from the release tag
   when saved (it used to be stored and written with two decimals).
   A till that already has sales under a currency code it was given by hand
   (for example `RWF`, written with two decimals until now) keeps those two
-  decimals after the update (`store.currency_decimals_in_force`); choosing the
-  currency again in Settings switches it to the standard decimals, without
-  converting amounts. The search also finds a currency by country name.
+  decimals after the update (shop-wide `store.currency_decimals_in_force`).
+  Saving the same currency again on such a shop is refused; a settings read
+  fault never changes the decimals in force, and a till that cannot read the
+  record at start does not start. The search also finds a currency by
+  country name.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other

@@ -212,7 +212,10 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// The decimals this till uses for its currency, decided once and stored
 	// (currency_decimals_in_force.go): an upgraded till that already sold
 	// under a code earlier builds wrote with two decimals keeps them.
-	settleCurrencyDecimals(ctx, setStore, db, state.Currency)
+	if err := settleCurrencyDecimals(ctx, setStore, db, state.Currency); err != nil {
+		// Never a guess and never the earlier decimals: refuse to start.
+		log.Fatalf("%v", err)
+	}
 
 	// Boot sweep: drop THIS till's own live-basket table claims
 	// (ut-docs#1390). The engine constructed just below always starts with an
@@ -934,7 +937,11 @@ func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) 
 		// must reach them all, not just the ones someone remembered to add
 		// here (sale.order_type_prompt and the default locale were missed).
 		publishCachedSettings(c, dp.Settings, applied, authDisabled)
-		settleCurrencyDecimals(c, dp.Settings, dp.Db, applied.Currency)
+		// A decision is in force by now, so this never fails: a fault or a
+		// pull without the row keeps what is in force.
+		if err := settleCurrencyDecimals(c, dp.Settings, dp.Db, applied.Currency); err != nil {
+			logging.L().Errorf("currency decimals: %v", err)
+		}
 		// ut-docs#7716: a receipt written on another till arrives with the
 		// settings; the quiet status-bar item must follow (one receipt stops
 		// the reminder shop-wide). Never in the public demo.
@@ -994,9 +1001,10 @@ func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) 
 func publishCachedSettings(ctx context.Context, store *settings.Store, st common.RuntimeState, authDisabled bool) {
 	httpx.InitCurrency(st.Currency)
 	httpx.InitCurrencyDisplay(st.CurrencyDisplay) // ut-docs#5410
-	// The stored decimals decision for the till's currency
-	// (currency_decimals_in_force.go); settleCurrencyDecimals decides and
-	// stores it where there is none yet.
+	// The shop's stored decimals decision for its currency
+	// (currency_decimals_in_force.go); a read fault or a missing row keeps
+	// what is in force, and settleCurrencyDecimals decides and stores it
+	// where there is none yet.
 	httpx.InitCurrencyDecimalsInForce(currencyDecimalsToPublish(ctx, store, st.Currency))
 	// ut-docs#2362: RenderError's cached theme — a themed till must render
 	// its error pages themed from the first request and after a theme sync.

@@ -3,9 +3,11 @@ package pages
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -17,23 +19,54 @@ import (
 // Earlier till builds accepted any text as store.currency (hand-set,
 // UT_CURRENCY, a raw settings row) and wrote a code they did not know with
 // two decimals. The currency data file now knows those codes, some with no
-// decimals (RWF, UGX, XOF ...). A till that already sold under such a code
+// decimals (RWF, UGX, XOF ...). A shop that already sold under such a code
 // stored its amounts in hundredths; read with the file's decimals every one
-// would show a hundred times too large. So the decimals a till uses for its
-// currency are decided once and stored (common.KeyCurrencyDecimalsInForce):
+// would show a hundred times too large. So the decimals a shop uses for its
+// currency are decided once and stored (common.KeyCurrencyDecimalsInForce).
 //
-//   - a currency saved through Settings, setup, the import confirmation or
-//     adopted from the shop account: the data file's decimals
-//     (markCurrencyChosen);
-//   - at start, with a stored decision for the till's currency: that one;
-//   - at start, with a decision stored for another code (the currency was
-//     changed since, here or on the main till): the file's decimals;
-//   - at start, with no decision at all (the first start of this build): the
-//     earlier decimals when the till has a completed or voided sale (the
-//     same test reconcileShopCurrency uses) and the earlier decimals differ
-//     from the file's; the file's otherwise.
+// The record is SHOP-WIDE, like store.currency itself: every till of a shop
+// must write amounts the same way. The main till decides and additional
+// tills receive the record with the other shop settings. Sales made on an
+// additional till are replayed into the main till's own sales table
+// (applyJournalWith), so the main till's "has sales" test counts them even
+// when the main till never sells itself.
 //
-// A stored decision is never changed here, only by a new currency save.
+//   - a different currency saved through Settings, setup, the import
+//     confirmation or adopted from the shop account: the data file's
+//     decimals (markCurrencyChosen);
+//   - with a stored decision for the till's currency: that one;
+//   - with a decision stored for another code (the currency was changed
+//     since): the file's decimals;
+//   - with no decision at all (the first start of this build): the earlier
+//     decimals when the till has a completed or voided sale (the same test
+//     reconcileShopCurrency uses) and the earlier decimals differ from the
+//     file's; the file's otherwise.
+//
+// A fault never changes what is in force. Once a decision is published in
+// this process, a settings read or write fault, or a pull that leaves no
+// row, keeps it. At start, with nothing published yet, the read is retried
+// and then the start is refused: the till never falls back to the earlier
+// decimals and never guesses, because either wrong reading changes every
+// amount a hundredfold.
+
+// currencyDecimalsSettledFor is the currency code a decision has been
+// published for in this process ("" before the first one).
+var currencyDecimalsSettledFor atomic.Value // string
+
+func currencyDecimalsSettled(code string) bool {
+	s, _ := currencyDecimalsSettledFor.Load().(string)
+	return s != "" && s == code
+}
+
+func currencyDecimalsSettledAny() bool {
+	s, _ := currencyDecimalsSettledFor.Load().(string)
+	return s != ""
+}
+
+func publishCurrencyDecision(code string, decimals int) {
+	httpx.InitCurrencyDecimalsInForce(code, decimals)
+	currencyDecimalsSettledFor.Store(code)
+}
 
 func currencyDecimalsRecord(code string, decimals int) string {
 	return code + ":" + strconv.Itoa(decimals)
@@ -51,109 +84,184 @@ func parseCurrencyDecimalsRecord(raw string) (code string, decimals int, ok bool
 	return c, d, true
 }
 
-// currencyDecimalsToPublish reads the stored decision for code: the code and
-// decimals to hand to httpx.InitCurrencyDecimalsInForce. With no stored
-// decision at all it answers the earlier decimals where they differ from the
-// file's (the safe reading until settleCurrencyDecimals has decided); in
-// every other case "" (no override) or the stored decimals.
+// earlierCurrencyDecimals is what builds before the data file wrote code
+// with: the file's own decimals where there is no difference.
+func earlierCurrencyDecimals(code string) int {
+	if legacy, differs := httpx.LegacyCurrencyDecimals(code); differs {
+		return legacy
+	}
+	return httpx.CurrencyDecimalsOnFile(code)
+}
+
+// currencyKeepsEarlierDecimals reports whether the stored record says this
+// shop keeps the earlier decimals for code, which differ from the file's:
+// saving the same currency again must then be refused (the stored amounts
+// would read a hundred times different).
+func currencyKeepsEarlierDecimals(ctx context.Context, store *settings.Store, code string) bool {
+	legacy, differs := httpx.LegacyCurrencyDecimals(code)
+	if !differs || store == nil {
+		return false
+	}
+	raw, found, err := store.Get(ctx, common.KeyCurrencyDecimalsInForce)
+	if err != nil {
+		// Unreadable: what is in force in memory answers.
+		return currencyDecimalsSettled(code) && httpx.CurrencyByCode(code).Decimals == legacy
+	}
+	c, n, ok := parseCurrencyDecimalsRecord(raw)
+	return found && ok && c == code && n == legacy
+}
+
+// currencyDecimalsToPublish is the settings publisher's part
+// (publishCachedSettings, at start and on every settings re-derive): the
+// code and decimals to hand to httpx.InitCurrencyDecimalsInForce.
+//
+// A decision already published for this code is replaced only by a stored
+// record that names this code. A read fault or a missing row keeps it.
+// settleCurrencyDecimals runs right after and decides where nothing is
+// decided yet; at start it refuses the start on a fault, so the provisional
+// value this returns before any decision (the earlier decimals) is never
+// served.
 func currencyDecimalsToPublish(ctx context.Context, store *settings.Store, code string) (string, int) {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if store == nil || !httpx.IsKnownCurrency(code) {
 		return "", 0
 	}
+	inForce := func() (string, int) { return code, httpx.CurrencyByCode(code).Decimals }
 	raw, found, err := store.Get(ctx, common.KeyCurrencyDecimalsInForce)
-	if err == nil && found {
-		if c, n, ok := parseCurrencyDecimalsRecord(raw); ok {
-			if c == code {
-				return code, n
-			}
-			return "", 0 // decided for another code: this one was chosen since
+	if err != nil {
+		if currencyDecimalsSettled(code) {
+			return inForce()
 		}
+		if currencyDecimalsSettledAny() {
+			return code, httpx.CurrencyDecimalsOnFile(code) // changed since a decision
+		}
+		return code, earlierCurrencyDecimals(code)
 	}
-	if legacy, differs := httpx.LegacyCurrencyDecimals(code); differs {
-		return code, legacy
+	if c, n, ok := parseCurrencyDecimalsRecord(raw); found && ok {
+		if c == code {
+			return code, n
+		}
+		return code, httpx.CurrencyDecimalsOnFile(code) // decided for another code: chosen since
 	}
-	return "", 0
+	if currencyDecimalsSettled(code) {
+		return inForce() // a pull left no row: keep the decision
+	}
+	return code, earlierCurrencyDecimals(code)
 }
+
+// How often and how long the start waits for the settings store before it
+// refuses to start (vars for tests).
+var (
+	currencyDecimalsStartTries = 4
+	currencyDecimalsStartWait  = 250 * time.Millisecond
+)
 
 // settleCurrencyDecimals publishes the decimals in force for the till's
 // currency, deciding and storing them when there is no stored decision for
-// that code:
-//
-//   - a decision stored for another code means the currency was changed
-//     since (on this till or on its main till): the data file's decimals;
-//   - no decision at all is the first start of this build: the earlier
-//     decimals when they differ from the file's and the till has sales, the
-//     file's otherwise.
-//
-// Best effort: on a read or write fault it publishes the earlier decimals
-// for this run (what the till showed before) and stores nothing, so the next
-// start decides again.
-func settleCurrencyDecimals(ctx context.Context, store *settings.Store, db *sql.DB, code string) {
+// that code. It returns an error only when nothing is decided in this
+// process yet and the decision cannot be read, made or stored: the caller at
+// start refuses to start. With a decision already in force a fault changes
+// nothing and is not an error.
+func settleCurrencyDecimals(ctx context.Context, store *settings.Store, db *sql.DB, code string) error {
 	code = strings.ToUpper(strings.TrimSpace(code))
-	if store == nil || !httpx.IsKnownCurrency(code) {
+	if !httpx.IsKnownCurrency(code) {
 		// A code the pickers do not offer keeps the two-decimal fallback.
 		httpx.InitCurrencyDecimalsInForce("", 0)
-		return
+		return nil
+	}
+	if store == nil {
+		return fmt.Errorf("currency decimals for %s: no settings store", code)
 	}
 	onFile := httpx.CurrencyDecimalsOnFile(code)
 	legacy, differs := httpx.LegacyCurrencyDecimals(code)
-	if !differs {
-		legacy = onFile
-	}
-	raw, found, err := store.Get(ctx, common.KeyCurrencyDecimalsInForce)
-	decimals := onFile
-	if err == nil {
-		c, n, ok := parseCurrencyDecimalsRecord(raw)
+
+	fault := func(what string, err error) error {
 		switch {
-		case found && ok && c == code:
-			httpx.InitCurrencyDecimalsInForce(code, n)
-			return
-		case found && ok:
-			// Changed since the last decision: chosen, the file's decimals.
-		case differs:
-			if db == nil {
-				err = errors.New("no database")
-				break
-			}
-			has, serr := data.NewPOSRepo(db).HasCompletedSales(ctx)
-			if serr != nil {
-				err = serr
-				break
-			}
-			if has {
-				decimals = legacy
-				logging.L().Infof("currency decimals: this till already has sales in %s with %d decimals; it keeps them. Choose the currency again in Settings to use %d decimals (amounts are not converted)",
-					code, legacy, onFile)
-			}
+		case currencyDecimalsSettled(code):
+			// A decision is in force: keep it, try again at the next re-derive.
+			logging.L().Warnf("currency decimals: %s for %s failed, keeping the decimals in force: %v", what, code, err)
+			return nil
+		case currencyDecimalsSettledAny():
+			// The currency was changed since a decision: a new choice, the
+			// file's decimals. Stored at the next re-derive.
+			logging.L().Warnf("currency decimals: %s for %s failed, using the standard %d decimals of the newly chosen currency: %v", what, code, onFile, err)
+			publishCurrencyDecision(code, onFile)
+			return nil
+		}
+		return fmt.Errorf("the till cannot tell how many decimals its currency %s is written with (%s: %w); it does not start, because a wrong reading would change every amount a hundredfold. Check the disk and the till's database, then start again", code, what, err)
+	}
+
+	var (
+		raw   string
+		found bool
+		err   error
+	)
+	tries := 1
+	if !currencyDecimalsSettledAny() {
+		tries = currencyDecimalsStartTries
+	}
+	for i := 0; i < tries; i++ {
+		if raw, found, err = store.Get(ctx, common.KeyCurrencyDecimalsInForce); err == nil {
+			break
+		}
+		if i+1 < tries {
+			time.Sleep(currencyDecimalsStartWait)
 		}
 	}
 	if err != nil {
-		logging.L().Warnf("currency decimals: cannot decide for %s, keeping %d decimals for this run: %v", code, legacy, err)
-		httpx.InitCurrencyDecimalsInForce(code, legacy)
-		return
+		return fault("reading the stored decision", err)
 	}
-	// settings-write:allow a per-till display decision about this till's own stored amounts
+
+	decimals := onFile
+	c, n, ok := parseCurrencyDecimalsRecord(raw)
+	switch {
+	case found && ok && c == code:
+		publishCurrencyDecision(code, n)
+		return nil
+	case found && ok:
+		// Changed since the last decision: chosen, the file's decimals.
+	case currencyDecimalsSettled(code):
+		// A pull left no row: the decision in force stays and is written again.
+		decimals = httpx.CurrencyByCode(code).Decimals
+	case differs:
+		if db == nil {
+			return fault("counting sales", fmt.Errorf("no database"))
+		}
+		has, serr := data.NewPOSRepo(db).HasCompletedSales(ctx)
+		if serr != nil {
+			return fault("counting sales", serr)
+		}
+		if has {
+			decimals = legacy
+			logging.L().Infof("currency decimals: this shop already has sales in %s written with %d decimals; it keeps them", code, legacy)
+		}
+	}
+	// settings-write:allow the shop-wide decimals record: decided where no record exists yet; an additional till receives the main till's with the other shop settings
 	if werr := store.Set(ctx, common.KeyCurrencyDecimalsInForce, currencyDecimalsRecord(code, decimals)); werr != nil {
-		logging.L().Warnf("currency decimals: storing the decision for %s failed, deciding again at the next start: %v", code, werr)
-		httpx.InitCurrencyDecimalsInForce(code, legacy)
-		return
+		if currencyDecimalsSettled(code) {
+			return fault("storing the decision", werr)
+		}
+		return fmt.Errorf("the till cannot store how many decimals its currency %s is written with (%w); it does not start. Check the disk and the till's database, then start again", code, werr)
 	}
-	httpx.InitCurrencyDecimalsInForce(code, decimals)
+	publishCurrencyDecision(code, decimals)
+	return nil
 }
 
 // markCurrencyChosen records that code was chosen through a currency save:
-// from now on the till uses the data file's decimals for it.
+// from now on the shop uses the data file's decimals for it. Callers refuse
+// a re-save of the same currency on a shop that keeps earlier decimals
+// (currencyKeepsEarlierDecimals) before they get here.
 func markCurrencyChosen(ctx context.Context, store *settings.Store, code string) {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if store == nil || !httpx.IsKnownCurrency(code) {
 		return
 	}
 	decimals := httpx.CurrencyDecimalsOnFile(code)
-	// settings-write:allow a per-till display decision about this till's own stored amounts
+	// settings-write:allow the shop-wide decimals record, written with the currency it belongs to
 	if err := store.Set(ctx, common.KeyCurrencyDecimalsInForce, currencyDecimalsRecord(code, decimals)); err != nil {
 		logging.L().Warnf("currency decimals: storing the decision for %s failed: %v", code, err)
-		return
 	}
-	httpx.InitCurrencyDecimalsInForce(code, decimals)
+	// A newly chosen currency is in force with the file's decimals whether or
+	// not the record could be stored; the next re-derive stores it.
+	publishCurrencyDecision(code, decimals)
 }

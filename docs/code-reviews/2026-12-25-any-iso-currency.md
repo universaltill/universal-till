@@ -71,10 +71,33 @@ thirteen. The owner asked for every country, and for the list to be data.
   with more than two decimals.
 - Each row carries ISO's country and entity names; the picker's search reads
   them (`data-countries`), so "Rwanda" finds RWF.
-- Risk left: an additional till decides from its own stored record and its
-  own sales. The Settings save sends the record in the same batch as the
-  currency; whether every path that copies settings from a main till also
-  copies this key was not traced.
+
+## After the second money review (same day)
+
+- **A fault never changes the decimals in force.** Once a decision is
+  published in the process, a settings read or write fault keeps it (the
+  re-derive after a pull, a cloud directive or the write-through endpoint ran
+  the fault path, which fell back to two decimals). At start, with nothing
+  published, the read is tried four times and then the till refuses to start
+  with a message naming the currency. It never falls back to the earlier
+  decimals and never guesses.
+- **Saving the same currency again on a shop that keeps earlier decimals is
+  refused** (409 with a message, on the currency card and the raw settings
+  table). The start log line that invited the re-save is gone. A different
+  currency is a new choice and takes the file's decimals, as before. There is
+  no screen yet to move such a shop to the standard decimals.
+- **The record is shop-wide**, as its `store.` prefix makes it
+  (`internal/data/sync_admin_repo.go`, the shop-wide key families): the
+  comments now say so. The main till decides. Sales of an additional till are
+  replayed into the main till's own `sales` table (`applyJournalWith`), so
+  `HasCompletedSales` on a main till that never sells counts them
+  (`TestCurrencyDecimalsInForce_MainTillCountsAdditionalTillSales`). A pull
+  that leaves no row keeps the decision in force and writes the row again.
+- Risk left: an additional till whose sales have never reached the main till
+  (never synced) is not counted by the main till. Such a till receives the
+  main till's record. The refusal of a pulled change of decimals on an
+  additional till with its own sales was not built, because mirrored sales
+  can be counted.
 
 ## Embedded file or database table
 
