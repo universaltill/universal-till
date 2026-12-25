@@ -100,25 +100,23 @@ Release notes for the till. Versions come from the release tag
   not know it per payment. Older plugins ignore it.
 - **A card refund without a clear answer is closed only by saying what happened
   (ut-docs#8587).** **Mark as handled** is gone from refunds under **Payments
-  needing attention**. A manager chooses **Refunded** (the till records the
-  return once, with signature, stock and receipt, and does not ask the provider
-  again) or **Not refunded** (the sale can be refunded again; the next refund
-  tells the payment plugin, `closed_refunds`, so it asks the provider first).
-  A refund closed with the old button is listed again, and its sale takes no
-  other refund, also not in cash, until a manager says what happened, for 90
-  days after it was closed; the refund screen lists what blocks the sale and
-  links to the manager's list. If a return of the same amount is recorded
-  already, on another till or here under a later refund, the row names it with
-  its time and the manager is asked whether it is the same refund before it is
-  recorded again; what is left of the sale can then still be refunded. The till
-  says when other tills could not be checked, and when only a part of a split
-  refund was sent. A wrong
-  answer can be changed there, with an audit entry; a recorded return is never
-  taken back. When a plugin sends nothing because of an earlier refund
+  needing attention**. A manager enters the total the payment provider shows as
+  refunded for the sale, and the till compares it with its own records, also
+  those of other tills. If this refund is missing, the till records the return
+  once, with signature, stock and receipt, and does not ask the provider again.
+  If nothing is missing, the refund is closed and the sale can be refunded again;
+  the next refund tells the payment plugin (`closed_refunds`), so it asks the
+  provider first. If the totals do not answer it, nothing changes. A refund
+  closed with the old button is listed again, and its sale takes no other refund,
+  also not in cash, until a manager answers, for 90 days after it was closed; the
+  refund screen lists what blocks the sale and links to the manager's list. The
+  till records nothing while it has no contact with the shop's other tills,
+  unless the manager looked there. A wrong answer can be changed there, with an
+  audit entry; a recorded return is never taken back. When a plugin sends nothing because of an earlier refund
   (`refund_not_sent`), the refund screen says not to give cash until a manager
   has checked with the provider, instead of "try again or choose another
   method". Needs the plugin versions that read `closed_refunds`: an older
-  plugin does not check a wrong **Not refunded**.
+  plugin does not check a total that was too low.
 - **The shop chooses how long the card machine waits (ut-docs#8740).**
   **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
   4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,

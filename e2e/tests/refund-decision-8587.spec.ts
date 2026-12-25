@@ -9,7 +9,7 @@ import { markTourDone } from './helpers';
 
 // ut-docs#8587: a card refund whose answer was lost, on a real till with a
 // compiled card plugin and a fake provider that pays out and hangs up. The
-// manager says what happened, corrects a wrong answer, and the customer is paid
+// manager enters the total of the provider, corrects a wrong one, and the customer is paid
 // once. UT_8587_SHOT_DIR=<dir> keeps the pictures.
 test.describe.configure({ mode: 'serial' });
 
@@ -82,9 +82,8 @@ async function refund(qty: number, method = 'e2eledger') {
   return (await answered).status();
 }
 
-// answer presses a button of the row and approves with the manager's PIN.
-async function answer(testid: string, picture = '') {
-  await card().getByTestId(testid).first().click();
+// approve enters the manager's PIN in the open dialog.
+async function approve(picture = '') {
   const pin = page.locator('#elevation-modal');
   await expect(pin.locator('.elevation-summary')).toBeVisible();
   if (picture) await shot(picture, pin);
@@ -94,6 +93,16 @@ async function answer(testid: string, picture = '') {
   const res = await answered;
   await expect(page.locator('#elevation-modal')).toBeHidden();
   return res.status();
+}
+
+const major = (minor: number) => (minor / 100).toFixed(2);
+
+// enter types the total of the provider and checks it, without a PIN.
+async function enter(total: string) {
+  await card().getByTestId('pay-attention-total').first().fill(total);
+  const answered = page.waitForResponse((r) => r.url().endsWith('/api/pay/legs/resolve'));
+  await card().getByTestId('pay-attention-check').first().click();
+  return (await answered).status();
 }
 
 test('a lost refund: the manager decides, corrects a wrong answer, and the customer is paid once', async () => {
@@ -117,12 +126,23 @@ test('a lost refund: the manager decides, corrects a wrong answer, and the custo
   await page.goto('/settings#settings-payments');
   await expect(card().getByTestId('pay-attention-row')).toHaveCount(1);
   await expect(card().getByRole('button', { name: 'Mark as handled' })).toHaveCount(0);
-  await expect(card()).toContainText('Cash is not checked: if this answer is wrong, the customer is paid twice.');
+  await expect(card().getByTestId('pay-attention-total')).toHaveValue('');
+  await expect(card()).toContainText('Add up every refund it shows, also those still pending');
+  await expect(card()).not.toContainText('This till has recorded');
   await shot('1-decide');
 
-  // Wrong answer: the plugin asks the provider and sends nothing.
-  expect(await answer('pay-attention-not-refunded', '1b-pin')).toBe(200);
-  await expect(card()).toContainText('Closed as not refunded');
+  // Nothing happens without a total, or with one that answers nothing.
+  await card().getByTestId('pay-attention-later').click();
+  await expect(card()).toContainText('Nothing was changed. Enter the total when you can see your payment provider.');
+  expect(await enter(major(price - 1))).toBe(409);
+  await expect(card()).toContainText('does not show if this refund was made');
+  await shot('1a-unclear');
+
+  // A wrong total: the plugin asks the provider and sends nothing.
+  await enter('0');
+  await expect(page.locator('#elevation-modal')).toContainText('So no refund is missing here.');
+  expect(await approve('1b-pin')).toBe(200);
+  await expect(card()).toContainText('Closed without a return');
   for (const qty of [1, 2]) expect(await refund(qty)).toBe(402);
   await expect(page.locator('#refund-msg')).toContainText('This refund was not sent.');
   await expect(page.locator('#refund-msg')).not.toContainText('another payment method');
@@ -134,12 +154,14 @@ test('a lost refund: the manager decides, corrects a wrong answer, and the custo
   await card().getByTestId('pay-attention-decided').locator('summary').click();
   await expect(card().getByTestId('pay-attention-decided-row')).toHaveAttribute('data-decision', 'not_refunded');
   await shot('3-change');
-  expect(await answer('pay-attention-refunded')).toBe(200);
+  await enter(major(price).replace('.', ','));
+  await expect(page.locator('#elevation-modal')).toContainText('was made and is missing here');
+  expect(await approve('3b-pin')).toBe(200);
   await expect(card()).toContainText('Return recorded. Receipt');
   await card().getByTestId('pay-attention-decided').locator('summary').click();
   await expect(card().getByTestId('pay-attention-decided-row')).toHaveAttribute('data-decision', 'refunded');
-  await expect(card().getByTestId('pay-attention-refunded')).toHaveCount(0);
-  await expect(card()).toContainText('it cannot be changed to Not refunded');
+  await expect(card().getByTestId('pay-attention-total')).toHaveCount(0);
+  await expect(card()).toContainText('so it cannot be taken back');
   await shot('4-recorded');
   expect(paid()).toBe(price);
 
@@ -193,20 +215,21 @@ test('closed with the old button: the refund screen says what blocks it, and ano
   await page.getByTestId('refund-open-link').click();
   await expect(card().getByTestId('pay-attention-other-return')).toContainText(/B-000017 \(Bar, .*\d\d:\d\d.*\)/);
   await expect(card().getByTestId('pay-attention-not-checked')).toBeVisible();
-  await expect(card().getByTestId('pay-attention-refunded')).toHaveText('A second refund: record it too');
-  await expect(card()).toContainText('Only if the number at your provider is 1, the same as here.');
-  await expect(card()).toContainText('Only if the number at your provider is 2, one more than here.');
   await shot('7-other-till');
-  expect(await answer('pay-attention-same', '7b-pin-same')).toBe(200);
-  await expect(card()).toContainText('nothing was recorded again');
+  // The provider shows two, one more than recorded: look at the other till first.
+  expect(await enter(major(2 * price))).toBe(409);
+  await expect(card()).toContainText('Another till may have made a return of this sale');
+  // It shows one: that is the return of the other till.
+  await enter(major(price));
+  await expect(page.locator('#elevation-modal')).toContainText('So no refund is missing here.');
+  expect(await approve('7b-pin')).toBe(200);
+  await expect(card()).toContainText('no refund is missing here. The sale can be refunded again.');
   expect(db(`SELECT COUNT(*) FROM sale_links WHERE original_sale_id = '${sale}'`)).toBe('1');
-  await card().getByTestId('pay-attention-decided').locator('summary').click();
-  await expect(card()).toContainText('The return was already recorded: receipt B-000017');
   await page.goto(`/refund/${receipt}`); // the sale is free again
   await expect(page.getByTestId('refund-open-row')).toHaveCount(0);
 });
 
-test('a refund made only in part: the row says so and asks for the whole amount', async () => {
+test('a refund made only in part: the row says so and waits for the whole amount', async () => {
   // A split refund cannot be made half with this plugin, so the journal is told.
   await page.request.post('/api/pos/scan', { form: { code: BARCODE, qty: '1' } });
   const sold = await page.request.post('/api/pos/tender', { data: { payments: [{ method: 'e2eledger', amount: price }] } });
@@ -225,9 +248,14 @@ test('a refund made only in part: the row says so and asks for the whole amount'
   await page.goto('/settings#settings-payments');
   const row = card().getByTestId('pay-attention-row');
   await expect(row).toContainText('Part of this refund was sent to the customer, the rest was not.');
-  await expect(row.getByTestId('pay-attention-not-refunded')).toHaveCount(0);
-  await expect(row.getByTestId('pay-attention-refunded')).toHaveText('The whole amount was refunded');
+  await expect(row.getByTestId('pay-attention-unrecorded')).toBeVisible();
   await shot('8-part');
-  expect(await answer('pay-attention-refunded', '8b-pin-whole')).toBe(200);
+  // The shop has another till by now, last seen long ago.
+  await card().getByTestId('pay-attention-looked').first().check();
+  expect(await enter(major(price - 1))).toBe(409);
+  await expect(card()).toContainText('is not the whole amount of this refund');
+  await card().getByTestId('pay-attention-looked').first().check();
+  await enter(major(price));
+  expect(await approve('8b-pin')).toBe(200);
   await expect(card()).toContainText('Return recorded. Receipt');
 });

@@ -128,15 +128,13 @@ type legRow struct {
 	Confirmed     bool   // the provider approved it: "Not refunded" is not offered
 	Partial       bool   // the provider made only a part of it: neither is that
 	Unbookable    bool   // recording failed just now: offer "Refunded, not recorded"
-	Others        string // returns that may be this refund, for the screen
-	OthersKey     string // ...and their ids, sent back with the answer
-	Same, Second  int    // refunds the provider shows when this is one of them / one more
-	Taken         string // ...receipts another refund was already closed as
-	Elsewhere     bool   // ...and this till does not count one of them yet
+	Returns       string // of the sale that this till knows, for the screen
+	Currency      string // of the money field
+	Decimals      int
 	NotChecked    bool   // the other tills could not be checked for one
 	Decided       string // refundDecisionOf, for the list of decisions
 	ReturnReceipt string // of the recorded return
-	Held          bool   // "same refund", and that return is not among this till's sales
+	Held          bool   // closed, but a return of the sale is not among this till's sales
 }
 
 // legCardView is the data of payment_attention.html.
@@ -252,31 +250,21 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 		if isRefund {
 			receipt = refundLegReceipt(ctx, d, e.RequestID)
 		}
-		var others otherReturns
-		if isRefund && data.RefundDecisionOpen(e) {
-			var err error
-			if others, err = otherReturnsOf(ctx, d, e); err != nil {
-				logging.L().Errorf("payment legs: other returns of %s: %v", e.RequestID, err)
-				others.NotChecked = true
-			}
-		}
-		facts := data.RefundFacts{}
+		facts, pic := data.RefundFacts{}, refundPicture{}
 		if isRefund {
 			facts = refundFacts(ctx, d, e)
 		}
-		same, held := "", false
-		if e.Reason == data.LegReasonManagerSame {
-			held = true
-			for _, l := range others.List {
-				if l.SaleID == e.SaleID {
-					same, held = l.ReceiptNo, !l.Counted
-				}
+		if isRefund && data.RefundDecisionOpen(e) && !facts.Confirmed {
+			var err error
+			if pic, err = refundPictureOf(ctx, d, e); err != nil {
+				logging.L().Errorf("payment legs: returns of %s: %v", e.RequestID, err)
+				pic.NotChecked = true
 			}
 		}
 		rows = append(rows, legRow{
-			Others: others.Label(locale), OthersKey: others.Key(), Same: len(others.List), Second: len(others.List) + 1, Taken: others.taken(), NotChecked: others.NotChecked,
-			Elsewhere: slices.ContainsFunc(others.List, func(l data.LikeReturn) bool { return !l.Counted }),
-			Partial:   facts.Partial, ReturnReceipt: same, Held: held,
+			Returns: pic.Label(locale), NotChecked: pic.NotChecked, Partial: facts.Partial,
+			Currency: currencyLabel(e.Currency), Decimals: saleCurrencyDecimals(e.Currency),
+			Held:   refundDecisionOf(e) == refundDecisionNotRefunded && e.SaleID != "" && pic.Uncounted() != "",
 			Refund: isRefund, RefundNoReturn: isRefundNoReturnLeg(e), OriginalReceipt: receipt,
 			Undecided: data.IsUndecidedRefund(e), Recordable: isRefund && refundRecordable(ctx, d, e), Confirmed: facts.Confirmed, Decided: refundDecisionOf(e),
 			N: i + 1, RequestID: e.RequestID, Amount: legAmount(e, locale), Method: method, Reason: reason,
@@ -347,11 +335,10 @@ func refundLegReceipt(ctx context.Context, d *common.Deps, key string) string {
 	return detail.ReceiptNo
 }
 
-// legSummary is the PIN dialog's description of the action: amount and method,
-// then what else the text takes.
-func legSummary(ctx context.Context, d *common.Deps, locale, key string, e data.LegEntry, more ...any) string {
+// legSummary is the PIN dialog's description of the action: amount and method.
+func legSummary(ctx context.Context, d *common.Deps, locale, key string, e data.LegEntry) string {
 	method := httpx.MethodLabel(locale, paymentMethodLabels(ctx, d, locale), e.MethodID)
-	return fmt.Sprintf(httpx.T(locale, key), append([]any{legAmount(e, locale), method}, more...)...)
+	return fmt.Sprintf(httpx.T(locale, key), legAmount(e, locale), method)
 }
 
 // writeLegCard answers with the card fragment and, when set, a flash. Every
@@ -431,7 +418,7 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 	// prelude is the shared start of Retry and Resolve: permission, form, id,
 	// the leg (for the PIN dialog's summary), then the step-up PIN. ok=false
 	// means the answer was written.
-	prelude := func(w http.ResponseWriter, r *http.Request, action, summaryKey string, summaryArgs []any, extra func() ([]elevationHiddenField, bool)) (id string, elev elevationCheck, ok bool) {
+	prelude := func(w http.ResponseWriter, r *http.Request, action, summaryKey, summary string, extra func() ([]elevationHiddenField, bool)) (id string, elev elevationCheck, ok bool) {
 		locale := httpx.ResolveLocale(w, r)
 		fail := func(status int, key string) {
 			writeLegCard(w, r, d, status, httpx.T(locale, key), true, status != http.StatusForbidden)
@@ -473,7 +460,10 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		}
 		elev = checkStepUp(d, r, legAttentionAction, strings.TrimSpace(r.Form.Get("override_pin")))
 		if elev.Outcome != elevated {
-			renderElevationPrompt(w, r, "/api/pay/legs/"+action, legAttentionMsg, legSummary(r.Context(), d, locale, summaryKey, cur, summaryArgs...), hidden, elev)
+			if summary == "" {
+				summary = legSummary(r.Context(), d, locale, summaryKey, cur)
+			}
+			renderElevationPrompt(w, r, "/api/pay/legs/"+action, legAttentionMsg, summary, hidden, elev)
 			return "", elev, false
 		}
 		return id, elev, true
@@ -484,7 +474,7 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		fail := func(status int, key string) {
 			writeLegCard(w, r, d, status, httpx.T(locale, key), true, true)
 		}
-		id, elev, ok := prelude(w, r, "retry", "pay.attention.retry_summary", nil, nil)
+		id, elev, ok := prelude(w, r, "retry", "pay.attention.retry_summary", "", nil)
 		if !ok {
 			return
 		}
@@ -585,40 +575,39 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		// A tap row posts decision (and an optional reason); a plain row posts
 		// neither (ut-docs#7025).
 		decision, reason := r.PostFormValue("decision"), r.PostFormValue("reason")
-		summaryKey, partial := "pay.attention.resolve_summary", false
-		var summaryArgs []any
+		summaryKey, summary := "pay.attention.resolve_summary", ""
 		switch decision {
 		case refundDecisionRefunded:
 			summaryKey = "pay.attention.refund_decision.summary_refunded"
-			if partial = refundFacts(r.Context(), d, data.LegEntry{RequestID: r.PostFormValue("request_id")}).Partial; partial {
-				summaryKey = "pay.attention.refund_decision.summary_whole"
-			}
-		case refundDecisionSame:
-			summaryKey = "pay.attention.other_return.summary_same"
 		case refundDecisionUnrecorded:
 			summaryKey = "pay.attention.refund_decision.summary_unrecorded"
-		case refundDecisionNotRefunded:
-			summaryKey = "pay.attention.refund_decision.summary_not_refunded"
 		case "not_charged":
 			summaryKey = "pay.attention.tap_summary.not_charged"
 		case "charged_refund_at_provider":
 			summaryKey = "pay.attention.tap_summary.charged"
 		}
-		others := r.PostFormValue("other_returns")
-		if others != "" && decision == refundDecisionRefunded {
-			summaryKey = "pay.attention.other_return.summary_second"
-			if partial {
-				summaryKey = "pay.attention.other_return.summary_second_whole"
-			}
-			summaryArgs = []any{strings.Count(others, ",") + 2} // the provider shows one more
+		if decision == refundDecisionLater && canPerform(d, r, legAttentionAction) {
+			writeLegCard(w, r, d, http.StatusOK, httpx.T(locale, "pay.attention.total.later_done"), false, true)
+			return
 		}
-		if decision == refundDecisionSame {
-			summaryArgs = []any{len(strings.FieldsFunc(others, func(c rune) bool { return c == ',' }))}
+		seen := r.PostFormValue("total_seen")
+		if decision == refundDecisionTotal && seen == "" {
+			r.Form.Del("override_pin") // a PIN counts only for what the dialog said
+		}
+		if decision == refundDecisionTotal && canPerform(d, r, legAttentionAction) && strings.TrimSpace(r.Form.Get("override_pin")) == "" {
+			// The total is weighed before the PIN: the dialog says what it means.
+			cur, found, err := data.NewPaymentLegJournalRepo(d.Db).Latest(r.Context(), r.PostFormValue("request_id"))
+			if _, isRefund := data.RefundLegOriginalSale(cur.RequestID); err == nil && found && isRefund {
+				var ok bool
+				if summary, seen, ok = refundTotalSummary(w, r, d, cur); !ok {
+					return
+				}
+			}
 		}
 		var note string
-		id, elev, ok := prelude(w, r, "resolve", summaryKey, summaryArgs, func() ([]elevationHiddenField, bool) {
+		id, elev, ok := prelude(w, r, "resolve", summaryKey, summary, func() ([]elevationHiddenField, bool) {
 			note = strings.TrimSpace(r.Form.Get("note"))
-			return []elevationHiddenField{{Name: "note", Value: note}, {Name: "decision", Value: decision}, {Name: "reason", Value: reason}, {Name: "other_returns", Value: others}}, validLegNote(note)
+			return []elevationHiddenField{{Name: "note", Value: note}, {Name: "decision", Value: decision}, {Name: "reason", Value: reason}, {Name: "provider_total", Value: r.PostFormValue("provider_total")}, {Name: "other_tills_looked", Value: r.PostFormValue("other_tills_looked")}, {Name: "total_seen", Value: seen}}, validLegNote(note)
 		})
 		if !ok {
 			return

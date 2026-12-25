@@ -1229,17 +1229,19 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 					fmt.Errorf("refund %s is %q, not open any more", legKey, cur.State))
 				return
 			}
-			// Compared again under the sale's lock: another till's return may have
+			// Weighed again under the sale's lock: another till's return may have
 			// arrived since the manager answered.
-			now, oerr := otherReturnsOf(refundCtx, d, cur)
-			if oerr != nil {
-				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", oerr)
-				return
-			}
-			if now.Key() != confirmed.others.Key() {
-				confirmed.othersChanged = true
-				common.LogAndLocalizedError(w, r, http.StatusConflict, "pay.attention.other_return.appeared", "refund", errOtherReturnsChanged)
-				return
+			if confirmed.total != nil {
+				pic, perr := refundPictureOf(refundCtx, d, cur)
+				if perr != nil {
+					common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", perr)
+					return
+				}
+				if pic.seen(confirmed.total.Minor) != confirmed.total.Seen {
+					confirmed.changed = true
+					common.LogAndLocalizedError(w, r, http.StatusConflict, "pay.attention.total.changed", "refund", errRefundTotalChanged)
+					return
+				}
 			}
 		} else if ok && (cur.State == data.LegWarned || cur.State == data.LegResolved || cur.State == data.LegCaptured) {
 			// The provider already refunded this exact refund: never ask it again.
@@ -2399,6 +2401,8 @@ func refundOpenRows(ctx context.Context, d *common.Deps, locale string, open []d
 			row.NoteKey = "refund.notice.open_row_confirmed"
 		case data.IsUndecidedRefund(e):
 			row.NoteKey = "refund.notice.open_row_undecided"
+		case refundDecisionOf(e) == refundDecisionNotRefunded:
+			row.NoteKey = "refund.notice.open_row_elsewhere"
 		case e.State == data.LegResolved:
 			row.NoteKey = "refund.notice.open_row_unrecorded"
 		}

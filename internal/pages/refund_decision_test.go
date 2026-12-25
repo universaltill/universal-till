@@ -1,9 +1,11 @@
 package pages
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -26,14 +28,43 @@ func unknownRefundRig(t *testing.T) (rig *refCardRig, receipt string, leg data.L
 	return rig, receipt, rig.refundLegs(t, data.LegUnknown)[0]
 }
 
+// decide answers with the manager's PIN. "refunded" and "not_refunded" are what a
+// manager says who reads the matching total at the provider: what is booked, with
+// or without this refund. A refund the provider confirmed needs no total.
 func (r *refCardRig) decide(t *testing.T, id, decision string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/api/pay/legs/resolve",
-		strings.NewReader(url.Values{"request_id": {id}, "decision": {decision}, "override_pin": {"2468"}}.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	r.mux.ServeHTTP(rec, req)
-	return rec
+	post := func(form url.Values) *httptest.ResponseRecorder {
+		form.Set("request_id", id)
+		req := httptest.NewRequest(http.MethodPost, "/api/pay/legs/resolve", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		r.mux.ServeHTTP(rec, req)
+		return rec
+	}
+	facts, err := data.NewPaymentLegJournalRepo(r.dp.Db).RefundFacts(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if facts.Confirmed || (decision != "refunded" && decision != "not_refunded") {
+		return post(url.Values{"decision": {decision}, "override_pin": {"2468"}})
+	}
+	leg := r.lastLeg(t, id)
+	sale, _ := data.RefundLegOriginalSale(id)
+	var total int64
+	if err := r.dp.Db.QueryRow(`SELECT COALESCE(SUM(p.amount), 0) FROM sale_links k JOIN sales s ON s.id = k.sale_id JOIN payments p ON p.sale_id = s.id
+		WHERE k.original_sale_id = ? AND s.sale_type = 'return' AND s.status = 'completed' AND p.method_id = ?`, sale, leg.MethodID).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if decision == "refunded" {
+		total += leg.AmountMinor
+	}
+	typed := strings.TrimSpace(minorToDecimal(total, saleCurrencyDecimals(leg.Currency)))
+	dialog := post(url.Values{"decision": {"total"}, "provider_total": {typed}})
+	seen := regexp.MustCompile(`name="total_seen" value="([^"]+)"`).FindStringSubmatch(html.UnescapeString(dialog.Body.String()))
+	if seen == nil {
+		return dialog
+	}
+	return post(url.Values{"decision": {"total"}, "provider_total": {typed}, "total_seen": {seen[1]}, "override_pin": {"2468"}})
 }
 
 func (r *refCardRig) returns(t *testing.T) int {
