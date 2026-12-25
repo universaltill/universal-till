@@ -2627,7 +2627,7 @@ document.addEventListener('click', function(e){
     // switch that was still running, so it did not run. Say so, plainly.
     // The till sends the cashier's text already translated (plain text), so
     // the page markup stays as it was.
-    if (rx && rx.status === 503 && rx.getResponseHeader && rx.getResponseHeader('X-UT-Plugin-Updating') === '1') {
+    if (rx && rx.status === 503 && rx.getResponseHeader && rx.getResponseHeader('X-UT-Payment-Switch') === '1') {
       showAlert('server');
       var updBody = typeof rx.responseText === 'string' ? rx.responseText.trim() : '';
       var updBox = document.getElementById('pos-alert');

@@ -107,8 +107,8 @@ func urgentSwitchStatus(d *common.Deps) http.HandlerFunc {
 // the header lets the sale screen show it instead of a generic error.
 func newSwitchGate() *switchgate.Gate {
 	return &switchgate.Gate{Refuse: func(w http.ResponseWriter, r *http.Request) {
-		logging.L().Warnf("urgent update: %s %s refused, the payment plugin switch was still running", r.Method, r.URL.Path)
-		w.Header().Set("X-UT-Plugin-Updating", "1")
+		logging.L().Warnf("urgent update: %s %s refused, the payment plugin switch was still running", r.Method, logging.MaskPath(r.URL.Path))
+		w.Header().Set("X-UT-Payment-Switch", "1")
 		w.Header().Set("Retry-After", "5")
 		key := "pos.error.plugin_updating"
 		if urgentStuck.Load() {
