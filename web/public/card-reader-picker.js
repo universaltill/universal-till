@@ -14,15 +14,43 @@
  * Click handlers only: no pointer/drag handlers, so the list scrolls under a
  * finger. No user-facing strings here (guard-i18n scans web/public/**\/*.js):
  * every text comes from the fragment's own markup / data-* attributes. */
+
+/* ut-docs#8548: what the card machine asks for. The picker knows the sale
+ * amount (data-total-minor), the tip row the tip chosen on the till
+ * (data-tip-minor on #tip-row, written by app.js); the tender adds that tip to
+ * the card charge, so the Pay button and the waiting panel show the sum.
+ * Tested by e2e/unit/card-charge_test.js. */
 (function () {
   'use strict';
-  if (window.__utCardReaderPicker) return;
+  function amountMinor(total, tip) {
+    var t = parseInt(total, 10);
+    if (isNaN(t)) return NaN;
+    var x = parseInt(tip, 10);
+    return isNaN(x) || x < 0 ? t : t + x;
+  }
+  var api = { amountMinor: amountMinor };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
+  window.utCardCharge = api;
+})();
+
+(function () {
+  'use strict';
+  if (typeof window === 'undefined' || window.__utCardReaderPicker) return;
   window.__utCardReaderPicker = true;
 
   var REFRESH_MS = 10000;
   var timer = null;
 
   function byId(id) { return document.getElementById(id); }
+  // ut-docs#8548: the amount the machine asks for, the till's tip included
+  // (utCardCharge above). The server's figure (data-amount) when it cannot be read.
+  function chargeText(btn) {
+    var row = byId('tip-row');
+    var cc = window.utCardCharge, cur = window.utCurrency;
+    var minor = cc && btn ? cc.amountMinor(btn.getAttribute('data-total-minor'), row ? row.getAttribute('data-tip-minor') : '') : NaN;
+    if (isNaN(minor) || !cur) return btn ? btn.getAttribute('data-amount') || '' : '';
+    return cur.format(minor);
+  }
   function fill(template) {
     var args = Array.prototype.slice.call(arguments, 1), i = 0;
     return String(template || '').replace(/%s/g, function () { return i < args.length ? args[i++] : ''; });
@@ -82,7 +110,7 @@
       if (ext) {
         btn.textContent = btn.getAttribute('data-label-external') || '';
       } else {
-        var amount = btn.getAttribute('data-amount') || '';
+        var amount = chargeText(btn);
         setConfirmLabel(btn, amount, opt.getAttribute('data-name') || '');
       }
     }
@@ -201,7 +229,7 @@
     var cbtn = byId('card-reader-confirm');
     var pre = options().filter(function (o) { return o.getAttribute('aria-checked') === 'true'; })[0];
     if (pre && pre.getAttribute('data-kind') === 'external') select(pre);
-    else if (cbtn && pre) setConfirmLabel(cbtn, cbtn.getAttribute('data-amount') || '', pre.getAttribute('data-name') || '');
+    else if (cbtn && pre) setConfirmLabel(cbtn, chargeText(cbtn), pre.getAttribute('data-name') || '');
     var form = byId('card-reader-form');
     if (p.getAttribute('data-auto') === '1' && form) {
       var only = options().filter(selectable)[0];
@@ -328,6 +356,8 @@
       var form = byId('card-reader-form');
       if (!w || !form || form.getAttribute('aria-busy') !== 'true') return;
       resetCancelButton();
+      var amt = byId('card-reader-waiting-amount');
+      if (amt) amt.textContent = chargeText(byId('card-reader-confirm'));
       w.hidden = false;
     }, WAIT_DELAY_MS);
   }

@@ -1134,6 +1134,8 @@ window.utCurrency = (function(){
       var tip = currentTip(total);
       minorField.value = kind === 'custom' && tip > 0 ? String(tip) : '';
       var tooLarge = tip > total && total > 0;
+      // card-reader-picker.js (utCardCharge): the card Pay button and waiting panel add this tip.
+      row.dataset.tipMinor = tooLarge ? '0' : String(tip);
       if (customInput) customInput.setAttribute('aria-invalid', tooLarge ? 'true' : 'false');
       if (tooLarge) {
         totalEl.hidden = false;
