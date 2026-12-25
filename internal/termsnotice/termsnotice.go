@@ -75,14 +75,13 @@ const (
 	AuditPostponed = "terms_notice_postponed"
 )
 
-// Settings keys. All three sit under "marketplace.terms_", which is per till
+// Settings keys. Both sit under "marketplace.terms_", which is per till
 // and never copied to a joining till (data.PerTillSettingPrefixes,
 // db.TillCloudIdentityPrefixes): each till pulls and reports for itself, and
 // the cloud tells the other tills of the shop that the notice was read.
 const (
-	KeyPulled    = "marketplace.terms_notice_pulled"     // JSON: the cloud's last answer, cleaned
-	KeyState     = "marketplace.terms_notice_state"      // JSON: State
-	KeyFetchedAt = "marketplace.terms_notice_fetched_at" // RFC3339: last answered fetch
+	KeyPulled = "marketplace.terms_notice_pulled" // JSON: the cloud's last answer, cleaned
+	KeyState  = "marketplace.terms_notice_state"  // JSON: State
 )
 
 // Text is one language's title and body. The body is plain text: paragraphs
@@ -445,9 +444,10 @@ type Flags struct {
 type Decision struct {
 	// Prompt: open the notice page at this manager's admin navigation.
 	Prompt bool
-	// Chip: the quiet status-bar link for a manager.
+	// Chip: a manager may be reminded quietly (the notification centre row).
 	Chip bool
-	// Line: the small "a notice waits for the manager" line for a cashier.
+	// Line: the caller is not a manager. The till shows such a person
+	// nothing: the centre row needs the "settings" action (ADR-0193).
 	Line bool
 	// NoticeID is the notice to show (the oldest open one).
 	NoticeID string
@@ -575,7 +575,7 @@ func MarkReported(st State, r Report) State {
 	return st.with(r.NoticeID, e)
 }
 
-// waiting counts the open notices, for the status bar. In memory, so no
+// waiting counts the open notices, for the gate. In memory, so no
 // query runs per page render; set at start and after every pull or press.
 var waiting atomic.Int32
 
@@ -584,3 +584,8 @@ func Waiting() bool { return waiting.Load() > 0 }
 
 // Publish sets Waiting from the till's current notices and state.
 func Publish(notices []Notice, st State) { waiting.Store(int32(len(Open(notices, st)))) }
+
+// PublishFrom sets Waiting from a settings getter (called once at start).
+func PublishFrom(get func(key string) string) {
+	Publish(Merge(Bundled(), ParsePulled(get(KeyPulled))), ParseState(get(KeyState)))
+}

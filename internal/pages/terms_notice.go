@@ -1,0 +1,307 @@
+package pages
+
+// The terms change notice (ADR-0289): a new version of the Merchant Terms or
+// of the Data Processing Agreement is shown to a manager or the owner, who
+// presses "I have read this". Merchant Terms clause 21 names the till as the
+// place where a shop without an email address is told.
+//
+// What it is: a normal page in the base layout (never a dialog; status bar,
+// lock and exit stay reachable) with our text for that version, the date it
+// applies from, the last day to end the terms without charge (30 days from
+// the day THIS shop was first shown the notice), the address of the full
+// text and a QR code of it. The button is a statement of fact, not an
+// agreement.
+//
+// What it never does: block a sale. The gate (terms_notice_gate.go) only
+// redirects a manager's admin page navigation, never a sale surface, and
+// not while a basket or a tender is open. A cashier sees nothing: the
+// notification centre row needs the "settings" action. Demo mode shows
+// nothing.
+//
+// The pure rules are internal/termsnotice; the cloud half is
+// internal/cloudsync/terms_notice.go.
+
+import (
+	"context"
+	"fmt"
+	"html/template"
+	"net/http"
+	"time"
+
+	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
+	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/notify"
+	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/termsnotice"
+)
+
+const termsNoticeDefaultNext = "/settings"
+
+// termsNoticeNow is the page layer's clock; tests pin it.
+var termsNoticeNow = time.Now
+
+// safeTermsNoticeNext keeps only a same-origin relative path that is not the
+// notice page itself.
+func safeTermsNoticeNext(raw string) string {
+	next := safeNoticeReadNext(raw)
+	if next == noticeReadDefaultNext || len(next) >= len(termsnotice.PathPage) && next[:len(termsnotice.PathPage)] == termsnotice.PathPage {
+		return termsNoticeDefaultNext
+	}
+	return next
+}
+
+// loadTermsNotices reads what this till may show (the build's notices and
+// the cloud's last answer) and its own record.
+func loadTermsNotices(ctx context.Context, d *common.Deps) ([]termsnotice.Notice, termsnotice.State) {
+	pulled, _, _ := d.Settings.Get(ctx, termsnotice.KeyPulled)
+	state, _, _ := d.Settings.Get(ctx, termsnotice.KeyState)
+	return termsnotice.Merge(termsnotice.Bundled(), termsnotice.ParsePulled(pulled)), termsnotice.ParseState(state)
+}
+
+// publishTermsNotices refreshes what the till shows outside the notice page:
+// the in-memory flag the gate reads, and one row per open notice in the
+// notification centre (ADR-0193 decision 11: an event notice is a centre row,
+// never a new status-bar chip). The row needs the "settings" action, so a
+// cashier sees none; it cannot be dismissed and is resolved once the notice
+// is read. With the centre off (its default) only the gate tells the
+// manager. The demo shows nothing.
+func publishTermsNotices(ctx context.Context, d *common.Deps) {
+	if d == nil || d.Settings == nil || (d.Cfg != nil && d.Cfg.Demo) {
+		termsnotice.Publish(nil, nil)
+		return
+	}
+	ns, st := loadTermsNotices(ctx, d)
+	termsnotice.Publish(ns, st)
+	if !notify.CenterOn() || d.Notify == nil {
+		return
+	}
+	open := termsnotice.Open(ns, st)
+	if len(open) == 0 {
+		// Read, or the cloud took every notice back: no row of the kind.
+		if err := d.Notify.Resolve(ctx, notify.KindTermsNotice, ""); err != nil {
+			logging.L().Warnf("terms notice: resolve the notification rows: %v", err)
+		}
+		return
+	}
+	isOpen := map[string]bool{}
+	for _, n := range open {
+		isOpen[n.ID] = true
+		if _, err := d.Notify.Raise(ctx, notify.Item{Kind: notify.KindTermsNotice, Key: n.ID}); err != nil {
+			logging.L().Warnf("terms notice: raise the notification row: %v", err)
+		}
+	}
+	// Another notice is still open: drop only the rows of those that were read.
+	for _, n := range ns {
+		if !isOpen[n.ID] {
+			if err := d.Notify.Resolve(ctx, notify.KindTermsNotice, n.ID); err != nil {
+				logging.L().Warnf("terms notice: resolve the notification row: %v", err)
+			}
+		}
+	}
+}
+
+// saveTermsNoticeState stores this till's record. The key is per till
+// (marketplace.terms_), so saveShopSettings writes it locally on every till.
+func saveTermsNoticeState(ctx context.Context, d *common.Deps, elev elevationCheck, st termsnotice.State) error {
+	return saveShopSettings(ctx, d, elev, map[string]string{termsnotice.KeyState: st.Encode()})
+}
+
+// termsNoticeBusy: a basket holds a line or a tender is pending on this
+// till. The page is never opened by itself then.
+func termsNoticeBusy(d *common.Deps) bool {
+	return d != nil && d.Engine != nil && (len(d.Engine.Lines()) > 0 || d.Engine.HasPendingTender())
+}
+
+func termsNoticeFlags(r *http.Request, d *common.Deps) termsnotice.Flags {
+	return termsnotice.Flags{
+		Manager: canPerform(d, r, "settings"),
+		Demo:    d.Cfg != nil && d.Cfg.Demo,
+		Busy:    termsNoticeBusy(d),
+	}
+}
+
+func findTermsNotice(ns []termsnotice.Notice, id string) (termsnotice.Notice, bool) {
+	for _, n := range ns {
+		if n.ID == id {
+			return n, true
+		}
+	}
+	return termsnotice.Notice{}, false
+}
+
+// isoDay formats a YYYY-MM-DD day for the locale; the raw value when it does
+// not parse.
+func isoDay(day, locale string) string {
+	t, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		return day
+	}
+	return httpx.FormatDate(t, locale)
+}
+
+// termsNoticeView is the template data of one notice.
+func termsNoticeView(n termsnotice.Notice, e termsnotice.Entry, locale string, now time.Time) map[string]any {
+	lang, text := termsnotice.PickText(n, locale)
+	told := termsnotice.ToldAt(n, e)
+	if told.IsZero() {
+		told = now
+	}
+	appliesFrom, lastDay := isoDay(n.EffectiveDate, locale), isoDay(termsnotice.LastDay(told), locale)
+	v := map[string]any{
+		"id": n.ID, "version": n.Version, "kind": n.Kind, "lang": lang,
+		"title":       termsnotice.Fill(text.Title, appliesFrom, lastDay, n.URL),
+		"blocks":      termsnotice.Blocks(termsnotice.Fill(text.Body, appliesFrom, lastDay, n.URL)),
+		"appliesFrom": appliesFrom, "toldOn": httpx.FormatDate(told.Local(), locale), "lastDay": lastDay,
+		"url": n.URL, "qr": template.URL(qrDataURI(n.URL, 220)),
+		"acceptance": n.Kind == termsnotice.KindAcceptance,
+		"read":       e.ReadAt != "" || n.ReadAt != "",
+	}
+	if e.ReadAt != "" {
+		if t, err := time.Parse(time.RFC3339, e.ReadAt); err == nil {
+			v["readLine"] = fmt.Sprintf(httpx.T(locale, "terms.notice.done_here"), httpx.FormatDate(t.Local(), locale))
+		}
+	} else if n.ReadAt != "" {
+		if t, err := time.Parse(time.RFC3339, n.ReadAt); err == nil {
+			v["readLine"] = fmt.Sprintf(httpx.T(locale, "terms.notice.done_elsewhere"), httpx.FormatDate(t.Local(), locale))
+		}
+	}
+	return v
+}
+
+func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
+	posRepo := data.NewPOSRepo(d.Db)
+
+	mux.HandleFunc("GET /terms-notice", func(w http.ResponseWriter, r *http.Request) {
+		if !requirePage(d, w, r, "settings") {
+			return
+		}
+		ctx := r.Context()
+		locale := httpx.RequestLocale(r)
+		prompt := r.URL.Query().Get("prompt") == "1"
+		next := safeTermsNoticeNext(r.URL.Query().Get("next"))
+		now := termsNoticeNow()
+		ns, st := loadTermsNotices(ctx, d)
+		demo := d.Cfg != nil && d.Cfg.Demo
+
+		// The notice asked for; else the oldest one nobody has read; else the
+		// newest one (read: the page then shows when).
+		n, ok := findTermsNotice(ns, r.URL.Query().Get("id"))
+		if !ok {
+			if open := termsnotice.Open(ns, st); len(open) > 0 {
+				n, ok = open[0], true
+			} else if len(ns) > 0 {
+				n, ok = ns[len(ns)-1], true
+			}
+		}
+		view := map[string]any{"next": next, "prompt": prompt, "none": !ok || demo}
+		if ok && !demo {
+			if e := st[n.ID]; e.ReadAt == "" && n.ReadAt == "" {
+				// Rendering the full text to a manager is what "the shop
+				// was told" means; the first time stays.
+				st = termsnotice.Shown(st, n, now, prompt)
+				if err := saveTermsNoticeState(ctx, d, elevationCheck{ActorID: settingsActorID(r)}, st); err != nil {
+					logging.L().Warnf("terms-notice: the showing was not stored: %v", err)
+				}
+			}
+			view["notice"] = termsNoticeView(n, st[n.ID], locale, now)
+			view["more"] = len(termsnotice.Open(ns, st)) > 1
+		}
+		httpx.Render("ui/pages/terms_notice.html", map[string]any{
+			"title":     httpx.T(locale, "terms.notice.title"),
+			"theme":     d.ResolvedTheme(r),
+			"menuItems": d.MenuSnapshot(),
+			"view":      view,
+		})(w, r)
+	})
+
+	mux.HandleFunc("POST /api/terms-notice/read", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		ctx := r.Context()
+		locale := httpx.RequestLocale(r)
+		id, version := r.Form.Get("id"), r.Form.Get("version")
+		ns, st := loadTermsNotices(ctx, d)
+		n, ok := findTermsNotice(ns, id)
+		// A page that shows a notice this till no longer holds, or another
+		// version of it, is refused before anything is checked or stored.
+		if !ok || n.Version != version || (d.Cfg != nil && d.Cfg.Demo) {
+			common.LogAndLocalizedError(w, r, http.StatusBadRequest, "common.error.server", "terms_notice_read", fmt.Errorf("stale or unknown notice %q", id))
+			return
+		}
+		next := safeTermsNoticeNext(r.Form.Get("next"))
+		prompt := r.Form.Get("prompt") == "true"
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
+		if elev.Outcome == needsElevation {
+			renderElevationPrompt(w, r, termsnotice.PathRead, "#terms-notice-msg",
+				httpx.T(locale, "elevation.summary.terms_notice"), []elevationHiddenField{
+					{Name: "id", Value: id}, {Name: "version", Value: version},
+					{Name: "next", Value: next}, {Name: "prompt", Value: r.Form.Get("prompt")},
+				}, elev)
+			return
+		}
+		by := elev.ActorID
+		if elev.Outcome == elevated {
+			by = elev.ApproverID
+		}
+		role := ""
+		if u, ok := auth.FromContext(ctx); ok && elev.Outcome != elevated {
+			role = u.Role
+		}
+		lang, _ := termsnotice.PickText(n, locale)
+		st, first := termsnotice.MarkRead(st, n, termsnotice.ReadInput{
+			Now: termsNoticeNow(), By: by, Role: role, Locale: lang, AppVersion: buildinfo.Version,
+		})
+		if first {
+			if err := saveTermsNoticeState(ctx, d, elev, st); err != nil {
+				if !respondSettingsSyncError(w, r, err) {
+					http.Error(w, "could not save", http.StatusInternalServerError)
+				}
+				return
+			}
+			settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditRead, map[string]any{
+				"notice_id": n.ID, "document": n.Document, "version": n.Version, "kind": n.Kind,
+				"locale": lang, "read_at": st[n.ID].ReadAt, "shown_at": st[n.ID].ShownAt,
+			})
+			// The receipt goes to the cloud on the next check-in; ask for
+			// one now unless the shop stopped contact (ADR-0200).
+			if !enroll.Stopped(ctx, d.Settings) {
+				requestOperatorCheckin(d, operatorCheckinWindow)
+			}
+		}
+		publishTermsNotices(ctx, d)
+		if prompt && len(termsnotice.Open(ns, st)) == 0 {
+			w.Header().Set("HX-Redirect", next)
+		} else {
+			w.Header().Set("HX-Refresh", "true") // show the "done" line, or the next notice
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+
+	mux.HandleFunc("POST /api/terms-notice/later", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if !requirePage(d, w, r, "settings") {
+			return
+		}
+		ctx := r.Context()
+		next := safeTermsNoticeNext(r.Form.Get("next"))
+		ns, st := loadTermsNotices(ctx, d)
+		if n, ok := findTermsNotice(ns, r.Form.Get("id")); ok && st[n.ID].ReadAt == "" && n.ReadAt == "" {
+			elev := elevationCheck{ActorID: settingsActorID(r)}
+			st = termsnotice.Later(st, n, termsNoticeNow())
+			if err := saveTermsNoticeState(ctx, d, elev, st); err != nil {
+				if !respondSettingsSyncError(w, r, err) {
+					http.Error(w, "could not save", http.StatusInternalServerError)
+				}
+				return
+			}
+			settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditPostponed, map[string]any{
+				"notice_id": n.ID, "version": n.Version, "later_count": st[n.ID].LaterCount,
+			})
+		}
+		w.Header().Set("HX-Redirect", next)
+		w.WriteHeader(http.StatusOK)
+	})
+}

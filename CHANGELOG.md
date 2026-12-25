@@ -7,6 +7,18 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **The till can tell a manager about a new version of our terms (ADR-0289).**
+  When Universal Till publishes a new version of the Merchant Terms or of the
+  Data Processing Agreement, the till opens a notice page for a manager at the
+  first admin page after sign-in: what changed, the date it applies from, the
+  last day to end the terms without charge (30 days from the day the shop was
+  first shown the notice), and the address of the full text with a QR code.
+  **I have read this** records who, when and which version on the till and
+  sends the cloud the notice, the times and the role. Never during a sale,
+  never for a cashier, never in the demo, at most once a day, and it stops
+  opening by itself after three times **Later**. The notice is also a row in
+  Notifications when the notification centre is on. Nothing is shown yet: the
+  cloud's switch is off and this release carries no notice of its own.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other

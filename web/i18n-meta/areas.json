@@ -189,7 +189,8 @@
         "app",
         "confirm",
         "error",
-        "notice"
+        "notice",
+        "terms"
       ]
     }
   }

@@ -50,6 +50,7 @@ import (
 	"github.com/universaltill/universal-till/internal/selfupdate"
 	"github.com/universaltill/universal-till/internal/server"
 	"github.com/universaltill/universal-till/internal/settings"
+	"github.com/universaltill/universal-till/internal/termsnotice"
 	"github.com/universaltill/universal-till/internal/updates"
 )
 
@@ -518,6 +519,9 @@ func Run(parent context.Context) error {
 	enroll.PublishNoticePending(ctx, settingsStore)
 	if !cfg.Demo {
 		noticeread.PublishPending(ctx, settingsStore) // ut-docs#7716: the quiet status-bar item (never in the demo)
+		// ADR-0289: a terms change notice this till already holds (pulled
+		// earlier, or carried by this build) shows from the first page.
+		termsnotice.PublishFrom(func(k string) string { v, _, _ := settingsStore.Get(ctx, k); return v })
 	}
 	enroll.ReportVersionChange(ctx, cfg, settingsStore, data.NewChangeEventsRepo(database.DB).RecordVersionChangeNow)
 
