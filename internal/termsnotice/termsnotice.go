@@ -219,7 +219,9 @@ func Bundled() []Notice { return append([]Notice(nil), bundled...) }
 // with an older version. A till that never accepted them has nothing that
 // could change, and one that accepted on or after the publication day
 // accepted the new version itself. acceptedAt is the till's stored
-// acceptance time (RFC 3339, enroll.AcceptedTerms). The copies are marked
+// acceptance time (RFC 3339): enroll.RecordTermsAcceptance overwrites it at
+// every acceptance, so it is the LATEST one, which is the one that decides
+// (pinned by TestTheStoredAcceptanceTimeIsTheLatestOne in internal/enroll). The copies are marked
 // Build.
 func ForBuild(build []Notice, acceptedAt string) []Notice {
 	accepted := parse(acceptedAt)
@@ -481,7 +483,9 @@ func Open(notices []Notice, st State) []Notice {
 // ToldAt is the day the shop was told. The cloud's day is the shop's day
 // (the cloud takes its own receive time, so a till clock that is behind
 // cannot shorten the period). Until the cloud has answered, this till's own
-// first showing is a provisional day. Zero when neither exists.
+// first showing is a provisional day: the cloud's may be earlier (another
+// till or my. showed the notice first, or this till's clock runs ahead) or
+// later (this till's clock is behind). Zero when neither exists.
 func ToldAt(n Notice, e Entry) time.Time {
 	if cloud := parse(n.ToldAt); !cloud.IsZero() {
 		return cloud

@@ -7225,7 +7225,7 @@
   "terms.notice.applies_from": "Published on",
   "terms.notice.told_on": "You were first shown this notice on",
   "terms.notice.last_day": "Applies to your shop after",
-  "terms.notice.provisional": "These dates are counted on this till. They are confirmed when the till next reaches our cloud, and can then only be later, never earlier.",
+  "terms.notice.provisional": "These dates are counted on this till and are not final. They are confirmed when the till next reaches our cloud. If your shop was shown this notice earlier on another till or on my.universaltill.com, the dates count from that earlier day.",
   "terms.notice.end_how": "Until the end of that day you may end the Merchant Terms, and cancel any paid plan, without charge, if you do not accept the change. Write to support@universaltill.com and name your shop. If your shop has an account, you can instead cancel any paid plan and remove your tills on my.universaltill.com.",
   "terms.notice.full_heading": "The full text",
   "terms.notice.full_text": "Read the full text at this address, or scan the code with a phone. The till does not need to be online for that.",

@@ -406,6 +406,12 @@ func TestTermsNoticePage_SaysThatTheDatesDoNotDependOnTheButton(t *testing.T) {
 	}
 	// Until the cloud has confirmed the day, the page says the dates are
 	// counted on this till and can only move later.
+	// The line must not promise "only later": another till or my. may have
+	// shown the notice earlier, and this till's clock may run ahead.
+	if !strings.Contains(body, "These dates are counted on this till and are not final. They are confirmed when the till next reaches our cloud. If your shop was shown this notice earlier on another till or on my.universaltill.com, the dates count from that earlier day.") ||
+		strings.Contains(body, "only be later") {
+		t.Error("the provisional line must be the approved wording of the legal re-read")
+	}
 	if !strings.Contains(body, `data-testid="terms-notice-provisional"`) {
 		t.Error("a day the cloud has not confirmed must be named as provisional")
 	}

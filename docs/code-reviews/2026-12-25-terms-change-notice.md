@@ -104,3 +104,15 @@ Failing first (messages seen before the code existed): `undefined: ShownInput`, 
 notice is unread`.
 
 Independent review of these commits: pending.
+
+## After the legal re-read (2026-12-25, "approve", one correction)
+
+- `terms.notice.provisional` promised that the dates "can then only be later, never earlier". That is false when
+  another till or my. showed the notice earlier, or when this till's clock runs ahead. New wording, as given by
+  the reader: "These dates are counted on this till and are not final. They are confirmed when the till next
+  reaches our cloud. If your shop was shown this notice earlier on another till or on my.universaltill.com, the
+  dates count from that earlier day." Help topic follows. Failing first: `the provisional line must be the
+  approved wording`.
+- Checked, no code change: the acceptance time the build-notice rule reads (`marketplace.terms_accepted_at`) is
+  overwritten at every acceptance (`enroll.RecordTermsAcceptance`), so it is the latest one. Now pinned by
+  `TestTheStoredAcceptanceTimeIsTheLatestOne`.

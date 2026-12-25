@@ -25,7 +25,7 @@ A manager can also open the notice at any time: while it has not been read, a ro
 
 1. **What changed**, in a few lines written by us for that version. If there is no text in your language, the English text is shown.
 2. **Published on**: the date printed on the published document.
-3. **You were first shown this notice on**: the day a manager of your shop first saw it, on any till of the shop or on my.universaltill.com. Our cloud sets this day when it hears from the till. Until then the page says that the dates are counted on this till; they can then only become later, never earlier.
+3. **You were first shown this notice on**: the day a manager of your shop first saw it, on any till of the shop or on my.universaltill.com. Our cloud sets this day when it hears from the till. Until then the page says that the dates are counted on this till and are not final. If your shop was shown the notice earlier on another till or on my.universaltill.com, the dates count from that earlier day. If your tills ever printed two different last days, we honour a request to end that reaches us by the later of them.
 4. **Applies to your shop after**: 30 days after that day. Until the end of that day the version you accepted earlier continues for your shop, and you may end the Merchant Terms, and cancel any paid plan, without charge if you do not accept the change. Write to support@universaltill.com and name your shop. If your shop has an account, you can instead cancel any paid plan and remove your tills on my.universaltill.com.
 5. **The full text**: the web address, and a QR code of it. Scan the code with a phone; the till does not need to be online.
 
