@@ -56,7 +56,7 @@ Settings shows a list of its sections on one side and the section you're looking
 
 ## Currency
 
-**Settings → Currency** lists every currency of the ISO 4217 standard that has no decimals or two decimals, about 150 of them. Type a name, a country or the three-letter code (for example `RWF`, `Kenyan` or `Thailand`) in **Search currencies** to narrow the list, choose the currency and tap **Apply**. The first-run setup offers the same list on the country step, so a shop whose country has no tile chooses **Other** and then its own currency.
+**Settings → Currency** lists every currency of the ISO 4217 standard that has no decimals or two decimals, about 150 of them. Type a name, a country or the three-letter code (for example `RWF`, `Kenyan` or `Thailand`) in **Search currencies** to narrow the list, choose the currency and tap **Apply**. The first-run setup offers the same currencies on the country step, as buttons: it shows the button of the chosen currency, and typing in **Search currencies** shows the buttons that match, to tap. So a shop whose country has no tile chooses **Other** and then its own currency.
 
 - The currencies under **Common currencies** have their own symbol or word (for example `£12.50` or `FRw 1,500`). Every other currency is written with its code before the number (`KES 1,500.00`).
 - A currency without decimals, such as the Rwandan franc, takes whole numbers only in every price and amount field.

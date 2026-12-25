@@ -1957,6 +1957,7 @@
   "plugins.install.error.replica_use_primary": "This till follows a main till — install plugins on the main till; they arrive on every till automatically within about half a minute.",
   "plugins.install.error.retryable": "Install failed. You can retry.",
   "plugins.install.error.needs_plan": "Report plugins need the Local Plus plan or above.",
+  "plugins.install.error.till_too_old": "This plugin version needs a newer version of the till. Update the till first, then try again. If you already have this plugin, the version you have stays installed.",
   "plugins.install.error.revoked": "The marketplace has withdrawn this plugin version, so it can't be installed. Install another version.",
   "plugins.install.error.permissions_consent": "This update asks for new permissions. A manager has to approve them first: open Plugins and press Update.",
   "plugins.install.error.service_unavailable": "Plugin downloads are not available for this shop.",

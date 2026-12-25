@@ -223,6 +223,46 @@ test.describe.serial('first-boot setup and PIN login', () => {
       await expect(gbTile).toHaveAttribute('aria-checked', 'false');
       await expect(countryStep.locator('input[name=currency]')).toHaveValue('EUR');
 
+      // The currency is a tile picker too, with every ISO currency behind a
+      // search: the chosen currency's tile is the only one shown until the
+      // operator searches, by name, code or country.
+      const curGrid = countryStep.locator('[data-testid=setup-currency-grid]');
+      const curSearch = countryStep.locator('[data-testid=setup-currency-search]');
+      const eurTile = curGrid.locator('button.picker-tile[value="EUR"]');
+      await expect(eurTile).toBeVisible();
+      await expect(eurTile).toHaveAttribute('aria-checked', 'true');
+      await expect(curGrid.locator('button.picker-tile:visible')).toHaveCount(1);
+      await curSearch.fill('rwanda');
+      const rwfTile = curGrid.locator('button.picker-tile[value="RWF"]');
+      await expect(rwfTile).toBeVisible();
+      const rwfBox = await rwfTile.boundingBox();
+      expect(rwfBox?.height ?? 0, 'currency tile must be a real, tappable height').toBeGreaterThanOrEqual(44);
+      await rwfTile.tap();
+      await expect(rwfTile).toHaveAttribute('aria-checked', 'true');
+      await expect(countryStep.locator('input[name=currency]')).toHaveValue('RWF');
+      await expect(countryStep.locator('input[name=currency_touched]')).toHaveValue('1');
+      // The country stays as chosen: only the currency moved.
+      await expect(frTile).toHaveAttribute('aria-checked', 'true');
+      // Arrow keys walk the matches (a radio group chooses as it moves).
+      await curSearch.fill('franc');
+      await expect(curGrid.locator('button.picker-tile[value="XAF"]')).toBeVisible();
+      await expect(curGrid.locator('[tabindex="0"]')).toHaveCount(1);
+      await rwfTile.focus();
+      await p.keyboard.press('ArrowRight');
+      await expect(rwfTile).toHaveAttribute('aria-checked', 'false');
+      await expect(curGrid.locator('[aria-checked="true"]:visible')).toHaveCount(1);
+      await expect(countryStep.locator('input[name=currency]')).not.toHaveValue('RWF');
+      await rwfTile.tap();
+      await expect(countryStep.locator('input[name=currency]')).toHaveValue('RWF');
+      await curSearch.fill('zzzz');
+      await expect(countryStep.locator('[data-testid=setup-currency-none]')).toBeVisible();
+      await expect(curGrid.locator('button.picker-tile:visible')).toHaveCount(1); // the chosen one stays
+      await curSearch.fill('');
+      await expect(countryStep.locator('[data-testid=setup-currency-none]')).toBeHidden();
+      // A country tile sets the currency again.
+      await frTile.tap();
+      await expect(countryStep.locator('input[name=currency]')).toHaveValue('EUR');
+
       await countryStep.locator('[data-testid=setup-city]').fill('Lyon'); // ut-docs#7717: required on step 2
       await countryStep.locator('.setup-nav button', { hasText: 'Next' }).click();
       await p.locator('input[name=store_name]').fill('Tile Picker Test Shop');
@@ -313,7 +353,9 @@ test.describe.serial('first-boot setup and PIN login', () => {
       await expect(gbTile).toHaveAttribute('aria-checked', 'true');
       await expect(showAllBtn).toBeVisible();
       await expect(step(2).locator('button.picker-tile[value="FR"]')).toBeHidden();
-      await expect(step(2).locator('button.picker-tile:visible')).toHaveCount(1);
+      // Country tiles only: the currency picker below them shows its own
+      // chosen tile.
+      await expect(step(2).locator('.setup-country-grid button.picker-tile:visible')).toHaveCount(1);
 
       // ut-docs#1103 R5: arrows/Home/End on the lone visible (checked) tile
       // are a no-op - no hidden country selected, no auto-expand.
@@ -341,7 +383,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
       // resolves, and .count() (unlike expect(locator).toHaveCount()) does
       // not auto-retry.
       await expect
-        .poll(() => step(2).locator('button.picker-tile:visible').count(), {
+        .poll(() => step(2).locator('.setup-country-grid button.picker-tile:visible').count(), {
           message: 'expanding must reveal more than just the pinned tile',
         })
         .toBeGreaterThan(1);
@@ -350,7 +392,11 @@ test.describe.serial('first-boot setup and PIN login', () => {
       await expect(showAllBtn).toBeHidden();
       // #1103 R6: expanding focuses the checked tile, the group's single tab stop.
       await expect(gbTile).toBeFocused();
-      await expect(step(2).locator('.picker-grid [tabindex="0"]')).toHaveCount(1);
+      await expect(step(2).locator('.setup-country-grid [tabindex="0"]')).toHaveCount(1);
+      // The currency tiles under it are a radio group of their own, with
+      // their own single tab stop: the chosen currency.
+      await expect(step(2).locator('.setup-currency-grid [tabindex="0"]')).toHaveCount(1);
+      await expect(step(2).locator('.setup-currency-grid [tabindex="0"]')).toHaveAttribute('value', 'GBP');
     } finally {
       await ctx.close();
     }
@@ -393,7 +439,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
         // country" test above). toBeVisible() also auto-retries past the
         // tap-to-Alpine-re-render race the same test's own comment warns
         // about, unlike a one-shot boundingBox() on an unsettled element.
-        const tile = countryStep.locator('button.picker-tile:visible').first();
+        const tile = countryStep.locator('.setup-country-grid button.picker-tile:visible').first();
         await expect(tile).toBeVisible();
         const box = await tile.boundingBox();
         return { rootFontSize, tileHeight: box?.height ?? 0 };

@@ -1,4 +1,5 @@
-// Search for a long currency <select> (about 150 ISO 4217 currencies).
+// Search for the long currency <select> in Settings (about 150 ISO 4217
+// currencies). The setup wizard has its own tile picker (setup.html).
 // The search reads the code, the name and the ISO country names.
 // Markup: <input type="search" data-currency-search="<select id>"> and,
 // optionally, a sibling [data-currency-none] line shown when nothing matches.
@@ -43,21 +44,10 @@
     if (p.none) p.none.hidden = shown > 0;
   }
 
-  // set(select, code): choose a currency from outside (the setup wizard's
-  // country tiles). The search is cleared so the option is in the list.
-  function set(sel, code) {
-    var p = sel && sel._utCurrencyPicker;
-    if (!p) { if (sel && code) sel.value = code; return; }
-    if (!code) return;
-    if (sel.value === code && !p.input.value) return;
-    p.input.value = '';
-    filter(p, code);
-  }
-
   function init() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-currency-search]'), build);
   }
-  window.utCurrencyPicker = { init: init, set: set };
+  window.utCurrencyPicker = { init: init };
   init();
   // A boosted arrival never fires DOMContentLoaded (ADR-0098): listen only
   // while the document is still loading; init() above covers the rest.
