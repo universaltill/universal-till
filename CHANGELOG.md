@@ -284,6 +284,10 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **A Turkish fiscal device answer that is not a firm "no" keeps a sale or refund open.** A refusal counts only
+  when the device's bridge marks it final (`"final": true`, the device did nothing); any other refusal, an empty or
+  odd answer, or a timeout is unclear and goes to a manager, whatever language the device's message is in. A plugin version that needs a newer till is no longer downloaded again on every sync by a joined
+  till, and a plugin whose minimum till version is not a version is refused.
 - **A card refund without a clear answer stays open on this till.** The till
   counts a refund as refused only when the payment plugin names a definite
   reason (a card, setup or request reason from the published list). A network

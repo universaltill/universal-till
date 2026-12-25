@@ -132,12 +132,17 @@ func (c Config) Normalize() Config {
 }
 
 var (
-	// ErrDeviceDeclined: the device answered and refused (customer
-	// cancelled on the reader, paper out, device in Z-close, …).
+	// ErrDeviceDeclined: the device answered ok:false with "final": true —
+	// it refused and did nothing (customer cancelled on the reader, paper
+	// out, device in Z-close, …).
 	ErrDeviceDeclined = errors.New("okc: device declined")
 	// ErrDeviceUnreachable: no answer at all — the till must NOT complete
 	// the sale (fail closed), but the basket is kept for a retry.
 	ErrDeviceUnreachable = errors.New("okc: device unreachable")
+	// ErrUnclearAnswer: the device or bridge answered, but not with an
+	// explicit ok true, nor with ok:false marked "final": true. The device
+	// may have printed: the outcome is unknown.
+	ErrUnclearAnswer = errors.New("okc: unclear answer")
 	// ErrNotConnected (always together with ErrDeviceUnreachable): no
 	// connection was made, so the request never left the till.
 	ErrNotConnected = errors.New("okc: no connection to the device")
@@ -151,8 +156,8 @@ var (
 	// ErrUnknownDriver: okc.driver names no driver this build knows.
 	ErrUnknownDriver = errors.New("okc: unknown driver")
 	// ErrNoReceipt: the device answered {"ok":true} but gave no usable
-	// receipt number — not a real print (ut-docs#1763). The till must
-	// treat this exactly like a decline: no receipt, no sale.
+	// receipt number — not a real print (ut-docs#1763): no receipt, no
+	// sale. The device may have printed, so the outcome is unknown.
 	ErrNoReceipt = errors.New("okc: device answered ok with no receipt number")
 	// ErrMalformedResponse: the device's answer parses as valid JSON but a
 	// field has the wrong type (e.g. a numeric receipt_no from a buggy

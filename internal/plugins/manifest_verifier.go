@@ -250,6 +250,10 @@ func (mv *ManifestVerifier) VerifyManifest(manifestPath string) (*VerificationRe
 	if err := validateReportManifest(&manifest); err != nil {
 		result.Errors = append(result.Errors, err.Error())
 	}
+	// Relay refund refs, same as ParseManifest (ut-docs#8587).
+	if err := validateRelayRefundRefs(&manifest); err != nil {
+		result.Errors = append(result.Errors, err.Error())
+	}
 
 	// Checksum verification (if provided in manifest)
 	result.ChecksumVerified = true // Default to true if no checksum in manifest

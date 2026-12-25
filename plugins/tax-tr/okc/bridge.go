@@ -29,6 +29,10 @@ import (
 //
 // or       {"ok":false,"error":"paper out"}
 //
+// Only a JSON true or false in "ok" counts. Anything else, and an "ok": false
+// whose error says the bridge stopped waiting (a timeout), is unclear: the
+// device may have printed.
+//
 // Other ops: "refund" (same shape, receipt_kind "iade_fisi"), "status",
 // "z_close". A request is answered exactly once; a request_id the device
 // has already printed for is answered with the original evidence again
@@ -72,16 +76,19 @@ func refundMessage(req RefundRequest) bridgeRequest {
 // bridgeResponse is likewise flat (Evidence's and Status's serial/maker/z_no
 // would collide if embedded).
 type bridgeResponse struct {
-	OK            bool   `json:"ok"`
-	Error         string `json:"error,omitempty"`
-	Kind          string `json:"kind,omitempty"`
-	Maker         string `json:"maker,omitempty"`
-	Serial        string `json:"serial,omitempty"`
-	ReceiptNo     string `json:"receipt_no,omitempty"`
-	ReceiptKind   string `json:"receipt_kind,omitempty"`
-	ZNo           int64  `json:"z_no,omitempty"`
-	IssuedAt      string `json:"issued_at,omitempty"`
-	ReceiptsToday int64  `json:"receipts_today,omitempty"`
+	OK    *bool  `json:"ok"` // only a JSON true or false counts
+	Error string `json:"error,omitempty"`
+	// Final: only a JSON true says the device did nothing (no print, no
+	// money moved). An ok:false without it is an unclear answer.
+	Final         json.RawMessage `json:"final,omitempty"`
+	Kind          string          `json:"kind,omitempty"`
+	Maker         string          `json:"maker,omitempty"`
+	Serial        string          `json:"serial,omitempty"`
+	ReceiptNo     string          `json:"receipt_no,omitempty"`
+	ReceiptKind   string          `json:"receipt_kind,omitempty"`
+	ZNo           int64           `json:"z_no,omitempty"`
+	IssuedAt      string          `json:"issued_at,omitempty"`
+	ReceiptsToday int64           `json:"receipts_today,omitempty"`
 }
 
 func (r bridgeResponse) evidence() Evidence {
@@ -202,10 +209,21 @@ func roundTripOn(conn io.ReadWriter, req bridgeRequest) (bridgeResponse, error) 
 		}
 		return bridgeResponse{}, fmt.Errorf("%w: unparseable answer %q", ErrDeviceUnreachable, strings.TrimSpace(string(line)))
 	}
-	if !resp.OK {
+	if resp.OK == nil {
+		// {}, null, {"ok":null} or another shape: the device may have printed.
+		return bridgeResponse{}, fmt.Errorf("%w: no ok field in %q", ErrUnclearAnswer, strings.TrimSpace(string(line)))
+	}
+	if !*resp.OK {
 		msg := resp.Error
 		if msg == "" {
 			msg = "no reason given"
+		}
+		// Fail-safe (review 2026-12-25): a refusal is firm only when the
+		// bridge marks it "final": true. Any other ok:false (a bridge that
+		// stopped waiting, a busy device, a reason in any language) may
+		// still end in a print or a payback, so the outcome is unknown.
+		if strings.TrimSpace(string(resp.Final)) != "true" {
+			return bridgeResponse{}, fmt.Errorf("%w: refusal not marked final: %s", ErrUnclearAnswer, msg)
 		}
 		return bridgeResponse{}, fmt.Errorf("%w: %s", ErrDeviceDeclined, msg)
 	}

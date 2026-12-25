@@ -1,7 +1,7 @@
 {
   "id": "com.universaltill.tax-tr",
   "name": "Türkiye fiscal device (YN ÖKC)",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Pay on the shop's certified cash register (YN ÖKC): the device takes the money and prints the legal receipt; the till keeps the device's receipt number on every sale.",
   "author": "Universal Till Contributors",
   "website": "https://universaltill.com",

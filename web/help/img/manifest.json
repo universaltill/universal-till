@@ -1043,6 +1043,9 @@
     "internal/pages/sync_settings_proof.go": {
       "sha256": "34bd0a17bd7d1fe56e42bbeb3858df01f0ce633da75118277bfb709d2aa311be"
     },
+    "internal/pages/sync_till_too_old.go": {
+      "sha256": "89c96f7bfb2efbdaf5b7e75b8a348de4efb78d401b6d5cca2b9073c362087ad6"
+    },
     "internal/pages/sync_users_pin_recheck.go": {
       "sha256": "92d71f24cc6965eb2cab1de5a505de5d4a260741c126819475c9ff1d337e37d2"
     },

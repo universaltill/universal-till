@@ -1387,6 +1387,9 @@ func handleImportFromFile(d *common.Deps) http.HandlerFunc {
 				common.LogAndLocalizedError(w, r, http.StatusForbidden, plugins.CodeInstallRefusedMsgID, "plugin_import_code_refused", err)
 			} else if errors.Is(err, plugins.ErrTillTooOld) {
 				common.LogAndLocalizedError(w, r, http.StatusConflict, plugins.TillTooOldMsgID, "plugin_import_till_too_old", err)
+			} else if v, ok := plugins.BadMinTillValue(err); ok {
+				logging.L().Infof("[plugin_import_bad_min_till] %v", err)
+				http.Error(w, fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "plugins.error.import_bad_min_till"), v), http.StatusBadRequest)
 			} else if errors.Is(err, plugins.ErrNoMarketplaceKey) {
 				common.LogAndLocalizedError(w, r, http.StatusBadRequest, "plugins.error.import_no_key", "plugin_import_no_key", err)
 			} else if errors.Is(err, plugins.ErrManifestUnsigned) {
