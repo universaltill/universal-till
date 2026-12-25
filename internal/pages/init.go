@@ -668,6 +668,13 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 		tr, ok, err := restartRepo.LastTillRestartSince(ctx, since)
 		return issuereport.Restart{At: tr.At, Mechanism: tr.Mechanism, Platform: tr.Platform}, ok, err
 	}
+	// ut-docs#8773: the names and voucher numbers a report's log lines must
+	// not carry. Bounded for the same reason.
+	issuereport.PrivateValuesLookup = func(text string) (issuereport.PrivateValues, error) {
+		ctx, cancel := context.WithTimeout(bgCtx, 2*time.Second)
+		defer cancel()
+		return reportPrivateValues(ctx, dp, text)
+	}
 	// ut-docs#3137: per-signer backend probes for the fiscal known-offline
 	// check; a short TTL, since a false skip costs a signature (ADR-0056).
 	// The client dials direct like plugin egress (no environment proxy, no

@@ -1183,6 +1183,25 @@
     <span id="pay-tips-msg" aria-live="polite"></span>
   </form>
   </fieldset>
+  <!-- ut-docs#8740: how long the card machine may wait for the customer.
+       Only a payment method whose card machine waits for the customer uses
+       it; the till reads the value at each card payment. -->
+  <fieldset class="set-lock" data-lock-region="settings-payments-card-wait"{{ if index $.lockedRegions "settings-payments-card-wait" }} disabled{{ end }}>
+  {{ if index $.lockedRegions "settings-payments-card-wait" }}{{ template "set-lock-note" }}{{ end }}
+  <form id="settings-payments-card-wait" hx-post="/api/settings/payments-card-wait" hx-target="#pay-card-wait-msg" hx-swap="innerHTML" data-testid="settings-payments-card-wait">
+    <label class="set-row">{{ T "settings.payments.card_wait" }}
+      {{ $cardWait := .cardWaitMinutes }}
+      <select name="minutes" aria-describedby="card-wait-help">
+        <option value="2" {{ if eq $cardWait 2 }}selected{{ end }}>{{ T "settings.payments.card_wait_2" }}</option>
+        <option value="3" {{ if eq $cardWait 3 }}selected{{ end }}>{{ T "settings.payments.card_wait_3" }}</option>
+        <option value="4" {{ if eq $cardWait 4 }}selected{{ end }}>{{ T "settings.payments.card_wait_4" }}</option>
+      </select>
+      <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
+      <span id="pay-card-wait-msg" aria-live="polite"></span>
+    </label>
+    <p id="card-wait-help" class="muted">{{ T "settings.payments.card_wait_help" }}</p>
+  </form>
+  </fieldset>
   <!-- ut-docs#6566: the per-till card reader list (manager page; the route
        answers a cashier with 403, this link is not the gate). -->
   <p id="settings-card-readers" class="set-row"><a class="btn secondary" data-testid="card-readers-link" href="/settings/card-readers">{{ T "card_reader.settings.title" }}</a></p>

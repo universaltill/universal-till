@@ -523,7 +523,7 @@ func dispatchFiscalSignStart(ctx context.Context, d *common.Deps, in *pos.SaleIn
 		// interrupted by askCtx expiring; the goroutine's own call to Ask
 		// simply keeps waiting on that handler regardless. For a wasm
 		// signer this is moot for the opposite reason: WasmRuntime.HandleEvent
-		// applies its own tighter deadline (timeoutFor, at most netTimeout —
+		// applies its own tighter deadline (callDeadline, at most netTimeout —
 		// currently 10s) via wazero's WithCloseOnContextDone, which actually
 		// terminates the guest. What this timeout DOES bound: a well-behaved
 		// Go handler (in-process, non-wasm — e.g. a future built-in signer)

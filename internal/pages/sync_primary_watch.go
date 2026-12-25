@@ -247,6 +247,7 @@ func resolveReplicaSyncProblems() {
 	n := logging.ResolveProblems(discovery.MainTillProblemKey)
 	n += logging.ResolveProblems(LinkPairingRevokedProblemKey)
 	n += logging.ResolveProblems(SalePushTooLargeProblemKey)
+	n += logging.ResolveProblems(PushMainTillOutdatedProblemKey)
 	n += logging.ResolveProblems(ClockSteppedBackProblemKey)
 	n += logging.ResolveProblems(MainRestoredResendingProblemKey)
 	n += logging.ResolveProblemsWhere(func(key string) bool {

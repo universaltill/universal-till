@@ -32,6 +32,10 @@ import (
 // an error message that's free to change wording later.
 var errNotRegistered = errors.New("not registered")
 
+// errNotMasked: the shop's names could not be read, so the report's log lines
+// must not leave the till yet (ut-docs#8773).
+var errNotMasked = errors.New("log lines not masked yet")
+
 // pullStatusMaxBytes bounds a single status-pull response page (ut-docs#445)
 // — the decoder must not buffer an unbounded body just because a
 // misbehaving or compromised endpoint sent one. 4MB comfortably covers a
@@ -125,6 +129,12 @@ func uploadPendingIssueReports(ctx context.Context, cfg *config.Config, db *sql.
 			continue
 		}
 		if err := uploadIssueReport(ctx, cfg, b); err != nil {
+			// Nothing was sent and nothing is wrong with the upload, so it
+			// does not count towards "failing" on /my-reports.
+			if errors.Is(err, errNotMasked) {
+				logging.L().Warnf("cloudsync: issue report %s waits: %v", b.Meta.ID, err)
+				continue
+			}
 			// ut-docs#637: classify and persist the failure so /my-reports can
 			// eventually present this bundle as failing rather than merely
 			// pending, without changing the retry itself — still unbounded,
@@ -354,6 +364,10 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	if !enroll.CredentialsComplete(m) {
 		return errNotRegistered
 	}
+	logs, err := reportLogs(b.Meta.ID, b.Meta.Logs)
+	if err != nil {
+		return err
+	}
 
 	body := &bytes.Buffer{}
 	w := multipart.NewWriter(body)
@@ -376,6 +390,12 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	if b.Meta.ContactEmail != "" {
 		_ = w.WriteField("contact_email", b.Meta.ContactEmail)
 	}
+	// Which "your support partner can read this" text the reporter saw
+	// (ut-docs#8757). Omitted when none was shown: the cloud then keeps the
+	// report staff-only. Never back-filled for a bundle saved before the text.
+	if b.Meta.PartnerNotice != "" {
+		_ = w.WriteField("partner_notice", b.Meta.PartnerNotice)
+	}
 	_ = w.WriteField("created_at", b.Meta.CreatedAt.Format("2006-01-02T15:04:05.000000000Z07:00"))
 	if b.VideoPath != "" {
 		if err := attachFile(w, "video", "video.webm", b.VideoPath); err != nil {
@@ -395,7 +415,7 @@ func uploadIssueReport(ctx context.Context, cfg *config.Config, b issuereport.Bu
 	// till, whose Problems ring held raw lines, may still be pending.
 	// Warn/error lines and the action trail (ut-docs#7792) ride the same
 	// repeated `logs` field, merged by time, oldest first.
-	for _, line := range mergedLogLines(b.Meta.Logs, b.Meta.ActionTrail, b.Meta.LastRestart) {
+	for _, line := range mergedLogLines(logs, b.Meta.ActionTrail, b.Meta.LastRestart) {
 		fw, err := w.CreateFormField("logs")
 		if err != nil {
 			return err
@@ -481,10 +501,29 @@ func attachFile(w *multipart.Writer, field, filename, path string) error {
 	return err
 }
 
+// reportLogs masks a bundle's log lines before they leave the till, again,
+// because an older till saved them unmasked and the shop's names may have been
+// unreadable at the time (ut-docs#8773). errNotMasked asks the caller to wait;
+// after issuereport.MaxMaskFailCount ticks one line stands for them all.
+func reportLogs(id string, logs []logging.Problem) ([]logging.Problem, error) {
+	masked, err := issuereport.MaskLogs(logs)
+	if err == nil {
+		issuereport.ClearMaskFailure(id)
+		return masked, nil
+	}
+	if n := issuereport.RecordMaskFailure(id); n < issuereport.MaxMaskFailCount {
+		return nil, fmt.Errorf("%w (%d of %d): %w", errNotMasked, n, issuereport.MaxMaskFailCount, err)
+	}
+	logging.L().Warnf("cloudsync: issue report %s goes without its log lines: %v", id, err)
+	return []logging.Problem{{At: logs[0].At, Level: "WARN",
+		Msg: fmt.Sprintf("%d log lines left out: the till could not read the names to take out of them", len(logs))}}, nil
+}
+
 // mergedLogLines turns a bundle's warn/error logs (newest first, as
 // logging.Recent returns them) and its action trail (oldest first) into the
 // `logs` wire lines "RFC3339<TAB>level<TAB>msg", merged by time oldest first.
-// Ties keep capture order (logs, then trail). Every message is redacted; trail
+// Ties keep capture order (logs, then trail). logs come from
+// reportLogs, redacted and masked; the other lines are redacted here. Trail
 // lines carry level "action", the last restart (ut-docs#8118) level "restart".
 func mergedLogLines(logs []logging.Problem, trail []actiontrail.Entry, restart *issuereport.Restart) []string {
 	type row struct {
@@ -495,7 +534,7 @@ func mergedLogLines(logs []logging.Problem, trail []actiontrail.Entry, restart *
 	rows := make([]row, 0, len(logs)+len(trail))
 	for i := len(logs) - 1; i >= 0; i-- {
 		p := logs[i]
-		rows = append(rows, row{p.At, p.At.Format(layout) + "\t" + p.Level + "\t" + logging.Redact(p.Msg)})
+		rows = append(rows, row{p.At, p.At.Format(layout) + "\t" + p.Level + "\t" + p.Msg})
 	}
 	for _, e := range trail {
 		rows = append(rows, row{e.At, e.At.Format(layout) + "\taction\t" + logging.Redact(e.Line())})

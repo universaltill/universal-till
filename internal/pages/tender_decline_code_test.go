@@ -24,7 +24,15 @@ func TestTenderDeclineKey_Table(t *testing.T) {
 	}{
 		{"nil", nil, "pos.toast.payment_declined"},
 		{"no stdout", &plugins.HandlerExitError{Code: 2}, "pos.toast.payment_declined"},
-		{"card_declined", exit("card_declined"), "pos.toast.payment_declined"},
+		// ut-docs#8740: the card, a timeout and a failure on the machine each
+		// have their own text.
+		{"card_declined", exit("card_declined"), "pos.toast.payment_card_declined"},
+		{"insufficient_funds", exit("insufficient_funds"), "pos.toast.payment_card_declined"},
+		{"expired_card", exit("expired_card"), "pos.toast.payment_card_declined"},
+		{"pin_required", exit("pin_required"), "pos.toast.payment_card_declined"},
+		{"reader_timeout", exit("reader_timeout"), "pos.toast.payment_timed_out"},
+		{"payment_failed", exit("payment_failed"), "pos.toast.payment_failed_on_reader"},
+		{"cancelled", exit("cancelled"), "pos.toast.payment_cancelled"},
 		{"unknown", exit("weird"), "pos.toast.payment_declined"},
 		{"no_reader", exit("no_reader"), "pos.toast.payment_declined_no_reader"},
 		{"reader_offline", exit("reader_offline"), "pos.toast.payment_declined_reader_offline"},
@@ -51,7 +59,10 @@ func TestTenderDeclineKey_Table(t *testing.T) {
 
 func TestTender_DeclineCodeMapsTo402Message(t *testing.T) {
 	cases := map[string]string{
-		"card_declined":         "pos.toast.payment_declined",
+		"card_declined":         "pos.toast.payment_card_declined",
+		"reader_timeout":        "pos.toast.payment_timed_out",
+		"payment_failed":        "pos.toast.payment_failed_on_reader",
+		"cancelled":             "pos.toast.payment_cancelled",
 		"weird":                 "pos.toast.payment_declined",
 		"no_reader":             "pos.toast.payment_declined_no_reader",
 		"reader_offline":        "pos.toast.payment_declined_reader_offline",

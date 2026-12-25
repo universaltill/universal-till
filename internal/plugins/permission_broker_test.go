@@ -154,20 +154,20 @@ func TestTapGateTimeoutOnlyForTapEntries(t *testing.T) {
 	w.db = d
 	w.refreshTapEntries(context.Background(), d)
 
-	if got := w.timeoutFor(id, "payment.stripe_tap.authorize"); got != TapGateTimeout || TapGateTimeout != 120*time.Second {
+	if got := deadlineOf(w, id, "payment.stripe_tap.authorize"); got != TapGateTimeout || TapGateTimeout != 120*time.Second {
 		t.Fatalf("tap authorize timeout = %v (TapGateTimeout %v), want 120s", got, TapGateTimeout)
 	}
-	if got := w.timeoutFor(id, "payment.stripe_tap.refund"); got != TapGateTimeout {
+	if got := deadlineOf(w, id, "payment.stripe_tap.refund"); got != TapGateTimeout {
 		t.Fatalf("tap refund timeout = %v, want 120s", got)
 	}
 	// Other entries of the same plugin and other event classes are unchanged.
-	if got := w.timeoutFor(id, "payment.plain_card.authorize"); got >= TapGateTimeout {
+	if got := deadlineOf(w, id, "payment.plain_card.authorize"); got >= TapGateTimeout {
 		t.Fatalf("non-tap entry timeout = %v, must stay below the tap timeout", got)
 	}
-	if got := w.timeoutFor(id, "payment.stripe_tap.requested"); got >= TapGateTimeout {
+	if got := deadlineOf(w, id, "payment.stripe_tap.requested"); got >= TapGateTimeout {
 		t.Fatalf("a non-gate event of a tap entry got %v", got)
 	}
-	if got := w.timeoutFor("com.other.plugin", "payment.stripe_tap.authorize"); got >= TapGateTimeout {
+	if got := deadlineOf(w, "com.other.plugin", "payment.stripe_tap.authorize"); got >= TapGateTimeout {
 		t.Fatalf("another plugin using the same entry key got %v", got)
 	}
 }
@@ -199,16 +199,16 @@ func TestRelayEntryGetsTheNetworkDeadlines(t *testing.T) {
 	w.db = d
 	w.refreshTapEntries(context.Background(), d)
 
-	if got := w.timeoutFor(id, "payment.relaypay.authorize"); got != paymentGateTimeout {
+	if got := deadlineOf(w, id, "payment.relaypay.authorize"); got != paymentGateTimeout {
 		t.Fatalf("relay authorize timeout = %v, want %v", got, paymentGateTimeout)
 	}
-	if got := w.timeoutFor(id, "payment.relaypay.refund"); got != paymentGateTimeout {
+	if got := deadlineOf(w, id, "payment.relaypay.refund"); got != paymentGateTimeout {
 		t.Fatalf("relay refund timeout = %v, want %v", got, paymentGateTimeout)
 	}
-	if got := w.timeoutFor(id, "ui.view.ask"); got != w.netTimeout {
+	if got := deadlineOf(w, id, "ui.view.ask"); got != w.netTimeout {
 		t.Fatalf("relay plugin view timeout = %v, want the network base %v", got, w.netTimeout)
 	}
-	if got := w.timeoutFor(other, "payment.plainpay.authorize"); got != w.timeout {
+	if got := deadlineOf(w, other, "payment.plainpay.authorize"); got != w.timeout {
 		t.Fatalf("a token-custody broker plugin got %v, want the plain %v", got, w.timeout)
 	}
 }

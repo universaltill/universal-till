@@ -173,7 +173,7 @@ func registerSyncOrders(mux *http.ServeMux, d *common.Deps) {
 		res, err := applyOrderStatusCore(r.Context(), d, receiptNo, next, actorID, auditActorID, sourceTill)
 		switch {
 		case err != nil:
-			logging.L().Errorf("sync order status %s from %s: %v", receiptNo, till.Name, err)
+			logging.L().Errorf("sync order status %s from %s: %v", receiptNo, till.ID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 		case res.BadStatus:
 			writeSyncOrdersJSON(w, http.StatusBadRequest, nil, "invalid status")

@@ -89,6 +89,12 @@ type Service struct {
 	// stay until that token is presented again: bounded by logins, 64 B each.
 	boardOnly sync.Map // token hash -> struct{}
 
+	// tenders counts each session's own running POST /api/pos/tender requests
+	// (ut-docs#8740), by token hash. Guarded by tenderMu; an entry lives only
+	// as long as the handler runs (beginTender).
+	tenderMu sync.Mutex
+	tenders  map[string]int
+
 	// slidingLockout is the ut-docs#7601 seam (set by pages.Init; auth stays
 	// SQL-free): reports whether the auth.lockout_sliding_window flag is on.
 	// Not installed = off.
@@ -421,7 +427,43 @@ func (s *Service) SessionCheck(token string) func(ctx context.Context) (User, bo
 	return func(ctx context.Context) (User, bool) { return s.resolveHash(ctx, hash, false, false) }
 }
 
+// beginTender marks that the session behind token has its own tender request
+// running; the returned func ends the mark. Until then the session does not
+// idle-lock: the customer may take minutes on the card machine, and a till
+// that went to the keypad meanwhile would come back to a basket that looks
+// unpaid (ut-docs#8740). The mark never counts as activity by itself. Its end
+// does, once, so the window starts again when the cashier gets the till back;
+// a session revoked meanwhile (Lock, a changed PIN) stays revoked.
+func (s *Service) beginTender(token string) func(ctx context.Context) {
+	hash := hashToken(token)
+	s.tenderMu.Lock()
+	if s.tenders == nil {
+		s.tenders = map[string]int{}
+	}
+	s.tenders[hash]++
+	s.tenderMu.Unlock()
+	return func(ctx context.Context) {
+		// Touch BEFORE the mark goes, and on a context the client cannot
+		// cancel: no poll may see an old last_seen_at with no tender running.
+		_ = s.repo.TouchSession(context.WithoutCancel(ctx), hash)
+		s.tenderMu.Lock()
+		defer s.tenderMu.Unlock()
+		if s.tenders[hash]--; s.tenders[hash] <= 0 {
+			delete(s.tenders, hash)
+		}
+	}
+}
+
+func (s *Service) tenderRunning(hash string) bool {
+	s.tenderMu.Lock()
+	defer s.tenderMu.Unlock()
+	return s.tenders[hash] > 0
+}
+
 func (s *Service) resolveHash(ctx context.Context, hash string, touch, board bool) (User, bool) {
+	// Read before the row: a tender that ends in between has touched the
+	// session first (beginTender), so the row read after it is fresh.
+	paying := s.tenderRunning(hash)
 	row, ok, err := s.repo.LookupSession(ctx, hash)
 	if err != nil || !ok {
 		if err == nil {
@@ -445,7 +487,7 @@ func (s *Service) resolveHash(ctx context.Context, hash string, touch, board boo
 		}
 	}
 	idle := time.Since(row.LastSeenAt)
-	if window > 0 && idle > window {
+	if window > 0 && idle > window && !paying {
 		if board {
 			// Audit once, even when several board polls cross the window
 			// together. A restart forgets the map, so a still-idle board
@@ -479,20 +521,28 @@ func (s *Service) auditIdleLock(ctx context.Context, userID string) {
 // fresh" and GET /login bounced the till back to "/" every 10 min, forever.
 // Signing yourself out never raises privilege, so trusting the client here
 // is safe. A missing, unknown or already-revoked token is a no-op.
-func (s *Service) IdleLock(ctx context.Context, token string) {
+//
+// It reports whether the session is locked now. false = kept, because the
+// session's own tender is still running (ut-docs#8740): another window of the
+// same browser saw no input, but the till is busy with a customer.
+func (s *Service) IdleLock(ctx context.Context, token string) bool {
 	if token == "" {
-		return
+		return true
 	}
 	hash := hashToken(token)
+	if s.tenderRunning(hash) {
+		return false
+	}
 	s.boardOnly.Delete(hash)
 	row, ok, err := s.repo.LookupSession(ctx, hash)
 	if err != nil || !ok {
-		return
+		return true
 	}
 	_ = s.repo.RevokeSession(ctx, hash)
 	if fn, k := s.onIdleLock.Load().(func(context.Context, string)); k {
 		fn(ctx, row.UserID)
 	}
+	return true
 }
 
 // Logout revokes the session behind the token (lock / sign out).

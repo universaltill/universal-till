@@ -397,7 +397,7 @@ func TestSchedule_EventNeverTakesReservedSlot(t *testing.T) {
 
 	// No payment-gate deadline floor either, even with net granted.
 	w.hasNet[pluginID] = true
-	if got := w.timeoutForEvent(pluginID, Event{Type: pluginID + ".pay.authorize", Scheduled: true}); got != w.netTimeout {
+	if got, _ := w.callDeadline(pluginID, Event{Type: pluginID + ".pay.authorize", Scheduled: true}); got != w.netTimeout {
 		t.Fatalf("scheduled .authorize deadline = %s, want the plain base %s", got, w.netTimeout)
 	}
 }

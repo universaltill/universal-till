@@ -2,6 +2,7 @@
   "schema": 1,
   "protected_keys": [
     "backup.retention_days",
+    "payments.card_wait_minutes",
     "payments.default_method",
     "payments.tip_presets",
     "payments.tips_enabled",

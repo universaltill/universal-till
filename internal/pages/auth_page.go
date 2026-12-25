@@ -123,7 +123,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			// httpx.RenderError's exact "[page-error] METHOD PATH STATUS"
 			// shape so the whole class stays greppable.
 			logging.L().Errorf("[page-error] %s %s %d: first-boot check failed: %v",
-				r.Method, r.URL.Path, http.StatusOK, err)
+				r.Method, logging.MaskPath(r.URL.Path), http.StatusOK, err)
 			errKey, firstBoot = "auth.error.unavailable", false
 		}
 		data := map[string]any{
@@ -200,7 +200,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 	// the invalid-PIN and locked-out branches already get, so this follows
 	// the surrounding code rather than inventing a path.
 	loginUnavailable := func(w http.ResponseWriter, r *http.Request, next string, err error) {
-		logging.L().Errorf("[page-error] %s %s %d: %v", r.Method, r.URL.Path, http.StatusOK, err)
+		logging.L().Errorf("[page-error] %s %s %d: %v", r.Method, logging.MaskPath(r.URL.Path), http.StatusOK, err)
 		renderLogin(w, r, "auth.error.unavailable", next)
 	}
 
@@ -263,10 +263,10 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			return
 		}
 		dest := loginDestination(next)
-		// Any other user's PIN entered through the kiosk's own lock link
+		// A manager's PIN entered through the kiosk's own lock link
 		// (next=kiosk — the only login reachable from the kiosk screen) puts
 		// a self-order till back into normal till mode and lands on the sale
-		// screen. A plain /login from another browser on the LAN (a manager
+		// screen; any other PIN there is refused (ut-docs#8613). A plain /login from another browser on the LAN (a manager
 		// checking reports from a phone) leaves the kiosk alone; back-office
 		// and register tills keep their mode.
 		//
@@ -300,6 +300,24 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 					map[string]any{"mode": "self_order", "till_role": role}, now, "")
 				setSessionCookie(w, token, int(auth.SessionTTL.Seconds()))
 				http.Redirect(w, r, dest, http.StatusSeeOther)
+				return
+			}
+			// ut-docs#8613, ADR-0251 section 2: the kiosk is left only behind
+			// the lock icon AND a manager PIN (the same `settings` permission
+			// the Device profile switch and the maintenance path above ask
+			// for). Anyone else gets the keypad back with the reason and no
+			// session: the screen still faces customers.
+			ok, err := svc.Can(r.Context(), user, "settings")
+			if err != nil {
+				svc.Logout(r.Context(), token)
+				loginUnavailable(w, r, next, err)
+				return
+			}
+			if !ok {
+				svc.Logout(r.Context(), token)
+				_ = posRepo.InsertAudit(r.Context(), nil, user.ID, "settings", "display.mode", "kiosk_exit_refused",
+					map[string]any{"mode": "register", "reason": "not_a_manager"}, now, "")
+				renderLogin(w, r, "auth.error.kiosk_exit_manager_only", next)
 				return
 			}
 			if err := applyDisplayMode(r.Context(), d, "register"); err != nil {
@@ -449,8 +467,13 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 	// cookie is SameSite=Lax, so a cross-site form can't send it. Revokes
 	// only the caller's session and records it as an idle lock.
 	mux.HandleFunc("POST /api/auth/idle-lock", func(w http.ResponseWriter, r *http.Request) {
-		if c, err := r.Cookie(auth.CookieName); err == nil {
-			svc.IdleLock(r.Context(), c.Value)
+		if c, err := r.Cookie(auth.CookieName); err == nil && !svc.IdleLock(r.Context(), c.Value) {
+			// ut-docs#8740: this session's own tender is still waiting for the
+			// card machine in another window. Nothing is locked and the cookie
+			// stays; this window reloads at the start.
+			w.Header().Set("X-UT-Lock-To", "/")
+			w.WriteHeader(http.StatusNoContent)
+			return
 		}
 		setSessionCookie(w, "", -1)
 		// ut-docs#4307: tells app.js's timer where to go instead of /login

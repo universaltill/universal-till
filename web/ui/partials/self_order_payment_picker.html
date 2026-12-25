@@ -7,13 +7,13 @@
        title and Cancel. */}}
   <div class="pos-notice error payment-picker-blocked" role="alert"><span class="notice-text">{{ T .ErrKey }}</span></div>
   {{ else }}
-  {{ if .ErrKey }}<div class="toast toast-error">{{ T .ErrKey }}</div>{{ end }}
+  {{ if .ErrKey }}<div class="toast toast-error" data-pay-choice>{{ T .ErrKey }}</div>{{ end }}
   {{ if .Methods }}
   <!-- hx-include carries the shop page's hidden offline flag (driven by
        navigator.onLine) into the checkout POST, same signal shape as the
        cashier tender's #offline-flag (ut-docs#675 review, B1): a till that
        knows it's offline must not burn the fiscal.sign.ask budget per sale. -->
-  <form hx-post="/api/self-order/checkout" hx-target="#selforder-modal" hx-swap="innerHTML" hx-include="#selforder-offline-flag">
+  <form data-pay-choice hx-post="/api/self-order/checkout" hx-target="#selforder-modal" hx-swap="innerHTML" hx-include="#selforder-offline-flag">
     <div class="payment-picker-methods">
       {{ range .Methods }}
       <button type="submit" name="method" value="{{ .ID }}" class="btn primary payment-picker-method">
@@ -22,11 +22,18 @@
       {{ end }}
     </div>
   </form>
+  <!-- ut-docs#8740: self_order_shop.html sets data-pay-state while the
+       checkout request is open. The customer cannot leave then: Cancel would
+       only close this window, the card machine would still take the money,
+       and the till's own payment cancel needs a signed-in cashier. They
+       cancel on the card machine. "unknown" = no answer came back. -->
+  <p class="payment-picker-waiting" role="status" tabindex="-1" data-testid="kiosk-card-waiting">{{ T "selforder.checkout.waiting" }}</p>
+  <div class="pos-notice error payment-picker-unknown" role="alert" data-testid="kiosk-card-unknown"><span class="notice-text">{{ T "selforder.checkout.outcome_unknown" }}</span></div>
   {{ else }}
   <p class="muted">{{ T "selforder.checkout.no_methods" }}</p>
   {{ end }}
   {{ end }}
-  <button type="button" class="btn secondary"
+  <button type="button" class="btn secondary" data-pay-leave
           data-action="close-clear:selforder-modal">
     {{ T "modifiers.cancel" }}
   </button>
@@ -34,5 +41,5 @@
        inert, so the page-level exit control (self_order_shop.html) is
        unreachable during checkout — this is its own copy (ut-docs#208
        review finding). -->
-  <a class="selforder-exit" href="/login?next=kiosk" aria-label="{{ T "selforder.exit" }}"><span aria-hidden="true">🔒</span></a>
+  <a class="selforder-exit" data-pay-leave href="/login?next=kiosk" aria-label="{{ T "selforder.exit" }}"><span aria-hidden="true">🔒</span></a>
 </div>

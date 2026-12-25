@@ -172,7 +172,7 @@ func (d *BridgeDriver) ZClose() (int64, error) {
 func (d *BridgeDriver) roundTrip(req bridgeRequest) (bridgeResponse, error) {
 	conn, err := d.Transport.Dial(d.Config.Host, d.Config.Port, d.Config.ConnectTimeoutMs)
 	if err != nil {
-		return bridgeResponse{}, fmt.Errorf("%w: %v", ErrDeviceUnreachable, err)
+		return bridgeResponse{}, fmt.Errorf("%w: %w: %v", ErrDeviceUnreachable, ErrNotConnected, err)
 	}
 	defer conn.Close()
 	return roundTripOn(conn, req)

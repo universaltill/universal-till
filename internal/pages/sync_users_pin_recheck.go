@@ -81,7 +81,7 @@ func setPINLocked(ctx context.Context, recheck bool, repo *data.AuthRepo, till d
 		defer unlock()
 		if in.PinSealed == "" {
 			if _, seen := pinRecheckSkipped.LoadOrStore(till.ID, true); !seen {
-				logging.L().Infof("sync users: set_pin from %s arrived without pin_sealed while users.apply_pin_recheck is on: uniqueness not re-checked (ut-docs#7417)", till.Name)
+				logging.L().Infof("sync users: set_pin from %s arrived without pin_sealed while users.apply_pin_recheck is on: uniqueness not re-checked (ut-docs#7417)", till.ID)
 			}
 		} else {
 			code, err := recheckSealedPIN(ctx, directiveKeyStore(), repo, till.ID, target, in)

@@ -7196,6 +7196,8 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
   touch-action: auto; user-select: auto; }
 .bugreport-close:hover, .bugreport-close:focus-visible { background: var(--surface-2, #f8fafc); color: inherit; }
 .bugreport-nav-note { font-weight: 600; }
+/* ut-docs#8757: whole text visible under Save as the panel opens at 1024x600. */
+#ir-partner-notice { margin-block: .25rem 0; font-size: .8rem; line-height: 1.25; }
 /* ut-docs#7792: "attach my recent steps" tick; 44px touch row, logical only. */
 .bugreport-activity { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .5rem; }
 .bugreport-activity input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
@@ -9402,6 +9404,7 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 .delivery-strip { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block-end: .5rem;
   padding-block: .5rem; padding-inline: .75rem; background: var(--warning-tint); color: var(--text);
   border: 2px solid var(--warning); border-radius: var(--radius); font-size: 1rem; }
+.online-order-alert-switch { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block-end: .75rem; }
 .delivery-strip.is-urgent { background: var(--danger-tint); border-color: var(--danger); }
 .delivery-strip.is-silent:not(.is-urgent) { border-style: dashed; }
 .delivery-strip-title { font-weight: 700; font-size: 1.125rem; }

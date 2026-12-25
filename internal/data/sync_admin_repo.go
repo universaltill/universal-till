@@ -953,6 +953,8 @@ var PerTillSettingPrefixes = []string{
 	// till records delivery orders and sends their signals, so no other till
 	// holds or syncs them.
 	"delivery.",
+	// ut-docs#4947: the online order alert is for the till that records them.
+	"channel_orders.",
 	// ut-docs#7098: the auto-retire sweep of ghost registers runs on THIS till.
 	"registers.auto_retire_", "registers.retired_auto_notice",
 	// ut-docs#7098: whether THIS main till offers "Remove from the list" (default off).

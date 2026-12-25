@@ -416,7 +416,7 @@ func newPluginRuntime(cache wazero.CompilationCache) wazero.Runtime {
 	ctx := context.Background()
 	// WithCloseOnContextDone(true) (ut-docs#504 review finding): wazero
 	// disables this by default, meaning HandleEvent's per-call
-	// context.WithTimeout (timeoutFor) was computed but never actually
+	// context.WithTimeout (callDeadline) was computed but never actually
 	// enforced — a guest stuck in a CPU-bound loop (buggy or malicious
 	// plugin.wasm) ran forever regardless of the deadline. That was always
 	// latent, but ut-docs#504's fix (EventBus.publish holds eb.mu.RLock
