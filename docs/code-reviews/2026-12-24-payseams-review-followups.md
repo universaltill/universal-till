@@ -64,4 +64,5 @@ placeholder: No Sale, FAQ, Webhook, Demo Card Terminal, QR Pay, three themes), n
 `0.43.0` (the others; ZVT 0.1.1 carries `0.34.12`), and language packs `<line>.0` from the translations build. All
 parse; none is refused by the stricter parse. That the signed artifacts equal these sources is unverified.
 
-Independent review: pending (round 2 to be confirmed by the reviewer).
+Independent review: round 2 confirmed by the till train's reviewer (2026-12-25) at b34393c21, as merged in b1a2f0dde.
+7 of 7 mutants on it were caught.
