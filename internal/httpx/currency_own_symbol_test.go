@@ -115,3 +115,56 @@ func TestCurrencyOwnSymbol_RefusesWhatCannotBeASymbol(t *testing.T) {
 		t.Errorf("ParseCurrencyOwnSymbol = %q %q %v %v", code, text, after, ok)
 	}
 }
+
+// Money review M2: a symbol needs at least one letter or currency sign that
+// cannot be taken for a digit or a separator. Refused: separators alone, a
+// combining mark without a letter before it, modifier letters and the Lisu
+// tone letters (they look like '.', ',' and ':'), and a text made only of
+// letters that look like digits (l, I, O ...).
+func TestCurrencyOwnSymbol_NeedsARealLetterOrSign(t *testing.T) {
+	for _, bad := range []string{
+		".", "/", "./", "..",
+		"\u0301", "\u0301K", ".\u0301",
+		"\uA4F8", "K\uA4F8", "\uA4F9", "\uA4FD",
+		"\u02BC", "K\u02BC", "\u02CC",
+		"l", "I", "O", "o", "lO", "Il", "O.", "I/O",
+		"\u041E", "\u039F", "\u0406", "\u01C0", "\u0627",
+	} {
+		if rec, err := CurrencyOwnSymbolRecord("KES", bad, false); err == nil {
+			t.Errorf("CurrencyOwnSymbolRecord(%q) = %q, want a refusal", bad, rec)
+		}
+		if _, _, _, ok := ParseCurrencyOwnSymbol("KES:before:" + bad); ok {
+			t.Errorf("a stored record with %q was accepted", bad)
+		}
+	}
+	for _, good := range []string{"KSh", "L", "lei", "Lt", "kr", "zł", "د.ك", "ریال", "₦", "R$", "S/.", "Rs.", "$", "Io", "e\u0301"} {
+		if good == "Io" {
+			continue // only look-alikes: refused above as "I", "o"
+		}
+		if _, err := CurrencyOwnSymbolRecord("KES", good, false); err != nil {
+			t.Errorf("CurrencyOwnSymbolRecord(%q): %v", good, err)
+		}
+	}
+}
+
+// A stored record names its currency in upper case; anything else is not a
+// record (a lower-case code would never match the till's currency, so it
+// must not be kept as if it were valid).
+func TestCurrencyOwnSymbol_StoredCodeMustBeUpperCase(t *testing.T) {
+	defer SnapshotStateForTests()()
+	for _, bad := range []string{"kes:before:KSh", "Kes:before:KSh", "KE:before:KSh", "KESS:before:KSh", "K3S:before:KSh"} {
+		if _, _, _, ok := ParseCurrencyOwnSymbol(bad); ok {
+			t.Errorf("ParseCurrencyOwnSymbol(%q) ok, want refused", bad)
+		}
+	}
+	InitCurrency("KES")
+	InitCurrencyDisplay(CurrencyDisplayAuto)
+	InitCurrencyOwnSymbol("kes:before:KSh")
+	if got := FormatMoney(150000, "en-GB"); got != "KES 1,500.00" {
+		t.Errorf("a lower-case record changed the display: %q", got)
+	}
+	// The builder upper-cases what a caller hands it.
+	if rec, err := CurrencyOwnSymbolRecord(" kes ", "KSh", false); err != nil || rec != "KES:before:KSh" {
+		t.Errorf("CurrencyOwnSymbolRecord(kes) = %q, %v", rec, err)
+	}
+}

@@ -311,19 +311,53 @@ const (
 	currencyOwnSymbolMaxRunes = 8
 )
 
+// ownSymbolDigitLookalikes are letters that read as a digit or a stroke
+// when they stand alone: l I O o, the same shapes in Greek and Cyrillic, the
+// dental click and the Arabic alef. A symbol made only of these (with or
+// without '.' and '/') is refused; inside a word ("lei", "ریال") they are
+// fine. The list is the common cases, not every confusable in Unicode.
+var ownSymbolDigitLookalikes = map[rune]bool{
+	'l': true, 'I': true, 'O': true, 'o': true,
+	'\u039F': true, '\u03BF': true, '\u0399': true, // Greek Ο ο Ι
+	'\u041E': true, '\u043E': true, '\u0406': true, '\u04C0': true, '\u04CF': true, // Cyrillic О о І Ӏ ӏ
+	'\u01C0': true, // ǀ
+	'\u0627': true, // Arabic alef
+}
+
 // validOwnSymbolText reports whether s can be written as a currency symbol:
-// 1 to 8 letters, combining marks, currency signs, '.' or '/'. No digit (it
-// would read as part of the amount), no space, no markup or control
-// character, no bidi control.
+// 1 to 8 runes, each a letter, a combining mark, a currency sign, '.' or
+// '/', and at least one of them a currency sign or a letter that cannot be
+// taken for a digit (ownSymbolDigitLookalikes). Refused: a digit (it would
+// read as part of the amount), a space, markup, control and bidi-control
+// characters; '.' or '/' alone; a combining mark without a letter before
+// it; modifier letters (category Lm) and the Lisu tone letters
+// U+A4F8..U+A4FD, which are letters to Unicode but look like '.', ',', ':'
+// and an apostrophe.
 func validOwnSymbolText(s string) bool {
-	n := 0
+	n, strong, afterLetter := 0, false, false
 	for _, r := range s {
 		n++
-		if !(unicode.IsLetter(r) || unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r) || unicode.Is(unicode.Sc, r) || r == '.' || r == '/') {
+		switch {
+		case (r >= 0xA4F8 && r <= 0xA4FD) || unicode.Is(unicode.Lm, r):
+			return false
+		case unicode.Is(unicode.Sc, r):
+			strong, afterLetter = true, false
+		case unicode.IsLetter(r):
+			if !ownSymbolDigitLookalikes[r] {
+				strong = true
+			}
+			afterLetter = true
+		case unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r):
+			if !afterLetter {
+				return false
+			}
+		case r == '.' || r == '/':
+			afterLetter = false
+		default:
 			return false
 		}
 	}
-	return n >= 1 && n <= currencyOwnSymbolMaxRunes
+	return n >= 1 && n <= currencyOwnSymbolMaxRunes && strong
 }
 
 // CurrencyOwnSymbolRecord builds the stored record for a shop's own symbol

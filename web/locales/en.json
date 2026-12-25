@@ -3100,7 +3100,7 @@
   "settings.currency.warning": "Changing the currency does not convert existing prices — amounts stay as entered, only the label and decimals change.",
   "settings.currency_display.auto": "Automatic",
   "settings.currency_display.code": "Code",
-  "settings.currency_symbol.error.invalid": "Type a short symbol or word: up to 8 letters or currency signs, without digits or spaces.",
+  "settings.currency_symbol.error.invalid": "Type a short symbol or word: up to 8 letters or currency signs, without digits or spaces, and not only dots, slashes or letters that look like digits.",
   "settings.currency_symbol.help": "Leave this empty to use the till's own symbol. If you type your own symbol or word (for example KSh), amounts show it on screens and receipts; when Currency display is set to code, the code is shown instead. Receipts fall back to the code when the printer cannot print the symbol.",
   "settings.currency_symbol.position.after": "After the amount",
   "settings.currency_symbol.position.before": "Before the amount",

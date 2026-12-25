@@ -3601,16 +3601,26 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
+			hidden := []elevationHiddenField{
+				{Name: "currency", Value: r.Form.Get("currency")},
+				{Name: "currency_display", Value: r.Form.Get("currency_display")},
+				{Name: "country", Value: r.Form.Get("country")},
+				{Name: "region", Value: r.Form.Get("region")},
+				{Name: "taxRatePct", Value: r.Form.Get("taxRatePct")},
+				{Name: "locale", Value: r.Form.Get("locale")},
+			}
+			// The prompt posts back only what it carries. The symbol fields
+			// travel only when this save is a symbol save: the marker on
+			// another field's prompt would clear the symbol on approval.
+			if ownSymbolSet {
+				hidden = append(hidden,
+					elevationHiddenField{Name: "currency_symbol_set", Value: "1"},
+					elevationHiddenField{Name: "currency_symbol", Value: strings.TrimSpace(r.Form.Get("currency_symbol"))},
+					elevationHiddenField{Name: "currency_symbol_position", Value: r.Form.Get("currency_symbol_position")},
+				)
+			}
 			renderElevationPrompt(w, r, "/api/settings/save", "#settings-save-msg",
-				httpx.T(locale, "elevation.summary.store_save"),
-				[]elevationHiddenField{
-					{Name: "currency", Value: r.Form.Get("currency")},
-					{Name: "currency_display", Value: r.Form.Get("currency_display")},
-					{Name: "country", Value: r.Form.Get("country")},
-					{Name: "region", Value: r.Form.Get("region")},
-					{Name: "taxRatePct", Value: r.Form.Get("taxRatePct")},
-					{Name: "locale", Value: r.Form.Get("locale")},
-				}, elev)
+				httpx.T(locale, "elevation.summary.store_save"), hidden, elev)
 			return
 		}
 		auditPayload := map[string]any{}

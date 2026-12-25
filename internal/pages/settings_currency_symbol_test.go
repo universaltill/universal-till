@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
@@ -154,5 +155,74 @@ func TestSettingsUpsert_CurrencyOwnSymbol(t *testing.T) {
 	}
 	if v, ok, _ := d.Settings.Get(t.Context(), common.KeyCurrencyOwnSymbol); ok && v != "" {
 		t.Fatalf("a malformed record was stored: %q", v)
+	}
+}
+
+// Money review M3: a cashier's symbol save goes through once a manager types
+// the PIN. The PIN prompt posts back only the fields it carries, so it must
+// carry the three symbol fields.
+func TestSettingsSave_CurrencyOwnSymbol_CashierWithManagerPIN(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	defer httpx.SnapshotStateForTests()()
+	if rec := postForm(mux, "/api/settings/save", url.Values{"currency": {"KES"}}, &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("currency=KES = %d", rec.Code)
+	}
+	form := url.Values{"currency_symbol_set": {"1"}, "currency_symbol": {"KSh"}, "currency_symbol_position": {"after"}}
+	rec := postForm(mux, "/api/settings/save", form, &cashUser)
+	if !strings.Contains(rec.Body.String(), "elevation-dialog") {
+		t.Fatalf("cashier save = %d, want the PIN prompt", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`name="currency_symbol_set" value="1"`,
+		`name="currency_symbol" value="KSh"`,
+		`name="currency_symbol_position" value="after"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the PIN prompt does not carry %s", want)
+		}
+	}
+
+	// What the prompt posts back: its carried fields plus the PIN.
+	_, cashierID := newElevationTestPrincipals(t, d, "mgr-own-symbol", "cashier-own-symbol", "778899")
+	back := url.Values{"override_pin": {"778899"}}
+	for _, name := range []string{"currency", "currency_display", "country", "region", "taxRatePct", "locale", "currency_symbol_set", "currency_symbol", "currency_symbol_position"} {
+		if strings.Contains(body, `name="`+name+`"`) {
+			back.Set(name, form.Get(name))
+		}
+	}
+	rec = postForm(mux, "/api/settings/save", back, &auth.User{ID: cashierID, Role: "cashier"})
+	if isElevationPrompt(rec) || (rec.Code != http.StatusNoContent && rec.Code != http.StatusOK) {
+		t.Fatalf("save with the manager PIN = %d (%.200s), want it saved", rec.Code, rec.Body.String())
+	}
+	if v, _, _ := d.Settings.Get(t.Context(), common.KeyCurrencyOwnSymbol); v != "KES:after:KSh" {
+		t.Fatalf("stored = %q, want KES:after:KSh", v)
+	}
+
+	// A prompt for another field's save carries no symbol marker, so that
+	// save cannot clear the symbol.
+	rec = postForm(mux, "/api/settings/save", url.Values{"currency_display": {"symbol"}}, &cashUser)
+	if strings.Contains(rec.Body.String(), `name="currency_symbol_set" value="1"`) {
+		t.Fatal("the PIN prompt of another field's save carries the symbol marker: approving it would clear the symbol")
+	}
+}
+
+// When the currency and the symbol are saved together, the symbol is
+// recorded for the NEW currency.
+func TestSettingsSave_CurrencyOwnSymbol_SavedWithANewCurrency(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	defer httpx.SnapshotStateForTests()()
+	if rec := postForm(mux, "/api/settings/save", url.Values{"currency": {"KES"}}, &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("currency=KES = %d", rec.Code)
+	}
+	rec := postForm(mux, "/api/settings/save", url.Values{"currency": {"UGX"}, "currency_symbol_set": {"1"}, "currency_symbol": {"USh"}, "currency_symbol_position": {"before"}}, &mgrUser)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("save currency and symbol = %d", rec.Code)
+	}
+	if v, _, _ := d.Settings.Get(t.Context(), common.KeyCurrencyOwnSymbol); v != "UGX:before:USh" {
+		t.Fatalf("stored = %q, want UGX:before:USh (the new currency)", v)
+	}
+	if got := httpx.FormatMoney(1500, "en-GB"); got != "USh 1,500" {
+		t.Fatalf("amount = %q, want %q", got, "USh 1,500")
 	}
 }

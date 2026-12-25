@@ -66,6 +66,26 @@ one lets the shop type the symbol or word it uses.
 - An amount of a plugin view that names the shop's own currency code now
   shows the shop's symbol too (`FormatMoneyIn`).
 
+## Money review, first pass (same day)
+
+- **M2 (fixed).** The text rule let through `.`, `/`, a combining mark
+  alone, U+A4F8 (a Lisu tone letter that looks like a full stop) and texts
+  made only of letters that read as digits. Now: at least one currency sign
+  or one letter outside `ownSymbolDigitLookalikes` (l, I, O, o, the same
+  shapes in Greek and Cyrillic, U+01C0, the Arabic alef); a combining mark
+  only after a letter; modifier letters (category Lm) and U+A4F8..U+A4FD
+  refused anywhere. The look-alike list is the common cases, not every
+  confusable in Unicode. The same rule runs when a stored record is read.
+- **M3 (fixed).** A cashier's symbol save could not go through: the PIN
+  prompt posted back only currency, currency_display, country, region,
+  taxRatePct and locale. It now carries the three symbol fields, and only
+  when the save is a symbol save (the marker on another field's prompt
+  would clear the symbol on approval; tested).
+- **Two surviving mutants, now killed:** a lower-case code in a stored
+  record is not a record (`TestCurrencyOwnSymbol_StoredCodeMustBeUpperCase`);
+  when the currency and the symbol are saved together the symbol is recorded
+  for the NEW currency (`TestSettingsSave_CurrencyOwnSymbol_SavedWithANewCurrency`).
+
 ## Tests
 
 Red first: the httpx tests did not build (`CurrencyOwnSymbolRecord`
