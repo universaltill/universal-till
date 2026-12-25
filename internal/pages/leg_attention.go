@@ -91,7 +91,7 @@ func legRefTail(ref string) string {
 }
 
 func legAttentionDTOs(ctx context.Context, d *common.Deps) ([]legAttentionDTO, error) {
-	rows, err := data.NewPaymentLegJournalRepo(d.Db).ListCurrent(ctx, legAttentionStates, attentionListMax)
+	rows, err := attentionLegs(ctx, d)
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +120,7 @@ type legRow struct {
 	ApprovedNoSale         bool // ...found at boot with an approved attempt (ut-docs#7391): its own explain line
 	Refund                 bool // a refund leg (ut-docs#7041)
 	RefundNoReturn         bool // the provider refunded, the return was not recorded (ut-docs#7041)
+	RefundOpen             bool // a refund the provider did not confirm; it blocks the sale's other refunds
 	OriginalReceipt        string
 }
 
@@ -232,7 +233,7 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 			receipt = refundLegReceipt(ctx, d, e.RequestID)
 		}
 		rows = append(rows, legRow{
-			Refund: isRefund, RefundNoReturn: isRefundNoReturnLeg(e), OriginalReceipt: receipt,
+			Refund: isRefund, RefundNoReturn: isRefundNoReturnLeg(e), RefundOpen: isOpenRefundLeg(e), OriginalReceipt: receipt,
 			N: i + 1, RequestID: e.RequestID, Amount: legAmount(e, locale), Method: method, Reason: reason,
 			RefTail: legRefTail(e.TransactionRef), State: e.State, At: e.At, Retryable: e.State == data.LegReverseFailed,
 			Tap: open[e.RequestID], ChargedNoSale: isChargedNoSaleLeg(e), ApprovedNoSale: e.State == data.LegWarned && e.Reason == data.LegReasonTapApprovedNoSale,
@@ -281,7 +282,7 @@ func writeLegCard(w http.ResponseWriter, r *http.Request, d *common.Deps, status
 	locale := httpx.ResolveLocale(w, r)
 	view := legCardView{Flash: flash, FlashWarn: warn, ShowList: showList}
 	if showList {
-		entries, err := data.NewPaymentLegJournalRepo(d.Db).ListCurrent(r.Context(), legAttentionStates, attentionListMax)
+		entries, err := attentionLegs(r.Context(), d)
 		if err != nil {
 			logging.L().Errorf("payment legs attention list: %v", err)
 			view.Flash, view.FlashWarn = httpx.T(locale, "common.error.server"), true
@@ -323,7 +324,7 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		if !canPerform(d, r, legAttentionAction) {
 			return
 		}
-		entries, err := data.NewPaymentLegJournalRepo(d.Db).ListCurrent(r.Context(), legAttentionStates, attentionListMax)
+		entries, err := attentionLegs(r.Context(), d)
 		if err != nil {
 			logging.L().Errorf("payment legs attention list: %v", err)
 			return
@@ -530,6 +531,14 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		case !found:
 			fail(http.StatusNotFound, "pay.attention.gone")
 			return
+		case isOpenRefundLeg(cur):
+			next, unlock, ok := closeOpenRefundLeg(context.WithoutCancel(r.Context()), d, cur)
+			if !ok {
+				fail(http.StatusConflict, "pay.attention.in_progress")
+				return
+			}
+			defer unlock()
+			cur = next
 		case cur.State != data.LegWarned && cur.State != data.LegReverseFailed:
 			fail(http.StatusConflict, "pay.attention.not_resolvable")
 			return

@@ -893,6 +893,9 @@
     "internal/pages/refund_lock.go": {
       "sha256": "ee5db569a5059c38608c608ad95d3d6b6b508c038169715650088a6e0e70505d"
     },
+    "internal/pages/refund_refusal.go": {
+      "sha256": "119c2d849da7dda2364f1e105467fca75623190ea662b4a83851bf70e7daff86"
+    },
     "internal/pages/register_blocked.go": {
       "sha256": "59f70ae4063cd9e7f068d2f82b2bd4f0c4e3d9735e1db1949c620bb61fade2a8"
     },
@@ -1050,7 +1053,7 @@
       "sha256": "08d08b364ff7523e6a1d471ef7031aaee60cd1af89ce01275d815d5804563f4d"
     },
     "internal/pages/tap_gate.go": {
-      "sha256": "6917ef72b6409658e07ba11cf86bf55a691a39544685a3c7709e60ede7b3e9e7"
+      "sha256": "27793953f6b5697158cecd8df00d56be0c9d89189a49deaa1d456cb991cc2ae8"
     },
     "internal/pages/tap_offering.go": {
       "sha256": "02c1f98ff023f7ac6eec71a65c177ac89ee7a74bc66debfe4b25ed2f4ad8d193"
@@ -2457,7 +2460,7 @@
       "sha256": "c73f6d2129c150973afb6f0232efb19295811ec17de5ecf0bc6fc4ee3f31329c"
     },
     "web/ui/partials/payment_attention.html": {
-      "sha256": "e1068332c5bd753cc19701608343bcc690b57f64f2b4bc315cb5792328f0729b"
+      "sha256": "74319f6e540a2ddfc8c589d558decedabe232eb381a39c725fa53c50c756a815"
     },
     "web/ui/partials/payment_connect_allow.html": {
       "sha256": "b727ab90bc86642154c9a15081ee4d851cebc39b671fde8e23762b3f4a04d8f4"

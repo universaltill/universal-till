@@ -154,6 +154,21 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **A card refund without a clear answer stays open on this till.** The till
+  counts a refund as refused only when the payment plugin names a definite
+  reason (a card, setup or request reason from the published list). A network
+  error, a timeout, a crash, an unreadable answer or any other reason keeps the
+  refund open: repeating it uses the same id, and any other refund of the sale
+  waits. A manager sees it at once under **Payments needing attention** and can
+  mark it as handled, without a restart. On the sale side, a payment plugin that
+  crashed no longer counts as "declined", and a sale waiting on an unclear
+  payment is freed only by a result for that payment. A payment the provider
+  calls already refunded or disputed has its own text: do not pay it again. A
+  refusal after an earlier unconfirmed refund says to check with the provider
+  before cash is paid. With
+  several tills, another till of the shop does not know about the open refund. With
+  the plugin switched off, repeating an unclear payment or refund is no longer
+  recorded as paid or refunded.
 - **A changed reference can no longer charge a customer twice.** While a card payment of a sale is unclear, paying
   again with another reference is refused without asking the card machine, and a split sale stays locked until every
   unclear payment in it is settled, even when another part of it is refused.

@@ -81,6 +81,11 @@ func TestTender_LockedSplitStaysLockedWhileALegIsUnknown(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), unknownOutcomeToast) {
 		t.Fatalf("want the may-have-been-charged toast: %s", rec.Body.String())
 	}
+	// A leg before the unknown one that keeps refusing is a loop: the toast
+	// names the way out (a manager, then New sale).
+	if b := rec.Body.String(); !strings.Contains(b, "a manager") || !strings.Contains(b, "New sale") {
+		t.Fatalf("the toast does not name the manager and New sale: %s", b)
+	}
 	if ids := authIDs(); len(ids) != 3 {
 		t.Fatalf("ids = %v", ids)
 	}
