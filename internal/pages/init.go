@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/actiontrail"
@@ -914,6 +915,41 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	return recoverMiddleware(cspWrap(lanWrap(demoWrap(auth.Middleware(nameShopGate(noticeReadGate(boosted, dp), dp), authSvc))))), dp
 }
 
+// rederiveRetryWait is the first wait before a skipped settings re-derive
+// is tried again; it doubles up to rederiveRetryMaxWait.
+var (
+	rederiveRetryWait    = 2 * time.Second
+	rederiveRetryMaxWait = 30 * time.Second
+)
+
+// retrySkippedRederive runs rederive again, with a fresh context, until one
+// run has read the store (common.StateStale is false). One goroutine per
+// re-derive function at a time (retrying); it ends as soon as the state is
+// no longer behind the store, whoever cleared it (its own run, a pull, a
+// directive).
+func retrySkippedRederive(store *settings.Store, retrying *atomic.Bool, rederive func(context.Context)) {
+	if !retrying.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer logging.RecoverAndLog("pages.rederiveRetry")
+		defer retrying.Store(false)
+		wait := rederiveRetryWait
+		for common.StateStale(store) {
+			time.Sleep(wait)
+			if !common.StateStale(store) {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			rederive(ctx)
+			cancel()
+			if wait *= 2; wait > rederiveRetryMaxWait {
+				wait = rederiveRetryMaxWait
+			}
+		}
+	}()
+}
+
 // newRederiveSettings builds the shared settings re-derive: everything
 // Init computed from settings, redone with the same moves the settings
 // handlers make on a manual edit. Shared by the replica drift loop
@@ -926,7 +962,11 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 // kiosk with a shell attached while the window stayed put until the next
 // restart. Everything it needs beyond Deps travels as explicit params.
 func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) func(context.Context) {
-	return func(c context.Context) {
+	var (
+		rederive func(context.Context)
+		retrying atomic.Bool
+	)
+	rederive = func(c context.Context) {
 		// A read that fails (a cancelled context, a locked or faulty
 		// database) must change nothing: the unchecked LoadState answered
 		// every setting's default, so one failed re-derive put an RWF till
@@ -936,9 +976,15 @@ func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) 
 		// next pull, directive or save re-derives.
 		st, loadErr := common.LoadStateChecked(c, dp.Settings, dp.Cfg)
 		if loadErr != nil {
-			logging.L().Errorf("settings re-derive skipped, the till keeps its current settings: %v", loadErr)
+			// The store may now hold values memory does not: marked, so a
+			// state save cannot write the old values back over them
+			// (common.SaveState), and tried again until one read succeeds.
+			common.MarkStateStale(dp.Settings, true)
+			logging.L().Errorf("settings re-derive skipped, the till keeps its current settings and tries again: %v", loadErr)
+			retrySkippedRederive(dp.Settings, &retrying, rederive)
 			return
 		}
+		common.MarkStateStale(dp.Settings, false)
 		applied := dp.UpdateState(func(s *common.RuntimeState) {
 			// display.ui_scale is per-till; when unset keep the env-derived
 			// value Init resolved instead of LoadState's zero.
@@ -999,6 +1045,7 @@ func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) 
 		// the cached Menu amendments, not only the settings row.
 		dp.ReloadMenuAmendments(c)
 	}
+	return rederive
 }
 
 // publishCachedSettings republishes every process global derived from a

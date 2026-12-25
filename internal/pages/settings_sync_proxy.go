@@ -318,6 +318,11 @@ func applySettingsOnMain(ctx context.Context, d *common.Deps, client *http.Clien
 // main till accepted. A failed write-through is an *errSettingsSync and
 // writes nothing.
 func saveStateThrough(ctx context.Context, d *common.Deps, elev elevationCheck, base, st common.RuntimeState, extra map[string]string) error {
+	// Memory is behind the store (a skipped re-derive): st was built from
+	// it, so nothing of it is written, on a main till or through one.
+	if common.StateStale(d.Settings) {
+		return common.ErrStateStale
+	}
 	if !tillFollowsMain(ctx, d) {
 		if err := common.SaveState(ctx, d.Settings, st); err != nil {
 			return err

@@ -2,11 +2,13 @@ package common
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/universaltill/universal-till/internal/shopoverrides"
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
@@ -576,6 +578,32 @@ func EffectiveServiceChargeRateBP(st RuntimeState) int {
 // correct; removing it on the strength of this fix alone would reopen
 // exactly the "shell reads launch_on_startup=false and deletes its own
 // autostart entry" failure postinstall.sh's own comment already documents.
+// staleStores holds the settings stores whose in-memory RuntimeState is
+// known to be behind them: a settings re-derive was skipped because its
+// read failed (pages.newRederiveSettings). Cleared by the next re-derive
+// that reads the store. Keyed by store so one process with several stores
+// (the tests) keeps them apart.
+var staleStores sync.Map // *settings.Store -> struct{}
+
+// MarkStateStale records whether the in-memory state is behind store.
+func MarkStateStale(store *settings.Store, v bool) {
+	if v {
+		staleStores.Store(store, struct{}{})
+		return
+	}
+	staleStores.Delete(store)
+}
+
+// StateStale reports whether the in-memory state is behind store.
+func StateStale(store *settings.Store) bool {
+	_, stale := staleStores.Load(store)
+	return stale
+}
+
+// ErrStateStale is SaveState's refusal while the in-memory state is behind
+// the store.
+var ErrStateStale = errors.New("settings: the till has not yet read a change to its stored settings; nothing was saved")
+
 func SaveState(ctx context.Context, store *settings.Store, st RuntimeState) error {
 	// The Get-then-SetMany is NOT one transaction (ut-docs#1555 review
 	// finding F4): a deliberate window-mode/launch-on-startup change racing
@@ -584,6 +612,13 @@ func SaveState(ctx context.Context, store *settings.Store, st RuntimeState) erro
 	// are operator-paced, one operator per till) and accepted rather than
 	// wrapped in an explicit store-level transaction for two single-key
 	// reads.
+	// SaveState rewrites EVERY state key from memory. While memory is behind
+	// the store (a pulled or directive-written value not yet re-derived),
+	// that would write the old values back over the new ones: refused. The
+	// re-derive retries by itself and clears the mark.
+	if StateStale(store) {
+		return ErrStateStale
+	}
 	// settings-write:allow the helper itself: every caller in internal/pages is guarded for common.SaveState (ut-docs#2979)
 	return store.SetMany(ctx, StateKV(ctx, store, st))
 }

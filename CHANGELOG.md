@@ -171,6 +171,14 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **A settings change the till could not read is tried again, and a save
+  cannot undo it.** When a settings re-derive is skipped because the read
+  failed, the till now retries it by itself (2 s, doubling to 30 s) until
+  one read succeeds. Until then a Settings save is refused: a state save
+  rewrites every setting from memory and would have written the old values
+  back over the ones that arrived from the main till or the cloud. The
+  currency start check also stops waiting as soon as its context ends.
+
 - **A failed settings read no longer resets the till's settings.** The
   settings re-derive that runs after a pull from the main till, a cloud
   directive or a forwarded save used an unchecked read: when the read failed
