@@ -176,6 +176,11 @@ type Hooks struct {
 	// deactivates. nil on a till without them, which then fails the directive.
 	SavePromotion   func(ctx context.Context, d PromotionDirective) (string, error)
 	DeletePromotion func(ctx context.Context, code string) (string, error)
+	// DeliverPluginEvent handles "plugin_event" (ADR-0121 section 9,
+	// ut-docs#3162): it asks the one named plugin and returns its answer, the
+	// directive's result message. An error's text is the failure code;
+	// ErrPluginEventRetry leaves the directive pending.
+	DeliverPluginEvent func(ctx context.Context, e PluginEventDirective) (string, error)
 	// ApplyChannelOrder handles "channel_order" and "channel_order_update"
 	// (ADR-0169 §9, ut-docs#4768): record the channel's order and move stock
 	// (pages.cloudApplyChannelOrder). Idempotent on the order's revision.
@@ -862,6 +867,9 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		}
 		handleGenericDirective(ctx, cfg, db, d, hooks, &fetchDeferred, &applied)
 	}
+	// Tries marks of plugin_event directives the cloud withdrew go after a
+	// week, also when no event is not ready (review S2). One prefix read.
+	forgetStalePluginEventTries(ctx, data.NewSettingsRepo(db), notYetNow().UTC())
 	// A guest_order result the cloud did not acknowledge on an earlier tick
 	// is re-posted until it answers 200 or 404 (ADR-0159 §4). Only the main
 	// till applies guest orders, so only it holds such results.
@@ -885,6 +893,11 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// only writes the marks).
 	if isMainTill && !refusedMidTick {
 		uploadCloudStock(ctx, cfg, db)
+	}
+	// ADR-0270 section 4 (ut-docs#8637): the main till sends its queued
+	// plugin snapshots. Logged, never returned: the rows stay queued.
+	if isMainTill && !refusedMidTick {
+		uploadPluginSnapshots(ctx, cfg, db)
 	}
 	// Fresh data in the same tick (contract §3.6): a catalog change the
 	// cloud just made is reported back now, not a tick later. The hash gate
@@ -1693,6 +1706,23 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		// delivery retries it (sales-channel-v1.md §5.1).
 		if msg, err = hooks.ApplyChannelOrder(ctx, o); err != nil {
 			return statusRetry, err.Error()
+		}
+	case "plugin_event":
+		// ADR-0121 section 9 (ut-docs#3162): main till only (mainTillOnlyTypes).
+		if hooks.DeliverPluginEvent == nil {
+			return "failed", d.Type + " is not supported on this till"
+		}
+		ev, ok := decodePluginEvent(d)
+		if !ok {
+			return "failed", pluginEventInvalid
+		}
+		msg, err = hooks.DeliverPluginEvent(ctx, ev)
+		switch {
+		case errors.Is(err, ErrPluginEventRetry):
+			return statusRetry, err.Error()
+		case errors.Is(err, ErrPluginEventNotReady):
+			// Bounded per directive id: resolvePluginEventTries.
+			return statusNotReady, err.Error()
 		}
 	case "set_till_plugin_setting", "run_plugin_action":
 		// shop-config-v1 §4.4 (ut-docs#7436): any-till, device-targeted

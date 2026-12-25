@@ -7,6 +7,20 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Online bookings can reach the till (ut-docs#8637, #3162).** Groundwork for
+  the online booking page; it does nothing until a plugin made for it is
+  installed and the cloud service has the feature switched on. A Universal
+  Till plugin with the `cloud:records` permission can send a declared set of
+  its data (for example free times and staff names) to the shop's cloud
+  account, and the main till hands a new online booking from the cloud to that
+  plugin. Data is sent only while the feature is on in the plugin's settings
+  and the shop's plan includes it. Switching it off makes the till ask the
+  cloud to delete what was sent, again and again until the cloud answers. A
+  plugin that is busy or updating is asked again, for at least 2 hours, before
+  the till reports a failure. Selling never waits for any of this: offline,
+  the data stays in a queue, and the cloud sync chip in the status bar turns
+  amber with "Some updates are waiting to reach the cloud" when something was
+  refused or has waited more than 10 minutes. Migrations 173 and 174.
 - **A plugin can learn that nothing was sent.** A plugin that adds
   `report_not_sent` to an `http_request` gets its own code when no connection was
   ever made (the name did not resolve, connection refused, no route). A refund

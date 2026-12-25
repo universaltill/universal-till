@@ -772,6 +772,9 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 		dp.OrderStatus.Close()
 		dp.PairingPush.Close() // ut-docs#2743: same release for the pairing-queue streams
 	}()
+	// ADR-0270 section 4 (ut-docs#8637): main-till upload of queued plugin
+	// snapshots; joined by app.Run's drain.
+	netaccess.StartService("plugin snapshot upload", func() { cloudsync.StartPluginSnapshotUpload(bgCtx, dp.Cfg, dp.Db, wg) })
 	schedulePendingPairingExpiryNudges(bgCtx, dp) // ut-docs#2743: re-arm expiry nudges for requests already pending across a restart
 	dropStaleFiscalSignRetryQueue(bgCtx, dp)      // one-time drop of the pre-1.4.0 re-sign queue — retry-signing removed (ADR-0056, ut-docs#839)
 	registerInvoices(mux, dp)                     // VAT invoices + credit notes (G31)

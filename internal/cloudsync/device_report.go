@@ -23,7 +23,12 @@ var deviceReportTypes = map[string]bool{
 
 // appliedKinds is what this tick's applied directives changed, for the
 // same-tick re-reports (contract §3.6).
-type appliedKinds struct{ catalog, deviceReport bool }
+type appliedKinds struct {
+	catalog, deviceReport bool
+	// notReadyPlugins: plugins that answered a plugin_event not ready in
+	// this tick; their other events wait for the next tick (plugin_event.go).
+	notReadyPlugins map[string]bool
+}
 
 // pushDeviceReportIfChanged re-sends this till's device report after a
 // directive changed it, so the cloud holds the applied state in this tick,
