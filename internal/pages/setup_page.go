@@ -819,6 +819,8 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			persistCloudShopCurrency(r, d, cloudHeld)
 		}
 		common.InitCurrencyFromState(st)
+		// First-run setup: a new till, so the data file's decimals.
+		markCurrencyChosen(r.Context(), d.Settings, st.Currency)
 		// ut-docs#1027: live-apply the just-derived locale, same posture as
 		// InitCurrency above — SetDefaultLocale no-ops on an empty value, so
 		// this is safe even when no country matched (st.Locale left at

@@ -1469,7 +1469,10 @@ func FuncsFor(locale string) template.FuncMap {
 		return ""
 	}
 	funcs["currency"] = ActiveCurrency // {{ currency.Code }} etc.
-	funcs["currencies"] = Currencies   // the Settings picker options
+	funcs["currencies"] = Currencies   // every offered currency
+	// The currency picker's two groups (web/ui/partials/currency_picker.html).
+	funcs["currenciesCommon"] = CurrenciesCommon
+	funcs["currenciesOther"] = CurrenciesOther
 	// {{ moneypattern currency.Decimals false }} / {{ moneyplaceholder currency.Decimals 50 }}
 	// -- shared decimals-generic pattern/placeholder ATTRIBUTES (the whole
 	// `pattern="…"`/`placeholder="…"`, not just the value -- see

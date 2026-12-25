@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/entitlement"
@@ -448,7 +449,10 @@ func (i *MarketplaceInstaller) installBundleFile(ctx context.Context, spec bundl
 	if manifest.ArtifactHash != "" && normalizeMarketplaceChecksum(manifest.ArtifactHash) != spec.Checksum {
 		return nil, fmt.Errorf("manifest artifact hash does not match marketplace checksum")
 	}
-	if err := i.verifier.VerifyCompatibility(manifest, spec.DeviceArch, "2.5.0"); err != nil {
+	if err := i.verifier.VerifyCompatibility(manifest, spec.DeviceArch); err != nil {
+		return nil, err
+	}
+	if err := refuseOnOlderTill(manifest, buildinfo.Version); err != nil {
 		return nil, err
 	}
 	executable := manifest.Executable
@@ -714,16 +718,9 @@ func (i *MarketplaceInstaller) upsertCatalogEntry(ctx context.Context, manifest 
 		PackageURL:    bundleURL,
 		SHA256:        checksum,
 		Signature:     signature,
-		MinPOSVersion: minPOSVersion(manifest),
+		MinPOSVersion: manifest.MinPOSVersion,
 		PublishedAt:   time.Now().UTC().Format(time.RFC3339),
 	})
-}
-
-func minPOSVersion(manifest *Manifest) string {
-	if manifest != nil && manifest.MinPOSVersion != "" {
-		return manifest.MinPOSVersion
-	}
-	return "2.5.0"
 }
 
 // installGrantsPermission is the marketplace install-grant rule for an

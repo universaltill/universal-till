@@ -710,6 +710,7 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 					log.Printf("[import] audit currency switch: %v", aerr)
 				}
 				common.InitCurrencyFromState(st)
+				markCurrencyChosen(r.Context(), d.Settings, st.Currency)
 			}
 			// Same currency: only the confirmation is written (through the
 			// main till on a till that follows one, as above). On a main

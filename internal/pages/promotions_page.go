@@ -360,7 +360,10 @@ func newPromotionView(p data.PromotionAdmin, locale string) promotionView {
 		v.ValuePercent = httpx.LocalizeMajor(fmt.Sprintf("%.2f", pct), locale)
 		v.ValueDisplay = v.ValuePercent + "%"
 	} else {
-		v.ValueDisplay = money.FromMinor(p.Value).Format()
+		// The list column writes the amount as the shop writes money: the
+		// fixed two-decimal money.Format showed a 500-franc promotion as
+		// "5.00" on a currency without decimals.
+		v.ValueDisplay = httpx.FormatMoney(p.Value, locale)
 		// ut-docs#1290: was hardcoded %.2f against /100, silently wrong on a
 		// 0-decimal currency (IRR/IRT/IQD/AFN/JPY) -- 500 minor units
 		// rendered as "5.00" instead of "500". Same fix as ut-docs#1274's

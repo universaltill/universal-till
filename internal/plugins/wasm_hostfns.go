@@ -35,7 +35,8 @@ import (
 // invalid/too large, -5 quota exceeded (ADR-0121 §3: e.g. an http:stream
 // body over limits.http_body_mb; an event_publish over the per-plugin rate
 // of 20/s burst 40, or dropped at the hop-3 depth limit —
-// wasm_event_publish.go), -6 busy (too many open handles).
+// wasm_event_publish.go), -6 busy (too many open handles), -7 nothing was sent
+// (http_request with report_not_sent only, see dialTrack).
 const (
 	hostErrNotFound = -1
 	hostErrDenied   = -2
@@ -43,6 +44,7 @@ const (
 	hostErrInvalid  = -4
 	hostErrQuota    = -5
 	hostErrBusy     = -6
+	hostErrNotSent  = -7
 )
 
 const httpResponseCap = 256 << 10 // response body cap (base64-decoded bytes)
@@ -442,6 +444,8 @@ func hostHTTPRequest(ctx context.Context, m api.Module, reqPtr, reqLen, dstPtr, 
 		URL     string            `json:"url"`
 		Headers map[string]string `json:"headers"`
 		BodyB64 string            `json:"body_b64"`
+		// ReportNotSent: the plugin knows hostErrNotSent and wants it.
+		ReportNotSent bool `json:"report_not_sent"`
 	}
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return hostErrInvalid
@@ -463,6 +467,7 @@ func hostHTTPRequest(ctx context.Context, m api.Module, reqPtr, reqLen, dstPtr, 
 		ctx, cancel = context.WithTimeout(ctx, d)
 		defer cancel()
 	}
+	ctx, track := withDialTrack(ctx)
 	httpReq, err := http.NewRequestWithContext(ctx, req.Method, u.String(), bytes.NewReader(body))
 	if err != nil {
 		return hostErrInvalid
@@ -489,6 +494,9 @@ func hostHTTPRequest(ctx context.Context, m api.Module, reqPtr, reqLen, dstPtr, 
 			cause = ue.Err
 		}
 		logging.L().Infof("[wasm:%s] http %s %s failed: %v", s.pluginID, req.Method, u.Hostname(), cause)
+		if req.ReportNotSent && track.notSent(err) {
+			return hostErrNotSent
+		}
 		return hostErrInternal
 	}
 	defer resp.Body.Close()
