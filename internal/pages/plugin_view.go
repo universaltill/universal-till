@@ -150,7 +150,7 @@ type pluginViewAlert struct {
 	Unsure       bool
 	ReloadURL    string
 	ReloadTarget string
-	Busy   bool // plugin.job.busy
+	Busy         bool // plugin.job.busy
 	// PageFailed: a panel's paging request failed (plugin.view.page_failed,
 	// ut-docs#4114); the panel still shows the page it had.
 	PageFailed bool

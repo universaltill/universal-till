@@ -95,10 +95,10 @@ func TestPluginView_UnsureReloadLinkKeepsTheQuery_8351(t *testing.T) {
 	h.answerByEvent(fixedAnswer(viewDocument), answerErr(context.DeadlineExceeded))
 	for current, want := range map[string]string{
 		"http://till.local/plugin/views?day=2027-01-03&_job=x&_refresh=1&_seen=y#top": "/plugin/views?day=2027-01-03",
-		"http://till.local/plugin/views": "/plugin/views",
-		"http://till.local/admin?day=1":  "/plugin/views",
-		"javascript:alert(1)":            "/plugin/views",
-		"%zz":                            "/plugin/views",
+		"http://till.local/plugin/views":                                              "/plugin/views",
+		"http://till.local/admin?day=1":                                               "/plugin/views",
+		"javascript:alert(1)":                                                         "/plugin/views",
+		"%zz":                                                                         "/plugin/views",
 	} {
 		rec := postAction("/plugin/views", map[string]string{"HX-Current-URL": current}, h.mux)
 		assertUnsure(t, rec, `<a class="btn btn-touch" href="`+want+`">`)
