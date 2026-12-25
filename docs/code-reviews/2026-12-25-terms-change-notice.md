@@ -8,7 +8,7 @@
   and `notifications.kind.terms_notice.*` in `en.json` with their metadata (review: legal), CHANGELOG.
 - Decision: ADR-0289 in the docs repo (Proposed).
 - Paired: the cloud, my. and admin branches of the same name (private repos, not pushed).
-- **Independent review: pending.** Written with Fable; no second reader has read this diff yet.
+- **Independent review: done 2026-12-25**, findings fixed (last section); the fixes themselves have no second reader yet.
 
 ## The change
 
@@ -116,3 +116,29 @@ Independent review of these commits: pending.
 - Checked, no code change: the acceptance time the build-notice rule reads (`marketplace.terms_accepted_at`) is
   overwritten at every acceptance (`enroll.RecordTermsAcceptance`), so it is the latest one. Now pinned by
   `TestTheStoredAcceptanceTimeIsTheLatestOne`.
+
+## After the code review (2026-12-25)
+
+An independent review of the feature found four medium points, some low ones and three test gaps. Fixed here, each
+with a test that failed first (the cloud, my. and admin parts are in their own records):
+
+- **M1, the pull repeated.** Only 200 and 404 counted as an answer, so on 401, 403 or 500 the till asked again at
+  every check-in and logged each time. Now any HTTP answer waits 24 hours. A receipt that got no answer, 408, 429 or
+  5xx is kept and sent again after one hour; one that is refused waits 24 hours. Red: `answer 401: 3 pulls in three
+  check-ins, want 1`; `answer 500: after 1h0m0s the receipt was not sent`.
+- **M2, order work.** `/channel-orders`, `/channel-orders/{id}` and `/journal` joined the exemption list. The list is
+  shared, so the shop-name prompt and the notice-read prompt no longer open there either. Red: `GET /journal = 303`.
+- **M3, told without a page.** "Later" and "I have read this" are refused (400, nothing stored, no audit row) when
+  no showing is stored. Red: `POST /api/terms-notice/read before a showing = 200, want 400`.
+- **D1, a shop that only sells.** `termsNoticeAfterSignIn`: right after a manager's PIN sign-in the till opens the
+  notice, then goes on to the sale screen. Same cadence as the gate (`termsnotice.Due`): one page a day in total, the
+  same "Later" rules. Not for a cashier, with a basket line or a pending tender, in the demo, on a self-order till, or
+  when a manager leaves the kiosk. `/terms-notice` is exempt from the other two admin prompts, so none opens in front
+  of it. Red: `a manager signs in: "/", want "/terms-notice?prompt=1..."`. With `UT_AUTH=off` there is no sign-in.
+- **Provisional day.** The cloud's answer to a receipt carries the shop's stored days; the till keeps them in its
+  record (`cloud_told_at`, `cloud_read_at`) and the page is no longer provisional for up to a day.
+- **Publication day.** A notice in the build is now also shown to a till that accepted ON the publication day, unless
+  it recorded this very Merchant Terms version. A till that accepted the new version that day sees one page too many.
+- **Link.** The path of the link is plain ASCII without percent escapes, so no control or text direction character.
+- **Test gaps.** Pending tender without a basket line, the hash of the first showing, the role "owner" in the receipt:
+  each mutant was applied again and now fails.

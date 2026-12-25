@@ -23,6 +23,9 @@ type termsCloud struct {
 	langs    []string
 	receipts []map[string]any
 	auth     []string
+	posts    int            // receipt POSTs, refused ones included
+	postCode int            // the POST's status; 0 = 200
+	receipt  map[string]any // the receipt the POST answers
 }
 
 func (c *termsCloud) handler() http.Handler {
@@ -41,10 +44,15 @@ func (c *termsCloud) handler() http.Handler {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"notices": c.notices}, "error": nil})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/stores/terms/notices/receipt":
+			c.posts++
+			if c.postCode != 0 && c.postCode != http.StatusOK {
+				w.WriteHeader(c.postCode)
+				return
+			}
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			c.receipts = append(c.receipts, body)
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"receipt": map[string]any{}}, "error": nil})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"receipt": c.receipt}, "error": nil})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -214,7 +222,7 @@ func TestTermsNotice_TheShowingCarriesWhatWasShownAndTheStoppedState(t *testing.
 	back, _, _ := s.Get(ctx, termsnotice.KeyState)
 	st = termsnotice.ParseState(back)
 	for i := 0; i < 3; i++ {
-		st = termsnotice.Later(st, n, now)
+		st, _ = termsnotice.Later(st, n, now)
 	}
 	_ = s.Set(ctx, termsnotice.KeyState, st.Encode())
 	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
@@ -224,10 +232,180 @@ func TestTermsNotice_TheShowingCarriesWhatWasShownAndTheStoppedState(t *testing.
 	}
 }
 
+// ---- code review, 2026-12-25 ----
+
+// termsClock pins this file's clock and returns a function that moves it.
+func termsClock(t *testing.T) func(time.Duration) {
+	t.Helper()
+	now := time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)
+	termsNoticeClock = func() time.Time { return now }
+	t.Cleanup(func() { termsNoticeClock = time.Now })
+	return func(d time.Duration) { now = now.Add(d) }
+}
+
+// M1: whatever the cloud answers, the till asks again after 24 hours, not at
+// every check-in. An old cloud answers 401 (its device-credential check knows
+// no such route), a cloud with the switch off 404.
+func TestTermsNotice_AnyAnswerToThePullWaitsADay(t *testing.T) {
+	for _, code := range []int{http.StatusOK, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusTooManyRequests, http.StatusInternalServerError} {
+		s := termsSetup(t)
+		forward := termsClock(t)
+		c := &termsCloud{status: code}
+		srv := httptest.NewServer(c.handler())
+		ctx := context.Background()
+		for i := 0; i < 3; i++ {
+			syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+			forward(2 * time.Minute)
+		}
+		if c.gets != 1 {
+			t.Errorf("answer %d: %d pulls in three check-ins, want 1", code, c.gets)
+		}
+		forward(24 * time.Hour)
+		syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+		if c.gets != 2 {
+			t.Errorf("answer %d: %d pulls after a day, want 2", code, c.gets)
+		}
+		srv.Close()
+	}
+	// An answer that is not readable is an answer too.
+	s := termsSetup(t)
+	termsClock(t)
+	gets := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { gets++; _, _ = w.Write([]byte("<html>")) }))
+	defer srv.Close()
+	syncTermsNotices(context.Background(), testCfg(srv.URL), s, nil)
+	syncTermsNotices(context.Background(), testCfg(srv.URL), s, nil)
+	if gets != 1 {
+		t.Errorf("a malformed answer: %d pulls in two check-ins, want 1", gets)
+	}
+}
+
+func shownState(t *testing.T, s *data.SettingsRepo, role string) {
+	t.Helper()
+	n := termsnotice.Notice{ID: "dpa-v9.9", Version: "dpa-v9.9", Texts: map[string]termsnotice.Text{"en-gb": {Title: "T", Body: "B"}}}
+	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: time.Date(2025, 3, 2, 8, 0, 0, 0, time.UTC), Role: role, Locale: "en-gb"})
+	if err := s.Set(context.Background(), termsnotice.KeyState, st.Encode()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// M1: a receipt that failed is kept and sent again after an hour, not at
+// every check-in and not only the next day. One the cloud refuses for good
+// (400: it does not know the notice) waits a day.
+func TestTermsNotice_AFailedReceiptIsRetriedAfterAnHour(t *testing.T) {
+	for code, wait := range map[int]time.Duration{
+		http.StatusInternalServerError: time.Hour, http.StatusBadGateway: time.Hour, http.StatusTooManyRequests: time.Hour,
+		http.StatusBadRequest: 24 * time.Hour, http.StatusUnauthorized: 24 * time.Hour,
+	} {
+		s := termsSetup(t)
+		forward := termsClock(t)
+		shownState(t, s, "manager")
+		c := &termsCloud{postCode: code}
+		srv := httptest.NewServer(c.handler())
+		ctx := context.Background()
+		for i := 0; i < 3; i++ {
+			syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+			forward(2 * time.Minute)
+		}
+		if c.posts != 1 {
+			t.Errorf("answer %d: %d POSTs in three check-ins, want 1", code, c.posts)
+		}
+		c.postCode = 0
+		forward(wait - 10*time.Minute)
+		syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+		if c.posts != 1 {
+			t.Errorf("answer %d: sent again before %v", code, wait)
+		}
+		forward(10 * time.Minute)
+		syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+		if len(c.receipts) != 1 || c.receipts[0]["notice_id"] != "dpa-v9.9" {
+			t.Errorf("answer %d: after %v the receipt was not sent: %v", code, wait, c.receipts)
+		}
+		srv.Close()
+	}
+}
+
+// A till that cannot reach the route at all also waits an hour.
+func TestTermsNotice_AnUnsentReceiptWaitsAnHourToo(t *testing.T) {
+	s := termsSetup(t)
+	forward := termsClock(t)
+	shownState(t, s, "manager")
+	posts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posts++
+			panic(http.ErrAbortHandler) // the connection breaks: no HTTP answer
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	forward(2 * time.Minute)
+	first := posts // net/http may repeat a broken request itself
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	if first == 0 || posts != first {
+		t.Errorf("POSTs %d then %d; want no second try two minutes later", first, posts)
+	}
+	forward(time.Hour)
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	if posts == first {
+		t.Error("the receipt was not tried again after an hour")
+	}
+}
+
+// The role of the first showing goes to the cloud as it was: an owner stays
+// an owner; anything else is a manager.
+func TestTermsNotice_TheReceiptNamesTheOwnerRole(t *testing.T) {
+	for role, want := range map[string]string{"owner": "owner", "manager": "manager", "admin": "manager", "": "manager"} {
+		s := termsSetup(t)
+		shownState(t, s, role)
+		c := &termsCloud{}
+		srv := httptest.NewServer(c.handler())
+		syncTermsNotices(context.Background(), testCfg(srv.URL), s, nil)
+		if len(c.receipts) != 1 || c.receipts[0]["actor_role"] != want {
+			t.Errorf("role %q: receipts %v, want actor_role %q", role, c.receipts, want)
+		}
+		srv.Close()
+	}
+}
+
+// The receipt's answer carries the shop's stored day: the till uses it at
+// once instead of showing a provisional day until the next pull.
+func TestTermsNotice_TheReceiptsAnswerConfirmsTheDay(t *testing.T) {
+	s := termsSetup(t)
+	termsClock(t)
+	ctx := context.Background()
+	c := &termsCloud{notices: []map[string]any{wireNotice("dpa-v9.9")}, receipt: map[string]any{
+		"notice_id": "dpa-v9.9", "told_at": "2025-03-01T10:00:00Z", "last_day": "2025-03-31", "read_at": ""}}
+	srv := httptest.NewServer(c.handler())
+	defer srv.Close()
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil) // the pull: not told yet
+	shownState(t, s, "manager")
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil) // the receipt; no pull is due
+	if c.gets != 1 || c.posts != 1 {
+		t.Fatalf("gets %d posts %d, want 1 and 1", c.gets, c.posts)
+	}
+	load := func() ([]termsnotice.Notice, termsnotice.State) {
+		return termsnotice.Load(func(k string) string { v, _, _ := s.Get(ctx, k); return v })
+	}
+	ns, _ := load()
+	if len(ns) != 1 || ns[0].ToldAt != "2025-03-01T10:00:00Z" {
+		t.Errorf("after the receipt's answer: %+v; want the cloud's day", ns)
+	}
+	// The answer about another notice is not used.
+	shownState(t, s, "manager")
+	c.receipt = map[string]any{"notice_id": "other", "told_at": "2025-02-01T10:00:00Z"}
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	if ns, _ := load(); ns[0].ToldAt != "" {
+		t.Errorf("another notice's answer was used: %+v", ns)
+	}
+}
+
 // resetTermsNoticeSync forgets what this process remembers (a restart).
 func resetTermsNoticeSync() {
 	termsNoticeMem.Lock()
 	defer termsNoticeMem.Unlock()
 	termsNoticeMem.fetchedAt = time.Time{}
-	termsNoticeMem.refused = nil
+	termsNoticeMem.waitUntil = nil
 }

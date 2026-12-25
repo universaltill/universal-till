@@ -29,6 +29,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/shopdetails"
+	"github.com/universaltill/universal-till/internal/termsnotice"
 )
 
 // shopCountry is the shop's country for the read-only "Country:" line.
@@ -104,16 +105,21 @@ var nameShopExactPaths = map[string]bool{
 	"/healthz": true, "/version": true, "/csp-report": true, "/favicon.ico": true,
 	// Selling surfaces besides "/" (R2).
 	"/tables": true, "/open-orders": true, "/orders": true, "/self-order": true,
+	"/channel-orders": true, // orders from a sales channel: order work
+	"/journal":        true, // the way to a receipt and its refund
 	// Cash-up, bug reports and the receipt/invoice detail pages linked from
 	// the exempt /orders list (review 2026-11-19).
 	"/shifts": true, "/report-issue": true,
 	// The gate's own page and the manual.
 	nameShopPath: true, "/help": true,
+	// The terms change notice (ADR-0289) also opens right after a sign-in: no
+	// admin prompt may come in front of it.
+	termsnotice.PathPage: true,
 }
 
 var nameShopExemptPrefixes = []string{
 	"/api/", "/ui/", "/v1/", "/notices/", "/notifications/", // APIs, fragments, polls
-	"/setup/", "/help/", "/orders/", "/invoice/",
+	"/setup/", "/help/", "/orders/", "/channel-orders/", "/invoice/",
 	"/self-order/", "/kitchen-display/", "/o/", "/refund/", "/journal/", "/plugin/", // selling / customer-facing / plugin-owned (R2); /journal/ is the /orders → refund path (review M1)
 	"/public/", "/themes/", "/plugin-icons/", "/plugin-fonts/", "/ext/", // assets
 	"/settings/cloud/move/", // move approval must never wait on a name prompt

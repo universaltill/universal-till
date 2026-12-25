@@ -15,9 +15,9 @@ When Universal Till publishes a new version of the Merchant Terms or of the Data
 
 ## Who sees it, and when
 
-- **A manager or the owner.** The first time you open an admin page (Settings, Reports and so on) after signing in, the till opens the notice. It does this at most once a day.
+- **A manager or the owner.** The till opens the notice right after you sign in, before the sale screen, if nothing is being sold. If it could not open then, it opens the first time you go to an admin page (Settings, Reports and so on). It does this at most once a day.
 - **A cashier** is not shown the notice and cannot open it.
-- **Never during a sale.** The notice never opens on the sale screen, on tables, orders, refunds or cash-up, and not while a basket or a payment is open. Selling is never stopped by a notice.
+- **Never during a sale.** The notice never opens on the sale screen, on tables, orders, online orders, the journal, refunds or cash-up, and not while a basket or a payment is open. It never opens on a self-order kiosk. Selling is never stopped by a notice.
 
 A manager can also open the notice at any time: while it has not been read, a row at the top of **Settings** links to it. It is also listed in **Notifications** (the bell) while the notification centre is switched on, and it is always at the address `/terms-notice` on the till.
 
@@ -48,4 +48,4 @@ A new version of the Merchant Terms is shown in the same way. Accepting it is a 
 
 ## A till that is offline
 
-An offline till shows a notice it received earlier, or one that came with a till update. A notice that came with an update is shown only on a till whose shop accepted the Merchant Terms before that version was published. Your press is kept on the till and sent when the till is next online. Until our cloud has heard from the till, your shop counts as not yet told, so the 30 days have not started to run against you.
+An offline till shows a notice it received earlier, or one that came with a till update. A notice that came with an update is shown only on a till whose shop accepted the Merchant Terms before that version was published, or on that day. Your press is kept on the till and sent when the till is next online. Until our cloud has heard from the till, your shop counts as not yet told, so the 30 days have not started to run against you.

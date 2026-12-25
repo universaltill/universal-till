@@ -9,13 +9,13 @@ Release notes for the till. Versions come from the release tag
 
 - **The till can tell a manager about a new version of our terms (ADR-0289).**
   When Universal Till publishes a new version of the Merchant Terms or of the
-  Data Processing Agreement, the till opens a notice page for a manager at the
-  first admin page after sign-in: what changed, the date it applies from, the
+  Data Processing Agreement, the till opens a notice page for a manager right
+  after sign-in, or at the first admin page they open: what changed, the date it applies from, the
   last day to end the terms without charge (30 days from the day the shop was
   first shown the notice), and the address of the full text with a QR code.
   **I have read this** records who, when and which version on the till and
   sends the cloud the notice, the times and the role. Never during a sale,
-  never for a cashier, never in the demo, at most once a day, and it stops
+  never for a cashier, never in the demo or on a self-order kiosk, at most once a day, and it stops
   opening by itself after three times **Later**, except once in the last seven
   days before the version applies to the shop and once on the first day it
   applies. While a notice is unread, a row at the top of Settings links to it;

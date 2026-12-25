@@ -59,6 +59,18 @@ func termsMux(t *testing.T, ns ...termsnotice.Notice) (*http.ServeMux, *common.D
 	return mux, d
 }
 
+// termsShown is the record after one showing of the page; termsLater after
+// one "Later" on a page that was shown.
+func termsShown(st termsnotice.State, n termsnotice.Notice, now time.Time) termsnotice.State {
+	out, _ := termsnotice.Shown(st, n, termsnotice.ShownInput{Now: now, By: "m1", Role: "manager"})
+	return out
+}
+
+func termsLater(st termsnotice.State, n termsnotice.Notice, now time.Time) termsnotice.State {
+	out, _ := termsnotice.Later(termsShown(st, n, now), n, now)
+	return out
+}
+
 func termsState(t *testing.T, d *common.Deps) termsnotice.Entry {
 	t.Helper()
 	return termsnotice.ParseState(nset(t, d, termsnotice.KeyState))["dpa-v9.9"]
@@ -117,6 +129,7 @@ func TestTermsNoticePage_CashierRefusedManagerSeesTextDatesLinkAndQR(t *testing.
 
 func TestTermsNoticeRead_RecordsWhoWhenWhichVersionOnce(t *testing.T) {
 	mux, d := termsMux(t)
+	getAs(mux, "/terms-notice", &mgrUser)
 	form := url.Values{"id": {"dpa-v9.9"}, "version": {"dpa-v9.9"}, "next": {"/reports"}, "prompt": {"true"}}
 	rec := postForm(mux, "/api/terms-notice/read", form, &mgrUser)
 	if rec.Code != http.StatusOK || rec.Header().Get("HX-Redirect") != "/reports" {
@@ -152,6 +165,7 @@ func TestTermsNoticeRead_RecordsWhoWhenWhichVersionOnce(t *testing.T) {
 
 func TestTermsNoticeRead_StalePageRefusedAndCashierNeedsAManagerPIN(t *testing.T) {
 	mux, d := termsMux(t)
+	getAs(mux, "/terms-notice", &mgrUser)
 	stale := url.Values{"id": {"dpa-v9.9"}, "version": {"dpa-v9.8"}}
 	if rec := postForm(mux, "/api/terms-notice/read", stale, &mgrUser); rec.Code != http.StatusBadRequest {
 		t.Errorf("another version = %d, want 400", rec.Code)
@@ -180,6 +194,7 @@ func TestTermsNoticeRead_StalePageRefusedAndCashierNeedsAManagerPIN(t *testing.T
 
 func TestTermsNoticeLater_CountsAndNeverRecordsAReading(t *testing.T) {
 	mux, d := termsMux(t)
+	getAs(mux, "/terms-notice", &mgrUser)
 	form := url.Values{"id": {"dpa-v9.9"}, "next": {"/reports"}}
 	if rec := postForm(mux, "/api/terms-notice/later", form, &cashUser); rec.Code != http.StatusForbidden {
 		t.Errorf("cashier Later = %d, want 403", rec.Code)
@@ -212,7 +227,7 @@ func TestTermsNoticeGate_ManagerOncePerSessionNeverOverASale(t *testing.T) {
 	if rec := serveGate(h, gateReq("GET", "/reports", nil), &mgrUser); rec.Code != http.StatusOK {
 		t.Errorf("second navigation in the session = %d, want no redirect", rec.Code)
 	}
-	for _, p := range []string{"/", "/tables", "/orders", "/open-orders", "/shifts", "/refund/1", "/journal/1", "/self-order/x", "/api/pos/x", "/ui/anything", "/kitchen-display/1", "/help/x", "/terms-notice", "/notice-read"} {
+	for _, p := range []string{"/", "/tables", "/orders", "/open-orders", "/shifts", "/refund/1", "/journal/1", "/journal", "/channel-orders", "/channel-orders/7", "/self-order/x", "/api/pos/x", "/ui/anything", "/kitchen-display/1", "/help/x", "/terms-notice", "/notice-read"} {
 		fresh, _ := termsGateFixture(t)
 		if rec := serveGate(fresh, gateReq("GET", p, nil), &mgrUser); rec.Code != http.StatusOK {
 			t.Errorf("GET %s = %d: the gate must never act there (sale, refund, cash-up, customer pages, APIs)", p, rec.Code)
@@ -256,14 +271,14 @@ func TestTermsNoticeGate_SilentWithoutANoticeAfterReadingAndAfterThreeLaters(t *
 	n := termsTestNotice()
 	st := termsnotice.State{}
 	for i := 0; i < 3; i++ {
-		st = termsnotice.Later(st, n, time.Date(2025, 2, 20, 9, 0, 0, 0, time.UTC))
+		st = termsLater(st, n, time.Date(2025, 2, 20, 9, 0, 0, 0, time.UTC))
 	}
 	_ = d.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode())
 	if rec := serveGate(h, gateReq("GET", "/settings", nil), &mgrUser); rec.Code != http.StatusOK {
 		t.Errorf("after three times Later the page still opened by itself: %d", rec.Code)
 	}
 	h2, d2 := termsGateFixture(t)
-	st2, _ := termsnotice.MarkRead(termsnotice.State{}, n, termsnotice.ReadInput{Now: time.Now(), By: "m1"})
+	st2, _ := termsnotice.MarkRead(termsShown(termsnotice.State{}, n, time.Now()), n, termsnotice.ReadInput{Now: time.Now(), By: "m1"})
 	_ = d2.Settings.Set(t.Context(), termsnotice.KeyState, st2.Encode())
 	publishTermsNotices(t.Context(), d2)
 	if rec := serveGate(h2, gateReq("GET", "/settings", nil), &mgrUser); rec.Code != http.StatusOK {
@@ -334,7 +349,7 @@ func TestTermsNotice_CentreRowForManagersOnlyUntilRead(t *testing.T) {
 	if len(r.rows(t)) != 1 || notify.Generation() != gen {
 		t.Error("the same state again must leave one row and write nothing")
 	}
-	st, _ := termsnotice.MarkRead(termsnotice.State{}, n, termsnotice.ReadInput{Now: time.Now(), By: "m1"})
+	st, _ := termsnotice.MarkRead(termsShown(termsnotice.State{}, n, time.Now()), n, termsnotice.ReadInput{Now: time.Now(), By: "m1"})
 	_ = r.dp.Settings.Set(ctx, termsnotice.KeyState, st.Encode())
 	publishTermsNotices(ctx, r.dp)
 	if rows := r.rows(t); len(rows) != 0 {
@@ -432,7 +447,7 @@ func TestSettingsShowsAFixedRowUntilTheNoticeIsRead(t *testing.T) {
 	n := termsTestNotice()
 	st := termsnotice.State{}
 	for i := 0; i < 3; i++ {
-		st = termsnotice.Later(st, n, time.Date(2025, 2, 20, 9, 0, 0, 0, time.UTC))
+		st = termsLater(st, n, time.Date(2025, 2, 20, 9, 0, 0, 0, time.UTC))
 	}
 	_ = d.Settings.SetMany(t.Context(), map[string]string{
 		termsnotice.KeyPulled: termsnotice.EncodePulled([]termsnotice.Notice{n}), termsnotice.KeyState: st.Encode(), "setup.completed": "true",
@@ -455,5 +470,161 @@ func TestSettingsShowsAFixedRowUntilTheNoticeIsRead(t *testing.T) {
 	publishTermsNotices(t.Context(), d)
 	if body := getAs(full, "/settings", &mgrUser).Body.String(); strings.Contains(body, `data-testid="settings-terms-notice"`) {
 		t.Error("the row must go once the notice is read")
+	}
+}
+
+// ---- code review, 2026-12-25 ----
+
+// M3: a press or a "Later" posted without the page ever being rendered is
+// refused and stores nothing: the shop was not told.
+func TestTermsNotice_PressAndLaterAreRefusedWithoutAShowing(t *testing.T) {
+	mux, d := termsMux(t)
+	form := url.Values{"id": {"dpa-v9.9"}, "version": {"dpa-v9.9"}, "next": {"/reports"}}
+	for _, p := range []string{"/api/terms-notice/read", "/api/terms-notice/later"} {
+		if rec := postForm(mux, p, form, &mgrUser); rec.Code != http.StatusBadRequest {
+			t.Errorf("POST %s before a showing = %d, want 400", p, rec.Code)
+		}
+	}
+	if raw := nset(t, d, termsnotice.KeyState); raw != "" {
+		t.Errorf("a refused post stored %s", raw)
+	}
+	for _, a := range []string{termsnotice.AuditRead, termsnotice.AuditPostponed} {
+		if got := auditActions(t, d, a); got != 0 {
+			t.Errorf("a refused post wrote %d audit rows %q", got, a)
+		}
+	}
+}
+
+// The other half of the busy rule: a card payment can be pending although
+// the basket shows no line.
+func TestTermsNoticeGate_NotWhileATenderIsPending(t *testing.T) {
+	h, d := termsGateFixture(t)
+	termsPendingTender(t, d)
+	if rec := serveGate(h, gateReq("GET", "/settings", nil), &mgrUser); rec.Code != http.StatusOK {
+		t.Fatalf("with a pending tender the gate redirected: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// termsPendingTender leaves a card payment without an answer on the engine,
+// with no line in the basket.
+func termsPendingTender(t *testing.T, d *common.Deps) {
+	t.Helper()
+	if d.Engine == nil {
+		t.Fatal("this fixture has no sale engine")
+	}
+	d.Engine.LockTender("sig", pos.PendingTender{Unknown: []pos.UnknownLeg{{MethodID: "demopay", RequestID: "r1"}}})
+	if len(d.Engine.Lines()) != 0 || !d.Engine.HasPendingTender() {
+		t.Fatal("setup: want a pending tender and an empty basket")
+	}
+}
+
+// termsSignIn is a till with a real sign-in, one unread notice and nothing
+// being sold. PINs: manager 4321, cashier 1234.
+func termsSignIn(t *testing.T) (*common.Deps, http.Handler) {
+	t.Helper()
+	dp, _, h := kioskLoginHarness(t)
+	t.Setenv("UT_AUTH", "on")
+	if err := dp.Settings.SetMany(t.Context(), map[string]string{
+		termsnotice.KeyPulled: termsnotice.EncodePulled([]termsnotice.Notice{termsTestNotice()}), "setup.completed": "true",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	publishTermsNotices(t.Context(), dp)
+	t.Cleanup(func() { termsnotice.Publish(nil, nil) })
+	return dp, h
+}
+
+const termsSignInDest = "/terms-notice?prompt=1&id=dpa-v9.9&next=%2F"
+
+// D1: a shop that only sells never opens an admin page. Right after a manager
+// signs in, with nothing being sold, the till opens the notice, once a day,
+// then goes on to the sale screen.
+func TestTermsNoticeAfterSignIn_ManagerOnceADay(t *testing.T) {
+	dp, h := termsSignIn(t)
+	if got := kioskPostLogin(h, "4321", "", nil).Header().Get("Location"); got != termsSignInDest {
+		t.Fatalf("a manager signs in: %q, want %q", got, termsSignInDest)
+	}
+	// The page was rendered (that is what stores the day), so a second
+	// sign-in on the same day goes straight to the sale screen.
+	n := termsTestNotice()
+	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: time.Now(), Prompt: true})
+	_ = dp.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode())
+	if got := kioskPostLogin(h, "4321", "", nil).Header().Get("Location"); got != "/" {
+		t.Errorf("the second sign-in of the day: %q, want /", got)
+	}
+	st, _ = termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: time.Now().Add(-24 * time.Hour), Prompt: true})
+	_ = dp.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode())
+	if got := kioskPostLogin(h, "4321", "", nil).Header().Get("Location"); got != termsSignInDest {
+		t.Errorf("the next day: %q, want the notice again", got)
+	}
+	// The same "Later" rules: after three times it no longer opens by itself.
+	yesterday := time.Now().Add(-24 * time.Hour)
+	for i := 0; i < 3; i++ {
+		st = termsLater(st, n, yesterday)
+	}
+	_ = dp.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode())
+	if got := kioskPostLogin(h, "4321", "", nil).Header().Get("Location"); got != "/" {
+		t.Errorf("after three times Later: %q, want /", got)
+	}
+}
+
+func TestTermsNoticeAfterSignIn_NeverForACashierASaleDemoOrKiosk(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pin, next string
+		setup     func(*common.Deps)
+	}{
+		"a cashier": {"1234", "", func(*common.Deps) {}},
+		"an open basket": {"4321", "", func(d *common.Deps) {
+			d.Engine.AddLineWithModifiers(pos.BasketLine{SKU: "tea", Name: "Tea", PriceCents: 250}, 1, nil)
+		}},
+		"a pending tender": {"4321", "", func(d *common.Deps) { termsPendingTender(t, d) }},
+		"the demo":         {"4321", "", func(d *common.Deps) { demoDeps(t, d) }},
+		"setup not done":   {"4321", "", func(d *common.Deps) { _ = d.Settings.Set(t.Context(), "setup.completed", "") }},
+		"a kiosk":          {"4321", "", func(d *common.Deps) { _ = d.Settings.Set(t.Context(), "display.mode", "self_order") }},
+		"leaving a kiosk":  {"4321", "kiosk", func(d *common.Deps) { _ = d.Settings.Set(t.Context(), "display.mode", "self_order") }},
+		"nothing waits":    {"4321", "", func(*common.Deps) { termsnotice.Publish(nil, nil) }},
+	} {
+		dp, h := termsSignIn(t)
+		tc.setup(dp)
+		if rec := kioskPostLogin(h, tc.pin, tc.next, nil); rec.Code != http.StatusSeeOther || strings.Contains(rec.Header().Get("Location"), "terms-notice") {
+			t.Errorf("%s: %d %q; the notice must not open", name, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+}
+
+// The notice after a sign-in goes back to the sale screen, and no other admin
+// prompt (shop name, notice read) comes in front of it.
+func TestTermsNoticePage_ReturnsToTheSaleScreenAndIsNoAdminPageForTheOtherGates(t *testing.T) {
+	if got := safeTermsNoticeNext("/"); got != "/" {
+		t.Errorf("next=/ becomes %q", got)
+	}
+	if nameShopGateCandidate(gateReq("GET", "/terms-notice?prompt=1&id=x&next=%2F", nil)) {
+		t.Error("another prompt would open in front of the notice")
+	}
+	mux, _ := termsMux(t)
+	getAs(mux, "/terms-notice?prompt=1&next=%2F", &mgrUser)
+	rec := postForm(mux, "/api/terms-notice/later", url.Values{"id": {"dpa-v9.9"}, "next": {"/"}}, &mgrUser)
+	if rec.Header().Get("HX-Redirect") != "/" {
+		t.Errorf("Later goes to %q, want /", rec.Header().Get("HX-Redirect"))
+	}
+}
+
+// The gates that share the exemption list never act on selling and order work.
+func TestNameShopGate_ExemptsOnlineOrdersAndTheJournal(t *testing.T) {
+	for _, p := range []string{"/channel-orders", "/channel-orders/7", "/journal"} {
+		if nameShopGateCandidate(gateReq("GET", p, nil)) {
+			t.Errorf("GET %s can be redirected; want it exempt", p)
+		}
+	}
+}
+
+// A day the cloud confirmed in its answer to the receipt is not provisional.
+func TestTermsNoticePage_TheReceiptsAnswerEndsTheProvisionalLine(t *testing.T) {
+	mux, d := termsMux(t)
+	getAs(mux, "/terms-notice", &mgrUser)
+	st := termsnotice.WithAnswer(termsnotice.ParseState(nset(t, d, termsnotice.KeyState)), "dpa-v9.9", "2025-03-01T08:00:00Z", "")
+	_ = d.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode())
+	if body := getAs(mux, "/terms-notice", &mgrUser).Body.String(); strings.Contains(body, `data-testid="terms-notice-provisional"`) {
+		t.Error("the cloud's answer to the receipt must end the provisional line")
 	}
 }

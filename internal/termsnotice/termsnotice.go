@@ -115,10 +115,14 @@ type Notice struct {
 }
 
 var (
-	idRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,62}$`)
-	langRe  = regexp.MustCompile(`^[a-z]{2,3}(-[a-z0-9]{2,8})?$`)
-	tokenRe = regexp.MustCompile(`\{[^{}]*\}`)
-	tokens  = map[string]bool{"{applies_from}": true, "{last_day}": true, "{url}": true}
+	idRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,62}$`)
+	langRe = regexp.MustCompile(`^[a-z]{2,3}(-[a-z0-9]{2,8})?$`)
+	// linkPathRe: the path of a legal page, plain ASCII. No percent escape and
+	// no other character, so nothing invisible (a control or a text direction
+	// character) can sit in an address the page prints.
+	linkPathRe = regexp.MustCompile(`^/[A-Za-z0-9/._-]+$`)
+	tokenRe    = regexp.MustCompile(`\{[^{}]*\}`)
+	tokens     = map[string]bool{"{applies_from}": true, "{last_day}": true, "{url}": true}
 )
 
 func checkText(t Text) error {
@@ -149,6 +153,9 @@ func checkURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Host != linkHost || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("link is not a plain https address on universaltill.com")
+	}
+	if !linkPathRe.MatchString(u.Path) || !strings.HasSuffix(raw, u.Path) {
+		return errors.New("link has a character a legal page's address never has")
 	}
 	if !strings.Contains(u.Path, "/legal/") || strings.Contains(u.Path, "..") {
 		return errors.New("link is not a legal page")
@@ -215,15 +222,19 @@ var bundled = []Notice{}
 func Bundled() []Notice { return append([]Notice(nil), bundled...) }
 
 // ForBuild picks the build's notices this till is owed: only a till that
-// accepted the Merchant Terms before the version was published accepted them
-// with an older version. A till that never accepted them has nothing that
-// could change, and one that accepted on or after the publication day
-// accepted the new version itself. acceptedAt is the till's stored
-// acceptance time (RFC 3339): enroll.RecordTermsAcceptance overwrites it at
-// every acceptance, so it is the LATEST one, which is the one that decides
-// (pinned by TestTheStoredAcceptanceTimeIsTheLatestOne in internal/enroll). The copies are marked
-// Build.
-func ForBuild(build []Notice, acceptedAt string) []Notice {
+// accepted the Merchant Terms before the version could be accepted holds an
+// older one. A till that never accepted them has nothing that could change,
+// and one that accepted after the publication day accepted the new version
+// itself. A till that accepted ON the publication day may have accepted
+// either: it is shown the notice (one page too many is better than a shop
+// that is never told), unless it recorded this very Merchant Terms version.
+//
+// acceptedVersion and acceptedAt are the till's stored acceptance (the
+// Merchant Terms version, RFC 3339): enroll.RecordTermsAcceptance overwrites
+// both at every acceptance, so they are the LATEST ones, which decide (pinned
+// by TestTheStoredAcceptanceTimeIsTheLatestOne in internal/enroll). The till
+// does not store an agreement version. The copies are marked Build.
+func ForBuild(build []Notice, acceptedVersion, acceptedAt string) []Notice {
 	accepted := parse(acceptedAt)
 	if accepted.IsZero() {
 		return nil
@@ -231,7 +242,8 @@ func ForBuild(build []Notice, acceptedAt string) []Notice {
 	var out []Notice
 	for _, n := range build {
 		published, err := time.ParseInLocation("2006-01-02", n.EffectiveDate, ukZone)
-		if err != nil || !accepted.Before(published) {
+		if err != nil || !accepted.Before(published.AddDate(0, 0, 1)) ||
+			(n.Document == DocMerchantTerms && acceptedVersion == n.Version) {
 			continue
 		}
 		n.Build = true
@@ -426,6 +438,11 @@ type Entry struct {
 	// the page by itself.
 	Reported        string `json:"reported,omitempty"`
 	StoppedReported bool   `json:"stopped_reported,omitempty"`
+	// CloudToldAt and CloudReadAt are the shop's stored days as the cloud
+	// answered a receipt (WithAnswer). They stand in until the next pull
+	// brings them with the notice.
+	CloudToldAt string `json:"cloud_told_at,omitempty"`
+	CloudReadAt string `json:"cloud_read_at,omitempty"`
 }
 
 // State is this till's record, by notice id.
@@ -622,16 +639,22 @@ func Shown(st State, n Notice, in ShownInput) (out State, first bool) {
 	return st.with(n.ID, e), first
 }
 
-// Later records one "Later".
-func Later(st State, n Notice, now time.Time) State {
+// WasShown: this till has stored a showing of the full notice. Without one
+// neither "Later" nor "I have read this" counts: a post without the page is
+// not a shop that was told.
+func WasShown(e Entry) bool { return e.ShownAt != "" }
+
+// Later records one "Later". Refused (false, the state unchanged) when no
+// showing is stored.
+func Later(st State, n Notice, now time.Time) (State, bool) {
 	e := st[n.ID]
-	e.Version = n.Version
-	if e.ShownAt == "" {
-		e.ShownAt = stamp(now)
+	if !WasShown(e) {
+		return st, false
 	}
+	e.Version = n.Version
 	e.LaterCount++
 	e.LastPromptAt = stamp(now)
-	return st.with(n.ID, e)
+	return st.with(n.ID, e), true
 }
 
 // ReadInput is one press of "I have read this".
@@ -644,16 +667,14 @@ type ReadInput struct {
 }
 
 // MarkRead records the press. A second press keeps the first: first is false
-// and the state is returned unchanged.
+// and the state is returned unchanged. So is a press with no stored showing
+// (WasShown), which the caller refuses.
 func MarkRead(st State, n Notice, in ReadInput) (out State, first bool) {
 	e := st[n.ID]
-	if e.ReadAt != "" {
+	if e.ReadAt != "" || !WasShown(e) {
 		return st, false
 	}
 	e.Version = n.Version
-	if e.ShownAt == "" {
-		e.ShownAt = stamp(in.Now)
-	}
 	e.ReadAt, e.ReadBy, e.Role, e.Locale, e.AppVersion = stamp(in.Now), in.By, in.Role, in.Locale, in.AppVersion
 	return st.with(n.ID, e), true
 }
@@ -721,6 +742,39 @@ func MarkReported(st State, r Report) State {
 	return st.with(r.NoticeID, e)
 }
 
+// WithAnswer stores the shop's days from the cloud's answer to a receipt, so
+// the till shows the confirmed dates at once and not only after the next
+// pull. A value that is no RFC 3339 time, or a notice without a record, is
+// ignored.
+func WithAnswer(st State, id, toldAt, readAt string) State {
+	e, ok := st[id]
+	if !ok {
+		return st
+	}
+	if v := validTime(toldAt); v != "" {
+		e.CloudToldAt = v
+	}
+	if v := validTime(readAt); v != "" {
+		e.CloudReadAt = v
+	}
+	return st.with(id, e)
+}
+
+// withAnswers fills the shop's days the pulled copy does not carry yet from
+// the answers stored in the record.
+func withAnswers(notices []Notice, st State) []Notice {
+	for i, n := range notices {
+		e := st[n.ID]
+		if n.ToldAt == "" && e.CloudToldAt != "" {
+			notices[i].ToldAt, notices[i].LastDay = e.CloudToldAt, LastDay(parse(e.CloudToldAt))
+		}
+		if n.ReadAt == "" {
+			notices[i].ReadAt = e.CloudReadAt
+		}
+	}
+	return notices
+}
+
 // waiting counts the open notices, for the gate. In memory, so no
 // query runs per page render; set at start and after every pull or press.
 var waiting atomic.Int32
@@ -731,14 +785,21 @@ func Waiting() bool { return waiting.Load() > 0 }
 // Publish sets Waiting from the till's current notices and state.
 func Publish(notices []Notice, st State) { waiting.Store(int32(len(Open(notices, st)))) }
 
-// KeyTermsAcceptedAt is where the till stores when its operator accepted the
-// Merchant Terms (written by internal/enroll; read here for ForBuild).
-const KeyTermsAcceptedAt = "marketplace.terms_accepted_at"
+// KeyTermsVersion and KeyTermsAcceptedAt are where the till stores which
+// Merchant Terms its operator accepted and when (written by internal/enroll;
+// read here for ForBuild).
+const (
+	KeyTermsVersion    = "marketplace.terms_version"
+	KeyTermsAcceptedAt = "marketplace.terms_accepted_at"
+)
 
 // Load reads this till's notices and record from a settings getter: the
-// build's notices it is owed, merged with the cloud's last answer.
+// build's notices it is owed, merged with the cloud's last answer, each with
+// the shop's days as far as this till knows them.
 func Load(get func(key string) string) ([]Notice, State) {
-	return Merge(ForBuild(Bundled(), get(KeyTermsAcceptedAt)), ParsePulled(get(KeyPulled))), ParseState(get(KeyState))
+	st := ParseState(get(KeyState))
+	build := ForBuild(Bundled(), get(KeyTermsVersion), get(KeyTermsAcceptedAt))
+	return withAnswers(Merge(build, ParsePulled(get(KeyPulled))), st), st
 }
 
 // PublishFrom sets Waiting from a settings getter (called once at start).

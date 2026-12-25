@@ -13,8 +13,8 @@ package pages
 // agreement.
 //
 // What it never does: block a sale. The gate (terms_notice_gate.go) only
-// redirects a manager's admin page navigation, never a sale surface, and
-// not while a basket or a tender is open. A cashier sees nothing: the
+// redirects a manager's admin page navigation (never a sale surface) and a
+// manager's sign-in, and not while a basket or a tender is open. A cashier sees nothing: the
 // notification centre row needs the "settings" action. Demo mode shows
 // nothing.
 //
@@ -172,7 +172,7 @@ func termsNoticeView(n termsnotice.Notice, e termsnotice.Entry, locale string, n
 	v := map[string]any{
 		"id": n.ID, "version": n.Version, "kind": n.Kind, "lang": lang,
 		// The cloud's day is the shop's day. Until it answered, the dates
-		// are this till's own and can only move later.
+		// are this till's own and not final.
 		"provisional": n.ToldAt == "",
 		"title":       termsnotice.Fill(text.Title, appliesFrom, lastDay, n.URL),
 		"blocks":      termsnotice.Blocks(termsnotice.Fill(text.Body, appliesFrom, lastDay, n.URL)),
@@ -191,6 +191,17 @@ func termsNoticeView(n termsnotice.Notice, e termsnotice.Entry, locale string, n
 		}
 	}
 	return v
+}
+
+// refuseUnshownTermsNotice answers 400 when this till has stored no showing of
+// the notice: a press or a "Later" without the page is not a shop that was
+// told (ADR-0289).
+func refuseUnshownTermsNotice(w http.ResponseWriter, r *http.Request, e termsnotice.Entry, id string) bool {
+	if termsnotice.WasShown(e) {
+		return false
+	}
+	common.LogAndLocalizedError(w, r, http.StatusBadRequest, "common.error.server", "terms_notice", fmt.Errorf("notice %q was never shown on this till", id))
+	return true
 }
 
 func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
@@ -272,6 +283,9 @@ func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusBadRequest, "common.error.server", "terms_notice_read", fmt.Errorf("stale or unknown notice %q", id))
 			return
 		}
+		if refuseUnshownTermsNotice(w, r, st[n.ID], n.ID) {
+			return
+		}
 		next := safeTermsNoticeNext(r.Form.Get("next"))
 		prompt := r.Form.Get("prompt") == "true"
 		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
@@ -330,8 +344,11 @@ func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 		next := safeTermsNoticeNext(r.Form.Get("next"))
 		ns, st := loadTermsNotices(ctx, d)
 		if n, ok := findTermsNotice(ns, r.Form.Get("id")); ok && st[n.ID].ReadAt == "" && n.ReadAt == "" {
+			if refuseUnshownTermsNotice(w, r, st[n.ID], n.ID) {
+				return
+			}
 			elev := elevationCheck{ActorID: settingsActorID(r)}
-			st = termsnotice.Later(st, n, termsNoticeNow())
+			st, _ = termsnotice.Later(st, n, termsNoticeNow())
 			if err := saveTermsNoticeState(ctx, d, elev, st); err != nil {
 				if !respondSettingsSyncError(w, r, err) {
 					http.Error(w, "could not save", http.StatusInternalServerError)

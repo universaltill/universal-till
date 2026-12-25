@@ -128,7 +128,7 @@ func TestDuePromptsOncePerDayAndStopsAfterThreeLaters(t *testing.T) {
 		t.Errorf("the first shown time must stay: %+v", st["dpa-v9.9"])
 	}
 	for i := 0; i < 3; i++ {
-		st = Later(st, ns[0], next)
+		st = laterAt(st, ns[0], next)
 	}
 	if d := Due(ns, st, next.Add(72*time.Hour), Flags{Manager: true}); d.Prompt || !d.Chip {
 		t.Errorf("after three times Later only the quiet item stays: %+v", d)
@@ -138,7 +138,7 @@ func TestDuePromptsOncePerDayAndStopsAfterThreeLaters(t *testing.T) {
 func TestMarkReadRecordsWhoWhenWhichVersionOnce(t *testing.T) {
 	n := good()
 	now := at("2025-03-02T09:00:00Z")
-	st, first := MarkRead(State{}, n, ReadInput{Now: now, By: "user-7", Role: "manager", Locale: "en", AppVersion: "0.46.0"})
+	st, first := MarkRead(shownAt(State{}, n, now, false), n, ReadInput{Now: now, By: "user-7", Role: "manager", Locale: "en", AppVersion: "0.46.0"})
 	e := st[n.ID]
 	if !first || e.ReadAt != "2025-03-02T09:00:00Z" || e.ReadBy != "user-7" || e.Version != "dpa-v9.9" || e.ShownAt == "" || e.Role != "manager" {
 		t.Fatalf("MarkRead = %+v first=%v", e, first)
@@ -274,17 +274,18 @@ func TestABuildNoticeIsOnlyForATillThatAcceptedBeforeItWasPublished(t *testing.T
 		"":                     0, // never accepted the Merchant Terms: nothing to change
 		"not a time":           0,
 		"2025-02-27T10:00:00Z": 1,
-		"2025-03-01T00:00:00Z": 0, // accepted on or after publication: it accepted this version
+		"2025-03-01T00:00:00Z": 1, // on the publication day: it may have accepted the old version
+		"2025-03-02T00:00:00Z": 0, // after it: it accepted this version
 		"2025-06-01T10:00:00Z": 0,
 	} {
-		got := ForBuild([]Notice{n}, acceptedAt)
+		got := ForBuild([]Notice{n}, "merchant-terms-v1.0", acceptedAt)
 		if len(got) != want || (want == 1 && !got[0].Build) {
 			t.Errorf("accepted at %q: %d notices, want %d, marked as the build's", acceptedAt, len(got), want)
 		}
 	}
 	cloud := good()
 	cloud.Texts = map[string]Text{FallbackLang: {Title: "The cloud's text", Body: "B"}}
-	merged := Merge(ForBuild([]Notice{n}, "2025-02-27T10:00:00Z"), []Notice{cloud})
+	merged := Merge(ForBuild([]Notice{n}, "merchant-terms-v1.0", "2025-02-27T10:00:00Z"), []Notice{cloud})
 	if len(merged) != 1 || merged[0].Build || merged[0].Texts[FallbackLang].Title != "The cloud's text" {
 		t.Errorf("Merge = %+v; the cloud's entry of the same id must replace the build's", merged)
 	}
@@ -313,7 +314,7 @@ func TestAfterThreeLatersThePageOpensOnceBeforeTheLastDayAndOnceWhenItApplies(t 
 	ns := []Notice{n}
 	st := State{}
 	for i := 0; i < 3; i++ {
-		st = Later(st, n, at("2025-03-02T10:00:00Z").Add(time.Duration(i)*24*time.Hour))
+		st = laterAt(st, n, at("2025-03-02T10:00:00Z").Add(time.Duration(i)*24*time.Hour))
 	}
 	mgr := Flags{Manager: true}
 	if d := Due(ns, st, at("2025-03-20T09:00:00Z"), mgr); d.Prompt {
@@ -348,7 +349,7 @@ func TestAfterThreeLatersThePageOpensOnceBeforeTheLastDayAndOnceWhenItApplies(t 
 	// A manager who was away for both: one page, not two on following days.
 	late := State{}
 	for i := 0; i < 3; i++ {
-		late = Later(late, n, at("2025-03-02T10:00:00Z"))
+		late = laterAt(late, n, at("2025-03-02T10:00:00Z"))
 	}
 	late, _ = Shown(late, n, ShownInput{Now: at("2025-04-10T09:00:00Z"), Prompt: true})
 	if d := Due(ns, late, at("2025-04-11T09:00:00Z"), mgr); d.Prompt {
@@ -364,7 +365,7 @@ func TestStoppedIsReportedOnceAndAConfirmationNeverDowngrades(t *testing.T) {
 	st := shownAt(State{}, n, now, true)
 	st = MarkReported(st, PendingReports(st)[0])
 	for i := 0; i < 3; i++ {
-		st = Later(st, n, now)
+		st = laterAt(st, n, now)
 	}
 	reps := PendingReports(st)
 	if len(reps) != 1 || !reps[0].Stopped || reps[0].ReadAt != "" {
@@ -393,5 +394,111 @@ func TestStoppedIsReportedOnceAndAConfirmationNeverDowngrades(t *testing.T) {
 	st2 = MarkReported(st2, sent)
 	if p := PendingReports(st2); len(p) != 1 || p[0].ReadAt == "" {
 		t.Errorf("the press must still wait: %+v", p)
+	}
+}
+
+// ---- code review, 2026-12-25 ----
+
+// laterAt is one "Later" on a page that was shown (a showing is recorded
+// first when there is none yet, as the page does).
+func laterAt(st State, n Notice, now time.Time) State {
+	if st[n.ID].ShownAt == "" {
+		st = shownAt(st, n, now, false)
+	}
+	out, _ := Later(st, n, now)
+	return out
+}
+
+// M3: a press or a "Later" posted without the page ever being rendered does
+// not count as telling the shop: nothing is stored.
+func TestLaterAndReadAreRefusedBeforeAShowing(t *testing.T) {
+	n := good()
+	now := at("2025-03-02T09:00:00Z")
+	if st, ok := Later(State{}, n, now); ok || len(st) != 0 {
+		t.Errorf("Later before a showing: ok=%v state=%+v; want refused and nothing stored", ok, st)
+	}
+	if st, first := MarkRead(State{}, n, ReadInput{Now: now, By: "u1"}); first || len(st) != 0 {
+		t.Errorf("read before a showing: first=%v state=%+v; want refused and nothing stored", first, st)
+	}
+	st := shownAt(State{}, n, now, false)
+	if st, ok := Later(st, n, now); !ok || st[n.ID].LaterCount != 1 {
+		t.Errorf("Later after a showing: ok=%v %+v", ok, st[n.ID])
+	}
+}
+
+// The hash is of the text FIRST shown: a later showing in another language
+// must not replace it.
+func TestALaterShowingInAnotherLanguageKeepsTheFirstHash(t *testing.T) {
+	n := good()
+	n.Texts["de-de"] = Text{Title: "Neue Version", Body: "Text"}
+	st, _ := Shown(State{}, n, ShownInput{Now: at("2025-03-02T09:00:00Z"), Locale: "en-gb"})
+	st, _ = Shown(st, n, ShownInput{Now: at("2025-03-03T09:00:00Z"), Locale: "de-de"})
+	if e := st[n.ID]; e.TextSHA256 != TextHash(n.Texts["en-gb"]) || e.ShownLocale != "en-gb" {
+		t.Errorf("after a German showing: hash %s locale %s; want those of the first, English one", e.TextSHA256, e.ShownLocale)
+	}
+}
+
+// A till that accepted on the publication day may have accepted the OLD
+// version that morning: it is told. One that recorded the notice's own
+// Merchant Terms version is not.
+func TestABuildNoticeIsShownToATillThatAcceptedOnThePublicationDay(t *testing.T) {
+	dpa := good() // published 2025-03-01
+	mt := good()
+	mt.ID, mt.Version, mt.Document, mt.Kind = "merchant-terms-v9.9", "merchant-terms-v9.9", DocMerchantTerms, KindAcceptance
+	for name, tc := range map[string]struct {
+		n       Notice
+		version string
+		at      string
+		want    int
+	}{
+		"on the day":                       {dpa, "merchant-terms-v1.0", "2025-03-01T09:00:00Z", 1},
+		"last second of the day":           {dpa, "merchant-terms-v1.0", "2025-03-01T23:59:59Z", 1},
+		"the next day":                     {dpa, "merchant-terms-v1.0", "2025-03-02T00:00:00Z", 0},
+		"old Merchant Terms on the day":    {mt, "merchant-terms-v1.0", "2025-03-01T09:00:00Z", 1},
+		"this very Merchant Terms version": {mt, "merchant-terms-v9.9", "2025-03-01T09:00:00Z", 0},
+	} {
+		if got := ForBuild([]Notice{tc.n}, tc.version, tc.at); len(got) != tc.want {
+			t.Errorf("%s: %d notices, want %d", name, len(got), tc.want)
+		}
+	}
+}
+
+// The link is printed on the page and in the QR code: nothing in its path
+// may reorder or hide a part of it.
+func TestCleanRefusesControlAndDirectionCharactersInTheLink(t *testing.T) {
+	for _, path := range []string{
+		"/en-gb/legal/dpa\u202e/", "/en-gb/legal/dpa%E2%80%AE/", "/en-gb/legal/%0Adpa/", "/en-gb/legal/dpa\u2066/", "/en-gb/legal/dpa\u200f/",
+	} {
+		n := good()
+		n.URL = "https://universaltill.com" + path
+		if _, err := Clean(n); err == nil {
+			t.Errorf("%q: accepted", n.URL)
+		}
+	}
+}
+
+// The cloud answers a receipt with the shop's stored day. The till uses it
+// at once, so the page is not "provisional" until the next pull.
+func TestTheReceiptsAnswerSetsTheDayAtOnce(t *testing.T) {
+	n := good()
+	st := shownAt(State{}, n, at("2025-03-05T09:00:00Z"), true)
+	st = WithAnswer(st, n.ID, "2025-03-02T10:00:00Z", "")
+	kv := map[string]string{KeyPulled: EncodePulled([]Notice{n}), KeyState: st.Encode()}
+	get := func(k string) string { return kv[k] }
+	ns, _ := Load(get)
+	if len(ns) != 1 || ns[0].ToldAt != "2025-03-02T10:00:00Z" || ns[0].ReadAt != "" {
+		t.Fatalf("after the answer: %+v", ns)
+	}
+	// Another till's manager read it: this till learns that here too.
+	kv[KeyState] = WithAnswer(st, n.ID, "2025-03-02T10:00:00Z", "2025-03-03T10:00:00Z").Encode()
+	if ns, st := Load(get); len(Open(ns, st)) != 0 {
+		t.Error("the answer says the shop read it: nothing may stay open")
+	}
+	// A value that is no time, or an unknown notice, changes nothing.
+	if got := WithAnswer(st, n.ID, "soon", "later"); got[n.ID] != st[n.ID] {
+		t.Errorf("a broken answer was stored: %+v", got[n.ID])
+	}
+	if got := WithAnswer(State{}, "nope", "2025-03-02T10:00:00Z", ""); len(got) != 0 {
+		t.Errorf("an unknown notice was stored: %+v", got)
 	}
 }

@@ -329,6 +329,9 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 				map[string]any{"mode": "register"}, now, "")
 			dest = "/"
 		}
+		if next != "kiosk" {
+			dest = termsNoticeAfterSignIn(r.Context(), d, svc, user, dest)
+		}
 		setSessionCookie(w, token, int(auth.SessionTTL.Seconds()))
 		http.Redirect(w, r, dest, http.StatusSeeOther)
 	})

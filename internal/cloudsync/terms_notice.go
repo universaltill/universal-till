@@ -10,9 +10,10 @@ package cloudsync
 // only after a contacted check-in: the till's existing contact rules
 // (ADR-0148, ADR-0200) decide when the cloud is reached at all. The request
 // carries the store id and the till's language, nothing else. The answer is
-// re-validated (termsnotice.Clean). A cloud without the route, or with its
-// switch off, answers 404 and the till then shows nothing from the cloud.
-// Any other failure changes nothing and is tried again later.
+// re-validated (termsnotice.Clean). A cloud with the switch off answers 404
+// and the till then shows nothing from the cloud. A cloud from before the
+// route answers 401. That and any other failure change nothing. Whatever the
+// cloud answers, the till asks again only after 24 hours.
 
 import (
 	"bytes"
@@ -36,9 +37,13 @@ import (
 const (
 	// termsNoticeEvery is the longest a running till goes without asking.
 	termsNoticeEvery = 24 * time.Hour
-	// termsNoticeRetry is how long a receipt the cloud refused waits.
-	termsNoticeRetry = 24 * time.Hour
-	termsNoticePath  = "/v1/stores/terms/notices"
+	// termsNoticeRetry is how long a receipt waits that did not get through
+	// (no answer, 408, 429 or 5xx): the cloud may take it later.
+	termsNoticeRetry = time.Hour
+	// termsNoticeRefused is how long a receipt waits that the cloud refused
+	// (any other answer): asking again soon would give the same answer.
+	termsNoticeRefused = 24 * time.Hour
+	termsNoticePath    = "/v1/stores/terms/notices"
 )
 
 // termsNoticeClock is this file's clock; tests pin it.
@@ -48,7 +53,7 @@ var termsNoticeClock = time.Now
 var termsNoticeMem struct {
 	sync.Mutex
 	fetchedAt time.Time
-	refused   map[string]time.Time // notice id + level -> when the cloud refused it
+	waitUntil map[string]time.Time // notice id + level -> when a failed receipt may be sent again
 }
 
 // syncTermsNotices sends waiting receipts and, when due, pulls the notices.
@@ -81,6 +86,11 @@ func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.Se
 		logging.L().Warnf("cloudsync: terms notices not read (will retry): %v", err)
 		return
 	}
+	// Any HTTP answer counts as asked: a cloud that says 401 or 500 says it
+	// at every check-in, and a paid till checks in every two minutes.
+	termsNoticeMem.Lock()
+	termsNoticeMem.fetchedAt = now
+	termsNoticeMem.Unlock()
 	switch status {
 	case http.StatusOK:
 		var env struct {
@@ -94,16 +104,12 @@ func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.Se
 		}
 		storeTermsNotices(ctx, settings, cleanTermsNotices(env.Data.Notices))
 	case http.StatusNotFound:
-		// An older cloud, or the switch is off: nothing from the cloud is
-		// shown, also what was pulled before.
+		// The switch is off: nothing from the cloud is shown, also what was
+		// pulled before.
 		storeTermsNotices(ctx, settings, nil)
 	default:
-		logging.L().Warnf("cloudsync: terms notices answered %d (will retry)", status)
-		return
+		logging.L().Warnf("cloudsync: terms notices answered %d (asks again in 24 hours)", status)
 	}
-	termsNoticeMem.Lock()
-	termsNoticeMem.fetchedAt = now
-	termsNoticeMem.Unlock()
 }
 
 // cleanTermsNotices decodes each item alone and re-validates it, so one bad
@@ -133,32 +139,56 @@ func cleanTermsNotices(raws []json.RawMessage) []termsnotice.Notice {
 // storeTermsNotices saves the cleaned list and refreshes the status line.
 func storeTermsNotices(ctx context.Context, settings *data.SettingsRepo, items []termsnotice.Notice) {
 	if err := settings.SetMany(ctx, map[string]string{termsnotice.KeyPulled: termsnotice.EncodePulled(items)}); err != nil {
-		logging.L().Warnf("cloudsync: terms notices not stored (will retry): %v", err)
+		logging.L().Warnf("cloudsync: terms notices not stored: %v", err)
 		return
 	}
+	publishTermsNoticeFlag(ctx, settings)
+}
+
+func publishTermsNoticeFlag(ctx context.Context, settings *data.SettingsRepo) {
 	termsnotice.PublishFrom(func(key string) string {
 		v, _, _ := settings.Get(ctx, key)
 		return v
 	})
 }
 
+// termsNoticeAnswer is what the cloud answers to a receipt: the shop's stored
+// days (another till or my. may have been first).
+type termsNoticeAnswer struct {
+	NoticeID string `json:"notice_id"`
+	ToldAt   string `json:"told_at"`
+	ReadAt   string `json:"read_at"`
+}
+
+// termsNoticeWait is how long a receipt waits after this status (0 = no HTTP
+// answer).
+func termsNoticeWait(status int) time.Duration {
+	if status == 0 || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= 500 {
+		return termsNoticeRetry
+	}
+	return termsNoticeRefused
+}
+
 // sendTermsNoticeReceipts posts what the cloud has not confirmed. A receipt
-// the cloud refuses (a notice it does not know: one this build carries and
-// the cloud does not) waits termsNoticeRetry, so a paid till's two-minute
+// stays in the till's record until the cloud confirms it, so none is lost;
+// after a failure it waits (termsNoticeWait), so a paid till's two-minute
 // check-in does not repeat it.
 func sendTermsNoticeReceipts(ctx context.Context, settings *data.SettingsRepo, base, storeID, token string, now time.Time) {
 	raw, _, err := settings.Get(ctx, termsnotice.KeyState)
 	if err != nil || raw == "" {
 		return
 	}
-	st := termsnotice.ParseState(raw)
-	var confirmed []termsnotice.Report
-	for _, r := range termsnotice.PendingReports(st) {
+	type confirmation struct {
+		report termsnotice.Report
+		answer termsNoticeAnswer
+	}
+	var confirmed []confirmation
+	for _, r := range termsnotice.PendingReports(termsnotice.ParseState(raw)) {
 		key := r.NoticeID + "|" + r.ReadAt + "|" + strconv.FormatBool(r.Stopped)
 		termsNoticeMem.Lock()
-		at, refused := termsNoticeMem.refused[key]
+		waits := now.Before(termsNoticeMem.waitUntil[key])
 		termsNoticeMem.Unlock()
-		if refused && now.Sub(at) < termsNoticeRetry {
+		if waits {
 			continue
 		}
 		// The role is "manager" or "owner": the page is closed to everyone
@@ -172,21 +202,35 @@ func sendTermsNoticeReceipts(ctx context.Context, settings *data.SettingsRepo, b
 			"actor_role": role, "locale": r.Locale, "app_version": r.AppVersion,
 			"text_sha256": r.TextSHA256, "from_build": r.FromBuild, "stopped": r.Stopped,
 		})
-		status, _, err := termsNoticeDo(ctx, http.MethodPost, base+"/receipt", token, payload)
-		switch {
-		case err != nil:
-			logging.L().Warnf("cloudsync: terms notice receipt not sent (will retry): %v", err)
-			return
-		case status == http.StatusOK:
-			confirmed = append(confirmed, r)
-		default:
-			logging.L().Warnf("cloudsync: terms notice receipt for %s answered %d (waits a day)", r.NoticeID, status)
-			termsNoticeMem.Lock()
-			if termsNoticeMem.refused == nil {
-				termsNoticeMem.refused = map[string]time.Time{}
+		status, body, err := termsNoticeDo(ctx, http.MethodPost, base+"/receipt", token, payload)
+		if err == nil && status == http.StatusOK {
+			var env struct {
+				Data struct {
+					Receipt termsNoticeAnswer `json:"receipt"`
+				} `json:"data"`
 			}
-			termsNoticeMem.refused[key] = now
-			termsNoticeMem.Unlock()
+			// An unreadable answer is still a 200: the receipt is stored and
+			// the days come with the next pull.
+			if json.Unmarshal(body, &env) != nil || env.Data.Receipt.NoticeID != r.NoticeID {
+				env.Data.Receipt = termsNoticeAnswer{}
+			}
+			confirmed = append(confirmed, confirmation{r, env.Data.Receipt})
+			continue
+		}
+		wait := termsNoticeWait(status)
+		if err != nil {
+			logging.L().Warnf("cloudsync: terms notice receipt not sent (tries again in %v): %v", wait, err)
+		} else {
+			logging.L().Warnf("cloudsync: terms notice receipt for %s answered %d (tries again in %v)", r.NoticeID, status, wait)
+		}
+		termsNoticeMem.Lock()
+		if termsNoticeMem.waitUntil == nil {
+			termsNoticeMem.waitUntil = map[string]time.Time{}
+		}
+		termsNoticeMem.waitUntil[key] = now.Add(wait)
+		termsNoticeMem.Unlock()
+		if err != nil {
+			break // no connection: do not wait for one timeout per receipt
 		}
 	}
 	if len(confirmed) == 0 {
@@ -196,13 +240,15 @@ func sendTermsNoticeReceipts(ctx context.Context, settings *data.SettingsRepo, b
 	// in flight is newer than what was sent and must stay unreported.
 	cur, _, _ := settings.Get(ctx, termsnotice.KeyState)
 	latest := termsnotice.ParseState(cur)
-	for _, r := range confirmed {
-		latest = termsnotice.MarkReported(latest, r) // never moves a record back
-
+	for _, c := range confirmed {
+		latest = termsnotice.MarkReported(latest, c.report) // never moves a record back
+		latest = termsnotice.WithAnswer(latest, c.report.NoticeID, c.answer.ToldAt, c.answer.ReadAt)
 	}
 	if err := settings.SetMany(ctx, map[string]string{termsnotice.KeyState: latest.Encode()}); err != nil {
 		logging.L().Warnf("cloudsync: terms notice receipt marks not stored: %v", err)
+		return
 	}
+	publishTermsNoticeFlag(ctx, settings) // the answer may say the shop read it elsewhere
 }
 
 // termsNoticeDo is one bounded request with the till's device credential.
