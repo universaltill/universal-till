@@ -110,6 +110,27 @@ Merge condition, unchanged: on 2026-12-25 the endpoint still answers 401
 breaks the nightly and every release at "Resolve first-party publisher key".
 Merge after ut-cloud#1456 is live and the endpoint answers 200.
 
+## 2026-12-25: test of the pin format check (branch `test/8428-publisher-key-pin-format`)
+
+The security review found the pin format check in `scripts/ci/resolve-publisher-key.sh` (`is not 64 lowercase hex characters`) untested: case (f) used an uppercase pin while the live endpoint served the lowercase key, so the mismatch error fired and a missing format check would not have been seen.
+
+Added `bad_pin` cases to `scripts/ci/resolve-publisher-key_test.sh`: uppercase, 63, 65 and 128 characters, not hex, `0x` prefix, a space before and after, and three pins with a line break (one carrying a second `NAME=value` line, which would otherwise be written to `$GITHUB_ENV`). Each is run with the live endpoint unreachable, serving the same text, and serving garbage, with and without `$GITHUB_ENV`: the script must end with the format error, print nothing and export nothing. Also: the refusal does not print the value, no request is made before the check, and a well-formed mixed pin is accepted.
+
+No red against the script (the check was right and untested). Proof that the tests bite, each applied by hand and then restored:
+
+| Mutant | Failing cases |
+|---|---|
+| format check removed | 68 |
+| `^[0-9a-f]{64}` (no end anchor) | 25 |
+| `[0-9a-f]{64}$` (no start anchor) | 19 |
+| `^[0-9a-fA-F]{64}$` | 7 |
+| `^[0-9a-f]{63,}$` | 19 |
+| `^[0-9a-f]{64,}$` | 13 |
+| `^[0-9a-z]{64}$` | 12 |
+| `^.{64}$` | 31 |
+
+Checks: `resolve-publisher-key_test.sh` all passed, shellcheck clean, guard ci-tests-sandboxed passes. Test only: no script or workflow change.
+
 ## 2026-12-25 (later): variable set, main merged, one guard finding fixed
 
 - ut-cloud #1456 is live; `https://cloud.universaltill.com/ui/api/publisher-key` answers 200. The repository variable `UT_FIRST_PARTY_PUBLISHER_KEY` is set to the served public key and read back equal.

@@ -95,6 +95,50 @@ if [ "$RC" != 0 ] && grep -q '::error::' <<<"$ERR"; then pass "no pin + invalid 
 run "${KEY_A^^}" "ok:$KEY_A"
 if [ "$RC" != 0 ] && grep -q '::error::' <<<"$ERR"; then pass "invalid pin: fails"; else fail "invalid pin (rc=$RC out=$OUT err=$ERR)"; fi
 
+# (f2) the pin format check itself (resolve-publisher-key.sh, "is not 64
+# lowercase hex characters"). In (f) the live key differs from the bad pin,
+# so the mismatch error would hide a missing format check. Here the live
+# endpoint is unreachable or serves the very same text: only the format check
+# stands between a malformed repository variable and the build. A pin with a
+# line break would otherwise add a line of its own to $GITHUB_ENV.
+bad_pin() { # name pin
+  local name="$1" pin="$2" mode
+  for mode in fail "ok:$pin" garbage; do
+    : >"$T/genv"
+    run "$pin" "$mode" "$T/genv"
+    if [ "$RC" != 0 ] && grep -q '::error::UT_FIRST_PARTY_PUBLISHER_KEY is not 64 lowercase hex characters' <<<"$ERR" \
+      && [ -z "$OUT" ] && [ ! -s "$T/genv" ]; then
+      pass "malformed pin ($name), live ${mode%%:*}: refused, nothing exported"
+    else
+      fail "malformed pin ($name), live ${mode%%:*} (rc=$RC out=$OUT err=$ERR genv=$(cat "$T/genv"))"
+    fi
+    run "$pin" "$mode"
+    if [ "$RC" != 0 ] && [ -z "$OUT" ]; then pass "malformed pin ($name), live ${mode%%:*}: nothing printed"; else fail "malformed pin ($name), live ${mode%%:*}, stdout (rc=$RC out=$OUT)"; fi
+  done
+}
+bad_pin "uppercase" "${KEY_A^^}"
+bad_pin "63 characters" "${KEY_A:1}"
+bad_pin "65 characters" "${KEY_A}a"
+bad_pin "128 characters, a private key's length" "${KEY_A}${KEY_A}"
+bad_pin "not hex" "g${KEY_A:1}"
+bad_pin "0x prefix" "0x${KEY_A:2}"
+bad_pin "space before" " ${KEY_A:1}"
+bad_pin "space after" "${KEY_A:1} "
+bad_pin "line break and a second variable" "${KEY_A}"$'\n'"GOFLAGS=-insecure"
+bad_pin "line break at the end" "${KEY_A}"$'\n'
+bad_pin "valid key after a line break" "x"$'\n'"${KEY_A}"
+# The refusal never prints the malformed value (it may be a pasted secret).
+run "${KEY_A}${KEY_A}" "fail"
+if ! grep -qF "${KEY_A:0:12}" <<<"$ERR$OUT"; then pass "malformed pin: its value is not printed"; else fail "malformed pin value printed: $ERR"; fi
+# The check runs before the network: no request is made with a bad pin.
+rm -f "$T/args"
+run "${KEY_A^^}" "ok:$KEY_A"
+if [ ! -e "$T/args" ]; then pass "malformed pin: refused before any request"; else fail "malformed pin: curl was called"; fi
+# Control: the same shape, well formed, is accepted (digits and a-f mixed).
+KEY_MIX="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+run "$KEY_MIX" "fail"
+if [ "$RC" = 0 ] && [ "$OUT" = "$KEY_MIX" ]; then pass "well-formed mixed pin accepted"; else fail "well-formed mixed pin (rc=$RC out=$OUT err=$ERR)"; fi
+
 # (g) the publisher key equals the marketplace key -> fails (pinned or live).
 run "$KEY_M" "ok:$KEY_M"
 if [ "$RC" != 0 ] && grep -q '::error::.*marketplace' <<<"$ERR" && [ -z "$OUT" ]; then pass "pinned publisher key == marketplace key: fails"; else fail "pinned == marketplace (rc=$RC out=$OUT err=$ERR)"; fi
