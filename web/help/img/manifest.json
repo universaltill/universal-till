@@ -384,7 +384,7 @@
       "sha256": "b535aba399ac4f33026808020c92ac3f379ec4048e958fea559c295ed0d9fd5c"
     },
     "internal/pages/catalog/handlers.go": {
-      "sha256": "d542dc96cded05aa219e419a0fffa009a6f06d69c8b549d82e520f4a65cacb0e"
+      "sha256": "5506b49f2eb54a94dafb17f96c3e29f0e97887e0760ab7b1a62dde6294014432"
     },
     "internal/pages/catalog/row_oob.go": {
       "sha256": "7ce0912f9175d42a7be37efa4cd9209e195cb073e2b856256aa90874607be9fb"
