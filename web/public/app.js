@@ -2344,9 +2344,7 @@ document.addEventListener('click', function(e){
     }
     else {
       delete alertBox.dataset.sticky;
-      msg = kind === 'network' ? alertBox.dataset.msgNetwork
-        : kind === 'updating' ? alertBox.dataset.msgPluginUpdating // ADR-0287 review M2
-        : alertBox.dataset.msgServer;
+      msg = kind === 'network' ? alertBox.dataset.msgNetwork : alertBox.dataset.msgServer;
     }
     // Unhide BEFORE writing the text: a role=alert region that changes
     // while display:none doesn't reliably announce to screen readers.
@@ -2569,8 +2567,14 @@ document.addEventListener('click', function(e){
     var rx = ev.detail && ev.detail.xhr;
     // ADR-0287 review M2: the request waited for an urgent payment plugin
     // switch that was still running, so it did not run. Say so, plainly.
+    // The till sends the cashier's text already translated (plain text), so
+    // the page markup stays as it was.
     if (rx && rx.status === 503 && rx.getResponseHeader && rx.getResponseHeader('X-UT-Plugin-Updating') === '1') {
-      showAlert('updating');
+      showAlert('server');
+      var updBody = typeof rx.responseText === 'string' ? rx.responseText.trim() : '';
+      var updBox = document.getElementById('pos-alert');
+      var updText = updBox && updBox.querySelector('.notice-text');
+      if (updText && updBody && updBody.length <= 300) updText.textContent = updBody;
       return;
     }
     if (rx && rx.status === 409 && rx.getResponseHeader &&
