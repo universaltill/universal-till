@@ -142,3 +142,6 @@ with a test that failed first (the cloud, my. and admin parts are in their own r
 - **Link.** The path of the link is plain ASCII without percent escapes, so no control or text direction character.
 - **Test gaps.** Pending tender without a basket line, the hash of the first showing, the role "owner" in the receipt:
   each mutant was applied again and now fails.
+- **Manual picture.** The topic had none, so the screenshot guard failed. `make docs-shots` ran in the Linux container
+  on the merged tree: 280 passed. Only the four `terms-notice` pictures and the manifest are committed. The page shows
+  "There is no notice waiting", which is what this release shows.

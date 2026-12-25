@@ -260,6 +260,12 @@
       "ar": "0cf24a4d3922ecda4b8ccdb730492cf9982734527f3ed6df6fc911aff81b79f1",
       "tr": "f119a6c14e20db8996696fa7c2abdf805ffc600ad17ada10147a44f7292279af"
     },
+    "terms-notice": {
+      "en": "e28759716f7c36ba83f16af9f94331aeae0b3ab8ce6da374fe92ccf677d1ed16",
+      "fa": "e28759716f7c36ba83f16af9f94331aeae0b3ab8ce6da374fe92ccf677d1ed16",
+      "ar": "e28759716f7c36ba83f16af9f94331aeae0b3ab8ce6da374fe92ccf677d1ed16",
+      "tr": "e28759716f7c36ba83f16af9f94331aeae0b3ab8ce6da374fe92ccf677d1ed16"
+    },
     "till-designer": {
       "en": "a8bf448a3bda1e85385ea4302ab1180bece814814ab758d948e096936ff1a940",
       "fa": "dd0957a86f423476f156b52907b3f70e903996accb787d8e2f010115fdde6328",
@@ -468,7 +474,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "41448d572277d718d3dd701f9d10bac2341cdad2f47bde7dd442b7371de02e45"
+      "sha256": "bf6ff8a3c2dea53ed828e49b552cf3175ecc4083d30f899396c56845bc35eecf"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -555,7 +561,7 @@
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "aedd43b1a0696fd1d8e27c3cb7e18736ca402acb93bbe168022a2c97efccb678"
+      "sha256": "920e408560765c276d6ac6db42054f5682915a2b757adc43fa69da56b214cea7"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -687,7 +693,7 @@
       "sha256": "21ce3419ee14fa3ec89b65fc8a08f9b8a7a6aa7ebdb6fb52ed0713b2703ba9c8"
     },
     "internal/pages/init.go": {
-      "sha256": "5cbb37ffdd0b2cdf272a7969b731714ca7d9bbc89307b991acdded26db9138fa"
+      "sha256": "45d0f612eb662c2812696033fa76540c2f108d9d0cb83ba9777faf9f452a3a0c"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -765,7 +771,7 @@
       "sha256": "1eb56a348ad0cf74230b61693078b4b387c5c366a932222442a44e646e230221"
     },
     "internal/pages/notify_producers.go": {
-      "sha256": "72a502fc5f17d4f8b78dfcd3d3e8ad00986481966460c77d3fb2b25b5681975e"
+      "sha256": "11dd3848b62af2f8b60e073ef80fbfb2d513bcff173cd12985c3e7a83a888219"
     },
     "internal/pages/offsite_backup_api.go": {
       "sha256": "dfed7ea1b9098a8c831641727233550baa5ed4880bb6ef2ed5ad2691b8a86db5"
@@ -939,7 +945,7 @@
       "sha256": "8fc63aa9acc57b167c81f053448fe13c4a6a8be95f0559d8d8902f973300e07f"
     },
     "internal/pages/settings_page.go": {
-      "sha256": "9fb333c5d67ba14310866d6e23417838e8c68da18079904389408fcd7f858552"
+      "sha256": "22f557ec47ce2784d2492daec7b893d3c8c02515546b8c9887d0be30a414268f"
     },
     "internal/pages/settings_shopwide_lock.go": {
       "sha256": "7b004485c24d18acece970f44c5693b23ca61f405cd0edb85c066696fbcc2b3e"
@@ -1084,6 +1090,12 @@
     },
     "internal/pages/tender_inflight.go": {
       "sha256": "77129a2b8e4afd578a60c6fff0ac18a6c8b909063466e56835f936585d719769"
+    },
+    "internal/pages/terms_notice.go": {
+      "sha256": "bb1590eb87c61411fbed9d715c66a5942083527a94e4893cde1a2d632a112265"
+    },
+    "internal/pages/terms_notice_gate.go": {
+      "sha256": "8c370d2e17bef05a478d37ab20cd09778e4e562468c9f7d44751b3d4c007c46c"
     },
     "internal/pages/test_shop_print.go": {
       "sha256": "b1d4e1785b342c375e50ba596a456932565ec94c9c24c6c0fbcbbd808ed78149"
@@ -2214,7 +2226,7 @@
       "sha256": "b4930b11a9e20917d09cb44eadef292cbc09f903cd7f761dcde613ce0c779d3d"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "273ec876412f5fab3b5fe001ca6501c4062baeec1cd3dbb1967f8738017e2e6b"
+      "sha256": "7241fddc9b3b3beb45d3b95983bffcfbdd4d4d4f84617987c7e18826ac9a6b8f"
     },
     "web/ui/pages/setup.html": {
       "sha256": "82c3793ad460d01d25d489e2df133df84c279a7d0671a623f23fdea88a18d785"
@@ -2236,6 +2248,9 @@
     },
     "web/ui/pages/tax_codes.html": {
       "sha256": "0ae6dcbba3dd54f0ea1f010e531504207b0bb106e291e6a68fa17d1759f1268f"
+    },
+    "web/ui/pages/terms_notice.html": {
+      "sha256": "a098e5392b6442703fa27ecaa0b83cffb9266ac7800423d5094a6b90458f7908"
     },
     "web/ui/pages/tills_sections.html": {
       "sha256": "1c8381e44fbf1b61b1cef5285c06348da341b8b9509031d2f2fb0408d57223fd"
