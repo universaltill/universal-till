@@ -10,6 +10,8 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
+func resetTillTooOldRefusals() { tillTooOldRefusals.Clear() }
+
 // A joined till that refused a version as "needs a newer till" does not
 // download that same version again on every tick (review 2026-12-24). A new
 // version from the main is tried again.

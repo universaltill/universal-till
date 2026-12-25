@@ -42,7 +42,7 @@ func storedDecl(t *testing.T, d *db.DB, kind, id string) *allergens.Declaration 
 
 func declare(t *testing.T, d *db.DB, kind, id string, next *allergens.Declaration) {
 	t.Helper()
-	conflict, err := NewAllergenRepo(d.DB).Set(context.Background(), kind, id, storedDecl(t, d, kind, id), next)
+	conflict, err := NewAllergenRepo(d.DB).SetAs(context.Background(), "", kind, id, storedDecl(t, d, kind, id), next)
 	if err != nil || conflict {
 		t.Fatalf("Set(%s): conflict=%v err=%v", kind, conflict, err)
 	}
@@ -69,7 +69,7 @@ func TestAllergenConflictFallsBackToNotDeclared(t *testing.T) {
 	d := openMigratedDB(t, "till.db")
 	seedAllergenShop(t, d)
 	declare(t, d, AllergenItem, "itm", decl(t, "milk"))
-	conflict, err := NewAllergenRepo(d.DB).Set(context.Background(), AllergenItem, "itm", nil, decl(t))
+	conflict, err := NewAllergenRepo(d.DB).SetAs(context.Background(), "", AllergenItem, "itm", nil, decl(t))
 	if err != nil || !conflict {
 		t.Fatalf("conflict=%v err=%v, want a conflict", conflict, err)
 	}
@@ -407,10 +407,10 @@ func TestAllergenRepoRefusesUnknown(t *testing.T) {
 	d := openMigratedDB(t, "till.db")
 	seedAllergenShop(t, d)
 	r := NewAllergenRepo(d.DB)
-	if _, err := r.Set(context.Background(), AllergenItem, "gone", nil, decl(t)); err == nil {
+	if _, err := r.SetAs(context.Background(), "", AllergenItem, "gone", nil, decl(t)); err == nil {
 		t.Error("a record that does not exist was accepted")
 	}
-	if _, err := r.Set(context.Background(), "users", "x", nil, decl(t)); err == nil {
+	if _, err := r.SetAs(context.Background(), "", "users", "x", nil, decl(t)); err == nil {
 		t.Error("an unknown kind was accepted")
 	}
 }

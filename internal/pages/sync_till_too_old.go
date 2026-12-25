@@ -10,5 +10,3 @@ import "sync"
 var tillTooOldRefusals sync.Map
 
 func tillTooOldKey(listing, version string) string { return listing + "@" + version }
-
-func resetTillTooOldRefusals() { tillTooOldRefusals.Clear() }

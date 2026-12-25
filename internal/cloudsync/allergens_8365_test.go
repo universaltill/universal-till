@@ -39,7 +39,7 @@ func TestSnapshotReportsAllergenStates(t *testing.T) {
 	repo := data.NewAllergenRepo(db)
 	for id, d := range map[string]*allergens.Declaration{"it-list": list, "it-none": none} {
 		for kind, rid := range map[string]string{data.AllergenItem: id, data.AllergenVariant: "v-" + id} {
-			if _, err := repo.Set(context.Background(), kind, rid, nil, d); err != nil {
+			if _, err := repo.SetAs(context.Background(), "", kind, rid, nil, d); err != nil {
 				t.Fatal(err)
 			}
 		}

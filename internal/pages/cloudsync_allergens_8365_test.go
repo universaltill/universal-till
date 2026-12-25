@@ -15,7 +15,7 @@ func TestCloudSaveItem_AllergenConflictIsReported(t *testing.T) {
 	repo := data.NewAllergenRepo(dp.Db)
 	milk, _ := allergens.New([]string{"milk"}, nil, nil)
 	none, _ := allergens.New(nil, nil, nil)
-	if _, err := repo.Set(t.Context(), data.AllergenItem, "itm1", nil, milk); err != nil {
+	if _, err := repo.SetAs(t.Context(), "", data.AllergenItem, "itm1", nil, milk); err != nil {
 		t.Fatal(err)
 	}
 	msg, err := cloudSaveItem(t.Context(), dp, data.ItemPatch{ID: "itm1", Allergens: &data.AllergenEdit{Next: none}})

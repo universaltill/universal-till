@@ -97,15 +97,10 @@ func (r *AllergenRepo) All(ctx context.Context, kind string) (map[string]*allerg
 	return out, nil
 }
 
-// Set applies one edit in its own transaction. conflict is true when the
-// declaration changed since the person saw it: the record is then not
-// declared (allergens.Resolve).
-func (r *AllergenRepo) Set(ctx context.Context, kind, id string, seen, next *allergens.Declaration) (conflict bool, err error) {
-	return r.SetAs(ctx, "", kind, id, seen, next)
-}
-
-// SetAs is Set on behalf of actor, who is named in the audit row written in
-// the same transaction.
+// SetAs applies one edit in its own transaction on behalf of actor ("" = no
+// person), who is named in the audit row written in the same transaction.
+// conflict is true when the declaration changed since the person saw it: the
+// record is then not declared (allergens.Resolve).
 func (r *AllergenRepo) SetAs(ctx context.Context, actor, kind, id string, seen, next *allergens.Declaration) (conflict bool, err error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {

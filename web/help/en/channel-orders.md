@@ -84,7 +84,7 @@ Accepted delivery orders also appear on every kitchen display, above the till's 
 
 ## Orders from your website
 
-If your shop has a website with a menu from Universal Till and orders on the website are available for your shop, **Online orders** also shows a **Website** tab on the main till. Customers order on your website, pick the order up and pay at the counter. Nothing is paid online.
+If your shop has a website with a menu from Universal Till and orders on the website are available for your shop, **Online orders** also shows a **Website** tab on the main till. Customers order online, pick the order up and pay at the counter. Nothing is paid online.
 
 1. **Turn it on.** Open the **Website** tab and tap **Take orders on the website** (managers). It is off until you do this. Your website needs an address and a phone number, because customers must know who they order from and must be able to ask about allergens. Somebody must be at this till during opening hours to answer orders.
 2. **Answer an order.** A new order shows in the strip at the top of every screen and under **New**, with the items, the total and a countdown of about nine minutes. Tap **Accept, ready in 20 min**, or **Change time** to choose 15, 20, 30 or 45 minutes. The customer then sees the order number and the time. If nobody answers in time, the customer is told that the order was not accepted.

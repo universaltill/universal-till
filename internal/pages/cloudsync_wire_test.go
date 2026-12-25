@@ -2871,7 +2871,7 @@ func TestRemoteConfigReport_CategoriesGroupsStationsLinked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := data.NewAllergenRepo(dp.Db).Set(ctx, data.AllergenOption, "opt_oat", nil, none); err != nil {
+	if _, err := data.NewAllergenRepo(dp.Db).SetAs(ctx, "", data.AllergenOption, "opt_oat", nil, none); err != nil {
 		t.Fatal(err)
 	}
 

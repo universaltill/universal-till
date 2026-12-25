@@ -5389,7 +5389,7 @@
   "online_orders.limited": "Your website has taken as many orders as it may in 10 minutes. New website orders are refused for a few minutes. Delivery platforms are not affected.",
   "online_orders.offline": "This till has not reached the internet for a while. Website orders may not arrive and customers may not get your answer.",
   "online_orders.off.title": "Your website does not take orders",
-  "online_orders.off.body": "If you turn this on, customers can order from the menu on your website and pay when they collect. Somebody must be at this till during opening hours to answer orders, and somebody must answer the phone for questions about allergens.",
+  "online_orders.off.body": "If you turn this on, customers can order online from your menu and pay when they collect. Somebody must be at this till during opening hours to answer orders, and somebody must answer the phone for questions about allergens.",
   "online_orders.off.manager": "A manager can turn it on.",
   "online_orders.enable": "Take orders on the website",
   "online_orders.disable": "Stop taking orders on the website",

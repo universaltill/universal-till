@@ -119,7 +119,7 @@ func TestAllergenEditorConflict(t *testing.T) {
 func TestAllergenPanel(t *testing.T) {
 	mux, d, item := allergenShop(t)
 	none, _ := allergens.New(nil, nil, nil)
-	if _, err := data.NewAllergenRepo(d.Db).Set(t.Context(), "item", item, nil, none); err != nil {
+	if _, err := data.NewAllergenRepo(d.Db).SetAs(t.Context(), "", "item", item, nil, none); err != nil {
 		t.Fatal(err)
 	}
 	body := tagsGet(mux, "/api/catalog/allergens-panel?item_id="+item, tagsManager).Body.String()
@@ -133,7 +133,7 @@ func TestAllergenPanel(t *testing.T) {
 	}
 	// A code this build does not know stays ticked, so a save keeps it.
 	future := allergens.Parse(`{"allergens":["future_allergen"],"may_contain":[],"dietary":[]}`)
-	if _, err := data.NewAllergenRepo(d.Db).Set(t.Context(), "option", "opt", nil, future); err != nil {
+	if _, err := data.NewAllergenRepo(d.Db).SetAs(t.Context(), "", "option", "opt", nil, future); err != nil {
 		t.Fatal(err)
 	}
 	body = tagsGet(mux, "/api/catalog/allergens-panel?option_id=opt", tagsManager).Body.String()
@@ -174,7 +174,7 @@ func TestOtherCatalogueFormsKeepAllergens(t *testing.T) {
 	mux, d, item := allergenShop(t)
 	milk, _ := allergens.New([]string{"milk"}, nil, nil)
 	for kind, id := range map[string]string{"item": item, "variant": "var", "option": "opt"} {
-		if _, err := data.NewAllergenRepo(d.Db).Set(t.Context(), kind, id, nil, milk); err != nil {
+		if _, err := data.NewAllergenRepo(d.Db).SetAs(t.Context(), "", kind, id, nil, milk); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -199,7 +199,7 @@ func TestOtherCatalogueFormsKeepAllergens(t *testing.T) {
 func TestItemFormRenameTellsAllergensCleared(t *testing.T) {
 	mux, d, item := allergenShop(t)
 	milk, _ := allergens.New([]string{"milk"}, nil, nil)
-	if _, err := data.NewAllergenRepo(d.Db).Set(t.Context(), "item", item, nil, milk); err != nil {
+	if _, err := data.NewAllergenRepo(d.Db).SetAs(t.Context(), "", "item", item, nil, milk); err != nil {
 		t.Fatal(err)
 	}
 	rec := tagsPost(mux, "/api/catalog/item/update", url.Values{"id": {item}, "name": {"Cheese cake"}, "price": {"450"}}, tagsManager)
