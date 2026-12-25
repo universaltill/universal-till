@@ -195,7 +195,7 @@
       "tr": "69c18ab2ea8b58b4bbebdd271210191dc26bdd7f7baeb130a9c802023678080d"
     },
     "plugins": {
-      "en": "cceb022c353b03cfebd2f2ef2637440e78eb71fe9940a367d2b0cd33dcbbd1ee",
+      "en": "06acd41b9f7245a0a2dba6268a1770dc8db204e4abfb0943460829410b771eb0",
       "fa": "c4bc272c7fd3b59427fe680da5e51abfb94b2f1af0447674b7ff924d09c3bf88",
       "ar": "f18d5cc4e463edf3004efc95e3029a266b9c6b501add06a32f74f355731079e4",
       "tr": "878581bcf7ebc3cfbab6dd8fd7f03f9e901f87cddf397325a925f69f80d05e1d"
@@ -468,7 +468,7 @@
       "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "26bf342f4d1b70cf0e85da7e161cf34793e74a68bc84d6af28577b83f6a38e6f"
+      "sha256": "d6020485f4419e3b5b50cd3a1a1dc64351ef0e7528311d041904659bda0c0d6c"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -552,7 +552,7 @@
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "aedd43b1a0696fd1d8e27c3cb7e18736ca402acb93bbe168022a2c97efccb678"
+      "sha256": "897522c028a2cdf52b0a4d135f2c5c211c23b2d01acf6ae319285d9daea6b253"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -837,13 +837,13 @@
       "sha256": "07ada2b6e5fd72d570ecb5e8fed8977f489503af2671e70d3d3c6ed2494123d8"
     },
     "internal/pages/plugin_urgent.go": {
-      "sha256": "4520f4f5b282d15607f8bf038d66691d444d770b9ea10ebe8ca54b8ee27986b2"
+      "sha256": "eb3f0aa46d05850680359bd7774faf12fdc0502cb7787ed87d52112f583f71e0"
     },
     "internal/pages/plugin_urgent_notice.go": {
-      "sha256": "df16802f3238c4a3bd4d95a6b64bafe963e181050fff71a8815dc0b2b7c0c42c"
+      "sha256": "fd60d25a17bdad10eb86f0c4d7ac4d9e7c582596745326214477bdc774f4fa6e"
     },
     "internal/pages/plugin_urgent_state.go": {
-      "sha256": "a8ea7d42e7189c4f90c3c9f2dbd80b9af60c040cdde17b9871dd339e267fddc5"
+      "sha256": "851363fca65117a03c65374f32feae351bea40431bc86fb3c2edac8e64867080"
     },
     "internal/pages/plugin_view.go": {
       "sha256": "b1e43705370a910481557c1017839910e2431203a54525868bed8d24bb5693cb"
@@ -1164,7 +1164,7 @@
       "sha256": "227db6c594c8c7adeb3ba911da9e2d7babbb54b5e72f40dfa1ebbcdbe6b79ac8"
     },
     "web/public/app.js": {
-      "sha256": "c8f63f418bb72bf9dfcac1566af4e7eebba8ca374d831c52edfd6542e89fbff0"
+      "sha256": "ec0322d401c61a96d45c3a8bf3d03fe56732ed911dd15914002f8626241fc66b"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
