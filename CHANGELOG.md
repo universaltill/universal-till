@@ -98,12 +98,20 @@ Release notes for the till. Versions come from the release tag
   entry of `original_payments` on a refund carries `refunded_amount`, what this
   till has booked as refunded on that payment. It is left out when the till does
   not know it per payment. Older plugins ignore it.
-- **A manager decides about a card refund the provider did not confirm
-  (ut-docs#8587).** Under **Payments needing attention** the manager chooses
-  **Refunded** (the till records the return, with signature, stock and receipt,
-  and does not ask the provider again) or **Not refunded** (the sale can be
-  refunded again). The next refund of that sale tells the payment plugin what
-  was decided (`closed_refunds`).
+- **A card refund without a clear answer is closed only by saying what happened
+  (ut-docs#8587).** **Mark as handled** is gone from refunds under **Payments
+  needing attention**. A manager chooses **Refunded** (the till records the
+  return once, with signature, stock and receipt, and does not ask the provider
+  again) or **Not refunded** (the sale can be refunded again; the next refund
+  tells the payment plugin, `closed_refunds`, so it asks the provider first).
+  A refund closed with the old button is listed again, and its sale takes no
+  other refund, also not in cash, until a manager says what happened. A wrong
+  answer can be changed there, with an audit entry; a recorded return is never
+  taken back. When a plugin sends nothing because of an earlier refund
+  (`refund_not_sent`), the refund screen says not to give cash until a manager
+  has checked with the provider, instead of "try again or choose another
+  method". Needs the plugin versions that read `closed_refunds`: an older
+  plugin does not check a wrong **Not refunded**.
 - **The shop chooses how long the card machine waits (ut-docs#8740).**
   **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
   4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,

@@ -47,7 +47,7 @@ var alreadyRefundedOrDisputed = map[string]bool{"charge_already_refunded": true,
 // was switched off or removed meanwhile, so nobody was asked.
 var errRepeatNotAsked = errors.New("payment of unknown outcome repeated, but its plugin is switched off")
 
-const refundNotSentKey = "refund.error.not_sent_check_first"
+const refundNotSentText = "refund.error.not_sent_check_first"
 
 // refundDeclineKey picks the operator text for a refund hook that did not
 // approve, and with it the journal state: outcome_unknown and
@@ -71,7 +71,7 @@ func refundDeclineKey(err error, delivered, wasUnknown bool) string {
 	case delivered && code == "refund_not_sent" && !errors.Is(err, plugins.ErrHandlerKilled):
 		// The plugin or its provider may know of an earlier refund the till does
 		// not (another till, the provider's dashboard): never point to cash.
-		return refundNotSentKey
+		return refundNotSentText
 	case delivered && isCurrencyDecline(code) && definiteRefundRefusals[code] && !errors.Is(err, plugins.ErrHandlerKilled):
 		return "refund.error.currency" // refused before any call: trying again cannot help (ut-docs#8548)
 	case !delivered, definiteRefundRefusals[code] && !errors.Is(err, plugins.ErrHandlerKilled):

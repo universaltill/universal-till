@@ -1,0 +1,35 @@
+# A refund is closed only by saying what happened (ut-docs#8587, #8818)
+
+Replaces the behaviour in `2026-12-24-refund-decision-8587.md` where the two differ.
+
+**Why.** Proven on till v0.45.1 with the Stripe plugin 1.16.1 and a fake Stripe: a refund's answer is lost, a manager chooses Mark as handled, and a new refund of the same amount is approved without being sent, or one of another amount is sent on top.
+
+**Decisions**
+
+1. **No Mark as handled for a refund.** The leg closes as Refunded (return recorded), Refunded but not recorded, or Not refunded. Each says on the screen what it does.
+2. **Refunds closed with the old button are undecided.** They cannot be told apart from a paid one, so they are listed again, block every other refund of the sale (cash too) and are not swept after 90 days. They hold no plugin update back.
+3. **Refunded, not recorded** exists because some returns cannot be recorded (form not kept, fiscal device, sale changed). The till cannot tell what is left, so it refuses the sale's other refunds. Safer than an amount limit, which would let the same article be paid twice.
+4. **A recorded return is never taken back.** It is signed, printed, synced and in reports. If the money did not go back, sending it at the provider makes the records right; the screen says so. Every other decision can be changed.
+5. **A return can be recorded although the sale has another return since**, if amount, currency and payment are the ones that were sent. Before, one correction after another refund was impossible. A split over several payments is never guessed.
+6. **closed_refunds not readable: nothing is sent.**
+7. **refund_not_sent** has its own text. The "earlier refund never confirmed" text still wins when the till knows of one.
+8. No migration: the journal's `reason` column carries the decision.
+
+**Risks to check**
+
+- An older plugin ignores `closed_refunds`: after a wrong Not refunded, Stripe 1.16.1 still pays a different amount on top; after Refunded it approves a second refund of the same amount without sending it. The till cannot see this. Release the plugins first.
+- Cash after a wrong Not refunded is not checked by anybody. The button's text and the PIN dialog say so.
+- The decision is known on this till only. Another till relies on the plugin (`refunded_amount`).
+- The audit row of Refunded is written after the return commits (the return's own audit row and the journal row are there in any case). All other decisions write it in the same transaction.
+- A shop with old closed refunds sees them again after the update.
+
+**Tests.** `refund_decision_money_test.go`: a fake provider with its own ledger; every case compares paid out, booked on the card and booked in cash, in JPY and GBP, and KWD where a plugin is allowed to take part. `refund_real_host_test.go`: a compiled plugin in the WASM runtime against an HTTP provider that pays and hangs up. `e2e/tests/refund-decision-8587.spec.ts`: the screens. Red first:
+
+```
+cash refund of 1 = 200, sent 0 more, want refused and nothing sent
+demopay refund of 2 = 200, sent 1 more, want refused and nothing sent
+refunded = 409, want 200   (correcting Not refunded; a return missing after an approval)
+handled = 200, want 409
+```
+
+Independent review: pending.

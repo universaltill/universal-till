@@ -1438,7 +1438,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			} else {
 				tracker.note(refundCtx, legEntry, data.LegDeclined)
 			}
-			if declineKey == "refund.error.provider_declined" || declineKey == "refund.error.currency" || declineKey == refundNotSentKey {
+			if declineKey == "refund.error.provider_declined" || declineKey == "refund.error.currency" || declineKey == refundNotSentText {
 				// "Choose another method" and "Refund another way" would pay twice if an earlier refund of
 				// this sale did go through. Not known counts as yes.
 				if had, herr := legRepo.HadUnconfirmedRefund(refundCtx, detail.ID); had || herr != nil {

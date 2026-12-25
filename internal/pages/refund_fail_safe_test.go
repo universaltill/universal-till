@@ -76,7 +76,7 @@ func TestRefund_DefiniteReasonsDoNotLockTheSale(t *testing.T) {
 		} else if isCurrencyDecline(code) {
 			want = "refund.error.currency"
 		} else if code == "refund_not_sent" {
-			want = refundNotSentKey
+			want = refundNotSentText
 		}
 		t.Run(code, func(t *testing.T) {
 			rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
@@ -343,7 +343,7 @@ func TestRefund_RefusalAfterAnUnconfirmedRefundWarnsBeforeCash(t *testing.T) {
 	rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
 	receipt := rig.sellOne(t)
 	rig.setRefundError(refundCode("refund_not_sent"))
-	if rec := rig.postRefund(t, receipt, "att-0"); !strings.Contains(bodyText(rec), enText(t, refundNotSentKey)) {
+	if rec := rig.postRefund(t, receipt, "att-0"); !strings.Contains(bodyText(rec), enText(t, refundNotSentText)) {
 		t.Fatalf("no earlier unconfirmed refund = %s, want the not-sent text", bodyText(rec))
 	}
 	rig.setRefundError(refundCode("outcome_unknown"))
