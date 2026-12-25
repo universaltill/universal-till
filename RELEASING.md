@@ -57,9 +57,9 @@ managers, and the GitHub Release body leads with it.
    Plain shop-owner language, grouped New / Improved / Fixed (leave out an
    empty group). No PR numbers, card IDs or internal jargon
    (`TestBuiltin_NotesAreOwnerLanguage` refuses `#123`, `ut-docs`, `ADR-…`).
-3. Translate it into every help locale — `web/release-notes/{de,ar,fa,tr}/` —
-   the same change (ut-docs `reference/translation.md`). A missing translation
-   falls back to English, but ship them.
+3. English only: the notes have had no translation since v0.38.0, and the till
+   falls back to English. A translation can still be added under
+   `web/release-notes/{de,ar,fa,tr}/`; the release does not wait for it.
 4. Merge to `main`, then release.
 5. Minimum till versions the cloud waits for: when this release is the first
    to carry a migration that a cloud directive depends on, set the cloud's

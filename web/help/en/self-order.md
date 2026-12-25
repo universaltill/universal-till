@@ -45,7 +45,7 @@ Self-order fits counter-service cafés, bakeries and quick-service shops, where 
 
    ![The kiosk's payment method picker](img/self-order-checkout.png)
 
-7. **Confirmation.** "**Order placed!**" with the **Order number**, a plain number such as 12, and **Done**. The kiosk returns to the start screen by itself after about 20 seconds. On the Shop plan or higher, on a till linked to our cloud, it also shows a QR code the customer scans to follow the order; see [Customer order tracking](/help/customer-order-tracking).
+7. **Confirmation.** "**Order placed!**" with the **Order number**, a plain number such as 12, and **Done**. The kiosk returns to the start screen by itself after about 20 seconds. If order tracking is switched on for your shop, it also shows a QR code the customer scans to follow the order; see [Customer order tracking](/help/customer-order-tracking).
 8. **Left alone.** After the idle reset time with no touch (it does not count while a payment is open), the kiosk goes back to the start screen, the basket is cleared and the language returns to the shop's.
 
 ## Pay at the counter

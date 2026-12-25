@@ -11,6 +11,8 @@ keywords: [tracking, QR, customer, order status, self order, phone, receipt, cou
 
 # Customer order tracking (QR)
 
+**Your shop has this only when Universal Till has switched order tracking on for it.** Until then no QR code is shown or printed, also on a plan that includes order tracking, and orders and sales work as usual. The rest of this topic describes order tracking once it is on.
+
 Customers scan a QR code to follow their order's status on their own phone: after ordering at the self-order kiosk (whether they paid there or will pay at the counter), or from the receipt of a sale your staff ring up at the till. Like the self-order screen itself, the page the customer sees is customer-facing, so it doesn't carry a "?" link back to this manual — find this topic from the manual's search or topic list.
 
 ## How it works

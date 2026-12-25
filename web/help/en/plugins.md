@@ -174,7 +174,7 @@ Only a manager or an admin can switch a built-in plugin on or off. A built-in pl
 
 - The till checks for plugin updates in the background. You don't need to open this page for an update to be found.
 - **Language packs update themselves automatically**, so a newer translation reaches your till without any action from you. A language pack for a script your till has no font for, such as Thai or Japanese, brings its own font, so the text shows correctly even offline.
-- **Urgent safety fixes for card payment plugins install by themselves.** When Universal Till marks a version of one of its own payment plugins as urgent, for example because it prevents a double refund, the till installs it while nobody is using it:
+- **Urgent safety fixes for card payment plugins install by themselves.** We can send an urgent version of one of our own payment plugins, for example because it prevents a double refund. If we do, the till installs it while nobody is using it. If we send none, nothing changes and you update plugins as always:
   - It waits while a sale, a customer's order on this till or a payment is open, and while a payment or refund of that plugin has no clear result. Check such a payment under **Settings > Payments**. Parked orders don't stop it.
   - It installs only the urgent version. A newer version that isn't urgent still waits for you.
   - An urgent version that may do more than the installed one is not installed by itself: a new permission, a new kind of payment, new events it reacts to, new internet addresses, changed settings or a change to how it keeps its own data. The status bar then shows **Urgent payment update waits**. Tap it, press **Update** on the plugin and decide.
