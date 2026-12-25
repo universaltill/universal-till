@@ -181,7 +181,7 @@ func TestRefund_ManagerClosesAnUnknownRefundWithoutARestart(t *testing.T) {
 		t.Fatalf("the list must show the refund and only the refund: %s", body)
 	}
 	resolve := func(id string) *httptest.ResponseRecorder {
-		return e.do(t, e.manager, http.MethodPost, "/api/pay/legs/resolve", url.Values{"request_id": {id}, "decision": {"not_refunded"}, "override_pin": {dataAPITestManagerPIN}})
+		return e.do(t, e.manager, http.MethodPost, "/api/pay/legs/resolve", url.Values{"request_id": {id}, "decision": {"total"}, "provider_total": {"0"}, "total_seen": {"0:0:not_missing"}, "override_pin": {dataAPITestManagerPIN}})
 	}
 	unlock, err := refundSaleLocks.lock(t.Context(), "sale-1") // a repeat is at the provider right now
 	if err != nil {

@@ -5,8 +5,6 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -55,105 +53,35 @@ func (m *moneyRig) copiedReturn(leg data.LegEntry, id string) {
 	m.exec(m.t, `INSERT INTO mirror_sale_links (id, sale_id, original_sale_id) VALUES ('l-main', '`+id+`', '`+saleID+`')`)
 }
 
-var otherReturnsField = regexp.MustCompile(`name="other_returns" value="([^"]*)"`)
+const notCheckedText = "pay.attention.other_return.not_checked"
 
-// sayShown answers as the card shown offers it, with the returns it named.
-func (m *moneyRig) sayShown(card string, leg data.LegEntry, decision string, pin string) *httptest.ResponseRecorder {
-	m.t.Helper()
-	form := url.Values{"request_id": {leg.RequestID}, "decision": {decision}, "override_pin": {pin}}
-	if f := otherReturnsField.FindStringSubmatch(card); f != nil {
-		form.Set("other_returns", f[1])
-	}
-	req := httptest.NewRequest(http.MethodPost, "/api/pay/legs/resolve", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	m.mux.ServeHTTP(rec, req)
-	return rec
-}
-
-const (
-	sameRefundText   = "pay.attention.other_return.same"
-	secondRefundText = "pay.attention.other_return.second"
-	notCheckedText   = "pay.attention.other_return.not_checked"
-)
-
-func TestRefundDecision_OtherTillBookedIt(t *testing.T) {
-	setup := func(t *testing.T) (*moneyRig, data.LegEntry, string) {
+// The other till's return is named, with what is not a return on this card left out.
+func TestRefundDecision_NamesTheReturns(t *testing.T) {
+	for change, named := range map[string]bool{
+		"":                                       true,
+		`UPDATE payments SET method_id = 'cash'`: false,
+		`UPDATE sales SET status = 'voided'`:     false,
+	} {
 		m := newMoneyRig(t, 3, "GBP")
 		m.otherTill("till-2", "Bar", time.Now())
-		leg := m.lose("dropped", 1) // the ledger is moved by hand below
+		leg := m.lose("dropped", 1)
 		m.say(leg, "not_refunded", 200)
-		return m, leg, m.syncedReturn("till-2")
-	}
-	t.Run("asked first, and the same refund is not booked again", func(t *testing.T) {
-		m, leg, receipt := setup(t)
-		card := m.card()
-		for _, want := range []string{receipt, "Bar", enText(t, sameRefundText), enText(t, secondRefundText)} {
-			if !strings.Contains(card, want) {
-				t.Errorf("the card does not show %q", want)
+		receipt := m.syncedReturn("till-2")
+		if change != "" {
+			where := ` WHERE sale_id = (SELECT id FROM sales WHERE till_id = 'till-2')`
+			if strings.Contains(change, "sales") {
+				where = ` WHERE till_id = 'till-2'`
 			}
+			m.exec(t, change+where)
 		}
-		if strings.Contains(card, enText(t, notCheckedText)) {
-			t.Error("says other tills were not checked, but the only one was seen just now")
+		if got := strings.Contains(m.card(), receipt+" (Bar, "); got != named {
+			t.Errorf("%q: named = %v, want %v", change, got, named)
 		}
-		// A form from before the return arrived.
-		m.say(leg, "refunded", 409)
-		m.want("asked", 120, 120, 0)
-		if rec := m.sayShown(card, leg, "refunded_same", "2468"); rec.Code != 200 {
-			t.Fatalf("same refund = %d %s", rec.Code, bodyText(rec))
-		}
-		m.want("the same refund", 120, 120, 0)
-		m.accepted("cash", 2) // what is left
-		m.refused("cash", 1, "")
-	})
-	t.Run("a second refund is booked after the manager confirms it", func(t *testing.T) {
-		m, leg, receipt := setup(t)
-		card := m.card()
-		prompt := html.UnescapeString(m.sayShown(card, leg, "refunded", "").Body.String())
-		if !strings.Contains(prompt, "at your provider is 2.") || !otherReturnsField.MatchString(prompt) {
-			t.Errorf("the PIN dialog does not ask for two refunds, or loses the answer: %s", prompt)
-		}
-		if rec := m.sayShown(card, leg, "refunded", "2468"); rec.Code != 200 {
-			t.Fatalf("second refund = %d %s", rec.Code, bodyText(rec))
-		}
-		m.want("both booked", 120, 240, 0)
-		var n int
-		if err := m.dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE entity_id = ? AND data_json LIKE ?`, leg.RequestID, `%"other_returns":["`+receipt+`"]%`).Scan(&n); err != nil || n != 1 {
-			t.Errorf("audit rows naming the other return = %d (%v), want 1", n, err)
-		}
-	})
-	for name, change := range map[string]string{
-		"another amount":          `UPDATE payments SET amount = 121 WHERE sale_id = (SELECT id FROM sales WHERE till_id = 'till-2')`,
-		"another method":          `UPDATE payments SET method_id = 'cash' WHERE sale_id = (SELECT id FROM sales WHERE till_id = 'till-2')`,
-		"a return that is voided": `UPDATE sales SET status = 'voided' WHERE till_id = 'till-2'`,
-	} {
-		t.Run("not asked: "+name, func(t *testing.T) {
-			m, leg, _ := setup(t)
-			m.exec(t, change)
-			if card := m.card(); strings.Contains(card, enText(t, sameRefundText)) {
-				t.Error("asks about a return that cannot be this refund")
-			}
-			m.say(leg, "refunded", 200)
-		})
 	}
 }
 
-// A main till that has not heard from another till says so; one with no other
-// till has nothing to say.
-func TestRefundDecision_OtherTillsNotChecked(t *testing.T) {
-	m := newMoneyRig(t, 2, "GBP")
-	m.lose("lost", 1)
-	if strings.Contains(m.card(), enText(t, notCheckedText)) {
-		t.Error("a shop with one till is told that other tills were not checked")
-	}
-	m.otherTill("till-2", "Bar", time.Now().Add(-time.Hour))
-	if !strings.Contains(m.card(), enText(t, notCheckedText)) {
-		t.Error("the other till was last seen an hour ago, and the card does not say so")
-	}
-}
-
-// An additional till has no other till's sales; it looks in its sales copy, and
-// says when that copy is off or not up to date.
+// An additional till looks in its sales copy, and says when that copy is off or
+// not up to date.
 func TestRefundDecision_OnAnAdditionalTill(t *testing.T) {
 	m := newMoneyRig(t, 3, "GBP")
 	leg := m.lose("lost", 1)
@@ -165,11 +93,9 @@ func TestRefundDecision_OnAnAdditionalTill(t *testing.T) {
 	}
 	m.copiedReturn(leg, "r-main")
 	card := m.card()
-	if !strings.Contains(card, "M-77") || !strings.Contains(card, "Counter") {
+	if !strings.Contains(card, "M-77 (Counter, ") {
 		t.Fatalf("the return the main till booked is not shown: %s", card)
 	}
-	m.say(leg, "refunded", 409)
-	m.want("asked", 120, 0, 0)
 
 	p := newSalesMirrorPuller(m.dp, nil)
 	fresh := func(s SalesMirrorStatus) bool { return salesCopyCurrent(s, time.Now()) }
@@ -188,6 +114,20 @@ func TestRefundDecision_OnAnAdditionalTill(t *testing.T) {
 		if got := fresh(c.s); got != c.want {
 			t.Errorf("%s: current = %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+// A main till that has not heard from another till says so; one with no other
+// till has nothing to say.
+func TestRefundDecision_OtherTillsNotChecked(t *testing.T) {
+	m := newMoneyRig(t, 2, "GBP")
+	m.lose("lost", 1)
+	if strings.Contains(m.card(), enText(t, notCheckedText)) {
+		t.Error("a shop with one till is told that other tills were not checked")
+	}
+	m.otherTill("till-2", "Bar", time.Now().Add(-time.Hour))
+	if !strings.Contains(m.card(), enText(t, notCheckedText)) {
+		t.Error("the other till was last seen an hour ago, and the card does not say so")
 	}
 }
 
