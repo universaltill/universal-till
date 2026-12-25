@@ -851,6 +851,11 @@ func TestUrgent_RequestRefusedWhileThePluginUpdates(t *testing.T) {
 	if ran || rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "The payment plugin is updating") {
 		t.Fatalf("ran=%v code=%d body=%q", ran, rec.Code, rec.Body.String())
 	}
+	// The sale screen knows the refusal by this header. Its name must not
+	// look like a plugin id (core-neutral guard).
+	if got := rec.Header().Get("X-UT-Payment-Switch"); got != "1" {
+		t.Fatalf("X-UT-Payment-Switch = %q, want 1", got)
+	}
 	_ = r
 }
 
