@@ -2439,6 +2439,7 @@
   "receipt.vouchers.balance_on_label": "Balance on %s",
   "receipt.vouchers.issued_on": "Issued %s",
   "receipt.vouchers.topped_up_on": "Topped up %s",
+  "recovery.currency_decimals_unknown": "The till could not read how its currency is written, so it did not start: a wrong reading would show every amount a hundred times too large or too small. Nothing has been changed or lost. Try again; if this stays, quote the reference code below to support.",
   "recovery.db_open_failed": "The till could not open its saved data this time. Nothing has been changed or lost. Quote the reference code below to support.",
   "recovery.app_older_than_data": "This copy of Universal Till is older than the one that last used this till's data, so it can't open it. Your data is safe, and nothing has been lost. Install the latest version of Universal Till on this device, the same way you installed it before. The till starts normally once it's installed.",
   "recovery.disk_full": "The till is out of storage space. Free up space on this device and restart the till.",

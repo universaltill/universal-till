@@ -212,8 +212,12 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// The decimals this till uses for its currency, decided once and stored
 	// (currency_decimals_in_force.go): an upgraded till that already sold
 	// under a code earlier builds wrote with two decimals keeps them.
+	// The app's boot loop has already decided this before Init
+	// (CheckCurrencyDecimalsAtStart, with the boot-failure screen on a
+	// fault), so here it only reads the decision in force. The Fatalf is the
+	// backstop for a caller that skipped that check: never a guess and never
+	// the earlier decimals.
 	if err := settleCurrencyDecimals(ctx, setStore, db, state.Currency); err != nil {
-		// Never a guess and never the earlier decimals: refuse to start.
 		log.Fatalf("%v", err)
 	}
 
@@ -923,7 +927,18 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 // restart. Everything it needs beyond Deps travels as explicit params.
 func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) func(context.Context) {
 	return func(c context.Context) {
-		st := common.LoadState(c, dp.Settings, dp.Cfg)
+		// A read that fails (a cancelled context, a locked or faulty
+		// database) must change nothing: the unchecked LoadState answered
+		// every setting's default, so one failed re-derive put an RWF till
+		// on the default currency ("£15.00" for 1500 francs, a typed 1500
+		// stored as 150000) until the next healthy one. Same rule as
+		// applyEngineConfig (ut-docs#3245): keep the last good state; the
+		// next pull, directive or save re-derives.
+		st, loadErr := common.LoadStateChecked(c, dp.Settings, dp.Cfg)
+		if loadErr != nil {
+			logging.L().Errorf("settings re-derive skipped, the till keeps its current settings: %v", loadErr)
+			return
+		}
 		applied := dp.UpdateState(func(s *common.RuntimeState) {
 			// display.ui_scale is per-till; when unset keep the env-derived
 			// value Init resolved instead of LoadState's zero.

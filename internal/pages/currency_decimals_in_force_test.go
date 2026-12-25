@@ -189,6 +189,9 @@ func TestCurrencyDecimalsInForce_StartRefusesOnAFault(t *testing.T) {
 	if err := d.Settings.Set(t.Context(), common.KeyCurrencyDecimalsInForce, "RWF:0"); err != nil {
 		t.Fatal(err)
 	}
+	origWait := currencyDecimalsStartWait
+	currencyDecimalsStartWait = time.Millisecond // the real wait is about 10 s
+	t.Cleanup(func() { currencyDecimalsStartWait = origWait })
 	dead, cancel := context.WithCancel(t.Context())
 	cancel()
 	err := settleCurrencyDecimals(dead, d.Settings, d.Db, "RWF")

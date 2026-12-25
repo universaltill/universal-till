@@ -171,6 +171,17 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **A failed settings read no longer resets the till's settings.** The
+  settings re-derive that runs after a pull from the main till, a cloud
+  directive or a forwarded save used an unchecked read: when the read failed
+  (a locked or faulty database, a cancelled request) every setting fell to its
+  default until the next healthy re-derive, so a till in Rwandan francs showed
+  1500 francs as "£15.00". A failed read now changes nothing.
+- **A till that cannot read how its currency is written says so on screen.**
+  At start it now waits about 10 seconds for its settings (it was 1 second),
+  then shows the boot-failure screen with its own message and a retry,
+  instead of ending with a log line only.
+
 - **Turkish fiscal device: a refused refund now says why.** The plugin (0.1.2)
   answered every failed sale and refund without a reason. It now sends a code: refused
   by the device, no connection, not set up, or "not known" when the
