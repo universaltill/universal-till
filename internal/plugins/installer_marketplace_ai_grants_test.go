@@ -62,6 +62,11 @@ func installAIManifest(t *testing.T, db *sql.DB, publicKey ed25519.PublicKey, pr
 
 func tryInstallAIManifest(t *testing.T, db *sql.DB, publicKey ed25519.PublicKey, privateKey ed25519.PrivateKey, version string, perms []string, consent ...string) error {
 	t.Helper()
+	return tryInstallAIManifestMin(t, db, publicKey, privateKey, version, "", perms, consent...)
+}
+
+func tryInstallAIManifestMin(t *testing.T, db *sql.DB, publicKey ed25519.PublicKey, privateKey ed25519.PrivateKey, version, minTill string, perms []string, consent ...string) error {
+	t.Helper()
 	manifest := &Manifest{
 		ID:            "com.test.aiagent",
 		Name:          "AI Agent",
@@ -72,6 +77,7 @@ func tryInstallAIManifest(t *testing.T, db *sql.DB, publicKey ed25519.PublicKey,
 		CanonicalType: "page",
 		DeviceArch:    "linux/amd64",
 		Permissions:   perms,
+		MinPOSVersion: minTill,
 	}
 	artifact := signedMarketplaceArtifactWithManifest(t, privateKey, manifest)
 	server := marketplaceInstallTestServer(t, artifact, map[string]any{
