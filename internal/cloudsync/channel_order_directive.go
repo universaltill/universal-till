@@ -125,6 +125,9 @@ var channelOrderFields = map[string]bool{
 	// redacted (ADR-0215 amendment item 9): the cloud sends it only to tills
 	// at this version or later; an older till refuses the unknown key.
 	"redacted": true,
+	// step (ut-docs#4947): the furthest step of an order refunded in part;
+	// sent only to tills at this version or later.
+	"step": true,
 }
 
 var channelLineFields = map[string]bool{
