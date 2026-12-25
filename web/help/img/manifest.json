@@ -189,7 +189,7 @@
       "tr": "69c18ab2ea8b58b4bbebdd271210191dc26bdd7f7baeb130a9c802023678080d"
     },
     "plugins": {
-      "en": "adfd39f51f47333a8df7339f0c3ba1ed6d8f141993ec5e25a9a6cdc1ed67ce2b",
+      "en": "e3058d13ed87eca077f24ebb37189b4e16c9722e06132c204cd943ff5527d93f",
       "fa": "c4bc272c7fd3b59427fe680da5e51abfb94b2f1af0447674b7ff924d09c3bf88",
       "ar": "f18d5cc4e463edf3004efc95e3029a266b9c6b501add06a32f74f355731079e4",
       "tr": "878581bcf7ebc3cfbab6dd8fd7f03f9e901f87cddf397325a925f69f80d05e1d"
@@ -864,7 +864,7 @@
       "sha256": "628d348f21e691cbe19f79c7916755ac76d58d37bea77c5f8b19176eecf93ef2"
     },
     "internal/pages/plugin_view.go": {
-      "sha256": "f462d5dd14e08d46fbac918576b6059da9e29d4761216679d0f5c1cb16277e12"
+      "sha256": "7118aadfd6a4a400abc53924e370009228c6b583c0d57732d47e5b1fcf82e8cf"
     },
     "internal/pages/plugin_view_approve.go": {
       "sha256": "eda712e6fb0efe6684bc4113e019c49a0faebd75b35a9a4da9c12b3e95725ba6"
@@ -2550,7 +2550,7 @@
       "sha256": "7763b1ff3b7df5318d5c3702ea9c578e0b7ec8ef488b973cfbbe83b8dbfa1888"
     },
     "web/ui/partials/pluginview/document.html": {
-      "sha256": "c938fa15e4bd01b5f3a03c250f9328e05727ec271a1ae54bc0791a60b56e464e"
+      "sha256": "aaf5beaa3a855515c36a717f58c90c02181d7a3eca60695f72cfc2745374980d"
     },
     "web/ui/partials/pluginview/poll.html": {
       "sha256": "07ff030598ba2e17c5439837e53cfd11f39d700e3426ba8cd160c309126cec0d"

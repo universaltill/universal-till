@@ -7,6 +7,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"sort"
 	"time"
@@ -143,7 +144,13 @@ type pluginViewAlert struct {
 	ID     string
 	OOB    bool
 	Failed bool // plugin.view.action_failed
-	Busy   bool // plugin.job.busy
+	// Unsure: the action ran out of time, so its work may be saved already
+	// (plugin.view.action_unsure, ut-docs#8351). ReloadURL is its Reload
+	// link; ReloadTarget the panel or overlay it redraws ("" = the page).
+	Unsure       bool
+	ReloadURL    string
+	ReloadTarget string
+	Busy         bool // plugin.job.busy
 	// PageFailed: a panel's paging request failed (plugin.view.page_failed,
 	// ut-docs#4114); the panel still shows the page it had.
 	PageFailed bool
@@ -287,6 +294,7 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 	formRead := false
 	// customerKey: a refused customer field's message (resolvePostedCustomers).
 	customerKey := ""
+	unsure := false // the action ran out of time: it may be saved (ut-docs#8351)
 	switch {
 	case isPoll:
 		// A job's poll (ADR-0121 §8): never asks the plugin.
@@ -374,6 +382,7 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 			actx = withOverlaySeam(actx) // ut-docs#7206: validated for sell.overlay
 		}
 		ans, vctx, payload, err = askPluginAction(actx, d, entry, actionPerm, locale, sub, ups)
+		unsure = actionOutcomeUnknown(err)
 		switch {
 		case err != nil:
 		case ans.Job != "":
@@ -483,6 +492,12 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 		if panelGet {
 			alert = pluginViewAlert{ID: alertID, PageFailed: true}
 		}
+		if unsure {
+			alert = pluginViewAlert{ID: alertID, Unsure: true, ReloadURL: pluginReloadURL(r, entry.Route)}
+			if inSlot || inOverlay {
+				alert.ReloadURL, alert.ReloadTarget = entry.Route+"?"+pluginRefreshParam+"=1", body.Target
+			}
+		}
 	}
 	if keepFailed && !htmx {
 		var posted map[string][]string
@@ -494,8 +509,9 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 		if v, ok := pluginViewRefilled(r.Context(), d, entry, locale, action, posted); ok {
 			resolveCustomerFields(r, d, &v)
 			body = pluginViewBody{Route: entry.Route, View: v}
-		} else {
-			// No view to show: the body's own notice, as before.
+		} else if !unsure {
+			// No view to show: the body's own notice, as before. An unsure
+			// action keeps its warning above that notice.
 			alert = pluginViewAlert{}
 		}
 	}
@@ -578,6 +594,31 @@ func servePluginView(w http.ResponseWriter, r *http.Request, d *common.Deps, ent
 		return
 	}
 	httpx.RenderWith(pluginViewFiles, funcs)("base", page)(w, r)
+}
+
+// actionOutcomeUnknown reports whether an action's ask ended because its time
+// ran out or it was stopped, after the plugin may have saved its work
+// (ut-docs#8351). A call that never started saved nothing: a plain failure.
+func actionOutcomeUnknown(err error) bool {
+	return plugins.IsPassingCallError(err) && !errors.Is(err, plugins.ErrModuleNotLoaded) && !errors.Is(err, plugins.ErrNoCallSlot)
+}
+
+// pluginReloadURL is the page's own address for the Reload link of an unsure
+// action: route, with the query the operator's page has (HX-Current-URL) when
+// it is this very page. Client input, so nothing but the query is taken.
+func pluginReloadURL(r *http.Request, route string) string {
+	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	if err != nil || u.Path != route {
+		return route
+	}
+	q := u.Query()
+	for _, k := range []string{pluginJobParam, pluginRefreshParam, pluginSeenParam} {
+		q.Del(k)
+	}
+	if len(q) == 0 {
+		return route
+	}
+	return route + "?" + q.Encode()
 }
 
 // pluginViewRefilled re-asks the entry's view (no params) after a no-JS
