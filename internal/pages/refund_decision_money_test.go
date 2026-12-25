@@ -383,7 +383,7 @@ func TestRefundDecision_OldButtonListedKeptAndAudited(t *testing.T) {
 	m := newMoneyRig(t, 2, "GBP")
 	leg := m.lose("lost", 1)
 	m.oldButton(leg)
-	m.rewriteJournal(`at = '2020-01-01T00:00:00.000000000Z'`)
+	m.age(89)
 	m.sell(t, `[{"method":"demopay","amount":120}]`) // an asked row sweeps the old ones
 	card := func() string {
 		rec := httptest.NewRecorder()
@@ -507,10 +507,12 @@ func TestRefundDecision_UnreadableJournalSendsNothing(t *testing.T) {
 // older till version makes.
 func (m *moneyRig) rewriteJournal(set string) {
 	m.t.Helper()
-	var name string
-	if err := m.dp.Db.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'payment_leg_journal' AND sql LIKE '%BEFORE UPDATE%'`).Scan(&name); err != nil {
-		m.t.Fatal(err)
-	}
-	m.exec(m.t, `DROP TRIGGER `+name)
+	m.exec(m.t, `DROP TRIGGER IF EXISTS pleg_no_update`)
 	m.exec(m.t, `UPDATE payment_leg_journal SET `+set)
+}
+
+// age makes the whole journal days old.
+func (m *moneyRig) age(days int) {
+	m.t.Helper()
+	m.rewriteJournal(`at = '` + time.Now().UTC().AddDate(0, 0, -days).Format("2006-01-02T15:04:05.000000000Z") + `'`)
 }

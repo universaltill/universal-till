@@ -105,7 +105,11 @@ Release notes for the till. Versions come from the release tag
   again) or **Not refunded** (the sale can be refunded again; the next refund
   tells the payment plugin, `closed_refunds`, so it asks the provider first).
   A refund closed with the old button is listed again, and its sale takes no
-  other refund, also not in cash, until a manager says what happened. A wrong
+  other refund, also not in cash, until a manager says what happened, for 90
+  days after it was closed; the refund screen lists what blocks the sale and
+  links to the manager's list. If another till already recorded a return of the
+  same amount, the manager is asked whether it is the same refund before it is
+  recorded again, and the till says when other tills could not be checked. A wrong
   answer can be changed there, with an audit entry; a recorded return is never
   taken back. When a plugin sends nothing because of an earlier refund
   (`refund_not_sent`), the refund screen says not to give cash until a manager

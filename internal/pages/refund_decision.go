@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -93,6 +94,94 @@ func refundRecordable(ctx context.Context, d *common.Deps, e data.LegEntry) bool
 func (m *managerRefund) sameRefund(total int64, currency string, payments int, choice string) bool {
 	oneWay := payments < 2 || (choice != "" && choice != "all")
 	return total == m.leg.AmountMinor && strings.EqualFold(currency, m.leg.Currency) && oneWay
+}
+
+// otherReturns are the recorded returns that may be the refund a manager decides
+// (another till booked it), and whether the other tills could not be checked.
+type otherReturns struct {
+	List       []data.LikeReturn
+	NotChecked bool
+}
+
+// Key names the returns a manager was shown: "Refunded" is accepted only for
+// exactly those.
+func (o otherReturns) Key() string {
+	ids := make([]string, len(o.List))
+	for i, l := range o.List {
+		ids[i] = l.SaleID
+	}
+	return strings.Join(ids, ",")
+}
+
+// Label lists the returns for the screen: receipt (till).
+func (o otherReturns) Label(locale string) string {
+	names := make([]string, len(o.List))
+	for i, l := range o.List {
+		till := l.TillName
+		switch {
+		case l.Here:
+			till = httpx.T(locale, "pay.attention.other_return.this_till")
+		case till == "":
+			till = httpx.T(locale, "pay.attention.other_return.another_till")
+		}
+		names[i] = l.ReceiptNo + " (" + till + ")"
+	}
+	return strings.Join(names, ", ")
+}
+
+func (o otherReturns) receipts() []string {
+	out := make([]string, len(o.List))
+	for i, l := range o.List {
+		out[i] = l.ReceiptNo
+	}
+	return out
+}
+
+// otherReturnsOf looks for returns that may be refund e. A main till has the
+// other tills' sales as its own; an additional till has its sales copy.
+func otherReturnsOf(ctx context.Context, d *common.Deps, e data.LegEntry) (otherReturns, error) {
+	repo := data.NewPaymentLegJournalRepo(d.Db)
+	since, err := repo.FirstAsked(ctx, e.RequestID)
+	if err != nil {
+		return otherReturns{}, err
+	}
+	list, err := repo.LikeReturns(ctx, e, since)
+	if err != nil {
+		return otherReturns{}, err
+	}
+	if d.SyncPrimaryURL(ctx) == "" {
+		return otherReturns{List: list, NotChecked: !otherTillsSeen(ctx, d, time.Now())}, nil
+	}
+	copied, err := data.NewSalesMirrorRepo(d.Db).LikeReturns(ctx, e, since)
+	if err != nil {
+		return otherReturns{}, err
+	}
+	salesMirrorPullerRef.Lock()
+	p := salesMirrorPullerRef.p
+	salesMirrorPullerRef.Unlock()
+	return otherReturns{List: append(list, copied...), NotChecked: p == nil || !salesCopyCurrent(p.Status(ctx), time.Now())}, nil
+}
+
+// otherTillSeenWithin: a till sends its new sales at least every 30 seconds.
+const otherTillSeenWithin = 2 * time.Minute
+
+// otherTillsSeen: every till that keeps its own sales was in contact just now.
+func otherTillsSeen(ctx context.Context, d *common.Deps, now time.Time) bool {
+	tills, err := data.NewTillsRepo(d.Db).ListTills(ctx)
+	if err != nil {
+		logging.L().Errorf("other tills not read: %v", err)
+		return false
+	}
+	return !slices.ContainsFunc(tills, func(t data.TillRow) bool {
+		return t.Role != data.TillRoleSatellite && !t.SeenWithin(now, otherTillSeenWithin)
+	})
+}
+
+// salesCopyCurrent: the copy of the other tills' sales had nothing left to fetch
+// at its last pull (every 5 minutes, or at once when the main till says so).
+func salesCopyCurrent(s SalesMirrorStatus, now time.Time) bool {
+	pulled, err := time.Parse(time.RFC3339, s.LastPullAt)
+	return err == nil && s.State == "on" && s.LastError == "" && s.Lag == 0 && now.Sub(pulled) <= salesMirrorPullEveryLinked+time.Minute
 }
 
 // closedRefunds is closed_refunds of a refund call: what a manager decided about
@@ -203,6 +292,20 @@ func resolveRefundLeg(w http.ResponseWriter, r *http.Request, mux http.Handler, 
 			return
 		}
 	}
+	others := otherReturns{}
+	if decision != refundDecisionNotRefunded {
+		var err error
+		if others, err = otherReturnsOf(ctx, d, cur); err != nil {
+			logging.L().Errorf("payment legs resolve: %v", err)
+			fail(http.StatusInternalServerError, "common.error.server")
+			return
+		}
+		// Another till may have booked this very refund: the manager must have seen it.
+		if others.Key() != r.PostFormValue("other_returns") {
+			fail(http.StatusConflict, "pay.attention.other_return.appeared")
+			return
+		}
+	}
 	action := "payment_leg_resolve"
 	p := map[string]any{
 		"prior_state": cur.State, "method": cur.MethodID, "amount_minor": cur.AmountMinor, "currency": cur.Currency,
@@ -214,6 +317,12 @@ func resolveRefundLeg(w http.ResponseWriter, r *http.Request, mux http.Handler, 
 	}
 	if note != "" {
 		p["note"] = note
+	}
+	if len(others.List) > 0 {
+		p["other_returns"] = others.receipts()
+	}
+	if others.NotChecked {
+		p["other_tills_checked"] = false
 	}
 
 	if decision == refundDecisionRefunded {
@@ -246,6 +355,9 @@ func resolveRefundLeg(w http.ResponseWriter, r *http.Request, mux http.Handler, 
 	reason, done := data.LegReasonManagerNotRefunded, "pay.attention.refund_decision.done_not_refunded"
 	if decision == refundDecisionUnrecorded {
 		reason, done = data.LegReasonManagerRefunded, "pay.attention.refund_decision.done_unrecorded"
+		if len(others.List) > 0 {
+			done = "pay.attention.other_return.done_same"
+		}
 	}
 	err = repo.DecideRefund(ctx, cur, reason, func(tx *sql.Tx) error {
 		now := time.Now().UTC().Format(time.RFC3339)

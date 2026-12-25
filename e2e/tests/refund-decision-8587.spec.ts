@@ -2,6 +2,8 @@ import { test, expect } from './fixtures';
 import type { BrowserContext, Page } from '@playwright/test';
 import http from 'http';
 import net from 'net';
+import path from 'path';
+import { execFileSync } from 'child_process';
 import { startWorkerTill, type WorkerTill } from './worker-till';
 import { markTourDone } from './helpers';
 
@@ -59,13 +61,14 @@ test.afterAll(async () => {
 });
 
 const card = () => page.getByTestId('pay-attention');
+const db = (sql: string) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', path.join(till.dataDir!, 'unitill-pos.db'), sql]).toString().trim();
 
-async function shot(name: string) {
+async function shot(name: string, what = card().or(page.locator('#refund-form')).first()) {
   for (const s of SIZES) {
     await page.setViewportSize({ width: s.width, height: s.height });
-    const over = await card().or(page.locator('#refund-msg')).first().evaluate((el) => el.scrollWidth - el.clientWidth);
+    const over = await what.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(over, `${name} fits ${s.name}`).toBeLessThanOrEqual(1);
-    if (SHOTS) await card().or(page.locator('#refund-form')).first().screenshot({ path: `${SHOTS}/${name}-${s.name}.png` });
+    if (SHOTS) await what.screenshot({ path: `${SHOTS}/${name}-${s.name}.png` });
   }
   await page.setViewportSize({ width: 1024, height: 600 });
 }
@@ -80,10 +83,11 @@ async function refund(qty: number, method = 'e2eledger') {
 }
 
 // answer presses a button of the row and approves with the manager's PIN.
-async function answer(testid: string) {
+async function answer(testid: string, picture = '') {
   await card().getByTestId(testid).first().click();
   const pin = page.locator('#elevation-modal');
   await expect(pin.locator('.elevation-summary')).toBeVisible();
+  if (picture) await shot(picture, pin);
   await pin.locator('input[name=override_pin]').fill(till.adminPin!);
   const answered = page.waitForResponse((r) => r.url().endsWith('/api/pay/legs/resolve'));
   await pin.locator('button[type=submit]').click();
@@ -117,7 +121,7 @@ test('a lost refund: the manager decides, corrects a wrong answer, and the custo
   await shot('1-decide');
 
   // Wrong answer: the plugin asks the provider and sends nothing.
-  expect(await answer('pay-attention-not-refunded')).toBe(200);
+  expect(await answer('pay-attention-not-refunded', '1b-pin')).toBe(200);
   await expect(card()).toContainText('Closed as not refunded');
   for (const qty of [1, 2]) expect(await refund(qty)).toBe(402);
   await expect(page.locator('#refund-msg')).toContainText('This refund was not sent.');
@@ -156,4 +160,42 @@ test('a refund the till never knew about: nothing is sent, and no word of cash o
   await expect(page.locator('#refund-msg')).toContainText('Nothing was sent now. An earlier refund of this payment may already have paid the customer. Do not give cash');
   await shot('5-not-known');
   expect(paid()).toBe(before);
+});
+
+test('closed with the old button: the refund screen says what blocks it, and another till\'s return is not booked twice', async () => {
+  // Same sale as above: its refund is lost, closed as an older version did, and
+  // a return of the same amount arrives from another till.
+  made.length = 0;
+  lose = true;
+  expect(await refund(1)).toBe(402);
+  const sale = db(`SELECT id FROM sales WHERE receipt_no = '${receipt}'`);
+  const leg = `refund:${sale}:e2eledger:`;
+  for (const [state, reason] of [['warned', 'till_restarted'], ['resolved', 'manager_resolved']]) {
+    db(`INSERT INTO payment_leg_journal (request_id, ask, state, method_id, amount_minor, currency, tip_minor, reader_ref, transaction_ref, sale_id, reason, at)
+      SELECT request_id, ask, '${state}', method_id, amount_minor, currency, tip_minor, reader_ref, transaction_ref, '', '${reason}', strftime('%Y-%m-%dT%H:%M:%f000000Z','now')
+      FROM payment_leg_journal WHERE request_id LIKE '${leg}%' ORDER BY seq DESC LIMIT 1`);
+  }
+  await page.goto(`/refund/${receipt}`);
+  await expect(page.getByTestId('refund-open-row')).toHaveCount(1);
+  await expect(page.getByTestId('refund-open-row')).toContainText('nobody said if the customer got the money back');
+  await shot('6-blocked', page.getByTestId('refund-open-list'));
+
+  // A return of the first sale, copied to this one, stands in for the sync.
+  const from = db(`SELECT s.id FROM sales s JOIN payments p ON p.sale_id = s.id WHERE s.sale_type = 'return' AND p.amount = ${price} LIMIT 1`);
+  db(`INSERT INTO tills (id, name, last_seen_at) VALUES ('till-2', 'Bar', '2026-01-01T00:00:00Z');
+    CREATE TEMP TABLE c AS SELECT * FROM sales WHERE id = '${from}';
+    UPDATE c SET id = 'r-2', receipt_no = 'B-000017', till_id = 'till-2', created_at = strftime('%Y-%m-%dT%H:%M:%SZ','now');
+    INSERT INTO sales SELECT * FROM c;
+    CREATE TEMP TABLE p AS SELECT * FROM payments WHERE sale_id = '${from}';
+    UPDATE p SET id = 'p-2', sale_id = 'r-2';
+    INSERT INTO payments SELECT * FROM p;
+    INSERT INTO sale_links (id, sale_id, original_sale_id, reason) VALUES ('l-2', 'r-2', '${sale}', 'return');`);
+  await page.getByTestId('refund-open-link').click();
+  await expect(card().getByTestId('pay-attention-other-return')).toContainText('B-000017 (Bar)');
+  await expect(card().getByTestId('pay-attention-not-checked')).toBeVisible();
+  await expect(card().getByTestId('pay-attention-refunded')).toHaveText('A second refund: record it too');
+  await shot('7-other-till');
+  expect(await answer('pay-attention-unrecorded', '7b-pin-same')).toBe(200);
+  await expect(card()).toContainText('nothing was recorded again');
+  expect(db(`SELECT COUNT(*) FROM sale_links WHERE original_sale_id = '${sale}'`)).toBe('1');
 });

@@ -127,6 +127,9 @@ type legRow struct {
 	Recordable    bool   // the till still knows the return, so "Refunded" can record it
 	Confirmed     bool   // the provider approved it: "Not refunded" is not offered
 	Unbookable    bool   // recording failed just now: offer "Refunded, not recorded"
+	Others        string // returns that may be this refund, for the screen
+	OthersKey     string // ...and their ids, sent back with the answer
+	NotChecked    bool   // the other tills could not be checked for one
 	Decided       string // refundDecisionOf, for the list of decisions
 	ReturnReceipt string // of a recorded return
 }
@@ -244,7 +247,16 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 		if isRefund {
 			receipt = refundLegReceipt(ctx, d, e.RequestID)
 		}
+		var others otherReturns
+		if isRefund && data.RefundDecisionOpen(e) {
+			var err error
+			if others, err = otherReturnsOf(ctx, d, e); err != nil {
+				logging.L().Errorf("payment legs: other returns of %s: %v", e.RequestID, err)
+				others.NotChecked = true
+			}
+		}
 		rows = append(rows, legRow{
+			Others: others.Label(locale), OthersKey: others.Key(), NotChecked: others.NotChecked,
 			Refund: isRefund, RefundNoReturn: isRefundNoReturnLeg(e), OriginalReceipt: receipt,
 			Undecided: data.IsUndecidedRefund(e), Recordable: isRefund && refundRecordable(ctx, d, e), Confirmed: isRefund && refundWasCaptured(ctx, d, e), Decided: refundDecisionOf(e),
 			N: i + 1, RequestID: e.RequestID, Amount: legAmount(e, locale), Method: method, Reason: reason,
@@ -562,10 +574,19 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		case "charged_refund_at_provider":
 			summaryKey = "pay.attention.tap_summary.charged"
 		}
+		others := r.PostFormValue("other_returns")
+		if others != "" {
+			switch decision {
+			case refundDecisionRefunded:
+				summaryKey = "pay.attention.other_return.summary_second"
+			case refundDecisionUnrecorded:
+				summaryKey = "pay.attention.other_return.summary_same"
+			}
+		}
 		var note string
 		id, elev, ok := prelude(w, r, "resolve", summaryKey, func() ([]elevationHiddenField, bool) {
 			note = strings.TrimSpace(r.Form.Get("note"))
-			return []elevationHiddenField{{Name: "note", Value: note}, {Name: "decision", Value: decision}, {Name: "reason", Value: reason}}, validLegNote(note)
+			return []elevationHiddenField{{Name: "note", Value: note}, {Name: "decision", Value: decision}, {Name: "reason", Value: reason}, {Name: "other_returns", Value: others}}, validLegNote(note)
 		})
 		if !ok {
 			return

@@ -714,8 +714,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		lines := refundableLines(detail, returned, returnedByLine)
 		var openLeg *data.LegEntry
 		openBanner := ""
+		var openRows []refundOpenRow // what the banner is about (ut-docs#8587)
 		if open, oerr := data.NewPaymentLegJournalRepo(d.Db).OpenRefundLegs(r.Context(), detail.ID); oerr == nil {
 			openBanner = refundOpenBanner(open) // ut-docs#7047
+			if openBanner != "" {
+				openRows = refundOpenRows(r.Context(), d, httpx.RequestLocale(r), open)
+			}
 			for i, o := range open {
 				if o.State == data.LegResolved {
 					continue // closed: its form is refused, also after a decision
@@ -760,6 +764,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// ut-docs#7692: the open refund's pre-fill / notice (zero when none).
 			"OpenNotice":    prefill.Notice,
 			"OpenBanner":    openBanner, // ut-docs#7047
+			"OpenRows":      openRows,
 			"OpenText":      prefill.Text,
 			"PrefillMethod": prefillMethod,
 			"PrefillLeg":    prefillLeg,
@@ -2357,6 +2362,28 @@ func refundSevereOpenKind(open []data.LegEntry, skip string, hasSkip bool) (kind
 func refundOpenBanner(open []data.LegEntry) string {
 	k, _ := refundSevereOpenKind(open, "", false)
 	return k
+}
+
+// refundOpenRow is one earlier refund that blocks this sale, for a cashier who
+// has to call a manager.
+type refundOpenRow struct {
+	Text, NoteKey string
+}
+
+func refundOpenRows(ctx context.Context, d *common.Deps, locale string, open []data.LegEntry) []refundOpenRow {
+	labels := paymentMethodLabels(ctx, d, locale)
+	rows := make([]refundOpenRow, 0, len(open))
+	for _, e := range open {
+		row := refundOpenRow{Text: fmt.Sprintf(httpx.T(locale, "refund.notice.open_row"), legAmount(e, locale), httpx.MethodLabel(locale, labels, e.MethodID), httpx.FormatDateTime(e.At.Local(), locale))}
+		switch {
+		case data.IsUndecidedRefund(e):
+			row.NoteKey = "refund.notice.open_row_undecided"
+		case e.State == data.LegResolved:
+			row.NoteKey = "refund.notice.open_row_unrecorded"
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 const (

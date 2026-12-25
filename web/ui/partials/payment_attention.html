@@ -33,7 +33,8 @@
      (ut-docs#8587, block pay-attn-refund-form below). Refunded records the return
      without the provider; "not recorded" is offered only when that cannot be
      done; Not refunded is not offered when the provider confirmed the refund
-     (.Confirmed). .Decided lists those answers, so a wrong one can be changed.
+     (.Confirmed). .Others names returns another till may have booked for this
+     very refund: the two buttons then say same or second refund. .Decided lists those answers, so a wrong one can be changed.
      The PIN dialog (elevation_prompt.html) is the confirmation, so there is no
      hx-confirm: its summary names the amount, the method and the double-refund
      warning. */}}
@@ -144,10 +145,13 @@
           </label>
           <div class="pay-attn-choices" role="group" aria-labelledby="pay-attn-q-{{ .N }}">
             <p id="pay-attn-q-{{ .N }}" class="pay-attn-q">{{ if .Decided }}{{ T "pay.attention.decided.change" }}{{ else }}{{ T "pay.attention.refund_decision.question" }}{{ end }}</p>
-            {{ if .Recordable }}<button type="submit" name="decision" value="refunded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-refunded" aria-describedby="pay-attn-r-{{ .N }}">{{ T "pay.attention.refund_decision.refunded" }}</button>
-            <p id="pay-attn-r-{{ .N }}" class="muted pay-attn-does">{{ T "pay.attention.refund_decision.refunded_help" }}</p>{{ end }}
-            {{ if and (or .Unbookable (not .Recordable)) (ne .Decided "refunded_unrecorded") }}<button type="submit" name="decision" value="refunded_unrecorded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-unrecorded" aria-describedby="pay-attn-u-{{ .N }}">{{ T "pay.attention.refund_decision.unrecorded" }}</button>
-            <p id="pay-attn-u-{{ .N }}" class="muted pay-attn-does">{{ T "pay.attention.refund_decision.unrecorded_help" }}</p>{{ end }}
+            {{ if .Others }}<p class="pay-attn-other" data-testid="pay-attention-other-return"><span aria-hidden="true">&#9888;</span> {{ printf (T "pay.attention.other_return.found") .Others }}</p>
+            <input type="hidden" name="other_returns" value="{{ .OthersKey }}">{{ end }}
+            {{ if .NotChecked }}<p class="pay-attn-other" data-testid="pay-attention-not-checked"><span aria-hidden="true">&#9888;</span> {{ T "pay.attention.other_return.not_checked" }}</p>{{ end }}
+            {{ if .Recordable }}<button type="submit" name="decision" value="refunded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-refunded" aria-describedby="pay-attn-r-{{ .N }}">{{ if .Others }}{{ T "pay.attention.other_return.second" }}{{ else }}{{ T "pay.attention.refund_decision.refunded" }}{{ end }}</button>
+            <p id="pay-attn-r-{{ .N }}" class="muted pay-attn-does">{{ if .Others }}{{ T "pay.attention.other_return.second_help" }}{{ else }}{{ T "pay.attention.refund_decision.refunded_help" }}{{ end }}</p>{{ end }}
+            {{ if and (or .Unbookable .Others (not .Recordable)) (ne .Decided "refunded_unrecorded") }}<button type="submit" name="decision" value="refunded_unrecorded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-unrecorded" aria-describedby="pay-attn-u-{{ .N }}">{{ if .Others }}{{ T "pay.attention.other_return.same" }}{{ else }}{{ T "pay.attention.refund_decision.unrecorded" }}{{ end }}</button>
+            <p id="pay-attn-u-{{ .N }}" class="muted pay-attn-does">{{ if .Others }}{{ T "pay.attention.other_return.same_help" }}{{ else }}{{ T "pay.attention.refund_decision.unrecorded_help" }}{{ end }}</p>{{ end }}
             {{ if and (not .Confirmed) (ne .Decided "not_refunded") }}<button type="submit" name="decision" value="not_refunded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-not-refunded" aria-describedby="pay-attn-n-{{ .N }}">{{ T "pay.attention.refund_decision.not_refunded" }}</button>
             <p id="pay-attn-n-{{ .N }}" class="muted pay-attn-does">{{ T "pay.attention.refund_decision.not_refunded_help" }}</p>{{ end }}
           </div>
