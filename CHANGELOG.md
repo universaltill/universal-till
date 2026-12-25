@@ -237,6 +237,14 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **Plugin pages have more time on Android, and a slow button no
+  longer says it failed (ut-docs#8351).** Plugins run slower there, so a
+  plugin's page and its buttons may take 5 s instead of 2 s. Payments, tax,
+  receipt signing and every other plugin call keep their limits, and a slow
+  page never takes the place kept free for a sale. On every till, a button or
+  form that runs out of time now says that the till can't tell whether it was
+  saved, with a **Reload** button. It used to say "That didn't go through",
+  which could lead to the same booking being entered twice.
 - **A card refund without a clear answer stays open on this till.** The till
   counts a refund as refused only when the payment plugin names a definite
   reason (a card, setup or request reason from the published list). A network

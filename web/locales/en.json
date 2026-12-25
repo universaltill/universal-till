@@ -1867,6 +1867,8 @@
   "plugin.job.refresh": "Check progress",
   "plugin.job.running": "Working on it…",
   "plugin.view.action_failed": "That didn't go through. Your entries are still here — try again in a moment.",
+  "plugin.view.action_unsure": "This took too long, so we can't tell whether it was saved. Reload and check before you do it again.",
+  "plugin.view.reload": "Reload",
   "plugin.view.date_placeholder": "YYYY-MM-DD",
   "plugin.view.overlay_only": "This screen opens from a button, not from the menu. Go back to the sell screen and use the button there.",
   "plugin.view.overlay_only_title": "Opens from a button",

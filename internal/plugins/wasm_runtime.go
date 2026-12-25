@@ -102,6 +102,7 @@ type WasmRuntime struct {
 	db           *sql.DB      // for host functions; set by Sync
 	baseDir      string
 	unsubGen     int           // bumped per sync so stale handlers no-op
+	goos         string        // the platform (goruntime.GOOS); a field so tests can set it
 	calls        *wasmCallGate // concurrent-call caps, sale-path slot reserved (ut-docs#3154)
 	// publishRate is event_publish's per-plugin token bucket (ut-docs#3871).
 	publishRate *publishRateLimiter
@@ -206,10 +207,24 @@ func isPaymentGateClassEvent(eventType string) bool {
 	return strings.HasSuffix(eventType, ".authorize") || strings.HasSuffix(eventType, ".refund")
 }
 
+// pageAskTimeout is the deadline floor of a plugin page (ui.view.ask) and its
+// buttons (ui.action.ask) where wazero has no compiler and interprets the
+// plugin (Android, iOS; ut-docs#8351): a page that takes a fraction of a
+// second on a Pi can take over 2 s on a tablet. Nobody but the person looking
+// at that page waits for it: a page never takes the reserved sale-path slot
+// (isSalePathEvent), and AskPlugin runs it without the bus lock.
+const pageAskTimeout = 5 * time.Second
+
+// isInterpretedPageAsk reports whether eventType is a page ask on a platform
+// that interprets plugins.
+func (w *WasmRuntime) isInterpretedPageAsk(eventType string) bool {
+	return (w.goos == "android" || w.goos == "ios") && (eventType == "ui.view.ask" || eventType == "ui.action.ask")
+}
+
 // timeoutWithWait picks the deadline of a core-raised eventType for pluginID:
 // the net:* permission widening applies first, then the payment gate, tap,
-// export/report and import class floors are applied on top (never narrowing a
-// wider net timeout). wait is the entry's authorize wait, already read by
+// export/report, import and page-ask class floors are applied on top (never
+// narrowing a wider net timeout). wait is the entry's authorize wait, already read by
 // callDeadline (authorizeWait), so one call reads the shop's card wait once.
 func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Duration) time.Duration {
 	timeout, netPermitted := w.baseTimeout(pluginID)
@@ -235,6 +250,9 @@ func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Dura
 	}
 	if isImportClassEvent(eventType) && timeout < importTimeout {
 		timeout = importTimeout
+	}
+	if w.isInterpretedPageAsk(eventType) && timeout < pageAskTimeout {
+		timeout = pageAskTimeout
 	}
 	return timeout
 }
@@ -466,6 +484,7 @@ func NewWasmRuntime(baseDir string) *WasmRuntime {
 		tapEntries:  map[string]map[string]bool{},
 		eventGates:  map[string]eventGate{},
 		baseDir:     baseDir,
+		goos:        goruntime.GOOS,
 		calls:       newWasmCallGate(wasmConcurrencyLimits(goruntime.GOOS)),
 		publishRate: newPublishRateLimiter(time.Now),
 		queueWait:   queuedEventWait,
@@ -1016,6 +1035,10 @@ func (w *WasmRuntime) handleQueuedEvent(ctx context.Context, pluginID string, ev
 // never by its text (ut-docs#7241).
 var ErrModuleNotLoaded = errors.New("module not loaded")
 
+// ErrNoCallSlot: the call waited for a free slot until its deadline, so the
+// plugin never ran and nothing can have been saved (ut-docs#8351).
+var ErrNoCallSlot = errors.New("no free call slot")
+
 // IsPassingCallError reports whether err from a plugin call is a state of
 // the runtime that passes rather than the plugin's own failure: the call had
 // no free slot or ran out of time (the context's error, or the guest killed
@@ -1102,7 +1125,7 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 		release, err = w.calls.acquire(cctx, pluginID, salePath)
 		if err != nil {
 			cancel()
-			return nil, fmt.Errorf("wasm handler: %s has too many calls in flight: %w", pluginID, err)
+			return nil, fmt.Errorf("wasm handler: %s has too many calls in flight: %w: %w", pluginID, ErrNoCallSlot, err)
 		}
 	}
 	defer cancel()

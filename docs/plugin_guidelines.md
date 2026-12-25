@@ -565,6 +565,13 @@ forms post an action name back to your entry's route. You never supply a
 URL, script or style. A slow, broken or invalid answer shows an
 "unavailable" notice and blocks nothing else.
 
+`ui.view.ask` and `ui.action.ask` have 2 s, or 5 s on Android and iOS,
+where plugins run in an interpreter (ut-docs#8351). A panel in a core screen
+is left out after 2 s everywhere. When an action runs into the limit, the
+operator reads that the till can't tell whether it was saved, with a
+**Reload** button: save in one step, and draw the current state on every
+`ui.view.ask`.
+
 An action that may take longer than an event's deadline (2 s, 10 s with
 `net:*`) answers `{"job": {"event": "<your-plugin-id>.<name>"}}` instead.
 The event must be in your own namespace and in your `hooks`. The till
