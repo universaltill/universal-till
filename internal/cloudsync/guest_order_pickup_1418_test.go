@@ -267,3 +267,37 @@ func TestScheduler_FasterWhileWebsiteOrdersAreOn(t *testing.T) {
 		t.Errorf("turned off: wait %v", got)
 	}
 }
+
+// Round 2 survivor: expires_in_s has an upper bound; a value past it is a bad
+// order, not a countdown of hours.
+func TestDecodeGuestOrder_TimeLeftUpperBound(t *testing.T) {
+	for left, ok := range map[float64]bool{maxPickupSecondsLeft: true, maxPickupSecondsLeft + 1: false, 86400: false} {
+		d := pickupDirective("d1", "g1", guestLine("itm-1", 1))
+		d["payload"].(map[string]any)["expires_in_s"] = left
+		if _, refusal := decodeGuestOrder(toDirective(t, d)); (refusal == "") != ok {
+			t.Errorf("expires_in_s %v: refusal %q", left, refusal)
+		}
+	}
+}
+
+// Mutant T29: the catalogue snapshot carries an item's sold-out time.
+func TestSnapshotPushCarriesUnavailableUntil(t *testing.T) {
+	cloud := &fakeCloud{}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	db := testsupport.NewCatalogTestDB(t)
+	if _, err := db.Exec(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	testsupport.SeedItem(t, db, testsupport.ItemSeed{ID: "off", SKU: "off", Name: "Off", BasePrice: 100, IsActive: true})
+	if _, err := db.Exec(`UPDATE items SET unavailable_until = ? WHERE id = 'off'`, data.UnavailableIndefinitely); err != nil {
+		t.Fatal(err)
+	}
+	if err := pushSnapshotIfChanged(context.Background(), testCfg(srv.URL), db, nil); err != nil {
+		t.Fatal(err)
+	}
+	row := cloud.snapshots[0]["items"].([]any)[0].(map[string]any)
+	if row["unavailable_until"] != data.UnavailableIndefinitely {
+		t.Errorf("snapshot row = %v", row)
+	}
+}

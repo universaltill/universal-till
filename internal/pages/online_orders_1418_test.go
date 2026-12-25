@@ -507,3 +507,45 @@ func TestOnlineOrder_CancelledParkedOrderIsMarked(t *testing.T) {
 		t.Fatalf("cancelled website orders = %+v %v", got, err)
 	}
 }
+
+// Mutants T18 and T19: website orders reach staff only on the main till and
+// only while the plan has them; the alert strip follows the same rule.
+func TestOnlineOrders_OnlyOnTheMainTillWithThePlan(t *testing.T) {
+	h := newOnlineHarness(t)
+	h.pickup("p1", 1500, cakeLine)
+	strip := func() string { return h.req(http.MethodGet, "/ui/delivery/strip").Body.String() }
+	if !strings.Contains(strip(), "online-order-p1") || !strings.Contains(h.board(), `id="online-order-p1"`) {
+		t.Fatal("not shown to begin with")
+	}
+	setTracking(t, h.dp, "entitlement.online_orders", "false")
+	if strings.Contains(strip(), "online-order-p1") {
+		t.Error("the strip names a website order while the plan has none (T19)")
+	}
+	setTracking(t, h.dp, "entitlement.online_orders", "true")
+	setTracking(t, h.dp, "sync.primary_url", "http://main-till.example.test")
+	if strings.Contains(strip(), "online-order-p1") {
+		t.Error("an additional till's strip names the website order (T18)")
+	}
+	if rec := h.req(http.MethodGet, "/ui/online-orders/board"); rec.Code == 200 && strings.Contains(rec.Body.String(), `id="online-order-p1"`) {
+		t.Error("an additional till shows the website orders board (T18)")
+	}
+}
+
+// Round 2 survivors: an unreadable website pause means closed, never open;
+// a timed pause ends at its time.
+func TestOnlineOrders_WebsitePauseValues(t *testing.T) {
+	h := newOnlineHarness(t)
+	ctx := context.Background()
+	for v, want := range map[string]bool{
+		"":     false,
+		"open": true,
+		"soon": true, // unreadable
+		h.now.Add(10 * time.Minute).UTC().Format(time.RFC3339): true,
+		h.now.Add(-time.Second).UTC().Format(time.RFC3339):     false,
+	} {
+		setTracking(t, h.dp, websitePauseKey, v)
+		if got, _ := websitePause(ctx, h.dp, h.now); got != want {
+			t.Errorf("pause %q: paused = %v", v, got)
+		}
+	}
+}
