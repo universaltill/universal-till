@@ -673,6 +673,7 @@ func settleUrgentSwitch(ctx context.Context, d *common.Deps, pluginID string, sw
 		return giveUpUrgentSwitch(ctx, d, pluginID, sw, clock, errors.Join(errUrgentSlow, err), nil)
 	}
 	sw.GateClosedMS = clock.ClosedMS()
+	sw.gateTimeUnknown = clock == nil
 	if err == nil {
 		if e := editUrgentPlugin(ctx, d, pluginID, func(p *urgentPlugin) {
 			s := sw
@@ -890,8 +891,9 @@ func auditUrgent(ctx context.Context, d *common.Deps, action, pluginID string, s
 	payload := map[string]any{"from": sw.From, "to": sw.To, "reason": sw.Reason}
 	// An undone row always says both times, 0 included: a give-up faster
 	// than a millisecond rounds to 0 and is still a time (reviewer, 3166).
+	// Only a gate time nobody measured is left out.
 	undone := action == "plugin_urgent_update_undone"
-	if sw.GateClosedMS > 0 || undone {
+	if sw.GateClosedMS > 0 || (undone && !sw.gateTimeUnknown) {
 		payload["gate_closed_ms"] = sw.GateClosedMS
 	}
 	if sw.RestoreMS > 0 || undone {

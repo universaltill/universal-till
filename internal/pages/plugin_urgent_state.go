@@ -60,6 +60,9 @@ type urgentSwitch struct {
 	Tenders int `json:"tenders,omitempty"`
 	// GateClosedMS is how long the gate was closed for this switch (audit only).
 	GateClosedMS int64 `json:"gate_closed_ms,omitempty"`
+	// gateTimeUnknown: a switch finished at start-up has no clock, so the
+	// audit row leaves the gate time out instead of saying 0. Never stored.
+	gateTimeUnknown bool
 	// RestoreMS is how long putting the old version back took (audit only).
 	RestoreMS int64 `json:"restore_ms,omitempty"`
 }

@@ -1340,3 +1340,34 @@ func TestUrgent_UndoneAuditAlwaysCarriesTheTimes(t *testing.T) {
 		t.Fatalf("undone audit %s leaves out a time under a millisecond", payload)
 	}
 }
+
+// Reviewer finding on the train (3173): a switch undone at start-up has no
+// clock, so how long the gate was closed is not known. The row leaves the
+// field out instead of saying 0; the restore time is measured and stays.
+func TestUrgent_UndoneAtStartLeavesOutTheUnknownGateTime(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", nil)
+	r.mark("1.14.0")
+	r.tick()
+	if v := r.version(); v != "1.14.0" {
+		t.Fatalf("precondition: %q", v)
+	}
+	// Power cut right after the switch, and the new version does not start.
+	if err := editUrgentPlugin(t.Context(), r.dp, urgentTestPlugin, func(p *urgentPlugin) {
+		p.Switching = &urgentSwitch{From: "1.13.0", To: "1.14.0", Reason: "x", At: time.Now().UTC(), Tenders: 1}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	urgentHealthyFn = func(context.Context, *common.Deps, string, urgentSwitch) error { return errUrgentBroken }
+	finishUrgentSwitchesAtStart(t.Context(), r.dp)
+	if v := r.version(); v != "1.13.0" {
+		t.Fatalf("not undone at start: %q", v)
+	}
+	var payload string
+	if err := r.dp.Db.QueryRow(`SELECT data_json FROM audit_log WHERE entity_id = ? AND action = 'plugin_urgent_update_undone'`, urgentTestPlugin).Scan(&payload); err != nil {
+		t.Fatalf("no undone audit row: %v", err)
+	}
+	if strings.Contains(payload, "gate_closed_ms") || !strings.Contains(payload, "restore_ms") {
+		t.Fatalf("undone audit %s: want no gate_closed_ms (unknown) and a restore_ms", payload)
+	}
+}
