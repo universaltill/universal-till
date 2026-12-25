@@ -911,11 +911,14 @@
     "internal/pages/refund_approval.go": {
       "sha256": "2a8b57dbdafd6ccba2a8b05df61898880cfb8f36379193f32667797899b2c2cd"
     },
+    "internal/pages/refund_decision.go": {
+      "sha256": "3bc22bf03437beeaf7244640931944ae0cb6c7e58b86e9c41e09bba711c78434"
+    },
     "internal/pages/refund_lock.go": {
       "sha256": "ee5db569a5059c38608c608ad95d3d6b6b508c038169715650088a6e0e70505d"
     },
     "internal/pages/refund_refusal.go": {
-      "sha256": "442195d8619dee6a0d2f3608d0bd4d1cb8910ffd45c2b887bd876c69331a59b4"
+      "sha256": "97703ff2bf085ebc4fde23938a35b1ea215fc833176df9e2d88c377dce807f19"
     },
     "internal/pages/register_blocked.go": {
       "sha256": "59f70ae4063cd9e7f068d2f82b2bd4f0c4e3d9735e1db1949c620bb61fade2a8"
@@ -1179,7 +1182,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "1be5ac545c9d46f84c444799f4567fea8b8bd7b57a01694349f6b1682239f070"
+      "sha256": "7b7b5686441160264790d4ae826f6f30abdf6705122b6c7b8bab86dc0d19d31b"
     },
     "web/public/app.js": {
       "sha256": "84d36929e5f0fd86fadd64a64ed9cf1ab2430f2b9b3c95269a35e13fb76f3327"
@@ -2217,7 +2220,7 @@
       "sha256": "707549b91317fd7fe87a750bc5cd9a71f12012c43b551b4de3ac0c389cf81d58"
     },
     "web/ui/pages/refund.html": {
-      "sha256": "8e2fdb440fca3a03e5b097f86beb31ec57ff6c1b6d9d29f896b4c5ee56716713"
+      "sha256": "d2b9fc8ff672c242d46e2dd2f29e293fd5fa72458845edb8fd444202265693c2"
     },
     "web/ui/pages/registers.html": {
       "sha256": "5d0b4c89e4e94fa57bf85add20785b314542adfec71bedce7590950eea344fa2"
@@ -2487,7 +2490,7 @@
       "sha256": "c73f6d2129c150973afb6f0232efb19295811ec17de5ecf0bc6fc4ee3f31329c"
     },
     "web/ui/partials/payment_attention.html": {
-      "sha256": "74319f6e540a2ddfc8c589d558decedabe232eb381a39c725fa53c50c756a815"
+      "sha256": "40dc1050d5ce4089a7e8a5a6e943218731b54038471fa1764d169cac34349f78"
     },
     "web/ui/partials/payment_connect_allow.html": {
       "sha256": "b727ab90bc86642154c9a15081ee4d851cebc39b671fde8e23762b3f4a04d8f4"
