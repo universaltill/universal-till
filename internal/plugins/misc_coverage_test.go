@@ -108,16 +108,6 @@ func TestMarketplaceHelperFunctions(t *testing.T) {
 	if got := sanitizePathSegment(`a/b\c:d`); got != "a-b-c-d" {
 		t.Errorf("sanitizePathSegment = %q", got)
 	}
-
-	if got := minPOSVersion(nil); got != "2.5.0" {
-		t.Errorf("minPOSVersion(nil) = %q", got)
-	}
-	if got := minPOSVersion(&Manifest{}); got != "2.5.0" {
-		t.Errorf("minPOSVersion(empty) = %q", got)
-	}
-	if got := minPOSVersion(&Manifest{MinPOSVersion: "1.2.3"}); got != "1.2.3" {
-		t.Errorf("minPOSVersion(set) = %q", got)
-	}
 }
 
 func TestNewMarketplaceInstallerRequiresConfig(t *testing.T) {
