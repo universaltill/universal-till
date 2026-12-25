@@ -442,10 +442,10 @@ func TestPublishedEventNeverSalePath(t *testing.T) {
 	w.mu.Lock()
 	w.hasNet[publishTestPlugin] = true
 	w.mu.Unlock()
-	if got := w.timeoutForEvent(publishTestPlugin, Event{Type: "com.test.pub.x.authorize"}); got != paymentGateTimeout {
+	if got, _ := w.callDeadline(publishTestPlugin, Event{Type: "com.test.pub.x.authorize"}); got != paymentGateTimeout {
 		t.Fatalf("hop-0 authorize timeout = %s, want %s", got, paymentGateTimeout)
 	}
-	if got := w.timeoutForEvent(publishTestPlugin, Event{Type: "com.test.pub.x.authorize", Hop: 1}); got != w.netTimeout {
+	if got, _ := w.callDeadline(publishTestPlugin, Event{Type: "com.test.pub.x.authorize", Hop: 1}); got != w.netTimeout {
 		t.Fatalf("published authorize timeout = %s, want the plain net timeout %s", got, w.netTimeout)
 	}
 

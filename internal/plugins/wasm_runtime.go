@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -87,6 +88,13 @@ type WasmRuntime struct {
 	// tapEntries is plugin id → payment entry keys declaring tap: true
 	// (ut-docs#6455); their authorize/refund dispatches get TapGateTimeout.
 	tapEntries map[string]map[string]bool
+	// authWait is plugin id → payment entry key → the authorize wait that
+	// entry declares (AuthorizeWaitFromConfig, ut-docs#8740). Tap entries keep
+	// TapGateTimeout and are not listed.
+	authWait map[string]map[string]time.Duration
+	// cardWait, when set (tests), answers the shop's card wait in place of
+	// the settings read (cardWaitLimit).
+	cardWait func() time.Duration
 	// relayPlugins: plugins with an active payment entry reached through the
 	// cloud relay (isRelayEntryConfig); they get the network deadlines.
 	relayPlugins map[string]bool
@@ -198,13 +206,12 @@ func isPaymentGateClassEvent(eventType string) bool {
 	return strings.HasSuffix(eventType, ".authorize") || strings.HasSuffix(eventType, ".refund")
 }
 
-// timeoutFor picks the deadline HandleEvent gives eventType for pluginID:
-// the net:* permission widening applies as before, then the export/report
-// or import class floor is applied on top (never narrows a wider net
-// timeout, only ensures a data-transfer-class event gets at least its own
-// floor — import's floor is far larger than export's, so these are checked
-// as two separate floors rather than one shared "data transfer class").
-func (w *WasmRuntime) timeoutFor(pluginID, eventType string) time.Duration {
+// timeoutWithWait picks the deadline of a core-raised eventType for pluginID:
+// the net:* permission widening applies first, then the payment gate, tap,
+// export/report and import class floors are applied on top (never narrowing a
+// wider net timeout). wait is the entry's authorize wait, already read by
+// callDeadline (authorizeWait), so one call reads the shop's card wait once.
+func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Duration) time.Duration {
 	timeout, netPermitted := w.baseTimeout(pluginID)
 	// paymentGateTimeout only widens a NET/TCP-PERMITTED plugin's own
 	// authorize/refund deadline (ut-docs#1762) — a plugin with neither
@@ -216,6 +223,12 @@ func (w *WasmRuntime) timeoutFor(pluginID, eventType string) time.Duration {
 	}
 	if w.isTapGateEvent(pluginID, eventType) && timeout < TapGateTimeout {
 		timeout = TapGateTimeout
+	}
+	// ut-docs#8740: the entry's authorize wait (what it declared, bounded by
+	// the shop's card wait). Like the gate floor above it only widens, and
+	// only for a plugin that can reach a machine at all.
+	if netPermitted && timeout < wait {
+		timeout = wait
 	}
 	if isExportClassEvent(eventType) && timeout < exportTimeout {
 		timeout = exportTimeout
@@ -249,6 +262,101 @@ func (w *WasmRuntime) isTapGateEvent(pluginID, eventType string) bool {
 	return w.tapEntries[pluginID][key]
 }
 
+// authorizeWait is the authorize wait of the entry eventType belongs to: what
+// the entry declared, never more than the shop's card wait (cardWaitLimit).
+// 0 when the entry declares none or eventType is not that entry's authorize;
+// the setting is then not read at all.
+func (w *WasmRuntime) authorizeWait(pluginID, eventType string) time.Duration {
+	rest, ok := strings.CutPrefix(eventType, "payment.")
+	key, isAuth := strings.CutSuffix(rest, ".authorize")
+	if !ok || !isAuth {
+		return 0
+	}
+	w.mu.Lock()
+	declared := w.authWait[pluginID][key]
+	w.mu.Unlock()
+	if declared <= 0 {
+		return 0
+	}
+	return min(declared, w.cardWaitLimit())
+}
+
+// cardWaitLimit is how long the shop lets a card machine wait for the
+// customer (data.CardWaitMinutesKey, ut-docs#8740): the chosen minutes plus
+// the closing margin, 165 s to 285 s, so always inside AuthorizeWaitMin and
+// AuthorizeWaitMax. A missing, invalid or unreadable setting is the default;
+// the authorize never fails because of it.
+func (w *WasmRuntime) cardWaitLimit() time.Duration {
+	if w.cardWait != nil {
+		if d := w.cardWait(); d >= AuthorizeWaitMin && d <= AuthorizeWaitMax {
+			return d
+		}
+		return data.CardWait("")
+	}
+	w.mu.Lock()
+	db := w.db
+	w.mu.Unlock()
+	raw := ""
+	if db != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		raw, _, _ = data.NewSettingsRepo(db).Get(ctx, data.CardWaitMinutesKey) // an error reads as unset
+	}
+	return data.CardWait(raw)
+}
+
+// callDeadline is the deadline of one call of ev, and ev as the plugin gets
+// it. For a payment.<key>.authorize whose entry's wait widened the deadline,
+// the payload tells the plugin that deadline (AuthorizeWaitField, whole
+// seconds; ut-docs#8740). The wait is read ONCE and used for both, so the
+// deadline and the value the plugin plans with are the same value for this
+// call even when the shop's setting changes while the call is prepared or
+// runs. A value that came in with the payload is never believed. Every other
+// event is returned untouched.
+func (w *WasmRuntime) callDeadline(pluginID string, ev Event) (time.Duration, Event) {
+	if ev.Hop > 0 || ev.Scheduled {
+		// A plugin-published event (hop > 0, ADR-0121 §3) or a schedule tick
+		// (§8) is ordinary work: no event-class floor (payment gate, export,
+		// import) and no wait, whatever its name.
+		timeout, _ := w.baseTimeout(pluginID)
+		return timeout, stampAuthorizeWait(ev, 0)
+	}
+	wait := w.authorizeWait(pluginID, ev.Type)
+	timeout := w.timeoutWithWait(pluginID, ev.Type, wait)
+	if wait <= 0 || timeout < wait {
+		wait = 0 // not granted (no network permission): nothing is promised
+	}
+	return timeout, stampAuthorizeWait(ev, wait)
+}
+
+// stampAuthorizeWait writes granted (whole seconds) into the payload of a
+// payment.<key>.authorize event as AuthorizeWaitField, and takes out a value
+// that came in with the payload; granted 0 = none. Other events, and a
+// payload that is not an object, are returned untouched.
+func stampAuthorizeWait(ev Event, granted time.Duration) Event {
+	rest, ok := strings.CutPrefix(ev.Type, "payment.")
+	if !ok || !strings.HasSuffix(rest, ".authorize") {
+		return ev
+	}
+	if granted <= 0 && !bytes.Contains(ev.Payload, []byte(AuthorizeWaitField)) {
+		return ev
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(ev.Payload, &m); err != nil || m == nil {
+		return ev // not an object: nothing to tell, the plugin assumes 30 s
+	}
+	delete(m, AuthorizeWaitField)
+	if granted > 0 {
+		m[AuthorizeWaitField] = json.RawMessage(strconv.Itoa(int(granted / time.Second)))
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return ev
+	}
+	ev.Payload = out
+	return ev
+}
+
 // refreshTapEntries re-reads which active payment entries declare tap: true.
 // Sync calls it after every plugin change; a failed read keeps the last good
 // set (an entry is never silently downgraded to the short deadline by a
@@ -261,11 +369,18 @@ func (w *WasmRuntime) refreshTapEntries(ctx context.Context, db *sql.DB) {
 	}
 	next := map[string]map[string]bool{}
 	relay := map[string]bool{}
+	waits := map[string]map[string]time.Duration{}
 	for _, r := range rows {
 		if isRelayEntryConfig(r.ConfigJSON) {
 			relay[r.PluginID] = true
 		}
 		if !IsTapEntryConfig(r.ConfigJSON) {
+			if d, ok := AuthorizeWaitFromConfig(r.ConfigJSON); ok {
+				if waits[r.PluginID] == nil {
+					waits[r.PluginID] = map[string]time.Duration{}
+				}
+				waits[r.PluginID][r.EntryKey] = d
+			}
 			continue
 		}
 		if next[r.PluginID] == nil {
@@ -275,6 +390,7 @@ func (w *WasmRuntime) refreshTapEntries(ctx context.Context, db *sql.DB) {
 	}
 	w.mu.Lock()
 	w.tapEntries = next
+	w.authWait = waits
 	w.relayPlugins = relay
 	w.mu.Unlock()
 }
@@ -307,17 +423,6 @@ func (w *WasmRuntime) baseTimeout(pluginID string) (time.Duration, bool) {
 		return w.netTimeout, true // room for the http_request / tcp_* / relay host calls
 	}
 	return w.timeout, false
-}
-
-// timeoutForEvent is timeoutFor for one event: a plugin-published event
-// (hop > 0, ADR-0121 §3) or a schedule tick (§8) is ordinary work and gets
-// no event-class floor (payment gate, export, import), whatever its name.
-func (w *WasmRuntime) timeoutForEvent(pluginID string, ev Event) time.Duration {
-	if ev.Hop > 0 || ev.Scheduled {
-		timeout, _ := w.baseTimeout(pluginID)
-		return timeout
-	}
-	return w.timeoutFor(pluginID, ev.Type)
 }
 
 // wasmMemoryLimitPages caps every plugin instance's linear memory
@@ -927,7 +1032,7 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 	if err := w.checkEventDataClasses(ctx, pluginID, ev); err != nil {
 		return nil, err
 	}
-	timeout := w.timeoutForEvent(pluginID, ev)
+	timeout, ev := w.callDeadline(pluginID, ev)
 	salePath := isSalePathCall(ev) // a published event (hop > 0) never is
 	answerCap := answerCapFor(ev.Type)
 	job, isJob := JobFrom(ctx)

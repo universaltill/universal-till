@@ -81,6 +81,7 @@ func TestSettingsRegistry_ExistingRemoteSetIsPreserved(t *testing.T) {
 		BarcodeEnabledSymbologiesKey, CatalogImportBarcodeFromSKUDefaultKey, CatalogPrePackUnitPriceEnabledKey,
 		"pos.allow_negative_inventory", "invoice.seller_name", "invoice.seller_address", "invoice.seller_vat_no",
 		"auth.idle_lock_minutes", "kiosk.payment_mode", "store.locale", "store.staff_locales",
+		CardWaitMinutesKey, // ut-docs#8740: a waiting time of 2..4 minutes, bounded by the int rule
 	}
 	got := RemoteWritableKeys()
 	for _, k := range want {

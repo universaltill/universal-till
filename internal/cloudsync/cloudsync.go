@@ -1883,12 +1883,16 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		device["till_id"] = tid
 	}
 	// ADR-0198 Amendment 2026-11-23: a joined till tells the cloud its own
-	// role (additional | satellite | kiosk) so the cloud can confirm or narrow
-	// its credential; the cloud never trusts the issuing path for it. A main
+	// role (additional | satellite) so the cloud can confirm or narrow its
+	// credential; the cloud never trusts the issuing path for it. A main
 	// or standalone till, and a till whose role is not recorded, omit it (the
 	// cloud then keeps the credential unconfirmed: fail closed).
+	// ut-docs#8614, ADR-0251 sections 2 and 7: kiosk is a mode, not a role.
+	// The role never changes with display.mode; the mode rides in its own
+	// field (self_order, ADR-0142 D5, from DeviceExtra), and the cloud holds
+	// back payment ops from an additional till while that says kiosk.
 	if isReplica {
-		if tr := joinedTillRole(get("sync.till_role"), get("display.mode")); tr != "" {
+		if tr := joinedTillRole(get("sync.till_role")); tr != "" {
 			device["till_role"] = tr
 		}
 	}
@@ -2026,12 +2030,9 @@ func startedAt(now time.Time, uptime time.Duration) string {
 	return now.Add(-uptime).UTC().Truncate(time.Second).Format(time.RFC3339)
 }
 
-// joinedTillRole is the role a joined till reports: kiosk for a self-order
-// display, else its recorded sync.till_role when valid, else "".
-func joinedTillRole(role, displayMode string) string {
-	if strings.TrimSpace(displayMode) == "self_order" {
-		return "kiosk"
-	}
+// joinedTillRole is the role a joined till reports: its recorded
+// sync.till_role when valid, else "". Never the display mode (ut-docs#8614).
+func joinedTillRole(role string) string {
 	if role = strings.TrimSpace(role); data.ValidTillRole(role) {
 		return role
 	}

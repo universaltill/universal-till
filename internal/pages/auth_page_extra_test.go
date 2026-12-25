@@ -504,3 +504,43 @@ func TestIdleLockEndpointRevokesAndLandsOnKeypad(t *testing.T) {
 		t.Fatal("a GET revoked a session")
 	}
 }
+
+// ut-docs#8740: an idle verdict that arrives while the session's own tender
+// waits for the card machine (a second window of the same browser) locks
+// nothing: the cookie stays, or the paying window would be signed out, and
+// that window is sent back to the start instead of to a keypad.
+func TestIdleLockEndpointKeepsASessionWhoseTenderRuns(t *testing.T) {
+	mux, svc, _ := newFullAuthDeps(t)
+	seedOperator(t, svc, "cash", "cashier", "4321")
+	_, token, err := svc.Login(t.Context(), "4321")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entered, leave, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	h := auth.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(entered)
+		<-leave
+	}), svc)
+	go func() {
+		defer close(done)
+		req := httptest.NewRequest(http.MethodPost, "/api/pos/tender", nil)
+		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	<-entered
+	defer func() { close(leave); <-done }()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/idle-lock", nil)
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("the session cookie was changed: %v", rec.Result().Cookies())
+	}
+	if rec.Code != http.StatusNoContent || rec.Header().Get("X-UT-Lock-To") != "/" {
+		t.Fatalf("code=%d lock-to=%q, want 204 and /", rec.Code, rec.Header().Get("X-UT-Lock-To"))
+	}
+	if _, ok := svc.ResolveNoTouch(t.Context(), token); !ok {
+		t.Fatal("the session was locked under its own tender")
+	}
+}

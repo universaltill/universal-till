@@ -319,6 +319,9 @@
   var waitTimer = null;
   function waitingPanel() { return byId('card-reader-waiting'); }
   function startWaiting() {
+    // ut-docs#8740: the customer may be on the card machine for minutes and no
+    // input reaches this page; app.js suspends the idle auto-lock meanwhile.
+    window.__cardWaiting = true;
     window.clearTimeout(waitTimer);
     waitTimer = window.setTimeout(function () {
       var w = waitingPanel();
@@ -329,6 +332,7 @@
     }, WAIT_DELAY_MS);
   }
   function stopWaiting() {
+    window.__cardWaiting = false;
     window.clearTimeout(waitTimer);
     var w = waitingPanel();
     if (w) w.hidden = true;

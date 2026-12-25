@@ -7,6 +7,20 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
+  A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
+  till then checks the path parameter against the sale's own payment. Other
+  plugins are unchanged.
+- **The shop chooses how long the card machine waits (ut-docs#8740).**
+  **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
+  4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,
+  manager PIN, also changeable from the shop account). It applies only to a
+  payment method whose plugin declares its own wait
+  (`authorize_wait_seconds`); the till grants the chosen minutes plus 45 s for
+  the plugin to cancel and read the result, never more than the plugin
+  declared, and writes the same value into the call it sets the deadline for.
+  Other card payments and tap to pay are unchanged. 3 and 4 minutes need a
+  card machine plugin that declares them (version 0.4.3 or later).
 - **Unsigned sales list and export (owner decision 2026-12-11).** Managers get
   **Menu > Administration > Unsigned sales**: every sale completed while the
   signer was unreachable or signing was switched off, with a date filter, a CSV
@@ -140,6 +154,26 @@ Release notes for the till. Versions come from the release tag
   `UT_UI_ALLOW_CIDRS`.
 
 ### Fixed
+
+- **Turkish fiscal device: a refused refund now says why.** The plugin (0.1.2)
+  answered every failed sale and refund without a reason. It now sends a code: refused
+  by the device, no connection, not set up, or "not known" when the
+  device was asked and gave no clear answer.
+- **A long card payment no longer runs into another timer (ut-docs#8740).**
+  All three happened with the earlier 2 minute wait too.
+  - Self-order kiosk: the idle reset is paused while the checkout request is
+    open and starts again after every outcome. The window says it is waiting
+    for the card machine and offers no Cancel or exit meanwhile. Before, the
+    kiosk reset after 60 s and the approved payment was reversed with no sale.
+  - Idle auto-lock: a session does not lock while its own payment request is
+    running, a split payment included; the window starts again when it ends.
+    Nothing else keeps a session open longer than before.
+  - Lost connection while paying: the screen keeps checking while the till
+    answers that the payment still runs, up to 330 s (ADR-0277, amended). A
+    till that does not answer is still given up after 60 s. When the browser
+    itself resends the payment request after a drop, the screen now starts
+    this check too; before, it took the till's refusal of the copy as the
+    answer and stopped watching the payment.
 
 - **Create payee asked with a red button (ut-docs#7314).** In Reports >
   Tips, the confirm for **Create payee and use** now has the normal button

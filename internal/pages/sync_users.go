@@ -177,7 +177,7 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 		}
 		actor, found, err := repo.GetUser(ctx, in.ActorID)
 		if err != nil {
-			logging.L().Errorf("sync users %s from %s: actor lookup: %v", in.Op, till.Name, err)
+			logging.L().Errorf("sync users %s from %s: actor lookup: %v", in.Op, till.ID, err)
 			writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
 			return
 		}
@@ -210,12 +210,12 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 			}
 			allowed, err := authorizePayeeCreate(ctx, repo, actor)
 			if err != nil {
-				logging.L().Errorf("sync users ensure_payee from %s: permission check: %v", till.Name, err)
+				logging.L().Errorf("sync users ensure_payee from %s: permission check: %v", till.ID, err)
 				writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
 				return
 			}
 			if !allowed {
-				logging.L().Infof("sync users: ensure_payee by %s (%s) refused as forbidden, from %s", actor.ID, actor.Role, till.Name)
+				logging.L().Infof("sync users: ensure_payee by %s (%s) refused as forbidden, from %s", actor.ID, actor.Role, till.ID)
 				writeSyncUserForbidden(w)
 				return
 			}
@@ -232,19 +232,19 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 				return
 			case err != nil:
 				// Never the label: ids and the till only.
-				logging.L().Errorf("sync users ensure_payee from %s by %s: %v", till.Name, actor.ID, err)
+				logging.L().Errorf("sync users ensure_payee from %s by %s: %v", till.ID, actor.ID, err)
 				writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
 				return
 			}
 			u, found, err := repo.GetUser(ctx, id)
 			if err != nil || !found {
-				logging.L().Errorf("sync users ensure_payee from %s: read back %s: %v", till.Name, id, err)
+				logging.L().Errorf("sync users ensure_payee from %s: read back %s: %v", till.ID, id, err)
 				writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
 				return
 			}
 			if created {
 				d.NudgeUserChange(ctx)
-				logging.L().Infof("sync users: payee %s created from %s (ut-docs#7310)", id, till.Name)
+				logging.L().Infof("sync users: payee %s created from %s (ut-docs#7310)", id, till.ID)
 			}
 			writeSyncOrdersJSON(w, http.StatusOK, syncPayeeAnswer{syncUserRow: userToSyncRow(u), Created: created}, nil)
 			return
@@ -266,19 +266,19 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 		authorize := func(target data.UserRow, newRole string) bool {
 			ok, err := authorizeUserChange(ctx, repo, actor, in.Op, target, newRole)
 			if err != nil {
-				logging.L().Errorf("sync users %s from %s: permission check: %v", in.Op, till.Name, err)
+				logging.L().Errorf("sync users %s from %s: permission check: %v", in.Op, till.ID, err)
 				writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
 				return false
 			}
 			if !ok {
-				logging.L().Infof("sync users: %s by %s (%s) refused as forbidden, from %s", in.Op, actor.ID, actor.Role, till.Name)
+				logging.L().Infof("sync users: %s by %s (%s) refused as forbidden, from %s", in.Op, actor.ID, actor.Role, till.ID)
 				writeSyncUserForbidden(w)
 				return false
 			}
 			return true
 		}
 		serverError := func(step string, err error) {
-			logging.L().Errorf("sync users %s for %s from %s: %s: %v", in.Op, in.UserID, till.Name, step, err)
+			logging.L().Errorf("sync users %s for %s from %s: %s: %v", in.Op, in.UserID, till.ID, step, err)
 			writeSyncUserError(w, http.StatusInternalServerError, "server_error", "server error")
 		}
 		answer := func(id string) {
@@ -325,7 +325,7 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 			}
 			_ = posRepo.InsertAudit(ctx, nil, in.ActorID, "user", id, "user_create", provenance(nil), now, "")
 			d.NudgeUserChange(ctx)
-			logging.L().Infof("sync users: created user %s (%s) from %s (ADR-0115)", id, in.Role, till.Name)
+			logging.L().Infof("sync users: created user %s (%s) from %s (ADR-0115)", id, in.Role, till.ID)
 			answer(id)
 			return
 		}
@@ -375,7 +375,7 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 			}
 			if code != "" {
 				// Ids and the code only, never the PIN.
-				logging.L().Infof("sync users: set_pin for %s by %s from %s refused (%s)", target.ID, in.ActorID, till.Name, code)
+				logging.L().Infof("sync users: set_pin for %s by %s from %s refused (%s)", target.ID, in.ActorID, till.ID, code)
 				switch code {
 				case pinCodeBusy:
 					w.Header().Set("Retry-After", "5")
@@ -474,7 +474,7 @@ func registerSyncUsers(mux *http.ServeMux, d *common.Deps) {
 			_ = repo.RevokeUserSessions(ctx, target.ID)
 			d.NudgeUserChange(ctx)
 		}
-		logging.L().Infof("sync users: %s applied to user %s from %s (ADR-0115)", in.Op, target.ID, till.Name)
+		logging.L().Infof("sync users: %s applied to user %s from %s (ADR-0115)", in.Op, target.ID, till.ID)
 		answer(target.ID)
 	})
 }

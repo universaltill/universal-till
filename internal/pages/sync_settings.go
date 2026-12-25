@@ -228,7 +228,7 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 				// the stored value (not a no-op re-save).
 				prev, _, gerr := d.Settings.Get(ctx, storage)
 				if gerr != nil {
-					logging.L().Errorf("sync settings from %s: read %s: %v", till.Name, storage, gerr)
+					logging.L().Errorf("sync settings from %s: read %s: %v", till.ID, storage, gerr)
 					fail(http.StatusInternalServerError, "server_error", "server error")
 					return
 				}
@@ -246,7 +246,7 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 		// audit_log.actor_id FKs onto users: the actor must be a real user
 		// here, which it is for any operator the admin bundle delivered.
 		serverError := func(step string, err error) {
-			logging.L().Errorf("sync settings from %s: %s: %v", till.Name, step, err)
+			logging.L().Errorf("sync settings from %s: %s: %v", till.ID, step, err)
 			fail(http.StatusInternalServerError, "server_error", "server error")
 		}
 		if in.ActorID == "" {
@@ -284,7 +284,7 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			return repo.HasPermission(ctx, u.Role, perm)
 		}
 		forbidden := func(who data.UserRow, perm string) {
-			logging.L().Infof("sync settings: change by %s (%s) from %s refused — no %s on the main till", who.ID, who.Role, till.Name, perm)
+			logging.L().Infof("sync settings: change by %s (%s) from %s refused — no %s on the main till", who.ID, who.Role, till.ID, perm)
 			fail(http.StatusForbidden, "forbidden", "actor may not make this change")
 		}
 		// ut-docs#7905: with the switch on, the holder's PIN is verified
@@ -378,7 +378,7 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			if err != nil {
 				// Best-effort like settingsAudit: the write already
 				// succeeded.
-				logging.L().Errorf("sync settings: audit of %s from %s failed: %v", s.Key, till.Name, err)
+				logging.L().Errorf("sync settings: audit of %s from %s failed: %v", s.Key, till.ID, err)
 			}
 		}
 		if refresh != nil {
@@ -395,7 +395,7 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 		for _, s := range in.Settings {
 			keys = append(keys, s.Key)
 		}
-		logging.L().Infof("sync settings: %s applied from %s by %s (ut-docs#2791)", strings.Join(keys, ", "), till.Name, holder.ID)
+		logging.L().Infof("sync settings: %s applied from %s by %s (ut-docs#2791)", strings.Join(keys, ", "), till.ID, holder.ID)
 		writeSyncOrdersJSON(w, http.StatusOK, syncSettingsApplyAnswer{Settings: in.Settings}, nil)
 	})
 }
