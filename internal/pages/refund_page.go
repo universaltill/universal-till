@@ -2006,6 +2006,9 @@ func refundDeclineKey(err error) string {
 		case declineCodeRefundOutcomeUnknown, declineCodeOutcomeUnknown:
 			return "refund.error.outcome_unknown"
 		}
+		if isCurrencyDecline(exitErr.DeclineCode()) {
+			return "refund.error.currency" // refused before any call: nothing refunded
+		}
 	}
 	return "refund.error.provider_declined"
 }

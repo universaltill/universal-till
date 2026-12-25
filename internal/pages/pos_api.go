@@ -112,7 +112,23 @@ const (
 	declineCodePinRequired       = "pin_required"
 	declineCodeReaderTimeout     = "reader_timeout"
 	declineCodePaymentFailed     = "payment_failed"
+	// ut-docs#8548: the plugin refused the sale's currency before any call
+	// (the provider does not take it, or the shop's currency does not have the
+	// 2 decimals the plugin sends): nothing was charged and trying again will
+	// not help. Three spellings are in use across plugins.
+	declineCodeCurrencyUnsupported = "currency_unsupported"
+	declineCodeUnsupportedCurrency = "unsupported_currency"
+	declineCodeUnsupportedDecimals = "unsupported_decimals"
 )
+
+// isCurrencyDecline is a plugin's currency refusal (any of its spellings).
+func isCurrencyDecline(code string) bool {
+	switch code {
+	case declineCodeCurrencyUnsupported, declineCodeUnsupportedCurrency, declineCodeUnsupportedDecimals:
+		return true
+	}
+	return false
+}
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
 // cashier. The code is compared, never shown; unknown or absent codes (and a
@@ -162,6 +178,8 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_timed_out"
 		case declineCodePaymentFailed:
 			return "pos.toast.payment_failed_on_reader"
+		case declineCodeCurrencyUnsupported, declineCodeUnsupportedCurrency, declineCodeUnsupportedDecimals:
+			return "pos.toast.payment_declined_currency"
 		}
 	}
 	return "pos.toast.payment_declined"
