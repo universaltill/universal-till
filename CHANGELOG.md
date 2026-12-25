@@ -252,6 +252,9 @@ Release notes for the till. Versions come from the release tag
   several tills, another till of the shop does not know about the open refund. With
   the plugin switched off, repeating an unclear payment or refund is no longer
   recorded as paid or refunded.
+- **A changed reference can no longer charge a customer twice.** While a card payment of a sale is unclear, paying
+  again with another reference is refused without asking the card machine, and a split sale stays locked until every
+  unclear payment in it is settled, even when another part of it is refused.
 - **A settings change the till could not read is tried again, and a save
   cannot undo it.** When a settings re-derive is skipped because the read
   failed, the till now retries it by itself (2 s, doubling to 30 s) until
@@ -279,9 +282,6 @@ Release notes for the till. Versions come from the release tag
   then shows the boot-failure screen with its own message and a retry,
   instead of ending with a log line only.
 
-- **A changed reference can no longer charge a customer twice.** While a card payment of a sale is unclear, paying
-  again with another reference is refused without asking the card machine, and a split sale stays locked until every
-  unclear payment in it is settled, even when another part of it is refused.
 - **Turkish fiscal device: a refused refund now says why.** The plugin (0.1.2)
   answered every failed sale and refund without a reason. It now sends a code: refused
   by the device, no connection, not set up, or "not known" when the
