@@ -3838,6 +3838,7 @@
   "settings.shop_details.locate_no_address": {"description": "Message when the position has no address.", "review": "legal"},
   "settings.shop_details.error.required": {"description": "Error under the Save button when the server finds a required field empty.", "review": "legal"},
   "settings.currency.error.keeps_earlier_decimals": {"description": "Error shown in Settings when a manager saves the same currency again on a shop whose recorded amounts were written with two decimals under a currency code that now has none; the save is refused.", "review": "standard", "placeholders": ["the three-letter currency code, for example RWF"], "max_length": 260},
+  "recovery.currency_decimals_unknown": {"description": "Message on the boot-failure screen when the till could not read its stored setting for how many decimals the shop currency is written with, and so refused to start.", "review": "standard", "max_length": 320},
   "settings.currency.group_common": {"description": "Group heading inside the currency list (Settings and the setup wizard) above the currencies that have their own symbol.", "review": "standard", "max_length": 40},
   "settings.currency.group_other": {"description": "Group heading inside the currency list above every other ISO 4217 currency, which is written with its three-letter code.", "review": "standard", "max_length": 40},
   "settings.currency.search": {"description": "Label of the search box above the currency list; typing a name or a three-letter code narrows the list.", "review": "standard", "max_length": 40},
