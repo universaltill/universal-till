@@ -28,7 +28,7 @@ Release notes for the till. Versions come from the release tag
   lists such a version, this build carries the first-party publisher key and
   the release carries our publisher signature.
 
-- **Online bookings can reach the till (ut-docs#8637, #3162).** Groundwork for
+- **Online bookings can reach the till (ut-docs#8637, ut-docs#3162).** Groundwork for
   the online booking page; it does nothing until a plugin made for it is
   installed and the cloud service has the feature switched on. A Universal
   Till plugin with the `cloud:records` permission can send a declared set of
