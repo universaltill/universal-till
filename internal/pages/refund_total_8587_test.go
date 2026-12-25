@@ -350,7 +350,7 @@ func TestRefundTotal_ReturnOnlyInTheCopy(t *testing.T) {
 // Cases 6 and 7: the text asks for pending refunds and the sale's currency, and
 // the field is read in that currency.
 func TestRefundTotal_TheFieldItself(t *testing.T) {
-	help := enText(t, "pay.attention.total.help")
+	help := enText(t, "pay.attention.total.help_one")
 	for _, want := range []string{"still pending", "currency of the sale", "Add up"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("the text does not say %q", want)
@@ -372,7 +372,7 @@ func TestRefundTotal_TheFieldItself(t *testing.T) {
 			m.text(answer, "pay.attention.total.invalid")
 		}
 		m.want(currency+" bad", 120, 0, 0)
-		if card := m.card(); !strings.Contains(card, fmt.Sprintf(enText(t, "pay.attention.total.label"), currency)) {
+		if card := m.card(); !strings.Contains(card, fmt.Sprintf(enText(t, "pay.attention.total.label_one"), "", currency)) {
 			t.Errorf("the field does not name %s", currency)
 		}
 	}
@@ -391,7 +391,7 @@ func TestRefundTotal_NotPrefilled(t *testing.T) {
 	if strings.Contains(card, "2.40") {
 		t.Error("the row shows the recorded total")
 	}
-	m.text(card, "pay.attention.total.question")
+	m.text(card, "pay.attention.total.question_one")
 	dialog, _ := m.total(leg, "3.60", 200)
 	m.text(dialog, "pay.attention.total.summary_made", "£3.60", "£2.40", "£1.20", "demopay")
 	m.want("end", 360, 360, 0)

@@ -138,6 +138,7 @@ type legRow struct {
 	Currency      string // of the money field
 	Decimals      int
 	Payments      []legPayment // of the sale at the provider, named; one field each
+	OnlyNamed     bool         // the sale was also paid another way
 	Recent        bool         // another till's return may still be on its way
 	NotChecked    bool         // the other tills could not be checked for one
 	Decided       string       // refundDecisionOf, for the list of decisions
@@ -271,10 +272,10 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 		}
 		var payments []legPayment
 		for i := range pic.Payments {
-			payments = append(payments, legPayment{N: i + 1, Label: pic.PaymentLabel(i, e.Currency, locale)})
+			payments = append(payments, legPayment{N: i + 1, Label: pic.PaymentLabel(i, e.Currency, locale, labels)})
 		}
 		rows = append(rows, legRow{
-			Payments: payments, Recent: pic.OtherTills && !pic.NotChecked,
+			Payments: payments, OnlyNamed: pic.Others && len(payments) > 0 && payments[0].Label != "", Recent: pic.OtherTills && !pic.NotChecked,
 			Returns: pic.Label(locale), NotChecked: pic.NotChecked, Partial: facts.Partial,
 			Currency: currencyLabel(e.Currency), Decimals: saleCurrencyDecimals(e.Currency),
 			Held:   refundDecisionOf(e) == refundDecisionNotRefunded && e.SaleID != "" && pic.Uncounted() != "",

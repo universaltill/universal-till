@@ -147,9 +147,10 @@
             {{ if .Recordable }}<button type="submit" name="decision" value="refunded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-refunded" aria-describedby="pay-attn-r-{{ .N }}">{{ T "pay.attention.refund_decision.refunded" }}</button>
             <p id="pay-attn-r-{{ .N }}" class="muted pay-attn-does">{{ T "pay.attention.refund_decision.refunded_help" }}</p>{{ end }}
             {{ else }}
-            {{ $many := gt (len .Payments) 1 }}
-            <p id="pay-attn-q-{{ .N }}" class="pay-attn-q">{{ if $many }}{{ printf (T "pay.attention.total.question_many") (len .Payments) }}{{ else }}{{ T "pay.attention.total.question" }}{{ end }}</p>
-            <p id="pay-attn-t-{{ .N }}" class="muted pay-attn-does">{{ if $many }}{{ T "pay.attention.total.help_many" }}{{ else }}{{ T "pay.attention.total.help" }}{{ end }}</p>
+            {{ $many := gt (len .Payments) 1 }}{{ $one := "" }}{{ if eq (len .Payments) 1 }}{{ $one = (index .Payments 0).Label }}{{ end }}
+            <p id="pay-attn-q-{{ .N }}" class="pay-attn-q">{{ if $many }}{{ printf (T "pay.attention.total.question_many") (len .Payments) }}{{ else if $one }}{{ T "pay.attention.total.question_one" }}{{ else }}{{ T "pay.attention.total.question" }}{{ end }}</p>
+            <p id="pay-attn-t-{{ .N }}" class="muted pay-attn-does">{{ if $many }}{{ T "pay.attention.total.help_many" }}{{ else if $one }}{{ T "pay.attention.total.help_one" }}{{ else }}{{ T "pay.attention.total.help" }}{{ end }}</p>
+            {{ if .OnlyNamed }}<p class="pay-attn-other" data-testid="pay-attention-only-named">{{ T "pay.attention.total.only_named" }}</p>{{ end }}
             {{ if .Returns }}<p class="pay-attn-other" data-testid="pay-attention-other-return">{{ printf (T "pay.attention.other_return.found") .Returns }}</p>{{ end }}
             {{ if .NotChecked }}<p class="pay-attn-other" data-testid="pay-attention-not-checked"><span aria-hidden="true">&#9888;</span> {{ T "pay.attention.other_return.not_checked" }}</p>
             <label class="pay-attn-reason"><input type="checkbox" name="other_tills_looked" value="1" data-testid="pay-attention-looked"> {{ T "pay.attention.total.looked" }}</label>{{ end }}
@@ -157,7 +158,7 @@
             {{ if $many }}{{ $row := . }}{{ range .Payments }}<label class="pay-attn-note"><span>{{ printf (T "pay.attention.total.label_payment") .N .Label $row.Currency }}</span>
               <input type="text" name="provider_total" inputmode="decimal" autocomplete="off" enterkeyhint="done" data-testid="pay-attention-total" aria-describedby="pay-attn-t-{{ $row.N }}" {{ moneypatternlocal $row.Decimals false }}>
             </label>
-            {{ end }}{{ else }}<label class="pay-attn-note">{{ printf (T "pay.attention.total.label") .Currency }}
+            {{ end }}{{ else }}<label class="pay-attn-note"><span>{{ if $one }}{{ printf (T "pay.attention.total.label_one") $one .Currency }}{{ else }}{{ printf (T "pay.attention.total.label") .Currency }}{{ end }}</span>
               <input type="text" name="provider_total" inputmode="decimal" autocomplete="off" enterkeyhint="done" data-testid="pay-attention-total" aria-describedby="pay-attn-t-{{ .N }}" {{ moneypatternlocal .Decimals false }}>
             </label>
             {{ end }}

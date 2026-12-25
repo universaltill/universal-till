@@ -127,7 +127,8 @@ test('a lost refund: the manager decides, corrects a wrong answer, and the custo
   await expect(card().getByTestId('pay-attention-row')).toHaveCount(1);
   await expect(card().getByRole('button', { name: 'Mark as handled' })).toHaveCount(0);
   await expect(card().getByTestId('pay-attention-total')).toHaveValue('');
-  await expect(card()).toContainText('Add up every refund it shows, also those still pending');
+  await expect(card()).toContainText('Add up every refund it shows for it, also those still pending');
+  await expect(card()).toContainText(/Ledger Card.*Refunded at the provider \(GBP\)/);
   await expect(card()).not.toContainText('This till has recorded');
   await shot('1-decide');
 

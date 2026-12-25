@@ -56,7 +56,7 @@ type refundPayment struct {
 	Card       string // as stored, masked
 	Ref        string // the provider's reference
 	PaidAt     string
-	Amount     int64 // with the tip
+	Amount     int64 // with the tip, as payments.amount
 	Recorded   int64 // returns, and refunds closed as made without a return
 	Sure       int64 // refunds the provider confirmed that have no return yet
 }
@@ -66,6 +66,8 @@ type refundPayment struct {
 type refundPicture struct {
 	This     weighed
 	Method   string
+	Provider string  // the plugin's name
+	Others   bool    // the sale has payments that are not this provider's
 	Partial  bool    // a part of it was made for certain
 	Split    []int64 // how the form would split it now; nil: it named one payment
 	Payments []refundPayment
@@ -235,11 +237,19 @@ func (p refundPicture) Label(locale string) string {
 	return strings.Join(names, ", ")
 }
 
-// PaymentLabel names payment i for the manager: amount, card ending,
-// time and the end of the provider's reference, as far as they are stored.
-func (p refundPicture) PaymentLabel(i int, currency, locale string) string {
+// PaymentLabel names payment i for the manager: amount, method, provider, card
+// ending, time and the end of the provider's reference, as far as they are stored.
+func (p refundPicture) PaymentLabel(i int, currency, locale string, methods map[string]string) string {
 	x := p.Payments[i]
+	if x.ID == "" { // no payment of this provider is known
+		return ""
+	}
 	parts := []string{httpx.FormatMoneyInDisplay(x.Amount, strings.ToUpper(currency), locale)}
+	method := httpx.MethodLabel(locale, methods, x.Method)
+	parts = append(parts, method)
+	if p.Provider != "" && p.Provider != method {
+		parts = append(parts, p.Provider)
+	}
 	if end := cardEnding(x.Card); end != "" {
 		parts = append(parts, fmt.Sprintf(httpx.T(locale, "pay.attention.total.card_ending"), end))
 	}
@@ -292,8 +302,13 @@ func refundPictureOf(ctx context.Context, d *common.Deps, e data.LegEntry) (refu
 	}
 	for _, x := range detail.Payments {
 		if slices.Contains(methods, x.Method) {
-			p.Payments = append(p.Payments, refundPayment{ID: x.ID, Method: x.Method, Card: x.MaskedPAN, Ref: x.TraceID, PaidAt: x.PaidAt, Amount: x.Amount + x.TipAmount})
+			p.Payments = append(p.Payments, refundPayment{ID: x.ID, Method: x.Method, Card: x.MaskedPAN, Ref: x.TraceID, PaidAt: x.PaidAt, Amount: x.Amount})
+		} else {
+			p.Others = true
 		}
+	}
+	if p.Provider, err = posRepo.PluginNameOfMethod(ctx, e.MethodID); err != nil {
+		return p, err
 	}
 	if len(p.Payments) == 0 { // paid another way, or the sale is not here: one total
 		p.Payments = []refundPayment{{Method: e.MethodID}}
@@ -419,8 +434,14 @@ func (p *refundPicture) readReturns(ctx context.Context, d *common.Deps, saleID 
 			for i, x := range p.Payments {
 				p.Payments[i].Recorded += parts[r.SaleID][x.ID]
 			}
-		default: // another till's: it does not send which payment
-			p.Loose += r.Amount
+		default: // no payment is kept with it: another till's, or its method's only one
+			for method, amount := range r.ByMethod {
+				if i := p.onlyOne(method); i >= 0 {
+					p.Payments[i].Recorded += amount
+				} else {
+					p.Loose += amount
+				}
+			}
 		}
 	}
 	return nil
@@ -500,10 +521,6 @@ func refundTotalSummary(w http.ResponseWriter, r *http.Request, d *common.Deps, 
 		writeLegCard(w, r, d, status, httpx.T(locale, key), true, true)
 		return "", "", false
 	}
-	refuse := func(text string) (string, string, bool) {
-		renderLegCard(w, r, d, http.StatusConflict, legCardView{ShowList: true, FlashWarn: true, Flash: text, Unbookable: e.RequestID})
-		return "", "", false
-	}
 	facts, err := data.NewPaymentLegJournalRepo(d.Db).RefundFacts(r.Context(), e.RequestID)
 	var p refundPicture
 	if err == nil {
@@ -548,13 +565,15 @@ func refundTotalSummary(w http.ResponseWriter, r *http.Request, d *common.Deps, 
 	key := ""
 	switch res, _ := p.Judge(totals); {
 	case res == refundBelow:
-		return refuse(httpx.T(locale, "pay.attention.total.below"))
+		return fail(http.StatusConflict, "pay.attention.total.below")
 	case res == refundUnclear:
 		key = "pay.attention.total.unclear"
 		if p.Partial {
 			key = "pay.attention.total.unclear_part"
 		}
-		return refuse(fmt.Sprintf(httpx.T(locale, key), money(total), money(recorded), money(total-recorded)) + perPayment)
+		renderLegCard(w, r, d, http.StatusConflict, legCardView{ShowList: true, FlashWarn: true, Unbookable: e.RequestID,
+			Flash: fmt.Sprintf(httpx.T(locale, key), money(total), money(recorded), money(total-recorded)) + perPayment})
+		return "", "", false
 	case p.mustLook(totals) && r.PostFormValue("other_tills_looked") == "":
 		return fail(http.StatusConflict, "pay.attention.total.look_first")
 	case res == refundMissing:
