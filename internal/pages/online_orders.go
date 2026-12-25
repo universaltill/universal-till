@@ -332,3 +332,32 @@ func carryOnlineOrderStage(ctx context.Context, d *common.Deps, heldID, receiptN
 		logging.L().Warnf("online order: status of sale %s not set: %v", receiptNo, err)
 	}
 }
+
+// claimPurposeCancel marks a held-order claim made to cancel it (ut-docs#8787,
+// round 3 F3), as against a resume.
+const claimPurposeCancel = "cancel"
+
+type claimPurposeKey struct{}
+
+func withClaimPurpose(ctx context.Context, purpose string) context.Context {
+	return context.WithValue(ctx, claimPurposeKey{}, purpose)
+}
+
+func claimPurposeOf(ctx context.Context) string {
+	p, _ := ctx.Value(claimPurposeKey{}).(string)
+	return p
+}
+
+// markWebsiteOrderCancelled records that the parked order heldID was
+// cancelled, when it came from the website, and has the customer told at
+// once (a check-in now). Not one: nothing happens.
+func markWebsiteOrderCancelled(ctx context.Context, d *common.Deps, heldID string) {
+	n, err := data.NewOnlineOrdersRepo(d.Db).MarkCancelled(ctx, heldID, time.Now())
+	if err != nil {
+		logging.L().Errorf("cancel held order %s: mark the website order: %v", heldID, err)
+		return
+	}
+	if n > 0 {
+		kickCloudSync(d)
+	}
+}

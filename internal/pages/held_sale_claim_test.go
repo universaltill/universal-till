@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -394,5 +395,59 @@ func TestClaimHeldSaleOnPrimary_Contract(t *testing.T) {
 			t.Fatalf("%s: must report ok=false", name)
 		}
 		srv.Close()
+	}
+}
+
+// Round 3 F3: a cancel made on an additional till reaches the main till as a
+// claim that says so; the main till marks the website order it parked, so
+// the customer is told. A claim for a resume marks nothing.
+func TestSyncHeldSales_ClaimForCancelMarksTheWebsiteOrder(t *testing.T) {
+	mux, dp := newSyncHeldSalesTestDeps(t)
+	seedSyncOrdersTill(t, dp, "Till 2", "bearer-t2")
+	repo := data.NewHeldSalesRepo(dp.Db)
+	online := data.NewOnlineOrdersRepo(dp.Db)
+	now := time.Now()
+	for _, id := range []string{"g1", "g2"} {
+		if err := repo.Upsert(t.Context(), data.HeldSale{ID: "hold-" + id, Label: "Web", Payload: `{"lines":[]}`, TotalMinor: 300, LineCount: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := online.Add(t.Context(), data.OnlineOrder{ID: id, DirectiveID: "dir-" + id, LinesJSON: "[]", QuotedMinor: 300, Currency: "EUR",
+			ReceivedAt: now.UTC().Format(time.RFC3339), ExpiresAt: now.Add(9 * time.Minute).UTC().Format(time.RFC3339)}, now); err != nil {
+			t.Fatal(err)
+		}
+		if done, err := online.Accept(t.Context(), id, "", data.OnlineOrderAcceptance{CounterOrderID: "hold-" + id, DisplayNo: "C-" + id, TrackingToken: "tok-" + id, TotalMinor: 300, Currency: "EUR"}, now); !done || err != nil {
+			t.Fatal(done, err)
+		}
+	}
+	if got := decodeSyncHeldSaleClaim(t, postSyncHeldSaleJSON(mux, "claim", `{"id":"hold-g1","purpose":"cancel"}`, "bearer-t2")); !got.Claimed {
+		t.Fatalf("cancel claim = %+v", got)
+	}
+	if got := decodeSyncHeldSaleClaim(t, postSyncHeldSaleJSON(mux, "claim", `{"id":"hold-g2"}`, "bearer-t2")); !got.Claimed {
+		t.Fatalf("resume claim = %+v", got)
+	}
+	got, err := online.CancelledSince(t.Context(), now.Add(-time.Hour))
+	if err != nil || len(got) != 1 || got[0].Token != "tok-g1" {
+		t.Fatalf("cancelled website orders = %+v %v, want only the cancel's", got, err)
+	}
+}
+
+// Round 3 F3: the additional till's claim says it is a cancel.
+func TestClaimOnPrimary_CancelSaysSo(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"data":{"claimed":false,"known":false}}`))
+	}))
+	defer srv.Close()
+	_, dp := newPOSTestDeps(t)
+	setReplicaSettings(t, dp.Settings, srv.URL, "b-123")
+	claimHeldSaleOnPrimaryIf(withClaimPurpose(t.Context(), claimPurposeCancel), dp, heldSaleProxyClient, "h1", nil)
+	if body["purpose"] != "cancel" {
+		t.Errorf("claim body = %v, want purpose cancel", body)
+	}
+	body = nil
+	claimHeldSaleOnPrimaryIf(t.Context(), dp, heldSaleProxyClient, "h1", nil)
+	if _, has := body["purpose"]; has {
+		t.Errorf("a resume claim says %v", body["purpose"])
 	}
 }

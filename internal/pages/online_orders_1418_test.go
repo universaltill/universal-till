@@ -499,12 +499,16 @@ func TestOnlineOrder_CancelledParkedOrderIsMarked(t *testing.T) {
 	h.dp.WaitForAsyncWork()
 	heldID := mustCounterID(t, h.guestHarness, "p1")
 	repo := data.NewHeldSalesRepo(h.d.DB)
+	h.kicked() // the accept's own check-in
 	if got := cancelHeldSale(context.Background(), h.dp, repo, data.NewPOSRepo(h.d.DB), heldID, elevationCheck{Outcome: allowed}, false, nil); got != cancelOK {
 		t.Fatalf("cancel = %v", got)
 	}
 	got, err := data.NewOnlineOrdersRepo(h.d.DB).CancelledSince(context.Background(), h.now.Add(-time.Hour))
 	if err != nil || len(got) != 1 || got[0].Status != "cancelled" {
 		t.Fatalf("cancelled website orders = %+v %v", got, err)
+	}
+	if !h.kicked() {
+		t.Error("the cancellation waits for the next check-in") // round 3 mutant
 	}
 }
 
