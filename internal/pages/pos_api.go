@@ -856,6 +856,28 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			}
 		}
 	}
+	// stayLocked keeps a locked sale as it is when a retry stops at a leg that
+	// moved no money while another payment is still unknown: that one may have
+	// charged the card, so nothing is returned or freed until it is asked again
+	// and settled. nil: no such payment is open. notAsked: this very leg was
+	// not asked either, so on a locked sale something is always open.
+	stayLocked := func(method, requestID, what string, notAsked bool) error {
+		if engine.TenderLock() != tenderSig {
+			return nil
+		}
+		open := unknownNotAsked(engine.PendingTender().Unknown, asked)
+		if len(open) == 0 && !notAsked {
+			return nil
+		}
+		unknown, unknownID := method, requestID
+		if len(open) > 0 {
+			unknown, unknownID = open[0].MethodID, open[0].RequestID
+		}
+		engine.LockTender(tenderSig, pos.PendingTender{Captured: capturedLegs})
+		ownCaptured = false
+		logging.L().Warnf("tender: method %q %s on a retry, but a payment of this sale is still of unknown outcome and was not asked again: the sale stays locked (first: authorize_request_id %s)", method, what, unknownID)
+		return &paymentOutcomeUnknownError{Method: unknown}
+	}
 	for i, p := range payments {
 		payload, amount, payCurrency, requestID, err := legRequest(i, p)
 		if err != nil {
@@ -877,11 +899,15 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		var journalErr *paymentJournalError
 		if errors.As(err, &journalErr) {
 			// ut-docs#6653: the till could not record this leg, so it was never
-			// asked and nothing moved. The earlier legs are returned and the
-			// request id is spent, like a decline; nothing is locked.
+			// asked and nothing moved. On a first try the earlier legs are
+			// returned and the request id is spent, like a decline; nothing is
+			// locked. A sale that was locked already stays locked.
 			if abandonedUnder() {
 				why = "tender refused (the basket was abandoned during authorize)"
 				return "", &tenderAbandonedError{}
+			}
+			if held := stayLocked(p.MethodID, requestID, "could not be recorded", true); held != nil {
+				return "", held
 			}
 			stash := engine.SettleTender()
 			capturedLegs = unionCaptured(capturedLegs, stash.Captured)
@@ -898,6 +924,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				why = "tender refused (the basket was abandoned during authorize)"
 				return "", &tenderAbandonedError{}
 			}
+			if held := stayLocked(p.MethodID, requestID, "was cancelled", false); held != nil {
+				return "", held
+			}
 			stash := engine.SettleTender()
 			capturedLegs = unionCaptured(capturedLegs, stash.Captured)
 			warnUnknownLegs(unknownNotAsked(stash.Unknown, asked), "tap payment cancelled")
@@ -909,6 +938,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			if abandonedUnder() {
 				why = "tender refused (the basket was abandoned during authorize)"
 				return "", &tenderAbandonedError{}
+			}
+			if held := stayLocked(p.MethodID, requestID, "could not start", false); held != nil {
+				return "", held
 			}
 			// Nothing was charged and nothing is locked: the earlier legs are
 			// returned and the request id is spent, like a definitive decline.
@@ -980,16 +1012,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %d, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, amount.Minor(), requestID)
 				return "", &paymentOutcomeUnknownError{Method: p.MethodID}
 			}
-			// Review 2026-12-24: a locked sale with a leg still unknown that this
-			// try never reached stays locked. That leg may have charged the card,
-			// so nothing is returned or freed until it is asked again and settled.
-			if engine.TenderLock() == tenderSig {
-				if open := unknownNotAsked(engine.PendingTender().Unknown, asked); len(open) > 0 {
-					engine.LockTender(tenderSig, pos.PendingTender{Captured: capturedLegs})
-					ownCaptured = false
-					logging.L().Warnf("tender: method %q refused on a retry, but %d payment(s) of this sale are still of unknown outcome and were not asked again: the sale stays locked (first: authorize_request_id %s)", p.MethodID, len(open), open[0].RequestID)
-					return "", &paymentOutcomeUnknownError{Method: open[0].MethodID}
-				}
+			// Review 2026-12-24: also after a refusal.
+			if held := stayLocked(p.MethodID, requestID, "was refused", false); held != nil {
+				return "", held
 			}
 			// A definitive decline: earlier approved legs are returned and the
 			// request ids are spent (ut-docs#6602).

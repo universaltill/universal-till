@@ -316,7 +316,7 @@ Release notes for the till. Versions come from the release tag
   recorded as paid or refunded.
 - **A changed reference can no longer charge a customer twice.** While a card payment of a sale is unclear, paying
   again with another reference is refused without asking the card machine, and a split sale stays locked until every
-  unclear payment in it is settled, even when another part of it is refused.
+  unclear payment in it is settled, even when another part of it is refused or the till cannot record the new try.
 - **A settings change the till could not read is tried again, and a save
   cannot undo it.** When a settings re-derive is skipped because the read
   failed, the till now retries it by itself (2 s, doubling to 30 s) until
