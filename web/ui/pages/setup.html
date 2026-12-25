@@ -19,7 +19,6 @@
          impossible on a fresh install. Confirmed in the field on a Pi-to-Pi
          setup, 2026-08-06. scripts/ci/guard-htmx-loaded.sh enforces the rule. -->
     <script defer src="/public/vendor/htmx.min.js?v={{ assetv "public/vendor/htmx.min.js" }}"></script>
-    <script defer src="/public/currency-picker.js?v={{ assetv "public/currency-picker.js" }}"></script>
     <script defer src="/public/vendor/alpine.min.js?v={{ assetv "public/vendor/alpine.min.js" }}"></script>
     <script defer src="/public/cursor.js?v={{ assetv "public/cursor.js" }}"></script>
     <!-- ut-docs#400: see web/public/autofill.js's own comment for why this
@@ -267,7 +266,7 @@
              assertions (data-currency, data-tax, value="<code>") keep
              matching unchanged. showAllCountries starts true when nothing
              was detected, so the picker never opens on an empty screen. -->
-        <section x-show="step === 2" x-cloak data-step="2" x-data="{ showAllCountries: {{ if .detectedCountry }}false{{ else }}true{{ end }}, q: '' }">
+        <section x-show="step === 2" x-cloak data-step="2" x-data="{ showAllCountries: {{ if .detectedCountry }}false{{ else }}true{{ end }}, q: '', cq: '', curHit(el) { const t = this.cq.trim().toLowerCase(); return !!t && (el.value + ' ' + el.textContent + ' ' + (el.dataset.countries || '')).toLowerCase().includes(t); }, curTab(el) { return this.currency ? el.value === this.currency : el === Array.from(this.$refs.currencyGrid.children).find(b => this.curHit(b)); } }">
           <h1>{{ T "setup.country.title" }}</h1>
           <p class="muted">{{ T "setup.country.hint" }}</p>
           <input type="hidden" name="country" :value="country">
@@ -296,24 +295,25 @@
           <input type="hidden" name="currency" :value="currency">
           {{/* Every ISO 4217 currency with 0 or 2 decimals, the same list as
                Settings: a country tile prefills it, and a shop whose country
-               has no tile picks its own here. Choosing one counts as the
-               operator confirming the currency (currency_touched). Not a
-               form field itself: the hidden input above is what posts. */}}
+               has no tile picks its own here. Tiles, not a native drop-down
+               (ut-docs#1095: the wizard runs on a touchscreen): the chosen
+               currency's tile is the only one shown until the operator
+               searches by name, code or ISO country name (data-countries).
+               Choosing one counts as the operator confirming the currency
+               (currency_touched); the matches stay shown, so arrow keys can
+               walk them. One tab stop (curTab): the chosen tile, else the
+               first match. Not form fields: the hidden input above is what
+               posts. */}}
           <div class="setup-currency">
-            <label for="setup-currency-search">{{ T "settings.currency.title" }}
-              <input type="search" id="setup-currency-search" data-currency-search="setup-currency-select" autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" placeholder="{{ T "settings.currency.search" }}" aria-label="{{ T "settings.currency.search" }}" data-testid="setup-currency-search">
+            <label class="setup-country-search" for="setup-currency-search">{{ T "settings.currency.title" }}
+              <input type="search" id="setup-currency-search" x-model="cq" autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" placeholder="{{ T "settings.currency.search" }}" aria-label="{{ T "settings.currency.search" }}" data-testid="setup-currency-search" @keydown.enter.prevent>
             </label>
-            <p class="muted" data-currency-none hidden role="status">{{ T "settings.currency.search_none" }}</p>
-            <select id="setup-currency-select" class="btn-touch" aria-label="{{ T "settings.currency.title" }}" data-testid="setup-currency-select"
-                    x-effect="window.utCurrencyPicker && window.utCurrencyPicker.set($el, currency)"
-                    @change="currency = $el.value; currencyTouched = true">
-              <optgroup label="{{ T "settings.currency.group_common" }}">
-              {{ range currenciesCommon }}<option value="{{ .Code }}" data-countries="{{ .Countries }}">{{ .Name }}</option>
-              {{ end }}</optgroup>
-              <optgroup label="{{ T "settings.currency.group_other" }}">
-              {{ range currenciesOther }}<option value="{{ .Code }}" data-countries="{{ .Countries }}">{{ .Name }}</option>
-              {{ end }}</optgroup>
-            </select>
+            <p class="muted" role="status" x-cloak x-show="cq.trim() && !Array.from($refs.currencyGrid.children).some(b => curHit(b))" data-testid="setup-currency-none">{{ T "settings.currency.search_none" }}</p>
+            <div class="setup-currency-grid" role="radiogroup" data-roving-radiogroup aria-label="{{ T "settings.currency.title" }}" x-ref="currencyGrid" data-testid="setup-currency-grid">
+              {{ range currenciesCommon }}<button type="button" class="picker-tile" role="radio" data-currency-tile value="{{ .Code }}" data-countries="{{ .Countries }}" :aria-checked="currency === '{{ .Code }}' ? 'true' : 'false'" :tabindex="curTab($el) ? 0 : -1" x-show="currency === '{{ .Code }}' || curHit($el)" @click="currency = '{{ .Code }}'; currencyTouched = true">{{ .Name }}</button>
+              {{ end }}{{ range currenciesOther }}<button type="button" class="picker-tile" role="radio" data-currency-tile value="{{ .Code }}" data-countries="{{ .Countries }}" :aria-checked="currency === '{{ .Code }}' ? 'true' : 'false'" :tabindex="curTab($el) ? 0 : -1" x-show="currency === '{{ .Code }}' || curHit($el)" @click="currency = '{{ .Code }}'; currencyTouched = true">{{ .Name }}</button>
+              {{ end }}
+            </div>
           </div>
           <input type="hidden" name="tax_rate_pct" :value="tax">
           <input type="hidden" name="tax_inclusive" :value="taxinc">

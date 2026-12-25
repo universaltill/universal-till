@@ -31,10 +31,11 @@ thirteen. The owner asked for every country, and for the list to be data.
   are empty and marked UNVERIFIED: the National Bank of Rwanda's site
   (`https://www.bnr.rw`) answered HTTP 403 to automated reading on
   2026-12-25, so its list was not read at the source.
-- Pickers: Settings > Currency and the country step of first-run setup show
-  two groups (common, all other) with a search field
-  (`web/public/currency-picker.js`). The setup picker writes the same hidden
-  `currency` field the country tiles write and sets `currency_touched`.
+- Pickers: Settings > Currency shows two groups (common, all other) with a
+  search field (`web/public/currency-picker.js`). The country step of
+  first-run setup shows the same currencies as tiles (see "After the browser
+  suite" below). The setup picker writes the same hidden `currency` field the
+  country tiles write and sets `currency_touched`.
 - `POST /api/settings/save` and the raw settings table refuse a currency
   code the till does not offer (400). Before, any text was stored and then
   written with a guessed two decimals.
@@ -167,5 +168,32 @@ outside `currency.go`, in `internal/`, `cmd/`, `web/public/*.js`, `web/ui/`.
 - Release note `web/release-notes/en/v0.45.1.md` is added (English only, as
   for v0.45.0).
 - Translations of the new help section and locale keys (Weblate).
+
+## After the browser suite
+
+The first push put a native drop-down list with the search into the setup
+wizard. The browser suite refused it, rightly: `e2e/tests/login.spec.ts`
+("country and shop-type steps are touch tile pickers, not native selects")
+holds the rule that the wizard has no native drop-down except the language
+one, because a drop-down was hard to use on the touchscreen the till ships
+on. The spec was right and the picker was changed:
+
+- The wizard's currencies are tiles in a radio group (the country tiles'
+  markup and keyboard handling). The chosen currency's tile is the only one
+  shown; typing in the search shows the tiles whose code, name or ISO country
+  name match; a tap chooses and sets `currency_touched`. The group has one
+  tab stop (the chosen tile, else the first match). A line says when
+  nothing matches.
+- `web/public/currency-picker.js` serves Settings only; its `set` function,
+  which only the wizard used, is removed.
+- Four checks in `login.spec.ts` took every tile (or every tab stop) of the
+  country step to mean the country tiles; they now look inside the country
+  grid, and the tab-stop check also covers the currency grid. The first-run keyboard spec
+  took "the search box of step 2" and now names the country search and the
+  currency search, and checks the till's own keyboard on both.
+- Tests first: `TestSetupWizard_AnyOfferedISOCurrency` (tiles present, one
+  native drop-down in the whole wizard) and the tile-picker spec (search by
+  country, tap, hidden fields, nothing-found line, a country tile sets the
+  currency again).
 
 Independent review: pending.

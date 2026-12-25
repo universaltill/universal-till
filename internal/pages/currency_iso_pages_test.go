@@ -66,15 +66,21 @@ func TestSetupWizard_AnyOfferedISOCurrency(t *testing.T) {
 
 	body := getSetup(mux, "?lang=en", "en").Body.String()
 	for _, want := range []string{
-		`data-currency-search="setup-currency-select"`, `id="setup-currency-select"`,
-		`<option value="RWF"`, `<option value="KES"`, `/public/currency-picker.js`,
+		`id="setup-currency-search"`, `data-testid="setup-currency-grid"`,
+		`data-currency-tile value="RWF"`, `data-currency-tile value="KES"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("setup wizard lacks %q", want)
 		}
 	}
-	if strings.Contains(body, `<option value="KWD"`) {
+	if strings.Contains(body, `data-currency-tile value="KWD"`) {
 		t.Error("a three-decimal currency is offered in the setup wizard")
+	}
+	// The wizard runs on a touchscreen: the currency is chosen from tiles,
+	// never from a native drop-down (the language list on step 1 is the one
+	// drop-down the wizard has).
+	if n := strings.Count(body, "<select"); n != 1 || !strings.Contains(body, `id="setup-language"`) {
+		t.Errorf("setup wizard has %d native drop-downs, want only the language one", n)
 	}
 
 	rec := postForm(mux, "/api/setup", url.Values{

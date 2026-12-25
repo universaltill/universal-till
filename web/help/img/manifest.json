@@ -99,7 +99,7 @@
       "tr": "c61225d2aac91d349f1c1434d7cc08122e29528b50ea8eda5c96cf5130aab4bf"
     },
     "display": {
-      "en": "f91bf8607096e4373435b5cedabd6691098bd66fc5c26cabbc823d84e6e6f3de",
+      "en": "f5d0fb953ebbf993088719c7fd46d65be7972f26290a963a31ed2f6b23ad4f6c",
       "fa": "ef1e520d4e2494e7c88abb6f416df6c900f026243c2090d43a030f388b96c89c",
       "ar": "2dbfe8fc7883699c5a123da99a41b3a01e6423645b311081f1635395acfcee84",
       "tr": "c20220a5fe885de6f3158093143bca2b2ed2a7187085d91c3a6660d2985b3035"
@@ -1155,7 +1155,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "227db6c594c8c7adeb3ba911da9e2d7babbb54b5e72f40dfa1ebbcdbe6b79ac8"
+      "sha256": "3d0b233c2ec94c304841f63a6d819822749ee44900d949e633bbd057718c54bd"
     },
     "web/public/app.js": {
       "sha256": "a262fef6eca024aeaec34f9a7a2f5f53de3197981f6f21d2fae4ab25e80f8f26"
@@ -1794,7 +1794,7 @@
       "sha256": "1f6ccf3527b087a0237d7e0c35530bf6e88fd20fb7acaf7cb2e36737d9bf351f"
     },
     "web/public/currency-picker.js": {
-      "sha256": "f920204d6f20a31e580ae8a2773707d0ef01e51eac82e14fc5372084498929c0"
+      "sha256": "fc02d554e555c857c2b97d42ff7574f8efbf2f8c6dea3d51619e0cedbc381ee7"
     },
     "web/public/cursor.js": {
       "sha256": "f2c5db4e710d6b8539a509d786b5f850b0d3e4ceb5ac383e857b303fab7bc72d"
@@ -2217,7 +2217,7 @@
       "sha256": "273ec876412f5fab3b5fe001ca6501c4062baeec1cd3dbb1967f8738017e2e6b"
     },
     "web/ui/pages/setup.html": {
-      "sha256": "b93f6fd90ebf7930649c09cb9c9100b63d87c55bba7e7b88680e17296ba4ec7e"
+      "sha256": "82c3793ad460d01d25d489e2df133df84c279a7d0671a623f23fdea88a18d785"
     },
     "web/ui/pages/shifts.html": {
       "sha256": "0bcbfba2ae83f5ecbc6b45927210c5b4b1fc6617204d4c6a8a4b327521a64bf3"

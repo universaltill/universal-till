@@ -24,6 +24,9 @@ Release notes for the till. Versions come from the release tag
   fault never changes the decimals in force, and a till that cannot read the
   record at start does not start. The search also finds a currency by
   country name.
+  In the first-run setup the currencies are touch buttons, not a drop-down
+  list: the chosen currency's button is shown and the search shows the
+  matching ones.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other

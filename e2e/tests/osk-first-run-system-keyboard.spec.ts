@@ -97,8 +97,11 @@ async function walkWizard(p: Page) {
   await step(2).locator('h1').waitFor();
   const showAll = step(2).locator('button', { hasText: 'Show all countries' });
   if (await showAll.isVisible()) await showAll.tap();
-  const search = step(2).locator('input[type=search]');
+  // Step 2 has two search boxes: the country search (only with the full
+  // country list open) and the currency search.
+  const search = step(2).locator('[data-testid=setup-country-search]');
   if (await search.isVisible()) await expectOurKeyboardOnly(p, search);
+  await expectOurKeyboardOnly(p, step(2).locator('[data-testid=setup-currency-search]'));
   await step(2).locator('button.picker-tile[value="GB"]').tap();
   await expectOurKeyboardOnly(p, step(2).locator('input[name=city]'));
   await step(2).locator('input[name=city]').fill('Leeds');
