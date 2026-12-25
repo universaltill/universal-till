@@ -224,7 +224,8 @@ func (s *scheduler) next(tickErr error) time.Duration {
 		return jitteredWait(normalWait(), s.rng())
 	}
 	s.fails++
-	d := backoffWait(tickInterval(), backoffCap(), s.fails, s.rng())
+	// Round 3 F6: while website orders are on, back off from the 45 s pace.
+	d := backoffWait(normalWait(), backoffCap(), s.fails, s.rng())
 	if ra := retryAfterHint(tickErr); ra > d {
 		d = ra
 	}

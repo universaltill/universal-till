@@ -2,6 +2,7 @@ package cloudsync
 
 import (
 	"context"
+	"errors"
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
@@ -299,5 +300,33 @@ func TestSnapshotPushCarriesUnavailableUntil(t *testing.T) {
 	row := cloud.snapshots[0]["items"].([]any)[0].(map[string]any)
 	if row["unavailable_until"] != data.UnavailableIndefinitely {
 		t.Errorf("snapshot row = %v", row)
+	}
+}
+
+// Round 3 F6 and mutants: the 45 s pace is exact, needs the plan (the
+// entitlement) as well as the shop's switch, and a failed check-in backs off
+// from it rather than from the 2-minute tick.
+func TestScheduler_WebsiteOrdersPaceAndBackoff(t *testing.T) {
+	db := openMigratedDB(t, "fasttick2.db").DB
+	ctx := context.Background()
+	settings := data.NewSettingsRepo(db)
+	t.Cleanup(func() { websiteOrdersOn.Store(false) })
+	if websiteOrdersTick != 45*time.Second {
+		t.Errorf("websiteOrdersTick = %v, want 45s", websiteOrdersTick)
+	}
+	_ = settings.Set(ctx, "delivery.online_orders", "on")
+	noteWebsiteOrders(ctx, settings)
+	short := &scheduler{rng: func() float64 { return 0 }}
+	if got := short.next(nil); got < tickInterval()*4/5 {
+		t.Errorf("switch on, no plan: wait %v, want the normal tick", got)
+	}
+	_ = settings.Set(ctx, entitlement.KeyOnlineOrders, "true")
+	noteWebsiteOrders(ctx, settings)
+	if got := short.next(nil); got != 36*time.Second {
+		t.Errorf("on: shortest wait %v, want 36s (0.8 x 45 s)", got)
+	}
+	long := &scheduler{rng: func() float64 { return 1 }}
+	if got := long.next(errors.New("cloud down")); got > 2*websiteOrdersTick {
+		t.Errorf("first failure while on: wait %v, want at most %v", got, 2*websiteOrdersTick)
 	}
 }
