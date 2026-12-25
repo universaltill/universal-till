@@ -57,3 +57,12 @@ The review found one High and several Medium and Low findings. All three repos m
   - "kept trying" (R2);
   - "closed gate: false" (R4);
   - `undefined: UrgentRawManifestChanged` (R6).
+
+## Round 3 review 2026-12-25 and fixes (same follow-up branch)
+- **Stuck switch, fixed**: a restore can hang, for example on the plugin lock held elsewhere. A watchdog in `timedOpen` fires 30 s after the gate closed (`urgentStuckAfter`) if it is still closed. It then writes an error log (which also flows into the heartbeat's problem list), an audit row `plugin_urgent_update_stuck`, and the manager notice (wait code `stuck`, shown in the status bar chip and on Plugins). Refusals and `GET /api/plugin-switch` then say "The payment plugin update is stuck. Restart the till." (en, tr, ar, fa). When the switch ends, the gate opens and the ordinary sentence comes back.
+- **Who is refused while stuck: everyone, cash included.** I could not prove that a cash-only sale never reaches the plugin. Completing a sale fires events into plugins, and the payment plugin's hooks wait on the switch's hold, so a cash sale could hang inside the request. Changing requests therefore stay refused, and ADR-0287 §4 says so.
+- **Every changing fetch, fixed**: a `window.fetch` wrapper starts the 2 s question for raw calls (the Pay button's `/api/pos/tender`, the plugin camera identify), next to the htmx listener. I checked it in Node with a stub window; it was not tested in a browser.
+- **Nested unknown keys, fixed**: the raw comparison now finds unknown keys at any depth, inside entries, hooks and settings. It parses the manifest, writes it back and keeps what the struct did not read.
+- **Tests for the surviving mutants**: T03 and T05 (`TestUrgent_SlowAfterTheFilesAreSwitched`, the reviewer's probe), T12 (`TestUrgent_RawManifestCheckIsCalled`) and T16 (`TestUrgent_MainTillFailureAfterTheGateCounts`). Each fails with its mutant applied. The rig now uses the till's real gate (`newSwitchGate`).
+- **Correction**: `GET /api/plugin-switch` is on the demo **deny** list, not the allow-list as I reported in round 2. Deny is right: a demo till never switches a payment plugin.
+- **Red runs**: "no audit row for a stuck switch", a refusal while stuck that read "a payment plugin is updating", "called=false installed=1.14.0" (T12), and nested unknown keys accepted (3 cases).

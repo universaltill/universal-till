@@ -14,7 +14,9 @@ Release notes for the till. Versions come from the release tag
   status bar and **Plugins** say that an urgent update waits. A switch is
   stopped at 15 s and the earlier version is put back; a waiting request
   shows "The payment plugin is updating" after 2 s. A stopped switch, or one
-  that failed three times, waits for a manager. Additional tills switch any
+  that failed three times, waits for a manager. A switch that does not end is
+  reported after 30 s ("The payment plugin update is stuck. Restart the
+  till."). Additional tills switch any
   payment plugin version only while idle, with the same limits. A version that does not start is replaced by the earlier one,
   and a manager's rollback is kept. Nothing installs until the marketplace
   lists such a version, this build carries the first-party publisher key and
