@@ -95,34 +95,14 @@ func TestVerifyManifestStructuralOnlyVerifierAllowsUnsigned(t *testing.T) {
 	}
 }
 
-func TestVerifyCompatibilityComparesVersionsNumerically(t *testing.T) {
+func TestVerifyCompatibilityArch(t *testing.T) {
 	mv := &ManifestVerifier{}
-
-	// Numerically 0.2.49 >= 0.2.5, lexicographically "0.2.49" < "0.2.5".
-	m := &Manifest{DeviceArch: "any", MinPOSVersion: "0.2.5"}
-	if err := mv.VerifyCompatibility(m, "linux/amd64", "0.2.49"); err != nil {
-		t.Fatalf("plugin requiring >=0.2.5 rejected on POS 0.2.49: %v", err)
-	}
-
-	// Numerically 0.9.0 < 0.10.0, lexicographically "0.10.0" < "0.9.0".
-	m = &Manifest{DeviceArch: "any", MinPOSVersion: "0.10.0"}
-	if err := mv.VerifyCompatibility(m, "linux/amd64", "0.9.0"); err == nil {
-		t.Fatalf("plugin requiring >=0.10.0 accepted on POS 0.9.0")
-	}
-
-	// Boundary: equal versions are compatible.
-	m = &Manifest{DeviceArch: "any", MinPOSVersion: "1.2.3"}
-	if err := mv.VerifyCompatibility(m, "linux/amd64", "1.2.3"); err != nil {
-		t.Fatalf("equal versions rejected: %v", err)
-	}
-
-	// Arch gate still enforced.
-	m = &Manifest{DeviceArch: "linux/arm64"}
-	if err := mv.VerifyCompatibility(m, "linux/amd64", "1.0.0"); err == nil {
+	m := &Manifest{DeviceArch: "linux/arm64"}
+	if err := mv.VerifyCompatibility(m, "linux/amd64"); err == nil {
 		t.Fatalf("wrong-arch plugin accepted")
 	}
 	m = &Manifest{DeviceArch: "any"}
-	if err := mv.VerifyCompatibility(m, "linux/amd64", "1.0.0"); err != nil {
+	if err := mv.VerifyCompatibility(m, "linux/amd64"); err != nil {
 		t.Fatalf("arch=any rejected: %v", err)
 	}
 }

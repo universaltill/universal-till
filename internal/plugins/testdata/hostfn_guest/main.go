@@ -90,15 +90,17 @@ func code(err error) int32 {
 }
 
 type payload struct {
-	URL     string   `json:"url"`
-	Mode    string   `json:"mode"`
-	URLs    []string `json:"urls"`
-	Method  string   `json:"method"`       // default GET
-	BodyB64 string   `json:"body_b64"`     // request body, base64
-	Key     string   `json:"key"`          // secret_set mode
-	Value   string   `json:"value"`        // secret_set mode
-	Size    int      `json:"size"`         // secret_set mode: value of this many bytes instead
-	BadUTF8 bool     `json:"invalid_utf8"` // secret_set mode: send a non-UTF-8 value
+	URL string `json:"url"`
+	// ReportNotSent asks http_request for the "nothing was sent" code.
+	ReportNotSent bool     `json:"report_not_sent"`
+	Mode          string   `json:"mode"`
+	URLs          []string `json:"urls"`
+	Method        string   `json:"method"`       // default GET
+	BodyB64       string   `json:"body_b64"`     // request body, base64
+	Key           string   `json:"key"`          // secret_set mode
+	Value         string   `json:"value"`        // secret_set mode
+	Size          int      `json:"size"`         // secret_set mode: value of this many bytes instead
+	BadUTF8       bool     `json:"invalid_utf8"` // secret_set mode: send a non-UTF-8 value
 	// publish / publish_fail modes (ut-docs#3871).
 	PublishType    string          `json:"publish_type"`
 	PublishPayload json.RawMessage `json:"publish_payload"`
@@ -215,7 +217,7 @@ func handle(ev plugin.Event) (any, error) {
 	httpStatus := 0
 	httpBody := ""
 	reqBody, _ := base64.StdEncoding.DecodeString(p.BodyB64)
-	resp, err := plugin.HTTP(plugin.HTTPRequest{Method: p.Method, URL: p.URL, Body: reqBody})
+	resp, err := plugin.HTTP(plugin.HTTPRequest{Method: p.Method, URL: p.URL, Body: reqBody, ReportNotSent: p.ReportNotSent})
 	httpCode := code(err)
 	if err == nil {
 		httpStatus = resp.Status

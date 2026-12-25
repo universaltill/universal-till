@@ -7,6 +7,12 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **A plugin can learn that nothing was sent.** A plugin that adds
+  `report_not_sent` to an `http_request` gets its own code when no connection was
+  ever made (the name did not resolve, connection refused, no route). A refund
+  tried while the shop is offline can then be a plain refusal, not an open
+  question. Everything not proven stays the general error, and older plugins see
+  no change.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other
@@ -172,6 +178,12 @@ Release notes for the till. Versions come from the release tag
 - **A changed reference can no longer charge a customer twice.** While a card payment of a sale is unclear, paying
   again with another reference is refused without asking the card machine, and a split sale stays locked until every
   unclear payment in it is settled, even when another part of it is refused.
+- **A plugin made for a newer till is refused, with a clear message
+  (ut-docs#3288).** The till now compares a plugin's `min_pos_version` with its
+  own version when a plugin is installed, updated or imported from a file. It
+  used to compare with a fixed number, so the check never worked. The installed
+  version stays. Development builds are not limited, and `1.0.0`, the
+  placeholder in the early plugins, still means "any till".
 - **Turkish fiscal device: a refused refund now says why.** The plugin (0.1.2)
   answered every failed sale and refund without a reason. It now sends a code: refused
   by the device, no connection, not set up, or "not known" when the
