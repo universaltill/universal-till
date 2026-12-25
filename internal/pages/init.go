@@ -212,8 +212,12 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// The decimals this till uses for its currency, decided once and stored
 	// (currency_decimals_in_force.go): an upgraded till that already sold
 	// under a code earlier builds wrote with two decimals keeps them.
+	// The app's boot loop has already decided this before Init
+	// (CheckCurrencyDecimalsAtStart, with the boot-failure screen on a
+	// fault), so here it only reads the decision in force. The Fatalf is the
+	// backstop for a caller that skipped that check: never a guess and never
+	// the earlier decimals.
 	if err := settleCurrencyDecimals(ctx, setStore, db, state.Currency); err != nil {
-		// Never a guess and never the earlier decimals: refuse to start.
 		log.Fatalf("%v", err)
 	}
 
@@ -361,6 +365,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	setupSettingHistory(ctx, setStore)
 	migrateShopOverrides(ctx, setStore)
 	dp := &common.Deps{
+		SwitchGate:    newSwitchGate(),
 		ShopTemplates: shopTemplates,
 		Cfg:           cfg,
 		Pm:            pm,
@@ -604,7 +609,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// settings write-through re-derives this till's cached globals exactly
 	// like a LAN pull or cloud directive does; StartSyncPull/StartCloudSync
 	// below take the same hook.
-	rederiveSettings := newRederiveSettings(dp, authDisabled, i18n)
+	rederiveSettings := newRederiveSettings(bgCtx, dp, authDisabled, i18n)
 	registerSyncSettings(mux, dp, rederiveSettings) // additional-till shop-wide settings write-through, main-till side (ut-docs#2791)
 	dp.MainTillUnreachable = func(ctx context.Context) bool {
 		return tillFollowsMain(ctx, dp) && replicaLinkView(ctx, dp).mainTillGone()
@@ -749,6 +754,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	StartEODScheduler(bgCtx, dp, wg)                                                                             // background Z-report (docs: G30); joined by app.Run's drain
 	netaccess.StartService("auto-update scheduler", func() { StartAutoUpdateScheduler(bgCtx, dp, wg) })          // background unattended update (ut-docs#79); joined by app.Run's drain
 	netaccess.StartService("plugin update scheduler", func() { StartPluginUpdateScheduler(bgCtx, dp, wg) })      // background installed-plugin update check + language-pack auto-apply (ut-docs#1953); joined by app.Run's drain
+	netaccess.StartService("urgent payment plugin updates", func() { StartUrgentPluginUpdates(bgCtx, dp, wg) })  // ADR-0287: urgent fixes of our own payment plugins, only while the till is idle; joined by app.Run's drain
 	StartFiscalSignReconcileSweep(bgCtx, dp, wg)                                                                 // periodic fiscal.sign.reconcile.ask sweep over backend-failure unsigned sales (ADR-0077 D3, ut-docs#1520); joined by app.Run's drain
 	backfillRegionalLocaleFromCountry(ctx, dp)                                                                   // ut-docs#5751: unconfirmed same-language locale takes the country's region (en-US -> en-GB); before #1892's backfill and the base-plugin retry
 	backfillLocaleConfirmedForDivergedPendingTills(ctx, dp)                                                      // ut-docs#1892: one-time backfill before any pending language install can silently override a pre-#1074 manual locale choice
@@ -772,6 +778,9 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 		dp.OrderStatus.Close()
 		dp.PairingPush.Close() // ut-docs#2743: same release for the pairing-queue streams
 	}()
+	// ADR-0270 section 4 (ut-docs#8637): main-till upload of queued plugin
+	// snapshots; joined by app.Run's drain.
+	netaccess.StartService("plugin snapshot upload", func() { cloudsync.StartPluginSnapshotUpload(bgCtx, dp.Cfg, dp.Db, wg) })
 	schedulePendingPairingExpiryNudges(bgCtx, dp) // ut-docs#2743: re-arm expiry nudges for requests already pending across a restart
 	dropStaleFiscalSignRetryQueue(bgCtx, dp)      // one-time drop of the pre-1.4.0 re-sign queue — retry-signing removed (ADR-0056, ut-docs#839)
 	registerInvoices(mux, dp)                     // VAT invoices + credit notes (G31)
@@ -874,7 +883,9 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// Boosted navigation (ADR-0098) is addressed per response, innermost so
 	// auth's own HX-Redirect for an expired session is untouched.
 	// The action trail (ut-docs#7792) wraps mux directly: only there is r.Pattern set.
-	boosted := httpx.BoostedNavigation(catalogKickWrap(actiontrail.Middleware(mux, trailSkip), dp))
+	// The switch gate (ADR-0287) sits next to them: only signed-in, allowed
+	// requests reach it, so nobody outside can keep an update waiting.
+	boosted := httpx.BoostedNavigation(catalogKickWrap(dp.SwitchGate.Middleware(actiontrail.Middleware(mux, trailSkip)), dp))
 	// Public demo mode (ADR-0113, ut-docs#2687): the demo middleware is the
 	// outermost handler inside recoverMiddleware, installed only in demo
 	// mode — with demo off the chain is exactly what it always was.
@@ -910,6 +921,103 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	return recoverMiddleware(cspWrap(lanWrap(demoWrap(auth.Middleware(nameShopGate(noticeReadGate(boosted, dp), dp), authSvc))))), dp
 }
 
+// rederiveRetryWait is the first wait before a skipped settings re-derive
+// is tried again; it doubles up to rederiveRetryMaxWait.
+var (
+	rederiveRetryWait    = 2 * time.Second
+	rederiveRetryMaxWait = 30 * time.Second
+)
+
+// rederiveRetry runs a skipped settings re-derive again until one run has
+// read the store (stale answers false), waiting 2 s, 4 s, 8 s, 16 s and
+// then 30 s between tries. It belongs to the till's background work: its
+// waits and its runs hang off bg, so it stops at shutdown and starts
+// nothing after it.
+//
+// One retry at a time. "Is one running" and "is the state still behind"
+// are read and changed together under mu: a re-derive that fails just as
+// the retry sees "caught up" either finds the retry still running before
+// that look, or starts a new one after it. There is no moment where the
+// mark stays with nobody retrying.
+type rederiveRetry struct {
+	bg    context.Context
+	stale func() bool                               // common.StateStale for this till's store
+	run   func(context.Context)                     // the re-derive
+	wait  func(context.Context, time.Duration) bool // waitOrDone; a test records the waits
+
+	mu       sync.Mutex
+	running  bool
+	nextWait time.Duration // survives a recovered panic, so the waits keep growing
+}
+
+// start begins a retry unless one runs or the till is shutting down.
+func (r *rederiveRetry) start() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.running || r.bg.Err() != nil {
+		return
+	}
+	r.running = true
+	if r.nextWait <= 0 {
+		r.nextWait = rederiveRetryWait
+	}
+	go func() {
+		defer logging.RecoverAndLog("pages.rederiveRetry")
+		r.loop()
+	}()
+}
+
+// finished reports, and records in the same step, that the retry is over:
+// the state is no longer behind the store, or the till is shutting down.
+func (r *rederiveRetry) finished() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.bg.Err() == nil && r.stale() {
+		return false
+	}
+	r.running = false
+	r.nextWait = 0
+	return true
+}
+
+func (r *rederiveRetry) loop() {
+	clean := false
+	defer func() {
+		if clean {
+			return
+		}
+		// A run panicked (the caller's RecoverAndLog logs it). The state is
+		// still behind the store: let go and start again, with the next,
+		// longer wait first.
+		r.mu.Lock()
+		r.running = false
+		r.mu.Unlock()
+		r.start()
+	}()
+	for !r.finished() {
+		wait := r.nextWait
+		if r.nextWait *= 2; r.nextWait > rederiveRetryMaxWait {
+			r.nextWait = rederiveRetryMaxWait
+		}
+		if !r.wait(r.bg, wait) {
+			// Shutdown cut the wait short: let go, run nothing more.
+			r.mu.Lock()
+			r.running = false
+			r.mu.Unlock()
+			break
+		}
+		if r.finished() {
+			break
+		}
+		ctx, cancel := context.WithTimeout(r.bg, 15*time.Second)
+		func() {
+			defer cancel()
+			r.run(ctx)
+		}()
+	}
+	clean = true
+}
+
 // newRederiveSettings builds the shared settings re-derive: everything
 // Init computed from settings, redone with the same moves the settings
 // handlers make on a manual edit. Shared by the replica drift loop
@@ -921,9 +1029,29 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 // channel, so a directive setting kiosk left the Settings page claiming
 // kiosk with a shell attached while the window stayed put until the next
 // restart. Everything it needs beyond Deps travels as explicit params.
-func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) func(context.Context) {
-	return func(c context.Context) {
-		st := common.LoadState(c, dp.Settings, dp.Cfg)
+func newRederiveSettings(bgCtx context.Context, dp *common.Deps, authDisabled bool, i18n *config.I18n) func(context.Context) {
+	// A skipped re-derive is tried again by itself, on the till's background
+	// context (it stops at shutdown).
+	retry := &rederiveRetry{bg: bgCtx, wait: waitOrDone, stale: func() bool { return common.StateStale(dp.Settings) }}
+	rederive := func(c context.Context) {
+		// A read that fails (a cancelled context, a locked or faulty
+		// database) must change nothing: the unchecked LoadState answered
+		// every setting's default, so one failed re-derive put an RWF till
+		// on the default currency ("£15.00" for 1500 francs, a typed 1500
+		// stored as 150000) until the next healthy one. Same rule as
+		// applyEngineConfig (ut-docs#3245): keep the last good state; the
+		// next pull, directive or save re-derives.
+		st, loadErr := common.LoadStateChecked(c, dp.Settings, dp.Cfg)
+		if loadErr != nil {
+			// The store may now hold values memory does not: marked, so a
+			// state save cannot write the old values back over them
+			// (common.SaveState), and tried again until one read succeeds.
+			common.MarkStateStale(dp.Settings, true)
+			logging.L().Errorf("settings re-derive skipped, the till keeps its current settings and tries again: %v", loadErr)
+			retry.start()
+			return
+		}
+		common.MarkStateStale(dp.Settings, false)
 		applied := dp.UpdateState(func(s *common.RuntimeState) {
 			// display.ui_scale is per-till; when unset keep the env-derived
 			// value Init resolved instead of LoadState's zero.
@@ -984,6 +1112,8 @@ func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) 
 		// the cached Menu amendments, not only the settings row.
 		dp.ReloadMenuAmendments(c)
 	}
+	retry.run = rederive
+	return rederive
 }
 
 // publishCachedSettings republishes every process global derived from a
@@ -1001,6 +1131,7 @@ func newRederiveSettings(dp *common.Deps, authDisabled bool, i18n *config.I18n) 
 func publishCachedSettings(ctx context.Context, store *settings.Store, st common.RuntimeState, authDisabled bool) {
 	httpx.InitCurrency(st.Currency)
 	httpx.InitCurrencyDisplay(st.CurrencyDisplay) // ut-docs#5410
+	httpx.InitCurrencyOwnSymbol(st.CurrencyOwnSymbol)
 	// The shop's stored decimals decision for its currency
 	// (currency_decimals_in_force.go); a read fault or a missing row keeps
 	// what is in force, and settleCurrencyDecimals decides and stores it

@@ -344,7 +344,7 @@ type readerFindView struct {
 
 type foundReaderRow struct {
 	ID, Label, DeviceType, Status, Mode string
-	Online, Already                     bool
+	Online, Offline, Already            bool
 }
 
 func buildReaderSettings(ctx context.Context, d *common.Deps) (readerSettingsView, error) {
@@ -899,7 +899,7 @@ func foundView(ctx context.Context, d *common.Deps, res readerFind, replace bool
 	}
 	for _, r := range res.Answer.Readers {
 		fv.Rows = append(fv.Rows, foundReaderRow{ID: r.ID, Label: r.Label, DeviceType: r.DeviceType, Status: r.Status,
-			Mode: readerModeOf(r), Online: r.Online(), Already: have[r.ID]})
+			Mode: readerModeOf(r), Online: r.Online(), Offline: r.Offline(), Already: have[r.ID]})
 	}
 	if res.Added != nil && res.AddedNew {
 		fv.AutoAdded = res.Added.Name

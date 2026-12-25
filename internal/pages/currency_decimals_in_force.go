@@ -3,12 +3,14 @@ package pages
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -78,7 +80,10 @@ func parseCurrencyDecimalsRecord(raw string) (code string, decimals int, ok bool
 		return "", 0, false
 	}
 	d, err := strconv.Atoi(n)
-	if err != nil || d < 0 || d > 2 {
+	// 0 to 3: the decimals the data file offers (three: KWD, BHD ...). A
+	// stored "KWD:3" must read back, or the next start would take the till
+	// for one that keeps the earlier two decimals.
+	if err != nil || d < 0 || d > 3 {
 		return "", 0, false
 	}
 	return c, d, true
@@ -150,11 +155,49 @@ func currencyDecimalsToPublish(ctx context.Context, store *settings.Store, code 
 }
 
 // How often and how long the start waits for the settings store before it
-// refuses to start (vars for tests).
+// refuses to start (vars for tests): about ten seconds in all, twice the
+// main database's own lock wait (busy_timeout(5000), internal/db/db.go), so
+// a backup or another process holding the database for a moment is not a
+// refused start.
 var (
-	currencyDecimalsStartTries = 4
+	currencyDecimalsStartTries = 40
 	currencyDecimalsStartWait  = 250 * time.Millisecond
 )
+
+// ErrCurrencyDecimalsUnknown is the start refusal: the till cannot read,
+// make or store the decimals decision for its currency. Its text starts with
+// "currency decimals:", which recovery.Classify reads to show the
+// boot-failure screen with its own message.
+var ErrCurrencyDecimalsUnknown = errors.New("currency decimals")
+
+// CheckCurrencyDecimalsAtStart decides (or reads) the decimals in force for
+// the till's currency before anything is served. The app's boot loop calls
+// it right after the database opens; an error goes to the boot-failure
+// screen, which the operator sees on the till and can retry from.
+func CheckCurrencyDecimalsAtStart(ctx context.Context, db *sql.DB, cfg *config.Config) error {
+	store := settings.NewStore(db)
+	code := ""
+	var err error
+	for i := 0; i < currencyDecimalsStartTries; i++ {
+		var found bool
+		if code, found, err = store.Get(ctx, common.KeyCurrency); err == nil {
+			if !found || strings.TrimSpace(code) == "" {
+				code = ""
+				if cfg != nil {
+					code = cfg.Locales.Currency // UT_CURRENCY, or the default
+				}
+			}
+			break
+		}
+		if i+1 < currencyDecimalsStartTries && !waitOrDone(ctx, currencyDecimalsStartWait) {
+			break // the context is over: no further try can succeed
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("%w: the till cannot read which currency it sells in (%v); it does not start, because a wrong reading would change every amount", ErrCurrencyDecimalsUnknown, err)
+	}
+	return settleCurrencyDecimals(ctx, store, db, code)
+}
 
 // settleCurrencyDecimals publishes the decimals in force for the till's
 // currency, deciding and storing them when there is no stored decision for
@@ -170,7 +213,7 @@ func settleCurrencyDecimals(ctx context.Context, store *settings.Store, db *sql.
 		return nil
 	}
 	if store == nil {
-		return fmt.Errorf("currency decimals for %s: no settings store", code)
+		return fmt.Errorf("%w: no settings store for %s", ErrCurrencyDecimalsUnknown, code)
 	}
 	onFile := httpx.CurrencyDecimalsOnFile(code)
 	legacy, differs := httpx.LegacyCurrencyDecimals(code)
@@ -188,7 +231,7 @@ func settleCurrencyDecimals(ctx context.Context, store *settings.Store, db *sql.
 			publishCurrencyDecision(code, onFile)
 			return nil
 		}
-		return fmt.Errorf("the till cannot tell how many decimals its currency %s is written with (%s: %w); it does not start, because a wrong reading would change every amount a hundredfold. Check the disk and the till's database, then start again", code, what, err)
+		return fmt.Errorf("%w: the till cannot tell how many decimals its currency %s is written with (%s: %v); it does not start, because a wrong reading would change every amount a hundredfold. Check the disk and the till's database, then start again", ErrCurrencyDecimalsUnknown, code, what, err)
 	}
 
 	var (
@@ -204,8 +247,8 @@ func settleCurrencyDecimals(ctx context.Context, store *settings.Store, db *sql.
 		if raw, found, err = store.Get(ctx, common.KeyCurrencyDecimalsInForce); err == nil {
 			break
 		}
-		if i+1 < tries {
-			time.Sleep(currencyDecimalsStartWait)
+		if i+1 < tries && !waitOrDone(ctx, currencyDecimalsStartWait) {
+			break // the context is over: no further try can succeed
 		}
 	}
 	if err != nil {
@@ -241,7 +284,7 @@ func settleCurrencyDecimals(ctx context.Context, store *settings.Store, db *sql.
 		if currencyDecimalsSettled(code) {
 			return fault("storing the decision", werr)
 		}
-		return fmt.Errorf("the till cannot store how many decimals its currency %s is written with (%w); it does not start. Check the disk and the till's database, then start again", code, werr)
+		return fmt.Errorf("%w: the till cannot store how many decimals its currency %s is written with (%v); it does not start. Check the disk and the till's database, then start again", ErrCurrencyDecimalsUnknown, code, werr)
 	}
 	publishCurrencyDecision(code, decimals)
 	return nil
@@ -264,4 +307,17 @@ func markCurrencyChosen(ctx context.Context, store *settings.Store, code string)
 	// A newly chosen currency is in force with the file's decimals whether or
 	// not the record could be stored; the next re-derive stores it.
 	publishCurrencyDecision(code, decimals)
+}
+
+// waitOrDone waits d, or less when ctx ends first; it reports whether the
+// whole wait passed (false: the context is over).
+func waitOrDone(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
 }

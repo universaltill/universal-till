@@ -112,7 +112,23 @@ const (
 	declineCodePinRequired       = "pin_required"
 	declineCodeReaderTimeout     = "reader_timeout"
 	declineCodePaymentFailed     = "payment_failed"
+	// ut-docs#8548: the plugin refused the sale's currency before any call
+	// (the provider does not take it, or the shop's currency does not have the
+	// 2 decimals the plugin sends): nothing was charged and trying again will
+	// not help. Three spellings are in use across plugins.
+	declineCodeCurrencyUnsupported = "currency_unsupported"
+	declineCodeUnsupportedCurrency = "unsupported_currency"
+	declineCodeUnsupportedDecimals = "unsupported_decimals"
 )
+
+// isCurrencyDecline is a plugin's currency refusal (any of its spellings).
+func isCurrencyDecline(code string) bool {
+	switch code {
+	case declineCodeCurrencyUnsupported, declineCodeUnsupportedCurrency, declineCodeUnsupportedDecimals:
+		return true
+	}
+	return false
+}
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
 // cashier. The code is compared, never shown; unknown or absent codes (and a
@@ -162,6 +178,8 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_timed_out"
 		case declineCodePaymentFailed:
 			return "pos.toast.payment_failed_on_reader"
+		case declineCodeCurrencyUnsupported, declineCodeUnsupportedCurrency, declineCodeUnsupportedDecimals:
+			return "pos.toast.payment_declined_currency"
 		}
 	}
 	return "pos.toast.payment_declined"
@@ -180,6 +198,20 @@ func tenderSignature(payments []pos.PaymentInput) string {
 		fmt.Fprintf(&b, "%s:%d;", p.MethodID, p.Amount.Minor())
 	}
 	return b.String()
+}
+
+// lockedOn reports whether the sale is locked on requestID: its outcome is
+// unknown and this tender asks for the very same payment again.
+func lockedOn(engine *pos.Service, requestID string) bool {
+	if engine.TenderLock() == "" {
+		return false
+	}
+	for _, u := range engine.PendingTender().Unknown {
+		if u.RequestID == requestID {
+			return true
+		}
+	}
+	return false
 }
 
 // fiscalDeviceNoReceiptError signals the ut-docs#1779 fail-closed backstop:
@@ -675,6 +707,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if err := pos.DuplicateVoucherPaymentError(saleInput.Payments); err != nil {
 		return "", err
 	}
+	// A three-decimal currency never reaches a payment plugin: refused here,
+	// before any leg is authorized (pluginPaymentDecimalsGate).
+	if err := pluginPaymentDecimalsGate(ctx, d, payments); err != nil {
+		return "", err
+	}
 	// ut-docs#6805: detached keeps the request's values (session, locale,
 	// paybroker binding) without its cancellation. Authorize dispatch, every
 	// compensating action (reversals, voucher release) and everything after
@@ -777,6 +814,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		legEntry := legBase(requestID, p.MethodID, amount, payCurrency, p.ReaderRef)
 		engine.MarkTenderLegSent() // ut-docs#8076: this leg may reach a provider or reader
 		resp, dispatched, tapConf, err := tapAuthorize(withLegJournal(detached, journal.hook(legEntry)), d, p.MethodID, requestID, amount, payCurrency, payload)
+		if err == nil && !dispatched && lockedOn(engine, requestID) {
+			err = errRepeatNotAsked // never record a payment nobody confirmed; the sale stays locked
+		}
 		var tapStart *tapStartFailedError
 		var tapCancelled *tapCancelledError
 		var tapPending *pos.PaymentPendingError
@@ -850,8 +890,15 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// plugin answer that is not outcome_unknown) settles the question.
 			// A timeout, an unloaded plugin, a DB or permission error says
 			// nothing about the money, so the lock and request id stay.
-			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && exitErr == nil) {
+			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && !paymentVerdict(err)) {
 				isUnknown = true
+			}
+			// ADR-0258: a missing provider key is fetched from the cloud in the
+			// background for the NEXT attempt; this sale never waits for it.
+			// Also while the sale stays locked: the next Pay needs a working key.
+			if exitErr != nil {
+				kickKeyPullOnDecline(exitErr.DeclineCode())
+				noteHostCredentialDecline(ctx, d, p.MethodID, exitErr.DeclineCode())
 			}
 			if isUnknown {
 				journal.note(detached, legEntry, data.LegUnknown)
@@ -878,12 +925,6 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				ownCaptured = false
 				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %d, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, amount.Minor(), requestID)
 				return "", &paymentOutcomeUnknownError{Method: p.MethodID}
-			}
-			// ADR-0258: a missing provider key is fetched from the cloud in the
-			// background for the NEXT attempt; this sale never waits for it.
-			if exitErr != nil {
-				kickKeyPullOnDecline(exitErr.DeclineCode())
-				noteHostCredentialDecline(ctx, d, p.MethodID, exitErr.DeclineCode())
 			}
 			// A definitive decline: earlier approved legs are returned and the
 			// request ids are spent (ut-docs#6602).
@@ -3547,7 +3588,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				// units in the shop's grammar (MoneyPatternLocal); the cash
 				// handed over, change worked out by completeTender.
 				if given := strings.TrimSpace(r.Form.Get("given")); given != "" && amount == 0 {
-					amt, err := httpx.ParseMoneyMajor(given, httpx.ActiveCurrency().Decimals)
+					amt, err := httpx.ParseMoneyMajorIn(given, httpx.ActiveCurrency().Decimals, httpx.ResolveLocale(w, r))
 					if err != nil || amt <= 0 {
 						http.Error(w, "invalid amount", http.StatusBadRequest)
 						return
@@ -5318,10 +5359,28 @@ func withDetail(m map[string]any, kv ...any) map[string]any {
 
 // authorizeOutcomeUnknown reports whether a failed authorize says nothing about
 // the money: the handler was killed at its deadline (it may have left a live
-// request at the provider, review T1 2026-12-17), or the tender is already
+// request at the provider, review T1 2026-12-17) or crashed, or the tender is already
 // locked and the failure was not a plugin answer.
 func authorizeOutcomeUnknown(err error, lockedNoAnswer bool) bool {
-	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled)
+	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled) || errors.Is(err, plugins.ErrHandlerCrashed)
+}
+
+// paymentVerdicts are the decline codes that say how the payment itself ended.
+// On a sale locked on an unknown payment only these free it: any other code
+// ("could not be sent", "not set up", a word core does not know) is about the
+// repeat and proves nothing about the FIRST call. The same goes for a decline
+// without a code. reader_timeout and payment_failed are not here: a plugin also
+// sends them when the provider reports a lost connection or gives no reason.
+// A plugin that has the proof says so with not_charged.
+var paymentVerdicts = map[string]bool{
+	"declined": true, "cancelled_on_terminal": true, declineCodeCancelled: true,
+	declineCodeCardDeclined: true, declineCodeInsufficientFunds: true, declineCodeExpiredCard: true, declineCodePinRequired: true,
+}
+
+// paymentVerdict: err proves that a locked sale was not paid.
+func paymentVerdict(err error) bool {
+	var exitErr *plugins.HandlerExitError
+	return errors.Is(err, errTapNotPaid) || errors.As(err, &exitErr) && (paymentVerdicts[exitErr.DeclineCode()] || exitErr.NotCharged())
 }
 
 // recordShrinkageRemoval writes a removal's shrinkage event and, for comp and

@@ -101,7 +101,7 @@ func TestRederiveSettings_RebuildsMenuAmendmentsFromRestoredKeys(t *testing.T) {
 	if err := dp.Settings.Set(t.Context(), shopoverrides.Key, `{"v":1,"o":{"menu:/tables":{"v":"shown"}}}`); err != nil {
 		t.Fatal(err)
 	}
-	newRederiveSettings(dp, true, i18n)(t.Context())
+	newRederiveSettings(t.Context(), dp, true, i18n)(t.Context())
 	if body := getMenu(t, mux); !strings.Contains(body, `href="/tables"`) {
 		t.Fatalf("re-derive must bring the restored /tables back on the Menu, got: %s", body)
 	}

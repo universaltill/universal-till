@@ -208,7 +208,9 @@ var baseFuncs = template.FuncMap{
 	// pattern as updateavailable/latestversion above, just for plugins
 	// instead of the core app.
 	"pluginupdatesavailable": func() bool { return plugins.CurrentPendingUpdates().Count > 0 },
-	"pluginupdatescount":     func() int { return plugins.CurrentPendingUpdates().Count },
+	// urgentpluginwaiting: an urgent payment plugin fix needs a manager (ADR-0287).
+	"urgentpluginwaiting": plugins.UrgentWaiting,
+	"pluginupdatescount":  func() int { return plugins.CurrentPendingUpdates().Count },
 	// languagepackupdateavailable: a language pack normally auto-applies
 	// silently (see pluginupdatesavailable above), so this is only true in
 	// the two cases that leave one pending anyway — a joined till, which
@@ -1480,14 +1482,19 @@ func FuncsFor(locale string) template.FuncMap {
 	// <input>, so a future 3-decimal currency (KWD/BHD/OMR) doesn't need
 	// every call site's own hardcoded {1,2} updated (ut-docs#1274).
 	funcs["moneypattern"] = MoneyPatternAttr
-	// ut-docs#2815/#2819: comma-or-dot variant for fields read by utCurrency.toMinor or ParseMoneyMajor.
-	funcs["moneypatternlocal"] = MoneyPatternLocalAttr
 	// ut-docs#2954: same comma-or-dot grammar for percent fields read by ParsePercentBP.
 	funcs["percentpatternlocal"] = PercentPatternLocalAttr
 	// ut-docs#2818: prefill/placeholder of a moneypatternlocal field in the
 	// shop language's decimal separator ({{ majorlocal .FixedMaj }},
 	// {{ moneyplaceholderlocal currency.Decimals 0 }}).
 	funcs["majorlocal"] = func(plain string) string { return LocalizeMajor(plain, locale) }
+	// ut-docs#2815/#2819: comma-or-dot variant for fields read by
+	// utCurrency.toMinor or ParseMoneyMajorIn. Bound to the request locale:
+	// on a three-decimal currency the pattern accepts three digits only
+	// after the locale's own decimal separator.
+	funcs["moneypatternlocal"] = func(decimals int, signed bool) template.HTMLAttr {
+		return MoneyPatternLocalAttrIn(decimals, signed, locale)
+	}
 	funcs["moneyplaceholderlocal"] = func(decimals int, example int64) template.HTMLAttr {
 		return MoneyPlaceholderLocalAttr(decimals, example, locale)
 	}
@@ -1722,6 +1729,7 @@ var renderFiles = []string{
 	// ADR-0214 D3: the important-plugin-setting-changed notice (Plugins page
 	// and a plugin's settings page).
 	"ui/partials/plugin_change_notice.html",
+	"ui/partials/plugin_urgent_notice.html",
 	// ut-docs#6332 S7: the shop-type tile group (setup step 5 + Settings pick
 	// step) and the Settings/Menu undo banner are included by file name.
 	"ui/partials/shop_type_tiles.html",

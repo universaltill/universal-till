@@ -83,8 +83,8 @@ func TestCurrencies_OfferEveryZeroAndTwoDecimalISOCurrency(t *testing.T) {
 			t.Errorf("%s is offered twice", c.Code)
 		}
 		seen[c.Code] = true
-		if c.Decimals != 0 && c.Decimals != 2 {
-			t.Errorf("%s is offered with %d decimals; only 0 and 2 are checked end to end", c.Code, c.Decimals)
+		if c.Decimals < 0 || c.Decimals > 3 || c.Decimals == 1 {
+			t.Errorf("%s is offered with %d decimals; only 0, 2 and 3 are checked end to end", c.Code, c.Decimals)
 		}
 		if !IsKnownCurrency(c.Code) {
 			t.Errorf("IsKnownCurrency(%s) = false for an offered currency", c.Code)
@@ -92,7 +92,7 @@ func TestCurrencies_OfferEveryZeroAndTwoDecimalISOCurrency(t *testing.T) {
 	}
 	for _, e := range loadISOListOne(t).Entries {
 		rec, _ := currencyRecordByCode(e.Code)
-		if (e.Minor == "0" || e.Minor == "2") && rec.NotOffered == "" && !seen[e.Code] {
+		if (e.Minor == "0" || e.Minor == "2" || e.Minor == "3") && rec.NotOffered == "" && !seen[e.Code] {
 			t.Errorf("ISO currency %s (%s decimals) is not offered", e.Code, e.Minor)
 		}
 	}
@@ -101,9 +101,9 @@ func TestCurrencies_OfferEveryZeroAndTwoDecimalISOCurrency(t *testing.T) {
 			t.Errorf("IsKnownCurrency(%s) = false", code)
 		}
 	}
-	// Three decimals, funds, metals and the test/no-currency codes are held
-	// in the file but not offered.
-	for _, code := range []string{"KWD", "BHD", "OMR", "JOD", "TND", "LYD", "CLF", "UYW", "XAU", "XXX", "XTS", "USN", "ZZZ", ""} {
+	// Funds, metals and the test/no-currency codes are held in the file but
+	// not offered.
+	for _, code := range []string{"CLF", "UYW", "XAU", "XXX", "XTS", "USN", "ZZZ", ""} {
 		if IsKnownCurrency(code) {
 			t.Errorf("IsKnownCurrency(%q) = true, want false", code)
 		}
@@ -170,7 +170,7 @@ func TestCurrency_NotOfferedCodeKeepsISOExponent(t *testing.T) {
 }
 
 // The loader refuses a key it does not know (a typo would otherwise be
-// dropped in silence) and an offered row with more than two decimals (not
+// dropped in silence) and an offered row with more than three decimals (not
 // checked end to end on the till).
 func TestCurrencyData_LoaderRefusesUnknownKeyAndThreeDecimalOffer(t *testing.T) {
 	mustPanic := func(name, raw string) {
@@ -183,11 +183,15 @@ func TestCurrencyData_LoaderRefusesUnknownKeyAndThreeDecimalOffer(t *testing.T) 
 		mustLoadCurrencies([]byte(raw))
 	}
 	mustPanic("unknown key", `[{"code":"AAA","name":"A (AAA)","decimals":2,"decimal":0}]`)
-	mustPanic("three decimals offered", `[{"code":"AAA","name":"A (AAA)","decimals":3}]`)
+	mustPanic("four decimals offered", `[{"code":"AAA","name":"A (AAA)","decimals":4}]`)
+	mustPanic("one decimal offered", `[{"code":"AAA","name":"A (AAA)","decimals":1}]`)
+	if offered, _ := mustLoadCurrencies([]byte(`[{"code":"AAA","name":"A (AAA)","decimals":3}]`)); len(offered) != 1 || offered[0].Decimals != 3 {
+		t.Errorf("an offered three-decimal row: %+v", offered)
+	}
 	mustPanic("legacy decimals above two", `[{"code":"AAA","name":"A (AAA)","decimals":0,"legacy_decimals":3}]`)
-	// Three decimals are fine on a row that is not offered.
-	if offered, all := mustLoadCurrencies([]byte(`[{"code":"AAA","name":"A (AAA)","decimals":3,"not_offered":"three decimals"}]`)); len(offered) != 0 || len(all) != 1 {
-		t.Errorf("a not-offered three-decimal row: offered %d, held %d", len(offered), len(all))
+	// Four decimals are fine on a row that is not offered.
+	if offered, all := mustLoadCurrencies([]byte(`[{"code":"AAA","name":"A (AAA)","decimals":4,"not_offered":"a fund"}]`)); len(offered) != 0 || len(all) != 1 {
+		t.Errorf("a not-offered four-decimal row: offered %d, held %d", len(offered), len(all))
 	}
 }
 

@@ -723,7 +723,7 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			// reads '.' or ',' (ut-docs#2819, a German "3,50") and refuses
 			// float syntax such as "1e3" or "NaN".
 			decimals := httpx.CurrencyByCode(d.CurrentState().Currency).Decimals
-			parsed, err := httpx.ParseMoneyMajor(raw, decimals)
+			parsed, err := httpx.ParseMoneyMajorIn(raw, decimals, httpx.ResolveLocale(w, r))
 			// Upper bound is a sanity ceiling, not a real limit on shop
 			// pricing (universaltill/ut-docs#276) — 1,000,000 major units.
 			if err != nil || parsed > 1_000_000*int64(math.Pow10(decimals)) {
@@ -1825,7 +1825,7 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			// type="number" step="" to type="text" pattern=""; ut-docs#2819
 			// made both accept a decimal comma).
 			decimals := httpx.CurrencyByCode(d.CurrentState().Currency).Decimals
-			parsed, err := httpx.ParseMoneyMajor(majorStr, decimals)
+			parsed, err := httpx.ParseMoneyMajorIn(majorStr, decimals, httpx.ResolveLocale(w, r))
 			if err != nil {
 				http.Error(w, "invalid priceDeltaMajor", http.StatusBadRequest)
 				return

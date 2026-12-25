@@ -117,7 +117,7 @@ func registerPromotions(mux *http.ServeMux, d *common.Deps) {
 			// and "1e3"/"0x10" are refused. Currency.Decimals-aware
 			// (ut-docs#1400: a hardcoded *100 stored a 100x-too-large value
 			// on a 0-decimal shop).
-			minor, err := httpx.ParseMoneyMajor(r.PostFormValue("value_amount"), httpx.ActiveCurrency().Decimals)
+			minor, err := httpx.ParseMoneyMajorIn(r.PostFormValue("value_amount"), httpx.ActiveCurrency().Decimals, httpx.RequestLocale(r))
 			if err != nil || minor <= 0 {
 				return data.PromotionInput{}, "promotions.error.value_invalid", false
 			}

@@ -83,13 +83,15 @@ test.describe('Money inputs (ut-docs#2819)', () => {
         out[v] = Number.isNaN(n) ? null : n;
       }
       out['num:12.5'] = c.parseMinor(12.5);
+      // A minus is read only for a field that allows one (signed).
+      out['signed:-2.00'] = c.parseMinor('-2.00', true);
       out['toMinor:1e3'] = c.toMinor('1e3');
       return out;
     });
     expect(got).toEqual({
-      '3.50': 350, '3,50': 350, '3,5': 350, '-2.00': -200, '12': 1200, ' 7.10 ': 710,
+      '3.50': 350, '3,50': 350, '3,5': 350, '-2.00': null, '12': 1200, ' 7.10 ': 710,
       '0x10': null, '1e3': null, '19.999': null, '1,234.56': null, '': null, 'abc': null,
-      'num:12.5': 1250, 'toMinor:1e3': 0,
+      'num:12.5': 1250, 'signed:-2.00': -200, 'toMinor:1e3': 0,
     });
   });
 });

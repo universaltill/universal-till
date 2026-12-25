@@ -18,6 +18,9 @@ import (
 func TestUtCurrencyFormat_MatchesGoForEveryCurrencyAndMode(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
+		if nodeRequired() {
+			t.Fatal("node is not on PATH under CI: the browser-side money formatting check cannot run (add actions/setup-node to this job)")
+		}
 		t.Skip("node not installed")
 	}
 	chdirRoot(t)

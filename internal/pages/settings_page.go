@@ -1112,6 +1112,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			"browsingMode": common.ClampBrowsingMode(st.BrowsingMode),
 			// ut-docs#5410: the Currency display select, examples included.
 			"currencyDisplayOptions": currencyDisplayOptions(st.CurrencyDisplay, locale),
+			"currencyOwnSymbol":      currencyOwnSymbolView(st),
 			"launchOnStartup":        st.LaunchOnStartup,
 			// shellAttached + piKioskAppliance (ADR-0064, ut-docs#1039;
 			// finding 8 of its review): which of the three window-control
@@ -1396,7 +1397,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		var fixedMinor int64
 		var fixedErr error
 		if fixedRaw != "" {
-			fixedMinor, fixedErr = httpx.ParseMoneyMajor(fixedRaw, httpx.ActiveCurrency().Decimals)
+			fixedMinor, fixedErr = httpx.ParseMoneyMajorIn(fixedRaw, httpx.ActiveCurrency().Decimals, httpx.ResolveLocale(w, r))
 		}
 		if pctErr != nil || fixedErr != nil || bp > 10000 {
 			fmt.Fprintf(w, `<span class="error">✗ range</span>`)
@@ -3555,7 +3556,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "currency_display must be one of auto, symbol, code", http.StatusBadRequest)
 			return
 		}
-		// A currency the pickers do not offer (three decimals, a fund, a
+		// A currency the pickers do not offer (a fund, a
 		// typo) is a 400 before any PIN is asked for: stored, it would be
 		// written with a guessed two decimals.
 		currencyCode := strings.ToUpper(strings.TrimSpace(r.Form.Get("currency")))
@@ -3570,19 +3571,56 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "settings.currency.error.keeps_earlier_decimals"), currencyCode), http.StatusConflict)
 			return
 		}
+		// The shop's own currency symbol (the form sends currency_symbol_set
+		// so an empty text means "clear it"). A text that cannot be a symbol
+		// or a bad position is a 400 before any PIN is asked for.
+		ownSymbolSet := r.Form.Get("currency_symbol_set") != ""
+		ownSymbolRecord := ""
+		if ownSymbolSet {
+			position := strings.TrimSpace(r.Form.Get("currency_symbol_position"))
+			if position == "" {
+				position = httpx.CurrencySymbolBefore
+			}
+			if position != httpx.CurrencySymbolBefore && position != httpx.CurrencySymbolAfter {
+				http.Error(w, "currency_symbol_position must be one of before, after", http.StatusBadRequest)
+				return
+			}
+			if text := strings.TrimSpace(r.Form.Get("currency_symbol")); text != "" {
+				forCode := currencyCode
+				if forCode == "" {
+					forCode = d.CurrentState().Currency
+				}
+				rec, err := httpx.CurrencyOwnSymbolRecord(forCode, text, position == httpx.CurrencySymbolAfter)
+				if err != nil {
+					http.Error(w, httpx.T(httpx.ResolveLocale(w, r), "settings.currency_symbol.error.invalid"), http.StatusBadRequest)
+					return
+				}
+				ownSymbolRecord = rec
+			}
+		}
 		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)
+			hidden := []elevationHiddenField{
+				{Name: "currency", Value: r.Form.Get("currency")},
+				{Name: "currency_display", Value: r.Form.Get("currency_display")},
+				{Name: "country", Value: r.Form.Get("country")},
+				{Name: "region", Value: r.Form.Get("region")},
+				{Name: "taxRatePct", Value: r.Form.Get("taxRatePct")},
+				{Name: "locale", Value: r.Form.Get("locale")},
+			}
+			// The prompt posts back only what it carries. The symbol fields
+			// travel only when this save is a symbol save: the marker on
+			// another field's prompt would clear the symbol on approval.
+			if ownSymbolSet {
+				hidden = append(hidden,
+					elevationHiddenField{Name: "currency_symbol_set", Value: "1"},
+					elevationHiddenField{Name: "currency_symbol", Value: strings.TrimSpace(r.Form.Get("currency_symbol"))},
+					elevationHiddenField{Name: "currency_symbol_position", Value: r.Form.Get("currency_symbol_position")},
+				)
+			}
 			renderElevationPrompt(w, r, "/api/settings/save", "#settings-save-msg",
-				httpx.T(locale, "elevation.summary.store_save"),
-				[]elevationHiddenField{
-					{Name: "currency", Value: r.Form.Get("currency")},
-					{Name: "currency_display", Value: r.Form.Get("currency_display")},
-					{Name: "country", Value: r.Form.Get("country")},
-					{Name: "region", Value: r.Form.Get("region")},
-					{Name: "taxRatePct", Value: r.Form.Get("taxRatePct")},
-					{Name: "locale", Value: r.Form.Get("locale")},
-				}, elev)
+				httpx.T(locale, "elevation.summary.store_save"), hidden, elev)
 			return
 		}
 		auditPayload := map[string]any{}
@@ -3614,6 +3652,14 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		if currencyDisplay != "" {
 			st.CurrencyDisplay = currencyDisplay
 			auditPayload["currency_display"] = currencyDisplay
+		}
+		if ownSymbolSet {
+			st.CurrencyOwnSymbol = ownSymbolRecord
+			auditPayload["currency_own_symbol"] = ownSymbolRecord
+		} else if code, _, _, ok := httpx.ParseCurrencyOwnSymbol(st.CurrencyOwnSymbol); ok && code != st.Currency {
+			// Another currency was chosen: the old currency's symbol goes.
+			st.CurrencyOwnSymbol = ""
+			auditPayload["currency_own_symbol"] = ""
 		}
 		countryChanged := false
 		if v := strings.TrimSpace(r.Form.Get("country")); v != "" {
@@ -3914,6 +3960,14 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "mode must be one of auto, symbol, code", http.StatusBadRequest)
 			return
 		}
+		// The shop's own currency symbol: empty (none) or a well-formed
+		// record; anything else is refused, never stored.
+		if key == common.KeyCurrencyOwnSymbol && value != "" {
+			if _, _, _, ok := httpx.ParseCurrencyOwnSymbol(value); !ok {
+				http.Error(w, "value must be empty or CODE:before:TEXT or CODE:after:TEXT", http.StatusBadRequest)
+				return
+			}
+		}
 		// The raw table is a second door to store.currency: the same rule as
 		// the currency card (a code the pickers do not offer is refused).
 		if key == common.KeyCurrency {
@@ -4197,6 +4251,8 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				s.Currency = value
 			case common.KeyCurrencyDisplay:
 				s.CurrencyDisplay = value // validated above
+			case common.KeyCurrencyOwnSymbol:
+				s.CurrencyOwnSymbol = value // validated above
 			case common.KeyCountry:
 				s.Country = value
 				if derivedLocale != "" && derivedLocale != s.Locale {
@@ -4244,7 +4300,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			}
 		})
 		switch key {
-		case common.KeyCurrency, common.KeyCurrencyDisplay:
+		case common.KeyCurrency, common.KeyCurrencyDisplay, common.KeyCurrencyOwnSymbol:
 			common.InitCurrencyFromState(st)
 			if key == common.KeyCurrency {
 				markCurrencyChosen(r.Context(), d.Settings, st.Currency)

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/print"
@@ -62,8 +63,8 @@ type CurrencyInfo struct {
 // written as the ISO code before the number ("KES 1,500.00"). An entry with
 // not_offered stays in the table (an amount that arrives in that currency
 // still formats with the right exponent) but no picker offers it: funds,
-// metals, units of account, and the three-decimal currencies, which are not
-// yet checked end to end on the till.
+// metals and units of account. The offered currencies have 0, 2 or 3 decimals
+// (three: BHD, JOD, KWD, LYD, OMR, TND).
 //
 // An embedded file rather than a database table: the list is the same for
 // every shop, changes only when ISO amends it, and a new till build is how a
@@ -128,9 +129,9 @@ func mustLoadCurrencies(raw []byte) ([]CurrencyInfo, map[string]currencyRecord) 
 		if r.NotOffered != "" {
 			continue
 		}
-		// Only 0 and 2 decimals are checked end to end on the till.
-		if r.Decimals > 2 {
-			panic("httpx: currencies.json: " + r.Code + " is offered with more than two decimals")
+		// Only 0, 2 and 3 decimals are checked end to end on the till.
+		if r.Decimals != 0 && r.Decimals != 2 && r.Decimals != 3 {
+			panic("httpx: currencies.json: " + r.Code + " is offered with decimals the till has not been checked with")
 		}
 		c := CurrencyInfo{Code: r.Code, Name: r.Name, Display: r.Symbol, Suffix: r.Suffix,
 			Decimals: r.Decimals, PreferCode: r.PreferCode, Denominations: r.Denominations, Curated: r.Curated,
@@ -276,7 +277,147 @@ func ActiveCurrency() CurrencyInfo {
 			code = s
 		}
 	}
-	return CurrencyByCode(code).resolveDisplay(CurrencyDisplayMode())
+	return CurrencyByCode(code).withOwnSymbol(CurrencyDisplayMode())
+}
+
+// withOwnSymbol is resolveDisplay with the shop's own symbol for c's
+// currency, when it has one (store.currency_own_symbol): the shop's text and
+// position replace the registry's under every display mode but "code".
+func (c CurrencyInfo) withOwnSymbol(mode string) CurrencyInfo {
+	if mode != CurrencyDisplayCode {
+		if o, _ := currencyOwnSymbol.Load().(ownCurrencySymbol); o.code != "" && o.code == c.Code {
+			c.Display, c.Suffix, c.PreferCode = o.text, o.after, false
+			return c
+		}
+	}
+	return c.resolveDisplay(mode)
+}
+
+// ownCurrencySymbol is the published store.currency_own_symbol.
+type ownCurrencySymbol struct {
+	code, text string
+	after      bool
+}
+
+// currencyOwnSymbol holds an ownCurrencySymbol (zero value: none).
+var currencyOwnSymbol atomic.Value
+
+// Own-symbol positions as stored in the record.
+const (
+	CurrencySymbolBefore = "before"
+	CurrencySymbolAfter  = "after"
+	// currencyOwnSymbolMaxRunes bounds the shop's text: long enough for a
+	// word such as "ریال" or "FRw", short enough for a receipt column.
+	currencyOwnSymbolMaxRunes = 8
+)
+
+// ownSymbolDigitLookalikes are letters that read as a digit or a stroke
+// when they stand alone: l I O o, the same shapes in Greek and Cyrillic, the
+// dental click and the Arabic alef. A symbol made only of these (with or
+// without '.' and '/') is refused; inside a word ("lei", "ریال") they are
+// fine. The list is the common cases, not every confusable in Unicode.
+var ownSymbolDigitLookalikes = map[rune]bool{
+	'l': true, 'I': true, 'O': true, 'o': true,
+	'\u039F': true, '\u03BF': true, '\u0399': true, // Greek Ο ο Ι
+	'\u041E': true, '\u043E': true, '\u0406': true, '\u04C0': true, '\u04CF': true, // Cyrillic О о І Ӏ ӏ
+	'\u01C0': true, // ǀ
+	'\u0627': true, // Arabic alef
+}
+
+// validOwnSymbolText reports whether s can be written as a currency symbol:
+// 1 to 8 runes, each a letter, a combining mark, a currency sign, '.' or
+// '/', and at least one of them a currency sign or a letter that cannot be
+// taken for a digit (ownSymbolDigitLookalikes). Refused: a digit (it would
+// read as part of the amount), a space, markup, control and bidi-control
+// characters; '.' or '/' alone; a combining mark without a letter before
+// it; modifier letters (category Lm) and the Lisu tone letters
+// U+A4F8..U+A4FD, which are letters to Unicode but look like '.', ',', ':'
+// and an apostrophe.
+func validOwnSymbolText(s string) bool {
+	n, strong, afterLetter := 0, false, false
+	for _, r := range s {
+		n++
+		switch {
+		case (r >= 0xA4F8 && r <= 0xA4FD) || unicode.Is(unicode.Lm, r):
+			return false
+		case unicode.Is(unicode.Sc, r):
+			strong, afterLetter = true, false
+		case unicode.IsLetter(r):
+			if !ownSymbolDigitLookalikes[r] {
+				strong = true
+			}
+			afterLetter = true
+		case unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r):
+			if !afterLetter {
+				return false
+			}
+		case r == '.' || r == '/':
+			afterLetter = false
+		default:
+			return false
+		}
+	}
+	return n >= 1 && n <= currencyOwnSymbolMaxRunes && strong
+}
+
+// CurrencyOwnSymbolRecord builds the stored record for a shop's own symbol
+// of currency code: "CODE:before:TEXT" or "CODE:after:TEXT". The code is in
+// the record so the text never applies to another currency. An error means
+// the text or the code cannot be stored.
+func CurrencyOwnSymbolRecord(code, text string, after bool) (string, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	text = strings.TrimSpace(text)
+	if !isCurrencyCodeShape(code) {
+		return "", fmt.Errorf("currency own symbol: bad currency code %q", code)
+	}
+	if !validOwnSymbolText(text) {
+		return "", fmt.Errorf("currency own symbol: %q cannot be a currency symbol", text)
+	}
+	pos := CurrencySymbolBefore
+	if after {
+		pos = CurrencySymbolAfter
+	}
+	return code + ":" + pos + ":" + text, nil
+}
+
+// ParseCurrencyOwnSymbol reads a stored record; ok is false for an empty or
+// malformed one.
+func ParseCurrencyOwnSymbol(record string) (code, text string, after, ok bool) {
+	parts := strings.SplitN(record, ":", 3)
+	if len(parts) != 3 || !isCurrencyCodeShape(parts[0]) || !validOwnSymbolText(parts[2]) {
+		return "", "", false, false
+	}
+	switch parts[1] {
+	case CurrencySymbolBefore:
+	case CurrencySymbolAfter:
+		after = true
+	default:
+		return "", "", false, false
+	}
+	return parts[0], parts[2], after, true
+}
+
+func isCurrencyCodeShape(code string) bool {
+	if len(code) != 3 {
+		return false
+	}
+	for i := 0; i < 3; i++ {
+		if code[i] < 'A' || code[i] > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// InitCurrencyOwnSymbol publishes the shop's own symbol record; an empty or
+// malformed record publishes none.
+func InitCurrencyOwnSymbol(record string) {
+	code, text, after, ok := ParseCurrencyOwnSymbol(record)
+	if !ok {
+		currencyOwnSymbol.Store(ownCurrencySymbol{})
+		return
+	}
+	currencyOwnSymbol.Store(ownCurrencySymbol{code: code, text: text, after: after})
 }
 
 // Currency display modes (store.currency_display, ut-docs#5410).
@@ -572,7 +713,7 @@ func FormatMoneyIn(minor int64, code, locale string) string {
 		// amount that arrives with its own code is in ISO's units.
 		c.Decimals = isoMinorUnits(c.Code)
 	}
-	return formatMoneyCurrency(minor, c.resolveDisplay(CurrencyDisplayMode()), locale, true)
+	return formatMoneyCurrency(minor, c.withOwnSymbol(CurrencyDisplayMode()), locale, true)
 }
 
 // FormatMoneyInDisplay is FormatMoneyIn for on-screen HTML: the same RTL
@@ -580,7 +721,7 @@ func FormatMoneyIn(minor int64, code, locale string) string {
 // negative prefix amount in a named currency ("USD ١٢٫٥٠" on an ar till).
 func FormatMoneyInDisplay(minor int64, code, locale string) string {
 	s := FormatMoneyIn(minor, code, locale)
-	c := CurrencyByCode(code).resolveDisplay(CurrencyDisplayMode())
+	c := CurrencyByCode(code).withOwnSymbol(CurrencyDisplayMode())
 	if rtlIsolatePrefix(minor, c, locale) {
 		return "\u2066" + s + "\u2069"
 	}
@@ -750,45 +891,72 @@ func MoneyPatternAttr(decimals int, signed bool) template.HTMLAttr {
 	return template.HTMLAttr(`pattern="` + p + `"`)
 }
 
-// MoneyPatternLocal is MoneyPattern with either '.' or ',' as the decimal
+// MoneyPatternLocalIn is MoneyPattern with either '.' or ',' as the decimal
 // separator. Only for fields whose value is read by a parser that accepts
 // both: window.utCurrency.toMinor (web/public/app.js) -- the item editor's
 // variant price/cost grid (ut-docs#2815: a German tablet keyboard types
 // "3,50", which the dot-only pattern refused) -- or ParseMoneyMajor on the
 // server (item cost, modifier option price; ut-docs#2819). A field parsed
 // server-side with strconv.ParseFloat must keep MoneyPattern.
-func MoneyPatternLocal(decimals int) string {
+//
+// The locale is the one the page is drawn in. It matters only for a
+// three-decimal currency: a separator
+// followed by exactly three digits is accepted only when it is the
+// locale's own decimal separator ("1,250" on a French till, "1.250" on an
+// English one); the other one would be that locale's thousands form and
+// is refused, as ParseMoneyMajorIn refuses it. One or two digits follow
+// either separator.
+func MoneyPatternLocalIn(decimals int, locale string) string {
 	if decimals <= 0 {
 		return `[0-9]+`
+	}
+	if decimals == 3 {
+		if _, dec := numberSeparators(locale); dec == ',' {
+			return `[0-9]+(,[0-9]{1,3}|\.[0-9]{1,2})?`
+		}
+		return `[0-9]+(\.[0-9]{1,3}|,[0-9]{1,2})?`
 	}
 	return fmt.Sprintf(`[0-9]+([.,][0-9]{1,%d})?`, decimals)
 }
 
-// MoneyPatternLocalAttr is the whole-attribute form of MoneyPatternLocal
-// (see MoneyPatternAttr for why the whole attribute; signed prepends `-?`
-// the same way, for a shift adjustment -- ut-docs#2925). It also emits
-// data-money-local, which opts the field into app.js's shop-language
-// "invalid amount" message (ut-docs#2819) in place of the browser's own
-// "Please match the requested format", which is in the device's OS
-// language and doesn't say that a comma is fine.
-func MoneyPatternLocalAttr(decimals int, signed bool) template.HTMLAttr {
-	p := MoneyPatternLocal(decimals)
+// MoneyPatternLocalAttrIn is the whole-attribute form of
+// MoneyPatternLocalIn (see MoneyPatternAttr for why the whole attribute;
+// signed prepends `-?` the same way, for a shift adjustment --
+// ut-docs#2925); {{ moneypatternlocal }} is bound to the request locale.
+// It also emits data-money-local, which opts the field into app.js's
+// shop-language "invalid amount" message (ut-docs#2819) in place of the
+// browser's own "Please match the requested format", which is in the
+// device's OS language and doesn't say that a comma is fine.
+func MoneyPatternLocalAttrIn(decimals int, signed bool, locale string) template.HTMLAttr {
+	p := MoneyPatternLocalIn(decimals, locale)
 	if signed {
 		p = "-?" + p
 	}
 	return template.HTMLAttr(`pattern="` + p + `" data-money-local`)
 }
 
-// ParseMoneyMajor is the server-side reader for a MoneyPatternLocal field:
-// a non-negative major-unit amount with '.' or ',' as the decimal
-// separator and at most `decimals` fraction digits, returned in minor
-// units. Integer arithmetic only -- strconv.ParseFloat also accepts
-// "1e3", "0x10", "NaN" and "Inf", which no money field should
-// (ut-docs#2819). Anything outside the grammar is an error, never 0.
-// Thousands separators are refused and a single '.' or ',' is always the
-// decimal separator, so on a 3-decimal currency (KWD/BHD/OMR) "1,234"
-// reads as 1.234 -- the same grammar the field's pattern already accepts.
-func ParseMoneyMajor(raw string, decimals int) (int64, error) {
+// MaxMoneyMinor is the largest amount, in minor units, a typed money field
+// is read as: 2^53-1, the largest integer a browser holds exactly.
+const MaxMoneyMinor = 1<<53 - 1
+
+// ParseMoneyMajorIn is the server-side reader for a MoneyPatternLocal
+// field on a till whose screens run in locale: a non-negative major-unit
+// amount with '.' or ',' as the decimal separator and at most `decimals`
+// fraction digits, returned in minor units. Integer arithmetic only --
+// strconv.ParseFloat also accepts "1e3", "0x10", "NaN" and "Inf", which no
+// money field should (ut-docs#2819). Anything outside the grammar is an
+// error, never 0. Thousands separators are refused, and so are a leading
+// minus (no field read here allows one) and an amount above MaxMoneyMinor.
+//
+// One or two digits after either separator are decimals in every locale.
+// A separator followed by exactly THREE digits (possible only on a
+// three-decimal currency: KWD, BHD, TND ...) is read by the locale: it is
+// the decimal separator when it is the locale's own ("1,250" on a French,
+// German or Turkish till is 1.250; "1.250" on an English one), and refused
+// as ambiguous when it is the other one, which is that locale's thousands
+// form. So the till always reads back what it prefills (LocalizeMajor), and
+// never takes 1250 dinars for 1.250.
+func ParseMoneyMajorIn(raw string, decimals int, locale string) (int64, error) {
 	s := strings.TrimSpace(raw)
 	if decimals < 0 {
 		decimals = 0
@@ -799,18 +967,34 @@ func ParseMoneyMajor(raw string, decimals int) (int64, error) {
 		if frac == "" || len(frac) > decimals {
 			return 0, fmt.Errorf("invalid amount %q", raw)
 		}
+		if len(frac) == 3 {
+			if _, dec := numberSeparators(locale); s[i] != dec {
+				return 0, fmt.Errorf("ambiguous amount %q", raw)
+			}
+		}
 	}
-	// 15 whole digits keeps whole*10^decimals far inside int64 for any
-	// real currency's decimals (0-3).
-	if whole == "" || len(whole) > 15 || !allDigits(whole) || !allDigits(frac) {
+	if whole == "" || !allDigits(whole) || !allDigits(frac) {
 		return 0, fmt.Errorf("invalid amount %q", raw)
 	}
 	frac += strings.Repeat("0", decimals-len(frac))
+	// The same ceiling as the browser's reader (Number.MAX_SAFE_INTEGER in
+	// window.utCurrency.parseMinor), so the two never disagree on a large
+	// amount: anything above it is refused, as is anything ParseInt cannot
+	// hold.
 	minor, err := strconv.ParseInt(whole+frac, 10, 64)
-	if err != nil {
+	if err != nil || minor > MaxMoneyMinor {
 		return 0, fmt.Errorf("invalid amount %q", raw)
 	}
 	return minor, nil
+}
+
+// ParseMoneyMajor is ParseMoneyMajorIn for a value that is not shown in a
+// locale's separator: a dot is the decimal separator of a three-digit
+// fraction (a percent, a plugin view's plain-dot money field, a stored
+// value). A handler reading a field prefilled with LocalizeMajor uses
+// ParseMoneyMajorIn with the request's locale.
+func ParseMoneyMajor(raw string, decimals int) (int64, error) {
+	return ParseMoneyMajorIn(raw, decimals, "")
 }
 
 // PercentPatternLocal is the input pattern for a percentage field (a

@@ -74,7 +74,9 @@ var cnewParts = map[string]bool{"name": true, "phone": true, "email": true, "con
 // emit beside a typed field so the post can be read without the original
 // document. They come from the operator's page, so they are hints: the
 // plugin still validates every value it receives.
-func DecodeForm(vals map[string][]string, decimals int, currency string) (Submission, error) {
+// A money field is read by locale, the request's: the one its prefill and
+// its pattern were drawn in (httpx.ParseMoneyMajorIn).
+func DecodeForm(vals map[string][]string, decimals int, currency, locale string) (Submission, error) {
 	s := Submission{Values: map[string]any{}, Posted: vals}
 	if len(vals) > MaxFormValues {
 		return s, fmt.Errorf("form has %d fields (max %d)", len(vals), MaxFormValues)
@@ -176,7 +178,7 @@ func DecodeForm(vals map[string][]string, decimals int, currency string) (Submis
 			if strings.TrimSpace(raw) == "" {
 				continue
 			}
-			minor, err := httpx.ParseMoneyMajor(raw, decimals)
+			minor, err := httpx.ParseMoneyMajorIn(raw, decimals, locale)
 			if err != nil {
 				s.Invalid = append(s.Invalid, name)
 				continue

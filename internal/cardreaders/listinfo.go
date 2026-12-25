@@ -42,6 +42,11 @@ type ListedReader struct {
 // Online reports whether the reader said it is online.
 func (r ListedReader) Online() bool { return r.Status == "online" }
 
+// Offline reports whether the reader said it is offline. A reader that said
+// neither (a provider whose terminal list has no such field) is neither
+// (ut-docs#8548).
+func (r ListedReader) Offline() bool { return r.Status == "offline" }
+
 // ListAnswer is a parsed list answer. Error is "" or one known code.
 type ListAnswer struct {
 	Readers []ListedReader `json:"readers"`
