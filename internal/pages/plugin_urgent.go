@@ -549,8 +549,16 @@ func timedOpen(d *common.Deps, pluginID string, sw urgentSwitch, reopen func()) 
 		sw.GateClosedMS = time.Since(closed).Milliseconds()
 		logging.L().Errorf("urgent update of %s %s -> %s is stuck: the gate has been closed %d ms; restart the till", pluginID, sw.From, sw.To, sw.GateClosedMS)
 		auditUrgent(ctx, d, "plugin_urgent_update_stuck", pluginID, sw, errors.New("the switch did not end"))
+		// Saved at once, like quiet: after a restart the till does not try
+		// this version again by itself (stuck, restart, stuck), and the try
+		// counts (review round 4).
 		if e := editUrgentPlugin(ctx, d, pluginID, func(p *urgentPlugin) {
 			p.Waiting = &urgentWaiting{Version: sw.To, Reason: sw.Reason, Code: urgentWaitStuck}
+			p.refuse(sw, urgentWaitQuiet)
+			if p.Tries == nil {
+				p.Tries = map[string]int{}
+			}
+			p.Tries[sw.To]++
 		}); e != nil {
 			logging.L().Errorf("%v", e)
 		}
@@ -792,8 +800,41 @@ func finishUrgentSwitchesAtStart(ctx context.Context, d *common.Deps) {
 		logging.L().Errorf("%v", err)
 		return
 	}
+	clearStuckNotices(ctx, d, st)
 	publishUrgentWaiting(st)
 	finishUrgentSwitches(ctx, d, st)
+	if st, err = lockedUrgentState(ctx, d); err == nil {
+		publishUrgentWaiting(st)
+	}
+}
+
+// clearStuckNotices: "restart the till" is done once the till starts again
+// (review round 4). The notice becomes the quiet one when the version still
+// waits for a manager on the installed version, and goes away otherwise
+// (the start-up check kept the new version, or the plugin changed).
+func clearStuckNotices(ctx context.Context, d *common.Deps, st urgentState) {
+	for id, p := range st {
+		if p == nil || p.Waiting == nil || p.Waiting.Code != urgentWaitStuck {
+			continue
+		}
+		installed, _, _, err := data.NewSyncPluginsRepo(d.Db).InstalledPluginVersion(ctx, id)
+		if err != nil {
+			logging.L().Errorf("urgent update: %v", err)
+			continue
+		}
+		if e := editUrgentPlugin(ctx, d, id, func(p *urgentPlugin) {
+			if p.Waiting == nil || p.Waiting.Code != urgentWaitStuck {
+				return
+			}
+			if r, ok := p.Refused[p.Waiting.Version]; ok && r.From == installed && plugins.VersionNewer(p.Waiting.Version, installed) {
+				p.Waiting.Code = urgentWaitQuiet
+			} else {
+				p.Waiting = nil
+			}
+		}); e != nil {
+			logging.L().Errorf("%v", e)
+		}
+	}
 }
 
 // finishUrgentSwitches settles every switch that is still marked as running.
