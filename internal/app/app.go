@@ -521,7 +521,7 @@ func Run(parent context.Context) error {
 		noticeread.PublishPending(ctx, settingsStore) // ut-docs#7716: the quiet status-bar item (never in the demo)
 		// ADR-0289: a terms change notice this till already holds (pulled
 		// earlier, or carried by this build) shows from the first page.
-		termsnotice.PublishFrom(func(k string) string { v, _, _ := settingsStore.Get(ctx, k); return v })
+		termsnotice.PublishFrom(func(k string) string { v, _, _ := settingsStore.Get(ctx, k); return v }, enroll.Effective(cfg).Marketplace.StoreID)
 	}
 	enroll.ReportVersionChange(ctx, cfg, settingsStore, data.NewChangeEventsRepo(database.DB).RecordVersionChangeNow)
 

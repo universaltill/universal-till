@@ -24,9 +24,12 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
+	_ "time/tzdata" // the last day is a UK date also on a device without zone data (about 0.4 MB)
 	"unicode"
 	"unicode/utf8"
 )
@@ -288,14 +291,34 @@ func TextHash(t Text) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ParsePulled decodes the stored answer of the cloud; each item is cleaned
-// again (a stored value is not trusted either). Anything unreadable is an
-// empty list.
-func ParsePulled(raw string) []Notice {
-	var items []Notice
-	if raw == "" || len(raw) > MaxAnswerBytes || json.Unmarshal([]byte(raw), &items) != nil {
-		return nil
+// stored is how both values are kept: with the id of the shop they belong
+// to. What a till showed for one shop, or what that shop's cloud sent, says
+// nothing about another shop the till is paired with later.
+type stored[T any] struct {
+	StoreID string `json:"store_id"`
+	Notices T      `json:"notices"`
+}
+
+// maxStoredBytes bounds a stored value: one full answer and its store id.
+const maxStoredBytes = MaxAnswerBytes + 1<<10
+
+// decodeFor reads a stored value for the shop storeID. ok is false when it
+// is unreadable or belongs to another shop. A value without a store id was
+// written before this till had a shop; it goes with the till to its first.
+func decodeFor[T any](raw, storeID string) (v T, ok bool) {
+	var s stored[T]
+	if raw == "" || len(raw) > maxStoredBytes || json.Unmarshal([]byte(raw), &s) != nil ||
+		(s.StoreID != "" && s.StoreID != storeID) {
+		return v, false
 	}
+	return s.Notices, true
+}
+
+// ParsePulled decodes the stored answer of the cloud for the shop storeID;
+// each item is cleaned again (a stored value is not trusted either). Anything
+// unreadable, or another shop's, is an empty list.
+func ParsePulled(raw, storeID string) []Notice {
+	items, _ := decodeFor[[]Notice](raw, storeID)
 	var out []Notice
 	for _, it := range items {
 		if c, err := Clean(it); err == nil && len(out) < MaxItems {
@@ -305,12 +328,12 @@ func ParsePulled(raw string) []Notice {
 	return out
 }
 
-// EncodePulled is the stored form of a cleaned list.
-func EncodePulled(items []Notice) string {
+// EncodePulled is the stored form of a cleaned list of the shop storeID.
+func EncodePulled(items []Notice, storeID string) string {
 	if len(items) == 0 {
 		return ""
 	}
-	b, err := json.Marshal(items)
+	b, err := json.Marshal(stored[[]Notice]{storeID, items})
 	if err != nil {
 		return ""
 	}
@@ -388,8 +411,8 @@ func Blocks(body string) []Block {
 	return out
 }
 
-// ukZone is where the last day is counted (the notices say "UK time"). A
-// device without zone data counts in UTC, which is at most one hour away.
+// ukZone is where the last day is counted (the notices say "UK time"). The
+// build carries the zone data (time/tzdata), so every device has it.
 var ukZone = func() *time.Location {
 	if loc, err := time.LoadLocation("Europe/London"); err == nil { // core-neutral:allow the terms' own governing time zone (Merchant Terms, UK time), not a market rule
 		return loc
@@ -402,6 +425,10 @@ var ukZone = func() *time.Location {
 func LastDay(told time.Time) string {
 	return told.In(ukZone).AddDate(0, 0, PeriodDays).Format("2006-01-02")
 }
+
+// UKDay is the UK calendar day (YYYY-MM-DD) of t: the day told is printed
+// on the same clock as the last day, wherever the till stands.
+func UKDay(t time.Time) string { return t.In(ukZone).Format("2006-01-02") }
 
 // Entry is this till's record for one notice.
 type Entry struct {
@@ -438,6 +465,9 @@ type Entry struct {
 	// the page by itself.
 	Reported        string `json:"reported,omitempty"`
 	StoppedReported bool   `json:"stopped_reported,omitempty"`
+	// Refused is the report (Report.Key) the cloud refused for good. It is
+	// not sent again; a later press is another report.
+	Refused string `json:"refused,omitempty"`
 	// CloudToldAt and CloudReadAt are the shop's stored days as the cloud
 	// answered a receipt (WithAnswer). They stand in until the next pull
 	// brings them with the notice.
@@ -448,18 +478,20 @@ type Entry struct {
 // State is this till's record, by notice id.
 type State map[string]Entry
 
-// ParseState decodes the stored state; anything unreadable is empty.
-func ParseState(raw string) State {
-	st := State{}
-	if raw == "" || len(raw) > MaxAnswerBytes || json.Unmarshal([]byte(raw), &st) != nil {
+// ParseState decodes the stored state for the shop storeID; anything
+// unreadable, or another shop's, is empty.
+func ParseState(raw, storeID string) State {
+	st, ok := decodeFor[State](raw, storeID)
+	if !ok || st == nil {
 		return State{}
 	}
 	return st
 }
 
-// Encode is the stored form (keys sorted by encoding/json).
-func (s State) Encode() string {
-	b, err := json.Marshal(s)
+// Encode is the stored form for the shop storeID (keys sorted by
+// encoding/json).
+func (s State) Encode(storeID string) string {
+	b, err := json.Marshal(stored[State]{storeID, s})
 	if err != nil {
 		return "{}"
 	}
@@ -604,7 +636,7 @@ type ShownInput struct {
 	// Prompt: the gate opened the page (only that counts for the cadence).
 	Prompt     bool
 	By         string // local user id; never leaves the till
-	Role       string // "manager" or "owner"
+	Role       string // the user's role on this till; it has no owner role
 	Locale     string // language of the text that was shown
 	AppVersion string
 }
@@ -661,7 +693,7 @@ func Later(st State, n Notice, now time.Time) (State, bool) {
 type ReadInput struct {
 	Now        time.Time
 	By         string // local user id; the approver's after an elevation
-	Role       string // "manager" or "owner"
+	Role       string // as ShownInput.Role; "" after an elevation
 	Locale     string // language of the text that was shown
 	AppVersion string
 }
@@ -698,8 +730,13 @@ type Report struct {
 	Stopped bool
 }
 
+// Key tells one report about a notice from another: the showing, the press
+// and the stopped state.
+func (r Report) Key() string { return r.ReadAt + "|" + strconv.FormatBool(r.Stopped) }
+
 // PendingReports lists what the cloud has not confirmed yet, in id order:
-// the first showing, the press, and once the stopped state.
+// the first showing, the press, and once the stopped state. A report the
+// cloud refused for good is not listed again.
 func PendingReports(st State) []Report {
 	var out []Report
 	for id, e := range st {
@@ -716,7 +753,9 @@ func PendingReports(st State) []Report {
 		if e.ReadAt != "" {
 			r.Role, r.Locale, r.AppVersion = e.Role, e.Locale, e.AppVersion
 		}
-		out = append(out, r)
+		if r.Key() != e.Refused {
+			out = append(out, r)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].NoticeID < out[j].NoticeID })
 	return out
@@ -740,6 +779,33 @@ func MarkReported(st State, r Report) State {
 		e.StoppedReported = true
 	}
 	return st.with(r.NoticeID, e)
+}
+
+// MarkRefused records that the cloud refused this report for good.
+func MarkRefused(st State, r Report) State {
+	e, ok := st[r.NoticeID]
+	if !ok {
+		return st
+	}
+	e.Refused = r.Key()
+	return st.with(r.NoticeID, e)
+}
+
+// ServedAgain forgets a refusal of the notices the cloud serves now and did
+// not serve at the last pull: it knows them now, so the showing is reported
+// again. changed is false when there was none.
+func ServedAgain(st State, before, now []Notice) (out State, changed bool) {
+	had := map[string]bool{}
+	for _, n := range before {
+		had[n.ID] = true
+	}
+	for _, n := range now {
+		if e := st[n.ID]; e.Refused != "" && !had[n.ID] {
+			e.Refused = ""
+			st, changed = st.with(n.ID, e), true
+		}
+	}
+	return st, changed
 }
 
 // WithAnswer stores the shop's days from the cloud's answer to a receipt, so
@@ -793,14 +859,59 @@ const (
 	KeyTermsAcceptedAt = "marketplace.terms_accepted_at"
 )
 
-// Load reads this till's notices and record from a settings getter: the
-// build's notices it is owed, merged with the cloud's last answer, each with
-// the shop's days as far as this till knows them.
-func Load(get func(key string) string) ([]Notice, State) {
-	st := ParseState(get(KeyState))
+// Load reads this till's notices and record for the shop storeID from a
+// settings getter: the build's notices it is owed, merged with the cloud's
+// last answer, each with the shop's days as far as this till knows them.
+func Load(get func(key string) string, storeID string) ([]Notice, State) {
+	st := ParseState(get(KeyState), storeID)
 	build := ForBuild(Bundled(), get(KeyTermsVersion), get(KeyTermsAcceptedAt))
-	return withAnswers(Merge(build, ParsePulled(get(KeyPulled))), st), st
+	return withAnswers(Merge(build, ParsePulled(get(KeyPulled), storeID)), st), st
 }
 
 // PublishFrom sets Waiting from a settings getter (called once at start).
-func PublishFrom(get func(key string) string) { Publish(Load(get)) }
+func PublishFrom(get func(key string) string, storeID string) { Publish(Load(get, storeID)) }
+
+// recordMu makes every change of the stored record one step. A page and the
+// cloud sync both change it; without the lock the later write would put back
+// what the other one had just changed (a lost press).
+var recordMu sync.Mutex
+
+// Update changes the stored record: it reads the value as it is now, applies
+// change and saves, all under one lock. storeID is asked under the lock too.
+// change returns false to save nothing. A failed read is an error and nothing
+// is written, so a busy database never empties the record. The returned state
+// is the changed one, also when only the save failed.
+func Update(get func(key string) (string, error), save func(raw string) error, storeID func() string, change func(State) (State, bool)) (State, error) {
+	recordMu.Lock()
+	defer recordMu.Unlock()
+	raw, err := get(KeyState)
+	if err != nil {
+		return State{}, fmt.Errorf("terms notice: read the record: %w", err)
+	}
+	id := storeID()
+	st, changed := change(ParseState(raw, id))
+	if !changed {
+		return st, nil
+	}
+	return st, save(st.Encode(id))
+}
+
+// LeaveShop clears both stored values after this till was paired with the
+// shop newStore, when they belong to another shop: the one it left (oldStore,
+// "" when unknown) or the one a value names. For the same shop both stay: the
+// day it was told must not move.
+func LeaveShop(get func(key string) string, set func(key, value string), oldStore, newStore string) {
+	recordMu.Lock()
+	defer recordMu.Unlock()
+	for _, key := range []string{KeyState, KeyPulled} {
+		raw := get(key)
+		if raw == "" {
+			continue
+		}
+		_, ok := decodeFor[json.RawMessage](raw, newStore)
+		if (oldStore != "" && oldStore != newStore) || !ok {
+			set(key, "")
+		}
+	}
+	Publish(Load(get, newStore))
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -43,7 +44,7 @@ func termsMux(t *testing.T, ns ...termsnotice.Notice) (*http.ServeMux, *common.D
 		ns = []termsnotice.Notice{termsTestNotice()}
 	}
 	if err := d.Settings.SetMany(t.Context(), map[string]string{
-		termsnotice.KeyPulled: termsnotice.EncodePulled(ns), "setup.completed": "true",
+		termsnotice.KeyPulled: termsnotice.EncodePulled(ns, ""), "setup.completed": "true",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func termsLater(st termsnotice.State, n termsnotice.Notice, now time.Time) terms
 
 func termsState(t *testing.T, d *common.Deps) termsnotice.Entry {
 	t.Helper()
-	return termsnotice.ParseState(nset(t, d, termsnotice.KeyState))["dpa-v9.9"]
+	return termsnotice.ParseState(nset(t, d, termsnotice.KeyState), "")["dpa-v9.9"]
 }
 
 func TestTermsNoticePage_CashierRefusedManagerSeesTextDatesLinkAndQR(t *testing.T) {
@@ -273,13 +274,13 @@ func TestTermsNoticeGate_SilentWithoutANoticeAfterReadingAndAfterThreeLaters(t *
 	for i := 0; i < 3; i++ {
 		st = termsLater(st, n, time.Date(2025, 2, 20, 9, 0, 0, 0, time.UTC))
 	}
-	_ = d.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode())
+	_ = d.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode(""))
 	if rec := serveGate(h, gateReq("GET", "/settings", nil), &mgrUser); rec.Code != http.StatusOK {
 		t.Errorf("after three times Later the page still opened by itself: %d", rec.Code)
 	}
 	h2, d2 := termsGateFixture(t)
 	st2, _ := termsnotice.MarkRead(termsShown(termsnotice.State{}, n, time.Now()), n, termsnotice.ReadInput{Now: time.Now(), By: "m1"})
-	_ = d2.Settings.Set(t.Context(), termsnotice.KeyState, st2.Encode())
+	_ = d2.Settings.Set(t.Context(), termsnotice.KeyState, st2.Encode(""))
 	publishTermsNotices(t.Context(), d2)
 	if rec := serveGate(h2, gateReq("GET", "/settings", nil), &mgrUser); rec.Code != http.StatusOK {
 		t.Errorf("a read notice still redirected: %d", rec.Code)
@@ -325,7 +326,7 @@ func TestTermsNotice_CentreRowForManagersOnlyUntilRead(t *testing.T) {
 	r := newNotifRig(t, true)
 	ctx := t.Context()
 	n := termsTestNotice()
-	if err := r.dp.Settings.SetMany(ctx, map[string]string{termsnotice.KeyPulled: termsnotice.EncodePulled([]termsnotice.Notice{n})}); err != nil {
+	if err := r.dp.Settings.SetMany(ctx, map[string]string{termsnotice.KeyPulled: termsnotice.EncodePulled([]termsnotice.Notice{n}, "")}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { termsnotice.Publish(nil, nil) })
@@ -350,7 +351,7 @@ func TestTermsNotice_CentreRowForManagersOnlyUntilRead(t *testing.T) {
 		t.Error("the same state again must leave one row and write nothing")
 	}
 	st, _ := termsnotice.MarkRead(termsShown(termsnotice.State{}, n, time.Now()), n, termsnotice.ReadInput{Now: time.Now(), By: "m1"})
-	_ = r.dp.Settings.Set(ctx, termsnotice.KeyState, st.Encode())
+	_ = r.dp.Settings.Set(ctx, termsnotice.KeyState, st.Encode(""))
 	publishTermsNotices(ctx, r.dp)
 	if rows := r.rows(t); len(rows) != 0 {
 		t.Errorf("after reading: %+v, want no row", rows)
@@ -450,7 +451,7 @@ func TestSettingsShowsAFixedRowUntilTheNoticeIsRead(t *testing.T) {
 		st = termsLater(st, n, time.Date(2025, 2, 20, 9, 0, 0, 0, time.UTC))
 	}
 	_ = d.Settings.SetMany(t.Context(), map[string]string{
-		termsnotice.KeyPulled: termsnotice.EncodePulled([]termsnotice.Notice{n}), termsnotice.KeyState: st.Encode(), "setup.completed": "true",
+		termsnotice.KeyPulled: termsnotice.EncodePulled([]termsnotice.Notice{n}, ""), termsnotice.KeyState: st.Encode(""), "setup.completed": "true",
 	})
 	t.Cleanup(func() { termsnotice.Publish(nil, nil) })
 	publishTermsNotices(t.Context(), d)
@@ -466,7 +467,7 @@ func TestSettingsShowsAFixedRowUntilTheNoticeIsRead(t *testing.T) {
 		t.Error("the row must link to the notice")
 	}
 	read, _ := termsnotice.MarkRead(st, n, termsnotice.ReadInput{Now: time.Now(), By: "m1"})
-	_ = d.Settings.Set(t.Context(), termsnotice.KeyState, read.Encode())
+	_ = d.Settings.Set(t.Context(), termsnotice.KeyState, read.Encode(""))
 	publishTermsNotices(t.Context(), d)
 	if body := getAs(full, "/settings", &mgrUser).Body.String(); strings.Contains(body, `data-testid="settings-terms-notice"`) {
 		t.Error("the row must go once the notice is read")
@@ -525,7 +526,7 @@ func termsSignIn(t *testing.T) (*common.Deps, http.Handler) {
 	dp, _, h := kioskLoginHarness(t)
 	t.Setenv("UT_AUTH", "on")
 	if err := dp.Settings.SetMany(t.Context(), map[string]string{
-		termsnotice.KeyPulled: termsnotice.EncodePulled([]termsnotice.Notice{termsTestNotice()}), "setup.completed": "true",
+		termsnotice.KeyPulled: termsnotice.EncodePulled([]termsnotice.Notice{termsTestNotice()}, ""), "setup.completed": "true",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -548,12 +549,12 @@ func TestTermsNoticeAfterSignIn_ManagerOnceADay(t *testing.T) {
 	// sign-in on the same day goes straight to the sale screen.
 	n := termsTestNotice()
 	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: time.Now(), Prompt: true})
-	_ = dp.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode())
+	_ = dp.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode(""))
 	if got := kioskPostLogin(h, "4321", "", nil).Header().Get("Location"); got != "/" {
 		t.Errorf("the second sign-in of the day: %q, want /", got)
 	}
 	st, _ = termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: time.Now().Add(-24 * time.Hour), Prompt: true})
-	_ = dp.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode())
+	_ = dp.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode(""))
 	if got := kioskPostLogin(h, "4321", "", nil).Header().Get("Location"); got != termsSignInDest {
 		t.Errorf("the next day: %q, want the notice again", got)
 	}
@@ -562,7 +563,7 @@ func TestTermsNoticeAfterSignIn_ManagerOnceADay(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		st = termsLater(st, n, yesterday)
 	}
-	_ = dp.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode())
+	_ = dp.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode(""))
 	if got := kioskPostLogin(h, "4321", "", nil).Header().Get("Location"); got != "/" {
 		t.Errorf("after three times Later: %q, want /", got)
 	}
@@ -622,9 +623,93 @@ func TestNameShopGate_ExemptsOnlineOrdersAndTheJournal(t *testing.T) {
 func TestTermsNoticePage_TheReceiptsAnswerEndsTheProvisionalLine(t *testing.T) {
 	mux, d := termsMux(t)
 	getAs(mux, "/terms-notice", &mgrUser)
-	st := termsnotice.WithAnswer(termsnotice.ParseState(nset(t, d, termsnotice.KeyState)), "dpa-v9.9", "2025-03-01T08:00:00Z", "")
-	_ = d.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode())
+	st := termsnotice.WithAnswer(termsnotice.ParseState(nset(t, d, termsnotice.KeyState), ""), "dpa-v9.9", "2025-03-01T08:00:00Z", "")
+	_ = d.Settings.Set(t.Context(), termsnotice.KeyState, st.Encode(""))
 	if body := getAs(mux, "/terms-notice", &mgrUser).Body.String(); strings.Contains(body, `data-testid="terms-notice-provisional"`) {
 		t.Error("the cloud's answer to the receipt must end the provisional line")
+	}
+}
+
+// ---- second review, 2026-12-25 ----
+
+// Medium 1: "busy" is what every other busy check says (tillSaleBlocker): a
+// resumed order with only "add by hand" lines has no priced line and is
+// still a live order, and so is an order on the other engines.
+func TestTermsNotice_NeverOverAnyLiveOrder(t *testing.T) {
+	byHand := pos.BasketSnapshot{AddByHand: []pos.ByHandLine{{Name: "Latte", Qty: 2}}}
+	for name, setup := range map[string]func(*common.Deps){
+		"a resumed order with only add-by-hand lines": func(d *common.Deps) { d.Engine.RestoreHeld(byHand, pos.HeldOrigin{ID: "h1"}) },
+		"an order on this till's self-order engine": func(d *common.Deps) {
+			d.KioskEngine = pos.NewServiceWithResolver(pos.Config{}, nil)
+			d.KioskEngine.RestoreHeld(byHand, pos.HeldOrigin{ID: "h2"})
+		},
+		"a payment running": func(d *common.Deps) {
+			if !d.Engine.TryBeginTender() {
+				t.Fatal("setup: the tender did not start")
+			}
+		},
+		"a basket edit running": func(d *common.Deps) {
+			if !d.Engine.BeginBasketEdit() {
+				t.Fatal("setup: the edit did not start")
+			}
+		},
+		"a shift being closed": func(*common.Deps) {
+			shiftCloseInFlight.Add(1)
+			t.Cleanup(func() { shiftCloseInFlight.Add(-1) })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dp, h := termsSignIn(t)
+			setup(dp)
+			if got := kioskPostLogin(h, "4321", "", nil).Header().Get("Location"); strings.Contains(got, "terms-notice") {
+				t.Errorf("sign-in opened the notice: %q", got)
+			}
+			g := termsNoticeGate(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }), dp)
+			if rec := serveGate(g, gateReq("GET", "/settings", nil), &mgrUser); rec.Code != http.StatusOK {
+				t.Errorf("the admin gate opened the notice: %d %q", rec.Code, rec.Header().Get("Location"))
+			}
+		})
+	}
+}
+
+// Medium 2: what this till showed for one shop is no showing for another.
+func TestTermsNotice_AnotherShopsRecordIsNeverUsed(t *testing.T) {
+	mux, d := termsMux(t)
+	if d.Cfg == nil {
+		d.Cfg = &config.Config{}
+	}
+	set := func(id string) { d.Cfg.Marketplace.StoreID = id }
+	set("shop-a")
+	form := url.Values{"id": {"dpa-v9.9"}, "version": {"dpa-v9.9"}, "next": {"/reports"}}
+	getAs(mux, "/terms-notice", &mgrUser)
+	if rec := postForm(mux, "/api/terms-notice/read", form, &mgrUser); rec.Code != http.StatusOK {
+		t.Fatalf("setup: read = %d", rec.Code)
+	}
+	if ns, st := loadTermsNotices(t.Context(), d); len(termsnotice.Open(ns, st)) != 0 {
+		t.Fatal("setup: shop A has read the notice")
+	}
+	set("shop-b")
+	if _, st := loadTermsNotices(t.Context(), d); len(st) != 0 {
+		t.Errorf("shop B uses shop A's record: %+v", st)
+	}
+	if rec := postForm(mux, "/api/terms-notice/read", form, &mgrUser); rec.Code == http.StatusOK {
+		t.Error("shop B: a press without a showing at shop B was accepted")
+	}
+}
+
+// The printed day and the last day are the same clock's days (UK), wherever
+// the till stands: 9:00 on 10 January in Sydney is 9 January in the UK.
+func TestTermsNoticePage_TheToldDayAndTheLastDayAreBothUKDays(t *testing.T) {
+	syd, err := time.LoadLocation("Australia/Sydney")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := time.Local
+	time.Local = syd
+	t.Cleanup(func() { time.Local = local })
+	told := time.Date(2025, 1, 10, 9, 0, 0, 0, syd)
+	v := termsNoticeView(termsTestNotice(), termsnotice.Entry{ShownAt: told.UTC().Format(time.RFC3339)}, "en-GB", told)
+	if v["toldOn"] != isoDay("2025-01-09", "en-GB") || v["lastDay"] != isoDay("2025-02-08", "en-GB") {
+		t.Errorf("told on %v, last day %v; want 9 January and 8 February (30 days)", v["toldOn"], v["lastDay"])
 	}
 }

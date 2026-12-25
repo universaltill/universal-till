@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -87,7 +88,7 @@ func TestTermsNotice_PullStoresTheCloudsNoticesAndRaisesTheStatusLine(t *testing
 	syncTermsNotices(ctx, testCfg(srv.URL), s, func() string { return "de" })
 
 	raw, _, _ := s.Get(ctx, termsnotice.KeyPulled)
-	got := termsnotice.ParsePulled(raw)
+	got := termsnotice.ParsePulled(raw, "store-1")
 	if len(got) != 1 || got[0].ID != "dpa-v9.9" {
 		t.Fatalf("stored notices = %+v, want the cloud's one", got)
 	}
@@ -115,7 +116,7 @@ func TestTermsNotice_WhatTheCloudSendsIsCheckedAgain(t *testing.T) {
 	ctx := context.Background()
 	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
 	raw, _, _ := s.Get(ctx, termsnotice.KeyPulled)
-	if got := termsnotice.ParsePulled(raw); len(got) != 1 || got[0].ID != "dpa-v9.9" {
+	if got := termsnotice.ParsePulled(raw, "store-1"); len(got) != 1 || got[0].ID != "dpa-v9.9" {
 		t.Errorf("stored = %+v; a notice with a foreign link must be dropped, the good one kept", got)
 	}
 }
@@ -148,7 +149,7 @@ func TestTermsNotice_AnUnreachableCloudKeepsWhatTheTillHolds(t *testing.T) {
 	ctx := context.Background()
 	n, _ := termsnotice.Clean(termsnotice.Notice{ID: "dpa-v9.9", Document: "dpa", Version: "dpa-v9.9", Kind: "notice", EffectiveDate: "2025-03-01",
 		URL: "https://universaltill.com/en-gb/legal/dpa/", Texts: map[string]termsnotice.Text{"en-gb": {Title: "T", Body: "B"}}})
-	_ = s.Set(ctx, termsnotice.KeyPulled, termsnotice.EncodePulled([]termsnotice.Notice{n}))
+	_ = s.Set(ctx, termsnotice.KeyPulled, termsnotice.EncodePulled([]termsnotice.Notice{n}, "store-1"))
 	c := &termsCloud{status: http.StatusInternalServerError}
 	srv := httptest.NewServer(c.handler())
 	defer srv.Close()
@@ -167,7 +168,7 @@ func TestTermsNotice_ReceiptIsSentOnceWithoutThePerson(t *testing.T) {
 	now := time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)
 	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: now, Prompt: true})
 	st, _ = termsnotice.MarkRead(st, n, termsnotice.ReadInput{Now: now.Add(time.Minute), By: "user-7", Role: "manager", Locale: "en-gb", AppVersion: "0.46.0"})
-	_ = s.Set(ctx, termsnotice.KeyState, st.Encode())
+	_ = s.Set(ctx, termsnotice.KeyState, st.Encode("store-1"))
 	c := &termsCloud{}
 	srv := httptest.NewServer(c.handler())
 	defer srv.Close()
@@ -187,7 +188,7 @@ func TestTermsNotice_ReceiptIsSentOnceWithoutThePerson(t *testing.T) {
 		t.Errorf("the receipt names who pressed: %s", raw)
 	}
 	back, _, _ := s.Get(ctx, termsnotice.KeyState)
-	if e := termsnotice.ParseState(back)["dpa-v9.9"]; e.Reported != "read" || e.ReadBy != "user-7" {
+	if e := termsnotice.ParseState(back, "store-1")["dpa-v9.9"]; e.Reported != "read" || e.ReadBy != "user-7" {
 		t.Errorf("after the cloud confirmed: %+v; want reported=read and the local record kept", e)
 	}
 }
@@ -202,7 +203,7 @@ func TestTermsNotice_TheShowingCarriesWhatWasShownAndTheStoppedState(t *testing.
 		Texts: map[string]termsnotice.Text{"en-gb": {Title: "T", Body: "B"}}}
 	now := time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)
 	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: now, By: "user-7", Role: "manager", Locale: "en-gb", AppVersion: "0.46.0"})
-	_ = s.Set(ctx, termsnotice.KeyState, st.Encode())
+	_ = s.Set(ctx, termsnotice.KeyState, st.Encode("store-1"))
 	c := &termsCloud{}
 	srv := httptest.NewServer(c.handler())
 	defer srv.Close()
@@ -220,11 +221,11 @@ func TestTermsNotice_TheShowingCarriesWhatWasShownAndTheStoppedState(t *testing.
 	}
 	// Three times "Later": the stopped state is sent once, then nothing.
 	back, _, _ := s.Get(ctx, termsnotice.KeyState)
-	st = termsnotice.ParseState(back)
+	st = termsnotice.ParseState(back, "store-1")
 	for i := 0; i < 3; i++ {
 		st, _ = termsnotice.Later(st, n, now)
 	}
-	_ = s.Set(ctx, termsnotice.KeyState, st.Encode())
+	_ = s.Set(ctx, termsnotice.KeyState, st.Encode("store-1"))
 	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
 	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
 	if len(c.receipts) != 2 || c.receipts[1]["stopped"] != true {
@@ -284,18 +285,18 @@ func shownState(t *testing.T, s *data.SettingsRepo, role string) {
 	t.Helper()
 	n := termsnotice.Notice{ID: "dpa-v9.9", Version: "dpa-v9.9", Texts: map[string]termsnotice.Text{"en-gb": {Title: "T", Body: "B"}}}
 	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: time.Date(2025, 3, 2, 8, 0, 0, 0, time.UTC), Role: role, Locale: "en-gb"})
-	if err := s.Set(context.Background(), termsnotice.KeyState, st.Encode()); err != nil {
+	if err := s.Set(context.Background(), termsnotice.KeyState, st.Encode("store-1")); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // M1: a receipt that failed is kept and sent again after an hour, not at
-// every check-in and not only the next day. One the cloud refuses for good
-// (400: it does not know the notice) waits a day.
+// every check-in and not only the next day. One the cloud cannot take now (an
+// old cloud's 401, a switch that is off) waits a day.
 func TestTermsNotice_AFailedReceiptIsRetriedAfterAnHour(t *testing.T) {
 	for code, wait := range map[int]time.Duration{
 		http.StatusInternalServerError: time.Hour, http.StatusBadGateway: time.Hour, http.StatusTooManyRequests: time.Hour,
-		http.StatusBadRequest: 24 * time.Hour, http.StatusUnauthorized: 24 * time.Hour,
+		http.StatusNotFound: 24 * time.Hour, http.StatusUnauthorized: 24 * time.Hour,
 	} {
 		s := termsSetup(t)
 		forward := termsClock(t)
@@ -330,10 +331,10 @@ func TestTermsNotice_AnUnsentReceiptWaitsAnHourToo(t *testing.T) {
 	s := termsSetup(t)
 	forward := termsClock(t)
 	shownState(t, s, "manager")
-	posts := 0
+	var posts atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
-			posts++
+			posts.Add(1)
 			panic(http.ErrAbortHandler) // the connection breaks: no HTTP answer
 		}
 		w.WriteHeader(http.StatusNotFound)
@@ -342,22 +343,24 @@ func TestTermsNotice_AnUnsentReceiptWaitsAnHourToo(t *testing.T) {
 	ctx := context.Background()
 	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
 	forward(2 * time.Minute)
-	first := posts // net/http may repeat a broken request itself
+	first := posts.Load() // net/http may repeat a broken request itself
 	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
-	if first == 0 || posts != first {
-		t.Errorf("POSTs %d then %d; want no second try two minutes later", first, posts)
+	if now := posts.Load(); first == 0 || now != first {
+		t.Errorf("POSTs %d then %d; want no second try two minutes later", first, now)
 	}
 	forward(time.Hour)
 	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
-	if posts == first {
+	if posts.Load() == first {
 		t.Error("the receipt was not tried again after an hour")
 	}
 }
 
-// The role of the first showing goes to the cloud as it was: an owner stays
-// an owner; anything else is a manager.
-func TestTermsNotice_TheReceiptNamesTheOwnerRole(t *testing.T) {
-	for role, want := range map[string]string{"owner": "owner", "manager": "manager", "admin": "manager", "": "manager"} {
+// A till has no owner role (admin, super_admin, manager, cashier): what it
+// knows is that a holder of the settings grant saw the page, so it always
+// says "manager". Only my. knows an owner.
+func TestTermsNotice_TheReceiptSaysManagerForEveryTillRole(t *testing.T) {
+	const want = "manager"
+	for _, role := range []string{"manager", "admin", "super_admin", "owner", ""} {
 		s := termsSetup(t)
 		shownState(t, s, role)
 		c := &termsCloud{}
@@ -387,7 +390,7 @@ func TestTermsNotice_TheReceiptsAnswerConfirmsTheDay(t *testing.T) {
 		t.Fatalf("gets %d posts %d, want 1 and 1", c.gets, c.posts)
 	}
 	load := func() ([]termsnotice.Notice, termsnotice.State) {
-		return termsnotice.Load(func(k string) string { v, _, _ := s.Get(ctx, k); return v })
+		return termsnotice.Load(func(k string) string { v, _, _ := s.Get(ctx, k); return v }, "store-1")
 	}
 	ns, _ := load()
 	if len(ns) != 1 || ns[0].ToldAt != "2025-03-01T10:00:00Z" {
@@ -408,4 +411,52 @@ func resetTermsNoticeSync() {
 	defer termsNoticeMem.Unlock()
 	termsNoticeMem.fetchedAt = time.Time{}
 	termsNoticeMem.waitUntil = nil
+}
+
+// ---- second review, 2026-12-25 ----
+
+// A 400 is final: the cloud will never take this report. The till stops, also
+// after a restart. A press is a new report and is sent once; and when the
+// cloud starts to serve the notice, the showing is reported again.
+func TestTermsNotice_AFinalRefusalIsNotSentAgain(t *testing.T) {
+	s := termsSetup(t)
+	forward := termsClock(t)
+	ctx := context.Background()
+	shownState(t, s, "manager")
+	c := &termsCloud{postCode: http.StatusBadRequest}
+	srv := httptest.NewServer(c.handler())
+	defer srv.Close()
+	for i := 0; i < 3; i++ {
+		syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+		forward(25 * time.Hour)
+		resetTermsNoticeSync() // a restart forgets nothing about a refusal
+	}
+	if c.posts != 1 {
+		t.Fatalf("%d POSTs in three days after a final refusal, want 1", c.posts)
+	}
+	c.notices = []map[string]any{wireNotice("dpa-v9.9")}
+	c.postCode = 0
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil) // the pull brings the notice
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	if len(c.receipts) != 1 {
+		t.Errorf("the cloud now serves the notice: %d receipts, want 1", len(c.receipts))
+	}
+}
+
+// A till paired into another shop asks that shop's cloud account at once, not
+// up to 24 hours later.
+func TestTermsNotice_AnotherShopIsAskedAtOnce(t *testing.T) {
+	s := termsSetup(t)
+	termsClock(t)
+	c := &termsCloud{}
+	srv := httptest.NewServer(c.handler())
+	defer srv.Close()
+	cfg := testCfg(srv.URL)
+	syncTermsNotices(context.Background(), cfg, s, nil)
+	other := *cfg
+	other.Marketplace.StoreID = "another-shop"
+	syncTermsNotices(context.Background(), &other, s, nil)
+	if c.gets != 2 {
+		t.Errorf("%d pulls for two shops, want 2", c.gets)
+	}
 }

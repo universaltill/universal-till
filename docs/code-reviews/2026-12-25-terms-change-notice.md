@@ -145,3 +145,30 @@ with a test that failed first (the cloud, my. and admin parts are in their own r
 - **Manual picture.** The topic had none, so the screenshot guard failed. `make docs-shots` ran in the Linux container
   on the merged tree: 280 passed. Only the four `terms-notice` pictures and the manifest are committed. The page shows
   "There is no notice waiting", which is what this release shows.
+
+## After the second review (2026-12-25)
+
+Each with a test that failed first. ADR-0289 decisions 4, 5, 6 and 12 are updated.
+
+- **Busy means busy.** The notice looked at priced lines and a pending tender only, so it could open over a resumed
+  pay-at-counter order whose lines are all "add by hand". It now uses the selling part of the restart check
+  (`tillSaleBlocker`, taken out of `tillRestartBlocker`): a running payment, a basket, a resumed order, a kiosk or
+  table order, a shift being closed; plus a pending tender. A parked order is not live there and not here. Red: `a
+  resumed order with only add-by-hand lines: sign-in opened the notice`.
+- **Another shop.** Both stored values now name their shop (`{"store_id", "notices"}`) and are not used for another
+  one; pairing with another shop clears them (`termsnotice.LeaveShop`, called from every pairing route). The same shop
+  keeps its record. A record made before the till had a shop goes with it to its first shop. The new shop's cloud is
+  asked at the next check-in, not up to a day later. Red: `shop B uses shop A's record`; `paired with st_new: ...
+  kept = true, want false`; `1 pulls for two shops, want 2`.
+- **A final refusal.** On 400, 410 or 422 the till stores the refusal and stops sending that report, also after a
+  restart. A later press is a new report and is sent once. When the cloud starts to serve the notice, the showing is
+  reported again. 401, 403 and 404 still wait a day. Red: `3 POSTs in three days after a final refusal, want 1`.
+- **Role.** The till has no owner role (admin, super_admin, manager, cashier). The receipt always says `manager`; the
+  earlier test and the help topic said otherwise. Red: `role "owner": receipts [... actor_role:owner`.
+- **One clock for both days.** "First shown on" was the till's local day, the last day a UK day. Both are UK days now.
+  Red (a till in Sydney): `told on 10/01/2025, last day 08/02/2025; want 9 January and 8 February`.
+- **Zone data.** The build carries `time/tzdata`: 393 KB more on Linux arm64 (99.94 to 100.34 MB, stripped).
+- **Write race.** Every change of the record goes through `termsnotice.Update`: read, change and save under one lock.
+  A failed read is an error and writes nothing; before, it would have saved an empty record.
+- **Test gaps.** "The same day" and the last day counted in UTC: both mutants survived, both fail now. The race in the
+  test's own request counter is gone (`go test -race`).

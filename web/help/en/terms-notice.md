@@ -40,7 +40,7 @@ Once one manager has pressed **I have read this**, the other tills of the shop s
 
 ## What is recorded
 
-On this till: which notice and version, when it was first shown and to which user, in which language and on which till release, a fingerprint (SHA-256) of the text that was shown, when the button was pressed and by which user. The first showing and the press are each written to the till's audit log. The till sends the cloud the notice, the times, the role (a manager or the owner), the language, the release and the fingerprint, never the person's name.
+On this till: which notice and version, when it was first shown and to which user, in which language and on which till release, a fingerprint (SHA-256) of the text that was shown, when the button was pressed and by which user. The first showing and the press are each written to the till's audit log. The till sends the cloud the notice, the times, the role (always "manager": the till has no separate role for the owner), the language, the release and the fingerprint, never the person's name.
 
 ## A new version of the Merchant Terms
 

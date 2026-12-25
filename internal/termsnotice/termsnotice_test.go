@@ -1,7 +1,11 @@
 package termsnotice
 
 import (
+	"errors"
+	"go/parser"
+	"go/token"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -151,7 +155,7 @@ func TestMarkReadRecordsWhoWhenWhichVersionOnce(t *testing.T) {
 		t.Errorf("a read notice shows nothing more: %+v", d)
 	}
 	// The state survives a round trip through the settings store.
-	back := ParseState(st.Encode())
+	back := ParseState(st.Encode(""), "")
 	if back[n.ID] != e {
 		t.Errorf("round trip = %+v, want %+v", back[n.ID], e)
 	}
@@ -483,15 +487,15 @@ func TestTheReceiptsAnswerSetsTheDayAtOnce(t *testing.T) {
 	n := good()
 	st := shownAt(State{}, n, at("2025-03-05T09:00:00Z"), true)
 	st = WithAnswer(st, n.ID, "2025-03-02T10:00:00Z", "")
-	kv := map[string]string{KeyPulled: EncodePulled([]Notice{n}), KeyState: st.Encode()}
+	kv := map[string]string{KeyPulled: EncodePulled([]Notice{n}, ""), KeyState: st.Encode("")}
 	get := func(k string) string { return kv[k] }
-	ns, _ := Load(get)
+	ns, _ := Load(get, "")
 	if len(ns) != 1 || ns[0].ToldAt != "2025-03-02T10:00:00Z" || ns[0].ReadAt != "" {
 		t.Fatalf("after the answer: %+v", ns)
 	}
 	// Another till's manager read it: this till learns that here too.
-	kv[KeyState] = WithAnswer(st, n.ID, "2025-03-02T10:00:00Z", "2025-03-03T10:00:00Z").Encode()
-	if ns, st := Load(get); len(Open(ns, st)) != 0 {
+	kv[KeyState] = WithAnswer(st, n.ID, "2025-03-02T10:00:00Z", "2025-03-03T10:00:00Z").Encode("")
+	if ns, st := Load(get, ""); len(Open(ns, st)) != 0 {
 		t.Error("the answer says the shop read it: nothing may stay open")
 	}
 	// A value that is no time, or an unknown notice, changes nothing.
@@ -500,5 +504,127 @@ func TestTheReceiptsAnswerSetsTheDayAtOnce(t *testing.T) {
 	}
 	if got := WithAnswer(State{}, "nope", "2025-03-02T10:00:00Z", ""); len(got) != 0 {
 		t.Errorf("an unknown notice was stored: %+v", got)
+	}
+}
+
+// ---- second review, 2026-12-25 ----
+
+// "Once a day" is the till's own calendar day, not the UTC one.
+func TestOncePerDayIsTheTillsOwnDay(t *testing.T) {
+	syd := time.FixedZone("Sydney", 11*3600)
+	n := good()
+	st, _ := Shown(State{}, n, ShownInput{Now: time.Date(2025, 1, 10, 9, 0, 0, 0, syd), Prompt: true}) // 9 January UTC
+	mgr := Flags{Manager: true}
+	if d := Due([]Notice{n}, st, time.Date(2025, 1, 10, 12, 0, 0, 0, syd), mgr); d.Prompt {
+		t.Error("a second page on the same day of the till (another UTC day)")
+	}
+	st, _ = Shown(State{}, n, ShownInput{Now: time.Date(2025, 1, 10, 12, 0, 0, 0, syd), Prompt: true}) // 10 January UTC
+	if d := Due([]Notice{n}, st, time.Date(2025, 1, 11, 9, 0, 0, 0, syd), mgr); !d.Prompt {
+		t.Error("no page on the till's next day (the same UTC day)")
+	}
+}
+
+// In UK summer time a showing just before midnight UTC is already the next
+// UK day.
+func TestLastDayIsAUKDayInSummerTime(t *testing.T) {
+	if got := LastDay(at("2025-07-01T23:30:00Z")); got != "2025-08-01" {
+		t.Errorf("LastDay = %q, want 2025-08-01 (told on 2 July, UK time)", got)
+	}
+}
+
+// A device may have no time zone data (Windows, a small Linux image): the
+// build carries it, else UK days would be counted in UTC.
+func TestTheBuildCarriesTimeZoneData(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "termsnotice.go", nil, parser.ImportsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range f.Imports {
+		if i.Path.Value == `"time/tzdata"` {
+			return
+		}
+	}
+	t.Error("time/tzdata is not imported")
+}
+
+// A page and the cloud sync change the record at the same time: no change is
+// lost, and a read that fails never empties the record.
+func TestUpdateLosesNoChangeAndNeverWritesAfterAFailedRead(t *testing.T) {
+	var kvMu sync.Mutex
+	kv := map[string]string{}
+	get := func(k string) (string, error) {
+		kvMu.Lock()
+		defer kvMu.Unlock()
+		return kv[k], nil
+	}
+	save := func(raw string) error {
+		time.Sleep(time.Millisecond) // the other change arrives between read and write
+		kvMu.Lock()
+		defer kvMu.Unlock()
+		kv[KeyState] = raw
+		return nil
+	}
+	shop := func() string { return "shop-a" }
+	n := good()
+	now := at("2025-03-02T09:00:00Z")
+	add := func(st State) (State, bool) {
+		st, _ = Shown(st, n, ShownInput{Now: now})
+		return Later(st, n, now)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := Update(get, save, shop, add); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := ParseState(kv[KeyState], "shop-a")[n.ID].LaterCount; got != 20 {
+		t.Errorf("%d of 20 changes were kept", got)
+	}
+	before := kv[KeyState]
+	broken := func(string) (string, error) { return "", errors.New("database is locked") }
+	if _, err := Update(broken, save, shop, add); err == nil || kv[KeyState] != before {
+		t.Errorf("after a failed read: err %v, record changed %v; want an error and no write", err, kv[KeyState] != before)
+	}
+}
+
+// Both stored values name their shop.
+func TestStoredValuesBelongToOneShop(t *testing.T) {
+	n := good()
+	st := shownAt(State{}, n, at("2025-03-02T09:00:00Z"), true)
+	for _, tc := range []struct {
+		made, asked string
+		used        bool
+	}{{"a", "a", true}, {"a", "b", false}, {"a", "", false}, {"", "a", true}, {"", "", true}} {
+		if got := len(ParseState(st.Encode(tc.made), tc.asked)) == 1; got != tc.used {
+			t.Errorf("record of %q for %q used = %v, want %v", tc.made, tc.asked, got, tc.used)
+		}
+		if got := len(ParsePulled(EncodePulled([]Notice{n}, tc.made), tc.asked)) == 1; got != tc.used {
+			t.Errorf("answer for %q used for %q = %v, want %v", tc.made, tc.asked, got, tc.used)
+		}
+	}
+}
+
+// A press after a final refusal is another report.
+func TestARefusedReportIsNotPendingButALaterPressIs(t *testing.T) {
+	n := good()
+	st := shownAt(State{}, n, at("2025-03-02T09:00:00Z"), true)
+	st = MarkRefused(st, PendingReports(st)[0])
+	if got := PendingReports(st); len(got) != 0 {
+		t.Fatalf("the refused report is pending again: %+v", got)
+	}
+	if again, changed := ServedAgain(st, []Notice{n}, []Notice{n}); changed || len(PendingReports(again)) != 0 {
+		t.Error("a notice that was served all the time: the refusal stays")
+	}
+	if again, changed := ServedAgain(st, nil, []Notice{n}); !changed || len(PendingReports(again)) != 1 {
+		t.Error("a notice served anew: the showing is reported again")
+	}
+	st, _ = MarkRead(st, n, ReadInput{Now: at("2025-03-03T09:00:00Z")})
+	if got := PendingReports(st); len(got) != 1 || got[0].ReadAt == "" {
+		t.Errorf("the press: %+v, want one report", got)
 	}
 }

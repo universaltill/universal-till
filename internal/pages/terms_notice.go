@@ -61,7 +61,16 @@ func loadTermsNotices(ctx context.Context, d *common.Deps) ([]termsnotice.Notice
 	return termsnotice.Load(func(key string) string {
 		v, _, _ := d.Settings.Get(ctx, key)
 		return v
-	})
+	}, termsNoticeStore(d))
+}
+
+// termsNoticeStore is the shop this till belongs to now ("" = none yet). The
+// stored record counts only for the shop it was made for.
+func termsNoticeStore(d *common.Deps) string {
+	if d.Cfg == nil {
+		return ""
+	}
+	return enroll.Effective(d.Cfg).Marketplace.StoreID
 }
 
 // termsNoticeSettingsRow is the fixed row at the top of Settings: shown to a
@@ -122,16 +131,25 @@ func publishTermsNotices(ctx context.Context, d *common.Deps) {
 	}
 }
 
-// saveTermsNoticeState stores this till's record. The key is per till
+// changeTermsNotice changes this till's record in one step: change gets the
+// record as it is now, not as the page loaded it, so a press and the cloud
+// sync's marks never undo each other. The key is per till
 // (marketplace.terms_), so saveShopSettings writes it locally on every till.
-func saveTermsNoticeState(ctx context.Context, d *common.Deps, elev elevationCheck, st termsnotice.State) error {
-	return saveShopSettings(ctx, d, elev, map[string]string{termsnotice.KeyState: st.Encode()})
+func changeTermsNotice(ctx context.Context, d *common.Deps, elev elevationCheck, change func(termsnotice.State) (termsnotice.State, bool)) (termsnotice.State, error) {
+	return termsnotice.Update(func(key string) (string, error) {
+		v, _, err := d.Settings.Get(ctx, key)
+		return v, err
+	}, func(raw string) error {
+		return saveShopSettings(ctx, d, elev, map[string]string{termsnotice.KeyState: raw})
+	}, func() string { return termsNoticeStore(d) }, change)
 }
 
-// termsNoticeBusy: a basket holds a line or a tender is pending on this
-// till. The page is never opened by itself then.
+// termsNoticeBusy: something is being sold on this till, by the same rule as
+// the other busy checks (tillSaleBlocker: a payment, a basket or a resumed
+// order, also one with only "add by hand" lines, a kiosk or a table order),
+// or a tender waits for an answer. The page is never opened by itself then.
 func termsNoticeBusy(d *common.Deps) bool {
-	return d != nil && d.Engine != nil && (len(d.Engine.Lines()) > 0 || d.Engine.HasPendingTender())
+	return d != nil && d.Engine != nil && (tillSaleBlocker(d) != "" || d.Engine.HasPendingTender())
 }
 
 func termsNoticeFlags(r *http.Request, d *common.Deps) termsnotice.Flags {
@@ -176,7 +194,7 @@ func termsNoticeView(n termsnotice.Notice, e termsnotice.Entry, locale string, n
 		"provisional": n.ToldAt == "",
 		"title":       termsnotice.Fill(text.Title, appliesFrom, lastDay, n.URL),
 		"blocks":      termsnotice.Blocks(termsnotice.Fill(text.Body, appliesFrom, lastDay, n.URL)),
-		"appliesFrom": appliesFrom, "toldOn": httpx.FormatDate(told.Local(), locale), "lastDay": lastDay,
+		"appliesFrom": appliesFrom, "toldOn": isoDay(termsnotice.UKDay(told), locale), "lastDay": lastDay,
 		"url": n.URL, "qr": template.URL(qrDataURI(n.URL, 220)),
 		"acceptance": n.Kind == termsnotice.KindAcceptance,
 		"read":       e.ReadAt != "" || n.ReadAt != "",
@@ -240,10 +258,14 @@ func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 					role = u.Role
 				}
 				var first bool
-				st, first = termsnotice.Shown(st, n, termsnotice.ShownInput{
-					Now: now, Prompt: prompt, By: elev.ActorID, Role: role, Locale: locale, AppVersion: buildinfo.Version,
+				var err error
+				st, err = changeTermsNotice(ctx, d, elev, func(cur termsnotice.State) (termsnotice.State, bool) {
+					cur, first = termsnotice.Shown(cur, n, termsnotice.ShownInput{
+						Now: now, Prompt: prompt, By: elev.ActorID, Role: role, Locale: locale, AppVersion: buildinfo.Version,
+					})
+					return cur, first || prompt
 				})
-				if err := saveTermsNoticeState(ctx, d, elev, st); err != nil {
+				if err != nil {
 					logging.L().Warnf("terms-notice: the showing was not stored: %v", err)
 				} else if first {
 					// What was shown, to whom and when: the till's own proof
@@ -306,16 +328,20 @@ func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 			role = u.Role
 		}
 		lang, _ := termsnotice.PickText(n, locale)
-		st, first := termsnotice.MarkRead(st, n, termsnotice.ReadInput{
-			Now: termsNoticeNow(), By: by, Role: role, Locale: lang, AppVersion: buildinfo.Version,
+		first := false
+		st, err := changeTermsNotice(ctx, d, elev, func(cur termsnotice.State) (termsnotice.State, bool) {
+			cur, first = termsnotice.MarkRead(cur, n, termsnotice.ReadInput{
+				Now: termsNoticeNow(), By: by, Role: role, Locale: lang, AppVersion: buildinfo.Version,
+			})
+			return cur, first
 		})
-		if first {
-			if err := saveTermsNoticeState(ctx, d, elev, st); err != nil {
-				if !respondSettingsSyncError(w, r, err) {
-					http.Error(w, "could not save", http.StatusInternalServerError)
-				}
-				return
+		if err != nil {
+			if !respondSettingsSyncError(w, r, err) {
+				http.Error(w, "could not save", http.StatusInternalServerError)
 			}
+			return
+		}
+		if first {
 			settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditRead, map[string]any{
 				"notice_id": n.ID, "document": n.Document, "version": n.Version, "kind": n.Kind,
 				"locale": lang, "read_at": st[n.ID].ReadAt, "shown_at": st[n.ID].ShownAt,
@@ -348,16 +374,25 @@ func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			elev := elevationCheck{ActorID: settingsActorID(r)}
-			st, _ = termsnotice.Later(st, n, termsNoticeNow())
-			if err := saveTermsNoticeState(ctx, d, elev, st); err != nil {
+			postponed := false
+			st, err := changeTermsNotice(ctx, d, elev, func(cur termsnotice.State) (termsnotice.State, bool) {
+				if cur[n.ID].ReadAt != "" {
+					return cur, false // read in the same moment: nothing to postpone
+				}
+				cur, postponed = termsnotice.Later(cur, n, termsNoticeNow())
+				return cur, postponed
+			})
+			if err != nil {
 				if !respondSettingsSyncError(w, r, err) {
 					http.Error(w, "could not save", http.StatusInternalServerError)
 				}
 				return
 			}
-			settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditPostponed, map[string]any{
-				"notice_id": n.ID, "version": n.Version, "later_count": st[n.ID].LaterCount,
-			})
+			if postponed {
+				settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditPostponed, map[string]any{
+					"notice_id": n.ID, "version": n.Version, "later_count": st[n.ID].LaterCount,
+				})
+			}
 		}
 		w.Header().Set("HX-Redirect", next)
 		w.WriteHeader(http.StatusOK)
