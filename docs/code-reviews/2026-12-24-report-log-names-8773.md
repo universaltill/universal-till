@@ -43,3 +43,11 @@ Each new test failed first. Four old assertions in `internal/pages` expected the
 - **Low** Home folders with a space; the source check reads `RequestURI`, `URL.String()`, a request's `URL` and loggers kept in a field, ignores comparisons, and takes `// personal-log: allow <reason>`; tests for the hook `Init` installs and for a partial result.
 
 Checked by breaking the code: the tests fail when a partial result is dropped, only the plain form is searched, the upload ignores a failed lookup, or `Init`'s hook returns nothing.
+
+## Follow-up after the second review
+
+Written after #3127 was approved, in its own pull request. **Independent review: pending.**
+
+- **JSON:** the till now reads the value under a voucher key to its end, so every entry of `"vouchers":[{...},{...}]` and of `"voucher_ids":["..."]` is masked, also in a `%q` text, in URL-encoded JSON and in a line that is cut off. Any string directly in a list under a voucher key is masked, whatever it is. A number without quotes (`"voucher_id":123456`) and JSON that is URL-encoded twice are not.
+- **Turkish names:** a stored `İbrahim` is found as `ibrahim`, `IBRAHIM` and `İBRAHİM`, and the other way round, in plain text and in URLs. This makes `i` and `ı` the same letter for the search, so two names that differ only there are both masked.
+- **Tests:** `TestUploadPendingCountsMaskFailuresInARow` fails when `ClearMaskFailure` is taken out of `reportLogs`.
