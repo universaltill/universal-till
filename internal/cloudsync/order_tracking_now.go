@@ -271,20 +271,24 @@ func (st *trackingStateT) sendChanges(ctx context.Context, cfg *config.Config, s
 }
 
 func sameTrackedOrder(a, b data.LiveTrackedOrder) bool {
-	return a.ReceiptNo == b.ReceiptNo && a.DisplayNo == b.DisplayNo && a.Status == b.Status && a.StatusUpdatedAt == b.StatusUpdatedAt
+	return a.ReceiptNo == b.ReceiptNo && a.DisplayNo == b.DisplayNo && a.Status == b.Status && a.StatusUpdatedAt == b.StatusUpdatedAt && a.Unpaid == b.Unpaid
 }
 
-// trackingRows is the wire shape: these five fields and nothing else.
+// trackingRows is the wire shape: these five fields, and unpaid when true.
 func trackingRows(orders []data.LiveTrackedOrder) []map[string]any {
 	rows := make([]map[string]any, 0, len(orders))
 	for _, o := range orders {
-		rows = append(rows, map[string]any{
+		row := map[string]any{
 			"token":             o.Token,
 			"receipt_no":        o.ReceiptNo,
 			"display_no":        o.DisplayNo,
 			"status":            o.Status,
 			"status_updated_at": o.StatusUpdatedAt,
-		})
+		}
+		if o.Unpaid {
+			row["unpaid"] = true // only then "nothing to pay" (ut-docs#8787)
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }

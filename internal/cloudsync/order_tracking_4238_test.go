@@ -130,9 +130,36 @@ func TestOrderTrackingPushCarriesCancelledWebsiteOrders(t *testing.T) {
 	if _, err := repo.MarkCancelled(ctx, "hold-g2", now.Add(-3*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	// Round 3 mutant: a cancelled website order whose token is also a sale
+	// (paid) or parked again is never listed beside it.
+	const paidTok, parkedTok = "55555555555555555555555555555555", "66666666666666666666666666666666"
+	for id, token := range map[string]string{"g3": paidTok, "g4": parkedTok} {
+		if err := repo.Add(ctx, data.OnlineOrder{ID: id, DirectiveID: "dir-" + id, LinesJSON: "[]", QuotedMinor: 300, Currency: "EUR",
+			ReceivedAt: now.Format(time.RFC3339), ExpiresAt: now.Add(9 * time.Minute).Format(time.RFC3339)}, now); err != nil {
+			t.Fatal(err)
+		}
+		if done, err := repo.Accept(ctx, id, "", data.OnlineOrderAcceptance{CounterOrderID: "hold-" + id, DisplayNo: "C-" + id, TrackingToken: token, TotalMinor: 300, Currency: "EUR"}, now); !done || err != nil {
+			t.Fatal(done, err)
+		}
+		if _, err := repo.MarkCancelled(ctx, "hold-"+id, now.Add(-time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paidSale := seedTrackedSale(t, d, "sale-p", "R-9", "preparing", now.Format(time.RFC3339))
+	if _, err := d.Exec(`UPDATE sales SET tracking_token = ? WHERE id = 'sale-p'`, paidTok); err != nil {
+		t.Fatal(err)
+	}
+	_ = paidSale
+	holdTracked(t, d, "held-9", parkedTok, "C-g4", now)
 	got := pushedTracking(t, d)
-	if s := got[tok]; s == nil || s["status"] != "cancelled" || s["display_no"] != "C-g1" || s["status_updated_at"] != now.Add(-time.Minute).Format(time.RFC3339) {
+	if s := got[tok]; s == nil || s["status"] != "cancelled" || s["display_no"] != "C-g1" || s["status_updated_at"] != now.Add(-time.Minute).Format(time.RFC3339) || s["unpaid"] != true {
 		t.Errorf("cancelled website order = %v (all %v)", s, got)
+	}
+	if s := got[paidTok]; s == nil || s["status"] != "preparing" || s["unpaid"] != nil {
+		t.Errorf("the paid order's token = %v, want only its sale", s)
+	}
+	if s := got[parkedTok]; s == nil || s["status"] != "awaiting_payment" || s["unpaid"] != nil {
+		t.Errorf("the parked order's token = %v, want only the parked order", s)
 	}
 	if got[old] != nil {
 		t.Errorf("a cancellation older than the tracking expiry is still pushed: %v", got[old])

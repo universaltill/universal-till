@@ -241,7 +241,7 @@ type OnlineOrderStage struct{ Stage, At string }
 // StagesByToken returns the stage of every accepted order a customer can
 // follow, by tracking token.
 func (r *OnlineOrdersRepo) StagesByToken(ctx context.Context) (map[string]OnlineOrderStage, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT tracking_token, stage, stage_at FROM online_orders WHERE state = 'accepted' AND tracking_token <> ''`)
+	rows, err := r.db.QueryContext(ctx, `SELECT tracking_token, stage, stage_at FROM online_orders WHERE state = 'accepted' AND tracking_token <> '' AND stage <> 'cancelled'`)
 	if err != nil {
 		return nil, fmt.Errorf("online order stages: %w", err)
 	}
@@ -284,7 +284,7 @@ WHERE state = 'accepted' AND stage = 'cancelled' AND tracking_token <> '' AND st
 	defer rows.Close()
 	var out []LiveTrackedOrder
 	for rows.Next() {
-		o := LiveTrackedOrder{TrackedOrder: TrackedOrder{Status: OnlineOrderCancelled}}
+		o := LiveTrackedOrder{TrackedOrder: TrackedOrder{Status: OnlineOrderCancelled}, Unpaid: true}
 		if err := rows.Scan(&o.Token, &o.DisplayNo, &o.StatusUpdatedAt, &o.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan cancelled online order: %w", err)
 		}

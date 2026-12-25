@@ -132,6 +132,9 @@ FROM sales WHERE receipt_no = ?`, receiptNo).Scan(&o.Token, &o.Status, &o.Status
 type LiveTrackedOrder struct {
 	Token string
 	TrackedOrder
+	// Unpaid: the order was never paid (a cancelled parked website order,
+	// ut-docs#8787); the customer's page then says nothing is to be paid.
+	Unpaid bool
 }
 
 // ListLiveTrackedOrders returns every sale (not a voided one) holding a
