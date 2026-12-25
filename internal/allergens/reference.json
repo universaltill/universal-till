@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "lists": {
+    "eu": {
+      "source": "Regulation (EU) No 1169/2011, Annex II (CELEX 32011R1169), with Articles 9(1)(c), 21 and 44",
+      "allergens": ["cereals_gluten", "crustaceans", "eggs", "fish", "peanuts", "soybeans", "milk", "nuts", "celery", "mustard", "sesame", "sulphites", "lupin", "molluscs"]
+    },
+    "uk": {
+      "source": "Regulation (EU) No 1169/2011 as retained, Annex II (legislation.gov.uk/eur/2011/1169/annex/II); Food Information Regulations 2014, regulation 5 (legislation.gov.uk/uksi/2014/1855/regulation/5)",
+      "allergens": ["cereals_gluten", "crustaceans", "eggs", "fish", "peanuts", "soybeans", "milk", "nuts", "celery", "mustard", "sesame", "sulphites", "lupin", "molluscs"]
+    }
+  },
+  "default_list": "eu",
+  "jurisdictions": {
+    "GB": "uk",
+    "AT": "eu", "BE": "eu", "BG": "eu", "CY": "eu", "CZ": "eu", "DE": "eu", "DK": "eu", "EE": "eu", "ES": "eu",
+    "FI": "eu", "FR": "eu", "GR": "eu", "HR": "eu", "HU": "eu", "IE": "eu", "IT": "eu", "LT": "eu", "LU": "eu",
+    "LV": "eu", "MT": "eu", "NL": "eu", "PL": "eu", "PT": "eu", "RO": "eu", "SE": "eu", "SI": "eu", "SK": "eu"
+  },
+  "dietary": ["vegetarian", "vegan", "halal", "kosher"],
+  "dietary_excludes": {
+    "vegetarian": ["crustaceans", "fish", "molluscs"],
+    "vegan": ["crustaceans", "eggs", "fish", "milk", "molluscs"]
+  }
+}

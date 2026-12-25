@@ -40,6 +40,7 @@ func openMigratedDB(t *testing.T, name string) *db.DB {
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
+	resetSnapshotGuard() // process state: a test starts like a fresh till
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)

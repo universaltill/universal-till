@@ -1679,6 +1679,10 @@ a.chip-warn { text-decoration: none; }
    `hidden` on an unstyled wrapper instead), but guarded here so the next
    edit that puts `hidden` directly on a .field-pair doesn't fail silently. */
 .field-pair[hidden] { display: none; }
+/* ut-docs#8365: a wrong tick is a food-safety error, so every choice is a full touch target. */
+.allergen-panel .field-checks label, .allergen-panel summary { min-block-size: 2.75rem; }
+.allergen-panel .field-checks label { display: flex; align-items: center; gap: .4rem; }
+.allergen-panel summary { align-content: center; }
 .field-checks { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: .3rem 0 .7rem; } /* wraps: a phone row of checkboxes (ut-docs#3297) */
 /* ut-docs#1997: `.field-checks` is used two ways in this codebase — a
    <div> wrapping several plain <label> children (the rule above; the

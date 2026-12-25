@@ -156,14 +156,15 @@ func TestBlockValues(t *testing.T) {
 		KeyCatalogTagsUpload: "false",
 		// No order_tracking_page: the cloud is not known to serve it.
 		KeyOrderTrackingPage: "false",
+		KeyCatalogAllergens:  "false",
 	}
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s = %q, want %q", k, got[k], v)
 		}
 	}
-	if len(got) != 12 {
-		t.Errorf("Values returned %d keys, want exactly 12: %v", len(got), got)
+	if len(got) != 13 {
+		t.Errorf("Values returned %d keys, want exactly 13: %v", len(got), got)
 	}
 
 	// null expiry → empty string.

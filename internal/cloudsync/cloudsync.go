@@ -27,6 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/allergens"
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/config"
@@ -741,8 +742,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// of this tick's snapshot pushes would only be refused too
 	// (ut-docs#4385).
 	refusedMidTick := false
+	wasInSync := catalogInSync()
 	if isMainTill {
-		if err := pushSnapshotIfChanged(ctx, cfg, db, hooks.ItemTilePositions); err != nil {
+		var err error
+		if wasInSync, err = pushMainSnapshot(ctx, cfg, db, hooks.ItemTilePositions); err != nil {
 			refusedMidTick = pushRefused(ctx, settings, err, windowSeen)
 			logPushError("snapshot push", err)
 		}
@@ -926,7 +929,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// now, not a tick later. Any till (whichever applied it). Hash-gated;
 	// a failure is logged and the next check-in carries it (its 304 sees the
 	// changed state hash).
-	if applied.deviceReport && !refusedMidTick {
+	// A catalogue the cloud just stopped accepting is reported now too
+	// (ut-docs#8365): guests must not read its old allergens until the next
+	// tick. Accepted again can wait for that tick.
+	if reportAfterDirectives(applied.deviceReport, isMainTill, wasInSync, catalogInSync(), refusedMidTick) {
 		if err := pushDeviceReportIfChanged(ctx, cfg, settings, hooks, sum, hashErr == nil); err != nil {
 			pushRefused(ctx, settings, err, windowSeen)
 			logPushError("device report after directives", err)
@@ -1943,6 +1949,11 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 			device["till_role"] = tr
 		}
 	}
+	// Food safety (ut-docs#8365): the cloud shows allergens only while the main
+	// till says the cloud holds its current catalogue.
+	if !isReplica {
+		device["catalog_in_sync"] = catalogInSync()
+	}
 	if hooks.DeviceExtra != nil {
 		for k, v := range hooks.DeviceExtra(ctx) {
 			if _, taken := device[k]; !taken {
@@ -2546,6 +2557,26 @@ type snapshotVariantRow struct {
 	PriceMinor int64    `json:"price_minor"`
 	Active     bool     `json:"active"`
 	Barcodes   []string `json:"barcodes"`
+	snapshotAllergens
+}
+
+// snapshotAllergens is an allergen declaration on the wire (ut-docs#8365).
+// allergens: null = not declared, [] = a person declared none of the list,
+// else the list; may_contain and dietary are null exactly when it is. All
+// three keys are always present: a row without them is an older till's and
+// the cloud keeps what it has. A variant's declaration is its own (what it
+// adds to the item), never the item's copied down.
+type snapshotAllergens struct {
+	Allergens  []string `json:"allergens"`
+	MayContain []string `json:"may_contain"`
+	Dietary    []string `json:"dietary"`
+}
+
+func wireAllergens(d *allergens.Declaration) snapshotAllergens {
+	if d == nil {
+		return snapshotAllergens{}
+	}
+	return snapshotAllergens{Allergens: d.Allergens, MayContain: d.MayContain, Dietary: d.Dietary}
 }
 
 type snapshotItemRow struct {
@@ -2625,6 +2656,7 @@ type snapshotItemRow struct {
 	// item when the till could not work the positions out. A hidden item
 	// keeps its slot, so it has a value.
 	TilePos *int `json:"tile_pos,omitempty"`
+	snapshotAllergens
 }
 
 // snapshotNetQuantity is an item's net quantity on the wire (ut-docs#3504):
@@ -2697,12 +2729,19 @@ func snapshotStockLevels(levels []data.LowStockItem) []snapshotStockLevelRow {
 // variants nested. tilePositions (nil allowed) fills each item's tile_pos
 // (§3.7, ut-docs#3105).
 func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, tilePositions func(context.Context) (map[string]int, error)) error {
+	accepted, err := pushSnapshot(ctx, cfg, db, tilePositions)
+	setCatalogInSync(accepted && err == nil)
+	return err
+}
+
+// pushSnapshot reports whether the cloud holds this catalogue now.
+func pushSnapshot(ctx context.Context, cfg *config.Config, db *sql.DB, tilePositions func(context.Context) (map[string]int, error)) (accepted bool, err error) {
 	eff := enroll.Effective(cfg)
 	m := eff.Marketplace
 
 	items, err := data.NewCatalogRepo(db).CatalogSnapshotItems(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	qty := map[string]float64{}
 	levels, levelsErr := data.NewPOSRepo(db).ListStockLevels(ctx)
@@ -2753,6 +2792,18 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 	if tagsErr != nil {
 		logging.L().Warnf("cloudsync: snapshot item tags: %v", tagsErr)
 	}
+	// Allergens (ut-docs#8365): unlike the fields above, a read error does
+	// not keep the cloud's older value. It reports not declared: a value
+	// nobody can confirm any more must not stay on a public menu.
+	allergenRepo := data.NewAllergenRepo(db)
+	itemAllergens, err := allergenRepo.All(ctx, data.AllergenItem)
+	if err != nil {
+		logging.L().Warnf("cloudsync: snapshot item allergens: %v", err)
+	}
+	variantAllergens, err := allergenRepo.All(ctx, data.AllergenVariant)
+	if err != nil {
+		logging.L().Warnf("cloudsync: snapshot variant allergens: %v", err)
+	}
 	rows := make([]snapshotItemRow, 0, len(items))
 	for _, it := range items {
 		row := snapshotItemRow{
@@ -2769,7 +2820,8 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 			IconStored:   it.Icon,
 			SellScreen:   it.SellScreen,
 
-			UnavailableUntil: it.UnavailableUntil,
+			UnavailableUntil:  it.UnavailableUntil,
+			snapshotAllergens: wireAllergens(itemAllergens[it.ID]),
 		}
 		if len(it.Barcodes) > 0 {
 			row.Barcode = it.Barcodes[0]
@@ -2798,6 +2850,7 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 		for _, v := range it.Variants {
 			row.Variants = append(row.Variants, snapshotVariantRow{
 				ID: v.ID, Name: v.Name, SKU: v.SKU, PriceMinor: v.PriceMinor, Active: v.Active, Barcodes: v.Barcodes,
+				snapshotAllergens: wireAllergens(variantAllergens[v.ID]),
 			})
 		}
 		rows = append(rows, row)
@@ -2849,7 +2902,7 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 	hash := hex.EncodeToString(sum[:])
 	settings := data.NewSettingsRepo(db)
 	if prev, _, _ := settings.Get(ctx, "cloudsync.snapshot_hash"); prev == hash {
-		return nil // unchanged since the last successful push
+		return true, nil // unchanged since the last successful push
 	}
 	// Size guard (review finding 3): over the cloud's 16 MiB schema-2 cap
 	// the post would only be refused, so don't send it. Logged once at
@@ -2858,10 +2911,10 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 		if snapshotOversize() {
 			logging.L().Warnf("cloudsync: catalog snapshot is too large to upload (%d bytes, limit %d); not sent until the catalog shrinks", len(payload), maxSnapshotBytes)
 		}
-		return nil
+		return false, nil
 	}
 	if snapshotInBackoff() {
-		return nil // the cloud refused the last attempt; wait it out
+		return false, nil // the cloud refused the last attempt; wait it out
 	}
 	if _, err := post(ctx, cfg, "/v1/stores/catalog-snapshot", payload); err != nil {
 		var se *statusError
@@ -2874,13 +2927,14 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 			if first {
 				logging.L().Warnf("cloudsync: catalog snapshot refused by the cloud (%d, %d bytes); retrying with backoff, next in %s", se.StatusCode, len(payload), wait)
 			}
-			return nil
+			return false, nil
 		}
-		return err
+		return false, err
 	}
 	snapshotSucceeded()
 	logging.L().Infof("cloudsync: catalog snapshot pushed (schema %d, %d items, %d bytes)", snapshotSchema, len(rows), len(payload))
-	return settings.Set(ctx, "cloudsync.snapshot_hash", hash)
+	// Accepted, even if the hash cannot be kept (it is then sent again).
+	return true, settings.Set(ctx, "cloudsync.snapshot_hash", hash)
 }
 
 // orderTrackingMaxOrders is the cloud's limit for one push: it refuses a
@@ -3212,4 +3266,20 @@ func ackShopDetailsWithdrawal(ctx context.Context, settings *data.SettingsRepo, 
 	if err := settings.Set(ctx, shopdetails.KeyWithdrawPending, ""); err != nil {
 		logging.L().Debugf("cloudsync: shop details withdrawal ack not recorded: %v", err)
 	}
+}
+
+// reportAfterDirectives says whether tick posts the device report again after
+// the directives: a directive changed it, or the main till's catalogue has
+// just stopped being the one the cloud accepted (ut-docs#8365). Never after
+// a refusal in this tick.
+func reportAfterDirectives(directiveChanged, isMainTill, wasInSync, inSyncNow, refusedMidTick bool) bool {
+	return (directiveChanged || (isMainTill && wasInSync && !inSyncNow)) && !refusedMidTick
+}
+
+// pushMainSnapshot is the main till's snapshot push in tick. It returns
+// whether the catalogue was in sync before the push, which tick hands to
+// reportAfterDirectives (ut-docs#8365).
+func pushMainSnapshot(ctx context.Context, cfg *config.Config, db *sql.DB, tilePositions func(context.Context) (map[string]int, error)) (wasInSync bool, err error) {
+	wasInSync = catalogInSync()
+	return wasInSync, pushSnapshotIfChanged(ctx, cfg, db, tilePositions)
 }
