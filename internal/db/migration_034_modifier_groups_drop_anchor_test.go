@@ -296,6 +296,26 @@ func openMigratedTo(t *testing.T, path string, maxVersion int) *DB {
 	return d
 }
 
+// embeddedAtOrBelow is the highest embedded migration version <= v. Numbers
+// are reserved per PR, so main can have a gap (a later number merged before
+// earlier ones): "one below the newest" (top-1) is then not a migration of
+// its own and a database can never be at it (ut-docs#7436, migration 177
+// before 173-176). The snapshot tests use embeddedAtOrBelow(t, top-1).
+func embeddedAtOrBelow(t *testing.T, v int) int {
+	t.Helper()
+	migs, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	best := 0
+	for _, m := range migs {
+		if m.Version <= v && m.Version > best {
+			best = m.Version
+		}
+	}
+	return best
+}
+
 // TestMigration034_UpgradesRealPre034Database is the upgrade path every
 // v0.19.x till takes on its first boot after this change (ADR-0101
 // Decision 1): a database built by migrations 001..033 — item_modifier_
