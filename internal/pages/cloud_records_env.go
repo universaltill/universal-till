@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/cloudsync"
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -15,8 +17,34 @@ import (
 // capability. Nothing is cached beyond tapFirstParty's 30 s pass cache.
 type cloudRecordsEnv struct{ d *common.Deps }
 
-// wireCloudRecords registers the gate environment for cloud_snapshot_put.
-func wireCloudRecords(d *common.Deps) { plugins.SetCloudRecordsEnv(cloudRecordsEnv{d: d}) }
+// wireCloudRecords registers the gate environment for cloud_snapshot_put,
+// and the same gate, asked again per upload, for the upload step
+// (cloudsync.PluginSnapshotLoop; ADR-0270 section 3).
+func wireCloudRecords(d *common.Deps) {
+	plugins.SetCloudRecordsEnv(cloudRecordsEnv{d: d})
+	cloudsync.SetPluginSnapshotEnv(cloudRecordsSnapshotEnv(d))
+}
+
+// cloudRecordsSnapshotEnv is the upload's environment: the gate asked per
+// upload, the installed version, and the switch-off check that makes the
+// main till delete a snapshot the cloud holds (ADR-0270 section 5).
+func cloudRecordsSnapshotEnv(d *common.Deps) *cloudsync.PluginSnapshotEnv {
+	return &cloudsync.PluginSnapshotEnv{
+		Allowed: func(ctx context.Context, pluginID, name string) bool {
+			return plugins.CloudSnapshotUploadAllowed(ctx, d.Db, pluginID, name)
+		},
+		Version: func(ctx context.Context, pluginID string) string {
+			v, _, _ := data.NewPluginRepo(d.Db).GetInstalledPluginVersion(ctx, pluginID)
+			return v
+		},
+		Declared: func(ctx context.Context) []data.CloudSnapshotRef {
+			return plugins.CloudSnapshotDeclared(ctx, d.Db)
+		},
+		SwitchState: func(ctx context.Context, pluginID, name string) data.CloudSnapshotSwitch {
+			return plugins.CloudSnapshotSwitchState(ctx, d.Db, pluginID, name)
+		},
+	}
+}
 
 func (e cloudRecordsEnv) FirstParty(ctx context.Context, pluginID string) bool {
 	return tapFirstPartyCached(ctx, e.d, pluginID, false)

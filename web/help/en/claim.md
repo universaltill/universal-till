@@ -70,9 +70,10 @@ On a till with cloud sync, the status bar at the bottom of the screen shows when
 
 1. Changes made on my.universaltill.com reach the till at its next sync. On some plans they arrive within seconds; otherwise within about 2 minutes.
 2. Not willing to wait? A manager or admin presses **Sync now** in the status bar. The till asks the cloud straight away and the time updates within a few seconds. If the till is offline, it says "Still trying — sales keep working offline" and syncs once the connection is back.
-3. On a phone, open ☰: the status row is at the bottom of the menu.
-4. On an iPhone the app syncs only while it is open. Open it to pick up changes.
-5. An additional till does not show this. It gets the shop's changes from the main till (see the main-till light in its status bar).
+3. If the chip is amber and says "Some updates are waiting to reach the cloud", something this till sends to the cloud (for example what an add-on shows online) has not arrived yet. Selling is not affected. Most of the time the till tries again by itself. If the cloud turned the data down (for example because it was too large), the till does not send it again: it waits until the add-on has new data to send. If the chip stays amber for more than an hour, check the internet connection and that the shop's plan includes the feature.
+4. On a phone, open ☰: the status row is at the bottom of the menu.
+5. On an iPhone the app syncs only while it is open. Open it to pick up changes.
+6. An additional till does not show this. It gets the shop's changes from the main till (see the main-till light in its status bar).
 
 ## When this till loses its connection to your shop
 

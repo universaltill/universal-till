@@ -1564,6 +1564,10 @@ func convergePluginSet(ctx context.Context, d *common.Deps, rows []data.PluginSy
 				converged = false
 				continue
 			}
+			if errors.Is(err, errUrgentBusy) { // ADR-0287: a sale or payment is open; next tick again
+				converged = false
+				continue
+			}
 			warnPluginSyncOnce(pluginSyncInstallKeyPrefix+row.ListingID, "plugin sync: install %s (%s@%s) from the marketplace failed (will retry): %v",
 				row.PluginName, row.ListingID, row.Version, err)
 			converged = false

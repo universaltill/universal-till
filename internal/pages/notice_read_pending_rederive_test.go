@@ -24,7 +24,7 @@ func TestRederiveSettings_NoticePendingFollowsTheReceipt(t *testing.T) {
 	if err := d.Settings.Set(ctx, "setup.completed", "true"); err != nil {
 		t.Fatal(err)
 	}
-	rederive := newRederiveSettings(d, true, i18n)
+	rederive := newRederiveSettings(t.Context(), d, true, i18n)
 
 	noticeread.SetPending(false)
 	rederive(ctx)

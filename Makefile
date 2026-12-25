@@ -29,8 +29,16 @@ LDFLAGS=-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Chan
 # self-updater's signature check; empty = SHA-256 only. Stamped with the
 # marketplace key (guard-release-key-stamped.sh pairs the two).
 UT_RELEASE_KEYS_HEX ?=
+# ut-docs#8428: UT_FIRST_PARTY_PUBLISHER_KEY_HEX (Universal Till's first-party
+# plugin-publisher public key) is stamped with the marketplace key too
+# (guard-publisher-key-stamped.sh) and is required with it: a build with the
+# marketplace key but no publisher key would treat no plugin as first-party.
+UT_FIRST_PARTY_PUBLISHER_KEY_HEX ?=
 ifneq ($(UT_MARKETPLACE_KEY_HEX),)
-LDFLAGS += -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=$(UT_MARKETPLACE_KEY_HEX) -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=$(UT_RELEASE_KEYS_HEX)
+ifeq ($(UT_FIRST_PARTY_PUBLISHER_KEY_HEX),)
+$(error UT_MARKETPLACE_KEY_HEX is set but UT_FIRST_PARTY_PUBLISHER_KEY_HEX is empty: set it (scripts/ci/resolve-publisher-key.sh) or unset both for a source build (ut-docs#8428))
+endif
+LDFLAGS += -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=$(UT_MARKETPLACE_KEY_HEX) -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey=$(UT_FIRST_PARTY_PUBLISHER_KEY_HEX) -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=$(UT_RELEASE_KEYS_HEX)
 endif
 
 .PHONY: licenses licenses-check build run test test-race-plugins test-race-pages test-race-data e2e e2e-seed docs-shots docs-shots-determinism prune-worktrees gen-settings-registry

@@ -68,6 +68,9 @@ var pagesInit = pages.Init
 // without binding a real listener (ut-docs#7673).
 var recoveryServe = recovery.Serve
 
+// currencyDecimalsAtStart is a seam over pages.CheckCurrencyDecimalsAtStart.
+var currencyDecimalsAtStart = pages.CheckCurrencyDecimalsAtStart
+
 // noteNewerDataAtBoot is a seam over selfupdate.NoteNewerDataAtBoot.
 var noteNewerDataAtBoot = selfupdate.NoteNewerDataAtBoot
 
@@ -263,6 +266,17 @@ func Run(parent context.Context) error {
 				log.Infof("swept %d orphaned backup upload file(s)", n)
 			}
 			database, attemptErr = db.OpenWithOptions(cfg.DBPath, bootDBOptions)
+			if attemptErr == nil {
+				// How many decimals the shop's currency is written with is
+				// read (or decided once) before anything is served. A till
+				// that cannot read it does not start: the boot-failure
+				// screen below says so on the till and offers a retry.
+				if cdErr := currencyDecimalsAtStart(ctx, database.DB, cfg); cdErr != nil {
+					_ = database.Close()
+					database = nil
+					attemptErr = cdErr
+				}
+			}
 		}
 
 		if attemptErr == nil {

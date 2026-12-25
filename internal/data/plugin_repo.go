@@ -883,6 +883,27 @@ WHERE plugin_id = ? AND permission = ?
 	return nil
 }
 
+// PluginIDsWithPermissionRow lists the installed plugins that asked for
+// permission, granted now or not (ut-docs#8637: a revoked cloud:records
+// grant is still watched so its switch-off is noticed).
+func (r *PluginRepo) PluginIDsWithPermissionRow(ctx context.Context, permission string) ([]string, error) {
+	rows, err := r.executor(nil).QueryContext(ctx, `
+SELECT DISTINCT plugin_id FROM plugin_permissions WHERE permission = ? ORDER BY plugin_id`, permission)
+	if err != nil {
+		return nil, pluginObs.wrap("plugins_with_permission", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, pluginObs.wrap("plugins_with_permission", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 func (r *PluginRepo) ListPermissions(ctx context.Context, pluginID string) ([]PermissionRow, error) {
 	rows, err := r.executor(nil).QueryContext(ctx, `
 SELECT permission, granted

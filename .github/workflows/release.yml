@@ -93,6 +93,8 @@ jobs:
             # release notes (web/release-notes/en/<tag>.md) — this checkout
             # IS the tag. Refused here, before anything is built.
             bash scripts/ci/guard-release-notes.sh "${TAG}"
+            # ut-docs#7436: a tag at or above a cloud floor carries that code.
+            bash scripts/ci/guard-cloud-floors.sh "${TAG}"
           else
             if [ -n "${{ inputs.version }}" ]; then
               VERSION="${{ inputs.version }}"
@@ -119,6 +121,7 @@ jobs:
             # ut-docs#3091: refuse BEFORE the tag is created — the commit
             # about to be tagged must carry web/release-notes/en/<tag>.md.
             bash scripts/ci/guard-release-notes.sh "${TAG}"
+            bash scripts/ci/guard-cloud-floors.sh "${TAG}"
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git tag -a "${TAG}" -m "Release ${TAG}"
@@ -163,6 +166,14 @@ jobs:
           UT_MARKETPLACE_PUBLIC_KEY_PIN: ${{ vars.UT_MARKETPLACE_PUBLIC_KEY }}
           UT_MARKETPLACE_SIGNING_KEY_URL: ${{ vars.UT_MARKETPLACE_SIGNING_KEY_URL }}
         run: bash scripts/ci/resolve-marketplace-key.sh
+      # ut-docs#8428: and Universal Till's first-party plugin-publisher key
+      # (pinned repository variable, cross-checked against the live key); a
+      # build without it would treat no plugin as first-party.
+      - name: Resolve first-party publisher key
+        env:
+          UT_FIRST_PARTY_PUBLISHER_KEY_PIN: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY }}
+          UT_FIRST_PARTY_PUBLISHER_KEY_URL: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY_URL }}
+        run: bash scripts/ci/resolve-publisher-key.sh
       # ADR-0178: the release-signing public keys every release binary
       # carries (repository variable; empty = signing not configured).
       - name: Resolve release signing keys
@@ -176,7 +187,7 @@ jobs:
           set -euo pipefail
           BUILD_DATE="$(bash scripts/ci/build-date.sh)"
           CGO_ENABLED=1 go build -trimpath -tags desktop,release \
-            -ldflags "-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version=${VERSION} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate=${BUILD_DATE} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=${UT_MARKETPLACE_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=${UT_RELEASE_KEYS_HEX}" \
+            -ldflags "-s -w -X github.com/universaltill/universal-till/internal/buildinfo.Channel=sideload -X github.com/universaltill/universal-till/internal/buildinfo.ChannelStamp=ut-channel:sideload -X github.com/universaltill/universal-till/internal/buildinfo.Version=${VERSION} -X github.com/universaltill/universal-till/internal/buildinfo.BuildDate=${BUILD_DATE} -X github.com/universaltill/universal-till/internal/buildinfo.MarketplacePublicKey=${UT_MARKETPLACE_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.FirstPartyPublisherKey=${UT_FIRST_PARTY_PUBLISHER_KEY_HEX} -X github.com/universaltill/universal-till/internal/buildinfo.ReleasePublicKeys=${UT_RELEASE_KEYS_HEX}" \
             -o unitill-desktop ./cmd/unitill-desktop
           file unitill-desktop
       - uses: actions/upload-artifact@v7
@@ -215,6 +226,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # internal/pages runs the browser's amount helper under node; with CI
+      # set a missing node fails that test (same step as ci.yml's test-heavy).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - name: Run tests before releasing
         # internal/plugins needs a longer per-package timeout than the 600s
         # default — same margin issue as ci.yml's own split Test step
@@ -291,6 +307,14 @@ jobs:
           UT_MARKETPLACE_PUBLIC_KEY_PIN: ${{ vars.UT_MARKETPLACE_PUBLIC_KEY }}
           UT_MARKETPLACE_SIGNING_KEY_URL: ${{ vars.UT_MARKETPLACE_SIGNING_KEY_URL }}
         run: bash scripts/ci/resolve-marketplace-key.sh
+      # ut-docs#8428: and Universal Till's first-party plugin-publisher key
+      # (pinned repository variable, cross-checked against the live key); a
+      # build without it would treat no plugin as first-party.
+      - name: Resolve first-party publisher key
+        env:
+          UT_FIRST_PARTY_PUBLISHER_KEY_PIN: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY }}
+          UT_FIRST_PARTY_PUBLISHER_KEY_URL: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY_URL }}
+        run: bash scripts/ci/resolve-publisher-key.sh
       # ADR-0178: the release-signing public keys every release binary
       # carries (repository variable; empty = signing not configured).
       - name: Resolve release signing keys
@@ -603,6 +627,14 @@ jobs:
           UT_MARKETPLACE_PUBLIC_KEY_PIN: ${{ vars.UT_MARKETPLACE_PUBLIC_KEY }}
           UT_MARKETPLACE_SIGNING_KEY_URL: ${{ vars.UT_MARKETPLACE_SIGNING_KEY_URL }}
         run: bash scripts/ci/resolve-marketplace-key.sh
+      # ut-docs#8428: and Universal Till's first-party plugin-publisher key
+      # (pinned repository variable, cross-checked against the live key); a
+      # build without it would treat no plugin as first-party.
+      - name: Resolve first-party publisher key
+        env:
+          UT_FIRST_PARTY_PUBLISHER_KEY_PIN: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY }}
+          UT_FIRST_PARTY_PUBLISHER_KEY_URL: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY_URL }}
+        run: bash scripts/ci/resolve-publisher-key.sh
       # ADR-0178: the release-signing public keys every release binary
       # carries (repository variable; empty = signing not configured).
       - name: Resolve release signing keys
@@ -664,6 +696,9 @@ jobs:
               # the binary that verifies plugins. The shell never reads it
               # (ut-docs#4356; see verify-versions).
               echo "::error::macOS .app $bin lacks the compiled marketplace key (buildinfo.MarketplacePublicKey)"; fail=1
+            elif [ "$bin" = unitill-pos ] && { ! [[ "${UT_FIRST_PARTY_PUBLISHER_KEY_HEX:-}" =~ ^[0-9a-f]{64}$ ]] || ! LC_ALL=C grep -aqF "$UT_FIRST_PARTY_PUBLISHER_KEY_HEX" "$f"; }; then
+              # ut-docs#8428: and the first-party publisher key.
+              echo "::error::macOS .app $bin lacks the compiled first-party publisher key (buildinfo.FirstPartyPublisherKey)"; fail=1
             elif [ "$bin" = unitill-pos ] && [ -n "${UT_RELEASE_KEYS_HEX:-}" ] && ! LC_ALL=C grep -aqF "$UT_RELEASE_KEYS_HEX" "$f"; then
               # ADR-0178: the self-updater's release keys must be compiled in.
               echo "::error::macOS .app $bin lacks the compiled release keys (buildinfo.ReleasePublicKeys)"; fail=1
@@ -781,6 +816,14 @@ jobs:
           UT_MARKETPLACE_PUBLIC_KEY_PIN: ${{ vars.UT_MARKETPLACE_PUBLIC_KEY }}
           UT_MARKETPLACE_SIGNING_KEY_URL: ${{ vars.UT_MARKETPLACE_SIGNING_KEY_URL }}
         run: bash scripts/ci/resolve-marketplace-key.sh
+      # ut-docs#8428: and Universal Till's first-party plugin-publisher key
+      # (pinned repository variable, cross-checked against the live key); a
+      # build without it would treat no plugin as first-party.
+      - name: Resolve first-party publisher key
+        env:
+          UT_FIRST_PARTY_PUBLISHER_KEY_PIN: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY }}
+          UT_FIRST_PARTY_PUBLISHER_KEY_URL: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY_URL }}
+        run: bash scripts/ci/resolve-publisher-key.sh
       # ADR-0178: the release-signing public keys every release binary
       # carries (repository variable; empty = signing not configured).
       - name: Resolve release signing keys
@@ -1052,6 +1095,14 @@ jobs:
           UT_MARKETPLACE_PUBLIC_KEY_PIN: ${{ vars.UT_MARKETPLACE_PUBLIC_KEY }}
           UT_MARKETPLACE_SIGNING_KEY_URL: ${{ vars.UT_MARKETPLACE_SIGNING_KEY_URL }}
         run: bash scripts/ci/resolve-marketplace-key.sh
+      # ut-docs#8428: and Universal Till's first-party plugin-publisher key
+      # (pinned repository variable, cross-checked against the live key); a
+      # build without it would treat no plugin as first-party.
+      - name: Resolve first-party publisher key
+        env:
+          UT_FIRST_PARTY_PUBLISHER_KEY_PIN: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY }}
+          UT_FIRST_PARTY_PUBLISHER_KEY_URL: ${{ vars.UT_FIRST_PARTY_PUBLISHER_KEY_URL }}
+        run: bash scripts/ci/resolve-publisher-key.sh
       # ADR-0178: the release-signing public keys every release binary
       # carries (repository variable; empty = signing not configured).
       - name: Resolve release signing keys
@@ -1095,6 +1146,13 @@ jobs:
             # the resolved key's bytes in the binary instead.
             if [ "$need_key" = key ] && { ! [[ "${UT_MARKETPLACE_KEY_HEX:-}" =~ ^[0-9a-f]{64}$ ]] || ! LC_ALL=C grep -aqF "$UT_MARKETPLACE_KEY_HEX" "$file"; }; then
               echo "::error::$label lacks the compiled marketplace key (buildinfo.MarketplacePublicKey)"
+              fail=1
+              return
+            fi
+            # ut-docs#8428: and the first-party publisher key, or no plugin is
+            # first-party on this till (same -trimpath reasoning).
+            if [ "$need_key" = key ] && { ! [[ "${UT_FIRST_PARTY_PUBLISHER_KEY_HEX:-}" =~ ^[0-9a-f]{64}$ ]] || ! LC_ALL=C grep -aqF "$UT_FIRST_PARTY_PUBLISHER_KEY_HEX" "$file"; }; then
+              echo "::error::$label lacks the compiled first-party publisher key (buildinfo.FirstPartyPublisherKey, ut-docs#8428)"
               fail=1
               return
             fi
@@ -1208,13 +1266,21 @@ jobs:
               fail=1
               return
             fi
+            # ut-docs#8428: and the first-party publisher key this release resolved.
+            local pub
+            pub="$(grep -oE 'buildinfo\.FirstPartyPublisherKey=[0-9a-f]{64}' <<< "$ldflags" | sed 's/.*=//' || true)"
+            if [ -z "$pub" ] || [ "$pub" != "${UT_FIRST_PARTY_PUBLISHER_KEY_HEX:-}" ]; then
+              echo "::error::$label lacks the compiled first-party publisher key (-X buildinfo.FirstPartyPublisherKey=${UT_FIRST_PARTY_PUBLISHER_KEY_HEX:0:12}…, ut-docs#8428): $ldflags"
+              fail=1
+              return
+            fi
             # ADR-0178: and, when release signing is configured, the release keys.
             if [ -n "${UT_RELEASE_KEYS_HEX:-}" ] && ! grep -qF "buildinfo.ReleasePublicKeys=${UT_RELEASE_KEYS_HEX}" <<< "$ldflags"; then
               echo "::error::$label lacks -X buildinfo.ReleasePublicKeys=<release keys> (ADR-0178): $ldflags"
               fail=1
               return
             fi
-            echo "ok: $label carries version $VERSION and the marketplace key"
+            echo "ok: $label carries version $VERSION, the marketplace key and the first-party publisher key"
           }
 
           cd dist-check

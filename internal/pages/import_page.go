@@ -710,6 +710,7 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 					log.Printf("[import] audit currency switch: %v", aerr)
 				}
 				common.InitCurrencyFromState(st)
+				markCurrencyChosen(r.Context(), d.Settings, st.Currency)
 			}
 			// Same currency: only the confirmation is written (through the
 			// main till on a till that follows one, as above). On a main
@@ -2592,6 +2593,11 @@ func importCurrencyActor(r *http.Request) elevationCheck {
 // write-through's own message and status when the main till refused or was
 // away, otherwise the handler's generic 500.
 func respondImportCurrencySaveError(w http.ResponseWriter, r *http.Request, T func(string) string, err error) {
+	if errors.Is(err, common.ErrStateStale) {
+		w.Header().Set("Retry-After", settingsRefreshingRetryAfter)
+		http.Error(w, T(settingsRefreshingKey), http.StatusServiceUnavailable)
+		return
+	}
 	if se, ok := settingsSyncFailure(err); ok {
 		http.Error(w, settingsSyncMessage(r, w, se), settingsSyncStatus(se))
 		return

@@ -40,7 +40,7 @@ func TestDecodeViewAnswer_DateField_7468(t *testing.T) {
 
 func TestDecodeForm_DateKind_7468(t *testing.T) {
 	post := func(v string) Submission {
-		s, err := DecodeForm(map[string][]string{"_action": {"save"}, "_kind.d": {"date"}, "d": {v}}, 2, "GBP")
+		s, err := DecodeForm(map[string][]string{"_action": {"save"}, "_kind.d": {"date"}, "d": {v}}, 2, "GBP", "")
 		if err != nil {
 			t.Fatalf("DecodeForm(%q): %v", v, err)
 		}
