@@ -888,10 +888,13 @@ func keepInstallRecord(ctx context.Context, d *common.Deps, listingID string) fu
 
 func auditUrgent(ctx context.Context, d *common.Deps, action, pluginID string, sw urgentSwitch, cause error) {
 	payload := map[string]any{"from": sw.From, "to": sw.To, "reason": sw.Reason}
-	if sw.GateClosedMS > 0 {
+	// An undone row always says both times, 0 included: a give-up faster
+	// than a millisecond rounds to 0 and is still a time (reviewer, 3166).
+	undone := action == "plugin_urgent_update_undone"
+	if sw.GateClosedMS > 0 || undone {
 		payload["gate_closed_ms"] = sw.GateClosedMS
 	}
-	if sw.RestoreMS > 0 || sw.GateClosedMS > 0 && action == "plugin_urgent_update_undone" {
+	if sw.RestoreMS > 0 || undone {
 		payload["restore_ms"] = sw.RestoreMS
 	}
 	if cause != nil {

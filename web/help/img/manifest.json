@@ -837,7 +837,7 @@
       "sha256": "07ada2b6e5fd72d570ecb5e8fed8977f489503af2671e70d3d3c6ed2494123d8"
     },
     "internal/pages/plugin_urgent.go": {
-      "sha256": "a4fd2c17b232cb377aa754f970bd6c0369feb215a7bbe453c8cd7eca4243c7d5"
+      "sha256": "322ab1bd7ce625371e5f2bfa400131b6945959a2df818840d3f84a7448448dd0"
     },
     "internal/pages/plugin_urgent_notice.go": {
       "sha256": "fd60d25a17bdad10eb86f0c4d7ac4d9e7c582596745326214477bdc774f4fa6e"
