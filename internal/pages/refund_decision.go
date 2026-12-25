@@ -122,13 +122,29 @@ func (o otherReturns) Key() string {
 	return strings.Join(ids, ",")
 }
 
-// same picks the return a "same refund" answer is about. With several of them,
-// one that this till does not count: until it does, it does not know what is left.
+// same picks the return a "same refund" answer is about: one that this till does
+// not count, if there is one (until it does, it does not know what is left).
 func (o otherReturns) same() data.LikeReturn {
 	if i := slices.IndexFunc(o.List, func(l data.LikeReturn) bool { return !l.Counted }); i >= 0 {
 		return o.List[i]
 	}
-	return o.List[0]
+	return o.List[max(0, slices.IndexFunc(o.List, func(l data.LikeReturn) bool { return !l.Earlier }))]
+}
+
+// onlyEarlier: none of the returns can be the refund, so there is nothing to ask.
+func onlyEarlier(l []data.LikeReturn) bool {
+	return !slices.ContainsFunc(l, func(l data.LikeReturn) bool { return !l.Earlier })
+}
+
+// taken lists the receipts another refund was already closed as.
+func (o otherReturns) taken() string {
+	var out []string
+	for _, l := range o.List {
+		if l.Taken {
+			out = append(out, l.ReceiptNo)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // Label lists the returns for the screen: receipt (till, time).
@@ -164,6 +180,9 @@ func otherReturnsOf(ctx context.Context, d *common.Deps, e data.LegEntry) (other
 		return otherReturns{}, err
 	}
 	if d.SyncPrimaryURL(ctx) == "" {
+		if onlyEarlier(list) {
+			list = nil
+		}
 		return otherReturns{List: list, NotChecked: !otherTillsSeen(ctx, d, time.Now())}, nil
 	}
 	copied, err := data.NewSalesMirrorRepo(d.Db).LikeReturns(ctx, e)
@@ -174,6 +193,9 @@ func otherReturnsOf(ctx context.Context, d *common.Deps, e data.LegEntry) (other
 		if !slices.ContainsFunc(list, func(o data.LikeReturn) bool { return o.SaleID == l.SaleID }) {
 			list = append(list, l)
 		}
+	}
+	if onlyEarlier(list) {
+		list = nil
 	}
 	salesMirrorPullerRef.Lock()
 	p := salesMirrorPullerRef.p

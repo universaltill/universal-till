@@ -110,7 +110,7 @@ func TestRefundDecision_OtherTillBookedIt(t *testing.T) {
 		m, leg, receipt := setup(t)
 		card := m.card()
 		prompt := html.UnescapeString(m.sayShown(card, leg, "refunded", "").Body.String())
-		if !strings.Contains(prompt, "two refunds") || !otherReturnsField.MatchString(prompt) {
+		if !strings.Contains(prompt, "at your provider is 2.") || !otherReturnsField.MatchString(prompt) {
 			t.Errorf("the PIN dialog does not ask for two refunds, or loses the answer: %s", prompt)
 		}
 		if rec := m.sayShown(card, leg, "refunded", "2468"); rec.Code != 200 {

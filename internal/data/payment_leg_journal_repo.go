@@ -669,6 +669,8 @@ type LikeReturn struct {
 	TillName          string // "" = not known
 	Here              bool   // recorded on this till
 	Counted           bool   // among this till's sales, so it knows what is left
+	Earlier           bool   // of another refund, recorded before this one was sent: not this one
+	Taken             bool   // another refund was closed as this return
 	At                time.Time
 }
 
@@ -677,27 +679,32 @@ type LikeReturn struct {
 // compares the times. Aliases: k link, s sale, p payment.
 const likeReturnWhere = ` WHERE k.original_sale_id = ? AND s.sale_type = 'return' AND s.status = 'completed' AND p.method_id = ?`
 
+// returnTakenSQL: another refund leg is closed as return s. Takes
+// LegReasonManagerSame and the leg asked about.
+const returnTakenSQL = `EXISTS (SELECT 1 FROM payment_leg_journal t WHERE t.reason = ? AND t.sale_id = s.id AND t.request_id <> ?
+    AND t.seq = (SELECT MAX(seq) FROM payment_leg_journal WHERE request_id = t.request_id))`
+
 // LikeReturns lists the returns among this till's sales (on a main till: also
 // those of the other tills) that may be refund leg e: same sale, method and
-// amount. Left out are
-//   - a return this till's journal ties to another refund and that was recorded
-//     before e was sent. One recorded later may be e all the same: a plugin can
-//     answer "approved" for a new refund because it found e, without sending it.
-//   - a return paid back to another payment of the sale than e, when both are
-//     known.
+// amount. Earlier marks one this till's journal ties to another refund and that
+// was recorded before e was sent: it is not e, but it counts when a person
+// compares the number of returns with the provider's. One recorded later may be
+// e: a plugin can answer "approved" for a new refund because it found e, without
+// sending it. A return paid back to another payment of the sale than e is left
+// out, when both are known.
 func (r *PaymentLegJournalRepo) LikeReturns(ctx context.Context, e LegEntry) ([]LikeReturn, error) {
 	sale, _ := RefundLegOriginalSale(e.RequestID)
 	return scanLikeReturns(r.db.QueryContext(ctx, `
-SELECT s.id, s.receipt_no, COALESCE(t.name, ''), COALESCE(s.till_id, '') = '', 1, s.created_at
+SELECT s.id, s.receipt_no, COALESCE(t.name, ''), COALESCE(s.till_id, '') = '', 1, s.created_at,
+  EXISTS (SELECT 1 FROM payment_leg_journal n WHERE n.request_id >= ? AND n.request_id < ? AND n.state = ? AND n.sale_id = s.id
+    AND n.seq < (SELECT MIN(seq) FROM payment_leg_journal WHERE request_id = ?)), `+returnTakenSQL+`
 FROM sale_links k JOIN sales s ON s.id = k.sale_id JOIN payments p ON p.sale_id = s.id LEFT JOIN tills t ON t.id = s.till_id`+
 		likeReturnWhere+`
-  AND NOT EXISTS (SELECT 1 FROM payment_leg_journal n WHERE n.request_id >= ? AND n.request_id < ? AND n.state = ? AND n.sale_id = s.id
-    AND n.seq < (SELECT MIN(seq) FROM payment_leg_journal WHERE request_id = ?))
   AND NOT EXISTS (SELECT 1 FROM refund_leg_choices c JOIN refund_leg_refunds x ON x.return_sale_id = s.id
     WHERE c.request_id = ? AND c.refund_leg NOT IN ('', 'all')
     GROUP BY c.request_id HAVING SUM(x.original_payment_id = c.refund_leg) = 0)
 GROUP BY s.id HAVING SUM(ABS(p.amount)) = ? ORDER BY s.created_at, s.id`,
-		sale, e.MethodID, LegRefundKeyPrefix, legRefundKeyEnd, LegSettled, e.RequestID, e.RequestID, e.AmountMinor))
+		LegRefundKeyPrefix, legRefundKeyEnd, LegSettled, e.RequestID, LegReasonManagerSame, e.RequestID, sale, e.MethodID, e.RequestID, e.AmountMinor))
 }
 
 func scanLikeReturns(rows *sql.Rows, err error) ([]LikeReturn, error) {
@@ -709,7 +716,7 @@ func scanLikeReturns(rows *sql.Rows, err error) ([]LikeReturn, error) {
 	for rows.Next() {
 		var l LikeReturn
 		var at string
-		if err := rows.Scan(&l.SaleID, &l.ReceiptNo, &l.TillName, &l.Here, &l.Counted, &at); err != nil {
+		if err := rows.Scan(&l.SaleID, &l.ReceiptNo, &l.TillName, &l.Here, &l.Counted, &at, &l.Earlier, &l.Taken); err != nil {
 			return nil, fmt.Errorf("scan return like a refund: %w", err)
 		}
 		l.At, _ = time.Parse(time.RFC3339Nano, at)

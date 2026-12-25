@@ -194,6 +194,8 @@ test('closed with the old button: the refund screen says what blocks it, and ano
   await expect(card().getByTestId('pay-attention-other-return')).toContainText(/B-000017 \(Bar, .*\d\d:\d\d.*\)/);
   await expect(card().getByTestId('pay-attention-not-checked')).toBeVisible();
   await expect(card().getByTestId('pay-attention-refunded')).toHaveText('A second refund: record it too');
+  await expect(card()).toContainText('Only if the number at your provider is 1, the same as here.');
+  await expect(card()).toContainText('Only if the number at your provider is 2, one more than here.');
   await shot('7-other-till');
   expect(await answer('pay-attention-same', '7b-pin-same')).toBe(200);
   await expect(card()).toContainText('nothing was recorded again');
