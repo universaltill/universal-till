@@ -144,8 +144,8 @@ check_wf() {
   # step itself refuses to run without the first-party publisher key.
   local refuse_at gomobile_at
   # shellcheck disable=SC2016
-  refuse_at="$(grep -nF '[ -n "${UT_FIRST_PARTY_PUBLISHER_KEY_HEX:-}" ] || {' <<<"$bind" | head -1 | cut -d: -f1)"
-  gomobile_at="$(grep -nE '^[[:space:]]+gomobile bind -target=ios' <<<"$bind" | head -1 | cut -d: -f1)"
+  refuse_at="$(grep -nF '[ -n "${UT_FIRST_PARTY_PUBLISHER_KEY_HEX:-}" ] || {' <<<"$bind" | sed -n 1p | cut -d: -f1)"
+  gomobile_at="$(grep -nE '^[[:space:]]+gomobile bind -target=ios' <<<"$bind" | sed -n 1p | cut -d: -f1)"
   if [ -z "$refuse_at" ] || [ -z "$gomobile_at" ] || [ "$refuse_at" -ge "$gomobile_at" ] \
     || ! grep -qE 'exit 1' <<<"$(sed -n "${refuse_at},$((refuse_at + 3))p" <<<"$bind")"; then
     echo "FAIL:the gomobile bind step does not refuse an empty UT_FIRST_PARTY_PUBLISHER_KEY_HEX before binding (ut-docs#8428)"
