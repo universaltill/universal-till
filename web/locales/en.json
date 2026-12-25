@@ -2511,7 +2511,7 @@
   "refund.error.provider_declined": "The payment provider declined this refund — try again or choose another method",
   "refund.error.not_sent_check_first": "Nothing was sent now. An earlier refund of this payment may already have paid the customer. Do not give cash and do not refund another way until a manager has checked this payment at your payment provider.",
   "refund.error.plugin_three_decimals": "This sale is in a currency with three decimals, and this payment method cannot refund it yet. Nothing was refunded. Refund it another way, for example in cash.",
-  "refund.error.currency": "This card refund does not work in this shop's currency. Nothing was refunded. Refund another way, or ask a manager to check the shop currency.",
+  "refund.error.currency": "This card refund cannot be made from the till in this currency. Nothing was refunded. Make it in the card provider's own portal, or refund another way.",
   "refund.error.server": "Something went wrong. Please try again.",
   "refund.fully_refunded": "fully refunded",
   "refund.help": "Pick how much of each item to take back. Stock is returned to the shop, and the refund receipt references this sale. Without the Refunds permission, a manager enters their PIN to approve it.",

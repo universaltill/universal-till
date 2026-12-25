@@ -47,3 +47,13 @@ func TestCurrencyDeclineCodes_HaveTheirOwnCashierText(t *testing.T) {
 		}
 	}
 }
+
+// ut-docs#8548 review: a refused card refund in such a currency (an original
+// the provider counts in a different unit for refunds) can still be made in
+// the provider's own portal; the text says so, without naming a provider.
+func TestCurrencyDeclineRefundText_PointsToTheProviderPortal(t *testing.T) {
+	txt := httpx.T("en-US", "refund.error.currency")
+	if !strings.Contains(txt, "Nothing was refunded") || !strings.Contains(txt, "card provider's own portal") {
+		t.Fatalf("%q", txt)
+	}
+}
