@@ -103,8 +103,8 @@ func registerSyncClearedBaskets(mux *http.ServeMux, d *common.Deps) {
 		applied, skipped, rejected := 0, 0, 0
 		for _, j := range batch {
 			if bad := invalidJournalClearedBasket(j); bad != "" {
-				logging.L().Warnf("cleared-basket journal entry %q from till %s (%s) rejected: invalid %s — skipping (ut-docs#4711)",
-					j.ID, till.Name, till.ID, bad)
+				logging.L().Warnf("cleared-basket journal entry %q from till %s rejected: invalid %s — skipping (ut-docs#4711)",
+					j.ID, till.ID, bad)
 				rejected++
 				continue
 			}
@@ -113,7 +113,7 @@ func registerSyncClearedBaskets(mux *http.ServeMux, d *common.Deps) {
 				ActorID: j.ActorID, LineCount: j.LineCount, Total: money.FromMinor(j.TotalMinor),
 			})
 			if err != nil {
-				logging.L().Errorf("sync cleared-basket apply %s from %s: %v", j.ID, till.Name, err)
+				logging.L().Errorf("sync cleared-basket apply %s from %s: %v", j.ID, till.ID, err)
 				common.LocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.apply_failed")
 				return
 			}

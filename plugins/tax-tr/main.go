@@ -171,9 +171,13 @@ func main() {
 		ReadTimeoutMs:    settingInt("okc.read_timeout_ms"),
 	}.Normalize()
 
+	refusal := okc.SaleRefusal
+	if strings.HasSuffix(ev.Type, ".refund") {
+		refusal = okc.RefundRefusal
+	}
 	driver, err := okc.NewDriver(hostTransport{readTimeoutMs: cfg.ReadTimeoutMs}, cfg)
 	if err != nil {
-		fail("%v", err)
+		declined(err, refusal(err))
 	}
 
 	switch {
@@ -185,7 +189,7 @@ func main() {
 			Reference: p.Reference, Lines: p.Lines,
 		})
 		if err != nil {
-			declined(err)
+			declined(err, refusal(err))
 		}
 		approve(evidence)
 	case strings.HasSuffix(ev.Type, ".refund"):
@@ -195,7 +199,7 @@ func main() {
 			OriginalSaleID: p.OriginalSaleID, OriginalReceipt: p.OriginalReceipt,
 		})
 		if err != nil {
-			declined(err)
+			declined(err, refusal(err))
 		}
 		approve(evidence)
 	default:
@@ -212,9 +216,9 @@ func approve(ev okc.Evidence) {
 }
 
 // declined logs the real reason (operator log, never the customer screen —
-// core shows its own localized decline toast) and exits non-zero, which
-// refuses the tender and keeps the basket.
-func declined(err error) {
+// core shows its own localized decline toast), answers with the reason code and
+// exits non-zero, which refuses the tender and keeps the basket.
+func declined(err error, answer []byte) {
 	switch {
 	case errors.Is(err, okc.ErrSplitTender):
 		logf("okc: tender refused — %v", err)
@@ -226,10 +230,13 @@ func declined(err error) {
 		logf("okc: tender refused — %v", err)
 	}
 	fmt.Fprintln(os.Stderr, err.Error())
+	os.Stdout.Write(answer)
 	os.Exit(1)
 }
 
+// fail ends an event the plugin could not read: the device was not asked.
 func fail(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, format+"\n", args...)
+	os.Stdout.WriteString(`{"outcome":"declined","decline_code":"refund_not_sent"}`)
 	os.Exit(1)
 }

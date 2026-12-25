@@ -390,7 +390,7 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 					// look at (Warn lands on the Problems panel, same
 					// plumbing as releaseVoucherOnPrimary), not a reason to
 					// tell the manager it failed.
-					logging.L().Warnf("voucher correction %s (%s): applied on the main till, local mirror failed — this till shows a stale balance until it is next corrected or synced: %v", id, in.ID, mErr)
+					logging.L().Warnf("voucher correction %s (%s): applied on the main till, local mirror failed — this till shows a stale balance until it is next corrected or synced: %v", logging.MaskVoucher(id), in.ID, mErr)
 				}
 			} else {
 				_, _, err = repo.AdjustVoucherBalance(r.Context(), nil, in)
@@ -399,7 +399,7 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 		if err != nil {
 			status, key := voucherAdjustErrorKey(err)
 			if status == http.StatusInternalServerError {
-				logging.L().Errorf("voucher correction %s: %v", id, err)
+				logging.L().Errorf("voucher correction %s: %v", logging.MaskVoucher(id), err)
 			}
 			voucherAdjustMessage(w, r, status, key)
 			return
@@ -435,7 +435,7 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if err != nil {
-			logging.L().Errorf("voucher slip %s: %v", id, err)
+			logging.L().Errorf("voucher slip %s: %v", logging.MaskVoucher(id), err)
 			voucherAdjustMessage(w, r, http.StatusInternalServerError, "common.error.server")
 			return
 		}
@@ -469,7 +469,7 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 				Slips: []browserVoucherSlip{browserVoucherSlipFor(actx, d, rows.Shown, bal, time.Now())}}
 			body, rerr := renderBrowserSlips("voucher_slip_print_response", httpx.RequestLocale(r), map[string]any{"Set": set})
 			if rerr != nil {
-				logging.L().Errorf("voucher slip %s: browser slip: %v", id, rerr)
+				logging.L().Errorf("voucher slip %s: browser slip: %v", logging.MaskVoucher(id), rerr)
 				voucherAdjustMessage(w, r, http.StatusInternalServerError, "common.error.server")
 				return // no slip handed out, so no audit row
 			}
@@ -483,7 +483,7 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 		_ = repo.InsertAudit(actx, nil, actor, "voucher", id, "slip_printed",
 			map[string]any{"ok": err == nil, "balance_printed": balanceLinePrinted(rows.Shown, bal)}, now, "")
 		if err != nil {
-			logging.L().Warnf("voucher slip %s: print failed: %v", id, err)
+			logging.L().Warnf("voucher slip %s: print failed: %v", logging.MaskVoucher(id), err)
 			voucherAdjustMessage(w, r, http.StatusBadGateway, "settings.printer.test_failed")
 			return
 		}
@@ -553,7 +553,7 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 			fail(http.StatusNotFound, httpx.T(locale, "vouchers.error.not_found"))
 			return
 		case err != nil:
-			logging.L().Errorf("voucher top-up %s: %v", id, err)
+			logging.L().Errorf("voucher top-up %s: %v", logging.MaskVoucher(id), err)
 			fail(http.StatusInternalServerError, httpx.T(locale, "common.error.server"))
 			return
 		case v.Status == "void":
@@ -592,7 +592,7 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 		// completeTender copes with it).
 		if isReplica {
 			if err := repo.EnsureVoucherLocalRow(r.Context(), nil, v); err != nil {
-				logging.L().Errorf("voucher top-up %s: seed local mirror: %v", id, err)
+				logging.L().Errorf("voucher top-up %s: seed local mirror: %v", logging.MaskVoucher(id), err)
 				fail(http.StatusInternalServerError, httpx.T(locale, "common.error.server"))
 				return
 			}
@@ -602,7 +602,7 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 		// is exactly what selling a voucher puts in the basket.
 		itemID, ok, err := data.NewCatalogRepo(d.Db).ActiveGiftVoucherItemID(r.Context())
 		if err != nil {
-			logging.L().Errorf("voucher top-up %s: gift voucher item: %v", id, err)
+			logging.L().Errorf("voucher top-up %s: gift voucher item: %v", logging.MaskVoucher(id), err)
 			fail(http.StatusInternalServerError, httpx.T(locale, "common.error.server"))
 			return
 		}
@@ -625,7 +625,7 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if err != nil {
-			logging.L().Errorf("voucher top-up %s: add line: %v", id, err)
+			logging.L().Errorf("voucher top-up %s: add line: %v", logging.MaskVoucher(id), err)
 			fail(http.StatusInternalServerError, httpx.T(locale, "common.error.server"))
 			return
 		}
