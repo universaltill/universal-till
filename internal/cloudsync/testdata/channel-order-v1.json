@@ -388,6 +388,11 @@
     "never_auto_accept": {
       "type": "boolean",
       "description": "Set by the connector when a person must accept the order (a note, a test order, an order not paid by the platform). Read by the cloud, which never auto-accepts such an order; removed before the order is served to a till (sales-channel-v1 section 14 item 10)."
+    },
+    "step": {
+      "type": "string",
+      "enum": ["accepted", "picked", "packed", "shipped"],
+      "description": "The furthest fulfilment step the order reached, wherever it was taken (a till, my., the channel), for a web shop order (sales-channel-v1.md section 5.1, ut-docs#4947). Absent = not said. A till moves an order whose `status` shows a part refund (which carries no step) to it, so an order accepted or shipped elsewhere leaves the till's new-order alert; a newer revision alone never does (a note, an order edit or a payment change moves it too). Never moves an order back. Sent only to tills that declare the version supporting it (older tills refuse unknown keys)."
     }
   }
 }
