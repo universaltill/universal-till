@@ -91,3 +91,36 @@ func TestThreeDecimalCurrencies_LegacyTillKeepsTwoDecimals(t *testing.T) {
 		t.Errorf("legacy KWD till: %q, want %q", got, "KWD 12.50")
 	}
 }
+
+// "1,250" on a three-decimal till may mean 1.250 or 1250: it is refused, as
+// a two-decimal till refuses it, in the server parser and in the field
+// pattern. A comma with one or two digits is still a decimal comma.
+func TestThreeDecimalCurrencies_CommaWithThreeDigitsIsRefused(t *testing.T) {
+	for _, bad := range []string{"1,250", "0,005", "12,345"} {
+		if got, err := ParseMoneyMajor(bad, 3); err == nil {
+			t.Errorf("ParseMoneyMajor(%q, 3) = %d, want a refusal (thousands or decimals?)", bad, got)
+		}
+		if got, err := ParseMoneyMajor(bad, 2); err == nil {
+			t.Errorf("ParseMoneyMajor(%q, 2) = %d, want a refusal", bad, got)
+		}
+	}
+	for raw, want := range map[string]int64{"1,25": 1250, "1,5": 1500, "1.250": 1250, "0.005": 5} {
+		if got, err := ParseMoneyMajor(raw, 3); err != nil || got != want {
+			t.Errorf("ParseMoneyMajor(%q, 3) = %d, %v; want %d", raw, got, err, want)
+		}
+	}
+	re := regexp.MustCompile("^(?:" + MoneyPatternLocal(3) + ")$")
+	for _, ok := range []string{"1.250", "1,25", "1,5", "2", "0.005"} {
+		if !re.MatchString(ok) {
+			t.Errorf("the local input pattern %q refuses %q", MoneyPatternLocal(3), ok)
+		}
+	}
+	for _, bad := range []string{"1,250", "0,005", "1.2345", "1,2345"} {
+		if re.MatchString(bad) {
+			t.Errorf("the local input pattern %q accepts %q", MoneyPatternLocal(3), bad)
+		}
+	}
+	if got := MoneyPatternLocal(2); got != `[0-9]+([.,][0-9]{1,2})?` {
+		t.Errorf("MoneyPatternLocal(2) changed: %q", got)
+	}
+}

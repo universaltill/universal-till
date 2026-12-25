@@ -2491,6 +2491,7 @@
   "refund.error.other_refund_unconfirmed": "An earlier refund of this sale is not confirmed, so the customer may already have been paid back. Nothing was refunded now. Do not refund it again. Ask a manager to check it: Settings → Payments → Payments needing attention.",
   "refund.error.partial": "Part of this refund was already sent back to the customer's card, but the rest failed. Nothing was recorded. Tap Refund again on this screen to finish it, and do not refund by another method or reload the page.",
   "refund.error.provider_declined": "The payment provider declined this refund — try again or choose another method",
+  "refund.error.plugin_three_decimals": "This sale is in a currency with three decimals, and this payment method cannot refund it yet. Nothing was refunded. Refund it another way, for example in cash.",
   "refund.error.server": "Something went wrong. Please try again.",
   "refund.fully_refunded": "fully refunded",
   "refund.help": "Pick how much of each item to take back. Stock is returned to the shop, and the refund receipt references this sale. Without the Refunds permission, a manager enters their PIN to approve it.",

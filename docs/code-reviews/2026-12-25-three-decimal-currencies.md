@@ -70,6 +70,34 @@ manifest declaration and a test per plugin.
   entered then read ten times smaller (same rule and same risk as for the
   currencies without decimals in the first change).
 
+## Money review, first pass (same day)
+
+- **B1 (blocker, fixed).** `parseCurrencyDecimalsRecord` refused any number
+  above 2, so the stored `KWD:3` was unreadable: after the first sale the
+  next start took the till for one that keeps the earlier two decimals,
+  showed 1250 fils as `KWD 12.50`, rewrote the record to `KWD:2` and opened
+  the plugin gate. The limit is now 0 to 3.
+  `TestCurrencyDecimalsInForce_ThreeDecimalRecordSurvivesRestarts` saves KWD
+  through Settings, adds one sale and starts three times, reading the stored
+  record back each time; it failed first with exactly that `KWD 12.50`.
+  My first tests set the decimals in force by hand and never read a stored
+  record back, which is why they missed it.
+- **M1 (fixed): refunds.** Rule: a refund is in the SALE's currency, so the
+  sale's currency decides. A payment plugin is asked to refund only when the
+  sale's currency is written with at most two decimals
+  (`saleCurrencyDecimals`: the decimals in force when the sale is in the
+  till's own currency, else the data file's for the sale's code).
+  `/api/refund` refuses with 409 and `refund.error.plugin_three_decimals`
+  before the fiscal start and before any plugin is asked. A legacy
+  two-decimal dinar till is still asked.
+- **L1 (fixed).** A comma followed by exactly three digits (`1,250`) is
+  refused on a three-decimal currency in `ParseMoneyMajor`, in
+  `MoneyPatternLocal(3)` and in `window.utCurrency` (`app.js`), as a
+  two-decimal till refuses it. `1.250`, `1,25` and `1,5` are read as before.
+- **L2 (test added).** `TestPluginPaymentDecimalsGate_ReadFaultRefuses`: the
+  gate's plugin-list read fault refuses the tender; it passed without a code
+  change.
+
 ## Tests
 
 Red first: the loader panicked on an offered three-decimal row; the plugin

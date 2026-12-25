@@ -761,6 +761,11 @@ func MoneyPatternLocal(decimals int) string {
 	if decimals <= 0 {
 		return `[0-9]+`
 	}
+	if decimals == 3 {
+		// "1,250" may be 1.250 or 1250: a comma takes one or two digits only
+		// (ParseMoneyMajor refuses the same).
+		return `[0-9]+(\.[0-9]{1,3}|,[0-9]{1,2})?`
+	}
 	return fmt.Sprintf(`[0-9]+([.,][0-9]{1,%d})?`, decimals)
 }
 
@@ -785,9 +790,10 @@ func MoneyPatternLocalAttr(decimals int, signed bool) template.HTMLAttr {
 // units. Integer arithmetic only -- strconv.ParseFloat also accepts
 // "1e3", "0x10", "NaN" and "Inf", which no money field should
 // (ut-docs#2819). Anything outside the grammar is an error, never 0.
-// Thousands separators are refused and a single '.' or ',' is always the
-// decimal separator, so on a 3-decimal currency (KWD/BHD/OMR) "1,234"
-// reads as 1.234 -- the same grammar the field's pattern already accepts.
+// Thousands separators are refused and a single '.' or ',' is the decimal
+// separator; a comma followed by exactly three digits ("1,234" on a
+// 3-decimal currency, KWD/BHD/OMR) is refused as ambiguous -- the same
+// grammar the field's pattern accepts.
 func ParseMoneyMajor(raw string, decimals int) (int64, error) {
 	s := strings.TrimSpace(raw)
 	if decimals < 0 {
@@ -798,6 +804,14 @@ func ParseMoneyMajor(raw string, decimals int) (int64, error) {
 		whole, frac = s[:i], s[i+1:]
 		if frac == "" || len(frac) > decimals {
 			return 0, fmt.Errorf("invalid amount %q", raw)
+		}
+		// A comma followed by exactly three digits reads as a thousands
+		// separator to many people: on a three-decimal currency "1,250"
+		// could be 1.250 or 1250, so it is refused, as a two-decimal
+		// currency refuses it. A dot, or a comma with fewer digits, is a
+		// decimal separator.
+		if s[i] == ',' && len(frac) == 3 {
+			return 0, fmt.Errorf("ambiguous amount %q", raw)
 		}
 	}
 	// 15 whole digits keeps whole*10^decimals far inside int64 for any

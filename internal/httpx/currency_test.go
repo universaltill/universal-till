@@ -468,7 +468,7 @@ func TestParseMoneyMajor(t *testing.T) {
 		{" 12.34 ", 2, 1234},
 		{"1000000", 2, 100000000},
 		{"350", 0, 350},
-		{"1,234", 3, 1234},
+		{"1.234", 3, 1234}, // "1,234" is refused as ambiguous (TestThreeDecimalCurrencies_CommaWithThreeDigitsIsRefused)
 		{"0", 2, 0},
 	}
 	for _, c := range ok {

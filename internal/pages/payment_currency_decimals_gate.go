@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -45,4 +46,45 @@ func pluginPaymentDecimalsGate(ctx context.Context, d *common.Deps, payments []p
 		}
 	}
 	return nil
+}
+
+// pluginRefundDecimalsKey is the refund screen's message for the same rule.
+const pluginRefundDecimalsKey = "refund.error.plugin_three_decimals"
+
+// pluginRefundRefusedForDecimals is the refund side of the rule. A refund is
+// in the SALE's currency, so the sale's currency decides, not the till's
+// present one: a payment plugin is asked to refund only when the sale's
+// currency is written with at most two decimals (saleCurrencyDecimals).
+// refused is true when method is a plugin payment entry and the sale's
+// currency has more; a failed plugin-list read is returned as an error and
+// the caller refuses.
+func pluginRefundRefusedForDecimals(ctx context.Context, d *common.Deps, saleCurrency, method string) (refused bool, err error) {
+	if saleCurrencyDecimals(saleCurrency) <= 2 {
+		return false, nil
+	}
+	entries, err := data.NewPluginRepo(d.Db).ListPaymentEntries(ctx)
+	if err != nil {
+		return false, fmt.Errorf("refund gate: payment-entries lookup for the currency decimals check: %w", err)
+	}
+	for _, e := range entries {
+		if e.EntryKey == method {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// saleCurrencyDecimals is how many decimals a sale's amounts are written
+// with. A sale in the till's own currency (or with no currency recorded) has
+// the decimals in force on this till, so a till that keeps an earlier
+// build's two decimals for its code is a two-decimal till. A sale in another
+// currency (the shop changed currency since) has that currency's decimals
+// from the data file; a code the file does not offer has two.
+func saleCurrencyDecimals(code string) int {
+	cur := httpx.ActiveCurrency()
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code == "" || code == cur.Code {
+		return cur.Decimals
+	}
+	return httpx.CurrencyDecimalsOnFile(code)
 }

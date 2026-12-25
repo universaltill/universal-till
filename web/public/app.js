@@ -79,12 +79,17 @@ window.utCurrency = (function(){
   var amountRe = decimals > 0
     ? new RegExp('^(-?)([0-9]+)(?:[.,]([0-9]{1,' + decimals + '}))?$')
     : /^(-?)([0-9]+)$/;
+  // "1,250" on a three-decimal currency may be 1.250 or 1250: refused, as
+  // ParseMoneyMajor does on the server.
+  var ambiguousRe = /,[0-9]{3}$/;
   function parseMinor(v){
     // A Number (basketTotal's text fallback) is already a parsed amount:
     // keep the long-standing rounding for it; only text is held to the
     // grammar.
     if (typeof v === 'number') return isFinite(v) ? Math.round(v * factor) : NaN;
-    var m = amountRe.exec(String(v == null ? '' : v).trim());
+    var text = String(v == null ? '' : v).trim();
+    if (ambiguousRe.test(text)) return NaN;
+    var m = amountRe.exec(text);
     if (!m) return NaN;
     var frac = (m[3] || '');
     while (frac.length < decimals) frac += '0';
