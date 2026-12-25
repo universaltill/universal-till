@@ -110,6 +110,6 @@ audit rows = 0, want 1
 web/locales/en.json has no "pay.attention.total.summary_none"
 ```
 
-Much of that red only says that the typed total did not exist yet. 26 mutants of the new code and of the older guards are all found by the tests (three only after a test was added for them or the mutant was repaired). The "other tills not checked" rule for a refund that would only be closed, and the lookup through the plugin's own entries, were red on the new code first.
+Much of that red only says that the typed total did not exist yet. 26 mutants of the new code and of the older guards are all found by the tests (two only after a test was added; three had to be repaired before they built or applied). The "other tills not checked" rule for a refund that would only be closed, and the lookup through the plugin's own entries, were red on the new code first.
 
 **Tests.** `refund_total_8587_test.go` (the reviewer's four probes, the seven cases where a total could mislead, the field, both totals changing before the PIN, old answers), `refund_total_test.go` (the comparison alone). Older tests that answered with one word now answer with the matching total.
