@@ -72,6 +72,8 @@ func TestRefund_DefiniteReasonsDoNotLockTheSale(t *testing.T) {
 		want := "refund.error.provider_declined"
 		if alreadyRefundedOrDisputed[code] {
 			want = "refund.error.provider_already_refunded"
+		} else if isCurrencyDecline(code) {
+			want = "refund.error.currency"
 		}
 		t.Run(code, func(t *testing.T) {
 			rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
@@ -356,7 +358,7 @@ func TestRefund_RefusalAfterAnUnconfirmedRefundWarnsBeforeCash(t *testing.T) {
 	if err := appendLegResolved(t.Context(), data.NewPaymentLegJournalRepo(rig.dp.Db), leg); err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []string{"refund_not_sent", "refund_denied"} {
+	for _, code := range []string{"currency_unsupported", "refund_not_sent", "refund_denied"} {
 		rig.setRefundError(refundCode(code))
 		rec := rig.postRefund(t, receipt, "att-"+code)
 		if rec.Code != http.StatusPaymentRequired || strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) ||
