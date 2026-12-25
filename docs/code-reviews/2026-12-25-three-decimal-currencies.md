@@ -98,6 +98,44 @@ manifest declaration and a test per plugin.
   gate's plugin-list read fault refuses the tender; it passed without a code
   change.
 
+## Money review, second pass (same day)
+
+- **H2 (fixed): the L1 fix broke comma-decimal locales.** It refused a
+  comma followed by three digits everywhere. On a French, German or Turkish
+  till in a three-decimal currency the till could then not read back its
+  own prefills: `utCurrency.toMajor(3563)` is `3,563` and `parseMinor` of
+  that was NaN (0 in the item price editor), and
+  `LocalizeMajor(FormatMajorPlain(1250, 3), "fr")` is `1,250`, which
+  `ParseMoneyMajor` and the field pattern refused. Tunisia (TND on a French
+  till) is exactly this.
+  Rule now, in `ParseMoneyMajorIn`, `MoneyPatternLocalIn` and
+  `window.utCurrency.parseMinor`: a separator followed by exactly three
+  digits is the decimal separator when it is the till locale's own and is
+  refused when it is the other one (that locale's thousands form). One or
+  two digits follow either separator, as before. Two-decimal and
+  no-decimal currencies are unchanged.
+  The handlers that read a field prefilled in the locale's separator pass
+  the request's locale (item cost, modifier option price, tender "cash
+  given", promotion amount, payment fee, voucher balance and top-up, plugin
+  settings). `ParseMoneyMajor` without a locale keeps the dot rule and
+  stays for values that are not shown in a locale's separator: percents, a
+  plugin view's money field (prefilled with a plain dot), a stored value.
+  Tests: a test per separator on the server
+  (`TestParseMoneyMajorIn_ThreeDecimalsFollowTheLocale`,
+  `TestMoneyPatternLocalIn_ThreeDecimals`); the round trip
+  parse(prefill(x)) == x for fifteen locale tags plus every shipped locale
+  and 0, 2 and 3 decimals, with the prefill also matched against the field
+  pattern (`TestMoneyPrefill_RoundTripsInEveryLocale`); and the browser
+  helper itself, cut out of `web/public/app.js` and run under node for both
+  separators and 0, 2 and 3 decimals
+  (`TestUtCurrency_BrowserParseFollowsTheLocaleAndRoundTrips`). That last
+  test is skipped where node is not on PATH; whether the CI test jobs have
+  node was not checked. No Playwright test drives a three-decimal till.
+- **Refund gate read fault (test added)**:
+  `TestRefund_ThreeDecimalGateReadFaultRefuses` (the gate returns the
+  error, the handler answers 500, no plugin is asked, no return row; a
+  two-decimal sale does not read the list). It passed without a code change.
+
 ## Tests
 
 Red first: the loader panicked on an offered three-decimal row; the plugin

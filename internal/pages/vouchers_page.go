@@ -365,7 +365,7 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 			voucherAdjustMessage(w, r, http.StatusBadRequest, "vouchers.adjust.error.reload")
 			return
 		}
-		newBal, err := httpx.ParseMoneyMajor(r.PostFormValue("new_balance"), httpx.ActiveCurrency().Decimals)
+		newBal, err := httpx.ParseMoneyMajorIn(r.PostFormValue("new_balance"), httpx.ActiveCurrency().Decimals, httpx.ResolveLocale(w, r))
 		if err != nil {
 			voucherAdjustMessage(w, r, http.StatusBadRequest, "vouchers.adjust.error.amount")
 			return
@@ -527,7 +527,7 @@ func registerVouchers(mux *http.ServeMux, d *common.Deps) {
 			fail(http.StatusBadRequest, amountMsg)
 			return
 		}
-		amount, err := httpx.ParseMoneyMajor(r.PostFormValue("amount"), httpx.ActiveCurrency().Decimals)
+		amount, err := httpx.ParseMoneyMajorIn(r.PostFormValue("amount"), httpx.ActiveCurrency().Decimals, httpx.ResolveLocale(w, r))
 		if err != nil || amount <= 0 || money.FromMinor(amount) > pos.MaxVoucherIssueAmount {
 			fail(http.StatusBadRequest, amountMsg)
 			return

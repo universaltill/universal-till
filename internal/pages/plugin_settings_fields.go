@@ -89,7 +89,8 @@ func readStoredField(kind, valueJSON string, decimals int, locale string) stored
 	var n int64
 	if isString {
 		var err error
-		if n, err = parseSettingNumber(kind, str, decimals); err != nil {
+		// A stored string is not in a locale's separator: plain grammar.
+		if n, err = parseSettingNumber(kind, str, decimals, ""); err != nil {
 			return storedField{Display: str, Invalid: true}
 		}
 	} else {
@@ -130,7 +131,7 @@ func formatSettingNumber(kind string, n int64, decimals int, locale string) stri
 // via httpx.ParsePercentBP for percent, minor units via
 // httpx.ParseMoneyMajor at the shop currency's decimals for money. Both
 // readers are integer-only, so exponents, NaN and Inf are refused.
-func parseSettingNumber(kind, raw string, decimals int) (int64, error) {
+func parseSettingNumber(kind, raw string, decimals int, locale string) (int64, error) {
 	s := strings.TrimSpace(raw)
 	switch kind {
 	case plugins.SettingTypePercent, plugins.SettingTypeMoney:
@@ -139,7 +140,7 @@ func parseSettingNumber(kind, raw string, decimals int) (int64, error) {
 		if kind == plugins.SettingTypePercent {
 			n, err = httpx.ParsePercentBP(s)
 		} else {
-			n, err = httpx.ParseMoneyMajor(s, decimals)
+			n, err = httpx.ParseMoneyMajorIn(s, decimals, locale)
 		}
 		// Same bound the read side applies (readStoredField), so a saved
 		// value never reloads as "invalid" (review finding).
@@ -211,7 +212,7 @@ func validateNumberField(decl *plugins.ManifestSetting, raw string, decimals int
 		}
 		return "null", nil
 	}
-	n, err := parseSettingNumber(decl.Type, raw, decimals)
+	n, err := parseSettingNumber(decl.Type, raw, decimals, locale)
 	if err != nil {
 		return "", &fieldError{key: "plugins.settings.error.number"}
 	}

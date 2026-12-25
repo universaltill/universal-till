@@ -761,12 +761,37 @@ func MoneyPatternLocal(decimals int) string {
 	if decimals <= 0 {
 		return `[0-9]+`
 	}
+	return MoneyPatternLocalIn(decimals, "")
+}
+
+// MoneyPatternLocalIn is MoneyPatternLocal on a till whose screens run in
+// locale. It differs only for a three-decimal currency: a separator
+// followed by exactly three digits is accepted only when it is the
+// locale's own decimal separator ("1,250" on a French till, "1.250" on an
+// English one); the other one would be that locale's thousands form and
+// is refused, as ParseMoneyMajorIn refuses it. One or two digits follow
+// either separator.
+func MoneyPatternLocalIn(decimals int, locale string) string {
+	if decimals <= 0 {
+		return `[0-9]+`
+	}
 	if decimals == 3 {
-		// "1,250" may be 1.250 or 1250: a comma takes one or two digits only
-		// (ParseMoneyMajor refuses the same).
+		if _, dec := numberSeparators(locale); dec == ',' {
+			return `[0-9]+(,[0-9]{1,3}|\.[0-9]{1,2})?`
+		}
 		return `[0-9]+(\.[0-9]{1,3}|,[0-9]{1,2})?`
 	}
 	return fmt.Sprintf(`[0-9]+([.,][0-9]{1,%d})?`, decimals)
+}
+
+// MoneyPatternLocalAttrIn is MoneyPatternLocalAttr for locale (the form the
+// templates get: {{ moneypatternlocal }} is bound to the request locale).
+func MoneyPatternLocalAttrIn(decimals int, signed bool, locale string) template.HTMLAttr {
+	p := MoneyPatternLocalIn(decimals, locale)
+	if signed {
+		p = "-?" + p
+	}
+	return template.HTMLAttr(`pattern="` + p + `" data-money-local`)
 }
 
 // MoneyPatternLocalAttr is the whole-attribute form of MoneyPatternLocal
@@ -784,17 +809,23 @@ func MoneyPatternLocalAttr(decimals int, signed bool) template.HTMLAttr {
 	return template.HTMLAttr(`pattern="` + p + `" data-money-local`)
 }
 
-// ParseMoneyMajor is the server-side reader for a MoneyPatternLocal field:
-// a non-negative major-unit amount with '.' or ',' as the decimal
-// separator and at most `decimals` fraction digits, returned in minor
-// units. Integer arithmetic only -- strconv.ParseFloat also accepts
-// "1e3", "0x10", "NaN" and "Inf", which no money field should
-// (ut-docs#2819). Anything outside the grammar is an error, never 0.
-// Thousands separators are refused and a single '.' or ',' is the decimal
-// separator; a comma followed by exactly three digits ("1,234" on a
-// 3-decimal currency, KWD/BHD/OMR) is refused as ambiguous -- the same
-// grammar the field's pattern accepts.
-func ParseMoneyMajor(raw string, decimals int) (int64, error) {
+// ParseMoneyMajorIn is the server-side reader for a MoneyPatternLocal
+// field on a till whose screens run in locale: a non-negative major-unit
+// amount with '.' or ',' as the decimal separator and at most `decimals`
+// fraction digits, returned in minor units. Integer arithmetic only --
+// strconv.ParseFloat also accepts "1e3", "0x10", "NaN" and "Inf", which no
+// money field should (ut-docs#2819). Anything outside the grammar is an
+// error, never 0. Thousands separators are refused.
+//
+// One or two digits after either separator are decimals in every locale.
+// A separator followed by exactly THREE digits (possible only on a
+// three-decimal currency: KWD, BHD, TND ...) is read by the locale: it is
+// the decimal separator when it is the locale's own ("1,250" on a French,
+// German or Turkish till is 1.250; "1.250" on an English one), and refused
+// as ambiguous when it is the other one, which is that locale's thousands
+// form. So the till always reads back what it prefills (LocalizeMajor), and
+// never takes 1250 dinars for 1.250.
+func ParseMoneyMajorIn(raw string, decimals int, locale string) (int64, error) {
 	s := strings.TrimSpace(raw)
 	if decimals < 0 {
 		decimals = 0
@@ -805,13 +836,10 @@ func ParseMoneyMajor(raw string, decimals int) (int64, error) {
 		if frac == "" || len(frac) > decimals {
 			return 0, fmt.Errorf("invalid amount %q", raw)
 		}
-		// A comma followed by exactly three digits reads as a thousands
-		// separator to many people: on a three-decimal currency "1,250"
-		// could be 1.250 or 1250, so it is refused, as a two-decimal
-		// currency refuses it. A dot, or a comma with fewer digits, is a
-		// decimal separator.
-		if s[i] == ',' && len(frac) == 3 {
-			return 0, fmt.Errorf("ambiguous amount %q", raw)
+		if len(frac) == 3 {
+			if _, dec := numberSeparators(locale); s[i] != dec {
+				return 0, fmt.Errorf("ambiguous amount %q", raw)
+			}
 		}
 	}
 	// 15 whole digits keeps whole*10^decimals far inside int64 for any
@@ -825,6 +853,15 @@ func ParseMoneyMajor(raw string, decimals int) (int64, error) {
 		return 0, fmt.Errorf("invalid amount %q", raw)
 	}
 	return minor, nil
+}
+
+// ParseMoneyMajor is ParseMoneyMajorIn for a value that is not shown in a
+// locale's separator: a dot is the decimal separator of a three-digit
+// fraction (a percent, a plugin view's plain-dot money field, a stored
+// value). A handler reading a field prefilled with LocalizeMajor uses
+// ParseMoneyMajorIn with the request's locale.
+func ParseMoneyMajor(raw string, decimals int) (int64, error) {
+	return ParseMoneyMajorIn(raw, decimals, "")
 }
 
 // PercentPatternLocal is the input pattern for a percentage field (a

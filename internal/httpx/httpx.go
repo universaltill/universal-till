@@ -1488,6 +1488,11 @@ func FuncsFor(locale string) template.FuncMap {
 	// shop language's decimal separator ({{ majorlocal .FixedMaj }},
 	// {{ moneyplaceholderlocal currency.Decimals 0 }}).
 	funcs["majorlocal"] = func(plain string) string { return LocalizeMajor(plain, locale) }
+	// Bound to the request locale: on a three-decimal currency the pattern
+	// accepts three digits only after the locale's own decimal separator.
+	funcs["moneypatternlocal"] = func(decimals int, signed bool) template.HTMLAttr {
+		return MoneyPatternLocalAttrIn(decimals, signed, locale)
+	}
 	funcs["moneyplaceholderlocal"] = func(decimals int, example int64) template.HTMLAttr {
 		return MoneyPlaceholderLocalAttr(decimals, example, locale)
 	}

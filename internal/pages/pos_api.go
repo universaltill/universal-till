@@ -3552,7 +3552,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				// units in the shop's grammar (MoneyPatternLocal); the cash
 				// handed over, change worked out by completeTender.
 				if given := strings.TrimSpace(r.Form.Get("given")); given != "" && amount == 0 {
-					amt, err := httpx.ParseMoneyMajor(given, httpx.ActiveCurrency().Decimals)
+					amt, err := httpx.ParseMoneyMajorIn(given, httpx.ActiveCurrency().Decimals, httpx.ResolveLocale(w, r))
 					if err != nil || amt <= 0 {
 						http.Error(w, "invalid amount", http.StatusBadRequest)
 						return

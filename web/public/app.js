@@ -77,21 +77,23 @@ window.utCurrency = (function(){
   // (6). The field patterns refuse all of those today, but toMinor also
   // serves the tender and shift fields, so the parser must not rely on them.
   var amountRe = decimals > 0
-    ? new RegExp('^(-?)([0-9]+)(?:[.,]([0-9]{1,' + decimals + '}))?$')
+    ? new RegExp('^(-?)([0-9]+)(?:([.,])([0-9]{1,' + decimals + '}))?$')
     : /^(-?)([0-9]+)$/;
-  // "1,250" on a three-decimal currency may be 1.250 or 1250: refused, as
-  // ParseMoneyMajor does on the server.
-  var ambiguousRe = /,[0-9]{3}$/;
   function parseMinor(v){
     // A Number (basketTotal's text fallback) is already a parsed amount:
     // keep the long-standing rounding for it; only text is held to the
     // grammar.
     if (typeof v === 'number') return isFinite(v) ? Math.round(v * factor) : NaN;
-    var text = String(v == null ? '' : v).trim();
-    if (ambiguousRe.test(text)) return NaN;
-    var m = amountRe.exec(text);
+    var m = amountRe.exec(String(v == null ? '' : v).trim());
     if (!m) return NaN;
-    var frac = (m[3] || '');
+    var frac = (m[4] || '');
+    // A separator followed by exactly three digits (a three-decimal
+    // currency only) is the decimal separator when it is this till's own
+    // (data-number-decimal: "1,250" on a French till, "1.250" on an English
+    // one); the other one is the thousands form there and is refused, as
+    // ParseMoneyMajorIn does on the server. toMajor's prefill always reads
+    // back.
+    if (frac.length === 3 && m[3] !== decimalSep) return NaN;
     while (frac.length < decimals) frac += '0';
     var units = parseInt(m[2] + frac, 10);
     if (!isFinite(units) || units > Number.MAX_SAFE_INTEGER) return NaN;

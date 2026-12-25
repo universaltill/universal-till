@@ -1396,7 +1396,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		var fixedMinor int64
 		var fixedErr error
 		if fixedRaw != "" {
-			fixedMinor, fixedErr = httpx.ParseMoneyMajor(fixedRaw, httpx.ActiveCurrency().Decimals)
+			fixedMinor, fixedErr = httpx.ParseMoneyMajorIn(fixedRaw, httpx.ActiveCurrency().Decimals, httpx.ResolveLocale(w, r))
 		}
 		if pctErr != nil || fixedErr != nil || bp > 10000 {
 			fmt.Fprintf(w, `<span class="error">✗ range</span>`)

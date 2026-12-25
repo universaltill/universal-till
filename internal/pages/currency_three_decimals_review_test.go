@@ -177,3 +177,43 @@ func TestSaleCurrencyDecimals(t *testing.T) {
 		t.Errorf("on a GBP till, a KWD sale has %d decimals, want 3", got)
 	}
 }
+
+// The refund gate's own plugin-list read fails: the refund is refused and
+// nothing is refunded. A sale in a two-decimal currency never reads the
+// list in this gate.
+func TestRefund_ThreeDecimalGateReadFaultRefuses(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp, _ := newRefundTestDeps(t)
+	t.Cleanup(func() { plugins.SharedBus(dp.Db).ResetSubscribers() })
+	defer httpx.SnapshotStateForTests()()
+	st := dp.UpdateState(func(s *common.RuntimeState) { s.Currency = "KWD" })
+	common.InitCurrencyFromState(st)
+	httpx.InitCurrencyDecimalsInForce("KWD", 3)
+	refunds, _ := seedCannotSignCardPlugin(t, dp, nil)
+	_, receiptNo := seedCompletedSaleForRefund(t, dp)
+	if _, err := dp.Db.Exec(`UPDATE sales SET currency = 'KWD'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dp.Db.Exec(`ALTER TABLE plugin_entries RENAME TO plugin_entries_gone`); err != nil {
+		t.Fatal(err)
+	}
+
+	refused, err := pluginRefundRefusedForDecimals(t.Context(), dp, "KWD", "demopay")
+	if err == nil || refused {
+		t.Fatalf("gate with a failing plugin-list read = refused %v, err %v; want an error", refused, err)
+	}
+	if refused, err := pluginRefundRefusedForDecimals(t.Context(), dp, "GBP", "demopay"); err != nil || refused {
+		t.Fatalf("a two-decimal sale read the plugin list in this gate: refused %v, err %v", refused, err)
+	}
+
+	rec := postPluginRefund(t, mux, receiptNo)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("refund with a failing plugin-list read = %d (%.200s), want 500", rec.Code, rec.Body.String())
+	}
+	if n := len(refunds()); n != 0 {
+		t.Fatalf("the plugin was asked to refund %d time(s)", n)
+	}
+	if n := countRows(t, dp, `SELECT COUNT(*) FROM sales WHERE sale_type = 'return'`); n != 0 {
+		t.Fatalf("returns = %d, want 0", n)
+	}
+}
