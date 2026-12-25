@@ -61,7 +61,10 @@ type Answer struct {
 	Reason string
 }
 
-var knownReasons = map[string]bool{"reader_busy": true, "reader_unreachable": true, "reader_needs_setup": true}
+// state_not_reported (ut-docs#8740): the provider has no "is it switched on"
+// answer for its machines, so the state is unknown by design, not a failed
+// check.
+var knownReasons = map[string]bool{"reader_busy": true, "reader_unreachable": true, "reader_needs_setup": true, "state_not_reported": true}
 
 // ParseAnswer maps a plugin's `.readers` answer onto refs. A missing reader,
 // an unknown state value, an oversize or malformed answer is `unknown`.

@@ -31,6 +31,74 @@ import (
 type journalSale struct {
 	Sale           data.SaleDetail `json:"sale"`
 	OriginalSaleID string          `json:"original_sale_id,omitempty"`
+	// ContractVersion is the journal contract version that describes this
+	// entry (ut-docs#8648). 0 = an entry from a till older than the field;
+	// omitempty keeps such an entry's bytes unchanged when it is stored
+	// (payload_json) and sent on.
+	ContractVersion int `json:"contract_version,omitempty"`
+}
+
+// JournalContractVersion is the newest journal entry shape this build writes
+// and reads (ut-docs#8648; ut-docs reference/contracts/pos-lan-sync-journal.md
+// "Contract version"). Raise it by one in the same change that lets a till
+// send something an older main till would refuse or misread: a new value of
+// an existing field (a tip recipient, an age-check outcome), a raised limit
+// (voucher issues per sale), a field the main till must not ignore. A purely
+// additive field an older main till may safely drop needs no raise.
+const JournalContractVersion = 1
+
+// journalContractSupported is what the receiving side accepts; a variable
+// only so a test can stand in for an older main till.
+var journalContractSupported = JournalContractVersion
+
+// SyncRefusalHeader names why POST /api/sync/sales refused a whole batch, for
+// the sending till (the body is a sentence for people).
+// SyncRefusalMainTillOutdated: the batch holds an entry newer than this main
+// till knows; the sending till keeps its sales and tells its operator.
+const (
+	SyncRefusalHeader           = "X-UT-Sync-Refusal"
+	SyncRefusalMainTillOutdated = "main_till_outdated"
+)
+
+// MainTillOutdatedProblemKeyPrefix + the sending till's id keys the main
+// till's Problem "a till sends sales this main till is too old to read"
+// (ut-docs#8648). Per till, so one till's accepted batch does not close the
+// Problem another till keeps open.
+const MainTillOutdatedProblemKeyPrefix = "sync.main_till_outdated."
+
+// PushMainTillOutdatedProblemKey keys the sending till's side of the same
+// refusal: its sales wait until the main till is updated.
+const PushMainTillOutdatedProblemKey = "sync.push_main_till_outdated"
+
+// journalEntryHead is the little of an entry the version gate reads. It is
+// decoded on its own, before the entry itself, so an entry whose other fields
+// this build cannot decode still answers the gate.
+type journalEntryHead struct {
+	ContractVersion int `json:"contract_version"`
+	Sale            struct {
+		ReceiptNo string `json:"receipt_no"`
+	} `json:"sale"`
+}
+
+// newerJournalEntry returns the first raw entry of batch whose contract
+// version this main till does not know, if any. An entry whose head cannot
+// be read at all is left to the full decode (a bad batch).
+func newerJournalEntry(batch []json.RawMessage) (journalEntryHead, bool) {
+	for _, raw := range batch {
+		var v struct {
+			ContractVersion int `json:"contract_version"`
+		}
+		if json.Unmarshal(raw, &v) != nil || v.ContractVersion <= journalContractSupported {
+			continue
+		}
+		head := journalEntryHead{ContractVersion: v.ContractVersion}
+		var withSale journalEntryHead
+		if json.Unmarshal(raw, &withSale) == nil {
+			head.Sale.ReceiptNo = withSale.Sale.ReceiptNo
+		}
+		return head, true
+	}
+	return journalEntryHead{}, false
 }
 
 // missingJournalFields names which of the fields applyJournal treats as
@@ -106,7 +174,7 @@ func buildJournal(ctx context.Context, repo *data.POSRepo, receiptNo string) (jo
 	if err != nil || !found {
 		return journalSale{}, false, err
 	}
-	j := journalSale{Sale: detail}
+	j := journalSale{Sale: detail, ContractVersion: JournalContractVersion}
 	if detail.SaleType == "return" {
 		j.OriginalSaleID, _ = repo.OriginalSaleIDFor(ctx, detail.ID)
 	}
@@ -889,11 +957,11 @@ func warnIfTopUpVoucherUnsound(ctx context.Context, repo *data.POSRepo, in pos.S
 		}
 		switch {
 		case v.Status == "void":
-			logging.L().Warnf("voucher top-up on a void voucher: %q was topped up by %s after it was voided (balance now %s, status still void) — a manager should refund the customer or reissue the voucher",
-				vi.VoucherID, source, money.FromMinor(v.BalanceMinor))
+			logging.L().Warnf("voucher top-up on a void voucher: %q was topped up by %s after it was voided (status still void) — a manager should refund the customer or reissue the voucher",
+				logging.MaskVoucher(vi.VoucherID), source)
 		case v.BalanceMinor > pos.MaxVoucherIssueAmount.Minor():
-			logging.L().Warnf("voucher top-up over the limit: %q balance is %s after %s, above the maximum voucher balance — a manager should refund the customer or reissue the voucher",
-				vi.VoucherID, money.FromMinor(v.BalanceMinor), source)
+			logging.L().Warnf("voucher top-up over the limit: %q is above the maximum voucher balance after %s — a manager should refund the customer or reissue the voucher",
+				logging.MaskVoucher(vi.VoucherID), source)
 		}
 	}
 }
@@ -915,8 +983,8 @@ func warnIfVoucherOverdrawnReason(ctx context.Context, repo *data.POSRepo, in po
 		if err != nil || v.BalanceMinor >= 0 {
 			continue
 		}
-		logging.L().Warnf("voucher overdrawn: %q balance went to %s after %s — %s",
-			p.VoucherID, money.FromMinor(v.BalanceMinor), source, reason)
+		logging.L().Warnf("voucher overdrawn: %q went below zero after %s — %s",
+			logging.MaskVoucher(p.VoucherID), source, reason)
 	}
 }
 
@@ -937,10 +1005,48 @@ func registerSyncSales(mux *http.ServeMux, d *common.Deps) {
 		if refuseIfReplaced(w, r, d) {
 			return
 		}
-		var batch []journalSale
-		if err := json.NewDecoder(r.Body).Decode(&batch); err != nil || len(batch) > 100 {
+		// ut-docs#8648: the batch is first read as raw entries, so the version
+		// gate below can answer for an entry whose shape this build cannot
+		// even decode (a newer till changed a field's type), instead of a
+		// plain "bad batch".
+		var rawBatch []json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&rawBatch); err != nil || len(rawBatch) > 100 {
 			common.LocalizedError(w, r, http.StatusBadRequest, "sync.error.bad_batch")
 			return
+		}
+		// ut-docs#8648 (owner decision 2026-12-23, ADR-0065 note of that
+		// date): the version gate comes before every other check and before
+		// any entry is applied. An entry newer than this main till knows is
+		// not "invalid input": this build cannot judge it, so it is never
+		// quarantined and never counted towards the strike rule, with the
+		// widened switch on or off. The whole batch is refused; the sales
+		// stay queued on the till that rang them until this till is updated.
+		problemKey := MainTillOutdatedProblemKeyPrefix + till.ID
+		newer, found := newerJournalEntry(rawBatch)
+		if found {
+			if !logging.HasOpenProblem(problemKey) {
+				logging.L().WarnProblemf(problemKey,
+					"sync: till %s runs a newer version and sent a sale (receipt %s, journal version %d) that this main till (journal version %d) cannot read — update this main till; that till's sales wait on it until then, nothing is lost or set aside",
+					till.ID, newer.Sale.ReceiptNo, newer.ContractVersion, journalContractSupported)
+				_ = posRepo.InsertAudit(r.Context(), nil, "system", "till", till.ID, "sales_sync_refused_newer_version",
+					map[string]any{"entry_version": newer.ContractVersion, "supported_version": journalContractSupported, "batch": len(rawBatch)},
+					time.Now().UTC().Format(time.RFC3339), "")
+			} else {
+				logging.L().Infof("sync: batch from %s refused again: journal version %d is newer than this main till's %d", till.ID, newer.ContractVersion, journalContractSupported)
+			}
+			w.Header().Set(SyncRefusalHeader, SyncRefusalMainTillOutdated)
+			common.LocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.main_till_outdated")
+			return
+		}
+		batch := make([]journalSale, len(rawBatch))
+		for i, raw := range rawBatch {
+			if err := json.Unmarshal(raw, &batch[i]); err != nil {
+				common.LocalizedError(w, r, http.StatusBadRequest, "sync.error.bad_batch")
+				return
+			}
+		}
+		if logging.ResolveProblems(problemKey) > 0 {
+			logging.L().Infof("sync: till %s's sales are readable again on this main till", till.ID)
 		}
 		// ut-docs#7597: a keyed Problem never ages out, so one left open when
 		// the switch went OFF is resolved here (in memory only).
@@ -957,7 +1063,7 @@ func registerSyncSales(mux *http.ServeMux, d *common.Deps) {
 		for _, j := range batch {
 			ok, quarantineReason, err := applyJournalWith(r.Context(), d, till.ID, j, widened)
 			if err != nil {
-				logging.L().Errorf("sync apply %s from %s: %v", j.Sale.ReceiptNo, till.Name, err)
+				logging.L().Errorf("sync apply %s from %s: %v", j.Sale.ReceiptNo, till.ID, err)
 				common.LocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.apply_failed")
 				return
 			}
@@ -993,6 +1099,23 @@ func registerSyncSales(mux *http.ServeMux, d *common.Deps) {
 		putJournalEpoch(resp, epoch, cut)
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": resp, "error": nil})
 	})
+}
+
+// errMainTillOutdated: the main till refused a batch because it holds an entry
+// newer than the main till knows (SyncRefusalMainTillOutdated, ut-docs#8648).
+var errMainTillOutdated = errors.New("sync push refused: the main till runs an older version")
+
+// noteMainTillOutdated tells this till's operator, once, that its sales wait
+// for the main till to be updated. Like every push step it stands down if the
+// till was promoted meanwhile (no Problem for a till that is no replica).
+func noteMainTillOutdated(ctx context.Context, d *common.Deps, repo *data.POSRepo) {
+	if !stillReplica(ctx, d) || logging.HasOpenProblem(PushMainTillOutdatedProblemKey) {
+		return
+	}
+	queued, _ := countQueuedSales(ctx, repo)
+	logging.L().WarnProblemf(PushMainTillOutdatedProblemKey,
+		"sync push: the main till runs an older version than this till and cannot read its sales — update the main till; %d sale(s) stay on this till and are sent as soon as it is updated, nothing is lost",
+		queued)
 }
 
 // StartSyncPush runs the replica-side journal loop: every 30s push local
@@ -1255,6 +1378,11 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 		case http.StatusRequestEntityTooLarge:
 			return fmt.Errorf("%w: %s at %d sale(s)", errPayloadTooLarge, resp.Status, len(sub))
 		}
+		// ut-docs#8648: the main till is older than this till and cannot read
+		// these sales. Nothing is marked sent; the operator is told once.
+		if resp.Header.Get(SyncRefusalHeader) == SyncRefusalMainTillOutdated {
+			return fmt.Errorf("%w: %s", errMainTillOutdated, resp.Status)
+		}
 		logging.L().Errorf("sync push rejected: %s", resp.Status)
 		return fmt.Errorf("sync push rejected: %s", resp.Status)
 	}
@@ -1308,6 +1436,8 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 			logging.ResolveProblems(SalePushTooLargeProblemKey)
 			held = ""
 		}
+		// ut-docs#8648: the main till reads this till's sales (again).
+		logging.ResolveProblems(PushMainTillOutdatedProblemKey)
 		return nil
 	}
 	// Re-check just before the first POST: a promote earlier in the tick
@@ -1320,6 +1450,9 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 	if errors.Is(err, data.ErrNotReplica) {
 		promotedMidPush()
 		return true
+	}
+	if errors.Is(err, errMainTillOutdated) {
+		noteMainTillOutdated(ctx, d, repo)
 	}
 	if advEpoch != "" {
 		applyMainJournalEpoch(ctx, d, repo, advEpoch, advCut)

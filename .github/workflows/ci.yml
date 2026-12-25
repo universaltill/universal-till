@@ -130,7 +130,7 @@ jobs:
         run: |
           bash scripts/ci/app-store-submit-workflow_test.sh
           go test -count=1 ./scripts/asc-submit
-      - name: Play publish workflow wiring + upload script self-tests (ut-docs#6410, #6405)
+      - name: Play publish workflow wiring + upload script and production rollout tests (ut-docs#6410, #6405)
         run: |
           bash scripts/ci/play-publish-workflow_test.sh
           bash scripts/ci/play-upload_test.sh
@@ -138,6 +138,8 @@ jobs:
           bash scripts/ci/check-play-pins_test.sh
           bash scripts/ci/play-publish-workflow_mutation_test.sh
           bash scripts/ci/verify-release-tag_test.sh
+          bash scripts/ci/play-version-code_test.sh
+          go test -race -count=1 ./scripts/play-rollout
       - name: App stores stay private until launch — no public release path (ut-docs#3052)
         run: bash scripts/ci/guard-store-private.sh
       - name: Store-private guard regression test (ut-docs#3052)
@@ -512,6 +514,10 @@ jobs:
         run: bash scripts/ci/check-android-sideload-install-permission_test.sh
       - name: check-aab.sh native debug symbols regression test (ut-docs#6935)
         run: bash android/scripts/check-aab_test.sh
+      - name: Google Play build never installs or updates itself; install code is sideload-only (ADR-0194, ut-docs#6409, #8494)
+        run: bash scripts/ci/guard-android-play-no-self-update.sh
+      - name: Play no-self-update guard regression test (ut-docs#6409)
+        run: bash scripts/ci/guard-android-play-no-self-update_test.sh
       - name: build-tap-to-pay-apk.sh regression test (#6533)
         run: bash android/scripts/build-tap-to-pay-apk_test.sh
       - name: Android backup/transfer exclusion guard (ut-docs#6915)

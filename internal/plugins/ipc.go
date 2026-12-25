@@ -207,7 +207,7 @@ type Event struct {
 	// (ADR-0121 §8, ut-docs#3161). A tick is ordinary work whatever its name
 	// — a plugin may name one `<id>.foo.ask` — so it never takes a reserved
 	// sale-path slot or an event-class deadline floor (isSalePathCall,
-	// timeoutForEvent). Host-side only: never serialised.
+	// callDeadline). Host-side only: never serialised.
 	Scheduled bool `json:"-"`
 	// Publisher is the plugin that raised a hop > 0 event through
 	// event_publish (set by EnqueuePublished). Plugin ids can nest, so the
@@ -869,6 +869,29 @@ func (eb *EventBus) AskPermitted(ctx context.Context, eventType, permission stri
 		return resp, true, nil
 	}
 	return nil, false, nil
+}
+
+// HasPermitted reports whether AskPermitted(eventType, permission) has
+// anyone to ask: a subscriber with a handler that holds both events:receive
+// and `permission`, declared and granted. It sends nothing and audits
+// nothing, so a page may call it on every render to decide whether to offer
+// the ask at all.
+func (eb *EventBus) HasPermitted(ctx context.Context, eventType, permission string) bool {
+	eb.mu.RLock()
+	subscribers := eb.subscribers[eventType]
+	eb.mu.RUnlock()
+
+	repo := data.NewPluginRepo(eb.dbHandle())
+	held := func(pluginID, perm string) bool {
+		granted, exists, err := repo.CheckPermission(ctx, pluginID, perm)
+		return err == nil && exists && granted
+	}
+	for _, sub := range subscribers {
+		if sub.Handler != nil && held(sub.PluginID, "events:receive") && held(sub.PluginID, permission) {
+			return true
+		}
+	}
+	return false
 }
 
 // AskFrom is Ask that also names WHICH plugin answered (pluginID is ""

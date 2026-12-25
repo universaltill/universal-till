@@ -152,7 +152,10 @@ func TestBuildSyncRequestReportsTheJoinedTillRole(t *testing.T) {
 	}{
 		{"additional", map[string]string{"sync.primary_url": "http://main.example", "sync.till_role": "additional"}, "additional"},
 		{"satellite", map[string]string{"sync.primary_url": "http://main.example", "sync.till_role": "satellite"}, "satellite"},
-		{"kiosk display on a joined till", map[string]string{"sync.primary_url": "http://main.example", "sync.till_role": "additional", "display.mode": "self_order"}, "kiosk"},
+		// ut-docs#8614, ADR-0251 sections 2 and 7: kiosk is a mode, not a role.
+		{"additional till in kiosk mode", map[string]string{"sync.primary_url": "http://main.example", "sync.till_role": "additional", "display.mode": "self_order"}, "additional"},
+		{"satellite in kiosk mode", map[string]string{"sync.primary_url": "http://main.example", "sync.till_role": "satellite", "display.mode": "self_order"}, "satellite"},
+		{"joined, role unknown, kiosk mode", map[string]string{"sync.primary_url": "http://main.example", "display.mode": "self_order"}, ""},
 		{"main till", map[string]string{}, ""},
 		{"stale role on a main till", map[string]string{"sync.till_role": "satellite"}, ""},
 		{"invalid role", map[string]string{"sync.primary_url": "http://main.example", "sync.till_role": "admin"}, ""},

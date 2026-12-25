@@ -1477,6 +1477,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			Offline: formFlagTruthy(r.Form.Get("offline")),
 		}
 		if refundDelivered {
+			// ut-docs#8596: the provider's own refund slip, kept with the
+			// return's payment and printed under its tender line, exactly as
+			// a sale's is (same sanitising and cap). Never logged.
+			if slip, ok := pluginReportedReceiptText(refundResp); ok && len(saleInput.Payments) == 1 {
+				saleInput.Payments[0].ReceiptText = slip
+			}
 			// Closed atomically with the return (settled row inside CompleteSale's
 			// transaction); a key with no row is skipped (ut-docs#7041).
 			saleInput.LegRequestIDs = []string{legKey}

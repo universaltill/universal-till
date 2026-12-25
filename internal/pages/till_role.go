@@ -84,9 +84,11 @@ func tapJoinedRole(ctx context.Context, d *common.Deps) (role string, explicit b
 	if d.Settings == nil || d.SyncPrimaryURL(ctx) == "" {
 		return "", false
 	}
-	// A self-order display is a kiosk whatever the roster says: it is what the
-	// till reports to the cloud (cloudsync.joinedTillRole), which narrows the
-	// credential, so the till must not offer a tap the cloud will refuse.
+	// A till in kiosk mode takes no tap whatever its role (ADR-0251 section
+	// 7). The cloud is told the mode beside the real role (self_order next to
+	// till_role, ut-docs#8614) and refuses the tap ops while it lasts, so the
+	// till must not offer a tap the cloud will refuse. "kiosk" here is this
+	// function's answer for the mode, not a role sent anywhere.
 	if dm, _, _ := d.Settings.Get(ctx, "display.mode"); strings.TrimSpace(dm) == "self_order" {
 		return "kiosk", true
 	}

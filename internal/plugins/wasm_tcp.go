@@ -61,7 +61,7 @@ func clampTCPTimeoutMs(ms, maxMs uint32) time.Duration {
 // effectiveDeadline returns the earlier of "now + timeout" and ctx's own
 // deadline, if it has one. Review finding B1 (ut-docs#542): a guest-supplied
 // timeout alone can outlive the wasm event's own deadline (10s for a plugin
-// holding tcp:/net:, per timeoutFor) — a blocked device call must never run
+// holding tcp:/net:, per callDeadline) — a blocked device call must never run
 // longer than the event itself is allowed to, or a Blocking event (e.g. a
 // payment.*.authorize tender call) freezes checkout for as long as the
 // per-call timeout permits instead of the shorter event deadline.

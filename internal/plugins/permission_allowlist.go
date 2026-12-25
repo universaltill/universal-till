@@ -3,10 +3,12 @@ package plugins
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 )
@@ -252,6 +254,42 @@ func IsTapEntryConfig(configJSON string) bool {
 		return false
 	}
 	return c["tap"] == true
+}
+
+// A payment entry may declare how long its authorize call may wait for the
+// customer on the card machine: config `"authorize_wait_seconds": <whole
+// number>` (ut-docs#8740). A tip screen, a PIN and a customer looking for the
+// card outlast the 30 s of the ordinary payment gate. The value is the
+// plugin's own; core only bounds it: never below the ordinary gate, never above
+// AuthorizeWaitMax, so a wedged plugin still ends.
+const (
+	AuthorizeWaitField = "authorize_wait_seconds"
+	AuthorizeWaitMin   = paymentGateTimeout
+	AuthorizeWaitMax   = 5 * time.Minute
+)
+
+// AuthorizeWaitFromConfig reads an entry's declared authorize wait, bounded.
+// ok is false when the entry declares none (or not a positive whole number).
+func AuthorizeWaitFromConfig(configJSON string) (time.Duration, bool) {
+	if configJSON == "" {
+		return 0, false
+	}
+	var c map[string]any // exact key, as IsTapEntryConfig
+	if json.Unmarshal([]byte(configJSON), &c) != nil {
+		return 0, false
+	}
+	f, isNum := c[AuthorizeWaitField].(float64)
+	if !isNum || f < 1 || f != math.Trunc(f) {
+		return 0, false
+	}
+	if f > AuthorizeWaitMax.Seconds() {
+		return AuthorizeWaitMax, true
+	}
+	d := time.Duration(f) * time.Second
+	if d < AuthorizeWaitMin {
+		d = AuthorizeWaitMin
+	}
+	return d, true
 }
 
 // validateTapFields enforces the tap declaration rules: the broker

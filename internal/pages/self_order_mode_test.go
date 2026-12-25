@@ -422,27 +422,50 @@ func TestSelfOrderExit_ExistingSessionCookieStillRequiresPIN(t *testing.T) {
 		t.Fatalf("expected the PIN entry form, got: %s", rec.Body.String())
 	}
 
-	// And the PIN form that IS rendered must still actually require a PIN —
-	// posting it (with next=kiosk, as the template does) reaches /settings
-	// only via a fresh, correctly-authorized login, same as the no-existing-
-	// cookie path already covered above.
-	postRec := httptest.NewRecorder()
-	postReq := httptest.NewRequest(http.MethodPost, "/api/auth/login",
-		strings.NewReader(url.Values{"pin": {"1234"}, "next": {"kiosk"}}.Encode()))
-	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	postReq.AddCookie(cookie)
-	h.ServeHTTP(postRec, postReq)
-	// Since ut-docs#3136 a non-kiosk login also takes the till out of
-	// self-order mode, so the destination is the sale screen.
-	if postRec.Code != http.StatusSeeOther || postRec.Header().Get("Location") != "/" {
-		t.Fatalf("PIN re-entry via the kiosk exit = %d → %q, want 303 → /", postRec.Code, postRec.Header().Get("Location"))
+	// And the PIN form that IS rendered must still actually require a PIN,
+	// and a manager's one (ut-docs#8613, ADR-0251 section 2): the cashier's
+	// own PIN, re-entered with next=kiosk as the template does, is refused
+	// and the till stays a kiosk, even though this browser still carries the
+	// cashier's earlier session.
+	postLogin := func(pin string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login",
+			strings.NewReader(url.Values{"pin": {pin}, "next": {"kiosk"}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(cookie)
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	refused := postLogin("1234")
+	if refused.Code != http.StatusOK || !strings.Contains(refused.Body.String(), `action="/api/auth/login"`) {
+		t.Fatalf("cashier PIN re-entry via the kiosk exit = %d → %q, want the keypad again (200)", refused.Code, refused.Header().Get("Location"))
+	}
+	for _, c := range refused.Result().Cookies() {
+		if c.Name == auth.CookieName && c.Value != "" {
+			t.Fatal("a refused kiosk exit set a session cookie")
+		}
+	}
+	if mode, _, _ := dp.Settings.Get(t.Context(), "display.mode"); mode != "self_order" {
+		t.Fatalf("display.mode = %q after a cashier PIN at the kiosk exit, want self_order", mode)
 	}
 
-	// And, once through, the session is a real one: /settings answers it
-	// with the settings gate's own verdict. ut-docs#3079 (cashier is
-	// sale-only) made that verdict 403 for this cashier — before it the
-	// route was not role-gated and this asserted 200. A manager's PIN at the
-	// kiosk exit is what reaches Settings now.
+	// A manager's PIN leaves kiosk mode and lands on the sale screen
+	// (ut-docs#3136), with a real session that may open Settings.
+	mgrID, err := svc.Repo().CreateUser(t.Context(), "mgr", "Manager", "manager")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgrHash, err := auth.HashPIN("4321")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Repo().SetUserPIN(t.Context(), mgrID, mgrHash); err != nil {
+		t.Fatal(err)
+	}
+	postRec := postLogin("4321")
+	if postRec.Code != http.StatusSeeOther || postRec.Header().Get("Location") != "/" {
+		t.Fatalf("manager PIN via the kiosk exit = %d → %q, want 303 → /", postRec.Code, postRec.Header().Get("Location"))
+	}
 	settingsRec := httptest.NewRecorder()
 	settingsReq := httptest.NewRequest(http.MethodGet, "/settings", nil)
 	var freshCookie *http.Cookie
@@ -452,12 +475,12 @@ func TestSelfOrderExit_ExistingSessionCookieStillRequiresPIN(t *testing.T) {
 		}
 	}
 	if freshCookie == nil {
-		t.Fatal("PIN re-entry via the kiosk exit did not set a fresh session cookie")
+		t.Fatal("the manager PIN via the kiosk exit did not set a fresh session cookie")
 	}
 	settingsReq.AddCookie(freshCookie)
 	h.ServeHTTP(settingsRec, settingsReq)
-	if settingsRec.Code != http.StatusForbidden {
-		t.Fatalf("GET /settings with the re-entered cashier session = %d, want 403 (ut-docs#3079): %s", settingsRec.Code, settingsRec.Body.String())
+	if settingsRec.Code != http.StatusOK {
+		t.Fatalf("GET /settings with the manager session = %d, want 200: %s", settingsRec.Code, settingsRec.Body.String())
 	}
 }
 

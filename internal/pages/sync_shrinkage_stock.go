@@ -106,14 +106,14 @@ func registerSyncShrinkageStock(mux *http.ServeMux, d *common.Deps) {
 		applied, skipped, rejected := 0, 0, 0
 		for _, j := range batch {
 			if bad := invalidJournalShrinkageStock(j); bad != "" {
-				logging.L().Warnf("shrinkage stock journal entry %q from till %s (%s) rejected: invalid %s — skipping",
-					j.ID, till.Name, till.ID, bad)
+				logging.L().Warnf("shrinkage stock journal entry %q from till %s rejected: invalid %s — skipping",
+					j.ID, till.ID, bad)
 				rejected++
 				continue
 			}
 			locID, err := pos.ResolveStockLocationID(r.Context(), d.Db, j.RegisterID)
 			if err != nil {
-				logging.L().Errorf("sync shrinkage stock %s from %s: location: %v", j.ID, till.Name, err)
+				logging.L().Errorf("sync shrinkage stock %s from %s: location: %v", j.ID, till.ID, err)
 				common.LocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.apply_failed")
 				return
 			}
@@ -123,11 +123,11 @@ func registerSyncShrinkageStock(mux *http.ServeMux, d *common.Deps) {
 			}, locID)
 			switch {
 			case err != nil && isForeignKeyViolation(err):
-				logging.L().Warnf("shrinkage stock journal entry %q from till %s (%s) rejected: %s — skipping",
-					j.ID, till.Name, till.ID, foreignKeyViolationReason(err))
+				logging.L().Warnf("shrinkage stock journal entry %q from till %s rejected: %s — skipping",
+					j.ID, till.ID, foreignKeyViolationReason(err))
 				rejected++
 			case err != nil:
-				logging.L().Errorf("sync shrinkage stock apply %s from %s: %v", j.ID, till.Name, err)
+				logging.L().Errorf("sync shrinkage stock apply %s from %s: %v", j.ID, till.ID, err)
 				common.LocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.apply_failed")
 				return
 			case ok:

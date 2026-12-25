@@ -1,8 +1,11 @@
 name: play-publish
-run-name: play-publish ${{ inputs.version }} dry_run=${{ inputs.dry_run }}
+run-name: play-publish ${{ inputs.version }} dry_run=${{ inputs.dry_run }}${{ inputs.production_action != 'none' && inputs.production_action != '' && format(' production={0}', inputs.production_action) || '' }}
 # ut-docs#6410 (epic #6380, ADR-0194 s7): builds the Google Play App Bundle
 # (`play` flavor), signs it with the UPLOAD key and uploads it to the Play
-# INTERNAL testing track. Nothing here can reach any other track.
+# INTERNAL testing track (jobs build / sign / upload / cleanup). The fifth job,
+# `production`, is the staged production rollout: built, but SHUT until the
+# owner opens Google Play (see "Production" below). The two paths exclude each
+# other: one run is either an internal upload or one production action.
 #
 # Trigger: workflow_dispatch only, like ios-testflight.yml, ALWAYS dispatched
 # from `--ref main` with a `version` input. release.yml's publish-release job
@@ -22,15 +25,38 @@ run-name: play-publish ${{ inputs.version }} dry_run=${{ inputs.dry_run }}
 #   - dry_run=false: ref must be main, `version` X.Y.Z names a tag vX.Y.Z that is on
 #     main (ADR-0180).
 #
-# Production / staged rollout is deliberately NOT here. The card that opens
-# Google Play (#6411, owner sign-off) adds a `production` job in the GitHub
-# environment `play-production` (owner = required reviewer, admin bypass off,
-# ut-infra unitill-infra/github-universal-till) together with its
-# `store-release:allow ut-docs#6411` marker for scripts/ci/guard-store-private.sh.
-# The Play service account bound to that environment is separate from the one
-# this workflow uses (ut-infra unitill-infra/google-play).
+# Production (ut-docs#6410; opened by the owner's card ut-docs#6411). Input
+# `production_action` (default `none`) selects ONE action on the production
+# track for the bundle of `version` that is ALREADY on the internal track, the
+# exact bundle the owner tested. Nothing is built, signed or uploaded:
+#   start     promote it to production as a staged rollout at `production_fraction`
+#   increase  raise the fraction (0.05 -> 0.2 -> 0.5; a lower or equal value is refused)
+#   halt      stop serving the rollout to new users
+#   resume    continue a halted rollout at the fraction it had
+#   complete  roll out to everyone
+# With an action set, build / sign / upload / cleanup do not run; with `none`
+# the production job does not run. Always dispatched from main, `version` must
+# be a release tag that is on main. dry_run=true (the default) reads Play,
+# validates and prints the plan; only dry_run=false changes anything.
+# The logic is scripts/play-rollout (Go, tested against a local fake of the
+# Play API). SHUT: that program refuses every action, a dry run too, before any
+# request, until the file store-release/play.opened exists and names the
+# owner's card; its -preflight run makes the same checks BEFORE the Google
+# login, so while shut the job never obtains a production token. And
+# scripts/ci/guard-store-private.sh (rule
+# play-production-switch) fails if that file ever appears without this
+# workflow carrying the card's allow marker. This workflow deliberately carries
+# NO such marker yet; the opening card adds the file and the marker together.
+# The job runs in the GitHub environment `play-production` (owner = required
+# reviewer, admin bypass off, main only; ut-infra
+# unitill-infra/github-universal-till): every action, a dry run included,
+# waits for the owner. Its Google service account is separate from the
+# internal one, and Google's identity provider gives a production token only
+# to THIS workflow file, dispatched from main, in that environment; so the job
+# must live here. Production actions never overlap: one job-level concurrency
+# group; a third queued action replaces the second (GitHub keeps one pending).
 #
-# Three jobs, so no job holds more than one credential:
+# Internal path, three jobs, so no job holds more than one credential:
 #   build  no environment, no identity, no secret. Unsigned AAB -> check -> artifact.
 #   sign   environment play-sign (main-only, NO required reviewer; owner decision
 #          2026-12-14, ADR-0194 amendment) + Azure OIDC: reads ONLY the
@@ -54,30 +80,57 @@ run-name: play-publish ${{ inputs.version }} dry_run=${{ inputs.dry_run }}
 # FLAGS: <aab> --allow-unsigned (unsigned build only) --expect-version-code N
 # --expect-cert-sha256 HEX (signed bundle: must be the committed upload cert).
 #
+# The versionCode (base*10+5) is derived in ONE place for both paths:
+# scripts/ci/play-version-code.sh.
+#
 # Variables (not secrets): GOOGLE_PLAY_WIF_PROVIDER, GOOGLE_PLAY_RELEASER_SA
-# (play-internal env), AZURE_PLAY_UPLOAD_CLIENT_ID, AZURE_TENANT_ID,
+# (play-internal env), GOOGLE_PLAY_WIF_PROVIDER, GOOGLE_PLAY_PRODUCTION_SA
+# (play-production env), AZURE_PLAY_UPLOAD_CLIENT_ID, AZURE_TENANT_ID,
 # AZURE_PLAY_UPLOAD_VAULT_NAME (play-sign env). Terraform outputs of
 # ut-infra; secret VALUES never appear in a repo, only names in the vault.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version X.Y.Z (required when dry_run=false: tag vX.Y.Z, on main, is built)"
+        description: "Release version X.Y.Z (required when dry_run=false and for a production action: tag vX.Y.Z, on main)"
         required: false
         default: ""
       dry_run:
-        description: "true = build + check only, never sign or upload"
+        description: "true = build + check only, never sign or upload; with a production action: plan only, nothing changes"
         type: boolean
         required: false
         default: true
+      production_action:
+        description: "PRODUCTION track action for the bundle already on the internal track (none = internal upload path)"
+        type: choice
+        required: false
+        default: none
+        options:
+          - none
+          - start
+          - increase
+          - halt
+          - resume
+          - complete
+      production_fraction:
+        description: "Share of users for start / increase (complete = everyone)"
+        type: choice
+        required: false
+        default: "0.05"
+        options:
+          - "0.05"
+          - "0.2"
+          - "0.5"
 permissions:
   contents: read
 concurrency:
-  group: play-publish-${{ inputs.dry_run }}
+  # The internal lane and production never share a group: a queued production
+  # action must not replace a pending internal upload (or the other way round).
+  group: play-publish-${{ inputs.dry_run }}-${{ (inputs.production_action == 'none' || inputs.production_action == '') && 'internal' || 'production' }}
   cancel-in-progress: false
 jobs:
   build:
-    if: github.repository == 'universaltill/universal-till'
+    if: ${{ (inputs.production_action == 'none' || inputs.production_action == '') && github.repository == 'universaltill/universal-till' }}
     runs-on: ubuntu-latest # public repo: GitHub-hosted only
     timeout-minutes: 60
     outputs:
@@ -117,17 +170,9 @@ jobs:
             echo "::error::'$version' is not X.Y.Z"
             exit 1
           fi
-          IFS=. read -r MA MI PA <<<"$version"
-          if [ "$MI" -gt 999 ] || [ "$PA" -gt 999 ]; then
-            echo "::error::minor/patch above 999 would collide in versionCode (release.yml formula)"
-            exit 1
-          fi
-          base=$((MA * 1000000 + MI * 1000 + PA))
-          if [ "$base" -ge 210000000 ]; then
-            echo "::error::versionCode would exceed Play's maximum 2100000000"
-            exit 1
-          fi
-          code=$((base * 10 + 5)) # ADR-0194: Play flavor suffix 5 (Gradle derives this from the base)
+          # One derivation for the build and for the production job (base*10+5, ADR-0194).
+          read -r base code <<<"$(bash scripts/ci/play-version-code.sh "$version")"
+          [[ "$base" =~ ^[0-9]+$ && "$code" =~ ^[0-9]+5$ ]] || { echo "::error::no Play versionCode for '$version'"; exit 1; }
           {
             echo "version=$version"
             echo "version_base=$base"
@@ -225,7 +270,7 @@ jobs:
 
   sign:
     needs: build
-    if: ${{ !inputs.dry_run && github.repository == 'universaltill/universal-till' }}
+    if: ${{ !inputs.dry_run && (inputs.production_action == 'none' || inputs.production_action == '') && github.repository == 'universaltill/universal-till' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: play-sign
@@ -312,7 +357,7 @@ jobs:
 
   upload:
     needs: [build, sign]
-    if: ${{ !inputs.dry_run && github.repository == 'universaltill/universal-till' }}
+    if: ${{ !inputs.dry_run && (inputs.production_action == 'none' || inputs.production_action == '') && github.repository == 'universaltill/universal-till' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: play-internal
@@ -348,7 +393,7 @@ jobs:
   # 7 days as a backstop, long enough for a late owner approval). Only GITHUB_TOKEN, actions: write, no cloud identity.
   cleanup:
     needs: [build, sign, upload]
-    if: ${{ always() && !inputs.dry_run && github.repository == 'universaltill/universal-till' }}
+    if: ${{ always() && !inputs.dry_run && (inputs.production_action == 'none' || inputs.production_action == '') && github.repository == 'universaltill/universal-till' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -363,3 +408,95 @@ jobs:
           set -euo pipefail
           gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.name|startswith("play-aab-")) | .id' |
             while read -r id; do gh api -X DELETE "repos/$REPO/actions/artifacts/$id" || echo "::warning::could not delete artifact $id"; done
+
+  # Staged production rollout (ut-docs#6410). Built but SHUT: scripts/play-rollout
+  # refuses every action until store-release/play.opened exists (opening card
+  # ut-docs#6411). Never builds, signs or uploads: it only moves the bundle that
+  # is already on the internal track. Only credential: Google WIF as the
+  # production service account, behind the owner's approval of play-production.
+  production:
+    if: ${{ inputs.production_action != 'none' && inputs.production_action != '' && github.repository == 'universaltill/universal-till' }}
+    runs-on: ubuntu-latest # public repo: GitHub-hosted only
+    timeout-minutes: 15
+    environment: play-production
+    concurrency:
+      group: play-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # OIDC to Google only; no signing key, no Azure identity
+    steps:
+      # main (enforced by the environment and by Google's identity provider):
+      # every script and the program below are reviewed code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the release (dispatched from main, tag on main) and its versionCode
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::a production action must be dispatched from main (got $REF)"
+            exit 1
+          fi
+          [ -n "$INPUT_VERSION" ] || { echo "::error::a production action needs the version input (X.Y.Z)"; exit 1; }
+          git fetch --no-tags origin main '+refs/tags/v*:refs/tags/v*'
+          version="${INPUT_VERSION#v}"
+          bash scripts/ci/verify-release-tag.sh "$version" >/dev/null
+          read -r base code <<<"$(bash scripts/ci/play-version-code.sh "$version")"
+          [[ "$base" =~ ^[0-9]+$ && "$code" =~ ^[0-9]+5$ ]] || { echo "::error::no Play versionCode for '$version'"; exit 1; }
+          {
+            echo "version=$version"
+            echo "version_code=$code"
+          } >>"$GITHUB_OUTPUT"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Compiled BEFORE the Google login, with downloads off: the step that
+      # holds the token runs only this binary (standard library, main's code).
+      - name: Build the rollout program (no token, no download)
+        env:
+          GOPROXY: "off"
+          GOFLAGS: -mod=readonly
+          GOTOOLCHAIN: local
+        run: go build -o "$RUNNER_TEMP/play-rollout" ./scripts/play-rollout
+      # The switch file and the inputs (an API dispatch can send any string) are
+      # checked BEFORE the Google login: while Google Play is shut this job never
+      # obtains a production token. The real run repeats every check.
+      - name: Preflight, Google Play opened and inputs valid (no token yet)
+        env:
+          VERSION_CODE: ${{ steps.v.outputs.version_code }}
+          VERSION_NAME: ${{ steps.v.outputs.version }}
+          ACTION: ${{ inputs.production_action }}
+          FRACTION: ${{ inputs.production_fraction }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/play-rollout" -preflight -package com.universaltill.pos \
+            -version-code "$VERSION_CODE" -version-name "$VERSION_NAME" \
+            -action "$ACTION" -fraction "$FRACTION" -dry-run="$DRY_RUN"
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GOOGLE_PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_PLAY_PRODUCTION_SA }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - name: Roll out on the production track (refused until Google Play is opened)
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          VERSION_CODE: ${{ steps.v.outputs.version_code }}
+          VERSION_NAME: ${{ steps.v.outputs.version }}
+          ACTION: ${{ inputs.production_action }}
+          FRACTION: ${{ inputs.production_fraction }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/play-rollout" -package com.universaltill.pos \
+            -version-code "$VERSION_CODE" -version-name "$VERSION_NAME" \
+            -action "$ACTION" -fraction "$FRACTION" -dry-run="$DRY_RUN" | tee -a "$GITHUB_STEP_SUMMARY"

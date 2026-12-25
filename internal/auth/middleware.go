@@ -680,6 +680,11 @@ func exemptRequest(r *http.Request, svc *Service) bool {
 		r.Method == http.MethodPost && r.URL.Path == "/csp-report"
 }
 
+// tenderPath is the cashier's payment request. It stays open while the
+// customer pays on the card machine, up to minutes; the session that sent it
+// does not idle-lock until its handler returns (Service.beginTender).
+const tenderPath = "/api/pos/tender"
+
 // Middleware gates every route behind a live session. An htmx-driven request
 // (HX-Request: true) always gets HX-Redirect to /login — a real browser
 // navigation — regardless of path, /api/* included: htmx discards a JSON
@@ -709,6 +714,9 @@ func Middleware(next http.Handler, svc *Service) http.Handler {
 				// sync_admin_version generation once, not ten times.
 				ctx := data.WithPermissionSnapshot(context.WithValue(r.Context(), ctxKey{}, u))
 				ctx = WithSessionKey(ctx, c.Value)
+				if r.Method == http.MethodPost && r.URL.Path == tenderPath {
+					defer svc.beginTender(c.Value)(ctx)
+				}
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}

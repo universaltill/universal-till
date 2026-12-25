@@ -14,10 +14,10 @@ func TestWasmRuntimeTimeoutFor(t *testing.T) {
 	w := NewWasmRuntime(t.TempDir())
 	const pluginID = "com.test.timeout"
 
-	if got := w.timeoutFor(pluginID, "tax.rate.ask"); got != 2*time.Second {
+	if got := deadlineOf(w, pluginID, "tax.rate.ask"); got != 2*time.Second {
 		t.Fatalf("tax.rate.ask timeout = %v, want unchanged 2s", got)
 	}
-	if got := w.timeoutFor(pluginID, "export.requested.ask"); got != 30*time.Second {
+	if got := deadlineOf(w, pluginID, "export.requested.ask"); got != 30*time.Second {
 		t.Fatalf("export.requested.ask timeout = %v, want 30s", got)
 	}
 
@@ -26,12 +26,12 @@ func TestWasmRuntimeTimeoutFor(t *testing.T) {
 	w.mu.Lock()
 	w.hasNet[pluginID] = true
 	w.mu.Unlock()
-	if got := w.timeoutFor(pluginID, "tax.rate.ask"); got != 10*time.Second {
+	if got := deadlineOf(w, pluginID, "tax.rate.ask"); got != 10*time.Second {
 		t.Fatalf("net-permitted tax.rate.ask timeout = %v, want unchanged netTimeout 10s", got)
 	}
 	// export.requested.ask must still get at least its own 30s, not be
 	// capped down to netTimeout.
-	if got := w.timeoutFor(pluginID, "export.requested.ask"); got != 30*time.Second {
+	if got := deadlineOf(w, pluginID, "export.requested.ask"); got != 30*time.Second {
 		t.Fatalf("net-permitted export.requested.ask timeout = %v, want 30s", got)
 	}
 }
@@ -50,11 +50,11 @@ func TestWasmRuntimeTimeoutFor_ImportClass(t *testing.T) {
 	w := NewWasmRuntime(t.TempDir())
 	const pluginID = "com.test.importtimeout"
 
-	if got := w.timeoutFor(pluginID, "import.requested.ask"); got != importTimeout {
+	if got := deadlineOf(w, pluginID, "import.requested.ask"); got != importTimeout {
 		t.Fatalf("import.requested.ask timeout = %v, want importTimeout (%v)", got, importTimeout)
 	}
 	// export's own floor must stay untouched by this addition.
-	if got := w.timeoutFor(pluginID, "export.requested.ask"); got != exportTimeout {
+	if got := deadlineOf(w, pluginID, "export.requested.ask"); got != exportTimeout {
 		t.Fatalf("export.requested.ask timeout = %v, want unchanged exportTimeout (%v)", got, exportTimeout)
 	}
 
@@ -64,7 +64,7 @@ func TestWasmRuntimeTimeoutFor_ImportClass(t *testing.T) {
 	w.mu.Lock()
 	w.hasNet[pluginID] = true
 	w.mu.Unlock()
-	if got := w.timeoutFor(pluginID, "import.requested.ask"); got != importTimeout {
+	if got := deadlineOf(w, pluginID, "import.requested.ask"); got != importTimeout {
 		t.Fatalf("net-permitted import.requested.ask timeout = %v, want importTimeout (%v)", got, importTimeout)
 	}
 }

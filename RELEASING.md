@@ -129,8 +129,13 @@ refused too — use the nightly pre-release for test builds.
 
 Stores are never part of tagging: a release is published first, then promoted
 by hand (ADR-0194, ut-docs#6406). **Only the Microsoft Store has a promote path
-today. Google Play and the App Store have none yet**: nothing in this repo
-promotes to them, so there is nothing to approve and nothing to halt from CI.
+today. Google Play and the App Store are not opened**: their paths are built
+but shut, so there is nothing to approve and nothing to halt from CI yet.
+For Google Play the path is the `production` job of `play-publish.yml`
+(`production_action` = start / increase / halt / resume / complete of a staged
+rollout, for a version already on the internal track; ut-docs#6410). It
+refuses every action until the owner's opening card adds
+`store-release/play.opened` (ut-docs#6411).
 
 ### Promote (Microsoft Store)
 
@@ -153,7 +158,7 @@ promotes to them, so there is nothing to approve and nothing to halt from CI.
 | Store | How to stop or pull a release |
 |-------|-------------------------------|
 | Microsoft | Partner Center: swap the package for the previous version by hand while the submission API answers 403; or remove the app from sale there. Cancel a waiting `promote-release` run in Actions (nothing has reached the Store before the approval). |
-| Google Play | Play Console, Release > the track: halt the rollout. No CI path. |
+| Google Play | Play Console, Release > the track: halt the rollout. No CI path until Google Play is opened (then also `play-publish.yml` with `production_action=halt`). |
 | App Store | App Store Connect: pause the phased release, or remove the app from sale. No CI path. |
 
 ### Health watch

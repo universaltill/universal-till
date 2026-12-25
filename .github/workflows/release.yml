@@ -1609,7 +1609,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
-        # Internal track only (play-publish.yml has no other); a Play problem
+        # Internal track only (no production_action is passed, so the production
+        # job of play-publish.yml never runs from here); a Play problem
         # never fails or rolls back a published release. Dispatched from MAIN (the
         # environments and the Google WIF rule admit refs/heads/main only); the
         # workflow checks the tag out itself, after proving it is on main.

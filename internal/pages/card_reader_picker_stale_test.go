@@ -81,3 +81,31 @@ func TestPayButtonCSS_StacksLinesAndKeepsWordsWhole(t *testing.T) {
 		t.Error(".pay-btn .pay-btn-sub.muted must override .muted's grey with color: inherit")
 	}
 }
+
+// ut-docs#8740: a payment on a card machine may take minutes (a tip screen, a
+// PIN, finding the card) and no input reaches the till meanwhile. The idle
+// auto-lock must not jump to the keypad while the tender is still open: the
+// verdict of the payment would land on a page nobody sees.
+func TestCardWaiting_SuspendsTheIdleLock(t *testing.T) {
+	root := repoRootForTest(t)
+	strip := func(js string) string {
+		js = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(js, "")
+		return regexp.MustCompile(`(?m)//.*$`).ReplaceAllString(js, "")
+	}
+	picker := strip(readFileForTest(t, root+"/web/public/card-reader-picker.js"))
+	start := regexp.MustCompile(`(?s)function startWaiting\(\)\s*\{(.*?)\n  \}`).FindStringSubmatch(picker)
+	stop := regexp.MustCompile(`(?s)function stopWaiting\(\)\s*\{(.*?)\n  \}`).FindStringSubmatch(picker)
+	if start == nil || stop == nil {
+		t.Fatal("startWaiting / stopWaiting not found in card-reader-picker.js")
+	}
+	if !strings.Contains(start[1], "window.__cardWaiting = true") {
+		t.Error("startWaiting must set window.__cardWaiting = true")
+	}
+	if !strings.Contains(stop[1], "window.__cardWaiting = false") {
+		t.Error("stopWaiting must set window.__cardWaiting = false, or the till would never lock again")
+	}
+	app := strip(readFileForTest(t, root+"/web/public/app.js"))
+	if !regexp.MustCompile(`if \(window\.__readerPaying \|\| window\.__cardWaiting\) \{ last = Date\.now\(\); return; \}`).MatchString(app) {
+		t.Error("the idle-lock timer in app.js must restart its count while window.__cardWaiting is set")
+	}
+}
