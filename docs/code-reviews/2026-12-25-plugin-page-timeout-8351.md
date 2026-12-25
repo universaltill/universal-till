@@ -72,3 +72,16 @@ now returns a plugin's own error (it was a time-out), and
 `TestPluginView_HtmxActionTimeoutKeepsForm_3879` expects the new message.
 A browser test in `e2e/tests/plugin-views-4378.spec.ts` runs a real plugin
 past the limit and follows the Reload link.
+
+Full `go test ./...` on a Mac: all packages pass except two tests that compare
+a contract file with a neighbouring `ut-docs` checkout; the one on that machine
+is out of date and this branch does not touch those files. golangci-lint: 0
+issues.
+
+The manual's screenshots: the surface record is refreshed because no picture
+shows this message. `web/help/en/plugins.md` changed too, so the guard asks for
+one `make docs-shots` run on Linux (it refuses to run with macOS fonts). Still
+to do, for example with the release's other help changes.
+
+Not driven in a browser: the Reload link in a panel and in the sell-screen
+overlay (covered by Go tests of the answers), and nothing ran on a tablet.
