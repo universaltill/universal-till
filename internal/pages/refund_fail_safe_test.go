@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,6 +75,8 @@ func TestRefund_DefiniteReasonsDoNotLockTheSale(t *testing.T) {
 			want = "refund.error.provider_already_refunded"
 		} else if isCurrencyDecline(code) {
 			want = "refund.error.currency"
+		} else if code == "refund_not_sent" {
+			want = refundNotSentKey
 		}
 		t.Run(code, func(t *testing.T) {
 			rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
@@ -174,11 +177,11 @@ func TestRefund_ManagerClosesAnUnknownRefundWithoutARestart(t *testing.T) {
 	e.seed(t, id, "cardpay", data.LegAsked, data.LegUnknown)
 	e.seed(t, "att:0:sale", "cardpay", data.LegAsked, data.LegUnknown) // a sale leg: still open at the till
 	body := bodyText(e.fragment(t, e.manager))
-	if !strings.Contains(body, enText(t, "pay.attention.explain.refund_open")) || strings.Contains(body, "att:0:sale") {
+	if !strings.Contains(body, enText(t, "pay.attention.explain.refund_decide")) || strings.Contains(body, "att:0:sale") {
 		t.Fatalf("the list must show the refund and only the refund: %s", body)
 	}
 	resolve := func(id string) *httptest.ResponseRecorder {
-		return e.do(t, e.manager, http.MethodPost, "/api/pay/legs/resolve", url.Values{"request_id": {id}, "override_pin": {dataAPITestManagerPIN}})
+		return e.do(t, e.manager, http.MethodPost, "/api/pay/legs/resolve", url.Values{"request_id": {id}, "decision": {"not_refunded"}, "override_pin": {dataAPITestManagerPIN}})
 	}
 	unlock, err := refundSaleLocks.lock(t.Context(), "sale-1") // a repeat is at the provider right now
 	if err != nil {
@@ -203,14 +206,7 @@ func TestRefund_AfterTheManagerClosedTheUnknownOne(t *testing.T) {
 	receipt := rig.sellOne(t)
 	rig.setRefundError(refundCode("network_error"))
 	rig.postRefund(t, receipt, "att-1")
-	leg, unlock, ok := closeOpenRefundLeg(t.Context(), rig.dp, rig.refundLegs(t, data.LegUnknown)[0])
-	if !ok {
-		t.Fatal("not closed")
-	}
-	unlock()
-	if err := appendLegResolved(t.Context(), data.NewPaymentLegJournalRepo(rig.dp.Db), leg); err != nil {
-		t.Fatal(err)
-	}
+	closeNotRefunded(t, rig.dp.Db, rig.refundLegs(t, data.LegUnknown)[0])
 	refundErrOverrides.Delete(rig.dp.Db)
 	// The form that is still open must not claim that the money went back.
 	if rec := rig.postRefund(t, receipt, "att-1"); rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.closed_by_manager")) {
@@ -347,19 +343,12 @@ func TestRefund_RefusalAfterAnUnconfirmedRefundWarnsBeforeCash(t *testing.T) {
 	rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
 	receipt := rig.sellOne(t)
 	rig.setRefundError(refundCode("refund_not_sent"))
-	if rec := rig.postRefund(t, receipt, "att-0"); !strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) {
-		t.Fatalf("no earlier unconfirmed refund = %s, want the plain text", bodyText(rec))
+	if rec := rig.postRefund(t, receipt, "att-0"); !strings.Contains(bodyText(rec), enText(t, refundNotSentKey)) {
+		t.Fatalf("no earlier unconfirmed refund = %s, want the not-sent text", bodyText(rec))
 	}
 	rig.setRefundError(refundCode("outcome_unknown"))
 	rig.postRefund(t, receipt, "att-1")
-	leg, unlock, ok := closeOpenRefundLeg(t.Context(), rig.dp, rig.refundLegs(t, data.LegUnknown)[0])
-	if !ok {
-		t.Fatal("not closed")
-	}
-	unlock()
-	if err := appendLegResolved(t.Context(), data.NewPaymentLegJournalRepo(rig.dp.Db), leg); err != nil {
-		t.Fatal(err)
-	}
+	closeNotRefunded(t, rig.dp.Db, rig.refundLegs(t, data.LegUnknown)[0])
 	for _, code := range []string{"currency_unsupported", "refund_not_sent", "refund_denied"} {
 		rig.setRefundError(refundCode(code))
 		rec := rig.postRefund(t, receipt, "att-"+code)
@@ -467,5 +456,14 @@ func TestTender_LockedTapIsFreedWhenCoreConfirmsNotPaid(t *testing.T) {
 	e.tender(t)
 	if e.dp.Engine.TenderLock() != "" || e.sales(t) != 0 {
 		t.Fatalf("lock = %q, sales = %d, want free and no sale", e.dp.Engine.TenderLock(), e.sales(t))
+	}
+}
+
+// closeNotRefunded is a manager's Not refunded without the screen.
+func closeNotRefunded(t *testing.T, db *sql.DB, leg data.LegEntry) {
+	t.Helper()
+	err := data.NewPaymentLegJournalRepo(db).DecideRefund(t.Context(), leg, data.LegReasonManagerNotRefunded, func(*sql.Tx) error { return nil })
+	if err != nil {
+		t.Fatal(err)
 	}
 }

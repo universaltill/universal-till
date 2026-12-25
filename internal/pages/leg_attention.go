@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -120,20 +121,27 @@ type legRow struct {
 	ApprovedNoSale         bool // ...found at boot with an approved attempt (ut-docs#7391): its own explain line
 	Refund                 bool // a refund leg (ut-docs#7041)
 	RefundNoReturn         bool // the provider refunded, the return was not recorded (ut-docs#7041)
-	RefundOpen             bool // a refund the provider did not confirm; it blocks the sale's other refunds
 	OriginalReceipt        string
-	Decide                 bool // the manager says Refunded or Not refunded
-	Unbookable             bool // ...and "Refunded" could not be recorded: offer Mark as handled
+	// A refund row (ut-docs#8587) is closed only by saying what happened.
+	Undecided     bool   // an older till version marked it as handled: nobody said
+	Recordable    bool   // the till still knows the return, so "Refunded" can record it
+	Confirmed     bool   // the provider approved it: "Not refunded" is not offered
+	Unbookable    bool   // recording failed just now: offer "Refunded, not recorded"
+	Decided       string // refundDecisionOf, for the list of decisions
+	ReturnReceipt string // of a recorded return
 }
 
 // legCardView is the data of payment_attention.html.
 type legCardView struct {
 	Rows      []legRow
-	ShowList  bool // false for a refused session: no rows and no empty line
+	Decided   []legRow // refunds a manager decided, newest first (ut-docs#8587)
+	ShowList  bool     // false for a refused session: no rows and no empty line
 	Flash     string
 	FlashWarn bool
 	// Unbookable is the refund whose return could not be recorded just now.
 	Unbookable string
+	// DecidedOpen unfolds the decisions: the answer is about one of them.
+	DecidedOpen bool
 }
 
 func legReasonKey(reason string) string {
@@ -237,11 +245,43 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 			receipt = refundLegReceipt(ctx, d, e.RequestID)
 		}
 		rows = append(rows, legRow{
-			Refund: isRefund, RefundNoReturn: isRefundNoReturnLeg(e), RefundOpen: isOpenRefundLeg(e), Decide: refundDecidable(ctx, d, e), OriginalReceipt: receipt,
+			Refund: isRefund, RefundNoReturn: isRefundNoReturnLeg(e), OriginalReceipt: receipt,
+			Undecided: data.IsUndecidedRefund(e), Recordable: isRefund && refundRecordable(ctx, d, e), Confirmed: isRefund && refundWasCaptured(ctx, d, e), Decided: refundDecisionOf(e),
 			N: i + 1, RequestID: e.RequestID, Amount: legAmount(e, locale), Method: method, Reason: reason,
 			RefTail: legRefTail(e.TransactionRef), State: e.State, At: e.At, Retryable: e.State == data.LegReverseFailed,
 			Tap: open[e.RequestID], ChargedNoSale: isChargedNoSaleLeg(e), ApprovedNoSale: e.State == data.LegWarned && e.Reason == data.LegReasonTapApprovedNoSale,
 		})
+	}
+	return rows
+}
+
+// refundWasCaptured: the provider approved this refund. A read fault counts as
+// yes: then "Not refunded" is not offered.
+func refundWasCaptured(ctx context.Context, d *common.Deps, e data.LegEntry) bool {
+	was, err := data.NewPaymentLegJournalRepo(d.Db).WasCaptured(ctx, e.RequestID)
+	return was || err != nil
+}
+
+// decidedRows lists the refunds a manager decided, newest first, numbered after
+// the n rows above them. A read error shows none.
+func decidedRows(ctx context.Context, d *common.Deps, locale string, n int) []legRow {
+	legs, err := data.NewPaymentLegJournalRepo(d.Db).AllDecidedRefundLegs(ctx)
+	if err != nil {
+		logging.L().Errorf("payment legs decided refunds: %v", err)
+		return nil
+	}
+	slices.Reverse(legs)
+	if len(legs) > attentionListMax {
+		legs = legs[:attentionListMax]
+	}
+	rows := legRows(ctx, d, locale, legs, nil)
+	for i := range rows {
+		rows[i].N += n
+		if rows[i].Decided == refundDecisionRefunded {
+			if det, ok, err := data.NewPOSRepo(d.Db).GetSaleDetailByID(ctx, legs[i].SaleID); err == nil && ok {
+				rows[i].ReturnReceipt = det.ReceiptNo
+			}
+		}
 	}
 	return rows
 }
@@ -295,8 +335,13 @@ func renderLegCard(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 			view.Flash, view.FlashWarn = httpx.T(locale, "common.error.server"), true
 		} else {
 			view.Rows = legRows(r.Context(), d, locale, entries, openAttemptKeys(r.Context(), d))
+			view.Decided = decidedRows(r.Context(), d, locale, len(view.Rows))
 			for i := range view.Rows {
 				view.Rows[i].Unbookable = view.Rows[i].RequestID == view.Unbookable
+			}
+			for i := range view.Decided {
+				view.Decided[i].Unbookable = view.Decided[i].RequestID == view.Unbookable
+				view.DecidedOpen = view.DecidedOpen || view.Decided[i].Unbookable
 			}
 		}
 	}
@@ -339,11 +384,12 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 			logging.L().Errorf("payment legs attention list: %v", err)
 			return
 		}
-		if len(entries) == 0 {
+		locale := httpx.ResolveLocale(w, r)
+		decided := decidedRows(r.Context(), d, locale, len(entries))
+		if len(entries) == 0 && len(decided) == 0 {
 			return
 		}
-		locale := httpx.ResolveLocale(w, r)
-		httpx.RenderPartial("ui/partials/payment_attention.html", legCardView{ShowList: true, Rows: legRows(r.Context(), d, locale, entries, openAttemptKeys(r.Context(), d))})(w, r)
+		httpx.RenderPartial("ui/partials/payment_attention.html", legCardView{ShowList: true, Decided: decided, Rows: legRows(r.Context(), d, locale, entries, openAttemptKeys(r.Context(), d))})(w, r)
 	})
 
 	// prelude is the shared start of Retry and Resolve: permission, form, id,
@@ -379,9 +425,6 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		}
 		if action == "resolve" && isChargedNoSaleLeg(cur) {
 			summaryKey = "pay.attention.charged_no_sale.summary" // core confirmed the charge: no broker wording
-		}
-		if action == "resolve" && isRefundNoReturnLeg(cur) {
-			summaryKey = "pay.attention.refund.summary" // money already went back: never invite a second refund (ut-docs#7041)
 		}
 		hidden := []elevationHiddenField{{Name: "request_id", Value: id}}
 		if extra != nil {
@@ -510,6 +553,8 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		switch decision {
 		case refundDecisionRefunded:
 			summaryKey = "pay.attention.refund_decision.summary_refunded"
+		case refundDecisionUnrecorded:
+			summaryKey = "pay.attention.refund_decision.summary_unrecorded"
 		case refundDecisionNotRefunded:
 			summaryKey = "pay.attention.refund_decision.summary_not_refunded"
 		case "not_charged":
@@ -545,25 +590,17 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		case !found:
 			fail(http.StatusNotFound, "pay.attention.gone")
 			return
-		case isRefundDecision(decision) && decision != refundDecisionHandled && !refundDecidable(r.Context(), d, cur):
+		}
+		if _, isRefund := data.RefundLegOriginalSale(id); isRefund {
+			resolveRefundLeg(w, r, mux, d, elev, cur, decision, note)
+			return
+		}
+		if cur.State != data.LegWarned && cur.State != data.LegReverseFailed {
 			fail(http.StatusConflict, "pay.attention.not_resolvable")
 			return
-		case !isRefundDecision(decision) && refundDecidable(r.Context(), d, cur):
-			fail(http.StatusConflict, "pay.attention.refund_decision.choose")
-			return
-		case decision == refundDecisionRefunded:
-			resolveRefunded(w, r, mux, d, elev, cur, note)
-			return
-		case isOpenRefundLeg(cur):
-			next, unlock, ok := closeOpenRefundLeg(context.WithoutCancel(r.Context()), d, cur)
-			if !ok {
-				fail(http.StatusConflict, "pay.attention.in_progress")
-				return
-			}
-			defer unlock()
-			cur = next
-		case cur.State != data.LegWarned && cur.State != data.LegReverseFailed:
-			fail(http.StatusConflict, "pay.attention.not_resolvable")
+		}
+		if isRefundDecision(decision) { // only for a refund
+			fail(http.StatusBadRequest, "tap.resolve.bad_choice")
 			return
 		}
 		if isChargedNoSaleLeg(cur) {
@@ -582,7 +619,7 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		case open && decision == "":
 			fail(http.StatusConflict, "pay.attention.choose_outcome")
 			return
-		case !open && decision != "" && !isRefundDecision(decision):
+		case !open && decision != "":
 			fail(http.StatusConflict, "pay.attention.attempt_settled")
 			return
 		case open:
@@ -608,11 +645,7 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		// The free-text note goes to the audit only, never to the journal.
-		closeLeg := appendLegResolved
-		if decision == refundDecisionNotRefunded {
-			closeLeg = closeNotRefunded
-		}
-		switch err := closeLeg(ctx, repo, cur); {
+		switch err := appendLegResolved(ctx, repo, cur); {
 		case errors.Is(err, data.ErrLegJournalTransition):
 			fail(http.StatusConflict, "pay.attention.not_resolvable")
 			return
@@ -629,38 +662,9 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		if note != "" {
 			p["note"] = note
 		}
-		flash := httpx.T(locale, "pay.attention.resolved")
-		if isRefundDecision(decision) {
-			p["decision"] = decision
-		}
-		if decision == refundDecisionNotRefunded {
-			flash = httpx.T(locale, "pay.attention.refund_decision.done_not_refunded")
-		}
 		settingsAudit(r.WithContext(ctx), data.NewPOSRepo(d.Db), elev, "payment_leg", id, "payment_leg_resolve", p)
-		writeLegCard(w, r, d, http.StatusOK, flash, false, true)
+		writeLegCard(w, r, d, http.StatusOK, httpx.T(locale, "pay.attention.resolved"), false, true)
 	})
-}
-
-// resolveRefunded records the return of a refund the manager confirmed.
-func resolveRefunded(w http.ResponseWriter, r *http.Request, mux http.Handler, d *common.Deps, elev elevationCheck, cur data.LegEntry, note string) {
-	locale := httpx.ResolveLocale(w, r)
-	receipt, refusal, err := bookConfirmedRefund(r, mux, d, cur, elev)
-	if err != nil || receipt == "" {
-		logging.L().Errorf("payment legs resolve: return of confirmed refund %s not recorded: %v %s", cur.RequestID, err, refusal)
-		renderLegCard(w, r, d, http.StatusConflict, legCardView{ShowList: true, FlashWarn: true, Unbookable: cur.RequestID,
-			Flash: strings.TrimSpace(httpx.T(locale, "pay.attention.refund_decision.not_recorded") + " " + refusal)})
-		return
-	}
-	p := map[string]any{
-		"prior_state": cur.State, "method": cur.MethodID, "amount_minor": cur.AmountMinor, "currency": cur.Currency,
-		"manager_id": elev.ApproverID, "transaction_ref": maskedLegRef(cur.TransactionRef), "decision": refundDecisionRefunded,
-		"return_receipt": receipt, "reason_text": httpx.T("en", "pay.attention.audit_resolve"),
-	}
-	if note != "" {
-		p["note"] = note
-	}
-	settingsAudit(r.WithContext(context.WithoutCancel(r.Context())), data.NewPOSRepo(d.Db), elev, "payment_leg", cur.RequestID, "payment_leg_resolve", p)
-	writeLegCard(w, r, d, http.StatusOK, fmt.Sprintf(httpx.T(locale, "pay.attention.refund_decision.done_refunded"), receipt), false, true)
 }
 
 // chargedNoSaleSettle is settleChargedNoSale's answer: Status 0 = settled (or stamped with the

@@ -28,12 +28,12 @@
      key) carries the original receipt number. .RefundNoReturn (the provider
      refunded, the return was not recorded) says so and not to refund again;
      other refund rows (the till restarted mid-refund) say the outcome is not
-     known. Both use the plain Mark as handled form; the PIN summary for the
-     first is pay.attention.refund.summary (chosen server side). Never Retry.
-     A .Decide row (a refund the provider did not confirm) asks what the manager
-     found there: Refunded records the return without the provider, Not refunded
-     frees the sale. .Unbookable adds Mark as handled when that return could not
-     be recorded.
+     known; .Undecided was closed by an older till version without saying what
+     happened. None has Mark as handled or Retry: the manager says what happened
+     (ut-docs#8587, block pay-attn-refund-form below). Refunded records the return
+     without the provider; "not recorded" is offered only when that cannot be
+     done; Not refunded is not offered when the provider confirmed the refund
+     (.Confirmed). .Decided lists those answers, so a wrong one can be changed.
      The PIN dialog (elevation_prompt.html) is the confirmation, so there is no
      hx-confirm: its summary names the amount, the method and the double-refund
      warning. */}}
@@ -50,7 +50,7 @@
         <p class="pay-attn-head"><strong class="pay-attn-amount">{{ .Amount }}</strong>
           <span class="chip chip-warn"><span aria-hidden="true">&#9888;</span> {{ if .RefundNoReturn }}{{ T "pay.attention.state.refund_no_return" }}{{ else if .ChargedNoSale }}{{ T "pay.attention.state.charged_no_sale" }}{{ else if .Retryable }}{{ T "pay.attention.state.reverse_failed" }}{{ else }}{{ T "pay.attention.state.warned" }}{{ end }}</span></p>
         <p class="muted">{{ .Method }} &middot; {{ shortdatetime .At }}</p>
-        <p>{{ if .RefundNoReturn }}{{ T "pay.attention.explain.refund_no_return" }}{{ else if .Decide }}{{ T "pay.attention.explain.refund_decide" }}{{ else if .RefundOpen }}{{ T "pay.attention.explain.refund_open" }}{{ else if .Refund }}{{ T "pay.attention.explain.refund_unconfirmed" }}{{ else if .ApprovedNoSale }}{{ T "pay.attention.explain.approved_no_sale" }}{{ else if .ChargedNoSale }}{{ T "pay.attention.explain.charged_no_sale" }}{{ else if .Tap }}{{ T "pay.attention.explain.tap" }}{{ else if .Retryable }}{{ T "pay.attention.explain.reverse_failed" }}{{ else }}{{ T "pay.attention.explain.warned" }}{{ end }}</p>
+        <p>{{ if .RefundNoReturn }}{{ T "pay.attention.explain.refund_no_return" }}{{ else if .Undecided }}{{ T "pay.attention.explain.refund_undecided" }}{{ else if .Refund }}{{ T "pay.attention.explain.refund_decide" }}{{ else if .ApprovedNoSale }}{{ T "pay.attention.explain.approved_no_sale" }}{{ else if .ChargedNoSale }}{{ T "pay.attention.explain.charged_no_sale" }}{{ else if .Tap }}{{ T "pay.attention.explain.tap" }}{{ else if .Retryable }}{{ T "pay.attention.explain.reverse_failed" }}{{ else }}{{ T "pay.attention.explain.warned" }}{{ end }}</p>
         {{ if .Reason }}<p class="muted">{{ .Reason }}</p>{{ end }}
         {{ if .OriginalReceipt }}<p class="muted">{{ printf (T "pay.attention.original_receipt") .OriginalReceipt }}</p>{{ end }}
         {{ if .RefTail }}<p class="muted">{{ printf (T "pay.attention.reference") .RefTail }}</p>{{ end }}
@@ -74,20 +74,7 @@
             <button type="submit" name="decision" value="charged_refund_at_provider" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-charged">{{ T "pay.attention.tap_charged" }}</button>
           </div>
         </form>
-        {{ else if .Decide }}
-        <form class="pay-attn-resolve" data-testid="pay-attention-refund-form" hx-post="/api/pay/legs/resolve" hx-target="#pay-attention-msg" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find button[name=decision]">
-          <button type="submit" class="pay-attn-implicit" disabled hidden tabindex="-1" aria-hidden="true"></button>
-          <input type="hidden" name="request_id" value="{{ .RequestID }}">
-          <label class="pay-attn-note">{{ T "pay.attention.note" }}
-            <input type="text" name="note" maxlength="200" autocomplete="off" enterkeyhint="done">
-          </label>
-          <div class="pay-attn-choices" role="group" aria-labelledby="pay-attn-q-{{ .N }}">
-            <p id="pay-attn-q-{{ .N }}" class="pay-attn-q">{{ T "pay.attention.refund_decision.question" }}</p>
-            <button type="submit" name="decision" value="refunded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-refunded">{{ T "pay.attention.refund_decision.refunded" }}</button>
-            <button type="submit" name="decision" value="not_refunded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-not-refunded">{{ T "pay.attention.refund_decision.not_refunded" }}</button>
-            {{ if .Unbookable }}<button type="submit" name="decision" value="handled" class="btn btn-touch secondary pay-attn-btn">{{ T "pay.attention.resolve" }}</button>{{ end }}
-          </div>
-        </form>
+        {{ else if .Refund }}{{ template "pay-attn-refund-form" . }}
         {{ else if .Tap }}
         <form class="pay-attn-resolve" data-testid="pay-attention-tap-form" hx-post="/api/pay/legs/resolve" hx-target="#pay-attention-msg" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find button[name=decision]">
           <button type="submit" class="pay-attn-implicit" disabled hidden tabindex="-1" aria-hidden="true"></button>
@@ -123,5 +110,46 @@
   {{ else }}
   <p class="muted">{{ T "pay.attention.empty" }}</p>
   {{ end }}
+  {{ if .Decided }}
+  <details class="pay-attn-decided" data-testid="pay-attention-decided"{{ if .DecidedOpen }} open{{ end }}>
+    <summary>{{ printf (T "pay.attention.decided.title") (len .Decided) }}</summary>
+    <p class="muted">{{ T "pay.attention.decided.help" }}</p>
+    <ul class="pay-attn-list">
+      {{ range .Decided }}
+      <li class="pay-attn-row" data-testid="pay-attention-decided-row" data-decision="{{ .Decided }}">
+        <div class="pay-attn-facts">
+          <p class="pay-attn-head"><strong class="pay-attn-amount">{{ .Amount }}</strong>
+            <span class="chip">{{ if eq .Decided "not_refunded" }}{{ T "pay.attention.decided.not_refunded" }}{{ else }}{{ T "pay.attention.decided.refunded" }}{{ end }}</span></p>
+          <p class="muted">{{ .Method }} &middot; {{ shortdatetime .At }}</p>
+          {{ if .OriginalReceipt }}<p class="muted">{{ printf (T "pay.attention.original_receipt") .OriginalReceipt }}</p>{{ end }}
+          {{ if .RefTail }}<p class="muted">{{ printf (T "pay.attention.reference") .RefTail }}</p>{{ end }}
+          {{ if .ReturnReceipt }}<p class="muted">{{ printf (T "pay.attention.decided.return_receipt") .ReturnReceipt }}</p>{{ end }}
+          {{ if eq .Decided "refunded_unrecorded" }}<p>{{ T "pay.attention.decided.no_return" }}</p>{{ end }}
+          {{ if eq .Decided "refunded" }}<p>{{ T "pay.attention.refund_decision.booked_stays" }}</p>{{ end }}
+        </div>
+        {{ if ne .Decided "refunded" }}<div class="pay-attn-actions">{{ template "pay-attn-refund-form" . }}</div>{{ end }}
+      </li>
+      {{ end }}
+    </ul>
+  </details>
+  {{ end }}
   {{ end }}
 </section>
+{{ define "pay-attn-refund-form" }}
+        <form class="pay-attn-resolve" data-testid="pay-attention-refund-form" hx-post="/api/pay/legs/resolve" hx-target="#pay-attention-msg" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find button[name=decision]">
+          <button type="submit" class="pay-attn-implicit" disabled hidden tabindex="-1" aria-hidden="true"></button>
+          <input type="hidden" name="request_id" value="{{ .RequestID }}">
+          <label class="pay-attn-note">{{ T "pay.attention.note" }}
+            <input type="text" name="note" maxlength="200" autocomplete="off" enterkeyhint="done">
+          </label>
+          <div class="pay-attn-choices" role="group" aria-labelledby="pay-attn-q-{{ .N }}">
+            <p id="pay-attn-q-{{ .N }}" class="pay-attn-q">{{ if .Decided }}{{ T "pay.attention.decided.change" }}{{ else }}{{ T "pay.attention.refund_decision.question" }}{{ end }}</p>
+            {{ if .Recordable }}<button type="submit" name="decision" value="refunded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-refunded" aria-describedby="pay-attn-r-{{ .N }}">{{ T "pay.attention.refund_decision.refunded" }}</button>
+            <p id="pay-attn-r-{{ .N }}" class="muted pay-attn-does">{{ T "pay.attention.refund_decision.refunded_help" }}</p>{{ end }}
+            {{ if and (or .Unbookable (not .Recordable)) (ne .Decided "refunded_unrecorded") }}<button type="submit" name="decision" value="refunded_unrecorded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-unrecorded" aria-describedby="pay-attn-u-{{ .N }}">{{ T "pay.attention.refund_decision.unrecorded" }}</button>
+            <p id="pay-attn-u-{{ .N }}" class="muted pay-attn-does">{{ T "pay.attention.refund_decision.unrecorded_help" }}</p>{{ end }}
+            {{ if and (not .Confirmed) (ne .Decided "not_refunded") }}<button type="submit" name="decision" value="not_refunded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-not-refunded" aria-describedby="pay-attn-n-{{ .N }}">{{ T "pay.attention.refund_decision.not_refunded" }}</button>
+            <p id="pay-attn-n-{{ .N }}" class="muted pay-attn-does">{{ T "pay.attention.refund_decision.not_refunded_help" }}</p>{{ end }}
+          </div>
+        </form>
+{{ end }}

@@ -717,6 +717,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		if open, oerr := data.NewPaymentLegJournalRepo(d.Db).OpenRefundLegs(r.Context(), detail.ID); oerr == nil {
 			openBanner = refundOpenBanner(open) // ut-docs#7047
 			for i, o := range open {
+				if o.State == data.LegResolved {
+					continue // closed: its form is refused, also after a decision
+				}
 				if id, ok := data.RefundLegAttemptID(o.RequestID, detail.ID, o.MethodID); ok {
 					attemptID = id
 					openLeg = &open[i]
@@ -1194,8 +1197,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				originalPayments[i]["refunded_amount"] = *b
 			}
 		}
-		if confirmed != nil && data.RefundLegKey(detail.ID, method, requestID) != confirmed.legKey {
-			// Another amount, line or earlier return than the refund that was sent.
+		if confirmed != nil && data.RefundLegKey(detail.ID, method, requestID) != confirmed.leg.RequestID &&
+			!confirmed.sameRefund(refundTotal.Minor(), detail.Currency, len(legs), strings.TrimSpace(r.Form.Get("refund_leg"))) {
+			// Another amount, or no longer clear which payment it was for.
 			common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.confirmed_changed", "refund", errConfirmedRefundChanged)
 			return
 		}
@@ -1204,13 +1208,16 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// leg under refund:<original sale>:<method>:<request id>. A refund with no
 		// request id gets a minted one so it is still recorded.
 		legKey := data.RefundLegKey(detail.ID, method, cmp.Or(requestID, uuid.NewString()))
+		if confirmed != nil {
+			legKey = confirmed.leg.RequestID // the sale may have another return since
+		}
 		legRepo := data.NewPaymentLegJournalRepo(d.Db)
 		wasUnknown := false // this is a repeat of a refund the provider never confirmed
 		if cur, ok, lerr := legRepo.Latest(refundCtx, legKey); lerr != nil {
 			common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", lerr)
 			return
 		} else if confirmed != nil {
-			if cur.State != data.LegUnknown && (cur.State != data.LegWarned || isRefundNoReturnLeg(cur)) {
+			if !data.RefundDecisionOpen(cur) {
 				common.LogAndLocalizedError(w, r, http.StatusConflict, "pay.attention.not_resolvable", "refund",
 					fmt.Errorf("refund %s is %q, not open any more", legKey, cur.State))
 				return
@@ -1261,7 +1268,8 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// for good: repeating the refund is refused too, so do not suggest it. With
 		// several other open legs the most severe one names the text (same pick as
 		// the banner, L1).
-		if kind, found := refundSevereOpenKind(open, legKey, true); found {
+		// A confirmed refund only records what already happened, whatever else is open.
+		if kind, found := refundSevereOpenKind(open, legKey, true); found && confirmed == nil {
 			key := "refund.error.other_refund_open"
 			switch kind {
 			case refundKindSent:
@@ -1272,6 +1280,16 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusConflict, key, "refund",
 				fmt.Errorf("refund of sale %s refused: another refund is still open (%s) (ADR-0136 D9.8, ut-docs#7104)", detail.ID, kind))
 			return
+		}
+		// closed_refunds is added to the payload after the key above, so it never
+		// changes a repeat's id. Not readable: not sent.
+		closed, cerr := closedRefunds(refundCtx, legRepo, detail.ID, method)
+		if cerr != nil {
+			common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", cerr)
+			return
+		}
+		if len(closed) > 0 {
+			refundPayload["closed_refunds"] = closed
 		}
 		// The bound manager approval (ut-docs#7134). Everything that can
 		// refuse the refund has run, nothing state-changing has. PIN checked
@@ -1319,11 +1337,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// A sale in a three-decimal currency is never refunded through a
 		// payment plugin (pluginRefundRefusedForDecimals): refused here,
 		// before the fiscal start and before any plugin is asked. Nothing
-		// was refunded.
+		// was refunded. A confirmed refund asks no plugin.
 		if refused, gateErr := pluginRefundRefusedForDecimals(r.Context(), d, detail.Currency, method); gateErr != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", gateErr)
 			return
-		} else if refused {
+		} else if refused && confirmed == nil {
 			common.LogAndLocalizedError(w, r, http.StatusConflict, pluginRefundDecimalsKey, "refund", fmt.Errorf("refund of a %s sale through payment plugin method %q refused: three decimals", detail.Currency, method))
 			return
 		}
@@ -1363,7 +1381,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// refunded would kill the guest, return "declined" and leave money out
 		// with no record. It stays bounded by the plugin's own call timeout
 		// (wasm_runtime.go: timeout, paymentGateTimeout floor for refunds).
-		if tapRefundMainOnly(r.Context(), d, method) {
+		if confirmed == nil && tapRefundMainOnly(r.Context(), d, method) {
 			// ADR-0198 Amendment 2026-11-23: an additional till never sends a
 			// card-tap refund; nothing is sent, nothing was refunded.
 			common.LogAndLocalizedError(w, r, http.StatusConflict, "tap.refund.main_only", "refund", errors.New("tap refund refused on an additional till"))
@@ -1398,10 +1416,6 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		if confirmed != nil {
 			refundDelivered = true // the money went back already: never ask again
 		} else {
-			// After the key above, so it never changes a repeat's id.
-			if closed := closedRefunds(refundCtx, legRepo, detail.ID, method); len(closed) > 0 {
-				refundPayload["closed_refunds"] = closed
-			}
 			refundResp, refundDelivered, blocked = blockingPaymentEventDispatch(refundCtx, d, method, "refund", requestID, refundPayload)
 		}
 		if blocked == nil && !refundDelivered && wasUnknown {
@@ -1424,7 +1438,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			} else {
 				tracker.note(refundCtx, legEntry, data.LegDeclined)
 			}
-			if declineKey == "refund.error.provider_declined" || declineKey == "refund.error.currency" {
+			if declineKey == "refund.error.provider_declined" || declineKey == "refund.error.currency" || declineKey == refundNotSentKey {
 				// "Choose another method" and "Refund another way" would pay twice if an earlier refund of
 				// this sale did go through. Not known counts as yes.
 				if had, herr := legRepo.HadUnconfirmedRefund(refundCtx, detail.ID); had || herr != nil {
@@ -2352,12 +2366,16 @@ const (
 
 // refundOpenLegKind classifies one open leg, shared by the banner and the 409
 // text so they cannot drift: "sent" (captured, or warned refund_no_return),
-// "unconfirmed" (warned for any other reason), "" (asked/unknown/other).
+// "unconfirmed" (warned for any other reason, or closed by an older till without
+// saying what happened), "" (asked/unknown/other). A closed one that went back
+// with no return recorded is "sent".
 func refundOpenLegKind(o data.LegEntry) string {
 	switch {
 	case o.State == data.LegCaptured, o.State == data.LegWarned && o.Reason == data.LegReasonRefundNoReturn:
 		return refundKindSent
-	case o.State == data.LegWarned:
+	case o.State == data.LegResolved && o.Reason == data.LegReasonManagerRefunded:
+		return refundKindSent
+	case o.State == data.LegWarned, data.IsUndecidedRefund(o):
 		return refundKindUnconfirmed
 	}
 	return ""

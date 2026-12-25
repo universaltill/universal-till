@@ -166,7 +166,10 @@ func TestRefundDecision_ChangedSaleIsNotBooked(t *testing.T) {
 	if rec.Code < 400 || rig.returns(t) != 0 || rig.lastLeg(t, leg.RequestID).State != data.LegUnknown {
 		t.Fatalf("decide = %d, returns = %d, leg = %s", rec.Code, rig.returns(t), rig.lastLeg(t, leg.RequestID).State)
 	}
-	if rec = rig.decide(t, leg.RequestID, "handled"); rec.Code != http.StatusOK || rig.lastLeg(t, leg.RequestID).State != data.LegResolved {
+	if !strings.Contains(bodyText(rec), `value="refunded_unrecorded"`) {
+		t.Fatalf("no way out: %s", bodyText(rec))
+	}
+	if rec = rig.decide(t, leg.RequestID, "refunded_unrecorded"); rec.Code != http.StatusOK || rig.lastLeg(t, leg.RequestID).State != data.LegResolved {
 		t.Fatalf("the way out = %d %s", rec.Code, bodyText(rec))
 	}
 }
