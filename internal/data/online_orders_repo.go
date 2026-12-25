@@ -88,6 +88,12 @@ ON CONFLICT(id) DO NOTHING`,
 		o.ID, o.DirectiveID, o.LinesJSON, o.PreviewJSON, o.Locale, o.QuotedMinor, o.TotalMinor, o.Currency, onlineOrderTime(now), o.ExpiresAt); err != nil {
 		return fmt.Errorf("add online order: %w", err)
 	}
+	return r.Prune(ctx, now)
+}
+
+// Prune deletes orders past their retention. Add calls it, and so does every
+// check-in, so old rows go also when no new order arrives.
+func (r *OnlineOrdersRepo) Prune(ctx context.Context, now time.Time) error {
 	if _, err := r.db.ExecContext(ctx, `DELETE FROM online_orders WHERE received_at < ?`, onlineOrderTime(now.Add(-onlineOrderRetention))); err != nil {
 		return fmt.Errorf("prune online orders: %w", err)
 	}

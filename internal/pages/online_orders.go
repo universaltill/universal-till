@@ -92,6 +92,9 @@ func remoteOnlineOrdersReport(ctx context.Context, d *common.Deps) (map[string]a
 		return nil, false
 	}
 	now := deliveryUINow()
+	if err := data.NewOnlineOrdersRepo(d.Db).Prune(ctx, now); err != nil {
+		logging.L().Warnf("online orders: prune: %v", err)
+	}
 	_, offset := now.Local().Zone()
 	rep := map[string]any{"enabled": onlineOrdersEnabled(ctx, d), "paused": st.PausedAt(now),
 		"prep_minutes": onlineOrderPrepMinutes(st), "utc_offset_min": offset / 60}

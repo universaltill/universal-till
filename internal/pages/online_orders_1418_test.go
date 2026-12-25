@@ -437,3 +437,35 @@ func TestOnlineOrders_WebsiteOnlyPause(t *testing.T) {
 		t.Fatalf("after resume: %+v", out)
 	}
 }
+
+// Mutant T32: accepting and refusing leave an audit entry with who did it.
+func TestOnlineOrder_DecisionsAreAudited(t *testing.T) {
+	h := newOnlineHarness(t)
+	h.pickup("p1", 900, cakeLine)
+	h.pickup("p2", 900, cakeLine)
+	h.req(http.MethodPost, "/ui/online-orders/p1/accept", "minutes", "15")
+	h.req(http.MethodPost, "/ui/online-orders/p2/refuse", "reason", "busy")
+	h.dp.WaitForAsyncWork()
+	for id, action := range map[string]string{"p1": "online_order_accepted", "p2": "online_order_refused"} {
+		var n int
+		if err := h.d.DB.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE entity_type = 'online_order' AND entity_id = ? AND action = ?`, id, action).Scan(&n); err != nil || n != 1 {
+			t.Errorf("%s: %d audit rows (%v)", action, n, err)
+		}
+	}
+}
+
+// Review (low): old website orders are deleted on every check-in, not only
+// when a new order arrives.
+func TestOnlineOrders_PrunedOnCheckIn(t *testing.T) {
+	h := newOnlineHarness(t)
+	old := h.now.Add(-8 * 24 * time.Hour)
+	if err := data.NewOnlineOrdersRepo(h.d.DB).Add(context.Background(), data.OnlineOrder{ID: "old", DirectiveID: "d-old", LinesJSON: "[]", PreviewJSON: "[]", Currency: "EUR", ExpiresAt: old.Add(time.Minute).UTC().Format(time.RFC3339)}, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := remoteOnlineOrdersReport(context.Background(), h.dp); !ok {
+		t.Fatal("no report")
+	}
+	if n := h.count("online_orders"); n != 0 {
+		t.Errorf("%d old orders kept", n)
+	}
+}
