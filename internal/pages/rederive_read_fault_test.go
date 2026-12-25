@@ -30,7 +30,8 @@ func TestRederiveSettings_ReadFaultChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rederive := newRederiveSettings(d, true, i18n)
+	t.Cleanup(func() { common.MarkStateStale(d.Settings, false) }) // ends the retry of the skipped run
+	rederive := newRederiveSettings(t.Context(), d, true, i18n)
 	rederive(ctx) // healthy: RWF, whole francs
 	if got := httpx.FormatMoney(1500, "en-GB"); got != "FRw 1,500" || d.CurrentState().Currency != "RWF" {
 		t.Fatalf("healthy re-derive: %q, state currency %q", got, d.CurrentState().Currency)

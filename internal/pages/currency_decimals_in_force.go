@@ -186,8 +186,8 @@ func CheckCurrencyDecimalsAtStart(ctx context.Context, db *sql.DB, cfg *config.C
 			}
 			break
 		}
-		if i+1 < currencyDecimalsStartTries {
-			time.Sleep(currencyDecimalsStartWait)
+		if i+1 < currencyDecimalsStartTries && !waitOrDone(ctx, currencyDecimalsStartWait) {
+			break // the context is over: no further try can succeed
 		}
 	}
 	if err != nil {
@@ -244,8 +244,8 @@ func settleCurrencyDecimals(ctx context.Context, store *settings.Store, db *sql.
 		if raw, found, err = store.Get(ctx, common.KeyCurrencyDecimalsInForce); err == nil {
 			break
 		}
-		if i+1 < tries {
-			time.Sleep(currencyDecimalsStartWait)
+		if i+1 < tries && !waitOrDone(ctx, currencyDecimalsStartWait) {
+			break // the context is over: no further try can succeed
 		}
 	}
 	if err != nil {
@@ -304,4 +304,17 @@ func markCurrencyChosen(ctx context.Context, store *settings.Store, code string)
 	// A newly chosen currency is in force with the file's decimals whether or
 	// not the record could be stored; the next re-derive stores it.
 	publishCurrencyDecision(code, decimals)
+}
+
+// waitOrDone waits d, or less when ctx ends first; it reports whether the
+// whole wait passed (false: the context is over).
+func waitOrDone(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
 }
