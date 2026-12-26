@@ -19,6 +19,8 @@ import (
 func TestCurrencyDecimalsInForce_UpgradedTillWithSalesKeepsTwoDecimals(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	defer httpx.SnapshotStateForTests()()
+	t.Cleanup(forgetCurrencyDecimalsForTests)
+	forgetCurrencyDecimalsForTests()
 	ctx := t.Context()
 	if err := d.Settings.Set(ctx, common.KeyCurrency, "RWF"); err != nil {
 		t.Fatal(err)
