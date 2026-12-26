@@ -103,8 +103,10 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		// A provider that cannot be chosen any more, or a card this build has no
 		// driver for, is shown as no provider (ADR-0293). Only what is shown:
 		// the stored value and the sales gate do not change.
+		oldChoice := false
 		hardwareOK := fiscal.Selectable(fiscal.ProviderHardware, drivers)
 		if !fiscal.IsCloudAccountProvider(cur) && !(cur == fiscal.ProviderHardware && hardwareOK) {
+			oldChoice = cur != fiscal.ProviderNone
 			cur = fiscal.ProviderNone
 		}
 		providerData := map[string]any{
@@ -112,6 +114,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			"theme":         d.ResolvedTheme(r),
 			"menuItems":     d.MenuSnapshot(),
 			"current":       cur,
+			"oldChoice":     oldChoice,
 			"cloudProvider": fiscal.ProviderFiskaltrust,
 			"cloudOK":       fiscal.SelectableCloud(fiscal.ProviderFiskaltrust, signingProviderFlagOn(d), fiscalStatusAvailable(ctx, d)),
 			"satellite":     tillFollowsMain(ctx, d),

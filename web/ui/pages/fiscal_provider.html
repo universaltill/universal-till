@@ -39,7 +39,8 @@
   <div class="card">
     <h3>{{ T "settings.fiscal_provider.none.name" }} {{ if eq .current "none" }}<span class="chip tone-info">{{ T "settings.fiscal_provider.current" }}</span>{{ end }}</h3>
     <p class="muted">{{ T "settings.fiscal_provider.none.desc" }}</p>
-    {{ if and .canChange (ne .current "none") }}
+    {{ if .oldChoice }}<p>{{ T "settings.fiscal_provider.none.old_choice" }}</p>{{ end }}
+    {{ if and .canChange (or .oldChoice (ne .current "none")) }}
     <form method="post" action="/api/settings/fiscal-provider">
       <input type="hidden" name="provider" value="none">
       <label>{{ T "settings.fiscal_provider.confirm.pin" }} <input type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required></label>

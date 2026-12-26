@@ -91,3 +91,17 @@ func TestFiscalNotReady_OnlyWhereAProviderIsChosen(t *testing.T) {
 		t.Fatal("settings that cannot be read must show the banner")
 	}
 }
+
+// The connect page says "Germany is not live yet" only as long as the banner is
+// there: on a live shop the two pages must not contradict each other.
+func TestConnectPage_TestModeSentenceEndsWithTheBanner(t *testing.T) {
+	e := newCNEnv(t, okAnswer)
+	page := func() string { return e.do(t, "GET", connectPath, nil).Body.String() }
+	if !strings.Contains(page(), en("settings.fiscal_provider.shadow_notice")) {
+		t.Fatal("an unfinished shop lost the test-mode sentence")
+	}
+	setAll(t, e, liveSigning(t))
+	if strings.Contains(page(), en("settings.fiscal_provider.shadow_notice")) {
+		t.Fatal("a live shop still reads that Germany is not live")
+	}
+}
