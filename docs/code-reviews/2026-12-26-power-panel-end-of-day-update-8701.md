@@ -1,6 +1,6 @@
 # Power panel: End of day, where the update stands, Update and close (ut-docs#8701, ADR-0290)
 
-Independent review: pending.
+Independent review: done by a second agent, which did not write the code. It read the code and ran its own browser and real-update tests; six findings, listed below, all fixed. Approved at 84358bf85; later commits hold a test-server fix, the help pictures and this line.
 
 **What a shop sees**
 
