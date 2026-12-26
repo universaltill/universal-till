@@ -7,6 +7,10 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **Paper for a refused card refund (ut-docs#8595).** When the card provider
+  refuses a refund and sends its own slip, the till prints it once for the
+  customer, headed "REFUND NOT MADE". Nothing prints when the result is not
+  known, or when the plugin sends no slip.
 - **Release tills carry our publisher key (ut-docs#8428).** Every release
   build now compiles in Universal Till's own plugin-publisher public key
   beside the marketplace key, and a release without it fails. With it a till
@@ -268,6 +272,7 @@ Release notes for the till. Versions come from the release tag
 - **Claim code as text on store builds (ut-docs#6401).** On Google Play and App Store builds the claim card shows the code as plain text with instructions for another device, with no link or QR; help and release notes drop the plan-purchase text there, and `guard-store-strings.sh` keeps checkout URLs, prices and buy wording out of them.
 - **About screen with legal links (ut-docs#6402).** A new About screen, open to every signed-in role on every channel, links to the privacy notice, the terms, a generated open-source licences page (CI fails when it is stale) and account deletion.
 - **Store-build review fixes (ut-docs#6388, #6401, #6402).** On Google Play and App Store builds the Support partner topic shows no link or QR, the Software update topic no longer explains sideloading and is not linked from Settings, and the setup wizard's update routes answer 404. The About screen's privacy link opens the app privacy notice, the licences open inside the till with a back link, and web addresses are shown as text on a kiosk. The licences page now also lists the Go runtime and the front-end code shipped with the till. `guard-store-strings.sh` also catches schemeless checkout addresses, prices, "Upgrade now" style wording, templates, scripts and translations; a Play Android build must carry `-PinstallChannel=play`.
+- **Card slip text in the cloud sales journal and the sales copy (ut-docs#8722, ADR-0276 Amendment 2026-12-24).** The card slip a payment plugin printed (`payments.receipt_text`) now travels on the payment in the cloud sales journal (`payments[].receipt_text`, still dark behind `sales_journal_cloud_enabled`) and in the LAN sales copy to additional tills (pos-lan-sales-mirror 1.3.0; migration 176 adds `mirror_payments.receipt_text`), so a promoted till reprints a copied card sale with its slip. A slip holding a full card number, or a masked number showing leading digits, is withheld (the sale still travels without it, and the till logs the sale id, never the text); the rule and its test cases are shared with the cloud (`internal/cardslip`). Structured card fields (masked number, approval code, terminal and trace ids, references) still never leave the till, and the live sale detail on my. stays without the slip. A sale without a slip uploads exactly as before (no re-upload). Release after the cloud accepts the field.
 
 ### Changed
 
@@ -370,12 +375,19 @@ Release notes for the till. Versions come from the release tag
     a decline started a second card request, and a late copy could pay the next
     customer's basket.
   - Self-order kiosk, a connection that hangs without closing: the window ends
-    after 330 s with "Do not pay again" and the kiosk resets as usual. Before,
+    after 360 s with "Do not pay again" and the kiosk resets as usual. Before,
     it waited for ever.
   - Self-order kiosk, a checkout that reaches the till late never runs: each
     one names the basket it was made for and must start within 30 s of the
     tap; one whose connection has already closed does not start either. An
     order on a connection that drops after the start keeps its own number.
+  - Self-order kiosk: every checkout answer carries the till's time, so the
+    page's deadlines follow a clock step; the page itself is never cached. A
+    checkout with a malformed request id is refused. In pay-at-counter mode an
+    order that did not start says "please try again", not "ask at the
+    counter". A kiosk page without a request id (loaded before this release)
+    still checks out without the deadline and basket checks; the id becomes
+    required in the release after this one (ut-docs#8808).
   - Self-order kiosk, two screens on one basket: the second one says "This
     order is being completed on another screen right now", not "do not pay
     again".

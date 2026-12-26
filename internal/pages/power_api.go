@@ -47,6 +47,9 @@ const (
 	powerRestart powerAction = "restart"
 	powerClose   powerAction = "close"
 	powerOff     powerAction = "off"
+	// powerUpdate is "Update and close / turn off" (ADR-0290): install the
+	// update that is ready, start the new version, then powerThen().
+	powerUpdate powerAction = "update"
 )
 
 // powerMessageKey maps a refusal code to its English-keyed message. The
@@ -64,7 +67,9 @@ var powerMessageKey = map[string]string{
 	"shift_closing":       "power.refused.shift_closing",
 	"payment_in_flight":   "power.refused.payment_in_flight",
 	"fiscal_busy":         "power.refused.fiscal_busy",
+	"eod_running":         "power.refused.eod_running",
 	"failed":              "power.error.failed",
+	"update_failed":       "power.update.error.start",
 }
 
 func writePowerRefusal(w http.ResponseWriter, r *http.Request, status int, code string) {
@@ -73,7 +78,8 @@ func writePowerRefusal(w http.ResponseWriter, r *http.Request, status int, code 
 }
 
 // powerSupported answers "does this device do this action" server-side; the
-// panel only renders what is true, and the handler re-checks.
+// panel only renders what is true, and the handler re-checks. powerUpdate is
+// answered by the handler from the offer (it needs the till's settings).
 func powerSupported(a powerAction) bool {
 	switch a {
 	case powerRestart:
@@ -90,19 +96,41 @@ func registerPower(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 	// The panel body: only what this device can really do (htmx fragment).
 	mux.HandleFunc("GET /ui/power-panel", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		powerRefreshStatus(r.Context(), d)
+		offer := powerUpdateOfferFn(r.Context(), d)
+		canClose, canOff := powerSupported(powerClose), powerSupported(powerOff)
+		line, version := powerUpdateLine(r.Context(), d, offer)
+		locale := httpx.ResolveLocale(w, r)
 		httpx.RenderPartial("ui/partials/power_panel.html", map[string]any{
-			"canRestart":    powerSupported(powerRestart),
-			"canClose":      powerSupported(powerClose),
-			"closeNative":   powerCloseKind() == powerctl.CloseNative,
-			"canOff":        powerSupported(powerOff),
-			"offNotEnabled": powerOffNotEnabled(),
-			"android":       runtime.GOOS == "android",
+			// ADR-0290: End of day first, the "not closed yet" note, and
+			// where the update stands, always.
+			"dayOpen":         dayOpen(r.Context(), d, posRepo),
+			"canCloseDay":     canPerform(d, r, "reports"), // the page the link opens
+			"updateLine":      string(line),
+			"updateLineKey":   powerLineKey[line],
+			"updateVersion":   version,
+			"runningVersion":  powerRunningVersion(),
+			"updateReady":     line == lineReady,
+			"updateFailed":    powerUpdateFailure(locale),
+			"updateOnClose":   line == lineReady && powerInstallsOnClose(offer) && (canClose || canOff),
+			"updateDownloads": !offer.Staged,
+			"canRestart":      powerSupported(powerRestart),
+			"canClose":        canClose,
+			"closeNative":     powerCloseKind() == powerctl.CloseNative,
+			"canOff":          canOff,
+			"offNotEnabled":   powerOffNotEnabled(),
+			"android":         runtime.GOOS == "android",
 		})(w, r)
 	})
 
 	mux.HandleFunc("POST /api/power/restart", powerHandler(d, posRepo, powerRestart))
 	mux.HandleFunc("POST /api/power/close", powerHandler(d, posRepo, powerClose))
 	mux.HandleFunc("POST /api/power/off", powerHandler(d, posRepo, powerOff))
+	mux.HandleFunc("POST /api/power/update", powerHandler(d, posRepo, powerUpdate))
+	registerPowerUpdate(mux, d)
+	// The new version's half of "Update and close": act on the note the old
+	// version left (once; pages.Init re-runs find none).
+	powerAfterUpdateRun(d, posRepo)
 }
 
 func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.HandlerFunc {
@@ -113,7 +141,22 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 			writePowerRefusal(w, r, http.StatusForbidden, "cross_origin")
 			return
 		}
-		if !powerSupported(a) {
+		var offer powerOffer
+		if a == powerUpdate || a == powerClose || a == powerOff {
+			offer = powerUpdateOfferFn(r.Context(), d)
+		}
+		// What follows an update is the button's word; without one, the
+		// strongest thing this device can do.
+		_ = r.ParseForm()
+		then := powerThen()
+		if v := strings.TrimSpace(r.PostForm.Get("then")); a == powerUpdate && v != "" {
+			then = powerctl.AfterAction(v)
+			if then != powerctl.AfterRestart && !powerSupported(powerAction(v)) {
+				writePowerRefusal(w, r, http.StatusServiceUnavailable, "unsupported")
+				return
+			}
+		}
+		if (a == powerUpdate && offer.Version == "") || (a != powerUpdate && !powerSupported(a)) {
 			writePowerRefusal(w, r, http.StatusServiceUnavailable, "unsupported")
 			return
 		}
@@ -128,7 +171,6 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 		}
 		// Body only (PostForm): a PIN in the query string would land in
 		// logs, history and Referer headers, so it is ignored.
-		_ = r.ParseForm()
 		pin := strings.TrimSpace(r.PostForm.Get("manager_pin"))
 		if pin == "" { // never reaches AuthorizeManager: no lockout burn
 			writePowerRefusal(w, r, http.StatusForbidden, "pin_required")
@@ -154,6 +196,34 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 			writePowerRefusal(w, r, http.StatusConflict, code)
 			return
 		}
+		// ADR-0290: "Update and close", and Close / Turn off with a downloaded
+		// update waiting, install the update first; the NEW version then does
+		// the closing (powerAfterUpdateRun), never this one.
+		if a == powerUpdate || ((a == powerClose || a == powerOff) && powerInstallsOnClose(offer)) {
+			if a != powerUpdate {
+				then = powerctl.AfterAction(a)
+			}
+			started, code := powerStartUpdate(r, d, posRepo, approver.ID, offer, then)
+			if started {
+				// The till sells while the update downloads; the install
+				// claims the flag again when its file is ready (powerInstallIdle).
+				endTillRestart()
+				writeTillRestartJSON(w, http.StatusOK, map[string]any{
+					"action": a, "updating": true, "version": offer.Version, "then": string(then), "downloads": !offer.Staged}, nil)
+				return
+			}
+			if a == powerUpdate {
+				endTillRestart()
+				status := http.StatusBadGateway
+				if code == "restart_in_progress" {
+					status = http.StatusConflict
+				}
+				writePowerRefusal(w, r, status, code)
+				return
+			}
+			// Closing must never depend on an update: go on and close.
+		}
+		powerUpdateStop(errPowerOtherAction) // one that still downloads
 		detail := map[string]any{"platform": runtime.GOOS}
 		action := "till_restart"
 		switch a {
@@ -206,4 +276,37 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 			writeTillRestartJSON(w, http.StatusOK, map[string]any{"action": a, "powering_off": true}, nil)
 		}
 	}
+}
+
+// powerStartUpdate writes the after-update note, audits the press and starts
+// the update. It reports whether the update is under way; when it is not,
+// nothing is left behind (no note) and code names the refusal. The caller
+// holds the going-down flag and releases it itself on a refusal.
+func powerStartUpdate(r *http.Request, d *common.Deps, posRepo *data.POSRepo, approverID string, offer powerOffer, then powerctl.AfterAction) (started bool, code string) {
+	if !powerUpdateBegin(offer.Version, then) {
+		return false, "restart_in_progress"
+	}
+	fail := func(err error) (bool, string) {
+		powerctl.ClearAfterUpdate(powerNoteDir())
+		u := &powerUpdateRun
+		u.Lock()
+		u.running, u.failedFor, u.failedErr = false, offer.Version, err
+		u.Unlock()
+		logging.L().Errorf("power: update to v%s did not start: %v", offer.Version, err)
+		return false, "update_failed"
+	}
+	// The note first: the update may restart the process at once.
+	if err := powerctl.WriteAfterUpdate(powerNoteDir(), powerctl.AfterUpdateNote{
+		Action: then, Version: offer.Version, By: approverID, At: time.Now()}); err != nil {
+		return fail(err)
+	}
+	if err := posRepo.InsertAudit(r.Context(), nil, approverID, "settings", "-", "till_update",
+		map[string]any{"platform": runtime.GOOS, "version": offer.Version, "then": string(then), "downloaded": offer.Staged},
+		time.Now().UTC().Format(time.RFC3339), ""); err != nil {
+		logging.L().Errorf("power update audit: %v", err)
+	}
+	if err := powerUpdateStartFn(r.Context(), d, offer); err != nil {
+		return fail(err)
+	}
+	return true, ""
 }

@@ -71,6 +71,7 @@
     m.textContent = text;
     m.className = 'power-msg ' + (kind || '');
     if (kind === 'error') m.setAttribute('role', 'alert'); else m.removeAttribute('role');
+    if (text) m.scrollIntoView({ block: 'nearest' }); // a scrolled panel must not hide the answer
   }
 
   function waitForTill(slowText) {
@@ -93,6 +94,64 @@
     setTimeout(poll, 2500);
   }
 
+  // "Update and close" (ADR-0290): the update installs, the new version
+  // starts, and that one closes the app or turns the device off. This page
+  // stays up through the restart and says where things stand: it polls the
+  // progress route, shows a failure with the server's own message (the till
+  // stays open), and once the new version has acted and no longer answers,
+  // says the till is closed. It never reloads into a sign-in page mid-update.
+  function watchUpdate(T, then, version, buttons, pinEl, c) {
+    var sawFinishing = false, misses = 0, signedOut = 0, tries = 0;
+    function reopen(text, kind) {
+      c.removeAttribute('aria-busy');
+      buttons.forEach(function (x) { x.disabled = false; });
+      pinEl.disabled = false;
+      say(text, kind || 'error');
+    }
+    function poll() {
+      tries++;
+      if (tries === 240) say(T.updateSlow, 'status'); // about four minutes
+      fetch('/api/power/update-status', { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) {
+          if (r.status === 401) { // the new version asks for sign-in: the update is through
+            // Still asking for sign-in long after it should have closed: it stays open.
+            if (then === 'restart' || ++signedOut > 20) { location.reload(); return null; }
+            sawFinishing = true; return null;
+          }
+          if (!r.ok) throw new Error('status');
+          return r.json();
+        })
+        .then(function (j) {
+          misses = 0;
+          var d = j && j.data;
+          if (d && d.state === 'failed') { reopen(d.message || T.err); return; }
+          if (d && d.state === 'finishing') {
+            sawFinishing = true;
+            say(d.then === 'off' ? T.finishingOff : T.finishingClose, 'status');
+          } else if (d && d.state === 'idle' && d.running_version === version) {
+            // The new version answers and has nothing more to do.
+            if (then === 'restart') {
+              say(T.updated, 'status');
+              if (window.UT && UT.reload) UT.reload('till-update'); else location.reload();
+              return;
+            }
+            // It was not closed: somebody is using the till, or it came up too late.
+            reopen(T.notClosed, 'status');
+            buttons.forEach(function (x) { if (x.getAttribute('data-power-action') === 'update') x.disabled = true; });
+            return;
+          }
+          setTimeout(poll, 1000);
+        })
+        .catch(function () {
+          misses++;
+          // Down for good after the new version said it is closing: done.
+          if (sawFinishing && misses >= 8) { say(T.gone, 'status'); return; }
+          setTimeout(poll, 1000);
+        });
+    }
+    setTimeout(poll, 1500);
+  }
+
   function run(btn) {
     var c = root();
     if (!c) return;
@@ -105,7 +164,15 @@
       closing: c.getAttribute('data-t-closing'),
       closingNative: c.getAttribute('data-t-closing-native'),
       off: c.getAttribute('data-t-powering-off'),
-      slow: c.getAttribute('data-t-slow')
+      slow: c.getAttribute('data-t-slow'),
+      updating: c.getAttribute('data-t-updating'),
+      updatingDownload: c.getAttribute('data-t-updating-download'),
+      finishingClose: c.getAttribute('data-t-finishing-close'),
+      finishingOff: c.getAttribute('data-t-finishing-off'),
+      updated: c.getAttribute('data-t-updated'),
+      notClosed: c.getAttribute('data-t-not-closed'),
+      gone: c.getAttribute('data-t-gone'),
+      updateSlow: c.getAttribute('data-t-update-slow')
     };
     if (!pinEl || pinEl.value.trim() === '') {
       say(T.pin, 'error');
@@ -118,13 +185,15 @@
       : Promise.resolve(false); // no confirm dialog: never act unconfirmed
     ask.then(function (ok) {
       if (ok !== true) return;
+      var old = c.querySelector('[data-power-old-error]');
+      if (old) old.hidden = true; // the last try's reason: this try has its own answer (ut-docs#8849)
       var pin = pinEl.value;
       var buttons = c.querySelectorAll('[data-power-action]');
       buttons.forEach(function (x) { x.disabled = true; });
       fetch('/api/power/' + encodeURIComponent(action), {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ manager_pin: pin }).toString()
+        body: new URLSearchParams({ manager_pin: pin, then: btn.getAttribute('data-power-then') || '' }).toString()
       }).then(function (r) {
         // Signed out (an idle display board's narrowed session is revoked by
         // this request): reload, so the PIN pad asks for sign-in.
@@ -136,7 +205,11 @@
         if (d) {
           pinEl.value = ''; pinEl.disabled = true;
           c.setAttribute('aria-busy', 'true');
-          if (d.restarting === true) { say(T.restarting, 'status'); waitForTill(T.slow); }
+          if (d.updating === true) {
+            say(d.downloads === true ? T.updatingDownload : T.updating, 'status');
+            watchUpdate(T, d.then, d.version, buttons, pinEl, c);
+          }
+          else if (d.restarting === true) { say(T.restarting, 'status'); waitForTill(T.slow); }
           else if (d.closing === true) { say(d.mechanism === 'native' ? T.closingNative : T.closing, 'status'); }
           else if (d.powering_off === true) { say(T.off, 'status'); }
           var m = msgEl(); if (m) m.focus();

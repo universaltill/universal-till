@@ -247,7 +247,7 @@ func TestPrepareApply_BusyIsSynchronousAndLeavesProgress_7799(t *testing.T) {
 	prog.mu.Unlock()
 	applyMu.Lock()
 	defer applyMu.Unlock()
-	run, err := PrepareApply(context.Background())
+	run, err := PrepareApply(context.Background(), nil)
 	if !errors.Is(err, ErrApplyInProgress) || run != nil {
 		t.Fatalf("PrepareApply = %v, %v; want ErrApplyInProgress and no run", run != nil, err)
 	}
@@ -263,7 +263,7 @@ func TestPrepareApply_ClearsPreviousFailure_7799(t *testing.T) {
 	prog.mu.Lock()
 	prog.p = Progress{Step: PhaseFailed, Err: errors.New("old"), BytesDone: 5}
 	prog.mu.Unlock()
-	run, err := PrepareApply(context.Background())
+	run, err := PrepareApply(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("PrepareApply: %v", err)
 	}
@@ -312,7 +312,7 @@ func TestPrepareApply_PanicEndsProgressAndFreesLock_7799(t *testing.T) {
 	old := applyLockedFn
 	applyLockedFn = func(context.Context, string, func() bool) error { panic("boom") }
 	t.Cleanup(func() { applyLockedFn = old })
-	run, err := PrepareApply(context.Background())
+	run, err := PrepareApply(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestPrepareApply_RunFailureRecordsFailed_7799(t *testing.T) {
 	_, _, assets := simpleArchive(t)
 	assets["checksums.txt"] = nil // listed but 404s
 	newReleaseServer(t, "v0.2.0", assets)
-	run, err := PrepareApply(context.Background())
+	run, err := PrepareApply(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
