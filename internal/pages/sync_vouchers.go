@@ -190,7 +190,7 @@ func registerSyncVouchers(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if err != nil {
-			logging.L().Errorf("sync voucher lookup %s: %v", id, err)
+			logging.L().Errorf("sync voucher lookup %s: %v", logging.MaskVoucher(id), err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}
@@ -227,7 +227,7 @@ func registerSyncVouchers(mux *http.ServeMux, d *common.Deps) {
 		}
 		tx, err := d.Db.BeginTx(r.Context(), nil)
 		if err != nil {
-			logging.L().Errorf("sync voucher redeem %s: begin: %v", id, err)
+			logging.L().Errorf("sync voucher redeem %s: begin: %v", logging.MaskVoucher(id), err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}
@@ -247,16 +247,16 @@ func registerSyncVouchers(mux *http.ServeMux, d *common.Deps) {
 			writeSyncOrdersJSON(w, http.StatusConflict, nil, syncVoucherErrNotMultiPurpose)
 			return
 		case errors.Is(err, data.ErrVoucherRedemptionAmountMismatch):
-			logging.L().Errorf("sync voucher redeem %s for sale %s: %v", id, in.SaleID, err)
+			logging.L().Errorf("sync voucher redeem %s for sale %s: %v", logging.MaskVoucher(id), in.SaleID, err)
 			writeSyncOrdersJSON(w, http.StatusConflict, nil, syncVoucherErrAmountMismatch)
 			return
 		case err != nil:
-			logging.L().Errorf("sync voucher redeem %s for sale %s: %v", id, in.SaleID, err)
+			logging.L().Errorf("sync voucher redeem %s for sale %s: %v", logging.MaskVoucher(id), in.SaleID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}
 		if err := tx.Commit(); err != nil {
-			logging.L().Errorf("sync voucher redeem %s for sale %s: commit: %v", id, in.SaleID, err)
+			logging.L().Errorf("sync voucher redeem %s for sale %s: commit: %v", logging.MaskVoucher(id), in.SaleID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}
@@ -314,7 +314,7 @@ func registerSyncVouchers(mux *http.ServeMux, d *common.Deps) {
 		case errors.Is(err, data.ErrVoucherAdjustmentNoChange):
 			writeSyncOrdersJSON(w, http.StatusConflict, nil, syncVoucherErrAdjustmentNoChange)
 		case err != nil:
-			logging.L().Errorf("sync voucher adjust %s (%s): %v", id, in.AdjustmentID, err)
+			logging.L().Errorf("sync voucher adjust %s (%s): %v", logging.MaskVoucher(id), in.AdjustmentID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 		default:
 			writeSyncOrdersJSON(w, http.StatusOK, voucherToSyncRow(after), nil)
@@ -353,18 +353,18 @@ func registerSyncVouchers(mux *http.ServeMux, d *common.Deps) {
 		}
 		tx, err := d.Db.BeginTx(r.Context(), nil)
 		if err != nil {
-			logging.L().Errorf("sync voucher release %s: begin: %v", id, err)
+			logging.L().Errorf("sync voucher release %s: begin: %v", logging.MaskVoucher(id), err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}
 		defer tx.Rollback()
 		if err := repo.ReleaseVoucherRedemption(r.Context(), tx, id, in.SaleID); err != nil {
-			logging.L().Errorf("sync voucher release %s for sale %s: %v", id, in.SaleID, err)
+			logging.L().Errorf("sync voucher release %s for sale %s: %v", logging.MaskVoucher(id), in.SaleID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}
 		if err := tx.Commit(); err != nil {
-			logging.L().Errorf("sync voucher release %s for sale %s: commit: %v", id, in.SaleID, err)
+			logging.L().Errorf("sync voucher release %s for sale %s: commit: %v", logging.MaskVoucher(id), in.SaleID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}

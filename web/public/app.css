@@ -205,13 +205,6 @@ input, textarea, [contenteditable] {
 @media (pointer: fine) {
   code, pre { -webkit-user-select: text; user-select: text; }
 }
-/* The customer order-tracking page is an anonymous customer's OWN PHONE,
-   not an operator surface (order_tracking.html's own header, ut-docs#527)
-   — a customer may legitimately select/copy their receipt number. The
-   operator-surface rationale above deliberately does not apply there
-   (independent review finding). */
-body.tracking-screen { -webkit-user-select: text; user-select: text; }
-
 .muted { color: var(--muted); }
 .empty { text-align: center; color: var(--muted); padding: .75rem 0; }
 .tag {
@@ -281,7 +274,7 @@ body.tracking-screen { -webkit-user-select: text; user-select: text; }
 body { padding-inline-start: var(--rail-width); }
 /* ...but only pages that actually RENDER the rail should pay for it. The
    rule above is on bare `body`, while `.nav` comes from base.html — and
-   login.html / setup.html / order_tracking.html are standalone pages that
+   login.html / setup.html are standalone pages that
    load app.css WITHOUT base.html, so they have no rail at all. Independent
    review (2026-08-31) measured `padding-inline-start: 80.36px` with no
    `.nav` in the DOM on /login and /setup at 1280x800 and 1024x600: since
@@ -290,7 +283,7 @@ body { padding-inline-start: var(--rail-width); }
    ~40px off true centre on the first screen a new shop owner ever sees.
    (self_order*.html escape this only by accident — their own `padding`
    shorthand happens to reset it — so they are not listed here.) */
-body.login-screen, body.tracking-screen { padding-inline-start: 0; }
+body.login-screen { padding-inline-start: 0; }
 .statusbar { padding-inline-start: calc(var(--rail-width) + 1rem); }
 
 /* ============================================================================
@@ -308,8 +301,8 @@ body.login-screen, body.tracking-screen { padding-inline-start: 0; }
    real targets: (1) Chrome on the pilot tablet read the incoming page's
    opt-in before this 244K stylesheet had arrived and aborted every
    transition INTO a till page ("ViewTransition opt-in disabled"); (2) the
-   pages that load this file WITHOUT base.html (login, setup, self-order,
-   order tracking) have none of the script's guards -- reduced-motion
+   pages that load this file WITHOUT base.html (login, setup,
+   self-order) have none of the script's guards -- reduced-motion
    skip, watchdog, settled promises -- so an opt-in here gave them
    transitions that surfaced as uncaught "Transition was skipped" errors
    and, in headless Chromium, never revealed at all. The rules below are
@@ -1686,6 +1679,10 @@ a.chip-warn { text-decoration: none; }
    `hidden` on an unstyled wrapper instead), but guarded here so the next
    edit that puts `hidden` directly on a .field-pair doesn't fail silently. */
 .field-pair[hidden] { display: none; }
+/* ut-docs#8365: a wrong tick is a food-safety error, so every choice is a full touch target. */
+.allergen-panel .field-checks label, .allergen-panel summary { min-block-size: 2.75rem; }
+.allergen-panel .field-checks label { display: flex; align-items: center; gap: .4rem; }
+.allergen-panel summary { align-content: center; }
 .field-checks { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: .3rem 0 .7rem; } /* wraps: a phone row of checkboxes (ut-docs#3297) */
 /* ut-docs#1997: `.field-checks` is used two ways in this codebase — a
    <div> wrapping several plain <label> children (the rule above; the
@@ -7196,8 +7193,14 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
   touch-action: auto; user-select: auto; }
 .bugreport-close:hover, .bugreport-close:focus-visible { background: var(--surface-2, #f8fafc); color: inherit; }
 .bugreport-nav-note { font-weight: 600; }
-/* ut-docs#8757: whole text visible under Save as the panel opens at 1024x600. */
-#ir-partner-notice { margin-block: .25rem 0; font-size: .8rem; line-height: 1.25; }
+/* For the one moment the page checks that nothing lies over the text. */
+html.ir-cover-check *, html.ir-cover-check *::before, html.ir-cover-check *::after { pointer-events: auto !important; }
+/* ut-docs#8757/#8773: who can read the report, and the tick that confirms it,
+   in one touch row: whole on screen under Save as the panel opens at 1024x600. */
+.bugreport-partner-confirm { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .25rem; font-size: .8rem; line-height: 1.25; }
+.bugreport-partner-confirm input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
+/* Stays in the page while empty, or a screen reader would not announce it. */
+#ir-partner-refused { margin: 0; }
 /* ut-docs#7792: "attach my recent steps" tick; 44px touch row, logical only. */
 .bugreport-activity { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .5rem; }
 .bugreport-activity input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
@@ -9201,6 +9204,11 @@ html[dir="rtl"] .reader-id-details:not([open]) summary::before { content: "\25C2
 .pay-attn-reason input { flex: none; margin: 0; }
 .pay-attn-choices { display: flex; flex-direction: column; gap: .6rem; }
 .pay-attn-q { margin: 0; font-weight: 600; }
+.refund-open-list { max-inline-size: 46rem; }
+.refund-open-list ul { margin: 0; padding-inline-start: 1.2rem; }
+.pay-attn-other { margin: 0; overflow-wrap: anywhere; }
+.pay-attn-does { margin: -.3rem 0 .3rem; font-size: .9rem; }
+.pay-attn-decided > summary { min-block-size: 46px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 
 /* ---- Tills & devices: sections of the Settings tree (ut-docs#7057, ut-docs#7173) ---- */
 .choice:focus-visible, .tills-action :focus-visible, .tills-row :focus-visible, .tills-tech summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -9404,6 +9412,7 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 .delivery-strip { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block-end: .5rem;
   padding-block: .5rem; padding-inline: .75rem; background: var(--warning-tint); color: var(--text);
   border: 2px solid var(--warning); border-radius: var(--radius); font-size: 1rem; }
+.online-order-alert-switch { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block-end: .75rem; }
 .delivery-strip.is-urgent { background: var(--danger-tint); border-color: var(--danger); }
 .delivery-strip.is-silent:not(.is-urgent) { border-style: dashed; }
 .delivery-strip-title { font-weight: 700; font-size: 1.125rem; }
@@ -9448,9 +9457,10 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 .delivery-switch { display: flex; gap: .5rem; margin-block-end: .75rem; }
 .delivery-switch [aria-current="page"] { font-weight: 700; text-decoration: underline; text-underline-offset: .25em; }
 .delivery-banner { margin-block-end: .75rem; }
-.delivery-board-tools { display: flex; justify-content: flex-end; margin-block-end: .5rem; }
+.delivery-board-tools { display: flex; justify-content: flex-end; align-items: flex-start; margin-block-end: .5rem; }
 .delivery-board-tools [aria-pressed="false"] { text-decoration: line-through; }
 .delivery-columns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; align-items: start; }
+.delivery-columns.online-orders-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .delivery-col { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card, transparent);
   min-inline-size: 0; }
 .delivery-col-head { display: flex; justify-content: space-between; gap: .5rem; padding-block: .5rem;
@@ -9459,7 +9469,8 @@ input[data-scanned] { direction: ltr; text-overflow: ellipsis; }
 .delivery-col-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; padding: .5rem;
   max-block-size: 70vh; overflow-y: auto; overscroll-behavior: contain; }
 @media (max-width: 759px) {
-  .delivery-columns { grid-template-columns: 1fr; }
+  .delivery-columns,
+  .delivery-columns.online-orders-columns { grid-template-columns: 1fr; }
   .delivery-col-body { max-block-size: none; }
 }
 .delivery-card { display: grid; gap: .4rem; padding: .6rem; border: 1px solid var(--border);
@@ -9719,6 +9730,12 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .sd-field[hidden], .sd-more[hidden], .sd-grid [hidden] { display: none; }
 .setup-country-search { display: block; text-align: start; margin-block: .5rem; }
 .setup-country-search input { inline-size: 100%; min-block-size: 2.75rem; box-sizing: border-box; }
+/* Currency tiles under the country tiles: a grid of its own (not
+   .picker-grid, which on this step means the country tiles), wider than a
+   country tile because the label is a full currency name. The padding is
+   room for a tile's focus ring inside the scrolling box. */
+.setup-currency { margin-block: .75rem; }
+.setup-currency-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .5rem; padding: .25rem; max-block-size: 40vh; overflow-y: auto; }
 .setup-country-grid { max-block-size: 40vh; overflow-y: auto; }
 .sd-conflicts { border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .7rem; margin-block: .4rem; }
 .sd-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; margin-block: .3rem; }

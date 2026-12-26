@@ -80,6 +80,24 @@ func tillRestartRefusesEdit(d *common.Deps) bool {
 // wins. It is the same idle notion as autoUpdateBusy plus payment and signer
 // activity.
 func tillRestartBlocker(d *common.Deps) string {
+	if why := tillSaleBlocker(d); why != "" {
+		return why
+	}
+	if !fiscalStatusBusy.TryLock() {
+		return "fiscal_busy"
+	}
+	fiscalStatusBusy.Unlock()
+	if autoUpdateBusy(d) { // a condition added there later is never missed
+		return "sale_open"
+	}
+	return ""
+}
+
+// tillSaleBlocker is the selling part of tillRestartBlocker: a payment, a
+// basket or an order that is live on this till ("" = none). A parked order is
+// not live; once resumed it is, also with only "add by hand" lines. The terms
+// change notice uses it too (termsNoticeBusy).
+func tillSaleBlocker(d *common.Deps) string {
 	switch {
 	case shiftCloseInFlight.Load() > 0:
 		return "shift_closing"
@@ -94,13 +112,6 @@ func tillRestartBlocker(d *common.Deps) string {
 		return "kiosk_order_open"
 	case d.SelfOrderSessions.HasItems():
 		return "table_order_open"
-	}
-	if !fiscalStatusBusy.TryLock() {
-		return "fiscal_busy"
-	}
-	fiscalStatusBusy.Unlock()
-	if autoUpdateBusy(d) { // a condition added there later is never missed
-		return "sale_open"
 	}
 	return ""
 }

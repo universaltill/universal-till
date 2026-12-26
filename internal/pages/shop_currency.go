@@ -132,6 +132,7 @@ func reconcileShopCurrency(ctx context.Context, d *common.Deps) {
 		return
 	}
 	common.InitCurrencyFromState(st)
+	markCurrencyChosen(ctx, d.Settings, shop) // adopted with no sales yet: the data file's decimals
 	auditCloudDirective(ctx, d, "settings", common.KeyCurrency, "currency_adopted_from_cloud",
 		map[string]any{"from": till, "to": shop})
 	logging.L().Infof("[cloudsync] adopted the shop's currency %s from my. (was %s; no sales yet)", shop, till)

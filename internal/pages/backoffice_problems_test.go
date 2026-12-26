@@ -269,3 +269,24 @@ func TestBackofficePage_StartupLineOnlyOutsideDemo(t *testing.T) {
 		}
 	}
 }
+
+// A line names a till by its id, which no manager knows (ut-docs#8773): the
+// card on this till shows the name with it. The text to copy for support, like
+// everything that leaves the till, keeps the bare id.
+func TestProblemsViewShowsTillNamesOnTheCardOnly(t *testing.T) {
+	initProblemsI18n(t)
+	const id = "3f2a1b7c-0d1e-4f5a-8b9c-0123456789ab"
+	msg := "odd thing " + strings.Repeat("x", 60) + " from till " + id + ": boom"
+	v := buildProblemsView("en", []logging.Problem{{At: time.Now(), Level: "WARN", Msg: msg}}, "")
+	v.showTillNames(map[string]string{id: "Bar South", "0123456789ab": "Wrong", "": "None", "t-9": ""})
+	l := v.Groups[0].Lines[0]
+	if !strings.HasSuffix(l.Raw[0], "from till Bar South ("+id+"): boom") {
+		t.Errorf("raw line = %q", l.Raw[0])
+	}
+	if !strings.Contains(l.Snippet, "from till") || strings.Contains(l.Snippet, "3f2a") {
+		t.Errorf("snippet = %q", l.Snippet)
+	}
+	if strings.Contains(v.SupportText, "Bar South") || !strings.Contains(v.SupportText, id) {
+		t.Errorf("the text for support = %q", v.SupportText)
+	}
+}

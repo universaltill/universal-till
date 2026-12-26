@@ -29,7 +29,7 @@ func TestRederiveSettings_PushesWindowModeOntoShellChannel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rederive := newRederiveSettings(d, true, i18n)
+	rederive := newRederiveSettings(t.Context(), d, true, i18n)
 
 	// A cloud directive / replica drift writes the setting straight into
 	// the store — no settings handler, no ApplyMode call.
@@ -71,7 +71,7 @@ func TestRederiveSettings_PublishesDisplayMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rederive := newRederiveSettings(d, true, i18n)
+	rederive := newRederiveSettings(t.Context(), d, true, i18n)
 
 	httpx.InitDisplayMode("")
 	defer httpx.InitDisplayMode("")

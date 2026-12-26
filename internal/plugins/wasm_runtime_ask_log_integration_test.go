@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix" // Dup2: the syscall package has none on Linux arm64
 )
 
 // buildBigAskGuest compiles the wasip1 test fixture that answers any
@@ -103,14 +105,14 @@ func captureRealStdout(t *testing.T, fn func()) string {
 	if err != nil {
 		t.Fatalf("dup original stdout fd: %v", err)
 	}
-	if err := syscall.Dup2(int(w.Fd()), 1); err != nil {
+	if err := unix.Dup2(int(w.Fd()), 1); err != nil {
 		t.Fatalf("dup2 pipe onto stdout fd: %v", err)
 	}
 
 	fn()
 
 	w.Close()
-	if err := syscall.Dup2(savedFD, 1); err != nil {
+	if err := unix.Dup2(savedFD, 1); err != nil {
 		t.Fatalf("restore original stdout fd: %v", err)
 	}
 	syscall.Close(savedFD)

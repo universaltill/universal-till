@@ -1504,6 +1504,38 @@ data/plugins/
   do not travel to a replica; the files do (`/api/sync/assets`), and the manifest
   carries their order and alt text. Missing or invalid = the primary only.
 
+## Allergen declarations (ut-docs#8365, ADR-0269 §9)
+
+Migration 175 adds one nullable column, `allergen_declaration` (TEXT), to
+`items`, `item_variants` and `item_modifier_options`. It is food safety, so:
+
+- `NULL` = **not declared**, the default. A JSON object
+  `{"allergens":[…],"may_contain":[…],"dietary":[…]}` = a person declared it;
+  `"allergens":[]` = they declared none of the list. A damaged value reads as
+  not declared, never as none. The menu wording is never "allergen free".
+- The object is one unit in one column, so no copy can keep half of it.
+  Codes and the list per country are data: `internal/allergens/reference.json`
+  (the 14 of Regulation (EU) No 1169/2011, Annex II). An unknown code is kept.
+- Only `data.AllergenRepo`, and `SaveItem` for the `save_item` directive,
+  write it, always with what the person saw. If the stored value changed
+  since, the two are not merged and neither wins: the row becomes not
+  declared (`allergens.Resolve`). No other save names the column.
+- A writer nobody confirms record by record (`UpdateItemTx` for the
+  catalogue sync, the `…Tx` saves of the cloud pull) that changes a record's
+  name, or an item's description, clears it.
+- A variant or an option declares what it **adds**. A reader shows a
+  combination as declared only when every part is declared.
+- **LAN:** the generic admin bundle carries the column. An older main till
+  sends no such key and a replica keeps its value; an older replica ignores
+  it. The migration drops `sync.pull_version`, so an upgraded replica pulls
+  the whole bundle once.
+- **Cloud:** till-owned in every catalogue mode. The snapshot (items,
+  variants) and the device report (options) carry `allergens` (null = not
+  declared), `may_contain` and `dietary`, always present; the catalogue feed
+  and the change upload do not know it.
+- The editor shows only with `entitlement.catalog_allergens` = `true`
+  (the `catalog_allergens` boolean of the entitlement block).
+
 ## Reimport manifest (ut-docs#8154, ADR-0257 decision 2)
 
 Every table of the schema is listed in `internal/db/reimport_manifest.go` with a

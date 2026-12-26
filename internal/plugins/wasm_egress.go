@@ -334,6 +334,9 @@ func (d *egressDialer) DialContext(ctx context.Context, network, addr string) (n
 		}
 	}
 	conn, _, err := d.dialChecked(ctx, network, addr, pol)
+	if conn != nil {
+		markConnected(ctx)
+	}
 	var de *egressDeniedError
 	if errors.As(err, &de) && de.missingPerm != "" {
 		if s, ok := stateFrom(ctx); ok {

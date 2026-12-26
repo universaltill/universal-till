@@ -27,6 +27,8 @@ func messageKey(k Kind) string {
 		return "recovery.disk_full"
 	case KindAppOlderThanData:
 		return "recovery.app_older_than_data"
+	case KindCurrencyDecimals:
+		return "recovery.currency_decimals_unknown"
 	default:
 		return "recovery.unknown_error"
 	}

@@ -23,10 +23,138 @@ Release notes for the till. Versions come from the release tag
   sale now asks the plugin to cancel a payment that may still be waiting, and
   **Pay** sends a lost Cancel again. Once the provider says a payment was
   cancelled or declined, the next **Pay** is a new payment.
+- **Release tills carry our publisher key (ut-docs#8428).** Every release
+  build now compiles in Universal Till's own plugin-publisher public key
+  beside the marketplace key, and a release without it fails. With it a till
+  can tell our own plugins from others: Tap to Pay setup, a plugin's cloud
+  records and urgent payment fixes that install by themselves (ADR-0287) need
+  it. Source builds are unchanged.
+- **Urgent fixes of our own payment plugins install by themselves (ADR-0287).**
+  Only versions Universal Till marked as urgent, only while no sale, order,
+  payment or refund is open, and only when the version asks for no new
+  permission, tender, hook, host, setting or data migration; otherwise the
+  status bar and **Plugins** say that an urgent update waits. A switch is
+  stopped at 15 s and the earlier version is put back; a waiting request
+  shows "The payment plugin is updating" after 2 s. A stopped switch, or one
+  that failed three times, waits for a manager. A switch that does not end is
+  reported after 30 s ("The payment plugin update is stuck. Restart the
+  till."). Additional tills switch any
+  payment plugin version only while idle, with the same limits. A version that does not start is replaced by the earlier one,
+  and a manager's rollback is kept. Nothing installs until the marketplace
+  lists such a version, this build carries the first-party publisher key and
+  the release carries our publisher signature.
+
+- **Online bookings can reach the till (ut-docs#8637, ut-docs#3162).** Groundwork for
+  the online booking page; it does nothing until a plugin made for it is
+  installed and the cloud service has the feature switched on. A Universal
+  Till plugin with the `cloud:records` permission can send a declared set of
+  its data (for example free times and staff names) to the shop's cloud
+  account, and the main till hands a new online booking from the cloud to that
+  plugin. Data is sent only while the feature is on in the plugin's settings
+  and the shop's plan includes it. Switching it off makes the till ask the
+  cloud to delete what was sent, again and again until the cloud answers. A
+  plugin that is busy or updating is asked again, for at least 2 hours, before
+  the till reports a failure. Selling never waits for any of this: offline,
+  the data stays in a queue, and the cloud sync chip in the status bar turns
+  amber with "Some updates are waiting to reach the cloud" when something was
+  refused or has waited more than 10 minutes. Migrations 173 and 174.
+
+- **The till can tell a manager about a new version of our terms (ADR-0289).**
+  When Universal Till publishes a new version of the Merchant Terms or of the
+  Data Processing Agreement, the till opens a notice page for a manager right
+  after sign-in, or at the first admin page they open: what changed, the date
+  it applies from, the last day to end the terms without charge (30 days from the day the shop was
+  first shown the notice), and the address of the full text with a QR code.
+  **I have read this** records who, when and which version on the till and
+  sends the cloud the notice, the times and the role. Never during a sale,
+  never for a cashier, never in the demo or on a self-order kiosk, at most once
+  a day, and it stops
+  opening by itself after three times **Later**, except once in the last seven
+  days before the version applies to the shop and once on the first day it
+  applies. While a notice is unread, a row at the top of Settings links to it;
+  it is also a row in Notifications when the notification centre is on. The
+  first showing is recorded and audited too (user, role, language, release and
+  a SHA-256 of the text shown). The day a shop was told is set by the cloud's
+  clock, so a till clock that is behind cannot shorten the 30 days. Nothing is
+  shown yet: the cloud's switch is off and this release carries no notice of
+  its own.
+- **A plugin can learn that nothing was sent.** A plugin that adds
+  `report_not_sent` to an `http_request` gets its own code when no connection was
+  ever made (the name did not resolve, connection refused, no route). A refund
+  tried while the shop is offline can then be a plain refusal, not an open
+  question. Everything not proven stays the general error, and older plugins see
+  no change.
+- **Every currency with no decimals or two decimals can be chosen.**
+  **Settings > Currency** and the first-run setup now list every such currency
+  of ISO 4217 (about 150, from the list published 2026-09-17), with a search
+  field; the thirteen that were there stay first. The Rwandan franc has its
+  own entry (`FRw 1,500`); every other new currency is written with its code
+  (`KES 1,500.00`). The list is one data file inside the till
+  (`internal/httpx/currencies.json`). Three-decimal currencies are not offered
+  yet. A currency without a list of notes and coins closes a shift on the
+  counted total alone. A currency code the till does not offer is now refused
+  when saved (it used to be stored and written with two decimals).
+  A till that already has sales under a currency code it was given by hand
+  (for example `RWF`, written with two decimals until now) keeps those two
+  decimals after the update (shop-wide `store.currency_decimals_in_force`).
+  Saving the same currency again on such a shop is refused; a settings read
+  fault never changes the decimals in force, and a till that cannot read the
+  record at start does not start. The search also finds a currency by
+  country name.
+- **A shop can write its currency with its own symbol.** **Settings >
+  Currency** has a new field, **Your own currency symbol**, with a choice of
+  before or after the amount (`KSh 1,500.00`, `1,500.00 KSh`). It replaces the
+  till's symbol or code on screens and receipts under the display modes
+  automatic and symbol; the mode code still shows the code, and a printer
+  that cannot print the symbol prints the code. Up to 8 letters, combining
+  marks, currency signs, `.` or `/`; digits, spaces and markup are refused.
+  Stored shop-wide as `store.currency_own_symbol` (`CODE:before:TEXT` or
+  `CODE:after:TEXT`), so it never applies to another currency; choosing
+  another currency in Settings removes it.
+- **Currencies with three decimals can be chosen.** The Bahraini, Jordanian,
+  Kuwaiti, Libyan and Tunisian dinar and the Omani rial are in
+  **Settings > Currency** and the first-run setup (`KWD 1.250`; 1000 minor
+  units to the dinar). Prices, totals, tax, change, receipts and the stored
+  sale are checked end to end with three decimals. A payment method that
+  comes from a payment plugin is refused on such a till before any plugin is
+  asked (`pos.toast.payment_plugin_three_decimals`): a plugin gets minor units
+  and the code only, and none can yet declare that it handles three decimals.
+  Cash and the till's own methods work. A till that already has sales under
+  one of these codes (written with two decimals until now) keeps two decimals,
+  by the same rule as the currencies without decimals. Not built: rounding a
+  cash total to the smallest coin.
+  In the first-run setup the currencies are touch buttons, not a drop-down
+  list: the chosen currency's button is shown and the search shows the
+  matching ones.
 - **Refunds for card providers that name the payment in the URL (ut-docs#8587).**
   A relay payment plugin may declare `relay_refund.ref` as `/params/<name>`; the
   till then checks the path parameter against the sale's own payment. Other
   plugins are unchanged.
+- **A payment plugin is told what is already refunded (ut-docs#8595).** Each
+  entry of `original_payments` on a refund carries `refunded_amount`, what this
+  till has booked as refunded on that payment. It is left out when the till does
+  not know it per payment. Older plugins ignore it.
+- **A card refund without a clear answer is closed only by saying what happened
+  (ut-docs#8587).** **Mark as handled** is gone from refunds under **Payments
+  needing attention**. A manager enters the total the payment provider shows as
+  refunded for the sale, and the till compares it with its own records, also
+  those of other tills. If this refund is missing, the till records the return
+  once, with signature, stock and receipt, and does not ask the provider again.
+  If nothing is missing, the refund is closed and the sale can be refunded again;
+  the next refund tells the payment plugin (`closed_refunds`), so it asks the
+  provider first. A sale paid with
+  several cards has one field per payment. If the totals do not answer it, or the
+  provider shows less than is recorded, nothing changes. A refund
+  closed with the old button is listed again, and its sale takes no other refund,
+  also not in cash, until a manager answers, for 90 days after it was closed; the
+  refund screen lists what blocks the sale and links to the manager's list. The
+  till records nothing while it has no contact with the shop's other tills,
+  unless the manager looked there. A wrong answer can be changed there, with an
+  audit entry; a recorded return is never taken back. When a plugin sends nothing because of an earlier refund
+  (`refund_not_sent`), the refund screen says not to give cash until a manager
+  has checked with the provider, instead of "try again or choose another
+  method". Needs the plugin versions that read `closed_refunds`: an older
+  plugin does not check a total that was too low.
 - **The shop chooses how long the card machine waits (ut-docs#8740).**
   **Settings > Payments > Wait for the customer on the card machine**: 2, 3 or
   4 minutes (shop-wide setting `payments.card_wait_minutes`, default 4,
@@ -159,6 +287,11 @@ Release notes for the till. Versions come from the release tag
 
 ### Changed
 
+- **Local dates follow `TZ` on a system without time zone files.** The till now
+  carries the time zone data itself. Where `TZ` is set but the system has no
+  zone files (for example the till's own Docker image), local dates used UTC
+  until now; from this update they follow `TZ`, so the business day moves once,
+  at the update. Other systems see no change.
 - **Table QR codes now open the cloud — reprint the ones you printed
   (ut-docs#4338, ADR-0159).** The QR on the Tables page opens your shop's
   ordering page in the cloud, so it needs the Shop plan or above and a till
@@ -170,7 +303,19 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
-- **A card refund without a clear answer can no longer be paid twice.** The till
+- **A Turkish fiscal device answer that is not a firm "no" keeps a sale or refund open.** A refusal counts only
+  when the device's bridge marks it final (`"final": true`, the device did nothing); any other refusal, an empty or
+  odd answer, or a timeout is unclear and goes to a manager, whatever language the device's message is in. A plugin version that needs a newer till is no longer downloaded again on every sync by a joined
+  till, and a plugin whose minimum till version is not a version is refused.
+- **Plugin pages have more time on Android, and a slow button no
+  longer says it failed (ut-docs#8351).** Plugins run slower there, so a
+  plugin's page and its buttons may take 5 s instead of 2 s. Payments, tax,
+  receipt signing and every other plugin call keep their limits, and a slow
+  page never takes the place kept free for a sale. On every till, a button or
+  form that runs out of time now says that the till can't tell whether it was
+  saved, with a **Reload** button. It used to say "That didn't go through",
+  which could lead to the same booking being entered twice.
+- **A card refund without a clear answer stays open on this till.** The till
   counts a refund as refused only when the payment plugin names a definite
   reason (a card, setup or request reason from the published list). A network
   error, a timeout, a crash, an unreadable answer or any other reason keeps the
@@ -178,9 +323,47 @@ Release notes for the till. Versions come from the release tag
   waits. A manager sees it at once under **Payments needing attention** and can
   mark it as handled, without a restart. On the sale side, a payment plugin that
   crashed no longer counts as "declined", and a sale waiting on an unclear
-  payment is not freed because the retry could not reach the card machine. With
+  payment is freed only by a result for that payment. A payment the provider
+  calls already refunded or disputed has its own text: do not pay it again. A
+  refusal after an earlier unconfirmed refund says to check with the provider
+  before cash is paid. With
+  several tills, another till of the shop does not know about the open refund. With
   the plugin switched off, repeating an unclear payment or refund is no longer
   recorded as paid or refunded.
+- **A changed reference can no longer charge a customer twice.** While a card payment of a sale is unclear, paying
+  again with another reference is refused without asking the card machine, and a split sale stays locked until every
+  unclear payment in it is settled, even when another part of it is refused or the till cannot record the new try.
+- **A settings change the till could not read is tried again, and a save
+  cannot undo it.** When a settings re-derive is skipped because the read
+  failed, the till now retries it by itself (2 s, doubling to 30 s) until
+  one read succeeds, and stops when the till shuts down. Until then a
+  Settings save answers "Settings are being refreshed. Try again in a
+  moment." and writes nothing: a state save
+  rewrites every setting from memory and would have written the old values
+  back over the ones that arrived from the main till or the cloud. The
+  currency start check also stops waiting as soon as its context ends.
+
+- **A plugin made for a newer till is refused, with a clear message
+  (ut-docs#3288).** The till now compares a plugin's `min_pos_version` with its
+  own version when a plugin is installed, updated or imported from a file. It
+  used to compare with a fixed number, so the check never worked. The installed
+  version stays. Development builds are not limited, and `1.0.0`, the
+  placeholder in the early plugins, still means "any till".
+- **A failed settings read no longer resets the till's settings.** The
+  settings re-derive that runs after a pull from the main till, a cloud
+  directive or a forwarded save used an unchecked read: when the read failed
+  (a locked or faulty database, a cancelled request) every setting fell to its
+  default until the next healthy re-derive, so a till in Rwandan francs showed
+  1500 francs as "£15.00". A failed read now changes nothing.
+- **A till that cannot read how its currency is written says so on screen.**
+  At start it now waits about 10 seconds for its settings (it was 1 second),
+  then shows the boot-failure screen with its own message and a retry,
+  instead of ending with a log line only.
+
+- **Turkish fiscal device: a refused refund now says why.** The plugin (0.1.2)
+  answered every failed sale and refund without a reason. It now sends a code: refused
+  by the device, no connection, not set up, or "not known" when the
+  device was asked and gave no clear answer.
 - **A long card payment no longer runs into another timer (ut-docs#8740).**
   All three happened with the earlier 2 minute wait too.
   - Self-order kiosk: the idle reset is paused while the checkout request is
@@ -196,6 +379,25 @@ Release notes for the till. Versions come from the release tag
     itself resends the payment request after a drop, the screen now starts
     this check too; before, it took the till's refusal of the copy as the
     answer and stopped watching the payment.
+  - Self-order kiosk, lost answer: each checkout now has a request id like the
+    cashier's. When the browser resends a checkout after a drop, the till never
+    pays the copy: it waits for the first payment and shows that order. Before,
+    a customer who had paid saw an untranslated "basket is empty", a copy after
+    a decline started a second card request, and a late copy could pay the next
+    customer's basket.
+  - Self-order kiosk, a connection that hangs without closing: the window ends
+    after 330 s with "Do not pay again" and the kiosk resets as usual. Before,
+    it waited for ever.
+  - Self-order kiosk, a checkout that reaches the till late never runs: each
+    one names the basket it was made for and must start within 30 s of the
+    tap; one whose connection has already closed does not start either. An
+    order on a connection that drops after the start keeps its own number.
+  - Self-order kiosk, two screens on one basket: the second one says "This
+    order is being completed on another screen right now", not "do not pay
+    again".
+  - Self-order kiosk, pay at the counter: an order with no answer, or one the
+    till no longer has, now says "Please ask at the counter before you order
+    again". Before, the window showed nothing or stayed open.
 
 - **Create payee asked with a red button (ut-docs#7314).** In Reports >
   Tips, the confirm for **Create payee and use** now has the normal button

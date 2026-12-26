@@ -115,7 +115,74 @@ const (
 	// the field ahead of the cloud. Per-till like the rest of
 	// "entitlement."; read through CatalogTagsUpload. NEVER a sale gate.
 	KeyCatalogTagsUpload = "entitlement.catalog_tags_upload"
+	// KeyOrderTrackingPage: "true" | "false" — whether the cloud serves the
+	// customer order-tracking page /o/{token} for this store (the block's
+	// order_tracking_page; ADR-0070 amendment 2026-12-24, ut-docs#4238).
+	// Always written, "false" when absent (an older or rolled-back cloud),
+	// so a till never shows a QR that opens nothing. Per-till like the rest
+	// of "entitlement."; read through OrderTrackingPage. NEVER a sale gate.
+	KeyOrderTrackingPage = "entitlement.order_tracking_page"
+	// KeyOnlineOrders: "true" | "false" — whether the cloud takes orders for
+	// pickup from this shop's website (the block's online_orders;
+	// ut-docs#1418, ADR-0285). Always written, "false" when absent. Read
+	// through OnlineOrders. NEVER a sale gate.
+	KeyOnlineOrders = "entitlement.online_orders"
+	// KeyMainTillOrderTrackingPage: the same answer as this replica's MAIN
+	// till last vouched it (Cached.OrderTrackingPage). Kept apart from the
+	// replica's own KeyOrderTrackingPage: a replica's order reaches the
+	// cloud only through a main till new enough to pass its token on, and
+	// an older one never says true. Read through MainTillOrderTrackingPage.
+	KeyMainTillOrderTrackingPage = "entitlement.main_till_order_tracking_page"
+	// KeyOrderTrackingRefused holds "main_till_required" while the cloud
+	// refuses this till's order-tracking writes because it is not the
+	// store's recorded main till (written by cloudsync, ut-docs#4238 round
+	// 3; here so the relay can read it without importing cloudsync).
+	KeyOrderTrackingRefused = "cloudsync.order_tracking_refused"
+	// KeyCatalogAllergens: "true" | "false" — the runtime switch of the
+	// allergen editor (ut-docs#8365), default off, turned on in the cloud's
+	// admin app without a till release. Always written, so a cloud that
+	// stops sending it hides the editor again. It gates the EDITOR only:
+	// stored declarations stay, sync and are reported either way. Per-till
+	// like the rest of "entitlement."; read through CatalogAllergens. NEVER
+	// a sale gate.
+	KeyCatalogAllergens = "entitlement.catalog_allergens"
 )
+
+func isTrue(ctx context.Context, r Reader, key string) bool {
+	v, found, err := r.Get(ctx, key)
+	return err == nil && found && v == "true"
+}
+
+// OrderTrackingPage reports whether the cloud last said it serves the
+// customer order-tracking page for this store (KeyOrderTrackingPage).
+func OrderTrackingPage(ctx context.Context, r Reader) bool {
+	return isTrue(ctx, r, KeyOrderTrackingPage)
+}
+
+// OrderTrackingRefused reports whether the cloud last refused this till's
+// order-tracking writes with main_till_required (KeyOrderTrackingRefused).
+// Any other refusal, no row or a read error is false.
+func OrderTrackingRefused(ctx context.Context, r Reader) bool {
+	v, found, err := r.Get(ctx, KeyOrderTrackingRefused)
+	return err == nil && found && v == "main_till_required"
+}
+
+// OnlineOrders reports whether the cloud last said it takes orders from this
+// shop's website (KeyOnlineOrders).
+func OnlineOrders(ctx context.Context, r Reader) bool { return isTrue(ctx, r, KeyOnlineOrders) }
+
+// MainTillOrderTrackingPage is OrderTrackingPage as this replica's main till
+// vouched it (KeyMainTillOrderTrackingPage).
+func MainTillOrderTrackingPage(ctx context.Context, r Reader) bool {
+	return isTrue(ctx, r, KeyMainTillOrderTrackingPage)
+}
+
+// CatalogAllergens reports whether the allergen editor is switched on
+// (KeyCatalogAllergens). No row, any other value or a read error is false.
+func CatalogAllergens(ctx context.Context, r Reader) bool {
+	v, found, err := r.Get(ctx, KeyCatalogAllergens)
+	return err == nil && found && v == "true"
+}
 
 // CatalogTagsUpload reports whether the cloud last said it accepts an
 // item's tags in a catalogue change upload (KeyCatalogTagsUpload). No row,
@@ -512,6 +579,26 @@ type Block struct {
 	// and never rejects the block. Only the item list's "tags" entry is
 	// read today (acceptsItemTags, ut-docs#7870).
 	CatalogChanges json.RawMessage `json:"catalog_changes"`
+	// OrderTrackingPage says whether the cloud serves the customer
+	// order-tracking page for this store (ut-docs#4238). Raw like Claimed;
+	// anything but a JSON true is false.
+	OrderTrackingPage json.RawMessage `json:"order_tracking_page"`
+	// OnlineOrders says whether the cloud takes orders from the shop's
+	// website (ut-docs#1418). Raw like OrderTrackingPage.
+	OnlineOrders json.RawMessage `json:"online_orders"`
+	// CatalogAllergens switches the allergen editor on (ut-docs#8365). Raw
+	// like Claimed: anything but the JSON boolean true is off.
+	CatalogAllergens json.RawMessage `json:"catalog_allergens"`
+}
+
+func (b Block) onlineOrders() bool {
+	v, _ := rawBool(b.OnlineOrders)
+	return v
+}
+
+func (b Block) orderTrackingPage() bool {
+	v, _ := rawBool(b.OrderTrackingPage)
+	return v
 }
 
 // acceptsItemTags reports whether catalog_changes.fields.item lists "tags".
@@ -584,10 +671,11 @@ func (b Block) catalogMaster() string {
 	return s
 }
 
-// Values validates b and returns the settings rows to write: ten always
+// Values validates b and returns the settings rows to write: eleven always
 // (the four ADR-0060 §4 rows, ADR-0117 §2's cloud_link tier/mode, ADR-0162
-// §1's catalog_master, ADR-0163's shop currency and decimals, and whether
-// the cloud accepts item tags in a change upload) plus an eleventh,
+// §1's catalog_master, ADR-0163's shop currency and decimals, whether the
+// cloud accepts item tags in a change upload, and the allergen editor's
+// switch) plus a twelfth,
 // KeyStoreClaimed, only when the block carries a boolean `claimed` — leaving
 // it out is how the last value is kept (SetMany writes just the map's keys).
 // last_confirmed_at = now (UTC). An unknown plan or status is an error — the
@@ -614,6 +702,7 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 		}
 	}
 	tier := LinkTier(b.CloudLink)
+	allergensOn, _ := rawBool(b.CatalogAllergens)
 	m := map[string]string{
 		KeyPlan:               string(plan),
 		KeySubscriptionStatus: status,
@@ -629,6 +718,9 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 		// Always written, "false" included: a cloud that stops listing the
 		// field (a rollback) must stop the upload, not leave it on.
 		KeyCatalogTagsUpload: strconv.FormatBool(b.acceptsItemTags()),
+		KeyOrderTrackingPage: strconv.FormatBool(b.orderTrackingPage()),
+		KeyOnlineOrders:      strconv.FormatBool(b.onlineOrders()),
+		KeyCatalogAllergens:  strconv.FormatBool(allergensOn),
 	}
 	if b.LinkWantedForS != nil { // present (0 included) = the cloud's current answer; absent = keep the last, it expires by itself
 		m[KeyCloudLinkWantedUntil] = LinkWantedUntil(now, *b.LinkWantedForS)
@@ -687,6 +779,9 @@ type Cached struct {
 	// this till was never told. A relay without it leaves the receiver's
 	// own value alone.
 	Claimed *bool `json:"claimed,omitempty"`
+	// OrderTrackingPage is KeyOrderTrackingPage relayed (ut-docs#4238). An
+	// older main till does not send it: false, so its replicas show no QR.
+	OrderTrackingPage bool `json:"order_tracking_page,omitempty"`
 }
 
 // ReadCached reads the four settings rows, plus KeyStoreClaimed when known. ok is false when the cache was
@@ -713,6 +808,10 @@ func ReadCached(ctx context.Context, r Reader) (c Cached, ok bool) {
 	if v, known := StoreClaimed(ctx, r); known {
 		c.Claimed = &v
 	}
+	// A main till the cloud refuses as not the store's main till prints no
+	// QR itself, and vouches the same to its replicas and kiosks (ut-docs#4238
+	// round 4, F2).
+	c.OrderTrackingPage = OrderTrackingPage(ctx, r) && !OrderTrackingRefused(ctx, r)
 	return c, true
 }
 

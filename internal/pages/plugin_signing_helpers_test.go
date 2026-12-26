@@ -42,9 +42,9 @@ func signPluginManifest(t *testing.T, m *plugins.Manifest, priv ed25519.PrivateK
 		return hex.EncodeToString(ed25519.Sign(priv, raw))
 	}
 	content := *m
-	content.Signature, content.ContentSignature = "", ""
+	content.Signature, content.ContentSignature, content.PublisherSignature = "", "", ""
 	legacy := *m
-	legacy.Signature, legacy.ContentDigest, legacy.ContentSignature = "", "", ""
+	legacy.Signature, legacy.ContentDigest, legacy.ContentSignature, legacy.PublisherSignature = "", "", "", ""
 	m.ContentSignature = sign(content)
 	m.Signature = sign(legacy)
 }

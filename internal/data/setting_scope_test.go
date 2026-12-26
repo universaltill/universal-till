@@ -89,6 +89,8 @@ var notSettingsKeyConsts = map[string]string{
 	"catimport.headLastKey":             "an i18n language-setting key (ADR-0160 §12, ut-docs#6043)",
 	"keypull.StatusNoTillKey":           "a key-pull status label (the till has no key to use), not a setting (ADR-0258)",
 	"problemclass.keyPrefix":            "an i18n message key prefix of the back-office problems card (ut-docs#6978)",
+	"pages.pluginRefundDecimalsKey":     "an i18n message key (a three-decimal sale is not refunded through a payment plugin, #3162)",
+	"pages.settingsRefreshingKey":       "an i18n message key (a save refused while the till re-reads its settings, #3168)",
 }
 
 // settingsKeyShape is what a settings key (or a key-family prefix built by

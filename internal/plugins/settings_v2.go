@@ -87,6 +87,9 @@ func isNumericSettingType(t string) bool {
 // the S7 setup flow. Shared by ParseManifest and VerifyManifest; runs after
 // validateSettingForm (#2832's rules, which it extends to record fields).
 func validateSettingsV2(m *Manifest) error {
+	if err := validateActions(m); err != nil {
+		return err
+	}
 	if len(m.Settings) > maxManifestSettings {
 		return fmt.Errorf("manifest declares %d settings, at most %d are allowed", len(m.Settings), maxManifestSettings)
 	}
@@ -201,8 +204,8 @@ func validateSettingV2Decl(where string, s ManifestSetting, siblings map[string]
 		switch {
 		case inRecord:
 			return fmt.Errorf("%s: notify_on_change is not allowed inside a list record", where)
-		case s.Scope != "" && s.Scope != "global":
-			return fmt.Errorf("%s: notify_on_change is only allowed on a global-scope setting", where)
+		case !settingTypeIn(s.Scope, "", "global", "register"):
+			return fmt.Errorf("%s: notify_on_change is only allowed on a global or register-scope setting", where)
 		case settingTypeIn(s.Type, SettingTypeList, SettingTypeMap):
 			return fmt.Errorf("%s: notify_on_change is not allowed on type %q", where, s.Type)
 		}

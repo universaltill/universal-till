@@ -637,7 +637,7 @@ func TestCredentialSourceWrite_DropsHeldToken(t *testing.T) {
 		// (ut-docs#8214 slice R1); SetFromCloud and SetMany are the other
 		// repo paths a later directive or a local save takes.
 		"SetFromCloud": func(dp *common.Deps) error {
-			return dp.Settings.SetFromCloud(ctx, "payments.stripe.credential_source", "app", nil, nil)
+			return dp.Settings.SetFromCloud(ctx, "payments.stripe.credential_source", "app", nil, nil, "")
 		},
 		"SetMany": func(dp *common.Deps) error {
 			return dp.Settings.SetMany(ctx, map[string]string{"payments.stripe.credential_source": "app"})
@@ -748,5 +748,33 @@ func TestSecondProvider_DemoGetsItsOwnTokenFromItsOwnSetting(t *testing.T) {
 	}
 	if out, _ := withHostCredential(ctx, dp, "other", "authorize", map[string]any{}); out["host_credential"] != nil {
 		t.Fatal("no connect declaration, no token")
+	}
+}
+
+// A reader whose provider says nothing about on or off line (Teya's terminal
+// list has no such field) gets no status tag: "Offline" only when the provider
+// says offline (ut-docs#8548, rehearsal 2026-12-24).
+func TestFind_NoStatusFromTheProviderShowsNoStatus(t *testing.T) {
+	mux, dp := authRig(t)
+	appShop(t, dp, "app", true)
+	rp := seedReaderPlugin(t, dp, "com.universaltill.payment-stripe", "stripe", true)
+	rp.readersAnswer = listAnswer(rdr("tmr_SILENT", "Silent", "", true), rdr("tmr_DOWN", "Down", "offline", true), rdr("tmr_UP", "Up", "online", true))
+	body := postReaderForm(t, mux, "/settings/card-readers/find", "manager", url.Values{}).Body.String()
+	row := func(id string) string {
+		i := strings.Index(body, `data-reader-ref="`+id+`"`)
+		if i < 0 {
+			t.Fatalf("no row for %s: %s", id, body)
+		}
+		j := strings.Index(body[i:], `data-testid="card-reader-found-add"`)
+		if j < 0 {
+			j = len(body) - i
+		}
+		return body[i : i+j]
+	}
+	if s := row("tmr_SILENT"); strings.Contains(s, ">Offline<") || strings.Contains(s, ">Online<") {
+		t.Errorf("no status from the provider must show none: %s", s)
+	}
+	if !strings.Contains(row("tmr_DOWN"), ">Offline<") || !strings.Contains(row("tmr_UP"), ">Online<") {
+		t.Errorf("a status the provider gives must be shown")
 	}
 }

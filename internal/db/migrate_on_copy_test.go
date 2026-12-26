@@ -66,7 +66,7 @@ func seedSalesWithTax(t *testing.T, path string) {
 func TestMigrateOnCopy_PendingMigrationsRunOnACopyAndSwapIn(t *testing.T) {
 	stubSeams(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, embeddedAtOrBelow(t, top-1))
 	wantTotal := sumOf(t, path, `SELECT SUM(total) FROM sales`)
 	d, err := openSnap(path)
 	if err != nil {
@@ -89,7 +89,7 @@ func TestMigrateOnCopy_PendingMigrationsRunOnACopyAndSwapIn(t *testing.T) {
 			old = filepath.Join(QuarantineDir(path), n)
 		}
 	}
-	if old == "" || ledgerMax(t, old) != top-1 {
+	if old == "" || ledgerMax(t, old) != embeddedAtOrBelow(t, top-1) {
 		t.Fatalf("quarantined file %q is not the pre-migration state", old)
 	}
 }
@@ -100,7 +100,7 @@ func TestMigrateOnCopy_FailedVerificationFallsBackToRepair(t *testing.T) {
 	stubSeams(t)
 	stubMigrateHook(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, embeddedAtOrBelow(t, top-1))
 	seedSalesWithTax(t, path)
 	migrateStageHook = func(stage, _ string) error {
 		if stage == "candidate_migrated" {
@@ -134,7 +134,7 @@ func TestMigrateOnCopy_BothFailLeavesTheLiveFileUntouched(t *testing.T) {
 	stubSeams(t)
 	stubMigrateHook(t)
 	top := latestEmbeddedVersion(t)
-	path := newDBAtVersion(t, top-1)
+	path := newDBAtVersion(t, embeddedAtOrBelow(t, top-1))
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -149,8 +149,8 @@ func TestMigrateOnCopy_BothFailLeavesTheLiveFileUntouched(t *testing.T) {
 		d.Close()
 		t.Fatal("Open must fail when neither the candidate nor the repair verifies")
 	}
-	if got := ledgerMax(t, path); got != top-1 {
-		t.Fatalf("live ledger = %d, want it untouched at %d", got, top-1)
+	if got := ledgerMax(t, path); got != embeddedAtOrBelow(t, top-1) {
+		t.Fatalf("live ledger = %d, want it untouched at %d", got, embeddedAtOrBelow(t, top-1))
 	}
 	after, _ := os.ReadFile(path)
 	if string(after) != string(before) {

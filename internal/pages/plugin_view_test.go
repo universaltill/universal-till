@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -522,7 +523,9 @@ func fixedAnswer(raw string) func() (json.RawMessage, error) {
 	return func() (json.RawMessage, error) { return json.RawMessage(raw), nil }
 }
 
-func failingAnswer() (json.RawMessage, error) { return nil, context.DeadlineExceeded }
+// failingAnswer: the plugin itself failed. One that ran out of time is
+// another matter (plugin_view_unsure_8351_test.go).
+func failingAnswer() (json.RawMessage, error) { return nil, errors.New("the plugin failed") }
 
 // oobAlertRe matches the out-of-band #plugin-view-alert slot.
 var oobAlertRe = regexp.MustCompile(`<div id="plugin-view-alert"[^>]*hx-swap-oob="[^"]+"[^>]*>`)
@@ -574,7 +577,7 @@ func TestPluginView_HtmxActionTimeoutKeepsForm_3879(t *testing.T) {
 		return json.RawMessage(viewDocument), nil
 	}
 	h.mu.Unlock()
-	assertActionFailed(t, h.do(http.MethodPost, "/plugin/views", url.Values{"_action": {"save"}}, true), http.StatusBadGateway, "plugin.view.action_failed")
+	assertActionFailed(t, h.do(http.MethodPost, "/plugin/views", url.Values{"_action": {"save"}}, true), http.StatusBadGateway, "plugin.view.action_unsure")
 }
 
 func TestPluginView_HtmxJobBusyKeepsForm_3879(t *testing.T) {

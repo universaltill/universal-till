@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"github.com/universaltill/universal-till/internal/galleryfetch"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ import (
 	"github.com/universaltill/universal-till/internal/readerlink"
 	"github.com/universaltill/universal-till/internal/settings"
 	"github.com/universaltill/universal-till/internal/shoptemplate"
+	"github.com/universaltill/universal-till/internal/switchgate"
 	"github.com/universaltill/universal-till/internal/ui"
 	"github.com/universaltill/universal-till/internal/uislot"
 )
@@ -55,6 +57,10 @@ type Deps struct {
 	// needs the same treatment, not just the fields a report happened to
 	// name.
 	PluginMu sync.RWMutex
+
+	// SwitchGate holds back changing requests for the few seconds a payment
+	// plugin is replaced on an idle till (ADR-0287). nil = no such switch.
+	SwitchGate *switchgate.Gate
 
 	Cfg      *config.Config
 	Pm       *plugins.Manager
@@ -258,6 +264,11 @@ type Deps struct {
 	// pages.Init.
 	CloudSyncNow chan struct{}
 
+	// OrderTrackingNow wakes the loop that sends changed orders to the
+	// customer's status page (cloudsync.StartOrderTracking, ut-docs#4238).
+	// Capacity 1: kicks coalesce. Set once in pages.Init; nil = no loop.
+	OrderTrackingNow chan struct{}
+
 	// DeliveryTickets is the delivery kitchen-ticket timer (ut-docs#6988 T2):
 	// an applied channel order nudges it so an accepted order prints at once.
 	// Set once in pages.Init before cloud sync starts; nil-safe (Nudge on nil
@@ -413,8 +424,11 @@ type RuntimeState struct {
 	// CurrencyDisplay is store.currency_display (auto|symbol|code,
 	// ut-docs#5410); always valid after LoadState/SaveState (clamped).
 	CurrencyDisplay string
-	Country         string
-	Region          string
+	// CurrencyOwnSymbol is store.currency_own_symbol: the shop's own
+	// symbol record for its currency ("" = none).
+	CurrencyOwnSymbol string
+	Country           string
+	Region            string
 	// Locale is the shop's default locale (ut-docs#861) — settable live via
 	// Settings' Language card, distinct from a manager's own per-browser
 	// ?lang=/ut_lang cookie preference. Empty means "use the compiled-in/
@@ -801,6 +815,20 @@ func (d *Deps) RequestSyncPush() {
 	}
 }
 
+// RequestOrderTrackingPush asks for the customers' status page to be brought up
+// to date now (ut-docs#4238). Non-blocking and best-effort like
+// RequestSyncPush: a sale never waits for it, and the check-in makes good
+// whatever it misses.
+func (d *Deps) RequestOrderTrackingPush() {
+	if d.OrderTrackingNow == nil {
+		return
+	}
+	select {
+	case d.OrderTrackingNow <- struct{}{}:
+	default:
+	}
+}
+
 // RequestSyncPull asks the replica admin-pull loop for one pull now.
 // Non-blocking and coalesced (a full buffer means a pull is already
 // pending); a no-op with no loop running.
@@ -847,7 +875,14 @@ func (d *Deps) PokeSalesMirrorNudge() {
 // A held_sales scope also moves this till's own held generation
 // (MarkHeldChanged) — including on a replica, whose Link is nil — so every
 // open sale screen here re-reads its Open orders badge (ut-docs#2858).
+//
+// The orders and held_sales scopes also wake the customer page's push
+// (RequestOrderTrackingPush): between them they mark every change to an order
+// a customer may be following, made here or on another till.
 func (d *Deps) NudgeLink(scopes ...fleetlink.Scope) {
+	if slices.Contains(scopes, fleetlink.ScopeOrders) || slices.Contains(scopes, fleetlink.ScopeHeldSales) {
+		d.RequestOrderTrackingPush()
+	}
 	for _, s := range scopes {
 		if s == fleetlink.ScopeHeldSales {
 			d.MarkHeldChanged()

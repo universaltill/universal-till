@@ -62,19 +62,31 @@ func TestLANCallerIsRefusedStaffSurfaces(t *testing.T) {
 	}
 }
 
-// Till-to-till sync (ADR-0011/0033/0114) and the guest pages that have not
-// moved to the cloud yet (ADR-0157 §4) stay reachable from the LAN.
-func TestLANCallerReachesSyncHealthTrackingAndAssets(t *testing.T) {
+// Till-to-till sync (ADR-0011/0033/0114) and the health probe are all a LAN
+// peer reaches.
+func TestLANCallerReachesSyncAndHealth(t *testing.T) {
 	g := newGuard(t, nil)
 	for _, p := range []string{
 		"/api/sync/ping", "/api/sync/pair-request", "/api/sync/link", "/api/sync/orders/r-1/status",
 		"/healthz",
-		"/o/abc123", "/o/abc123/status",
-		"/public/app.css", "/themes/monarch/theme.css", "/plugin-icons/x.png",
-		"/plugin-fonts/bundle-fonts.css", "/plugin-fonts/com.universaltill.language-th/2.0.0/NotoSansThai.woff2",
 	} {
 		if got := serve(t, g, lanPeer, p); got != http.StatusTeapot {
 			t.Errorf("LAN %s: got %d, want passed through", p, got)
+		}
+	}
+}
+
+// ut-docs#4238 (ADR-0157 §4): order tracking moved to the cloud, so neither
+// its old address nor the static files it loaded are open to the LAN.
+func TestLANCallerRefusedTrackingAndAssets(t *testing.T) {
+	g := newGuard(t, nil)
+	for _, p := range []string{
+		"/o/abc123", "/o/abc123/status",
+		"/public/app.css", "/themes/monarch/theme.css", "/plugin-icons/x.png",
+		"/plugin-fonts/bundle-fonts.css",
+	} {
+		if got := serve(t, g, lanPeer, p); got != http.StatusForbidden {
+			t.Errorf("LAN %s: got %d, want 403", p, got)
 		}
 	}
 }

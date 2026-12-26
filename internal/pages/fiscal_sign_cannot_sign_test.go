@@ -100,6 +100,9 @@ func seedCardPluginWithAnswerFunc(t *testing.T, dp *common.Deps, refundErr error
 				if code, ok := strings.CutPrefix(a, "CODE:"); ok {
 					return nil, &plugins.HandlerExitError{Code: 2, Stdout: json.RawMessage(`{"decline_code":"` + code + `"}`)}
 				}
+				if out, ok := strings.CutPrefix(a, "EXIT:"); ok {
+					return nil, &plugins.HandlerExitError{Code: 2, Stdout: json.RawMessage(out)}
+				}
 				if a == "TIMEOUT" {
 					return nil, errors.New("context deadline exceeded")
 				}
@@ -121,6 +124,9 @@ func seedCardPluginWithAnswerFunc(t *testing.T, dp *common.Deps, refundErr error
 				// handler whose request ctx is gone fails instead of approving.
 				if cerr := ctx.Err(); cerr != nil {
 					return nil, cerr
+				}
+				if v, ok := refundAnswerOverrides.Load(dp.Db); ok { // a provider that keeps a ledger (ut-docs#8587)
+					return v.(func(string, map[string]any) (json.RawMessage, error))(ev.ID, p)
 				}
 				if v, ok := refundErrOverrides.Load(dp.Db); ok {
 					return nil, v.(error)
