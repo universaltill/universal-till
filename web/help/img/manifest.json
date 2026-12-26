@@ -333,7 +333,7 @@
   },
   "surface_files": {
     "internal/pages/abandoned_tender.go": {
-      "sha256": "fda4c4af8b877a0f217a57bce13b9ea06221f5d1fc15bc53b8ae159900965d62"
+      "sha256": "e636c4935e33eb7ad95d8a09e584a4bf378f841c3706aea83c4d52793a0f4f98"
     },
     "internal/pages/about_page.go": {
       "sha256": "0b6cf49709729d0ff0e98c9c5ab75cef04d9826db06c1225d5197e38c2066965"
