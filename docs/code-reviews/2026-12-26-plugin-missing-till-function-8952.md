@@ -1,6 +1,6 @@
 # Review record: a plugin version that needs a missing till function is not installed (ut-docs#8952)
 
-**Independent review: pending.**
+**Independent review: approved** (2026-12-26, at `e01538e8487cac4d895908af400133caf68d73da`; only this record changed after it). Four low findings, none blocking, are on ut-docs#8955: a rare module form is let through, a test case for another result is missing, roll back by hand does not check, and a bad version that is already installed is not noticed.
 
 ## Why
 
