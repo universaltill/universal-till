@@ -894,7 +894,7 @@ func Init(ctx context.Context, cfg *config.Config, kv Settings, wg *sync.WaitGro
 	// ADR-0200 (ut-docs#6559): a set-up till registers ITSELF, from one
 	// background loop (startAutoRegister) that re-asks the honesty guards
 	// before every attempt: a real release, not a demo or test till, not
-	// stopped, the notice shown, a served country. It never runs on the sale,
+	// stopped, the notice shown. It never runs on the sale,
 	// setup or start path. EnsureRegistered stays the fallback a plugin
 	// download or install uses. The signing-key fetch is still lazy
 	// (EnsureSigningKey, ADR-0148 audit item 3, ut-docs#3625): a till that
@@ -1022,7 +1022,7 @@ func EnsureRegistered(ctx context.Context, cfg *config.Config, kv Settings) conf
 		// ADR-0200 §5/§6 (ut-docs#6559, #7657): this lazy fallback is
 		// automatic, so it passes every honesty guard of the auto loop, the
 		// stop switch included (release build, not demo/never-register, set
-		// up, notice shown, served country, not a replica). Explicit operator
+		// up, notice shown, not a replica). Explicit operator
 		// actions (claim code, pair, new shop, move) never pass through here
 		// and stay allowed.
 		if ok, why := ReportingAllowed(ctx, cfg, kv); !ok {
