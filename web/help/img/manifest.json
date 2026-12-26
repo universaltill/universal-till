@@ -705,10 +705,10 @@
       "sha256": "edbe9a29ca772e95006e1dd19031553ef94615bffee19a899f70abf55e1912c4"
     },
     "internal/pages/issue_report_page.go": {
-      "sha256": "4dfd4f94ba76ef6080b8f054c5c5fa7fe37db1f4030aabdd637f8a2815557a1e"
+      "sha256": "1dae7bdc3d927a759bace45894d694f614fa74a7c7038638b0c65470ea1f36b7"
     },
     "internal/pages/issue_report_private.go": {
-      "sha256": "b7ca8ac897db12c619fe2fa6eb92178aa55c166ee326b05ab71d49a2ff71cdcc"
+      "sha256": "394b7289110e0610a0d11a14f0fb84a99b053461ba6812b01bd55f717886b63d"
     },
     "internal/pages/itemsnav/itemsnav.go": {
       "sha256": "c9d11f8fe1462e1dbb1d94c6de1bf4609560c0e1fe6bff6b01bb96c8bdb768d9"
@@ -1200,7 +1200,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "ec4abba5539fa6040789b94a39be74ef5428a826caeffc29ba475e8f43ef9a5b"
+      "sha256": "96576f864be727374bdcbc689d6eaf918a52642f23d38e4b44c76f8c1b88065d"
     },
     "web/public/app.js": {
       "sha256": "17aab20b4cebeaab1681729feb0057d76e754df816fbc34b0a612b2930e15e88"
@@ -2328,7 +2328,7 @@
       "sha256": "7176337f1f1ea1c1a02ca4104c68da837d8163dfb26d4587bce099114b5c3afb"
     },
     "web/ui/partials/bugreport_panel.html": {
-      "sha256": "9aa766319df33863e6e9db308abb95beff1a703b01548ff7436c4cf5490404d8"
+      "sha256": "8b4cef10a79b32466d4696a1549f9e7b1c45fe655ddf670276b1a0390f7ff3a4"
     },
     "web/ui/partials/buttons.html": {
       "sha256": "bcd19de421bdc1569682c95706bd5c33a889411d9abf49d93064663f1f978bd1"

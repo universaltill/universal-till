@@ -160,3 +160,28 @@ func (r *POSRepo) ResolveCustomer(ctx context.Context, in CustomerInput, source,
 	}
 	return ResolveResult{Status: ResolveNeedsReview, Candidates: hits}, nil
 }
+
+// CustomerContact is what tells who a customer is.
+type CustomerContact struct{ Name, Phone, PhoneE164, Email string }
+
+// CustomerContacts returns up to limit customers, for a bug report to mask in
+// its log lines (ut-docs#8773).
+func (r *POSRepo) CustomerContacts(ctx context.Context, limit int) ([]CustomerContact, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT COALESCE(name,''), COALESCE(phone,''), COALESCE(phone_e164,''), COALESCE(email,'') FROM customers LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("customer contacts: %w", err)
+	}
+	defer rows.Close()
+	var out []CustomerContact
+	for rows.Next() {
+		var c CustomerContact
+		if err := rows.Scan(&c.Name, &c.Phone, &c.PhoneE164, &c.Email); err != nil {
+			return out, fmt.Errorf("customer contacts: %w", err)
+		}
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return out, fmt.Errorf("customer contacts: %w", err)
+	}
+	return out, nil
+}
