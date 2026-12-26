@@ -13,6 +13,17 @@ faults were in core.
 | With two card plugins Find readers said that no payment plugin is installed. | The form asks which one; Add sends it back. | `TestReaderSettings_FindAsksWhichProviderWhenThereAreTwo` |
 | A refused card (SumUp `payment_failed`, Stripe `generic_decline`) did not say that nothing was charged, although the plugin had the provider's proof (`not_charged`). | New text, only with that proof. | `TestTenderDeclineKey_FailedOnReaderSaysNotChargedOnlyWithProof` |
 
+## After the merge with v0.46.2
+
+- Main had none of the four fixes. Only the screenshot record conflicted.
+- Each fix was switched off by itself on the merged code (nine places); its test
+  failed every time and passes with the fix.
+- The other places that grant a permission (the Allow card of a payment plugin,
+  Tap to Pay) grant only the payment service and the phone's own reader. Neither
+  sets the network time, so they need no refresh.
+- Added: the manual says that Find readers can ask for the provider, and the
+  changelog names the fixes.
+
 Look at:
 
 - A marketplace install grants `net:` at the first install, so the first fault
