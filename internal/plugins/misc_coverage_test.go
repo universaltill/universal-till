@@ -311,13 +311,13 @@ func TestPluginHasNetPermission(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	if !pluginHasNetPermission(ctx, db, "com.test.net") {
+	if !permitted(pluginHasNetPermission(ctx, db, "com.test.net")) {
 		t.Fatalf("granted net permission not detected")
 	}
-	if pluginHasNetPermission(ctx, db, "com.test.nonet") {
+	if permitted(pluginHasNetPermission(ctx, db, "com.test.nonet")) {
 		t.Fatalf("ungranted net permission detected")
 	}
-	if pluginHasNetPermission(ctx, db, "com.test.absent") {
+	if permitted(pluginHasNetPermission(ctx, db, "com.test.absent")) {
 		t.Fatalf("unknown plugin has net permission")
 	}
 }

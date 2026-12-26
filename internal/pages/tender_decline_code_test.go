@@ -57,6 +57,25 @@ func TestTenderDeclineKey_Table(t *testing.T) {
 	}
 }
 
+// ut-docs#8546: SumUp's sandbox gives no reason for a refused card, only
+// payment_failed beside not_charged. The cashier is then told that nothing was
+// charged; without that proof the text claims nothing.
+func TestTenderDeclineKey_FailedOnReaderSaysNotChargedOnlyWithProof(t *testing.T) {
+	for stdout, want := range map[string]string{
+		`{"decline_code":"payment_failed","not_charged":true}`:   "pos.toast.payment_failed_not_charged",
+		`{"decline_code":"payment_failed","not_charged":false}`:  "pos.toast.payment_failed_on_reader",
+		`{"decline_code":"payment_failed","not_charged":"true"}`: "pos.toast.payment_failed_on_reader",
+		`{"decline_code":"payment_failed"}`:                      "pos.toast.payment_failed_on_reader",
+		// Stripe passes on its own code for a refused card.
+		`{"decline_code":"generic_decline","not_charged":true}`: "pos.toast.payment_failed_not_charged",
+		`{"decline_code":"generic_decline"}`:                    "pos.toast.payment_declined",
+	} {
+		if got := tenderDeclineKey(&plugins.HandlerExitError{Code: 2, Stdout: json.RawMessage(stdout)}); got != want {
+			t.Errorf("%s: got %q want %q", stdout, got, want)
+		}
+	}
+}
+
 func TestTender_DeclineCodeMapsTo402Message(t *testing.T) {
 	cases := map[string]string{
 		"card_declined":         "pos.toast.payment_card_declined",

@@ -26,6 +26,13 @@
   {{ if .CanFind }}
   <form id="card-reader-find-form" class="card-reader-find-form" data-testid="card-reader-find-form" hx-post="/settings/card-readers/find"
         hx-target="#card-reader-settings-body" hx-swap="outerHTML">
+    {{ with .FindProviders }}
+    <label>{{ T "card_reader.settings.provider" }}
+      <select name="method_key" data-testid="card-reader-find-provider">
+        {{ range . }}<option value="{{ .Key }}"{{ if $.Found }}{{ if eq .Key $.Found.MethodKey }} selected{{ end }}{{ end }}>{{ T .Name }}</option>{{ end }}
+      </select>
+    </label>
+    {{ end }}
     <button class="btn{{ if .Rows }} secondary{{ end }}" type="submit" data-testid="card-reader-find">{{ T "card_reader.settings.find" }}</button>
   </form>
   {{ end }}
@@ -49,7 +56,7 @@
         <span class="muted" data-testid="card-reader-found-already">{{ T "card_reader.settings.found_already" }}</span>
         {{ else }}
         <button class="btn" type="button" data-testid="card-reader-found-add" aria-label="{{ T "card_reader.settings.add" }}: {{ .Label }} {{ .ID }}"
-                hx-post="/settings/card-readers/found" hx-vals='{{ jsonVals "reader_ref" .ID }}' hx-target="#card-reader-settings-body" hx-swap="outerHTML">{{ T "card_reader.settings.add" }}</button>
+                hx-post="/settings/card-readers/found" hx-vals='{{ jsonVals "reader_ref" .ID "method_key" $.Found.MethodKey }}' hx-target="#card-reader-settings-body" hx-swap="outerHTML">{{ T "card_reader.settings.add" }}</button>
         {{ end }}
       </div>
     </div>

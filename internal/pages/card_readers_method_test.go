@@ -2,6 +2,11 @@ package pages
 
 import (
 	"context"
+	"html"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -96,5 +101,58 @@ func TestReaderSettings_ProviderDefaultsToCardReaderNotTap(t *testing.T) {
 	}
 	if len(view.Providers) != 2 || view.Providers[0].Key != "demo" || view.Providers[1].Key != "demo_tap" {
 		t.Fatalf("providers = %+v, want card reader first then tap", view.Providers)
+	}
+}
+
+// ut-docs#8546: with two card plugins Find readers said that no payment plugin
+// is installed, because the page never asked which one was meant.
+func TestReaderSettings_FindAsksWhichProviderWhenThereAreTwo(t *testing.T) {
+	mux, dp := authRig(t)
+	t.Setenv("UT_AUTH", "off")
+	exec := func(q string) {
+		t.Helper()
+		if _, err := dp.Db.Exec(q); err != nil {
+			t.Fatalf("seed %q: %v", q, err)
+		}
+	}
+	add := func(key string) {
+		exec(`INSERT INTO plugin_catalog (id, version, name, description, runtime, entrypoint, package_url, sha256, author, website, tags_json, is_deprecated, min_pos_version, api_version, published_at)
+		          VALUES ('p.` + key + `', '1.0.0', '` + key + `', 'demo', 'wasm', 'demo.wasm', 'https://example.test/demo.wasm', 'deadbeef', 'auth', 'site', '[]', 0, '0.0.0', '1', datetime('now'))`)
+		exec(`INSERT INTO plugins (id, name, version, entrypoint, runtime, is_active) VALUES ('p.` + key + `', '` + key + `', '1.0.0', 'demo.wasm', 'wasm', 1)`)
+		exec(`INSERT INTO plugin_entries (id, plugin_id, key, label, type, trigger_event, is_active, config_json, sort_order) VALUES
+		      ('e` + key + `', 'p.` + key + `', '` + key + `', 'Card ` + key + `', 'payment', 'payment.` + key + `.requested', 1, '{}', 1),
+		      ('t` + key + `', 'p.` + key + `', '` + key + `_tap', 'Tap ` + key + `', 'payment', 'payment.` + key + `_tap.requested', 1, '{"tap":true}', 2)`)
+		exec(`INSERT INTO plugin_hooks (id, plugin_id, event, action, is_active) VALUES
+		      ('h` + key + `', 'p.` + key + `', 'payment.` + key + `.readers', 'h', 1), ('i` + key + `', 'p.` + key + `', 'payment.` + key + `_tap.readers', 'h', 1)`)
+	}
+	form := regexp.MustCompile(`(?s)<form id="card-reader-find-form".*?</form>`)
+	find := func(method, path, body string) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d", method, path, rec.Code)
+		}
+		return form.FindString(rec.Body.String())
+	}
+
+	add("alpha")
+	if got := find(http.MethodGet, "/settings/card-readers", ""); got == "" || strings.Contains(got, "method_key") {
+		t.Fatalf("one card plugin: nothing to choose, got %q", got)
+	}
+	add("beta")
+	got := find(http.MethodGet, "/settings/card-readers", "")
+	for _, want := range []string{`name="method_key"`, `value="alpha"`, `value="beta"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("two card plugins: the search form has no %s:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "_tap") {
+		t.Errorf("the phone itself has no readers to find:\n%s", got)
+	}
+	if got = find(http.MethodPost, "/settings/card-readers/find", "method_key=beta"); !strings.Contains(html.UnescapeString(got), `value="beta" selected`) {
+		t.Errorf("the choice is lost after a search:\n%s", got)
 	}
 }

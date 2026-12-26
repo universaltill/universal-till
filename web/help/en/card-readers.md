@@ -36,7 +36,7 @@ If the **Allow** card is not there, the plugin is already allowed, or this till 
 
 ### Find readers
 
-If your card plugin can list readers, tap **Find readers** instead of typing an ID. The till asks your card account which readers it has and shows them with their name, whether they are online, and whether they belong to test or live mode. Tap **Add reader** on the one you want. A reader that is already in the list says **Already added**.
+If your card plugin can list readers, tap **Find readers** instead of typing an ID. The till asks your card account which readers it has and shows them with their name, whether they are online, and whether they belong to test or live mode. Tap **Add reader** on the one you want. A reader that is already in the list says **Already added**. If two or more card plugins can list readers, first choose the provider above the button.
 
 - **Test shop:** if exactly one reader is online, the till adds it for you, named **Card reader (name)**. Tapping **Find readers** again never adds it twice. With several readers you pick.
 - **Live shop:** the till never adds a reader by itself. You pick.

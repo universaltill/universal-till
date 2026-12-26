@@ -21,6 +21,7 @@ internal/enroll/pair.go pair-contract
 internal/iconid/library.go icon-library
 internal/logging/redact.go log-redaction
 internal/pages/inventory_api.go stock-receipt
+internal/plugins/hostfunctions.json till-function-releases
 internal/plugins/manifest.go signing-canonical-manifest
 internal/plugins/manifest_abi3.go core-event-roots,records-forward-rule
 internal/plugins/manifest_provides.go provides-closed-set

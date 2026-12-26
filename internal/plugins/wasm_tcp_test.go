@@ -670,14 +670,14 @@ func TestPluginHasTCPPermission(t *testing.T) {
 	const withTCP = "com.test.hastcp"
 	seedPlugin(t, d, withTCP)
 	grantPerm(t, d, withTCP, "tcp:192.168.1.50:20007")
-	if !pluginHasTCPPermission(ctx, d, withTCP) {
+	if !permitted(pluginHasTCPPermission(ctx, d, withTCP)) {
 		t.Error("granted tcp:<host>:<port> not detected")
 	}
 
 	const netOnly = "com.test.netonly"
 	seedPlugin(t, d, netOnly)
 	grantPerm(t, d, netOnly, "net:api.example.com")
-	if pluginHasTCPPermission(ctx, d, netOnly) {
+	if permitted(pluginHasTCPPermission(ctx, d, netOnly)) {
 		t.Error("net: grant must not count as tcp:")
 	}
 }
