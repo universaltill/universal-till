@@ -45,25 +45,15 @@
     {{ end }}
   </div>
 
+  {{/* Not offered. Shown only where a card already signs, so the owner can see it and leave it (ADR-0293). */}}
+  {{ if eq .current "hardware_tse" }}
   <div class="card">
-    <h3>{{ T "settings.fiscal_provider.hardware.name" }} {{ if eq .current "hardware_tse" }}<span class="chip tone-ok">{{ T "settings.fiscal_provider.current" }}</span>{{ end }}</h3>
+    <h3>{{ T "settings.fiscal_provider.hardware.name" }} <span class="chip tone-ok">{{ T "settings.fiscal_provider.current" }}</span></h3>
     <p class="muted">{{ T "settings.fiscal_provider.hardware.desc" }}</p>
-    {{ if not .hardwareOK }}
-    <p class="muted">{{ T "settings.fiscal_provider.hardware.unavailable_build" }}</p>
-    {{ else if and .canChange (ne .current "hardware_tse") }}
-    <form method="post" action="/api/settings/fiscal-provider">
-      <input type="hidden" name="provider" value="hardware_tse">
-      <label>{{ T "settings.fiscal_provider.confirm.pin" }} <input type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required></label>
-      <button type="submit" class="btn primary">{{ T "settings.fiscal_provider.choose" }}</button>
-    </form>
-    {{ end }}
-    {{ if eq .current "hardware_tse" }}<p><a class="btn secondary" href="/ui/fiscal/device">{{ T "fiscal.device.title" }}</a></p>{{ end }}
+    <p><a class="btn secondary" href="/ui/fiscal/device">{{ T "fiscal.device.title" }}</a></p>
   </div>
+  {{ end }}
 
-  <div class="card">
-    <h3>{{ T "settings.fiscal_provider.fiskaly.name" }}</h3>
-    <p class="muted">{{ T "settings.fiscal_provider.not_available" }} {{ T "settings.fiscal_provider.fiskaly.reason" }}</p>
-  </div>
   <div class="card">
     <h3>{{ T "settings.fiscal_provider.fiskaltrust.name" }} {{ if eq .current .cloudProvider }}<span class="chip tone-ok">{{ T "settings.fiscal_provider.current" }}</span>{{ end }}</h3>
     {{ if not .cloudOK }}
