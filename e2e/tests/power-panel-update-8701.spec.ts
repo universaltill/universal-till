@@ -138,6 +138,13 @@ test('mouse: the first click after the PIN asks the question', async ({ page }) 
   await openPanel(page);
   await byId(page, 'power-pin').click();
   await page.keyboard.type(ADMIN_PIN);
+  // The click opened the on-screen keyboard, which then brings the button into
+  // sight; before that the button's place on the screen is a digit key.
+  await expect.poll(async () => {
+    const osk = await page.locator('#osk.osk-open').boundingBox();
+    const btn = await byId(page, 'power-update-close').boundingBox();
+    return !!btn && (!osk || btn.y + btn.height <= osk.y);
+  }).toBe(true);
   const b = (await byId(page, 'power-update-close').boundingBox())!;
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
   await expect(page.locator('#ut-confirm')).toBeVisible();
@@ -162,3 +169,55 @@ test('a cashier reads that a manager closes the day, and sees the update line', 
   await expect(byId(page, 'power-eod-manager')).toContainText('only a manager can close the day');
   await expect(line(page)).toHaveAttribute('data-update-state', 'ready');
 });
+
+// The till's answers are played back here (this till's own update can never
+// succeed): what the panel does once the new version runs.
+async function playUpdate(page: Page, then: string, states: (object | number)[]) {
+  await page.route('**/api/power/update', (r) => r.fulfill({ json: { data: { updating: true, version: '1.1.0', then, downloads: false }, error: null } }));
+  await page.route('**/api/power/update-status', (r) => {
+    const s = states.length > 1 ? states.shift()! : states[0];
+    return typeof s === 'number' ? r.fulfill({ status: s, body: '{}' }) : r.fulfill({ json: { data: s, error: null } });
+  });
+  await byId(page, 'power-pin').fill(ADMIN_PIN);
+  await byId(page, 'power-update-close').click();
+  await expect(page.locator('#ut-confirm[data-armed]')).toBeVisible();
+  await byId(page, 'till-confirm-ok').click();
+}
+
+test('the new version runs but does not close: the panel says so and can be used', async ({ page }) => {
+  await ensureOperator(page);
+  await release(page, 'ok');
+  await page.goto('/settings');
+  await openPanel(page);
+  await playUpdate(page, 'close', [{ state: 'updating', running_version: '1.0.0' }, { state: 'idle', running_version: '1.1.0' }]);
+  await expect(page.locator('#power-msg')).toContainText('the till was not closed', { timeout: 15_000 });
+  await expect(byId(page, 'power-close')).toBeEnabled();
+  await expect(byId(page, 'power-update-close')).toBeDisabled(); // nothing left to install
+});
+
+test('a restart too quick for the panel to notice still ends the wait', async ({ page }) => {
+  await ensureOperator(page);
+  await release(page, 'ok');
+  await page.goto('/settings');
+  await openPanel(page);
+  await playUpdate(page, 'restart', [{ state: 'idle', running_version: '1.1.0' }]);
+  await expect(page.locator('#power-panel')).toBeHidden({ timeout: 15_000 }); // reloaded
+});
+
+for (const size of [{ width: 1280, height: 720 }, { width: 1024, height: 600 }]) {
+  test(`End of day shows the Run button at once (${size.width}x${size.height})`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await ensureOperator(page);
+    await page.goto('/settings');
+    await openPanel(page);
+    await byId(page, 'power-eod').click();
+    await expect(page.locator('#report-tab-eod')).toHaveClass(/\bactive\b/);
+    const run = page.locator('[hx-post="/api/reports/eod/run"]');
+    await expect(run).toBeInViewport({ ratio: 1 });
+    // Not under the status bar: the middle of the button answers.
+    expect(await run.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })).toBe(true);
+  });
+}

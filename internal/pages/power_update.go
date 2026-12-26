@@ -208,9 +208,19 @@ func powerWatchFollow(d *common.Deps, target string) {
 	stop := make(chan struct{})
 	defer close(stop)
 	go powerHoldGoingDown(stop)
+	// Whatever ends this try ends the press: the scheduler must not restart
+	// the till for it after the panel said it failed.
+	defer func() {
+		if followForced.get() == target {
+			followForced.set("")
+		}
+	}()
 	deadline := time.Now().Add(powerUpdateHold)
 	for time.Now().Before(deadline) {
 		time.Sleep(powerUpdatePoll)
+		if followForced.get() == target {
+			continue // not acted on yet: the settings still tell of an older try
+		}
 		in := followInputsOf(updateApplyBgCtx, d)
 		if normVersion(in.LastAttempted) != target {
 			continue
@@ -350,10 +360,23 @@ func powerUpdateFailure(locale string) string {
 	return updateApplyErrorText(locale, u.failedErr, updateRetryHint{})
 }
 
-// dayOpen reports whether the till has sales since its last end-of-day
-// close (the panel's "not closed yet" note). An error reads as "no note".
-func dayOpen(ctx context.Context, posRepo *data.POSRepo) bool {
-	open, err := posRepo.HasSalesSinceLastClose(ctx, time.Now())
+// dayOpen reports whether the till has sales the next end-of-day run would
+// close (the panel's "not closed yet" note). Never after today's close: a day
+// is closed once, so the button could not do what the note asks. An error
+// reads as "no note".
+func dayOpen(ctx context.Context, d *common.Deps, posRepo *data.POSRepo) bool {
+	now := time.Now()
+	latest, err := posRepo.LatestArchivedAt(ctx, "eod")
+	if err == nil && eodDoneToday(latest, now) {
+		return false
+	}
+	open := false
+	if err == nil {
+		var from time.Time
+		if from, err = eodWindowFrom(ctx, d, posRepo); err == nil {
+			open, err = posRepo.HasSalesSince(ctx, from, now)
+		}
+	}
 	if err != nil {
 		logging.L().Warnf("power: day-open check: %v", err)
 		return false

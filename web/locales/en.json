@@ -3391,6 +3391,7 @@
   "power.update.status.finishing_close": "The update is installed. Closing the app…",
   "power.update.status.finishing_off": "The update is installed. Turning the device off…",
   "power.update.status.updated": "The update is installed.",
+  "power.update.status.not_closed": "The update is installed, but the till was not closed. You can close it now.",
   "power.update.status.gone": "The till is updated and closed.",
   "power.update.status.slow": "This is taking longer than usual. Leave the device on; the till keeps trying.",
   "power.update.error.start": "The update could not be started, so nothing was changed. Use Close app or Turn off the device instead, or try again later.",

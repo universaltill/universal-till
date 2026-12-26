@@ -95,7 +95,10 @@
   <button id="report-tab-yuzde-usulu" class="btn secondary" role="tab" aria-selected="false" aria-controls="report-tab-panel" hx-get="/ui/reports/tab/yuzde-usulu?{{ $qs }}" hx-target="#report-tab-panel" hx-swap="innerHTML" data-action="activate-tab:report-tab-panel">{{ T "reports.tab.yuzde_usulu" }}</button>
   {{ end }}
   {{ if .IsManager }}
-  <button id="report-tab-eod" class="btn secondary" role="tab" {{ if .OpenEOD }}aria-selected="true" hx-trigger="load, click"{{ else }}aria-selected="false"{{ end }} aria-controls="report-tab-panel" hx-get="/ui/reports/tab/eod?{{ $qs }}" hx-target="#report-tab-panel" hx-swap="innerHTML" data-action="activate-tab:report-tab-panel">{{ T "reports.tab.eod" }}</button>
+  {{/* Opened by the Power panel's End of day (/reports?tab=eod): active from
+       the start, and its content, which begins below the fold, scrolls into
+       sight once it is there. */}}
+  <button id="report-tab-eod" class="btn secondary{{ if .OpenEOD }} active{{ end }}" role="tab" {{ if .OpenEOD }}aria-selected="true" hx-trigger="load, click"{{ else }}aria-selected="false"{{ end }} aria-controls="report-tab-panel" hx-get="/ui/reports/tab/eod?{{ $qs }}" hx-target="#report-tab-panel" hx-swap="innerHTML{{ if .OpenEOD }} show:#report-tab-panel:top{{ end }}" data-action="activate-tab:report-tab-panel">{{ T "reports.tab.eod" }}</button>
   {{ end }}
   {{/* ut-docs#1465: gated on void_comp_waste specifically (CanViewShrinkage),
        not the generic IsManager flag above -- same "eod" tab model, a

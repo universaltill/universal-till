@@ -650,3 +650,86 @@ func TestPowerUpdateOffer_NewerReleaseThanTheDownloadedOne(t *testing.T) {
 		t.Fatalf("offline: offer = %+v", o)
 	}
 }
+
+// Review of PR 3179: the note must only ask for a close the till would accept.
+func TestDayOpen_OnlyWhenTheDayCanBeClosed(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	repo := data.NewPOSRepo(h.d.Db)
+	now := time.Now()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := h.d.Db.ExecContext(t.Context(), q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO sales (id, receipt_no, status, sale_type, subtotal, total, created_at) VALUES ('d1', 'D1', 'completed', 'sale', 100, 100, ?)`, now.UTC().Format(time.RFC3339))
+	if !dayOpen(t.Context(), h.d, repo) {
+		t.Fatal("a sale and no close: want the note")
+	}
+	// A promoted till: the previous main till closed that sale's day.
+	floor := now.Add(time.Minute).UTC().Format("2006-01-02 15:04:05")
+	if err := h.d.Settings.Set(t.Context(), data.EODWindowFloorKey, floor); err != nil {
+		t.Fatal(err)
+	}
+	if dayOpen(t.Context(), h.d, repo) {
+		t.Fatal("the sale is in the previous main till's close: no note")
+	}
+	if err := h.d.Settings.Set(t.Context(), data.EODWindowFloorKey, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Closed today, then one more sale: today cannot be closed a second time.
+	exec(`INSERT INTO report_archive (id, kind, period, content_json, created_at) VALUES ('dz', 'eod', 'p', '{}', ?)`, now.Add(-2*time.Second).UTC().Format("2006-01-02 15:04:05"))
+	if dayOpen(t.Context(), h.d, repo) {
+		t.Fatal("today is closed already: no note")
+	}
+}
+
+// Review of PR 3179: a second press after a failed try must not read the old
+// failure, and a try that ended must not restart the till later.
+func TestPowerWatchFollow_SecondPress(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	h.replica("1.1.0")
+	oldPoll, oldHold := powerUpdatePoll, powerUpdateHold
+	t.Cleanup(func() { powerUpdatePoll, powerUpdateHold = oldPoll, oldHold; followForced.set("") })
+	powerUpdatePoll = 5 * time.Millisecond
+	set := func(k, v string) {
+		t.Helper()
+		if err := h.d.Settings.Set(t.Context(), k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	failed := func() bool {
+		powerUpdateRun.Lock()
+		defer powerUpdateRun.Unlock()
+		return powerUpdateRun.failedErr != nil
+	}
+	set(keyFollowAttempted, "1.1.0")
+	set(keyFollowError, "failed:network")
+
+	powerUpdateHold = 30 * time.Second
+	followForced.set("1.1.0")
+	powerUpdateBegin("1.1.0", powerctl.AfterClose)
+	done := make(chan struct{})
+	go func() { powerWatchFollow(h.d, "1.1.0"); close(done) }()
+	time.Sleep(150 * time.Millisecond)
+	if failed() {
+		t.Fatal("the press was not acted on yet, but the old failure was reported")
+	}
+	followForced.set("") // the scheduler takes the press; the settings say it failed again
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the new failure was not reported")
+	}
+	if !failed() {
+		t.Fatal("want failed")
+	}
+
+	powerUpdateHold = 50 * time.Millisecond
+	followForced.set("1.1.0")
+	powerUpdateBegin("1.1.0", powerctl.AfterClose)
+	powerWatchFollow(h.d, "1.1.0")
+	if !failed() || followForced.get() != "" {
+		t.Fatalf("time is up: failed=%v, press still waiting=%q", failed(), followForced.get())
+	}
+}

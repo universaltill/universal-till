@@ -104,7 +104,7 @@ func registerPower(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 		httpx.RenderPartial("ui/partials/power_panel.html", map[string]any{
 			// ADR-0290: End of day first, the "not closed yet" note, and
 			// where the update stands, always.
-			"dayOpen":         dayOpen(r.Context(), posRepo),
+			"dayOpen":         dayOpen(r.Context(), d, posRepo),
 			"canCloseDay":     canPerform(d, r, "reports"), // the page the link opens
 			"updateLine":      string(line),
 			"updateLineKey":   powerLineKey[line],

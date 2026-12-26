@@ -478,9 +478,6 @@ func followTick(ctx context.Context, d *common.Deps, now time.Time) {
 		return
 	}
 	target := normVersion(in.Target)
-	if in.Forced {
-		followForced.set("") // one attempt per press
-	}
 	followRun.set(target)
 	if in.SlotDate != "" {
 		// Same per-till key and BEFORE-apply order as the main till's
@@ -489,6 +486,9 @@ func followTick(ctx context.Context, d *common.Deps, now time.Time) {
 	}
 	_ = d.Settings.Set(ctx, keyFollowAttempted, target)
 	_ = d.Settings.Set(ctx, keyFollowError, followApplying)
+	if in.Forced {
+		followForced.set("") // one attempt per press; after the lines above, which the Power panel then reads
+	}
 	logging.L().Infof("auto-update: following the main till to v%s", target)
 	if err := followInstall(ctx, target, autoUpdateIdle(d)); err != nil {
 		_ = d.Settings.Set(ctx, keyFollowError, "failed:"+followErrorCode(err))

@@ -51,6 +51,22 @@ panel top -152 at 1024x600, -160 at 1280x800, -152 at 360x740 with the keyboard 
 
 **Risks to check**
 
+- An additional till: after 12 minutes the panel says the update failed. An install that already waits for a quiet moment is not called back and may still come later, as an ordinary follow does.
 - The switch gate counts every changing request. A plugin page that posts without a pause can hold an update back; the nightly run then tries again the next night.
 - `autoUpdateIdle` is asked again right before the restart, after the files are swapped. A sale started in between keeps the old program running with the new files on disk until it ends (as before this change).
 - Other languages: English only here (ADR-0160). Until Weblate has them the new sentences are English on a till in another language.
+
+## Findings on 8e30bb45e and what was done
+
+| # | Finding | Fix and test |
+|---|---|---|
+| 1 | After today's close, one more sale asked for a second close of the same day | `dayOpen` gives no note when today is closed; `TestDayOpen_OnlyWhenTheDayCanBeClosed` |
+| 2 | A promoted till showed the note for sales the previous main till had closed | `dayOpen` uses `eodWindowFrom`; same test (red: "the sale is in the previous main till's close: no note") |
+| 3 | Additional till: a second press read the old failure, and the press stayed set and could restart the till later | `powerWatchFollow` waits until the press is taken and clears it at the end; `TestPowerWatchFollow_SecondPress` (red: "the old failure was reported") |
+| 4 | The new version ran but did not close: the panel stayed on "Installing" | the panel compares versions, says so and can be used; two browser tests |
+| 5 | End of day opened Reports at the top, with the Run button out of sight | the tab is active and its content scrolls into sight; browser test at 1280x720 and 1024x600 (red: tab class "btn secondary") |
+
+The mouse test for the first click failed now and then: it clicked 80 ms after
+the keyboard opened, where a digit key still was. The test now waits until the
+button is in sight. It is not the swallowed tap the owner saw, which is still
+not reproduced.

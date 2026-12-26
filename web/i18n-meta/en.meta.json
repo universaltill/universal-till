@@ -355,6 +355,7 @@
   "power.update.status.finishing_close": {"description": "Power panel status after the new version started, before it closes.", "review": "standard"},
   "power.update.status.finishing_off": {"description": "Power panel status after the new version started, before the device turns off.", "review": "standard"},
   "power.update.status.updated": {"description": "Power panel status after an Update and restart finished.", "review": "standard"},
+  "power.update.status.not_closed": {"description": "Power panel status: the new version runs but did not close or turn off the till, because it is in use or came up too late.", "review": "standard"},
   "power.update.status.gone": {"description": "Power panel status once the till no longer answers after the update.", "review": "standard"},
   "power.update.status.slow": {"description": "Power panel status when the update has run for several minutes.", "review": "standard"},
   "power.update.error.start": {"description": "Power panel error when Update and close could not start. Keep the two button names identical to their translations.", "review": "standard"},

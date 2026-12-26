@@ -100,13 +100,13 @@
   // progress route, shows a failure with the server's own message (the till
   // stays open), and once the new version has acted and no longer answers,
   // says the till is closed. It never reloads into a sign-in page mid-update.
-  function watchUpdate(T, then, buttons, pinEl, c) {
-    var sawFinishing = false, sawDown = false, misses = 0, tries = 0;
-    function reopen(text) {
+  function watchUpdate(T, then, version, buttons, pinEl, c) {
+    var sawFinishing = false, misses = 0, signedOut = 0, tries = 0;
+    function reopen(text, kind) {
       c.removeAttribute('aria-busy');
       buttons.forEach(function (x) { x.disabled = false; });
       pinEl.disabled = false;
-      say(text, 'error');
+      say(text, kind || 'error');
     }
     function poll() {
       tries++;
@@ -114,7 +114,8 @@
       fetch('/api/power/update-status', { cache: 'no-store', credentials: 'same-origin' })
         .then(function (r) {
           if (r.status === 401) { // the new version asks for sign-in: the update is through
-            if (then === 'restart') { location.reload(); return null; }
+            // Still asking for sign-in long after it should have closed: it stays open.
+            if (then === 'restart' || ++signedOut > 20) { location.reload(); return null; }
             sawFinishing = true; return null;
           }
           if (!r.ok) throw new Error('status');
@@ -127,18 +128,22 @@
           if (d && d.state === 'finishing') {
             sawFinishing = true;
             say(d.then === 'off' ? T.finishingOff : T.finishingClose, 'status');
-          } else if (d && d.state === 'idle' && sawDown) {
+          } else if (d && d.state === 'idle' && d.running_version === version) {
             // The new version answers and has nothing more to do.
             if (then === 'restart') {
               say(T.updated, 'status');
               if (window.UT && UT.reload) UT.reload('till-update'); else location.reload();
               return;
             }
+            // It was not closed: somebody is using the till, or it came up too late.
+            reopen(T.notClosed, 'status');
+            buttons.forEach(function (x) { if (x.getAttribute('data-power-action') === 'update') x.disabled = true; });
+            return;
           }
           setTimeout(poll, 1000);
         })
         .catch(function () {
-          sawDown = true; misses++;
+          misses++;
           // Down for good after the new version said it is closing: done.
           if (sawFinishing && misses >= 8) { say(T.gone, 'status'); return; }
           setTimeout(poll, 1000);
@@ -165,6 +170,7 @@
       finishingClose: c.getAttribute('data-t-finishing-close'),
       finishingOff: c.getAttribute('data-t-finishing-off'),
       updated: c.getAttribute('data-t-updated'),
+      notClosed: c.getAttribute('data-t-not-closed'),
       gone: c.getAttribute('data-t-gone'),
       updateSlow: c.getAttribute('data-t-update-slow')
     };
@@ -199,7 +205,7 @@
           c.setAttribute('aria-busy', 'true');
           if (d.updating === true) {
             say(d.downloads === true ? T.updatingDownload : T.updating, 'status');
-            watchUpdate(T, d.then, buttons, pinEl, c);
+            watchUpdate(T, d.then, d.version, buttons, pinEl, c);
           }
           else if (d.restarting === true) { say(T.restarting, 'status'); waitForTill(T.slow); }
           else if (d.closing === true) { say(d.mechanism === 'native' ? T.closingNative : T.closing, 'status'); }
