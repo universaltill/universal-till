@@ -21,6 +21,33 @@ test.describe('watchConsole ignores an XHR aborted by navigation', () => {
     assertClean();
   });
 
+  // WebKit aborts the old page's requests as soon as page.goto starts, a few
+  // ms BEFORE Playwright reports the navigation request. When the first page
+  // was opened more than 3 s earlier (a slow CI runner), a window counted
+  // only from the navigation request was still the first page's, long over.
+  test('a poll in flight on a page opened long ago is not a console error either', async ({ page }) => {
+    const assertClean = watchConsole(page);
+    await page.route('**/ui/main-till-status', () => { /* never answers: stays in flight */ });
+    await page.goto('/');
+    await page.waitForSelector('#sb-main-till-mount.htmx-request', { state: 'attached' });
+    await page.waitForTimeout(3200);
+    await page.goto('/orders');
+    await page.waitForTimeout(500);
+    assertClean();
+  });
+
+  test('a request that fails on a page that stays still fails', async ({ page }) => {
+    const assertClean = watchConsole(page);
+    await page.goto('/');
+    await page.waitForTimeout(3200);
+    // A same-document goto leaves no page, so it must not open the window.
+    await page.goto('/#stays');
+    await page.route('**/broken-request', (r) => r.abort());
+    await page.evaluate(() => (window as any).htmx.ajax('GET', '/broken-request', { target: 'body', swap: 'none' }).catch(() => {}));
+    await page.waitForTimeout(500);
+    expect(assertClean).toThrow(/htmx:sendError/);
+  });
+
   test('a real console error still fails', async ({ page }) => {
     const assertClean = watchConsole(page);
     await page.goto('/');

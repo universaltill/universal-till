@@ -239,3 +239,21 @@ test('German pass over chat, wizard and job (ut-docs#4378)', async () => {
   await expect(page.locator('.plugin-view-poll')).toHaveCount(0, { timeout: 10_000 });
   done();
 });
+
+// ---- an action that ran out of time (ut-docs#8351) ----
+
+test('a page action out of time says it may be saved, and Reload draws the page again (ut-docs#8351)', async () => {
+  await open(page, '/plugin/e2e-views/job', 'en', VIEWPORTS[1]);
+  // The page has no slow button: post the guest's "slow" action instead.
+  await page.locator('form.plugin-view-action input[name="_action"]').evaluate((el) => { (el as HTMLInputElement).value = 'slow'; });
+  await page.locator('form.plugin-view-action button', { hasText: PV.en['e2eviews.job.run'] }).click();
+  const alert = page.locator('#plugin-view-alert');
+  await expect(alert).toContainText(CORE.en['plugin.view.action_unsure'], { timeout: 10_000 });
+  await expect(alert).not.toContainText(CORE.en['plugin.view.action_failed']);
+  const reload = alert.getByRole('link', { name: CORE.en['plugin.view.reload'], exact: true });
+  expect((await reload.boundingBox())!.height).toBeGreaterThanOrEqual(46);
+  await noHScroll(page);
+  await reload.click();
+  await expect(alert).toBeEmpty();
+  await expect(page.locator('form.plugin-view-action input[name="_action"]')).toHaveValue('run');
+});

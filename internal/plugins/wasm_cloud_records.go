@@ -3,6 +3,7 @@ package plugins
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -130,7 +131,7 @@ func hostCloudSnapshotPut(ctx context.Context, m api.Module, namePtr, nameLen, p
 	if replica {
 		return 1
 	}
-	if !cloudSnapshotAllowed(ctx, s, decl) {
+	if !cloudSnapshotAllowed(ctx, s.db, s.pluginID, decl) {
 		return 2
 	}
 	_, _, err = data.NewCloudSnapshotRepo(s.db).Put(ctx, s.pluginID, name, bytes.Clone(payB), time.Now().UTC())
@@ -146,19 +147,155 @@ func hostCloudSnapshotPut(ctx context.Context, m api.Module, namePtr, nameLen, p
 
 // cloudSnapshotAllowed is gate items 3 to 6 (see the file comment). Any
 // failure to read an input is a "no", never a guess.
-func cloudSnapshotAllowed(ctx context.Context, s *hostState, decl CloudSnapshotDecl) bool {
+func cloudSnapshotAllowed(ctx context.Context, db *sql.DB, pluginID string, decl CloudSnapshotDecl) bool {
 	if decl.Purpose != CloudPurposeFunction {
 		return false
 	}
 	env := currentCloudRecordsEnv()
-	if env == nil || !env.FirstParty(ctx, s.pluginID) || !env.PlanAllows(ctx, decl.RequiresCap) {
+	if env == nil || !env.FirstParty(ctx, pluginID) || !env.PlanAllows(ctx, decl.RequiresCap) {
 		return false
 	}
-	raw, found, err := data.NewPluginRepo(s.db).GetPluginSetting(ctx, s.pluginID, decl.RequiresSetting)
+	raw, found, err := data.NewPluginRepo(db).GetPluginSetting(ctx, pluginID, decl.RequiresSetting)
 	if err != nil || !found {
 		return false
 	}
 	return settingIsOn(raw)
+}
+
+// CloudSnapshotUploadAllowed is the gate again, at upload time (ADR-0270
+// section 3: per item, per upload): the plugin is installed and active, holds
+// cloud:records, its installed manifest still declares the snapshot, this is
+// the main till, and gate items 3 to 6 hold now. A "no" sends nothing; the
+// queued row stays. Any read failure is a "no".
+func CloudSnapshotUploadAllowed(ctx context.Context, db *sql.DB, pluginID, name string) bool {
+	active, err := data.NewPluginRepo(db).PluginActive(ctx, pluginID)
+	if err != nil || !active {
+		return false
+	}
+	if granted, err := CheckPermissionGranted(ctx, db, pluginID, CloudRecordsPermission); err != nil || !granted {
+		return false
+	}
+	m, ok, err := InstalledManifest(ctx, db, pluginID)
+	if err != nil || !ok || m == nil {
+		return false
+	}
+	block, err := m.CloudRecordsBlock()
+	if err != nil {
+		return false
+	}
+	decl, declared := block.SnapshotDecl(name)
+	if !declared {
+		return false
+	}
+	if replica, err := data.NewSettingsRepo(db).IsReplica(ctx); err != nil || replica {
+		return false
+	}
+	return cloudSnapshotAllowed(ctx, db, pluginID, decl)
+}
+
+// CloudSnapshotSwitchState is what the till sees of a declared snapshot's
+// upload switch (ADR-0270 section 5, contract B2 "feature off" (b), review
+// G2). Off: the plugin is switched off or not installed, or it no longer
+// holds cloud:records. OffGrantHeld: active, holds the grant, and only its
+// own requires_setting is off (at first sight this owes one delete). On:
+// none of those. Unknown on a satellite, for a name the installed manifest
+// does not declare as a function snapshot, and on any read failure: nothing
+// is decided on a guess. The plan and the first-party check are not part of
+// it: the cloud knows those itself.
+func CloudSnapshotSwitchState(ctx context.Context, db *sql.DB, pluginID, name string) data.CloudSnapshotSwitch {
+	if replica, err := data.NewSettingsRepo(db).IsReplica(ctx); err != nil || replica {
+		return data.SnapshotSwitchUnknown
+	}
+	active, err := data.NewPluginRepo(db).PluginActive(ctx, pluginID)
+	if err != nil {
+		return data.SnapshotSwitchUnknown
+	}
+	if !active {
+		return data.SnapshotSwitchOff
+	}
+	granted, err := CheckPermissionGranted(ctx, db, pluginID, CloudRecordsPermission)
+	if err != nil {
+		return data.SnapshotSwitchUnknown
+	}
+	if !granted {
+		return data.SnapshotSwitchOff
+	}
+	decl, ok := functionSnapshotDecl(ctx, db, pluginID, name)
+	if !ok {
+		return data.SnapshotSwitchUnknown
+	}
+	raw, found, err := data.NewPluginRepo(db).GetPluginSetting(ctx, pluginID, decl.RequiresSetting)
+	if err != nil {
+		return data.SnapshotSwitchUnknown
+	}
+	if found && settingIsOn(raw) {
+		return data.SnapshotSwitchOn
+	}
+	return data.SnapshotSwitchOffGrantHeld
+}
+
+// CloudSnapshotDeclared lists the declared function snapshots of every
+// installed plugin that asked for cloud:records (granted now or not): the
+// snapshots whose switch the main till watches. A plugin that never asked
+// for it is never listed. Read failures leave a plugin out.
+func CloudSnapshotDeclared(ctx context.Context, db *sql.DB) []data.CloudSnapshotRef {
+	ids, err := data.NewPluginRepo(db).PluginIDsWithPermissionRow(ctx, CloudRecordsPermission)
+	if err != nil {
+		return nil
+	}
+	var out []data.CloudSnapshotRef
+	for _, id := range ids {
+		for _, n := range functionSnapshotNames(ctx, db, id) {
+			out = append(out, data.CloudSnapshotRef{PluginID: id, Name: n})
+		}
+	}
+	return out
+}
+
+// cloudSnapshotOnNames lists the plugin's declared function snapshots whose
+// switch is on now (uninstall reads it before removing the plugin).
+func cloudSnapshotOnNames(ctx context.Context, db *sql.DB, pluginID string) []string {
+	var out []string
+	for _, n := range functionSnapshotNames(ctx, db, pluginID) {
+		if CloudSnapshotSwitchState(ctx, db, pluginID, n) == data.SnapshotSwitchOn {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func functionSnapshotNames(ctx context.Context, db *sql.DB, pluginID string) []string {
+	m, ok, err := InstalledManifest(ctx, db, pluginID)
+	if err != nil || !ok || m == nil {
+		return nil
+	}
+	block, err := m.CloudRecordsBlock()
+	if err != nil || block == nil {
+		return nil
+	}
+	var out []string
+	for _, d := range block.Snapshots {
+		if d.Purpose == CloudPurposeFunction {
+			out = append(out, d.Name)
+		}
+	}
+	return out
+}
+
+func functionSnapshotDecl(ctx context.Context, db *sql.DB, pluginID, name string) (CloudSnapshotDecl, bool) {
+	m, ok, err := InstalledManifest(ctx, db, pluginID)
+	if err != nil || !ok || m == nil {
+		return CloudSnapshotDecl{}, false
+	}
+	block, err := m.CloudRecordsBlock()
+	if err != nil {
+		return CloudSnapshotDecl{}, false
+	}
+	decl, declared := block.SnapshotDecl(name)
+	if !declared || decl.Purpose != CloudPurposeFunction {
+		return CloudSnapshotDecl{}, false
+	}
+	return decl, true
 }
 
 // settingIsOn reads a stored bool setting value (JSON true, or "true").

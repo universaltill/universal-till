@@ -21,10 +21,10 @@ func TestKilledPaymentHandlerIsOutcomeUnknown(t *testing.T) {
 	if !authorizeOutcomeUnknown(errors.New("some failure"), true) {
 		t.Error("while locked on this tender only a real plugin decline settles it")
 	}
-	if got := refundDeclineKey(killed); got != "refund.error.outcome_unknown" {
+	if got := refundDeclineKey(killed, true, false); got != "refund.error.outcome_unknown" {
 		t.Errorf("a killed refund = %q, want refund.error.outcome_unknown (the cashier must not refund twice)", got)
 	}
-	if got := refundDeclineKey(errors.New("plain")); got != "refund.error.provider_declined" {
-		t.Errorf("a plain error keeps the generic decline, got %q", got)
+	if got := refundDeclineKey(errors.New("plain"), false, false); got != "refund.error.provider_declined" {
+		t.Errorf("an error before any plugin was asked keeps the generic decline, got %q", got)
 	}
 }

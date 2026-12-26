@@ -9,8 +9,8 @@ import (
 )
 
 // ut-docs#7436 slice 2: set_till_plugin_setting and run_plugin_action are
-// any-till, device-targeted types. This build has no handler for them: the
-// own-device directive ends terminal "failed" (shop-config-v1 §4.4 "Old till").
+// any-till, device-targeted types. With no hook wired the own-device directive
+// ends terminal "failed" (shop-config-v1 §4.4 "Old till").
 
 var plugin7436Types = []string{"set_till_plugin_setting", "run_plugin_action"}
 
@@ -85,7 +85,9 @@ func TestApplyPluginPerTillTypesFailUnwired(t *testing.T) {
 			return "", nil
 		},
 	}
-	for _, ty := range plugin7436Types {
+	// run_plugin_action never reaches apply (handlePluginAction, asynchronous);
+	// its unwired outcome is pinned by TestTickPluginPerTillTypesOnlyForOwnDevice.
+	for _, ty := range []string{typePerTillValue} {
 		d := directive{ID: "x1", Type: ty, Payload: map[string]any{
 			"device_id": "dev-self", "plugin_id": "p", "setting_key": "k", "action": "a",
 			"secret_sealed": canary7436,

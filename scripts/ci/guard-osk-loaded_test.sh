@@ -106,7 +106,7 @@ expect_fail "a standalone document with a textarea and no osk.js" "${ui_textarea
 
 # Only non-texty inputs (checkbox/radio/hidden/button) — must pass WITHOUT
 # osk.js, unlike the blanket autofill guard. This is what keeps
-# self_order.html/self_order_shop.html/order_tracking.html green today.
+# self_order.html/self_order_shop.html green today.
 ui_nontexty="$(fresh_ui_dir nontexty)"
 cat >"${ui_nontexty}/toggle_only.html" <<'EOF'
 <!DOCTYPE html>

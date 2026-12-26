@@ -159,6 +159,23 @@ func TestBuild_DeterministicAndCapped(t *testing.T) {
 // The contract vector is pinned byte-for-byte in ut-cloud too (ut-docs
 // reference/contracts/till-plugin-settings-v1.json): both repos must read
 // the same wire form.
+type vectorRow struct {
+	ValueJSON  string `json:"value_json"`
+	Unreadable bool   `json:"unreadable"`
+	UpdatedAt  string `json:"updated_at"`
+	Ver        int64  `json:"ver"`
+	Origin     string `json:"origin"`
+}
+
+func vectorRows(in map[string]vectorRow) map[string]Row {
+	out := map[string]Row{}
+	for k, r := range in {
+		at, _ := time.Parse(time.RFC3339, r.UpdatedAt)
+		out[k] = Row{ValueJSON: r.ValueJSON, Unreadable: r.Unreadable, UpdatedAt: at, Ver: r.Ver, Origin: r.Origin}
+	}
+	return out
+}
+
 func TestBuild_ContractVector(t *testing.T) {
 	raw, err := os.ReadFile("testdata/till-plugin-settings-v1.json")
 	if err != nil {
@@ -166,7 +183,7 @@ func TestBuild_ContractVector(t *testing.T) {
 	}
 	// Byte-identical in ut-docs reference/contracts/till-plugin-settings-v1.json and
 	// ut-cloud internal/claims/testdata (the same pin there). Change all three together.
-	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != "b633e68010c38f0e58d528df1abd6bc942ba9f840a98025fc8f3052dc0d57444" {
+	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != "45967a9e06a7073d47856d4618cc630c09f78608a6835f5885f835d8a9dcddcd" {
 		t.Fatalf("contract vector changed (sha256 %x): update it in ut-docs, universal-till and ut-cloud together", sum)
 	}
 	var vec struct {
@@ -174,11 +191,8 @@ func TestBuild_ContractVector(t *testing.T) {
 			ID       string                    `json:"id"`
 			Version  string                    `json:"version"`
 			Settings []plugins.ManifestSetting `json:"settings"`
-			Rows     map[string]struct {
-				ValueJSON  string `json:"value_json"`
-				Unreadable bool   `json:"unreadable"`
-				UpdatedAt  string `json:"updated_at"`
-			} `json:"rows"`
+			Rows     map[string]vectorRow      `json:"rows"`
+			Register map[string]vectorRow      `json:"register_rows"`
 		} `json:"input"`
 		Wire json.RawMessage `json:"wire"`
 	}
@@ -187,12 +201,7 @@ func TestBuild_ContractVector(t *testing.T) {
 	}
 	var in []Plugin
 	for _, p := range vec.Input {
-		pl := Plugin{ID: p.ID, Version: p.Version, Settings: p.Settings, Rows: map[string]Row{}}
-		for k, r := range p.Rows {
-			at, _ := time.Parse(time.RFC3339, r.UpdatedAt)
-			pl.Rows[k] = Row{ValueJSON: r.ValueJSON, Unreadable: r.Unreadable, UpdatedAt: at}
-		}
-		in = append(in, pl)
+		in = append(in, Plugin{ID: p.ID, Version: p.Version, Settings: p.Settings, Rows: vectorRows(p.Rows), RegisterRows: vectorRows(p.Register)})
 	}
 	var want any
 	if err := json.Unmarshal(vec.Wire, &want); err != nil {
@@ -274,5 +283,14 @@ func TestBuild_ReportsTheRowsRealVerOriginAt(t *testing.T) {
 		if s.Ver != w[0].(int) || s.Origin != w[1].(string) || s.At != w[2].(string) {
 			t.Errorf("%s = ver %d origin %q at %q, want %v", k, s.Ver, s.Origin, s.At, w)
 		}
+	}
+}
+
+// ADR-0287 review L5: a payment plugin without settings is still reported
+// (with an empty list), other plugins without settings are not.
+func TestBuildReportsAPaymentPluginWithoutSettings(t *testing.T) {
+	got := Build([]Plugin{{ID: "com.example.pay", Version: "1.0.0", Payment: true}, {ID: "com.example.other", Version: "2.0.0"}})
+	if len(got) != 1 || got[0].ID != "com.example.pay" || got[0].Version != "1.0.0" || got[0].Settings == nil || len(got[0].Settings) != 0 {
+		t.Fatalf("got %#v", got)
 	}
 }

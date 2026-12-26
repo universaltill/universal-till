@@ -22,7 +22,6 @@ func TestTrailSkip(t *testing.T) {
 		{"GET", "/plugin-icons/x.png"},
 		{"GET", "/plugin-fonts/x.woff2"},
 		{"POST", "/api/sync/push"},
-		{"GET", "/o/abc"},
 		{"POST", "/api/window/input-heartbeat"},
 		{"GET", "/ui/bugreport-chip"},
 		{"GET", "/ui/bugreport-contact"},

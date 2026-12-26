@@ -155,11 +155,11 @@ type answer struct {
 func main() {
 	raw, err := io.ReadAll(os.Stdin)
 	if err != nil {
-		fail("read event: %v", err)
+		fail(raw, "read event: %v", err)
 	}
 	var ev event
 	if err := json.Unmarshal(raw, &ev); err != nil {
-		fail("parse event: %v", err)
+		fail(raw, "parse event: %v", err)
 	}
 
 	cfg := okc.Config{
@@ -235,8 +235,9 @@ func declined(err error, answer []byte) {
 }
 
 // fail ends an event the plugin could not read: the device was not asked.
-func fail(format string, args ...any) {
+// The code fits the event: refund_not_sent for a refund, declined for a sale.
+func fail(raw []byte, format string, args ...any) {
 	fmt.Fprintf(os.Stderr, format+"\n", args...)
-	os.Stdout.WriteString(`{"outcome":"declined","decline_code":"refund_not_sent"}`)
+	os.Stdout.Write(okc.UnreadableEventRefusal(raw))
 	os.Exit(1)
 }

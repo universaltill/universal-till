@@ -682,6 +682,7 @@ func setupTestDB(t *testing.T) *sql.DB {
 		is_active INTEGER NOT NULL DEFAULT 1,
 		trust_level TEXT NOT NULL DEFAULT 'untrusted',
 		installed_at TEXT NOT NULL DEFAULT (datetime('now')),
+		install_id TEXT NOT NULL DEFAULT '',
 		updated_at TEXT NOT NULL DEFAULT (datetime('now')),
 		UNIQUE (id, version)
 	);

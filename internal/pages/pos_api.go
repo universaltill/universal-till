@@ -63,6 +63,23 @@ func (e *paymentDeclinedError) Error() string {
 // until it settles, and no other payment may be taken meanwhile.
 type paymentOutcomeUnknownError struct {
 	Method string
+	// RequestChanged: a retry of a locked sale that would be a new request
+	// (its reference or another payload field changed); refused unasked.
+	RequestChanged bool
+}
+
+// legIndexOf reads i from a leg request id "<attemptID>:<i>:<digest>".
+func legIndexOf(requestID, attemptID string) (int, bool) {
+	rest, ok := strings.CutPrefix(requestID, attemptID+":")
+	if !ok {
+		return 0, false
+	}
+	n, _, ok := strings.Cut(rest, ":")
+	if !ok {
+		return 0, false
+	}
+	i, err := strconv.Atoi(n)
+	return i, err == nil && i >= 0
 }
 
 func (e *paymentOutcomeUnknownError) Error() string {
@@ -112,7 +129,23 @@ const (
 	declineCodePinRequired       = "pin_required"
 	declineCodeReaderTimeout     = "reader_timeout"
 	declineCodePaymentFailed     = "payment_failed"
+	// ut-docs#8548: the plugin refused the sale's currency before any call
+	// (the provider does not take it, or the shop's currency does not have the
+	// 2 decimals the plugin sends): nothing was charged and trying again will
+	// not help. Three spellings are in use across plugins.
+	declineCodeCurrencyUnsupported = "currency_unsupported"
+	declineCodeUnsupportedCurrency = "unsupported_currency"
+	declineCodeUnsupportedDecimals = "unsupported_decimals"
 )
+
+// isCurrencyDecline is a plugin's currency refusal (any of its spellings).
+func isCurrencyDecline(code string) bool {
+	switch code {
+	case declineCodeCurrencyUnsupported, declineCodeUnsupportedCurrency, declineCodeUnsupportedDecimals:
+		return true
+	}
+	return false
+}
 
 // tenderDeclineKey maps a plugin decline to the message key shown to the
 // cashier. The code is compared, never shown; unknown or absent codes (and a
@@ -162,6 +195,8 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_timed_out"
 		case declineCodePaymentFailed:
 			return "pos.toast.payment_failed_on_reader"
+		case declineCodeCurrencyUnsupported, declineCodeUnsupportedCurrency, declineCodeUnsupportedDecimals:
+			return "pos.toast.payment_declined_currency"
 		}
 	}
 	return "pos.toast.payment_declined"
@@ -180,6 +215,20 @@ func tenderSignature(payments []pos.PaymentInput) string {
 		fmt.Fprintf(&b, "%s:%d;", p.MethodID, p.Amount.Minor())
 	}
 	return b.String()
+}
+
+// lockedOn reports whether the sale is locked on requestID: its outcome is
+// unknown and this tender asks for the very same payment again.
+func lockedOn(engine *pos.Service, requestID string) bool {
+	if engine.TenderLock() == "" {
+		return false
+	}
+	for _, u := range engine.PendingTender().Unknown {
+		if u.RequestID == requestID {
+			return true
+		}
+	}
+	return false
 }
 
 // fiscalDeviceNoReceiptError signals the ut-docs#1779 fail-closed backstop:
@@ -399,6 +448,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// order-tracking token (placed on a Shop-plan till); read before
 	// engine.Reset() below, handed to the sale once it is committed.
 	trackingToken := engine.OrderTrackingToken()
+	resumedOrderID := engine.HeldOrigin().ID
 	// ut-docs#4705: a self-order customer's language pick (the kiosk's own
 	// basket, or a pay-at-counter order resumed here) — only their printed
 	// receipt uses it. Read before engine.Reset() below, like the token.
@@ -675,6 +725,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if err := pos.DuplicateVoucherPaymentError(saleInput.Payments); err != nil {
 		return "", err
 	}
+	// A three-decimal currency never reaches a payment plugin: refused here,
+	// before any leg is authorized (pluginPaymentDecimalsGate).
+	if err := pluginPaymentDecimalsGate(ctx, d, payments); err != nil {
+		return "", err
+	}
 	// ut-docs#6805: detached keeps the request's values (session, locale,
 	// paybroker binding) without its cancellation. Authorize dispatch, every
 	// compensating action (reversals, voucher release) and everything after
@@ -713,8 +768,10 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	legRequestIDs := make([]string, len(payments))
 	// ut-docs#6653 (ADR-0136 Decision 8): the durable journal of these legs.
 	journal := newLegJournalTracker(d)
-	for i, p := range payments {
-		amount := p.Amount
+	// legRequest builds leg i's authorize payload and its request id (the
+	// payload digest). Also used before any dispatch to check a locked retry.
+	legRequest := func(i int, p pos.PaymentInput) (payload map[string]any, amount money.Money, payCurrency, requestID string, err error) {
+		amount = p.Amount
 		if p.MethodID == fiscal.MethodKeyOKC {
 			// ut-docs#1764: the device must be told the actual sale amount,
 			// not the gross cash handed over -- net out change here so this
@@ -723,7 +780,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// Amount==Total invariant for a normal, non-split tender.
 			amount = amount.Sub(p.ChangeGiven)
 		}
-		payload := map[string]any{
+		payload = map[string]any{
 			"method":    p.MethodID,
 			"amount":    amount.Minor(),
 			"reference": p.Reference,
@@ -731,7 +788,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		// ut-docs#5033: the sale's currency, so a payment plugin need not read
 		// it from view:shop. The kiosk path sets it per payment only, hence
 		// the fallback; a malformed value is omitted, never forwarded.
-		payCurrency := saleInput.Currency
+		payCurrency = saleInput.Currency
 		if payCurrency == "" {
 			payCurrency = p.Currency
 		}
@@ -766,10 +823,66 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		// than silently falling back to a less-safe key.
 		payloadBytes, err := json.Marshal(payload)
 		if err != nil {
-			return "", fmt.Errorf("marshal authorize payload for idempotency key: %w", err)
+			return nil, money.FromMinor(0), "", "", fmt.Errorf("marshal authorize payload for idempotency key: %w", err)
 		}
 		payloadDigest := sha256.Sum256(payloadBytes)
-		requestID := fmt.Sprintf("%s:%d:%x", attemptID, i, payloadDigest[:8])
+		requestID = fmt.Sprintf("%s:%d:%x", attemptID, i, payloadDigest[:8])
+		return payload, amount, payCurrency, requestID, nil
+	}
+	// Review 2026-12-24: on a locked sale every leg already asked must be asked
+	// again under its own request id. A changed reference (or anything else in
+	// the payload) would be a new request the provider could charge a second
+	// time, so it is refused before any plugin is asked; the sale stays locked.
+	if engine.TenderLock() == tenderSig {
+		pending := engine.PendingTender()
+		byIndex := map[int]string{}
+		for _, l := range pending.Captured {
+			if idx, ok := legIndexOf(l.RequestID, attemptID); ok {
+				byIndex[idx] = l.RequestID
+			}
+		}
+		for _, l := range pending.Unknown {
+			if idx, ok := legIndexOf(l.RequestID, attemptID); ok {
+				byIndex[idx] = l.RequestID
+			}
+		}
+		for i, p := range payments {
+			_, _, _, rid, err := legRequest(i, p)
+			if err != nil {
+				return "", err
+			}
+			if want, ok := byIndex[i]; ok && want != rid {
+				return "", &paymentOutcomeUnknownError{Method: p.MethodID, RequestChanged: true}
+			}
+		}
+	}
+	// stayLocked keeps a locked sale as it is when a retry stops at a leg that
+	// moved no money while another payment is still unknown: that one may have
+	// charged the card, so nothing is returned or freed until it is asked again
+	// and settled. nil: no such payment is open. notAsked: this very leg was
+	// not asked either, so on a locked sale something is always open.
+	stayLocked := func(method, requestID, what string, notAsked bool) error {
+		if engine.TenderLock() != tenderSig {
+			return nil
+		}
+		open := unknownNotAsked(engine.PendingTender().Unknown, asked)
+		if len(open) == 0 && !notAsked {
+			return nil
+		}
+		unknown, unknownID := method, requestID
+		if len(open) > 0 {
+			unknown, unknownID = open[0].MethodID, open[0].RequestID
+		}
+		engine.LockTender(tenderSig, pos.PendingTender{Captured: capturedLegs})
+		ownCaptured = false
+		logging.L().Warnf("tender: method %q %s on a retry, but a payment of this sale is still of unknown outcome and was not asked again: the sale stays locked (first: authorize_request_id %s)", method, what, unknownID)
+		return &paymentOutcomeUnknownError{Method: unknown}
+	}
+	for i, p := range payments {
+		payload, amount, payCurrency, requestID, err := legRequest(i, p)
+		if err != nil {
+			return "", err
+		}
 		asked[requestID] = true
 		// ut-docs#6455: a tap entry's dispatch is bound by this gate and its
 		// "approved" confirmed with the broker; tapConf is non-nil only once
@@ -777,17 +890,24 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		legEntry := legBase(requestID, p.MethodID, amount, payCurrency, p.ReaderRef)
 		engine.MarkTenderLegSent() // ut-docs#8076: this leg may reach a provider or reader
 		resp, dispatched, tapConf, err := tapAuthorize(withLegJournal(detached, journal.hook(legEntry)), d, p.MethodID, requestID, amount, payCurrency, payload)
+		if err == nil && !dispatched && lockedOn(engine, requestID) {
+			err = errRepeatNotAsked // never record a payment nobody confirmed; the sale stays locked
+		}
 		var tapStart *tapStartFailedError
 		var tapCancelled *tapCancelledError
 		var tapPending *pos.PaymentPendingError
 		var journalErr *paymentJournalError
 		if errors.As(err, &journalErr) {
 			// ut-docs#6653: the till could not record this leg, so it was never
-			// asked and nothing moved. The earlier legs are returned and the
-			// request id is spent, like a decline; nothing is locked.
+			// asked and nothing moved. On a first try the earlier legs are
+			// returned and the request id is spent, like a decline; nothing is
+			// locked. A sale that was locked already stays locked.
 			if abandonedUnder() {
 				why = "tender refused (the basket was abandoned during authorize)"
 				return "", &tenderAbandonedError{}
+			}
+			if held := stayLocked(p.MethodID, requestID, "could not be recorded", true); held != nil {
+				return "", held
 			}
 			stash := engine.SettleTender()
 			capturedLegs = unionCaptured(capturedLegs, stash.Captured)
@@ -804,6 +924,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				why = "tender refused (the basket was abandoned during authorize)"
 				return "", &tenderAbandonedError{}
 			}
+			if held := stayLocked(p.MethodID, requestID, "was cancelled", false); held != nil {
+				return "", held
+			}
 			stash := engine.SettleTender()
 			capturedLegs = unionCaptured(capturedLegs, stash.Captured)
 			warnUnknownLegs(unknownNotAsked(stash.Unknown, asked), "tap payment cancelled")
@@ -815,6 +938,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			if abandonedUnder() {
 				why = "tender refused (the basket was abandoned during authorize)"
 				return "", &tenderAbandonedError{}
+			}
+			if held := stayLocked(p.MethodID, requestID, "could not start", false); held != nil {
+				return "", held
 			}
 			// Nothing was charged and nothing is locked: the earlier legs are
 			// returned and the request id is spent, like a definitive decline.
@@ -850,8 +976,15 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// plugin answer that is not outcome_unknown) settles the question.
 			// A timeout, an unloaded plugin, a DB or permission error says
 			// nothing about the money, so the lock and request id stay.
-			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && exitErr == nil) {
+			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && !paymentVerdict(err)) {
 				isUnknown = true
+			}
+			// ADR-0258: a missing provider key is fetched from the cloud in the
+			// background for the NEXT attempt; this sale never waits for it.
+			// Also while the sale stays locked: the next Pay needs a working key.
+			if exitErr != nil {
+				kickKeyPullOnDecline(exitErr.DeclineCode())
+				noteHostCredentialDecline(ctx, d, p.MethodID, exitErr.DeclineCode())
 			}
 			if isUnknown {
 				journal.note(detached, legEntry, data.LegUnknown)
@@ -879,11 +1012,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %d, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, amount.Minor(), requestID)
 				return "", &paymentOutcomeUnknownError{Method: p.MethodID}
 			}
-			// ADR-0258: a missing provider key is fetched from the cloud in the
-			// background for the NEXT attempt; this sale never waits for it.
-			if exitErr != nil {
-				kickKeyPullOnDecline(exitErr.DeclineCode())
-				noteHostCredentialDecline(ctx, d, p.MethodID, exitErr.DeclineCode())
+			// Review 2026-12-24: also after a refusal.
+			if held := stayLocked(p.MethodID, requestID, "was refused", false); held != nil {
+				return "", held
 			}
 			// A definitive decline: earlier approved legs are returned and the
 			// request ids are spent (ut-docs#6602).
@@ -1397,6 +1528,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			logging.L().Warnf("order tracking: sale %s could not adopt its order's tracking token: %v", receiptNo, terr)
 		}
 	}
+	carryOnlineOrderStage(ctx, d, resumedOrderID, receiptNo, actorID)
+	// On a replica the sale must hold its token before the push below.
+	mintReplicaTrackingToken(ctx, d, receiptNo, saleInput.SaleType, engine != d.Engine)
 
 	// Stock ownership is primary-only (ut-docs#404, ADR-0036): on the
 	// primary — the till that owns stock — any resulting negative level
@@ -2060,7 +2194,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				// same way CustomerID is (pos.Service.resetLocked).
 				d.Engine.SetPendingVoucher(v.ID, money.FromMinor(v.BalanceMinor))
 				b := d.Engine.Basket()
-				b.ToastMessage = fmt.Sprintf(httpx.T(locale, "pos.toast.voucher_scan_found"), v.ID, money.FromMinor(v.BalanceMinor).String())
+				b.ToastMessage = fmt.Sprintf(httpx.T(locale, "pos.toast.voucher_scan_found"), v.ID, httpx.FormatMoney(v.BalanceMinor, locale))
 				b.ToastLevel = "success"
 				render(&b)
 			case found:
@@ -3547,7 +3681,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				// units in the shop's grammar (MoneyPatternLocal); the cash
 				// handed over, change worked out by completeTender.
 				if given := strings.TrimSpace(r.Form.Get("given")); given != "" && amount == 0 {
-					amt, err := httpx.ParseMoneyMajor(given, httpx.ActiveCurrency().Decimals)
+					amt, err := httpx.ParseMoneyMajorIn(given, httpx.ActiveCurrency().Decimals, httpx.ResolveLocale(w, r))
 					if err != nil || amt <= 0 {
 						http.Error(w, "invalid amount", http.StatusBadRequest)
 						return
@@ -3967,6 +4101,9 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 					// A locked tap payment shows its own pending screen
 					// (ut-docs#6455); every other card plugin keeps the toast.
 					b.ToastMessage = httpx.T(locale, "pos.toast.payment_outcome_unknown")
+					if unknown.RequestChanged {
+						b.ToastMessage = httpx.T(locale, "pos.toast.payment_locked_same_request")
+					}
 					b.ToastLevel = "error"
 				}
 				basketView, _ := ui.NewBasketView(httpx.FuncsFor(locale))
@@ -4246,7 +4383,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		// a QR that opens the tracking page in that language too, like the
 		// thermal print's (same idempotent token).
 		if trackingView != nil && customerLocale != "" && customerLocale != locale && httpx.InstalledLocale(customerLocale) {
-			if qr, u := orderTrackingQRView(r, repo, receiptNo, customerLocale); qr != "" {
+			if qr, u := orderTrackingQRView(r, d, receiptNo, customerLocale); qr != "" {
 				trackingView.CustomerCopy = &receiptTrackingView{QRDataURI: qr, URL: u}
 			}
 		}
@@ -5318,10 +5455,28 @@ func withDetail(m map[string]any, kv ...any) map[string]any {
 
 // authorizeOutcomeUnknown reports whether a failed authorize says nothing about
 // the money: the handler was killed at its deadline (it may have left a live
-// request at the provider, review T1 2026-12-17), or the tender is already
+// request at the provider, review T1 2026-12-17) or crashed, or the tender is already
 // locked and the failure was not a plugin answer.
 func authorizeOutcomeUnknown(err error, lockedNoAnswer bool) bool {
-	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled)
+	return lockedNoAnswer || errors.Is(err, plugins.ErrHandlerKilled) || errors.Is(err, plugins.ErrHandlerCrashed)
+}
+
+// paymentVerdicts are the decline codes that say how the payment itself ended.
+// On a sale locked on an unknown payment only these free it: any other code
+// ("could not be sent", "not set up", a word core does not know) is about the
+// repeat and proves nothing about the FIRST call. The same goes for a decline
+// without a code. reader_timeout and payment_failed are not here: a plugin also
+// sends them when the provider reports a lost connection or gives no reason.
+// A plugin that has the proof says so with not_charged.
+var paymentVerdicts = map[string]bool{
+	"declined": true, "cancelled_on_terminal": true, declineCodeCancelled: true,
+	declineCodeCardDeclined: true, declineCodeInsufficientFunds: true, declineCodeExpiredCard: true, declineCodePinRequired: true,
+}
+
+// paymentVerdict: err proves that a locked sale was not paid.
+func paymentVerdict(err error) bool {
+	var exitErr *plugins.HandlerExitError
+	return errors.Is(err, errTapNotPaid) || errors.As(err, &exitErr) && (paymentVerdicts[exitErr.DeclineCode()] || exitErr.NotCharged())
 }
 
 // recordShrinkageRemoval writes a removal's shrinkage event and, for comp and

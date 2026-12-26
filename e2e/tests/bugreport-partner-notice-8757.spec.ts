@@ -7,13 +7,14 @@ import { answerTillConfirm, openPhoneDrawer } from './helpers';
 // ut-docs#8757: the panel says who can read the report and sends the version of
 // that text; without the text on the page (a cached old panel) nothing is sent.
 for (const shown of [true, false]) {
-  test(`${shown ? 'shown, its version is sent' : 'not shown, nothing is sent'}`, async ({ page }) => {
+  test(`${shown ? 'shown and ticked, its version is sent' : 'not shown, nothing is sent'}`, async ({ page }) => {
     await page.goto('/');
     await page.getByTestId('bugreport-toggle').click();
     const notice = page.locator('#ir-partner-notice');
     await expect(notice).toBeVisible();
     await expect(notice).toContainText('support partner');
-    if (!shown) await notice.evaluate((el) => el.remove());
+    if (shown) await page.locator('#ir-partner-confirm').check();
+    else await notice.evaluate((el) => el.remove());
     await page.locator('#ir-note').fill('e2e: partner notice');
     await page.locator('#ir-contact-email').fill('owner@shop.example');
     const req = page.waitForRequest((r) => r.url().includes('/api/issue-reports') && r.method() === 'POST');
@@ -57,18 +58,24 @@ async function saveWithoutScrolling(page: Page, note: string): Promise<string> {
 const MARKER = /name="partner_notice"\r?\n\r?\n1\r?\n/;
 const scrollPanel = (page: Page, to: number) => page.evaluate((y) => { document.getElementById('bugreport-panel')!.scrollTop = y; }, to);
 
-test('cut off and never scrolled to: nothing is sent; once read, the version is', async ({ page }) => {
+// A tick on a text that is cut off is taken back and brings the text into view.
+test('cut off: the tick does not hold; with the text in view it does', async ({ page }) => {
   await page.goto('/');
   // A panel too short for the text (a longer translation, large text, a small window).
   await page.addStyleTag({ content: '#bugreport-panel { max-height: 150px !important; }' });
   await page.getByTestId('bugreport-toggle').click();
-  expect(await saveWithoutScrolling(page, 'cut off')).not.toContain('partner_notice');
-  await page.locator('#ir-partner-notice').scrollIntoViewIfNeeded();
-  await page.waitForTimeout(300);
+  const box = page.locator('#ir-partner-confirm');
+  await scrollPanel(page, 0);
+  await box.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+  await page.keyboard.press('Space');
+  await expect(box).not.toBeChecked();
+  await expect(page.locator('#ir-partner-notice')).toBeInViewport({ ratio: 0.9 });
+  await page.keyboard.press('Space');
+  await expect(box).toBeChecked();
   expect(await saveWithoutScrolling(page, 'read')).toMatch(MARKER);
 });
 
-// "Seen" belongs to one report, not to the page.
+// The tick belongs to one report, not to the page.
 for (const [name, end] of [
   ['a saved report', async (page: Page) => { expect(await saveWithoutScrolling(page, 'first')).toMatch(MARKER); }],
   ['a discarded draft', async (page: Page) => {
@@ -77,22 +84,16 @@ for (const [name, end] of [
     await expect(page.getByTestId('bugreport-panel')).toBeHidden();
   }],
 ] as const) {
-  test(`the next report after ${name} starts unseen`, async ({ page }) => {
+  test(`the next report after ${name} starts without the tick`, async ({ page }) => {
     await page.goto('/');
     await page.getByTestId('bugreport-toggle').click();
-    await page.locator('#ir-note').fill('seen');
-    await page.waitForTimeout(300); // the notice is on screen as the panel opens
-    // Now it is out of sight, and stays so through the end of this report.
-    await page.addStyleTag({ content: '#bugreport-panel { max-height: 150px !important; }' });
-    await scrollPanel(page, 0);
+    await page.locator('#ir-note').fill('ticked');
+    await page.locator('#ir-partner-confirm').check();
     await end(page);
     if (!(await page.getByTestId('bugreport-panel').isVisible())) await page.getByTestId('bugreport-toggle').click();
-    await scrollPanel(page, 0);
-    await page.waitForTimeout(300);
+    await expect(page.locator('#ir-partner-confirm')).not.toBeChecked();
     expect(await saveWithoutScrolling(page, 'second')).not.toContain('partner_notice');
-    // Read again: the third report carries it.
-    await page.locator('#ir-partner-notice').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
+    await page.locator('#ir-partner-confirm').check();
     expect(await saveWithoutScrolling(page, 'third')).toMatch(MARKER);
   });
 }

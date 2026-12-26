@@ -159,6 +159,8 @@ func TestPageStateNotices_CarryDataPersist_8142(t *testing.T) {
 		"web/ui/pages/fiscal_register.html#fiscal-due-soon":                      true, // TSE due soon
 		"web/ui/pages/fiscal_register.html#fiscal-decommission-due-soon":         true, // TSE decommission due soon
 		"web/ui/partials/fiscal_register_reminder.html#fiscal-register-reminder": true, // register-without-entry reminder (ut-docs#8212)
+		"web/ui/partials/self_order_payment_picker.html#kiosk-busy":              true, // kiosk: another screen is checking out (ut-docs#8740)
+		"web/ui/partials/self_order_counter_confirm.html#kiosk-busy":             true,
 	}
 	// Toasts: one-shot feedback for an action; auto-dismiss is intended.
 	toast := map[string]bool{

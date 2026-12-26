@@ -90,13 +90,45 @@ func TestStoreLeftHookRunsOnlyAfterPairingToADifferentShop(t *testing.T) {
 		t.Fatalf("a replica reported leaving %q", got)
 	}
 
-	storeLeft("st_old", "st_old") // re-pair to the SAME shop
-	storeLeft("", "st_new")       // no previous shop
+	storeLeft(ctx, kv, "st_old", "st_old") // re-pair to the SAME shop
+	storeLeft(ctx, kv, "", "st_new")       // no previous shop
 	if len(left) != 0 {
 		t.Fatalf("hook ran for the same shop / no old shop: %v", left)
 	}
-	storeLeft("st_old", "st_new")
+	storeLeft(ctx, kv, "st_old", "st_new")
 	if len(left) != 1 || left[0] != "st_old" {
 		t.Fatalf("hook calls = %v, want [st_old]", left)
+	}
+}
+
+// ADR-0289: what this till showed and read for a shop, and what that shop's
+// cloud sent, goes when the till joins another shop; a new pairing with the
+// same shop keeps it (the day the shop was told must not move).
+func TestLeavingAShopForgetsItsTermsNoticeRecord(t *testing.T) {
+	resetState()
+	t.Cleanup(resetState)
+	ctx := context.Background()
+	keys := []string{"marketplace.terms_notice_state", "marketplace.terms_notice_pulled"}
+	for name, tc := range map[string]struct {
+		left, record, next string
+		kept               bool
+	}{
+		"the same shop":                       {"st_old", "st_old", "st_old", true},
+		"another shop":                        {"st_old", "st_old", "st_new", false},
+		"another shop, a value with no id":    {"st_old", "", "st_new", false},
+		"the shop left is not known any more": {"", "st_old", "st_new", false},
+		"the till's first shop":               {"", "", "st_new", true},
+	} {
+		kv := newFakeKV()
+		kv.m[keyStoreID] = tc.left
+		for _, k := range keys {
+			kv.m[k] = `{"store_id":"` + tc.record + `","notices":null}`
+		}
+		adoptMoved(ctx, kv, "till-1", tc.next, "m_1", "tok")
+		for _, k := range keys {
+			if got := kv.m[k] != ""; got != tc.kept {
+				t.Errorf("%s: %s kept = %v, want %v", name, k, got, tc.kept)
+			}
+		}
 	}
 }

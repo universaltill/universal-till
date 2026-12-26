@@ -173,9 +173,9 @@ func TakeHistory(vals map[string][]string) (turns []HistoryTurn, posted bool) {
 // DecodePost reads a posted plugin view form: core's chat history first
 // (TakeHistory), then the rest through DecodeForm, which still refuses
 // every other "_" field.
-func DecodePost(vals map[string][]string, decimals int, currency string) (Submission, error) {
+func DecodePost(vals map[string][]string, decimals int, currency, locale string) (Submission, error) {
 	turns, posted := TakeHistory(vals)
-	s, err := DecodeForm(vals, decimals, currency)
+	s, err := DecodeForm(vals, decimals, currency, locale)
 	s.Turns, s.TurnsPosted = turns, posted
 	return s, err
 }

@@ -156,6 +156,7 @@ func writeDemoRefusal(w http.ResponseWriter, r *http.Request, status int) {
 // demoDeniedRoutes are refused in the demo whatever the allow-list says
 // (ADR-0113 §1.5). Exact mux patterns, grouped by why.
 var demoDeniedRoutes = map[string]bool{
+	"POST /api/catalog/allergens": true, // ut-docs#8365: writes an allergen declaration
 	// A visitor must not change the shared demo menu.
 	"POST /api/settings/menu/tile-hide":      true,
 	"POST /api/settings/recent-changes/undo": true, // ADR-0254: writes settings, so never in the shared demo
@@ -184,10 +185,14 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /settings/staff/{id}/rename": true,
 	// ut-docs#7716: the notice-read screen. A public demo till never reports
 	// and never asks; its tick and receipt would store a visitor's choice.
-	"GET /notice-read":                                 true,
-	"POST /api/notice-read/confirm":                    true,
-	"POST /api/notice-read/later":                      true,
-	"POST /api/notice-read/sharing":                    true,
+	"GET /notice-read":              true,
+	"POST /api/notice-read/confirm": true,
+	"POST /api/notice-read/later":   true,
+	"POST /api/notice-read/sharing": true,
+	// ADR-0289: the terms change notice never appears in the demo.
+	"GET /terms-notice":                                true,
+	"POST /api/terms-notice/read":                      true,
+	"POST /api/terms-notice/later":                     true,
 	"POST /api/settings/shop-details/locate":           true, // ut-docs#7722: a position would leave a demo till
 	"POST /ui/customers/address-lookup":                true, // a customer's postcode would leave a demo till
 	"POST /api/settings/shop-details/lookup":           true, // a postcode would leave a demo till
@@ -229,19 +234,28 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /csp-report": true,
 	// Delivery-platform orders and availability (ut-docs#6988): a demo till
 	// has no platform connection; deny, GET included.
-	"GET /api/delivery/orders":               true,
-	"GET /api/delivery/summary":              true,
-	"GET /ui/delivery/board":                 true,
-	"POST /ui/delivery/orders/{id}/actions":  true,
-	"POST /ui/delivery/sound":                true,
-	"POST /ui/channel-orders/alert":          true,
-	"POST /api/delivery/orders/{id}/actions": true,
-	"POST /api/delivery/orders/{id}/reprint": true,
-	"POST /ui/delivery/orders/{id}/reprint":  true,
-	"GET /api/delivery/service":              true,
-	"POST /api/delivery/service":             true,
-	"GET /api/delivery/availability":         true,
-	"POST /api/delivery/availability":        true,
+	"GET /api/delivery/orders":  true,
+	"GET /api/delivery/summary": true,
+	"GET /ui/delivery/board":    true,
+	// Website orders (ut-docs#1418): a demo till has no website.
+	"GET /ui/online-orders/board":                true,
+	"POST /ui/online-orders/{id}/accept":         true,
+	"POST /ui/online-orders/{id}/refuse":         true,
+	"POST /ui/online-orders/{id}/ready":          true,
+	"POST /ui/online-orders/service":             true,
+	"POST /ui/online-orders/enabled":             true,
+	"GET /ui/online-orders/items":                true,
+	"POST /ui/online-orders/items/{id}/sold-out": true,
+	"POST /ui/delivery/orders/{id}/actions":      true,
+	"POST /ui/channel-orders/alert":              true,
+	"POST /ui/delivery/sound":                    true,
+	"POST /api/delivery/orders/{id}/actions":     true,
+	"POST /api/delivery/orders/{id}/reprint":     true,
+	"POST /ui/delivery/orders/{id}/reprint":      true,
+	"GET /api/delivery/service":                  true,
+	"POST /api/delivery/service":                 true,
+	"GET /api/delivery/availability":             true,
+	"POST /api/delivery/availability":            true,
 	// Card readers (ut-docs#6566): the manager's per-till reader list holds
 	// device ids of a real payment provider; a demo till has no readers to
 	// manage and a public visitor must not add one.
@@ -583,15 +597,12 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /setup":           true,
 	"POST /api/auth/setup": true,
 	"POST /api/setup":      true,
-	// Self-order kiosk (auth-exempt), kiosk controls and display-mode switch,
-	// and anonymous order tracking /o/.
+	// Self-order kiosk (auth-exempt), kiosk controls and display-mode switch.
 	"GET /api/self-order/cart":                 true,
 	"GET /api/self-order/checkout":             true,
 	"GET /api/self-order/grid":                 true,
 	"GET /api/self-order/modifiers":            true,
 	"GET /api/tables/{id}/qr":                  true,
-	"GET /o/{token}":                           true,
-	"GET /o/{token}/status":                    true,
 	"GET /self-order":                          true,
 	"GET /self-order/language":                 true, // ut-docs#4200: kiosk language picker
 	"GET /self-order/shop":                     true,
@@ -679,6 +690,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/settings/retry-tse-provisioning":     true,
 	// Bluetooth device pairing.
 	"GET /api/bluetooth-devices":         true,
+	"GET /api/plugin-switch":             true, // ADR-0287: a demo till never switches a payment plugin
 	"GET /bluetooth-devices":             true,
 	"POST /api/bluetooth-devices/forget": true,
 	"POST /api/bluetooth-devices/pair":   true,
@@ -884,6 +896,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /api/catalog/barcode-backfill":               true,
 	"GET /api/catalog/sku-backfill":                   true,
 	"GET /api/catalog/tags":                           true, // ut-docs#7870: a read of the till's own tag list
+	"GET /api/catalog/allergens-panel":                true, // ut-docs#8365: a read of the item's allergen panel
 	"GET /api/catalog/export":                         true,
 	"GET /api/catalog/item-variants":                  true,
 	"GET /api/catalog/item/icon-state":                true,

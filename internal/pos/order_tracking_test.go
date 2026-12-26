@@ -6,7 +6,8 @@ import (
 )
 
 // OrderTrackingVisible is the ONE tracking-link liveness rule (ut-docs#527,
-// ADR-0070): a tracked live order (new/preparing/ready) is always visible; a
+// ADR-0070): a tracked live order (new/preparing/ready) is visible for
+// OrderTrackingOpenExpiry after its last change (ut-docs#4238); a
 // terminal one expires OrderTrackingExpiry after its last status write; an
 // untracked ("") order — e.g. a counter sale whose receipt carries a QR
 // (ut-docs#908) — expires OrderTrackingUntrackedExpiry after the sale was
@@ -32,10 +33,15 @@ func TestOrderTrackingVisible(t *testing.T) {
 		{"untracked with empty created_at fails closed", "", "", "", false},
 		{"untracked accepts SQLite's datetime('now') shape", "", "", now.Add(-time.Hour).Format("2006-01-02 15:04:05"), true},
 		{"untracked SQLite-shaped ancient sale gone", "", "", "2020-01-01 00:00:00", false},
-		{"new is live", OrderStatusNew, "", ancient, true},
-		{"preparing is live regardless of timestamp", OrderStatusPreparing, ancient, ancient, true},
+		// ut-docs#4238 review C2: an open order ends 14 days after its last
+		// change, as the cloud keeps it no longer.
+		{"new is live", OrderStatusNew, "", fresh, true},
+		{"new without a change time counts from created_at", OrderStatusNew, "", ancient, false},
+		{"preparing ancient gone", OrderStatusPreparing, ancient, fresh, false},
 		{"ready is live", OrderStatusReady, now.Add(-3 * time.Hour).Format(time.RFC3339), ancient, true},
-		{"tracked live status ignores an unparseable created_at", OrderStatusPreparing, "", "garbage", true},
+		{"open at exactly the open expiry visible", OrderStatusPreparing, now.Add(-OrderTrackingOpenExpiry).Format(time.RFC3339), ancient, true},
+		{"open past the open expiry gone", OrderStatusReady, now.Add(-OrderTrackingOpenExpiry - time.Second).Format(time.RFC3339), fresh, false},
+		{"open with no time at all fails closed", OrderStatusPreparing, "", "garbage", false},
 		{"collected within expiry visible", OrderStatusCollected, now.Add(-time.Hour).Format(time.RFC3339), ancient, true},
 		{"collected at exactly the expiry visible", OrderStatusCollected, now.Add(-OrderTrackingExpiry).Format(time.RFC3339), ancient, true},
 		{"collected past expiry gone", OrderStatusCollected, now.Add(-OrderTrackingExpiry - time.Second).Format(time.RFC3339), fresh, false},

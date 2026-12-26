@@ -89,11 +89,23 @@ check_heavy() {
   else
     fail "test-heavy does not run: \${{ matrix.cmd }} -json | go run ./scripts/ci/gotestdur"
   fi
+  # internal/pages runs the browser's amount helper under node, and fails
+  # without node when CI is set (money_browser_roundtrip_test.go).
+  if grep -qE '^      - uses: actions/setup-node@' <<<"$heavy"; then
+    pass "test-heavy sets up node"
+  else
+    fail "test-heavy has no actions/setup-node step (internal/pages needs node)"
+  fi
   local shuffle
   shuffle="$(job_block pages-shuffle)"
   if [ -z "$shuffle" ]; then
     fail "no pages-shuffle job in ${WF}"
   else
+    if grep -qE '^      - uses: actions/setup-node@' <<<"$shuffle"; then
+      pass "pages-shuffle sets up node"
+    else
+      fail "pages-shuffle has no actions/setup-node step (internal/pages needs node)"
+    fi
     if grep -qE '^        shell: bash[[:space:]]*$' <<<"$shuffle"; then
       pass "pages-shuffle step runs under shell: bash (pipefail)"
     else
@@ -182,6 +194,8 @@ if grep -qF 'FAIL - test-heavy has no job-level timeout-minutes' <<<"$selftest_o
   && grep -qF 'FAIL - test-heavy step lacks shell: bash' <<<"$selftest_out" \
   && grep -qF 'FAIL - test-heavy does not run' <<<"$selftest_out" \
   && grep -qF 'FAIL - pages-shuffle step lacks shell: bash' <<<"$selftest_out" \
+  && grep -qF 'FAIL - test-heavy has no actions/setup-node step' <<<"$selftest_out" \
+  && grep -qF 'FAIL - pages-shuffle has no actions/setup-node step' <<<"$selftest_out" \
   && grep -qF 'FAIL - pages-shuffle does not pipe' <<<"$selftest_out" \
   && grep -qF 'FAIL - build runs a heavy package: ./internal/plugins' <<<"$selftest_out" \
   && grep -qF 'ok   - build runs no whole-package ./internal/app' <<<"$selftest_out"; then

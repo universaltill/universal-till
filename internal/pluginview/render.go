@@ -360,7 +360,7 @@ func (d *Document) Prepare(locale string) View {
 			vc.Action, vc.Submit = c.Form.Action, t(c.Form.Submit)
 			vc.Approve = prepareApprove(c.Form.Approval, t)
 			for _, f := range c.Form.Fields {
-				vc.Fields = append(vc.Fields, prepareField(f, t))
+				vc.Fields = append(vc.Fields, prepareField(f, t, locale))
 				if f.Kind == "file" {
 					vc.Multipart = true
 				}
@@ -414,7 +414,7 @@ func (d *Document) Prepare(locale string) View {
 	return v
 }
 
-func prepareField(f Field, t func(Text) string) ViewField {
+func prepareField(f Field, t func(Text) string, locale string) ViewField {
 	vf := ViewField{Name: f.Name, Label: t(f.Label), Kind: f.Kind, Required: f.Required,
 		Step: f.Step, Min: f.Min, Max: f.Max, Presets: f.Presets}
 	hasValue := len(f.Value) > 0 && string(f.Value) != "null"
@@ -428,8 +428,10 @@ func prepareField(f Field, t func(Text) string) ViewField {
 		if hasValue {
 			var n int64
 			if json.Unmarshal(f.Value, &n) == nil {
-				// Latin digits: the field is read back with ParseMoneyMajor.
-				vf.Value = httpx.FormatMajorPlain(money.FromMinor(n).Minor(), httpx.ActiveCurrency().Decimals)
+				// Latin digits, the locale's decimal separator: the field is
+				// read back with ParseMoneyMajorIn in the same locale, and its
+				// pattern ({{ moneypatternlocal }}) is bound to it too.
+				vf.Value = httpx.LocalizeMajor(httpx.FormatMajorPlain(money.FromMinor(n).Minor(), httpx.ActiveCurrency().Decimals), locale)
 			}
 		}
 	case "toggle":

@@ -175,8 +175,8 @@ refund's provider idempotency key; a refund with no request id gets a minted
 one), so it never collides with an authorize id and the original sale is read
 from the key (`data.RefundLegKey` / `RefundLegOriginalSale`). `asked` is written
 before the refund hook (fail closed), `captured` on approval with the plugin's
-`transaction_ref` when it reports one, `unknown`/`declined` on a provider
-answer (the cashier's retry re-asks under the same key, `ask` + 1), and `settled`
+`transaction_ref` when it reports one, `declined` on a definite refusal
+(`definiteRefundRefusals`) of a first ask, `unknown` on every other answer (the cashier's retry re-asks under the same key, `ask` + 1), and `settled`
 inside the return sale's `CompleteSale` transaction. If the return does not
 commit after the provider refunded, `/api/refund` appends `warned` with reason
 `refund_no_return` at once, and boot does the same for a `captured` refund leg;
@@ -229,7 +229,8 @@ card data. A cloud copy for paid shops is a follow-up (ut-docs#8609).
 
 *Attention list, Retry and Resolve (ut-docs#6653 slice 3, Decision 9.6; no
 migration, every move is an INSERT in the 9.2 set).* A manager (permission
-`refund`) sees the legs whose newest row is `reverse_failed` or `warned`, oldest
+`refund`) sees the legs whose newest row is `reverse_failed` or `warned`, and refund
+legs that are `unknown` (Resolve writes `warned` then `resolved`, under the sale's refund lock), oldest
 first, in the Settings -> Payments card "Payments needing attention"
 (`GET /ui/settings/payment-attention`, an empty fragment for anyone else and
 when the list is empty) and in `GET /api/pay/attempts/attention`, which gains
@@ -1495,6 +1496,38 @@ data/plugins/
   written by the main till after a directive's rows commit. `item_images` rows
   do not travel to a replica; the files do (`/api/sync/assets`), and the manifest
   carries their order and alt text. Missing or invalid = the primary only.
+
+## Allergen declarations (ut-docs#8365, ADR-0269 §9)
+
+Migration 175 adds one nullable column, `allergen_declaration` (TEXT), to
+`items`, `item_variants` and `item_modifier_options`. It is food safety, so:
+
+- `NULL` = **not declared**, the default. A JSON object
+  `{"allergens":[…],"may_contain":[…],"dietary":[…]}` = a person declared it;
+  `"allergens":[]` = they declared none of the list. A damaged value reads as
+  not declared, never as none. The menu wording is never "allergen free".
+- The object is one unit in one column, so no copy can keep half of it.
+  Codes and the list per country are data: `internal/allergens/reference.json`
+  (the 14 of Regulation (EU) No 1169/2011, Annex II). An unknown code is kept.
+- Only `data.AllergenRepo`, and `SaveItem` for the `save_item` directive,
+  write it, always with what the person saw. If the stored value changed
+  since, the two are not merged and neither wins: the row becomes not
+  declared (`allergens.Resolve`). No other save names the column.
+- A writer nobody confirms record by record (`UpdateItemTx` for the
+  catalogue sync, the `…Tx` saves of the cloud pull) that changes a record's
+  name, or an item's description, clears it.
+- A variant or an option declares what it **adds**. A reader shows a
+  combination as declared only when every part is declared.
+- **LAN:** the generic admin bundle carries the column. An older main till
+  sends no such key and a replica keeps its value; an older replica ignores
+  it. The migration drops `sync.pull_version`, so an upgraded replica pulls
+  the whole bundle once.
+- **Cloud:** till-owned in every catalogue mode. The snapshot (items,
+  variants) and the device report (options) carry `allergens` (null = not
+  declared), `may_contain` and `dietary`, always present; the catalogue feed
+  and the change upload do not know it.
+- The editor shows only with `entitlement.catalog_allergens` = `true`
+  (the `catalog_allergens` boolean of the entitlement block).
 
 ## Reimport manifest (ut-docs#8154, ADR-0257 decision 2)
 

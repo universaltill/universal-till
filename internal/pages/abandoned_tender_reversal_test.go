@@ -416,26 +416,27 @@ func TestTender_LockedRetryDeclineReversesEarlierAttemptLegs(t *testing.T) {
 	}
 	three := `{"payments":[{"method":"demopay","amount":40},{"method":"demopay","amount":40},{"method":"demopay","amount":40}]}`
 	postTender(t, mux, three)
+	lock := dp.Engine.TenderLock()
 	postTender(t, mux, three)
 	ids := authIDs()
-	got := refunds()
-	if len(got) != 2 {
-		t.Fatalf("want 2 reversals (legs 0 and 1), got %+v", got)
+	// Review 2026-12-24: leg 2 is still unknown and was not asked again, so
+	// the sale stays locked and nothing is sent back yet.
+	if got := refunds(); len(got) != 0 {
+		t.Fatalf("want no reversal while leg 2 is unknown, got %+v", got)
 	}
-	seen := map[any]bool{got[0]["authorize_request_id"]: true, got[1]["authorize_request_id"]: true}
-	if !seen[ids[0]] || !seen[ids[1]] {
-		t.Fatalf("reversals must name legs 0 and 1: %v vs %+v", ids, got)
+	if lock == "" || dp.Engine.TenderLock() != lock {
+		t.Fatal("the sale was freed with leg 2 unknown")
 	}
 	found := false
 	for _, p := range logging.Recent() {
-		found = found || (strings.Contains(p.Msg, "UNKNOWN outcome") && strings.Contains(p.Msg, ids[2]))
+		found = found || (strings.Contains(p.Msg, "still of unknown outcome") && strings.Contains(p.Msg, ids[2]))
 	}
 	if !found {
 		t.Fatalf("want a problem naming the unknown leg %s", ids[2])
 	}
 }
 
-func TestTender_RetryWithChangedReferenceReversesSupersededCapture(t *testing.T) {
+func TestTender_RetryWithChangedReferenceIsRefused(t *testing.T) {
 	mux, dp := newFiscalSignDeps(t)
 	refunds, authIDs := seedCardPluginWithAnswerFunc(t, dp, nil, func(n int) string {
 		if n == 2 {
@@ -448,19 +449,19 @@ func TestTender_RetryWithChangedReferenceReversesSupersededCapture(t *testing.T)
 	}
 	postTender(t, mux, `{"payments":[{"method":"demopay","amount":60,"reference":"a"},{"method":"demopay","amount":60}]}`)
 	postTender(t, mux, `{"payments":[{"method":"demopay","amount":60,"reference":"b"},{"method":"demopay","amount":60}]}`)
-	if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 1 {
-		t.Fatalf("want 1 sale, got %d", n)
+	// Review 2026-12-24: a changed reference is refused unasked while leg 1 is
+	// unknown; nothing is captured twice and nothing is reversed.
+	if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 0 {
+		t.Fatalf("want no sale, got %d", n)
 	}
-	got := refunds()
-	if len(got) != 1 || got[0]["authorize_request_id"] != authIDs()[0] {
-		t.Fatalf("want exactly the superseded leg-0 capture reversed: %+v / %v", got, authIDs())
+	if got := refunds(); len(got) != 0 || len(authIDs()) != 2 {
+		t.Fatalf("refunds %+v, ids %v", got, authIDs())
 	}
 }
 
-// ut-docs#6805: the superseded earlier capture is reversed even when the
-// client leaves during the retry's last authorize (the stale-capture reversal
-// must not run on the request ctx).
-func TestTender_ClientDisconnectOnRetryStillReversesSupersededCapture(t *testing.T) {
+// ut-docs#6805: a retry still settles when the client leaves during its last
+// authorize (the authorize runs detached from the request ctx).
+func TestTender_ClientDisconnectOnRetryStillSettles(t *testing.T) {
 	mux, dp := newFiscalSignDeps(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -477,13 +478,13 @@ func TestTender_ClientDisconnectOnRetryStillReversesSupersededCapture(t *testing
 		t.Fatal(err)
 	}
 	postTender(t, mux, `{"payments":[{"method":"demopay","amount":60,"reference":"a"},{"method":"demopay","amount":60}]}`)
-	postTenderCtx(t, mux, ctx, `{"payments":[{"method":"demopay","amount":60,"reference":"b"},{"method":"demopay","amount":60}]}`)
+	// Same request (review 2026-12-24: a changed reference is refused).
+	postTenderCtx(t, mux, ctx, `{"payments":[{"method":"demopay","amount":60,"reference":"a"},{"method":"demopay","amount":60}]}`)
 	if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 1 {
 		t.Fatalf("want 1 sale, got %d", n)
 	}
-	got := refunds()
-	if len(got) != 1 || got[0]["authorize_request_id"] != authIDs()[0] {
-		t.Fatalf("want exactly the superseded leg-0 capture reversed: %+v / %v", got, authIDs())
+	if got := refunds(); len(got) != 0 {
+		t.Fatalf("want no reversal, the same request settled: %+v / %v", got, authIDs())
 	}
 }
 

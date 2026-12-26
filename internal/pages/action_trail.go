@@ -9,7 +9,7 @@ import (
 
 // trailSkipPrefixes are assets, probes and till-to-till traffic the bug report
 // action trail never records (ut-docs#7792).
-var trailSkipPrefixes = []string{"/public/", "/themes/", "/plugin-icons/", "/plugin-fonts/", "/api/sync/", "/o/"}
+var trailSkipPrefixes = []string{"/public/", "/themes/", "/plugin-icons/", "/plugin-fonts/", "/api/sync/"}
 
 // trailSkipPaths are exact paths skipped: health/CSP probes, the heartbeat and
 // the bug report's own routes.

@@ -65,6 +65,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -275,6 +276,12 @@ func applyRelayedEntitlement(ctx context.Context, kv Settings, c *entitlement.Ca
 	if err != nil {
 		logging.L().Warnf("enrolment: ignoring the main till's entitlement (cache kept): %v", err)
 		return
+	}
+	// The main till's own word on the order-tracking page (ut-docs#4238),
+	// whatever the age of its confirmation: this replica's orders reach the
+	// cloud through that till only.
+	if err := kv.Set(ctx, entitlement.KeyMainTillOrderTrackingPage, strconv.FormatBool(c.OrderTrackingPage)); err != nil {
+		logging.L().Warnf("enrolment: persist relayed %s: %v (will retry on the next vouch)", entitlement.KeyMainTillOrderTrackingPage, err)
 	}
 	if held, _, _ := kv.Get(ctx, entitlement.KeyLastConfirmedAt); held != "" {
 		heldAt, herr := time.Parse(time.RFC3339, strings.TrimSpace(held))

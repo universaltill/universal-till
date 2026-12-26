@@ -102,6 +102,7 @@ type WasmRuntime struct {
 	db           *sql.DB      // for host functions; set by Sync
 	baseDir      string
 	unsubGen     int           // bumped per sync so stale handlers no-op
+	goos         string        // the platform (goruntime.GOOS); a field so tests can set it
 	calls        *wasmCallGate // concurrent-call caps, sale-path slot reserved (ut-docs#3154)
 	// publishRate is event_publish's per-plugin token bucket (ut-docs#3871).
 	publishRate *publishRateLimiter
@@ -206,10 +207,24 @@ func isPaymentGateClassEvent(eventType string) bool {
 	return strings.HasSuffix(eventType, ".authorize") || strings.HasSuffix(eventType, ".refund")
 }
 
+// pageAskTimeout is the deadline floor of a plugin page (ui.view.ask) and its
+// buttons (ui.action.ask) where wazero has no compiler and interprets the
+// plugin (Android, iOS; ut-docs#8351): a page that takes a fraction of a
+// second on a Pi can take over 2 s on a tablet. Nobody but the person looking
+// at that page waits for it: a page never takes the reserved sale-path slot
+// (isSalePathEvent), and AskPlugin runs it without the bus lock.
+const pageAskTimeout = 5 * time.Second
+
+// isInterpretedPageAsk reports whether eventType is a page ask on a platform
+// that interprets plugins.
+func (w *WasmRuntime) isInterpretedPageAsk(eventType string) bool {
+	return (w.goos == "android" || w.goos == "ios") && (eventType == "ui.view.ask" || eventType == "ui.action.ask")
+}
+
 // timeoutWithWait picks the deadline of a core-raised eventType for pluginID:
 // the net:* permission widening applies first, then the payment gate, tap,
-// export/report and import class floors are applied on top (never narrowing a
-// wider net timeout). wait is the entry's authorize wait, already read by
+// export/report, import and page-ask class floors are applied on top (never
+// narrowing a wider net timeout). wait is the entry's authorize wait, already read by
 // callDeadline (authorizeWait), so one call reads the shop's card wait once.
 func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Duration) time.Duration {
 	timeout, netPermitted := w.baseTimeout(pluginID)
@@ -235,6 +250,9 @@ func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Dura
 	}
 	if isImportClassEvent(eventType) && timeout < importTimeout {
 		timeout = importTimeout
+	}
+	if w.isInterpretedPageAsk(eventType) && timeout < pageAskTimeout {
+		timeout = pageAskTimeout
 	}
 	return timeout
 }
@@ -466,6 +484,7 @@ func NewWasmRuntime(baseDir string) *WasmRuntime {
 		tapEntries:  map[string]map[string]bool{},
 		eventGates:  map[string]eventGate{},
 		baseDir:     baseDir,
+		goos:        goruntime.GOOS,
 		calls:       newWasmCallGate(wasmConcurrencyLimits(goruntime.GOOS)),
 		publishRate: newPublishRateLimiter(time.Now),
 		queueWait:   queuedEventWait,
@@ -1016,6 +1035,33 @@ func (w *WasmRuntime) handleQueuedEvent(ctx context.Context, pluginID string, ev
 // never by its text (ut-docs#7241).
 var ErrModuleNotLoaded = errors.New("module not loaded")
 
+// ErrNoCallSlot: the call waited for a free slot until its deadline, so the
+// plugin never ran and nothing can have been saved (ut-docs#8351).
+var ErrNoCallSlot = errors.New("no free call slot")
+
+// IsPassingCallError reports whether err from a plugin call is a state of
+// the runtime that passes rather than the plugin's own failure: the call had
+// no free slot or ran out of time (the context's error, or the guest killed
+// at its deadline), or the module was dropped or replaced by a Sync (an
+// update). A caller that may ask again (a cloud plugin_event, independent
+// review 2026-12-23 A) treats such a call as not answered yet.
+func IsPassingCallError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, ErrModuleNotLoaded) {
+		return true
+	}
+	var exit *sys.ExitError
+	if errors.As(err, &exit) {
+		switch exit.ExitCode() {
+		case sys.ExitCodeDeadlineExceeded, sys.ExitCodeContextCanceled:
+			return true
+		}
+	}
+	return false
+}
+
 // handleEvent runs ev. queueWait == 0: waiting for a slot counts against
 // the call's own deadline. queueWait > 0: the slot wait is bounded by
 // queueWait instead and the deadline starts after admission.
@@ -1079,7 +1125,7 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 		release, err = w.calls.acquire(cctx, pluginID, salePath)
 		if err != nil {
 			cancel()
-			return nil, fmt.Errorf("wasm handler: %s has too many calls in flight: %w", pluginID, err)
+			return nil, fmt.Errorf("wasm handler: %s has too many calls in flight: %w: %w", pluginID, ErrNoCallSlot, err)
 		}
 	}
 	defer cancel()
@@ -1188,6 +1234,7 @@ func (w *WasmRuntime) handleEvent(ctx context.Context, pluginID string, ev Event
 	}
 	if runErr != nil {
 		runErr = markGateKill(ev.Type, cctx.Err(), runErr)
+		runErr = markGateCrash(ev.Type, runErr, strings.TrimSpace(stdout.buf.String()) != "")
 		// ut-docs#6600: a payment authorize that exits non-zero may still have
 		// printed a decline_code (outcome_unknown: the card may have been
 		// charged). Keep the stdout on the error so core can tell that apart
@@ -1222,6 +1269,28 @@ func markGateKill(eventType string, ctxErr, runErr error) error {
 	return fmt.Errorf("%w: %w", ErrHandlerKilled, runErr)
 }
 
+// ErrHandlerCrashed marks a payment gate handler that ended without deciding: a
+// WASM trap, or a Go panic (exit code 2 and no answer). It may have reached the
+// provider first, so the money outcome is UNKNOWN, never a decline.
+var ErrHandlerCrashed = errors.New("wasm handler crashed before it answered")
+
+// goPanicExitCode is what the Go runtime exits with after a panic.
+const goPanicExitCode = 2
+
+// markGateCrash wraps runErr with ErrHandlerCrashed when a payment authorize or
+// refund handler trapped or panicked. A silent exit with another code stays the
+// plain refusal the contract always allowed.
+func markGateCrash(eventType string, runErr error, answered bool) error {
+	if !isPaymentGateClassEvent(eventType) || errors.Is(runErr, ErrHandlerKilled) {
+		return runErr
+	}
+	var exitErr *sys.ExitError
+	if errors.As(runErr, &exitErr) && (answered || exitErr.ExitCode() != goPanicExitCode) {
+		return runErr
+	}
+	return fmt.Errorf("%w: %w", ErrHandlerCrashed, runErr)
+}
+
 // HandlerExitError is a wasm handler that exited non-zero after printing an
 // answer (ut-docs#6600, #6647). Only produced for ".authorize" and ".refund" events, where the
 // stdout carries a decline_code core must read.
@@ -1248,6 +1317,17 @@ func (e *HandlerExitError) DeclineCode() string {
 		return ""
 	}
 	return v.DeclineCode
+}
+
+// NotCharged is the stdout's not_charged: the provider confirmed that no try of
+// this request id took money. Only a JSON true counts, and never beside
+// outcome_unknown.
+func (e *HandlerExitError) NotCharged() bool {
+	var v struct {
+		DeclineCode string `json:"decline_code"`
+		NotCharged  bool   `json:"not_charged"`
+	}
+	return json.Unmarshal(e.Stdout, &v) == nil && v.NotCharged && v.DeclineCode != "outcome_unknown"
 }
 
 // maxUIAnswerBytes caps a ui.* answer (ui.view.ask / ui.action.ask, a view

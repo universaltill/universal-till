@@ -542,3 +542,23 @@ func TestFakeHostStorageKeyCap(t *testing.T) {
 		t.Fatalf("64 KiB+1 value: err=%v, want ErrInvalid", err)
 	}
 }
+
+// The fake host keeps ReportNotSent, so a plugin test can answer ErrNotSent
+// only to a call that asked for it (review 2026-12-24).
+func TestHTTPFakeHostKeepsReportNotSent(t *testing.T) {
+	h := NewFakeHost()
+	var got []bool
+	h.HTTP = func(r HTTPRequest) (HTTPResponse, error) {
+		got = append(got, r.ReportNotSent)
+		return HTTPResponse{Status: 200}, nil
+	}
+	UseFakeHost(t, h)
+	for _, want := range []bool{true, false} {
+		if _, err := HTTP(HTTPRequest{Method: "GET", URL: "https://api.example/x", ReportNotSent: want}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 2 || !got[0] || got[1] {
+		t.Fatalf("ReportNotSent seen = %v, want [true false]", got)
+	}
+}

@@ -3448,6 +3448,12 @@ func (r *CatalogRepo) SetItemName(ctx context.Context, id, name string) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE items SET name = ?, updated_at = datetime('now') WHERE id = ?`, n, id); err != nil {
 			return fmt.Errorf("set item name: %w", err)
 		}
+		// Only the cloud's rename directive comes here (ut-docs#8365).
+		if n != stored {
+			if err := clearStaleAllergensTx(ctx, tx, AllergenItem, id); err != nil {
+				return err
+			}
+		}
 		return commitSetName(tx, "set item name")
 	case !errors.Is(err, sql.ErrNoRows):
 		return fmt.Errorf("set item name: %w", err)
@@ -3465,6 +3471,11 @@ func (r *CatalogRepo) SetItemName(ctx context.Context, id, name string) error {
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE item_variants SET name = ?, updated_at = datetime('now') WHERE id = ? AND is_active = 1`, n, id); err != nil {
 		return fmt.Errorf("set variant name: %w", err)
+	}
+	if n != stored {
+		if err := clearStaleAllergensTx(ctx, tx, AllergenVariant, id); err != nil {
+			return err
+		}
 	}
 	return commitSetName(tx, "set variant name")
 }
@@ -3579,6 +3590,7 @@ func (r *CatalogRepo) UpdateItemPartial(ctx context.Context, itemID string, sku,
 	if sku != nil {
 		cur.SKU = *sku
 	}
+	redescribed := description != nil && strings.TrimSpace(*description) != strings.TrimSpace(cur.Description)
 	if description != nil {
 		cur.Description = *description
 	}
@@ -3596,6 +3608,12 @@ func (r *CatalogRepo) UpdateItemPartial(ctx context.Context, itemID string, sku,
 	}
 	if err := updateItemExec(ctx, tx, cur); err != nil {
 		return false, err
+	}
+	// Only the cloud's update_item_details comes here (ut-docs#8365).
+	if redescribed {
+		if err := clearStaleAllergensTx(ctx, tx, AllergenItem, itemID); err != nil {
+			return false, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("update item partial: commit: %w", err)

@@ -228,7 +228,7 @@ func TestDeliveryNoteRetention_WriteTimeRefusalAbove72h(t *testing.T) {
 		if err := s.SetMany(ctx, map[string]string{DeliveryNoteRetentionKey: bad}); !errors.Is(err, ErrSettingValueRefused) {
 			t.Errorf("SetMany(%q) err = %v", bad, err)
 		}
-		if err := s.SetFromCloud(ctx, DeliveryNoteRetentionKey, bad, nil, nil); !errors.Is(err, ErrSettingValueRefused) {
+		if err := s.SetFromCloud(ctx, DeliveryNoteRetentionKey, bad, nil, nil, ""); !errors.Is(err, ErrSettingValueRefused) {
 			t.Errorf("SetFromCloud(%q) err = %v", bad, err)
 		}
 		if err != nil && strings.Contains(err.Error(), "nuts") {

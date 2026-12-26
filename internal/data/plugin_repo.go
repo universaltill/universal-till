@@ -86,13 +86,13 @@ INSERT INTO plugins (
     id, name, version, install_state, description,
     author, website, entrypoint, runtime,
     installed_from_url, installed_sha256, is_active,
-    trust_level, installed_at, updated_at
+    trust_level, installed_at, updated_at, install_id
 )
 SELECT
     pc.id, pc.name, pc.version, 'installed', pc.description,
     pc.author, pc.website, pc.entrypoint, pc.runtime,
     pc.package_url, pc.sha256, 1,
-    'trusted', ?, ?
+    'trusted', ?, ?, lower(hex(randomblob(16)))
 FROM plugin_catalog pc
 WHERE pc.id = ?
 ON CONFLICT(id) DO UPDATE SET
@@ -126,9 +126,9 @@ INSERT INTO plugins (
     id, name, version, install_state, description,
     author, website, entrypoint, runtime,
     installed_from_url, installed_sha256, is_active,
-    trust_level, installed_at, updated_at
+    trust_level, installed_at, updated_at, install_id
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, lower(hex(randomblob(16))))
 ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     version = excluded.version,
@@ -883,6 +883,27 @@ WHERE plugin_id = ? AND permission = ?
 	return nil
 }
 
+// PluginIDsWithPermissionRow lists the installed plugins that asked for
+// permission, granted now or not (ut-docs#8637: a revoked cloud:records
+// grant is still watched so its switch-off is noticed).
+func (r *PluginRepo) PluginIDsWithPermissionRow(ctx context.Context, permission string) ([]string, error) {
+	rows, err := r.executor(nil).QueryContext(ctx, `
+SELECT DISTINCT plugin_id FROM plugin_permissions WHERE permission = ? ORDER BY plugin_id`, permission)
+	if err != nil {
+		return nil, pluginObs.wrap("plugins_with_permission", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, pluginObs.wrap("plugins_with_permission", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 func (r *PluginRepo) ListPermissions(ctx context.Context, pluginID string) ([]PermissionRow, error) {
 	rows, err := r.executor(nil).QueryContext(ctx, `
 SELECT permission, granted
@@ -1173,13 +1194,19 @@ type PluginSettingMeta struct {
 // seeded manifest default nobody edited (no unreported local edit exists);
 // otherwise the stored ver. origin is the stored origin.
 func (r *PluginRepo) PluginSettingVer(ctx context.Context, pluginID, key string) (ver int64, origin string, found bool, err error) {
-	return r.settingVer(ctx, nil, pluginID, key)
+	return r.settingVer(ctx, nil, pluginID, key, "global")
 }
 
-func (r *PluginRepo) settingVer(ctx context.Context, tx *sql.Tx, pluginID, key string) (ver int64, origin string, found bool, err error) {
+// PluginSettingScopedVer is PluginSettingVer for one scope; "register" is
+// this till's own row (shop-config-v1 4.4).
+func (r *PluginRepo) PluginSettingScopedVer(ctx context.Context, pluginID, key, scope string) (ver int64, origin string, found bool, err error) {
+	return r.settingVer(ctx, nil, pluginID, key, scope)
+}
+
+func (r *PluginRepo) settingVer(ctx context.Context, tx *sql.Tx, pluginID, key, scope string) (ver int64, origin string, found bool, err error) {
 	err = r.executor(tx).QueryRowContext(ctx, `
-SELECT ver, origin FROM plugin_settings WHERE plugin_id = ? AND key = ? AND scope = 'global' LIMIT 1`,
-		pluginID, key).Scan(&ver, &origin)
+SELECT ver, origin FROM plugin_settings WHERE plugin_id = ? AND key = ? AND scope = ? LIMIT 1`,
+		pluginID, key, scope).Scan(&ver, &origin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, "", false, nil
 	}
@@ -1203,7 +1230,7 @@ SELECT ver, origin FROM plugin_settings WHERE plugin_id = ? AND key = ? AND scop
 // Same per-row semantics as UpsertPluginSettingScoped (owns its own
 // transaction; don't call it while holding one on the same DB).
 func (r *PluginRepo) SavePluginSettingsBatch(ctx context.Context, pluginID string, writes []PluginSettingWrite) (changedKeys []string, err error) {
-	return r.savePluginSettingsBatch(ctx, pluginID, writes, nil)
+	return r.savePluginSettingsBatch(ctx, pluginID, "global", writes, nil, nil)
 }
 
 // SavePluginSettingsBatchChecked is SavePluginSettingsBatch with a guard run
@@ -1215,14 +1242,47 @@ func (r *PluginRepo) SavePluginSettingsBatch(ctx context.Context, pluginID strin
 // between the version check and the write is never overwritten.
 func (r *PluginRepo) SavePluginSettingsBatchChecked(ctx context.Context, pluginID string, writes []PluginSettingWrite,
 	check func(localMeta func(key string) (int64, string, error)) error) ([]string, error) {
-	return r.savePluginSettingsBatch(ctx, pluginID, writes, check)
+	return r.savePluginSettingsBatch(ctx, pluginID, "global", writes, check, nil)
 }
 
-func (r *PluginRepo) savePluginSettingsBatch(ctx context.Context, pluginID string, writes []PluginSettingWrite,
-	check func(localMeta func(key string) (int64, string, error)) error) (changedKeys []string, err error) {
+// SavePluginSettingsBatchCheckedScope is SavePluginSettingsBatchChecked with
+// localMeta reading the rows of scope instead of the global ones.
+func (r *PluginRepo) SavePluginSettingsBatchCheckedScope(ctx context.Context, pluginID, scope string, writes []PluginSettingWrite,
+	check func(localMeta func(key string) (int64, string, error)) error) ([]string, error) {
+	return r.savePluginSettingsBatch(ctx, pluginID, scope, writes, check, nil)
+}
+
+// FinishPluginAction stores a plugin action's register writes and its result
+// in ONE transaction (shop-config-v1 4.5 step 9), replacing the marker
+// DirectiveResultsRepo.Begin left. dataJSON builds the result's data block from
+// the written keys' new versions. Without a marker nothing is written.
+func (r *PluginRepo) FinishPluginAction(ctx context.Context, pluginID string, writes []PluginSettingWrite, res DirectiveResult,
+	dataJSON func(vers map[string]int64) string) (changedKeys []string, err error) {
+	return r.savePluginSettingsBatch(ctx, pluginID, "register", writes, nil, func(tx *sql.Tx) error {
+		vers := make(map[string]int64, len(writes))
+		for _, w := range writes {
+			ver, _, _, err := r.settingVer(ctx, tx, pluginID, w.Key, w.Scope)
+			if err != nil {
+				return err
+			}
+			vers[w.Key] = ver
+		}
+		res.Data = dataJSON(vers)
+		n, err := finishDirective(ctx, tx, res)
+		if err == nil && n != 1 {
+			err = errors.New("plugin action: no in-flight marker")
+		}
+		return err
+	})
+}
+
+// savePluginSettingsBatch: scope is what check's localMeta reads; finish, when
+// set, runs inside the transaction after the upserts.
+func (r *PluginRepo) savePluginSettingsBatch(ctx context.Context, pluginID, scope string, writes []PluginSettingWrite,
+	check func(localMeta func(key string) (int64, string, error)) error, finish func(tx *sql.Tx) error) (changedKeys []string, err error) {
 	done := pluginObs.trace("save_settings_batch")
 	defer func() { done(err) }()
-	if len(writes) == 0 {
+	if len(writes) == 0 && finish == nil {
 		return nil, nil
 	}
 	sealed := make([]string, len(writes))
@@ -1239,7 +1299,7 @@ func (r *PluginRepo) savePluginSettingsBatch(ctx context.Context, pluginID strin
 	defer tx.Rollback()
 	if check != nil {
 		if err = check(func(key string) (int64, string, error) {
-			ver, origin, _, e := r.settingVer(ctx, tx, pluginID, key)
+			ver, origin, _, e := r.settingVer(ctx, tx, pluginID, key, scope)
 			return ver, origin, e
 		}); err != nil {
 			return nil, err
@@ -1255,6 +1315,11 @@ func (r *PluginRepo) savePluginSettingsBatch(ctx context.Context, pluginID strin
 		if changed && !seen[w.Key] {
 			seen[w.Key] = true
 			changedKeys = append(changedKeys, w.Key)
+		}
+	}
+	if finish != nil {
+		if err = finish(tx); err != nil {
+			return nil, err
 		}
 	}
 	if err = tx.Commit(); err != nil {
@@ -1913,13 +1978,16 @@ type ManagedPluginRow struct {
 	// import records no checksum and a file:// URL.
 	InstalledSHA256  string
 	InstalledFromURL string
+	// InstallID is the random id of this install (ut-docs#7436 round 5):
+	// made at install, kept by an update, gone at uninstall.
+	InstallID string
 }
 
 // ListManagedPlugins returns every plugin row regardless of active state.
 func (r *PluginRepo) ListManagedPlugins(ctx context.Context) ([]ManagedPluginRow, error) {
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, name, version, is_active, trust_level, install_state, COALESCE(author, ''), COALESCE(runtime, ''),
-       COALESCE(installed_sha256, ''), COALESCE(installed_from_url, '')
+       COALESCE(installed_sha256, ''), COALESCE(installed_from_url, ''), install_id
 FROM plugins
 ORDER BY name COLLATE NOCASE
 `)
@@ -1930,7 +1998,7 @@ ORDER BY name COLLATE NOCASE
 	var res []ManagedPluginRow
 	for rows.Next() {
 		var p ManagedPluginRow
-		if err := rows.Scan(&p.ID, &p.Name, &p.Version, &p.IsActive, &p.TrustLevel, &p.InstallState, &p.Author, &p.Runtime, &p.InstalledSHA256, &p.InstalledFromURL); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Version, &p.IsActive, &p.TrustLevel, &p.InstallState, &p.Author, &p.Runtime, &p.InstalledSHA256, &p.InstalledFromURL, &p.InstallID); err != nil {
 			return nil, pluginObs.wrap("list_managed", err)
 		}
 		res = append(res, p)

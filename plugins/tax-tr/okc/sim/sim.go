@@ -26,7 +26,7 @@ type Options struct {
 	Maker  string
 	// ZNo is the starting daily-report counter.
 	ZNo int64
-	// DeclineAll makes every sale/refund answer {"ok":false}.
+	// DeclineAll makes every sale/refund answer {"ok":false,"final":true}.
 	DeclineAll bool
 	// Silent accepts connections and never answers — the "device hung"
 	// case the plugin's read timeout must cover.
@@ -40,6 +40,9 @@ type Options struct {
 	// Nothing is counted as printed when the override yields no usable
 	// number, matching a real device that didn't actually print.
 	ReceiptNoOverride *string
+	// RawAnswer, when not empty, is sent as-is (one line) to every request:
+	// a bridge that answers something other than the protocol.
+	RawAnswer string
 }
 
 // Server is one simulated device listening on a loopback (or LAN) port.
@@ -146,6 +149,12 @@ func (s *Server) serve(conn net.Conn) {
 			<-s.closed
 			return
 		}
+		if s.opts.RawAnswer != "" {
+			if _, err := conn.Write([]byte(s.opts.RawAnswer + "\n")); err != nil {
+				return
+			}
+			continue
+		}
 		resp := s.handle(line)
 		if s.opts.Delay > 0 {
 			time.Sleep(s.opts.Delay)
@@ -175,7 +184,7 @@ func (s *Server) handle(line []byte) answer {
 		} `json:"lines"`
 	}
 	if err := json.Unmarshal(line, &req); err != nil {
-		return answer{"ok": false, "error": "unparseable request"}
+		return answer{"ok": false, "final": true, "error": "unparseable request"}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -193,17 +202,17 @@ func (s *Server) handle(line []byte) answer {
 			}
 		}
 		if s.opts.DeclineAll {
-			return answer{"ok": false, "error": "declined by device (simulator decline mode)"}
+			return answer{"ok": false, "final": true, "error": "declined by device (simulator decline mode)"}
 		}
 		if req.Op == "sale" {
 			if req.Amount <= 0 {
-				return answer{"ok": false, "error": "amount must be positive"}
+				return answer{"ok": false, "final": true, "error": "amount must be positive"}
 			}
 			if req.Total != 0 && req.Amount != req.Total {
-				return answer{"ok": false, "error": "split tender not supported"}
+				return answer{"ok": false, "final": true, "error": "split tender not supported"}
 			}
 			if len(req.Lines) == 0 {
-				return answer{"ok": false, "error": "a fiscal receipt needs at least one line"}
+				return answer{"ok": false, "final": true, "error": "a fiscal receipt needs at least one line"}
 			}
 		}
 		no := fmt.Sprintf("%07d", s.receiptNo+1)
@@ -235,6 +244,6 @@ func (s *Server) handle(line []byte) answer {
 		}
 		return resp
 	default:
-		return answer{"ok": false, "error": "unknown op " + strings.TrimSpace(req.Op)}
+		return answer{"ok": false, "final": true, "error": "unknown op " + strings.TrimSpace(req.Op)}
 	}
 }

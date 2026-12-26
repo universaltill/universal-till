@@ -1081,13 +1081,29 @@ func (r *ModifierRepo) UpdateGroup(ctx context.Context, id, name string, require
 	if isActive {
 		active = 1
 	}
-	_, err = r.db.ExecContext(ctx, `
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("update modifier group: begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	var stored string
+	if err := tx.QueryRowContext(ctx, `SELECT name FROM item_modifier_groups WHERE id = ?`, id).Scan(&stored); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("update modifier group: load: %w", err)
+	} else if err == nil && stored != name {
+		// A renamed group may offer other things (ut-docs#8365, review H-A).
+		if err := clearGroupOptionsAllergensTx(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `
 UPDATE item_modifier_groups
 SET name = ?, required = ?, min_select = ?, max_select = ?, sort_order = ?, is_active = ?, updated_at = datetime('now')
 WHERE id = ?
-`, name, req, minSelect, maxSelect, sortOrder, active, id)
-	if err != nil {
+`, name, req, minSelect, maxSelect, sortOrder, active, id); err != nil {
 		return fmt.Errorf("update modifier group: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("update modifier group: commit: %w", err)
 	}
 	return nil
 }
@@ -1211,6 +1227,18 @@ WHERE id = ?
 		return fmt.Errorf("update modifier option: %w", err)
 	}
 	return nil
+}
+
+// OptionName returns an option's name; found is false when there is none.
+func (r *ModifierRepo) OptionName(ctx context.Context, id string) (name string, found bool, err error) {
+	err = r.db.QueryRowContext(ctx, `SELECT name FROM item_modifier_options WHERE id = ?`, id).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("modifier option name: %w", err)
+	}
+	return name, true, nil
 }
 
 // DeleteOption removes a single option.

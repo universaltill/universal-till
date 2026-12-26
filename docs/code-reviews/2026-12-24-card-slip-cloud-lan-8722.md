@@ -349,3 +349,9 @@ Independent review state: the Reviewer read the diff at 8e1ebb434 and
 committed the fixes at 660d58ea3. Not read by an independent reviewer:
 3588bc238 (vectors file 41 to 46 cases, test data only) and how the merged
 code of #3118 meets this change.
+
+## Merged with main after v0.46.0 (2026-12-26)
+
+Main has other migrations 175 to 177, so the two here are now `178_payments_archive_receipt_text.sql` and
+`179_mirror_payments_receipt_text.sql` (175 and 176 above). The statements and their checksums are unchanged. No released till ran them under the
+old numbers. Independent review of this step: pending.

@@ -110,7 +110,15 @@ func (r *CatalogRepo) SaveVariantTx(ctx context.Context, tx *sql.Tx, p VariantSa
 	if err != nil {
 		return VariantSaveResult{}, err
 	}
-	return r.saveVariantTx(ctx, tx, p, nil)
+	prev, exists, err := getVariantTx(ctx, tx, p.ID)
+	if err != nil {
+		return VariantSaveResult{}, err
+	}
+	res, err := r.saveVariantTx(ctx, tx, p, nil)
+	if err == nil && exists && res.Name != prev.name {
+		err = clearStaleAllergensTx(ctx, tx, AllergenVariant, p.ID)
+	}
+	return res, err
 }
 
 // prepareVariantSave is SaveVariant's validation that needs no write

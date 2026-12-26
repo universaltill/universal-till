@@ -39,7 +39,7 @@
         <strong class="card-reader-name">{{ if .Label }}{{ .Label }}{{ else }}{{ T "card_reader.settings.found_unnamed" }}{{ end }}</strong>
         <span class="muted"><span class="card-reader-id" dir="ltr"><bdi>{{ .ID }}</bdi></span></span>
         <span>
-          <span class="card-reader-tag">{{ if .Online }}{{ T "card_reader.settings.found_online" }}{{ else }}{{ T "card_reader.settings.found_offline" }}{{ end }}</span>
+          {{ if .Online }}<span class="card-reader-tag">{{ T "card_reader.settings.found_online" }}</span>{{ else if .Offline }}<span class="card-reader-tag">{{ T "card_reader.settings.found_offline" }}</span>{{ end }}
           {{ if eq .Mode "test" }}<span class="card-reader-tag">{{ T "card_reader.settings.mode_test" }}</span>{{ end }}
           {{ if eq .Mode "live" }}<span class="card-reader-tag">{{ T "card_reader.settings.mode_live" }}</span>{{ end }}
         </span>

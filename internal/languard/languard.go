@@ -87,10 +87,10 @@ func newWithOwn(next http.Handler, allow []*net.IPNet, own func() []net.IP) http
 //   - /api/sync/*: till-to-till sync; each handler authenticates its caller
 //     (per-till bearer) or is unauthenticated by design and rate-limited.
 //   - /healthz.
-//   - order tracking (/o/*) and the static files it loads, until they move to
-//     the cloud (ADR-0157 §4, #4238). Table ordering already has: the QR opens
-//     the cloud page, so /self-order* is the till's own screen only
-//     (ADR-0159 §2, ut-docs#4338).
+//
+// No customer page is among them: a table QR and an order-tracking QR open
+// our cloud's pages (ADR-0159 §2, ADR-0157 §4, ut-docs#4338, #4238), so no
+// phone ever asks a till for a page or its static files.
 //
 // A path that is not already clean ("/api/sync/../auth/login",
 // "/healthz/") is refused outright: the mux would only redirect it, and
@@ -100,19 +100,7 @@ func lanPath(p string) bool {
 	if path.Clean("/"+p) != p {
 		return false
 	}
-	if p == "/healthz" {
-		return true
-	}
-	for _, prefix := range []string{
-		"/api/sync/",
-		"/o/",
-		"/public/", "/themes/", "/plugin-icons/", "/plugin-fonts/",
-	} {
-		if strings.HasPrefix(p, prefix) {
-			return true
-		}
-	}
-	return false
+	return p == "/healthz" || strings.HasPrefix(p, "/api/sync/")
 }
 
 // local reports whether the TCP peer is on this machine or an allowed

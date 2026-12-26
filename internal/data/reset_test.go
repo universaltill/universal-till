@@ -453,13 +453,9 @@ func TestResetThenRestoreRoundTrip_SaleTrackingToken(t *testing.T) {
 	if c := count("sales"); c != 2 {
 		t.Fatalf("sales after restore: %d rows, want 2", c)
 	}
-	// Restored, and still resolvable by the token the customer's QR carries.
-	o, found, err := repo.LookupOrderByTrackingToken(ctx, token)
-	if err != nil {
-		t.Fatalf("LookupOrderByTrackingToken after restore: %v", err)
-	}
-	if !found || o.ReceiptNo != "R1" {
-		t.Fatalf("restored sale must still resolve by its tracking token: found=%v %+v", found, o)
+	// Restored, and still holding the token the customer's QR carries.
+	if tok, err := repo.OrderTrackingToken(ctx, "R1"); err != nil || tok != token {
+		t.Fatalf("restored sale's tracking token = %q (%v), want %q", tok, err, token)
 	}
 }
 
