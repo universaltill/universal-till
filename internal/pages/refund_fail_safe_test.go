@@ -77,6 +77,8 @@ func TestRefund_DefiniteReasonsDoNotLockTheSale(t *testing.T) {
 			want = "refund.error.currency"
 		} else if code == "refund_not_sent" {
 			want = refundNotSentText
+		} else if code == declineCodeVoidNotPossible {
+			want = refundVoidNotPossibleText
 		}
 		t.Run(code, func(t *testing.T) {
 			rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")

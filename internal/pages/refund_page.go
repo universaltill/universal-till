@@ -1194,6 +1194,24 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 		}
+		// ut-docs#8965: a full refund on the day of the sale cancels the card
+		// payment instead, when the plugin can do that.
+		legRepo := data.NewPaymentLegJournalRepo(d.Db)
+		asVoid := false
+		if confirmed != nil {
+			asVoid = strings.HasSuffix(confirmed.leg.RequestID, data.RefundVoidSuffix)
+		} else if requestID != "" {
+			var verr error
+			if asVoid, verr = refundAsVoid(context.WithoutCancel(r.Context()), d, legRepo, detail.ID, method, requestID, legs, legRefunds,
+				refundTotal.Minor(), r.Form.Get("refund_way")); verr != nil {
+				common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", verr)
+				return
+			}
+		}
+		if asVoid {
+			requestID += data.RefundVoidSuffix
+			refundPayload["void"] = true
+		}
 		// ut-docs#8595: what is already booked on each payment. Added after the key
 		// above, so a repeat of an open refund keeps its id, also one an older
 		// till version asked.
@@ -1218,7 +1236,6 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		if confirmed != nil {
 			legKey = confirmed.leg.RequestID // the sale may have another return since
 		}
-		legRepo := data.NewPaymentLegJournalRepo(d.Db)
 		wasUnknown := false // this is a repeat of a refund the provider never confirmed
 		if cur, ok, lerr := legRepo.Latest(refundCtx, legKey); lerr != nil {
 			common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", lerr)
@@ -1329,8 +1346,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// The summary names the method as the screen does (UX M1); the
 			// hidden field and the binding keep the raw id.
 			methodName := httpx.MethodLabel(locale, paymentMethodLabels(r.Context(), d, locale), method)
+			extras := refundApprovalExtras(detail, guard, refundTotal, legs, legRefunds)
+			if asVoid { // a PIN for the cancellation is none for a refund to the card
+				extras = append(extras, "void")
+			}
 			elev, tok := checkOrElevateBound(d, r, approvalBinding("/api/refund", actorID,
-				[]string{"refund"}, hidden, refundApprovalExtras(detail, guard, refundTotal, legs, legRefunds)...), "refund")
+				[]string{"refund"}, hidden, extras...), "refund")
 			switch elev.Outcome {
 			case needsElevation:
 				hidden = append(hidden, elevationHiddenField{Name: "approval", Value: tok})
@@ -1462,12 +1483,17 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			} else {
 				tracker.note(refundCtx, legEntry, data.LegDeclined)
 			}
-			if declineKey == "refund.error.provider_declined" || declineKey == "refund.error.currency" || declineKey == refundNotSentText {
+			if declineKey == "refund.error.provider_declined" || declineKey == "refund.error.currency" || declineKey == refundNotSentText || declineKey == refundVoidNotPossibleText {
 				// "Choose another method" and "Refund another way" would pay twice if an earlier refund of
 				// this sale did go through. Not known counts as yes.
 				if had, herr := legRepo.HadUnconfirmedRefund(refundCtx, detail.ID); had || herr != nil {
 					declineKey = "refund.error.declined_earlier_unconfirmed"
 				}
+			}
+			// The refund to the card is offered as a step of its own, never sent
+			// from here (ut-docs#8965).
+			if asVoid && declineKey == refundVoidNotPossibleText {
+				w.Header().Set("X-UT-Refund-Offer", refundWayCard)
 			}
 			// After the check above: no paper says "not made" when an earlier
 			// refund of this sale may have gone through.

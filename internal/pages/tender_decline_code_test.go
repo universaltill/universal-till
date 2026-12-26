@@ -35,6 +35,14 @@ func TestTenderDeclineKey_Table(t *testing.T) {
 		{"cancelled", exit("cancelled"), "pos.toast.payment_cancelled"},
 		{"unknown", exit("weird"), "pos.toast.payment_declined"},
 		{"no_reader", exit("no_reader"), "pos.toast.payment_declined_no_reader"},
+		// ut-docs#8965: a card machine on the shop network. "Payment declined"
+		// sent the cashier to the customer's card instead of the cable.
+		{"terminal_unreachable", exit("terminal_unreachable"), "pos.toast.payment_declined_reader_offline"},
+		{"no_reply", exit("no_reply"), "pos.toast.payment_declined_reader_offline"},
+		{"terminal_busy", exit("terminal_busy"), "pos.toast.payment_declined_reader_busy"},
+		{"registration_failed", exit("registration_failed"), "pos.toast.payment_declined_auth_failed"},
+		{"invalid_password", exit("invalid_password"), "pos.toast.payment_declined_auth_failed"},
+		{"cancelled_on_terminal", exit("cancelled_on_terminal"), "pos.toast.payment_cancelled"},
 		{"reader_offline", exit("reader_offline"), "pos.toast.payment_declined_reader_offline"},
 		{"reader_busy", exit("reader_busy"), "pos.toast.payment_declined_reader_busy"},
 		{"auth_failed", exit("auth_failed"), "pos.toast.payment_declined_auth_failed"},
