@@ -106,8 +106,9 @@ func TestPayAgain_RepeatsALostCancelOnly(t *testing.T) {
 	}
 }
 
-// Once the provider said the payment is over, its id is spent: the next Pay is a
-// new payment, not the old one asked again.
+// Once the provider proved the payment is over, its id is spent: the next Pay is
+// a new payment, not the old one asked again. A code the till does not know
+// proves nothing without not_charged.
 func TestPayAgain_AfterAFinalStatusIsANewTry(t *testing.T) {
 	for _, outcome := range []string{"cancelled", "declined"} {
 		mux, dp := newFiscalSignDeps(t)
@@ -120,6 +121,11 @@ func TestPayAgain_AfterAFinalStatusIsANewTry(t *testing.T) {
 		}
 		postTender(t, mux, oneCardTender)
 		verdict = `{"outcome":"` + outcome + `","decline_code":"a_word_of_the_provider"}`
+		postTender(t, mux, oneCardTender)
+		if dp.Engine.TenderLock() == "" || asked != 1 {
+			t.Fatalf("%s with an unknown code: locked %v, machine asked %d times; want locked after 1", outcome, dp.Engine.TenderLock() != "", asked)
+		}
+		verdict = `{"outcome":"` + outcome + `","decline_code":"a_word_of_the_provider","not_charged":true}`
 		postTender(t, mux, oneCardTender)
 		if dp.Engine.TenderLock() != "" || asked != 1 {
 			t.Fatalf("%s: locked %v, machine asked %d times; want free after 1", outcome, dp.Engine.TenderLock() != "", asked)
