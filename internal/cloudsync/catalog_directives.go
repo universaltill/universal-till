@@ -94,6 +94,12 @@ var mainTillOnlyTypes = map[string]bool{
 	// the order is parked on the main till, where the shop's tables and
 	// held orders live.
 	"guest_order": true,
+	// Shop setup from my. (shop_setup_directives.go): tax codes, the receipt
+	// logo, tables and registers are primary-wins synced.
+	TypeSaveTaxCode: true, TypeSetItemsTaxCode: true, TypeSetOptionTaxCodes: true,
+	TypeSetReceiptLogo: true,
+	TypeSaveTable:      true, TypeSetTableEnabled: true, TypeSetFloorPlan: true,
+	TypeSaveRegister: true, TypeRetireRegister: true,
 }
 
 // catalogTypes are the directive types that change what the catalog
@@ -112,6 +118,8 @@ var catalogTypes = map[string]bool{
 	"set_register_location": true,
 	// A channel order moves stock, which the snapshot reports (ut-docs#4768).
 	"channel_order": true, "channel_order_update": true,
+	// Items carry their tax code; the snapshot carries registers.
+	TypeSetItemsTaxCode: true, TypeSaveRegister: true, TypeRetireRegister: true,
 }
 
 // payload is a presence-aware reader over a directive's payload: every

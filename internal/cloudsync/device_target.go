@@ -25,6 +25,8 @@ var deviceTargetedTypes = map[string]bool{
 	// shop-config-v1 §4.4 (ut-docs#7436): any-till, never main-till only.
 	"set_till_plugin_setting": true,
 	"run_plugin_action":       true,
+	// A test page prints on the named till's own printer.
+	TypeTestPrint: true,
 }
 
 // ownDeviceID is the device id this till reports in its heartbeat (the id

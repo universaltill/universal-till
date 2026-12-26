@@ -20,6 +20,12 @@ var deviceReportTypes = map[string]bool{
 	"set_till_plugin_setting":     true, // the till's own settings report
 	"save_kitchen_station":        true, // kitchen_stations
 	"set_kitchen_station_enabled": true, // kitchen_stations
+	TypeSaveTaxCode:               true, // tax_codes
+	TypeSetOptionTaxCodes:         true, // modifier_groups
+	TypeSetReceiptLogo:            true, // receipt_logo
+	TypeSaveTable:                 true, // floor_plan
+	TypeSetTableEnabled:           true, // floor_plan
+	TypeSetFloorPlan:              true, // floor_plan
 }
 
 // appliedKinds is what this tick's applied directives changed, for the
