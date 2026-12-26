@@ -23,6 +23,9 @@ import (
 // new migration-seeded one: same people, same ADR-0048 Decision 3 mapping.
 const fiscalProviderAction = "fiscal_tse_override"
 
+// signingDrivers lists the card drivers of this build (a test replaces it).
+var signingDrivers = signingdevice.Drivers
+
 // providerBoundaryBlockers lists why the provider cannot change right now, as
 // i18n keys. Empty = a clean boundary (ADR-0226 Decision 5).
 func providerBoundaryBlockers(ctx context.Context, d *common.Deps, from, to string) ([]string, error) {
@@ -44,8 +47,12 @@ func providerBoundaryBlockers(ctx context.Context, d *common.Deps, from, to stri
 		c, cerr := svc.Counters(ctx)
 		switch {
 		case cerr != nil:
-			// The card cannot be read: nothing proves the boundary is clean.
-			out = append(out, "settings.fiscal_provider.blocked.open_transaction", "settings.fiscal_provider.blocked.export_first")
+			// The card cannot be read, so nothing proves that it was exported.
+			// Only a build without any driver that never set a card up here has
+			// nothing to check: "signing card" was stored without a card.
+			if len(signingDrivers()) > 0 || sdCardEverSetUp(ctx, d) {
+				out = append(out, "settings.fiscal_provider.blocked.card_unreadable")
+			}
 		default:
 			if len(c.OpenTransactions) > 0 {
 				out = append(out, "settings.fiscal_provider.blocked.open_transaction")
@@ -59,6 +66,12 @@ func providerBoundaryBlockers(ctx context.Context, d *common.Deps, from, to stri
 		}
 	}
 	return out, nil
+}
+
+// sdCardEverSetUp: this till has a trace of a card that was set up here.
+func sdCardEverSetUp(ctx context.Context, d *common.Deps) bool {
+	return sdGet(ctx, d, keySDSerial) != "" || sdGet(ctx, d, keySDSetupAt) != "" ||
+		sdGet(ctx, d, fiscal.SigningDeviceConfiguredKey(d.CurrentState().Country)) == "true"
 }
 
 func uitoa(n uint64) string {
