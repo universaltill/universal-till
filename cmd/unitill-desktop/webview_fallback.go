@@ -67,7 +67,7 @@ var webViewRuntimeVersion = func() string { return "" }
 // review M1). ctl is nil only if this process's own control listener
 // failed to bind (newControlServer's error case in desktop.go) — no live
 // channel to wire either way.
-func showWindow(url, title string, childPid int, ctl *controlServer) {
+func showWindow(url, title string, childPid int, ctl *controlServer, win *shellWindow) {
 	// Must run BEFORE the window exists: ut-docs#1093 is a defect in the
 	// compositing surface WebKit creates at window construction, so once
 	// webview.New has returned it is already too late.
@@ -98,6 +98,19 @@ func showWindow(url, title string, childPid int, ctl *controlServer) {
 	// the view, once the view is being freed.
 	stopRecovery := installWebKitRecovery(w, url)
 	defer stopRecovery()
+
+	// The server's end reaches the window through win (ut-docs#8871). The
+	// stopped page first leaves kiosk mode: it asks to close the window, and
+	// a kiosk window has no close button. Detached before w.Destroy (LIFO).
+	win.attach(
+		func() { w.Dispatch(w.Terminate) }, // Windows ends only the calling thread's loop
+		func(html string) {
+			w.Dispatch(func() {
+				applyWindowMode(w, "normal")
+				w.SetHtml(html)
+			})
+		})
+	defer win.detach()
 
 	// Self re-exec once an apt upgrade replaced this binary (ut-docs#2991),
 	// only while a window exists — the browser-fallback branch above has

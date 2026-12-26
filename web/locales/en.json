@@ -883,6 +883,8 @@
   "desktop.startup_failed.step_reinstall": "If it still does not start, reinstall Universal Till from the latest installer. Reinstalling keeps your sales, items and settings.",
   "desktop.startup_failed.logs": "If you need help, send the files desktop.log and till.log from this folder:",
   "desktop.startup_failed.detail": "Technical detail",
+  "desktop.stopped.title": "Universal Till has stopped",
+  "desktop.stopped.body": "The till program stopped unexpectedly. Sales that were completed are kept.",
   "diagnostics.chip_label": "Diagnostic mode on",
   "diagnostics.chip_title": "Diagnostic mode is on — this till is sending technical events to Universal Till support",
   "elevation.approved": "Approved and saved.",

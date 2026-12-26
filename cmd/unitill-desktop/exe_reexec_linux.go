@@ -83,6 +83,7 @@ func reexecSelf(exe string, childPid int) {
 	}
 	logging.L().Infof("unitill-desktop: %s was replaced on disk (package upgrade) — restarting the shell on the new version (ut-docs#2991)", exe)
 	if childPid > 0 {
+		serverStopExpected.Store(true) // not a Close app: this shell comes back (ut-docs#8871)
 		stopChildServer(childPid)
 	}
 	err := syscall.Exec(exe, os.Args, os.Environ())
