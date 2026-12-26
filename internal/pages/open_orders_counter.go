@@ -223,7 +223,7 @@ func matchCounterModifiers(ctx context.Context, repo *data.ModifierRepo, itemID 
 		for _, g := range groups {
 			for _, o := range g.Options {
 				if data.FoldItemName(o.Name) == want {
-					hits = append(hits, data.SelectedModifier{GroupID: g.ID, OptionID: o.ID, GroupName: g.Name, OptionName: o.Name, PriceDeltaMinor: o.PriceDeltaMinor})
+					hits = append(hits, g.Selected(o))
 				}
 			}
 		}

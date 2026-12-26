@@ -62,7 +62,7 @@ func NewCatalogTestDB(t *testing.T) *sql.DB {
 		// migration 034) was missing from this fixture — a hard group delete
 		// left its options behind here while the real schema cascades them.
 		// Same fixture-drift class as ut-docs#2209 above.
-		`CREATE TABLE item_modifier_options (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, name TEXT NOT NULL, price_delta_minor INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, allergen_declaration TEXT, FOREIGN KEY (group_id) REFERENCES item_modifier_groups (id) ON DELETE CASCADE);`,
+		`CREATE TABLE item_modifier_options (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, name TEXT NOT NULL, price_delta_minor INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, allergen_declaration TEXT, tax_code_id TEXT, FOREIGN KEY (group_id) REFERENCES item_modifier_groups (id) ON DELETE CASCADE);`,
 		// Mirrors migration 025 (ADR-0090, ut-docs#2013): which items use a
 		// modifier group — ModifierRepo reads membership through this table,
 		// so a fixture that inserts a group row directly must add its link

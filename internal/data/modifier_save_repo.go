@@ -24,13 +24,17 @@ const (
 // left out is deleted; sort_order = index). The attach/detach lists are
 // deltas.
 type ModifierGroupSave struct {
-	ID                string
-	Create            bool
-	Name              *string
-	Required          *bool
-	MinSelect         *int
-	MaxSelect         *int
-	Options           *[]ModifierOption
+	ID        string
+	Create    bool
+	Name      *string
+	Required  *bool
+	MinSelect *int
+	MaxSelect *int
+	Options   *[]ModifierOption
+	// OptionTaxCodes sets options' tax codes by option id, "" = none. An
+	// option not named here keeps its code, whatever Options says: a sender
+	// that does not know the field must not lose it.
+	OptionTaxCodes    map[string]string
 	AttachCategoryIDs []string
 	DetachCategoryIDs []string
 	AttachItemIDs     []string
@@ -231,6 +235,15 @@ func saveGroupTx(ctx context.Context, tx *sql.Tx, p ModifierGroupSave) (Modifier
 			return res, err
 		}
 		res.Changed = append(res.Changed, "options")
+	}
+	if len(p.OptionTaxCodes) > 0 {
+		changed, err := setOptionTaxCodesTx(ctx, tx, p.ID, p.OptionTaxCodes)
+		if err != nil {
+			return res, err
+		}
+		if len(changed) > 0 {
+			res.Changed = append(res.Changed, "option_tax_codes")
+		}
 	}
 	for _, id := range dedupeIDs(p.AttachCategoryIDs) {
 		if err := requireRowTx(ctx, tx, `SELECT 1 FROM categories WHERE id = ? AND is_active = 1`, id, "category %s does not exist on this till or is deleted"); err != nil {

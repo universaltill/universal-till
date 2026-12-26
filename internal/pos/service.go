@@ -316,7 +316,24 @@ func (s *Service) effectiveTaxRateBP(l BasketLine) (int, bool) {
 // *Service state, so recomputeTotals can call it on a snapshot with s.mu
 // released (ut-docs#1317) — the asker's wasm call can take ~100ms on a cache
 // miss and must not serialize unrelated requests behind the service lock.
+//
+// A line whose chosen options name different tax codes is charged the highest
+// of their rates (option_tax_code.go), and is blocked when any of them is.
 func effectiveTaxRateBPFor(l BasketLine, taxAsker TaxRateAsker, orderType string, defaultRateBP int) (int, bool) {
+	choices := optionTaxChoices(l.Modifiers)
+	if len(choices) < 2 {
+		return singleCodeTaxRateBP(l, taxAsker, orderType, defaultRateBP)
+	}
+	highest, blocked := 0, false
+	for _, c := range choices {
+		bp, b := codeTaxRateBP(l, c, taxAsker, orderType, defaultRateBP)
+		highest, blocked = max(highest, bp), blocked || b
+	}
+	return highest, blocked
+}
+
+// singleCodeTaxRateBP is effectiveTaxRateBPFor for the line's own tax code.
+func singleCodeTaxRateBP(l BasketLine, taxAsker TaxRateAsker, orderType string, defaultRateBP int) (int, bool) {
 	blocked := false
 	if taxAsker != nil {
 		bp, ok, askerBlocked := taxAsker.AskTaxRateBP(l, orderType)
@@ -1003,6 +1020,7 @@ func (s *Service) AddLineWithModifiers(base BasketLine, qty float64, mods []data
 // picked staff member (ut-docs#7941): the new line carries the staff and only
 // merges into a line with the same one. The zero LineStaff means nobody.
 func (s *Service) AddLineWithModifiersStaff(base BasketLine, qty float64, mods []data.SelectedModifier, st LineStaff) *Basket {
+	base = s.withOptionTaxCode(base, mods)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if base.IsGiftVoucherItem() {

@@ -1271,6 +1271,9 @@ func remoteModifierGroupsReport(ctx context.Context, d *common.Deps) []map[strin
 				"allergens":         nil, // not declared
 				"may_contain":       nil,
 				"dietary":           nil,
+				// "" = none; a till that does not know the field leaves the
+				// key out.
+				"tax_code_id": o.TaxCodeID,
 			}
 			if a := declared[o.ID]; a != nil {
 				row["allergens"], row["may_contain"], row["dietary"] = a.Allergens, a.MayContain, a.Dietary

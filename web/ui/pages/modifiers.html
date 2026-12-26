@@ -120,6 +120,7 @@
   <!-- ut-docs#1899, independent-review finding: a plain stack, not
        .catalog-layout (list + 360px editor column) — that left a
        permanently empty column at kiosk width. -->
+  {{ if .OptionTaxOn }}<p class="muted">{{ T "catalog.modifiers.tax_code_hint" }}</p>{{ end }}
   <div class="modifiers-cards">
     {{ range .Groups }}
     {{ $group := . }}
@@ -158,6 +159,10 @@
           <input type="text" inputmode="decimal" name="priceDeltaMajor" class="modifier-price-major" data-minor="{{ .PriceDeltaMinor }}" {{ moneypatternlocal currency.Decimals false }} title="{{ T "catalog.modifiers.price_delta" }}">
           <input type="hidden" name="isActive" value="0">
           <label><input type="checkbox" name="isActive" value="1" {{ if .IsActive }}checked{{ end }}> {{ T "catalog.active" }}</label>
+          {{- if or $.OptionTaxOn .TaxCodeID }}
+          {{ $code := .TaxCodeID }}
+          <label>{{ T "catalog.tax_code" }} <select name="taxCodeId"><option value="">{{ T "catalog.modifiers.tax_code_item" }}</option>{{ range $.TaxCodes }}{{ if or .IsActive (eq .ID $code) }}<option value="{{ .ID }}"{{ if eq .ID $code }} selected{{ end }}>{{ .Name }}{{ if not .IsActive }} ({{ T "catalog.tax_code.inactive" }}){{ end }}</option>{{ end }}{{ end }}</select></label>
+          {{- end }}
           <button class="btn secondary" type="submit">{{ T "common.save" }}</button>
         </form>
         {{- if $.AllergensOn }}
@@ -172,6 +177,9 @@
           <input type="hidden" name="isActive" value="1">
           <input type="text" name="name" required placeholder="{{ T "catalog.modifiers.option_name" }} — {{ T "catalog.modifiers.option_example" }}">
           <input type="text" inputmode="decimal" name="priceDeltaMajor" {{ moneypatternlocal currency.Decimals false }} {{ moneyplaceholderlocal currency.Decimals 0 }} title="{{ T "catalog.modifiers.price_delta" }}">
+          {{- if $.OptionTaxOn }}
+          <label>{{ T "catalog.tax_code" }} <select name="taxCodeId"><option value="">{{ T "catalog.modifiers.tax_code_item" }}</option>{{ range $.TaxCodes }}{{ if .IsActive }}<option value="{{ .ID }}">{{ .Name }}</option>{{ end }}{{ end }}</select></label>
+          {{- end }}
           <button class="btn" type="submit">{{ T "catalog.modifiers.add_option" }}</button>
         </form>
       </div>
