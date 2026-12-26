@@ -47,6 +47,7 @@ var shopSetupReports = map[string]shopSetupReport{
 	"receipt_logo":     remoteReceiptLogoReport,
 	"payment_settings": remotePaymentSettingsReport,
 	"vouchers":         remoteVouchersReport,
+	"low_stock":        remoteLowStockReport,
 }
 
 // shopSetupNotBuilt is the handler of a type this release does not apply yet.
