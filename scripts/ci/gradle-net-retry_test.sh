@@ -58,7 +58,8 @@ check "DNS failure under a download is repeated" 2 0 2 "   > Could not get resou
       > java.net.UnknownHostException: dl.google.com"
 check "the wrapper's own download, 502" 2 0 2 'Exception in thread "main" java.io.IOException: Server returned HTTP response code: 502 for URL: https://services.gradle.org/distributions/gradle-8.11.1-bin.zip'
 
-# Gradle 8.11.1 prints no network cause for a plugin (seen with a dead proxy).
+# Gradle 8.11.1 prints no network cause for a plugin (same text with a
+# dead proxy and with a real 429, 503 and 404).
 check "a plugin lookup without an answer is repeated" 2 0 2 "Plugin [id: 'com.android.application', version: '8.7.3', apply: false] was not found in any of the following sources:
 - Plugin Repositories (could not resolve plugin artifact 'com.android.application:com.android.application.gradle.plugin:8.7.3')"
 check "a Kotlin compile error is not repeated" 2 7 1 "e: file:///w/A.kt:3:5 Unresolved reference: x

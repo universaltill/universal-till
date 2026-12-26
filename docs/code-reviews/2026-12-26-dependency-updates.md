@@ -1,6 +1,7 @@
 # Dependency updates and Android download retries (2026-12-26)
 
-Branch `chore/deps-1226`, from `main` `fd6c159ae`. Independent review: pending.
+Branch `chore/deps-1226`, from `main` `fd6c159ae`, later brought up to
+`e369f0227`. Independent review: pending.
 
 ## Dependency updates
 
@@ -8,8 +9,9 @@ Branch `chore/deps-1226`, from `main` `fd6c159ae`. Independent review: pending.
 |---|---|---|
 | Go (`go.mod`, read by every workflow and the release build; `Dockerfile`) | 1.27.1 | 1.27.5 |
 | `golang.org/x/net` | 0.57.0 | 0.65.0 |
+| `golang.org/x/image` | 0.44.0 | 0.45.0 |
 | `github.com/xuri/excelize/v2` | 2.11.0 | 2.11.1 |
-| `golang.org/x/{crypto,mod,sync,sys,text,tools}` | | what the three above need |
+| `golang.org/x/{crypto,mod,sync,sys,text,tools}` | | what the others need |
 
 Not moved: `modernc.org/sqlite`, the pinned `modernc.org/libc` fork, wazero,
 `golang.org/x/mobile`. The nested modules (`catimport`, `reportspec`,
@@ -62,7 +64,13 @@ started again.
   One timing test (`..._FastWithRandomCloudIDsAndUnlinkedMarks`) took 183 ms
   against a limit of 100 ms on the loaded Mac; run alone it passed twice.
 - `resolveBuildDependencies` with real repositories: 65 classpaths, 76 files.
+- Gradle against a local server with real answers: a library download was
+  repeated on 429 and 503 and not on 404. For a plugin lookup Gradle prints the
+  same text for all three, so all three are repeated.
 - `gradle-net-retry_test.sh` (fake `gradlew`) was red before the wiring and
   before the plugin case, and passes now.
-- Not measured yet: sale and start-up benchmark. Not tested: a full Android
-  build with this branch (CI does it), an iOS build.
+- Benchmark against `fd6c159ae` on this Mac (before `x/image` and the merge):
+  start-up level. CPU time per operation, lowest / median: repeated scan
+  -11 % / -3 %, first scan 0 % / -3 %, sale with the mirror on +6 % / -2 %. The
+  typed scan and two other kinds of sale ran only in a first, noisy round. Not
+  measured on a Raspberry Pi.
