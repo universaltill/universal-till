@@ -1,7 +1,7 @@
 # A tax code on a modifier option
 
 An option can carry a tax code that replaces the item's own when it is chosen, so the VAT of a drink changes with the
-milk. ADR: ut-docs "A tax code on a modifier option" (Proposed). Migration 181. Planned release: 0.47.0.
+milk. ADR-0294 (Proposed). Migration 181. Planned release: 0.47.0.
 
 ## How it works
 
