@@ -68,7 +68,10 @@ func listUnknownLegs(ctx context.Context, d *common.Deps, legs []pos.UnknownLeg)
 		}
 		cur, found, err := repo.Latest(ctx, l.RequestID)
 		if cancelEvent(ctx, d, l.MethodID) != "" {
-			go cancelPayment(context.WithoutCancel(ctx), d, l.MethodID, l.RequestID, cur.ReaderRef)
+			go func() {
+				defer logging.RecoverAndLog("pages.cancelAbandonedPayment")
+				cancelPayment(context.WithoutCancel(ctx), d, l.MethodID, l.RequestID, cur.ReaderRef)
+			}()
 		}
 		if err == nil && (!found || cur.State != data.LegUnknown) {
 			continue
