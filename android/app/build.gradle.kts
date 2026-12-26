@@ -1,3 +1,5 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android") version "2.0.21"
@@ -611,6 +613,36 @@ val generateAar =
 
 tasks.named("preBuild") {
     dependsOn(generateAar)
+}
+
+// Downloads the libraries of every variant and the compiler, and builds
+// nothing. CI runs it in a step of its own (scripts/ci/gradle-net-retry.sh),
+// so a repository that answers 429 or 5xx is asked again before the build, not
+// in the middle of it. Not part of any other task. The Android plugin fetches
+// one tool of its own (aapt2) only when it runs, so CI wraps the build too.
+tasks.register("resolveBuildDependencies") {
+    val wanted = Regex("(Compile|Runtime)Classpath$|^kotlin.*Classpath|^_internal.*aapt2", RegexOption.IGNORE_CASE)
+    val artifacts = configurations.matching { it.isCanBeResolved && wanted.containsMatchIn(it.name) }
+        .map { c ->
+            // Downloaded libraries only: the app's own variants (a test's
+            // classpath names them) have no single file to choose here.
+            c.name to c.incoming.artifactView {
+                lenient(true)
+                componentFilter { it is ModuleComponentIdentifier }
+            }.artifacts
+        }
+    doLast {
+        // Every failure is reported, with its cause (Gradle prints "Received
+        // status code 429 ..." there), after all others were tried.
+        val failures = artifacts.flatMap { (_, a) -> a.failures }
+        val files = artifacts.flatMap { (_, a) -> a.artifactFiles.files }.toSet()
+        if (failures.isNotEmpty()) {
+            failures.forEach { f -> generateSequence(f) { it.cause }.forEach { logger.error("> ${it.message}") } }
+            throw GradleException("${failures.size} dependencies could not be resolved")
+        }
+        check(files.isNotEmpty()) { "resolveBuildDependencies found nothing to resolve" }
+        logger.lifecycle("resolved ${artifacts.size} classpaths, ${files.size} files")
+    }
 }
 
 dependencies {

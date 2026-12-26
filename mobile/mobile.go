@@ -484,7 +484,7 @@ func runOnce(dataDir, port string) (*instance, error) {
 	// phone hardware skews weaker and more variable than desktop/POS
 	// terminal hardware, so mobile gets more headroom than desktop rather
 	// than copying its number.
-	if err := waitUntilReady(localAddr, 30*time.Second, newInst); err != nil {
+	if err := waitUntilReady(localAddr, readyTimeout, newInst); err != nil {
 		cancel()
 		// Wait for the full teardown before reporting failure, but not
 		// forever: a hung start still owes the operator an error to act on.
