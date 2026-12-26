@@ -5,6 +5,13 @@ Release notes for the till. Versions come from the release tag
 
 ## Unreleased
 
+### Fixed
+
+- **Close app closes the window (ut-docs#8871).** On the Mac app, the Windows
+  app and the portable Linux version, **Close app** stopped the till but left its
+  dead window open. The window now closes with the till. If the till program
+  stops by itself, the window says so and tells you to open it again.
+
 ### Added
 
 - **End of day and updates on the Power panel (ut-docs#8701, ADR-0290).** The
@@ -309,6 +316,11 @@ Release notes for the till. Versions come from the release tag
 - **Card slip text in the cloud sales journal and the sales copy (ut-docs#8722, ADR-0276 Amendment 2026-12-24).** The card slip a payment plugin printed (`payments.receipt_text`) now travels on the payment in the cloud sales journal (`payments[].receipt_text`, still dark behind `sales_journal_cloud_enabled`) and in the LAN sales copy to additional tills (pos-lan-sales-mirror 1.3.0; migration 179 adds `mirror_payments.receipt_text`), so a promoted till reprints a copied card sale with its slip. A slip holding a full card number, or a masked number showing leading digits, is withheld (the sale still travels without it, and the till logs the sale id, never the text); the rule and its test cases are shared with the cloud (`internal/cardslip`). Structured card fields (masked number, approval code, terminal and trace ids, references) still never leave the till, and the live sale detail on my. stays without the slip. A sale without a slip uploads exactly as before (no re-upload). Release after the cloud accepts the field.
 
 ### Changed
+
+- **Backups and the till's files.** A downloaded backup contains the shop's
+  data. A new machine restored from it must be connected to the cloud in
+  Settings. The till's files are readable only by its own
+  account: a script of your own that copies backups must run as that account.
 
 - **Local dates follow `TZ` on a system without time zone files.** The till now
   carries the time zone data itself. Where `TZ` is set but the system has no

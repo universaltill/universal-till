@@ -72,7 +72,13 @@ var (
 	//     Cookie/Set-Cookie header line is redacted whole by cookieHeaderRe
 	//     before this runs.
 	//   - the enumerated *_code keys: one-time/pairing/device/... codes.
-	secretKVRe = regexp.MustCompile(`(?i)((?:"|')?(?:[A-Za-z0-9_.-]*(?:token|secret|password|passwd|passphrase|api[_-]?key|authorization|credential|private[_-]?key)[A-Za-z0-9_.-]*|[A-Za-z0-9_.-]*cookie[A-Za-z0-9_.-]*|(?:\bpin|[A-Za-z0-9.-]*[_-]pin)(?:[_-][A-Za-z0-9_.-]*)?|\bpwd|\b(?:otp|totp|hotp)(?:[_-][A-Za-z0-9_.-]*)?|\b(?:ut[_-])?session(?:[_-]?id)?|[?&]code|\b(?:auth|authorization|pairing|redeem|device|user|verification|recovery|reset)_code\b)(?:"|')?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&"'}\]]+)`)
+	//   - a glued "PIN"/"OTP" is a key only with its capitals ("UserPIN",
+	//     "AdminPin", "PINHash" from a printed struct), so "Shipping" and
+	//     "PINNED" are not.
+	// Quotes and the separator may be escaped (\", \\\", %22, %3A, %3D), as
+	// in JSON inside JSON or a URL. A quoted value may hold escaped quotes,
+	// and one cut off before its closing quote ends with its line.
+	secretKVRe = regexp.MustCompile(`(?i)((?:\\*["']|%2[27])?(?:[A-Za-z0-9_.-]*(?:token|secret|password|passwd|passphrase|api[_-]?key|authorization|credential|private[_-]?key)[A-Za-z0-9_.-]*|[A-Za-z0-9_.-]*cookie[A-Za-z0-9_.-]*|(?:\bpin|%[0-9A-F]{2}pin|[A-Za-z0-9.-]*[_-]pin)(?:[_-][A-Za-z0-9_.-]*)?|(?-i:[A-Za-z0-9_.-]*[a-z0-9](?:PIN|Pin|OTP|Otp)(?:Hash|Code|Value|Salt)?)|(?-i:\b(?:PIN|Pin|pin|OTP|Otp|otp)(?:Hash|Code|Value|Salt))|\bpwd|\b(?:otp|totp|hotp)(?:[_-][A-Za-z0-9_.-]*)?|\b(?:ut[_-])?session(?:[_-]?id)?|[?&]code|\b(?:auth|authorization|pairing|redeem|device|user|verification|recovery|reset)_code\b)(?:\\*["']|%2[27])?\s*(?:[:=]|%3[AD])\s*)(\\"(?:[^"\\]|\\\\(?:\\")?)*\\"|\\+"[^"]*"|\\+'[^']*'|\\+["'][^"'\r\n]*|"(?:[^"\\]|\\.)*"|"[^"]*"|"[^"\r\n]*|'[^']*'|'[^'\r\n]*|[^\s,;&"'}\]]+)`)
 
 	// scheme://[user]:password@host (ut-docs#7533): the user may be empty
 	// ("redis://:pw@host") and the password runs to the LAST '@' of the
@@ -113,8 +119,9 @@ var (
 	longTokenRe = regexp.MustCompile(`[A-Za-z0-9_+-]{32,}`)
 	uuidRe      = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
 
-	// panRunRe finds maximal runs of digit groups joined by a single space
-	// or dash (ut-docs#2728), of any length. A card number is contiguous
+	// panRunRe finds maximal runs of digit groups joined by a single space,
+	// dash, dot, plus or underscore, plain or as a percent escape
+	// (ut-docs#2728), of any length. A card number is contiguous
 	// ("4111111111111111") or grouped ("4111 1111 1111 1111" /
 	// "4111-1111-1111-1111" / Amex "3782 822463 10005"), but in a log line
 	// it is often glued to a neighbouring number with the same separator
@@ -124,7 +131,12 @@ var (
 	// backreference to require the SAME separator throughout, so each span
 	// is re-checked in Go by looksLikePAN — which is also where the Luhn
 	// and IIN checks live, since neither is expressible as a regexp either.
-	panRunRe = regexp.MustCompile(`\b\d+(?:[ -]\d+)*\b`)
+	panRunRe = regexp.MustCompile(`\d+(?:(?:[ .+_-]|%2[0BDEbde])\d+)*`)
+
+	// pinWordRe: a PIN written after the word alone ("pin 1234", "PIN is
+	// 1234"). Four digits or more, so "pin 17" stays readable. It runs after
+	// redactPANs, which must see a card number whole.
+	pinWordRe = regexp.MustCompile(`((?:(?i:\bpin|[_-]pin)|[a-z0-9](?:PIN|Pin))(?i:[ \t]+(?:is|was|code|number|entered))*[ \t]+["']?)\d{4,12}\b`)
 )
 
 // Redact returns line with credentials, tokens and token-looking strings
@@ -151,7 +163,7 @@ func Redact(line string) string {
 		return redactedMark
 	})
 	line = redactPANs(line)
-	return line
+	return pinWordRe.ReplaceAllString(line, "${1}"+redactedMark)
 }
 
 // redactSecretKV replaces the value of every secretKVRe match. An unquoted
@@ -185,7 +197,7 @@ func redactSecretKV(line string) string {
 			continue
 		}
 		end := m[1]
-		if val[0] != '"' && val[0] != '\'' && passwordKeyRe.MatchString(line[m[2]:m[3]]) {
+		if q := strings.TrimLeft(val, `\`); (q == "" || q[0] != '"' && q[0] != '\'') && passwordKeyRe.MatchString(line[m[2]:m[3]]) {
 			end = extendPasswordValue(line, end)
 		}
 		b.WriteString(line[last:m[4]])
@@ -274,7 +286,8 @@ func redactPANs(line string) string {
 // panSpans returns the [start,end) offsets, in order and non-overlapping,
 // of the confirmed card numbers inside the digit-group run line[rs:re].
 func panSpans(line string, rs, re int) [][2]int {
-	// Split the run into its digit groups.
+	// Split the run into its digit groups; a separator is one byte or a
+	// percent escape of one.
 	var groups [][2]int
 	for i := rs; i < re; {
 		j := i
@@ -282,26 +295,45 @@ func panSpans(line string, rs, re int) [][2]int {
 			j++
 		}
 		groups = append(groups, [2]int{i, j})
-		i = j + 1 // skip the single separator
+		i = j + 1
+		if j < re && line[j] == '%' {
+			i = j + 3
+		}
+	}
+	// "%204111..." may begin inside a percent escape, "100%4111..." does not:
+	// the first group is tried whole, then without two digits. A group glued
+	// to a letter ("0f8f", "12abc") is part of a word, not a number of its own.
+	escaped := rs > 0 && line[rs-1] == '%' && groups[0][1]-rs > 2
+	if rs > 0 && isASCIILetter(line[rs-1]) && (rs < 3 || line[rs-3] != '%') {
+		groups = groups[1:]
+	}
+	if n := len(groups); n > 0 && re < len(line) && isASCIILetter(line[re]) {
+		groups = groups[:n-1]
 	}
 	var out [][2]int
 	for i := 0; i < len(groups); {
 		best := -1
+		start := groups[i][0]
 		digits := 0
 		for j := i; j < len(groups); j++ {
 			digits += groups[j][1] - groups[j][0]
 			if digits > 19 {
 				break
 			}
-			if digits >= 13 && looksLikePAN(line[groups[i][0]:groups[j][1]]) {
+			if digits >= 13 && looksLikePAN(line[start:groups[j][1]]) {
 				best = j
 			}
+		}
+		if best < 0 && i == 0 && escaped {
+			escaped = false
+			groups[0][0] += 2
+			continue
 		}
 		if best < 0 {
 			i++
 			continue
 		}
-		out = append(out, [2]int{groups[i][0], groups[best][1]})
+		out = append(out, [2]int{start, groups[best][1]})
 		i = best + 1
 	}
 	return out
@@ -317,16 +349,35 @@ func looksLikePAN(candidate string) bool {
 	}
 	var sep byte
 	haveSep := false
+	var sizes [5]int
+	group := 0
 	digits := make([]byte, 0, len(candidate))
 	for i := 0; i < len(candidate); i++ {
 		c := candidate[i]
-		if c == ' ' || c == '-' {
+		if c == '%' {
+			switch candidate[i+2] {
+			case '0':
+				c = ' '
+			case 'B', 'b':
+				c = '+'
+			case 'D', 'd':
+				c = '-'
+			default:
+				c = '.'
+			}
+			i += 2
+		}
+		if c < '0' || c > '9' {
 			if !haveSep {
 				sep, haveSep = c, true
 			} else if c != sep {
 				return false
 			}
+			group++
 			continue
+		}
+		if group < len(sizes) {
+			sizes[group]++
 		}
 		digits = append(digits, c)
 	}
@@ -336,7 +387,33 @@ func looksLikePAN(candidate string) bool {
 	if digits[0] < '2' || digits[0] > '6' {
 		return false
 	}
+	// Dots, pluses and underscores also join versions, floats and names, so
+	// there the groups must be a card's own.
+	if haveSep && sep != ' ' && sep != '-' && !isCardGrouping(sizes, group+1) {
+		return false
+	}
 	return luhnValid(digits)
+}
+
+// isCardGrouping reports whether the digit groups are the ones printed on a
+// card: 4-4-4-4 with an optional short rest, 4-6-5 or 4-6-4.
+func isCardGrouping(sizes [5]int, groups int) bool {
+	if sizes[0] != 4 {
+		return false
+	}
+	switch groups {
+	case 3:
+		return sizes[1] == 6 && (sizes[2] == 5 || sizes[2] == 4)
+	case 4:
+		return sizes[1] == 4 && sizes[2] == 4 && sizes[3] == 4
+	case 5:
+		return sizes[1] == 4 && sizes[2] == 4 && sizes[3] == 4 && sizes[4] <= 3
+	}
+	return false
+}
+
+func isASCIILetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
 
 // isDateTimeStamp reports whether candidate is exactly a real

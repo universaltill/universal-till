@@ -76,13 +76,13 @@ cd "${ROOT_DIR}"
 # build OUT [go build flags] PKG
 build() { CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -o "$1" "${@:2}"; }
 build "${WORK}/init" ./scripts/armv7sim/guestinit
-if [ -z "${FORK}" ]; then FORK="${WORK}/smoke-fork"; build "${FORK}" ./scripts/armv7smoke; fi
+if [ -z "${FORK}" ]; then FORK="${WORK}/smoke-fork"; build "${FORK}" -tags armv7smoke ./scripts/armv7smoke; fi
 if [ -z "${PRISTINE}" ]; then
   PRISTINE="${WORK}/smoke-pristine"
   cp go.mod go.sum "${WORK}/"
   go mod edit -modfile="${WORK}/go.mod" -dropreplace modernc.org/libc
   go mod tidy -modfile="${WORK}/go.mod"
-  build "${PRISTINE}" -modfile="${WORK}/go.mod" ./scripts/armv7smoke
+  build "${PRISTINE}" -tags armv7smoke -modfile="${WORK}/go.mod" ./scripts/armv7smoke
 fi
 
 go run ./scripts/armv7sim -kernel "${VMLINUZ}" -init "${WORK}/init" \

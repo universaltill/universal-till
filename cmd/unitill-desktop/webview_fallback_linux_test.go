@@ -34,7 +34,7 @@ func TestShowWindow_CreationFailureTakesBrowserFallback(t *testing.T) {
 	}
 	addr := cs.Addr()
 
-	showWindow("http://127.0.0.1:8080", "Universal Till", -1, cs)
+	showWindow("http://127.0.0.1:8080", "Universal Till", -1, cs, &shellWindow{})
 
 	if opened != "http://127.0.0.1:8080" || waited != "http://127.0.0.1:8080" {
 		t.Fatalf("fallback open/wait = %q/%q, want the till URL", opened, waited)

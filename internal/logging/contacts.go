@@ -41,8 +41,11 @@ func maskContacts(line string) string {
 			hits = append(hits, Hit{m[0], m[1], MaskedEmail})
 		}
 	}
-	for _, m := range ibanRe.FindAllStringIndex(v.Text, -1) {
-		if end := ibanEnd(v.Text[m[0]:m[1]]); end > 0 {
+	// An id in the full UUID form can pass for an IBAN (about 1 in 200 does):
+	// look with the ids blanked out, so that an IBAN beside one is still found.
+	noIDs := uuidRe.ReplaceAllStringFunc(v.Text, func(id string) string { return strings.Repeat(" ", len(id)) })
+	for _, m := range ibanRe.FindAllStringIndex(noIDs, -1) {
+		if end := ibanEnd(noIDs[m[0]:m[1]]); end > 0 {
 			hits = append(hits, Hit{m[0], m[0] + end, maskedIBAN})
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sync"
 
 	"github.com/universaltill/universal-till/internal/logging"
 
@@ -35,8 +36,10 @@ var installWebKitRecovery = func(webview.WebView, string) (stop func()) { return
 // startSelfReexecWatch re-execs the shell once its own binary on disk was
 // replaced (ut-docs#2991: an apt upgrade leaves the old shell running the
 // deleted image) until ctx ends; childPid > 0 is the spawned till server to
-// stop first. A no-op by default; exe_reexec_linux.go's init() overrides it.
-var startSelfReexecWatch = func(context.Context, int) {}
+// stop first; failed is told why when that server was stopped but no new
+// shell could be started. A no-op by default; exe_reexec_linux.go's init()
+// overrides it.
+var startSelfReexecWatch = func(ctx context.Context, childPid int, failed func(reason string)) {}
 
 // newWebView creates the native window — webview.New, a seam so a test can
 // inject a creation failure (ut-docs#2761). webview.New returns nil when the
@@ -67,7 +70,7 @@ var webViewRuntimeVersion = func() string { return "" }
 // review M1). ctl is nil only if this process's own control listener
 // failed to bind (newControlServer's error case in desktop.go) — no live
 // channel to wire either way.
-func showWindow(url, title string, childPid int, ctl *controlServer) {
+func showWindow(url, title string, childPid int, ctl *controlServer, win *shellWindow) {
 	// Must run BEFORE the window exists: ut-docs#1093 is a defect in the
 	// compositing surface WebKit creates at window construction, so once
 	// webview.New has returned it is already too late.
@@ -96,8 +99,23 @@ func showWindow(url, title string, childPid int, ctl *controlServer) {
 	// Navigate is already routed and stopRecovery disconnects it before
 	// Destroy too — no decide-policy can reach Go, or Dispatch a load onto
 	// the view, once the view is being freed.
-	stopRecovery := installWebKitRecovery(w, url)
+	stopRecovery := sync.OnceFunc(installWebKitRecovery(w, url)) // also run by the stopped page below
 	defer stopRecovery()
+
+	// The server's end reaches the window through win (ut-docs#8871). The
+	// stopped page first leaves kiosk mode: it asks to close the window, and
+	// a kiosk window has no close button. It also ends the recovery, which
+	// would load the dead address over it. Detached before w.Destroy (LIFO).
+	win.attach(
+		func() { w.Dispatch(w.Terminate) }, // Windows ends only the calling thread's loop
+		func(html string) {
+			w.Dispatch(func() {
+				stopRecovery()
+				applyWindowMode(w, "normal")
+				w.SetHtml(html)
+			})
+		})
+	defer win.detach()
 
 	// Self re-exec once an apt upgrade replaced this binary (ut-docs#2991),
 	// only while a window exists — the browser-fallback branch above has
@@ -105,7 +123,7 @@ func showWindow(url, title string, childPid int, ctl *controlServer) {
 	// closing shell never re-execs on its way out.
 	reexecCtx, cancelReexec := context.WithCancel(context.Background())
 	defer cancelReexec()
-	startSelfReexecWatch(reexecCtx, childPid)
+	startSelfReexecWatch(reexecCtx, childPid, win.showStopped)
 
 	// Live, no-relaunch channel (ut-docs#882), wired as early as possible —
 	// right after the window exists, before the (network-bound)

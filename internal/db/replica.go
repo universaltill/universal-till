@@ -79,7 +79,7 @@ func StageReplicaIdentity(dbPath string, id ReplicaIdentity) error {
 func StageRestoreFromReader(dbPath string, r io.Reader) error {
 	clearRestoreRefused(dbPath)
 	pending := filepath.Join(filepath.Dir(dbPath), restorePendingName)
-	f, err := os.Create(pending)
+	f, err := os.OpenFile(pending, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
