@@ -42,8 +42,8 @@ const (
 type statusVerdict struct {
 	Status string
 	Resp   json.RawMessage
-	// NoAnswer: pending because the plugin gave no answer at all, not because it
-	// said so. The money is as unknown as before; only the cashier's text differs.
+	// NoAnswer: pending because the plugin refused or could not run, not because
+	// it said so or ran out of time. The money is as unknown as before; only the cashier's text differs.
 	NoAnswer bool
 }
 
@@ -133,7 +133,10 @@ func askPaymentStatus(ctx context.Context, d *common.Deps, q statusQuestion, tim
 	resp, dispatched, err := blockingPaymentEventDispatch(cctx, d, q.Method, "status", "", payload)
 	if err != nil || !dispatched {
 		logging.L().Warnf("payment status: no answer for method %q, authorize_request_id %s: %v; the outcome stays unknown (ut-docs#6577)", q.Method, q.RequestID, err)
-		return statusVerdict{Status: verdictPending, NoAnswer: true}
+		// Out of time is a slow connection, not a plugin that cannot answer:
+		// another Pay may still settle the sale. The runtime has its own limit too.
+		outOfTime := cctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
+		return statusVerdict{Status: verdictPending, NoAnswer: !outOfTime}
 	}
 	return parsePaymentVerdict(resp, q.Amount.Minor())
 }

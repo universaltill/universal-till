@@ -64,3 +64,32 @@ func TestRuntime_CrashedPaymentHandlerIsMarked(t *testing.T) {
 		}
 	}
 }
+
+// A payment status call stopped at the runtime's own limit answers to
+// context.DeadlineExceeded; core tells a slow connection from a plugin that
+// gives no answer by it.
+func TestRuntime_StatusCallOutOfTimeIsDeadlineExceeded(t *testing.T) {
+	spin := []byte{0, 'a', 's', 'm', 1, 0, 0, 0,
+		1, 4, 1, 0x60, 0, 0, // type: func()
+		3, 2, 1, 0, // one function
+		7, 10, 1, 6, '_', 's', 't', 'a', 'r', 't', 0, 0, // export _start
+		10, 9, 1, 7, 0, 3, 0x40, 0x0c, 0, 0x0b, 0x0b} // body: loop, br 0, end
+	path := filepath.Join(t.TempDir(), "spin.wasm")
+	if err := os.WriteFile(path, spin, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const id = "com.test.spin"
+	d := hostfnTestDB(t)
+	seedPlugin(t, d, id)
+	w := NewWasmRuntime(t.TempDir())
+	if err := w.load(context.Background(), id, "1.0.0", path); err != nil {
+		t.Fatal(err)
+	}
+	w.mu.Lock()
+	w.db, w.timeout = d, 100*time.Millisecond
+	w.mu.Unlock()
+	_, err := w.HandleEvent(context.Background(), id, Event{ID: "e1", Type: "payment.x.status", Timestamp: time.Now(), Payload: []byte(`{}`)})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
+	}
+}

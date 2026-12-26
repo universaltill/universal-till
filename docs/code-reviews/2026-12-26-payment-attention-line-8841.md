@@ -30,7 +30,7 @@ Approved for 706cca1dd.
   every plugin can stop the machine (SumUp, ut-docs#8848). The words begin with "if", so they are right for every plugin. The English help page and the CHANGELOG say the same; the other help languages do not have this section.
 - A row on the list whose sale was cleared says so. Before, it said that the till had restarted.
 - Red first: `TestNewSale_CancelsAPaymentThatMayStillBeWaiting`.
-- A locked sale whose payment plugin gives no answer to the status question (the call fails or runs out of time) has its own text: New sale, look at the payment at the provider, update the
+- A locked sale whose payment plugin gives no answer to the status question (the call fails; one that runs out of time keeps the old text, because Pay again can still settle it) has its own text: New sale, look at the payment at the provider, update the
   plugin. Only the text differs: the sale stays locked and nothing is charged or sent back. An answer "pending" keeps the text that asks for Pay again. The reason is a SumUp plugin older than
   1.14.5, so the CHANGELOG says to update it first. Red first: `TestTender_LockedSaleSaysWhatToDoWhenThePluginGivesNoAnswer`. The self-order screen keeps its own text.
 

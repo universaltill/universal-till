@@ -819,7 +819,7 @@
       "sha256": "b4341cba22c2b2ace15f91fa345582677d4c5b3365c56e8a5f8f0a843be572fd"
     },
     "internal/pages/payment_status.go": {
-      "sha256": "cc8f5bcd55a9dcb625c9d8df31dd4d7ffbbc7a7ed0f03e9f7ef102d7e73f4fe3"
+      "sha256": "596b267d4ea41e6dd91d2840a1829ccb84db620a9107890a010e03b0c9c20601"
     },
     "internal/pages/permission_groups.go": {
       "sha256": "fbd08b5572042772aaf6e2c38ef676e178fdfa8099ff55cb06eae87878f8fd0f"
