@@ -18,7 +18,7 @@ This feature ships for **testing only**. Germany is not live yet, so signatures 
 
 A cloud signing service appears as its own card, with a **Connect** button, only when a signing add-on for it is installed. Choosing it works the same way (owner PIN, nothing open). See [Connect a cloud signing service](/help/cloud-signing-connect) for entering its CashBox id and access token.
 
-While the set-up is not finished, the top of the page says **Not ready for real sales**. The till checks this itself: the notice goes away when the account is in production, the start receipt was accepted, a sale was signed and the shop is switched to real sales. You cannot dismiss it. Until then use the till for testing only.
+While the set-up is not finished, the top of the page says **Not ready for real sales**. The till checks this itself: the notice goes away when the account is in production, the start receipt was accepted, a sale was signed and the shop is switched to real sales. You cannot dismiss it. Until then use the till for testing only. On an additional till it stays, because only the main till can sign real sales.
 
 ## Set the card up (once)
 

@@ -105,3 +105,21 @@ func TestConnectPage_TestModeSentenceEndsWithTheBanner(t *testing.T) {
 		t.Fatal("a live shop still reads that Germany is not live")
 	}
 }
+
+// An additional till of a live shop cannot sign, so the banner stays there, but
+// it must not say that the shop's set-up is unfinished (ut-docs#8922).
+func TestFiscalProviderPage_BannerOnAnAdditionalTill(t *testing.T) {
+	e := newCNEnv(t, okAnswer)
+	setAll(t, e, liveSigning(t))
+	setAll(t, e, map[string]string{"sync.primary_url": "http://primary.example"})
+	body := providerPageBody(t, e)
+	if !strings.Contains(body, notReadyMark) || !strings.Contains(body, en("settings.fiscal_provider.not_ready.additional_till")) {
+		t.Fatal("the additional till does not say that the main till takes real sales")
+	}
+	if strings.Contains(body, en("settings.fiscal_provider.not_ready.body")) {
+		t.Fatal("it says that the set-up of a live shop is not finished")
+	}
+	if strings.Contains(e.do(t, "GET", connectPath, nil).Body.String(), en("settings.fiscal_provider.shadow_notice")) {
+		t.Fatal("the connect page says that Germany is not live, in a live shop")
+	}
+}

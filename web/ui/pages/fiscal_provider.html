@@ -5,7 +5,7 @@
 </div>
 {{ if .notReady }}<div class="notice-block-warn" role="status" data-testid="fiscal-not-ready">
   <strong>{{ T "settings.fiscal_provider.not_ready.title" }}</strong>
-  <p>{{ T "settings.fiscal_provider.not_ready.body" }}</p>
+  <p>{{ if .mainTillSigns }}{{ T "settings.fiscal_provider.not_ready.additional_till" }}{{ else }}{{ T "settings.fiscal_provider.not_ready.body" }}{{ end }}</p>
 </div>{{ end }}
 <p class="muted">{{ T "settings.fiscal_provider.intro" }}</p>
 {{ if .msgKey }}<p class="login-ok">{{ T .msgKey }}</p>{{ end }}

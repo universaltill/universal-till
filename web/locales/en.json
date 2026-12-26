@@ -6984,6 +6984,7 @@
   "settings.fiscal_provider.not_available": "Not available",
   "settings.fiscal_provider.satellite_readonly": "This is a satellite till. The provider is set on the main till.",
   "settings.fiscal_provider.none.old_choice": "An older choice that can no longer be used is still saved. Change to None here to clear it.",
+  "settings.fiscal_provider.not_ready.additional_till": "This till cannot take real sales. Only the main till can sign them.",
   "settings.fiscal_provider.not_ready.body": "The signing set-up of this shop is not finished. Use this till for testing only until this notice is gone.",
   "settings.fiscal_provider.not_ready.title": "Not ready for real sales",
   "settings.fiscal_provider.shadow_notice": "Test mode. Germany is not live yet, so signatures from this setup are for testing only.",

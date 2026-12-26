@@ -136,6 +136,8 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			"signingOff":    sdGet(ctx, d, fiscalSigningSwitchKey) == fiscalSigningSwitchOff,
 			"signingPaused": fiscalBreakerOpen(d),
 			"notReady":      fiscalNotReady(ctx, d),
+			// Holds no account and never signs: not an unfinished set-up.
+			"mainTillSigns": cloudSignerOnMainTill(ctx, d),
 			"msgKey":        httpx.QueryMsgKey(r),
 			"blockers":      r.URL.Query()["blocked"],
 		}
