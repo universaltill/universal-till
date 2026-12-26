@@ -119,6 +119,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			"deviceState":   string(st.State),
 			"signingOff":    sdGet(ctx, d, fiscalSigningSwitchKey) == fiscalSigningSwitchOff,
 			"signingPaused": fiscalBreakerOpen(d),
+			"notReady":      fiscalNotReady(ctx, d),
 			"msgKey":        httpx.QueryMsgKey(r),
 			"blockers":      r.URL.Query()["blocked"],
 		}
@@ -248,4 +249,17 @@ func ownerPINCheck(d *common.Deps, r *http.Request, pin string) (id string, code
 		return "", http.StatusForbidden, "fiscaldevice.error.owner_required", nil
 	}
 	return approver.ID, 0, "", nil
+}
+
+// fiscalNotReady reports whether the page must say "not ready for real sales"
+// (ut-docs#8918): in a market with a signing provider, until the shop is live
+// for real signing. Settings that cannot be read count as not ready. It only
+// informs; the sales gate decides on its own.
+func fiscalNotReady(ctx context.Context, d *common.Deps) bool {
+	country := d.CurrentState().Country
+	if !fiscal.SupportsSigningProviderChoice(country) {
+		return false
+	}
+	live, err := fiscal.LiveForRealSigning(ctx, fiscalSettingsReader(d), country)
+	return err != nil || !live
 }

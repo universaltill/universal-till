@@ -3,6 +3,10 @@
 <div class="page-head">
   <h1>{{ T "settings.fiscal_provider.title" }} {{ helpLink "hardware-tse" }}</h1>
 </div>
+{{ if .notReady }}<div class="notice-block-warn" role="status" data-testid="fiscal-not-ready">
+  <strong>{{ T "settings.fiscal_provider.not_ready.title" }}</strong>
+  <p>{{ T "settings.fiscal_provider.not_ready.body" }}</p>
+</div>{{ end }}
 <p class="muted">{{ T "settings.fiscal_provider.intro" }}</p>
 {{ if .msgKey }}<p class="login-ok">{{ T .msgKey }}</p>{{ end }}
 {{ range .blockers }}<p class="error" role="alert">
@@ -12,7 +16,6 @@
   {{ else if eq . "settings.fiscal_provider.blocked.export_first" }}{{ T "settings.fiscal_provider.blocked.export_first" }}{{ end }}
 </p>{{ end }}
 {{ if .satellite }}<p class="muted">{{ T "settings.fiscal_provider.satellite_readonly" }}</p>{{ end }}
-<p class="muted">{{ T "settings.fiscal_provider.shadow_notice" }}</p>
 
 {{ if ne .current "none" }}
 <div class="card" id="signing-switch">
