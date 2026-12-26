@@ -6,7 +6,7 @@ order: 40
 public: true
 summary: A customer-facing kiosk where shoppers browse by category, build their own order and pay at the kiosk or at the counter.
 routes: [/self-order, /self-order/shop, /self-order/language]
-keywords: [self order, self-order, kiosk, self service, customer, device profile, idle reset, pay at counter, place order, order number, exit kiosk, kiosk payment mode, table QR, language, customers order by themselves, order from the table]
+keywords: [self order, self-order, kiosk, self service, customer, device profile, idle reset, pay at counter, place order, order number, exit kiosk, kiosk payment mode, table QR, language, customers order by themselves]
 ---
 
 # Self-order
