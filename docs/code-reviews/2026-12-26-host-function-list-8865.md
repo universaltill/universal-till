@@ -35,4 +35,4 @@ Till part: `installer_fitting_release_test.go` and `client_host_version_test.go`
 
 - The design said the till compares before it downloads. It compares after the download, on the signed manifest, because only that is proven. It costs one download in a rare case.
 - After a release with new functions, `frozenThrough` and `frozenSum` must be moved by hand. Until then the release guard protects those entries.
-- For a first release after a tag without the list, the guard knows only names, not shapes. That is v0.46.1 only.
+- For a first release after a tag without the list, the guard knows only names, not shapes. v0.46.2 went out without the list, so this is the case for the next release only.
