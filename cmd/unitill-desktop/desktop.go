@@ -203,7 +203,7 @@ func main() {
 		fmt.Fprintln(logging.Stderr(), "failed to start the till:", err)
 		os.Exit(1)
 	}
-	defer func() { _ = cmd.Process.Kill() }()
+	defer stopServerWithShell(cmd.Process.Kill)
 
 	// ut-docs#2760: the deferred Kill above never runs when this process
 	// crashes or is killed, which orphaned unitill-pos.exe on Windows (it
@@ -258,12 +258,10 @@ func main() {
 
 	// From here on the server's end closes the window or says why
 	// (ut-docs#8871).
-	win := &shellWindow{}
+	win := &shellWindow{stoppedPage: func(reason string) string { return renderFailure(tillStoppedPage, reason) }}
 	go func() {
 		defer logging.RecoverAndLog("desktop.watchChildEnd")
-		watchChildEnd(exited, serverStopExpected.Load, win, func(reason string) string {
-			return renderFailure(tillStoppedPage, reason)
-		})
+		watchChildEnd(exited, serverStopExpected.Load, win)
 	}()
 
 	// Blocks until the window closes. On macOS closing the window terminates the

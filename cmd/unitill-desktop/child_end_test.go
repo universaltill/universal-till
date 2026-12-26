@@ -17,11 +17,11 @@ func (r *recWindow) attachTo(w *shellWindow) {
 }
 
 func endWith(err error, expected bool) []string {
-	win, rec := &shellWindow{}, &recWindow{}
+	win, rec := &shellWindow{stoppedPage: func(reason string) string { return "stopped: " + reason }}, &recWindow{}
 	rec.attachTo(win)
 	exited := make(chan error, 1)
 	exited <- err
-	watchChildEnd(exited, func() bool { return expected }, win, func(reason string) string { return "stopped: " + reason })
+	watchChildEnd(exited, func() bool { return expected }, win)
 	return rec.did
 }
 
@@ -47,6 +47,17 @@ func TestWatchChildEnd_ExpectedStopLeavesTheWindow(t *testing.T) {
 		if got := endWith(err, true); len(got) != 0 {
 			t.Fatalf("err %v: window did %q, want nothing", err, got)
 		}
+	}
+}
+
+// When the shell ends it stops the server itself: desktop.log must not call
+// that a crash.
+func TestStopServerWithShell_IsExpected(t *testing.T) {
+	defer serverStopExpected.Store(false)
+	marked := false
+	stopServerWithShell(func() error { marked = serverStopExpected.Load(); return nil })
+	if !marked {
+		t.Fatal("the server was killed before its end was marked as expected")
 	}
 }
 
@@ -78,10 +89,15 @@ func TestShellWindow_BeforeAndAfterTheWindow(t *testing.T) {
 
 func TestTillStoppedPage(t *testing.T) {
 	page := tillStoppedPage(loadShellTranslator(locales.FS, "en"), "en", "/data/logs", "signal: <killed>")
-	for _, want := range []string{"Universal Till has stopped", "Close this window and open Universal Till again.", "/data/logs", "signal: &lt;killed&gt;"} {
+	for _, want := range []string{"Universal Till has stopped", "Close this window and open Universal Till again.", "check that your last sale is there", "/data/logs", "signal: &lt;killed&gt;"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
+	}
+	// The server also ends this way when its data folder was deleted or the
+	// disk failed: the page must not promise that sales are safe.
+	if strings.Contains(page, "completed are kept") {
+		t.Error("page promises that completed sales are kept")
 	}
 	if strings.Contains(page, "could not start") || strings.Contains(page, "desktop.stopped") {
 		t.Errorf("wrong or missing text:\n%s", page)

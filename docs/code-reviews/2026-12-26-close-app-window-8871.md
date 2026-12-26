@@ -16,4 +16,13 @@
 
 **Not tested:** the window on Windows and on Linux (CI compiles both), Update and close with a real newer release on the Mac app, a kiosk window after a crash.
 
-**Independent review:** pending.
+**Independent review:** afdb8fff2 was not approved: the page promised that completed sales are kept, which is not true when the data folder was deleted or the disk failed. Fixed, with a test. Four low findings fixed too:
+
+- The shell marks its own stop of the server as expected, so a normal close is not logged as a crash.
+- Linux: the stopped page ends the WebKit recovery first, which could have loaded the dead address over it.
+- Linux: when the shell cannot restart itself after an upgrade and has already stopped the server, it shows the stopped page.
+- The comment on `watchChildEnd` covers Windows.
+
+**Known limit:** without a native window (browser fallback) Close app leaves the browser tab open and the shell ends 30 to 40 seconds later; after a crash the tab shows the browser's own error.
+
+Second review: pending.

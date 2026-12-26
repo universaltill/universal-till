@@ -1263,7 +1263,7 @@
   "desktop.startup_failed.logs": {"description": "Sentence introducing the data folder path, asking the user to send the two log files from it to support. File names desktop.log and till.log stay unchanged.", "review": "standard"},
   "desktop.startup_failed.detail": {"description": "Label before the technical reason (for example an exit status) shown in small text for support.", "review": "standard"},
   "desktop.stopped.title": {"description": "Heading of the window the desktop app shows when the till program crashed while the till was in use.", "review": "standard"},
-  "desktop.stopped.body": {"description": "Paragraph under the heading: the till program stopped by itself; completed sales are not lost. The steps below it tell the user to open the app again.", "review": "standard"},
+  "desktop.stopped.body": {"description": "Paragraph under the heading: the till program stopped by itself; after opening the app again the user should check that the last sale was saved. Do not promise that sales are safe. The steps below it tell the user to open the app again.", "review": "standard"},
   "settings.backup.restore_refused": {"description": "Notice in Settings → Backups after the till refused, at restart, a staged restore whose file was not a usable till database. Shown until the next restore is staged.", "review": "standard"},
   "settings.backup.save_failed_space": {"description": "Backups list message when the copy could not be saved because the destination is full.", "review": "standard"},
   "settings.backup.save_failed_permission": {"description": "Backups list message when the till may not write to the destination folder.", "review": "standard"},

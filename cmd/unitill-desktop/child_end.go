@@ -16,13 +16,24 @@ import (
 // covers it.
 
 // serverStopExpected is set by the shell before it stops the server on its
-// own account and carries on (the Linux self re-exec, exe_reexec_linux.go).
+// own account: the Linux self re-exec (exe_reexec_linux.go) and the shell's
+// own end.
 var serverStopExpected atomic.Bool
+
+// stopServerWithShell kills the server when the shell ends, marked first so
+// that desktop.log does not report a crash.
+func stopServerWithShell(kill func() error) {
+	serverStopExpected.Store(true)
+	_ = kill()
+}
 
 // shellWindow reaches the native window from another goroutine. The server
 // can end before the window exists (the request waits for attach) and after it
 // was destroyed (the request is dropped: a freed view must never be touched).
 type shellWindow struct {
+	// stoppedPage renders the "till has stopped" page; set once, before use.
+	stoppedPage func(reason string) string
+
 	mu        sync.Mutex
 	closeFn   func()
 	showFn    func(html string)
@@ -52,6 +63,8 @@ func (w *shellWindow) closeWindow() { w.do(func() { w.closeFn() }) }
 
 func (w *shellWindow) showPage(html string) { w.do(func() { w.showFn(html) }) }
 
+func (w *shellWindow) showStopped(reason string) { w.showPage(w.stoppedPage(reason)) }
+
 func (w *shellWindow) do(f func()) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -67,9 +80,11 @@ func (w *shellWindow) do(f func()) {
 // watchChildEnd waits for the server's end. Exit code 0 is a requested stop
 // (Close app, a termination signal): the window closes and the shell ends. Any
 // other end is a crash: the window stays and says so. A restart or an update
-// keeps the server's process on macOS and Linux, so it never gets here; the
-// installed Mac and Windows apps are stopped by their updater, shell included.
-func watchChildEnd(exited <-chan error, expected func() bool, win *shellWindow, page func(reason string) string) {
+// of the binary keeps the server's process on macOS and Linux, so it never
+// gets here; Windows has no such restart (procrestart and selfupdate return
+// ErrUnsupported). The installed Mac and Windows apps are stopped by their
+// updater, shell included.
+func watchChildEnd(exited <-chan error, expected func() bool, win *shellWindow) {
 	err := <-exited
 	switch {
 	case expected():
@@ -78,6 +93,6 @@ func watchChildEnd(exited <-chan error, expected func() bool, win *shellWindow, 
 		win.closeWindow()
 	default:
 		logging.L().Errorf("the till server stopped unexpectedly (%v); see till.log in the data folder", err)
-		win.showPage(page(err.Error()))
+		win.showStopped(err.Error())
 	}
 }
