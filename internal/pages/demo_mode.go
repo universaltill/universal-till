@@ -716,6 +716,8 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/power/restart":               true,
 	"POST /api/power/close":                 true,
 	"POST /api/power/off":                   true,
+	"POST /api/power/update":                true,
+	"GET /api/power/update-status":          true,
 	"POST /api/settings/launch-on-startup":  true,
 	"POST /api/settings/window-mode":        true,
 	"POST /api/settings/window-mode/toggle": true,

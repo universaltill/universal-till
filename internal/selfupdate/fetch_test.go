@@ -704,3 +704,29 @@ func TestFetchSmall_TLSHandshakeStallThenSuccess(t *testing.T) {
 		t.Fatalf("warn lines = %d, want 2 (two stalled handshakes)", n)
 	}
 }
+
+// ut-docs#8701: somebody waits at the till. No answer from the release server
+// ends the update at once; without that mark the retries stay as they were.
+func TestAttended_NoAnswerFailsFast(t *testing.T) {
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-stop:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { close(stop); srv.Close() })
+	old := attendedAnswer
+	attendedAnswer = 100 * time.Millisecond
+	t.Cleanup(func() { attendedAnswer = old })
+
+	start := time.Now()
+	_, err := fetchSmall(Attended(context.Background()), StepRelease, srv.URL+"/latest", "", 1<<10)
+	var se *StepError
+	if !errors.As(err, &se) || !se.Transient || se.Step != StepRelease || se.Tries != 1 {
+		t.Fatalf("err = %#v, want one try, given up as unreachable", err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("took %s", took)
+	}
+}

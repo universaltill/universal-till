@@ -7,8 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
@@ -68,6 +71,16 @@ func TestItemGalleryHandler_CashierGets200ReadOnly(t *testing.T) {
 		_ = os.WriteFile(dp, []byte("x"), 0o644)
 		_ = data.NewCatalogRepo(d.Db).SetGalleryState(t.Context(), u, data.GalleryReady, 1, 0, 1)
 	}
+	// A picture's address ends in its file time in base 36 (?v=...), which can
+	// spell anything: here it spells "sort", as it once did by chance in CI.
+	stamp, err := strconv.ParseInt("dnueepb5sort", 36, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thumb := filepath.Join(galleryfetch.ItemDir(galItem), "thumb.png")
+	if err := os.Chtimes(thumb, time.Unix(0, stamp), time.Unix(0, stamp)); err != nil {
+		t.Fatal(err)
+	}
 	rec := getAs(mux, "/ui/item-gallery?item="+galItem+"&frame=1", &cashUser)
 	body := rec.Body.String()
 	if rec.Code != http.StatusOK {
@@ -78,11 +91,33 @@ func TestItemGalleryHandler_CashierGets200ReadOnly(t *testing.T) {
 			t.Errorf("viewer lacks %q: %s", want, body)
 		}
 	}
-	for _, edit := range []string{"<form", "hx-delete", "/api/catalog", "type=\"file\"", "sort", "showModal"} {
-		if strings.Contains(body, edit) {
-			t.Errorf("a cashier's viewer carries %q: it must be view-only", edit)
+	if !strings.Contains(body, "sort") {
+		t.Fatal("the stamp that spells sort is gone: this test no longer covers it")
+	}
+	if got := galleryEditControls(body); len(got) != 0 {
+		t.Errorf("a cashier's viewer carries %q: it must be view-only", got)
+	}
+	// A real sort control is still caught, next to that stamp.
+	for _, planted := range []string{`<button hx-post="/ui/item-gallery/sort">`, `<ul data-sortable>`, `<script src="/public/gallery-sort.js?v=1-1">`} {
+		if got := galleryEditControls(body + planted); len(got) != 1 || got[0] != "sort" {
+			t.Errorf("planted %s: found %q, want sort", planted, got)
 		}
 	}
+}
+
+// galleryStamp is the ?v= file stamp at the end of a picture or script address.
+var galleryStamp = regexp.MustCompile(`\?v=[0-9a-z]+-[0-9a-z]+"`)
+
+// galleryEditControls lists what in body would let its reader change the
+// gallery. The stamps are left out: they are random letters.
+func galleryEditControls(body string) (found []string) {
+	body = galleryStamp.ReplaceAllString(body, `"`)
+	for _, edit := range []string{"<form", "hx-delete", "/api/catalog", "type=\"file\"", "sort", "showModal"} {
+		if strings.Contains(body, edit) {
+			found = append(found, edit)
+		}
+	}
+	return found
 }
 
 func TestItemGalleryHandler_AltFallsBackToItemName(t *testing.T) {

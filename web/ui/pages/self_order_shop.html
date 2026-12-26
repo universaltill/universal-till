@@ -206,6 +206,12 @@
         // could run after this page stopped waiting, or on the next
         // customer's basket. The form also names the basket it was drawn for.
         var tillOffset = {{ .tillNowMs }} - Date.now(), START_MS = {{ .startWindowMs }};
+        // Every checkout answer carries the till's time: re-sync, so a clock
+        // step (or a page kept too long) is right again by the next tap.
+        function syncTill(x) {
+          var t = Number(x.getResponseHeader('X-UT-Till-Now'));
+          if (t > 0) tillOffset = t - Date.now();
+        }
         document.body.addEventListener('htmx:configRequest', function (ev) {
           var d = ev.detail || {};
           if (d.verb === 'post' && String(d.path).split('?')[0] === '/api/self-order/checkout') {
@@ -224,15 +230,17 @@
           x.setRequestHeader('X-UT-Tender-Lost', '1');
           x.timeout = 5000;
           x.onloadend = function () {
+            syncTill(x);
             if (x.status === 0 || x.status === 409 || x.status === 429 || x.status >= 500) setTimeout(function () { giveUp(id); }, 5000);
           };
           x.send();
         }
 
         // A connection can hang without closing; loadend then never comes.
-        // The longest card wait is 300 s; the rest is time to save the sale,
-        // the same limit as the cashier screen's check (app.js PENDING_MAX_MS).
-        var PAY_MAX_MS = 330000;
+        // A checkout starts at most 30 s after the tap (START_MS), then the
+        // card machine waits up to 300 s, then the sale is saved: 360 s, so
+        // a late start with a full card wait still shows the saved sale.
+        var PAY_MAX_MS = 360000;
 
         var modal = document.getElementById('selforder-modal');
         document.body.addEventListener('htmx:beforeRequest', function (ev) {
@@ -253,6 +261,7 @@
           var limit = setTimeout(function () { d.xhr.abort(); }, PAY_MAX_MS);
           d.xhr.addEventListener('loadend', function () {
             clearTimeout(limit);
+            syncTill(d.xhr);
             paying--;
             reset();
             if (d.xhr.status === 0) giveUp(d.requestConfig.headers['X-UT-Tender-Request']);

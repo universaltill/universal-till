@@ -123,7 +123,7 @@ func TestUpdateApply_StepMessages_7793(t *testing.T) {
 func TestUpdateApply_StatusMappingUnchanged_7793(t *testing.T) {
 	dp := newAutoUpdateTestDeps(t)
 	mux := updateHarness(t, dp)
-	updateApplyPrepare = func(context.Context) (func() error, error) { return nil, selfupdate.ErrApplyInProgress }
+	updateApplyPrepare = func(context.Context, func() bool) (func() error, error) { return nil, selfupdate.ErrApplyInProgress }
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/update/apply?lang=en", nil))
 	if rec.Code != http.StatusConflict {

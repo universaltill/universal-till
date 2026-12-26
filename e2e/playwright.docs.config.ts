@@ -118,6 +118,15 @@ export default defineConfig({
       reuseExistingServer: false,
       env: DOCS_SHOTS_ENV,
     },
+    {
+      // ut-docs#8701: the Power panel with and without an update on offer.
+      gracefulShutdown: TILL_SHUTDOWN,
+      command: 'bash ./run-till-power.sh',
+      url: 'http://127.0.0.1:8114/healthz',
+      timeout: 120_000,
+      reuseExistingServer: false,
+      env: DOCS_SHOTS_ENV,
+    },
   ],
   projects: [
     {

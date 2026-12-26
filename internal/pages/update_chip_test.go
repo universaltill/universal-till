@@ -113,12 +113,12 @@ func TestUpdateApply_UsesTheStagedCopy(t *testing.T) {
 	oStaged := updateInstallStagedPrepare
 	t.Cleanup(func() { updateInstallStagedPrepare = oStaged })
 	staged, plain := 0, 0
-	updateInstallStagedPrepare = func(context.Context) (func() error, error) {
+	updateInstallStagedPrepare = func(context.Context, func() bool) (func() error, error) {
 		staged++
 		return func() error { return nil }, nil
 	}
 	mux := updateHarness(t, dp, func() {
-		updateApplyPrepare = func(context.Context) (func() error, error) {
+		updateApplyPrepare = func(context.Context, func() bool) (func() error, error) {
 			plain++
 			return func() error { return nil }, nil
 		}
@@ -138,12 +138,12 @@ func TestUpdateApply_IgnoresAStaleStage(t *testing.T) {
 	c.staged = "9.9.8"
 	oStaged := updateInstallStagedPrepare
 	t.Cleanup(func() { updateInstallStagedPrepare = oStaged })
-	updateInstallStagedPrepare = func(context.Context) (func() error, error) {
+	updateInstallStagedPrepare = func(context.Context, func() bool) (func() error, error) {
 		return nil, errors.New("installed a stale stage")
 	}
 	plain := 0
 	mux := updateHarness(t, dp, func() {
-		updateApplyPrepare = func(context.Context) (func() error, error) {
+		updateApplyPrepare = func(context.Context, func() bool) (func() error, error) {
 			plain++
 			return func() error { return nil }, nil
 		}

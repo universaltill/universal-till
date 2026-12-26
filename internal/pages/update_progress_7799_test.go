@@ -28,7 +28,7 @@ func TestUpdateApply_Returns202WhileApplyRuns_7799(t *testing.T) {
 	block := make(chan struct{})
 	started := make(chan struct{})
 	mux := updateHarness(t, dp)
-	updateApplyPrepare = func(context.Context) (func() error, error) {
+	updateApplyPrepare = func(context.Context, func() bool) (func() error, error) {
 		return func() error { close(started); <-block; return nil }, nil
 	}
 	rec := postApply(mux)
@@ -66,7 +66,7 @@ func TestUpdateApply_RunsOnBackgroundContext_7799(t *testing.T) {
 	origCtx, origWG := updateApplyBgCtx, updateApplyWG
 	updateApplyBgCtx, updateApplyWG = bg, &wg
 	t.Cleanup(func() { updateApplyBgCtx, updateApplyWG = origCtx, origWG })
-	updateApplyPrepare = func(ctx context.Context) (func() error, error) {
+	updateApplyPrepare = func(ctx context.Context, _ func() bool) (func() error, error) {
 		gotCtx = ctx
 		return func() error { return nil }, nil
 	}
@@ -85,7 +85,7 @@ func TestUpdateApply_RunsOnBackgroundContext_7799(t *testing.T) {
 func TestUpdateApply_Busy409NoRun_7799(t *testing.T) {
 	dp := newAutoUpdateTestDeps(t)
 	mux := updateHarness(t, dp)
-	updateApplyPrepare = func(context.Context) (func() error, error) { return nil, selfupdate.ErrApplyInProgress }
+	updateApplyPrepare = func(context.Context, func() bool) (func() error, error) { return nil, selfupdate.ErrApplyInProgress }
 	rec := postApply(mux)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "\"error\":\"") {
 		t.Fatalf("busy = %d %s, want 409 with a message", rec.Code, rec.Body.String())

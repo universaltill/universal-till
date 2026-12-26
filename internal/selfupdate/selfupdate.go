@@ -421,8 +421,9 @@ func runApplyLocked(ctx context.Context, version string, idle func() bool) (err 
 // refuses at once with ErrApplyInProgress, else takes the apply lock and
 // resets the progress record before returning, so the first status poll
 // sees "checking", not an old failure. run performs the apply and releases
-// the lock; call it exactly once.
-func PrepareApply(ctx context.Context) (run func() error, err error) {
+// the lock; call it exactly once. idle is ApplyVersionWhenIdle's (nil: at
+// once): nothing is swapped and nothing restarts until it is true.
+func PrepareApply(ctx context.Context, idle func() bool) (run func() error, err error) {
 	if windowsHandover.Load() || !applyMu.TryLock() {
 		return nil, ErrApplyInProgress
 	}
@@ -431,7 +432,7 @@ func PrepareApply(ctx context.Context) (run func() error, err error) {
 	return func() error {
 		defer applyMu.Unlock()
 		defer release()
-		return runApplyLocked(ctx, "", nil)
+		return runApplyLocked(ctx, "", idle)
 	}, nil
 }
 

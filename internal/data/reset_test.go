@@ -2,6 +2,7 @@ package data_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"testing"
@@ -334,6 +335,41 @@ func TestResetThenRestoreRoundTrip_CardPresentFields(t *testing.T) {
 	}
 	if maskedPAN != "VISA •••• 4242" || authCode != "013579" || terminalID != "TERM-01" || traceID != "TRACE-99" {
 		t.Fatalf("restored card-present fields = %q %q %q %q, want originals back", maskedPAN, authCode, terminalID, traceID)
+	}
+}
+
+// ut-docs#8596: the payment plugin's slip text (payments.receipt_text,
+// migration 162) is part of the receipt. It must survive a reset + restore,
+// or a restored card sale reprints without its slip.
+func TestResetThenRestoreRoundTrip_ReceiptText(t *testing.T) {
+	d, x, _ := resetTestDB(t, "restore_receipt_text.db")
+	seedFullSale(t, x)
+	const slip = "MERCHANT COPY\nAPPROVED 1234"
+	if _, err := d.DB.Exec(`UPDATE payments SET receipt_text=? WHERE id='p1'`, slip); err != nil {
+		t.Fatalf("seed receipt_text: %v", err)
+	}
+	repo := data.NewPOSRepo(d.DB)
+	ctx := context.Background()
+	_, batchID, err := repo.ResetTransactionHistory(ctx, "", "")
+	if err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	var archived sql.NullString
+	if err := d.DB.QueryRow(`SELECT receipt_text FROM payments_archive WHERE id='p1' AND reset_batch_id=?`, batchID).Scan(&archived); err != nil {
+		t.Fatalf("read archived receipt_text: %v", err)
+	}
+	if archived.String != slip {
+		t.Fatalf("archived receipt_text = %q, want %q", archived.String, slip)
+	}
+	if _, err := repo.RestoreResetBatch(ctx, batchID, "", ""); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	var restored sql.NullString
+	if err := d.DB.QueryRow(`SELECT receipt_text FROM payments WHERE id='p1'`).Scan(&restored); err != nil {
+		t.Fatalf("read restored receipt_text: %v", err)
+	}
+	if restored.String != slip {
+		t.Fatalf("restored receipt_text = %q, want %q", restored.String, slip)
 	}
 }
 

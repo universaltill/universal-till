@@ -1469,6 +1469,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 					declineKey = "refund.error.declined_earlier_unconfirmed"
 				}
 			}
+			// After the check above: no paper says "not made" when an earlier
+			// refund of this sale may have gone through.
+			if slip, ok := failedRefundSlip(refundExit, declineKey); ok {
+				printFailedRefundAsync(d, failedRefund{ReceiptNo: detail.ReceiptNo, Slip: slip, Amount: refundTotal, TestMode: detail.TestMode,
+					Method: httpx.MethodLabel(httpx.DefaultLocale(), paymentMethodLabels(refundCtx, d, httpx.DefaultLocale()), method)})
+			}
 			// ut-docs#950: `blocked` is a plugin-originated error -- whatever
 			// text a third-party payment plugin's payment.<key>.refund hook
 			// returned -- so it must never reach the operator verbatim, same
