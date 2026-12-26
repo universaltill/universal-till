@@ -22,7 +22,9 @@ if (!port || !bundlePath || !running || !offered || !skipped) {
   process.exit(2);
 }
 const base = `http://127.0.0.1:${port}`;
-let mode = 'ok';
+// The power till (dead port) is offered nothing until a test asks: it would
+// start to fetch the version by itself minutes before its first test.
+let mode = deadPort ? 'current' : 'ok';
 if (deadPort) net.createServer((c) => c.on('error', () => {})).listen(Number(deadPort), '127.0.0.1');
 
 const json = (res, code, body) => {
