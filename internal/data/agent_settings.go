@@ -323,7 +323,8 @@ var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 		On: "true", Off: "false", Default: "false",
 		Type: SettingTypeBool, Tier: SettingTierNormal, RemoteWritable: true, MinTillVersion: MoreRemoteMinTillVersion},
 	{Key: "receipt.show_tax", Region: "receipt-designer", Page: "/receipt-designer",
-		LabelKey: "designer.receipt.show_tax", Kind: AgentSettingBool, ReadValue: true,
+		// No ReadValue: the assistant never sees a tax key (ADR-0153 Decision 3).
+		LabelKey: "designer.receipt.show_tax", Kind: AgentSettingBool,
 		On: "true", Off: "false", Default: "true",
 		Type: SettingTypeBool, Tier: SettingTierNormal, RemoteWritable: true, MinTillVersion: MoreRemoteMinTillVersion},
 	{Key: "receipt.show_vat", Region: "receipt-designer", Page: "/receipt-designer",

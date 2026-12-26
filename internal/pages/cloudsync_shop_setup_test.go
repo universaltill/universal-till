@@ -19,6 +19,8 @@ func TestShopSetupHooksAreWired(t *testing.T) {
 		cloudsync.TypeRetireRegister, cloudsync.TypeSaveRegister, cloudsync.TypeSaveTable, cloudsync.TypeSaveTaxCode,
 		cloudsync.TypeSetFloorPlan, cloudsync.TypeSetItemsTaxCode, cloudsync.TypeSetOptionTaxCodes,
 		cloudsync.TypeSetReceiptLogo, cloudsync.TypeSetTableEnabled, cloudsync.TypeTestPrint,
+		// ut-docs#8963
+		"generate_missing_skus", "set_payment_settings", "set_sell_screen", "start_update",
 	}
 	got := make([]string, 0, len(hooks.ShopSetup))
 	for k, h := range hooks.ShopSetup {

@@ -20,6 +20,7 @@ func TestDeviceTargetedTypes_Exactly7436(t *testing.T) {
 	want := map[string]bool{
 		"rename_till": true, "print_report": true, "kiosk_unlock": true,
 		"set_till_plugin_setting": true, "run_plugin_action": true,
+		"test_print": true, "start_update": true, // ut-docs#8963
 	}
 	if len(deviceTargetedTypes) != len(want) {
 		t.Fatalf("deviceTargetedTypes = %v, want %v", deviceTargetedTypes, want)
