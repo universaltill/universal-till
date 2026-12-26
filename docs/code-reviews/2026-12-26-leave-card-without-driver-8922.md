@@ -1,6 +1,6 @@
 # Leave "signing card" when there is no card (ut-docs#8922)
 
-**Independent review: pending.**
+**Independent review: approved on bd9eb81c81afd6bd4e3ed89c1b16eb033c26252e (2026-12-26, second Opus reader). LOW, open: a setting that cannot be read counts as no card.**
 
 ## What changed
 A till with "signing card" stored, in a build without a card driver, could never change its provider: the page always asked to finish an open transaction and to export the card.
