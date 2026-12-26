@@ -7,6 +7,9 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **Plugins fit the till (ut-docs#8865).** The till tells the marketplace its
+  version, so an older till can get the newest plugin version it can run. It
+  never puts an older version over an installed plugin on its own.
 - **Close app closes the window (ut-docs#8871).** On the Mac app, the Windows
   app and the portable Linux version, **Close app** stopped the till but left its
   dead window open. The window now closes with the till. If the till program

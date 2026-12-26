@@ -1,6 +1,6 @@
 # Review record: list of plugin functions with their first till release (ut-docs#8865)
 
-**Independent review: pending.**
+**Independent review: approved** (2026-12-26, at `eb6bd8931a0a01d2fad94fc570772bbf8050398b`; no change was asked for in the till code).
 
 Steps 1, 2 and 4 of the approved design on ut-docs#8865: the list, the plugins' check, and what the till sends and refuses.
 
