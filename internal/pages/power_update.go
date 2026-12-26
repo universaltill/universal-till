@@ -220,14 +220,15 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 		cancel()
 		return err
 	}
-	if updateApplyWG != nil {
-		updateApplyWG.Add(1)
+	wg := updateApplyWG // read once: the goroutine outlives this call
+	if wg != nil {
+		wg.Add(1)
 	}
 	go func() {
 		defer logging.RecoverAndLog("power.update")
 		defer cancel()
-		if updateApplyWG != nil {
-			defer updateApplyWG.Done()
+		if wg != nil {
+			defer wg.Done()
 		}
 		ended := false
 		defer func() { powerFailUnlessEnded(o.Version, ended) }()
