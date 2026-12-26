@@ -369,10 +369,8 @@ func TestSyncSettingsProof_NeverLogsPIN_7905(t *testing.T) {
 			t.Fatal(err)
 		}
 		row := a + "|" + b + "|" + c + "|" + d + "|" + e
-		for _, s := range secrets {
-			if strings.Contains(row, s) {
-				t.Fatalf("audit row leaks %q: %s", s, row)
-			}
+		if s := loggedSecret(row, secrets...); s != "" {
+			t.Fatalf("audit row leaks %q: %s", s, row)
 		}
 	}
 }
