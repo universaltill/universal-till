@@ -125,11 +125,19 @@ func openRaw(path string) (*DB, error) {
 		// outside (uninstaller, a tester) silently created an empty, table-
 		// less database — a flood of "no such table". SQLite treats a 0-byte
 		// file as a new empty database, so the first connection still works.
-		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+		// Owner only: the file holds customers and PIN hashes.
+		// SQLite gives -wal and -shm the same mode.
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 		if err != nil {
 			return nil, fmt.Errorf("create database file %q: %w", path, err)
 		}
 		_ = f.Close()
+		ownerOnly(path, filepath.Dir(path))
+		// Left by a crash: only when the database itself is the till's alone.
+		if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 == 0 {
+			ownerOnly(path+"-wal", filepath.Dir(path))
+			ownerOnly(path+"-shm", filepath.Dir(path))
+		}
 	}
 	// _pragma= is how modernc.org/sqlite applies a pragma to EVERY pooled
 	// connection — an Exec'd PRAGMA reaches only the one connection that

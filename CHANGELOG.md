@@ -310,6 +310,11 @@ Release notes for the till. Versions come from the release tag
 
 ### Changed
 
+- **Backups and the till's files.** A downloaded backup contains the shop's
+  data. A new machine restored from it must be connected to the cloud in
+  Settings. The till's files are readable only by its own
+  account: a script of your own that copies backups must run as that account.
+
 - **Local dates follow `TZ` on a system without time zone files.** The till now
   carries the time zone data itself. Where `TZ` is set but the system has no
   zone files (for example the till's own Docker image), local dates used UTC
