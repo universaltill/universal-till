@@ -5579,7 +5579,7 @@
   "channel_orders.refused.stale": "This action waited more than 30 days to be sent, so it was not carried out. Check the order and do it again if it is still needed.",
   "channel_orders.refused.plan_required": "Your plan no longer includes this sales channel.",
   "channel_orders.refused.connection_revoked": "This sales channel is no longer connected. Reconnect it in my.universaltill.com.",
-  "channel_orders.refused.order_changed": "The order changed after you opened it. Check it and cancel again if needed.",
+  "channel_orders.refused.order_changed": "The order changed after you opened it. Check it and try again.",
   "channel_orders.refused.unknown_order": "The online shop does not know this order.",
   "channel_orders.refused.invalid_action": "The online shop refused the details sent. Check them and try again.",
   "channel_orders.refused.window_expired": "The platform no longer accepts an answer for this order.",
