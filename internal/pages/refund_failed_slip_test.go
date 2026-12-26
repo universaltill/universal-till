@@ -28,6 +28,7 @@ func TestRefund_RefusedPrintsTheProvidersSlip(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			rig := newRefCardRig(t, func(n int) string { return fmt.Sprintf(`"pi_%d"`, n) }, "")
 			rig.sell(t, `[{"method":"demopay","amount":240}]`)
+			rig.dp.AsyncWork.Wait() // the sale's own receipt must not find the printer below
 			printer := newFakeKitchenPrinter(t)
 			setNetworkPrinter(t, rig.dp, printer.addr)
 			rig.setRefundError(&plugins.HandlerExitError{Code: 2, Stdout: []byte(c.stdout)})
@@ -61,6 +62,7 @@ func TestRefund_RefusedAfterAnUnconfirmedRefundPrintsNothing(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
 	receipt := rig.sellOne(t)
+	rig.dp.AsyncWork.Wait() // the sale's own receipt must not find the printer below
 	printer := newFakeKitchenPrinter(t)
 	setNetworkPrinter(t, rig.dp, printer.addr)
 	rig.setRefundError(refundCode("outcome_unknown"))
