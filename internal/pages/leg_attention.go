@@ -384,6 +384,7 @@ func renderLegCard(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("HX-Retarget", legAttentionTarget)
+	w.Header().Set("HX-Trigger", paymentAttentionEvent)
 	w.Header().Set("HX-Reswap", "innerHTML")
 	if status != http.StatusOK {
 		w.WriteHeader(status)
@@ -405,6 +406,8 @@ func validLegNote(note string) bool {
 }
 
 func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
+	registerPaymentAttentionLine(mux, d) // the line on every page while this list has rows
+
 	// GET /ui/settings/payment-attention: the lazy-loaded card on Settings ->
 	// Payments. Empty (and silent) for anyone without the refund permission
 	// and when nothing needs attention, so most tills never see it.

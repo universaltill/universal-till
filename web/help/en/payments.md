@@ -208,6 +208,8 @@ The receipt can only be shown again for a few minutes, and only to the cashier w
 
 ## Payments needing attention
 
+While something waits here, a line at the top of every page says how many payments need a look, with a button to this list. Only people who may open the list see the line. It goes when the last payment is settled.
+
 A manager sees this card under **Settings → Payments**. It lists card payments the till could not deal with by itself: a refund that **failed** (the customer may still be charged), a refund the provider **did not confirm** (**Please check**: the customer may already have been paid back, and the sale takes no other refund until you repeat the same refund or enter the provider's total here; another till of the shop does not know about it), a refund that was **marked as handled** in an earlier version without saying what happened, a payment the till could not confirm because it restarted (**Please check**), a card tap that **was charged** but whose sale was lost in a restart (**Charged, no sale**), and a card refund that **went back to the customer** but whose return the till could not record (**Refunded, no return recorded**). Cashiers do not see it, and it is hidden while nothing needs attention and no refund was decided in the last 90 days. Each row shows the amount, the payment method, the time and the end of the provider's reference, so you can find the payment in your provider's dashboard.
 
 1. **Check the payment with your payment provider first.** Match it by amount, time and reference. The list can only tell you what the till knows.

@@ -433,6 +433,7 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/item-gallery/slide":          true, // a gallery slide polling while its picture downloads, every 4 s (ut-docs#7101)
 	"/ui/backup-copy-chip":            true, // copy-a-backup-off reminder, every 10 min (ut-docs#5071)
 	"/ui/replaced-banner":             true, // this till was replaced as main till (ut-docs#5058)
+	"/ui/payment-attention-line":      true, // card payments wait for a manager, every 60 s (ut-docs#8841)
 	"/ui/move-approval-notice":        true, // a move into another shop waits for approval, every 30 s (ut-docs#5127)
 	"/ui/shop-currency-chip":          true, // shop currency differs, every 60 s (ut-docs#4539)
 	"/ui/backup-cloud-restore/status": true, // cloud restore progress poll (ut-docs#5066)
@@ -607,6 +608,8 @@ var shellGetPaths = map[string]bool{
 	"/ui/move-approval-notice": true, // ut-docs#5127
 	"/ui/shop-currency-chip":   true, // ut-docs#4539
 	"/ui/delivery/strip":       true, // delivery alert strip (ut-docs#7486)
+
+	"/ui/payment-attention-line": true, // ut-docs#8841
 }
 
 var shellPostPaths = map[string]bool{
