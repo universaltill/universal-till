@@ -33,8 +33,10 @@ const cancelCallTimeout = 8 * time.Second
 
 // activeCardAuth is one plugin authorize that is in flight right now.
 type activeCardAuth struct {
-	Method    string
-	ReaderRef string
+	Method      string
+	ReaderRef   string
+	Currency    string
+	Amount, Tip int64 // minor units, as sent to the plugin
 }
 
 var cardAuthActive = struct {
@@ -44,12 +46,12 @@ var cardAuthActive = struct {
 
 // noteAuthorizeActive records an authorize dispatch for the time it runs. The
 // returned func removes it (call it once the dispatch returns).
-func noteAuthorizeActive(requestID, method, readerRef string) func() {
+func noteAuthorizeActive(requestID string, a activeCardAuth) func() {
 	if requestID == "" {
 		return func() {}
 	}
 	cardAuthActive.Lock()
-	cardAuthActive.m[requestID] = activeCardAuth{Method: method, ReaderRef: readerRef}
+	cardAuthActive.m[requestID] = a
 	cardAuthActive.Unlock()
 	return func() {
 		cardAuthActive.Lock()
@@ -68,46 +70,82 @@ func activeCardAuths() map[string]activeCardAuth {
 	return out
 }
 
-// requestCardCancel asks the plugin of every authorize in flight to cancel it
-// and returns how many plugins took the request. Nothing in flight, or a
-// plugin without a cancel hook, counts as zero.
+// cancelAsked remembers the payments the cashier cancelled, by authorize request
+// id: the answer can be lost while the payment still waits on the machine, and
+// then Pay again must send the cancel again (ut-docs#6577). In memory: after a
+// restart there is no sale to pay again.
+var cancelAsked = struct {
+	sync.Mutex
+	m map[string]bool
+}{m: map[string]bool{}}
+
+func noteCancelAsked(requestID string) {
+	cancelAsked.Lock()
+	defer cancelAsked.Unlock()
+	if len(cancelAsked.m) > 1024 {
+		cancelAsked.m = map[string]bool{}
+	}
+	cancelAsked.m[requestID] = true
+}
+
+func wasCancelAsked(requestID string) bool {
+	cancelAsked.Lock()
+	defer cancelAsked.Unlock()
+	return cancelAsked.m[requestID]
+}
+
+// requestCardCancel is the cashier's Cancel: it asks the plugin of every
+// authorize in flight to cancel it and returns how many plugins took the
+// request.
 func requestCardCancel(ctx context.Context, d *common.Deps) int {
-	active := activeCardAuths()
-	if len(active) == 0 {
-		return 0
-	}
-	entries, err := data.NewPluginRepo(d.Db).ListPaymentEntries(ctx)
-	if err != nil {
-		log.Printf("card cancel: payment entries lookup failed: %v", err)
-		return 0
-	}
-	bus := plugins.SharedBus(d.Db)
 	taken := 0
-	for requestID, a := range active {
-		for _, e := range entries {
-			if e.EntryKey != a.Method || e.TriggerEvent == "" {
-				continue
-			}
-			event := strings.TrimSuffix(e.TriggerEvent, ".requested") + ".cancel"
-			if !bus.HasSubscribers(event) {
-				break // this plugin has no cancel hook: the cashier is told so
-			}
-			payload := map[string]any{"authorize_request_id": requestID, "method": a.Method}
-			if a.ReaderRef != "" {
-				payload["reader_id"] = a.ReaderRef
-			}
-			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelCallTimeout)
-			_, perr := bus.PublishAuthorize(cctx, event, payload)
-			cancel()
-			if perr != nil {
-				log.Printf("card cancel: %s for method %q failed: %v", event, a.Method, perr)
-				break
-			}
+	for requestID, a := range activeCardAuths() {
+		noteCancelAsked(requestID)
+		if cancelPayment(ctx, d, a.Method, requestID, a.ReaderRef) {
 			taken++
-			break
 		}
 	}
 	return taken
+}
+
+// cancelEvent is the payment.<key>.cancel event of method, "" when no plugin
+// listens for it.
+func cancelEvent(ctx context.Context, d *common.Deps, method string) string {
+	entries, err := data.NewPluginRepo(d.Db).ListPaymentEntries(ctx)
+	if err != nil {
+		log.Printf("card cancel: payment entries lookup failed: %v", err)
+		return ""
+	}
+	for _, e := range entries {
+		if e.EntryKey != method || e.TriggerEvent == "" {
+			continue
+		}
+		if event := strings.TrimSuffix(e.TriggerEvent, ".requested") + ".cancel"; plugins.SharedBus(d.Db).HasSubscribers(event) {
+			return event
+		}
+		return "" // this plugin has no cancel hook: the cashier is told so
+	}
+	return ""
+}
+
+// cancelPayment asks method's plugin to cancel one payment. true: the plugin took
+// the request, which decides nothing about the payment.
+func cancelPayment(ctx context.Context, d *common.Deps, method, requestID, readerRef string) bool {
+	event := cancelEvent(ctx, d, method)
+	if event == "" {
+		return false
+	}
+	payload := map[string]any{"authorize_request_id": requestID, "method": method}
+	if readerRef != "" {
+		payload["reader_id"] = readerRef
+	}
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelCallTimeout)
+	defer cancel()
+	if _, err := plugins.SharedBus(d.Db).PublishAuthorize(cctx, event, payload); err != nil {
+		log.Printf("card cancel: %s for method %q failed: %v", event, method, err)
+		return false
+	}
+	return true
 }
 
 func registerCardCancel(mux *http.ServeMux, d *common.Deps) {
@@ -120,6 +158,18 @@ func registerCardCancel(mux *http.ServeMux, d *common.Deps) {
 		}
 		n := requestCardCancel(r.Context(), d)
 		b, _ := json.Marshal(map[string]any{"data": map[string]any{"requested": n > 0}, "error": nil})
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(b)
+	})
+
+	// Where the waiting payment is (ut-docs#6577), polled by the waiting panel.
+	mux.HandleFunc("GET /api/pay/card/progress", func(w http.ResponseWriter, r *http.Request) {
+		if !tapSignedIn(w, r) {
+			return
+		}
+		poll, progress := cardProgress(r.Context(), d)
+		b, _ := json.Marshal(map[string]any{"data": map[string]any{"poll": poll, "progress": progress}, "error": nil})
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(b)

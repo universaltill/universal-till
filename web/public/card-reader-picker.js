@@ -383,14 +383,45 @@
       var amt = byId('card-reader-waiting-amount');
       if (amt) amt.textContent = chargeText(byId('card-reader-confirm'));
       w.hidden = false;
+      pollProgress(++progressRun);
     }, WAIT_DELAY_MS);
   }
   function stopWaiting() {
     window.__cardWaiting = false;
     window.clearTimeout(waitTimer);
+    progressRun++;
+    window.clearTimeout(progressTimer);
+    showProgress('');
     var w = waitingPanel();
     if (w) w.hidden = true;
     resetCancelButton();
+  }
+  // ut-docs#6577: where the payment is, when the plugin can say. One question at
+  // a time, 3 s apart; a stopped or newer wait (progressRun) drops the answer.
+  var PROGRESS_EVERY_MS = 3000;
+  var progressRun = 0;
+  var progressTimer = null;
+  function showProgress(word) {
+    var p = byId('card-reader-waiting-progress');
+    if (!p) return;
+    var text = word ? p.getAttribute('data-progress-' + word.replace(/_/g, '-')) || '' : '';
+    if (p.textContent !== text) p.textContent = text;
+    p.hidden = !text;
+  }
+  function pollProgress(run) {
+    var next = function () {
+      if (run === progressRun) progressTimer = window.setTimeout(function () { pollProgress(run); }, PROGRESS_EVERY_MS);
+    };
+    if (run !== progressRun) return;
+    fetch('/api/pay/card/progress', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (run !== progressRun) return;
+        if (!j || !j.data) { next(); return; }
+        showProgress(j.data.progress);
+        if (j.data.poll) next();
+      })
+      .catch(next);
   }
   function resetCancelButton() {
     var b = byId('card-reader-cancel');

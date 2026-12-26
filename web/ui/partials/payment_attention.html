@@ -10,6 +10,8 @@
 
      Data: Rows (oldest first), ShowList (false for a refused session), Flash,
      FlashWarn. A reverse_failed row carries Retry; both states carry Resolve.
+     A .Checkable row (ut-docs#6577: the plugin declares payment.<key>.status)
+     also carries Check, the primary action: the provider says what happened.
      A .Tap row (ut-docs#7025: a card tap in doubt whose payment_attempts row
      still needs a manager) is ONE row for the payment: instead of Mark as
      handled it asks what happened (reason, note, Not charged / Charged), posts
@@ -65,6 +67,12 @@
           <button type="submit" class="btn btn-touch secondary pay-attn-btn" aria-describedby="pay-attn-check-{{ .N }}">{{ T "pay.attention.retry" }}</button>
         </form>
         {{ end }}
+        {{ if .Checkable }}
+        <form hx-post="/api/pay/legs/check" hx-target="#pay-attention-msg" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find button">
+          <input type="hidden" name="request_id" value="{{ .RequestID }}">
+          <button type="submit" class="btn btn-touch pay-attn-btn" data-testid="pay-attention-check">{{ T "pay.attention.check" }}</button>
+        </form>
+        {{ end }}
         {{ if .ChargedNoSale }}
         <form class="pay-attn-resolve" data-testid="pay-attention-charged-form" hx-post="/api/pay/legs/resolve" hx-target="#pay-attention-msg" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find button[name=decision]">
           <button type="submit" class="pay-attn-implicit" disabled hidden tabindex="-1" aria-hidden="true"></button>
@@ -102,7 +110,7 @@
           <label class="pay-attn-note">{{ T "pay.attention.note" }}
             <input type="text" name="note" maxlength="200" autocomplete="off">
           </label>
-          <button type="submit" class="btn btn-touch pay-attn-btn">{{ T "pay.attention.resolve" }}</button>
+          <button type="submit" class="btn btn-touch {{ if .Checkable }}secondary {{ end }}pay-attn-btn">{{ T "pay.attention.resolve" }}</button>
         </form>
         {{ end }}
       </div>

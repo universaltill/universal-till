@@ -222,7 +222,9 @@ func appCredentialMode(ctx context.Context, d *common.Deps, method string) (stri
 // plugin would otherwise use an old stored key, possibly of another account
 // (ADR-0260 s3/s6: one source, never mixed, never a fallback).
 func withHostCredential(ctx context.Context, d *common.Deps, method, suffix string, payload map[string]any) (map[string]any, error) {
-	if suffix != "authorize" && suffix != "readers" && suffix != "refund" {
+	switch suffix {
+	case "authorize", "readers", "refund", "status":
+	default:
 		return payload, nil
 	}
 	if kind, _ := payload["reader_kind"].(string); kind == data.CardReaderKindPhone {

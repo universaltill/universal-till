@@ -888,11 +888,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		// "approved" confirmed with the broker; tapConf is non-nil only once
 		// core itself confirmed the payment.
 		legEntry := legBase(requestID, p.MethodID, amount, payCurrency, p.ReaderRef)
-		engine.MarkTenderLegSent() // ut-docs#8076: this leg may reach a provider or reader
-		resp, dispatched, tapConf, err := tapAuthorize(withLegJournal(detached, journal.hook(legEntry)), d, p.MethodID, requestID, amount, payCurrency, payload)
-		if err == nil && !dispatched && lockedOn(engine, requestID) {
-			err = errRepeatNotAsked // never record a payment nobody confirmed; the sale stays locked
-		}
+		legEntry.TipMinor = authorizeTipMinor(p) // inside amount; a later status question repeats it
+		engine.MarkTenderLegSent()               // ut-docs#8076: this leg may reach a provider or reader
+		resp, dispatched, tapConf, err := authorizeLeg(withLegJournal(detached, journal.hook(legEntry)), d, lockedOn(engine, requestID), abandonedUnder, legEntry, payload)
 		var tapStart *tapStartFailedError
 		var tapCancelled *tapCancelledError
 		var tapPending *pos.PaymentPendingError
@@ -976,6 +974,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// plugin answer that is not outcome_unknown) settles the question.
 			// A timeout, an unloaded plugin, a DB or permission error says
 			// nothing about the money, so the lock and request id stay.
+			var ended *paymentEndedError
+			errors.As(err, &ended)
 			if !isUnknown && authorizeOutcomeUnknown(err, engine.TenderLock() == tenderSig && !paymentVerdict(err)) {
 				isUnknown = true
 			}
@@ -995,7 +995,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				// The basket was abandoned while this leg was in flight: do
 				// not re-lock or settle the basket that replaced it.
 				if isUnknown {
-					warnUnknownLegs([]pos.UnknownLeg{{MethodID: p.MethodID, Currency: payCurrency, RequestID: requestID, Amount: amount}}, "tender abandoned during authorize")
+					left := []pos.UnknownLeg{{MethodID: p.MethodID, Currency: payCurrency, RequestID: requestID, Amount: amount, Tap: isTapLeg}}
+					warnUnknownLegs(left, "tender abandoned during authorize")
+					listUnknownLegs(detached, d, left)
 				}
 				why = "tender refused (the basket was abandoned during authorize)"
 				return "", &tenderAbandonedError{}
@@ -1022,6 +1024,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 			// a leg captured on an earlier attempt and not re-asked this time
 			capturedLegs = unionCaptured(capturedLegs, stash.Captured)
 			warnUnknownLegs(unknownNotAsked(stash.Unknown, asked), "tender declined")
+			if ended != nil {
+				engine.RotateTenderAttemptIDIf(attemptID)
+			}
 			why = "tender refused (a later leg was declined)"
 			return "", &paymentDeclinedError{
 				Method: p.MethodID, Tap: isTapLeg && exitErr != nil,
@@ -5473,10 +5478,12 @@ var paymentVerdicts = map[string]bool{
 	declineCodeCardDeclined: true, declineCodeInsufficientFunds: true, declineCodeExpiredCard: true, declineCodePinRequired: true,
 }
 
-// paymentVerdict: err proves that a locked sale was not paid.
+// paymentVerdict: err proves that a locked sale was not paid. A final
+// payment.<key>.status answer (paymentEndedError) does, whatever its code.
 func paymentVerdict(err error) bool {
 	var exitErr *plugins.HandlerExitError
-	return errors.Is(err, errTapNotPaid) || errors.As(err, &exitErr) && (paymentVerdicts[exitErr.DeclineCode()] || exitErr.NotCharged())
+	var ended *paymentEndedError
+	return errors.Is(err, errTapNotPaid) || errors.As(err, &ended) || errors.As(err, &exitErr) && (paymentVerdicts[exitErr.DeclineCode()] || exitErr.NotCharged())
 }
 
 // recordShrinkageRemoval writes a removal's shrinkage event and, for comp and

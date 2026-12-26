@@ -7,6 +7,22 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **The till asks the card provider what happened to an unclear payment
+  (ut-docs#6577).** For a payment plugin that declares `payment.<key>.status`:
+  a payment the till lost track of is looked up instead of charged again, a
+  restart closes payments the provider says were never charged (paid ones are
+  listed for a manager, never sent back by themselves), and **Payments needing attention** has **Ask the provider**. While the
+  customer pays, the till says whether the card machine has the payment. An
+  unclear answer changes nothing. Plugins without the hook behave as before.
+- **An unclear card payment always has a way out (ut-docs#6577).** When the sale
+  is cleared, the payment appears under **Payments needing attention** at once,
+  not after the next restart, also when the plugin is off or not connected. A
+  second **Pay** after the plugin was switched off no longer records the sale as
+  paid.
+- **A card payment left behind is cancelled at the machine (ut-docs#6577).** New
+  sale now asks the plugin to cancel a payment that may still be waiting, and
+  **Pay** sends a lost Cancel again. Once the provider says a payment was
+  cancelled or declined, the next **Pay** is a new payment.
 - **Release tills carry our publisher key (ut-docs#8428).** Every release
   build now compiles in Universal Till's own plugin-publisher public key
   beside the marketplace key, and a release without it fails. With it a till

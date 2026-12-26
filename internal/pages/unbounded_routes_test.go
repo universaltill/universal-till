@@ -39,6 +39,7 @@ var unboundedRoutes = []struct{ pattern, why string }{
 	{"POST /api/setup/update-apply", "same as /api/update/apply, from the setup wizard"},
 	{"POST /api/fiscal/device/export", "reads the whole signature log off the card and verifies it, held in maintenance until done; a full card can take minutes (ut-docs#7349)"},
 	{"POST /api/pay/legs/resolve", "a tap row asks the payment broker (status, cancel, status: up to about 45 s) before it settles (ut-docs#7025)"},
+	{"POST /api/pay/legs/check", "asks the payment provider (up to 10 s) and may send the payment back (30 s) (ut-docs#6577)"},
 	{"POST /manager/pay/tap/resolve", "the sale screen's tap resolve asks the payment broker (status, cancel, status: up to about 45 s) then the native release (15 s), and returns earlier split-tender legs, before it settles (ut-docs#7029)"},
 	{"POST /pay/tap/check", "the sale screen's Check / Cancel this payment asks the payment broker (status, cancel, status, cancel, status: up to about 75 s) before it settles (ut-docs#7029 review)"},
 	{"POST /api/pay/attempts/attention/resolve", "same broker ask as the tap resolve (status, cancel, status, native release) before it settles (ut-docs#7029)"},

@@ -56,7 +56,23 @@ func isSalePathEvent(eventType string) bool {
 	return strings.HasSuffix(eventType, ".ask") ||
 		strings.HasPrefix(eventType, "fiscal.sign.") ||
 		isPaymentGateClassEvent(eventType) ||
-		isPaymentCancelEvent(eventType)
+		isPaymentCancelEvent(eventType) ||
+		isPaymentSeamEvent(eventType)
+}
+
+// paymentSeams are the payment.<key>.<seam> hooks whose answer the till waits
+// for while a customer or a manager stands at it (payment-provider-contract.md,
+// core seams of 2026-12-24): blocking, sale-path, and their answers logged
+// through the redaction of an authorize answer.
+var paymentSeams = map[string]bool{
+	"status": true, // ut-docs#6577
+}
+
+// isPaymentSeamEvent reports whether eventType is payment.<key>.<seam>.
+func isPaymentSeamEvent(eventType string) bool {
+	rest, ok := strings.CutPrefix(eventType, "payment.")
+	i := strings.LastIndexByte(rest, '.')
+	return ok && i > 0 && paymentSeams[rest[i+1:]]
 }
 
 // isPaymentCancelEvent: payment.<key>.cancel, the cashier's Cancel of a card

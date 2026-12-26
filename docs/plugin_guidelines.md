@@ -345,6 +345,24 @@ waiting panel with Cancel (`payment.<method>.cancel`).
 `outcome_unknown` is different: it means the card may have been charged and
 locks the till on that tender until it settles. Never print it for a refusal.
 
+**Say what happened later: `payment.<method>.status`** (ut-docs#6577). Declare the
+hook and the till asks it instead of charging again: after an unclear authorize,
+before a locked sale is paid again, after a restart, and when a manager taps
+**Ask the provider**. Read only. Request `{"op":"status","kind":"authorize",
+"authorize_request_id","method","amount","currency","reader_id"}`; answer, exit 0:
+`{"outcome":"approved","amount":<the same amount>,"transaction_ref","tip_amount"}`,
+or outcome `declined`, `cancelled`, `not_found`, `pending`. Say `declined` or `cancelled`
+only when the provider confirmed it; everything you cannot confirm is `pending`.
+A `decline_code` that does not say how the payment ended (`payment_failed`,
+`reader_timeout`, a word the till does not know) counts as `pending`, unless the
+answer also has `"not_charged":true`. A non-zero exit is `pending` too: answer also
+when a setting of yours is off.
+`amount` and `tip` are what the authorize carried; `tip_amount` is only what the
+customer added on the machine. The till also asks every 3 s while authorize runs;
+`pending` may then carry `"progress"`: `not_on_machine` (the till shows "Check the
+card machine"), `on_machine` or `cancelling`. That look must answer within 4 s and
+may never start, change or cancel the payment.
+
 ### 2. Marketplace Plugins
 
 Sync products and orders with online marketplaces.
