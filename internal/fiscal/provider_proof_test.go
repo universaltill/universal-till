@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-const proofTestAccount = "3f2b8c1a-0d4e-4a7b-9c11-5e6d7f8a9b0c"
-
 // cloudShop is a German shop that takes real sales with a cloud account and a
 // hand-set "configured" mark; proof is the raw stored proof ("" = none).
 func cloudShop(proof string) fakeSettings {
@@ -153,5 +151,48 @@ func TestLiveForRealSigning(t *testing.T) {
 	}
 	if ok, err := LiveForRealSigning(context.Background(), fakeSettings{err: errors.New("boom")}, "DE"); err == nil || ok {
 		t.Error("an unreadable setting must be an error and not live")
+	}
+}
+
+// An additional till never holds the signing account, so it cannot sign. The
+// mark and the proof it gets from its main till must not open its gate
+// (review of ut-docs#8922). Practice mode stays open.
+func TestEvaluateGate_AdditionalTillNeverTakesRealSales(t *testing.T) {
+	s := cloudShop(completeProductionProof)
+	s.vals["sync.primary_url"] = "https://main.example.test"
+	s.vals[KeyOverrideUntil] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	if g, err := EvaluateGate(context.Background(), s, "DE", time.Now()); err != nil || g.Decision != BlockedNeverConfigured {
+		t.Errorf("got (%v, %v), want BlockedNeverConfigured", g.Decision, err)
+	}
+	if live, err := LiveForRealSigning(context.Background(), s, "DE"); err != nil || live {
+		t.Errorf("live = (%v, %v), want false", live, err)
+	}
+	s.vals[KeySystemOfRecord] = "false"
+	if g, err := EvaluateGate(context.Background(), s, "DE", time.Now()); err != nil || g.Decision != Allowed {
+		t.Errorf("practice: got (%v, %v), want Allowed", g.Decision, err)
+	}
+}
+
+// A proven shop that still practises is proven, but not live.
+func TestProvenForRealSigning(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change       func(map[string]string)
+		country      string
+		proven, live bool
+	}{
+		"live":            {func(map[string]string) {}, "DE", true, true},
+		"still practises": {func(v map[string]string) { v[KeySystemOfRecord] = "false" }, "DE", true, false},
+		"not marked":      {func(v map[string]string) { v[SigningDeviceConfiguredKey("DE")] = "" }, "DE", false, false},
+		"no proof":        {func(v map[string]string) { v[SigningProviderProofKey("DE")] = "" }, "DE", false, false},
+		"additional till": {func(v map[string]string) { v["sync.primary_url"] = "https://main.example.test" }, "DE", false, false},
+		"other market":    {func(map[string]string) {}, "GB", false, false},
+	} {
+		s := cloudShop(completeProductionProof)
+		tc.change(s.vals)
+		proven, err := ProvenForRealSigning(context.Background(), s, tc.country)
+		live, err2 := LiveForRealSigning(context.Background(), s, tc.country)
+		if err != nil || err2 != nil || proven != tc.proven || live != tc.live {
+			t.Errorf("%s: proven %v, live %v (%v, %v)", name, proven, live, err, err2)
+		}
 	}
 }

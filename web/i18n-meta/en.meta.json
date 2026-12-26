@@ -1,4 +1,6 @@
 {
+  "pos.toast.fiscal_additional_till": {"description": "Notice on the sale screen of an additional till (one that follows a main till) in a market with a signing duty: this till cannot sign sales, only the main till can. The basket is kept. Never claim compliance or certification.", "review": "legal"},
+  "refund.error.fiscal_additional_till": {"description": "Refusal of a refund, cash paid in or cash paid out on an additional till: this till cannot sign, only the main till can. Never claim compliance or certification.", "review": "legal"},
   "receipt.drawer.open_by_hand": {"description": "Inline line on the receipt screen when No receipt could not open the cash drawer (no printer, a Regular printer, the printer offline).", "review": "standard", "review_exception": "Screen-only cash-drawer notice next to the receipt; hidden in print, never on the paper receipt, no legal content."},
   "elevation.summary.no_sale": {"description": "Manager-approval dialog summary: what is being approved when a cashier presses No sale (open the cash drawer without a sale).", "review": "standard"},
   "pos.no_sale.opened": {"description": "Inline status on the sale screen after No sale opened the cash drawer.", "review": "standard", "max_length": 40},

@@ -420,7 +420,7 @@ func enforceCashAdjustmentFiscalGate(dp *common.Deps, w http.ResponseWriter, r *
 			respondAdjustmentError(w, r, http.StatusConflict, httpx.T(locale, "refund.error.fiscal_tse_failing"))
 		case errors.As(err, &fiscalNC):
 			log.Printf("cash adjustment rejected: %v (ADR-0048 fiscal hard gate)", err)
-			respondAdjustmentError(w, r, http.StatusConflict, httpx.T(locale, "refund.error.fiscal_never_configured"))
+			respondAdjustmentError(w, r, http.StatusConflict, httpx.T(locale, fiscalNC.refundKey()))
 		default:
 			log.Printf("cash adjustment: fiscal gate evaluation failed: %v", err)
 			respondAdjustmentError(w, r, http.StatusInternalServerError, httpx.T(locale, "refund.error.server"))
