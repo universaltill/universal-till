@@ -30,6 +30,7 @@ import (
 	"github.com/universaltill/universal-till/internal/diagnostics"
 	"github.com/universaltill/universal-till/internal/directivekey"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -989,6 +990,14 @@ func (g *configReportGate) add(ctx context.Context, d *common.Deps, extra map[st
 		return
 	}
 	lists := map[string]any{"categories": cats, "modifier_groups": groups, "kitchen_stations": stations, "option_sets": optionSets}
+	for key, report := range shopSetupReports {
+		if askedSetupReports[key] && !entitlement.AsksSetupReport(ctx, d.Settings, key) {
+			continue
+		}
+		if v := report(ctx, d); v != nil {
+			lists[key] = v
+		}
+	}
 	// users (reference/till-user-directives.md §5) come from the main till
 	// only: it is the one place user changes are decided (ADR-0115 §1).
 	// Same hash gate and budget as the menu lists.
@@ -1450,6 +1459,8 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 	directiveKeys := directivekey.Shared()
 	perTill := newPerTillRuntime(d, directiveKeys)
 	return cloudsync.Hooks{
+		// Tax codes, receipt logo, tables, registers and test print from my.
+		ShopSetup: shopSetupHooks(d),
 		// ADR-0176: the notices pull asks for the till's default UI language.
 		NoticeLang: httpx.DefaultLocale,
 		// ADR-0234 section 5: follow the main till the cloud vouches for

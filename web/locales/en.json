@@ -7519,5 +7519,10 @@
   "elevation.summary.terms_notice": "Record that the terms notice was read",
   "notifications.kind.terms_notice.title": "A change to our terms",
   "notifications.kind.terms_notice.body": "A new version of a document that applies to your shop waits to be read by a manager.",
-  "notifications.action.open_terms_notice": "Read the notice"
+  "notifications.action.open_terms_notice": "Read the notice",
+  "printersetup.error.address": "The printer address must be an address in the shop's own network.",
+  "printersetup.error.device": "The printer connection must be a printer port of this till.",
+  "printersetup.error.queue": "The printer name contains characters that cannot be used.",
+  "printersetup.error.item_not_found": "This item is no longer on the till.",
+  "cardreadersetup.error.gone": "This card reader is no longer on the till."
 }
