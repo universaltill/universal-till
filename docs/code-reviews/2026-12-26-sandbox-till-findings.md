@@ -27,6 +27,17 @@ faults were in core.
 - Added: the manual says that Find readers can ask for the provider, and the
   changelog names the fixes.
 
+## Sandbox run repeated after the merge with PR 3188
+
+2026-12-26, code of 8b9edb39e (the same files as this branch on main 76e5346dd), next to v0.46.2, Stripe 1.16.5 and SumUp 1.14.7.
+
+- Internet permission allowed late, 0.5 s more network delay: v0.46.2 stopped the Stripe payment after 2 s and
+  locked the sale; this code waited 10.8 s and it was approved, charged once.
+- Refused cards at Stripe and at SumUp: "Nothing was charged", and both providers show no charge.
+- Stripe and SumUp together: Find readers asks for the provider, and a payment with each was approved. Teya and Dojo
+  together: both setup cards are drawn; v0.46.2 refuses the second plugin.
+- Not tried: a physical card machine, a live key, a Pi.
+
 ## Review findings (first round, on 67edddf7e)
 
 | Finding | Change |
