@@ -2578,3 +2578,19 @@ func TestReportsPage_EODRangeRowNetExcludesTax_7774(t *testing.T) {
 		t.Fatalf("range row should show £90.00 and not £108.00: %s", body)
 	}
 }
+
+// ut-docs#8701: the Power panel's "End of day" opens /reports?tab=eod, and
+// the Day-end tab then loads by itself (no second tap to find it).
+func TestReportsPage_TabEODOpensTheDayEndTab(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, _ := newReportsPageTestDeps(t)
+	tabBtn := regexp.MustCompile(`<button id="report-tab-eod"[^>]*>`)
+	plain := tabBtn.FindString(getReportsPage(t, mux, "").Body.String())
+	if plain == "" || strings.Contains(plain, `hx-trigger`) {
+		t.Fatalf("without ?tab the Day-end tab must wait for a tap: %q", plain)
+	}
+	opened := tabBtn.FindString(getReportsPage(t, mux, "?tab=eod").Body.String())
+	if !strings.Contains(opened, `hx-trigger="load, click"`) || !strings.Contains(opened, `aria-selected="true"`) {
+		t.Fatalf("?tab=eod must load and select the Day-end tab: %q", opened)
+	}
+}

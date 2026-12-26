@@ -81,6 +81,22 @@ type Status struct {
 
 var state atomic.Value // Status
 
+// lastCheck is when a check last ended and whether it got an answer.
+var lastCheck struct {
+	sync.Mutex
+	at time.Time
+	ok bool
+}
+
+// LastCheck reports when the till last asked for a newer version (zero:
+// never in this run) and whether it got an answer. Current() alone cannot
+// tell "up to date" from "no internet" (ut-docs#8701).
+func LastCheck() (at time.Time, ok bool) {
+	lastCheck.Lock()
+	defer lastCheck.Unlock()
+	return lastCheck.at, lastCheck.ok
+}
+
 // statusHooks are called, in name order of registration, after every check
 // that stored a new Status (the notification centre's update row,
 // ut-docs#6387). Keyed by name so a second registration under the same name
@@ -265,6 +281,14 @@ func enabledFromEnv() bool {
 }
 
 func checkOnce(ctx context.Context) bool {
+	ok := checkRelease(ctx)
+	lastCheck.Lock()
+	lastCheck.at, lastCheck.ok = time.Now(), ok
+	lastCheck.Unlock()
+	return ok
+}
+
+func checkRelease(ctx context.Context) bool {
 	// ADR-0194 §2.3: a store channel never asks GitHub about a newer build
 	// (the store updates the app), whoever calls: the daily loop, the
 	// Settings button or the wizard. Status stays zero, so no update UI shows.

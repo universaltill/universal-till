@@ -386,11 +386,28 @@ func autoUpdateBusy(d *common.Deps) bool {
 		d.SelfOrderSessions.HasItems()
 }
 
-// autoUpdateIdle is the restart gate for an unattended update: the release
-// can take minutes to download, during trading hours on a replica, so the
-// restart waits until no sale is open (ut-docs#2738 review).
+// autoUpdateIdle is the restart gate for every update: the release can take
+// minutes to download, during trading hours on a replica, so the restart
+// waits until nothing is open (ut-docs#2738 review). It is the rule a payment
+// plugin switch uses (urgentBlocker and closeForUrgentSwitch, ADR-0287):
+// tillRestartBlocker, and no request that changes something is running, which
+// is how a refund shows (it has no basket). The gate is closed only for the
+// question and opened again at once (ut-docs#8701).
 func autoUpdateIdle(d *common.Deps) func() bool {
-	return func() bool { return !autoUpdateBusy(d) }
+	return func() bool {
+		if tillRestartBlocker(d) != "" {
+			return false
+		}
+		if d.SwitchGate == nil { // some test harnesses
+			return true
+		}
+		open, ok := d.SwitchGate.TryClose()
+		if !ok {
+			return false
+		}
+		defer open()
+		return tillRestartBlocker(d) == ""
+	}
 }
 
 // followInputsOf reads the inputs for this till now. It never changes the
@@ -411,7 +428,7 @@ func followInputsAt(ctx context.Context, d *common.Deps, now time.Time) followIn
 		Target:           followTarget(ctx, d),
 		AutoEnabled:      get(keyAutoUpdateEnabled),
 		ChecksOn:         updates.Enabled(),
-		Busy:             d.Engine != nil && autoUpdateBusy(d),
+		Busy:             d.Engine != nil && tillRestartBlocker(d) != "",
 		AttemptedThisRun: followRun.get(),
 		LastAttempted:    get(keyFollowAttempted),
 		LastError:        get(keyFollowError),
@@ -461,9 +478,6 @@ func followTick(ctx context.Context, d *common.Deps, now time.Time) {
 		return
 	}
 	target := normVersion(in.Target)
-	if in.Forced {
-		followForced.set("") // one attempt per press
-	}
 	followRun.set(target)
 	if in.SlotDate != "" {
 		// Same per-till key and BEFORE-apply order as the main till's
@@ -472,6 +486,9 @@ func followTick(ctx context.Context, d *common.Deps, now time.Time) {
 	}
 	_ = d.Settings.Set(ctx, keyFollowAttempted, target)
 	_ = d.Settings.Set(ctx, keyFollowError, followApplying)
+	if in.Forced {
+		followForced.set("") // one attempt per press; after the lines above, which the Power panel then reads
+	}
 	logging.L().Infof("auto-update: following the main till to v%s", target)
 	if err := followInstall(ctx, target, autoUpdateIdle(d)); err != nil {
 		_ = d.Settings.Set(ctx, keyFollowError, "failed:"+followErrorCode(err))

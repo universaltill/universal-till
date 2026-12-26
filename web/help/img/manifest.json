@@ -306,6 +306,10 @@
       "plugins-listing",
       "plugins-store"
     ],
+    "power": [
+      "power-panel",
+      "power-update"
+    ],
     "self-order": [
       "self-order-checkout",
       "self-order-counter",
@@ -561,7 +565,7 @@
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "2ed250607572fe4d0f376505bc28e8470e5f4c50aec362ede22b88c272f092ce"
+      "sha256": "ff165c61e3d94978431b81ae8c27aa7ab1a02ec8bfecfe118f13d13dd164268c"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -881,6 +885,9 @@
     "internal/pages/pos_value_gates.go": {
       "sha256": "93e5f123112a09d763a0b9a61acada59a93dac6413e4438d988bf9c04b4373c5"
     },
+    "internal/pages/power_update_line.go": {
+      "sha256": "f833b1ad0b6bea5f41316ad0b243265aae5a665abfee4d9f8b035824b0e402dc"
+    },
     "internal/pages/promotions_page.go": {
       "sha256": "aabbe3ae4a251f0494ce142ad9b04c91c86394651746d50f46f43481b0c8d1fd"
     },
@@ -957,7 +964,7 @@
       "sha256": "10b55aa44c7b0a7a12f2465ed964cb9232a36cb2f3f492c28479a6d59841512f"
     },
     "internal/pages/reports_page.go": {
-      "sha256": "4f607072834c0925405abace80d541c454cbc37d5a510b89c50bc03add1fff6c"
+      "sha256": "552fd5c2c653ecf6c4e7fdde08095cc117fa7208d09a5270529a08e6fbdc1fc5"
     },
     "internal/pages/reports_tab_online_channels.go": {
       "sha256": "aa9f2ac586ad40ce444b85aac4a1403cf9edbae3201673afc076daa8821145f1"
@@ -1155,7 +1162,7 @@
       "sha256": "b02a048cf558e5ad7bd99563938abdcf2005e518f8894752382d53046d066480"
     },
     "internal/pages/update_follow.go": {
-      "sha256": "e3545ea32c9f551da78047b551e43268c8bca2c3dd74ebb06cf134d796533e70"
+      "sha256": "24c8343517321f1b1bcea0de21383603c3401b294906c35ee8429b87e76946c1"
     },
     "internal/pages/update_stage.go": {
       "sha256": "757fda7b16980a136d55e45bdee2e26a18f072f068e6ba2d8e164f8fb429edc3"
@@ -1203,7 +1210,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "ec4abba5539fa6040789b94a39be74ef5428a826caeffc29ba475e8f43ef9a5b"
+      "sha256": "137ac752b8f6fd165f3478eb67eb20e914e16394e3e9a9faacb13fa5bceca7ca"
     },
     "web/public/app.js": {
       "sha256": "17aab20b4cebeaab1681729feb0057d76e754df816fbc34b0a612b2930e15e88"
@@ -1911,7 +1918,7 @@
       "sha256": "ca4e9491fe4e9fdac6183afccc459b1532a7de09e475ebecec9582a16849159b"
     },
     "web/public/power-panel.js": {
-      "sha256": "6bdbdf790fa43ef03f1984357b4a93d56a5d7f67763fc4f2eb7beb2c05420fd3"
+      "sha256": "a6c8e4f4b88ccd4e1b747e1fe32170ef33108ec82b8dc66b4f3dc4893a979b20"
     },
     "web/public/qr-scan.js": {
       "sha256": "059c665918058e8fb1e043bbb2188b95780d20da28734b49bb3db7d73ebf9e8c"
@@ -2250,7 +2257,7 @@
       "sha256": "9a61ce02d8d179f95a9b6fa36ab5e60b60425833c0d1e513796723f7eafcdd78"
     },
     "web/ui/pages/reports.html": {
-      "sha256": "16bc3a3f5f285860fbede15078e72e71ed81daa04217d1767108a3324557c9bb"
+      "sha256": "e204ebe0a5cc7fb4c8c564f337c83b1fc02fd772c18709192817412512826401"
     },
     "web/ui/pages/self_order.html": {
       "sha256": "74085fa6d421cd31707cb84115ecb1bfe58d99fc370d4c7a22ff4a3fdac74a48"
@@ -2568,7 +2575,7 @@
       "sha256": "2c141146ede9a95386256f2da4bc30ccfc26b3495157312a1a680ce41dda4c79"
     },
     "web/ui/partials/power_panel.html": {
-      "sha256": "abc88dbf7cbbaaefd60bab4c2167d56c9a7dbcf86896eec1b593f7ccd5b68a1d"
+      "sha256": "b3b117d9582b462ccb85fa55b84856201ac837dbe7fcfa0471a3d72f465fea79"
     },
     "web/ui/partials/receipt.html": {
       "sha256": "842fb660e2f7c8e666b0de7134c416a313486d1afe2ea01131817e8d19fd5216"
