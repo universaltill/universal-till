@@ -76,6 +76,7 @@ func TestCheckCurrencyDecimalsAtStart_ReportsAStoredDecisionThatContradictsOldSa
 	}{
 		{"old sale, whole francs stored", "RWF:0", "RWF", old, true},
 		{"old sale, currency typed in lower case", "RWF:0", " rwf ", old, true},
+		{"old sale, three decimals stored", "KWD:3", "KWD", old, true},
 		{"old sale, earlier decimals stored", "RWF:2", "RWF", old, false},
 		{"only later sales", "RWF:0", "RWF", later, false},
 		{"old sale in another currency", "RWF:0", "GBP", old, false},
@@ -86,8 +87,9 @@ func TestCheckCurrencyDecimalsAtStart_ReportsAStoredDecisionThatContradictsOldSa
 			t.Cleanup(func() { logging.ResolveProblems(key) })
 			forgetCurrencyDecimalsForTests()
 			ctx := context.Background()
+			code, _, _ := strings.Cut(tc.decision, ":")
 			_, _, d := newFullAuthDeps(t)
-			for k, v := range map[string]string{common.KeyCurrency: "RWF", common.KeyCurrencyDecimalsInForce: tc.decision} {
+			for k, v := range map[string]string{common.KeyCurrency: code, common.KeyCurrencyDecimalsInForce: tc.decision} {
 				if err := d.Settings.Set(ctx, k, v); err != nil {
 					t.Fatal(err)
 				}
@@ -114,8 +116,8 @@ func TestCheckCurrencyDecimalsAtStart_ReportsAStoredDecisionThatContradictsOldSa
 				}
 			}
 			switch {
-			case tc.want && (len(open) != 1 || !strings.Contains(open[0], "older sales in RWF")):
-				t.Errorf("open problems = %q, want one that names the older RWF sales", open)
+			case tc.want && (len(open) != 1 || !strings.Contains(open[0], "older sales in "+code)):
+				t.Errorf("open problems = %q, want one that names the older %s sales", open, code)
 			case !tc.want && len(open) != 0:
 				t.Errorf("open problems = %q, want none", open)
 			}

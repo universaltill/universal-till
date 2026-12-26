@@ -60,3 +60,13 @@ right, two medium findings in the report. Both fixed, tests first:
   comparison now ignores case and spaces.
 
 Two low findings are listed under Limits.
+
+Second round on `d80debb0e2da6fbeb3699b4693072448ae54fb9f`: both repairs right,
+two more findings, both fixed:
+
+- the owner's text said "a hundred times too large". For the currencies that
+  went from two decimals to three (BHD, JOD, KWD, LYD, OMR, TND) older amounts
+  show ten times too small. The texts now cover both, and the start test has a
+  KWD case;
+- the recorded checksum of `currency_decimals_in_force.go` in the help picture
+  list was old. No picture changes: none is made with an affected currency.
