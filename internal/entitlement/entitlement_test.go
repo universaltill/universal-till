@@ -34,6 +34,14 @@ func TestAllows(t *testing.T) {
 		}
 	}
 	shopPlus := []Capability{CapManagedTSE, CapOrderTracking}
+	proPlus := []Capability{CapOnlineOrdering}
+	for _, c := range proPlus {
+		for plan, want := range map[Plan]bool{PlanLocal: false, PlanLocalPlus: false, PlanShop: false, PlanPro: true, PlanChain: true, Plan("gold"): false, Plan(""): false} {
+			if got := Allows(plan, c); got != want {
+				t.Errorf("Allows(%q, %q) = %v, want %v", plan, c, got, want)
+			}
+		}
+	}
 	chainOnly := []Capability{CapCentralCatalog, CapConsolidatedReporting}
 	for _, c := range shopPlus {
 		for plan, want := range map[Plan]bool{PlanLocal: false, PlanLocalPlus: false, PlanShop: true, PlanPro: true, PlanChain: true, Plan("gold"): false, Plan(""): false} {
@@ -206,7 +214,7 @@ func TestBlockValuesUnparsableExpiresIsDropped(t *testing.T) {
 }
 
 func TestCapabilitiesListsEveryCapability(t *testing.T) {
-	want := []Capability{CapBrowserCatalog, CapCentralCatalog, CapCloudBackup, CapCloudSync, CapConsolidatedReporting, CapManagedTSE, CapOrderTracking}
+	want := []Capability{CapBrowserCatalog, CapCentralCatalog, CapCloudBackup, CapCloudSync, CapConsolidatedReporting, CapManagedTSE, CapOnlineOrdering, CapOrderTracking}
 	got := Capabilities()
 	if len(got) != len(want) {
 		t.Fatalf("Capabilities() = %v, want %v", got, want)
