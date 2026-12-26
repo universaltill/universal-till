@@ -5,6 +5,13 @@ Release notes for the till. Versions come from the release tag
 
 ## Unreleased
 
+### Fixed
+
+- **Close app closes the window (ut-docs#8871).** On the Mac app, the Windows
+  app and the portable Linux version, **Close app** stopped the till but left its
+  dead window open. The window now closes with the till. If the till program
+  stops by itself, the window says so and tells you to open it again.
+
 ### Added
 
 - **End of day and updates on the Power panel (ut-docs#8701, ADR-0290).** The
