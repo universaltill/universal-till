@@ -1471,8 +1471,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// never re-attempted for a completed sale (ADR-0056, ut-docs#839).
 	// Best-effort, log-only on failure, exactly like the unsigned_override
 	// block above.
-	if signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline {
-		declareUnsignedFiscalSale(ctx, repo, saleID, actorID, signRes)
+	if gap, unsigned := unsignedGap(ctx, d, signRes); unsigned {
+		declareUnsignedFiscalSale(ctx, repo, saleID, actorID, gap)
 		if signRes.Outcome != fiscalSignCannotSign {
 			noteFiscalSigningFailed(ctx, d)
 		}

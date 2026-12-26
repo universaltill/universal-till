@@ -16,6 +16,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -101,6 +102,7 @@ const (
 	signingOutageReasonOffline     = "offline"
 	signingOutageReasonUnreachable = "signer_unreachable"
 	signingOutageReasonSignerError = "signer_error"
+	signingOutageReasonNoSigner    = "no_signer"
 )
 
 // signingOutageReasonFor maps a sign result to the outage cause it stands for,
@@ -116,8 +118,31 @@ func signingOutageReasonFor(res fiscalSignResult) string {
 			return res.OutageReason
 		}
 		return signingOutageReasonOffline
+	case fiscalSignNoSigner, fiscalSignNoOpinion:
+		return res.OutageReason // set by unsignedGap for a live shop only
 	}
 	return ""
+}
+
+// unsignedGap reports whether the completed sale must be declared as not
+// signed. In a market with a signing duty that includes a sale nobody signed:
+// no add-on is active, or the active one has no opinion (ut-docs#8922). It is
+// an outage only while the shop takes real sales.
+func unsignedGap(ctx context.Context, d *common.Deps, res fiscalSignResult) (fiscalSignResult, bool) {
+	if res.Outcome.isFailure() || res.Outcome == fiscalSignSkippedOffline {
+		return res, true
+	}
+	if (res.Outcome != fiscalSignNoSigner && res.Outcome != fiscalSignNoOpinion) || !signingProviderMarket(d) {
+		return res, false
+	}
+	if res.Reason == "" {
+		res.Reason = "no signing add-on signed this sale"
+	}
+	// A failed read counts as real sales: the outage record is the safe side.
+	if v, _, err := fiscalSettingsReader(d).Get(ctx, fiscal.KeySystemOfRecord); err != nil || formFlagTruthy(v) {
+		res.OutageReason = signingOutageReasonNoSigner
+	}
+	return res, true
 }
 
 // closeSigningOutageOnApproval ends the open outage once a signature is
@@ -177,6 +202,8 @@ func signingOutageReasonKey(code string) string {
 		return "settings.fiscal_unsigned.outage.reason_signer_unreachable"
 	case signingOutageReasonSignerError:
 		return "settings.fiscal_unsigned.outage.reason_signer_error"
+	case signingOutageReasonNoSigner:
+		return "settings.fiscal_unsigned.outage.reason_no_signer"
 	}
 	return "settings.fiscal_unsigned.outage.reason_unknown"
 }

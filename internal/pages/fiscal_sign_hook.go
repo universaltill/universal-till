@@ -308,7 +308,8 @@ type fiscalSignOutcome int
 
 const (
 	// fiscalSignNoSigner: no plugin subscribes to fiscal.sign.ask — the
-	// zero-plugin fast path; nothing happens, nothing is recorded.
+	// zero-plugin fast path; nothing is recorded, except in a market with a
+	// signing duty (unsignedGap).
 	fiscalSignNoSigner fiscalSignOutcome = iota
 	// fiscalSignApproved: the signer answered "approved".
 	fiscalSignApproved
@@ -1248,6 +1249,9 @@ func declareUnsignedFiscalSale(ctx context.Context, repo *data.POSRepo, saleID, 
 	// per-sale condition; the cloud heartbeat's problems digest picks it up.
 	if cannotSign {
 		logging.L().Warnf("fiscal signing: sale %s completed UNSIGNED — could not be signed as presented (%s) — journaled, receipt carries a notice; the gap is permanent, signing is never re-attempted (fiscal.sign.ask proceed-and-declare, ADR-0044/ADR-0056, ut-docs#835/#839)", saleID, res.Reason)
+	} else if signingOutageReasonFor(res) == "" {
+		// A practising shop without a signer: every sale is like this.
+		logging.L().Infof("fiscal signing: practice sale %s completed unsigned (%s); journal and receipt say so", saleID, res.Reason)
 	} else {
 		logging.L().Warnf("fiscal signing: sale %s completed UNSIGNED (%s) — journaled, receipt carries an outage notice; the gap is permanent, signing is never re-attempted (fiscal.sign.ask proceed-and-declare, ADR-0044/ADR-0056, ut-docs#839)", saleID, res.Reason)
 	}
@@ -1275,6 +1279,7 @@ const (
 	fiscalSignGapOutcomeBackend = "backend"
 	fiscalSignGapOutcomeEntry   = "entry"
 	fiscalSignGapOutcomeOffline = "offline"
+	fiscalSignGapOutcomeNobody  = "no_signer"
 )
 
 // fiscalSignGapOutcome maps a declare-path outcome to its persisted
@@ -1292,6 +1297,8 @@ func fiscalSignGapOutcome(o fiscalSignOutcome) string {
 		return fiscalSignGapOutcomeEntry
 	case fiscalSignSkippedOffline:
 		return fiscalSignGapOutcomeOffline
+	case fiscalSignNoSigner, fiscalSignNoOpinion:
+		return fiscalSignGapOutcomeNobody
 	default:
 		return fmt.Sprintf("unexpected-outcome-%d", int(o))
 	}

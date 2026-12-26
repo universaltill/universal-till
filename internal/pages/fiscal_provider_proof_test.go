@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -477,5 +479,60 @@ func TestSigningProof_AdditionalTillSaysWhy(t *testing.T) {
 	e.set(t, fiscal.SigningProviderProofKey("DE"), "")
 	if _, err := enforceFiscalGate(context.Background(), e.dp); !errors.As(err, &nc) || nc.additionalTill || nc.saleKey() != "pos.toast.fiscal_never_configured" {
 		t.Fatalf("a main till without proof = %v", err)
+	}
+}
+
+// ut-docs#8922: in a market with a signing duty a sale that nothing signed is
+// declared like an outage: journal and receipt say so. Whether the add-on is
+// gone or has no opinion, and whether the shop is live or practises.
+func TestSigningProof_NobodySignedIsDeclared(t *testing.T) {
+	gone := func(t *testing.T, e *pfEnv) { plugins.SharedBus(e.dp.Db).Unsubscribe("com.test.signer") }
+	silent := func(t *testing.T, e *pfEnv) { e.sign = `{"status":"not-this-terminal"}` }
+	for name, tc := range map[string]struct {
+		breakIt func(*testing.T, *pfEnv)
+		real    string
+		outages int
+	}{
+		"live, add-on gone":       {gone, "true", 1},
+		"live, add-on silent":     {silent, "true", 1},
+		"practice, add-on gone":   {gone, "false", 0},
+		"practice, add-on silent": {silent, "false", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newPFEnv(t)
+			e.goLive(t)
+			e.set(t, fiscal.KeySystemOfRecord, tc.real)
+			tc.breakIt(t, e)
+			before := countUnsigned(t, e)
+			if !e.sell(t) {
+				t.Fatal("the shop must go on selling")
+			}
+			if n := countUnsigned(t, e) - before; n != 1 {
+				t.Errorf("declared %d times, want once", n)
+			}
+			var id string
+			if err := e.dp.Db.QueryRow(`SELECT entity_id FROM audit_log WHERE action = ? ORDER BY rowid DESC LIMIT 1`, fiscalSignGapActionSigning).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			if kind := saleFiscalSigningGapKind(context.Background(), data.NewPOSRepo(e.dp.Db), id); kind != fiscalSignGapActionSigning {
+				t.Errorf("the receipt has no notice (%q)", kind)
+			}
+			var outages int
+			if err := e.dp.Db.QueryRow(`SELECT COUNT(*) FROM fiscal_signing_outages WHERE ended_at IS NULL`).Scan(&outages); err != nil {
+				t.Fatal(err)
+			}
+			if outages != tc.outages {
+				t.Errorf("%d open outages, want %d", outages, tc.outages)
+			}
+		})
+	}
+}
+
+// Other markets have no signer and nothing to declare.
+func TestSigningProof_NoSignerElsewhereIsNotDeclared(t *testing.T) {
+	for _, o := range []fiscalSignOutcome{fiscalSignNoSigner, fiscalSignNoOpinion} {
+		if _, gap := unsignedGap(context.Background(), &common.Deps{}, fiscalSignResult{Outcome: o}); gap {
+			t.Errorf("outcome %d declared in a market without a signing duty", o)
+		}
 	}
 }

@@ -1723,8 +1723,8 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// signing gap. Never re-attempted for a completed refund (ADR-0056,
 		// ut-docs#839). Best-effort, log-only on failure, same as the
 		// unsigned_override block above.
-		if signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline {
-			declareUnsignedFiscalSale(recordCtx, repo, saleID, actorID, signRes)
+		if gap, unsigned := unsignedGap(recordCtx, d, signRes); unsigned {
+			declareUnsignedFiscalSale(recordCtx, repo, saleID, actorID, gap)
 			// A cannot-sign answer is a property of the refund's own data, not a
 			// connection fault: no outage banner, no Recover prompt.
 			if signRes.Outcome != fiscalSignCannotSign {
