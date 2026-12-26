@@ -14,7 +14,7 @@ import (
 // row has no exponent of its own: the cloud takes it from the code (and from
 // the heartbeat's currency_decimals).
 func TestJournalSale_ZeroDecimalCurrencyTravelsUnscaled(t *testing.T) {
-	row := journalSaleOf(data.SaleDetail{
+	row, _ := journalSaleOf(data.SaleDetail{
 		ID: "s1", ReceiptNo: "000000001", Status: "completed", SaleType: "sale", Currency: "RWF",
 		Subtotal: 1271, TaxTotal: 229, Total: 1500,
 		Lines:    []data.SaleDetailLine{{Name: "Coffee", Qty: 1, UnitPrice: 1500, TaxRateBP: 1800, TaxAmount: 229, LineTotal: 1500}},
