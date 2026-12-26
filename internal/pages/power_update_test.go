@@ -60,6 +60,10 @@ func newPowerUpdateHarness(t *testing.T) *powerUpdateHarness {
 	powerNoteDir = func() string { return h.dir }
 	powerRunningVersion = func() string { return "1.0.0" }
 	powerAfterStartDelay = 0
+	// An earlier test's routes may have left their cancelled context here.
+	oldBg, oldWG := updateApplyBgCtx, updateApplyWG
+	updateApplyBgCtx, updateApplyWG = context.Background(), nil
+	t.Cleanup(func() { updateApplyBgCtx, updateApplyWG = oldBg, oldWG })
 	powerUpdateReset()
 	t.Cleanup(func() {
 		powerUpdateOfferFn, powerUpdateStartFn, powerNoteDir, powerRunningVersion, powerAfterStartDelay = oldOffer, oldStart, oldDir, oldRun, oldDelay
@@ -859,4 +863,14 @@ func TestPowerFailureText_NoAnswer(t *testing.T) {
 	if !strings.Contains(got, "press the update button here again") || strings.Contains(got, "status bar") {
 		t.Fatalf("text = %q", got)
 	}
+}
+
+// The three tests above failed after any test whose routes had been stopped.
+func TestPowerUpdateHarness_IgnoresAStoppedContext(t *testing.T) {
+	old := updateApplyBgCtx
+	t.Cleanup(func() { updateApplyBgCtx = old })
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	updateApplyBgCtx = stopped
+	t.Run("run", TestPowerUpdate_SellsUntilTheFileIsReady)
 }
