@@ -17,16 +17,20 @@ func shopSetupHooks(d *common.Deps) map[string]cloudsync.ShopSetupHook {
 		return func(ctx context.Context, p cloudsync.ShopSetupPayload) (string, error) { return f(ctx, d, p) }
 	}
 	return map[string]cloudsync.ShopSetupHook{
-		cloudsync.TypeSaveTaxCode:       bind(cloudSaveTaxCode),
-		cloudsync.TypeSetItemsTaxCode:   bind(cloudSetItemsTaxCode),
-		cloudsync.TypeSetOptionTaxCodes: bind(cloudSetOptionTaxCodes),
-		cloudsync.TypeSetReceiptLogo:    bind(cloudSetReceiptLogo),
-		cloudsync.TypeSaveTable:         bind(cloudSaveTable),
-		cloudsync.TypeSetTableEnabled:   bind(cloudSetTableEnabled),
-		cloudsync.TypeSetFloorPlan:      bind(cloudSetFloorPlan),
-		cloudsync.TypeSaveRegister:      bind(cloudSaveRegister),
-		cloudsync.TypeRetireRegister:    bind(cloudRetireRegister),
-		cloudsync.TypeTestPrint:         bind(cloudTestPrint),
+		cloudsync.TypeSaveTaxCode:         bind(cloudSaveTaxCode),
+		cloudsync.TypeSetItemsTaxCode:     bind(cloudSetItemsTaxCode),
+		cloudsync.TypeSetOptionTaxCodes:   bind(cloudSetOptionTaxCodes),
+		cloudsync.TypeSetReceiptLogo:      bind(cloudSetReceiptLogo),
+		cloudsync.TypeSaveTable:           bind(cloudSaveTable),
+		cloudsync.TypeSetTableEnabled:     bind(cloudSetTableEnabled),
+		cloudsync.TypeSetFloorPlan:        bind(cloudSetFloorPlan),
+		cloudsync.TypeSaveRegister:        bind(cloudSaveRegister),
+		cloudsync.TypeRetireRegister:      bind(cloudRetireRegister),
+		cloudsync.TypeTestPrint:           bind(cloudTestPrint),
+		cloudsync.TypeSetPaymentSettings:  bind(cloudSetPaymentSettings),
+		cloudsync.TypeSetSellScreen:       bind(cloudSetSellScreen),
+		cloudsync.TypeGenerateMissingSKUs: bind(cloudGenerateMissingSKUs),
+		cloudsync.TypeStartUpdate:         bind(cloudStartUpdate),
 	}
 }
 
@@ -38,9 +42,11 @@ type shopSetupReport func(ctx context.Context, d *common.Deps) any
 // shopSetupReports ride with the config lists (configReportGate); each key is
 // in cloudsync.GatedReportKeys. A var so tests can swap it.
 var shopSetupReports = map[string]shopSetupReport{
-	"tax_codes":    remoteTaxCodesReport,
-	"floor_plan":   remoteFloorPlanReport,
-	"receipt_logo": remoteReceiptLogoReport,
+	"tax_codes":        remoteTaxCodesReport,
+	"floor_plan":       remoteFloorPlanReport,
+	"receipt_logo":     remoteReceiptLogoReport,
+	"payment_settings": remotePaymentSettingsReport,
+	"vouchers":         remoteVouchersReport,
 }
 
 // shopSetupNotBuilt is the handler of a type this release does not apply yet.

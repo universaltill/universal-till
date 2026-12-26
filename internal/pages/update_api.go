@@ -259,13 +259,15 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	// ut-docs#8493: download at any time, also mid-sale; install only below.
 	staging := autoUpdateStageTick(ctx, enabled, now)
 	staged := ""
-	if enabled {
+	asked := updateAsked.Load() // "Update now" from my. (ut-docs#8963): any hour, updates off too
+	if enabled || asked {
 		staged = autoUpdateStagedVersion()
 	}
-	if !autoUpdateDue(now, enabled, hhmm, offset, lastAttempt) {
+	due := autoUpdateDue(now, enabled, hhmm, offset, lastAttempt)
+	if !due && !asked {
 		return
 	}
-	if !autoUpdateCurrent().Available && staged == "" {
+	if !asked && !autoUpdateCurrent().Available && staged == "" {
 		return
 	}
 	if !autoUpdateSupported() {
@@ -295,8 +297,11 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	// Mark the attempt BEFORE calling Apply so a failure (or a stale-cache
 	// miss below) never retries twice in one day — repeated large downloads
 	// on failure would be wasteful/aggressive.
-	_, slotDate := autoUpdateSlot(now, hhmm, offset)
-	_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
+	updateAsked.Store(false)
+	if due {
+		_, slotDate := autoUpdateSlot(now, hhmm, offset)
+		_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
+	}
 	if staged != "" {
 		installStagedRelease(ctx, staged, autoUpdateIdle(d))
 		return

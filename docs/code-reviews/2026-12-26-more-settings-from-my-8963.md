@@ -1,7 +1,7 @@
 # More till settings accepted from my.
 
 - **Card:** ut-docs#8963 (epic ut-docs#8966), group 4: settings the till reports but my. could not change.
-- **ADR:** ut-docs ADR-0294 (Proposed).
+- **ADR:** ut-docs ADR-0295 (Proposed).
 - **Independent review:** pending.
 
 ## What changed

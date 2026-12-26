@@ -16,6 +16,8 @@ var shopSetupWant = []string{
 	"save_table", "set_table_enabled", "set_floor_plan",
 	"save_register", "retire_register",
 	"test_print",
+	"set_payment_settings",
+	"set_sell_screen", "generate_missing_skus", "start_update",
 }
 
 func TestShopSetupTypesAreRegistered(t *testing.T) {
@@ -28,10 +30,10 @@ func TestShopSetupTypesAreRegistered(t *testing.T) {
 		}
 		// Shop-wide, primary-wins synced data: the main till applies it. A
 		// test print is for one till's own printer.
-		if got, want := mainTillOnlyTypes[typ], typ != TypeTestPrint; got != want {
+		if got, want := mainTillOnlyTypes[typ], typ != TypeTestPrint && typ != TypeStartUpdate; got != want {
 			t.Errorf("%s main till only = %v, want %v", typ, got, want)
 		}
-		if got, want := deviceTargetedTypes[typ], typ == TypeTestPrint; got != want {
+		if got, want := deviceTargetedTypes[typ], typ == TypeTestPrint || typ == TypeStartUpdate; got != want {
 			t.Errorf("%s device targeted = %v, want %v", typ, got, want)
 		}
 	}
@@ -69,7 +71,7 @@ func TestShopSetupReachesItsOwnHandler(t *testing.T) {
 }
 
 func TestShopSetupReportKeysAreGated(t *testing.T) {
-	for _, k := range []string{"tax_codes", "floor_plan", "receipt_logo"} {
+	for _, k := range []string{"tax_codes", "floor_plan", "receipt_logo", "payment_settings", "vouchers"} {
 		if !gatedReportKey[k] {
 			t.Errorf("%s would force a full check-in every tick: not in GatedReportKeys", k)
 		}

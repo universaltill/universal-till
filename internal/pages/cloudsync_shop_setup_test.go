@@ -72,7 +72,7 @@ func TestShopSetupReportKeysAreTheGatedOnes(t *testing.T) {
 	for _, k := range cloudsync.GatedReportKeys {
 		gated[k] = true
 	}
-	for _, k := range []string{"tax_codes", "floor_plan", "receipt_logo"} {
+	for _, k := range []string{"tax_codes", "floor_plan", "receipt_logo", "payment_settings", "vouchers"} {
 		if shopSetupReports[k] == nil || !gated[k] {
 			t.Errorf("%s: report %v, gated %v", k, shopSetupReports[k] != nil, gated[k])
 		}

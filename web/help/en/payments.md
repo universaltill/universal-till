@@ -130,6 +130,8 @@ What can go wrong: a percent outside 0–100, or a negative fixed amount, is ref
 
 Changing either setting needs a manager's or admin's role — the same [manager-approval prompt](/help/elevation) as other settings changes.
 
+The owner can also change the preferred method, the tips and the fees in my.universaltill.com, under **Till settings → Payments at the till**, after signing in again. The main till applies the whole change or none of it the next time it is online.
+
 ## Choosing a card reader
 
 When a till has more than one card reader set up (a manager adds them under **Settings → Payments → Card readers**, see [Card readers](/help/card-readers)), the payment panel shows one **Card** button instead of one button per provider. Under its name the till shows the reader used last, so you can see the default before you tap.

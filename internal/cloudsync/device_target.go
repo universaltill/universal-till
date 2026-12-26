@@ -27,6 +27,8 @@ var deviceTargetedTypes = map[string]bool{
 	"run_plugin_action":       true,
 	// A test page prints on the named till's own printer.
 	TypeTestPrint: true,
+	// A till updates itself only.
+	TypeStartUpdate: true,
 }
 
 // optionallyTargetedTypes name one till only when they carry a device_id: a

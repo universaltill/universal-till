@@ -1752,6 +1752,13 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		SaveModifierGroup: func(ctx context.Context, p data.ModifierGroupSave) (string, error) {
 			return cloudSaveModifierGroup(ctx, d, p)
 		},
+		ModifierGroupUnused: func(ctx context.Context, id string) error {
+			used, err := data.NewModifierRepo(d.Db).GroupInUse(ctx, id)
+			if err == nil && used {
+				err = &cloudsync.ReasonError{Key: modifierGroupInUse, Message: "an item or category still uses this modifier group"}
+			}
+			return err
+		},
 		DeleteModifierGroup: func(ctx context.Context, id string) (string, error) {
 			return cloudDeleteModifierGroup(ctx, d, id)
 		},

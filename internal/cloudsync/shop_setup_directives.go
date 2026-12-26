@@ -32,6 +32,18 @@ const (
 	// TypeTestPrint prints a test page on one till's own receipt printer:
 	// {device_id}. Any till, device-targeted like print_report.
 	TypeTestPrint = "test_print"
+	// TypeSetPaymentSettings sets the default payment method, tips and fee
+	// hints: {default_method?, tips_enabled?, tip_presets?, fees? (JSON array
+	// of {method, percent_bp, fixed_minor} in a string)}.
+	TypeSetPaymentSettings = "set_payment_settings"
+	// TypeSetSellScreen puts an item among the quick buttons, hides it or
+	// takes it off: {item_id, state: "visible"|"hidden"|"removed"}.
+	TypeSetSellScreen = "set_sell_screen"
+	// TypeStartUpdate asks one till to update itself at its next quiet
+	// moment: {device_id}. Any till, device-targeted.
+	TypeStartUpdate = "start_update"
+	// TypeGenerateMissingSKUs gives every item without an SKU one: {}.
+	TypeGenerateMissingSKUs = "generate_missing_skus"
 )
 
 // shopSetupTypes are the types Hooks.ShopSetup handles.
@@ -40,7 +52,9 @@ var shopSetupTypes = map[string]bool{
 	TypeSetReceiptLogo: true,
 	TypeSaveTable:      true, TypeSetTableEnabled: true, TypeSetFloorPlan: true,
 	TypeSaveRegister: true, TypeRetireRegister: true,
-	TypeTestPrint: true,
+	TypeTestPrint:          true,
+	TypeSetPaymentSettings: true,
+	TypeSetSellScreen:      true, TypeGenerateMissingSKUs: true, TypeStartUpdate: true,
 }
 
 // ShopSetupHook applies one shop setup directive and answers the short result
