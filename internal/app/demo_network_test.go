@@ -44,8 +44,10 @@ var networkServices = []string{
 	"cloud link",
 	"card access token prefetch",
 	"stock upload",
+	"plugin snapshot upload", // ut-docs#8637: queued plugin snapshots (ADR-0270)
 	"auto-update scheduler",
 	"plugin update scheduler",
+	"urgent payment plugin updates",
 	"base-plugin auto-install retry",
 	"TSE provisioning retry",
 	"order-status stream bridge",

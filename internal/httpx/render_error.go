@@ -43,12 +43,12 @@ func RenderError(w http.ResponseWriter, r *http.Request, status int, msgKey stri
 func RenderErrorTitled(w http.ResponseWriter, r *http.Request, status int, headingKey, msgKey string, err error) {
 	if err != nil {
 		if status >= http.StatusInternalServerError {
-			logging.L().Errorf("[page-error] %s %s %d: %v", r.Method, r.URL.Path, status, err)
+			logging.L().Errorf("[page-error] %s %s %d: %v", r.Method, logging.MaskPath(r.URL.Path), status, err)
 		} else {
 			logging.L().Infof("[page-error] %s %s %d: %v", r.Method, r.URL.Path, status, err)
 		}
 	} else if status >= http.StatusInternalServerError {
-		logging.L().Errorf("[page-error] %s %s %d", r.Method, r.URL.Path, status)
+		logging.L().Errorf("[page-error] %s %s %d", r.Method, logging.MaskPath(r.URL.Path), status)
 	} else {
 		logging.L().Infof("[page-error] %s %s %d", r.Method, r.URL.Path, status)
 	}

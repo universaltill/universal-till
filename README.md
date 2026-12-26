@@ -347,6 +347,19 @@ env var or the lazily fetched key; with no key at all it refuses every plugin.
 Unsigned plugins (sideloading your own builds) need a `go build -tags devplugins`
 till; no setting turns that on in a normal build.
 
+**Release builds also compile Universal Till's first-party publisher key in**
+(ut-docs#8428): `-X …/internal/buildinfo.FirstPartyPublisherKey=<hex>`,
+stamped beside the marketplace key and resolved by
+`scripts/ci/resolve-publisher-key.sh` from the `UT_FIRST_PARTY_PUBLISHER_KEY`
+repository variable, cross-checked against the live key at
+`https://cloud.universaltill.com/ui/api/publisher-key`. A plugin counts as
+first-party (Tap to Pay, the `cloud:records` grant) only if its publisher
+signature verifies against this key; a build without it treats no plugin as
+first-party. A release fails when neither the variable nor the cloud endpoint
+gives a key, or when the key equals the marketplace key;
+`scripts/ci/guard-publisher-key-stamped.sh` keeps the two stamps together. See
+`RELEASING.md`.
+
 **Release builds can also compile the release-signing keys in** (ADR-0178):
 `-X …/internal/buildinfo.ReleasePublicKeys=<hex>[,<hex>]`, resolved from the
 `UT_RELEASE_PUBLIC_KEYS` repository variable by
@@ -506,9 +519,9 @@ The till listens on every interface (`UT_LISTEN_ADDR`, default `:8080`),
 because paired tills sync over the LAN. But only the till's own machine can
 open the UI: loopback, or one of its own interface addresses. A caller
 anywhere else on the network reaches only `/api/sync/*` (till-to-till, each
-route authenticated in its handler), `/healthz`, and, until they move to the
-cloud, the order-tracking pages (`/o/*` and the
-static files they load). Everything else, the PIN screen included, answers
+route authenticated in its handler) and `/healthz`. No customer page is among
+them: a table QR and an order-tracking QR open our cloud's pages
+(ut-docs#4338, #4238). Everything else, the PIN screen included, answers
 `403 Forbidden` before auth runs (ut-docs#4261). Only the TCP peer address
 counts; forwarded-for headers are ignored.
 The boot-failure recovery screen and its retry endpoint sit behind the same

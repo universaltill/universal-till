@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -50,5 +51,28 @@ func TestRefund_RefusedPrintsTheProvidersSlip(t *testing.T) {
 				t.Fatalf("returns = %d", n)
 			}
 		})
+	}
+}
+
+// An earlier refund of this sale was never confirmed, so it may have gone
+// through: paper saying "no money was sent back" could be false, and the
+// screen warns before cash for the same reason.
+func TestRefund_RefusedAfterAnUnconfirmedRefundPrintsNothing(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
+	receipt := rig.sellOne(t)
+	printer := newFakeKitchenPrinter(t)
+	setNetworkPrinter(t, rig.dp, printer.addr)
+	rig.setRefundError(refundCode("outcome_unknown"))
+	rig.postRefund(t, receipt, "att-1")
+	closeNotRefunded(t, rig.dp.Db, rig.refundLegs(t, data.LegUnknown)[0])
+	rig.setRefundError(&plugins.HandlerExitError{Code: 2, Stdout: []byte(`{"decline_code":"refund_denied","receipt_text":"PROVIDER SLIP"}`)})
+	rec := rig.postRefund(t, receipt, "att-2")
+	if !strings.Contains(bodyText(rec), enText(t, "refund.error.declined_earlier_unconfirmed")) {
+		t.Fatalf("answer = %d %s", rec.Code, bodyText(rec))
+	}
+	rig.dp.AsyncWork.Wait()
+	if got := printer.Settle(0); len(got) != 0 {
+		t.Fatalf("printed %q after an unconfirmed earlier refund, want nothing", got)
 	}
 }

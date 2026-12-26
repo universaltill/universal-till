@@ -936,3 +936,10 @@ WHERE datetime(m.created_at) < datetime(?)
 	}
 	return own, late, nil
 }
+
+// RecordedReturns is PaymentLegJournalRepo.RecordedReturns over the copied sales
+// of the other tills: on an additional till they are not among its own sales.
+func (r *SalesMirrorRepo) RecordedReturns(ctx context.Context, saleID string, methods []string) ([]RecordedReturn, error) {
+	q, args := recordedReturnsSQL("mirror_", `s.origin_till_name, 0, 0`, "", methods, saleID)
+	return scanRecordedReturns(r.db.QueryContext(ctx, q, args...))
+}

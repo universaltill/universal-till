@@ -1,0 +1,55 @@
+{{ define "content" }}
+{{/* ADR-0289: a new version of the Merchant Terms or of the Data Processing
+     Agreement, shown to a manager. It never blocks: a normal page in the base
+     layout (status bar, lock and exit stay reachable), no dialog, no
+     autofocus, no countdown. Our text is plain text; every string is escaped
+     by the template. Logical CSS properties only. */}}
+<div class="page-head page-head-wrap">
+  <h1>{{ T "terms.notice.title" }} {{ helpLink "terms-notice" }}</h1>
+  <a class="btn secondary btn-touch" href="{{ backtosaleurl }}" data-testid="terms-notice-back"><span class="back-arrow" aria-hidden="true">←</span> {{ T "menu.back_to_sale" }}</a>
+</div>
+{{ if .view.none }}
+<p data-testid="terms-notice-none">{{ T "terms.notice.none" }}</p>
+{{ else }}{{ with .view.notice }}
+<div class="notice-read terms-notice" data-testid="terms-notice" data-notice-id="{{ .id }}" data-kind="{{ .kind }}" data-prompt="{{ $.view.prompt }}">
+  <p data-testid="terms-notice-lead">{{ T "terms.notice.lead" }}</p>
+  <section class="card" lang="{{ .lang }}" data-testid="terms-notice-text">
+    <h2>{{ .title }}</h2>
+    {{ range .blocks }}{{ if .Items }}<ul>{{ range .Items }}<li>{{ . }}</li>{{ end }}</ul>{{ else }}<p>{{ .Text }}</p>{{ end }}{{ end }}
+  </section>
+  <section class="card" data-testid="terms-notice-facts">
+    <h2>{{ T "terms.notice.facts_heading" }}</h2>
+    <dl class="terms-notice-facts">
+      <dt>{{ T "terms.notice.applies_from" }}</dt><dd data-testid="terms-notice-applies-from">{{ .appliesFrom }}</dd>
+      <dt>{{ T "terms.notice.told_on" }}</dt><dd data-testid="terms-notice-told-on">{{ .toldOn }}</dd>
+      <dt>{{ T "terms.notice.last_day" }}</dt><dd data-testid="terms-notice-last-day">{{ .lastDay }}</dd>
+    </dl>
+    {{ if .provisional }}<p class="muted" data-testid="terms-notice-provisional">{{ T "terms.notice.provisional" }}</p>{{ end }}
+    <p>{{ T "terms.notice.end_how" }}</p>
+    <h2>{{ T "terms.notice.full_heading" }}</h2>
+    <p>{{ T "terms.notice.full_text" }}</p>
+    <p><bdi dir="ltr" data-testid="terms-notice-url">{{ .url }}</bdi></p>
+    {{ if .qr }}<img class="terms-notice-qr" src="{{ .qr }}" width="220" height="220" alt="{{ T "terms.notice.qr_alt" }}" data-testid="terms-notice-qr">{{ end }}
+  </section>
+  {{ if .acceptance }}<p role="note" data-testid="terms-notice-acceptance">{{ T "terms.notice.acceptance_note" }}</p>{{ end }}
+  <p data-testid="terms-notice-dates-fixed">{{ T "terms.notice.dates_fixed" }}</p>
+  <p class="muted" data-testid="terms-notice-effect">{{ T "terms.notice.effect" }}</p>
+  <div id="terms-notice-msg" aria-live="polite"></div>
+  <form id="terms-notice-actions-form" class="notice-read-actions" data-testid="terms-notice-actions" hx-boost="false">
+    <input type="hidden" name="id" value="{{ .id }}">
+    <input type="hidden" name="version" value="{{ .version }}">
+    <input type="hidden" name="next" value="{{ $.view.next }}">
+    <input type="hidden" name="prompt" value="{{ $.view.prompt }}">
+    {{ if .read }}
+    <p role="status" data-testid="terms-notice-done">{{ if .readLine }}{{ .readLine }}{{ else }}{{ T "terms.notice.done" }}{{ end }}</p>
+    {{ else }}
+    <button type="button" class="btn primary btn-touch" hx-post="/api/terms-notice/read" hx-include="#terms-notice-actions-form" hx-target="#terms-notice-msg" hx-swap="innerHTML" data-testid="terms-notice-read">{{ T "terms.notice.confirm" }}</button>
+    <button type="button" class="btn secondary btn-touch" hx-post="/api/terms-notice/later" hx-include="#terms-notice-actions-form" hx-target="#terms-notice-msg" hx-swap="innerHTML" data-testid="terms-notice-later">{{ T "terms.notice.later" }}</button>
+    <p class="muted notice-read-later-hint">{{ T "terms.notice.later_hint" }}</p>
+    {{ end }}
+  </form>
+  {{ if $.view.more }}<p class="muted" data-testid="terms-notice-more">{{ T "terms.notice.more" }}</p>{{ end }}
+  <span hidden data-testid="terms-notice-end"></span>
+</div>
+{{ end }}{{ end }}
+{{ end }}

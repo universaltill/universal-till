@@ -4809,7 +4809,7 @@ func (r *POSRepo) CreateRegisterForEnrolment(ctx context.Context, baseName strin
 			return "", "", err
 		}
 	}
-	return "", "", fmt.Errorf("create register for enrolment: %d name candidates for %q all taken", maxAttempts, baseName)
+	return "", "", fmt.Errorf("create register for enrolment: all %d name candidates taken", maxAttempts)
 }
 
 // RenameRegister changes a register's display name; the id (and every
@@ -8067,7 +8067,7 @@ func (r *POSRepo) EnsureRegister(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
-	return "", fmt.Errorf("ensure register: %d name candidates for %q all taken", maxAttempts, base)
+	return "", fmt.Errorf("ensure register: all %d name candidates taken", maxAttempts)
 }
 
 // seededStoreName is the store.name 001_init.sql seeds before setup runs —
@@ -8744,6 +8744,48 @@ FROM payment_methods WHERE is_active = 1 ORDER BY sort_order, id`)
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// MethodsOfSamePlugin returns method and the other payment methods of the plugin
+// it belongs to: the provider shows their payments together. The plugin's own
+// entries are asked too: payment_methods.plugin_id can be empty (LAN sync leaves
+// it out).
+func (r *POSRepo) MethodsOfSamePlugin(ctx context.Context, method string) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `
+WITH owner AS (
+  SELECT id AS method, plugin_id FROM payment_methods WHERE COALESCE(plugin_id, '') <> ''
+  UNION SELECT key, plugin_id FROM plugin_entries WHERE type = 'payment')
+SELECT DISTINCT method FROM owner WHERE method <> ? AND plugin_id IN (SELECT plugin_id FROM owner WHERE method = ?) ORDER BY method`, method, method)
+	if err != nil {
+		return nil, fmt.Errorf("methods of a plugin: %w", err)
+	}
+	defer rows.Close()
+	out := []string{method}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan method of a plugin: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// PluginNameOfMethod is the name of the plugin a payment method belongs to, ""
+// when there is none.
+func (r *POSRepo) PluginNameOfMethod(ctx context.Context, method string) (name string, err error) {
+	err = r.db.QueryRowContext(ctx, `
+SELECT COALESCE(name, '') FROM plugins WHERE id IN (
+  SELECT plugin_id FROM payment_methods WHERE id = ?
+  UNION SELECT plugin_id FROM plugin_entries WHERE type = 'payment' AND key = ?)
+ORDER BY id LIMIT 1`, method, method).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("plugin name of a method: %w", err)
+	}
+	return name, nil
 }
 
 // PaymentMethodNames maps every payment method id to its stored name (a T key

@@ -55,6 +55,9 @@ func cloudGuestOrder(ctx context.Context, d *common.Deps, o cloudsync.GuestOrder
 		// is the boundary's own fail-closed half.
 		return cloudsync.GuestOrderOutcome{}, err
 	}
+	if o.Pickup {
+		return cloudPickupOrder(ctx, d, o)
+	}
 	currency := d.CurrentState().Currency
 
 	// Idempotency (ADR-0159 §5): a re-delivery whose first apply parked
@@ -73,40 +76,15 @@ func cloudGuestOrder(ctx context.Context, d *common.Deps, o cloudsync.GuestOrder
 		return refuseGuestOrder(cloudsync.GuestOrderUnknownTable), nil
 	}
 
-	eng, ok := d.SelfOrderSessions.NewDetached()
-	if !ok {
-		return cloudsync.GuestOrderOutcome{}, errGuestOrderNoFactory
-	}
-	enabledIDs, err := data.NewSettingsRepo(d.Db).EnabledBarcodeSymbologies(ctx)
+	eng, refusal, err := guestBasket(ctx, d, o.Lines)
 	if err != nil {
-		return cloudsync.GuestOrderOutcome{}, fmt.Errorf("guest order: barcode symbologies: %w", err)
+		return cloudsync.GuestOrderOutcome{}, err
 	}
-	type resolvedLine struct {
-		base     pos.BasketLine
-		qty      int
-		selected []data.SelectedModifier
+	if refusal != "" {
+		return refuseGuestOrder(refusal), nil
 	}
-	// Every line is resolved before any is added, so one bad line refuses
-	// the whole order with the engine untouched.
-	lines := make([]resolvedLine, 0, len(o.Lines))
-	for _, l := range o.Lines {
-		base, selected, refusal, err := resolveGuestOrderLine(ctx, d, eng, enabledIDs, l)
-		if err != nil {
-			return cloudsync.GuestOrderOutcome{}, err
-		}
-		if refusal != "" {
-			return refuseGuestOrder(refusal), nil
-		}
-		lines = append(lines, resolvedLine{base: base, qty: l.Qty, selected: selected})
-	}
-	// The till prices the order: AddLineWithModifiers folds each option's
-	// till-side price delta into the till-resolved base price, exactly as
-	// the kiosk's /api/self-order/scan-with-modifiers does. The fresh
-	// engine's order type is the dine-in default, which a table-bound order
-	// keeps (the cloud's order_type was never read).
-	for _, l := range lines {
-		eng.AddLineWithModifiers(l.base, float64(l.qty), l.selected)
-	}
+	// The fresh engine's order type is the dine-in default, which a
+	// table-bound order keeps (the cloud's order_type was never read).
 	eng.SetTable(table.ID, table.Label)
 	if eng.TableID() != table.ID {
 		return cloudsync.GuestOrderOutcome{}, fmt.Errorf("guest order %s: table %s did not bind", o.ID, table.ID)
@@ -139,6 +117,45 @@ func cloudGuestOrder(ctx context.Context, d *common.Deps, o cloudsync.GuestOrder
 		TotalMinor: placed.Snap.Total.Minor(),
 		Currency:   currency,
 	}, nil
+}
+
+// guestBasket resolves and prices the lines of an order somebody placed
+// outside the shop on a fresh basket engine. refusal "" with a nil error is a
+// basket the till can sell.
+func guestBasket(ctx context.Context, d *common.Deps, wanted []cloudsync.GuestOrderLine) (*pos.Service, string, error) {
+	eng, ok := d.SelfOrderSessions.NewDetached()
+	if !ok {
+		return nil, "", errGuestOrderNoFactory
+	}
+	enabledIDs, err := data.NewSettingsRepo(d.Db).EnabledBarcodeSymbologies(ctx)
+	if err != nil {
+		return nil, "", fmt.Errorf("guest order: barcode symbologies: %w", err)
+	}
+	type resolvedLine struct {
+		base     pos.BasketLine
+		qty      int
+		selected []data.SelectedModifier
+	}
+	// Every line is resolved before any is added, so one bad line refuses
+	// the whole order with the engine untouched.
+	lines := make([]resolvedLine, 0, len(wanted))
+	for _, l := range wanted {
+		base, selected, refusal, err := resolveGuestOrderLine(ctx, d, eng, enabledIDs, l)
+		if err != nil {
+			return nil, "", err
+		}
+		if refusal != "" {
+			return nil, refusal, nil
+		}
+		lines = append(lines, resolvedLine{base: base, qty: l.Qty, selected: selected})
+	}
+	// The till prices the order: AddLineWithModifiers folds each option's
+	// till-side price delta into the till-resolved base price, exactly as
+	// the kiosk's /api/self-order/scan-with-modifiers does.
+	for _, l := range lines {
+		eng.AddLineWithModifiers(l.base, float64(l.qty), l.selected)
+	}
+	return eng, "", nil
 }
 
 func refuseGuestOrder(code string) cloudsync.GuestOrderOutcome {

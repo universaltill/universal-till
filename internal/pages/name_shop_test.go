@@ -75,7 +75,7 @@ func TestNameShopGateCandidate_Shapes(t *testing.T) {
 	for _, p := range []string{"/", "/login", "/pin", "/help/display", "/self-order", "/api/pos/x",
 		"/ui/shop-name-notice", "/public/app.js", "/kitchen-display/1", "/orders", "/tables",
 		"/open-orders", "/refund/R1", "/journal/R1", "/plugin/x/y", "/setup", "/name-shop", "/settings/cloud/move/m1",
-		"/o/abc", "/lock", "/logout"} {
+		"/lock", "/logout"} {
 		cases = append(cases, tc{"exempt " + p, "GET", p, nil, false})
 		cases = append(cases, tc{"exempt boosted " + p, "GET", p, boosted, false})
 	}
@@ -195,7 +195,7 @@ func TestNameShopGate_BoostedNavGetsHXRedirect(t *testing.T) {
 func TestNameShopGate_SaleScreenNeverRedirects(t *testing.T) {
 	h, _ := gateFixture(t, "", "")
 	for _, p := range []string{"/", "/tables", "/open-orders", "/orders/R-1", "/invoice/INV-1", "/shifts", "/report-issue",
-		"/journal/1", "/refund/1", "/self-order/menu", "/o/abc"} {
+		"/journal/1", "/refund/1", "/self-order/menu"} {
 		if rec := serveGate(h, gateReq("GET", p, nil), &mgrUser); rec.Code != 200 {
 			t.Fatalf("%s: code=%d, the sale flow must never be gated", p, rec.Code)
 		}

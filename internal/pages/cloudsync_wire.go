@@ -176,7 +176,7 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 		return "", &cloudsync.ReasonError{Key: cloudsync.ReasonSettingTierMismatch,
 			Message: key + " has a different protection tier on this till; nothing was changed"}
 	}
-	if err := settingVersionRefusal(key, d.Settings.CheckCloudVersion(ctx, key, cond.Ver, cond.BaseVer)); err != nil {
+	if err := settingVersionRefusal(key, d.Settings.CheckCloudVersion(ctx, key, cond.Ver, cond.BaseVer, cond.BaseOrigin)); err != nil {
 		return "", err
 	}
 	if expect != nil {
@@ -285,7 +285,7 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 		}
 	}
 	// settings-write:allow a cloud set_till_setting directive: a shop-wide key reaches this only on a main till (refuseShopWideDirectiveOnAdditionalTill, ut-docs#2998); a per-till key is local by definition
-	if err := settingVersionRefusal(key, d.Settings.SetFromCloud(ctx, key, value, cond.Ver, cond.BaseVer)); err != nil {
+	if err := settingVersionRefusal(key, d.Settings.SetFromCloud(ctx, key, value, cond.Ver, cond.BaseVer, cond.BaseOrigin)); err != nil {
 		return "", err
 	}
 	auditRemoteTillSetting(ctx, d, key, oldValue, value)
@@ -1243,6 +1243,12 @@ func remoteModifierGroupsReport(ctx context.Context, d *common.Deps) []map[strin
 	if len(groups) > remoteReportMaxGroups {
 		groups = groups[:remoteReportMaxGroups]
 	}
+	// ut-docs#8365: each option's allergen declaration, the catalogue
+	// snapshot's three keys. A read error reports not declared.
+	declared, err := data.NewAllergenRepo(d.Db).All(ctx, data.AllergenOption)
+	if err != nil {
+		logging.L().Warnf("cloudsync: modifier option allergens report failed: %v", err)
+	}
 	out := make([]map[string]any, 0, len(groups))
 	for _, g := range groups {
 		opts := g.Options
@@ -1251,13 +1257,20 @@ func remoteModifierGroupsReport(ctx context.Context, d *common.Deps) []map[strin
 		}
 		options := make([]map[string]any, 0, len(opts))
 		for _, o := range opts {
-			options = append(options, map[string]any{
+			row := map[string]any{
 				"id":                o.ID,
 				"name":              o.Name,
 				"price_delta_minor": o.PriceDeltaMinor,
 				"sort_order":        o.SortOrder,
 				"active":            o.IsActive,
-			})
+				"allergens":         nil, // not declared
+				"may_contain":       nil,
+				"dietary":           nil,
+			}
+			if a := declared[o.ID]; a != nil {
+				row["allergens"], row["may_contain"], row["dietary"] = a.Allergens, a.MayContain, a.Dietary
+			}
+			options = append(options, row)
 		}
 		categoryIDs := make([]string, 0, len(g.Categories))
 		for _, c := range g.Categories {
@@ -1384,6 +1397,7 @@ func StartCloudSync(ctx context.Context, d *common.Deps, rederive func(context.C
 	wireCloudLinkHooks(d, &hooks)
 	wireKeyPullHooks(startKeyPull(ctx, d), &hooks)
 	cloudsync.Start(ctx, d.Cfg, d.Db, hooks, wg)
+	cloudsync.StartOrderTracking(ctx, d.Cfg, d.Db, d.OrderTrackingNow, wg)
 }
 
 // wireCloudLinkHooks connects the check-in loop to the cloud link: kicks
@@ -1431,6 +1445,7 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 	// by main-till hooks behind requirePrimaryDirective (user directives,
 	// set_plugin_secret, import_customers).
 	directiveKeys := directivekey.Shared()
+	perTill := newPerTillRuntime(d, directiveKeys)
 	return cloudsync.Hooks{
 		// ADR-0176: the notices pull asks for the till's default UI language.
 		NoticeLang: httpx.DefaultLocale,
@@ -1739,6 +1754,17 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		SetPluginSecret: func(ctx context.Context, in cloudsync.PluginSecretDirective) (string, error) {
 			return cloudSetPluginSecret(ctx, d, directiveKeys, in)
 		},
+		// plugin_event (ADR-0121 section 9, ut-docs#3162): main till only;
+		// the delivery rules live in internal/plugineventdeliver.
+		DeliverPluginEvent: func(ctx context.Context, e cloudsync.PluginEventDirective) (string, error) {
+			return cloudDeliverPluginEvent(ctx, d, e)
+		},
+		// set_till_plugin_setting / run_plugin_action (shop-config-v1 4.4/4.5,
+		// ut-docs#7436): any till role, this till's own rows. See
+		// cloud_plugin_per_till.go.
+		SetPerTillValue:     perTill.setValue,
+		StartPluginAction:   perTill.startAction,
+		PluginActionRunning: perTill.running,
 		// The custom role directives (ADR-0128 §3): main-till only, one
 		// transaction each, audited, idempotent. See
 		// cloud_role_directives.go.
@@ -1848,12 +1874,19 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 				"kiosk_pinned": kiosk.KioskPinned(),
 			}
 			// ADR-0214 (ut-docs#6969): the manifest-declared global plugin
-			// settings, never a secret value. Omitted on an error (the cloud
-			// keeps its last report). See pluginsettingsreport.
-			if rep, err := pluginsettingsreport.Collect(ctx, d.Db); err != nil {
+			// settings, never a secret value, and (ut-docs#7436 review rounds
+			// 4 and 5) every installed plugin with its install id and the
+			// complete marker. One consistent pair or none: when the list
+			// cannot be read the settings report is left out too, and the
+			// cloud keeps its last report and removes nothing.
+			if list, err := collectPluginList(ctx, d.Db); err != nil {
+				logging.L().Warnf("cloudsync: plugin_list: %v", err)
+			} else if rep, err := pluginsettingsreport.Collect(ctx, d.Db); err != nil {
 				logging.L().Warnf("cloudsync: plugin_settings report: %v", err)
+				extra["plugin_list"] = list
 			} else {
 				extra["plugin_settings"] = rep
+				extra["plugin_list"] = list
 			}
 			// ut-docs#2472 (ADR-0095 Decision 2, read side): the applied
 			// menu configuration — categories with their modifier-group and
@@ -1935,6 +1968,9 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 				if tables, ok := remoteGuestTablesReport(ctx, d); ok {
 					extra[cloudsync.GuestTablesKey] = tables
 				}
+				if online, ok := remoteOnlineOrdersReport(ctx, d); ok {
+					extra[cloudsync.OnlineOrdersField] = online
+				}
 				// ADR-0128 §5 (ut-docs#3323): roles and permission actions,
 				// for my.'s role editor — only when the admin generation
 				// moved since the last report that got through (see
@@ -1968,6 +2004,11 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			rolesGate.commit(ctx, contacted, err)
 			qbGate.commit(ctx, contacted, err)
 			configGate.commit(ctx, contacted, err)
+			// ADR-0289: cloudsync pulled the terms change notices before
+			// this hook; raise or resolve their notification rows.
+			if contacted && err == nil {
+				publishTermsNotices(ctx, d)
+			}
 		},
 		// ADR-0163 amendment 2026-10-16 (ut-docs#4539): adopt the shop's
 		// currency from my. before the first sale, else report it.
@@ -2016,7 +2057,11 @@ func cloudInstallListingVersion(ctx context.Context, d *common.Deps, listingID, 
 // manager approved it on the main till and an additional till cannot approve
 // or update by hand (ut-docs#8631). Every other caller still asks.
 func cloudSyncInstallPluginVersion(ctx context.Context, d *common.Deps, listingID, version string, inactive bool, adoptPaymentKeys []string) (string, error) {
-	return cloudInstallPluginVersionFollowing(ctx, d, listingID, version, nil, inactive, adoptPaymentKeys, true, "", true)
+	// ADR-0287: an urgent payment fix is switched in only while this till is
+	// idle too; every other version follows as before (pre stays nil).
+	return followUrgentInstall(ctx, d, listingID, version, func(ctx context.Context, pre plugins.PreInstallCheck) (string, error) {
+		return cloudInstallPluginVersionFollowing(ctx, d, listingID, version, pre, inactive, adoptPaymentKeys, true, "", true)
+	})
 }
 
 // cloudInstallPluginVersionChecked is cloudInstallPluginVersion with an
@@ -3465,3 +3510,6 @@ func cloudCreateItem(ctx context.Context, d *common.Deps, name string, priceMino
 	}
 	return "created " + name, nil
 }
+
+// collectPluginList reads the check-in's plugin_list (a variable for tests).
+var collectPluginList = pluginsettingsreport.List

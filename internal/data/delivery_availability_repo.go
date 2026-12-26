@@ -212,6 +212,47 @@ func (r *DeliveryAvailabilityRepo) ExpireDue(ctx context.Context, now time.Time)
 	return len(due), tx.Commit()
 }
 
+// AvailabilityItem is an active item as the sold-out list shows it. Until is
+// "" when it is on sale.
+type AvailabilityItem struct{ ID, Name, Until string }
+
+// SoldOut lists the active items unavailable at now, by name.
+func (r *DeliveryAvailabilityRepo) SoldOut(ctx context.Context, now time.Time) ([]AvailabilityItem, error) {
+	return r.items(ctx, `unavailable_until > ?`, now.UTC().Format(unavailableLayout), 200)
+}
+
+// FindItems lists up to 10 active items whose name contains q.
+func (r *DeliveryAvailabilityRepo) FindItems(ctx context.Context, q string) ([]AvailabilityItem, error) {
+	return r.items(ctx, `instr(lower(name), lower(?)) > 0`, q, 10)
+}
+
+func (r *DeliveryAvailabilityRepo) items(ctx context.Context, where, arg string, limit int) ([]AvailabilityItem, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, name, unavailable_until FROM items WHERE is_active = 1 AND `+where+` ORDER BY name, id LIMIT ?`, arg, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list items by availability: %w", err)
+	}
+	defer rows.Close()
+	var out []AvailabilityItem
+	for rows.Next() {
+		var it AvailabilityItem
+		if err := rows.Scan(&it.ID, &it.Name, &it.Until); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// PausedAt reports whether the store is paused at now: a pause with an end
+// is over by itself.
+func (s ServiceState) PausedAt(now time.Time) bool {
+	if s.State != ServicePaused {
+		return false
+	}
+	until, err := time.Parse(time.RFC3339, s.Until)
+	return err != nil || now.Before(until)
+}
+
 // Service reads the store's service state (open when never set).
 func (r *DeliveryAvailabilityRepo) Service(ctx context.Context) (ServiceState, error) {
 	return readService(ctx, r.db)

@@ -45,6 +45,9 @@ cases; `invalid_secret_key: legs = [], want still unknown after ask 2`; `the rep
 - M4: the texts name the way out, and a form left open after a manager closed the refund no longer says that the money went back.
 - A refusal no longer suggests another method when an earlier refund of the sale was never confirmed, also if a manager closed it: the provider must be checked before cash is paid.
 - App connection (dark today): without a token, or with a refused one, a locked sale stays locked, and a refused token is dropped so that the next Pay fetches a new one.
+- Second review: `payment_failed` and `reader_timeout` no longer free a locked sale. A released plugin also sends them when the provider reports a lost connection, a timeout or no reason, and we have no provider source that this proves "not charged". A plugin that has the proof adds `not_charged: true` to its decline; only a JSON true counts, and not beside `outcome_unknown` or in an answer of a stopped or crashed handler.
+- Found while fixing that: a locked card tap stayed locked although core itself had asked the provider and it said not paid. Core's own proof now frees it (`errTapNotPaid`).
+- Manual screenshots: the record is updated without new pictures. No picture shows the refund screen or the payments list (`e2e/tests-docs/docs-shots.spec.ts`).
 - New tests for the mutations that survived: crash marking through the real runtime, a leg still `asked`, a handler stopped after it printed a refusal, codes that free a sale.
 
 Independent review: pending.

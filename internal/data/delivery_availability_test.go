@@ -215,16 +215,23 @@ func TestAvailability_UnavailableItemStillSellsAtTheTill(t *testing.T) {
 }
 
 // The structural half of "nothing blocks checkout": the only non-test code
-// that mentions the field is the availability repo itself, so no sale, basket
-// or payment path can read it.
+// that mentions the field is the availability repo itself and the catalogue
+// snapshot for the website, so no sale, basket or payment path can read it.
 func TestAvailability_NoOtherCodeReadsTheField(t *testing.T) {
+	allowed := map[string]bool{
+		"delivery_availability_repo.go": true,
+		"delivery_api.go":               true, // names the JSON key only
+		"catalog_snapshot_repo.go":      true, // tells the website what is sold out (ut-docs#8787)
+		"cloudsync.go":                  true, // the snapshot's JSON key
+		"sqlite_catalog.go":             true, // the tests' own schema
+	}
 	var hits []string
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}
 		if b, rerr := os.ReadFile(path); rerr == nil && strings.Contains(string(b), "unavailable_until") &&
-			filepath.Base(path) != "delivery_availability_repo.go" && filepath.Base(path) != "delivery_api.go" /* names the JSON key only */ {
+			!allowed[filepath.Base(path)] {
 			hits = append(hits, path)
 		}
 		return nil

@@ -642,9 +642,7 @@ designer.receipt.show_barcode
 designer.receipt.show_logo
 designer.receipt.show_sku
 designer.receipt.show_tax
-designer.receipt.show_tracking_qr
 designer.receipt.title
-designer.receipt.tracking_qr_needs_cloud
 designer.reorder_hint
 designer.search_placeholder
 designer.search_title
@@ -1846,7 +1844,6 @@ refund.error.fiscal_cannot_sign
 refund.error.fiscal_device_no_receipt
 refund.error.fiscal_never_configured
 refund.error.fiscal_tse_failing
-refund.error.provider_declined
 refund.error.server
 refund.fully_refunded
 refund.help
@@ -3135,11 +3132,6 @@ tour.session.title
 tour.skip
 tour.status.body
 tour.status.title
-tracking.awaiting_payment
-tracking.disclosure
-tracking.not_found
-tracking.title
-tracking.updated
 translations.col.key
 translations.col.reference
 translations.col.value

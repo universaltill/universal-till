@@ -415,6 +415,8 @@ type deliveryStrip struct {
 	Show          bool
 	Busy          bool
 	Count         int
+	Website       int  // how many of Count are website orders (online_orders_ui.go)
+	WebsiteHead   bool // Head is a website order
 	Head          data.DeliveryStripHead
 	Platform      string // deliveryPlatformName of Head
 	AcceptByMS    int64
@@ -429,6 +431,10 @@ type deliveryStrip struct {
 	SoundOn       bool
 	BoardURL      string
 	JS            deliveryJSText
+	// Web is the online order alert beside the delivery one (ut-docs#4947):
+	// zero while this till's switch is off.
+	Web    data.OnlineOrdersWaiting
+	WebURL string // "" = this person may not open online orders
 }
 
 func buildDeliveryStrip(ctx context.Context, d *common.Deps, locale string) (deliveryStrip, error) {
@@ -445,6 +451,9 @@ func buildDeliveryStrip(ctx context.Context, d *common.Deps, locale string) (del
 		s.Platform = deliveryPlatformName(locale, head.OriginChannel, head.Aggregator)
 		s.AcceptByMS, s.RemainingText, s.Urgent, s.TimeUp, s.NoDeadline = deliveryCountdown(locale, head.AcceptBy, now)
 		s.BoardURL += "#delivery-order-" + head.ID
+	}
+	if err := s.addWebsiteOrders(ctx, d, locale, now); err != nil {
+		return s, err
 	}
 	if s.MainTill && channelActionsHere(ctx, d) {
 		if has, _ := repo.HasDeliveryOrders(ctx); has && deliveryTillSilent(ctx, d, now) {
@@ -492,6 +501,9 @@ func registerDeliveryUI(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /ui/delivery/strip", func(w http.ResponseWriter, r *http.Request) {
 		locale := httpx.ResolveLocale(w, r)
 		s, err := buildDeliveryStrip(r.Context(), d, locale)
+		if err == nil {
+			err = addOnlineOrderAlert(r, d, &s)
+		}
 		deliveryNoStore(w)
 		if err != nil {
 			logging.L().Warnf("delivery strip: %v", err)
@@ -550,6 +562,8 @@ func registerDeliveryUI(mux *http.ServeMux, d *common.Deps) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 	})
+
+	registerOnlineOrderAlert(mux, d)
 
 	mux.HandleFunc("POST /ui/delivery/sound", func(w http.ResponseWriter, r *http.Request) {
 		if !sameOriginRequest(r) || !canPerform(d, r, "settings") {

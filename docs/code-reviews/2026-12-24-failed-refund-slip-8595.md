@@ -13,4 +13,9 @@ back. This is not a receipt."
 
 **Tests**: `refund_failed_slip_test.go`, red first: `printed 0 jobs, want 1`. Fake printer only.
 
+**Merged with main after v0.46.0 (2026-12-26).** PR 3128 is in main and dropped out of the diff. One change: the slip now prints after the check for an
+earlier unconfirmed refund of the same sale. Before, the till printed "No money was sent back" while its own screen warned that an earlier refund may
+have gone through. Red first: `printed ["... REFUND NOT MADE ... No money was sent back ..."] after an unconfirmed earlier refund, want nothing`
+(`TestRefund_RefusedAfterAnUnconfirmedRefundPrintsNothing`). All `TestRefund_` tests pass. Fake printer and fake plugin only.
+
 Independent review: pending.

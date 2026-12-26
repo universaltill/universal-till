@@ -395,7 +395,7 @@ func decodeWireRequest(raw []byte) (HTTPRequest, bool) {
 	if json.Unmarshal(raw, &w) != nil {
 		return HTTPRequest{}, false
 	}
-	r := HTTPRequest{Method: w.Method, URL: w.URL, Headers: w.Headers}
+	r := HTTPRequest{Method: w.Method, URL: w.URL, Headers: w.Headers, ReportNotSent: w.NotSent}
 	if w.BodyB64 != "" {
 		var err error
 		if r.Body, err = base64Decode(w.BodyB64); err != nil {

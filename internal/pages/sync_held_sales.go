@@ -148,6 +148,10 @@ type syncHeldSaleClaimRequest struct {
 	// Absent = today's unconditional claim; an older primary ignores them.
 	ExpectedUpdatedAt     string `json:"expected_updated_at,omitempty"`
 	ExpectedPayloadSHA256 string `json:"expected_payload_sha256,omitempty"` // only with expected_updated_at
+	// Purpose "cancel" (ut-docs#8787): the claiming till cancels the order;
+	// the main till then marks a website order parked under it, so its
+	// customer is told. Absent = a resume.
+	Purpose string `json:"purpose,omitempty"`
 }
 
 // syncHeldSaleClaimResult is the wire form of a claim outcome (ADR-0093
@@ -219,12 +223,12 @@ func registerSyncHeldSales(mux *http.ServeMux, d *common.Deps) {
 		}
 		applied, err := repo.UpsertIfNewer(r.Context(), heldSaleFromSyncRow(in))
 		if err != nil {
-			logging.L().Errorf("sync held sale upsert %s from %s: %v", in.ID, till.Name, err)
+			logging.L().Errorf("sync held sale upsert %s from %s: %v", in.ID, till.ID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}
 		if !applied {
-			logging.L().Debugf("sync held sale upsert %s from %s: refused, a newer write already holds the row (ADR-0093)", in.ID, till.Name)
+			logging.L().Debugf("sync held sale upsert %s from %s: refused, a newer write already holds the row (ADR-0093)", in.ID, till.ID)
 		}
 		if applied {
 			d.NudgeLink(fleetlink.ScopeHeldSales, fleetlink.ScopeTables) // ADR-0114 §2
@@ -253,7 +257,7 @@ func registerSyncHeldSales(mux *http.ServeMux, d *common.Deps) {
 		// Amendment B: leaves a tombstone, so a stale replica copy of an order
 		// resolved this way is refused by a later claim like a claimed one.
 		if err := repo.DeleteAndTombstone(r.Context(), in.ID, till.ID); err != nil {
-			logging.L().Errorf("sync held sale delete %s from %s: %v", in.ID, till.Name, err)
+			logging.L().Errorf("sync held sale delete %s from %s: %v", in.ID, till.ID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}
@@ -292,12 +296,12 @@ func registerSyncHeldSales(mux *http.ServeMux, d *common.Deps) {
 		// resumed) is never refused by it -- only another till's is.
 		h, claimed, known, changed, err := repo.ClaimAndTombstoneIfUnchanged(r.Context(), in.ID, till.ID, in.ExpectedUpdatedAt, in.ExpectedPayloadSHA256)
 		if err != nil {
-			logging.L().Errorf("sync held sale claim %s from %s: %v", in.ID, till.Name, err)
+			logging.L().Errorf("sync held sale claim %s from %s: %v", in.ID, till.ID, err)
 			writeSyncOrdersJSON(w, http.StatusInternalServerError, nil, "server error")
 			return
 		}
 		if changed {
-			logging.L().Infof("sync held sale claim %s from %s: refused, order changed since the approval (ut-docs#8099)", in.ID, till.Name)
+			logging.L().Infof("sync held sale claim %s from %s: refused, order changed since the approval (ut-docs#8099)", in.ID, till.ID)
 			writeSyncOrdersJSON(w, http.StatusOK, syncHeldSaleClaimResult{Changed: true}, nil)
 			return
 		}
@@ -305,11 +309,14 @@ func registerSyncHeldSales(mux *http.ServeMux, d *common.Deps) {
 		if claimed {
 			d.NudgeLink(fleetlink.ScopeHeldSales, fleetlink.ScopeTables) // ADR-0114 §2
 		}
+		if claimed && in.Purpose == claimPurposeCancel {
+			markWebsiteOrderCancelled(r.Context(), d, in.ID)
+		}
 		if claimed {
 			row := heldSaleToSyncRow(h)
 			out.Row = &row
 		} else if known {
-			logging.L().Infof("sync held sale claim %s from %s: refused, already resolved on another till (ADR-0093 Amendment B)", in.ID, till.Name)
+			logging.L().Infof("sync held sale claim %s from %s: refused, already resolved on another till (ADR-0093 Amendment B)", in.ID, till.ID)
 		}
 		writeSyncOrdersJSON(w, http.StatusOK, out, nil)
 	})

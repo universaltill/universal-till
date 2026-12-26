@@ -274,3 +274,22 @@ func TestDraftAcceptanceIsAskedAgain(t *testing.T) {
 		t.Fatal("v0.1-draft sent marker must not count as sent")
 	}
 }
+
+// The build-notice rule of ADR-0289 (termsnotice.ForBuild) reads the stored
+// acceptance time to decide whether a till accepted before a new agreement
+// version was published. It must be the LATEST acceptance: a till that
+// accepted again after the publication day accepted the new version.
+func TestTheStoredAcceptanceTimeIsTheLatestOne(t *testing.T) {
+	ctx := context.Background()
+	kv := newFakeKV()
+	kv.m[keyTermsVersion] = TermsVersion
+	kv.m[keyTermsAcceptedAt] = "2025-01-01T00:00:00Z" // the first acceptance
+	if err := RecordTermsAcceptance(ctx, kv, "en-gb"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, at, ok := AcceptedTerms(ctx, kv)
+	got, err := time.Parse(time.RFC3339, at)
+	if !ok || err != nil || time.Since(got) > time.Minute {
+		t.Errorf("stored acceptance time = %q (ok %v); want the time of the latest acceptance", at, ok)
+	}
+}

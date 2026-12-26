@@ -101,6 +101,7 @@ func reconcileAllNotifications(ctx context.Context, d *common.Deps) {
 	st, latest := httpx.CurrentUpdateState()
 	reconcileUpdateNotification(ctx, d.Notify, st, latest, buildinfo.Version)
 	reconcileReleaseNotesNotification(ctx, d.Notify, releasenotes.NoticeVersion())
+	publishTermsNotices(ctx, d) // ADR-0289
 }
 
 var (

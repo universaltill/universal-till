@@ -35,6 +35,9 @@ const (
 	KindCloudNotice        = "cloud.notice"
 	KindUpdateAvailable    = "update.available"
 	KindUpdateReleaseNotes = "update.release_notes"
+	// KindTermsNotice: a new version of the Merchant Terms or of the Data
+	// Processing Agreement waits to be read by a manager (ADR-0289).
+	KindTermsNotice = "terms.notice"
 )
 
 // ViewPermission is the action every role that may open the centre holds.
@@ -65,6 +68,16 @@ var (
 			Targets:    []string{"settings.about"},
 			Permission: "settings", Dismissible: true, CountsInBadge: true, Supersedes: true,
 			TTL: 30 * 24 * time.Hour,
+		},
+		// Not dismissible: the row goes when a manager has read the notice
+		// (ADR-0289). Managers only ("settings"); a cashier sees no row.
+		KindTermsNotice: {
+			Name: KindTermsNotice, Source: SourceSystem,
+			Severity: SevImportant, MaxSeverity: SevImportant,
+			TitleKey:   "notifications.kind.terms_notice.title",
+			BodyKey:    "notifications.kind.terms_notice.body",
+			Targets:    []string{"terms.notice"},
+			Permission: "settings", CountsInBadge: true,
 		},
 	}
 )

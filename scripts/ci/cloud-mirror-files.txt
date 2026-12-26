@@ -6,6 +6,7 @@
 docs/shop-template-classes.json shop-template-classes
 docs/shop-type-defaults-matrix.json shop-type-defaults-matrix
 docs/till-settings-registry.json till-settings-registry
+internal/allergens/reference.json allergen-reference
 internal/catalogpull/base.go catalogue-upload-fields
 internal/catalogtypes/types.go category-palette
 internal/cloudsync/cloudsync.go stock-receipt

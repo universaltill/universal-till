@@ -65,6 +65,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -223,7 +224,7 @@ func applyVouchRedeem(ctx context.Context, m config.MarketplaceConfig, kv Settin
 	deviceID := cur.DeviceID
 	mu.RUnlock()
 	if v.DeviceID != deviceID {
-		return false, fmt.Errorf("enrol: main till vouched for device %q, this till is %q", v.DeviceID, deviceID)
+		return false, errors.New("enrol: main till vouched for another device than this till")
 	}
 	if err := kv.Set(ctx, keyDeviceRegistered, deviceID); err != nil {
 		return false, fmt.Errorf("enrol: persist %s: %w", keyDeviceRegistered, err)
@@ -275,6 +276,12 @@ func applyRelayedEntitlement(ctx context.Context, kv Settings, c *entitlement.Ca
 	if err != nil {
 		logging.L().Warnf("enrolment: ignoring the main till's entitlement (cache kept): %v", err)
 		return
+	}
+	// The main till's own word on the order-tracking page (ut-docs#4238),
+	// whatever the age of its confirmation: this replica's orders reach the
+	// cloud through that till only.
+	if err := kv.Set(ctx, entitlement.KeyMainTillOrderTrackingPage, strconv.FormatBool(c.OrderTrackingPage)); err != nil {
+		logging.L().Warnf("enrolment: persist relayed %s: %v (will retry on the next vouch)", entitlement.KeyMainTillOrderTrackingPage, err)
 	}
 	if held, _, _ := kv.Get(ctx, entitlement.KeyLastConfirmedAt); held != "" {
 		heldAt, herr := time.Parse(time.RFC3339, strings.TrimSpace(held))
@@ -546,7 +553,7 @@ func VouchForReplica(ctx context.Context, cfg *config.Config, kv Settings, req R
 	case validRedeemCode(code):
 		v.RedeemCode = code
 	default:
-		logging.L().Warnf("enrolment: the cloud's redeem code for replica device %s is malformed (length %d); not relayed (ADR-0116 D3)", req.DeviceID, len(code))
+		logging.L().Warnf("enrolment: the cloud's redeem code for replica till %s is malformed (length %d); not relayed (ADR-0116 D3)", req.TillID, len(code))
 	}
 	return v, nil
 }

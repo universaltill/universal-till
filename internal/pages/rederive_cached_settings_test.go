@@ -90,7 +90,7 @@ func TestSyncPull_AdminSyncedCachedSettingsTakeEffectWithoutRestart(t *testing.T
 	}
 	// authDisabled=false: the idle-lock timer is only published when
 	// sessions are enforced, as in production.
-	rederive := newRederiveSettings(replica, false, i18n)
+	rederive := newRederiveSettings(t.Context(), replica, false, i18n)
 
 	syncPullTick(ctx, replica, &http.Client{Timeout: 5 * time.Second}, rederive)
 

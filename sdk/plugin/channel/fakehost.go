@@ -280,6 +280,10 @@ func rawOutboxAck(id, ack []byte) int32 {
 	if r := a.RefundedAmountMinor; r != nil && (a.Error != nil || *r < 0 || *r > 1<<50) {
 		return ErrInvalid.Code
 	}
+	// linked is refused beside an error, as the cloud host refuses it (ut-docs#7757).
+	if a.Linked != nil && a.Error != nil {
+		return ErrInvalid.Code
+	}
 	// retry_after_s is bounded as the cloud host bounds it (ut-docs#6988).
 	if a.Error != nil && (a.Error.RetryAfterS < 0 || a.Error.RetryAfterS > MaxAckRetryAfterS) {
 		return ErrInvalid.Code

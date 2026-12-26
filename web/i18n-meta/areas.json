@@ -44,6 +44,7 @@
       "description": "Items, categories, modifiers, stock, promotions, vouchers, imports and the menu designer.",
       "namespaces": [
         "catalog",
+        "allergens",
         "categories",
         "items",
         "products",
@@ -72,7 +73,8 @@
         "kitchendisplay",
         "tracking",
         "channel_orders",
-        "delivery"
+        "delivery",
+        "online_orders"
       ]
     },
     "reports": {
@@ -189,7 +191,8 @@
         "app",
         "confirm",
         "error",
-        "notice"
+        "notice",
+        "terms"
       ]
     }
   }

@@ -76,6 +76,10 @@ var Routes = []Route{
 	{Pattern: "POST /api/catalog/variant/deactivate", Kind: data.CatalogKindVariant, IDFrom: "form:id"},
 	{Pattern: "POST /api/catalog/barcode", Kind: data.CatalogKindItem, IDFrom: "form:itemId,panelItem"},
 	{Pattern: "POST /api/catalog/barcode/delete", Kind: data.CatalogKindItem, IDFrom: "form:panelItem"},
+	// Allergen declarations of an item, variant or option (ut-docs#8365).
+	// They carry their own check on the declaration itself ("seen"), which
+	// ends in "not declared" rather than a refusal.
+	{Pattern: "POST /api/catalog/allergens", Kind: data.CatalogKindItem},
 	// Modifier groups and their options/links.
 	{Pattern: "POST /api/catalog/modifier-group", Kind: data.CatalogKindModifierGroup, IDFrom: "form:id", Conflict: true},
 	{Pattern: "POST /api/catalog/modifier-option", Kind: data.CatalogKindModifierGroup, IDFrom: "form:groupId"},

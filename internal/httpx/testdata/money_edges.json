@@ -1,0 +1,170 @@
+[
+ {
+  "text": "9007199254740991",
+  "decimals": 0,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": true,
+  "want": 9007199254740991
+ },
+ {
+  "text": "9007199254740992",
+  "decimals": 0,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "1000000000000000",
+  "decimals": 0,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": true,
+  "want": 1000000000000000
+ },
+ {
+  "text": "0000000000000000001",
+  "decimals": 0,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": true,
+  "want": 1
+ },
+ {
+  "text": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "decimals": 0,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "90071992547409.91",
+  "decimals": 2,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": true,
+  "want": 9007199254740991
+ },
+ {
+  "text": "90071992547409.92",
+  "decimals": 2,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "90071992547409,91",
+  "decimals": 2,
+  "locale": "tr",
+  "decimal_sep": ",",
+  "ok": true,
+  "want": 9007199254740991
+ },
+ {
+  "text": "1000000000000000.00",
+  "decimals": 2,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "9007199254740,991",
+  "decimals": 3,
+  "locale": "tr",
+  "decimal_sep": ",",
+  "ok": true,
+  "want": 9007199254740991
+ },
+ {
+  "text": "9007199254740,992",
+  "decimals": 3,
+  "locale": "tr",
+  "decimal_sep": ",",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "9007199254740.991",
+  "decimals": 3,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": true,
+  "want": 9007199254740991
+ },
+ {
+  "text": "999999999999999,999",
+  "decimals": 3,
+  "locale": "tr",
+  "decimal_sep": ",",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "999999999999999.999",
+  "decimals": 3,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "1000000000000000",
+  "decimals": 3,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "-1,250",
+  "decimals": 3,
+  "locale": "tr",
+  "decimal_sep": ",",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "-1.250",
+  "decimals": 3,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "-1.25",
+  "decimals": 2,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "-5",
+  "decimals": 0,
+  "locale": "en",
+  "decimal_sep": ".",
+  "ok": false,
+  "want": 0
+ },
+ {
+  "text": "1,250",
+  "decimals": 3,
+  "locale": "tr",
+  "decimal_sep": ",",
+  "ok": true,
+  "want": 1250
+ },
+ {
+  "text": "1.250",
+  "decimals": 3,
+  "locale": "tr",
+  "decimal_sep": ",",
+  "ok": false,
+  "want": 0
+ }
+]

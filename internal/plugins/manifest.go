@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -104,6 +105,9 @@ type Manifest struct {
 	SettingsTabs  []ManifestSettingsTab  `json:"settings_tabs,omitempty"`
 	SettingsTests []ManifestSettingsTest `json:"settings_tests,omitempty"`
 	SettingsSetup *ManifestSettingsSetup `json:"settings_setup,omitempty"`
+	// Actions are the per-till actions my. can start (settings_actions.go,
+	// ADR-0214 D6, ut-docs#7436). omitempty; mirrored in CanonicalManifest.
+	Actions []ManifestAction `json:"actions,omitempty"`
 
 	// Sales channels (ADR-0169, ut-docs#4759): where the plugin runs, and
 	// the adapter block of a `channel` plugin (manifest_channel.go). All
@@ -424,8 +428,8 @@ type ManifestSetting struct {
 	SecretLast4 bool  `json:"secret_last4,omitempty"`
 	Report      *bool `json:"report,omitempty"`
 	// ADR-0214 D3 (ut-docs#7435): a change to this setting raises a notice on
-	// the till and an email to the shop owner. Top-level, global-scope,
-	// scalar settings only. ut-cloud's CanonicalSetting mirrors it.
+	// the till and an email to the shop owner. Top-level, global or
+	// register scope, scalar settings only. ut-cloud's CanonicalSetting mirrors it.
 	NotifyOnChange bool `json:"notify_on_change,omitempty"`
 	// LegacyKey names a core settings key this setting replaces (legacy_key.go):
 	// on install or update, when this setting is unset (or still its default) and
@@ -606,8 +610,41 @@ func ParseManifest(r io.Reader) (*Manifest, error) {
 	if err := validateReportManifest(&m); err != nil {
 		return nil, err
 	}
+	if err := validateRelayRefundRefs(&m); err != nil {
+		return nil, err
+	}
 
 	return &m, nil
+}
+
+// relayRefundRefRe is a JSON pointer of 1 to 4 plain segments; core reads it
+// in the refund envelope's body (paybroker.refundReference).
+var relayRefundRefRe = regexp.MustCompile(`^(/[A-Za-z0-9_]{1,64}){1,4}$`)
+
+// validateRelayRefundRefs refuses a payment entry whose connect.relay_refund.ref
+// names nothing: not a plain pointer, or a "/params/" ref without exactly one
+// name (ut-docs#8587). An entry without relay_refund is not checked.
+func validateRelayRefundRefs(m *Manifest) error {
+	for _, e := range m.Entries {
+		connect, _ := e.Config["connect"].(map[string]interface{})
+		rr, present := connect["relay_refund"]
+		if !present {
+			continue
+		}
+		obj, _ := rr.(map[string]interface{})
+		ref, _ := obj["ref"].(string)
+		bad := !relayRefundRefRe.MatchString(ref)
+		if name, isParam := strings.CutPrefix(ref, "/params/"); isParam && (name == "" || strings.Contains(name, "/")) {
+			bad = true
+		}
+		if ref == "/params" {
+			bad = true
+		}
+		if bad {
+			return fmt.Errorf("manifest entry %q: connect.relay_refund.ref %q must be a JSON pointer or /params/<name>", e.Key, ref)
+		}
+	}
+	return nil
 }
 
 // ComputeSHA256 calculates the SHA256 checksum of a file.
