@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -125,5 +126,50 @@ func TestStart_HungStartReturnsAndNeverRunsTwice(t *testing.T) {
 	setReadyLimit(t, 60*time.Second)
 	if _, err := Start(dataDir); err != nil {
 		t.Fatalf("start after the hung one ended: %v", err)
+	}
+}
+
+// The same when the port was taken before the bind: Start tries a fresh port
+// by itself, but not beside a run that has not ended.
+func TestStart_MovedBindNeverRunsBesideTheOldStart(t *testing.T) {
+	dataDir := mobileTestEnv(t)
+	prevGrace := endGrace
+	endGrace = 200 * time.Millisecond
+	t.Cleanup(func() { endGrace = prevGrace })
+
+	prevChosen := afterPortChosen
+	afterPortChosen = func(port string) {
+		ln, err := net.Listen("tcp", listenHost(dataDir)+":"+port)
+		if err != nil {
+			t.Errorf("take port %s: %v", port, err)
+			return
+		}
+		t.Cleanup(func() { ln.Close() })
+	}
+	t.Cleanup(func() { afterPortChosen = prevChosen })
+
+	var running, starts atomic.Int32
+	orig := runApp
+	runApp = func(ctx context.Context) error {
+		starts.Add(1)
+		if running.Add(1) > 1 {
+			t.Error("two starts ran at the same time")
+		}
+		defer running.Add(-1)
+		err := orig(ctx)
+		time.Sleep(time.Second) // slow to end
+		return err
+	}
+	t.Cleanup(func() { runApp = orig })
+
+	_, err := Start(dataDir)
+	if err == nil || !strings.Contains(err.Error(), "has not ended") {
+		t.Fatalf("Start = %v, want a refusal while the old run ends", err)
+	}
+	if n := starts.Load(); n != 1 {
+		t.Fatalf("app.Run ran %d times, want 1", n)
+	}
+	for i := 0; running.Load() > 0 && i < 100; i++ {
+		time.Sleep(50 * time.Millisecond)
 	}
 }

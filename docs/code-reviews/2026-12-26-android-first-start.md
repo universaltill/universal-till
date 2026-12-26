@@ -50,4 +50,19 @@ Branch `fix/8855-android-first-start`, ut-docs#8855.
   failure screen after 30 s; the button, returning to the app, and closing and
   opening it each opened the till in the same process, without a force stop.
 
-Independent review: pending.
+## Independent review
+
+Approved at 383d90e94b6ada0fcac45c1007f6425ae82b2d50, with low findings:
+
+- F1, fixed: when the port was taken before the bind and the old run was slow
+  to end, the retry on a fresh port ran beside it.
+  `TestStart_MovedBindNeverRunsBesideTheOldStart` failed with "two starts ran
+  at the same time" before the fix.
+- Help: a line says when to contact support, because a hang inside the
+  database work keeps the start screen without a button. Done.
+- Left: the 30 seconds still include preparing plugins on a very slow phone
+  ("Try again" is there), and a late failure can show for a moment over a new
+  start.
+- The on-reader and Play builds must pass in CI before the release.
+
+The fix: review pending.

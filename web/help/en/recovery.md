@@ -129,7 +129,8 @@ folder above: it records why the window couldn't open.
 The first start after an update can take a few minutes, because the till
 updates its data first. The screen then says "Starting the till" and, while
 the data is updated, which step it is at. Leave the device switched on and
-wait: there is no need to close the app.
+wait: there is no need to close the app. If the step has not changed for half
+an hour, contact support before you switch the device off.
 
 If the till cannot start, the screen says "The till could not start" with a
 **Try again** button and a short line for support. Tap **Try again**, or leave

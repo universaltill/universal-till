@@ -261,22 +261,14 @@ func start(dataDir string) (string, error) {
 		return "", fmt.Errorf("mobile: Start already in progress")
 	}
 	starting = true
-	previous := ending
 	mu.Unlock()
 	defer func() {
 		mu.Lock()
 		starting = false
 		mu.Unlock()
 	}()
-	if previous != nil {
-		select {
-		case <-previous:
-			mu.Lock()
-			ending = nil
-			mu.Unlock()
-		case <-time.After(endGrace):
-			return "", errors.New("mobile: the previous start has not ended yet")
-		}
+	if err := waitForEnding(); err != nil {
+		return "", err
 	}
 
 	if err := os.Setenv("UT_DATA_DIR", dataDir); err != nil {
@@ -380,9 +372,32 @@ func start(dataDir string) (string, error) {
 		if attempt >= maxBindAttempts {
 			return "", fmt.Errorf("mobile: gave up after %d ports were each taken before the bind: %w", maxBindAttempts, err)
 		}
+		if err := waitForEnding(); err != nil {
+			return "", err
+		}
 		if port, err = freePortOn(listenHost(dataDir)); err != nil {
 			return "", fmt.Errorf("mobile: find a free port: %w", err)
 		}
+	}
+}
+
+// waitForEnding waits endGrace for a failed start that had not ended yet, so
+// that two never run at once. The caller owns `starting`.
+func waitForEnding() error {
+	mu.Lock()
+	previous := ending
+	mu.Unlock()
+	if previous == nil {
+		return nil
+	}
+	select {
+	case <-previous:
+		mu.Lock()
+		ending = nil
+		mu.Unlock()
+		return nil
+	case <-time.After(endGrace):
+		return errors.New("mobile: the previous start has not ended yet")
 	}
 }
 
