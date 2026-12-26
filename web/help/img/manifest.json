@@ -87,7 +87,7 @@
       "tr": "99af83ca3e7a1522a4080fca3d6c93d84caf43eaf78360d43494b8df3db5c0df"
     },
     "designer": {
-      "en": "b64d4e082de3b9993f00ca6c536dda1195b89ac5afed8fe3d9ecd5fdba42bd8f",
+      "en": "82034d81f8b0fe2a427ee2e83d33250520c416f1a3b58bfb1259eb41d8157b5e",
       "fa": "4f511f0c74ff56502019b90cc6ce4a7e23d72a7f701c8f364e3f40dcc2179150",
       "ar": "51fe7f8aa86f7f1663875134f2e66ab120144a58fbef67d20367cee384c978a1",
       "tr": "bd2ae6cd8ae4f71393c4ddd47ae361c0a1f835f38edb14ce37d93ba42a959979"
@@ -1009,7 +1009,7 @@
       "sha256": "1359bcc03d9e96352db09f4c1e5866d0f2388346b0714990b53481afe28a4fe0"
     },
     "internal/pages/setup_detect.go": {
-      "sha256": "b4e679697651dd79960631f02d9a2a1e3907cecc78b561e830dc3a95dda1471d"
+      "sha256": "f6247e4391a734328e8f838f18aba4bb4638e89d98497fad1f2a00a5a2f58a70"
     },
     "internal/pages/setup_language_catalog.go": {
       "sha256": "80e8dc4f266d9adb6d3ed901025dbcefef1e7151f9718c281e260289493aeb8b"

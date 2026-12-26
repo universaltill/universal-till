@@ -51,7 +51,7 @@ const (
 // CountrySetting is one jurisdiction's defaults.
 type CountrySetting struct {
 	Code           string // ISO-3166-1 alpha-2, upper-case; "OTHER" is the wizard's catch-all
-	NameKey        string // locale key the UI renders the name by (setup.country.*)
+	NameKey        string // locale key the UI renders the name by
 	Currency       string
 	CurrencySymbol string // display only; blank falls back to the currency code
 	TaxRateBP      int64  // basis points, not percent
@@ -82,7 +82,8 @@ type CountrySetting struct {
 
 // builtinCountryDefaults is what Delete restores a builtin country to. It
 // mirrors the migration seed exactly (001_init.sql, plus PT from
-// 051_builtin_country_pt.sql, ut-docs#2963, plus the shadow_customer_documents
+// 051_builtin_country_pt.sql, ut-docs#2963, plus QA from
+// 180_builtin_country_qa.sql, ut-docs#8894, plus the shadow_customer_documents
 // column from 062, ADR-0124); TestBuiltinDefaultsMatchMigrationSeed
 // asserts the two cannot drift, so this stays a restore source rather than a
 // second source of truth.
@@ -105,6 +106,8 @@ var builtinCountryDefaults = []CountrySetting{
 	{Code: "TR", NameKey: "setup.country.tr", Currency: "TRY", CurrencySymbol: "₺", TaxRateBP: 2000, TaxInclusive: true, DefaultLocale: "tr-TR"},
 	{Code: "AE", NameKey: "setup.country.ae", Currency: "AED", TaxRateBP: 500, TaxInclusive: true, DefaultLocale: "ar-AE"},
 	{Code: "SA", NameKey: "setup.country.sa", Currency: "SAR", TaxRateBP: 1500, TaxInclusive: true, DefaultLocale: "ar-SA"},
+	// Qatar has no VAT (ut-docs#8894, epic #8880): 0 % is the wizard prefill.
+	{Code: "QA", NameKey: "country.iso.qa", Currency: "QAR", TaxRateBP: 0, TaxInclusive: true, DefaultLocale: "ar-QA"},
 	{Code: "IN", NameKey: "setup.country.in", Currency: "INR", CurrencySymbol: "₹", TaxRateBP: 1800, TaxInclusive: true, DefaultLocale: "en-IN"},
 	{Code: "PK", NameKey: "setup.country.pk", Currency: "PKR", TaxRateBP: 1800, TaxInclusive: true, DefaultLocale: "ur-PK"},
 	{Code: "OTHER", NameKey: "setup.country.other", Currency: "", TaxRateBP: 0, TaxInclusive: true},

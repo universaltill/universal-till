@@ -4404,6 +4404,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		custName, custLines := receiptCustomerLines(r.Context(), d, design, saleID)
 		receiptHTML, renderErr := renderReceipt(funcs, receiptNo, saleLines, payments, dbSubtotal, dbTax, dbTotal, d.CurrentState().TaxInclusive, discount.Minor(), discountType, discountRaw, legalBlocks, printerUnavailable, unsignedOverride, unsignedFiscalSigning, unsignedCannotSign, tseSignature, deviceReceipt,
 			shopNameOrEmpty(r.Context(), d), design, tableLabelForReceipt, issuedVouchers, printerCfg.ReceiptPolicy, receiptEvidence, trackingView, customerLocale, locale, saleInput.ChargesTotal().Minor(), withDisplayNo(repo.DisplayNoByReceipt(r.Context(), receiptNo)), withTestShop(isTestShop(r.Context(), d)),
+			withTaxRows(receiptTaxRowsShown(design.ShowTax, d.CurrentState().TaxRateBP, dbTax)),
 			withCustomer(custName, custLines), withMethodNames(receiptMethodNames(r.Context(), repo)), withSalePaper(r.Context(), d, receiptNo, customerLocale))
 		if renderErr != nil {
 			printerUnavailable = true
@@ -4791,6 +4792,12 @@ func receiptMethodNames(ctx context.Context, repo *data.POSRepo) map[string]stri
 // receipt number, in the screen copy and the browser-print copy alike.
 func withDisplayNo(no string) receiptOpt {
 	return func(m map[string]any) { m["DisplayNo"] = no }
+}
+
+// withTaxRows overrides the designer's show-tax flag with the answer of
+// receiptTaxRowsShown (ut-docs#8894).
+func withTaxRows(show bool) receiptOpt {
+	return func(m map[string]any) { m["ShowTax"] = show }
 }
 
 // withCustomer (ut-docs#8255): the customer block, same content and order as

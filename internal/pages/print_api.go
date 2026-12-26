@@ -316,6 +316,19 @@ func receiptDesignFromSettings(ctx context.Context, d *common.Deps) receiptDesig
 	return rd
 }
 
+// receiptTaxRowsShown reports whether the receipt carries the lump
+// Subtotal and Tax rows (and the voucher row that reconciles them).
+// The designer switch (receipt.show_tax) decides first. A shop whose own
+// standard rate is 0 % does not print a zero tax row: where there is no
+// tax, "Tax 0.00" and a Subtotal equal to the total are noise
+// (ut-docs#8894). A sale that carries any tax always shows the rows.
+func receiptTaxRowsShown(showTax bool, shopTaxRateBP int, saleTaxTotal int64) bool {
+	if !showTax {
+		return false
+	}
+	return shopTaxRateBP != 0 || saleTaxTotal != 0
+}
+
 // buildReceiptDoc assembles the printable receipt for a completed sale.
 func buildReceiptDoc(ctx context.Context, d *common.Deps, receiptNo string) (print.Doc, error) {
 	return buildReceiptDocIn(ctx, d, receiptNo, httpx.DefaultLocale())
@@ -536,13 +549,14 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		}
 		doc.Lines = append(doc.Lines, print.Line{Name: name, Qty: qty, Amount: money(l.LineTotal), Sub: strings.Join(sub, "; ")})
 	}
-	if rd.ShowTax {
+	taxRows := receiptTaxRowsShown(rd.ShowTax, d.CurrentState().TaxRateBP, detail.TaxTotal)
+	if taxRows {
 		doc.Totals = []print.KV{{Label: T("basket.subtotal"), Amount: money(detail.Subtotal)}}
 	}
 	if detail.DiscountTotal != 0 {
 		doc.Totals = append(doc.Totals, print.KV{Label: T("basket.discount"), Amount: "-" + money(detail.DiscountTotal)})
 	}
-	if rd.ShowTax {
+	if taxRows {
 		doc.Totals = append(doc.Totals, print.KV{Label: T("basket.tax"), Amount: money(detail.TaxTotal)})
 	}
 	if detail.ServiceCharge != 0 {
@@ -553,7 +567,7 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// so without this row the rows above do not add up to TOTAL. Same row the
 	// journal detail page shows (ut-docs#4256). Gated like the Subtotal/Tax
 	// rows it reconciles.
-	if rd.ShowTax && detail.VoucherIssueTotal != 0 {
+	if taxRows && detail.VoucherIssueTotal != 0 {
 		doc.Totals = append(doc.Totals, print.KV{Label: T("receipt.vouchers.issued"), Amount: money(detail.VoucherIssueTotal)})
 	}
 	doc.Totals = append(doc.Totals, print.KV{Label: T("receipt.paper.total"), Amount: money(detail.Total), Strong: true})

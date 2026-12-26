@@ -59,7 +59,7 @@ func TestBuiltinStarterReducedRates(t *testing.T) {
 	}
 	// Countries with more than one reduced rate (TR 10 %/1 %, FR, ES, IT, ...)
 	// or none researched: no starter reduced rate, never a guess.
-	for _, code := range []string{"TR", "FR", "US", "OTHER", "ZZ", ""} {
+	for _, code := range []string{"TR", "FR", "US", "QA", "OTHER", "ZZ", ""} {
 		if got, ok := BuiltinStarterReducedTaxRateBP(code); ok {
 			t.Errorf("%s must have no starter reduced rate, got %d", code, got)
 		}
@@ -273,5 +273,76 @@ func TestApplyStarterTaxCodes_SampleItemsFollowCountry(t *testing.T) {
 	}
 	if got := itemCode(gb, "itm009"); got != "tax_zero" {
 		t.Errorf("UK sample butter must stay zero-rated, got %s", got)
+	}
+}
+
+// qatarStarterRates reads the rates from the built-in QA row, as setup does:
+// Qatar has no VAT (ut-docs#8894).
+func qatarStarterRates(t *testing.T, db *sql.DB) StarterTaxRates {
+	t.Helper()
+	cs, ok, err := NewCountrySettingsRepo(db).Get(context.Background(), "QA")
+	if err != nil || !ok || cs.TaxRateBP != 0 {
+		t.Fatalf("QA country row = %+v ok=%v err=%v, want a 0 bp row", cs, ok, err)
+	}
+	std, hasStd := BuiltinStandardTaxRateBP("QA")
+	red, hasRed := BuiltinStarterReducedTaxRateBP("QA")
+	if !hasStd || std != 0 || hasRed {
+		t.Fatalf("QA built-in rates: std=%d/%v reduced=%d/%v, want 0/true and no reduced", std, hasStd, red, hasRed)
+	}
+	return StarterTaxRates{Country: "QA", StandardBP: int(cs.TaxRateBP), CountryStandardBP: std, HasCountryStandard: hasStd}
+}
+
+func TestApplyStarterTaxCodes_ZeroRateCountry(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		sample     bool
+		wantAudits int
+	}{
+		{"fresh till", false, 2},
+		{"with sample catalogue", true, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openStarterTaxDB(t)
+			ctx := context.Background()
+			if tc.sample {
+				if err := NewDemoSeedRepo(db).SeedDemoCatalogue(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			repo := NewCatalogRepo(db)
+			want := qatarStarterRates(t, db)
+			if _, err := repo.ApplyStarterTaxCodes(ctx, want, StarterTaxApply{OnlyIfNoSales: true, Reason: "setup"}); err != nil {
+				t.Fatal(err)
+			}
+			if r := readTaxRow(t, db, "tax_std"); r.rate != 0 || !r.active {
+				t.Errorf("tax_std = %+v, want 0 bp active", r)
+			}
+			if r := readTaxRow(t, db, "tax_red"); r.active {
+				t.Errorf("tax_red = %+v, want inactive", r)
+			}
+			if r := readTaxRow(t, db, "tax_zero"); r.rate != 0 {
+				t.Errorf("tax_zero = %+v, want 0 bp", r)
+			}
+			if tc.sample {
+				if r := readTaxRow(t, db, "tax_demo_cafe"); r.rate != 0 || r.takeaway.Valid {
+					t.Errorf("tax_demo_cafe = %+v, want 0 bp and no takeaway rate", r)
+				}
+			}
+			var above int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM tax_codes WHERE is_active = 1 AND (rate_basis_points > 0 OR COALESCE(takeaway_rate_basis_points, 0) > 0)`).Scan(&above); err != nil || above != 0 {
+				t.Errorf("active codes above 0 %% = %d (err %v), want none", above, err)
+			}
+			review, err := repo.StarterTaxCodeNeedsReview(ctx, want)
+			if err != nil || len(review) != 0 {
+				t.Errorf("review = %+v err=%v, want nothing listed", review, err)
+			}
+			var audits int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE entity_type = 'tax_code' AND action = 'starter_rates_applied'`).Scan(&audits); err != nil {
+				t.Fatal(err)
+			}
+			if audits != tc.wantAudits {
+				t.Errorf("audit rows = %d, want %d (one per changed code)", audits, tc.wantAudits)
+			}
+		})
 	}
 }

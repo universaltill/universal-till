@@ -3,7 +3,7 @@ package data
 // Drift guards for the per-country defaults (ut-docs#659).
 //
 // The shipped defaults exist in two places by necessity: the migration seed
-// (001_init.sql, plus 051 for PT) fills a fresh database, and
+// (001_init.sql, plus 051 for PT and 180 for QA) fills a fresh database, and
 // builtinCountryDefaults is what Delete restores a builtin country to.
 // Neither can be removed — a migration cannot call Go, and a restore cannot
 // re-run a migration — so the honest protection is a test that makes them
