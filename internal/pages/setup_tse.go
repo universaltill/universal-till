@@ -108,6 +108,7 @@ const tseStatusCredentialRestored = "credential_restored"
 // (ut-docs#7050); a test pins both the call and what it does.
 func bootTSECredentialCheck(ctx context.Context, d *common.Deps) {
 	reconcileTSECredentialMarker(ctx, d)
+	reconcileSigningProof(ctx, d)
 }
 
 // tseProvisioningState is the JSON persisted under

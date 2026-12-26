@@ -194,6 +194,14 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 				payload["last_tx"], payload["last_signature_counter"] = c.Tx, c.SignatureMax
 			}
 		}
+		// A mark earned with a cloud account ends with it (ut-docs#8922). While
+		// "from" is still the active provider, so the mark is recognised as its.
+		if fiscal.IsCloudAccountProvider(from) {
+			if err := clearSigningProof(ctx, d, actor, "provider_changed"); err != nil {
+				httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+				return
+			}
+		}
 		// Selecting hardware does NOT set the configured key: only the wizard does.
 		if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderKey(country): to}); err != nil {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)

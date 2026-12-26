@@ -1325,6 +1325,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// and no cashier or kiosk clear/park/resume/landing can rotate the
 	// attempt; a check here would bring back the signed-but-unrecorded tender
 	// this order removes.
+	signingWith, signingKnown := signingAccount(recordCtx, d) // before the ask: a changed account must not inherit this sale (ut-docs#8922)
 	signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput, actorID, true)
 	if signRes.Asked {
 		recordCtx = detached // a signer may have signed: record it (ADR-0044 D1)
@@ -1467,6 +1468,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if signRes.Outcome == fiscalSignApproved {
 		recordFiscalTSEEvidence(ctx, repo, saleID, actorID, signRes.Evidence)
 		recordFiscalReceiptEvidence(ctx, repo, saleID, actorID, signRes.Receipt)
+		if signingKnown {
+			noteSignedSale(ctx, d, signingWith, saleID, actorID, signRes)
+		}
 	}
 
 	// The sale is committed: the table it was served at is free again.

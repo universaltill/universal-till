@@ -22,8 +22,9 @@ import (
 // kept only in the cloud-account credential store on this till (never in
 // settings, our cloud, a log, an audit row, a URL or any page). Germany is
 // shadow/test only (ADR-0040): nothing here claims compliance. This screen
-// does NOT set fiscal.signing_device_configured (ADR-0226 D4: that needs a
-// registration and a self-test, held).
+// does NOT set fiscal.signing_device_configured by itself (ADR-0226 D4): a
+// passed test only records the accepted start receipt, and the first signed
+// sale after it completes the proof (fiscal_provider_proof.go, ut-docs#8922).
 
 const (
 	connectPath   = "/ui/settings/fiscal-provider/connect"
@@ -149,6 +150,16 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		rec := fiscal.CloudAccount{Provider: fiscal.ProviderFiskaltrust, AccountID: accountID, AccessToken: strings.TrimSpace(token), Environment: env}
+		// The proof belongs to one account in one environment. It goes first: if
+		// it cannot be cleared, the account is not changed (ut-docs#8922).
+		proof, perr := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		if perr == nil && !proof.SameAccount(rec) {
+			perr = clearSigningProof(ctx, d, actor, "account_changed")
+		}
+		if perr != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", perr)
+			return
+		}
 		if err := store.Save(rec); err != nil {
 			logging.L().Errorf("fiscal connect: save failed")
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", nil)
@@ -175,6 +186,10 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			httpx.RenderError(w, r, code, key, perr)
+			return
+		}
+		if err := clearSigningProof(ctx, d, actor, "account_removed"); err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
 			return
 		}
 		if err := fiscal.NewCloudAccountCredentialStore().Delete(); err != nil {
@@ -216,7 +231,11 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			recordConnectStep(ctx, d, "provider_inactive")
 			result(false, "provider_inactive")
 		default:
+			asked, known := signingAccount(ctx, d)
 			ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpTest)
+			if known && !ans.Busy {
+				noteProviderAnswer(ctx, d, fiscalStatusOpTest, asked, actor, ans)
+			}
 			result(ans.OK, recoverStep(ans))
 			if ans.Busy {
 				renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
@@ -255,7 +274,11 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		connectAudit(ctx, d, actor, "recovery_requested", map[string]any{"provider": fiscal.ProviderFiskaltrust})
+		asked, known := signingAccount(ctx, d)
 		ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpRecover)
+		if known && !ans.Busy {
+			noteProviderAnswer(ctx, d, fiscalStatusOpRecover, asked, actor, ans)
+		}
 		connectAudit(ctx, d, actor, "recovery_result", map[string]any{"provider": fiscal.ProviderFiskaltrust, "ok": ans.OK, "step": recoverStep(ans)})
 		if ans.Busy {
 			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
@@ -381,6 +404,12 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 		"recover":       last.Recover,
 		"errField":      v.errField,
 	}
+	// The two steps before real sales (ut-docs#8922), for the stored account only.
+	if proof, err := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), d.CurrentState().Country); err == nil && stored && proof.SameAccount(rec) {
+		view["proofStarted"], view["proofDone"] = proof.StartReceiptAt != "", proof.Complete()
+		view["proofSandbox"] = proof.Environment != fiscal.CloudEnvProduction
+	}
+	view["removeStopsSales"], _ = fiscal.LiveForRealSigning(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
 	// The success banner comes from the redirect (?msg=, known keys only).
 	view["msgKey"] = httpx.QueryMsgKey(r)
 	if hasLast && last.Status == "ok" {
