@@ -206,6 +206,8 @@ function powerPanelShot(mode: 'current' | 'ok', state: string, buttons: boolean)
   return {
     route: '/settings',
     setup: async (page) => {
+      // Else the till may start to fetch the version by itself (state "getting").
+      expect((await page.request.post('/api/settings/update-schedule')).ok()).toBe(true);
       expect((await page.request.post(`${POWER_FAKE}/_mode?m=${mode}`)).ok()).toBe(true);
       expect((await page.request.post('/api/update/check')).ok()).toBe(true);
     },

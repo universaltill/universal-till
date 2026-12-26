@@ -45,10 +45,9 @@ var (
 	// powerAfterStartDelay lets the new version finish starting (and its
 	// page load) before it closes or turns the device off.
 	powerAfterStartDelay = 4 * time.Second
-	// powerUpdateHold is how long an accepted update may keep the till
-	// "going down" (no basket edits) while it downloads and installs.
-	// The install itself gives up at the same time (the note the new version
-	// reads is honoured for powerctl.AfterUpdateMaxAge, a little longer).
+	// powerUpdateHold is when an accepted update gives up (the note the new
+	// version reads is honoured for powerctl.AfterUpdateMaxAge, a little
+	// longer). The till sells until the file is ready (powerInstallIdle).
 	powerUpdateHold = 12 * time.Minute
 	powerUpdatePoll = 2 * time.Second
 )
@@ -61,6 +60,8 @@ var powerUpdateRun struct {
 	then       powerctl.AfterAction
 	failedFor  string // a version that failed here: closing never retries it in this run
 	failedErr  error
+	held       bool                      // the install set the "going down" flag
+	stop       context.CancelCauseFunc   // ends an update that is not installing yet
 	afterStart *powerctl.AfterUpdateNote // the note this (new) process is acting on
 }
 
@@ -118,6 +119,48 @@ func powerThen() powerctl.AfterAction {
 	return powerctl.AfterRestart
 }
 
+// Why an update that was not installing yet was stopped.
+var (
+	errPowerSaleStarted = errors.New("a sale was started")
+	errPowerOtherAction = errors.New("the till was restarted or closed instead")
+)
+
+// powerUpdateStop ends the running update unless its files are being swapped.
+func powerUpdateStop(why error) {
+	u := &powerUpdateRun
+	u.Lock()
+	defer u.Unlock()
+	if u.running && !u.held && u.stop != nil {
+		u.stop(why)
+	}
+}
+
+// powerInstallIdle is the idle rule of an update from this panel. The install
+// asks it when its verified file is ready: only then does the till go down
+// (no basket edits), so no internet or a slow line never stops a sale. Flag
+// first, then the question: the same race closure as a restart.
+func powerInstallIdle(ctx context.Context, d *common.Deps, done <-chan struct{}) func() bool {
+	idle := autoUpdateIdle(d)
+	return func() bool {
+		u := &powerUpdateRun
+		u.Lock()
+		defer u.Unlock()
+		if u.held {
+			return idle()
+		}
+		if ctx.Err() != nil || !beginTillRestart() {
+			return false
+		}
+		if !idle() {
+			endTillRestart()
+			return false
+		}
+		u.held = true
+		go powerHoldGoingDown(done)
+		return true
+	}
+}
+
 // powerInstallsOnClose reports whether Close app / Turn off the device
 // install the offered update first, with no extra press: automatic updates
 // on, the release already on disk, and no failed try at it in this run.
@@ -138,13 +181,22 @@ func powerInstallsOnClose(o powerOffer) bool {
 // more attempt at its main till's version, as the main till's "Update now"
 // does: the scheduler stays the only place a replica installs from.
 func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
+	limit, cancel := context.WithTimeout(updateApplyBgCtx, powerUpdateHold)
+	ctx, stop := context.WithCancelCause(limit)
+	u := &powerUpdateRun
+	u.Lock()
+	u.stop = stop
+	u.Unlock()
 	if o.Replica {
 		followForced.set(o.Version)
 		select {
 		case followKick <- struct{}{}:
 		default:
 		}
-		go powerWatchFollow(d, o.Version)
+		go func() {
+			defer cancel()
+			powerWatchFollow(ctx, d, o.Version)
+		}()
 		return nil
 	}
 	prepare := updateApplyPrepare
@@ -154,8 +206,8 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 	// Same idle rule as every other install: a refund or an end of day that
 	// started since the PIN is waited for, and after powerUpdateHold the
 	// attempt ends as failed and the till sells again.
-	ctx, cancel := context.WithTimeout(updateApplyBgCtx, powerUpdateHold)
-	run, err := prepare(ctx, autoUpdateIdle(d))
+	done := make(chan struct{})
+	run, err := prepare(selfupdate.Attended(ctx), powerInstallIdle(ctx, d, done))
 	if err != nil {
 		cancel()
 		return err
@@ -169,11 +221,12 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 		if updateApplyWG != nil {
 			defer updateApplyWG.Done()
 		}
-		stop := make(chan struct{})
-		go powerHoldGoingDown(stop)
 		err := run()
-		close(stop)
+		close(done)
 		if err != nil {
+			if why := context.Cause(ctx); errors.Is(why, errPowerSaleStarted) || errors.Is(why, errPowerOtherAction) {
+				err = why
+			}
 			powerUpdateFailed(o.Version, err)
 		}
 		// nil: the update restarts this process in a moment.
@@ -182,8 +235,7 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 }
 
 // powerHoldGoingDown keeps the "going down" flag fresh while the update
-// downloads and installs, so no sale can start under it, for at most
-// powerUpdateHold.
+// installs, so no sale can start under it, for at most powerUpdateHold.
 func powerHoldGoingDown(stop <-chan struct{}) {
 	defer logging.RecoverAndLog("pages.powerHoldGoingDown")
 	deadline := time.Now().Add(powerUpdateHold)
@@ -203,11 +255,11 @@ func powerHoldGoingDown(stop <-chan struct{}) {
 }
 
 // powerWatchFollow reports a failed follow attempt on an additional till.
-func powerWatchFollow(d *common.Deps, target string) {
+// The till sells meanwhile; a sale that starts ends the press (an install that
+// already waits for a quiet moment still comes, as for any additional till,
+// and then only restarts: the note is gone).
+func powerWatchFollow(ctx context.Context, d *common.Deps, target string) {
 	defer logging.RecoverAndLog("pages.powerWatchFollow")
-	stop := make(chan struct{})
-	defer close(stop)
-	go powerHoldGoingDown(stop)
 	// Whatever ends this try ends the press: the scheduler must not restart
 	// the till for it after the panel said it failed.
 	defer func() {
@@ -215,9 +267,17 @@ func powerWatchFollow(d *common.Deps, target string) {
 			followForced.set("")
 		}
 	}()
-	deadline := time.Now().Add(powerUpdateHold)
-	for time.Now().Before(deadline) {
-		time.Sleep(powerUpdatePoll)
+	for {
+		select {
+		case <-ctx.Done():
+			err := context.Cause(ctx)
+			if errors.Is(err, context.DeadlineExceeded) {
+				err = errors.New("follow: no result in time")
+			}
+			powerUpdateFailed(target, err)
+			return
+		case <-time.After(powerUpdatePoll):
+		}
 		if followForced.get() == target {
 			continue // not acted on yet: the settings still tell of an older try
 		}
@@ -230,7 +290,6 @@ func powerWatchFollow(d *common.Deps, target string) {
 			return
 		}
 	}
-	powerUpdateFailed(target, errors.New("follow: no result in time"))
 }
 
 // powerUpdateBegin records the attempt (false: one is already running).
@@ -241,7 +300,7 @@ func powerUpdateBegin(version string, then powerctl.AfterAction) bool {
 	if u.running {
 		return false
 	}
-	u.running, u.version, u.then, u.failedErr = true, version, then, nil
+	u.running, u.version, u.then, u.failedErr, u.held, u.stop = true, version, then, nil, false, nil
 	return true
 }
 
@@ -252,9 +311,15 @@ func powerUpdateFailed(version string, err error) {
 	powerctl.ClearAfterUpdate(powerNoteDir())
 	u := &powerUpdateRun
 	u.Lock()
-	u.running, u.failedFor, u.failedErr = false, version, err
+	held := u.held
+	u.running, u.failedFor, u.failedErr, u.held, u.stop = false, version, err, false, nil
+	if errors.Is(err, errPowerSaleStarted) || errors.Is(err, errPowerOtherAction) {
+		u.failedFor = "" // nothing is wrong with that version
+	}
 	u.Unlock()
-	endTillRestart()
+	if held { // else the flag is somebody else's: a restart or a close
+		endTillRestart()
+	}
 	logging.L().Errorf("power: update to v%s before closing failed: %v", version, err)
 }
 
@@ -339,8 +404,8 @@ func registerPowerUpdate(mux *http.ServeMux, d *common.Deps) {
 		case u.running:
 			out["state"], out["version"], out["then"] = "updating", u.version, string(u.then)
 		case u.failedErr != nil:
-			out["state"], out["version"] = "failed", u.failedFor
-			out["message"] = updateApplyErrorText(locale, u.failedErr, updateRetryHint{}) + " " + httpx.T(locale, "power.update.failed_stays")
+			out["state"], out["version"] = "failed", u.version
+			out["message"] = powerFailureText(locale, u.failedErr) + " " + httpx.T(locale, "power.update.failed_stays")
 		}
 		u.Unlock()
 		w.Header().Set("Cache-Control", "no-store")
@@ -357,7 +422,19 @@ func powerUpdateFailure(locale string) string {
 	if u.failedErr == nil {
 		return ""
 	}
-	return updateApplyErrorText(locale, u.failedErr, updateRetryHint{})
+	return powerFailureText(locale, u.failedErr)
+}
+
+func powerFailureText(locale string, err error) string {
+	if errors.Is(err, errPowerSaleStarted) || errors.Is(err, errPowerOtherAction) {
+		return httpx.T(locale, "power.update.stopped_sale")
+	}
+	// The shared text for this names the status bar's button, not this panel's.
+	var se *selfupdate.StepError
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &se) && se.Transient) {
+		return httpx.T(locale, "power.update.no_answer")
+	}
+	return updateApplyErrorText(locale, err, updateRetryHint{})
 }
 
 // dayOpen reports whether the till has sales the next end-of-day run would

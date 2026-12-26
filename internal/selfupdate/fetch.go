@@ -109,6 +109,19 @@ var fetchPolicy = retryPolicy{
 	stall:         60 * time.Second,
 }
 
+// attendedAnswer is how long an attended update waits for the release server.
+var attendedAnswer = 10 * time.Second
+
+type attendedKey struct{}
+
+// Attended marks an update somebody is waiting for at the till (ut-docs#8701):
+// no answer from the release server within attendedAnswer ends it, and a
+// download is given up after two minutes without progress. Every other update
+// keeps the patient retries of fetchPolicy.
+func Attended(ctx context.Context) context.Context {
+	return context.WithValue(ctx, attendedKey{}, true)
+}
+
 var sleepCtx = func(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -166,6 +179,10 @@ func isTransient(ctx context.Context, err error) bool {
 // bytes it added this time (progress). The result is nil or a *StepError.
 func withRetry(ctx context.Context, step Step, what string, try func(ctx context.Context) (int64, error)) error {
 	p := fetchPolicy
+	attended := ctx.Value(attendedKey{}) != nil
+	if attended {
+		p.window = min(p.window, 2*time.Minute)
+	}
 	lastProgress := nowFn()
 	wait := p.firstWait
 	idle, tries := 0, 0
@@ -173,7 +190,13 @@ func withRetry(ctx context.Context, step Step, what string, try func(ctx context
 	for {
 		tries++
 		progressAttempt(tries, tries > 1)
-		n, err := try(ctx)
+		tryCtx, cancel := ctx, context.CancelFunc(func() {})
+		if attended && step == StepRelease {
+			p.maxTotalTries = 1
+			tryCtx, cancel = context.WithTimeout(ctx, attendedAnswer)
+		}
+		n, err := try(tryCtx)
+		cancel()
 		total += n
 		if err == nil {
 			return nil

@@ -61,7 +61,11 @@ If the last try to install an update failed, the panel says why, until the next 
 
 When a newer version of Universal Till is ready for this till, the panel shows **Update and close**, and on a till that can turn its device off also **Update and turn off**. A till that can do neither shows **Update and restart**. Type the manager PIN, tap one and confirm.
 
-What happens: the till installs the update, starts once on the new version, and then closes the app or turns the device off by itself. Leave the device on until it has finished; the panel says where it is ("Installing the update…", "The update is installed. Closing the app…"). If the update cannot be installed, the panel says so, the till stays open on the version it had, and you can close it with **Close app** or **Turn off the device**.
+What happens: the till installs the update, starts once on the new version, and then closes the app or turns the device off by itself. Leave the device on until it has finished; the panel says where it is ("Installing the update…", "The update is installed. Closing the app…").
+
+If the update must be downloaded first, **you can keep selling meanwhile**. A new sale stops the update, so the till never closes in the middle of your work; press **Update and close** again later. Without internet the panel says so after some seconds.
+
+If the update cannot be installed, the panel says so, the till stays open on the version it had, and you can close it with **Close app** or **Turn off the device**.
 
 **No button needed.** With automatic updates switched on (Settings → Software update; on unless you switched it off), a till that has already downloaded an update installs it by itself when you use **Close app** or **Turn off the device**: the panel says "Version … is downloaded" before you press them. Nothing is downloaded at that moment, so closing is never held up by the internet. This is how a till that is switched off every evening stays up to date; a till that is left on overnight updates in the night instead (see [Software updates](/help/updates)).
 

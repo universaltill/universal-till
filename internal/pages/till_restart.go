@@ -70,6 +70,7 @@ func endTillRestart() { tillRestartingSince.Store(0) }
 // sees the flag, or the restart sees the edit — never neither.
 func tillRestartRefusesEdit(d *common.Deps) bool {
 	if !tillRestarting() {
+		powerUpdateStop(errPowerSaleStarted)
 		return false
 	}
 	d.Engine.EndBasketEdit()

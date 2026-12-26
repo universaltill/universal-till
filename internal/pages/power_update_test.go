@@ -435,8 +435,8 @@ func TestPowerUpdate_WritesTheNoteThenStartsTheUpdate(t *testing.T) {
 	if h.effects() != 0 {
 		t.Fatal("the old version must not close or turn off: the new one does, after it started")
 	}
-	if !tillRestarting() {
-		t.Fatal("no basket edit may slip in while the update installs")
+	if tillRestarting() {
+		t.Fatal("the till must keep selling until the update file is ready (TestPowerUpdate_SellsUntilTheFileIsReady)")
 	}
 	var n2 int
 	if err := h.d.Db.QueryRowContext(t.Context(),
@@ -631,7 +631,7 @@ func powerUpdateReset() {
 	u := &powerUpdateRun
 	u.Lock()
 	defer u.Unlock()
-	u.running, u.version, u.then, u.failedFor, u.failedErr, u.afterStart = false, "", "", "", nil, nil
+	u.running, u.version, u.then, u.failedFor, u.failedErr, u.afterStart, u.held, u.stop = false, "", "", "", nil, nil, false, nil
 }
 
 // A downloaded copy of an older release must not hide a newer one: the
@@ -703,6 +703,11 @@ func TestPowerWatchFollow_SecondPress(t *testing.T) {
 		defer powerUpdateRun.Unlock()
 		return powerUpdateRun.failedErr != nil
 	}
+	watch := func(d *common.Deps) {
+		ctx, cancel := context.WithTimeout(context.Background(), powerUpdateHold)
+		defer cancel()
+		powerWatchFollow(ctx, d, "1.1.0")
+	}
 	set(keyFollowAttempted, "1.1.0")
 	set(keyFollowError, "failed:network")
 
@@ -710,7 +715,7 @@ func TestPowerWatchFollow_SecondPress(t *testing.T) {
 	followForced.set("1.1.0")
 	powerUpdateBegin("1.1.0", powerctl.AfterClose)
 	done := make(chan struct{})
-	go func() { powerWatchFollow(h.d, "1.1.0"); close(done) }()
+	go func() { watch(h.d); close(done) }()
 	time.Sleep(150 * time.Millisecond)
 	if failed() {
 		t.Fatal("the press was not acted on yet, but the old failure was reported")
@@ -728,8 +733,130 @@ func TestPowerWatchFollow_SecondPress(t *testing.T) {
 	powerUpdateHold = 50 * time.Millisecond
 	followForced.set("1.1.0")
 	powerUpdateBegin("1.1.0", powerctl.AfterClose)
-	powerWatchFollow(h.d, "1.1.0")
+	watch(h.d)
 	if !failed() || followForced.get() != "" {
 		t.Fatalf("time is up: failed=%v, press still waiting=%q", failed(), followForced.get())
+	}
+}
+
+// powerSlowUpdate starts "Update and close" with the real start and an install
+// that first "downloads" until the returned func is called.
+func powerSlowUpdate(t *testing.T, h *powerUpdateHarness) (downloaded func(), result chan error) {
+	t.Helper()
+	h.d.SwitchGate = newSwitchGate()
+	h.offer = powerOffer{Version: "1.1.0"}
+	powerUpdateStartFn = powerUpdateStart // the harness puts the old one back
+	oldPrep := updateApplyPrepare
+	ready := make(chan struct{})
+	result = make(chan error, 1)
+	updateApplyPrepare = func(ctx context.Context, idle func() bool) (func() error, error) {
+		return func() (err error) {
+			defer func() { result <- err }()
+			select {
+			case <-ready:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			for !idle() {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(2 * time.Millisecond):
+				}
+			}
+			return ctx.Err()
+		}, nil
+	}
+	t.Cleanup(func() { updateApplyPrepare = oldPrep; endTillRestart() })
+	if rec := h.actThen("update", "close", tillRestartTestPIN); rec.Code != http.StatusOK {
+		t.Fatalf("update = %d: %s", rec.Code, rec.Body.String())
+	}
+	return func() { close(ready) }, result
+}
+
+func powerResult(t *testing.T, result chan error) error {
+	t.Helper()
+	select {
+	case err := <-result:
+		return err
+	case <-time.After(20 * time.Second):
+		t.Fatal("the install did not end")
+		return nil
+	}
+}
+
+// Review of PR 3179, finding 6: no internet or a slow line must never stop
+// the shop from selling. The till goes down only once the file is ready.
+func TestPowerUpdate_SellsUntilTheFileIsReady(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	downloaded, result := powerSlowUpdate(t, h)
+	if tillRestarting() {
+		t.Fatal("the till refuses sales while the update downloads")
+	}
+	downloaded()
+	if err := powerResult(t, result); err != nil {
+		t.Fatal(err)
+	}
+	if !tillRestarting() {
+		t.Fatal("no basket edit may slip in while the files are swapped")
+	}
+}
+
+// A sale that starts while the update downloads wins: the update is stopped
+// and the till neither restarts nor closes later.
+func TestPowerUpdate_ANewSaleStopsIt(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	_, result := powerSlowUpdate(t, h)
+	if !h.d.Engine.BeginBasketEdit() {
+		t.Fatal("no basket edit")
+	}
+	refused := tillRestartRefusesEdit(h.d)
+	h.d.Engine.EndBasketEdit()
+	if refused {
+		t.Fatal("the scan was refused")
+	}
+	if err := powerResult(t, result); err == nil {
+		t.Fatal("the update went on")
+	}
+	var d map[string]any
+	for i := 0; i < 400; i++ {
+		if d = envData(t, h.do(http.MethodGet, "/api/power/update-status", "").Body.String()); d["state"] == "failed" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if d["state"] != "failed" || !strings.Contains(d["message"].(string), "A sale was started") {
+		t.Fatalf("status = %v", d)
+	}
+	if _, ok := h.note(); ok || tillRestarting() {
+		t.Fatal("the note or the going-down flag was left behind")
+	}
+}
+
+// Close app during the download closes at once; the update is left for later.
+func TestPowerClose_DuringTheDownload(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	_, result := powerSlowUpdate(t, h)
+	if rec := h.act("close", tillRestartTestPIN); rec.Code != http.StatusOK {
+		t.Fatalf("close = %d: %s", rec.Code, rec.Body.String())
+	}
+	h.waitCloses(t, 1)
+	if h.closes.Load() != 1 {
+		t.Fatal("the till did not close")
+	}
+	if err := powerResult(t, result); err == nil {
+		t.Fatal("the update went on while the till closes")
+	}
+	for i := 0; i < 400 && powerUpdateFailure("en") == ""; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// The panel's own sentence: the shared one sends people to the status bar.
+func TestPowerFailureText_NoAnswer(t *testing.T) {
+	err := &selfupdate.StepError{Step: selfupdate.StepRelease, Tries: 1, Transient: true, Err: errors.New("no route")}
+	got := powerFailureText("en", err)
+	if !strings.Contains(got, "press the update button here again") || strings.Contains(got, "status bar") {
+		t.Fatalf("text = %q", got)
 	}
 }

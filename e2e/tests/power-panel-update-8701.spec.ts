@@ -19,6 +19,9 @@ test.beforeEach(async ({ page }) => {
 
 // What the release server answers from now on, and the till asks it.
 async function release(page: Page, mode: 'ok' | 'current' | 'down') {
+  // Automatic updates off: else the till starts to fetch by itself some time
+  // after it started, and the panel rightly says "Getting version ...".
+  expect((await page.request.post('/api/settings/update-schedule')).ok()).toBe(true);
   expect((await page.request.post(`${FAKE}/_mode?m=${mode}`)).ok()).toBe(true);
   expect((await page.request.post('/api/update/check')).ok()).toBe(true);
 }
@@ -221,3 +224,31 @@ for (const size of [{ width: 1280, height: 720 }, { width: 1024, height: 600 }])
     })).toBe(true);
   });
 }
+
+// This till's download server never answers (run-till-power.sh): no internet.
+async function updateWithoutInternet(page: Page) {
+  await ensureOperator(page);
+  await page.request.post('/api/pos/reset');
+  await release(page, 'ok');
+  await page.goto('/settings');
+  await openPanel(page);
+  await byId(page, 'power-pin').fill(ADMIN_PIN);
+  await byId(page, 'power-update-close').click();
+  await expect(page.locator('#ut-confirm[data-armed]')).toBeVisible();
+  await byId(page, 'till-confirm-ok').click();
+  await expect(page.locator('#power-msg')).toContainText('You can keep selling');
+}
+
+test('no internet: the panel says so within seconds and the till stays open', async ({ page }) => {
+  await updateWithoutInternet(page);
+  await expect(page.locator('#power-msg.error')).toContainText(/update server does not answer.*The till stays open/, { timeout: 15_000 });
+  await expect(byId(page, 'power-close')).toBeEnabled();
+});
+
+test('a sale rung up while the update is fetched goes through and stops the update', async ({ page }) => {
+  await updateWithoutInternet(page);
+  const sale = await page.request.post('/api/pos/scan', { form: { code: '5000000000012', qty: '1' } });
+  expect(sale.ok(), await sale.text()).toBe(true);
+  await expect(page.locator('#power-msg.error')).toContainText('A sale was started', { timeout: 8_000 });
+  await page.request.post('/api/pos/reset');
+});

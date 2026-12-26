@@ -10,17 +10,20 @@
 //                             (power-panel-update-8701)
 //   GET  /_info               {"running","versions"} for the spec's assertions
 //
-// Usage: node fake-release-server.mjs <port> <bundle.json> <running> <offered> <skipped>
+// Usage: node fake-release-server.mjs <port> <bundle.json> <running> <offered> <skipped> [dead port]
+// A dead port takes connections and never answers.
 import http from 'node:http';
 import fs from 'node:fs';
+import net from 'node:net';
 
-const [port, bundlePath, running, offered, skipped] = process.argv.slice(2);
+const [port, bundlePath, running, offered, skipped, deadPort] = process.argv.slice(2);
 if (!port || !bundlePath || !running || !offered || !skipped) {
   console.error('usage: fake-release-server.mjs <port> <bundle> <running> <offered> <skipped>');
   process.exit(2);
 }
 const base = `http://127.0.0.1:${port}`;
 let mode = 'ok';
+if (deadPort) net.createServer((c) => c.on('error', () => {})).listen(Number(deadPort), '127.0.0.1');
 
 const json = (res, code, body) => {
   res.writeHead(code, { 'Content-Type': 'application/json' });

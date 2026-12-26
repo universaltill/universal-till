@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Boots a throwaway till for power-panel-update-8701.spec.ts (ut-docs#8701):
 # sign-in ON (the Power button needs a session), built as v1.0.0 and pointed at
-# the local fake releases API, which offers v1.1.0. Its release source is
-# stamped unusable on purpose: nothing is ever downloaded from the internet,
-# and "Update and close" fails for real, so the spec can see the till survive.
+# the local fake releases API, which offers v1.1.0. Its release source is a
+# local port that takes the connection and never answers, as a dead internet
+# line does: nothing is ever downloaded, and "Update and close" fails for real,
+# so the spec can see the till sell and survive.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DATA_DIR="$(mktemp -d)"
 FAKE_PORT=8115
+DEAD_PORT=8116
 FAKE_PID=""
 cleanup() {
   if [ -n "$FAKE_PID" ]; then kill "$FAKE_PID" 2>/dev/null || true; wait "$FAKE_PID" 2>/dev/null || true; fi
@@ -24,13 +26,13 @@ export UT_UPDATE_CHECK=1 # forced: this till needs the check, against the fake a
 # Under systemd (a CI runner passes INVOCATION_ID on) Close app is not offered.
 unset INVOCATION_ID
 
-node "$ROOT/e2e/fake-release-server.mjs" "$FAKE_PORT" /dev/null 1.0.0 1.1.0 1.0.1 &
+node "$ROOT/e2e/fake-release-server.mjs" "$FAKE_PORT" /dev/null 1.0.0 1.1.0 1.0.1 "$DEAD_PORT" &
 FAKE_PID=$!
 
 cd "$ROOT"
 BIN="$DATA_DIR/.ut-e2e-power-bin"
 PKG=github.com/universaltill/universal-till/internal/buildinfo
-go build -ldflags "-X ${PKG}.Version=1.0.0 -X ${PKG}.ReleasesBaseURL=http://127.0.0.1:${FAKE_PORT}" -o "$BIN" "$ROOT"
+go build -ldflags "-X ${PKG}.Version=1.0.0 -X ${PKG}.ReleasesBaseURL=https://127.0.0.1:${DEAD_PORT}" -o "$BIN" "$ROOT"
 cd "$DATA_DIR"
 # shellcheck source=e2e/run-till-lib.sh
 source "$ROOT/e2e/run-till-lib.sh"

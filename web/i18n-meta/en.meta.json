@@ -359,6 +359,8 @@
   "power.update.status.gone": {"description": "Power panel status once the till no longer answers after the update.", "review": "standard"},
   "power.update.status.slow": {"description": "Power panel status when the update has run for several minutes.", "review": "standard"},
   "power.update.error.start": {"description": "Power panel error when Update and close could not start. Keep the two button names identical to their translations.", "review": "standard"},
+  "power.update.no_answer": {"description": "Power panel: the update failed because the update server could not be reached. The update button meant is the one in this panel.", "review": "standard"},
+  "power.update.stopped_sale": {"description": "Power panel: an update that was still downloading was stopped because someone started a sale, or restarted or closed the till.", "review": "standard"},
   "power.update.failed_stays": {"description": "Power panel: added after an update error, says what happens next. Keep the two button names identical to their translations.", "review": "standard"},
   "settings.display.awake_minutes": {"description": "Option in the keep-screen-on dropdown: the screen may sleep after this many idle minutes.", "review": "standard", "placeholders": ["number of minutes"]},
   "settings.display.awake_never": {"description": "Option in the keep-screen-on dropdown: the screen never sleeps while the till app is open.", "review": "standard"},

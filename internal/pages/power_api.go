@@ -205,6 +205,9 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 			}
 			started, code := powerStartUpdate(r, d, posRepo, approver.ID, offer, then)
 			if started {
+				// The till sells while the update downloads; the install
+				// claims the flag again when its file is ready (powerInstallIdle).
+				endTillRestart()
 				writeTillRestartJSON(w, http.StatusOK, map[string]any{
 					"action": a, "updating": true, "version": offer.Version, "then": string(then), "downloads": !offer.Staged}, nil)
 				return
@@ -220,6 +223,7 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 			}
 			// Closing must never depend on an update: go on and close.
 		}
+		powerUpdateStop(errPowerOtherAction) // one that still downloads
 		detail := map[string]any{"platform": runtime.GOOS}
 		action := "till_restart"
 		switch a {
