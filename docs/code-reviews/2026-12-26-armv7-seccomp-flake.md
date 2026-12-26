@@ -1,7 +1,7 @@
 # armv7-seccomp: two causes of false alarms (2026-12-26)
 
 Branch `fix/armv7-seccomp-flake`, from `main` `825465a96`. Independent review:
-one finding (empty trace) fixed; approval of the difference pending.
+approved; one finding (an empty trace passed) is fixed.
 
 Between 22 and 26 December the job ended 177 times and failed 3 times. None was
 a fault in the till.
