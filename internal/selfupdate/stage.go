@@ -310,8 +310,8 @@ func InstallStagedWhenIdle(ctx context.Context, idle func() bool) error {
 // a complete stage (ut-docs#8493): run installs the staged copy at once, with
 // no download and no network. A stage that fails verification is dropped and
 // the release is downloaded afresh, still under the same lock and progress
-// record. Same contract as PrepareApply: call run exactly once.
-func PrepareInstallStaged(ctx context.Context) (run func() error, err error) {
+// record. Same contract as PrepareApply: call run exactly once, idle as there.
+func PrepareInstallStaged(ctx context.Context, idle func() bool) (run func() error, err error) {
 	if windowsHandover.Load() || !applyMu.TryLock() {
 		return nil, ErrApplyInProgress
 	}
@@ -330,13 +330,13 @@ func PrepareInstallStaged(ctx context.Context) (run func() error, err error) {
 		}()
 		version, ok := StagedVersion()
 		if !ok || !StageSupported() {
-			err = applyLockedFn(ctx, "", nil)
+			err = applyLockedFn(ctx, "", idle)
 			done = true
 			return err
 		}
-		err = installStaged(ctx, version, nil)
+		err = installStaged(ctx, version, idle)
 		if err != nil && verifyFailed(err) {
-			err = applyLockedFn(ctx, "", nil)
+			err = applyLockedFn(ctx, "", idle)
 		}
 		done = true
 		return err

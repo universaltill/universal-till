@@ -6,7 +6,7 @@ order: 110
 public: true
 summary: "Your products: names, prices, departments, item variants (size, flavour…) and any number of barcodes per item or per variant."
 routes: [/catalog, /import, /items, /modifiers]
-keywords: [items, prices, barcode, variants, modifiers, import, export]
+keywords: [items, prices, barcode, variants, modifiers, import, export, add a product, new product, add an item, new item, change a price, change the price, delete a product, products, photo, picture, photo on a product]
 ---
 
 # Catalog, variants & barcodes

@@ -1469,6 +1469,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 					declineKey = "refund.error.declined_earlier_unconfirmed"
 				}
 			}
+			// After the check above: no paper says "not made" when an earlier
+			// refund of this sale may have gone through.
+			if slip, ok := failedRefundSlip(refundExit, declineKey); ok {
+				printFailedRefundAsync(d, failedRefund{ReceiptNo: detail.ReceiptNo, Slip: slip, Amount: refundTotal, TestMode: detail.TestMode,
+					Method: httpx.MethodLabel(httpx.DefaultLocale(), paymentMethodLabels(refundCtx, d, httpx.DefaultLocale()), method)})
+			}
 			// ut-docs#950: `blocked` is a plugin-originated error -- whatever
 			// text a third-party payment plugin's payment.<key>.refund hook
 			// returned -- so it must never reach the operator verbatim, same
@@ -1879,8 +1885,12 @@ func blockingPaymentEventDispatch(ctx context.Context, d *common.Deps, method, s
 		if suffix == "authorize" && requestID != "" {
 			// The cashier's Cancel needs to know which authorize is running
 			// (card_cancel.go); removed when this dispatch returns.
-			rid, _ := payload["reader_id"].(string)
-			defer noteAuthorizeActive(requestID, method, rid)()
+			active := activeCardAuth{Method: method}
+			active.ReaderRef, _ = payload["reader_id"].(string)
+			active.Currency, _ = payload["currency"].(string)
+			active.Amount, _ = payload["amount"].(int64)
+			active.Tip, _ = payload["tip"].(int64)
+			defer noteAuthorizeActive(requestID, active)()
 		}
 		// ADR-0260: an app-connected shop's short-lived token rides on this one
 		// call only, added to a copy at the last moment (never journaled).

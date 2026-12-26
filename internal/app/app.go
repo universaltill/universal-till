@@ -200,6 +200,8 @@ func Run(parent context.Context) error {
 	// comment for why that stays a hard exit.
 	var database *db.DB
 	restoreApplied := false
+	progress := bootProgress(ctx)
+	progress.DatabaseWork(true)
 	// A crash between the two renames of a restore leaves no database file;
 	// finish or undo it before anything below opens (and so creates) one
 	// (ut-docs#5089).
@@ -214,7 +216,7 @@ func Run(parent context.Context) error {
 	// pre-restore copy in the backups folder).
 	if db.PendingRestore(cfg.DBPath) && !db.RestoreSwapPending(cfg.DBPath) {
 		if _, statErr := os.Stat(db.ReplicaIdentityPath(cfg.DBPath)); statErr == nil {
-			if old, openErr := db.OpenWithOptions(cfg.DBPath, bootDBOptions); openErr == nil {
+			if old, openErr := openBootDB(ctx, cfg.DBPath); openErr == nil {
 				pages.ReplayStagedJoinAtStart(ctx, old.DB, cfg.DBPath)
 				_ = old.Close()
 			} else {
@@ -266,7 +268,7 @@ func Run(parent context.Context) error {
 			} else if n > 0 {
 				log.Infof("swept %d orphaned backup upload file(s)", n)
 			}
-			database, attemptErr = db.OpenWithOptions(cfg.DBPath, bootDBOptions)
+			database, attemptErr = openBootDB(ctx, cfg.DBPath)
 			if attemptErr == nil {
 				// How many decimals the shop's currency is written with is
 				// read (or decided once) before anything is served. A till
@@ -280,6 +282,7 @@ func Run(parent context.Context) error {
 			}
 		}
 
+		progress.DatabaseWork(false)
 		if attemptErr == nil {
 			break
 		}
@@ -307,6 +310,7 @@ func Run(parent context.Context) error {
 			return nil
 		}
 		// result == recovery.Retry: loop back and re-attempt.
+		progress.DatabaseWork(true)
 	}
 	defer database.Close()
 	if restoreApplied {

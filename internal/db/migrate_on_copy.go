@@ -181,7 +181,7 @@ func (db *DB) migrateLive() error {
 	}
 
 	work := filepath.Join(filepath.Dir(db.path), repairDirName)
-	if err := os.MkdirAll(work, 0o755); err != nil {
+	if err := privateDir(work); err != nil {
 		return snapshotFail(err)
 	}
 	ts := snapshotNow().UTC().Format("20060102T150405.000000000Z")
@@ -223,7 +223,7 @@ func copyFile(srcPath, dstPath string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	out, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -252,6 +252,7 @@ func (db *DB) candidateSwap(src, work, ts, tag string) error {
 	if err != nil {
 		return fmt.Errorf("open the candidate: %w", err)
 	}
+	c.progress = db.progress
 	if err := c.migrate(); err != nil {
 		c.Close()
 		return fmt.Errorf("migrate the candidate: %w", err)
@@ -279,6 +280,7 @@ func (db *DB) repairSwap(src, work, ts, tag string, cause error) error {
 	if err != nil {
 		return fmt.Errorf("open the fresh database: %w", err)
 	}
+	c.progress = db.progress
 	if err := c.migrate(); err != nil {
 		c.Close()
 		return fmt.Errorf("build the fresh database: %w", err)
@@ -337,7 +339,7 @@ func writeSwapJournal(dbPath string, j swapJournal) error {
 // crash between the renames is finished or undone by recoverInterruptedSwap.
 func (db *DB) swapIn(staged, tag, outcome string, cause error) error {
 	qdir := QuarantineDir(db.path)
-	if err := os.MkdirAll(qdir, 0o755); err != nil {
+	if err := privateDir(qdir); err != nil {
 		return fmt.Errorf("make quarantine: %w", err)
 	}
 	stamp := snapshotNow().UTC().Format("20060102T150405.000000000Z")

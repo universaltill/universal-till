@@ -1000,6 +1000,7 @@
          innerHTML-swap placeholder shape and reasons as the mounts above;
          the state changes at most once, so 60s is plenty. -->
     <div id="replaced-banner-mount" hx-get="/ui/replaced-banner" hx-trigger="load, every 60s" hx-preserve></div>
+    {{/* ut-docs#8841: card payments wait for a manager (GET /ui/payment-attention-line; empty for anyone else and when nothing waits). Asked again when one is settled. */}}<div id="payment-attention-line-mount" hx-get="/ui/payment-attention-line" hx-trigger="load, every 60s, ut:payment-attention from:body" hx-preserve></div>
     <!-- ut-docs#5127 UT-1b: "<shop> asked to move this till into their
          shop. Review" -- GET /ui/move-approval-notice (move_approval.go,
          move_approval_notice.html), empty for a cashier, on a joined till,

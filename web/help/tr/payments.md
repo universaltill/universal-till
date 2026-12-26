@@ -5,6 +5,7 @@ section: Günlük satış
 order: 20
 public: true
 summary: Nakit yerleşiktir; kart ve diğer ödeme yöntemleri mağazadan eklenti olarak gelir — örneğin kart okuyuculu (terminal) Stripe veya QR kod ile ödeme.
+keywords: [para iadesi, parasını geri vermek, geri ver, iade, kart cihazı, kart makinesi, pos cihazı, kart cihazı çalışmıyor, kartla ödeme, yarı nakit yarı kart, geri getirdi, ürünü geri getirdi, değişim, yanlış tutar]
 ---
 
 # Ödemeler

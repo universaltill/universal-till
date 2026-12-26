@@ -122,7 +122,7 @@ var snapshotLockTimeout = 5 * time.Minute
 // func releases it.
 func acquireSnapshotLock(dbPath string) (func(), error) {
 	dir := SnapshotsDir(dbPath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := privateDir(dir); err != nil {
 		return nil, err
 	}
 	f, err := os.OpenFile(filepath.Join(dir, snapshotLockName), os.O_CREATE|os.O_RDWR, 0o600)
@@ -235,7 +235,7 @@ func TakePreMigrationSnapshot(live *sql.DB, dbPath string, from, to int) (Snapsh
 		logging.L().Warnf("pre-migration snapshot: disk probe failed, continuing: %v", perr)
 	}
 
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := privateDir(dir); err != nil {
 		return SnapshotRecord{}, snapshotFail(err)
 	}
 	sweepSnapshotLeftovers(dir)

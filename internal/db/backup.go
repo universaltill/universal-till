@@ -35,7 +35,7 @@ const (
 // BackupDir returns (and creates) the backup directory next to the DB file.
 func BackupDir(dbPath string) (string, error) {
 	dir := filepath.Join(filepath.Dir(dbPath), backupDirName)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := privateDir(dir); err != nil {
 		return "", fmt.Errorf("backup dir: %w", err)
 	}
 	return dir, nil
@@ -75,6 +75,7 @@ func Snapshot(db *sql.DB, dbPath string) (string, error) {
 		_ = os.Remove(wip)
 		return "", fmt.Errorf("blank delivery notes in the backup: %w", err)
 	}
+	ownerOnly(wip, filepath.Dir(dbPath))
 	if err := os.Rename(wip, dest); err != nil {
 		_ = os.Remove(wip)
 		return "", fmt.Errorf("name backup: %w", err)
@@ -451,7 +452,7 @@ func StageRestore(dbPath, backupName string) error {
 	defer in.Close()
 	clearRestoreRefused(dbPath)
 	pending := filepath.Join(filepath.Dir(dbPath), restorePendingName)
-	out, err := os.OpenFile(pending, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	out, err := os.OpenFile(pending, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
@@ -939,6 +940,10 @@ func keepLiveCloudIdentity(dbPath, pending string) error {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
+		wasConnected, err := hasSetting(tx, "marketplace.store_id", "marketplace.token", restoredAtKey)
+		if err != nil {
+			return err
+		}
 		if readable {
 			if err := deleteSettingsPrefixes(tx, RestoreKeepsLivePrefixes); err != nil {
 				return err
@@ -954,6 +959,11 @@ func keepLiveCloudIdentity(dbPath, pending string) error {
 				if _, err := tx.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)`, kv[0], kv[1]); err != nil {
 					return fmt.Errorf("keep %s: %w", kv[0], err)
 				}
+			}
+		}
+		if wasConnected {
+			if err := markToConnectAgain(tx); err != nil {
+				return err
 			}
 		}
 		for _, k := range RestoreDropKeys {
@@ -993,6 +1003,40 @@ func keepLiveCloudIdentity(dbPath, pending string) error {
 	}
 	if len(carried) > 0 {
 		logging.L().Infof("restore: carried this till's number floors so no number is issued twice: %v", carried)
+	}
+	return nil
+}
+
+// restoredAtKey mirrors internal/enroll's keyRestoredAt: set, the till says it
+// must be connected to the shop again and does not register itself as new.
+const restoredAtKey = "till_identity.restored_at"
+
+// hasSetting reports whether any of keys has a value.
+func hasSetting(tx *sql.Tx, keys ...string) (bool, error) {
+	for _, k := range keys {
+		var v string
+		err := tx.QueryRow(`SELECT value FROM settings WHERE key = ?`, k).Scan(&v)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, fmt.Errorf("read %s: %w", k, err)
+		}
+		if strings.TrimSpace(v) != "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// markToConnectAgain records that a connected shop's data now sits on a till
+// without a cloud connection. A till that kept its own connection, or a joined
+// till (its main till is told to join it again), needs no mark.
+func markToConnectAgain(tx *sql.Tx) error {
+	still, err := hasSetting(tx, "marketplace.token", "marketplace.device_registered", "sync.primary_url")
+	if err != nil || still {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+		restoredAtKey, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		return fmt.Errorf("mark the restored till: %w", err)
 	}
 	return nil
 }

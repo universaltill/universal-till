@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -429,5 +430,44 @@ func TestLedgerProblem_SameNameOtherContentNamesBothChecksums(t *testing.T) {
 	}
 	if !strings.Contains(perr.Error(), "recorded with checksum 0123456789ab,") || strings.Contains(perr.Error(), "is recorded as") {
 		t.Fatalf("message = %q, want both checksum prefixes", perr)
+	}
+}
+
+// The host of a start shows how far the update is (ut-docs#8855): the
+// migrations of the copy are reported, an up-to-date database reports none.
+func TestMigrateOnCopy_ReportsProgress(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "till.db")
+	raw, err := openRaw(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migs, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := migs[len(migs)-1].Version
+	if err := raw.migrateUpTo(migs[len(migs)-3].Version); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	open := func() (got []string) {
+		d, err := OpenWithOptions(path, Options{PreMigrationSnapshot: true, Progress: func(done, total int) {
+			got = append(got, fmt.Sprintf("%d/%d", done, total))
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		if v, err := readCurrentVersion(d.DB); err != nil || v != last {
+			t.Fatalf("version = %d (%v), want %d", v, err, last)
+		}
+		return got
+	}
+	if got := strings.Join(open(), " "); got != "0/2 1/2 2/2" {
+		t.Fatalf("progress = %q, want 0/2 1/2 2/2", got)
+	}
+	if got := open(); len(got) != 0 {
+		t.Fatalf("an up-to-date database reported %v", got)
 	}
 }

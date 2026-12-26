@@ -282,8 +282,9 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	// from the cashier's, so an unattended update mid-kiosk-order must be
 	// blocked too, not just a cashier's mid-sale basket. Since ADR-0103
 	// (ut-docs#2261) a table-QR guest's basket counts too. autoUpdateBusy
-	// (update_follow.go) is shared with the replica follow (ut-docs#2738).
-	if autoUpdateBusy(d) {
+	// (update_follow.go) is shared with the replica follow (ut-docs#2738);
+	// tillRestartBlocker adds payments, the signing device and an end of day.
+	if tillRestartBlocker(d) != "" {
 		return
 	}
 	// A running download keeps today's slot: a later tick in the window
@@ -703,6 +704,13 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			respondUpdateApplyError(w, r, http.StatusBadRequest, updateApplyErrorKey(selfupdate.ErrUnsupported), "update_apply", selfupdate.ErrUnsupported)
 			return
 		}
+		// The install restarts the till: never under a sale, a payment, a
+		// signature or an end of day (ut-docs#8701). Asked again by the
+		// install itself before the swap and before the restart.
+		if code := tillRestartBlocker(d); code != "" {
+			respondUpdateApplyError(w, r, http.StatusConflict, powerMessageKey[code], "update_apply", nil)
+			return
+		}
 		// Re-check freshness before applying, don't trust the button's
 		// data-latest (baked from the status bar's cached updates.Current()
 		// at the PAGE'S last render/boot, up to 24h stale by design — see
@@ -733,7 +741,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		if sv := autoUpdateStagedVersion(); sv != "" && sv == st.Latest {
 			prepare = updateInstallStagedPrepare
 		}
-		run, err := prepare(updateApplyBgCtx)
+		run, err := prepare(updateApplyBgCtx, autoUpdateIdle(d))
 		if err != nil {
 			hint := updateApplyRetryHint(r.Context(), d)
 			respondUpdateApplyErrorText(w, updateApplyErrorStatus(err), updateApplyErrorText(locale, err, hint), "update_apply", err)
@@ -848,7 +856,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		// flight — the same gate the nightly update waits on. Before the
 		// network freshness call and before AuthorizeManager, so a PIN is
 		// never spent.
-		if autoUpdateBusy(d) {
+		if tillRestartBlocker(d) != "" {
 			respondUpdateApplyError(w, r, http.StatusConflict, "settings.update.android.busy", "update_android_install", nil)
 			return
 		}

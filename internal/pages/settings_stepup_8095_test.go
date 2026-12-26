@@ -299,10 +299,8 @@ func TestSettingsStepUp_NeverLogsPIN_8095(t *testing.T) {
 	}
 	bodies = append(bodies, buf.String())
 	for _, s := range bodies {
-		for _, secret := range []string{settingsProofAdminPIN, "246813", "actor_pin"} {
-			if strings.Contains(s, secret) {
-				t.Fatalf("%q leaked:\n%s", secret, s)
-			}
+		if secret := loggedSecret(s, settingsProofAdminPIN, "246813", "actor_pin"); secret != "" {
+			t.Fatalf("%q leaked:\n%s", secret, s)
 		}
 	}
 }

@@ -23,6 +23,8 @@ type DB struct {
 	path string
 	// snapshot is set by OpenWithOptions{PreMigrationSnapshot: true} only.
 	snapshot bool
+	// progress is Options.Progress.
+	progress func(done, total int)
 }
 
 // sqliteURIPathEscaper percent-encodes the three characters that are
@@ -64,6 +66,11 @@ type Options struct {
 	// database (ut-docs#8150). Only the live boot path asks for it: an upload
 	// being checked, a test or a tool must not fill the data directory.
 	PreMigrationSnapshot bool
+	// Progress, if set, hears how many pending migrations have run
+	// (0 of n first, n of n last) in the goroutine of the open. A copy that is
+	// migrated or rebuilt reports too, so it can start again at 0. Nothing is
+	// reported when no migration is pending (ut-docs#8855).
+	Progress func(done, total int)
 }
 
 // OpenWithOptions is Open with options.
@@ -79,6 +86,7 @@ func OpenWithOptions(path string, o Options) (*DB, error) {
 		return nil, err
 	}
 	db.snapshot = o.PreMigrationSnapshot
+	db.progress = o.Progress
 	migrate := db.migrate
 	if o.PreMigrationSnapshot && db.path != "" {
 		// The live boot path (ut-docs#8152, ADR-0257): the live file is never
@@ -117,11 +125,19 @@ func openRaw(path string) (*DB, error) {
 		// outside (uninstaller, a tester) silently created an empty, table-
 		// less database — a flood of "no such table". SQLite treats a 0-byte
 		// file as a new empty database, so the first connection still works.
-		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+		// Owner only: the file holds customers and PIN hashes.
+		// SQLite gives -wal and -shm the same mode.
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 		if err != nil {
 			return nil, fmt.Errorf("create database file %q: %w", path, err)
 		}
 		_ = f.Close()
+		ownerOnly(path, filepath.Dir(path))
+		// Left by a crash: only when the database itself is the till's alone.
+		if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 == 0 {
+			ownerOnly(path+"-wal", filepath.Dir(path))
+			ownerOnly(path+"-shm", filepath.Dir(path))
+		}
 	}
 	// _pragma= is how modernc.org/sqlite applies a pragma to EVERY pooled
 	// connection — an Exec'd PRAGMA reaches only the one connection that
@@ -425,19 +441,29 @@ func (db *DB) migrateUpTo(maxVersion int) error {
 		return err
 	}
 
+	var pending []migration
 	for _, m := range migs {
-		if m.Version <= current {
-			continue
+		if m.Version > current && (maxVersion == 0 || m.Version <= maxVersion) {
+			pending = append(pending, m)
 		}
-		if maxVersion > 0 && m.Version > maxVersion {
-			break
-		}
+	}
+	for i, m := range pending {
+		db.reportProgress(i, len(pending))
 		if err := db.applyMigration(m); err != nil {
 			return err
 		}
 	}
+	if len(pending) > 0 {
+		db.reportProgress(len(pending), len(pending))
+	}
 
 	return nil
+}
+
+func (db *DB) reportProgress(done, total int) {
+	if db.progress != nil {
+		db.progress(done, total)
+	}
 }
 
 // checkSchemaLineage returns ErrDatabasePredatesReset unless the

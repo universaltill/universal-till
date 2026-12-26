@@ -6,7 +6,7 @@ order: 240
 public: true
 summary: Customise what your receipt shows — logo, header/footer text, your own text for gift voucher slips, and which sections print — with a live preview and a test print before you commit.
 routes: [/receipt-designer]
-keywords: [receipt, logo, logo position, layout, footer, header, preview, print test, tracking QR, gift voucher slip, voucher slip text, staff name, VAT number]
+keywords: [receipt, logo, logo position, layout, footer, header, preview, print test, tracking QR, gift voucher slip, voucher slip text, staff name, VAT number, receipt text, text at the bottom, shop name on the receipt]
 ---
 
 # Receipt designer

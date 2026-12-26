@@ -261,7 +261,7 @@ func TestPrepareInstallStagedInstallsTheStageOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	rs.srv.Close()
-	run, err := PrepareInstallStaged(context.Background())
+	run, err := PrepareInstallStaged(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func TestPrepareInstallStagedDownloadsAfreshWhenTheStageIsDamaged(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(stageDirFn(), "0.2.0", name), []byte("tampered"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	run, err := PrepareInstallStaged(context.Background())
+	run, err := PrepareInstallStaged(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestPrepareInstallStagedDownloadsAfreshWhenTheStageIsDamaged(t *testing.T) 
 // With no stage there is still an install: the normal download.
 func TestPrepareInstallStagedWithoutAStageDownloads(t *testing.T) {
 	fix, _, _ := stageFixture(t)
-	run, err := PrepareInstallStaged(context.Background())
+	run, err := PrepareInstallStaged(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestPrepareInstallStagedRefusesWhileAnApplyRuns(t *testing.T) {
 		t.Fatal("lock busy")
 	}
 	defer applyMu.Unlock()
-	if _, err := PrepareInstallStaged(context.Background()); !errors.Is(err, ErrApplyInProgress) {
+	if _, err := PrepareInstallStaged(context.Background(), nil); !errors.Is(err, ErrApplyInProgress) {
 		t.Fatalf("err = %v", err)
 	}
 }

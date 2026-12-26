@@ -250,7 +250,7 @@ func freeImportName(dir string, now time.Time) (string, error) {
 		if i > 1 {
 			name = fmt.Sprintf("%s%d.db", base, i)
 		}
-		f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}

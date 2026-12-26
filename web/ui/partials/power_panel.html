@@ -11,14 +11,61 @@
      data-t-closing="{{ T "power.status.closing" }}"
      data-t-closing-native="{{ T "power.status.closing_android" }}"
      data-t-powering-off="{{ T "power.status.powering_off" }}"
-     data-t-slow="{{ T "settings.display.till_restart_slow" }}">
-  {{ if or .canRestart .canClose .canOff }}
+     data-t-slow="{{ T "settings.display.till_restart_slow" }}"
+     data-t-updating="{{ T "power.update.status.installing" }}"
+     data-t-updating-download="{{ T "power.update.status.downloading" }}"
+     data-t-finishing-close="{{ T "power.update.status.finishing_close" }}"
+     data-t-finishing-off="{{ T "power.update.status.finishing_off" }}"
+     data-t-updated="{{ T "power.update.status.updated" }}"
+     data-t-not-closed="{{ T "power.update.status.not_closed" }}"
+     data-t-gone="{{ T "power.update.status.gone" }}"
+     data-t-update-slow="{{ T "power.update.status.slow" }}">
+  {{/* ADR-0290: End of day first. It only opens Reports, Day-end, which
+       keeps its own permission checks, so it sits above the PIN field. */}}
+  <div class="power-eod">
+    {{ if .dayOpen }}<p class="power-day-open" data-testid="power-day-open">{{ if .canCloseDay }}{{ T "power.eod.day_open" }}{{ else }}{{ T "power.eod.day_open_manager" }}{{ end }}</p>{{ end }}
+    {{ if .canCloseDay }}
+    <a class="btn {{ if .dayOpen }}primary{{ else }}secondary{{ end }} power-eod-link" href="/reports?tab=eod" data-testid="power-eod">
+      <span class="btn-ico" aria-hidden="true">{{ icon "calendar" }}</span> {{ T "power.eod.btn" }}</a>
+    <p class="muted power-hint">{{ T "power.eod.hint" }}</p>
+    {{ else }}
+    <p class="muted power-hint" data-testid="power-eod-manager">{{ T "power.eod.manager_only" }}</p>
+    {{ end }}
+  </div>
+  {{/* Always there, whatever the state (powerUpdateLine). */}}
+  <div class="power-update-line">
+    <p data-testid="power-update-line" data-update-state="{{ .updateLine }}">{{ if .updateReady }}{{ printf (T .updateLineKey) .updateVersion .runningVersion }}{{ else }}{{ printf (T .updateLineKey) .updateVersion }}{{ end }}</p>
+    {{ if .updateFailed }}<p class="power-msg error" data-power-old-error data-testid="power-update-failed">{{ .updateFailed }}</p>{{ end }}
+    {{ if .updateOnClose }}<p class="muted power-hint" data-testid="power-auto-update-note">{{ printf (T "power.update.on_close_note") .updateVersion }}</p>{{ end }}
+  </div>
+  {{ if or .canRestart .canClose .canOff .updateReady }}
   <p class="muted">{{ T "power.help" }}</p>
   <label class="set-row" for="power-pin">{{ T "power.pin_label" }}
     <input type="password" id="power-pin" name="manager_pin" inputmode="numeric" autocomplete="off"
            data-testid="power-pin">
   </label>
+  {{/* Beside the PIN, not at the panel's end: down there an answer was cut off
+       or out of sight on a short screen. */}}
+  <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
   <div class="power-actions">
+    {{ if .updateReady }}
+    {{ if .canClose }}
+    <button type="button" class="btn primary power-action" data-power-action="update" data-power-then="close" data-testid="power-update-close"
+            data-confirm-q="{{ printf (T "power.update.close.confirm") .updateVersion }}" data-confirm-ok="{{ T "power.update.confirm_ok" }}">
+      <span class="btn-ico" aria-hidden="true">{{ icon "download" }}</span> {{ T "power.update.close.btn" }}</button>
+    {{ end }}
+    {{ if .canOff }}
+    <button type="button" class="btn primary power-action" data-power-action="update" data-power-then="off" data-testid="power-update-off"
+            data-confirm-q="{{ printf (T "power.update.off.confirm") .updateVersion }}" data-confirm-ok="{{ T "power.update.confirm_ok" }}">
+      <span class="btn-ico" aria-hidden="true">{{ icon "download" }}</span> {{ T "power.update.off.btn" }}</button>
+    {{ end }}
+    {{ if not (or .canClose .canOff) }}
+    <button type="button" class="btn primary power-action" data-power-action="update" data-power-then="restart" data-testid="power-update-restart"
+            data-confirm-q="{{ printf (T "power.update.restart.confirm") .updateVersion }}" data-confirm-ok="{{ T "power.update.confirm_ok" }}">
+      <span class="btn-ico" aria-hidden="true">{{ icon "download" }}</span> {{ T "power.update.restart.btn" }}</button>
+    {{ end }}
+    <p class="muted power-hint">{{ printf (T "power.update.hint") .updateVersion }}{{ if .updateDownloads }} {{ T "power.update.hint_download" }}{{ end }}</p>
+    {{ end }}
     {{ if .canRestart }}
     <button type="button" class="btn secondary power-action" data-power-action="restart" data-testid="power-restart"
             data-confirm-q="{{ T "power.restart.confirm" }}" data-confirm-ok="{{ T "power.restart.confirm_ok" }}">
@@ -43,5 +90,4 @@
   {{ end }}
   {{ if and (not .canOff) .offNotEnabled }}<p class="muted power-hint" data-testid="power-off-unavailable">{{ T "power.off.not_enabled" }}</p>{{ end }}
   {{ if .android }}<p class="muted power-hint" data-testid="power-android-note">{{ T "power.android_note" }}</p>{{ end }}
-  <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
 </div>

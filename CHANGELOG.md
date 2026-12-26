@@ -5,8 +5,53 @@ Release notes for the till. Versions come from the release tag
 
 ## Unreleased
 
+### Fixed
+
+- **Close app closes the window (ut-docs#8871).** On the Mac app, the Windows
+  app and the portable Linux version, **Close app** stopped the till but left its
+  dead window open. The window now closes with the till. If the till program
+  stops by itself, the window says so and tells you to open it again.
+
 ### Added
 
+- **End of day and updates on the Power panel (ut-docs#8701, ADR-0290).** The
+  panel always shows **End of day** and one line about updates. **Update and
+  close** / **Update and turn off** (manager PIN) downloads the new version
+  while selling goes on, installs it only when the till is idle, starts it once
+  and then closes. A new sale, **Close app** or a restart stops the download; a
+  failed update leaves the till as it was. One idle rule now covers every
+  update: it also waits for a refund, an end of day and a check of the signing
+  device.
+- **Paper for a refused card refund (ut-docs#8595).** When the card provider
+  refuses a refund and sends its own slip, the till prints it once for the
+  customer, headed "REFUND NOT MADE". Nothing prints when the result is not
+  known, or when the plugin sends no slip.
+- **The till says when a card payment needs a manager (ut-docs#8841).** While
+  Payments needing attention has something to settle, a line at the top of every
+  page says how many, with a button to the list. Only people who may open
+  the list see it. It cannot be dismissed and goes when the list is empty.
+- **The till asks the card provider what happened to an unclear payment
+  (ut-docs#6577).** For a payment plugin that declares `payment.<key>.status`:
+  a payment the till lost track of is looked up instead of charged again, a
+  restart closes payments the provider says were never charged (paid ones are
+  listed for a manager, never sent back by themselves), and **Payments needing attention** has **Ask the provider**. While the
+  customer pays, the till says whether the card machine has the payment. An
+  unclear answer changes nothing. Plugins without the hook behave as before.
+  **With SumUp, update the SumUp plugin to 1.14.5 or later first.** An older one
+  can leave an unclear payment without an answer. The till then keeps the sale
+  locked and says what to do: New sale, look at the payment at the provider, and
+  update the payment plugin.
+- **An unclear card payment always has a way out (ut-docs#6577).** When the sale
+  is cleared, the payment appears under **Payments needing attention** at once,
+  not after the next restart, also when the plugin is off or not connected. A
+  second **Pay** after the plugin was switched off no longer records the sale as
+  paid.
+- **New sale asks to cancel a card payment left behind (ut-docs#6577).** The till
+  asks the plugin to cancel a payment that may still be waiting. Not every plugin
+  can stop the card machine then: with SumUp the customer may still be able to
+  pay, so the till says to look at the machine and cancel there. **Pay** sends a
+  lost Cancel again. Once the provider says a payment was
+  cancelled or declined, the next **Pay** is a new payment.
 - **Release tills carry our publisher key (ut-docs#8428).** Every release
   build now compiles in Universal Till's own plugin-publisher public key
   beside the marketplace key, and a release without it fails. With it a till
@@ -268,8 +313,14 @@ Release notes for the till. Versions come from the release tag
 - **Claim code as text on store builds (ut-docs#6401).** On Google Play and App Store builds the claim card shows the code as plain text with instructions for another device, with no link or QR; help and release notes drop the plan-purchase text there, and `guard-store-strings.sh` keeps checkout URLs, prices and buy wording out of them.
 - **About screen with legal links (ut-docs#6402).** A new About screen, open to every signed-in role on every channel, links to the privacy notice, the terms, a generated open-source licences page (CI fails when it is stale) and account deletion.
 - **Store-build review fixes (ut-docs#6388, #6401, #6402).** On Google Play and App Store builds the Support partner topic shows no link or QR, the Software update topic no longer explains sideloading and is not linked from Settings, and the setup wizard's update routes answer 404. The About screen's privacy link opens the app privacy notice, the licences open inside the till with a back link, and web addresses are shown as text on a kiosk. The licences page now also lists the Go runtime and the front-end code shipped with the till. `guard-store-strings.sh` also catches schemeless checkout addresses, prices, "Upgrade now" style wording, templates, scripts and translations; a Play Android build must carry `-PinstallChannel=play`.
+- **Card slip text in the cloud sales journal and the sales copy (ut-docs#8722, ADR-0276 Amendment 2026-12-24).** The card slip a payment plugin printed (`payments.receipt_text`) now travels on the payment in the cloud sales journal (`payments[].receipt_text`, still dark behind `sales_journal_cloud_enabled`) and in the LAN sales copy to additional tills (pos-lan-sales-mirror 1.3.0; migration 179 adds `mirror_payments.receipt_text`), so a promoted till reprints a copied card sale with its slip. A slip holding a full card number, or a masked number showing leading digits, is withheld (the sale still travels without it, and the till logs the sale id, never the text); the rule and its test cases are shared with the cloud (`internal/cardslip`). Structured card fields (masked number, approval code, terminal and trace ids, references) still never leave the till, and the live sale detail on my. stays without the slip. A sale without a slip uploads exactly as before (no re-upload). Release after the cloud accepts the field.
 
 ### Changed
+
+- **Backups and the till's files.** A downloaded backup contains the shop's
+  data. A new machine restored from it must be connected to the cloud in
+  Settings. The till's files are readable only by its own
+  account: a script of your own that copies backups must run as that account.
 
 - **Local dates follow `TZ` on a system without time zone files.** The till now
   carries the time zone data itself. Where `TZ` is set but the system has no
@@ -287,6 +338,12 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **Android: a long first start no longer ends in an error (ut-docs#8855).**
+  Updating the data after an update does not count against the 30 seconds the
+  app waits for the till. Meanwhile the screen says that the till is starting
+  and which step it is at, not an empty page. If a start does fail there is a
+  **Try again** button, and opening the app again tries again too; before, the
+  old error stayed until the app was stopped by force.
 - **A Turkish fiscal device answer that is not a firm "no" keeps a sale or refund open.** A refusal counts only
   when the device's bridge marks it final (`"final": true`, the device did nothing); any other refusal, an empty or
   odd answer, or a timeout is unclear and goes to a manager, whatever language the device's message is in. A plugin version that needs a newer till is no longer downloaded again on every sync by a joined
@@ -370,12 +427,19 @@ Release notes for the till. Versions come from the release tag
     a decline started a second card request, and a late copy could pay the next
     customer's basket.
   - Self-order kiosk, a connection that hangs without closing: the window ends
-    after 330 s with "Do not pay again" and the kiosk resets as usual. Before,
+    after 360 s with "Do not pay again" and the kiosk resets as usual. Before,
     it waited for ever.
   - Self-order kiosk, a checkout that reaches the till late never runs: each
     one names the basket it was made for and must start within 30 s of the
     tap; one whose connection has already closed does not start either. An
     order on a connection that drops after the start keeps its own number.
+  - Self-order kiosk: every checkout answer carries the till's time, so the
+    page's deadlines follow a clock step; the page itself is never cached. A
+    checkout with a malformed request id is refused. In pay-at-counter mode an
+    order that did not start says "please try again", not "ask at the
+    counter". A kiosk page without a request id (loaded before this release)
+    still checks out without the deadline and basket checks; the id becomes
+    required in the release after this one (ut-docs#8808).
   - Self-order kiosk, two screens on one basket: the second one says "This
     order is being completed on another screen right now", not "do not pay
     again".

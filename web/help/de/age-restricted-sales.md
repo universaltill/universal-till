@@ -5,7 +5,7 @@ section: Täglicher Verkauf
 order: 27
 public: true
 summary: Markieren Sie Artikel, für die eine Ausweiskontrolle nötig ist (Alkohol, Tabak, E-Zigaretten und Ähnliches). Die Kasse verlangt dann vor der Zahlung, dass die Kassiererin die Ausweiskontrolle erfasst, und das Selbstbedienungsterminal schickt die Kundschaft zur Kasse.
-keywords: [alter, altersbeschränkt, ausweiskontrolle, ausweis, alkohol, tabak, e-zigarette, ablehnung, altersnachweis, jugendschutz]
+keywords: [alter, altersbeschränkt, ausweiskontrolle, ausweis, alkohol, tabak, e-zigarette, ablehnung, altersnachweis, jugendschutz, ab 18, ausweis zeigen]
 ---
 
 # Altersbeschränkte Verkäufe

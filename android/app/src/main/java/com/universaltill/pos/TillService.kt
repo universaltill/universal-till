@@ -27,22 +27,17 @@ import mobile.Mobile
 class TillService : Service() {
     private val binder = LocalBinder()
 
-    /** [MainActivity] reads [address]/[startError] after binding, and can
-     * register a listener to be notified once Start finishes (it may
-     * still be starting up at bind time). */
+    /** [MainActivity] registers a listener after binding and hears the start
+     * state (it may still be starting up at bind time). */
     inner class LocalBinder : Binder() {
         val service: TillService get() = this@TillService
     }
 
-    @Volatile
-    var address: String? = null
-        private set
+    private val gate = StartGate()
 
-    @Volatile
-    var startError: String? = null
-        private set
+    val state: StartState get() = gate.state
 
-    private val listeners = mutableListOf<(String?, String?) -> Unit>()
+    private val listeners = mutableListOf<(StartState) -> Unit>()
 
     /** ADR-0228 Decision 4: WakeLock + WifiLock held only while the LAN role is ON
      * (see [setLanMode]); the ut-docs#2722 MulticastLock is held for the service's life. */
@@ -51,35 +46,29 @@ class TillService : Service() {
     /** ADR-0229 Decision 3 shell; inert until Go pushes Mobile.tseShellWanted(). */
     private lateinit var tseShell: TseShellController
 
-    /** Registers a listener for the (address, error) Start eventually
-     * resolves to — called immediately with the current state if Start
-     * has already finished (success or failure) by the time this is
-     * called, so a late-binding Activity (e.g. after rotation) doesn't
-     * miss an already-resolved result.
+    /** Registers a listener for the start state and calls it at once with the
+     * current one, so a late-binding Activity (e.g. after rotation) misses
+     * nothing.
      *
      * Correctness note (confirmed by independent review, 2026-07-25 —
      * do not reorder these two operations): this registers under the
-     * [listeners] lock, THEN reads [address]/[startError] outside it.
-     * [onCreate]'s worker thread does the reverse — writes address/
-     * startError, THEN snapshots [listeners] under the lock. Because both
-     * sides use the same monitor, the two critical sections can never
-     * overlap, which guarantees every listener is called at least once
-     * (either by this immediate replay, or by the worker's later
-     * snapshot) — flipping the order here would open a real window where
-     * a listener registered between the worker's write and its lock
-     * acquisition is never called at all. A listener CAN be called twice
-     * in the current, safe ordering (harmless here — MainActivity's own
-     * reload-avoidance check absorbs it); don't rely on exactly-once if
-     * this mechanism is ever reused for something that isn't idempotent. */
-    fun addListener(listener: (address: String?, error: String?) -> Unit) {
+     * [listeners] lock, THEN reads [state] outside it. The start thread does
+     * the reverse — changes the state, THEN snapshots [listeners] under the
+     * lock. Because both sides use the same monitor, a listener can never miss
+     * the last state. It CAN be called twice with it (harmless: MainActivity
+     * absorbs it); don't rely on exactly-once. */
+    fun addListener(listener: (StartState) -> Unit) {
         synchronized(listeners) { listeners.add(listener) }
-        if (address != null || startError != null) {
-            listener(address, startError)
-        }
+        listener(state)
     }
 
-    fun removeListener(listener: (String?, String?) -> Unit) {
+    fun removeListener(listener: (StartState) -> Unit) {
         synchronized(listeners) { listeners.remove(listener) }
+    }
+
+    private fun tellListeners() {
+        val now = state
+        synchronized(listeners) { listeners.toList() }.forEach { it(now) }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -118,23 +107,17 @@ class TillService : Service() {
         startServer()
     }
 
-    /** One start attempt in flight at a time (onCreate, or the on-reader error screen's Retry). */
-    @Volatile
-    private var starting = false
-
     /**
-     * ut-docs#7093 / ADR-0235 D7: the on-reader app's start-failure screen has a Retry (boot must never be a dead end
-     * on a device with no launcher of ours to fall back to). A no-op while a start runs or once the server is up.
+     * Tries a failed start again (ut-docs#8855): the "Try again" button, and the app coming to the front, as on iOS.
+     * Without it the service kept the old error until a force stop. Does nothing while a start runs or once the server
+     * is up. Main thread only, like [addListener]: the listeners hear "starting" before the new start can report.
      */
-    fun retryStart() {
-        if (address != null || starting) return
-        startError = null
-        updateNotification(str(R.string.status_starting))
-        startServer()
-    }
+    fun retryStart(): Boolean = startServer()
 
-    private fun startServer() {
-        starting = true
+    private fun startServer(): Boolean {
+        if (!gate.begin()) return false
+        updateNotification(str(R.string.status_starting))
+        tellListeners()
         // Start() is idempotent (mobile/mobile.go) — a service restart
         // (e.g. START_STICKY after the OS killed it under memory
         // pressure) safely re-attaches rather than double-starting.
@@ -178,8 +161,10 @@ class TillService : Service() {
                 // until Go says the shell is wanted (setting on, hardware provider,
                 // driver in this build).
                 if (ReaderPolicy.registersTseShell()) tseShell.start()
+                // The first start after an update can take minutes: show how far it is.
+                Mobile.setStartProgressBridge { done, total -> if (gate.progress(done.toInt(), total.toInt())) tellListeners() }
                 val addr = Mobile.start(filesDir.absolutePath)
-                address = addr
+                gate.succeeded(addr)
                 // Start() is idempotent: a service restart while Go kept running
                 // returns early without pushing, so ask Go for its answer here too.
                 setLanMode(Mobile.lanServerOn())
@@ -190,16 +175,15 @@ class TillService : Service() {
                 // gets the real addr — MainActivity's debug-only status bar
                 // and the WebView's loadUrl() both need it.
                 updateNotification(str(R.string.notification_running))
-                synchronized(listeners) { listeners.toList() }.forEach { it(addr, null) }
+                tellListeners()
             } catch (e: Exception) {
                 val message = e.message ?: e.toString()
-                startError = message
+                gate.failed(message)
                 updateNotification(String.format(str(R.string.status_failed), message))
-                synchronized(listeners) { listeners.toList() }.forEach { it(null, message) }
-            } finally {
-                starting = false
+                tellListeners()
             }
         }.start()
+        return true
     }
 
     // ut-docs#414: called by MainActivity right after it applies a newly-
@@ -217,8 +201,8 @@ class TillService : Service() {
         NotificationManagerCompat.from(this).createNotificationChannel(channel)
         val text =
             when {
-                address != null -> str(R.string.notification_running)
-                startError != null -> String.format(str(R.string.status_failed), startError)
+                state.address != null -> str(R.string.notification_running)
+                state.error != null -> String.format(str(R.string.status_failed), state.error)
                 else -> str(R.string.status_starting)
             }
         updateNotification(text)
@@ -231,6 +215,7 @@ class TillService : Service() {
         // Detach the Go side FIRST: the start thread or a Go-side SyncLanMode
         // must not reach this destroyed service (it also pins it in memory).
         Mobile.setKeepAwakeBridge(null)
+        Mobile.setStartProgressBridge(null)
         if (::keepAwake.isInitialized) keepAwake.releaseAll()
         if (::tseShell.isInitialized) tseShell.stop()
         KeepAwake.lanModeOn = false
@@ -272,7 +257,7 @@ class TillService : Service() {
         val (charging, pct) = KeepAwake.battery(this)
         return SleepProtection.evaluate(
             SleepProtection.Snapshot(
-                serviceRunning = address != null,
+                serviceRunning = state.address != null,
                 wakeLockHeld = keepAwake.wakeLockHeld,
                 wifiLockHeld = keepAwake.wifiLockHeld,
                 multicastLockHeld = keepAwake.multicastLockHeld,
