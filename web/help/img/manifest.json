@@ -547,7 +547,7 @@
       "sha256": "ac4f93f25da410a0fc70c201782200ca1973a68b3fc617a15c4f36cd651fb37b"
     },
     "internal/pages/currency_decimals_in_force.go": {
-      "sha256": "d4335d4b2cf03b4b342cadcc0c5d464ab986f6a2e889ecaca1cd0e647808e1b9"
+      "sha256": "1930a4d1590a02dc941ae4b45d139edb32666d0eac16c56b2eedc3f37bc5d467"
     },
     "internal/pages/currency_display_view.go": {
       "sha256": "2ce3cac8dcccbf27cc6e5988a874550cd93897916ef1a91b67817fd628873a18"

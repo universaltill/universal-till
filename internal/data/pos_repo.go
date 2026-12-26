@@ -4304,6 +4304,21 @@ func (r *POSRepo) HasCompletedSales(ctx context.Context) (bool, error) {
 	return has, nil
 }
 
+// HasSalesInCurrencyBefore reports whether this till holds a finished sale
+// (completed or voided) in the given currency (upper case) made before the
+// given moment. Older builds stored the code as it was typed, so case and
+// spaces around it are ignored.
+func (r *POSRepo) HasSalesInCurrencyBefore(ctx context.Context, currency string, before time.Time) (bool, error) {
+	var has bool
+	err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM sales WHERE status IN ('completed', 'voided') AND UPPER(TRIM(currency)) = ? AND datetime(created_at) < datetime(?))`,
+		currency, before.UTC().Format(time.RFC3339)).Scan(&has)
+	if err != nil {
+		return false, fmt.Errorf("has sales in %s before %s: %w", currency, before.UTC().Format(time.RFC3339), err)
+	}
+	return has, nil
+}
+
 // OriginalSaleIDFor returns the linked original sale id for a return.
 func (r *POSRepo) OriginalSaleIDFor(ctx context.Context, returnSaleID string) (string, error) {
 	var id string

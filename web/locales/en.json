@@ -6279,6 +6279,8 @@
   "backoffice.problems.main_restored_resending.next": "Nothing to do. The main till skips sales it already has and counts the others in its next end-of-day report, under \"Recorded late from other tills\". This message clears when everything has been sent.",
   "backoffice.problems.fiscal_signed_no_sale.reason": "The receipt-signing service (TSE) signed, or may have signed, a sale or refund, but the till could not save it. There is no sale and no receipt.",
   "backoffice.problems.fiscal_signed_no_sale.next": "Open Settings, then Payments, and find it under Signed, no sale. Write down the sale number shown and tell your tax adviser.",
+  "backoffice.problems.currency_decimals.reason": "Older amounts and prices on this till can show wrong, much too large or too small. An old backup was probably restored with an earlier version of the till. Nothing was changed.",
+  "backoffice.problems.currency_decimals.next": "Contact support first. Until then, do not correct prices and do not restore another backup.",
   "backoffice.problems.generic.cloud_sync.reason": "The till could not sync with the cloud. Sales keep working offline.",
   "backoffice.problems.generic.cloud_sync.next": "Nothing to do unless this stays here. If it does, use Copy for support.",
   "backoffice.problems.generic.plugins.reason": "A plugin could not update or run.",

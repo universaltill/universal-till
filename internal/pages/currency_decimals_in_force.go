@@ -52,8 +52,13 @@ import (
 // amount a hundredfold.
 
 // currencyDecimalsSettledFor is the currency code a decision has been
-// published for in this process ("" before the first one).
+// published for since this start ("" before the first one).
 var currencyDecimalsSettledFor atomic.Value // string
+
+// currencyDecimalsFirstBuild is a moment before any build that stores the
+// decimals decision existed (v0.45.1 was the first release with it): a sale
+// made earlier was written by a build that used the earlier decimals.
+var currencyDecimalsFirstBuild = time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
 
 func currencyDecimalsSettled(code string) bool {
 	s, _ := currencyDecimalsSettledFor.Load().(string)
@@ -68,6 +73,14 @@ func currencyDecimalsSettledAny() bool {
 func publishCurrencyDecision(code string, decimals int) {
 	httpx.InitCurrencyDecimalsInForce(code, decimals)
 	currencyDecimalsSettledFor.Store(code)
+}
+
+// forgetCurrencyDecision puts the process back to "nothing decided yet". Only
+// for a start, before anything is served: while the till runs, the decision
+// in force stays whatever fails.
+func forgetCurrencyDecision() {
+	httpx.InitCurrencyDecimalsInForce("", 0)
+	currencyDecimalsSettledFor.Store("")
 }
 
 func currencyDecimalsRecord(code string, decimals int) string {
@@ -175,6 +188,10 @@ var ErrCurrencyDecimalsUnknown = errors.New("currency decimals")
 // it right after the database opens; an error goes to the boot-failure
 // screen, which the operator sees on the till and can retry from.
 func CheckCurrencyDecimalsAtStart(ctx context.Context, db *sql.DB, cfg *config.Config) error {
+	// The phone app restarts the till inside one process, and a restore swaps
+	// the database in between: a decision from before this start belongs to
+	// that database, not to this one (ut-docs#8878).
+	forgetCurrencyDecision()
 	store := settings.NewStore(db)
 	code := ""
 	var err error
@@ -196,7 +213,44 @@ func CheckCurrencyDecimalsAtStart(ctx context.Context, db *sql.DB, cfg *config.C
 	if err != nil {
 		return fmt.Errorf("%w: the till cannot read which currency it sells in (%v); it does not start, because a wrong reading would change every amount", ErrCurrencyDecimalsUnknown, err)
 	}
-	return settleCurrencyDecimals(ctx, store, db, code)
+	if err := settleCurrencyDecimals(ctx, store, db, code); err != nil {
+		return err
+	}
+	reportContradictingDecimals(ctx, db, code)
+	return nil
+}
+
+// problemKeyCurrencyDecimals keys the open problem for a stored decision
+// that contradicts sales already in the database.
+const problemKeyCurrencyDecimals = "currency.decimals_contradict_sales"
+
+// reportContradictingDecimals reports a stored decision that cannot be right
+// for the older sales. Before ut-docs#8878 was fixed, a backup restored in
+// the phone app could get the decision of the database it replaced. The sales
+// made since then follow that decision, so neither reading is right for every
+// amount: nothing is changed here, people have to decide. Never a start or
+// sale gate.
+func reportContradictingDecimals(ctx context.Context, db *sql.DB, code string) {
+	logging.ResolveProblems(problemKeyCurrencyDecimals) // one left by the database before this start
+	code = strings.ToUpper(strings.TrimSpace(code))
+	legacy, differs := httpx.LegacyCurrencyDecimals(code)
+	if !differs || !httpx.IsKnownCurrency(code) {
+		return
+	}
+	inForce := httpx.CurrencyByCode(code).Decimals
+	if inForce == legacy {
+		return
+	}
+	has, err := data.NewPOSRepo(db).HasSalesInCurrencyBefore(ctx, code, currencyDecimalsFirstBuild)
+	if err != nil {
+		logging.L().Warnf("currency decimals: checking the older sales in %s failed, trying again at the next start: %v", code, err)
+		return
+	}
+	if has {
+		logging.L().WarnProblemf(problemKeyCurrencyDecimals,
+			"older sales in %s were stored with %d decimals, but this till now reads amounts with %d, so older amounts and prices can show wrong. Nothing was changed. Contact support before you correct prices or restore a backup",
+			code, legacy, inForce)
+	}
 }
 
 // settleCurrencyDecimals publishes the decimals in force for the till's

@@ -7,6 +7,14 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **A backup restored in the phone app keeps its own decimals (ut-docs#8878).**
+  Older versions wrote some currencies with two decimals that now have none
+  (such as the Rwandan franc) or three (such as the Kuwaiti dinar). The phone app
+  restarts inside itself after a restore, and in versions 0.45.1 to 0.46.2 it
+  could read the restored amounts the way the replaced data was read: a hundred
+  times too large, or ten times too small. Every start now reads this from the
+  restored data. A till that finds this has already happened reports it as a
+  problem and changes no amount by itself: contact support.
 - **The first card payment is no longer cut off (ut-docs#8546).** When a manager
   allowed a payment plugin's internet permission after the plugin had started,
   its first payment was stopped after 2 seconds and shown as "may have been
