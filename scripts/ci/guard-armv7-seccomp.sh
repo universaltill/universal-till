@@ -50,6 +50,13 @@ check_log() {
     echo "  anything else is a new dependency/Go change: answer it in the fork patch, or prove the syscall is allowed and regenerate the list (scripts/ci/gen-android9-arm-seccomp-allow.sh)." >&2
     rc=1
   fi
+  # exit_group is the last syscall of every run that ends by itself. Without it
+  # (it may follow another thread's unfinished entry on the same line) the
+  # trace is empty or cut off, and "no forbidden syscall" would mean nothing.
+  if ! grep -aqE '[0-9]+ exit_group\(' "${log}"; then
+    echo "guard-armv7-seccomp: the syscall trace is empty or cut off (no exit_group): $(wc -l < "${log}" | tr -d ' ') line(s)" >&2
+    rc=1
+  fi
   if ! grep -aqx 'OK 200' "${app}"; then
     echo "guard-armv7-seccomp: the smoke did not print 'OK 200' (boot or GET / failed); its last output:" >&2
     tail -n 15 "${app}" | cut -c1-200 | sed 's/^/  /' >&2

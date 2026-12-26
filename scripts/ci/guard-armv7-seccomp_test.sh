@@ -26,6 +26,7 @@ clean_log() {
 342 fstatat64(5,"",0x40800d9c,AT_EMPTY_PATH) = 0
 342 clock_gettime(CLOCK_REALTIME,0x40800d9c) = 0 ({tv_sec = 73,tv_nsec = 21})
 343 futex(0x1,FUTEX_WAIT_PRIVATE,0,NULL) = 0
+342 exit_group(0)
 LOGEOF
   printf '%s\n' '2026/12/26 03:47:43 listening on [::]:8080' 'OK 200' '[INFO] stopped' > "${APP}"
   CODE=0
@@ -78,6 +79,16 @@ assert_fails "OK 200 only in the syscall trace" "OK 200"
 
 clean_log; CODE=1
 assert_fails "OK 200 but the smoke exited 1" "exited with 1"
+
+# Without a trace there is nothing to judge: never green.
+clean_log; : > "${LOG}"
+assert_fails "an empty trace" "trace is empty or cut off"
+
+clean_log; sed -i.bak '/exit_group/d' "${LOG}"
+assert_fails "a trace that stops before the program ended" "trace is empty or cut off"
+
+clean_log; sed -i.bak 's/^342 exit_group/343 nanosleep(1,0,4400,20)342 exit_group/' "${LOG}"
+assert_passes "exit_group after another thread's unfinished entry"
 
 clean_log; rm "${APP}"
 assert_fails "no output file" "missing"

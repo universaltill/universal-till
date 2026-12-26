@@ -1,7 +1,7 @@
 # armv7-seccomp: two causes of false alarms (2026-12-26)
 
 Branch `fix/armv7-seccomp-flake`, from `main` `825465a96`. Independent review:
-pending.
+one finding (empty trace) fixed; approval of the difference pending.
 
 Between 22 and 26 December the job ended 177 times and failed 3 times. None was
 a fault in the till.
@@ -24,6 +24,8 @@ missed in the same way.
 
 Now `-D` sends the trace to a file of its own. The marker must be a whole line
 of the program's output, and the exit code must be 0 (it was ignored before).
+A trace without `exit_group` (empty or cut off) is refused; before, an empty
+trace passed (found in review).
 The list of allowed syscalls and the proof with the unpatched libc are
 unchanged.
 
@@ -41,10 +43,11 @@ start took. What a slow start does on a real device is ut-docs#8855.
 Real `qemu-arm` 10.2.1 in an Ubuntu 26.04 container, as in CI.
 
 - A program that prints the marker 3000 times while other threads make
-  syscalls: the old pattern lost 27 (0.9 %; CI lost 2 of 177), for example
+  syscalls, one finished round: the old pattern lost 27 (0.9 %; CI lost 2 of
+  177), for example
   `clock_gettime(OK 200`. With separate files 3000 of 3000 were whole lines and
   no program text was in the trace.
-- `guard-armv7-seccomp_test.sh`: 5 cases red before the change, all green now.
+- `guard-armv7-seccomp_test.sh`: 7 cases red before the change, all green now.
 - The unpatched build is still refused and names `statx` and `clock_gettime64`.
 - The simulator is green: unpatched build killed by the filter, patched build
   and control boot (14 to 15 s on this Mac).
