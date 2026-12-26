@@ -179,12 +179,23 @@ code {
 // reason is the child's exit error ("signal: killed"), omitted when empty.
 // html/template escapes dataDir and reason.
 func startupFailurePage(tr func(string) string, lang, dataDir, reason string) string {
+	return failurePage(tr, "desktop.startup_failed.title", "desktop.startup_failed.body", lang, dataDir, reason)
+}
+
+// tillStoppedPage is the same page for a server that crashed after it had
+// started (ut-docs#8871). Its own two texts fall back to English until Weblate
+// has them.
+func tillStoppedPage(tr func(string) string, lang, dataDir, reason string) string {
+	return failurePage(tr, "desktop.stopped.title", "desktop.stopped.body", lang, dataDir, reason)
+}
+
+func failurePage(tr func(string) string, titleKey, bodyKey, lang, dataDir, reason string) string {
 	var buf bytes.Buffer
 	err := startupFailureTmpl.Execute(&buf, map[string]string{
 		"Lang":          lang,
 		"Dir":           textDir(lang),
-		"Title":         tr("desktop.startup_failed.title"),
-		"Body":          tr("desktop.startup_failed.body"),
+		"Title":         tr(titleKey),
+		"Body":          tr(bodyKey),
 		"StepRetry":     tr("desktop.startup_failed.step_retry"),
 		"StepReinstall": tr("desktop.startup_failed.step_reinstall"),
 		"Logs":          tr("desktop.startup_failed.logs"),
@@ -194,7 +205,7 @@ func startupFailurePage(tr func(string) string, lang, dataDir, reason string) st
 	})
 	if err != nil {
 		// Only possible on a template bug; a plain page still beats none.
-		return "<!doctype html><meta charset=\"utf-8\"><p>" + template.HTMLEscapeString(tr("desktop.startup_failed.title")) + "</p>"
+		return "<!doctype html><meta charset=\"utf-8\"><p>" + template.HTMLEscapeString(tr(titleKey)) + "</p>"
 	}
 	return buf.String()
 }

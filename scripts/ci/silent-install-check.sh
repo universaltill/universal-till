@@ -90,16 +90,20 @@ v="$(reg_version)" || fail "registry key $key missing after /S"
 echo "installed: $dir, DisplayVersion $v"
 
 # 4. silent uninstall
-leftover() { # prints the first thing an uninstall has not removed; empty when done
-  if reg_version >/dev/null; then echo "registry key $key"
-  elif [ -e "$dir/unitill-pos.exe" ]; then echo "unitill-pos.exe"
-  elif [ -e "$dir/uninstall.exe" ]; then echo "uninstall.exe"
-  fi
+leftover() { # prints why the uninstall is not done yet; empty when it is
+  local f
+  if reg_version >/dev/null; then echo "registry key $key still present"; return; fi
+  # A failed query means "removed" only while the registry can be read at all.
+  # shellcheck disable=SC2086 # regq is a command plus its fixed args
+  if ! $regq 'HKCU\Software\Microsoft\Windows\CurrentVersion' >/dev/null 2>&1; then echo "registry cannot be read"; return; fi
+  for f in unitill-pos.exe unitill-desktop.exe uninstall.exe; do
+    if [ -e "$dir/$f" ]; then echo "$f still present"; return; fi
+  done
 }
 run_watched "uninstaller" "$dir/uninstall.exe" /S
 waited=0
 while left="$(leftover)"; [ -n "$left" ]; do
-  [ "$waited" -lt "$uninstall_wait_s" ] || fail "$left still present after uninstall (waited ${uninstall_wait_s}s)"
+  [ "$waited" -lt "$uninstall_wait_s" ] || fail "$left after uninstall (waited ${uninstall_wait_s}s)"
   sleep 1; waited=$((waited + 1))
 done
 echo "ok: silent install and uninstall of $ver (uninstall finished after ${waited}s)"

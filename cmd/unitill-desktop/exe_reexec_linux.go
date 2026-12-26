@@ -35,7 +35,7 @@ const selfExeProcPath = "/proc/self/exe"
 // till server this shell started itself, which must be stopped before the
 // exec — the fresh shell spawns (or attaches to) its own, and exec skips
 // main's deferred Kill, so it would otherwise be orphaned.
-func linuxStartSelfReexecWatch(ctx context.Context, childPid int) {
+func linuxStartSelfReexecWatch(ctx context.Context, childPid int, failed func(reason string)) {
 	exe, err := os.Executable()
 	if err != nil {
 		logging.L().Warnf("self re-exec watch disabled: resolve own executable: %v", err)
@@ -58,7 +58,7 @@ func linuxStartSelfReexecWatch(ctx context.Context, childPid int) {
 		defer logging.RecoverAndLog("desktop.selfReexecWatch")
 		t := time.NewTicker(selfReexecCheckInterval)
 		defer t.Stop()
-		if err := watchOwnBinary(ctx, exe, t.C, stat, func() { reexecSelf(exe, childPid) }, nil); err != nil {
+		if err := watchOwnBinary(ctx, exe, t.C, stat, func() { reexecSelf(exe, childPid, failed) }, nil); err != nil {
 			logging.L().Warnf("self re-exec watch disabled: %v", err)
 		}
 	}()
@@ -70,30 +70,36 @@ func linuxStartSelfReexecWatch(ctx context.Context, childPid int) {
 // pre-#2991 behaviour). If the exec itself still fails after the spawned
 // till server was stopped, the shell re-execs its own running image via
 // /proc/self/exe (valid even though the file was replaced) so that a
-// fresh shell spawns a fresh server — never a window left with no till.
+// fresh shell spawns a fresh server. If that fails too, failed shows the
+// stopped page: never a dead window without a word (ut-docs#8871).
 // Known, accepted leftover: the old image's WebKitNetworkProcess/
 // WebKitWebProcess exit once their IPC sockets close with the exec, but
 // stay as two zombie entries (no memory, just PIDs) until the shell exits
 // — reaping arbitrary children in the new image could steal WebKit's or
 // the till server's own exit statuses.
-func reexecSelf(exe string, childPid int) {
+func reexecSelf(exe string, childPid int, failed func(reason string)) {
 	if err := syscall.Access(exe, unixXOK); err != nil {
 		logging.L().Errorf("unitill-desktop: %s was replaced on disk but is not executable (%v) — keeping the running shell", exe, err)
 		return
 	}
 	logging.L().Infof("unitill-desktop: %s was replaced on disk (package upgrade) — restarting the shell on the new version (ut-docs#2991)", exe)
 	if childPid > 0 {
+		serverStopExpected.Store(true) // not a Close app: this shell comes back (ut-docs#8871)
 		stopChildServer(childPid)
 	}
-	err := syscall.Exec(exe, os.Args, os.Environ())
+	err := execImage(exe, os.Args, os.Environ())
 	if childPid <= 0 {
 		logging.L().Errorf("unitill-desktop: re-exec %s failed, keeping the running shell: %v", exe, err)
 		return
 	}
 	logging.L().Errorf("unitill-desktop: re-exec %s failed (%v) after the till server was stopped — restarting the current shell image instead", exe, err)
-	err = syscall.Exec(selfExeProcPath, os.Args, os.Environ())
+	err = execImage(selfExeProcPath, os.Args, os.Environ())
 	logging.L().Errorf("unitill-desktop: restarting the current shell image failed too (%v) — the till server is stopped; restart the app", err)
+	failed(err.Error())
 }
+
+// execImage is syscall.Exec, a seam so a test can make it fail.
+var execImage = syscall.Exec
 
 // unixXOK is access(2)'s X_OK.
 const unixXOK = 0x1
