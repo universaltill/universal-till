@@ -798,6 +798,11 @@ type IssueDownloadTokenRequest struct {
 	StoreID    string `json:"store_id"`
 	DeviceID   string `json:"device_id"`
 	DeviceArch string `json:"device_arch"`
+	// HostVersion is the till version asking (ut-docs#8865): the marketplace
+	// then answers with a release this till can run, or with till_too_old.
+	// Empty = filled in by IssueDownloadToken; a build that is not a release
+	// sends none.
+	HostVersion string `json:"host_version,omitempty"`
 }
 
 type issueDownloadTokenEnvelope struct {
@@ -897,7 +902,11 @@ type IssueDownloadTokenResponse struct {
 
 // IssueDownloadToken requests a pre-signed download URL for a plugin.
 func (c *Client) IssueDownloadToken(ctx context.Context, req *IssueDownloadTokenRequest) (*IssueDownloadTokenResponse, error) {
-	body, err := json.Marshal(req)
+	asked := *req
+	if strings.TrimSpace(asked.HostVersion) == "" {
+		asked.HostVersion = releaseVersion(hostVersion())
+	}
+	body, err := json.Marshal(asked)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal download request: %w", err)
 	}

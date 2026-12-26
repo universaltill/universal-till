@@ -240,7 +240,7 @@ func (i *MarketplaceInstaller) Install(ctx context.Context, req MarketplaceInsta
 		DeviceArch: req.DeviceArch,
 	})
 	if err != nil {
-		return nil, err
+		return nil, tokenRefusal(err)
 	}
 	if strings.TrimSpace(tokenResp.BundleURL) == "" || strings.TrimSpace(tokenResp.ChecksumSHA256) == "" || strings.TrimSpace(tokenResp.Signature) == "" || strings.TrimSpace(tokenResp.Token) == "" {
 		return nil, fmt.Errorf("marketplace download metadata is incomplete")
@@ -287,6 +287,7 @@ func (i *MarketplaceInstaller) Install(ctx context.Context, req MarketplaceInsta
 		InstallInactive:       req.InstallInactive,
 		SkipActiveOwnerChecks: req.SkipActiveOwnerChecks,
 		AdoptPaymentKeys:      req.AdoptPaymentKeys,
+		NeverBack:             strings.TrimSpace(req.Version) == "",
 
 		ConsentedPermissions:   req.ConsentedPermissions,
 		PermissionsPreApproved: req.PermissionsPreApproved,
@@ -388,6 +389,9 @@ type bundleInstallSpec struct {
 	// MarketplaceInstallRequest (ut-docs#8631).
 	ConsentedPermissions   []string
 	PermissionsPreApproved bool
+	// NeverBack: nobody asked for this exact version, so it must not replace
+	// a newer installed one (ut-docs#8865).
+	NeverBack bool
 }
 
 // installBundleFile extracts, verifies (signature, compatibility, executable)
@@ -502,6 +506,11 @@ func (i *MarketplaceInstaller) installBundleFile(ctx context.Context, spec bundl
 	// PersistManifest re-checks as the backstop.
 	if err := CheckNotRevoked(ctx, data.NewPluginRepo(i.db), nil, manifest.ID, manifest.Version); err != nil {
 		return nil, fmt.Errorf("persist plugin manifest: %w", err)
+	}
+	if spec.NeverBack {
+		if err := i.refuseGoingBack(ctx, manifest); err != nil {
+			return nil, err
+		}
 	}
 
 	// The permission names declared before this install (an update), read
