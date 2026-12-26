@@ -9,6 +9,7 @@ import (
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/problemclass"
 )
 
 // The phone app restarts the till inside one process (a restore, a restart
@@ -74,6 +75,7 @@ func TestCheckCurrencyDecimalsAtStart_ReportsAStoredDecisionThatContradictsOldSa
 		want                         bool
 	}{
 		{"old sale, whole francs stored", "RWF:0", "RWF", old, true},
+		{"old sale, currency typed in lower case", "RWF:0", " rwf ", old, true},
 		{"old sale, earlier decimals stored", "RWF:2", "RWF", old, false},
 		{"only later sales", "RWF:0", "RWF", later, false},
 		{"old sale in another currency", "RWF:0", "GBP", old, false},
@@ -99,8 +101,16 @@ func TestCheckCurrencyDecimalsAtStart_ReportsAStoredDecisionThatContradictsOldSa
 			}
 			var open []string
 			for _, p := range logging.OpenProblems(time.Now(), 0) {
-				if p.Key == key {
-					open = append(open, p.Msg)
+				if p.Key != key {
+					continue
+				}
+				open = append(open, p.Msg)
+				// The back office shows an owner this reason and next step,
+				// not the raw line: it must say what to do.
+				if tc.want {
+					if c := problemclass.Classify(p); c.Known != "currency_decimals" || c.NextKey != "backoffice.problems.currency_decimals.next" {
+						t.Errorf("the back office shows known=%q next=%q, want the currency_decimals texts", c.Known, c.NextKey)
+					}
 				}
 			}
 			switch {

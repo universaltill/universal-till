@@ -30,7 +30,10 @@ desktop till starts a new process.
   before that day is not detected.
 - A shop that kept two decimals, changed to another currency and then back is
   reported too. That is correct: its older amounts do show wrong.
-- There is no button that corrects the amounts. Restoring the old backup again
+- A sale made by a newer build on a device whose clock was before 2026-12-25
+  gives a false report, at every start.
+- After a change of currency the report stays open until the next start.
+- There is no button that corrects the amounts (ut-docs#8934). Restoring the old backup again
   with this version reads it correctly, but the sales made since are not in it.
 
 ## Tests
@@ -48,4 +51,12 @@ Not tried on a real phone.
 
 ## Review
 
-Independent review: pending.
+First round on `bf8242a7ccb4b0b856139900e5405cabb7900162`: the decimals fix is
+right, two medium findings in the report. Both fixed, tests first:
+
+- the back office told the owner that nothing had to be done: the problem now
+  has its own reason and next step;
+- sales whose currency was stored as typed ("rwf", " RWF ") were not found: the
+  comparison now ignores case and spaces.
+
+Two low findings are listed under Limits.

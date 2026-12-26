@@ -1148,6 +1148,8 @@ func TestHasSalesInCurrencyBefore(t *testing.T) {
 	check("before it in another time zone", true)
 	set("s", "RWF", "2026-01-31 23:59:59")
 	check("before it, plain form", true)
+	set("s", " rwf ", "2026-01-01T10:00:00Z")
+	check("typed in lower case with spaces, as older builds stored it", true)
 	if _, err := dbx.d.DB.ExecContext(ctx, `UPDATE sales SET status = 'voided' WHERE id = 's'`); err != nil {
 		t.Fatal(err)
 	}
