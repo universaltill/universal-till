@@ -43,7 +43,7 @@ var (
 	}
 	saleDetailPaymentNever = []string{
 		"ID", "Reference", "MaskedPAN", "AuthCode", "TerminalID", "TraceID", "VoucherID", "PaidAt", "TipRecipient",
-		"ReceiptText", // the card slip text carries card-present detail: LAN journal only for now (a paid-shop cloud copy is a follow-up with its own review)
+		"ReceiptText", // never on the live frame (ADR-0155 amendment, ut-docs#8722); it travels in the held journal and the LAN copy
 	}
 )
 

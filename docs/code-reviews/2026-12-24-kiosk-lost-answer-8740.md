@@ -80,3 +80,48 @@ plugin always approves.
   Journal too early could charge again. Not changed here; approved as ut-docs#8785.
 - If the kiosk cannot reach the till at all until it resets, the till never hears that an id was given up.
 - A new checkout from another page while a payment runs is refused, as before.
+
+## Round 3 (follow-up PR)
+
+Six items from the coordinator's review of universal-till#3130, each with a failing test first.
+
+| Item | Change | Red seen |
+|---|---|---|
+| 1. A clock step or a stale page sends a deadline the till refuses for good | Every checkout answer carries `X-UT-Till-Now` (unix ms), stamped when the answer is written; a copy gets its own. The page re-syncs its offset from it. `Cache-Control: no-store` on the self-order page. | `TestKioskCheckout_RefusalsCarryTheTillTime_8740`: header empty; `TestKioskShopPage_NotCachedAndPinsTheWindow_8740`: Cache-Control empty; browser test "a refusal carries the till time": second deadline 29988 ms ahead, want more than 600000 (till clock ten minutes ahead). |
+| 2. The page waits 330 s; a start near 30 s plus a full 300 s card wait ran past it | `PAY_MAX_MS` 360000 (ut-docs#8785 keeps asking after that). | Same page test. |
+| 3. Mutants m16, m23, m21 survived | Tests pin the 30 s window and 5 s slack (a deadline 35.5 s ahead refused, 34 s paid), the second check reading the clock again (the hook sleeps after the first check, the second refuses), and the 409 when the given-up table has no room. | m16 (31 s), m16b (6 s slack), m23 (clock read once), m21 (204 instead of 409): each killed by its test. |
+| 4. A request without the id, or with a malformed one, skips the deadline and basket checks | A malformed id is refused (400, nothing paid), after the rate limiter. A missing id still checks out (pages loaded before this release); required from the release after this one: ut-docs#8808. | `TestKioskCheckout_MalformedIdPaysNothing_8740`: 200 "Order placed", one sale. |
+| 5. Counter mode: a drop just before the start said "ask at the counter" though nothing was placed | The counter confirm is shown again with "please try again" and Place order. | `TestKioskCounter_DroppedBeforeTheOrderPlacesNothing_8740`: the unknown-order text. |
+| 6. About 32 addresses could fill the given-up table | At the cap a given-up id goes first, the busiest address's oldest; only then the oldest kept answer. | `TestKioskAnswers_FullTableEvictsTheBusiestAddress_8740`: no room made. |
+
+Independent review (Fable, reading only):
+
+| Finding | Outcome |
+|---|---|
+| High: the till time was stamped when the request arrived, so a decline after a long card wait made the next tap's deadline already late | Fixed: a writer wrapper stamps it at the first write. `TestKioskCheckout_TillTimeIsWhenTheAnswerIsWritten_8740` (decline after 1.5 s) failed first: header 1.5 s before the card answered. |
+| Medium: the second-check test refused at the first check | Fixed: the hook sleeps on the second call and the test asserts two checks. |
+| Low: a full table dropped a kept answer (an order number) before a given-up id | Fixed: `pruneLocked` drops a given-up id first. `TestKioskAnswers_GivenUpIdsGoBeforeKeptAnswers_8740` failed first. The round 2 test that pinned the old rule became `TestKioskAnswers_EvictsGivenUpThenTheOldest_8740`. |
+| Low: many sources (IPv6) win the tie-break against the kiosk's own given-up id | Accepted: the deadline and the basket token still refuse a late checkout. |
+| Low: the malformed-id 400 ran before the rate limiter | Fixed: it runs after. |
+| Nit: comment still said 330 s | Fixed. |
+
+Mutants on the round 3 code: 11 first, then the changed ones again after the review fixes; all killed (list in the PR).
+
+### Brought to main after v0.46.0 (2026-12-26)
+
+The round 3 tests were run against main at fd6c159ae before the code was added. Eight failed. None of them shows a second
+charge for one basket: the protection against paying twice (one run per request id, "Do not pay again" after a lost answer,
+the deadline and the basket check) came with universal-till#3130 and is in main. What fails on main:
+
+- after a step of the till's clock against the kiosk's, or on a page kept too long, every checkout is refused with "please
+  try again" until the page loads again. Nothing is charged. A kiosk on the till's own device shares its clock;
+- the page stops waiting after 330 s. A payment that starts near 30 s and uses the full card wait (285 s at the default)
+  comes close to that; the customer would then read "Do not pay again" although the order was saved;
+- in counter mode an order that was not placed says "ask at the counter";
+- a malformed request id is accepted and pays without the deadline and basket checks. No page of ours sends one;
+- about 32 addresses can fill the table of given-up ids.
+
+**Changed after the independent review (2026-12-26).** A finished order is never offered to the next customer: a checkout that names another basket than the one on the till gets
+the message to ask at the counter and nothing to tap, also when it is late as well. "Please try again" stays for a closed connection and a missed deadline on the customer's own basket.
+
+Independent review of this step: pending.

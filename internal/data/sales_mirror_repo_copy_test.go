@@ -394,3 +394,60 @@ func TestSalesMirrorRepo_AdoptKeepsTheAggregateTillKey(t *testing.T) {
 		}
 	}
 }
+
+// pos-lan-sales-mirror 1.3.0: the receiver stores payments[].receipt_text in
+// mirror_payments.receipt_text; a record without the key (a main till older
+// than 1.3.0) stores NULL.
+func TestMirrorApplyStoresSlipText(t *testing.T) {
+	sqlDB := openMirrorRepoDB(t)
+	r := NewSalesMirrorRepo(sqlDB)
+	startCopy(t, r, "e1", 0)
+	with := testMirrorSale("s1", "tillA", 1000)
+	with.Payments[0].ReceiptText = strp("CARDHOLDER COPY\nAUTH CODE 123456")
+	without := testMirrorSale("s2", "tillA", 500)
+	if _, err := r.ApplyFeedPage(context.Background(), MirrorFeedPage{Epoch: "e1", MainTillID: "main", FromSeq: 0, ToSeq: 2,
+		Records: []MirrorRecord{saleRec(1, with), saleRec(2, without)}}, MirrorApplyOpts{SelfTillID: "tillB", Now: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	var slip sql.NullString
+	if err := sqlDB.QueryRow(`SELECT receipt_text FROM mirror_payments WHERE id = 's1-p1'`).Scan(&slip); err != nil {
+		t.Fatal(err)
+	}
+	if !slip.Valid || slip.String != "CARDHOLDER COPY\nAUTH CODE 123456" {
+		t.Fatalf("s1 mirror slip = %+v", slip)
+	}
+	if err := sqlDB.QueryRow(`SELECT receipt_text FROM mirror_payments WHERE id = 's2-p1'`).Scan(&slip); err != nil {
+		t.Fatal(err)
+	}
+	if slip.Valid {
+		t.Fatal("s2: a record without receipt_text must store NULL")
+	}
+}
+
+// A promote adopts the slip into payments, so a reprint there shows it.
+func TestMirrorAdoptCopiesSlipText(t *testing.T) {
+	sqlDB := openMirrorRepoDB(t)
+	r := NewSalesMirrorRepo(sqlDB)
+	ctx := context.Background()
+	if _, err := sqlDB.Exec(`INSERT OR IGNORE INTO payment_methods (id, name, type, is_active) VALUES ('card', 'Card', 'card', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	startCopy(t, r, "e1", 0)
+	s := testMirrorSale("a1", "till-a", 100)
+	s.Lines, s.CustomerID = nil, nil
+	s.Payments[0].ReceiptText = strp("CARDHOLDER COPY")
+	if _, err := r.ApplyFeedPage(ctx, MirrorFeedPage{Epoch: "e1", MainTillID: "main-id", FromSeq: 0, ToSeq: 1,
+		Records: []MirrorRecord{saleRec(1, s)}}, MirrorApplyOpts{SelfTillID: "till-b", Now: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := r.AdoptCopy(ctx); err != nil || res.Adopted != 1 {
+		t.Fatalf("adopt: %+v err %v", res, err)
+	}
+	var slip sql.NullString
+	if err := sqlDB.QueryRow(`SELECT receipt_text FROM payments WHERE id = 'a1-p1'`).Scan(&slip); err != nil {
+		t.Fatal(err)
+	}
+	if slip.String != "CARDHOLDER COPY" {
+		t.Fatalf("adopted slip = %+v", slip)
+	}
+}

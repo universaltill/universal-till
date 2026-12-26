@@ -137,7 +137,7 @@ test('kiosk: a connection that hangs without closing ends in "do not pay again",
     const sent = Date.now();
     await card(k).click();
     const waiting = picker(k).getByTestId('kiosk-card-waiting');
-    await k.clock.runFor(320_000); // the longest card wait is 300 s
+    await k.clock.runFor(350_000); // 30 s to start + 300 s on the card machine + saving: 360 s
     await expect(waiting).toBeVisible();
     expect(new URL(k.url()).pathname).toBe('/self-order/shop');
     await k.clock.runFor(11_000);
@@ -185,6 +185,31 @@ test('kiosk: the connection drops during the payment, the order still arrives', 
   } finally {
     await ctx.close();
     proxy.close();
+  }
+});
+
+// The till's clock moved (or the page is old): the till refuses and gives its
+// time, and the next tap's deadline is in the till's clock again.
+test('kiosk: a refusal carries the till time and the next deadline follows it', async ({ browser }) => {
+  const { ctx, k } = await kioskAtPicker(browser);
+  try {
+    const html = await (await k.request.get('/api/self-order/checkout')).text();
+    const ahead = 10 * 60_000; // the till's clock is ten minutes ahead
+    const deadlines: number[] = [];
+    await k.route('**/api/self-order/checkout', (r) => {
+      deadlines.push(Number(r.request().headers()['x-ut-tender-deadline']));
+      r.fulfill({ status: 409, contentType: 'text/html', headers: { 'X-UT-Till-Now': String(Date.now() + ahead) }, body: html });
+    });
+    await card(k).click();
+    await expect.poll(() => deadlines.length).toBe(1);
+    await expect(card(k)).toBeVisible();
+    await card(k).click();
+    await expect.poll(() => deadlines.length).toBe(2);
+    expect(deadlines[0] - Date.now()).toBeLessThan(40_000);
+    expect(deadlines[1] - Date.now()).toBeGreaterThan(ahead);
+    expect(deadlines[1] - Date.now()).toBeLessThan(ahead + 40_000);
+  } finally {
+    await ctx.close();
   }
 });
 
@@ -252,7 +277,7 @@ for (const how of ['hangs', 'finds no order'] as const) {
         await k.route('**/api/self-order/checkout', () => {});
         await place.click();
         await expect(place).toBeDisabled(); // no second order meanwhile
-        await k.clock.runFor(320_000);
+        await k.clock.runFor(350_000);
         await expect(message).toBeHidden();
         await k.clock.runFor(11_000);
       } else {
