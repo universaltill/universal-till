@@ -355,6 +355,9 @@ func CloseShift(dp *common.Deps) http.HandlerFunc {
 			return
 		}
 
+		if closed.Skim > 0 {
+			recordFiscalCashMovement(ctx, dp, "skim-"+closed.ShiftID, fiscalMoveSkim, -closed.Skim)
+		}
 		// The response, the stored row and the event are one value (ut-docs#5770).
 		resp := ShiftCloseResponse{
 			Success:      true,
@@ -622,6 +625,7 @@ func RecordCashAdjustment(dp *common.Deps) http.HandlerFunc {
 			return
 		}
 		auditCashAdjustmentOverride(ctx, dp, gate, actorID, adjustmentID)
+		recordFiscalCashMovement(ctx, dp, adjustmentID, req.Type, money.FromMinor(req.Amount))
 
 		respondAdjustmentSuccess(w, r, CashAdjustmentResponse{AdjustmentID: adjustmentID, Success: true})
 	}
@@ -744,6 +748,7 @@ func PfandRueckgabe(dp *common.Deps) http.HandlerFunc {
 			return
 		}
 		auditCashAdjustmentOverride(ctx, dp, gate, actorID, adjustmentID)
+		recordFiscalCashMovement(ctx, dp, adjustmentID, fiscalMoveDeposit, -money.FromMinor(req.Amount))
 
 		respondPfandSuccess(w, r, CashAdjustmentResponse{AdjustmentID: adjustmentID, Success: true}, req.Amount)
 	}

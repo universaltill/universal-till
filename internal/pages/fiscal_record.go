@@ -1,0 +1,157 @@
+package pages
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/money"
+	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/plugins"
+)
+
+// Events that are not a sale, told to the active signer after the fact
+// (fiscal.record.ask, contract fiscal-sign-ask.md, ut-docs#8927): a closed day
+// and cash into or out of the drawer. The answer never undoes what happened at
+// the till, and a till without such a signer does nothing here.
+
+const (
+	// keyFiscalDayClosePending holds the one closed day the signer has not
+	// taken yet (pendingDayClose as JSON); empty when there is none.
+	keyFiscalDayClosePending = "fiscal.day_close.pending"
+
+	fiscalRecordDayClose = "day_close"
+	fiscalRecordCash     = "cash_movement"
+
+	// What moved the cash. A signer needs it: cash to the safe, a payout for
+	// goods and a deposit refund are different records in Germany (DSFinV-K
+	// 3.0.1: Geldtransit, Auszahlung, PfandRueckzahlung).
+	// The other two values, "payout" and "adjustment", come from the request.
+	fiscalMoveSkim    = "skim"
+	fiscalMoveDeposit = "deposit_refund"
+
+	fiscalRecordTaken       = "recorded"
+	fiscalRecordUnreachable = "unreachable"
+	fiscalRecordNotNeeded   = "not-supported"
+
+	fiscalRecordBudget     = 5 * time.Second
+	fiscalDayCloseInterval = 15 * time.Minute
+)
+
+type fiscalRecordAsk struct {
+	ID   string `json:"record_id"`
+	Kind string `json:"kind"`
+	At   string `json:"at"` // RFC 3339, UTC
+	// Movement says what kind of cash movement it is: skim, payout, adjustment or deposit_refund.
+	Movement string `json:"movement,omitempty"`
+	Amount   int64  `json:"amount_minor,omitempty"`
+}
+
+// pendingDayClose also keeps when to try again.
+type pendingDayClose struct {
+	fiscalRecordAsk
+	Next string `json:"next"`
+}
+
+// askFiscalRecord asks the active signer; "" when no signer takes records.
+func askFiscalRecord(ctx context.Context, d *common.Deps, rec fiscalRecordAsk) string {
+	signer, ok := signerFor(ctx, d, plugins.FiscalRecordAskEvent)
+	if !ok {
+		return ""
+	}
+	askCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fiscalRecordBudget)
+	defer cancel()
+	raw, answered, err := plugins.SharedBus(d.Db).AskPlugin(askCtx, signer, plugins.FiscalRecordAskEvent, rec)
+	var in struct {
+		Status string `json:"status"`
+	}
+	if err != nil || !answered || len(raw) > fiscalProviderStatusMaxAnswer || json.Unmarshal(raw, &in) != nil {
+		return fiscalRecordUnreachable
+	}
+	if in.Status != fiscalRecordTaken && in.Status != fiscalRecordNotNeeded {
+		return fiscalRecordUnreachable
+	}
+	return in.Status
+}
+
+func auditFiscalRecord(ctx context.Context, d *common.Deps, id, action string) {
+	if err := data.NewPOSRepo(d.Db).InsertAudit(context.WithoutCancel(ctx), nil, "system", "fiscal_record", id, action,
+		map[string]any{}, time.Now().UTC().Format(time.RFC3339), ""); err != nil {
+		logging.L().Errorf("fiscal record %s: audit %s: %v", id, action, err)
+	}
+}
+
+func setPendingDayClose(ctx context.Context, d *common.Deps, v string) {
+	if err := d.Settings.SetMany(context.WithoutCancel(ctx), map[string]string{keyFiscalDayClosePending: v}); err != nil {
+		logging.L().Errorf("fiscal day close: save the pending closing: %v", err)
+	}
+}
+
+func readPendingDayClose(ctx context.Context, d *common.Deps) (p pendingDayClose, ok bool) {
+	v, _, err := d.Settings.Get(ctx, keyFiscalDayClosePending)
+	if err != nil || v == "" {
+		return p, false
+	}
+	return p, json.Unmarshal([]byte(v), &p) == nil && p.ID != ""
+}
+
+// recordFiscalDayClose tells the signer that the day was closed at. It is
+// saved first, so a stop in between loses nothing. An older closing that was
+// never taken is replaced: one closing receipt covers everything before it.
+func recordFiscalDayClose(ctx context.Context, d *common.Deps, period string, at time.Time) {
+	if _, ok := signerFor(ctx, d, plugins.FiscalRecordAskEvent); !ok {
+		return
+	}
+	if old, ok := readPendingDayClose(ctx, d); ok {
+		auditFiscalRecord(ctx, d, old.ID, "fiscal_day_close_missed")
+	}
+	sendDayClose(ctx, d, pendingDayClose{fiscalRecordAsk: fiscalRecordAsk{
+		ID: "day-" + period, Kind: fiscalRecordDayClose, At: at.UTC().Format(time.RFC3339)}}, time.Now())
+}
+
+// retryFiscalDayClose sends the pending closing again, with the same id and
+// time, so the signer can never record it twice.
+func retryFiscalDayClose(ctx context.Context, d *common.Deps, now time.Time) {
+	p, ok := readPendingDayClose(ctx, d)
+	if !ok {
+		return
+	}
+	if next, err := time.Parse(time.RFC3339, p.Next); err == nil && now.Before(next) {
+		return
+	}
+	sendDayClose(ctx, d, p, now)
+}
+
+func sendDayClose(ctx context.Context, d *common.Deps, p pendingDayClose, now time.Time) {
+	p.Next = now.Add(fiscalDayCloseInterval).UTC().Format(time.RFC3339)
+	raw, err := json.Marshal(p)
+	if err != nil {
+		logging.L().Errorf("fiscal day close: %v", err)
+		return
+	}
+	setPendingDayClose(ctx, d, string(raw))
+	switch askFiscalRecord(ctx, d, p.fiscalRecordAsk) {
+	case fiscalRecordTaken:
+		setPendingDayClose(ctx, d, "")
+		auditFiscalRecord(ctx, d, p.ID, "fiscal_day_close_recorded")
+	case fiscalRecordNotNeeded:
+		setPendingDayClose(ctx, d, "")
+	default:
+		logging.L().Warnf("fiscal day close: the signer did not take %s; the till tries again", p.ID)
+	}
+}
+
+// recordFiscalCashMovement tells the signer about cash put into (positive) or
+// taken out of the drawer. It is asked once: what it did not take stays marked,
+// it is never signed later (ADR-0056).
+func recordFiscalCashMovement(ctx context.Context, d *common.Deps, id, movement string, amount money.Money) {
+	switch askFiscalRecord(ctx, d, fiscalRecordAsk{ID: id, Kind: fiscalRecordCash, Movement: movement, At: time.Now().UTC().Format(time.RFC3339), Amount: amount.Minor()}) {
+	case fiscalRecordTaken:
+		auditFiscalRecord(ctx, d, id, "fiscal_cash_movement_recorded")
+	case fiscalRecordUnreachable:
+		auditFiscalRecord(ctx, d, id, "fiscal_cash_movement_not_recorded")
+		logging.L().Warnf("fiscal record: the signer did not take cash movement %s", id)
+	}
+}

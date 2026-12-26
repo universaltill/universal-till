@@ -30,7 +30,7 @@ var fiscalProofMu sync.Mutex
 func tillOwnedFiscalKey(key string) bool {
 	for _, p := range []string{
 		"fiscal.signing_provider.", "fiscal.signing_provider_env.", "fiscal.signing_provider_status.",
-		"fiscal.signing_provider_proof.", "fiscal.signing_device.",
+		"fiscal.signing_provider_proof.", "fiscal.signing_device.", "fiscal.day_close.",
 	} {
 		if strings.HasPrefix(key, p) {
 			return true

@@ -1014,6 +1014,7 @@ func generateEOD(ctx context.Context, d *common.Deps, actor, blockedActorID, ann
 			logging.L().Errorf("eod print: %v", perr)
 		}
 	}
+	recordFiscalDayClose(ctx, d, period, to)
 	return rep, true, nil
 }
 
@@ -1189,6 +1190,7 @@ func StartEODScheduler(ctx context.Context, d *common.Deps, wg *sync.WaitGroup) 
 				return
 			case <-ticker.C:
 				eodSchedulerTick(ctx, d, repo)
+				retryFiscalDayClose(ctx, d, time.Now())
 				pruneReportArchive(ctx, d, repo, time.Now(), &lastPruneDay)
 			}
 		}

@@ -968,6 +968,8 @@ var PerTillSettingPrefixes = []string{
 	// Owner decision 2026-12-11: the unsigned-sales send mode, destination and
 	// the host the manager confirmed belong to THIS till (its own outbox).
 	"fiscal.unsigned_send.",
+	// ut-docs#8927: the closed day THIS till's signer has not taken yet.
+	"fiscal.day_close.",
 	"sync.", "printer.", "display.", "reports.eod_", FiscalPendingSignRetriesSettingsKey, AutoUpdateLastAttemptSettingsKey,
 	// ut-docs#2738: this replica's follow bookkeeping (full keys, like the
 	// one above). sync.main_version, the main till's pinged version, is

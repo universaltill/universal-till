@@ -129,6 +129,11 @@ type rawProviderStatus struct {
 // ask: the active owner of fiscal.sign.ask AND a subscriber of the status
 // event. Anyone else is never asked.
 func fiscalStatusSigner(ctx context.Context, d *common.Deps) (string, bool) {
+	return signerFor(ctx, d, fiscalProviderStatusAskEvent)
+}
+
+// signerFor is the active signer when it also subscribes to event.
+func signerFor(ctx context.Context, d *common.Deps, event string) (string, bool) {
 	if d == nil || d.Db == nil {
 		return "", false
 	}
@@ -136,7 +141,7 @@ func fiscalStatusSigner(ctx context.Context, d *common.Deps) (string, bool) {
 	if err != nil || !found {
 		return "", false
 	}
-	if !slices.Contains(plugins.SharedBus(d.Db).SubscriberIDs(fiscalProviderStatusAskEvent), id) {
+	if !slices.Contains(plugins.SharedBus(d.Db).SubscriberIDs(event), id) {
 		return "", false
 	}
 	return id, true
