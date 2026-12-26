@@ -57,9 +57,11 @@ func warnUnknownLegs(legs []pos.UnknownLeg, what string) {
 // listUnknownLegs puts a dropped sale's legs of unknown outcome on the manager's
 // "Payments needing attention" list now, not at the next start (ut-docs#6577):
 // with the sale gone nothing else can settle them, whether or not their plugin
-// can still answer. It also asks the plugin to cancel each one, in the background,
-// so a customer cannot pay the old request afterwards. A tap leg has its own list. Best effort: an unknown leg that
-// is not listed here is listed at the next start.
+// can still answer. It also asks the plugin to cancel each one, in the background.
+// Not every plugin can stop the machine then, so the customer may still pay the
+// old request, and the toast tells the cashier to look at the machine. A tap leg
+// has its own list. Best effort: an unknown leg that is not listed here is listed
+// at the next start.
 func listUnknownLegs(ctx context.Context, d *common.Deps, legs []pos.UnknownLeg) {
 	repo := data.NewPaymentLegJournalRepo(d.Db)
 	for _, l := range legs {

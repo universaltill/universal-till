@@ -1,10 +1,14 @@
 package pages
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
 )
@@ -36,7 +40,8 @@ func cancelledIDs(h *seamHooks) []any {
 }
 
 // The sale is left while the card payment may still be waiting on the machine:
-// the till asks the plugin to cancel it, so nobody can pay it afterwards.
+// the till asks the plugin to cancel it. Not every plugin can stop the machine,
+// so the cashier is told to look at it, and the payment is listed for a manager.
 func TestNewSale_CancelsAPaymentThatMayStillBeWaiting(t *testing.T) {
 	mux, dp := newFiscalSignDeps(t)
 	wireAbandonedTenderReversal(dp)
@@ -56,6 +61,17 @@ func TestNewSale_CancelsAPaymentThatMayStillBeWaiting(t *testing.T) {
 	}
 	if got := cancelledIDs(h); !slices.Equal(got, []any{id}) {
 		t.Fatalf("cancel calls = %v, want one for %s", got, id)
+	}
+	for _, r := range []pos.AbandonResult{{Unknown: 1}, {Unknown: 1, Reversed: 1}} {
+		if text := httpx.T("en", abandonToastKeyFor(r)); !strings.Contains(text, "If the card machine still asks for the old amount, cancel it there") {
+			t.Errorf("%+v: the cashier reads nothing about the machine: %q", r, text)
+		}
+	}
+	rec := httptest.NewRecorder()
+	writeLegCard(rec, httptest.NewRequest(http.MethodGet, "/", nil), dp, http.StatusOK, "", false, true)
+	card := rec.Body.String()
+	if !strings.Contains(card, "The sale was cleared before the till could confirm this payment.") || strings.Contains(card, "The till restarted") || strings.Count(card, "The sale was cleared") != 1 {
+		t.Errorf("the row names the wrong cause: %s", card)
 	}
 }
 

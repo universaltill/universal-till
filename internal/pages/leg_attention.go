@@ -128,6 +128,7 @@ type legRow struct {
 	Tap                    bool // an open attempt shares the request id: settle by a decision (ut-docs#7025)
 	ChargedNoSale          bool // a charged tap with no sale (ut-docs#7028): one action, record it
 	ApprovedNoSale         bool // ...found at boot with an approved attempt (ut-docs#7391): its own explain line
+	SaleCleared            bool // the sale was cleared, parked or replaced; no restart (ut-docs#6577)
 	Refund                 bool // a refund leg (ut-docs#7041)
 	RefundNoReturn         bool // the provider refunded, the return was not recorded (ut-docs#7041)
 	OriginalReceipt        string
@@ -165,12 +166,10 @@ type legCardView struct {
 
 func legReasonKey(reason string) string {
 	switch reason {
-	case data.LegReasonTapChargedNoSale, data.LegReasonTapApprovedNoSale, data.LegReasonRefundNoReturn:
+	case data.LegReasonTapChargedNoSale, data.LegReasonTapApprovedNoSale, data.LegReasonRefundNoReturn, data.LegReasonSaleAbandoned:
 		return "" // the row's explanation carries the meaning (ut-docs#7028, ut-docs#7041)
 	case data.LegReasonRestart:
 		return "pay.attention.reason.till_restarted"
-	case data.LegReasonSaleAbandoned:
-		return "pay.attention.reason.sale_abandoned"
 	case data.LegReasonReversalFailed:
 		return "pay.attention.reason.reversal_failed"
 	case data.LegReasonMainTillOnly:
@@ -307,6 +306,7 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 			N: i + 1, RequestID: e.RequestID, Amount: legAmount(e, locale), Method: method, Reason: reason,
 			RefTail: legRefTail(e.TransactionRef), State: e.State, At: e.At, Retryable: e.State == data.LegReverseFailed,
 			Tap: open[e.RequestID], ChargedNoSale: isChargedNoSaleLeg(e), ApprovedNoSale: e.State == data.LegWarned && e.Reason == data.LegReasonTapApprovedNoSale,
+			SaleCleared: e.State == data.LegWarned && e.Reason == data.LegReasonSaleAbandoned,
 		})
 	}
 	return rows
@@ -407,6 +407,7 @@ func renderLegCard(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("HX-Retarget", legAttentionTarget)
+	w.Header().Set("HX-Trigger", paymentAttentionEvent)
 	w.Header().Set("HX-Reswap", "innerHTML")
 	if status != http.StatusOK {
 		w.WriteHeader(status)
@@ -428,6 +429,8 @@ func validLegNote(note string) bool {
 }
 
 func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
+	registerPaymentAttentionLine(mux, d) // the line on every page while this list has rows
+
 	// GET /ui/settings/payment-attention: the lazy-loaded card on Settings ->
 	// Payments. Empty (and silent) for anyone without the refund permission
 	// and when nothing needs attention, so most tills never see it.

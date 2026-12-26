@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -392,6 +394,57 @@ func TestTender_LockedRetryWithAFailingStatusStaysLocked(t *testing.T) {
 				t.Fatalf("authorize ids = %v, locked %v: want one call and a locked sale", ids, dp.Engine.TenderLock() != "")
 			}
 		})
+	}
+}
+
+// A plugin that gives no answer to the status question cannot settle the sale by
+// another Pay, so the locked sale says what to do instead. A plugin that answers
+// "pending", or a call that runs out of time (a slow connection), keeps the text
+// that asks for Pay again: that can still settle the sale.
+func TestTender_LockedSaleSaysWhatToDoWhenThePluginGivesNoAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer string
+		err    error
+		want   string
+	}{
+		"no answer": {"", errors.New("wasm handler: module closed with exit_code(2)"), "pos.toast.payment_outcome_no_answer"},
+		"pending":   {`{"outcome":"pending"}`, nil, "pos.toast.payment_outcome_unknown"},
+		"timed out": {"", fmt.Errorf("wasm handler: %w", context.DeadlineExceeded), "pos.toast.payment_outcome_unknown"},
+		"stopped":   {"", fmt.Errorf("wasm handler: %w", context.Canceled), "pos.toast.payment_outcome_unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux, dp := newFiscalSignDeps(t)
+			_, authIDs := seedCardPluginWithAnswerFunc(t, dp, nil, func(int) string { return "UNKNOWN" })
+			addSeamHooks(t, dp, map[string]seamAnswer{"status": func(map[string]any) (string, error) { return tc.answer, tc.err }})
+			scan(t, dp)
+			for _, when := range []string{"first Pay", "Pay again"} {
+				rec := postTender(t, mux, payDemo120)
+				if want := template.HTMLEscapeString(enText(t, tc.want)); !strings.Contains(rec.Body.String(), want) {
+					t.Errorf("%s: want %q in %s", when, want, rec.Body.String())
+				}
+			}
+			if n := len(authIDs()); n != 1 || dp.Engine.TenderLock() == "" {
+				t.Errorf("authorize calls %d, lock %q: want one call and a locked sale", n, dp.Engine.TenderLock())
+			}
+		})
+	}
+}
+
+// The till's own limit ends the wait: whatever error comes back then, the plugin
+// had no time to answer.
+func TestAskPaymentStatus_OutOfTimeIsNotNoAnswer(t *testing.T) {
+	_, dp := newFiscalSignDeps(t)
+	seedCardPluginWithAnswerFunc(t, dp, nil, func(int) string { return "UNKNOWN" })
+	addSeamHooks(t, dp, map[string]seamAnswer{"status": func(map[string]any) (string, error) {
+		time.Sleep(60 * time.Millisecond)
+		return "", errors.New("module closed")
+	}})
+	q := statusQuestion{Method: "demopay", Kind: statusKindAuthorize, RequestID: "r1", Currency: "GBP", Amount: money.FromMinor(120)}
+	if v := askPaymentStatus(context.Background(), dp, q, 20*time.Millisecond); v.Status != verdictPending || v.NoAnswer {
+		t.Errorf("out of time: %+v, want pending and not NoAnswer", v)
+	}
+	if v := askPaymentStatus(context.Background(), dp, q, time.Minute); v.Status != verdictPending || !v.NoAnswer {
+		t.Errorf("refused in time: %+v, want pending and NoAnswer", v)
 	}
 }
 

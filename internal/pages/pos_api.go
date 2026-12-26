@@ -66,6 +66,9 @@ type paymentOutcomeUnknownError struct {
 	// RequestChanged: a retry of a locked sale that would be a new request
 	// (its reference or another payload field changed); refused unasked.
 	RequestChanged bool
+	// NoAnswer: the plugin gave no answer when asked what happened, so another
+	// Pay cannot settle it (payment_status.go).
+	NoAnswer bool
 }
 
 // legIndexOf reads i from a leg request id "<attemptID>:<i>:<digest>".
@@ -1012,7 +1015,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 				})
 				ownCaptured = false
 				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %d, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, amount.Minor(), requestID)
-				return "", &paymentOutcomeUnknownError{Method: p.MethodID}
+				var noAnswer *statusNoAnswerError
+				return "", &paymentOutcomeUnknownError{Method: p.MethodID, NoAnswer: errors.As(err, &noAnswer)}
 			}
 			// Review 2026-12-24: also after a refusal.
 			if held := stayLocked(p.MethodID, requestID, "was refused", false); held != nil {
@@ -4106,6 +4110,9 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 					// A locked tap payment shows its own pending screen
 					// (ut-docs#6455); every other card plugin keeps the toast.
 					b.ToastMessage = httpx.T(locale, "pos.toast.payment_outcome_unknown")
+					if unknown.NoAnswer {
+						b.ToastMessage = httpx.T(locale, "pos.toast.payment_outcome_no_answer")
+					}
 					if unknown.RequestChanged {
 						b.ToastMessage = httpx.T(locale, "pos.toast.payment_locked_same_request")
 					}

@@ -337,7 +337,7 @@
   },
   "surface_files": {
     "internal/pages/abandoned_tender.go": {
-      "sha256": "e636c4935e33eb7ad95d8a09e584a4bf378f841c3706aea83c4d52793a0f4f98"
+      "sha256": "2629b25a7618218d297bfb906d1a7df246b1c1cf80e039fce8c9f7fc8e1da704"
     },
     "internal/pages/about_page.go": {
       "sha256": "0b6cf49709729d0ff0e98c9c5ab75cef04d9826db06c1225d5197e38c2066965"
@@ -565,7 +565,7 @@
       "sha256": "61f548e15ab2633f1c2dfef3df8d91df0c6853c97df1fa1ddbeb7eee651e6cf3"
     },
     "internal/pages/demo_mode.go": {
-      "sha256": "5ebd69b7ccee7347a7bf202e2cbf526884f1a3488e11cf4faa3357ba24951405"
+      "sha256": "a4a91097d22f482b2f5dea109e570c2e7174d534e85b5d97efdf6b15d2e10f61"
     },
     "internal/pages/designer_page.go": {
       "sha256": "3275d2a44c5109d9991216de00ecf8f9a28b99482bb6c8ab756183f90e834b2a"
@@ -823,7 +823,7 @@
       "sha256": "b4341cba22c2b2ace15f91fa345582677d4c5b3365c56e8a5f8f0a843be572fd"
     },
     "internal/pages/payment_status.go": {
-      "sha256": "f80ea9514b0ed542118f91a23c54e666c49d947558f742a9f3423e8b73c58e18"
+      "sha256": "596b267d4ea41e6dd91d2840a1829ccb84db620a9107890a010e03b0c9c20601"
     },
     "internal/pages/permission_groups.go": {
       "sha256": "fbd08b5572042772aaf6e2c38ef676e178fdfa8099ff55cb06eae87878f8fd0f"
@@ -1213,7 +1213,7 @@
       "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
     },
     "web/public/app.css": {
-      "sha256": "137ac752b8f6fd165f3478eb67eb20e914e16394e3e9a9faacb13fa5bceca7ca"
+      "sha256": "abfdb2c390da857013dd988ceee0d99df97bd5e7aa9325ed05a5c37307e64295"
     },
     "web/public/app.js": {
       "sha256": "d33939b78e7c83ec8d72ee2ffac9e969d7ce5ea0fcaa6154304242c02aa5b3a6"
@@ -2038,7 +2038,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "6fab7ac8f89991f043c9e2fda20fe49634ebbf5ace4c61991e3d207c06dbd194"
+      "sha256": "b1ec982a3b0681dac46082268dbc89eac7c30474581a270fd7816d9125488d8d"
     },
     "web/ui/pages/about.html": {
       "sha256": "77878bee796f72fba60fc139f551574f9d6b2f18c90a5f79f87a593170d36d9a"
@@ -2524,7 +2524,10 @@
       "sha256": "c73f6d2129c150973afb6f0232efb19295811ec17de5ecf0bc6fc4ee3f31329c"
     },
     "web/ui/partials/payment_attention.html": {
-      "sha256": "1ad9e5780b5f9160357bfeab398d4d4f6b8407edbd3d1bcf0c7e6e2f6361ddfb"
+      "sha256": "e2470379dbf565a6252386f74b55a385923154893c5f1e4ff47b45a84e9279ca"
+    },
+    "web/ui/partials/payment_attention_line.html": {
+      "sha256": "58fac28d1997bbd1b79e92bf4398ee8c141e9f7b8f60595ff233a318f4b3493c"
     },
     "web/ui/partials/payment_connect_allow.html": {
       "sha256": "b727ab90bc86642154c9a15081ee4d851cebc39b671fde8e23762b3f4a04d8f4"
