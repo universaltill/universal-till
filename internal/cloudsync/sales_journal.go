@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
 
@@ -32,8 +33,9 @@ var salesJournalClass = newHeldClass("sales journal", salesJournalPath, 5*time.M
 
 // JournalSale is one sales-journal row on the wire: ADR-0155 §3's allow-list
 // (the same fields as the on-demand sale detail) plus the return link and
-// the customer reference. Payment references, card-present fields, voucher
-// and user ids and per-line staff never travel
+// the customer reference. Of a payment only the provider's payment id travels
+// (ADR-0286); the free-text reference, card-present fields, voucher and user
+// ids and per-line staff never do
 // (TestJournalSaleClassifiesEverySaleDetailField pins that).
 type JournalSale struct {
 	SaleID             string               `json:"sale_id"`
@@ -83,6 +85,25 @@ type JournalSalePayment struct {
 	AmountMinor      int64  `json:"amount_minor"`
 	ChangeGivenMinor int64  `json:"change_given_minor"`
 	TipMinor         int64  `json:"tip_minor"`
+	// TransactionRef is the payment provider's own id of the payment, for the
+	// card money check in my. (ADR-0286). omitempty is load-bearing: a payment
+	// without one encodes as before the field existed, so its hash stands.
+	TransactionRef string `json:"transaction_ref,omitempty"`
+}
+
+var (
+	journalRefRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
+	journalCardLike = regexp.MustCompile(`^[0-9][0-9.:_-]{10,}[0-9]$`)
+)
+
+// journalTransactionRef is ref when it is a plain id. Anything else, and
+// anything made of digits long enough to be a card number, stays on the till.
+func journalTransactionRef(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if !journalRefRe.MatchString(ref) || journalCardLike.MatchString(ref) {
+		return ""
+	}
+	return ref
 }
 
 // journalSaleOf maps a sale onto the journal row, field by field — never by
@@ -124,6 +145,7 @@ func journalSaleOf(s data.SaleDetail, p data.SaleProvenance, x data.SalesJournal
 	for _, pm := range s.Payments {
 		out.Payments = append(out.Payments, JournalSalePayment{
 			Method: pm.Method, AmountMinor: pm.Amount, ChangeGivenMinor: pm.ChangeGiven, TipMinor: pm.TipAmount,
+			TransactionRef: journalTransactionRef(pm.TraceID),
 		})
 	}
 	return out
