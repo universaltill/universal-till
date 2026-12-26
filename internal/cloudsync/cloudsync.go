@@ -1119,7 +1119,6 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 				return "failed", "ver and base_ver must be whole numbers of at least 1, base_origin cloud or till, tier a string"
 			}
 			msg, err = hooks.SetTillSettingCond(ctx, key, str("value"), expect, cond)
-			noteReason(ctx, err)
 			break
 		}
 		msg, err = hooks.SetTillSetting(ctx, key, str("value"), expect)
@@ -1132,7 +1131,6 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return "failed", "missing listing_id"
 		}
 		msg, err = hooks.InstallPlugin(ctx, id)
-		noteReason(ctx, err)
 	case "remove_plugin":
 		if hooks.RemovePlugin == nil {
 			return "failed", "remove_plugin is not supported on this till"
@@ -1309,7 +1307,6 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return "failed", "base_rev must be a whole number"
 		}
 		msg, err = hooks.SaveShopDetails(ctx, int64(baseRev), values)
-		noteReason(ctx, err)
 	case "print_report":
 		if hooks.PrintReport == nil {
 			return "failed", "print_report is not supported on this till"
@@ -1825,6 +1822,8 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		return "failed", "unknown directive type " + d.Type
 	}
 	if err != nil {
+		// Every kind of change: the key of the refusal rides the result (ut-docs#8918).
+		noteReason(ctx, err)
 		return "failed", err.Error()
 	}
 	if msg == "" {

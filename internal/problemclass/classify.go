@@ -71,6 +71,9 @@ const (
 	// KnownFiscalSignedNoSale: a fiscal.sign.ask was dispatched but the sale
 	// could not be saved (ut-docs#7021).
 	KnownFiscalSignedNoSale Known = "fiscal_signed_no_sale"
+	// KnownCurrencyDecimals: the stored currency decimals contradict older
+	// sales (ut-docs#8878).
+	KnownCurrencyDecimals Known = "currency_decimals"
 )
 
 // Class is the classification of one problem.
@@ -98,6 +101,7 @@ var knownRules = []knownRule{
 	{KnownNoCatalogSnapshot, []string{"no catalog snapshot"}, AreaPlugins},
 	{KnownMainRestoredResending, []string{"main_restored_resending"}, AreaNetwork},
 	{KnownFiscalSignedNoSale, []string{"by the tse but the till could not save it"}, AreaPayments},
+	{KnownCurrencyDecimals, []string{"but this till now reads amounts with"}, AreaDatabase},
 }
 
 type areaRule struct {
