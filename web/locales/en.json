@@ -251,6 +251,8 @@
   "card_reader.waiting.not_on_machine": "The payment has not reached the card machine yet. Check that it is on and connected.",
   "card_reader.waiting.on_machine": "The card machine has the payment. The customer can pay now.",
   "card_reader.waiting.progress_cancelling": "The card machine is stopping the payment.",
+  "card_reader.waiting.cancel_not_on_machine": "The card machine does not answer, so it cannot stop the payment yet. Check that it is on and connected. Stay on this screen until the till shows the result (up to %d minutes), and do not take another payment for this sale.",
+  "card_reader.waiting.cancel_on_machine": "The till asked the card machine to stop the payment. If the customer still completes it on the machine, the sale is paid. Stay on this screen until the till shows the result (up to %d minutes).",
   "card_reader.waiting.cancel": "Cancel",
   "card_reader.waiting.cancelling": "Cancelling...",
   "card_reader.waiting.cannot_cancel": "This card machine cannot be stopped from the till. Cancel on the card machine itself.",
