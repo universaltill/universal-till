@@ -34,6 +34,9 @@ type StoreDownload struct {
 	SourceURL    string    `json:"source_url"`
 	BundlePath   string    `json:"bundle_path"`
 	DownloadedAt time.Time `json:"downloaded_at"`
+	// AskedVersion is the exact version the download asked for, "" for the
+	// newest. Only an exact one may replace a newer installed version.
+	AskedVersion string `json:"asked_version,omitempty"`
 }
 
 func (i *MarketplaceInstaller) storeDownloadsDir() string {
@@ -122,7 +125,7 @@ func (i *MarketplaceInstaller) DownloadToStore(ctx context.Context, req Marketpl
 		DeviceArch: req.DeviceArch,
 	})
 	if err != nil {
-		return nil, err
+		return nil, tokenRefusal(err)
 	}
 	if strings.TrimSpace(tokenResp.BundleURL) == "" || strings.TrimSpace(tokenResp.ChecksumSHA256) == "" || strings.TrimSpace(tokenResp.Signature) == "" || strings.TrimSpace(tokenResp.Token) == "" {
 		return nil, fmt.Errorf("marketplace download metadata is incomplete")
@@ -165,6 +168,7 @@ func (i *MarketplaceInstaller) DownloadToStore(ctx context.Context, req Marketpl
 		SourceURL:    tokenResp.BundleURL,
 		BundlePath:   bundlePath,
 		DownloadedAt: time.Now().UTC(),
+		AskedVersion: strings.TrimSpace(req.Version),
 	}
 	raw, err := json.MarshalIndent(sd, "", "  ")
 	if err != nil {
@@ -213,8 +217,13 @@ func (i *MarketplaceInstaller) InstallFromStore(ctx context.Context, listingID, 
 		SourceURL:  sd.SourceURL,
 		TrustTier:  trustTier,
 		DeviceArch: runtime.GOOS + "/" + runtime.GOARCH,
+		NeverBack:  sd.AskedVersion == "",
 	})
 	if err != nil {
+		if errors.Is(err, ErrNoNewerRelease) {
+			// Older than the installed version: it can never be installed.
+			_ = i.DeleteStoreDownload(listingID)
+		}
 		if errors.Is(err, ErrCodePluginRefused) {
 			// App Store channel: the catalogue called it asset-only but the
 			// verified manifest runs code. Leave no staged wasm on disk.

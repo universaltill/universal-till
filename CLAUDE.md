@@ -155,6 +155,14 @@ linked ut-docs issue; full pre-2026-09-23 wording: `git log -p CLAUDE.md`.
   `PersistManifest`, both installers and `WasmRuntime.Sync`. The `channel`
   block stays in `manifest.go` (ut-cloud's signing mirror reads it there).
 
+- A function a plugin may import (module `ut`) is listed in
+  `internal/plugins/hostfunctions.json` with its shape and the first release
+  that has it; the marketplace and the plugins' CI work out the needed till
+  version from it. A new function, or one with a changed shape, gets the
+  planned release; released entries never change
+  (`hostfunctions_test.go`; the release run checks it with
+  `scripts/ci/guard-host-functions.sh`; ut-docs#8865).
+
 ## Test fixtures (ut-docs#5467, `scripts/ci/guard-fixed-dates.sh`)
 - A fixed date within 60 days of today in a `*_test.go` / `*.spec.ts`
   line fails CI: derive it from `time.Now()`, move it out of range, or mark a
