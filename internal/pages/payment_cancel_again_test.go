@@ -70,7 +70,7 @@ func TestNewSale_CancelsAPaymentThatMayStillBeWaiting(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeLegCard(rec, httptest.NewRequest(http.MethodGet, "/", nil), dp, http.StatusOK, "", false, true)
 	card := rec.Body.String()
-	if !strings.Contains(card, "The sale was cleared before the till could confirm this payment.") || strings.Contains(card, "The till restarted") {
+	if !strings.Contains(card, "The sale was cleared before the till could confirm this payment.") || strings.Contains(card, "The till restarted") || strings.Count(card, "The sale was cleared") != 1 {
 		t.Errorf("the row names the wrong cause: %s", card)
 	}
 }

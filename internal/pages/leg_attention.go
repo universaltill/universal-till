@@ -166,12 +166,10 @@ type legCardView struct {
 
 func legReasonKey(reason string) string {
 	switch reason {
-	case data.LegReasonTapChargedNoSale, data.LegReasonTapApprovedNoSale, data.LegReasonRefundNoReturn:
+	case data.LegReasonTapChargedNoSale, data.LegReasonTapApprovedNoSale, data.LegReasonRefundNoReturn, data.LegReasonSaleAbandoned:
 		return "" // the row's explanation carries the meaning (ut-docs#7028, ut-docs#7041)
 	case data.LegReasonRestart:
 		return "pay.attention.reason.till_restarted"
-	case data.LegReasonSaleAbandoned:
-		return "pay.attention.reason.sale_abandoned"
 	case data.LegReasonReversalFailed:
 		return "pay.attention.reason.reversal_failed"
 	case data.LegReasonMainTillOnly:
