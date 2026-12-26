@@ -8705,6 +8705,15 @@ html.ut-translate-mode [data-i18n-key] { -webkit-touch-callout: none; -webkit-us
   border-block-end: 1px solid var(--danger-tint-border); }
 .replaced-banner-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #replaced-banner-mount:empty { display: none; }
+/* ut-docs#8841: card payments wait for a manager (payment_attention_line.html).
+   Same place and shape; it goes when the last one is settled. */
+.pay-attn-line { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem;
+  padding: .35rem 1rem; font-weight: 600; font-size: .92rem;
+  background: var(--danger-tint); color: var(--danger);
+  border-block-end: 1px solid var(--danger-tint-border); }
+.pay-attn-line-text { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
+#payment-attention-line-mount:empty { display: none; }
+@media (max-width: 480px) { .pay-attn-line-why { display: none; } }
 /* ut-docs#5058 UT-3: the Next steps card above the sale grid after a cloud
    setup. In flow (the sale screen is 100dvh, so it shrinks the grid and never
    pushes Pay off screen), info tint of .pos-notice.info, never a dialog and

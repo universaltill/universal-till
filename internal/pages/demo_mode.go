@@ -849,6 +849,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/shop-details-notice":              true, // ut-docs#7720
 	"GET /ui/notice-read-banner":               true, // ut-docs#7716: answers empty in the demo (never asks)
 	"GET /ui/replaced-banner":                  true, // ut-docs#5058: read-only banner, empty unless replaced
+	"GET /ui/payment-attention-line":           true, // ut-docs#8841: read-only line, empty on a demo till
 	"GET /ui/move-approval-notice":             true, // ut-docs#5127: read-only banner, empty unless a move waits
 	"GET /ui/plugin-buttons":                   true,
 	"GET /ui/slot/{slot}":                      true, // ut-docs#3872: core pages' content-slot placeholders; a demo installs no plugins, so it answers empty (panel actions post to /plugin/..., denied above)
