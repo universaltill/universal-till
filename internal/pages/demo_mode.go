@@ -295,6 +295,7 @@ var demoDeniedRoutes = map[string]bool{
 	// empty on a demo till, and a refusal would show an orphan line in Settings.
 	"POST /api/pay/legs/retry":              true,
 	"POST /api/pay/legs/resolve":            true,
+	"POST /api/pay/legs/check":              true,
 	"POST /api/fiscal/sign-journal/handled": true, // ut-docs#7021
 	// ut-docs#6538: a phone card reader's progress and cancel; a demo till has no readers.
 	"GET /ui/pay/tap/remote":      true,
@@ -302,6 +303,7 @@ var demoDeniedRoutes = map[string]bool{
 	// ADR-0235: the on-reader app has no demo; its cancel / open-settings routes are refused there.
 	"POST /pay/tap/cancel":           true,
 	"POST /pay/card/cancel":          true, // a demo till takes no card
+	"GET /api/pay/card/progress":     true, // a demo till takes no card
 	"GET /reader/open/{name}":        true,
 	"POST /api/reader/open-settings": true,
 	// Online orders (ADR-0169 §9, ut-docs#4768): a demo till has no sales

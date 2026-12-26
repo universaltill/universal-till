@@ -16,6 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/pos"
 )
 
 // ut-docs#6653 slice 3 (ADR-0136 Decision 9.6): payment legs needing attention.
@@ -26,6 +27,8 @@ import (
 //   - Retry a reverse_failed leg: ONE more reversal, sent from the row's own
 //     exact amount, tip, reference and reader. Never for a warned leg: money
 //     may already have moved, and only the provider knows.
+//   - Check a warned leg whose plugin declares payment.<key>.status: the provider
+//     says what happened (ut-docs#6577).
 //   - Resolve a warned or reverse_failed leg once it is refunded or checked at
 //     the provider. Nothing is sent; the leg just leaves the list.
 //   - A tap leg whose payment_attempts row still needs attention (a restart
@@ -128,6 +131,7 @@ type legRow struct {
 	Refund                 bool // a refund leg (ut-docs#7041)
 	RefundNoReturn         bool // the provider refunded, the return was not recorded (ut-docs#7041)
 	OriginalReceipt        string
+	Checkable              bool // the plugin can say what happened (payment.<key>.status, ut-docs#6577)
 	// A refund row (ut-docs#8587) is closed only by saying what happened.
 	Undecided     bool   // an older till version marked it as handled: nobody said
 	Recordable    bool   // the till still knows the return, so "Refunded" can record it
@@ -165,6 +169,8 @@ func legReasonKey(reason string) string {
 		return "" // the row's explanation carries the meaning (ut-docs#7028, ut-docs#7041)
 	case data.LegReasonRestart:
 		return "pay.attention.reason.till_restarted"
+	case data.LegReasonSaleAbandoned:
+		return "pay.attention.reason.sale_abandoned"
 	case data.LegReasonReversalFailed:
 		return "pay.attention.reason.reversal_failed"
 	case data.LegReasonMainTillOnly:
@@ -248,6 +254,22 @@ func appendLegResolved(ctx context.Context, repo *data.PaymentLegJournalRepo, cu
 func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.LegEntry, open map[string]bool) []legRow {
 	labels := paymentMethodLabels(ctx, d, locale)
 	rows := make([]legRow, 0, len(entries))
+	hasStatus := map[string]bool{}
+	checkable := func(e data.LegEntry) bool {
+		if e.State != data.LegWarned || open[e.RequestID] {
+			return false
+		}
+		has, seen := hasStatus[e.MethodID]
+		if !seen {
+			has = paymentHookDeclared(ctx, d, e.MethodID, "status")
+			hasStatus[e.MethodID] = has
+		}
+		if !has {
+			return false
+		}
+		ok, err := data.NewPaymentLegJournalRepo(d.Db).StatusCheckable(ctx, e.RequestID)
+		return err == nil && ok
+	}
 	for i, e := range entries {
 		method := httpx.MethodLabel(locale, labels, e.MethodID)
 		reason := ""
@@ -275,7 +297,8 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 			payments = append(payments, legPayment{N: i + 1, Label: pic.PaymentLabel(i, e.Currency, locale, labels)})
 		}
 		rows = append(rows, legRow{
-			Payments: payments, OnlyNamed: pic.Others && len(payments) > 0 && payments[0].Label != "", Recent: pic.OtherTills && !pic.NotChecked,
+			Checkable: checkable(e),
+			Payments:  payments, OnlyNamed: pic.Others && len(payments) > 0 && payments[0].Label != "", Recent: pic.OtherTills && !pic.NotChecked,
 			Returns: pic.Label(locale), NotChecked: pic.NotChecked, Partial: facts.Partial,
 			Currency: currencyLabel(e.Currency), Decimals: saleCurrencyDecimals(e.Currency),
 			Held:   refundDecisionOf(e) == refundDecisionNotRefunded && e.SaleID != "" && pic.Uncounted() != "",
@@ -561,6 +584,73 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		writeLegCard(w, r, d, http.StatusOK, httpx.T(locale, "pay.attention.retry_failed"), true, true)
+	})
+
+	// Check (ut-docs#6577): ask the provider what happened to a payment a restart
+	// left open. Paid: it is sent back once, like any captured leg with no sale.
+	// Not paid: the row closes. Anything else changes nothing.
+	mux.HandleFunc("POST /api/pay/legs/check", func(w http.ResponseWriter, r *http.Request) {
+		locale := httpx.ResolveLocale(w, r)
+		fail := func(status int, key string) {
+			writeLegCard(w, r, d, status, httpx.T(locale, key), true, true)
+		}
+		id, elev, ok := prelude(w, r, "check", "pay.attention.check_summary", "", nil)
+		if !ok {
+			return
+		}
+		if !tapLegInFlight.acquire(id) {
+			fail(http.StatusConflict, "pay.attention.in_progress")
+			return
+		}
+		defer tapLegInFlight.release(id)
+		ctx := context.WithoutCancel(r.Context()) // money may move: never lost to a dropped connection
+		cur, found, err := data.NewPaymentLegJournalRepo(d.Db).Latest(ctx, id)
+		switch {
+		case err != nil:
+			logging.L().Errorf("payment legs check: %v", err)
+			fail(http.StatusInternalServerError, "common.error.server")
+			return
+		case !found:
+			fail(http.StatusNotFound, "pay.attention.gone")
+			return
+		case cur.State != data.LegWarned:
+			fail(http.StatusConflict, "pay.attention.not_resolvable")
+			return
+		}
+		v, asked := openLegVerdict(ctx, d, cur)
+		if !asked {
+			fail(http.StatusConflict, "pay.attention.not_checkable")
+			return
+		}
+		outcome, flash, warn := v.Status, httpx.T(locale, "pay.attention.check_unknown"), true
+		switch v.Status {
+		case verdictNotFound:
+			flash = httpx.T(locale, "pay.attention.check_not_found")
+		case verdictApproved, verdictDeclined, verdictCancelled:
+			leg, serr := settleOpenLeg(ctx, d, cur, v)
+			switch {
+			case errors.Is(serr, data.ErrLegJournalTransition):
+				fail(http.StatusConflict, "pay.attention.not_resolvable")
+				return
+			case serr != nil:
+				logging.L().Errorf("payment legs check: could not record the provider's answer for authorize_request_id %s, nothing sent: %v (ut-docs#6577)", id, serr)
+				fail(http.StatusInternalServerError, "common.error.server")
+				return
+			case leg == nil:
+				flash, warn = httpx.T(locale, "pay.attention.check_not_charged"), false
+			case reversePaymentLegs(ctx, d, []pos.CapturedLeg{*leg}, "payment confirmed by the provider after a manager's check never became a sale") > 0:
+				outcome, flash = data.LegReverseFailed, httpx.T(locale, "pay.attention.check_return_failed")
+			default:
+				outcome, warn = data.LegReversed, false
+				flash = fmt.Sprintf(httpx.T(locale, "pay.attention.check_returned"), httpx.FormatMoneyInDisplay(leg.Amount.Minor(), strings.ToUpper(leg.Currency), locale))
+			}
+		}
+		settingsAudit(r.WithContext(ctx), data.NewPOSRepo(d.Db), elev, "payment_leg", id, "payment_leg_check", map[string]any{
+			"prior_state": data.LegWarned, "verdict": v.Status, "outcome": outcome, "method": cur.MethodID,
+			"amount_minor": cur.AmountMinor, "currency": cur.Currency, "manager_id": elev.ApproverID,
+			"reason_text": httpx.T("en", "pay.attention.audit_check"),
+		})
+		writeLegCard(w, r, d, http.StatusOK, flash, warn, true)
 	})
 
 	// legTapFlashKey maps the settle core's refusal to the card's own wording: the

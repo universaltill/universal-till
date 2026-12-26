@@ -3,7 +3,9 @@ package pages
 import (
 	"context"
 	"log"
+	"time"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -38,6 +40,7 @@ func abandonedTenderHandler(d *common.Deps) pos.AbandonedTenderHandler {
 		what := "tender abandoned (" + string(reason) + ")"
 		failed, mainOnly := reversePaymentLegsDetail(ctx, d, t.Captured, what)
 		warnUnknownLegs(t.Unknown, what)
+		listUnknownLegs(ctx, d, t.Unknown)
 		log.Printf("%s: %d captured leg(s) reversed, %d failed, %d of unknown outcome (ut-docs#6602, #6601)", what, len(t.Captured)-failed, failed, len(t.Unknown))
 		return pos.AbandonResult{Reversed: len(t.Captured) - failed, Failed: failed, Unknown: len(t.Unknown), MainOnly: mainOnly}
 	}
@@ -48,6 +51,38 @@ func abandonedTenderHandler(d *common.Deps) pos.AbandonedTenderHandler {
 func warnUnknownLegs(legs []pos.UnknownLeg, what string) {
 	for _, l := range legs {
 		logging.L().Warnf("%s with a payment of UNKNOWN outcome — method %q, amount %d %s, authorize_request_id %s: not reversed; check the payment provider and refund it there if it was charged (ut-docs#6602)", what, l.MethodID, l.Amount.Minor(), l.Currency, l.RequestID)
+	}
+}
+
+// listUnknownLegs puts a dropped sale's legs of unknown outcome on the manager's
+// "Payments needing attention" list now, not at the next start (ut-docs#6577):
+// with the sale gone nothing else can settle them, whether or not their plugin
+// can still answer. It also asks the plugin to cancel each one, in the background,
+// so a customer cannot pay the old request afterwards. A tap leg has its own list. Best effort: an unknown leg that
+// is not listed here is listed at the next start.
+func listUnknownLegs(ctx context.Context, d *common.Deps, legs []pos.UnknownLeg) {
+	repo := data.NewPaymentLegJournalRepo(d.Db)
+	for _, l := range legs {
+		if l.Tap {
+			continue
+		}
+		cur, found, err := repo.Latest(ctx, l.RequestID)
+		if cancelEvent(ctx, d, l.MethodID) != "" {
+			go func() {
+				defer logging.RecoverAndLog("pages.cancelAbandonedPayment")
+				cancelPayment(context.WithoutCancel(ctx), d, l.MethodID, l.RequestID, cur.ReaderRef)
+			}()
+		}
+		if err == nil && (!found || cur.State != data.LegUnknown) {
+			continue
+		}
+		if err == nil {
+			cur.State, cur.Reason, cur.At = data.LegWarned, data.LegReasonSaleAbandoned, time.Time{}
+			err = repo.Append(ctx, cur)
+		}
+		if err != nil {
+			logging.L().Warnf("payment legs: could not list authorize_request_id %s for a manager: %v (ut-docs#6577)", l.RequestID, err)
+		}
 	}
 }
 
