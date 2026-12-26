@@ -128,6 +128,7 @@ type legRow struct {
 	Tap                    bool // an open attempt shares the request id: settle by a decision (ut-docs#7025)
 	ChargedNoSale          bool // a charged tap with no sale (ut-docs#7028): one action, record it
 	ApprovedNoSale         bool // ...found at boot with an approved attempt (ut-docs#7391): its own explain line
+	SaleCleared            bool // the sale was cleared, parked or replaced; no restart (ut-docs#6577)
 	Refund                 bool // a refund leg (ut-docs#7041)
 	RefundNoReturn         bool // the provider refunded, the return was not recorded (ut-docs#7041)
 	OriginalReceipt        string
@@ -307,6 +308,7 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 			N: i + 1, RequestID: e.RequestID, Amount: legAmount(e, locale), Method: method, Reason: reason,
 			RefTail: legRefTail(e.TransactionRef), State: e.State, At: e.At, Retryable: e.State == data.LegReverseFailed,
 			Tap: open[e.RequestID], ChargedNoSale: isChargedNoSaleLeg(e), ApprovedNoSale: e.State == data.LegWarned && e.Reason == data.LegReasonTapApprovedNoSale,
+			SaleCleared: e.State == data.LegWarned && e.Reason == data.LegReasonSaleAbandoned,
 		})
 	}
 	return rows

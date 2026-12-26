@@ -23,4 +23,12 @@ line took 139 pixels. Not looked at with a real sign-in; the access rule is cove
 **After the independent review (2026-12-26, approved for 13672be32).** When the list cannot be read, the answer is 204, so a line that is shown stays. Before, the empty
 answer took it away for up to 60 seconds. Red first: `TestPaymentAttentionLineStaysWhenTheListCannotBeRead`.
 
-Independent review of this last step: pending.
+Approved for 706cca1dd.
+
+**Merged with #3136 (ut-docs#6577), and three texts corrected after its sandbox run.**
+- After New sale on an unclear payment the message also says: "If the card machine still asks for the old amount, cancel it there before the next payment." It is always shown, because New sale does not wait for the plugin, and not
+  every plugin can stop the machine (SumUp, ut-docs#8848). The words begin with "if", so they are right for every plugin. The English help page and the CHANGELOG say the same; the other help languages do not have this section.
+- A row on the list whose sale was cleared says so. Before, it said that the till had restarted.
+- Red first: `TestNewSale_CancelsAPaymentThatMayStillBeWaiting`.
+
+Independent review of this step: pending.

@@ -333,7 +333,7 @@
   },
   "surface_files": {
     "internal/pages/abandoned_tender.go": {
-      "sha256": "e636c4935e33eb7ad95d8a09e584a4bf378f841c3706aea83c4d52793a0f4f98"
+      "sha256": "2629b25a7618218d297bfb906d1a7df246b1c1cf80e039fce8c9f7fc8e1da704"
     },
     "internal/pages/about_page.go": {
       "sha256": "0b6cf49709729d0ff0e98c9c5ab75cef04d9826db06c1225d5197e38c2066965"
@@ -2514,7 +2514,7 @@
       "sha256": "c73f6d2129c150973afb6f0232efb19295811ec17de5ecf0bc6fc4ee3f31329c"
     },
     "web/ui/partials/payment_attention.html": {
-      "sha256": "1ad9e5780b5f9160357bfeab398d4d4f6b8407edbd3d1bcf0c7e6e2f6361ddfb"
+      "sha256": "e2470379dbf565a6252386f74b55a385923154893c5f1e4ff47b45a84e9279ca"
     },
     "web/ui/partials/payment_attention_line.html": {
       "sha256": "58fac28d1997bbd1b79e92bf4398ee8c141e9f7b8f60595ff233a318f4b3493c"

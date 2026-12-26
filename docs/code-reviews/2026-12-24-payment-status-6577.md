@@ -34,7 +34,7 @@ Found while testing this, older than this change: with the plugin switched off, 
 - Pay again repeats a lost cancel: only if the cashier had cancelled this payment and `.status` still says `pending`; then `.status` is asked once more.
 - A final `.status` answer spends the request id and frees the sale.
 - The refund fail-safe change (PR 3128) is merged in; this branch must follow it.
-- Risk: the cancel after New sale is one try. If it is lost, the customer can still pay the old request. The payment is on the manager's list, where **Ask the provider** finds it.
+- Risk: the cancel after New sale is one try. If it is lost, or the plugin cannot stop the machine then (SumUp 1.14.5 in the sandbox, 2026-12-26, ut-docs#8848), the customer can still pay the old request. The New sale message and the help page tell the cashier to look at the machine. The payment is on the manager's list, where **Ask the provider** finds it.
 - Red first: `cancel calls = [], want one`; `after a Cancel: 0 new cancel calls, locked true`; `request ids [one], want a second try with its own id`.
 
 **Merged with main after v0.46.0 (2026-12-26).** Main had changed the same code: a locked sale is retried only with its own requests, stays locked

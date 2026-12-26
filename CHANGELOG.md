@@ -23,9 +23,11 @@ Release notes for the till. Versions come from the release tag
   not after the next restart, also when the plugin is off or not connected. A
   second **Pay** after the plugin was switched off no longer records the sale as
   paid.
-- **A card payment left behind is cancelled at the machine (ut-docs#6577).** New
-  sale now asks the plugin to cancel a payment that may still be waiting, and
-  **Pay** sends a lost Cancel again. Once the provider says a payment was
+- **New sale asks to cancel a card payment left behind (ut-docs#6577).** The till
+  asks the plugin to cancel a payment that may still be waiting. Not every plugin
+  can stop the card machine then: with SumUp the customer may still be able to
+  pay, so the till says to look at the machine and cancel there. **Pay** sends a
+  lost Cancel again. Once the provider says a payment was
   cancelled or declined, the next **Pay** is a new payment.
 - **Release tills carry our publisher key (ut-docs#8428).** Every release
   build now compiles in Universal Till's own plugin-publisher public key
