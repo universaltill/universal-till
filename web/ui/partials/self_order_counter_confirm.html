@@ -1,6 +1,7 @@
 <div class="payment-picker">
   <h3>{{ T "selforder.counter.title" }}</h3>
   <p class="payment-picker-total">{{ T "basket.total" }}: {{ money .Total }}</p>
+  {{ if .ErrKey }}<div class="toast toast-error" data-pay-choice>{{ T .ErrKey }}</div>{{ end }}
   <p class="muted" data-pay-choice>{{ T "selforder.counter.hint" }}</p>
   <!-- ut-docs#582: no payment methods, no text input anywhere on this
        screen (deliberately -- avoids the two-keyboard bug class) -- one big

@@ -727,7 +727,7 @@
       "sha256": "b6965103dceaae5cff2f9bdca57c1c990219c5699d470b36257e3a569b8abde0"
     },
     "internal/pages/kiosk_checkout_answers.go": {
-      "sha256": "e29dc1183b0e05f225a10d23792259a5057059b0f02ed25afe99923e0ca6ea61"
+      "sha256": "085ebd8705e0955390d3df9bb8f859a90613f1cfa7704e84fed92c7f728fae75"
     },
     "internal/pages/kiosk_pin_ready.go": {
       "sha256": "76137ed88036c67b08a58390c6125df454e83e67c8e502fb82c80e54e32f6e4f"
@@ -2260,7 +2260,7 @@
       "sha256": "74085fa6d421cd31707cb84115ecb1bfe58d99fc370d4c7a22ff4a3fdac74a48"
     },
     "web/ui/pages/self_order_shop.html": {
-      "sha256": "8b2fc367688e970a78fb8cad9d6f04703c30f23da9beb62a0ce75c524e7602dc"
+      "sha256": "f2e811c4399251413027ab9204756b64b49367bf918e2ad2dff2ae4fec3cc9ed"
     },
     "web/ui/pages/settings.html": {
       "sha256": "ac6497f5edb5f8db3e01bcac7456cde08bdc20ee7b3f0dd5a50ea645a2b98a91"
@@ -2656,7 +2656,7 @@
       "sha256": "9cbf4287d734e21ba507023452b15281f4241577504bbe1576c28eaf995a8710"
     },
     "web/ui/partials/self_order_counter_confirm.html": {
-      "sha256": "5497b48caae0bba5de735710117c100343ed5e0790a900d5184900150b95ede2"
+      "sha256": "5f3cebae78170c40b8156eef00a3b4b2c7a08bd4f99b82a9120a810c7e84f9ea"
     },
     "web/ui/partials/self_order_grid.html": {
       "sha256": "b9dfdbf68ae13b8d52112b738ea69b26b2e6fec3af0cca597156bfc57a010b94"
