@@ -106,3 +106,19 @@ Independent review (Fable, reading only):
 | Nit: comment still said 330 s | Fixed. |
 
 Mutants on the round 3 code: 11 first, then the changed ones again after the review fixes; all killed (list in the PR).
+
+### Brought to main after v0.46.0 (2026-12-26)
+
+The round 3 tests were run against main at fd6c159ae before the code was added. Eight failed. None of them shows a second
+charge for one basket: the protection against paying twice (one run per request id, "Do not pay again" after a lost answer,
+the deadline and the basket check) came with universal-till#3130 and is in main. What fails on main:
+
+- after a step of the till's clock against the kiosk's, or on a page kept too long, every checkout is refused with "please
+  try again" until the page loads again. Nothing is charged. A kiosk on the till's own device shares its clock;
+- the page stops waiting after 330 s. A payment that starts near 30 s and uses the full card wait (285 s at the default)
+  comes close to that; the customer would then read "Do not pay again" although the order was saved;
+- in counter mode an order that was not placed says "ask at the counter";
+- a malformed request id is accepted and pays without the deadline and basket checks. No page of ours sends one;
+- about 32 addresses can fill the table of given-up ids.
+
+Independent review of this step: pending.
