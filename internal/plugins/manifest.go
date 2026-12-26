@@ -1945,6 +1945,11 @@ type ManifestChannelWebhook struct {
 	Route  string                        `json:"route,omitempty"`
 	Topics []string                      `json:"topics,omitempty"`
 	Verify *ManifestChannelWebhookVerify `json:"verify,omitempty"`
+	// The rest is for the cloud's delivery host (ADR-0288). A till never hosts
+	// such a plugin; it keeps the fields because the signature covers them.
+	Answer          string `json:"answer,omitempty"`
+	StoreRefPointer string `json:"store_ref_pointer,omitempty"`
+	OrderRefPointer string `json:"order_ref_pointer,omitempty"`
 }
 
 // ManifestChannelWebhookVerify is the signature rule.
@@ -1957,6 +1962,13 @@ type ManifestChannelWebhookVerify struct {
 	Canonical      string `json:"canonical,omitempty"`
 	SequenceHeader string `json:"sequence_header,omitempty"`
 	SecretSource   string `json:"secret_source,omitempty"`
+	// ADR-0288 Decision 6, all omitempty: a manifest without them signs
+	// exactly as before.
+	Separator       string `json:"separator,omitempty"`
+	TimestampHeader string `json:"timestamp_header,omitempty"`
+	TimestampUnit   string `json:"timestamp_unit,omitempty"`
+	MaxAgeS         int    `json:"max_age_s,omitempty"`
+	TokenScheme     string `json:"token_scheme,omitempty"`
 }
 
 // adoptablePaymentKeys returns the hint keys that equal a payment entry key of
