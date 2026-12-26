@@ -120,7 +120,34 @@
   <!-- ut-docs#1899, independent-review finding: a plain stack, not
        .catalog-layout (list + 360px editor column) — that left a
        permanently empty column at kiosk width. -->
-  {{ if .OptionTaxOn }}<p class="muted">{{ T "catalog.modifiers.tax_code_hint" }}</p>{{ end }}
+  {{ if .OptionTaxOldTills }}
+  <div class="notice-block-warn" role="alert" data-testid="option-tax-old-tills">
+    <strong><span class="row-warn-icon" aria-hidden="true">⚠</span>{{ T "notifications.kind.option_tax_old_till.title" }}</strong>
+    <p>{{ printf (T "catalog.modifiers.tax_code_old_tills") .OptionTaxOldTills }}</p>
+    <a class="btn" href="/tills">{{ T "notifications.action.open_tills" }}</a>
+  </div>
+  {{ end }}
+  {{ if .OptionTaxOn }}<p class="muted">{{ T "catalog.modifiers.tax_code_hint" }}</p>
+  {{ if .OptionTaxTills }}
+  <div class="card" data-testid="option-tax-blocking-tills">
+    <p>{{ printf (T "catalog.modifiers.tax_code_tills") .OptionTaxMinVersion }}</p>
+    <ul>
+      {{ range .OptionTaxTills }}
+      <li>{{ .Name }}
+        {{ if .Silent }}
+        <form hx-post="/api/catalog/option-tax-unused-till" hx-target="#modifiers-list" hx-swap="outerHTML"
+              hx-confirm="{{ printf (T "catalog.modifiers.tax_code_unused_confirm") .Name }}" data-confirm-ok="{{ T "catalog.modifiers.tax_code_unused" }}">
+          <input type="hidden" name="tillId" value="{{ .ID }}">
+          <span class="muted">{{ T "catalog.modifiers.tax_code_silent" }}</span>
+          <button class="btn secondary" type="submit">{{ T "catalog.modifiers.tax_code_unused" }}</button>
+        </form>
+        {{ end }}
+      </li>
+      {{ end }}
+    </ul>
+  </div>
+  {{ end }}
+  {{ end }}
   <div class="modifiers-cards">
     {{ range .Groups }}
     {{ $group := . }}

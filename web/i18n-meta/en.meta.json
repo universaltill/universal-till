@@ -4235,5 +4235,15 @@
   "elevation.summary.terms_notice": {"description": "Summary line in the manager PIN prompt when recording that the terms change notice was read.", "review": "standard", "max_length": 80},
   "notifications.kind.terms_notice.title": {"description": "Title of the notification centre row for a manager: a new version of the Merchant Terms or of the Data Processing Agreement waits to be read (ADR-0289).", "review": "legal", "max_length": 60},
   "notifications.kind.terms_notice.body": {"description": "Body of the notification centre row about a terms change notice that waits to be read by a manager.", "review": "legal"},
-  "notifications.action.open_terms_notice": {"description": "Button on the terms change notice row of the notification centre; opens the notice page.", "review": "standard", "max_length": 30}
+  "notifications.action.open_terms_notice": {"description": "Button on the terms change notice row of the notification centre; opens the notice page.", "review": "standard", "max_length": 30},
+  "catalog.modifiers.tax_code_tills": {"description": "Above the list of additional tills that are too old for tax codes on options. %s is a version number.", "review": "standard", "placeholders": ["the version needed"]},
+  "catalog.modifiers.tax_code_tills_refused": {"description": "Error when an option gets a tax code while additional tills are too old.", "review": "standard", "placeholders": ["the version needed", "the names of the tills"]},
+  "catalog.modifiers.tax_code_silent": {"description": "Next to a till in the list of tills that are too old for tax codes on options.", "review": "standard"},
+  "catalog.modifiers.tax_code_unused": {"description": "Button: the person confirms that this till is not used any more.", "review": "standard"},
+  "catalog.modifiers.tax_code_unused_confirm": {"description": "Question before a till is confirmed as no longer used.", "review": "standard", "placeholders": ["the name of the till"]},
+  "catalog.modifiers.tax_code_unused_refused": {"description": "Error when a till that is in use is confirmed as no longer used.", "review": "standard"},
+  "catalog.modifiers.tax_code_old_tills": {"description": "Lasting warning on the Tills and Modifiers pages.", "review": "standard", "placeholders": ["the names of the tills"]},
+  "notifications.kind.option_tax_old_till.title": {"description": "Title of the lasting warning about an additional till that is too old for tax codes on options.", "review": "standard"},
+  "notifications.kind.option_tax_old_till.body": {"description": "Body of the notification about additional tills that are too old for tax codes on options.", "review": "standard", "placeholders": ["the names of the tills"]},
+  "notifications.action.open_tills": {"description": "Button of a notification; opens the Tills page.", "review": "standard"}
 }

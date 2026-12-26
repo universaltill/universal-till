@@ -13,3 +13,8 @@
 -- forgets which bundle it holds and pulls once more (as in 177).
 ALTER TABLE item_modifier_options ADD COLUMN tax_code_id TEXT REFERENCES tax_codes (id);
 DELETE FROM settings WHERE key = 'sync.pull_version';
+
+-- When a person confirmed that a till which has been silent for long is no
+-- longer used ('' = never): it then does not stand in the way of a tax code on
+-- an option. Main till's own bookkeeping, like the rest of the table.
+ALTER TABLE till_capabilities ADD COLUMN unused_at TEXT NOT NULL DEFAULT '';

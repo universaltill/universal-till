@@ -1,17 +1,17 @@
 # A tax code on a modifier option
 
-An option can carry a tax code that replaces the item's own when it is chosen, so the VAT of a drink changes with the
-milk. ADR-0294 (Proposed). Migration 181. Planned release: 0.47.0.
+An option can carry a tax code. The line is charged the highest rate among the item's code and those of the chosen
+options, so the VAT of a drink changes with the milk and is never less than the item's. ADR-0294 (Proposed). Migration 181. Planned release: 0.47.0.
 
 ## How it works
 
 - `internal/pos/option_tax_code.go`: one rule for all four ways a line with options is built (sale screen, kiosk, phone
   order, pay-at-the-counter order), because they all go through `AddLineWithModifiersStaff`.
-- One code among the chosen options: it replaces the line's code. Several different ones: the highest of their rates,
-  worked out anew whenever the order type changes. An option without a code has no say.
-- The tax plugin is unchanged: it is asked with the option's tax code instead of the item's.
-- A parked sale carries the codes of its options. The line itself carries the dearest one, so a sale re-parked by an
-  older till is not taxed lower.
+- The highest rate among the item's code (the shop's default rate when it has none) and the chosen options' codes, worked
+  out anew whenever the order type changes. An option without a code has no say; without any, the old path runs.
+- The tax plugin is unchanged: it is asked once per tax code. The line is blocked when any of them is.
+- `BasketLine.ItemTax` keeps the item's own code while an option's is the line's, also in a parked sale. The line itself
+  carries the dearest one, so a sale re-parked by an older till is not taxed lower.
 - Refunds, receipts and the day report use the rate stored with the sale: no change was needed.
 
 ## Sync
@@ -23,6 +23,20 @@ milk. ADR-0294 (Proposed). Migration 181. Planned release: 0.47.0.
 - Main till to additional tills: a column of `item_modifier_options`. Migration 181 clears `sync.pull_version`, so an
   additional till that updates before or after the main till fetches the codes.
 
+## Old additional tills
+
+- No option gets a new code while an enrolled till does not report `tax.option_code.v1` on its ping, or has not been
+  heard from for 30 days. The editor and `set_option_tax_codes` refuse and name the tills. Taking a code off always works.
+- A silent till can be confirmed as no longer used (`till_capabilities.unused_at`, or `unused_devices` from my.). That ends
+  when it is heard from again. A till in use cannot be confirmed away.
+- Lasting warning on the Modifiers and Tills pages, and a row that cannot be dismissed in the notification centre (that
+  centre is switched off by default). It is not in the status bar of the sale screen.
+
+## Migration number
+
+181 is in two places: the file name `internal/db/migrations/181_option_tax_code.sql` (and its first comment line) and the
+key of its checksum in `internal/db/shipped_migrations_test.go`. The checksum itself does not change with the number.
+
 ## Switch
 
 `entitlement.option_tax_codes`, default off, switches the field in the editor only. A stored code always applies and
@@ -30,9 +44,10 @@ always syncs: switching off must never lower a tax.
 
 ## Risks
 
-- An older additional till charges the item's own code (it does not know the field). Update all tills first.
+- An older additional till that joins after codes were set charges the item's own code; the warning says so.
+- An additional till that was updated but has not pinged yet still blocks for a few seconds.
 - An older main till ignores the field an updated additional till sends it.
-- Two options with different codes can charge more tax than needed (never less). The editor and the help say so.
+- A cheaper code on an option has no effect. The editor and the help say which way round to set it.
 - A till that is not linked to the cloud never gets the switch, so its editor stays without the field.
 - The migration guard is red until 180 is on main.
 
@@ -43,9 +58,28 @@ always syncs: switching off must never lower a tax.
 - `oat takeaway: total 380 tax 25, want 380 and 61` (real plugin)
 - phone order, counter order and kiosk: `want the option's tax code`
 - directive: `before: reported <nil>, want an empty string`; editor: `switch off: 200, stored ""`
-- The repository tests in `internal/data` were written after that code and were not seen red.
+- item's own code: `item 19, option 7: rate = 700, want 1900`; after the order type changes `rate = 500, want 1900`
+- old tills: `two old tills: 200, stored "tx-oat"`; directive `two old tills: <nil>`; `warning rows = []`
+- a till that joined a minute ago counted as silent: `Joining;silent;`
+- review: `item_modifier_options (position 42) comes before its parent tax_codes (position 140)`; starter code only an
+  option uses `active:false`; feed with a code that is off: `tax codes "-,-"`, the group was refused whole
+- The first repository tests in `internal/data` were written after that code and were not seen red.
 
 `TestOrderTypeTaxSwitching_ModifierInheritsParentRate` (ut-docs#1013) forbade any tax field on a chosen option. It is
 narrowed to options without a code; that is the decision the ADR asks for.
+
+## Local run (2026-12-26)
+
+Cloud, my. and till built from these branches merged with the online VAT branches, with the real German tax plugin 0.16.4
+(no signing keys: the receipts say they are not signed). The code of the oat option was set in my. and arrived on the
+till. Flat white, price with the tax inside:
+
+- takeaway: cow's milk 4.00 tax 0.26 (7 %), oat 4.50 tax 0.72 (19 %); on the premises both 19 % (0.64 and 0.72)
+- refunds of both takeaway drinks gave back 0.26 and 0.72
+- day report: 7 % gross 12.00 tax 0.78, 19 % gross 13.00 tax 2.08, equal to the receipts added by hand
+- a joined till with version 0.46.2: my. shows the banner and refuses a new code (409, names the till). A till built
+  without this change cannot open the main till's data after joining; the main till warned about it.
+
+Not run: cloud-managed catalogue live, a sale on the second till, a kiosk or phone order in the browser (tests only).
 
 Independent review: pending.

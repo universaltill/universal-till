@@ -1,8 +1,10 @@
 package catalog
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +17,34 @@ import (
 )
 
 var errOptionTaxOff = errors.New("option tax codes are switched off")
+
+// errOptionTaxTills: these additional tills would still charge the item's code.
+type errOptionTaxTills []data.OptionTaxTill
+
+func (e errOptionTaxTills) Error() string { return "tills too old for option tax codes: " + e.names() }
+
+func (e errOptionTaxTills) names() string {
+	n := make([]string, len(e))
+	for i, t := range e {
+		n[i] = t.Name
+	}
+	return strings.Join(n, ", ")
+}
+
+// optionTaxPageData is what the Modifiers page says about additional tills that
+// are too old. An additional till does not know its siblings: nothing there.
+func optionTaxPageData(ctx context.Context, d *common.Deps, on bool) (blocking []data.OptionTaxTill, old string, err error) {
+	if d.SyncPrimaryURL(ctx) != "" {
+		return nil, "", nil
+	}
+	tills, now := data.NewTillsRepo(d.Db), time.Now()
+	names, err := tills.TillsWithoutOptionTax(ctx, now)
+	if err != nil || !on {
+		return nil, strings.Join(names, ", "), err
+	}
+	blocking, err = tills.OptionTaxTills(ctx, now)
+	return blocking, strings.Join(names, ", "), err
+}
 
 // optionTaxErrorKey is the text of a refusal the person can act on, "" for
 // any other error.
@@ -38,7 +68,7 @@ func saveOptionTaxCode(r *http.Request, d *common.Deps, repo *data.ModifierRepo,
 	if create {
 		opt.ID = uuid.NewString()
 	}
-	if code != "" && !entitlement.OptionTaxCodes(ctx, data.NewSettingsRepo(d.Db)) {
+	if code != "" {
 		stored := ""
 		if !create {
 			var err error
@@ -47,7 +77,16 @@ func saveOptionTaxCode(r *http.Request, d *common.Deps, repo *data.ModifierRepo,
 			}
 		}
 		if code != stored {
-			return errOptionTaxOff
+			if !entitlement.OptionTaxCodes(ctx, data.NewSettingsRepo(d.Db)) {
+				return errOptionTaxOff
+			}
+			list, err := data.NewTillsRepo(d.Db).OptionTaxTills(ctx, time.Now())
+			if err != nil {
+				return err
+			}
+			if len(list) > 0 {
+				return errOptionTaxTills(list)
+			}
 		}
 	}
 	changed, err := repo.SaveOptionWithTaxCode(ctx, create, opt, code)
