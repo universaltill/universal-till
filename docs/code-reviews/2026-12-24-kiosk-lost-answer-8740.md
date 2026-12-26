@@ -121,4 +121,7 @@ the deadline and the basket check) came with universal-till#3130 and is in main.
 - a malformed request id is accepted and pays without the deadline and basket checks. No page of ours sends one;
 - about 32 addresses can fill the table of given-up ids.
 
+**Changed after the independent review (2026-12-26).** A finished order is never offered to the next customer: a checkout that names another basket than the one on the till gets
+the message to ask at the counter and nothing to tap, also when it is late as well. "Please try again" stays for a closed connection and a missed deadline on the customer's own basket.
+
 Independent review of this step: pending.

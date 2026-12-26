@@ -723,7 +723,7 @@
       "sha256": "b6965103dceaae5cff2f9bdca57c1c990219c5699d470b36257e3a569b8abde0"
     },
     "internal/pages/kiosk_checkout_answers.go": {
-      "sha256": "0505194be0704cd94c4fc0538503ee22b3cfb7aa1781b6a02edae1aa9d72b2ed"
+      "sha256": "085ebd8705e0955390d3df9bb8f859a90613f1cfa7704e84fed92c7f728fae75"
     },
     "internal/pages/kiosk_pin_ready.go": {
       "sha256": "76137ed88036c67b08a58390c6125df454e83e67c8e502fb82c80e54e32f6e4f"

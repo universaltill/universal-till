@@ -518,7 +518,10 @@ func TestKioskCheckout_RefusesADeadlineTooFarAhead_8740(t *testing.T) {
 func TestKioskCheckout_NeedsItsBasketAndDeadline_8740(t *testing.T) {
 	r := newKioskResendRig(t, approveCard)
 	soon := fmt.Sprint(time.Now().Add(10 * time.Second).UnixMilli())
-	wantNotStarted(t, r, kioskCheckoutWith(context.Background(), r.mux, tReqA, false, "", soon, ""))
+	// No basket named: nobody can say whose order it was, so nothing to tap.
+	if rec := kioskCheckoutWith(context.Background(), r.mux, tReqA, false, "", soon, ""); rec.Code != http.StatusConflict || strings.Contains(rec.Body.String(), `name="method"`) || r.sales() != 0 || r.calls.Load() != 0 {
+		t.Errorf("no basket: %d %s", rec.Code, rec.Body.String())
+	}
 	wantNotStarted(t, r, kioskCheckoutWith(context.Background(), r.mux, tReqB, false, kioskBasketToken(r.dp.KioskEngine), "", ""))
 }
 
@@ -528,14 +531,38 @@ func TestKioskCheckout_BoundToItsBasket_8740(t *testing.T) {
 	old := kioskBasketToken(r.dp.KioskEngine)
 	r.pay(tReqA) // customer 1 pays
 	r.fill()     // the next customer
-	soon := fmt.Sprint(time.Now().Add(10 * time.Second).UnixMilli())
-	rec := kioskCheckoutWith(context.Background(), r.mux, tReqB, false, old, soon, "")
-	if rec.Code != http.StatusConflict || r.sales() != 1 || r.calls.Load() != 1 || len(r.dp.KioskEngine.Lines()) != 1 {
-		t.Fatalf("answer %d, sales=%d authorize=%d lines=%d; want 409, 1, 1 and the next basket kept", rec.Code, r.sales(), r.calls.Load(), len(r.dp.KioskEngine.Lines()))
+	for id, in := range map[string]time.Duration{tReqB: 10 * time.Second, "cccccccccccccccccccccccccccccccc": -time.Second} {
+		deadline := fmt.Sprint(time.Now().Add(in).UnixMilli())
+		rec := kioskCheckoutWith(context.Background(), r.mux, id, false, old, deadline, "")
+		if rec.Code != http.StatusConflict || r.sales() != 1 || r.calls.Load() != 1 || len(r.dp.KioskEngine.Lines()) != 1 {
+			t.Fatalf("answer %d, sales=%d authorize=%d lines=%d; want 409, 1, 1 and the next basket kept", rec.Code, r.sales(), r.calls.Load(), len(r.dp.KioskEngine.Lines()))
+		}
+		// A finished order is never offered to the next customer, or the
+		// other way round: nothing to tap.
+		body := rec.Body.String()
+		if strings.Contains(body, `name="method"`) || strings.Contains(body, kioskBasketToken(r.dp.KioskEngine)) || !strings.Contains(body, enText(t, "selforder.checkout.outcome_unknown")) {
+			t.Fatalf("deadline in %s: %s", in, body)
+		}
 	}
-	// The re-rendered window carries the current basket.
-	if !strings.Contains(rec.Body.String(), kioskBasketToken(r.dp.KioskEngine)) {
-		t.Fatalf("the window must carry the current basket: %s", rec.Body.String())
+}
+
+// The same at a kiosk where the customer pays at the counter.
+func TestKioskCounterOrder_BoundToItsBasket_8740(t *testing.T) {
+	h := newCounterHeldHarness(t)
+	h.fillWalkUpBasket()
+	old := kioskBasketToken(h.dp.KioskEngine)
+	soon := fmt.Sprint(time.Now().Add(10 * time.Second).UnixMilli())
+	if rec := kioskCheckoutWith(context.Background(), h.mux, tReqA, false, old, soon, ""); rec.Code != http.StatusOK {
+		t.Fatalf("order A = %d: %s", rec.Code, rec.Body.String())
+	}
+	h.fillWalkUpBasket() // the next customer
+	rec := kioskCheckoutWith(context.Background(), h.mux, tReqB, false, old, soon, "")
+	body := rec.Body.String()
+	if rec.Code != http.StatusConflict || strings.Contains(body, "hx-post") || !strings.Contains(body, enText(t, "selforder.counter.order_unknown")) {
+		t.Fatalf("answer = %d: %s", rec.Code, body)
+	}
+	if len(h.dp.KioskEngine.Lines()) == 0 {
+		t.Fatal("the next customer's basket was ordered")
 	}
 }
 

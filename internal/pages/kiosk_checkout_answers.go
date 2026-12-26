@@ -77,10 +77,16 @@ func kioskWhyNotStart(r *http.Request, eng *pos.Service, reqID string, now time.
 	if deadline.Sub(now) > kioskStartWindow+kioskClockSlack {
 		return "its deadline is too far ahead"
 	}
-	if r.Form.Get("basket") != kioskBasketToken(eng) {
+	if kioskOtherBasket(r, eng, reqID) {
 		return "it was made for another basket"
 	}
 	return ""
+}
+
+// kioskOtherBasket: the checkout names another basket than the one here now, or
+// none. A page older than the check sends no request id and is not judged.
+func kioskOtherBasket(r *http.Request, eng *pos.Service, reqID string) bool {
+	return reqID != "" && r.Form.Get("basket") != kioskBasketToken(eng)
 }
 
 // kioskAnswerCap bounds the table (a variable for tests).

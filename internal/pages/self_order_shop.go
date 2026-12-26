@@ -678,6 +678,15 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 				return false
 			}
 			logging.L().Warnf("self-order checkout: not started, %s", why)
+			if kioskOtherBasket(r, eng, reqID) {
+				// Not this checkout's basket: offer nothing to tap.
+				key := "selforder.checkout.outcome_unknown"
+				if counter {
+					key = "selforder.counter.order_unknown"
+				}
+				renderKioskOrderGone(w, r, http.StatusConflict, key)
+				return true
+			}
 			if counter {
 				w.WriteHeader(http.StatusConflict)
 				renderKioskCounterConfirmPicker(w, r, eng, "selforder.checkout.failed")
