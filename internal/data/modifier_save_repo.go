@@ -237,7 +237,7 @@ func saveGroupTx(ctx context.Context, tx *sql.Tx, p ModifierGroupSave) (Modifier
 		res.Changed = append(res.Changed, "options")
 	}
 	if len(p.OptionTaxCodes) > 0 {
-		changed, err := setOptionTaxCodesTx(ctx, tx, p.ID, p.OptionTaxCodes)
+		changed, err := setOptionTaxCodesTx(ctx, tx, p.ID, p.OptionTaxCodes, true)
 		if err != nil {
 			return res, err
 		}

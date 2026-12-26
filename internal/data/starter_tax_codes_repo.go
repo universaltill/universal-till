@@ -157,7 +157,8 @@ func planStarterTaxCodes(ctx context.Context, q starterQuerier, want StarterTaxR
 		err := q.QueryRowContext(ctx, `
 SELECT t.name, t.rate_basis_points, t.takeaway_rate_basis_points, t.is_active,
        EXISTS (SELECT 1 FROM cloud_links l WHERE l.entity = 'tax_code' AND l.local_id = t.id),
-       EXISTS (SELECT 1 FROM items i WHERE i.tax_code_id = t.id),
+       EXISTS (SELECT 1 FROM items i WHERE i.tax_code_id = t.id)
+         OR EXISTS (SELECT 1 FROM item_modifier_options m WHERE m.tax_code_id = t.id),
        EXISTS (SELECT 1 FROM tax_codes o WHERE o.name = ? AND o.id <> t.id)
 FROM tax_codes t WHERE t.id = ?`, s.newName, s.id).Scan(&name, &rate, &takeaway, &active, &linked, &used, &nameTaken)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -187,7 +188,7 @@ FROM tax_codes t WHERE t.id = ?`, s.newName, s.id).Scan(&name, &rate, &takeaway,
 				ch.ToBP = want.ReducedBP
 			} else {
 				// No researched single reduced rate: never leave the UK's
-				// 5 % active as a pickable code (unless items use it, below).
+				// 5 % active as a pickable code (unless items or options use it, below).
 				ch.Deactivate = true
 			}
 		}

@@ -37,7 +37,7 @@ func (r *ModifierRepo) SetOptionTaxCodes(ctx context.Context, groupID string, co
 		} else if !ok {
 			return nil, ErrModifierGroupNotFound
 		}
-		return setOptionTaxCodesTx(ctx, tx, groupID, codes)
+		return setOptionTaxCodesTx(ctx, tx, groupID, codes, false)
 	})
 }
 
@@ -55,7 +55,7 @@ func (r *ModifierRepo) SaveOptionWithTaxCode(ctx context.Context, create bool, o
 		if err != nil {
 			return nil, err
 		}
-		return setOptionTaxCodesTx(ctx, tx, o.GroupID, map[string]string{o.ID: taxCodeID})
+		return setOptionTaxCodesTx(ctx, tx, o.GroupID, map[string]string{o.ID: taxCodeID}, false)
 	})
 }
 
@@ -75,7 +75,9 @@ func (r *ModifierRepo) withOptionTx(ctx context.Context, f func(*sql.Tx) ([]Opti
 	return changed, nil
 }
 
-func setOptionTaxCodesTx(ctx context.Context, tx *sql.Tx, groupID string, codes map[string]string) ([]OptionTaxCodeChange, error) {
+// setOptionTaxCodesTx: allowOff takes a code that is switched off too, for the
+// catalogue feed: the shop's catalogue has it on the option already.
+func setOptionTaxCodesTx(ctx context.Context, tx *sql.Tx, groupID string, codes map[string]string, allowOff bool) ([]OptionTaxCodeChange, error) {
 	ids := make([]string, 0, len(codes))
 	for id := range codes {
 		ids = append(ids, id)
@@ -96,7 +98,7 @@ func setOptionTaxCodesTx(ctx context.Context, tx *sql.Tx, groupID string, codes 
 			continue // also keeps a code that was switched off since
 		}
 		if code != "" {
-			ok, err := rowExists(ctx, tx, `SELECT 1 FROM tax_codes WHERE id = ? AND is_active = 1`, code)
+			ok, err := rowExistsArgs(ctx, tx, `SELECT 1 FROM tax_codes WHERE id = ? AND (is_active = 1 OR ?)`, code, allowOff)
 			if err != nil {
 				return nil, fmt.Errorf("option tax codes: %w", err)
 			}

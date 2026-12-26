@@ -8,12 +8,15 @@ import (
 )
 
 // milkTaxAsker is a tax plugin's rule: the tax code "milk" is 7 % for
-// takeaway; every other question gets no answer (the code's own rate).
+// takeaway and "flip" 25 %; every other question gets no answer (the code's own rate).
 type milkTaxAsker struct{}
 
 func (milkTaxAsker) AskTaxRateBP(l BasketLine, orderType string) (int, bool, bool) {
 	if l.TaxCodeID == "milk" && orderType == OrderTypeTakeaway {
 		return 700, true, false
+	}
+	if l.TaxCodeID == "flip" && orderType == OrderTypeTakeaway {
+		return 2500, true, false
 	}
 	return 0, false, false
 }
@@ -73,16 +76,82 @@ func TestOptionTaxCodeChangesTheLinesTax(t *testing.T) {
 func TestOptionTaxCodeAppliesToASizeAndToAnItemWithoutACode(t *testing.T) {
 	size := flatWhite()
 	size.VariantID = "large"
-	plain := flatWhite()
+	plain := flatWhite() // no code of its own: the shop's default rate, 19 %
 	plain.TaxCodeID, plain.TaxRateBP = "", 0
-	for name, base := range map[string]BasketLine{"size": size, "no code": plain} {
+	for _, tc := range []struct {
+		name   string
+		base   BasketLine
+		option data.SelectedModifier
+		code   string
+	}{
+		{"size", size, taxOption("oat", "std", 1900), "std"},
+		{"no code", plain, taxOption("cow", "milk", 1900), ""},
+	} {
 		s := cafeBasket(OrderTypeTakeaway)
-		s.AddLineWithModifiers(base, 1, []data.SelectedModifier{taxOption("cow", "milk", 1900)})
-		if got := s.Basket().Lines[0]; got.TaxCodeID != "milk" {
-			t.Errorf("%s: tax code %q, want the option's", name, got.TaxCodeID)
+		s.AddLineWithModifiers(tc.base, 1, []data.SelectedModifier{tc.option})
+		if got := s.Basket().Lines[0]; got.TaxCodeID != tc.code {
+			t.Errorf("%s: tax code %q, want %q", tc.name, got.TaxCodeID, tc.code)
 		}
-		wantTax(t, s, 700, 400, 26)
+		wantTax(t, s, 1900, 400, 64)
 	}
+}
+
+// An option can raise the rate of the item, never lower it.
+func TestOptionTaxCodeNeverLowersTheItemsRate(t *testing.T) {
+	coffee := flatWhite()
+	coffee.TaxCodeID = "std"
+	milk, oat := taxOption("cow", "milk", 1900), taxOption("oat", "std", 1900)
+	for _, tc := range []struct {
+		name string
+		base BasketLine
+		mods []data.SelectedModifier
+		rate int
+		tax  int64
+	}{
+		{"item 19, option 7", coffee, []data.SelectedModifier{milk}, 1900, 64},
+		{"item 7, option 19", flatWhite(), []data.SelectedModifier{oat}, 1900, 64},
+		{"item 7, options 7 and 19", flatWhite(), []data.SelectedModifier{milk, oat}, 1900, 64},
+		{"item 7, options 19 and 7", flatWhite(), []data.SelectedModifier{oat, milk}, 1900, 64},
+		{"item 7, option 7", flatWhite(), []data.SelectedModifier{milk}, 700, 26},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := cafeBasket(OrderTypeTakeaway)
+			s.AddLineWithModifiers(tc.base, 1, tc.mods)
+			wantTax(t, s, tc.rate, 400, tc.tax)
+		})
+	}
+}
+
+// The item's own code is still asked after the order type changed, although
+// an option was dearer when the line was added; also in a parked sale.
+func TestItemsOwnTaxCodeCountsAgainAfterTheOrderTypeChanges(t *testing.T) {
+	coffee := flatWhite()
+	coffee.TaxCodeID = "std"
+	s := cafeBasket(OrderTypeTakeaway)
+	s.AddLineWithModifiers(coffee, 1, []data.SelectedModifier{taxOption("x", "flip", 500)})
+	wantTax(t, s, 2500, 400, 80)
+	raw, err := json.Marshal(s.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetOrderType("")
+	wantTax(t, s, 1900, 400, 64)
+
+	var snap BasketSnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatal(err)
+	}
+	back := cafeBasket(OrderTypeTakeaway)
+	back.RestoreHeld(snap, HeldOrigin{})
+	back.SetOrderType("")
+	wantTax(t, back, 1900, 400, 64)
+
+	// A line that carried the option, added again without it.
+	line := s.Basket().Lines[0]
+	line.Modifiers = nil
+	again := cafeBasket(OrderTypeTakeaway)
+	again.AddLineWithModifiers(line, 1, nil)
+	wantTax(t, again, 1900, 400, 64)
 }
 
 // Two options with different codes: the line is charged the higher of their
@@ -179,4 +248,43 @@ func TestParkedOrderWithoutOptionTaxCodesIsUnchanged(t *testing.T) {
 	if want := `{"GroupID":"g-cow","OptionID":"cow","GroupName":"cow","OptionName":"cow","PriceDeltaMinor":0}`; string(raw) != want {
 		t.Fatalf("%s, want %s", raw, want)
 	}
+}
+
+// milkBlockedAsker cannot answer for the item's own code only.
+type milkBlockedAsker struct{}
+
+func (milkBlockedAsker) AskTaxRateBP(l BasketLine, _ string) (int, bool, bool) {
+	return 0, false, l.TaxCodeID == "milk"
+}
+
+// One option with a code is enough: a plugin that cannot answer for the
+// item's own code blocks the line although the option's code has an answer.
+func TestItemsOwnTaxCodeBlocksTheLineToo(t *testing.T) {
+	s := NewServiceWithResolver(Config{TaxRateBasisPoints: 1900, TaxInclusive: true}, mapResolver{})
+	s.SetTaxRateAsker(milkBlockedAsker{})
+	s.AddLineWithModifiers(flatWhite(), 1, []data.SelectedModifier{taxOption("oat", "std", 2000)})
+	if _, blocked := s.EffectiveLineTaxRateBP(s.Basket().Lines[0]); !blocked {
+		t.Fatal("no answer for the item's own code must block the line")
+	}
+}
+
+// The same drink added to a sale that an older till parked: the line gets the
+// tax codes back and neither item is charged less.
+func TestAddingToALineAnOlderTillParkedKeepsTheRate(t *testing.T) {
+	oat := []data.SelectedModifier{taxOption("oat", "std", 1900)}
+	s := cafeBasket(OrderTypeTakeaway)
+	s.AddLineWithModifiers(flatWhite(), 1, oat)
+	snap := s.Snapshot()
+	snap.Lines[0].ItemTax = nil
+	mods := append([]data.SelectedModifier(nil), snap.Lines[0].Modifiers...)
+	mods[0].TaxCodeID, mods[0].TaxRateBP = "", 0
+	snap.Lines[0].Modifiers = mods
+	back := cafeBasket(OrderTypeTakeaway)
+	back.RestoreHeld(snap, HeldOrigin{})
+	wantTax(t, back, 1900, 400, 64)
+	back.AddLineWithModifiers(flatWhite(), 1, oat)
+	wantTax(t, back, 1900, 800, 128)
+	back.SetOrderType("")
+	back.SetOrderType(OrderTypeTakeaway)
+	wantTax(t, back, 1900, 800, 128)
 }

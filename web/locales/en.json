@@ -592,7 +592,7 @@
   "catalog.modifiers.price_delta": "Price added when chosen",
   "catalog.modifiers.required": "Required",
   "catalog.modifiers.summary_none": "No Modifiers yet.",
-  "catalog.modifiers.tax_code_hint": "A tax code on an option replaces the item's tax code when the option is chosen. The price stays the same. If the chosen options have different tax codes, the highest rate is charged.",
+  "catalog.modifiers.tax_code_hint": "The till charges the highest rate among the item's tax code and those of the chosen options; the price stays the same. Give a milk drink the tax code for milk drinks, and only the plant milk option the one with the higher rate.",
   "catalog.modifiers.tax_code_invalid": "This tax code no longer exists or is switched off. Choose another one.",
   "catalog.modifiers.tax_code_item": "Same as the item",
   "catalog.modifiers.tax_code_off": "Tax codes on options are not switched on for this shop.",

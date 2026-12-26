@@ -29,4 +29,12 @@ func TestPullOptionTaxCode(t *testing.T) {
 	pull("cleared", "-,-")
 	h.feed.add(groupRow(cGroup, 5, "Milk", with(opt(1, "Oat", 50, true), cUnknown), opt(2, "Cow", 0, true)))
 	pull("a code the till does not have", "-,-")
+
+	// A code that is switched off in the shop's catalogue: the group comes with
+	// it, as an item does, and the option keeps charging it.
+	off := taxRow(6)
+	off.Data["active"] = false
+	h.feed.add(off)
+	h.feed.add(groupRow(cGroup, 7, "Milk", with(opt(1, "Oat", 50, true), cTax), opt(2, "Cow", 0, true), opt(3, "Soy", 0, true)))
+	pull("a code that is off", cTax+",-,-")
 }

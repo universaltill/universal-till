@@ -32,6 +32,7 @@ type SnapshotLine struct {
 	// order-type VAT switch on resume regardless of whether OrderType
 	// itself (below) round-trips correctly.
 	TaxCodeID string                  `json:"tax_code_id,omitempty"`
+	ItemTax   *TaxChoice              `json:"item_tax,omitempty"`  // BasketLine.ItemTax
 	Modifiers []data.SelectedModifier `json:"modifiers,omitempty"` // ADR-0020: a held sale must not silently drop customizations on recall
 	// QtyFromCode/NoMerge (ADR-0059 §3, ut-docs#934) must survive a
 	// hold/resume cycle for the same reason as the fields above: dropping
@@ -323,6 +324,7 @@ func (s *Service) snapshotLocked() BasketSnapshot {
 			ImageURL: l.ImageURL, ItemID: l.ItemID, VariantID: l.VariantID,
 			TaxRateBP: l.TaxRateBP, IsWeighed: l.IsWeighed,
 			TaxCodeID:   l.TaxCodeID,
+			ItemTax:     l.ItemTax,
 			Modifiers:   l.Modifiers,
 			QtyFromCode: l.QtyFromCode, NoMerge: l.NoMerge,
 			PluginRef: l.PluginRef, PluginRefBy: l.PluginRefBy,
@@ -404,6 +406,7 @@ func (s *Service) restoreHeldLocked(snap BasketSnapshot, origin HeldOrigin) Pend
 			ImageURL: l.ImageURL, ItemID: l.ItemID, VariantID: l.VariantID,
 			TaxRateBP: l.TaxRateBP, IsWeighed: l.IsWeighed,
 			TaxCodeID:   l.TaxCodeID,
+			ItemTax:     l.ItemTax,
 			Modifiers:   l.Modifiers,
 			QtyFromCode: l.QtyFromCode, NoMerge: l.NoMerge,
 			PluginRef: pluginRef, PluginRefBy: pluginRefBy,

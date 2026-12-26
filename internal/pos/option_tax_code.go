@@ -2,68 +2,84 @@ package pos
 
 import "github.com/universaltill/universal-till/internal/data"
 
-// The tax code of a chosen modifier option. A chosen option that carries a
-// code replaces the item's own; an option without one has no say. When the
-// chosen options name different codes the line is charged the highest of
-// their rates, worked out anew for every order type: the till cannot know
-// which option decides, and must never pick the lower tax by itself.
+// The tax code of a chosen modifier option (ADR-0294). The line is charged the
+// highest rate among the item's own tax code and the codes of all chosen
+// options, worked out anew for every order type: an option can raise the tax of
+// an item, never lower it. An option without a code has no say.
 
-type optionTaxChoice struct {
-	code   string
-	rateBP int
+// TaxChoice is a tax code with its own rate. An empty Code is an item without
+// one: Rate is then 0 and the shop's default rate applies.
+type TaxChoice struct {
+	Code   string `json:"tax_code_id,omitempty"`
+	RateBP int    `json:"tax_rate_bp,omitempty"`
 }
 
-// optionTaxChoices lists the different tax codes the chosen options name, in
-// the order chosen. nil (the usual case) allocates nothing.
-func optionTaxChoices(mods []data.SelectedModifier) []optionTaxChoice {
-	var out []optionTaxChoice
+// taxChoices lists the different tax codes that decide line l when mods are
+// chosen: the item's own, then the options' in the order chosen. nil when no
+// option carries a code (the usual case, nothing allocated).
+func taxChoices(l BasketLine, mods []data.SelectedModifier) []TaxChoice {
+	var out []TaxChoice
 next:
 	for _, m := range mods {
 		if m.TaxCodeID == "" {
 			continue
 		}
+		if out == nil {
+			out = append(out, itemTax(l))
+		}
 		for _, c := range out {
-			if c.code == m.TaxCodeID {
+			if c.Code == m.TaxCodeID {
 				continue next
 			}
 		}
-		out = append(out, optionTaxChoice{m.TaxCodeID, m.TaxRateBP})
+		out = append(out, TaxChoice{m.TaxCodeID, m.TaxRateBP})
 	}
 	return out
 }
 
-// withOptionTaxCode returns base with the tax code its chosen options ask for.
+// itemTax is the item's own tax code: apart from the line's once an option was
+// dearer than it (BasketLine.ItemTax).
+func itemTax(l BasketLine) TaxChoice {
+	if l.ItemTax != nil {
+		return *l.ItemTax
+	}
+	return TaxChoice{l.TaxCodeID, l.TaxRateBP}
+}
+
+// withOptionTaxCode returns base with the tax code that decides its tax, and
+// keeps the item's own beside it when that is another one.
 //
-// The line's own code matters even when the options disagree (the rate is then
-// worked out from all of them, effectiveTaxRateBPFor): an older till that
-// re-parks the sale keeps only the line's code. So it is the code that is
-// dearest now, then dearest under the other order type, then by its own rate.
+// The line's code matters although the rate is worked out from all of them
+// (effectiveTaxRateBPFor): it is what an older till that re-parks the sale
+// keeps. So it is the code that is dearest now, then dearest under the other
+// order type, then by its own rate.
 //
 // Never called with s.mu held: it may ask the tax plugin (ut-docs#1317).
 func (s *Service) withOptionTaxCode(base BasketLine, mods []data.SelectedModifier) BasketLine {
-	choices := optionTaxChoices(mods)
-	if len(choices) == 0 {
+	own := itemTax(base)
+	base.TaxCodeID, base.TaxRateBP, base.ItemTax = own.Code, own.RateBP, nil
+	choices := taxChoices(base, mods)
+	if len(choices) < 2 {
 		return base
 	}
-	best := choices[0]
-	if len(choices) > 1 {
-		s.mu.Lock()
-		asker, now, defaultRateBP := s.taxAsker, NormalizeLineOrderType(s.orderType), s.cfg.TaxRateBasisPoints
-		s.mu.Unlock()
-		other := OrderTypeTakeaway
-		if now == OrderTypeTakeaway {
-			other = ""
-		}
-		var bestRank [3]int
-		for i, c := range choices {
-			nowBP, _ := codeTaxRateBP(base, c, asker, now, defaultRateBP)
-			otherBP, _ := codeTaxRateBP(base, c, asker, other, defaultRateBP)
-			if rank := [3]int{nowBP, otherBP, c.rateBP}; i == 0 || higherRank(rank, bestRank) {
-				best, bestRank = c, rank
-			}
+	s.mu.Lock()
+	asker, now, defaultRateBP := s.taxAsker, NormalizeLineOrderType(s.orderType), s.cfg.TaxRateBasisPoints
+	s.mu.Unlock()
+	other := OrderTypeTakeaway
+	if now == OrderTypeTakeaway {
+		other = ""
+	}
+	best, bestRank := own, [3]int{}
+	for i, c := range choices {
+		nowBP, _ := codeTaxRateBP(base, c, asker, now, defaultRateBP)
+		otherBP, _ := codeTaxRateBP(base, c, asker, other, defaultRateBP)
+		if rank := [3]int{nowBP, otherBP, c.RateBP}; i == 0 || higherRank(rank, bestRank) {
+			best, bestRank = c, rank
 		}
 	}
-	base.TaxCodeID, base.TaxRateBP = best.code, best.rateBP
+	if best != own {
+		base.TaxCodeID, base.TaxRateBP, base.ItemTax = best.Code, best.RateBP, &own
+	}
 	return base
 }
 
@@ -76,8 +92,8 @@ func higherRank(a, b [3]int) bool {
 	return false
 }
 
-// codeTaxRateBP is the rate line would be charged under one tax code.
-func codeTaxRateBP(l BasketLine, c optionTaxChoice, asker TaxRateAsker, orderType string, defaultRateBP int) (int, bool) {
-	l.TaxCodeID, l.TaxRateBP = c.code, c.rateBP
+// codeTaxRateBP is the rate line l would be charged under one tax code.
+func codeTaxRateBP(l BasketLine, c TaxChoice, asker TaxRateAsker, orderType string, defaultRateBP int) (int, bool) {
+	l.TaxCodeID, l.TaxRateBP = c.Code, c.RateBP
 	return singleCodeTaxRateBP(l, asker, orderType, defaultRateBP)
 }

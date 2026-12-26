@@ -130,7 +130,8 @@ func TestOptionTaxCode_RealChain(t *testing.T) {
 func TestOptionTaxCode_PhoneAndCounterOrders(t *testing.T) {
 	h := newGuestHarness(t)
 	execAll(t, h.d, []string{
-		`INSERT INTO tax_codes (id, name, rate_basis_points) VALUES ('tx-oat', 'Oat', 1900)`,
+		`INSERT INTO tax_codes (id, name, rate_basis_points) VALUES ('tx-oat', 'Oat', 1900), ('tx-milk', 'Milk drinks', 700)`,
+		`UPDATE items SET tax_code_id = 'tx-milk' WHERE id = 'itm-coffee'`,
 		`UPDATE item_modifier_options SET tax_code_id = 'tx-oat' WHERE id = 'o-oat'`,
 	})
 	check := func(where, payload string) {
@@ -161,7 +162,8 @@ func TestOptionTaxCode_PhoneAndCounterOrders(t *testing.T) {
 func TestOptionTaxCode_Kiosk(t *testing.T) {
 	h := newGuestHarness(t)
 	execAll(t, h.d, []string{
-		`INSERT INTO tax_codes (id, name, rate_basis_points) VALUES ('tx-oat', 'Oat', 1900)`,
+		`INSERT INTO tax_codes (id, name, rate_basis_points) VALUES ('tx-oat', 'Oat', 1900), ('tx-milk', 'Milk drinks', 700)`,
+		`UPDATE items SET tax_code_id = 'tx-milk' WHERE id = 'itm-coffee'`,
 		`UPDATE item_modifier_options SET tax_code_id = 'tx-oat' WHERE id = 'o-oat'`,
 	})
 	mux := http.NewServeMux()
