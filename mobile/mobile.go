@@ -73,6 +73,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/androidupdate"
@@ -113,6 +114,61 @@ type instance struct {
 	bound chan bindReport
 	// listenAddr is the address runOnce asked the server to bind.
 	listenAddr string
+	// dbWork is true while app.Run works on the database, dbWorkEnded is
+	// when it last stopped (nil: never) (ut-docs#8855).
+	dbWork      atomic.Bool
+	dbWorkEnded atomic.Pointer[time.Time]
+}
+
+// DatabaseWork and Migration are app.BootProgress.
+func (i *instance) DatabaseWork(active bool) {
+	if !active {
+		now := time.Now()
+		i.dbWorkEnded.Store(&now)
+	}
+	i.dbWork.Store(active)
+}
+
+// readyDeadline is when to give up on a server that does not answer. Database
+// work does not count (after an update it can take minutes on a slow phone):
+// the limit runs from its end.
+func (i *instance) readyDeadline(began time.Time, limit time.Duration) time.Time {
+	if i.dbWork.Load() {
+		return time.Now().Add(limit)
+	}
+	if ended := i.dbWorkEnded.Load(); ended != nil && ended.After(began) {
+		began = *ended
+	}
+	return began.Add(limit)
+}
+
+func (i *instance) Migration(done, total int) {
+	startProgressMu.Lock()
+	b := startProgress
+	startProgressMu.Unlock()
+	if b != nil {
+		b.OnMigration(done, total)
+	}
+}
+
+// StartProgressBridge is how the shell hears, during Start, how far the
+// database update is: done of total migrations (ut-docs#8855). Called on the
+// starting goroutine, so it must return quickly. It can start again at 0 (the
+// update runs on a copy, and a refused copy is rebuilt).
+type StartProgressBridge interface {
+	OnMigration(done int, total int)
+}
+
+var (
+	startProgressMu sync.Mutex
+	startProgress   StartProgressBridge
+)
+
+// SetStartProgressBridge registers the shell's listener; nil removes it.
+func SetStartProgressBridge(b StartProgressBridge) {
+	startProgressMu.Lock()
+	defer startProgressMu.Unlock()
+	startProgress = b
 }
 
 // bindReport is what server.WithBoundAddr told runOnce about the bind.
@@ -125,6 +181,9 @@ var (
 	mu       sync.Mutex
 	inst     *instance
 	starting bool
+	// ending is the done channel of a failed start that had not ended when
+	// Start reported it; a new Start never runs beside it (ut-docs#8855).
+	ending chan struct{}
 	// restarting is non-nil (and closed when done) while restartInProcess
 	// runs: Start and Stop wait for it and IsRunning reports true, so a
 	// native caller (iOS TillController.resume's probe, Android's
@@ -208,6 +267,9 @@ func start(dataDir string) (string, error) {
 		starting = false
 		mu.Unlock()
 	}()
+	if err := waitForEnding(); err != nil {
+		return "", err
+	}
 
 	if err := os.Setenv("UT_DATA_DIR", dataDir); err != nil {
 		return "", fmt.Errorf("mobile: set UT_DATA_DIR: %w", err)
@@ -310,9 +372,32 @@ func start(dataDir string) (string, error) {
 		if attempt >= maxBindAttempts {
 			return "", fmt.Errorf("mobile: gave up after %d ports were each taken before the bind: %w", maxBindAttempts, err)
 		}
+		if err := waitForEnding(); err != nil {
+			return "", err
+		}
 		if port, err = freePortOn(listenHost(dataDir)); err != nil {
 			return "", fmt.Errorf("mobile: find a free port: %w", err)
 		}
+	}
+}
+
+// waitForEnding waits endGrace for a failed start that had not ended yet, so
+// that two never run at once. The caller owns `starting`.
+func waitForEnding() error {
+	mu.Lock()
+	previous := ending
+	mu.Unlock()
+	if previous == nil {
+		return nil
+	}
+	select {
+	case <-previous:
+		mu.Lock()
+		ending = nil
+		mu.Unlock()
+		return nil
+	case <-time.After(endGrace):
+		return errors.New("mobile: the previous start has not ended yet")
 	}
 }
 
@@ -332,6 +417,13 @@ var afterPortChosen = func(port string) {}
 // runApp is app.Run. A test seam only: tests swap in a func that panics to
 // prove the goroutine recovers and still closes done (ut-docs#3313).
 var runApp = app.Run
+
+// readyLimit is the identity. A test seam only: tests shorten the wait.
+var readyLimit = func(d time.Duration) time.Duration { return d }
+
+// endGrace is how long a failed start may take to end before Start reports
+// the failure anyway, and how long the next Start waits for it (ut-docs#8855).
+var endGrace = 10 * time.Second
 
 // bindMovedError is runOnce's report that the server bound somewhere other
 // than the address it asked for (listenHost:<port>) — start retries on a
@@ -375,6 +467,8 @@ func runOnce(dataDir, port string) (*instance, error) {
 		}
 	})
 
+	ctx = app.WithBootProgress(ctx, newInst)
+
 	go func() {
 		defer logging.RecoverAndLog("mobile.run")
 		defer close(newInst.done) // runs first on unwind, so waiters never hang on a panic
@@ -392,7 +486,15 @@ func runOnce(dataDir, port string) (*instance, error) {
 	// than copying its number.
 	if err := waitUntilReady(localAddr, 30*time.Second, newInst); err != nil {
 		cancel()
-		<-newInst.done // wait for the full teardown before reporting failure
+		// Wait for the full teardown before reporting failure, but not
+		// forever: a hung start still owes the operator an error to act on.
+		select {
+		case <-newInst.done:
+		case <-time.After(endGrace):
+			mu.Lock()
+			ending = newInst.done
+			mu.Unlock()
+		}
 		return nil, err
 	}
 	return newInst, nil
@@ -939,7 +1041,8 @@ func freePortOn(host string) (string, error) {
 }
 
 // waitUntilReady polls addr's /healthz until a listener the operator can
-// act on is up, timeout elapses, or app.Run itself already exited (a fast,
+// act on is up, timeout elapses (not counting database work, see
+// readyDeadline), or app.Run itself already exited (a fast,
 // fatal startup failure — e.g. a bad config — shouldn't make the caller
 // wait out the full timeout to find out).
 //
@@ -970,10 +1073,11 @@ func freePortOn(host string) (string, error) {
 // ends the wait at once with a *bindMovedError (ut-docs#3290): nothing will
 // ever answer on addr, and start retries on a fresh port.
 func waitUntilReady(addr string, timeout time.Duration, inst *instance) error {
+	timeout = readyLimit(timeout)
 	client := &http.Client{Timeout: 500 * time.Millisecond}
-	deadline := time.Now().Add(timeout)
+	began := time.Now()
 	sawBind := false
-	for time.Now().Before(deadline) {
+	for time.Now().Before(inst.readyDeadline(began, timeout)) {
 		select {
 		case <-inst.done:
 			if inst.err != nil {
