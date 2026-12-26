@@ -469,10 +469,8 @@ func TestSyncUsersProof_NeverLogsPIN_7416(t *testing.T) {
 	if !strings.Contains(out, "refused (operator_proof_invalid)") {
 		t.Fatalf("log capture did not see the refusal line:\n%s", out)
 	}
-	for _, secret := range []string{wrong, proofAdminPIN, proofSuperPIN, "actor_pin"} {
-		if strings.Contains(out, secret) {
-			t.Fatalf("log output leaks %q:\n%s", secret, out)
-		}
+	if secret := loggedSecret(out, wrong, proofAdminPIN, proofSuperPIN, "actor_pin"); secret != "" {
+		t.Fatalf("log output leaks %q:\n%s", secret, out)
 	}
 	rows, err := dp.Db.Query(`SELECT COALESCE(actor_id,''),entity_type,entity_id,action,COALESCE(data_json,'') FROM audit_log`)
 	if err != nil {
@@ -485,10 +483,8 @@ func TestSyncUsersProof_NeverLogsPIN_7416(t *testing.T) {
 			t.Fatal(err)
 		}
 		row := a + "|" + b + "|" + c + "|" + d + "|" + e
-		for _, secret := range []string{wrong, proofAdminPIN, proofSuperPIN, "actor_pin"} {
-			if strings.Contains(row, secret) {
-				t.Fatalf("audit row leaks %q: %s", secret, row)
-			}
+		if secret := loggedSecret(row, wrong, proofAdminPIN, proofSuperPIN, "actor_pin"); secret != "" {
+			t.Fatalf("audit row leaks %q: %s", secret, row)
 		}
 	}
 }

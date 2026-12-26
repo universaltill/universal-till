@@ -6,7 +6,7 @@ order: 340
 public: true
 summary: Getrennte Kassierer- und Managerkonten mit PIN-Anmeldung sowie Schichtverfolgung, damit Sie wissen, wer was verkauft hat und wann die Schublade gezählt wurde.
 routes: [/users, /pin, /login, /setup, /users/permissions]
-keywords: [pin, personal, rollen, anmelden, sperren, berechtigungen]
+keywords: [pin, personal, rollen, anmelden, sperren, berechtigungen, neuer mitarbeiter, neuen mitarbeiter anlegen, mitarbeiter, angestellte, pin vergessen, pin zurücksetzen]
 ---
 
 # Benutzer, PINs & Schichten

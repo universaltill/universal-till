@@ -5,6 +5,7 @@ section: اداره کسب‌وکار
 order: 220
 public: true
 summary: برای یک فروش، فاکتور رسمی (مالیاتی) صادر کنید — برای مشتریان تجاری یا هر جا که فاکتور رسمی لازم است.
+keywords: [فاکتور برای شرکت, فاکتور رسمی]
 routes: [/invoices, /invoice/{display_no}]
 ---
 

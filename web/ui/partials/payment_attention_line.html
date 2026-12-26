@@ -1,0 +1,12 @@
+{{/* ut-docs#8841: card payments wait for a manager (Settings -> Payments,
+     Payments needing attention). GET /ui/payment-attention-line
+     (payment_attention_line.go) renders it on every page, the start page
+     included, from base.html's #payment-attention-line-mount; empty for anyone who
+     may not open that list and when it is empty. It cannot be dismissed: it goes
+     when the last payment is settled. A line, never a modal: selling carries
+     on. Data: Count. */}}
+<div class="pay-attn-line" role="status" data-testid="payment-attention-line">
+  <span aria-hidden="true">&#9888;</span>
+  <span class="pay-attn-line-text">{{ TM "pay.attention.line_plural" "count" .Count }} <span class="pay-attn-line-why">{{ T "pay.attention.line_why" }}</span></span>
+  <a class="btn btn-touch secondary" href="/settings#settings-payments" data-testid="payment-attention-line-open">{{ T "pay.attention.line_open" }}</a>
+</div>

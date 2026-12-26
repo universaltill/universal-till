@@ -208,6 +208,10 @@
     var noticeEl = document.getElementById('ir-partner-notice');
     var noticeBox = document.getElementById('ir-partner-confirm');
     var refusedEl = document.getElementById('ir-partner-refused');
+    var noticeRow = noticeBox && noticeBox.closest('label');
+    var noticePanel = document.getElementById('bugreport-panel');
+    // The text the server sent: a text changed on the page does not count.
+    var noticeText = {{ .Text }};
     var partnerNoticeRead = false;
     // Whether el hides what is under it: it paints something of its own. A
     // frame that only positions its children does not.
@@ -217,12 +221,33 @@
       if (/^(IMG|VIDEO|CANVAS|IFRAME|EMBED|OBJECT|INPUT|TEXTAREA|SELECT|svg)$/.test(el.nodeName) || el.ownerSVGElement) return true;
       if (c.backgroundImage !== 'none' || c.boxShadow !== 'none' || (c.backdropFilter && c.backdropFilter !== 'none')) return true;
       if (!/^(transparent|rgba\(.*, 0\))$/.test(c.backgroundColor)) return true;
+      // Painted by its border, its outline, a ::before or ::after, or its own
+      // shadow root, which a hit test reports as this element.
+      if (['Top', 'Right', 'Bottom', 'Left'].some(function (s) {
+        return parseFloat(c['border' + s + 'Width']) > 0 && c['border' + s + 'Style'] !== 'none' && !/^(transparent|rgba\(.*, 0\))$/.test(c['border' + s + 'Color']);
+      })) return true;
+      if (c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0) return true;
+      if (el.shadowRoot) return true;
+      if (['::before', '::after'].some(function (p) { var k = getComputedStyle(el, p).content; return k && k !== 'none' && k !== 'normal'; })) return true;
       return Array.prototype.some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.data.trim() !== ''; });
     }
     // Whether a person can make the text out: big enough, not faded, blurred or
     // in the colour of what is behind it. The limits are far below any theme or
     // text size of the till; they catch a hidden text, not a poor design.
     function noticeReadable(lines) {
+      // Exactly the server's text, with nothing inside it that could hide,
+      // shrink or recolour a part of it.
+      if (noticeEl.childElementCount !== 0 || noticeEl.textContent !== noticeText) return false;
+      var own = getComputedStyle(noticeEl);
+      if (own.visibility !== 'visible' || own.textShadow !== 'none') return false;
+      if ((own.webkitTextSecurity || 'none') !== 'none') return false;
+      for (var a = noticeEl; a; a = a.parentElement) {
+        var ac = getComputedStyle(a);
+        if ((ac.clipPath || 'none') !== 'none' || /line-through/.test(ac.textDecorationLine || '')) return false;
+        // A picture behind the text: its colour cannot be measured.
+        if (a !== document.documentElement && a !== document.body && ac.backgroundImage !== 'none') return false;
+        if (a === noticePanel) break;
+      }
       var shown = 1, behind = [];
       for (var e = noticeEl; e; e = e.parentElement) {
         var c = getComputedStyle(e);
@@ -254,6 +279,32 @@
       var text = getComputedStyle(noticeEl);
       var fore = lightness(text.webkitTextFillColor || text.color);
       return (Math.max(back, fore) + 0.05) / (Math.min(back, fore) + 0.05) >= 2;
+    }
+    // The panel's own visible area: below its head where the head stays on
+    // top while the panel scrolls (phones).
+    function panelArea() {
+      var p = noticePanel.getBoundingClientRect(), top = p.top;
+      var head = noticePanel.querySelector('.bugreport-head');
+      if (head && getComputedStyle(head).position === 'sticky') top = Math.max(top, head.getBoundingClientRect().bottom);
+      return { t: top, b: p.bottom };
+    }
+    // How much of the text's lines lies in that area, from 0 to 1.
+    function shareInPanel() {
+      var a = panelArea(), range = document.createRange(), all = 0, seen = 0;
+      range.selectNodeContents(noticeEl);
+      Array.prototype.forEach.call(range.getClientRects(), function (l) {
+        all += l.height;
+        seen += Math.max(0, Math.min(l.bottom, a.b) - Math.max(l.top, a.t));
+      });
+      return all ? seen / all : 0;
+    }
+    // Scrolls the text and its box fully into the panel's area.
+    function bringNoticeIntoView() {
+      if (!noticeRow) return;
+      noticeRow.scrollIntoView({ block: 'nearest' });
+      var a = panelArea(), r = noticeRow.getBoundingClientRect();
+      if (r.top < a.t) noticePanel.scrollTop -= a.t - r.top + 4;
+      else if (r.bottom > a.b) noticePanel.scrollTop += r.bottom - a.b + 4;
     }
     function noticeUncovered() {
       if (!noticeEl || document.visibilityState !== 'visible') return false;
@@ -306,16 +357,20 @@
       if (text) refusedTimer = setTimeout(function () {
         refusedEl.textContent = text;
         refusedEl.scrollIntoView({ block: 'nearest' });
-        noticeEl.scrollIntoView({ block: 'nearest' }); // last: the next tick needs the text in view
+        bringNoticeIntoView(); // last: the next tick needs the text in view
       }, 50);
     }
     if (noticeBox) noticeBox.addEventListener('change', function (e) {
+      // A text the panel's edge or head hides a little of (the panel scrolled a
+      // few pixels, a line of status above it) is scrolled in first and then
+      // checked. A text more than half out of sight was not read: the tick is refused.
+      if (noticeBox.checked && shareInPanel() >= 0.5) bringNoticeIntoView();
       partnerNoticeRead = noticeBox.checked && e.isTrusted && personClick && noticeUncovered();
       personClick = false;
       var refused = noticeBox.checked && !partnerNoticeRead;
       if (refused) {
         noticeBox.checked = false;
-        noticeEl.scrollIntoView({ block: 'nearest' }); // cut off in the panel: show it, then the tick works
+        bringNoticeIntoView(); // cut off in the panel: show it, then the tick works
       }
       sayRefused(refused ? "{{ .Refused }}" : '');
     });
@@ -323,6 +378,9 @@
       partnerNoticeRead = false;
       sayRefused('');
       if (noticeBox) noticeBox.checked = false;
+      // The status line of a saved report pushes the text down: the next
+      // report starts with it in sight again.
+      if (noticePanel && noticePanel.offsetParent !== null) bringNoticeIntoView();
     }
     {{- end }}
 

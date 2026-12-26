@@ -6,7 +6,7 @@ order: 10
 public: true
 summary: "صفحه اصلی صندوق: کالاها را اسکن یا انتخاب کنید، پرداخت را بگیرید، رسید را چاپ کنید یا رد شوید."
 routes: [/, /ui/basket, /ui/buttons, /ui/held, /refund/{receipt}]
-keywords: [basket, checkout, tender, pay, scan, hold, discount, camera, table, tables, modifier, customization, variant, size, customer, loyalty, promo, order type, takeaway, dine in, suggestions, offline, sync chip]
+keywords: [basket, checkout, tender, pay, scan, hold, discount, camera, table, tables, modifier, customization, variant, size, customer, loyalty, promo, order type, takeaway, dine in, suggestions, offline, sync chip, اینترنت قطع است, بدون اینترنت]
 ---
 
 # فروش و تسویه

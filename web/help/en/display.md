@@ -6,7 +6,7 @@ order: 140
 public: true
 summary: The whole till speaks English, Türkçe, فارسی and العربية — including right-to-left layout — and adapts to touch screens with an on-screen keyboard and adjustable text size.
 routes: [/settings, /name-shop]
-keywords: [currency, money, symbol, franc, iso 4217, theme, scale, kiosk, screen, osk, keyboard, effects, animation, raspberry pi]
+keywords: [currency, money, symbol, franc, iso 4217, theme, scale, kiosk, screen, osk, keyboard, effects, animation, raspberry pi, change the language, other language, text too small, bigger text, text size, font size]
 ---
 
 # Languages & display

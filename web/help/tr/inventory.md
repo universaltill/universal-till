@@ -5,6 +5,7 @@ section: Dükkanı kurma
 order: 120
 public: true
 summary: Ürün ve varyant bazında eldeki miktarı izler.
+keywords: [stok sayımı, stok say, kaç tane kaldı]
 routes: [/inventory, /locations, /ui/inventory/stock-table]
 ---
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -76,5 +77,39 @@ func TestRefund_RefusedAfterAnUnconfirmedRefundPrintsNothing(t *testing.T) {
 	rig.dp.AsyncWork.Wait()
 	if got := printer.Settle(0); len(got) != 0 {
 		t.Fatalf("printed %q after an unconfirmed earlier refund, want nothing", got)
+	}
+}
+
+// The slip follows the receipt printer: nothing prints while it is switched
+// off, or where the shop's country allows no customer papers.
+func TestRefund_RefusedPrintsNothingWhereNoReceiptPrints(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	for _, c := range []struct {
+		name, mode, country string
+		jobs                int
+	}{
+		{"printer on, papers allowed", "network", "GB", 1},
+		{"printer off", "off", "GB", 0},
+		{"customer papers not allowed", "network", "PT", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rig := newRefCardRig(t, func(n int) string { return fmt.Sprintf(`"pi_%d"`, n) }, "")
+			receipt := rig.sellOne(t)
+			rig.dp.AsyncWork.Wait() // the sale's own receipt must not find the printer below
+			printer := newFakeKitchenPrinter(t)
+			setNetworkPrinter(t, rig.dp, printer.addr)
+			if err := rig.dp.Settings.Set(t.Context(), keyPrinterMode, c.mode); err != nil {
+				t.Fatal(err)
+			}
+			rig.dp.UpdateState(func(s *common.RuntimeState) { s.Country = c.country })
+			rig.setRefundError(&plugins.HandlerExitError{Code: 2, Stdout: []byte(`{"decline_code":"refund_denied","receipt_text":"PROVIDER SLIP"}`)})
+			if rec := rig.postRefund(t, receipt, "att-1"); rec.Code != http.StatusPaymentRequired {
+				t.Fatalf("code = %d: %s", rec.Code, rec.Body.String())
+			}
+			rig.dp.AsyncWork.Wait()
+			if got := printer.Settle(c.jobs); len(got) != c.jobs {
+				t.Fatalf("printed %d jobs, want %d: %q", len(got), c.jobs, got)
+			}
+		})
 	}
 }

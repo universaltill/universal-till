@@ -5,6 +5,7 @@ section: Bağlantı ve eklentiler
 order: 340
 public: true
 summary: PIN girişli ayrı kasiyer ve yönetici hesapları; kimin ne sattığını ve çekmecenin ne zaman sayıldığını gösteren vardiya takibi.
+keywords: [yeni çalışan, çalışan ekle, çalışan eklemek, personel, eleman, pin unuttum, pin sıfırla]
 routes: [/users, /pin, /login, /setup, /users/permissions]
 ---
 

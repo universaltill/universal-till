@@ -19,6 +19,32 @@ Release notes for the till. Versions come from the release tag
   refuses a refund and sends its own slip, the till prints it once for the
   customer, headed "REFUND NOT MADE". Nothing prints when the result is not
   known, or when the plugin sends no slip.
+- **The till says when a card payment needs a manager (ut-docs#8841).** While
+  Payments needing attention has something to settle, a line at the top of every
+  page says how many, with a button to the list. Only people who may open
+  the list see it. It cannot be dismissed and goes when the list is empty.
+- **The till asks the card provider what happened to an unclear payment
+  (ut-docs#6577).** For a payment plugin that declares `payment.<key>.status`:
+  a payment the till lost track of is looked up instead of charged again, a
+  restart closes payments the provider says were never charged (paid ones are
+  listed for a manager, never sent back by themselves), and **Payments needing attention** has **Ask the provider**. While the
+  customer pays, the till says whether the card machine has the payment. An
+  unclear answer changes nothing. Plugins without the hook behave as before.
+  **With SumUp, update the SumUp plugin to 1.14.5 or later first.** An older one
+  can leave an unclear payment without an answer. The till then keeps the sale
+  locked and says what to do: New sale, look at the payment at the provider, and
+  update the payment plugin.
+- **An unclear card payment always has a way out (ut-docs#6577).** When the sale
+  is cleared, the payment appears under **Payments needing attention** at once,
+  not after the next restart, also when the plugin is off or not connected. A
+  second **Pay** after the plugin was switched off no longer records the sale as
+  paid.
+- **New sale asks to cancel a card payment left behind (ut-docs#6577).** The till
+  asks the plugin to cancel a payment that may still be waiting. Not every plugin
+  can stop the card machine then: with SumUp the customer may still be able to
+  pay, so the till says to look at the machine and cancel there. **Pay** sends a
+  lost Cancel again. Once the provider says a payment was
+  cancelled or declined, the next **Pay** is a new payment.
 - **Release tills carry our publisher key (ut-docs#8428).** Every release
   build now compiles in Universal Till's own plugin-publisher public key
   beside the marketplace key, and a release without it fails. With it a till
@@ -300,6 +326,12 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **Android: a long first start no longer ends in an error (ut-docs#8855).**
+  Updating the data after an update does not count against the 30 seconds the
+  app waits for the till. Meanwhile the screen says that the till is starting
+  and which step it is at, not an empty page. If a start does fail there is a
+  **Try again** button, and opening the app again tries again too; before, the
+  old error stayed until the app was stopped by force.
 - **A Turkish fiscal device answer that is not a firm "no" keeps a sale or refund open.** A refusal counts only
   when the device's bridge marks it final (`"final": true`, the device did nothing); any other refusal, an empty or
   odd answer, or a timeout is unclear and goes to a manager, whatever language the device's message is in. A plugin version that needs a newer till is no longer downloaded again on every sync by a joined

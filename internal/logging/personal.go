@@ -49,8 +49,10 @@ const voucherActions = `(/(?:adjust|print-slip|top-up|redeem|release))?`
 
 var (
 	voucherPathRe = regexp.MustCompile(`(/vouchers/)([^"?\r\n]+?)` + voucherActions + `(["?\r\n]|$)`)
-	// A key=value in a URL or a line: ?voucher=X, voucher_id=X.
-	voucherParamRe = regexp.MustCompile(`(?i)(voucher[a-z_]*=)([^\s&:"'\\;,]+)`)
+	// A key and its value in a URL, a Go map or struct, or a line:
+	// ?voucher=X, voucher_id=X, voucher_id: X, map[voucher_id:X], {VoucherID:X}.
+	// A bare "voucher:" is prose ("voucher: refused") and needs "=".
+	voucherParamRe = regexp.MustCompile(`(?i)(\b(?:voucher[a-z_]*\s*=|(?:voucher|gift_?card)_?(?:ids?|codes?|numbers?|no)\s*[=:])\s*)([^\s&:"'\\;,\])}]+)`)
 )
 
 // voucherPages are the fixed route words after /vouchers/, not numbers.
@@ -91,8 +93,10 @@ var (
 	voucherQuotedRe = regexp.MustCompile(`(?i)(voucher[^"/\r\n]{0,60}?)` + quoted)
 	// Older tills write some numbers without quotes: `voucher slip X: ...`.
 	voucherBareRe = regexp.MustCompile(`(?i)(\bvoucher (?:lookup|redeem|adjust|release|correction|slip|top-up) )([^\s":(]+)`)
-	voucherWordRe = regexp.MustCompile(`(?i)voucher`)
-	amountRe      = regexp.MustCompile(`(?i)\b((?:balance(?: is| now| went to| of)?|tendered|expected|top-up|recorded|retried at) )[^\s\d,;:()]{0,4}\d(?:[\d.,]*\d)?`)
+	voucherWordRe = regexp.MustCompile(`(?i)voucher|gift.?card`)
+	// "gift card X", "voucher number X": a number has a digit, a word does not.
+	voucherNamedRe = regexp.MustCompile(`(?i)(\b(?:gift card|voucher (?:number|code|no\.?)) )([^\s":(,;]*\d[^\s":(,;]*)`)
+	amountRe       = regexp.MustCompile(`(?i)\b((?:balance(?: is| now| went to| of)?|tendered|expected|top-up|recorded|retried at) )[^\s\d,;:()]{0,4}\d(?:[\d.,]*\d)?`)
 
 	userNameRe = regexp.MustCompile(`(?i)(\b(?:create user|username) )` + quoted)
 	tillNameRe = regexp.MustCompile(`(?i)(\btill name )` + quoted)
@@ -126,6 +130,7 @@ func MaskLine(line string) string {
 			}
 			return g[1] + `"` + MaskVoucher(g[2]) + `"`
 		})
+		line = maskGroup2(voucherNamedRe, line)
 		line = replaceGroups(voucherBareRe, line, func(g []string) string {
 			if bareStop[strings.ToLower(g[2])] {
 				return g[0]
@@ -134,6 +139,7 @@ func MaskLine(line string) string {
 		})
 		line = amountRe.ReplaceAllString(line, "${1}"+maskedAmount)
 	}
+	line = maskContacts(line)
 	line = userNameRe.ReplaceAllString(line, `${1}"`+MaskedName+`"`)
 	line = tillNameRe.ReplaceAllString(line, `${1}"`+MaskedTill+`"`)
 	line = deviceRe.ReplaceAllString(line, `${1}"`+MaskedDevice+`"`)
@@ -146,10 +152,12 @@ func MaskLine(line string) string {
 var (
 	// "voucher_id": or "vouchers": in JSON, its quotes plain or escaped by a
 	// surrounding %q.
-	voucherKeyRe = regexp.MustCompile(`(?i)voucher[a-z_]*\\*"\s*:\s*`)
-	numberKeyRe  = regexp.MustCompile(`(?i)^(?:id|code|number|voucher.*)$`)
-	// JSON inside a URL starts with an encoded {, [ or ".
-	encodedJSONRe = regexp.MustCompile(`(?i)%(?:7B|5B|22)[^\s"'&]*`)
+	// Only keys that name a number: "voucher_error" holds a message.
+	voucherKeyRe = regexp.MustCompile(`(?i)voucher(?:s|_?ids?|_?codes?|_?numbers?)?\\*"\s*:\s*`)
+	numberKeyRe  = regexp.MustCompile(`(?i)^(?:id|code|number|voucher(?:s|_?ids?|_?codes?|_?numbers?)?)$`)
+	// JSON inside a URL starts with an encoded {, [ or ", encoded once or
+	// more (%257B is %7B encoded again).
+	encodedJSONRe = regexp.MustCompile(`(?i)%(?:25)*(?:7B|5B|22)[^\s"'&]*`)
 	percentRe     = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2})+|\+`)
 )
 
@@ -157,16 +165,27 @@ var (
 // without a voucher number is left as it was written.
 func maskEncodedJSON(line string) string {
 	return encodedJSONRe.ReplaceAllStringFunc(line, func(enc string) string {
-		plain := percentRe.ReplaceAllStringFunc(enc, func(p string) string {
-			if u, err := url.QueryUnescape(p); err == nil {
-				return u
-			}
-			return p
-		})
-		if masked := maskJSONVouchers(plain); masked != plain {
-			return url.QueryEscape(masked)
+		levels := 1
+		for strings.HasPrefix(strings.ToUpper(enc[3*(levels-1):]), "%25") {
+			levels++
 		}
-		return enc
+		plain := enc
+		for range levels {
+			plain = percentRe.ReplaceAllStringFunc(plain, func(p string) string {
+				if u, err := url.QueryUnescape(p); err == nil {
+					return u
+				}
+				return p
+			})
+		}
+		masked := maskJSONVouchers(plain)
+		if masked == plain {
+			return enc
+		}
+		for range levels {
+			masked = url.QueryEscape(masked)
+		}
+		return masked
 	})
 }
 
@@ -207,11 +226,20 @@ func maskJSONValue(b *strings.Builder, line string) int {
 			switch {
 			case inObject && strings.HasPrefix(next, ":"):
 				key = text
-			case !inObject || numberKeyRe.MatchString(key):
+			case (!inObject || numberKeyRe.MatchString(key)) && looksLikeNumber(text):
 				text = MaskVoucher(text)
 			}
 			b.WriteString(quote + text + closed)
 			i = len(line) - len(rest)
+		} else if tok := bareToken(line[start:]); tok != "" {
+			// A number without quotes: "voucher_id":123456.
+			inObject := len(open) > 0 && open[len(open)-1] == '{'
+			if (!inObject || numberKeyRe.MatchString(key)) && looksLikeNumber(tok) {
+				b.WriteString(MaskVoucher(tok))
+			} else {
+				b.WriteString(tok)
+			}
+			i = start + len(tok)
 		} else {
 			i = max(i, start+1)
 			b.WriteString(line[start:i])
@@ -251,6 +279,24 @@ func jsonString(s, quote string) (text, closed, rest string) {
 		}
 	}
 	return s, "", ""
+}
+
+// bareToken is the unquoted JSON value s starts with: digits and letters.
+func bareToken(s string) string {
+	n := 0
+	for n < len(s) && (s[n] >= '0' && s[n] <= '9' || s[n] >= 'a' && s[n] <= 'z' || s[n] >= 'A' && s[n] <= 'Z' || s[n] == '-' || s[n] == '_') {
+		n++
+	}
+	if t := strings.ToLower(s[:n]); t == "true" || t == "false" || t == "null" {
+		return "" // copied as it is
+	}
+	return s[:n]
+}
+
+// looksLikeNumber: a voucher number is one word with a digit in it, not a
+// sentence or a status word.
+func looksLikeNumber(s string) bool {
+	return len(s) <= 64 && !strings.ContainsAny(s, " \t") && strings.ContainsAny(s, "0123456789")
 }
 
 // isPathOrURL tells an address in quotes from a number that has slashes.

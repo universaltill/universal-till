@@ -241,7 +241,7 @@ func TestUserStepUp_NeverLogsPIN_7902(t *testing.T) {
 	}
 	bad := postForm(mux, "/api/users", url.Values{"username": {"zed"}, "display_name": {"Zed"}, "role": {"cashier"}, "override_pin": {proofAdminPIN}}, &admin1)
 	for _, s := range []string{buf.String(), ok.Body.String(), bad.Body.String()} {
-		if strings.Contains(s, proofAdminPIN) || strings.Contains(s, "actor_pin") {
+		if loggedSecret(s, proofAdminPIN, "actor_pin") != "" {
 			t.Fatalf("PIN leaked:\n%s", s)
 		}
 	}

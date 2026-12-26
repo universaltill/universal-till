@@ -988,6 +988,7 @@ func TestIssueReportAPI_PartnerNotice(t *testing.T) {
 		{"another version", true, "en", []string{"2"}, ""},
 		{"default build", false, "en", []string{"1"}, ""},
 		{"language without the text", true, "fa", []string{"1"}, ""},
+		{"a language the till does not offer", true, "zz", []string{"1"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.on {
