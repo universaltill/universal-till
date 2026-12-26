@@ -181,7 +181,7 @@ export const FIRSTRUN_OSK_PORT = Number(process.env.UT_E2E_FIRSTRUN_PORT) || 811
 // ut-docs#8757: the support partner notice of the report panel is compiled off
 // in the shipped build; this spec drives a till built with it on
 // (run-till-partner-notice.sh, port 8113).
-export const PARTNER_NOTICE_ONLY_SPECS = /bugreport-partner-notice-(8757|covered-8773|tick-8773)\.spec\.ts$/;
+export const PARTNER_NOTICE_ONLY_SPECS = /bugreport-partner-notice-(8757|covered-8773|tick-8773|reach-8773)\.spec\.ts$/;
 
 // ut-docs#8701: the Power panel with an update on offer needs sign-in AND a
 // newer version (run-till-power.sh on 8114, fake-release-server.mjs on 8115).

@@ -107,6 +107,7 @@ func TestPartnerNoticeNeedsTheTextAndTheBox(t *testing.T) {
 		"de": `{"issuereport.partner_notice_v1": "Text"}`,
 		"tr": `{"issuereport.partner_confirm_v1": "kutu"}`,
 		"fa": `{"issuereport.partner_notice_v1": "x", "issuereport.partner_confirm_v1": "y"}`,
+		"nl": `{"issuereport.partner_notice_v1": "x", "issuereport.partner_confirm_refused": "z"}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name+".json"), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -124,7 +125,7 @@ func TestPartnerNoticeNeedsTheTextAndTheBox(t *testing.T) {
 	if n := PartnerNoticeFor("en"); n == nil || n.Text != "text" || n.Confirm != "box" || n.Refused != "why" || n.Version != "1" {
 		t.Errorf("en: %+v", n)
 	}
-	for _, l := range []string{"de", "tr", "fa"} {
+	for _, l := range []string{"de", "tr", "fa", "nl"} {
 		if n := PartnerNoticeFor(l); n != nil {
 			t.Errorf("%s: a notice without all of its texts: %+v", l, n)
 		}
