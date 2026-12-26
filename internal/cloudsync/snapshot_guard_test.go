@@ -181,3 +181,50 @@ func TestSatelliteSkipLoggedOncePerDirective(t *testing.T) {
 		t.Fatalf("remembered %d directive ids, cap %d", n, maxSatelliteSkipLogged)
 	}
 }
+
+// ut-docs#8365: the cloud shows allergens only while the main till says its
+// catalogue is the one the cloud accepted. Anything but an accepted or
+// unchanged snapshot says it is not.
+func TestCatalogInSyncIsReported(t *testing.T) {
+	f := newSnapshotGuardFixture(t)
+	want := func(when string, in bool) {
+		t.Helper()
+		if got := catalogInSync(); got != in {
+			t.Errorf("%s: catalog in sync = %v, want %v", when, got, in)
+		}
+	}
+	want("before the first push", false)
+	f.push(t)
+	want("accepted", true)
+	f.push(t)
+	want("unchanged", true)
+
+	if _, err := f.db.Exec(`UPDATE items SET name = 'Cola' WHERE id = 'it-1'`); err != nil {
+		t.Fatal(err)
+	}
+	f.status.Store(http.StatusRequestEntityTooLarge)
+	f.push(t)
+	want("refused", false)
+	f.push(t)
+	want("waiting out the refusal", false)
+
+	f.status.Store(http.StatusOK)
+	f.now = f.now.Add(snapshotBackoffMax)
+	f.push(t)
+	want("accepted again", true)
+
+	if _, err := f.db.Exec(`UPDATE items SET name = 'Coke' WHERE id = 'it-1'`); err != nil {
+		t.Fatal(err)
+	}
+	prevCap := maxSnapshotBytes
+	maxSnapshotBytes = 64
+	f.push(t)
+	maxSnapshotBytes = prevCap
+	want("too large", false)
+
+	f.srv.Close()
+	if err := pushSnapshotIfChanged(context.Background(), testCfg(f.srv.URL), f.db, nil); err == nil {
+		t.Fatal("no error from a closed cloud")
+	}
+	want("cloud unreachable", false)
+}

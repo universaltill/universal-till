@@ -250,6 +250,10 @@ func (mv *ManifestVerifier) VerifyManifest(manifestPath string) (*VerificationRe
 	if err := validateReportManifest(&manifest); err != nil {
 		result.Errors = append(result.Errors, err.Error())
 	}
+	// Relay refund refs, same as ParseManifest (ut-docs#8587).
+	if err := validateRelayRefundRefs(&manifest); err != nil {
+		result.Errors = append(result.Errors, err.Error())
+	}
 
 	// Checksum verification (if provided in manifest)
 	result.ChecksumVerified = true // Default to true if no checksum in manifest
@@ -436,20 +440,12 @@ func isValidCanonicalType(canonicalType string) bool {
 	return canonicalTypeSet[canonicalType]
 }
 
-// VerifyCompatibility checks if a plugin is compatible with the current system
-func (mv *ManifestVerifier) VerifyCompatibility(manifest *Manifest, systemArch, posVersion string) error {
+// VerifyCompatibility checks the plugin's device architecture (its minimum till
+// version is refuseOnOlderTill).
+func (mv *ManifestVerifier) VerifyCompatibility(manifest *Manifest, systemArch string) error {
 	// Check device architecture match
 	if manifest.DeviceArch != systemArch && manifest.DeviceArch != "any" {
 		return fmt.Errorf("incompatible architecture: plugin requires %s, system is %s", manifest.DeviceArch, systemArch)
-	}
-
-	// Check minimum POS version (if specified). Compare numerically per part —
-	// a lexicographic string compare mis-orders any double-digit component
-	// ("0.2.49" < "0.2.5", "0.10.0" < "0.9.0").
-	if manifest.MinPOSVersion != "" {
-		if compareVersions(manifest.MinPOSVersion, posVersion) > 0 {
-			return fmt.Errorf("incompatible POS version: plugin requires >= %s, system is %s", manifest.MinPOSVersion, posVersion)
-		}
 	}
 
 	return nil

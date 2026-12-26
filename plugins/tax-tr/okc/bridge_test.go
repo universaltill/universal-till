@@ -1,6 +1,7 @@
 package okc_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -82,6 +83,20 @@ func TestBridgeSale_IdempotentOnRequestID(t *testing.T) {
 	}
 	if n := len(s.Log()); n != 1 {
 		t.Fatalf("device printed %d receipts, want 1", n)
+	}
+}
+
+// A sale refused without "final": true may still have printed: unclear, so
+// the till keeps the sale locked instead of freeing it (review 2026-12-25).
+func TestBridgeSale_PlainFalseIsUnclear(t *testing.T) {
+	s := startSim(t, sim.Options{RawAnswer: `{"ok":false,"error":"device busy, still printing"}`})
+	d := okc.NewBridgeDriver(netTransport{}, okc.Config{Host: "127.0.0.1", Port: s.Port()})
+	_, err := d.Sale(sale(1))
+	if !errors.Is(err, okc.ErrUnclearAnswer) || errors.Is(err, okc.ErrDeviceDeclined) {
+		t.Fatalf("err = %v, want ErrUnclearAnswer only", err)
+	}
+	if code := decodeCode(t, okc.SaleRefusal(err)); code != "outcome_unknown" {
+		t.Fatalf("sale code = %s, want outcome_unknown", code)
 	}
 }
 
@@ -354,4 +369,57 @@ func TestConfigNormalize(t *testing.T) {
 	if c.Port != 4711 {
 		t.Fatalf("out-of-range port kept: %d", c.Port)
 	}
+}
+
+// Only "ok": false together with "final": true is the device saying no for
+// certain (review 2026-12-25). Any other answer that is not a success is an
+// unclear answer, whatever language its error text is in: the device may still
+// print or pay back.
+func TestBridgeRefund_OnlyAFinalFalseIsARefusal(t *testing.T) {
+	for raw, declined := range map[string]bool{
+		`{"ok":false,"final":true,"error":"paper out"}`:      true,
+		`{"ok":false,"final":true}`:                          true,
+		`{"ok":false,"error":"paper out"}`:                   false,
+		`{"ok":false}`:                                       false,
+		`{"ok":false,"final":false,"error":"paper out"}`:     false,
+		`{"ok":false,"final":"true"}`:                        false,
+		`{"ok":false,"error":"zaman aşımı"}`:                 false,
+		`{"ok":false,"error":"device busy, still printing"}`: false,
+		`{"ok":false,"error":"pending"}`:                     false,
+		`{}`:                                                 false,
+		`null`:                                               false,
+		`{"ok":null}`:                                        false,
+		`{"status":"printed","receipt_no":"17"}`:             false,
+		`{"ok":false,"error":"timeout waiting for device"}`:  false,
+	} {
+		s := startSim(t, sim.Options{RawAnswer: raw})
+		d := okc.NewBridgeDriver(netTransport{}, okc.Config{Host: "127.0.0.1", Port: s.Port()})
+		_, err := d.Refund(okc.RefundRequest{RequestID: "r1", Currency: "TRY", Amount: 100, OriginalSaleID: "s1", OriginalReceipt: "1"})
+		if err == nil {
+			t.Errorf("%s: no error", raw)
+			continue
+		}
+		if got := errors.Is(err, okc.ErrDeviceDeclined); got != declined {
+			t.Errorf("%s: declined = %v (%v), want %v", raw, got, err, declined)
+		}
+		code := decodeCode(t, okc.RefundRefusal(err))
+		want := "outcome_unknown"
+		if declined {
+			want = "refund_denied"
+		}
+		if code != want {
+			t.Errorf("%s: code = %s, want %s", raw, code, want)
+		}
+	}
+}
+
+func decodeCode(t *testing.T, b []byte) string {
+	t.Helper()
+	var v struct {
+		DeclineCode string `json:"decline_code"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v.DeclineCode
 }

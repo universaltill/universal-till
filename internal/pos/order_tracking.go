@@ -6,7 +6,7 @@ import "time"
 // internal/pages/order_tracking.go until the cloud relay push (ut-docs#907)
 // needed it too: internal/cloudsync cannot import internal/pages (pages wires
 // cloudsync — a cycle), so the ONE liveness rule moved here, next to the
-// status vocabulary it keys off. internal/pages delegates to these; keep any
+// status vocabulary it keys off; keep any
 // change here in lockstep with ut-cloud's read endpoint, which mirrors this
 // rule by necessity (see ut-cloud internal/httpapi/handlers/stores.go).
 
@@ -14,6 +14,13 @@ import "time"
 // order reaches a terminal status. Computed in Go from the timestamp the
 // lookup already returns — no cron, no extra writes, nothing stored.
 const OrderTrackingExpiry = 2 * time.Hour
+
+// OrderTrackingAwaitingPayment (ut-docs#4206) is what a customer's page shows
+// for a kiosk pay-at-counter order that is still parked as a held sale. It is
+// not part of the order-status lifecycle and is never written to
+// sales.order_status; the cloud relay push sends it for OrderTrackingExpiry
+// after the held order's last write (ut-docs#4238).
+const OrderTrackingAwaitingPayment = "awaiting_payment"
 
 // OrderTrackingTerminal reports whether status ends the order's lifecycle —
 // the polling stop condition and the start of the expiry window.
@@ -36,18 +43,25 @@ func OrderTrackingTerminalStatuses() []string {
 // an UNTRACKED order (order_status "", nobody has moved it on the Orders
 // screen) keeps answering after the sale was created. Counter receipts carry
 // a tracking QR, so most tokened sales are never tracked at all; without
-// this bound every one of them would stay "live" forever — answering on
-// /o/{token} and riding every cloud relay push indefinitely. 12h covers any
+// this bound every one of them would stay "live" forever, riding every cloud
+// relay push indefinitely. 12h covers any
 // same-day collection while keeping the pushed set to roughly one day's
 // sales.
 const OrderTrackingUntrackedExpiry = 12 * time.Hour
+
+// OrderTrackingOpenExpiry (ut-docs#4238 review C2) is how long an order staff
+// moved and never finished stays visible after its last status change. The
+// cloud keeps an order no longer than this, so a till that listed it for
+// ever would bring it back there with a fresh time.
+const OrderTrackingOpenExpiry = 14 * 24 * time.Hour
 
 // OrderTrackingVisible reports whether a tracking token should still resolve.
 // Three cases, each keyed off the timestamp that matters for it (all RFC3339;
 // createdAt also accepts SQLite's datetime('now') shape, the sales column's
 // default):
-//   - a TRACKED live order (new/preparing/ready) is always visible, no
-//     matter how old — staff are working it, the customer is waiting;
+//   - a TRACKED live order (new/preparing/ready) is visible for
+//     OrderTrackingOpenExpiry after its last status change (createdAt when
+//     that does not parse);
 //   - a terminal order expires OrderTrackingExpiry after its last status
 //     write (statusUpdatedAt);
 //   - an UNTRACKED order ("") expires OrderTrackingUntrackedExpiry after the
@@ -64,7 +78,14 @@ func OrderTrackingVisible(status, statusUpdatedAt, createdAt string, now time.Ti
 		return now.Sub(at) <= OrderTrackingUntrackedExpiry
 	}
 	if !OrderTrackingTerminal(status) {
-		return true
+		at, err := time.Parse(time.RFC3339, statusUpdatedAt)
+		if err != nil {
+			var ok bool
+			if at, ok = parseOrderTrackingTime(createdAt); !ok {
+				return false
+			}
+		}
+		return now.Sub(at) <= OrderTrackingOpenExpiry
 	}
 	at, err := time.Parse(time.RFC3339, statusUpdatedAt)
 	if err != nil {

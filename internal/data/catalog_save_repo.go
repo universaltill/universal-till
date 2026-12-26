@@ -66,6 +66,9 @@ type ItemPatch struct {
 	// set goes through PrepareTags; a refused label or a set over the limit
 	// refuses the patch with a *TagError.
 	Tags *[]string
+	// Allergens edits the item's allergen declaration (ut-docs#8365); nil
+	// keeps it.
+	Allergens *AllergenEdit
 	// NetQuantityValue/NetQuantityUnit set a pre-packed item's net content
 	// (ut-docs#3402, the set_net_quantity directive). They travel as a
 	// pair: either non-nil means the patch sets BOTH, and the pair must
@@ -100,6 +103,9 @@ type ItemSaveResult struct {
 	// none was cleared. Never an uploaded photo since ut-docs#6028, which an
 	// icon keeps; the caller's upload-file removal is defensive.
 	ClearedImagePath string
+	// AllergenConflict: the declaration had changed since the editor saw it,
+	// so the item is now not declared (ut-docs#8365).
+	AllergenConflict bool
 }
 
 // validBarcodeText reports whether code is 1–64 printable ASCII characters
@@ -189,7 +195,18 @@ func (r *CatalogRepo) SaveItemTx(ctx context.Context, tx *sql.Tx, p ItemPatch) (
 	if err != nil {
 		return ItemSaveResult{}, err
 	}
-	return r.saveItemTx(ctx, tx, p, nil)
+	prev, exists, err := getItemExec(ctx, tx, p.ID)
+	if err != nil {
+		return ItemSaveResult{}, err
+	}
+	res, err := r.saveItemTx(ctx, tx, p, nil)
+	if err != nil || !exists {
+		return res, err
+	}
+	if res.Name != prev.Name || (p.Description != nil && *p.Description != prev.Description) {
+		err = clearStaleAllergensTx(ctx, tx, AllergenItem, p.ID)
+	}
+	return res, err
 }
 
 // prepareItemPatch is SaveItem's validation that needs no write
@@ -284,6 +301,15 @@ func (r *CatalogRepo) saveItemTx(ctx context.Context, tx *sql.Tx, p ItemPatch, b
 	cur, exists, err := getItemExec(ctx, tx, p.ID)
 	if err != nil {
 		return res, err
+	}
+	if exists && p.Allergens != nil {
+		// The person saw the value as it was before this save, which may
+		// rename the item and so clear it (migration 177).
+		e := *p.Allergens
+		if e.base, _, err = getAllergens(ctx, tx, AllergenItem, p.ID); err != nil {
+			return res, err
+		}
+		e.hasBase, p.Allergens = true, &e
 	}
 	if !exists {
 		if !p.Create {
@@ -505,6 +531,15 @@ func (r *CatalogRepo) saveItemTx(ctx context.Context, tx *sql.Tx, p ItemPatch, b
 			return res, err
 		}
 		res.Changed = append(res.Changed, "tags")
+	}
+	if p.Allergens != nil {
+		if res.Created {
+			p.Allergens = &AllergenEdit{Next: p.Allergens.Next} // nothing here to conflict with
+		}
+		if res.AllergenConflict, err = editAllergensTx(ctx, tx, AllergenItem, p.ID, *p.Allergens); err != nil {
+			return res, err
+		}
+		res.Changed = append(res.Changed, "allergens")
 	}
 	res.Name = cur.Name
 	return res, nil

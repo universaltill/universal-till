@@ -9,8 +9,6 @@ import (
 	"github.com/universaltill/universal-till/internal/pos"
 )
 
-const oneCardTender = `{"payments":[{"method":"demopay","amount":120}]}`
-
 func legRequestIDsOf(t *testing.T, dp *common.Deps) []string {
 	t.Helper()
 	rows, err := dp.Db.Query(`SELECT request_id FROM payment_leg_journal GROUP BY request_id ORDER BY MIN(seq)`)

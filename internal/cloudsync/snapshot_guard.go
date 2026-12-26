@@ -35,6 +35,22 @@ var snapshotGuardState struct {
 	// a repeat of the same failure is not logged again until a success or
 	// a different failure.
 	logged string
+	// inSync: the cloud holds the catalogue this till has (ut-docs#8365).
+	inSync bool
+}
+
+// catalogInSync reports whether the last look at the catalogue snapshot found
+// it accepted by the cloud. False until this process has looked once.
+func catalogInSync() bool {
+	snapshotGuardState.mu.Lock()
+	defer snapshotGuardState.mu.Unlock()
+	return snapshotGuardState.inSync
+}
+
+func setCatalogInSync(in bool) {
+	snapshotGuardState.mu.Lock()
+	defer snapshotGuardState.mu.Unlock()
+	snapshotGuardState.inSync = in
 }
 
 func resetSnapshotGuard() {
@@ -43,6 +59,7 @@ func resetSnapshotGuard() {
 	snapshotGuardState.failures = 0
 	snapshotGuardState.nextAttempt = time.Time{}
 	snapshotGuardState.logged = ""
+	snapshotGuardState.inSync = false
 }
 
 // snapshotBackoff is the wait after the n-th consecutive refusal (n ≥ 1):

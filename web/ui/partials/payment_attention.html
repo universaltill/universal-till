@@ -30,8 +30,14 @@
      key) carries the original receipt number. .RefundNoReturn (the provider
      refunded, the return was not recorded) says so and not to refund again;
      other refund rows (the till restarted mid-refund) say the outcome is not
-     known. Both use the plain Mark as handled form; the PIN summary for the
-     first is pay.attention.refund.summary (chosen server side). Never Retry.
+     known; .Undecided was closed by an older till version without saying what
+     happened. None has Mark as handled or Retry: the manager enters the total the
+     provider shows as refunded for the sale, one field per payment (.Payments), and the till finds out if this
+     refund is missing (ut-docs#8587, refund_total.go, block pay-attn-refund-form
+     below). "I cannot check now" changes nothing. A refund the provider confirmed
+     (.Confirmed) is recorded without a total. "Refunded, not recorded" is offered
+     when it was made in part (.Partial) or cannot be recorded. .Returns is
+     information without amounts. .Decided lists those answers, so a wrong one can be changed.
      The PIN dialog (elevation_prompt.html) is the confirmation, so there is no
      hx-confirm: its summary names the amount, the method and the double-refund
      warning. */}}
@@ -48,7 +54,7 @@
         <p class="pay-attn-head"><strong class="pay-attn-amount">{{ .Amount }}</strong>
           <span class="chip chip-warn"><span aria-hidden="true">&#9888;</span> {{ if .RefundNoReturn }}{{ T "pay.attention.state.refund_no_return" }}{{ else if .ChargedNoSale }}{{ T "pay.attention.state.charged_no_sale" }}{{ else if .Retryable }}{{ T "pay.attention.state.reverse_failed" }}{{ else }}{{ T "pay.attention.state.warned" }}{{ end }}</span></p>
         <p class="muted">{{ .Method }} &middot; {{ shortdatetime .At }}</p>
-        <p>{{ if .RefundNoReturn }}{{ T "pay.attention.explain.refund_no_return" }}{{ else if .RefundOpen }}{{ T "pay.attention.explain.refund_open" }}{{ else if .Refund }}{{ T "pay.attention.explain.refund_unconfirmed" }}{{ else if .ApprovedNoSale }}{{ T "pay.attention.explain.approved_no_sale" }}{{ else if .ChargedNoSale }}{{ T "pay.attention.explain.charged_no_sale" }}{{ else if .Tap }}{{ T "pay.attention.explain.tap" }}{{ else if .Retryable }}{{ T "pay.attention.explain.reverse_failed" }}{{ else }}{{ T "pay.attention.explain.warned" }}{{ end }}</p>
+        <p>{{ if .RefundNoReturn }}{{ T "pay.attention.explain.refund_no_return" }}{{ else if .Partial }}{{ T "pay.attention.explain.refund_partial" }}{{ else if and .Undecided .Confirmed }}{{ T "pay.attention.explain.refund_confirmed_closed" }}{{ else if .Undecided }}{{ T "pay.attention.explain.refund_undecided" }}{{ else if .Refund }}{{ T "pay.attention.explain.refund_decide" }}{{ else if .ApprovedNoSale }}{{ T "pay.attention.explain.approved_no_sale" }}{{ else if .ChargedNoSale }}{{ T "pay.attention.explain.charged_no_sale" }}{{ else if .Tap }}{{ T "pay.attention.explain.tap" }}{{ else if .Retryable }}{{ T "pay.attention.explain.reverse_failed" }}{{ else }}{{ T "pay.attention.explain.warned" }}{{ end }}</p>
         {{ if .Reason }}<p class="muted">{{ .Reason }}</p>{{ end }}
         {{ if .OriginalReceipt }}<p class="muted">{{ printf (T "pay.attention.original_receipt") .OriginalReceipt }}</p>{{ end }}
         {{ if .RefTail }}<p class="muted">{{ printf (T "pay.attention.reference") .RefTail }}</p>{{ end }}
@@ -78,6 +84,7 @@
             <button type="submit" name="decision" value="charged_refund_at_provider" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-charged">{{ T "pay.attention.tap_charged" }}</button>
           </div>
         </form>
+        {{ else if .Refund }}{{ template "pay-attn-refund-form" . }}
         {{ else if .Tap }}
         <form class="pay-attn-resolve" data-testid="pay-attention-tap-form" hx-post="/api/pay/legs/resolve" hx-target="#pay-attention-msg" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find button[name=decision]">
           <button type="submit" class="pay-attn-implicit" disabled hidden tabindex="-1" aria-hidden="true"></button>
@@ -113,5 +120,64 @@
   {{ else }}
   <p class="muted">{{ T "pay.attention.empty" }}</p>
   {{ end }}
+  {{ if .Decided }}
+  <details class="pay-attn-decided" data-testid="pay-attention-decided"{{ if .DecidedOpen }} open{{ end }}>
+    <summary>{{ printf (T "pay.attention.decided.title") (len .Decided) }}</summary>
+    <p class="muted">{{ T "pay.attention.decided.help" }}</p>
+    <ul class="pay-attn-list">
+      {{ range .Decided }}
+      <li class="pay-attn-row" data-testid="pay-attention-decided-row" data-decision="{{ .Decided }}">
+        <div class="pay-attn-facts">
+          <p class="pay-attn-head"><strong class="pay-attn-amount">{{ .Amount }}</strong>
+            <span class="chip">{{ if eq .Decided "not_refunded" }}{{ T "pay.attention.decided.not_refunded" }}{{ else }}{{ T "pay.attention.decided.refunded" }}{{ end }}</span></p>
+          <p class="muted">{{ .Method }} &middot; {{ shortdatetime .At }}</p>
+          {{ if .OriginalReceipt }}<p class="muted">{{ printf (T "pay.attention.original_receipt") .OriginalReceipt }}</p>{{ end }}
+          {{ if .RefTail }}<p class="muted">{{ printf (T "pay.attention.reference") .RefTail }}</p>{{ end }}
+          {{ if .ReturnReceipt }}<p class="muted">{{ printf (T "pay.attention.decided.return_receipt") .ReturnReceipt }}</p>{{ end }}
+          {{ if .Held }}<p>{{ T "pay.attention.decided.same_held" }}</p>{{ end }}
+          {{ if eq .Decided "refunded_unrecorded" }}<p>{{ T "pay.attention.decided.no_return" }}</p>{{ if .Partial }}<p>{{ T "pay.attention.explain.refund_partial" }}</p>{{ end }}{{ end }}
+          {{ if eq .Decided "refunded" }}<p>{{ T "pay.attention.refund_decision.booked_stays" }}</p>{{ end }}
+        </div>
+        {{ if ne .Decided "refunded" }}<div class="pay-attn-actions">{{ template "pay-attn-refund-form" . }}</div>{{ end }}
+      </li>
+      {{ end }}
+    </ul>
+  </details>
+  {{ end }}
   {{ end }}
 </section>
+{{ define "pay-attn-refund-form" }}
+        <form class="pay-attn-resolve" data-testid="pay-attention-refund-form" hx-post="/api/pay/legs/resolve" hx-target="#pay-attention-msg" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find button[name=decision]">
+          <input type="hidden" name="request_id" value="{{ .RequestID }}">
+          <div class="pay-attn-choices" role="group" aria-labelledby="pay-attn-q-{{ .N }}">
+            {{ if .Confirmed }}
+            <p id="pay-attn-q-{{ .N }}" class="pay-attn-q">{{ T "pay.attention.decided.change" }}</p>
+            {{ if .Recordable }}<button type="submit" name="decision" value="refunded" class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-refunded" aria-describedby="pay-attn-r-{{ .N }}">{{ T "pay.attention.refund_decision.refunded" }}</button>
+            <p id="pay-attn-r-{{ .N }}" class="muted pay-attn-does">{{ T "pay.attention.refund_decision.refunded_help" }}</p>{{ end }}
+            {{ else }}
+            {{ $many := gt (len .Payments) 1 }}{{ $one := "" }}{{ if eq (len .Payments) 1 }}{{ $one = (index .Payments 0).Label }}{{ end }}
+            <p id="pay-attn-q-{{ .N }}" class="pay-attn-q">{{ if $many }}{{ printf (T "pay.attention.total.question_many") (len .Payments) }}{{ else if $one }}{{ T "pay.attention.total.question_one" }}{{ else }}{{ T "pay.attention.total.question" }}{{ end }}</p>
+            <p id="pay-attn-t-{{ .N }}" class="muted pay-attn-does">{{ if $many }}{{ T "pay.attention.total.help_many" }}{{ else if $one }}{{ T "pay.attention.total.help_one" }}{{ else }}{{ T "pay.attention.total.help" }}{{ end }}</p>
+            {{ if .OnlyNamed }}<p class="pay-attn-other" data-testid="pay-attention-only-named">{{ T "pay.attention.total.only_named" }}</p>{{ end }}
+            {{ if .Returns }}<p class="pay-attn-other" data-testid="pay-attention-other-return">{{ printf (T "pay.attention.other_return.found") .Returns }}</p>{{ end }}
+            {{ if .NotChecked }}<p class="pay-attn-other" data-testid="pay-attention-not-checked"><span aria-hidden="true">&#9888;</span> {{ T "pay.attention.other_return.not_checked" }}</p>
+            <label class="pay-attn-reason"><input type="checkbox" name="other_tills_looked" value="1" data-testid="pay-attention-looked"> {{ T "pay.attention.total.looked" }}</label>{{ end }}
+            {{ if .Recent }}<p class="muted pay-attn-does">{{ T "pay.attention.total.recent" }}</p>{{ end }}
+            {{ if $many }}{{ $row := . }}{{ range .Payments }}<label class="pay-attn-note"><span>{{ printf (T "pay.attention.total.label_payment") .N .Label $row.Currency }}</span>
+              <input type="text" name="provider_total" inputmode="decimal" autocomplete="off" enterkeyhint="done" data-testid="pay-attention-total" aria-describedby="pay-attn-t-{{ $row.N }}" {{ moneypatternlocal $row.Decimals false }}>
+            </label>
+            {{ end }}{{ else }}<label class="pay-attn-note"><span>{{ if $one }}{{ printf (T "pay.attention.total.label_one") $one .Currency }}{{ else }}{{ printf (T "pay.attention.total.label") .Currency }}{{ end }}</span>
+              <input type="text" name="provider_total" inputmode="decimal" autocomplete="off" enterkeyhint="done" data-testid="pay-attention-total" aria-describedby="pay-attn-t-{{ .N }}" {{ moneypatternlocal .Decimals false }}>
+            </label>
+            {{ end }}
+            <button type="submit" name="decision" value="total" class="btn btn-touch pay-attn-btn" data-testid="pay-attention-check">{{ T "pay.attention.total.check" }}</button>
+            <button type="submit" name="decision" value="later" formnovalidate class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-later">{{ T "pay.attention.total.later" }}</button>
+            {{ end }}
+            {{ if and (or .Unbookable .Partial (not .Recordable)) (ne .Decided "refunded_unrecorded") }}<button type="submit" name="decision" value="refunded_unrecorded" formnovalidate class="btn btn-touch secondary pay-attn-btn" data-testid="pay-attention-unrecorded" aria-describedby="pay-attn-u-{{ .N }}">{{ T "pay.attention.refund_decision.unrecorded" }}</button>
+            <p id="pay-attn-u-{{ .N }}" class="muted pay-attn-does">{{ if .Partial }}{{ T "pay.attention.refund_decision.part_help" }}{{ else }}{{ T "pay.attention.refund_decision.unrecorded_help" }}{{ end }}</p>{{ end }}
+          </div>
+          <label class="pay-attn-note">{{ T "pay.attention.note" }}
+            <input type="text" name="note" maxlength="200" autocomplete="off" enterkeyhint="done">
+          </label>
+        </form>
+{{ end }}

@@ -48,10 +48,19 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 		postStoredDirectiveResult(ctx, cfg, repo, stored)
 		return
 	}
+	settings := data.NewSettingsRepo(db)
+	if pluginEventWaits(ctx, settings, d, applied) {
+		logging.L().Infof("cloudsync: directive %s (%s) waits: its plugin was not ready moments ago", d.ID, d.Type)
+		return
+	}
 	*fetchDeferred = false
 	var reason reasonSink
 	status, msg := apply(context.WithValue(ctx, reasonSinkKey{}, &reason), d, hooks)
-	status = resolveNotYet(ctx, data.NewSettingsRepo(db), d, status)
+	if status == statusNotReady {
+		notePluginNotReady(d, applied)
+	}
+	status = resolveNotYet(ctx, settings, d, status)
+	status = resolvePluginEventTries(ctx, settings, d, status)
 	if *fetchDeferred && status == "failed" {
 		logging.L().Warnf("cloudsync: directive %s (%s) left pending: %s", d.ID, d.Type, msg)
 		return
@@ -68,7 +77,9 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 	}
 	// A failed apply is stored too (the cloud shows it failed and the owner
 	// saves again under a new directive id), except one a hook reports as
-	// retryable (statusRetry above), which stays pending.
+	// retryable (statusRetry above), which stays pending — for a plugin_event
+	// whose plugin is not ready, bounded by pluginEventMinWait and
+	// pluginEventMaxTries.
 	stored = data.DirectiveResult{DirectiveID: d.ID, DirectiveType: d.Type, Status: status, Message: msg, MessageKey: reason.key}
 	if err := repo.Save(ctx, stored); err != nil {
 		// Same as guest orders: still report it; only the dedupe of a
@@ -81,9 +92,11 @@ func handleGenericDirective(ctx context.Context, cfg *config.Config, db *sql.DB,
 // postStoredDirectiveResult posts a stored result under its directive id and
 // marks it posted once the cloud acknowledged it.
 func postStoredDirectiveResult(ctx context.Context, cfg *config.Config, repo *data.DirectiveResultsRepo, r data.DirectiveResult) {
-	err := postResult(ctx, cfg, r.DirectiveID, r.Status, r.Message, resultKeyData(r.MessageKey))
+	err := postResult(ctx, cfg, r.DirectiveID, r.Status, r.Message, storedResultData(r))
 	var se *statusError
 	switch {
+	case err == nil && !messageLogged(r.DirectiveType):
+		logging.L().Infof("cloudsync: directive %s (%s) %s", r.DirectiveID, r.DirectiveType, r.Status)
 	case err == nil:
 		logging.L().Infof("cloudsync: directive %s (%s) %s: %s", r.DirectiveID, r.DirectiveType, r.Status, r.Message)
 	case errors.As(err, &se) && se.StatusCode == http.StatusNotFound:
@@ -104,6 +117,13 @@ func postStoredDirectiveResult(ctx context.Context, cfg *config.Config, repo *da
 	if merr := repo.MarkPosted(ctx, r.DirectiveID); merr != nil {
 		logging.L().Warnf("cloudsync: directive %s result delivered but not marked (it will be re-sent): %v", r.DirectiveID, merr)
 	}
+}
+
+// messageLogged reports whether a posted result's message may go into the
+// till log. A plugin_event result message is the plugin's own reply (plugin
+// content), so only its status is logged; it still reaches the cloud.
+func messageLogged(directiveType string) bool {
+	return directiveType != "plugin_event"
 }
 
 // ReasonError is an error a hook returns for a directive that failed for a
@@ -156,10 +176,13 @@ const (
 // has (the till refuses when its own registry says otherwise).
 type TillSettingCond struct {
 	Ver, BaseVer *int64
-	Tier         string
+	// BaseOrigin (ut-docs#7581): who wrote the row at BaseVer, cloud or till; "" =
+	// not stated (an older cloud), then an equal version never conflicts.
+	BaseOrigin string
+	Tier       string
 }
 
-// tillSettingCondFrom reads ver/base_ver/tier from a directive payload. ok is
+// tillSettingCondFrom reads ver/base_ver/base_origin/tier from a directive payload. ok is
 // false when one is present but malformed (not a whole number >= 1, or tier
 // not a string), so a bad directive is refused rather than read as
 // unconditional.
@@ -183,6 +206,15 @@ func tillSettingCondFrom(p map[string]any) (TillSettingCond, bool) {
 	}
 	if c.BaseVer, ok = num("base_ver"); !ok {
 		return c, false
+	}
+	// A malformed base_origin is refused, never read as "not stated": that would
+	// be the silent overwrite the field exists to prevent.
+	if raw, present := p["base_origin"]; present && raw != nil {
+		o, _ := raw.(string)
+		if (o != data.SettingOriginCloud && o != data.SettingOriginTill) || c.BaseVer == nil {
+			return c, false
+		}
+		c.BaseOrigin = o
 	}
 	if raw, present := p["tier"]; present && raw != nil {
 		t, isStr := raw.(string)

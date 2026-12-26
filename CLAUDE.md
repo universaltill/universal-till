@@ -17,6 +17,10 @@ linked ut-docs issue; full pre-2026-09-23 wording: `git log -p CLAUDE.md`.
   `internal/db/shipped_migrations_test.go` (the failure message prints it).
   A new, renamed or dropped table also updates `reimport_manifest.go`
   (ADR-0257).
+- A PR adds exactly the next numbers after its base's highest, without a
+  hole (`scripts/ci/guard-migration-order.sh`): a till skips every file at or
+  below its highest applied number, and the nightly builds from main. A PR
+  holding a later number stays red until the lower ones are merged.
 
 ## Shared catimport module (ADR-0164, `scripts/ci/guard-catimport-version.sh`)
 - A PR changing `catimport/` Go source, `go.mod` or `go.sum` bumps

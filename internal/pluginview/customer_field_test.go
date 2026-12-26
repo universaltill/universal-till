@@ -46,7 +46,7 @@ func TestDecodeForm_CustomerKind(t *testing.T) {
 	post := func(vals map[string][]string) Submission {
 		vals["_action"] = []string{"save"}
 		vals["_kind.customer"] = []string{"customer"}
-		s, err := DecodeForm(vals, 2, "GBP")
+		s, err := DecodeForm(vals, 2, "GBP", "")
 		if err != nil {
 			t.Fatalf("DecodeForm: %v", err)
 		}
@@ -71,10 +71,10 @@ func TestDecodeForm_CustomerKind(t *testing.T) {
 	if len(s.Customers) != 0 || len(s.Invalid) != 0 {
 		t.Fatalf("no customer chosen: %+v %v, want nothing (the field is optional)", s.Customers, s.Invalid)
 	}
-	if _, err := DecodeForm(map[string][]string{"_action": {"save"}, "_cnew.customer.name": {"R"}}, 2, "GBP"); err == nil {
+	if _, err := DecodeForm(map[string][]string{"_action": {"save"}, "_cnew.customer.name": {"R"}}, 2, "GBP", ""); err == nil {
 		t.Fatal("_cnew for a field that is not a customer field must be refused")
 	}
-	if _, err := DecodeForm(map[string][]string{"_action": {"save"}, "_kind.customer": {"customer"}, "_cnew.customer.address": {"x"}}, 2, "GBP"); err == nil {
+	if _, err := DecodeForm(map[string][]string{"_action": {"save"}, "_kind.customer": {"customer"}, "_cnew.customer.address": {"x"}}, 2, "GBP", ""); err == nil {
 		t.Fatal("an unknown _cnew part must be refused")
 	}
 }

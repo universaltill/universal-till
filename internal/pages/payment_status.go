@@ -36,14 +36,14 @@ const (
 	paymentProgressTimeout = 4 * time.Second
 )
 
-// paymentVerdict is one status answer. Resp is the whole answer: an approved
+// statusVerdict is one status answer. Resp is the whole answer: an approved
 // one is read exactly like that authorize's own approval.
-type paymentVerdict struct {
+type statusVerdict struct {
 	Status string
 	Resp   json.RawMessage
 }
 
-func (v paymentVerdict) tip() money.Money {
+func (v statusVerdict) tip() money.Money {
 	if t, ok := pluginReportedTipAmount(v.Resp); ok {
 		return money.FromMinor(t)
 	}
@@ -53,24 +53,24 @@ func (v paymentVerdict) tip() money.Money {
 // parsePaymentVerdict reads an answer about a payment of amount minor units.
 // An approval that does not repeat exactly that amount is pending: core never
 // records a payment it cannot match.
-func parsePaymentVerdict(raw []byte, amount int64) paymentVerdict {
+func parsePaymentVerdict(raw []byte, amount int64) statusVerdict {
 	var a struct {
 		Outcome string `json:"outcome"`
 		Amount  *int64 `json:"amount"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &a) != nil {
-		return paymentVerdict{Status: verdictPending}
+		return statusVerdict{Status: verdictPending}
 	}
 	switch a.Outcome {
 	case verdictApproved:
 		if a.Amount == nil || *a.Amount != amount {
-			return paymentVerdict{Status: verdictPending}
+			return statusVerdict{Status: verdictPending}
 		}
-		return paymentVerdict{Status: verdictApproved, Resp: json.RawMessage(raw)}
+		return statusVerdict{Status: verdictApproved, Resp: json.RawMessage(raw)}
 	case verdictDeclined, verdictCancelled, verdictNotFound:
-		return paymentVerdict{Status: a.Outcome, Resp: json.RawMessage(raw)}
+		return statusVerdict{Status: a.Outcome, Resp: json.RawMessage(raw)}
 	}
-	return paymentVerdict{Status: verdictPending, Resp: json.RawMessage(raw)}
+	return statusVerdict{Status: verdictPending, Resp: json.RawMessage(raw)}
 }
 
 // paymentHookDeclared reports whether method's plugin declares payment.<key>.<suffix>
@@ -103,7 +103,7 @@ func statusQuestionOf(e data.LegEntry) statusQuestion {
 }
 
 // askPaymentStatus asks once. Any failure is pending.
-func askPaymentStatus(ctx context.Context, d *common.Deps, q statusQuestion, timeout time.Duration) paymentVerdict {
+func askPaymentStatus(ctx context.Context, d *common.Deps, q statusQuestion, timeout time.Duration) statusVerdict {
 	payload := map[string]any{"op": "status", "method": q.Method, "kind": q.Kind, "authorize_request_id": q.RequestID, "amount": q.Amount.Minor()}
 	if isISO4217Code(q.Currency) {
 		payload["currency"] = q.Currency
@@ -122,14 +122,14 @@ func askPaymentStatus(ctx context.Context, d *common.Deps, q statusQuestion, tim
 	resp, dispatched, err := blockingPaymentEventDispatch(cctx, d, q.Method, "status", "", payload)
 	if err != nil || !dispatched {
 		logging.L().Warnf("payment status: no answer for method %q, authorize_request_id %s: %v; the outcome stays unknown (ut-docs#6577)", q.Method, q.RequestID, err)
-		return paymentVerdict{Status: verdictPending}
+		return statusVerdict{Status: verdictPending}
 	}
 	return parsePaymentVerdict(resp, q.Amount.Minor())
 }
 
 // verdictError words a verdict that is not an approval as the plugin exit the
 // tender path already knows: a confirmed end is a decline, all else is unknown.
-func verdictError(v paymentVerdict) error {
+func verdictError(v statusVerdict) error {
 	code := declineCodeOutcomeUnknown
 	switch v.Status {
 	case verdictDeclined:
@@ -190,7 +190,7 @@ func authorizeLeg(ctx context.Context, d *common.Deps, wasUnknown bool, leg data
 	if err == nil && !dispatched && wasUnknown {
 		// The plugin was switched off or removed meanwhile, so nobody was asked.
 		// Never record that as paid: the sale stays locked (New sale frees it).
-		return nil, false, nil, verdictError(paymentVerdict{Status: verdictPending})
+		return nil, false, nil, verdictError(statusVerdict{Status: verdictPending})
 	}
 	if err == nil || !hasStatus || !authorizeEndedUnknown(err) {
 		return resp, dispatched, conf, err
@@ -218,7 +218,7 @@ func authorizeEndedUnknown(err error) bool {
 // openLegVerdict asks the provider about a leg an earlier run left open. ok is
 // false when it must not or cannot be asked: no .status hook, a tap leg, a
 // refund leg, or a leg whose reversal had started.
-func openLegVerdict(ctx context.Context, d *common.Deps, row data.LegEntry) (v paymentVerdict, ok bool) {
+func openLegVerdict(ctx context.Context, d *common.Deps, row data.LegEntry) (v statusVerdict, ok bool) {
 	if !paymentHookDeclared(ctx, d, row.MethodID, "status") {
 		return v, false
 	}
@@ -233,7 +233,7 @@ func openLegVerdict(ctx context.Context, d *common.Deps, row data.LegEntry) (v p
 
 // settleOpenLeg records an approved or declined verdict on the leg. captured is
 // the leg to send back: after a restart there is no sale for it.
-func settleOpenLeg(ctx context.Context, d *common.Deps, row data.LegEntry, v paymentVerdict) (captured *pos.CapturedLeg, err error) {
+func settleOpenLeg(ctx context.Context, d *common.Deps, row data.LegEntry, v statusVerdict) (captured *pos.CapturedLeg, err error) {
 	next := row
 	switch v.Status {
 	case verdictApproved:

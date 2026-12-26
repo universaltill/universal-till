@@ -178,6 +178,11 @@ func handle(ev plugin.Event) (any, error) {
 			return customerDoc(id), nil
 		case p.View == "e2eviews.job" && p.Action == "run":
 			return job(workEvent), nil
+		case p.View == "e2eviews.job" && p.Action == "slow":
+			// Past the till's limit on every platform (ut-docs#8351); no
+			// button draws it, the spec posts it.
+			time.Sleep(20 * time.Second)
+			return jobDoc(), nil
 		}
 	case chatEvent:
 		time.Sleep(chatJobMS * time.Millisecond)

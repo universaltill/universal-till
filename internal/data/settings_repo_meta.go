@@ -141,10 +141,12 @@ func (r *SettingsRepo) SettingMetaAll(ctx context.Context) (map[string]SettingMe
 // cannot slip between the check and the write):
 //
 //   - baseVer != nil and baseVer < local ver -> ErrSettingConflict, nothing written;
+//   - baseVer == local ver and baseOrigin names another origin than the local
+//     row's -> ErrSettingConflict, nothing written (ut-docs#7581);
 //   - ver != nil and ver <= local ver        -> ErrSettingStaleVersion, nothing written;
 //   - otherwise the value is written with ver (or local ver + 1 when the cloud
 //     sent none: an older cloud's unconditional write) and origin cloud.
-func (r *SettingsRepo) SetFromCloud(ctx context.Context, key, value string, ver, baseVer *int64) error {
+func (r *SettingsRepo) SetFromCloud(ctx context.Context, key, value string, ver, baseVer *int64, baseOrigin string) error {
 	var err error
 	done := settingsObs.trace("set_from_cloud")
 	defer func() { done(err) }()
@@ -164,12 +166,7 @@ func (r *SettingsRepo) SetFromCloud(ctx context.Context, key, value string, ver,
 	if err != nil {
 		return settingsObs.wrapf("set_from_cloud", "read setting meta %s", err, key)
 	}
-	if baseVer != nil && *baseVer < local.Ver {
-		err = ErrSettingConflict
-		return err
-	}
-	if ver != nil && *ver <= local.Ver {
-		err = ErrSettingStaleVersion
+	if err = cloudVersionRule(local, ver, baseVer, baseOrigin); err != nil {
 		return err
 	}
 	next := local.Ver + 1
@@ -199,7 +196,7 @@ ON CONFLICT(key) DO UPDATE SET
 // CheckCloudVersion applies the version rule of SetFromCloud without writing,
 // for a directive whose write goes through another path (the shop language is
 // several keys at once). Returns ErrSettingConflict / ErrSettingStaleVersion.
-func (r *SettingsRepo) CheckCloudVersion(ctx context.Context, key string, ver, baseVer *int64) error {
+func (r *SettingsRepo) CheckCloudVersion(ctx context.Context, key string, ver, baseVer *int64, baseOrigin string) error {
 	if !versioned(key) {
 		return nil
 	}
@@ -207,7 +204,19 @@ func (r *SettingsRepo) CheckCloudVersion(ctx context.Context, key string, ver, b
 	if err != nil {
 		return err
 	}
+	return cloudVersionRule(local, ver, baseVer, baseOrigin)
+}
+
+// cloudVersionRule is the one version rule of a cloud write (design-B 4.3,
+// ut-docs#7581; vector testdata/core-setting-version-v1.json). (ver, origin)
+// names one write, so an EQUAL version with another origin is a collision:
+// till and cloud both minted it from the same base. An empty baseOrigin (an
+// older cloud) keeps the "older base" rule only.
+func cloudVersionRule(local SettingMeta, ver, baseVer *int64, baseOrigin string) error {
 	if baseVer != nil && *baseVer < local.Ver {
+		return ErrSettingConflict
+	}
+	if baseVer != nil && baseOrigin != "" && *baseVer == local.Ver && baseOrigin != local.Origin {
 		return ErrSettingConflict
 	}
 	if ver != nil && *ver <= local.Ver {

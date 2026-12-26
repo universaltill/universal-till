@@ -154,14 +154,17 @@ func TestBlockValues(t *testing.T) {
 		KeyCatalogMaster: "till",
 		// No catalog_changes: the cloud is not known to accept item tags.
 		KeyCatalogTagsUpload: "false",
+		// No order_tracking_page: the cloud is not known to serve it.
+		KeyOrderTrackingPage: "false",
+		KeyCatalogAllergens:  "false",
 	}
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s = %q, want %q", k, got[k], v)
 		}
 	}
-	if len(got) != 10 {
-		t.Errorf("Values returned %d keys, want exactly 10: %v", len(got), got)
+	if len(got) != 13 {
+		t.Errorf("Values returned %d keys, want exactly 13: %v", len(got), got)
 	}
 
 	// null expiry → empty string.
@@ -291,6 +294,32 @@ func TestPlanAtLeast(t *testing.T) {
 	for _, c := range cases {
 		if got := PlanAtLeast(c.plan, c.floor); got != c.want {
 			t.Errorf("PlanAtLeast(%s, %s) = %v, want %v", c.plan, c.floor, got, c.want)
+		}
+	}
+}
+
+// ut-docs#4238 round 4 F2: a main till the cloud refuses as not the store's
+// main till (cloudsync's KeyOrderTrackingRefused) vouches "no tracking page"
+// to its replicas and kiosks, so they stop printing a QR its own receipts no
+// longer carry. Only that code counts.
+func TestReadCachedCarriesTheMainTillRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		refused string
+		want    bool
+	}{{"", true}, {"main_till_required", false}, {"plan_required", true}} {
+		src := mapReader{
+			KeyPlan:                 "pro",
+			KeySubscriptionStatus:   StatusActive,
+			KeyLastConfirmedAt:      "2026-09-20T10:00:00Z",
+			KeyOrderTrackingPage:    "true",
+			KeyOrderTrackingRefused: tc.refused,
+		}
+		c, ok := ReadCached(context.Background(), src)
+		if !ok {
+			t.Fatal("a complete cache read back as absent")
+		}
+		if c.OrderTrackingPage != tc.want {
+			t.Errorf("refused %q: relayed order_tracking_page = %v, want %v", tc.refused, c.OrderTrackingPage, tc.want)
 		}
 	}
 }

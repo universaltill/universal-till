@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,6 +73,10 @@ func TestRefund_DefiniteReasonsDoNotLockTheSale(t *testing.T) {
 		want := "refund.error.provider_declined"
 		if alreadyRefundedOrDisputed[code] {
 			want = "refund.error.provider_already_refunded"
+		} else if isCurrencyDecline(code) {
+			want = "refund.error.currency"
+		} else if code == "refund_not_sent" {
+			want = refundNotSentText
 		}
 		t.Run(code, func(t *testing.T) {
 			rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
@@ -172,11 +177,11 @@ func TestRefund_ManagerClosesAnUnknownRefundWithoutARestart(t *testing.T) {
 	e.seed(t, id, "cardpay", data.LegAsked, data.LegUnknown)
 	e.seed(t, "att:0:sale", "cardpay", data.LegAsked, data.LegUnknown) // a sale leg: still open at the till
 	body := bodyText(e.fragment(t, e.manager))
-	if !strings.Contains(body, enText(t, "pay.attention.explain.refund_open")) || strings.Contains(body, "att:0:sale") {
+	if !strings.Contains(body, enText(t, "pay.attention.explain.refund_decide")) || strings.Contains(body, "att:0:sale") {
 		t.Fatalf("the list must show the refund and only the refund: %s", body)
 	}
 	resolve := func(id string) *httptest.ResponseRecorder {
-		return e.do(t, e.manager, http.MethodPost, "/api/pay/legs/resolve", url.Values{"request_id": {id}, "override_pin": {dataAPITestManagerPIN}})
+		return e.do(t, e.manager, http.MethodPost, "/api/pay/legs/resolve", url.Values{"request_id": {id}, "decision": {"total"}, "provider_total": {"0"}, "total_seen": {"0:0:not_missing"}, "override_pin": {dataAPITestManagerPIN}})
 	}
 	unlock, err := refundSaleLocks.lock(t.Context(), "sale-1") // a repeat is at the provider right now
 	if err != nil {
@@ -201,14 +206,7 @@ func TestRefund_AfterTheManagerClosedTheUnknownOne(t *testing.T) {
 	receipt := rig.sellOne(t)
 	rig.setRefundError(refundCode("network_error"))
 	rig.postRefund(t, receipt, "att-1")
-	leg, unlock, ok := closeOpenRefundLeg(t.Context(), rig.dp, rig.refundLegs(t, data.LegUnknown)[0])
-	if !ok {
-		t.Fatal("not closed")
-	}
-	unlock()
-	if err := appendLegResolved(t.Context(), data.NewPaymentLegJournalRepo(rig.dp.Db), leg); err != nil {
-		t.Fatal(err)
-	}
+	closeNotRefunded(t, rig.dp.Db, rig.refundLegs(t, data.LegUnknown)[0])
 	refundErrOverrides.Delete(rig.dp.Db)
 	// The form that is still open must not claim that the money went back.
 	if rec := rig.postRefund(t, receipt, "att-1"); rec.Code != http.StatusConflict || !strings.Contains(bodyText(rec), enText(t, "refund.error.closed_by_manager")) {
@@ -241,7 +239,7 @@ func TestTender_LockedSaleIsNotFreedByARefusalOfTheRetry(t *testing.T) {
 	}{{"invalid_secret_key", false}, {"reader_offline", false}, {"reader_busy", false}, {"network_error", false}, {"no_reader", false},
 		{"invalid_host_credential", false}, {"terminal_unreachable", false}, {"terminal_busy", false}, {"provider_unavailable", false},
 		{"not_configured", false}, {"reader_unreachable", false}, {"reader_error", false}, {"no_api_key", false}, {"currency_mismatch", false},
-		{"reader_not_ready", false}, {"not_enrolled", false}, {"no_reader_chosen", false}, {"reader_mode_mismatch", false}, {"", false}, {"a_word_core_does_not_know", false}, {"declined", true}, {"cancelled_on_terminal", true}, {"card_declined", true}, {"cancelled", true}, {"reader_timeout", true}, {"payment_failed", true}} {
+		{"reader_not_ready", false}, {"not_enrolled", false}, {"no_reader_chosen", false}, {"reader_mode_mismatch", false}, {"", false}, {"a_word_core_does_not_know", false}, {"declined", true}, {"cancelled_on_terminal", true}, {"card_declined", true}, {"cancelled", true}, {"reader_timeout", false}, {"payment_failed", false}, {"failed", false}, {"generic_decline", false}, {"previous_attempt_settled", false}} {
 		mux, dp := newFiscalSignDeps(t)
 		seedCardPluginWithAnswerFunc(t, dp, nil, func(n int) string {
 			if n == 1 {
@@ -313,9 +311,11 @@ func TestRefund_AlreadyRefundedOrDisputedSaysDoNotPayAgain(t *testing.T) {
 // A handler stopped at its deadline may have printed a refusal first; what it
 // did after that is not known.
 func TestRefund_StoppedHandlerIsUnknownWhateverItPrinted(t *testing.T) {
-	err := errors.Join(plugins.ErrHandlerKilled, refundCode("refund_denied"))
-	if got := refundDeclineKey(err, true, false); got != "refund.error.outcome_unknown" {
-		t.Errorf("killed after printing a refusal = %q", got)
+	for _, code := range []string{"refund_denied", "currency_unsupported"} {
+		err := errors.Join(plugins.ErrHandlerKilled, refundCode(code))
+		if got := refundDeclineKey(err, true, false); got != "refund.error.outcome_unknown" {
+			t.Errorf("killed after printing %s = %q", code, got)
+		}
 	}
 }
 
@@ -343,20 +343,13 @@ func TestRefund_RefusalAfterAnUnconfirmedRefundWarnsBeforeCash(t *testing.T) {
 	rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
 	receipt := rig.sellOne(t)
 	rig.setRefundError(refundCode("refund_not_sent"))
-	if rec := rig.postRefund(t, receipt, "att-0"); !strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) {
-		t.Fatalf("no earlier unconfirmed refund = %s, want the plain text", bodyText(rec))
+	if rec := rig.postRefund(t, receipt, "att-0"); !strings.Contains(bodyText(rec), enText(t, refundNotSentText)) {
+		t.Fatalf("no earlier unconfirmed refund = %s, want the not-sent text", bodyText(rec))
 	}
 	rig.setRefundError(refundCode("outcome_unknown"))
 	rig.postRefund(t, receipt, "att-1")
-	leg, unlock, ok := closeOpenRefundLeg(t.Context(), rig.dp, rig.refundLegs(t, data.LegUnknown)[0])
-	if !ok {
-		t.Fatal("not closed")
-	}
-	unlock()
-	if err := appendLegResolved(t.Context(), data.NewPaymentLegJournalRepo(rig.dp.Db), leg); err != nil {
-		t.Fatal(err)
-	}
-	for _, code := range []string{"refund_not_sent", "refund_denied"} {
+	closeNotRefunded(t, rig.dp.Db, rig.refundLegs(t, data.LegUnknown)[0])
+	for _, code := range []string{"currency_unsupported", "refund_not_sent", "refund_denied"} {
 		rig.setRefundError(refundCode(code))
 		rec := rig.postRefund(t, receipt, "att-"+code)
 		if rec.Code != http.StatusPaymentRequired || strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) ||
@@ -404,5 +397,73 @@ func TestTender_LockedSaleSurvivesAMissingOrRefusedAppToken(t *testing.T) {
 	locked("no token on the till")
 	if n := len(rp.authCalls()); n != asked || cloud.hits.Load() == pulls {
 		t.Fatalf("the refused token was used again: calls %d -> %d, pulls %d -> %d", asked, n, pulls, cloud.hits.Load())
+	}
+}
+
+// not_charged: the plugin's own proof that no try of this request took money.
+// Only a real true counts, and never beside an answer that is itself unknown.
+func TestTender_NotChargedFreesALockedSale(t *testing.T) {
+	for _, c := range []struct {
+		answer string
+		free   bool
+	}{
+		{`{"decline_code":"generic_decline","not_charged":true}`, true},
+		{`{"decline_code":"payment_failed","not_charged":true}`, true},
+		{`{"decline_code":"payment_failed"}`, false},
+		{`{"decline_code":"payment_failed","not_charged":false}`, false},
+		{`{"decline_code":"payment_failed","not_charged":null}`, false},
+		{`{"decline_code":"payment_failed","not_charged":"true"}`, false},
+		{`{"decline_code":"payment_failed","not_charged":1}`, false},
+		{`{"decline_code":"outcome_unknown","not_charged":true}`, false},
+	} {
+		mux, dp := newFiscalSignDeps(t)
+		seedCardPluginWithAnswerFunc(t, dp, nil, func(n int) string {
+			if n == 1 {
+				return "UNKNOWN"
+			}
+			return "EXIT:" + c.answer
+		})
+		if _, err := dp.Engine.Scan("ABC"); err != nil {
+			t.Fatal(err)
+		}
+		postTender(t, mux, `{"payments":[{"method":"demopay","amount":120}]}`)
+		postTender(t, mux, `{"payments":[{"method":"demopay","amount":120}]}`)
+		if free := dp.Engine.TenderLock() == ""; free != c.free {
+			t.Errorf("%s: sale free = %v, want %v", c.answer, free, c.free)
+		}
+	}
+	// Printed before the handler was stopped or crashed: it proves nothing.
+	for _, core := range []error{plugins.ErrHandlerKilled, plugins.ErrHandlerCrashed} {
+		exit := &plugins.HandlerExitError{Code: 2, Stdout: []byte(`{"decline_code":"payment_failed","not_charged":true}`)}
+		if !authorizeOutcomeUnknown(errors.Join(core, exit), !paymentVerdict(exit)) {
+			t.Errorf("%v with not_charged frees the sale", core)
+		}
+	}
+}
+
+// A tap: core itself asked the provider and it says not paid. That is the proof,
+// whatever word the plugin declined with.
+func TestTender_LockedTapIsFreedWhenCoreConfirmsNotPaid(t *testing.T) {
+	e := tapRig(t)
+	e.plugin.answer = func(int) string { return "DECLINE" }
+	e.broker.setStatus("") // not reachable: may have been charged
+	e.tender(t)
+	if e.dp.Engine.TenderLock() == "" {
+		t.Fatal("setup: not locked")
+	}
+	e.plugin.answer = func(int) string { return "DECLINE:generic_decline" }
+	e.broker.setStatus(piStatus("requires_payment_method", 0))
+	e.tender(t)
+	if e.dp.Engine.TenderLock() != "" || e.sales(t) != 0 {
+		t.Fatalf("lock = %q, sales = %d, want free and no sale", e.dp.Engine.TenderLock(), e.sales(t))
+	}
+}
+
+// closeNotRefunded is a manager's Not refunded without the screen.
+func closeNotRefunded(t *testing.T, db *sql.DB, leg data.LegEntry) {
+	t.Helper()
+	err := data.NewPaymentLegJournalRepo(db).DecideRefund(t.Context(), leg, data.LegReasonManagerNotRefunded, "", func(*sql.Tx) error { return nil })
+	if err != nil {
+		t.Fatal(err)
 	}
 }

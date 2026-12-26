@@ -467,7 +467,8 @@ var nonAdminTables = map[string]string{
 	// ut-docs#7306 (ADR-0063 Amendment 1): which payee rows this till kept because the main till's bundle lacks them.
 	"payee_kept_local": "ids of payout-only worker rows this till kept locally because the main till's bundle does not carry them (ut-docs#7306) — per-till marker, never synced",
 	// ut-docs#8637 (ADR-0270): the main till's snapshot upload queue.
-	"plugin_cloud_snapshot": "plugin snapshots awaiting upload to the cloud — till-local, written only on the main till, never synced",
+	"plugin_cloud_snapshot":        "plugin snapshots awaiting upload to the cloud — till-local, written only on the main till, never synced",
+	"plugin_cloud_snapshot_switch": "per-snapshot switch state and cloud deletes owed (ut-docs#8637) — till-local, written only on the main till, never synced",
 	// ut-docs#3697 (ADR-0149 §3): the plugin-records channel.
 	"plugin_record_outbox": "this replica's queued plugin records, sent to the main till by POST /api/sync/plugin-records — till-local operational bookkeeping, never synced (ut-docs#3697)",
 	"plugin_record_inbox":  "the main till's ledger of plugin records it already applied (dedupe) — till-local, never synced (ut-docs#3697)",
@@ -617,6 +618,7 @@ var nonAdminTables = map[string]string{
 	// cloud — per-till delivery bookkeeping, like issue_reports_sent below.
 	"till_tls_pinned":     "main-till record of which enrolled tills have authenticated over pinned LAN TLS, so their bearer is refused on plain HTTP — main-till bookkeeping, never synced (ut-docs#2737)",
 	"guest_order_results": "guest_order directive results awaiting (or past) cloud delivery — per-till bookkeeping, never synced (ut-docs#4337)",
+	"online_orders":       "website orders for pickup waiting at, or accepted by, the main till — main-till record, never synced (ut-docs#1418)",
 	// ut-docs#4797: the till's record of each generic directive it applied,
 	// so a re-delivery re-posts the result instead of applying twice.
 	// ADR-0169 §9 (ut-docs#4768): channel orders are recorded on the main
@@ -820,6 +822,12 @@ const TourDoneSettingsKeyPrefix = "tour.done."
 // grace, review 1220 S2). Per till, removed when the directive settles.
 const DirectiveWaitSettingPrefix = "cloudsync.image_wait."
 
+// PluginEventTriesSettingPrefix + a cloud directive id holds how often this
+// till asked a plugin that was not ready for that plugin_event ("<tries>
+// <first try RFC 3339 UTC>"; cloudsync's bound, independent review
+// 2026-12-23 A). Per till, removed when the directive settles.
+const PluginEventTriesSettingPrefix = "cloudsync.event_tries."
+
 // TourDoneSettingsKey is the settings key for one user's finished tour.
 func TourDoneSettingsKey(userID string) string {
 	return TourDoneSettingsKeyPrefix + userID
@@ -903,6 +911,9 @@ var PerTillSettingPrefixes = []string{
 	// Review 1220 S2: when this till first saw a set_catalog_image wait for
 	// its item (cloudsync's grace); each till keeps its own directive queue.
 	DirectiveWaitSettingPrefix,
+	// Independent review 2026-12-23 A: this till's tries of a plugin_event
+	// whose plugin was not ready.
+	PluginEventTriesSettingPrefix,
 	BackupCopiedAtSettingsKey, BackupCopySinceSettingsKey, BackupRetentionDaysSettingsKey,
 	// ut-docs#5066: this till's own off-site backup state (data.OffsiteBackup*).
 	OffsiteBackupPrefix,
@@ -928,6 +939,8 @@ var PerTillSettingPrefixes = []string{
 	// ADR-0214 D3 (ut-docs#7435): the important-plugin-setting notices raised
 	// on THIS till (a local list, never reported, never synced).
 	"plugins.change_notices",
+	// ADR-0287: what THIS till installed, tried or was told to leave.
+	"plugin_urgent.",
 	// ut-docs#6538: whether THIS main till takes phone card reader pairing.
 	"card_readers.phone_pairing",
 	// ut-docs#6538 phase 2: the phone of its main THIS additional till used
@@ -943,6 +956,8 @@ var PerTillSettingPrefixes = []string{
 	// till records delivery orders and sends their signals, so no other till
 	// holds or syncs them.
 	"delivery.",
+	// ut-docs#4947: the online order alert is for the till that records them.
+	"channel_orders.",
 	// ut-docs#7098: the auto-retire sweep of ghost registers runs on THIS till.
 	"registers.auto_retire_", "registers.retired_auto_notice",
 	// ut-docs#7098: whether THIS main till offers "Remove from the list" (default off).

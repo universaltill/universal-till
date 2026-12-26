@@ -111,6 +111,9 @@ func channelNoteText(s string) bool {
 	return true
 }
 
+// channelOrderSteps are the values of the order's optional step (ut-docs#4947).
+var channelOrderSteps = map[string]bool{"accepted": true, "picked": true, "packed": true, "shipped": true}
+
 var channelPaymentStates = map[string]bool{
 	"pending": true, "authorized": true, "paid": true, "partially_refunded": true, "refunded": true, "voided": true,
 }
@@ -125,6 +128,9 @@ var channelOrderFields = map[string]bool{
 	// redacted (ADR-0215 amendment item 9): the cloud sends it only to tills
 	// at this version or later; an older till refuses the unknown key.
 	"redacted": true,
+	// step (ut-docs#4947): the furthest step of an order refunded in part;
+	// sent only to tills at this version or later.
+	"step": true,
 }
 
 var channelLineFields = map[string]bool{
@@ -203,6 +209,13 @@ func decodeChannelOrder(d directive) (ChannelOrderDirective, string) {
 			return out, "redacted: invalid"
 		}
 		in.Redacted = true
+	}
+	if v, present := d.Payload["step"]; present {
+		step, ok := v.(string)
+		if !ok || !channelOrderSteps[step] {
+			return out, "step: invalid"
+		}
+		in.Step = step
 	}
 
 	rawLines, ok := d.Payload["lines"].([]any)

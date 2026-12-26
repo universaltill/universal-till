@@ -50,6 +50,7 @@ import (
 	"github.com/universaltill/universal-till/internal/selfupdate"
 	"github.com/universaltill/universal-till/internal/server"
 	"github.com/universaltill/universal-till/internal/settings"
+	"github.com/universaltill/universal-till/internal/termsnotice"
 	"github.com/universaltill/universal-till/internal/updates"
 )
 
@@ -67,6 +68,9 @@ var pagesInit = pages.Init
 // test can swap it to observe that boot-failure recovery mode was entered
 // without binding a real listener (ut-docs#7673).
 var recoveryServe = recovery.Serve
+
+// currencyDecimalsAtStart is a seam over pages.CheckCurrencyDecimalsAtStart.
+var currencyDecimalsAtStart = pages.CheckCurrencyDecimalsAtStart
 
 // noteNewerDataAtBoot is a seam over selfupdate.NoteNewerDataAtBoot.
 var noteNewerDataAtBoot = selfupdate.NoteNewerDataAtBoot
@@ -263,6 +267,17 @@ func Run(parent context.Context) error {
 				log.Infof("swept %d orphaned backup upload file(s)", n)
 			}
 			database, attemptErr = db.OpenWithOptions(cfg.DBPath, bootDBOptions)
+			if attemptErr == nil {
+				// How many decimals the shop's currency is written with is
+				// read (or decided once) before anything is served. A till
+				// that cannot read it does not start: the boot-failure
+				// screen below says so on the till and offers a retry.
+				if cdErr := currencyDecimalsAtStart(ctx, database.DB, cfg); cdErr != nil {
+					_ = database.Close()
+					database = nil
+					attemptErr = cdErr
+				}
+			}
 		}
 
 		if attemptErr == nil {
@@ -518,6 +533,9 @@ func Run(parent context.Context) error {
 	enroll.PublishNoticePending(ctx, settingsStore)
 	if !cfg.Demo {
 		noticeread.PublishPending(ctx, settingsStore) // ut-docs#7716: the quiet status-bar item (never in the demo)
+		// ADR-0289: a terms change notice this till already holds (pulled
+		// earlier, or carried by this build) shows from the first page.
+		termsnotice.PublishFrom(func(k string) string { v, _, _ := settingsStore.Get(ctx, k); return v }, enroll.Effective(cfg).Marketplace.StoreID)
 	}
 	enroll.ReportVersionChange(ctx, cfg, settingsStore, data.NewChangeEventsRepo(database.DB).RecordVersionChangeNow)
 

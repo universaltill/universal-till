@@ -30,7 +30,7 @@ func TestFormatMoney(t *testing.T) {
 		{"JPY", "en-US", -300, "-¥300"},
 		{"JPY", "fa", -300, "-¥۳۰۰"},
 		{"JPY", "ar", -300, "-¥٣٠٠"},
-		{"KWD", "fa", -50, "-KWD ۰٫۵۰"},
+		{"KWD", "fa", -50, "-KWD ۰٫۰۵۰"},
 		{"IRR", "fa", -12345, "-۱۲٬۳۴۵ ریال"},
 		{"XYZ", "en-US", -199, "-XYZ 1.99"},
 		// rial: no subunit, word AFTER the number (renders left of the
@@ -75,7 +75,7 @@ func TestFormatMoneyDisplay(t *testing.T) {
 	}{
 		{"JPY", "fa", -300, lri + "-¥۳۰۰" + pdi},
 		{"JPY", "ar", -300, lri + "-¥٣٠٠" + pdi},
-		{"KWD", "fa", -50, lri + "-KWD ۰٫۵۰" + pdi},
+		{"KWD", "fa", -50, lri + "-KWD ۰٫۰۵۰" + pdi},
 		{"GBP", "fa-IR", -4250, lri + "-£۴۲٫۵۰" + pdi},
 		{"IRR", "fa", -12345, "-۱۲٬۳۴۵ ریال"},
 		{"JPY", "fa", 300, "¥۳۰۰"},
@@ -218,11 +218,11 @@ func TestMoneyPatternLocalAttr(t *testing.T) {
 		{0, true, `pattern="-?[0-9]+" data-money-local`},
 	}
 	for _, c := range cases {
-		if got := string(MoneyPatternLocalAttr(c.decimals, c.signed)); got != c.want {
+		if got := string(MoneyPatternLocalAttrIn(c.decimals, c.signed, "")); got != c.want {
 			t.Errorf("MoneyPatternLocalAttr(%d, %v) = %q, want %q", c.decimals, c.signed, got, c.want)
 		}
 	}
-	re := regexp.MustCompile(`^(?:` + MoneyPatternLocal(2) + `)$`)
+	re := regexp.MustCompile(`^(?:` + MoneyPatternLocalIn(2, "") + `)$`)
 	for _, ok := range []string{"3", "3.50", "3,50", "3,5"} {
 		if !re.MatchString(ok) {
 			t.Errorf("%q should match", ok)
@@ -254,14 +254,19 @@ func TestMoneyPlaceholderAttr(t *testing.T) {
 
 // ut-docs#1291: the shift-close cash-count grid (shifts.html's #denom-grid)
 // used to hardcode GBP physical note/coin denominations regardless of shop
-// currency. Every registry entry must carry its own real denominations list,
-// strictly descending (largest first, the order the grid renders in) —
-// an empty or unsorted list would silently regress a currency's count-
-// protocol grid to nothing, or render it in a confusing order.
+// currency. The thirteen first curated entries must carry their own real
+// denominations list, strictly descending (largest first, the order the grid
+// renders in) — an empty or unsorted list would silently regress a
+// currency's count-protocol grid to nothing, or render it in a confusing
+// order. Every other entry (the rest of ISO 4217, and RWF until its list is
+// verified at the source) may have none: shift close then asks for the
+// counted total only (TestShiftsPage_NoDenominationGridWithoutDenominations).
 func TestCurrencyRegistry_DenominationsPresentAndDescending(t *testing.T) {
-	for _, c := range Currencies() {
+	for n, c := range Currencies() {
 		if len(c.Denominations) == 0 {
-			t.Errorf("%s: Denominations is empty", c.Code)
+			if n < 13 {
+				t.Errorf("%s: Denominations is empty", c.Code)
+			}
 			continue
 		}
 		for i, d := range c.Denominations {
@@ -463,7 +468,7 @@ func TestParseMoneyMajor(t *testing.T) {
 		{" 12.34 ", 2, 1234},
 		{"1000000", 2, 100000000},
 		{"350", 0, 350},
-		{"1,234", 3, 1234},
+		{"1.234", 3, 1234}, // "1,234" is refused as ambiguous (TestThreeDecimalCurrencies_CommaWithThreeDigitsIsRefused)
 		{"0", 2, 0},
 	}
 	for _, c := range ok {

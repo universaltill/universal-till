@@ -1158,3 +1158,39 @@ func TestBaseLayout_UpdateFailureBannerIsSticky_7793(t *testing.T) {
 		t.Error("update failure banner is not sticky: the 5 s status poll hides #pos-alert (app.js htmx:afterRequest)")
 	}
 }
+
+// ADR-0287: an urgent payment fix that waits for a manager replaces the
+// ordinary plugin-update chip; staff without the permission see neither.
+func TestStatusBar_UrgentPluginChipReplacesTheOrdinaryOne(t *testing.T) {
+	before := plugins.CurrentPendingUpdates()
+	t.Cleanup(func() { plugins.PublishPendingUpdates(before); plugins.PublishUrgentWaiting(false) })
+	plugins.PublishPendingUpdates(plugins.PendingUpdateStatus{Count: 3})
+	InitI18n(realI18n(t), "en")
+	r, err := NewRenderer(
+		filepath.Join("web", "ui", "layouts", "base.html"),
+		filepath.Join("web", "ui", "pages", "pin.html"),
+		FuncsFor("en"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	render := func() string {
+		w := httptest.NewRecorder()
+		if err := r.Render(w, "base", map[string]any{"title": "Change PIN", "theme": "", "menuItems": nil, "errKey": ""}); err != nil {
+			t.Fatal(err)
+		}
+		return w.Body.String()
+	}
+	const urgent = `data-testid="sb-plugin-urgent"`
+	if strings.Contains(render(), urgent) {
+		t.Fatal("urgent chip without an urgent update")
+	}
+	plugins.PublishUrgentWaiting(true)
+	body := render()
+	if !strings.Contains(body, urgent) || !strings.Contains(body, "Urgent payment update waits") {
+		t.Fatal("the status bar does not say that an urgent update waits")
+	}
+	if n := strings.Count(body, `class="sb-item sb-plugin-update"`); n != 1 {
+		t.Fatalf("%d plugin-update chips, want only the urgent one", n)
+	}
+}

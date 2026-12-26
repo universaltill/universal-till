@@ -773,7 +773,7 @@ func (v *validator) cell(where string, c Cell, want string) {
 			v.fail("%s currency %q must be an ISO-4217 code (three upper-case letters)", where, c.Money.Currency)
 		} else if !httpx.IsKnownCurrency(c.Money.Currency) {
 			// An unknown code would be formatted with a guessed 2 decimals
-			// (KWD has 3: a 10x display error), so only the till's own
+			// (CLF has 4: a 100x display error), so only the till's own
 			// currency registry is accepted.
 			v.fail("%s currency %q is not one the till knows", where, c.Money.Currency)
 		}

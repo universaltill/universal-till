@@ -224,7 +224,7 @@ func TestDecodeHistory_4132(t *testing.T) {
 // every other "_" field, and _turns itself when called directly.
 func TestDecodePost_Turns_4132(t *testing.T) {
 	vals := url.Values{"_action": {"ask"}, "question": {"And yesterday?"}, HistoryField: {`[{"role":"user","text":"hi"}]`}}
-	sub, err := DecodePost(vals, 2, "EUR")
+	sub, err := DecodePost(vals, 2, "EUR", "")
 	if err != nil {
 		t.Fatalf("DecodePost: %v", err)
 	}
@@ -242,28 +242,28 @@ func TestDecodePost_Turns_4132(t *testing.T) {
 	}
 
 	// Tampered: posted, but empty history — never an error.
-	sub, err = DecodePost(url.Values{"_action": {"ask"}, HistoryField: {`[{"role":"root","text":"x"}]`}}, 2, "EUR")
+	sub, err = DecodePost(url.Values{"_action": {"ask"}, HistoryField: {`[{"role":"root","text":"x"}]`}}, 2, "EUR", "")
 	if err != nil || !sub.TurnsPosted || sub.Turns == nil || len(sub.Turns) != 0 {
 		t.Fatalf("tampered: turns %#v posted %v err %v", sub.Turns, sub.TurnsPosted, err)
 	}
 	// Posted twice: malformed, empty -- the valid value first, so taking
 	// either one (not refusing both) fails this.
-	sub, err = DecodePost(url.Values{"_action": {"ask"}, HistoryField: {`[{"role":"user","text":"x"}]`, `[]`}}, 2, "EUR")
+	sub, err = DecodePost(url.Values{"_action": {"ask"}, HistoryField: {`[{"role":"user","text":"x"}]`, `[]`}}, 2, "EUR", "")
 	if err != nil || !sub.TurnsPosted || len(sub.Turns) != 0 {
 		t.Fatalf("twice: turns %#v err %v", sub.Turns, err)
 	}
 	// Not posted at all: not a chat post.
-	sub, err = DecodePost(url.Values{"_action": {"ask"}}, 2, "EUR")
+	sub, err = DecodePost(url.Values{"_action": {"ask"}}, 2, "EUR", "")
 	if err != nil || sub.TurnsPosted || sub.Turns != nil {
 		t.Fatalf("no _turns: turns %#v posted %v err %v", sub.Turns, sub.TurnsPosted, err)
 	}
 	// Every other reserved field is still refused.
 	for _, k := range []string{"_x", "_turn", "_turns.x", "_history"} {
-		if _, err := DecodePost(url.Values{"_action": {"ask"}, k: {"1"}}, 2, "EUR"); err == nil {
+		if _, err := DecodePost(url.Values{"_action": {"ask"}, k: {"1"}}, 2, "EUR", ""); err == nil {
 			t.Errorf("DecodePost accepted %q", k)
 		}
 	}
-	if _, err := DecodeForm(url.Values{"_action": {"ask"}, HistoryField: {"[]"}}, 2, "EUR"); err == nil {
+	if _, err := DecodeForm(url.Values{"_action": {"ask"}, HistoryField: {"[]"}}, 2, "EUR", ""); err == nil {
 		t.Error("DecodeForm accepted _turns directly")
 	}
 }

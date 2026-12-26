@@ -242,6 +242,7 @@ func TestEventDataClass_AIAgentEmptySetAndOwnEvents(t *testing.T) {
 		{Type: "ui.action.ask"},
 		{Type: "ui.settings.options.ask"},
 		{Type: "ui.settings.test.ask"},
+		{Type: "ui.settings.action.ask"},
 		{Type: "plugin.button.pressed"},
 		{Type: "agent.action.result"},
 		{Type: evAgentID + ".tick", Scheduled: true},
@@ -409,6 +410,7 @@ func TestEventDataClassRegistry(t *testing.T) {
 		"ui.action.ask":              {},
 		"ui.settings.options.ask":    {},
 		"ui.settings.test.ask":       {},
+		"ui.settings.action.ask":     {},
 		"plugin.button.pressed":      {},
 		"agent.action.result":        {},
 	}

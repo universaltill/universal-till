@@ -1,9 +1,9 @@
 import { test, expect } from './fixtures';
 
-// ut-docs#4260: order tracking is cloud-only, and the cloud tracking page
-// does not exist yet (#4238). The receipt designer's "Order tracking QR"
-// box is shown disabled with a note saying why, and the live preview
-// carries no tracking block — at the 1024x600 kiosk floor, in English and
+// ut-docs#4260, #4238: order tracking is cloud-only. On this till, which has no
+// plan and no cloud link, the receipt designer's "Order tracking QR" box is
+// shown disabled with a note saying what it needs, and the live preview carries
+// no tracking block — at the 1024x600 kiosk floor, in English and
 // in an RTL locale.
 
 for (const locale of ['en', 'fa']) {

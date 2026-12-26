@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -280,5 +281,61 @@ func TestOKCPlugin_WildcardAloneCannotReachLoopbackBridge(t *testing.T) {
 	}
 	if n := len(s.Log()); n != 0 {
 		t.Fatalf("device saw %d receipts under tcp:* alone", n)
+	}
+}
+
+// okcDeclineCode is the decline_code the wasm printed when it exited non-zero.
+func okcDeclineCode(t *testing.T, err error) string {
+	t.Helper()
+	var exit *HandlerExitError
+	if !errors.As(err, &exit) {
+		t.Fatalf("err = %v, want an exit with an answer", err)
+	}
+	return exit.DeclineCode()
+}
+
+// The codes the real wasm prints, read from its answer (review 2026-12-24):
+// only "ok": false with "final": true from the device is a firm refusal; an event the
+// plugin could not read is not sent, with a code that fits the event.
+func TestOKCPlugin_RefundCodesFromTheWasm(t *testing.T) {
+	guest := buildOKCPlugin(t)
+	db := hostfnTestDB(t)
+	const pluginID = fiscal.PluginIDTaxTR
+	seedPlugin(t, db, pluginID)
+	grantOKCManifestPermissions(t, db, pluginID)
+	repo := data.NewPluginRepo(db)
+	w := newTCPTestRuntime(t, guest, pluginID)
+	w.mu.Lock()
+	w.db = db
+	w.mu.Unlock()
+	refund := map[string]any{"method": "okc", "amount": 1500, "currency": "TRY", "original_sale_id": "s1", "original_receipt": "0000001", "plugin_id": pluginID}
+	for raw, want := range map[string]string{
+		`{"ok":false,"final":true,"error":"paper out"}`: "refund_denied",
+		`{"ok":false,"error":"paper out"}`:              "outcome_unknown",
+		`{"ok":false,"error":"zaman aşımı"}`:            "outcome_unknown",
+		`{}`:                                            "outcome_unknown",
+		`null`:                                          "outcome_unknown",
+		`{"ok":null}`:                                   "outcome_unknown",
+		`{"status":"printed","receipt_no":"17"}`:        "outcome_unknown",
+		`{"ok":false,"error":"timeout waiting for device"}`: "outcome_unknown",
+	} {
+		s := startOKCSim(t, sim.Options{RawAnswer: raw})
+		seedOKCSettings(t, repo, pluginID, s.Port())
+		_, err := runOKCEvent(t, w, repo, db, pluginID, "payment.okc.refund", refund)
+		if got := okcDeclineCode(t, err); got != want {
+			t.Errorf("device answered %s: decline_code = %q, want %q", raw, got, want)
+		}
+	}
+	// An event the plugin cannot read: the device is not asked.
+	s := startOKCSim(t, sim.Options{})
+	seedOKCSettings(t, repo, pluginID, s.Port())
+	for evType, want := range map[string]string{"payment.okc.authorize": "declined", "payment.okc.refund": "refund_not_sent"} {
+		_, err := runOKCEvent(t, w, repo, db, pluginID, evType, map[string]any{"amount": "not a number"})
+		if got := okcDeclineCode(t, err); got != want {
+			t.Errorf("unreadable %s: decline_code = %q, want %q", evType, got, want)
+		}
+	}
+	if n := len(s.Log()); n != 0 {
+		t.Fatalf("an unreadable event reached the device: %d receipts", n)
 	}
 }

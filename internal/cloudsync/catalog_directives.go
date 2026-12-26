@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/allergens"
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/data"
 )
@@ -42,6 +43,9 @@ var mainTillOnlyTypes = map[string]bool{
 	// ADR-0213 (ut-docs#6960): the sealed plugin key is opened by the main
 	// till's directive key only.
 	"set_plugin_secret": true,
+	// ADR-0121 section 9 (ut-docs#3162): an event the cloud addresses to a
+	// plugin is delivered on the main till, the only writer (ADR-0086).
+	"plugin_event": true,
 	// ADR-0169 §9 (ut-docs#4768): channel orders are recorded on the main
 	// till only, the sole stock master.
 	"channel_order":           true,
@@ -216,6 +220,31 @@ func (p payload) optTags(k string) (*[]string, bool) {
 	return &arr, true
 }
 
+// optAllergens decodes an edit of an allergen declaration (ut-docs#8365):
+// allergen_declaration is the wanted one and allergen_declaration_seen the
+// one the person had in front of them, each the stored form (package
+// allergens) or "" for not declared. No key keeps the declaration. Anything
+// unreadable fails the directive: it must not pass for "not declared" and
+// certainly not for "none".
+func (p payload) optAllergens() (*data.AllergenEdit, bool) {
+	read := func(k string) (*allergens.Declaration, bool) {
+		raw, isStr := p[k].(string)
+		d := allergens.Parse(raw)
+		return d, isStr && (raw == "" || d != nil)
+	}
+	_, hasNext := p["allergen_declaration"]
+	_, hasSeen := p["allergen_declaration_seen"]
+	if !hasNext && !hasSeen {
+		return nil, true
+	}
+	next, okNext := read("allergen_declaration")
+	seen, okSeen := read("allergen_declaration_seen")
+	if !okNext || !okSeen {
+		return nil, false
+	}
+	return &data.AllergenEdit{Seen: seen, Next: next}, true
+}
+
 func (p payload) id() string {
 	s, _ := p["id"].(string)
 	return strings.TrimSpace(s)
@@ -274,6 +303,9 @@ func decodeSaveItem(p payload) (data.ItemPatch, string) {
 	// cloud) keeps the item's tags.
 	if out.Tags, ok = p.optTags("tags"); !ok {
 		return out, "bad tags"
+	}
+	if out.Allergens, ok = p.optAllergens(); !ok {
+		return out, "bad allergen_declaration"
 	}
 	return out, ""
 }

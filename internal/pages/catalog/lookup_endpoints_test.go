@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"bytes"
-	"database/sql"
 	"image"
 	"image/color"
 	"image/png"
@@ -17,17 +16,6 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paths"
 )
-
-// addAuditTable gives the shared minimal catalog schema the audit_log table
-// the lookup endpoint writes to (its InsertAudit error is deliberately
-// swallowed by the handler, so tests that want to assert the audit trail —
-// real behavior on a real till, every lookup is audited — must create it).
-func addAuditTable(t *testing.T, db *sql.DB) {
-	t.Helper()
-	if _, err := db.Exec(`CREATE TABLE audit_log (id TEXT PRIMARY KEY, actor_id TEXT, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, action TEXT NOT NULL, data_json TEXT, created_at TEXT NOT NULL, blocked_actor_id TEXT)`); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // stubLookupClient swaps the package's lookup-client seam for one whose
 // product-database sources are hermetic httptest servers and whose image
@@ -101,7 +89,6 @@ func TestCatalogLookup_HitReturnsProductAndAudits(t *testing.T) {
 	chdirToRepoRoot(t)
 	db := setupCatalogPageDB(t)
 	defer db.Close()
-	addAuditTable(t, db)
 	stubLookupClient(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"status":1,"product":{"product_name":"Coca-Cola","brands":"Coca-Cola","quantity":"330 ml"}}`))
 	}, nil)
@@ -132,7 +119,6 @@ func TestCatalogLookup_NotFoundIs404AndAuditedAsMiss(t *testing.T) {
 	chdirToRepoRoot(t)
 	db := setupCatalogPageDB(t)
 	defer db.Close()
-	addAuditTable(t, db)
 	stubLookupClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}, nil)
@@ -163,7 +149,6 @@ func TestCatalogLookup_UnreachableSourcesAre502(t *testing.T) {
 	chdirToRepoRoot(t)
 	db := setupCatalogPageDB(t)
 	defer db.Close()
-	addAuditTable(t, db)
 	// Port 1 on loopback is refused at once; a closed ephemeral port can be
 	// reused by a later listener in the same binary (ut-docs#5080).
 	orig := newLookupClient

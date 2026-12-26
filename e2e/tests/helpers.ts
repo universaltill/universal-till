@@ -148,9 +148,30 @@ export function watchConsole(page: Page, extraExempt?: RegExp): () => void {
   // only on timing against the poll tick. Ignore exactly those three
   // messages for a short window after a document navigation starts.
   let lastNavAt = 0;
+  let navRequests = 0;
   page.on('request', (r) => {
-    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) lastNavAt = Date.now();
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) {
+      navRequests++;
+      lastNavAt = Date.now();
+    }
   });
+  // WebKit aborts the old page's XHRs as soon as page.goto starts, some ms
+  // before the navigation request is reported, so the window starts at the
+  // call. A goto that leaves no page (same document) or fails gives the
+  // window back: a request that fails on a page that stays must still fail.
+  const goto = page.goto.bind(page);
+  page.goto = async (...args: Parameters<Page['goto']>) => {
+    const [before, seen] = [lastNavAt, navRequests];
+    lastNavAt = Date.now();
+    try {
+      const res = await goto(...args);
+      if (navRequests === seen) lastNavAt = before;
+      return res;
+    } catch (e) {
+      lastNavAt = before;
+      throw e;
+    }
+  };
   const htmxAbort = /^(htmx:afterRequest|htmx:sendError)$/;
   // The browser's abort line is only ignored for a same-origin URL: a real
   // cross-origin CORS failure also says "access control checks" and must fail.

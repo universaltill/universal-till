@@ -21,8 +21,8 @@
   <p class="muted">{{ T "selforder.confirm.hint" }}</p>
   {{ end }}
   {{ if .TrackingQR }}
-  <!-- Order-tracking QR (ut-docs#527): scanning opens /o/{token} on the
-       customer's phone. Only rendered when a cloud tracking link exists — never
+  <!-- Order-tracking QR (ut-docs#527): scanning opens our cloud's
+       status page on the customer's phone. Only rendered when that link exists — never
        the till's own LAN address (ut-docs#4260, #4238); TrackingQR is a data:image/png URI
        (template.URL — html/template filters data: from plain strings). The
        URL is repeated as text for phones that can't scan. -->

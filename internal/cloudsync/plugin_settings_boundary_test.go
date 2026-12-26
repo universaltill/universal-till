@@ -98,14 +98,15 @@ func TestPluginSettingsReportHasOneCaller(t *testing.T) {
 // never originates a value: it keeps the primary's ver and origin.)
 func TestPluginSettingsWritersAreNamed(t *testing.T) {
 	allowed := map[string]bool{
-		"internal/data/plugin_repo.go":           true,
-		"internal/pages/plugin_settings_page.go": true,
-		"internal/pages/cloud_plugin_secret.go":  true,
-		"internal/pages/import_page.go":          true,
-		"internal/pages/provider_connect.go":     true, // the declared credential-source setting after a pairing: a till-side edit, bumps ver/origin till
-		"internal/plugins/wasm_secret_set.go":    true,
+		"internal/data/plugin_repo.go":            true,
+		"internal/pages/plugin_settings_page.go":  true,
+		"internal/pages/cloud_plugin_secret.go":   true,
+		"internal/pages/cloud_plugin_per_till.go": true, // this till's register rows: the cloud's ver, or a plugin action's writes (origin till, bumps ver)
+		"internal/pages/import_page.go":           true,
+		"internal/pages/provider_connect.go":      true, // the declared credential-source setting after a pairing: a till-side edit, bumps ver/origin till
+		"internal/plugins/wasm_secret_set.go":     true,
 	}
-	callers := []string{".SavePluginSettingsBatch(", ".UpsertPluginSetting(", ".UpsertPluginSettingScoped(", ".MergeAdditiveJSONMapSetting("}
+	callers := []string{".SavePluginSettingsBatch(", ".SavePluginSettingsBatchChecked(", ".SavePluginSettingsBatchCheckedScope(", ".FinishPluginAction(", ".UpsertPluginSetting(", ".UpsertPluginSettingScoped(", ".MergeAdditiveJSONMapSetting("}
 	root := filepath.Join("..", "..")
 	var found []string
 	err := filepath.Walk(filepath.Join(root, "internal"), func(path string, info os.FileInfo, err error) error {

@@ -20,7 +20,7 @@ func TestDecode_NumberStepper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid stepper refused: %v", err)
 	}
-	f := prepareField(d.Components[0].Form.Fields[0], func(x Text) string { return *x.Literal })
+	f := prepareField(d.Components[0].Form.Fields[0], func(x Text) string { return *x.Literal }, "")
 	if f.Step != 5 || f.Min == nil || *f.Min != 5 || f.Max == nil || *f.Max != 480 || len(f.Presets) != 6 || f.Presets[2] != 45 {
 		t.Fatalf("prepared stepper = %+v", f)
 	}
@@ -28,7 +28,7 @@ func TestDecode_NumberStepper(t *testing.T) {
 		t.Fatal("a field with a step is not drawn as a stepper")
 	}
 	n := "N"
-	plain := prepareField(Field{Name: "n", Label: Text{Literal: &n}, Kind: "number"}, func(x Text) string { return *x.Literal })
+	plain := prepareField(Field{Name: "n", Label: Text{Literal: &n}, Kind: "number"}, func(x Text) string { return *x.Literal }, "")
 	if plain.Stepper() {
 		t.Fatal("a plain number field is drawn as a stepper")
 	}

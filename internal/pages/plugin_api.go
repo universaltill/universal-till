@@ -32,6 +32,9 @@ import (
 )
 
 func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
+	// ADR-0287 review R4: whether an urgent payment plugin switch runs, for the
+	// sale screen's waiting request. A GET, so it never waits at the gate.
+	mux.HandleFunc("GET /api/plugin-switch", urgentSwitchStatus(d))
 	// Grant/revoke permissions
 	mux.HandleFunc("/api/plugins/permissions/grant", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -1139,6 +1142,10 @@ func handleRollbackPlugin(d *common.Deps) http.HandlerFunc {
 			return
 		}
 
+		left, _, _, verr := data.NewSyncPluginsRepo(d.Db).InstalledPluginVersion(ctx, pluginID)
+		if verr != nil {
+			log.Printf("Warning: rollback of %s: read the version it leaves: %v", pluginID, verr)
+		}
 		rollbackMgr := plugins.NewRollbackManager(d.Db, paths.Plugins())
 		// TODO: Extract actual user from session
 		if err := rollbackMgr.Rollback(ctx, pluginID, req.Version, "system"); err != nil {
@@ -1154,6 +1161,9 @@ func handleRollbackPlugin(d *common.Deps) http.HandlerFunc {
 			http.Error(w, fmt.Sprintf("Rollback failed: %v", err), http.StatusInternalServerError)
 			return
 		}
+
+		// ADR-0287: an urgent update never undoes a manager's rollback.
+		holdUrgentAfterRollback(ctx, d, pluginID, left, req.Version)
 
 		// ut-docs#1370: a rollback is an activation of the restored version.
 		reconcileTaxDeTakeawayOverridesIfActivated(ctx, d.Db, pluginID)
@@ -1375,6 +1385,11 @@ func handleImportFromFile(d *common.Deps) http.HandlerFunc {
 			if errors.Is(err, plugins.ErrCodePluginRefused) {
 				// ADR-0194: no imported code plugin on the App Store build.
 				common.LogAndLocalizedError(w, r, http.StatusForbidden, plugins.CodeInstallRefusedMsgID, "plugin_import_code_refused", err)
+			} else if errors.Is(err, plugins.ErrTillTooOld) {
+				common.LogAndLocalizedError(w, r, http.StatusConflict, plugins.TillTooOldMsgID, "plugin_import_till_too_old", err)
+			} else if v, ok := plugins.BadMinTillValue(err); ok {
+				logging.L().Infof("[plugin_import_bad_min_till] %v", err)
+				http.Error(w, fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "plugins.error.import_bad_min_till"), v), http.StatusBadRequest)
 			} else if errors.Is(err, plugins.ErrNoMarketplaceKey) {
 				common.LogAndLocalizedError(w, r, http.StatusBadRequest, "plugins.error.import_no_key", "plugin_import_no_key", err)
 			} else if errors.Is(err, plugins.ErrManifestUnsigned) {

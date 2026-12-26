@@ -38,4 +38,15 @@ Found while testing this, older than this change: with the plugin switched off, 
 - Risk: the cancel after New sale is one try. If it is lost, the customer can still pay the old request. The payment is on the manager's list, where **Ask the provider** finds it.
 - Red first: `cancel calls = [], want one`; `after a Cancel: 0 new cancel calls, locked true`; `request ids [one], want a second try with its own id`.
 
+**Merged with main after v0.46.0 (2026-12-26).** Main had changed the same code: a locked sale is retried only with its own requests, stays locked
+while another payment of it is unknown, and only proof frees it (`paymentVerdict(err)`, `not_charged`). Both rules now hold together:
+- a final `.status` answer (`paymentEndedError`) counts as proof in `paymentVerdict(err)`; every other answer goes through main's rule;
+- the refund part of this branch (PR 3128) and the `/params/<name>` refund reference are in main already and dropped out of the diff;
+- the type `paymentVerdict` is now `statusVerdict` (main has a function of that name).
+
+**No longer dark.** Since this record was written, plugins that declare `.status` were released: on the main branches of Teya (0.4.7), SumUp (1.14.4),
+Stripe (1.16.4), Dojo (0.2.1) and ZVT (0.2.2). For a shop with one of them the lookup, the automatic return after a restart and the cancel after New
+sale start with this till version. The answers of Teya, Stripe, SumUp and ZVT were read against the contract (paid only with the asked amount, `pending` when a call
+fails). No run of this till against a provider's sandbox was made.
+
 Independent review: pending.

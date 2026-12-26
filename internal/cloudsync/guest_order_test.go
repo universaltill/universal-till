@@ -189,6 +189,7 @@ type guestCloud struct {
 	batches      [][]map[string]any
 	results      []map[string]any
 	resultStatus func(directiveID string) int
+	extra        map[string]any // more fields of the sync answer's data
 }
 
 func (g *guestCloud) handler() http.Handler {
@@ -203,7 +204,11 @@ func (g *guestCloud) handler() http.Handler {
 			dirs, g.batches = g.batches[0], g.batches[1:]
 		}
 		g.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"directives": dirs}})
+		body := map[string]any{"directives": dirs}
+		for k, v := range g.extra {
+			body[k] = v
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": body})
 	})
 	for _, p := range []string{"/v1/stores/catalog-snapshot", "/v1/stores/order-tracking-snapshot", "/v1/stores/sales-aggregates", "/v1/stores/report-archives"} {
 		mux.HandleFunc(p, ok)
@@ -219,6 +224,12 @@ func (g *guestCloud) handler() http.Handler {
 			status = g.resultStatus(id)
 		}
 		g.mu.Unlock()
+		if status == http.StatusConflict { // the cloud's answer to an accept after the expiry (ut-docs#8787)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"data":null,"error":{"code":"order_expired","message":"x"}}`))
+			return
+		}
 		if status != http.StatusOK {
 			w.WriteHeader(status)
 			return

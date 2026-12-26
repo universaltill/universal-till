@@ -103,6 +103,8 @@ func TestDecodeChannelOrder_Refusals(t *testing.T) {
 			l["refunded_quantity"], l["restocked_quantity"] = 1.0, 2.0
 		},
 		"old restock flag":       func(p map[string]any) { p["lines"].([]any)[0].(map[string]any)["restock"] = true },
+		"unknown step":           func(p map[string]any) { p["step"] = "new" },
+		"step not a string":      func(p map[string]any) { p["step"] = 1.0 },
 		"empty cloud_variant_id": func(p map[string]any) { p["lines"].([]any)[0].(map[string]any)["cloud_variant_id"] = "" },
 		"empty cloud_item_id":    func(p map[string]any) { p["lines"].([]any)[0].(map[string]any)["cloud_item_id"] = "" },
 		"discount over line":     func(p map[string]any) { p["lines"].([]any)[0].(map[string]any)["discount_line_minor"] = 7001.0 },
@@ -123,6 +125,21 @@ func TestDecodeChannelOrder_Refusals(t *testing.T) {
 		} else if strings.Contains(bad, "a@b.c") {
 			t.Errorf("%s: the refusal echoes the value: %q", name, bad)
 		}
+	}
+}
+
+// ut-docs#4947 R3: the optional step of an order refunded in part is read.
+func TestDecodeChannelOrder_Step(t *testing.T) {
+	for _, step := range []string{"accepted", "picked", "packed", "shipped"} {
+		d := fixtureDirective(t)
+		d.Payload["step"] = step
+		got, bad := decodeChannelOrder(d)
+		if bad != "" || got.Step != step {
+			t.Fatalf("step %q: %q, read %q", step, bad, got.Step)
+		}
+	}
+	if got, bad := decodeChannelOrder(fixtureDirective(t)); bad != "" || got.Step != "" {
+		t.Fatalf("no step: %q, read %q", bad, got.Step)
 	}
 }
 
@@ -178,12 +195,15 @@ func TestApplyChannelOrder_RoutesBothTypesToTheHook(t *testing.T) {
 // so the strict decoder must keep refusing them (ut-docs#7632); the drift
 // tests below skip them in the schema-to-decoder direction and
 // TestChannelOrderDecoderRefusesUndeclaredContractKeys pins the refusal.
-// Remove an entry here when the till implements the key. Empty since
-// contract 1.1.0 declares redacted, delivery.writeback and
-// delivery.expired_by_platform and the decoder accepts them.
+// Remove an entry here when the till implements the key. Contract 1.1.0's
+// redacted, delivery.writeback and delivery.expired_by_platform are accepted.
+// ADR-0215 amendment 2026-12-24 (ut-docs#6988): never_auto_accept is read by
+// the cloud and never served to a till; delivery.amount_due_minor (what a cash
+// order still has to collect) is omitted by the cloud until a till implements
+// it.
 var (
-	undeclaredTopLevelKeys = map[string]bool{}
-	undeclaredDeliveryKeys = map[string]bool{}
+	undeclaredTopLevelKeys = map[string]bool{"never_auto_accept": true}
+	undeclaredDeliveryKeys = map[string]bool{"amount_due_minor": true}
 )
 
 // The decoder's field sets must equal the contract schema's, and the fixture

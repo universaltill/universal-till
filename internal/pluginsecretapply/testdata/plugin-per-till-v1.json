@@ -1,0 +1,226 @@
+{
+  "description": "Shared vector of the per-till plugin directives (shop-config-v1.md 4.4 and 4.5, ut-docs#7436). Suite as plugin-secret-v1.json. ut-cloud reproduces every secret_sealed with the fixed ephemeral key; universal-till opens it as the till opened_by at unix time now and must get want: \"\" = accepted, else the reason code. aad fields are joined by a single \\n: store, directive id, type, target device id, plugin id, setting key or action id. info: universaltill/till-plugin-setting/v1 for set_till_plugin_setting, universaltill/plugin-action/v1 for run_plugin_action. Test keys and made-up values only.",
+  "store_external_id": "c46192e1-a703-4025-8e64-6ff56481dcfa",
+  "plugin_id": "com.example.pay",
+  "tills": [
+    {
+      "device_id": "device-front",
+      "recipient_sk": "2c4de1efe6892dddf56b803a811b7d67c56ac259d5c6f19e7bd07270231a9072",
+      "public_key_b64url": "U68KRlWWG_NH0Y0OmQV2U8M8N9tQrECIDZlZ5DqeGEk",
+      "kid": "26939fd751b5ff5e"
+    },
+    {
+      "device_id": "device-back",
+      "recipient_sk": "02b1099ca3e0411444b8b75fe73f43e8c87189f4b10406aca2fbcbabd3e75da8",
+      "public_key_b64url": "Glm-HBJkLfhLKUcWwneT4V9CxDkLHB5LwLRd7OgsW10",
+      "kid": "795a38a1418fed88"
+    }
+  ],
+  "cases": [
+    {
+      "name": "setting_ok",
+      "type": "set_till_plugin_setting",
+      "sealed_for": 0,
+      "opened_by": 0,
+      "now": 1796550000,
+      "ephemeral_sk": "32072509f027dec751b260ef51f0f2c94ff76436b051ae956c6fd88e956ff830",
+      "directive_id": "5d0e7c3a-1f42-4b8e-9a6d-000000000001",
+      "setting_key": "location_label",
+      "aad": "c46192e1-a703-4025-8e64-6ff56481dcfa\n5d0e7c3a-1f42-4b8e-9a6d-000000000001\nset_till_plugin_setting\ndevice-front\ncom.example.pay\nlocation_label",
+      "plaintext": {
+        "v": 1,
+        "device_id": "device-front",
+        "exp": 1796600000,
+        "op": "set",
+        "ver": 4,
+        "base_ver": 3,
+        "base_origin": "cloud",
+        "value": "Front counter",
+        "owner_checked": true
+      },
+      "secret_sealed": "v1.26939fd751b5ff5e.0UHIlTE5_eUrWeDXom_-PDKa00wSNvuPOu14MdqW_lM.y8B27du-kI6piVLo3kiPAbwYd8mw18YprwnI83yT5IY1HCq6mGnKoEKqMxUX9_56Hl9BHyCekw4F0egAfG2Bf0acrdMAkJgPQf6n1lo6r2jPdJGCpPpZ9EsAKpD2hCfhtl4G3Horpkv9Vj6N59V5EnRMy_sWXSyXyaPicZIWsCOzMO9JLPPtgIzZp1WiNFz2q-a8IG-1rtJmDq2Pnj_CCcgXTLNp6w",
+      "want": ""
+    },
+    {
+      "name": "setting_clear_ok",
+      "type": "set_till_plugin_setting",
+      "sealed_for": 0,
+      "opened_by": 0,
+      "now": 1796550000,
+      "ephemeral_sk": "0408027b84f83c5d0b45f46eec57f2a3b5149806fc8aa76623199fb3c287a44d",
+      "directive_id": "5d0e7c3a-1f42-4b8e-9a6d-000000000002",
+      "setting_key": "location_label",
+      "aad": "c46192e1-a703-4025-8e64-6ff56481dcfa\n5d0e7c3a-1f42-4b8e-9a6d-000000000002\nset_till_plugin_setting\ndevice-front\ncom.example.pay\nlocation_label",
+      "plaintext": {
+        "v": 1,
+        "device_id": "device-front",
+        "exp": 1796600000,
+        "op": "clear",
+        "ver": 4,
+        "base_ver": 3,
+        "base_origin": "till",
+        "owner_checked": true
+      },
+      "secret_sealed": "v1.26939fd751b5ff5e.MU1l0YcE-dr6GkxulqVdh6JLOJr2Dqghf3p6QzQim2E.zdRWz2ay8tABLpXO2Lc4HgQY6POd-haQAXvZZZ-OPXWxJ3_wgBXW1PAxOyz8ZUDiCumBLuQR8cikZNdiLf756bj46TUQXJx8DNfQxVw98iD3fk9qRfoEenrYK5PQTospYoT5yS2IFiaG9RBRnEV_fXeJw02n4tzqCxGG1bwk4vXoIyQczG0xDrsj5Jif54I",
+      "want": ""
+    },
+    {
+      "name": "setting_second_till_ok",
+      "type": "set_till_plugin_setting",
+      "sealed_for": 1,
+      "opened_by": 1,
+      "now": 1796550000,
+      "ephemeral_sk": "ace599c31563d4193034a6ed46ecb875409a630276c8e28bf1e9a24c0d676526",
+      "directive_id": "5d0e7c3a-1f42-4b8e-9a6d-000000000003",
+      "setting_key": "location_label",
+      "aad": "c46192e1-a703-4025-8e64-6ff56481dcfa\n5d0e7c3a-1f42-4b8e-9a6d-000000000003\nset_till_plugin_setting\ndevice-back\ncom.example.pay\nlocation_label",
+      "plaintext": {
+        "v": 1,
+        "device_id": "device-back",
+        "exp": 1796600000,
+        "op": "set",
+        "ver": 4,
+        "base_ver": 3,
+        "base_origin": "cloud",
+        "value": "Front counter",
+        "owner_checked": true
+      },
+      "secret_sealed": "v1.795a38a1418fed88.0z-lF8S4HbdiqucWergeHYTrNZJBK0_1PdH0Hgt1Exk.PALkl3JY3JAd9f4AVlHVv8w6r7kLYquy3E4KQBsm7i2KKJjazt6SAEGXZeUxDgJKf2Tp49RKS9rSMCXF1Y_GAdQDtbUHcz379rH2ZwD5TVFflUAY0q53Tgc7y6OtfJjzykVxZNKkjXSOwDnr-pxx5TdPJiLPQek7OwJGLnov06yedrvXb4v6gvPjRK-tmhHfrYkJJz9VzAdS7--MZog9S_I6_4WI",
+      "want": ""
+    },
+    {
+      "name": "setting_wrong_till_key",
+      "type": "set_till_plugin_setting",
+      "sealed_for": 0,
+      "opened_by": 1,
+      "now": 1796550000,
+      "ephemeral_sk": "c8bf8ee887e065a4603ed680685f20a32544ec33cda7d145e06797381ec6f12a",
+      "directive_id": "5d0e7c3a-1f42-4b8e-9a6d-000000000004",
+      "setting_key": "location_label",
+      "aad": "c46192e1-a703-4025-8e64-6ff56481dcfa\n5d0e7c3a-1f42-4b8e-9a6d-000000000004\nset_till_plugin_setting\ndevice-front\ncom.example.pay\nlocation_label",
+      "plaintext": {
+        "v": 1,
+        "device_id": "device-front",
+        "exp": 1796600000,
+        "op": "set",
+        "ver": 4,
+        "base_ver": 3,
+        "base_origin": "cloud",
+        "value": "Front counter",
+        "owner_checked": true
+      },
+      "secret_sealed": "v1.26939fd751b5ff5e.DQtLgAbi1EpcbDY9KiwhAexb_ZWdiMQYcp_1xVN1yzI.25MmAm2Xn_l3Atss-AUI8yie7YWRHfGBaD7-VQ3nHYdp_vyUkB47LTzAp1G_883WaZXVOUT2P8dlS0mMmMcChGe92tP8Xs8lFK2lWlVyf2wikFHZiHJ8GgrsBLb-HO7qkEjy77EoRlDw3aBsQ7xAlZ18WpTEZWJSba-ENBC60prkhgZSp89UqjiJhsMY3Y_eHnk7DPCtrqLl2ne-qefo2Sh-D-Sphg",
+      "want": "kid_mismatch"
+    },
+    {
+      "name": "setting_expired",
+      "type": "set_till_plugin_setting",
+      "sealed_for": 0,
+      "opened_by": 0,
+      "now": 1796600001,
+      "ephemeral_sk": "5403862f29df06b7fae677d865d9b1f879805289aaea474caebc049f23fbe767",
+      "directive_id": "5d0e7c3a-1f42-4b8e-9a6d-000000000005",
+      "setting_key": "location_label",
+      "aad": "c46192e1-a703-4025-8e64-6ff56481dcfa\n5d0e7c3a-1f42-4b8e-9a6d-000000000005\nset_till_plugin_setting\ndevice-front\ncom.example.pay\nlocation_label",
+      "plaintext": {
+        "v": 1,
+        "device_id": "device-front",
+        "exp": 1796600000,
+        "op": "set",
+        "ver": 4,
+        "base_ver": 3,
+        "base_origin": "cloud",
+        "value": "Front counter",
+        "owner_checked": true
+      },
+      "secret_sealed": "v1.26939fd751b5ff5e.uLnE4PH6E1oQF9IeEcud_cW9PAU0KeVyK6iFAk-NCzY.XhuePYXKIDmvaNqlMf4VWGo-A_xes8kfOBY0yOTyIJiavGcFYjmcD-c3m_suwRAv1ZahLr8yZWKQLUZ5PT7p7L2JsWzwr1HUMKrNu8jmuZbefTXCXl15zsM_y--4sUnlCe-fnllf0FpK4Hg-Fn866e0d5dxdJjjNxyY3bWZNGwGxgGx-QfbCJBa6LIe1sA27HPgRLF5SBPKezcS3EpKLmjJaKF44wA",
+      "want": "expired"
+    },
+    {
+      "name": "action_ok",
+      "type": "run_plugin_action",
+      "sealed_for": 0,
+      "opened_by": 0,
+      "now": 1796550000,
+      "ephemeral_sk": "71a87cb8f520e43f57f63389595d9972d6ec75c7999fcbe23ba32cd0a5bab361",
+      "directive_id": "5d0e7c3a-1f42-4b8e-9a6d-000000000006",
+      "action": "pair_reader",
+      "aad": "c46192e1-a703-4025-8e64-6ff56481dcfa\n5d0e7c3a-1f42-4b8e-9a6d-000000000006\nrun_plugin_action\ndevice-front\ncom.example.pay\npair_reader",
+      "plaintext": {
+        "v": 1,
+        "device_id": "device-front",
+        "exp": 1796600000,
+        "action": "pair_reader",
+        "input": {
+          "pairing_code": "7K3QX9"
+        },
+        "owner_checked": true
+      },
+      "secret_sealed": "v1.26939fd751b5ff5e.I0iENG09nd2xJMLg_bEtV34tKsdwZqPbPpB3679fgUU.nxWZaqI9sKP1O80LskfccSPrUsnbGQchUBLugsFZrY1pbOeU4Kgpx8mejhN7I3B3cfiA8max6omdg2nxsQRQA3b4DZE-ZpjA4SAXb8B-RQr5XdTFA4Yf40XSWKsnBrqFXsPOIX6y5iM_dPHQyvwZAx6j97M0A24VYf1S-LRabJ5B9VNIYoV8Kq_4_9AI9Lm6_w",
+      "want": ""
+    },
+    {
+      "name": "action_test_ok",
+      "type": "run_plugin_action",
+      "sealed_for": 0,
+      "opened_by": 0,
+      "now": 1796550000,
+      "ephemeral_sk": "6d4500b81ed8d3d423fb901a855642518b3553b2ea3023870aef0c0e32e52a12",
+      "directive_id": "5d0e7c3a-1f42-4b8e-9a6d-000000000007",
+      "action": "test:connection",
+      "aad": "c46192e1-a703-4025-8e64-6ff56481dcfa\n5d0e7c3a-1f42-4b8e-9a6d-000000000007\nrun_plugin_action\ndevice-front\ncom.example.pay\ntest:connection",
+      "plaintext": {
+        "v": 1,
+        "device_id": "device-front",
+        "exp": 1796600000,
+        "action": "test:connection"
+      },
+      "secret_sealed": "v1.26939fd751b5ff5e._xG6r6RW4y0fOmYywSVhHBfWwskHxm3C3bbMZZtVNAs.GcQGyiLoP9z1dk_be_MpoEMke0FwpfqLdo9QgpXLfPf-FYQL7HCCAYZa2oRWOCL7mVlGhRKeyLMPnaQJZ8n2PND3RTYtSMYmjS0msHhgbZ3C5pKLXsrnxkt7uBaYNA",
+      "want": ""
+    },
+    {
+      "name": "action_wrong_till_key",
+      "type": "run_plugin_action",
+      "sealed_for": 0,
+      "opened_by": 1,
+      "now": 1796550000,
+      "ephemeral_sk": "516ed61a844fd0272ac5a75be352d5a6d260acfcd4c619b1004c984065d39651",
+      "directive_id": "5d0e7c3a-1f42-4b8e-9a6d-000000000008",
+      "action": "pair_reader",
+      "aad": "c46192e1-a703-4025-8e64-6ff56481dcfa\n5d0e7c3a-1f42-4b8e-9a6d-000000000008\nrun_plugin_action\ndevice-front\ncom.example.pay\npair_reader",
+      "plaintext": {
+        "v": 1,
+        "device_id": "device-front",
+        "exp": 1796600000,
+        "action": "pair_reader",
+        "input": {
+          "pairing_code": "7K3QX9"
+        }
+      },
+      "secret_sealed": "v1.26939fd751b5ff5e.DoDWZ0NwO4pTFeUMgv61mWrwF6KGzEGDqBK0i7pY6ko.x80Di7qe8Q6kqgAJfCpge0q4iM3dCINoxQVA7ZnxpgGQ2bhVExOLppGJq6KL6KHoMUiw2fbNfzeYo8FLt7mq-p3A--6nWpZEW-nTvwAJl0TDddgTj0AbbZ4mEawSvq7yASn6Kyv-J_uN7yq9bjxSnbb-B-7-yeINkrp6kQ",
+      "want": "kid_mismatch"
+    },
+    {
+      "name": "action_expired",
+      "type": "run_plugin_action",
+      "sealed_for": 0,
+      "opened_by": 0,
+      "now": 1796600001,
+      "ephemeral_sk": "755791f703a71b317bffaa8e3a44a7bd571265250123484c5a4145ee25397463",
+      "directive_id": "5d0e7c3a-1f42-4b8e-9a6d-000000000009",
+      "action": "pair_reader",
+      "aad": "c46192e1-a703-4025-8e64-6ff56481dcfa\n5d0e7c3a-1f42-4b8e-9a6d-000000000009\nrun_plugin_action\ndevice-front\ncom.example.pay\npair_reader",
+      "plaintext": {
+        "v": 1,
+        "device_id": "device-front",
+        "exp": 1796600000,
+        "action": "pair_reader",
+        "input": {
+          "pairing_code": "7K3QX9"
+        }
+      },
+      "secret_sealed": "v1.26939fd751b5ff5e.fsiEhVCPCjgCbNR1JDl_ZCVFBcdn4ll_BE-lY_A0nGY.I_DfAk-hXdGLc7dYVeV5BpEgvzV3hS2Sjt_EtGiS8gAMdDUlOK56zSylDo3roh7RvHcMDtdUjPrXXkbA-JZffNPmHbl4jNRPRMfZNmPW6ElKK0xHeQrXtyIwC1tKS4Yn80EI_ppZrHYQgoGciWT4Ggjs6EnBXU5yo8UEfg",
+      "want": "expired"
+    }
+  ]
+}

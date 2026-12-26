@@ -112,7 +112,7 @@ This is the real, current schema — trimmed from the shipping
   "canonical_type": "payment",
   "runtime": "wasm",
   "device_arch": "any",
-  "min_pos_version": "1.0.0",
+  "min_pos_version": "0.45.0",
   "permissions": [
     "pos.tender",
     "events:receive",
@@ -579,6 +579,13 @@ forms post an action name back to your entry's route. You never supply a
 URL, script or style. A slow, broken or invalid answer shows an
 "unavailable" notice and blocks nothing else.
 
+`ui.view.ask` and `ui.action.ask` have 2 s, or 5 s on Android and iOS,
+where plugins run in an interpreter (ut-docs#8351). A panel in a core screen
+is left out after 2 s everywhere. When an action runs into the limit, the
+operator reads that the till can't tell whether it was saved, with a
+**Reload** button: save in one step, and draw the current state on every
+`ui.view.ask`.
+
 An action that may take longer than an event's deadline (2 s, 10 s with
 `net:*`) answers `{"job": {"event": "<your-plugin-id>.<name>"}}` instead.
 The event must be in your own namespace and in your `hooks`. The till
@@ -917,6 +924,12 @@ reports its last four characters) and `"report": false` (a non-secret setting
 that reports only "set", for a value that may hold personal data). A key whose
 name looks like a credential never reports a value. A manifest using either
 field must set `min_pos_version` to `0.36.4` or later.
+
+**`min_pos_version`** is the first till release your plugin works on. A till with
+an older release refuses to install, update to or import it, and keeps the
+version it has. Leave it out if any till will do. `1.0.0` is an old placeholder
+and also means "any till". Development, nightly and release-candidate builds are
+never refused.
 
 ### 5. Data Protection
 

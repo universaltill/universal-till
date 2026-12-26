@@ -96,10 +96,7 @@ func sampleReceiptDoc(storeName string, rd receiptDesign, locale string) print.D
 	if rd.ShowBarcode {
 		doc.Barcode = "000000123"
 	}
-	if rd.ShowTrackingQR && orderTrackingLinksAvailable() {
-		// Shown whatever the plan: the box is the shop's choice; the plan
-		// gate (receiptTrackingQROffered) applies to real receipts only.
-		// No sample while no tracking link can exist (ut-docs#4260).
+	if rd.ShowTrackingQR {
 		doc.TrackingCaption = httpx.T(locale, "receipt.tracking.caption")
 		doc.TrackingURL = sampleTrackingURL
 		if png, err := qrcode.Encode(sampleTrackingURL, qrcode.Medium, 240); err == nil {
@@ -209,6 +206,11 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		rd := receiptDesignFromSettings(r.Context(), d)
+		// The tracking box is greyed out while this till can show no
+		// tracking link; the preview then has no block either.
+		tracking := orderTrackingCloudBase(r.Context(), d) != ""
+		preview := rd
+		preview.ShowTrackingQR = rd.ShowTrackingQR && tracking
 		header := make([]string, 3)
 		copy(header, rd.Header)
 		logoStat, logoErr := os.Stat(receiptLogoPath())
@@ -222,13 +224,12 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 			"menuItems": d.MenuSnapshot(),
 			"D":         rd,
 			"H1":        header[0], "H2": header[1], "H3": header[2],
-			"HasLogo":  logoErr == nil,
-			"ShopName": shopNameOrEmpty(r.Context(), d),
-			"LogoV":    logoV,
-			// ut-docs#4260: the tracking box is greyed out until the cloud
-			// tracking page exists (#4238).
-			"TrackingAvailable": orderTrackingLinksAvailable(),
-			"Preview":           designerPreviewHTML(shopNameOrEmpty(r.Context(), d), rd, httpx.DefaultLocale()),
+			"HasLogo":           logoErr == nil,
+			"ShopName":          shopNameOrEmpty(r.Context(), d),
+			"LogoV":             logoV,
+			"TrackingAvailable": tracking,
+			"TrackingNote":      trackingQRNoteKey(r.Context(), d),
+			"Preview":           designerPreviewHTML(shopNameOrEmpty(r.Context(), d), preview, httpx.DefaultLocale()),
 			"SlipTextHint":      fmt.Sprintf(httpx.T(httpx.RequestLocale(r), "designer.receipt.voucher_slip_text_hint"), maxVoucherSlipTextLines, maxVoucherSlipTextRunes),
 		})(w, r)
 	})
@@ -286,9 +287,9 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#908: saved explicitly, so the default
 		// (receiptTrackingQRDefault) only applies until the first save —
 		// but only while the box is live: it is disabled (never posted)
-		// until the cloud tracking page exists, and saving then must keep
-		// the shop's stored choice for #4238 (ut-docs#4260).
-		if orderTrackingLinksAvailable() {
+		// while this till can show no tracking link, and saving then must
+		// keep the shop's stored choice (ut-docs#4260).
+		if orderTrackingCloudBase(r.Context(), d) != "" {
 			values[keyReceiptShowTrackingQR] = fmt.Sprintf("%t", r.Form.Get("show_tracking_qr") == "on")
 		}
 		if err := saveShopSettings(r.Context(), d, elev, values); err != nil {
@@ -408,6 +409,7 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 		// The sample is the shop's receipt, so it (and the caption's charset
 		// fallback) use the shop locale; locale above is for the UI messages.
 		shopLocale := httpx.DefaultLocale()
+		rd.ShowTrackingQR = rd.ShowTrackingQR && orderTrackingCloudBase(r.Context(), d) != ""
 		doc := sampleReceiptDoc(shopNameOrEmpty(r.Context(), d), rd, shopLocale)
 		doc.Charset = cfg.Charset
 		if doc.TrackingCaption != "" {

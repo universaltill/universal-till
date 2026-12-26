@@ -224,6 +224,16 @@ type Applier struct {
 	// Notify is told, after a successful non-restore write, which declared
 	// notify_on_change keys changed. nil = no notices.
 	Notify ChangeNotifier
+	// scope is the settings scope this applier writes: "" = global. PerTill
+	// sets "register" (this till's own rows).
+	scope string
+}
+
+func (a *Applier) writeScope() string {
+	if a.scope == "" {
+		return "global"
+	}
+	return a.scope
 }
 
 type plaintext struct {
@@ -471,7 +481,8 @@ func (a *Applier) applyOpened(ctx context.Context, d Directive, pt plaintext) (s
 	if !ok {
 		return "", fail(ReasonSettingNotDeclared)
 	}
-	if decl.Scope != "global" {
+	scope := a.writeScope()
+	if decl.Scope != scope {
 		return "", fail(ReasonNotAllowed)
 	}
 	isSecret := decl.Type == plugins.SettingTypeSecret
@@ -490,17 +501,17 @@ func (a *Applier) applyOpened(ctx context.Context, d Directive, pt plaintext) (s
 		auxKeys = append(auxKeys, k)
 	}
 	sort.Strings(auxKeys)
-	writes := []Write{{Key: d.SettingKey, Scope: "global", ValueJSON: valJSON, DeclaredSecret: isSecret}}
+	writes := []Write{{Key: d.SettingKey, Scope: scope, ValueJSON: valJSON, DeclaredSecret: isSecret}}
 	for _, k := range auxKeys {
 		ad, ok := decls.Settings[k]
-		if k == d.SettingKey || reserved(k) || !ok || ad.Scope != "global" || ad.Type == plugins.SettingTypeSecret {
+		if k == d.SettingKey || reserved(k) || !ok || ad.Scope != scope || ad.Type == plugins.SettingTypeSecret {
 			return "", fail(ReasonNotAllowed)
 		}
 		av, err := encode(ad, pt.Aux[k], false)
 		if err != nil {
 			return "", err
 		}
-		writes = append(writes, Write{Key: k, Scope: "global", ValueJSON: av})
+		writes = append(writes, Write{Key: k, Scope: scope, ValueJSON: av})
 	}
 
 	// Version rule (design B 4.3, ut-docs#7433): a base_ver older than the
