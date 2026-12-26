@@ -43,5 +43,11 @@ Branch `fix/8855-android-first-start`, ut-docs#8855.
   407.5855ms, want at least 1.1s"; "Start did not return".
 - `internal/db` `TestMigrateOnCopy_ReportsProgress`,
   `StartGateTest` (JVM).
+- Seen on an Android 36 emulator (arm64, debug build), not on a real device,
+  with temporary code that made 45 migrations take a second each and a start
+  that hangs on demand: the till opened after 49 s with "step 11 of 174" on
+  the way (the line then said "Updating the data"); a hung start ended in the
+  failure screen after 30 s; the button, returning to the app, and closing and
+  opening it each opened the till in the same process, without a force stop.
 
 Independent review: pending.

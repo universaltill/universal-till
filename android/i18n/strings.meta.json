@@ -201,7 +201,7 @@
     "review": "standard"
   },
   "start_wait_step": {
-    "description": "Small line under the start message while the till's data is updated after a new version (or set up the first time): how far it is.",
+    "description": "Small line under the start message while the till's data is updated after a new version, or set up the first time after installing: how far it is.",
     "review": "standard",
     "placeholders": [
       "number of the current step",
