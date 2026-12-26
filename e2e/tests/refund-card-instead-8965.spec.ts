@@ -29,7 +29,7 @@ test('refund to the card is its own step (ut-docs#8965)', async ({ page }) => {
   await expect(btn).toBeVisible();
   // No: nothing is sent.
   await btn.click();
-  await page.locator('#ut-confirm button').filter({ hasNotText: 'Refund to the card' }).first().click();
+  await page.locator('#ut-confirm [data-ut-confirm="cancel"]').click();
   expect(ways).toEqual(['']);
   // Refund again is the cancellation again, never the card refund.
   await page.locator('#refund-submit').click();
@@ -37,6 +37,8 @@ test('refund to the card is its own step (ut-docs#8965)', async ({ page }) => {
   // Yes: one request with the way, then the form is back to normal.
   await btn.click();
   offer = false;
+  // The dialog ignores a yes that comes too soon after it opened (double tap).
+  await expect(page.locator('#ut-confirm')).toHaveAttribute('data-armed', '');
   await page.locator('#ut-confirm button', { hasText: 'Refund to the card' }).click();
   await expect.poll(() => ways.length).toBe(3);
   await expect(btn).toBeHidden();

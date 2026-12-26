@@ -427,6 +427,22 @@ func TestRefundTotal_TakenOverByALaterRefund(t *testing.T) {
 	m.refused("cash", 1, "")
 }
 
+// Closed as not made, then made by hand on the card machine: the new total books
+// the return once, and the till asks no provider (the first-day guide of the ZVT plugin).
+func TestRefundTotal_MadeByHandAfterZero(t *testing.T) {
+	m := newMoneyRig(t, 3, "GBP")
+	leg := m.lose("dropped", 1)
+	m.total(leg, "0", 200)
+	m.want("closed", 0, 0, 0)
+	sent := m.prov.sent
+	m.prov.paid["by hand"] = 120
+	m.total(leg, "1.20", 200)
+	m.want("booked", 120, 120, 0)
+	if m.prov.sent != sent {
+		t.Error("the till sent a refund")
+	}
+}
+
 // The old one-word answers do nothing any more for a refund nobody confirmed.
 func TestRefundTotal_BareAnswersAreRefused(t *testing.T) {
 	m := newMoneyRig(t, 3, "GBP")

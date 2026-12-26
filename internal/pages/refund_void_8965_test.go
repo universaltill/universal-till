@@ -236,3 +236,68 @@ func TestRefundVoid_ScreenKeepsTheAttempt(t *testing.T) {
 		t.Fatal("the reopened screen is another refund")
 	}
 }
+
+// The manager's PIN counts for the movement of money it was asked for: one given
+// for the cancellation is none for a refund to the card, and the other way round.
+func TestRefundVoid_ManagerPINIsForOneWayOnly(t *testing.T) {
+	setup := func(t *testing.T) (refundBindEnv, url.Values) {
+		t.Helper()
+		e := refundBindRig(t)
+		e.exec(t, `UPDATE plugin_entries SET config_json = '{"same_day_void":true}' WHERE key = 'demopay'`)
+		e.sell(t, `[{"method":"demopay","amount":120}]`)
+		return e, e.form(e.receiptNo(t, 1), "demopay", "1")
+	}
+	card := func(f url.Values) url.Values {
+		f = cloneValues(f)
+		f.Set("refund_way", refundWayCard)
+		return f
+	}
+	refused := func(t *testing.T, e refundBindEnv, f url.Values) {
+		t.Helper()
+		if rec := e.post(f, e.cashier); !isElevationPrompt(rec) {
+			t.Fatalf("want a new prompt, got %d %s", rec.Code, rec.Body.String())
+		}
+		e.noSideEffects(t)
+	}
+	t.Run("cancellation approved, card refund sent", func(t *testing.T) {
+		e, f := setup(t)
+		refused(t, e, card(e.promptFor(t, f)))
+	})
+	t.Run("card refund approved, cancellation sent", func(t *testing.T) {
+		e, f := setup(t)
+		h := e.promptFor(t, card(f))
+		h.Del("refund_way")
+		refused(t, e, h)
+	})
+	t.Run("cancellation approved, meanwhile only a card refund is possible", func(t *testing.T) {
+		e, f := setup(t)
+		h := e.promptFor(t, f)
+		e.exec(t, `UPDATE plugin_entries SET config_json = '{}' WHERE key = 'demopay'`)
+		refused(t, e, h)
+	})
+	// The whole way of a cashier: PIN, the machine refuses, the step, a second PIN.
+	t.Run("each step has its own PIN", func(t *testing.T) {
+		e, f := setup(t)
+		e.setRefundError(refundCode("void_not_possible"))
+		first := e.promptFor(t, f)
+		rec := e.post(first, e.cashier)
+		if rec.Code != http.StatusPaymentRequired || rec.Header().Get("X-UT-Refund-Offer") != refundWayCard {
+			t.Fatalf("approved cancellation: %d %q %s", rec.Code, rec.Header().Get("X-UT-Refund-Offer"), rec.Body.String())
+		}
+		refundErrOverrides.Delete(e.dp.Db)
+		if rec = e.post(card(first), e.cashier); !isElevationPrompt(rec) || len(e.refunds()) != 1 {
+			t.Fatalf("the spent PIN approved the refund to the card: %d", rec.Code)
+		}
+		second := e.promptFor(t, card(f))
+		if second.Get("refund_way") != refundWayCard {
+			t.Fatal("the prompt lost the step")
+		}
+		if rec = e.post(second, e.cashier); !okRefund(rec) {
+			t.Fatalf("approved refund to the card: %d %s", rec.Code, rec.Body.String())
+		}
+		got := e.refunds()
+		if len(got) != 2 || !isVoid(got[0]) || isVoid(got[1]) || returnCount(t, e.refCardRig) != 1 {
+			t.Fatalf("%+v", got)
+		}
+	})
+}
