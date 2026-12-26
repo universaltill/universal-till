@@ -791,6 +791,17 @@ jobs:
           done
           echo "::error::release $TAG does not exist — goreleaser failed before creating it; re-run goreleaser first"
           exit 1
+      # Maven Central answered 429 in the middle of the APK build and cost a
+      # whole release (run 51870514947). So the libraries are downloaded here,
+      # before any signing secret exists, with growing pauses (20 s to 160 s)
+      # and only for a repository that does not answer. No Gradle cache on
+      # purpose: every workflow on main could write it, and nothing here checks
+      # a cached library before it goes into a signed app.
+      - name: Download the Gradle dependencies (repeats on 429/5xx only)
+        run: |
+          set -euo pipefail
+          cd android
+          bash ../scripts/ci/gradle-net-retry.sh 5 20 -- ./gradlew :app:resolveBuildDependencies
       # Decode the signing keystore into the runner's temp dir (never the
       # workspace — nothing here should end up in a build artifact or
       # cache). No-op build-wise if these secrets are ever unset: the
@@ -878,7 +889,7 @@ jobs:
           echo "UPDATE_APK_URL_BASE=${UPDATE_APK_URL_BASE}" >> "$GITHUB_ENV"
           echo "in-app update base: ${UPDATE_APK_URL_BASE}"
           cd android
-          ./gradlew assembleArm64Release assembleArmv7Release assembleUniversalRelease \
+          bash ../scripts/ci/gradle-net-retry.sh 3 20 -- ./gradlew assembleArm64Release assembleArmv7Release assembleUniversalRelease \
             -PversionName="$VERSION" -PversionCode="$VERSION_CODE" \
             -PupdateApkUrlBase="$UPDATE_APK_URL_BASE"
       - name: Verify each APK is signed with our key and carries only its own ABI

@@ -156,6 +156,15 @@ jobs:
       - name: "Guard: gobind must not silently skip a binding"
         if: steps.filter.outputs.match == 'true'
         run: bash scripts/ci/guard-gobind-skip.sh
+      # A repository that answers 429/5xx is asked again, here and in the
+      # Gradle calls below (Tap to Pay and the reader use other versions, so
+      # they download more). A compile error or a failed test is never repeated.
+      - name: Download the Gradle dependencies (repeats on 429/5xx only)
+        if: steps.filter.outputs.match == 'true'
+        run: |
+          set -euo pipefail
+          cd android
+          bash ../scripts/ci/gradle-net-retry.sh 5 20 -- ./gradlew :app:resolveBuildDependencies --no-daemon
       - name: Compile Android app + JVM unit tests (Gradle assembleArm64Debug)
         if: steps.filter.outputs.match == 'true'
         # The build's preBuild dependency on generateAar means this
@@ -169,7 +178,7 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          ./gradlew assembleArm64Debug testArm64DebugUnitTest --no-daemon
+          bash ../scripts/ci/gradle-net-retry.sh 3 20 -- ./gradlew assembleArm64Debug testArm64DebugUnitTest --no-daemon
           # ut-docs#5271: a build with -PupdateApkUrlBase uses only that base
           # (the universal flavor also carries the per-ABI table), and bad
           # values fail configuration.
@@ -180,7 +189,7 @@ jobs:
           # keys) and passes the store policy check: no REQUEST_INSTALL_PACKAGES,
           # targetSdk 36, 64-bit, versionCode base*10+5. The play unit test
           # proves the update code is absent from the flavor.
-          ./gradlew testPlayReleaseUnitTest bundlePlayRelease -PinstallChannel=play --no-daemon
+          bash ../scripts/ci/gradle-net-retry.sh 3 20 -- ./gradlew testPlayReleaseUnitTest bundlePlayRelease -PinstallChannel=play --no-daemon
           bash scripts/check-aab.sh app/build/outputs/bundle/playRelease/app-play-release.aab --allow-unsigned
       # #3048 (Stripe Terminal Tap to Pay, ADR-0125 Amendment 1): the feature is a
       # compile-time flag, off for every shipped build. Prove that on the
@@ -193,7 +202,7 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          ./gradlew assembleUniversalDebug assembleArmv7Debug --no-daemon
+          bash ../scripts/ci/gradle-net-retry.sh 3 20 -- ./gradlew assembleUniversalDebug assembleArmv7Debug --no-daemon
           cd ..
           bash scripts/ci/check-android-stripe-sdk.sh absent \
             android/app/build/outputs/apk/arm64/debug/*.apk \
@@ -221,7 +230,7 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          ./gradlew -PtapToPay=true assembleArm64Debug testArm64DebugUnitTest --no-daemon
+          bash ../scripts/ci/gradle-net-retry.sh 3 20 -- ./gradlew -PtapToPay=true assembleArm64Debug testArm64DebugUnitTest --no-daemon
           cd ..
           bash scripts/ci/check-android-stripe-sdk.sh present android/app/build/outputs/apk/arm64/debug/*.apk
           m="$(find android/app/build/intermediates/merged_manifests -path '*/arm64Debug/*' -name AndroidManifest.xml | sed -n 1p)"
@@ -242,7 +251,7 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          ./gradlew assembleReaderDebug testReaderDebugUnitTest assembleReaderRelease --no-daemon
+          bash ../scripts/ci/gradle-net-retry.sh 3 20 -- ./gradlew assembleReaderDebug testReaderDebugUnitTest assembleReaderRelease --no-daemon
           cd ..
           m="$(find android/app/build/intermediates/merged_manifests -path '*/readerRelease/*' -name AndroidManifest.xml | sed -n 1p)"
           [ -n "${m}" ] || { echo "no merged manifest for readerRelease" >&2; exit 1; }

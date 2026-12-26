@@ -242,6 +242,14 @@ jobs:
         env:
           UT_RELEASE_PUBLIC_KEYS_PIN: ${{ vars.UT_RELEASE_PUBLIC_KEYS }}
         run: cd src && bash scripts/ci/resolve-release-keys.sh
+      # Same as release.yml's android-app job: only for 429/5xx, no cache.
+      - name: Download the Gradle dependencies (repeats on 429/5xx only)
+        run: |
+          set -euo pipefail
+          cd src/android
+          # src is the released tag; one older than this script skips the step.
+          [ -f ../scripts/ci/gradle-net-retry.sh ] || { echo "this tag has no gradle-net-retry.sh, skipped"; exit 0; }
+          bash ../scripts/ci/gradle-net-retry.sh 5 20 -- ./gradlew :app:resolveBuildDependencies --no-daemon -PinstallChannel=play
       - name: Build the unsigned play App Bundle
         env:
           VERSION: ${{ steps.v.outputs.version }}
@@ -249,8 +257,10 @@ jobs:
         run: |
           set -euo pipefail
           cd src/android
+          again=()
+          [ ! -f ../scripts/ci/gradle-net-retry.sh ] || again=(bash ../scripts/ci/gradle-net-retry.sh 3 20 --)
           # BASE versionCode: the play flavor multiplies it (base*10+5).
-          ./gradlew :app:bundlePlayRelease --no-daemon -PinstallChannel=play \
+          "${again[@]}" ./gradlew :app:bundlePlayRelease --no-daemon -PinstallChannel=play \
             -PversionName="$VERSION" -PversionCode="$VERSION_BASE"
           cp app/build/outputs/bundle/playRelease/app-play-release.aab "$RUNNER_TEMP/unsigned.aab"
       - name: Check the bundle (permissions, targetSdk, ABIs, versionCode)

@@ -644,6 +644,8 @@ jobs:
         # above. Without this, a regression in the retry/backoff logic
         # would go undetected until the next real apt-repo outage.
         run: bash scripts/ci/retry-with-backoff_test.sh
+      - name: Gradle repeats only for a repository that does not answer — fake gradlew + wiring test
+        run: bash scripts/ci/gradle-net-retry_test.sh
       - name: Ubuntu apt sources (ut-docs#8089)
         # ensure-ubuntu-apt-sources.sh repairs a runner image that ships with
         # no Ubuntu archive configured; the guard fails a workflow job that runs
