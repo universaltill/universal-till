@@ -6,7 +6,7 @@ order: 111
 public: true
 summary: "Create and edit tax codes — the dine-in rate and any takeaway rate an item is charged — and activate or deactivate them."
 routes: [/catalog/tax-codes]
-keywords: [tax, vat, rate, takeaway, tax code]
+keywords: [tax, vat, rate, takeaway, tax code, change the vat rate, vat rate, tax rate]
 ---
 
 # Tax codes

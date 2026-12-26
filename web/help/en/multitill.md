@@ -9,7 +9,7 @@ routes: [/tills, /ui/tills/section, /ui/tills/tab, /ui/tills/pending-pairings, /
 # /registers and /sync-quarantine are never screenshotted (docs-shots only
 # captures routes[0]) — accepted gap, see e2e/tests-docs/lib.js's
 # routedTopics() comment (ut-docs#900).
-keywords: [second till, pairing, sync, lan, main till, register, quarantine]
+keywords: [second till, pairing, sync, lan, main till, register, quarantine, add a till, another till, two tills, extra till]
 ---
 
 # Multiple tills (one shop)

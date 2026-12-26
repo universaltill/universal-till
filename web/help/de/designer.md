@@ -6,7 +6,7 @@ order: 240
 public: true
 summary: Passen Sie an, was Ihr Beleg zeigt (Logo, Kopf-, Fußzeile) — mit Live-Vorschau und Testdruck vor dem Speichern.
 routes: [/receipt-designer]
-keywords: [beleg, logo, layout, fußzeile]
+keywords: [beleg, logo, layout, fußzeile, logo auf dem bon, bon, text auf dem bon]
 ---
 
 # Belegdesigner

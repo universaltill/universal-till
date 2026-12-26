@@ -5,6 +5,7 @@ section: İşi yürütme
 order: 250
 public: true
 summary: Tüm dükkân verinizin (katalog, satışlar, ayarlar) anlık kopyaları; indirip güvenli bir yerde saklayabilirsiniz.
+keywords: [kasa bozuldu, yeni kasa, yeni bilgisayar, verileri kaydet, veri kaybı]
 ---
 
 # Yedekler

@@ -6,7 +6,7 @@ order: 125
 public: true
 summary: Create, edit and deactivate promo codes that customers redeem at checkout.
 routes: [/promotions]
-keywords: [promo, promotion, discount, coupon, code]
+keywords: [promo, promotion, discount, coupon, code, give a discount, money off, discount code]
 ---
 
 # Promotions & promo codes

@@ -5,6 +5,7 @@ section: الاتصال والإضافات
 order: 310
 public: true
 summary: "شغّل عدة صناديق على شبكة المتجر نفسها: أحدها رئيسي وتنضم إليه البقية، فيتشارك الجميع الكتالوج والأسعار والإعدادات والمخزون تلقائياً."
+keywords: [صندوق ثانٍ, إضافة صندوق, كاشير ثانٍ, جهاز كاشير آخر]
 routes: [/tills, /ui/tills/pending-pairings, /registers, /sync-quarantine]
 ---
 

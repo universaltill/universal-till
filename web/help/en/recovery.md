@@ -5,7 +5,7 @@ section: Running the business
 order: 255
 public: true
 summary: What you see if the till fails to start, and what each action on that screen does.
-keywords: [recovery, error, won't start, crash, safe mode, corrupt, log, log file, troubleshooting]
+keywords: [recovery, error, won't start, crash, safe mode, corrupt, log, log file, troubleshooting, does not start, does not open, stuck, frozen]
 ---
 
 # Recovery screen
@@ -123,6 +123,19 @@ instead, at the same address, and works normally there. Restart the
 computer when convenient; the till's own window comes back after the
 restart. If it doesn't, send support the `desktop.log` file from the log
 folder above: it records why the window couldn't open.
+
+## On an Android till: starting takes long, or the till could not start
+
+The first start after an update can take a few minutes, because the till
+updates its data first. The screen then says "Starting the till" and, while
+the data is updated, which step it is at. Leave the device switched on and
+wait: there is no need to close the app. If the step has not changed for half
+an hour, contact support before you switch the device off.
+
+If the till cannot start, the screen says "The till could not start" with a
+**Try again** button and a short line for support. Tap **Try again**, or leave
+the app and open it again: it tries again by itself. If it keeps failing, send
+support a photo of that line.
 
 ## On an Android till: a single page fails to load
 

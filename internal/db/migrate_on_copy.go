@@ -252,6 +252,7 @@ func (db *DB) candidateSwap(src, work, ts, tag string) error {
 	if err != nil {
 		return fmt.Errorf("open the candidate: %w", err)
 	}
+	c.progress = db.progress
 	if err := c.migrate(); err != nil {
 		c.Close()
 		return fmt.Errorf("migrate the candidate: %w", err)
@@ -279,6 +280,7 @@ func (db *DB) repairSwap(src, work, ts, tag string, cause error) error {
 	if err != nil {
 		return fmt.Errorf("open the fresh database: %w", err)
 	}
+	c.progress = db.progress
 	if err := c.migrate(); err != nil {
 		c.Close()
 		return fmt.Errorf("build the fresh database: %w", err)

@@ -8,7 +8,7 @@ summary: Verfolgt die vorrätigen Mengen je Artikel und Variante.
 routes: [/inventory, /locations, /ui/inventory/stock-table]
 # /locations is never screenshotted (docs-shots only captures routes[0]) —
 # accepted gap, see e2e/tests-docs/lib.js's routedTopics() comment (ut-docs#900).
-keywords: [bestand, waren, wareneingang, lagerorte, zählung]
+keywords: [bestand, waren, wareneingang, lagerorte, zählung, bestand zählen, inventur, lager, wie viele sind noch da]
 ---
 
 # Bestand & Inventar

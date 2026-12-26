@@ -154,13 +154,6 @@
     "description": "Button next to the setup-needed message that starts the phone's card-reading setup.",
     "review": "standard"
   },
-  "reader_start_failed": {
-    "description": "Status line on the on-reader app (Stripe reader) when the till inside it fails to start; tapping the line retries.",
-    "review": "standard",
-    "placeholders": [
-      "short technical error text from the till engine, untranslated"
-    ]
-  },
   "reader_time_left": {
     "description": "Countdown shown during a card tap: seconds left before the request times out. Wording rule: no statement about charging.",
     "review": "standard",
@@ -188,8 +181,35 @@
     "description": "Instruction under the pairing code: the operator shows the code to a manager, who checks it matches the one on the till.",
     "review": "standard"
   },
+  "start_failed_action": {
+    "description": "Button on the start failure screen: starts the till again.",
+    "review": "standard"
+  },
+  "start_failed_detail": {
+    "description": "Small line under the failure message with the technical error, for the operator to read out or photograph for support.",
+    "review": "standard",
+    "placeholders": [
+      "short technical error text from the till engine, untranslated"
+    ]
+  },
+  "start_failed_message": {
+    "description": "Large text on the screen when the till inside the app could not start; the button 'Try again' is below it.",
+    "review": "standard"
+  },
+  "start_wait_message": {
+    "description": "Large text on the screen while the till inside the app starts, before any page is shown. Reassures the operator that a long wait after an update is normal, and asks them not to switch the device off.",
+    "review": "standard"
+  },
+  "start_wait_step": {
+    "description": "Small line under the start message while the till's data is updated after a new version, or set up the first time after installing: how far it is.",
+    "review": "standard",
+    "placeholders": [
+      "number of the current step",
+      "total number of steps"
+    ]
+  },
   "status_failed": {
-    "description": "Shown on screen in every build (the status bar at the bottom of the app is forced visible) and as the notification text when the till server inside the app fails to start; followed by the technical error. Must be clear to a shop worker: it may be the only thing visible on a blank till.",
+    "description": "Notification text when the till server inside the app fails to start; followed by the technical error. The screen itself shows start_failed_message.",
     "review": "standard",
     "placeholders": [
       "the error message from the server (English, technical)"

@@ -6,7 +6,7 @@ order: 111
 public: true
 summary: "Vergi kodları oluşturun ve düzenleyin — salon içi oranı ve varsa farklı bir paket servis oranı — ve bunları etkinleştirin veya devre dışı bırakın."
 routes: [/catalog/tax-codes]
-keywords: [vergi, kdv, oran, paket servis, vergi kodu]
+keywords: [vergi, kdv, oran, paket servis, vergi kodu, kdv oranı, kdv oranını değiştir, vergi oranı]
 ---
 
 # Vergi kodları

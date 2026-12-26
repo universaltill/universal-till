@@ -222,30 +222,49 @@ class MainActivity : SelfUpdateActivity() {
     // null on every other flavor: none of it runs there.
     private var onReaderShell: OnReaderShell? = null
 
-    /**
-     * ADR-0235 D7 boot safety: on the on-reader app a start failure is a full error with Retry, never a blank page or
-     * a crash loop (there is no other launcher of ours on the device to fall back to).
-     */
-    private fun showReaderStartFailure(error: String) {
-        statusView.visibility = View.VISIBLE
-        statusView.text = getString(R.string.reader_start_failed, error)
-        statusView.isClickable = true
-        statusView.setOnClickListener {
-            statusView.text = getString(R.string.status_starting)
-            till?.retryStart()
-        }
+    // ut-docs#8855: what the operator sees until the till's own page loads:
+    // a readable line while it starts, or the failure with "Try again".
+    // Before, a release build showed an empty page (and before
+    // ut-docs#1412 even a failure was invisible).
+    private lateinit var startPanel: View
+    private lateinit var startMessage: TextView
+    private lateinit var startDetail: TextView
+    private lateinit var startRetry: Button
+
+    private fun showStarting(state: StartState) {
+        startPanel.visibility = View.VISIBLE
+        startMessage.setText(R.string.start_wait_message)
+        val steps = state.steps
+        startDetail.text =
+            if (steps > 0) getString(R.string.start_wait_step, minOf(state.step + 1, steps), steps) else ""
+        startRetry.visibility = View.GONE
     }
 
-    private val listener: (String?, String?) -> Unit = { address, error ->
+    /** Never a dead end: every start failure has a button (ADR-0235 D7 asked for it on the on-reader app first). */
+    private fun showStartFailure(error: String) {
+        startPanel.visibility = View.VISIBLE
+        startMessage.setText(R.string.start_failed_message)
+        startDetail.text = getString(R.string.start_failed_detail, error)
+        startRetry.visibility = View.VISIBLE
+    }
+
+    private fun retryStart() {
+        val service = till ?: return
+        // False with the server up: only the page is missing (the reader's
+        // cookie was refused), so run the ready path again.
+        if (!service.retryStart()) listener(service.state)
+    }
+
+    private val listener: (StartState) -> Unit = { state ->
+        val address = state.address
+        val error = state.error
         runOnUiThread {
             when {
                 address != null -> {
                     allowedHost = address
-                    // Restore onCreate's release-build GONE: TillService is
-                    // START_STICKY, so a failed first start (which forces the
-                    // bar VISIBLE below) can be followed by a successful
-                    // restart, and the bar must not stay up showing the
-                    // internal bind address to a shop worker (ut-docs#412).
+                    startPanel.visibility = View.GONE
+                    // Never the internal bind address in a release build
+                    // (ut-docs#412).
                     statusView.visibility = if (BuildConfig.DEBUG) View.VISIBLE else View.GONE
                     statusView.text = getString(R.string.status_running, address)
                     // Avoid reloading a URL the WebView already has. This
@@ -270,21 +289,18 @@ class MainActivity : SelfUpdateActivity() {
                             reader.installCookie(
                                 address,
                                 then = { webView.loadUrl("http://$address") },
-                                onRefused = { showReaderStartFailure(TillService.READER_CHANNEL_MISMATCH) },
+                                onRefused = { showStartFailure(TillService.READER_CHANNEL_MISMATCH) },
                             )
                         }
                     }
                 }
                 error != null -> {
-                    // ut-docs#1412: the bar is GONE in release builds (see
-                    // onCreate) — correct while the till runs, but a start
-                    // failure then left a blank white WebView with the only
-                    // explanation buried in the notification shade (real
-                    // device, v0.9.0, migration error). A failure is the one
-                    // moment the message must be on screen in every build.
-                    statusView.visibility = View.VISIBLE
-                    statusView.text = getString(R.string.status_failed, error)
-                    if (onReaderShell != null) showReaderStartFailure(error)
+                    // ut-docs#1412: a failure is the one moment the message
+                    // must be on screen in every build.
+                    showStartFailure(error)
+                }
+                state.starting -> {
+                    showStarting(state)
                 }
             }
         }
@@ -295,6 +311,9 @@ class MainActivity : SelfUpdateActivity() {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 val service = (binder as TillService.LocalBinder).service
                 till = service
+                // The service outlives this window and may still hold the
+                // failure of the last try: opening the app tries again.
+                if (service.state.error != null) service.retryStart()
                 service.addListener(listener)
             }
 
@@ -1922,6 +1941,11 @@ class MainActivity : SelfUpdateActivity() {
         // is too old for some CSS (ut-docs#7093: color-mix on the S710). Never in a release build.
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         statusView = findViewById(R.id.status)
+        startPanel = findViewById(R.id.start_panel)
+        startMessage = findViewById(R.id.start_message)
+        startDetail = findViewById(R.id.start_detail)
+        startRetry = findViewById(R.id.start_retry)
+        startRetry.setOnClickListener { retryStart() }
         pinWarning = findViewById(R.id.pin_warning)
         // ut-docs#7999: this instance now owns the process-level kiosk entry;
         // only its own real finish may end it (see KioskEntryState).
@@ -2649,6 +2673,8 @@ class MainActivity : SelfUpdateActivity() {
     // #3048: onStart/onStop, not onResume/onPause: Stripe's tap screen pauses this Activity mid-payment.
     override fun onStart() {
         super.onStart()
+        // ut-docs#8855: coming back to a failed start tries again, as on iOS.
+        till?.let { if (it.state.error != null) it.retryStart() }
         tapShell?.onStart()
         // ut-docs#7093 / ADR-0235 D7: back from the Stripe Reader app (or the screen): show the verdict now.
         onReaderShell?.resumePing(webView)

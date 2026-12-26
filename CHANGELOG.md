@@ -326,6 +326,12 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **Android: a long first start no longer ends in an error (ut-docs#8855).**
+  Updating the data after an update does not count against the 30 seconds the
+  app waits for the till. Meanwhile the screen says that the till is starting
+  and which step it is at, not an empty page. If a start does fail there is a
+  **Try again** button, and opening the app again tries again too; before, the
+  old error stayed until the app was stopped by force.
 - **A Turkish fiscal device answer that is not a firm "no" keeps a sale or refund open.** A refusal counts only
   when the device's bridge marks it final (`"final": true`, the device did nothing); any other refusal, an empty or
   odd answer, or a timeout is unclear and goes to a manager, whatever language the device's message is in. A plugin version that needs a newer till is no longer downloaded again on every sync by a joined
