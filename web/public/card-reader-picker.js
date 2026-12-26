@@ -392,6 +392,7 @@
     progressRun++;
     window.clearTimeout(progressTimer);
     showProgress('');
+    progressLine = null; // the next wait must not inherit this machine's answers
     var w = waitingPanel();
     if (w) w.hidden = true;
     resetCancelButton();
@@ -404,11 +405,13 @@
   // ut-docs#8548: the cashier's cancel was asked; a machine that never took the
   // payment then gets its own line (progressAttr below).
   var cancelAsked = false;
+  var progressLine = null; // progressTracker of this wait; a new wait gets its own
   function showProgress(word) {
     var p = byId('card-reader-waiting-progress');
     if (!p) return;
     var pa = window.utCardProgress;
-    var attr = pa ? pa.progressAttr(word, cancelAsked) : (word ? 'data-progress-' + word.replace(/_/g, '-') : '');
+    if (pa && !progressLine) progressLine = pa.progressTracker();
+    var attr = progressLine ? progressLine(word, cancelAsked) : (word ? 'data-progress-' + word.replace(/_/g, '-') : '');
     var text = attr ? p.getAttribute(attr) || '' : '';
     if (p.textContent !== text) p.textContent = text;
     p.hidden = !text;
@@ -523,7 +526,19 @@
     if (cancelAsked && word === 'on_machine') return 'data-cancel-on-machine';
     return 'data-progress-' + String(word).replace(/_/g, '-');
   }
+  // progressTracker gives the line function of one wait. Plugins answer
+  // "cancelling" after Cancel also while the machine is off, so what the machine
+  // said before decides: a payment it never took keeps the "does not answer"
+  // line until the machine reports it.
+  function progressTracker() {
+    var last = '';
+    return function (word, cancelAsked) {
+      if (word === 'not_on_machine' || word === 'on_machine') last = word;
+      if (cancelAsked && word === 'cancelling' && last === 'not_on_machine') return progressAttr(last, true);
+      return progressAttr(word, cancelAsked);
+    };
+  }
   // Added to the exports, not in place of them: utCardCharge above has its own.
-  if (typeof module !== 'undefined' && module.exports) { module.exports.progressAttr = progressAttr; return; }
-  window.utCardProgress = { progressAttr: progressAttr };
+  if (typeof module !== 'undefined' && module.exports) { module.exports.progressAttr = progressAttr; module.exports.progressTracker = progressTracker; return; }
+  window.utCardProgress = { progressAttr: progressAttr, progressTracker: progressTracker };
 })();

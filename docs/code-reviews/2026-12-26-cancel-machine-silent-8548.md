@@ -13,4 +13,9 @@ main's `card-charge_test.js` failed: `promptParts is not a function`. The second
 
 The waiting panel's attributes are `data-progress-*` since #3136 changed them (html/template escapes `data-on*`).  **Tests.** `e2e/unit/card-progress_test.js`, `e2e/unit/card-charge_test.js`, `card_cancel_wiring_test.go`. No card machine and no provider sandbox was used.
 
+**Changed after the independent review (2026-12-26).** After Cancel the plugins answer `cancelling`, also while the machine is off, so the new line was not shown where it was
+needed. The panel now remembers the last thing the machine said before (`progressTracker`): a payment the machine never took keeps "does not answer" until the machine
+reports it. The memory can be up to 3 seconds old: a machine that took the payment just before Cancel gets the wrong line until its next answer. Each payment starts
+with an empty memory (my first version kept it, so a second payment could show the line of the first). Red first: `e2e/unit/card-progress_test.js`.
+
 Independent review: pending.
