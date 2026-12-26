@@ -927,6 +927,9 @@
     "internal/pages/refund_decision.go": {
       "sha256": "790670b83148ee2996cf77e5b15f492109bd2787b29bb82b64f57e52040119e2"
     },
+    "internal/pages/refund_failed_slip.go": {
+      "sha256": "29281c07234f3d2b1c403f15538947c9e92b47042781187d337303860f5dc2bf"
+    },
     "internal/pages/refund_lock.go": {
       "sha256": "ee5db569a5059c38608c608ad95d3d6b6b508c038169715650088a6e0e70505d"
     },

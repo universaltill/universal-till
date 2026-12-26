@@ -2422,6 +2422,8 @@
   "receipt.paper.receipt_no": "Receipt %s",
   "receipt.order_no_label": "Order number",
   "receipt.paper.refund": "*** REFUND ***",
+  "receipt.paper.refund_not_made": "*** REFUND NOT MADE ***",
+  "receipt.paper.refund_not_made_note": "No money was sent back. This is not a receipt.",
   "receipt.paper.total": "TOTAL",
   "receipt.paper.tse.algorithm": "TSE signature algorithm: %s",
   "receipt.paper.tse.end": "TSE transaction end: %s",

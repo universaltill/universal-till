@@ -3420,6 +3420,8 @@
   "designer.receipt.logo_center": {"description": "Option: logo in the middle of the receipt (the default).", "review": "standard", "max_length": 40},
   "designer.receipt.logo_right": {"description": "Option: logo at the right edge of the receipt.", "review": "standard", "max_length": 40},
   "designer.receipt.show_vat": {"description": "Checkbox in the receipt designer: print the shop's VAT number on the last line of the receipt when one has been entered under Invoices.", "review": "standard"},
+  "receipt.paper.refund_not_made_note": {"description": "Second line of the slip printed when the card provider refused a refund, under the heading 'REFUND NOT MADE'. Must be clear that no money went back and that this paper is not a receipt.", "review": "legal"},
+  "receipt.paper.refund_not_made": {"description": "Heading, in capitals between stars, of the paper printed when the card provider refused a refund. The customer got no money back.", "review": "legal"},
   "receipt.paper.vat_number": {"description": "Last line of a receipt: the shop's VAT number. %s is the number. Printed only when the shop has entered one. Use the local name of the tax and the local order of words.", "review": "legal", "placeholders": ["the shop's VAT number, such as GB123456789"]},
   "journal.detail.refund_line": {"description": "Button at the end of each item row on a sale's detail page: opens the refund screen with only that item set to be refunded.", "review": "standard", "max_length": 20},
   "journal.detail.receipt_paper": {"description": "Heading of a fold-out panel on a sale's detail page that shows the receipt exactly as it prints (the same layout as the receipt designer preview).", "review": "standard", "max_length": 30},
