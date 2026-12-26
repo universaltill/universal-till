@@ -1154,6 +1154,8 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			"lockedRegions": lockedSettingsRegions(r.Context(), d),
 			// ut-docs#4720: the cloud-terms accept step / accepted line.
 			"terms": termsView(r.Context(), d, locale),
+			// ADR-0289: the fixed row while a terms change notice is unread.
+			"termsNotice": termsNoticeSettingsRow(r.Context(), d, isManager),
 			// ADR-0200: the Privacy card (status, notice, Send usage facts switch).
 			"registrationCard": registrationCardView(r, d, isManager),
 			// ut-docs#5145: the cloud will not re-register this till yet.

@@ -174,7 +174,7 @@ Only a manager or an admin can switch a built-in plugin on or off. A built-in pl
 
 - The till checks for plugin updates in the background. You don't need to open this page for an update to be found.
 - **Language packs update themselves automatically**, so a newer translation reaches your till without any action from you. A language pack for a script your till has no font for, such as Thai or Japanese, brings its own font, so the text shows correctly even offline.
-- **Urgent safety fixes for card payment plugins install by themselves.** When Universal Till marks a version of one of its own payment plugins as urgent, for example because it prevents a double refund, the till installs it while nobody is using it:
+- **Urgent safety fixes for card payment plugins install by themselves.** We can send an urgent version of one of our own payment plugins, for example because it prevents a double refund. If we do, the till installs it while nobody is using it. If we send none, nothing changes and you update plugins as always:
   - It waits while a sale, a customer's order on this till or a payment is open, and while a payment or refund of that plugin has no clear result. Check such a payment under **Settings > Payments**. Parked orders don't stop it.
   - It installs only the urgent version. A newer version that isn't urgent still waits for you.
   - An urgent version that may do more than the installed one is not installed by itself: a new permission, a new kind of payment, new events it reacts to, new internet addresses, changed settings or a change to how it keeps its own data. The status bar then shows **Urgent payment update waits**. Tap it, press **Update** on the plugin and decide.
@@ -211,6 +211,7 @@ Themes and language packs are plugins like any other, so the store, trust badges
 
 - If such a page can't load (the plugin is slow, stopped or out of date), it shows **This plugin page can't be shown right now** instead. The rest of the till keeps working, so carry on and open the page again later. If it keeps happening, check the plugin for an update.
 - If a button or form on such a page doesn't go through, the page shows **That didn't go through** above it and keeps what you typed, so you can send it again in a moment.
+- If a button or form takes too long, the till stops waiting and says that it **can't tell whether it was saved**. Press **Reload** and look for your change on the page before you do it again, so that nothing is entered twice. What you typed and did not save is gone after the reload.
 - A plugin page may ask you to choose a file, such as a photo. Each plugin sets the largest file it takes; a bigger file is not sent, and the plugin tells you which field to fix.
 - Some actions on these pages take longer, such as identifying a product from a photo. The page then shows a progress bar while the plugin works, and the result replaces it when it's ready. The rest of the till keeps working meanwhile.
 - A plugin can only run a limited number of these tasks at a time. If you start one too many, the page asks you to wait for a running one to finish.
@@ -281,3 +282,4 @@ When you finish first-time setup, the till installs your country's free tax plug
 | **Update status unknown** | The till can't match the plugin against the catalogue. | Nothing is wrong; this only means nobody could check. |
 | "This plugin page can't be shown right now. Try again in a moment — the rest of the till keeps working." | The plugin is slow, stopped or out of date. | Try again; if it keeps happening, check the plugin for an update. |
 | "That didn't go through. Your entries are still here — try again in a moment." | A button or form on a plugin page did not go through. | Send it again. |
+| "This took too long, so we can't tell whether it was saved. Reload and check before you do it again." | The plugin did not answer in time. Your change may be saved, or not. | Press **Reload** and look for your change. Do it again only if it is not there. If it keeps happening, check the plugin for an update. |

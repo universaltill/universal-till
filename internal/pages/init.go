@@ -583,6 +583,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerShopNameNoticeUI(mux, dp)                 // ut-docs#3114: "Name your shop" banner while store.name is a placeholder
 	registerNameShop(mux, dp)                         // ut-docs#4391: ask a manager on an unnamed main till for the shop/till name
 	registerNoticeRead(mux, dp)                       // ut-docs#7716: the "notice read" screen, its tick and reminder banner
+	registerTermsNotice(mux, dp)                      // ADR-0289: the terms change notice page and its two buttons
 	registerReplacedBanner(mux, dp)                   // ut-docs#5058: "Replaced by <name>" banner on a replaced main till
 	registerNextStepsUI(mux, dp)                      // ut-docs#5058 UT-3: dismiss the "Next steps" card after a cloud setup
 	registerMoveApproval(mux, dp)                     // ut-docs#5127 UT-1b: approve or decline a move into another shop
@@ -714,6 +715,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// ADR-0117 (ut-docs#2824): the main till's cloud link. Set before the
 	// server accepts requests; the sale path reads dp.CloudLink.
 	dp.CloudSyncNow = make(chan struct{}, 1)
+	dp.OrderTrackingNow = make(chan struct{}, 1)
 	// ADR-0200 (ut-docs#6559): once the background loop has registered this
 	// till, open the operator check-in window so the cloud sees its device
 	// report at once (ADR-0148 section 2), like every other registration.
@@ -802,6 +804,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerAuditPage(mux, dp)             // manager-only audit-trail browse/filter page
 	registerChannelOrdersPage(mux, dp)     // manager-only read-only Online orders list (ADR-0169 §9, ut-docs#4768)
 	registerDeliveryAPI(mux, dp)           // delivery order state-machine JSON API (ADR-0215, ut-docs#6581)
+	registerOnlineOrders(mux, dp)          // website orders for pickup (ADR-0285, ut-docs#1418)
 	registerDeliveryUI(mux, dp)            // delivery strip, board fragment, taps (ut-docs#7486)
 	registerNotificationsSettings(mux, dp) // POST /api/settings/notifications: the dark switch of the notification centre (ADR-0193)
 	registerNotificationsPages(mux, dp)    // the notification centre: page, bell, strip, toast (ADR-0193, ut-docs#6385)
@@ -827,7 +830,6 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerJournal(mux, dp)
 	registerAgentProposals(mux, dp) // AI-agent confirm card routes (ADR-0153 Decision 3, ut-docs#2838)
 	registerOrderStatus(mux, dp)    // order lifecycle status one-tap surface (ut-docs#526)
-	registerOrderTracking(mux, dp)  // anonymous customer tracking page /o/{token}, auth-exempt (ut-docs#527)
 	registerHealth(mux)
 	registerWindowState(mux, dp) // desktop shell reads this pre-login at launch (ut-docs#611)
 	registerReloadReason(mux)    // ut-docs#2788: base.html reports why a whole page just reloaded
@@ -918,7 +920,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// mux, so a panic anywhere in the chain gets a clean response. The CSP
 	// header wrap sits just inside it so login/setup pages, auth redirects
 	// and recovered 500s all carry the header too.
-	return recoverMiddleware(cspWrap(lanWrap(demoWrap(auth.Middleware(nameShopGate(noticeReadGate(boosted, dp), dp), authSvc))))), dp
+	return recoverMiddleware(cspWrap(lanWrap(demoWrap(auth.Middleware(nameShopGate(noticeReadGate(termsNoticeGate(boosted, dp), dp), dp), authSvc))))), dp
 }
 
 // rederiveRetryWait is the first wait before a skipped settings re-derive

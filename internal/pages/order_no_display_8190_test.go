@@ -121,24 +121,6 @@ func TestRenderReceipt_OrderNoAsStored8190(t *testing.T) {
 	}
 }
 
-func TestOrderTracking_StoredOrderNo8190(t *testing.T) {
-	dp, d := setupOrderTrackingDeps(t)
-	tok := seedTrackedSale(t, d, "sale-8190", "R-8190")
-	if _, err := d.Exec(`UPDATE sales SET display_no='B12' WHERE receipt_no='R-8190'`); err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	registerOrderTracking(mux, dp)
-	rec := trackingGet(t, mux, "/o/"+tok)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, `data-testid="tracking-order-no"`) || !strings.Contains(body, `<span class="order-no-value" dir="ltr">B12</span>`) {
-		t.Fatalf("tracking page must show B12 as stored: %s", body)
-	}
-}
-
 func TestPrintBuilders_OrderNoAsStored8190(t *testing.T) {
 	_, dp := newPrintAPITestDeps(t)
 	seedReceiptSale(t, dp, "sale8190", "R8190", "sale", "", 120, 0, 0)

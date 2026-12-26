@@ -85,6 +85,7 @@ var reimportManifest = []manifestEntry{
 	{name: "fiscal_tse_signatures", class: classImmutable},
 	{name: "gallery_file_state", class: classMutable},
 	{name: "guest_order_results", class: classMutable, money: []string{"total_minor"}},
+	{name: "online_orders", class: classMutable, money: []string{"quoted_minor", "total_minor"}},
 	{name: "held_sales_tombstones", class: classMutable},
 	{name: "import_source_links", class: classMutable},
 	{name: "issue_reports_sent", class: classMutable},

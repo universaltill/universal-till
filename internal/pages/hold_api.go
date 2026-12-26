@@ -430,7 +430,7 @@ func cancelHeldSale(ctx context.Context, d *common.Deps, repo *data.HeldSalesRep
 	if d.Engine.HeldOrigin().ID == id {
 		return cancelFailed
 	}
-	held, found, claimed, changed := heldSaleClaim(ctx, d, repo, id, expect)
+	held, found, claimed, changed := heldSaleClaim(withClaimPurpose(ctx, claimPurposeCancel), d, repo, id, expect)
 	if changed {
 		return cancelChanged
 	}
@@ -477,6 +477,10 @@ func cancelHeldSale(ctx context.Context, d *common.Deps, repo *data.HeldSalesRep
 		logging.L().Errorf("record cancel of held order %s: %v", held.ID, err)
 	}
 	dispatchFiscalOrderCancel(ctx, d, held.ID, offline)
+	// Review N6(a): a website order's customer is told that the shop
+	// cancelled it. Website orders live on the main till: on another till
+	// this finds nothing, and the main till marks it from the claim (F3).
+	markWebsiteOrderCancelled(ctx, d, held.ID)
 	return cancelOK
 }
 

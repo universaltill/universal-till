@@ -40,6 +40,7 @@ func openMigratedDB(t *testing.T, name string) *db.DB {
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
+	resetSnapshotGuard() // process state: a test starts like a fresh till
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
@@ -50,7 +51,7 @@ func testDB(t *testing.T) *sql.DB {
 	}
 	// Tick reads directive_results before applying (ut-docs#4797); a DB
 	// without it leaves every generic directive pending, by design.
-	if _, err := db.Exec(`CREATE TABLE directive_results (directive_id TEXT PRIMARY KEY, directive_type TEXT NOT NULL, status TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', message_key TEXT NOT NULL DEFAULT '', posted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`); err != nil {
+	if _, err := db.Exec(`CREATE TABLE directive_results (directive_id TEXT PRIMARY KEY, directive_type TEXT NOT NULL, status TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', message_key TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '', posted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`); err != nil {
 		t.Fatalf("create directive_results: %v", err)
 	}
 	// ADR-0200: the change-event outbox (migration 105).
@@ -66,6 +67,8 @@ type fakeCloud struct {
 	mu         sync.Mutex
 	syncBodies []map[string]any
 	results    []map[string]string
+	// resultData is each result post's data block, by index; nil when absent.
+	resultData []map[string]any
 	directives []map[string]any
 	snapshots  []map[string]any
 	tracking   []map[string]any
@@ -161,10 +164,18 @@ func (f *fakeCloud) handler() http.Handler {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"ok": true}})
 	})
 	mux.HandleFunc("/v1/stores/directives/result", func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		var raw map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&raw)
+		body := map[string]string{}
+		for k, v := range raw {
+			if str, ok := v.(string); ok {
+				body[k] = str
+			}
+		}
+		dataBlock, _ := raw["data"].(map[string]any)
 		f.mu.Lock()
 		f.results = append(f.results, body)
+		f.resultData = append(f.resultData, dataBlock)
 		f.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"ok": true}})
 	})
@@ -1452,7 +1463,7 @@ func TestOrderTrackingPushGatedByHash(t *testing.T) {
 	ctx := context.Background()
 	cfg := testCfg(srv.URL)
 
-	tok := seedTrackedSale(t, d.DB, "sale-t1", "R-9001", "preparing", "2026-08-28T10:00:00Z")
+	tok := seedTrackedSale(t, d.DB, "sale-t1", "R-9001", "preparing", trackTestDay+"T10:00:00Z")
 
 	if err := Tick(ctx, cfg, d.DB, Hooks{}); err != nil {
 		t.Fatalf("tick: %v", err)
@@ -1469,7 +1480,7 @@ func TestOrderTrackingPushGatedByHash(t *testing.T) {
 		t.Fatalf("orders = %#v, want exactly one row", body["orders"])
 	}
 	row := orders[0].(map[string]any)
-	if row["token"] != tok || row["receipt_no"] != "R-9001" || row["status"] != "preparing" || row["status_updated_at"] != "2026-08-28T10:00:00Z" {
+	if row["token"] != tok || row["receipt_no"] != "R-9001" || row["status"] != "preparing" || row["status_updated_at"] != trackTestDay+"T10:00:00Z" {
 		t.Fatalf("order row = %+v", row)
 	}
 
@@ -1483,7 +1494,7 @@ func TestOrderTrackingPushGatedByHash(t *testing.T) {
 
 	// A status change → pushed again with the new status.
 	repo := data.NewPOSRepo(d.DB)
-	if applied, _, err := repo.ApplyOrderStatus(ctx, "R-9001", "ready", "", "2026-08-28T10:10:00Z", func(string) bool { return true }); err != nil || !applied {
+	if applied, _, err := repo.ApplyOrderStatus(ctx, "R-9001", "ready", "", trackTestDay+"T10:10:00Z", func(string) bool { return true }); err != nil || !applied {
 		t.Fatalf("status change: applied=%v err=%v", applied, err)
 	}
 	if err := Tick(ctx, cfg, d.DB, Hooks{}); err != nil {
@@ -1493,7 +1504,7 @@ func TestOrderTrackingPushGatedByHash(t *testing.T) {
 		t.Fatalf("tracking not re-pushed after status change (%d)", len(cloud.tracking))
 	}
 	row = cloud.tracking[1]["orders"].([]any)[0].(map[string]any)
-	if row["status"] != "ready" || row["status_updated_at"] != "2026-08-28T10:10:00Z" {
+	if row["status"] != "ready" || row["status_updated_at"] != trackTestDay+"T10:10:00Z" {
 		t.Fatalf("updated row = %+v", row)
 	}
 
@@ -1588,7 +1599,7 @@ func TestOrderTrackingPushSkippedOnReplica(t *testing.T) {
 	defer srv.Close()
 	d := openMigratedDB(t, "cloudsync-tracking-replica.db")
 
-	seedTrackedSale(t, d.DB, "sale-t3", "R-9003", "preparing", "2026-08-28T10:00:00Z")
+	seedTrackedSale(t, d.DB, "sale-t3", "R-9003", "preparing", trackTestDay+"T10:00:00Z")
 	if err := data.NewSettingsRepo(d.DB).Set(context.Background(), "sync.primary_url", "http://10.0.0.2:8080"); err != nil {
 		t.Fatal(err)
 	}
@@ -1606,7 +1617,7 @@ func TestOrderTrackingPushSkippedOnReplica(t *testing.T) {
 // consider the failed state already pushed and never retry.
 func TestPushOrderTrackingIfChangedUploadFails(t *testing.T) {
 	d := openMigratedDB(t, "cloudsync-tracking-fail.db")
-	seedTrackedSale(t, d.DB, "sale-t4", "R-9004", "preparing", "2026-08-28T10:00:00Z")
+	seedTrackedSale(t, d.DB, "sale-t4", "R-9004", "preparing", trackTestDay+"T10:00:00Z")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)

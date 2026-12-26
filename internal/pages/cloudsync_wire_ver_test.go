@@ -111,3 +111,21 @@ func TestTillSettingsMetaReport_OnlyRegistryKeys_SecretsNeverCarryValues(t *test
 		}
 	}
 }
+
+// ut-docs#7581: cloud and till both minted ver 2 from the same base. The next
+// cloud edit is based on the cloud's row at ver 2; the till holds its own.
+func TestCloudSetTillSetting_EqualVerOtherOrigin_conflict_TillEditKept(t *testing.T) {
+	dp := newCloudSyncTestDeps(t)
+	ctx := t.Context()
+	key := common.KeyKioskIdleReset
+	if err := dp.Settings.Set(ctx, key, "20"); err != nil { // till edit: ver 2, origin till
+		t.Fatal(err)
+	}
+	_, err := cloudSetTillSettingCond(ctx, dp, nil, key, "99", nil, cloudsync.TillSettingCond{Ver: ver(3), BaseVer: ver(2), BaseOrigin: "cloud"})
+	if reasonKey(err) != "conflict" {
+		t.Fatalf("err = %v, want reason conflict", err)
+	}
+	if v, _, _ := dp.Settings.Get(ctx, key); v != "20" {
+		t.Fatalf("the till's own edit was overwritten with %q", v)
+	}
+}

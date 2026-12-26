@@ -27,6 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/allergens"
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/config"
@@ -39,7 +40,6 @@ import (
 	"github.com/universaltill/universal-till/internal/iconid"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netaccess"
-	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/reportlib"
 	"github.com/universaltill/universal-till/internal/shopdetails"
 )
@@ -379,6 +379,15 @@ type Hooks struct {
 	// only decodes the envelope. A failure's text must be a bare reason
 	// code; ErrPluginSecretRetry leaves the directive pending.
 	SetPluginSecret func(ctx context.Context, d PluginSecretDirective) (string, error)
+	// SetPerTillValue handles "set_till_plugin_setting" (shop-config-v1 4.4,
+	// ut-docs#7436) on any till: same error rules as SetPluginSecret.
+	SetPerTillValue func(ctx context.Context, d PerTillDirective) (string, error)
+	// StartPluginAction handles "run_plugin_action" (4.5): it checks the
+	// directive, stores the in-flight marker and starts a worker, never waiting
+	// for the plugin; the worker stores the result, then calls done, which posts
+	// it. PluginActionRunning tells a live run from a marker left by a restart.
+	StartPluginAction   func(ctx context.Context, d PerTillDirective, done func()) (PluginActionStart, string)
+	PluginActionRunning func(directiveID string) bool
 	// The custom role directives (ADR-0128 §3, ut-docs#3165): main-till
 	// only. SaveRole creates or replaces an origin='cloud' role and its
 	// complete grant set; DeleteRole removes one no user holds. Each runs
@@ -616,6 +625,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	}
 
 	settings := data.NewSettingsRepo(db)
+	noteWebsiteOrders(ctx, settings) // review N2: faster check-in while on
 	// ADR-0148 (ut-docs#3615): only a paid store checks in periodically; an
 	// unpaid one only inside an operator window, or once at start-up when
 	// its version or the local date changed since its last answered
@@ -732,8 +742,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// of this tick's snapshot pushes would only be refused too
 	// (ut-docs#4385).
 	refusedMidTick := false
+	wasInSync := catalogInSync()
 	if isMainTill {
-		if err := pushSnapshotIfChanged(ctx, cfg, db, hooks.ItemTilePositions); err != nil {
+		var err error
+		if wasInSync, err = pushMainSnapshot(ctx, cfg, db, hooks.ItemTilePositions); err != nil {
 			refusedMidTick = pushRefused(ctx, settings, err, windowSeen)
 			logPushError("snapshot push", err)
 		}
@@ -743,13 +755,9 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		// (ADR-0070 decision 2) and every till of a shop shares one
 		// marketplace StoreID, so a second pusher would delete the first's
 		// rows every tick. Exactly one till per shop may push; the primary
-		// is that till. Known consequence, deliberately NOT claimed away:
-		// tracking_token and order_status do not travel on the LAN sale
-		// journal (data.SaleDetail carries neither), so a self-order sale
-		// taken on a REPLICA is not relayed — its /o/{token} keeps working
-		// on the shop's LAN, it just gets no off-LAN fallback. Widening
-		// that needs a per-till key on the cloud row set — a follow-up
-		// card, not something this gate quietly covers.
+		// is that till. A replica's orders reach it with their tracking
+		// token: a sale on the LAN sale journal, a pay-at-counter order as
+		// a held sale (ut-docs#4238).
 		if !refusedMidTick {
 			if err := pushOrderTrackingIfChanged(ctx, cfg, db); err != nil {
 				refusedMidTick = pushRefused(ctx, settings, err, windowSeen)
@@ -853,16 +861,24 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 			continue
 		}
 		if d.Type == "guest_order" {
-			if guestOrders >= maxGuestOrdersPerTick {
-				// Left pending with no result post: the cloud delivers it
-				// again on the next check-in.
-				continue
+			// An order for pickup stays pending until a person answers it, so
+			// it never takes the place of a table's order.
+			if d.Payload["kind"] != "pickup" {
+				if guestOrders >= maxGuestOrdersPerTick {
+					// Left pending with no result post: the cloud delivers it
+					// again on the next check-in.
+					continue
+				}
+				guestOrders++
 			}
-			guestOrders++
 			if id, _ := d.Payload["guest_order_id"].(string); id != "" {
 				guestAnswered[strings.TrimSpace(id)] = true
 			}
 			handleGuestOrder(ctx, cfg, db, d, hooks)
+			continue
+		}
+		if d.Type == typePluginAction {
+			handlePluginAction(ctx, cfg, db, d, hooks)
 			continue
 		}
 		handleGenericDirective(ctx, cfg, db, d, hooks, &fetchDeferred, &applied)
@@ -913,7 +929,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// now, not a tick later. Any till (whichever applied it). Hash-gated;
 	// a failure is logged and the next check-in carries it (its 304 sees the
 	// changed state hash).
-	if applied.deviceReport && !refusedMidTick {
+	// A catalogue the cloud just stopped accepting is reported now too
+	// (ut-docs#8365): guests must not read its old allergens until the next
+	// tick. Accepted again can wait for that tick.
+	if reportAfterDirectives(applied.deviceReport, isMainTill, wasInSync, catalogInSync(), refusedMidTick) {
 		if err := pushDeviceReportIfChanged(ctx, cfg, settings, hooks, sum, hashErr == nil); err != nil {
 			pushRefused(ctx, settings, err, windowSeen)
 			logPushError("device report after directives", err)
@@ -1041,7 +1060,7 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if hooks.SetTillSettingCond != nil {
 			cond, ok := tillSettingCondFrom(d.Payload)
 			if !ok {
-				return "failed", "ver and base_ver must be whole numbers of at least 1, tier a string"
+				return "failed", "ver and base_ver must be whole numbers of at least 1, base_origin cloud or till, tier a string"
 			}
 			msg, err = hooks.SetTillSettingCond(ctx, key, str("value"), expect, cond)
 			noteReason(ctx, err)
@@ -1724,13 +1743,17 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			// Bounded per directive id: resolvePluginEventTries.
 			return statusNotReady, err.Error()
 		}
-	case "set_till_plugin_setting", "run_plugin_action":
-		// shop-config-v1 §4.4 (ut-docs#7436): any-till, device-targeted
-		// (deviceTargetedTypes). Not wired in this build: terminal failed,
-		// nothing decoded, opened or applied — the outcome §4.4 "Old till"
-		// names. The cloud never serves either below
-		// PluginPerTillMinTillVersion; slices 3/4 add decoders and hooks.
-		return "failed", d.Type + " is not supported on this till"
+	case typePerTillValue:
+		if hooks.SetPerTillValue == nil {
+			return "failed", d.Type + " is not supported on this till"
+		}
+		in, ok := decodePerTill(d, "setting_key")
+		if !ok {
+			return "failed", "open_failed"
+		}
+		if msg, err = hooks.SetPerTillValue(ctx, in); errors.Is(err, ErrPluginSecretRetry) {
+			return statusRetry, err.Error()
+		}
 	default:
 		return "failed", "unknown directive type " + d.Type
 	}
@@ -1926,6 +1949,11 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 			device["till_role"] = tr
 		}
 	}
+	// Food safety (ut-docs#8365): the cloud shows allergens only while the main
+	// till says the cloud holds its current catalogue.
+	if !isReplica {
+		device["catalog_in_sync"] = catalogInSync()
+	}
 	if hooks.DeviceExtra != nil {
 		for k, v := range hooks.DeviceExtra(ctx) {
 			if _, taken := device[k]; !taken {
@@ -2015,6 +2043,7 @@ func buildSyncRequest(ctx context.Context, cfg *config.Config, settings *data.Se
 		// ADR-0159 §1 (ut-docs#4337): same rule for the guest tables —
 		// absent on a replica's report, so the cloud keeps the main till's.
 		delete(device, GuestTablesKey)
+		delete(device, OnlineOrdersField)
 	}
 	// A LOCAL diagnostic-mode stop (ADR-0092 §1, ut-docs#2169) is reported
 	// best-effort here — on the device record of the very next heartbeat,
@@ -2126,10 +2155,22 @@ func pushSync(ctx context.Context, cfg *config.Config, settings *data.SettingsRe
 			// block (ut-docs#7738); raw, so a malformed one never fails the
 			// decode of the directives beside it.
 			ShopDetails json.RawMessage `json:"shop_details"`
+			// OnlineOrdersLimited: the shop's limit of website orders is
+			// reached; new ones are refused for now (ut-docs#8787).
+			OnlineOrdersLimited bool `json:"online_orders_limited"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, fmt.Errorf("cloudsync: decode sync response: %w", err)
+	}
+	limited := ""
+	if resp.Data.OnlineOrdersLimited {
+		limited = time.Now().UTC().Format(time.RFC3339)
+	}
+	if cur, _, _ := settings.Get(ctx, OnlineOrdersLimitedKey); cur == limited {
+		// unchanged: no write on every check-in
+	} else if err := settings.Set(ctx, OnlineOrdersLimitedKey, limited); err != nil {
+		logging.L().Warnf("cloudsync: keep the website order limit sign: %v", err)
 	}
 	if req.onNotices != nil && len(resp.Data.Notices) > 0 && string(resp.Data.Notices) != "null" {
 		req.onNotices(resp.Data.Notices)
@@ -2516,6 +2557,26 @@ type snapshotVariantRow struct {
 	PriceMinor int64    `json:"price_minor"`
 	Active     bool     `json:"active"`
 	Barcodes   []string `json:"barcodes"`
+	snapshotAllergens
+}
+
+// snapshotAllergens is an allergen declaration on the wire (ut-docs#8365).
+// allergens: null = not declared, [] = a person declared none of the list,
+// else the list; may_contain and dietary are null exactly when it is. All
+// three keys are always present: a row without them is an older till's and
+// the cloud keeps what it has. A variant's declaration is its own (what it
+// adds to the item), never the item's copied down.
+type snapshotAllergens struct {
+	Allergens  []string `json:"allergens"`
+	MayContain []string `json:"may_contain"`
+	Dietary    []string `json:"dietary"`
+}
+
+func wireAllergens(d *allergens.Declaration) snapshotAllergens {
+	if d == nil {
+		return snapshotAllergens{}
+	}
+	return snapshotAllergens{Allergens: d.Allergens, MayContain: d.MayContain, Dietary: d.Dietary}
 }
 
 type snapshotItemRow struct {
@@ -2528,6 +2589,9 @@ type snapshotItemRow struct {
 	Active         bool   `json:"active"`
 	IsWeighed      bool   `json:"is_weighed"`
 	StockUntracked bool   `json:"stock_untracked"`
+	// UnavailableUntil (ut-docs#1418): sold out until this time (RFC 3339),
+	// left out when the item is on sale. Customer-facing pages read it.
+	UnavailableUntil string `json:"unavailable_until,omitempty"`
 	// AgeRestricted (ut-docs#3340/#3395) lets my.'s catalog views see (and,
 	// in a future change, set) the staff-ID-check flag — read-only on this
 	// side of the wire for now; the cloud's own ingest/display is separate
@@ -2592,6 +2656,7 @@ type snapshotItemRow struct {
 	// item when the till could not work the positions out. A hidden item
 	// keeps its slot, so it has a value.
 	TilePos *int `json:"tile_pos,omitempty"`
+	snapshotAllergens
 }
 
 // snapshotNetQuantity is an item's net quantity on the wire (ut-docs#3504):
@@ -2664,12 +2729,19 @@ func snapshotStockLevels(levels []data.LowStockItem) []snapshotStockLevelRow {
 // variants nested. tilePositions (nil allowed) fills each item's tile_pos
 // (§3.7, ut-docs#3105).
 func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, tilePositions func(context.Context) (map[string]int, error)) error {
+	accepted, err := pushSnapshot(ctx, cfg, db, tilePositions)
+	setCatalogInSync(accepted && err == nil)
+	return err
+}
+
+// pushSnapshot reports whether the cloud holds this catalogue now.
+func pushSnapshot(ctx context.Context, cfg *config.Config, db *sql.DB, tilePositions func(context.Context) (map[string]int, error)) (accepted bool, err error) {
 	eff := enroll.Effective(cfg)
 	m := eff.Marketplace
 
 	items, err := data.NewCatalogRepo(db).CatalogSnapshotItems(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	qty := map[string]float64{}
 	levels, levelsErr := data.NewPOSRepo(db).ListStockLevels(ctx)
@@ -2720,6 +2792,18 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 	if tagsErr != nil {
 		logging.L().Warnf("cloudsync: snapshot item tags: %v", tagsErr)
 	}
+	// Allergens (ut-docs#8365): unlike the fields above, a read error does
+	// not keep the cloud's older value. It reports not declared: a value
+	// nobody can confirm any more must not stay on a public menu.
+	allergenRepo := data.NewAllergenRepo(db)
+	itemAllergens, err := allergenRepo.All(ctx, data.AllergenItem)
+	if err != nil {
+		logging.L().Warnf("cloudsync: snapshot item allergens: %v", err)
+	}
+	variantAllergens, err := allergenRepo.All(ctx, data.AllergenVariant)
+	if err != nil {
+		logging.L().Warnf("cloudsync: snapshot variant allergens: %v", err)
+	}
 	rows := make([]snapshotItemRow, 0, len(items))
 	for _, it := range items {
 		row := snapshotItemRow{
@@ -2735,6 +2819,9 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 			Icon:         iconid.EffectiveIcon(thumbs[it.ID], it.Icon),
 			IconStored:   it.Icon,
 			SellScreen:   it.SellScreen,
+
+			UnavailableUntil:  it.UnavailableUntil,
+			snapshotAllergens: wireAllergens(itemAllergens[it.ID]),
 		}
 		if len(it.Barcodes) > 0 {
 			row.Barcode = it.Barcodes[0]
@@ -2763,6 +2850,7 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 		for _, v := range it.Variants {
 			row.Variants = append(row.Variants, snapshotVariantRow{
 				ID: v.ID, Name: v.Name, SKU: v.SKU, PriceMinor: v.PriceMinor, Active: v.Active, Barcodes: v.Barcodes,
+				snapshotAllergens: wireAllergens(variantAllergens[v.ID]),
 			})
 		}
 		rows = append(rows, row)
@@ -2814,7 +2902,7 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 	hash := hex.EncodeToString(sum[:])
 	settings := data.NewSettingsRepo(db)
 	if prev, _, _ := settings.Get(ctx, "cloudsync.snapshot_hash"); prev == hash {
-		return nil // unchanged since the last successful push
+		return true, nil // unchanged since the last successful push
 	}
 	// Size guard (review finding 3): over the cloud's 16 MiB schema-2 cap
 	// the post would only be refused, so don't send it. Logged once at
@@ -2823,10 +2911,10 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 		if snapshotOversize() {
 			logging.L().Warnf("cloudsync: catalog snapshot is too large to upload (%d bytes, limit %d); not sent until the catalog shrinks", len(payload), maxSnapshotBytes)
 		}
-		return nil
+		return false, nil
 	}
 	if snapshotInBackoff() {
-		return nil // the cloud refused the last attempt; wait it out
+		return false, nil // the cloud refused the last attempt; wait it out
 	}
 	if _, err := post(ctx, cfg, "/v1/stores/catalog-snapshot", payload); err != nil {
 		var se *statusError
@@ -2839,69 +2927,34 @@ func pushSnapshotIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB, 
 			if first {
 				logging.L().Warnf("cloudsync: catalog snapshot refused by the cloud (%d, %d bytes); retrying with backoff, next in %s", se.StatusCode, len(payload), wait)
 			}
-			return nil
+			return false, nil
 		}
-		return err
+		return false, err
 	}
 	snapshotSucceeded()
 	logging.L().Infof("cloudsync: catalog snapshot pushed (schema %d, %d items, %d bytes)", snapshotSchema, len(rows), len(payload))
-	return settings.Set(ctx, "cloudsync.snapshot_hash", hash)
+	// Accepted, even if the hash cannot be kept (it is then sent again).
+	return true, settings.Set(ctx, "cloudsync.snapshot_hash", hash)
 }
 
-// pushOrderTrackingIfChanged uploads the shop's currently-visible order
-// tracking rows (ADR-0070: token, receipt_no, status, status_updated_at —
-// exactly data.TrackedOrder's shape, nothing added) when they differ from
-// what the cloud already has, tracked via a content hash in settings like
-// pushSnapshotIfChanged. An empty orders ARRAY (never null/absent) is a
-// meaningful payload: the cloud replaces-on-push, so it's the delete signal
-// that clears aged-out tokens within one tick. The liveness rule is the LAN
-// page's own (pos.OrderTrackingVisible), applied via ListLiveTrackedOrders'
-// callback.
+// orderTrackingMaxOrders is the cloud's limit for one push: it refuses a
+// longer list whole. A variable only so a test can lower it.
+var orderTrackingMaxOrders = 2000
+
+// pushOrderTrackingIfChanged is the check-in's order-tracking push: the shop's
+// currently visible orders (ADR-0070: token, receipt_no, display_no, status,
+// status_updated_at, nothing else), the pay-at-counter orders still waiting
+// for payment among them (ut-docs#4238), when they differ from what the cloud
+// already has, tracked via a content hash in settings like
+// pushSnapshotIfChanged. It reads every sale, so it also ages orders out and
+// makes good whatever the quick calls (order_tracking_now.go) left undone.
 func pushOrderTrackingIfChanged(ctx context.Context, cfg *config.Config, db *sql.DB) error {
-	eff := enroll.Effective(cfg)
-	m := eff.Marketplace
-
-	now := time.Now().UTC()
-	// ut-docs#1321: bound the SQL side to what could ever pass the callback
-	// below — a terminal row older than OrderTrackingExpiry can never be
-	// visible, so there's no reason to fetch and marshal it every tick just
-	// to filter it back out in Go. ut-docs#908: likewise an untracked ("")
-	// row created more than OrderTrackingUntrackedExpiry ago — counter
-	// receipts mint a token for nearly every sale, so without this bound
-	// the push would grow forever. Tracked live rows (new/preparing/ready)
-	// are deliberately never bounded (data.ListLiveTrackedOrders' own doc
-	// comment) — matches OrderTrackingVisible exactly, just pushed into SQL.
-	live, err := data.NewPOSRepo(db).ListLiveTrackedOrders(ctx,
-		pos.OrderTrackingTerminalStatuses(), now.Add(-pos.OrderTrackingExpiry),
-		now.Add(-pos.OrderTrackingUntrackedExpiry),
-		func(o data.TrackedOrder) bool {
-			return pos.OrderTrackingVisible(o.Status, o.StatusUpdatedAt, o.CreatedAt, now)
-		})
-	if err != nil {
-		return err
-	}
-	orders := make([]map[string]any, 0, len(live))
-	for _, o := range live {
-		orders = append(orders, map[string]any{
-			"token":             o.Token,
-			"receipt_no":        o.ReceiptNo,
-			"status":            o.Status,
-			"status_updated_at": o.StatusUpdatedAt,
-		})
-	}
-	payload, _ := json.Marshal(map[string]any{"store_id": m.StoreID, "orders": orders})
-
-	sum := sha256.Sum256(payload)
-	hash := hex.EncodeToString(sum[:])
-	settings := data.NewSettingsRepo(db)
-	if prev, _, _ := settings.Get(ctx, "cloudsync.order_tracking_hash"); prev == hash {
-		return nil // unchanged since the last successful push
-	}
-	if _, err := post(ctx, cfg, "/v1/stores/order-tracking-snapshot", payload); err != nil {
-		return err
-	}
-	logging.L().Infof("cloudsync: order tracking snapshot pushed (%d orders)", len(orders))
-	return settings.Set(ctx, "cloudsync.order_tracking_hash", hash)
+	// One deadline for the whole step, the wait for a quick call's turn
+	// included: a hanging cloud costs the check-in this long, not every
+	// call's own timeout one after another (ut-docs#4238 review T4).
+	ctx, cancel := context.WithTimeout(ctx, orderTrackingCheckinTimeout)
+	defer cancel()
+	return pushOrderTracking(ctx, cfg, db, false)
 }
 
 // postResult reports one directive outcome. resultData is the result's
@@ -3138,6 +3191,12 @@ func Start(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks, wg 
 			}
 			contacted, err := tick(ctx, cfg, db, hooks)
 			logTickError(err)
+			// ADR-0289: only after a check-in that reached the cloud, so
+			// the till's contact rules decide when this may run at all.
+			// Before AfterTick, which raises what was pulled.
+			if contacted && err == nil {
+				syncTermsNotices(ctx, cfg, data.NewSettingsRepo(db), hooks.NoticeLang)
+			}
 			if hooks.AfterTick != nil {
 				hooks.AfterTick(ctx, contacted, err)
 			}
@@ -3213,4 +3272,20 @@ func ackShopDetailsWithdrawal(ctx context.Context, settings *data.SettingsRepo, 
 	if err := settings.Set(ctx, shopdetails.KeyWithdrawPending, ""); err != nil {
 		logging.L().Debugf("cloudsync: shop details withdrawal ack not recorded: %v", err)
 	}
+}
+
+// reportAfterDirectives says whether tick posts the device report again after
+// the directives: a directive changed it, or the main till's catalogue has
+// just stopped being the one the cloud accepted (ut-docs#8365). Never after
+// a refusal in this tick.
+func reportAfterDirectives(directiveChanged, isMainTill, wasInSync, inSyncNow, refusedMidTick bool) bool {
+	return (directiveChanged || (isMainTill && wasInSync && !inSyncNow)) && !refusedMidTick
+}
+
+// pushMainSnapshot is the main till's snapshot push in tick. It returns
+// whether the catalogue was in sync before the push, which tick hands to
+// reportAfterDirectives (ut-docs#8365).
+func pushMainSnapshot(ctx context.Context, cfg *config.Config, db *sql.DB, tilePositions func(context.Context) (map[string]int, error)) (wasInSync bool, err error) {
+	wasInSync = catalogInSync()
+	return wasInSync, pushSnapshotIfChanged(ctx, cfg, db, tilePositions)
 }

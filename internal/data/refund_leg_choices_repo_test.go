@@ -32,6 +32,9 @@ func newChoicesDB(t *testing.T) *sql.DB {
 			t.Fatalf("apply %s: %v", f, err)
 		}
 	}
+	if _, err := db.Exec(`CREATE TABLE sales (id TEXT PRIMARY KEY, status TEXT)`); err != nil { // the journal asks if a return arrived (ut-docs#8587)
+		t.Fatal(err)
+	}
 	return db
 }
 

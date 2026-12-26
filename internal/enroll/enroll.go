@@ -771,7 +771,7 @@ func StartAsNewStore(ctx context.Context, cfg *config.Config, kv Settings) (Stat
 	adoptRegistered(commit, kv, m, candidate, res)
 	// The till left the old shop: its off-site backup key file goes now, not
 	// before the cloud accepted the new one (ADR-0199 D2, ut-docs#6612).
-	storeLeft(oldStore, res.storeID)
+	storeLeft(commit, kv, oldStore, res.storeID)
 	var keyErr error
 	if m.PublicKey == "" {
 		mu.RLock()

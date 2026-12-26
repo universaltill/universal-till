@@ -618,6 +618,7 @@ var nonAdminTables = map[string]string{
 	// cloud — per-till delivery bookkeeping, like issue_reports_sent below.
 	"till_tls_pinned":     "main-till record of which enrolled tills have authenticated over pinned LAN TLS, so their bearer is refused on plain HTTP — main-till bookkeeping, never synced (ut-docs#2737)",
 	"guest_order_results": "guest_order directive results awaiting (or past) cloud delivery — per-till bookkeeping, never synced (ut-docs#4337)",
+	"online_orders":       "website orders for pickup waiting at, or accepted by, the main till — main-till record, never synced (ut-docs#1418)",
 	// ut-docs#4797: the till's record of each generic directive it applied,
 	// so a re-delivery re-posts the result instead of applying twice.
 	// ADR-0169 §9 (ut-docs#4768): channel orders are recorded on the main

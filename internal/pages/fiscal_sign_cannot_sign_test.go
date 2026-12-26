@@ -125,6 +125,9 @@ func seedCardPluginWithAnswerFunc(t *testing.T, dp *common.Deps, refundErr error
 				if cerr := ctx.Err(); cerr != nil {
 					return nil, cerr
 				}
+				if v, ok := refundAnswerOverrides.Load(dp.Db); ok { // a provider that keeps a ledger (ut-docs#8587)
+					return v.(func(string, map[string]any) (json.RawMessage, error))(ev.ID, p)
+				}
 				if v, ok := refundErrOverrides.Load(dp.Db); ok {
 					return nil, v.(error)
 				}

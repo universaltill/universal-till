@@ -145,6 +145,11 @@ func (r *CatalogRepo) UpdateItemTx(ctx context.Context, tx *sql.Tx, in catalogty
 	if err := updateItemExec(ctx, tx, in); err != nil {
 		return err
 	}
+	if in.Name != prev.Name || in.Description != prev.Description {
+		if err := clearStaleAllergensTx(ctx, tx, AllergenItem, in.ID); err != nil {
+			return fmt.Errorf("update item: %w", err)
+		}
+	}
 	if err := cascadeItemActiveToVariants(ctx, tx, in.ID, prev.IsActive, in.IsActive); err != nil {
 		return fmt.Errorf("update item: %w", err)
 	}

@@ -34,9 +34,16 @@ type DirectiveResult struct {
 	Message       string
 	// MessageKey is the en.json key of a failure's reason (ut-docs#6975), "" when none.
 	MessageKey string
-	Posted     bool
-	CreatedAt  string
+	// Data is the result's data block as JSON, "" when none. A plugin action's
+	// (ut-docs#7436): ok, a message key, written keys with versions; no value.
+	Data      string
+	Posted    bool
+	CreatedAt string
 }
+
+// DirectiveStatusRunning marks a directive whose work was started and has no
+// result yet (Begin). It is never posted.
+const DirectiveStatusRunning = "running"
 
 // DirectiveResultsRepo owns all SQL for directive_results.
 type DirectiveResultsRepo struct {
@@ -56,10 +63,10 @@ func (r *DirectiveResultsRepo) Save(ctx context.Context, res DirectiveResult) er
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	if _, err := r.db.ExecContext(ctx, `
-INSERT INTO directive_results (directive_id, directive_type, status, message, message_key, posted, created_at)
-VALUES (?, ?, ?, ?, ?, 0, ?)
+INSERT INTO directive_results (directive_id, directive_type, status, message, message_key, data, posted, created_at)
+VALUES (?, ?, ?, ?, ?, ?, 0, ?)
 ON CONFLICT(directive_id) DO NOTHING`,
-		res.DirectiveID, res.DirectiveType, res.Status, res.Message, res.MessageKey, now); err != nil {
+		res.DirectiveID, res.DirectiveType, res.Status, res.Message, res.MessageKey, res.Data, now); err != nil {
 		return fmt.Errorf("save directive result: %w", err)
 	}
 	// The row is stored; a Prune failure must not read as a lost result
@@ -71,14 +78,54 @@ ON CONFLICT(directive_id) DO NOTHING`,
 	return nil
 }
 
+// Begin stores the in-flight marker for a directive whose work must run at
+// most once (a plugin may have called its provider before a crash). false: the
+// id is already known, so the work must not start.
+func (r *DirectiveResultsRepo) Begin(ctx context.Context, directiveID, directiveType string) (bool, error) {
+	if directiveID == "" {
+		return false, errors.New("begin directive: empty directive id")
+	}
+	res, err := r.db.ExecContext(ctx, `
+INSERT INTO directive_results (directive_id, directive_type, status, posted, created_at)
+VALUES (?, ?, ?, 0, ?)
+ON CONFLICT(directive_id) DO NOTHING`, directiveID, directiveType, DirectiveStatusRunning, time.Now().UTC().Format(time.RFC3339))
+	if err != nil {
+		return false, fmt.Errorf("begin directive: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// Interrupt turns a marker nobody is working on into a failed result with
+// reason. false: it is no longer a marker (the result arrived meanwhile).
+func (r *DirectiveResultsRepo) Interrupt(ctx context.Context, directiveID, reason, dataJSON string) (bool, error) {
+	n, err := finishDirective(ctx, r.db, DirectiveResult{DirectiveID: directiveID, Status: "failed", Message: reason, Data: dataJSON})
+	return n == 1, err
+}
+
+type directiveExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// finishDirective replaces a marker with its result; a finished row is left.
+func finishDirective(ctx context.Context, x directiveExecer, res DirectiveResult) (int64, error) {
+	out, err := x.ExecContext(ctx, `
+UPDATE directive_results SET status = ?, message = ?, message_key = ?, data = ? WHERE directive_id = ? AND status = ?`,
+		res.Status, res.Message, res.MessageKey, res.Data, res.DirectiveID, DirectiveStatusRunning)
+	if err != nil {
+		return 0, fmt.Errorf("finish directive: %w", err)
+	}
+	return out.RowsAffected()
+}
+
 // Get returns the stored result for directiveID; found=false when none.
 func (r *DirectiveResultsRepo) Get(ctx context.Context, directiveID string) (DirectiveResult, bool, error) {
 	var g DirectiveResult
 	var posted int
 	err := r.db.QueryRowContext(ctx, `
-SELECT directive_id, directive_type, status, message, message_key, posted, created_at
+SELECT directive_id, directive_type, status, message, message_key, data, posted, created_at
 FROM directive_results WHERE directive_id = ?`, directiveID).
-		Scan(&g.DirectiveID, &g.DirectiveType, &g.Status, &g.Message, &g.MessageKey, &posted, &g.CreatedAt)
+		Scan(&g.DirectiveID, &g.DirectiveType, &g.Status, &g.Message, &g.MessageKey, &g.Data, &posted, &g.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DirectiveResult{}, false, nil
 	}

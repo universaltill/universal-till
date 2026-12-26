@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { watchConsole, clickThenReload, ensureTipsPayee } from './helpers';
 
@@ -7,6 +8,22 @@ import { watchConsole, clickThenReload, ensureTipsPayee } from './helpers';
 // comma-tolerant pattern + data-money-local; server-parsed ones read the
 // value with httpx.ParseMoneyMajor, client-parsed ones with
 // utCurrency.toMinor. Stored values are read back from the server.
+
+// Other specs on the same worker's till leave a shift open, and then /shifts
+// has no opening-cash field. Call it on /shifts; it ends there too.
+async function closeOpenShift(page: Page) {
+  if (await page.locator('#close-shift-form').count()) {
+    await page.evaluate(async () => {
+      const id = (document.querySelector('#close-shift-form input[name="shift_id"]') as HTMLInputElement).value;
+      await fetch('/api/shifts/close', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ shift_id: id, closing_cash: '0' }),
+      });
+    });
+    await page.goto('/shifts?lang=de');
+  }
+}
 
 test.describe('Money inputs: decimal comma on the remaining fields (ut-docs#2925)', () => {
   test('a promotion value of "3,50" saves as 350 minor units', async ({ page }) => {
@@ -38,6 +55,8 @@ test.describe('Money inputs: decimal comma on the remaining fields (ut-docs#2925
       { url: '/shifts', field: '#opening-cash', minor: '#opening-cash-minor', value: '3,50', want: '350' },
       { url: '/menu', field: '#pfand-amount', minor: '#pfand-amount-minor', value: '3,50', want: '350' },
     ];
+    await page.goto('/shifts?lang=de');
+    await closeOpenShift(page);
     for (const c of cases) {
       await page.goto(`${c.url}?lang=de`);
       const got = await page.locator(c.field).evaluate((el: HTMLInputElement, v: string) => {
@@ -86,17 +105,7 @@ test.describe('Money inputs: decimal comma on the remaining fields (ut-docs#2925
   test('a shift opens, adjusts (signed) and closes with comma amounts', async ({ page }) => {
     const assertClean = watchConsole(page);
     await page.goto('/shifts?lang=de');
-    if (await page.locator('#close-shift-form').count()) {
-      await page.evaluate(async () => {
-        const id = (document.querySelector('#close-shift-form input[name="shift_id"]') as HTMLInputElement).value;
-        await fetch('/api/shifts/close', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ shift_id: id, closing_cash: '0' }),
-        });
-      });
-      await page.goto('/shifts?lang=de');
-    }
+    await closeOpenShift(page);
     await page.locator('#opening-cash').fill('3,50');
     await expect(page.locator('#opening-cash-minor')).toHaveValue('350');
     const [open] = await Promise.all([

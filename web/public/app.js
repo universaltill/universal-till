@@ -5888,3 +5888,74 @@ document.addEventListener("htmx:afterSettle", function () {
     setTimeout(tick, 0);
   });
 })();
+
+// Allergen editor (ut-docs#8365, food safety). Its forms sit next to other
+// forms with their own Save, so UT.saveAllergens(root) saves every edited one:
+// the item form waits for it, and a save in the modifiers list goes through it.
+// It resolves true only when nothing is left unsaved.
+(function () {
+  var saving = false;
+  function dirty(form) {
+    return Array.prototype.some.call(form.elements, function (e) { return e.type !== 'hidden' && 'defaultChecked' in e && e.checked !== e.defaultChecked; });
+  }
+  function edited(root) {
+    return Array.prototype.filter.call(root ? root.querySelectorAll('form[data-allergen-form]') : [], dirty);
+  }
+  function save(form) {
+    return new Promise(function (resolve) {
+      var answer = null;
+      function after(ev) { if (ev.detail && ev.detail.elt === form) answer = ev.detail.xhr; }
+      document.body.addEventListener('htmx:afterRequest', after);
+      function done() { document.body.removeEventListener('htmx:afterRequest', after); resolve(answer); }
+      // An error is shown by the page's own htmx:responseError listener.
+      window.htmx.ajax('POST', '/api/catalog/allergens', { source: form, target: '#' + form.closest('.allergen-panel').id, swap: 'none' }).then(done, done);
+    });
+  }
+  window.UT = window.UT || {};
+  window.UT.saveAllergens = function (root) {
+    var forms = edited(root), panels = {}, ok = true;
+    if (!forms.length) return Promise.resolve(true);
+    if (saving) return Promise.resolve(false);
+    saving = true;
+    return forms.reduce(function (before, form) {
+      return before.then(function () {
+        if (!ok) return;
+        var id = form.closest('.allergen-panel').id;
+        return save(form).then(function (xhr) {
+          var result = xhr && xhr.status === 200 ? xhr.getResponseHeader('X-UT-Allergens') : '';
+          if (result !== 'saved') ok = false;
+          if (result) panels[id] = xhr.responseText;
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      // Draw a panel again only when none of its edits is left unsaved.
+      Object.keys(panels).forEach(function (id) {
+        var panel = document.getElementById(id);
+        if (!panel || (!ok && panels[id].indexOf('data-allergen-conflict') < 0)) return;
+        var t = document.createElement('template');
+        t.innerHTML = panels[id].trim();
+        var fresh = t.content.firstElementChild;
+        panel.replaceWith(fresh);
+        window.htmx.process(fresh);
+      });
+      saving = false;
+      return ok;
+    }, function () { saving = false; return false; });
+  };
+  document.addEventListener('change', function (ev) {
+    var box = ev.target, form = box && box.form;
+    if (!form || !form.hasAttribute || !form.hasAttribute('data-allergen-form')) return;
+    // A ticked allergen answers the question above it.
+    if (box.name === 'allergens' && box.checked) form.querySelector('input[name="state"][value="list"]').checked = true;
+  });
+  document.body.addEventListener('htmx:confirm', function (ev) {
+    var d = ev.detail || {}, elt = d.elt;
+    if (saving || !elt || !elt.closest || (d.verb || '').toLowerCase() === 'get') return;
+    var root = elt.matches('form[data-allergen-form]') ? elt.closest('.allergen-panel') : elt.closest('#modifiers-list');
+    if (!edited(root).length) return;
+    if (elt.matches('form[data-allergen-form]')) { ev.preventDefault(); window.UT.saveAllergens(root); return; }
+    if (d.question) { window.UT.saveAllergens(root); return; } // asks first; the edits are safe meanwhile
+    ev.preventDefault();
+    window.UT.saveAllergens(root).then(function (ok) { if (ok) d.issueRequest(true); });
+  });
+})();

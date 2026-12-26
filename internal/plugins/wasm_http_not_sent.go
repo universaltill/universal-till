@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http/httptrace"
 	"runtime"
 	"slices"
 	"sync/atomic"
@@ -12,6 +13,7 @@ import (
 
 // dialTrack records whether one plugin HTTP call ever got a connection. It is
 // set by egressDialer.DialContext, the only place a plugin's HTTP dials, and
+// by the call's httptrace GotConn for any connection it was handed, and
 // covers every address and every redirect hop of the call. (Connections are
 // never reused between calls and there is no proxy, see newPluginHTTPClient.)
 type dialTrack struct{ connected atomic.Bool }
@@ -20,7 +22,13 @@ type dialTrackKey struct{}
 
 func withDialTrack(ctx context.Context) (context.Context, *dialTrack) {
 	t := &dialTrack{}
-	return context.WithValue(ctx, dialTrackKey{}, t), t
+	ctx = context.WithValue(ctx, dialTrackKey{}, t)
+	// Also any connection the transport hands this call, whoever opened it:
+	// an HTTP/2 connection of another call is never dialled here, and a call
+	// on it must never read as not sent.
+	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { t.connected.Store(true) },
+	}), t
 }
 
 func markConnected(ctx context.Context) {

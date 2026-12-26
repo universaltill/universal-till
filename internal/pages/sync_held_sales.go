@@ -148,6 +148,10 @@ type syncHeldSaleClaimRequest struct {
 	// Absent = today's unconditional claim; an older primary ignores them.
 	ExpectedUpdatedAt     string `json:"expected_updated_at,omitempty"`
 	ExpectedPayloadSHA256 string `json:"expected_payload_sha256,omitempty"` // only with expected_updated_at
+	// Purpose "cancel" (ut-docs#8787): the claiming till cancels the order;
+	// the main till then marks a website order parked under it, so its
+	// customer is told. Absent = a resume.
+	Purpose string `json:"purpose,omitempty"`
 }
 
 // syncHeldSaleClaimResult is the wire form of a claim outcome (ADR-0093
@@ -304,6 +308,9 @@ func registerSyncHeldSales(mux *http.ServeMux, d *common.Deps) {
 		out := syncHeldSaleClaimResult{Claimed: claimed, Known: known}
 		if claimed {
 			d.NudgeLink(fleetlink.ScopeHeldSales, fleetlink.ScopeTables) // ADR-0114 §2
+		}
+		if claimed && in.Purpose == claimPurposeCancel {
+			markWebsiteOrderCancelled(r.Context(), d, in.ID)
 		}
 		if claimed {
 			row := heldSaleToSyncRow(h)

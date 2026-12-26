@@ -27,6 +27,7 @@ import (
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	tillimport "github.com/universaltill/universal-till/internal/catimport"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/iconid"
@@ -525,6 +526,7 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			"Groups":          cards,
 			"ItemsJSON":       modifierItemPickerJSON(ctx),
 			"UnassignedCount": unassigned,
+			"AllergensOn":     entitlement.CatalogAllergens(ctx, data.NewSettingsRepo(d.Db)),
 		}, nil
 	}
 
@@ -672,6 +674,8 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		itemID := strings.TrimSpace(r.URL.Query().Get("item_id"))
 		renderItemModifierGroupsPanel(w, r, itemID, "")
 	})
+
+	registerAllergens(mux, d, requireCatalogManagement)
 
 	// Variant options as JSON — the labels form's variant picker.
 	mux.HandleFunc("GET /api/catalog/variant-options", func(w http.ResponseWriter, r *http.Request) {
@@ -969,6 +973,7 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			"MaxTagRunes":           catalogrules.MaxTagRunes,
 			"InItemsShell":          httpx.IsFragmentSwap(w, r),
 			"AICutout":              aiCutoutOffered(r),
+			"AllergensOn":           allergensOn(d, r),
 		}
 		catalogFiles := files(
 			filepath.Join("web", "ui", "layouts", "base.html"),
@@ -1575,10 +1580,19 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		// genuinely concurrent updates on the same item can't both read the
 		// pre-update state and both append a row — see
 		// UpdateItemReturningWasActive's doc comment.
+		// ut-docs#8365: a rename clears the item's allergens (migration 177);
+		// the form is told, so it can say so and show the panel again.
+		allergenRepo := data.NewAllergenRepo(d.Db)
+		declaredBefore, _ := allergenRepo.Declared(r.Context(), data.AllergenItem, itemInput.ID)
 		wasActive, err := pos.UpdateItemReturningWasActive(r.Context(), d.Db, itemInput)
 		if err != nil {
 			skuAwareError(w, r, http.StatusBadRequest, err)
 			return
+		}
+		if declaredBefore != nil {
+			if after, err := allergenRepo.Declared(r.Context(), data.AllergenItem, itemInput.ID); err == nil && after == nil {
+				w.Header().Set("HX-Trigger", "allergens-cleared")
+			}
 		}
 		if hasTags && !saveFormTags(w, r, itemInput.ID, tags) {
 			return

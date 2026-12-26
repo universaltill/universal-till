@@ -1823,6 +1823,7 @@ var renderFiles = []string{
 	// card it shares with the kitchen display.
 	"ui/partials/delivery_board.html",
 	"ui/partials/delivery_card.html",
+	"ui/partials/online_orders.html",
 }
 
 // ut-docs#2020: web/ui/partials/record_dialog_msg.html is deliberately NOT

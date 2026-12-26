@@ -6,16 +6,15 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
 
+	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/entitlement"
-	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -23,93 +22,17 @@ import (
 )
 
 // Customer order tracking via QR (ut-docs#527), on #526's order-status
-// backbone. /o/{token} is the page a customer lands on after scanning the QR
-// on the self-order confirmation screen or, since ut-docs#908, on a counter
-// sale's receipt (printed or on screen); /o/{token}/status is its 15s HTMX
-// poll fragment. Both are auth-exempt (internal/auth/middleware.go — an
-// anonymous customer on a personal phone has no session and never will) and
-// gated only by the unguessable tracking token, so they expose the order's
-// STATUS and receipt number and nothing else: no basket lines, no totals, no
-// payment data, and — unlike the operator-facing writeOrderStatusFragment —
-// no who-changed-it attribution.
+// backbone. The customer scans a QR on the self-order confirmation screen or
+// on a counter sale's receipt (ut-docs#908) and sees the order's status on
+// our cloud's page <cloud>/o/{token} (ut-docs#4238, ADR-0070 amendment
+// 2026-12-24). The till serves no such page itself: it only builds the link.
+// The main till reports token, order number and status to the cloud
+// (cloudsync.pushOrderTrackingIfChanged); a replica's orders reach the main
+// till with their token, on the LAN sale journal or as a held order.
 //
 // Same anonymous-surface invariant as the /self-order handlers (ADR-0020,
 // guard-kiosk-engine.sh): this file must never touch common.Deps.Engine or
-// KioskEngine — all reads go through data.NewPOSRepo(d.Db). The guard script
-// only pattern-matches /self-order routes, so it won't flag this file;
-// hold the line anyway, it is the same class of risk.
-
-// orderTrackingVisible reports whether a token should still resolve. The
-// rule itself (terminal statuses expire pos.OrderTrackingExpiry after their
-// last status write; an untracked "" sale expires
-// pos.OrderTrackingUntrackedExpiry after it was created, ut-docs#908;
-// unparseable timestamps fail closed) moved to
-// internal/pos with the cloud relay (ADR-0070, ut-docs#907) so the cloudsync
-// push applies the identical liveness the LAN page does — this wrapper just
-// adapts data.TrackedOrder to it.
-func orderTrackingVisible(o data.TrackedOrder, now time.Time) bool {
-	return pos.OrderTrackingVisible(o.Status, o.StatusUpdatedAt, o.CreatedAt, now)
-}
-
-// orderTrackingAwaitingPayment (ut-docs#4206) is the status /o/{token}
-// shows for a kiosk pay-at-counter order that is still parked as a held
-// sale: the customer has the QR, the cashier has not taken payment yet.
-// It exists ONLY on this anonymous page — it is not part of the
-// order-status lifecycle (pos.OrderStatus*), is never written to
-// sales.order_status, and so never reaches the orders board or the cloud
-// relay push (ListLiveTrackedOrders reads sales only). Not terminal, so
-// the page keeps polling and picks up the sale's own status once paid.
-const orderTrackingAwaitingPayment = "awaiting_payment"
-
-// orderTrackingStatusData is the template data both the full page and the
-// poll fragment render the status block from (the shared
-// order_tracking_status define).
-func orderTrackingStatusData(o data.TrackedOrder, token string) map[string]any {
-	terminal := pos.OrderTrackingTerminal(o.Status)
-	statusKey := orderStatusLabelKey(o.Status)
-	if o.Status == orderTrackingAwaitingPayment {
-		// Page-only state, not an order-board status: its label lives
-		// under tracking.*, never orders.status.*.
-		statusKey = "tracking.awaiting_payment"
-	}
-	// Wait starts the resume-grace counter on the poll URL while the order
-	// waits for payment (see orderTrackingResumeGrace); 0 = no counter.
-	wait := 0
-	if o.Status == orderTrackingAwaitingPayment {
-		wait = 1
-	}
-	return map[string]any{
-		"Wait":      wait,
-		"Token":     token,
-		"ReceiptNo": o.ReceiptNo,
-		"DisplayNo": o.DisplayNo,
-		"Status":    o.Status,
-		"StatusKey": statusKey,
-		"UpdatedAt": o.StatusUpdatedAt,
-		// Poll re-arms the fragment's own 15s trigger; a terminal status
-		// renders without it so polling stops (pairing_wait.html's
-		// conditional arming).
-		"Poll":    !terminal,
-		"Expired": false,
-	}
-}
-
-// orderTrackingResumeMaxPolls bounds how many not-found polls a page that
-// was showing "waiting for payment" keeps that state for (40 × 15s = 10
-// minutes) while the cashier has the order resumed but not yet paid
-// (ut-docs#4206).
-const orderTrackingResumeMaxPolls = 40
-
-// orderTrackingResumeGrace reads the poll's ?w= counter: 0 when absent,
-// malformed or past orderTrackingResumeMaxPolls (then the page expires as
-// before).
-func orderTrackingResumeGrace(r *http.Request) int {
-	n, err := strconv.Atoi(r.URL.Query().Get("w"))
-	if err != nil || n < 1 || n >= orderTrackingResumeMaxPolls {
-		return 0
-	}
-	return n
-}
+// KioskEngine.
 
 // orderTrackingOffered (ut-docs#4206) is the plan gate on customer order
 // tracking: a Shop-and-up feature (it is served through our cloud), so the
@@ -138,52 +61,99 @@ func orderTrackingOffered(ctx context.Context, d *common.Deps) bool {
 // confirmation simply renders without a QR (see orderTrackingQRForToken).
 // The token is still minted before the link check, so the sale keeps one
 // stable token for any later surface.
-func orderTrackingQRView(r *http.Request, repo *data.POSRepo, receiptNo, locale string) (qrDataURI template.URL, trackingURL string) {
-	token, err := repo.EnsureOrderTrackingToken(r.Context(), receiptNo)
-	if err != nil || token == "" {
+func orderTrackingQRView(r *http.Request, d *common.Deps, receiptNo, locale string) (qrDataURI template.URL, trackingURL string) {
+	token, err := saleTrackingTokenForQR(r.Context(), d, receiptNo)
+	if err != nil {
 		// No token in the message (it is the customer's capability); the
 		// receipt number is what an operator looks the sale up by.
 		logging.L().Warnf("order tracking: no tracking QR for sale %s: token: %v", receiptNo, err)
 		return "", ""
 	}
-	return orderTrackingQRForToken(token, locale)
+	return orderTrackingQRForToken(r.Context(), d, token, locale)
 }
 
-// orderTrackingCloudBase is the base URL of the customer tracking page a
-// tracking link opens. Order tracking is cloud-only (Shop and up): a link
-// must never point at the till itself — a customer's phone is not on the
-// shop network, and the link would hand every customer the till's own
-// address (ut-docs#4260). The cloud page does not exist yet (#4238), so
-// there is no base and no surface offers a tracking QR; #4238 returns the
-// cloud page's URL here.
-func orderTrackingCloudBase() string { return "" }
+// saleTrackingTokenForQR is the token a sale's QR carries. The main till (or
+// a single till) mints it on first use. A replica only reads it: its sale has
+// already gone to the main till, with the token mintReplicaTrackingToken gave
+// it, and a token minted later would name an order the cloud never hears of.
+// "" for an order the customer's page no longer shows (a reprint of an old
+// receipt): its QR would never work.
+func saleTrackingTokenForQR(ctx context.Context, d *common.Deps, receiptNo string) (string, error) {
+	repo := data.NewPOSRepo(d.Db)
+	o, err := repo.TrackedSale(ctx, receiptNo)
+	if err != nil || !pos.OrderTrackingVisible(o.Status, o.StatusUpdatedAt, o.CreatedAt, time.Now()) {
+		return "", err
+	}
+	if d.SyncPrimaryURL(ctx) != "" {
+		return o.Token, nil
+	}
+	tok, err := repo.EnsureOrderTrackingToken(ctx, receiptNo)
+	if err == nil {
+		d.RequestOrderTrackingPush() // the sale was announced before it had a token
+	}
+	return tok, err
+}
 
-// orderTrackingLinksAvailable reports whether a tracking link can be built
-// at all — the receipt designer greys its tracking box out while it can't.
-func orderTrackingLinksAvailable() bool { return orderTrackingCloudBase() != "" }
+// mintReplicaTrackingToken gives a replica's just-completed sale its tracking
+// token before the sale is pushed to the main till, so the token travels with
+// it (journalSale.TrackingToken, ut-docs#4238). Only when a QR will be
+// offered: on the kiosk, or when receipts carry one. No-op on a main till.
+// Best-effort: a failure costs the QR, never the sale.
+func mintReplicaTrackingToken(ctx context.Context, d *common.Deps, receiptNo, saleType string, kiosk bool) {
+	if saleType != "sale" || d.SyncPrimaryURL(ctx) == "" || orderTrackingCloudBase(ctx, d) == "" {
+		return
+	}
+	if !kiosk && !receiptDesignFromSettings(ctx, d).ShowTrackingQR {
+		return
+	}
+	if _, err := data.NewPOSRepo(d.Db).EnsureOrderTrackingToken(ctx, receiptNo); err != nil {
+		logging.L().Warnf("order tracking: no tracking QR for sale %s: token: %v", receiptNo, err)
+	}
+}
+
+// orderTrackingCloudBase is the web base of the customer tracking page, on
+// the host of the table page (guestTableBase), or "" when this till must show
+// no tracking QR: no plan for it, no cloud link, or a cloud that has not said
+// it serves the page. A replica asks for its main till's word instead of its
+// own link: only a main till that passes tokens on gives it. Never the till's
+// own address: a customer's phone is not on the shop network (ut-docs#4260).
+func orderTrackingCloudBase(ctx context.Context, d *common.Deps) string {
+	if !orderTrackingOffered(ctx, d) || d.Cfg == nil {
+		return ""
+	}
+	if d.SyncPrimaryURL(ctx) != "" {
+		if !entitlement.MainTillOrderTrackingPage(ctx, d.Settings) {
+			return ""
+		}
+	} else if !tableQRRegistered() || !entitlement.OrderTrackingPage(ctx, d.Settings) || orderTrackingRefusedHere(ctx, d) {
+		return ""
+	}
+	base, _ := guestTableBase(enroll.Effective(d.Cfg).Marketplace.EndpointURL)
+	return base
+}
 
 // orderTrackingLink is the one place a customer tracking link is built:
 // the cloud page for token, with locale baked in (?lang=) so the phone
 // opens it in the language the order was placed in. ok is false while
-// there is no cloud page (orderTrackingCloudBase).
-func orderTrackingLink(token, locale string) (link string, ok bool) {
-	base := orderTrackingCloudBase()
+// no link may be shown (orderTrackingCloudBase) or the order has no token.
+func orderTrackingLink(ctx context.Context, d *common.Deps, token, locale string) (link string, ok bool) {
+	base := orderTrackingCloudBase(ctx, d)
 	if base == "" || token == "" {
 		return "", false
 	}
-	return strings.TrimSuffix(base, "/") + "/o/" + token + "?lang=" + url.QueryEscape(locale), true
+	return strings.TrimSuffix(base, "/") + "/o/" + url.PathEscape(token) + "?lang=" + url.QueryEscape(locale), true
 }
 
 // orderTrackingQRForToken builds the tracking link and its QR for an
 // already-minted token — shared by the pay-at-kiosk path (a sale's token)
 // and the pay-at-counter path (a held order's token, ut-docs#4206).
 // Best-effort: it must never fail or delay checkout (offline-first). No
-// link (no cloud page yet, ut-docs#4260) or a QR-encode error returns empty
+// link (orderTrackingCloudBase) or a QR-encode error returns empty
 // views and the screen renders without a QR. qrDataURI is a
 // data:image/png URI, typed template.URL because html/template's URL filter
 // rejects data: from a plain string.
-func orderTrackingQRForToken(token, locale string) (qrDataURI template.URL, trackingURL string) {
-	u, ok := orderTrackingLink(token, locale)
+func orderTrackingQRForToken(ctx context.Context, d *common.Deps, token, locale string) (qrDataURI template.URL, trackingURL string) {
+	u, ok := orderTrackingLink(ctx, d, token, locale)
 	if !ok {
 		return "", ""
 	}
@@ -204,18 +174,10 @@ func orderTrackingQRForToken(token, locale string) (qrDataURI template.URL, trac
 // shown, so it lives here, never in a sale-path file
 // (entitlement/salepath_imports_test.go).
 //
-// Two more exclusions (ut-docs#908 review): a sale that is not completed
-// (a reprinted voided sale is no order anyone will prepare), and any till
-// that follows a main till. On an additional till the Orders screen writes
-// the status on the main till, and the main till never holds this sale's
-// token — the LAN sale journal does not carry it (ADR-0070 amendment 1 §3,
-// #4238) — so the link would never leave "untracked". Until #4238 moves
-// tracking to the cloud, only the main till (or a single till) prints it.
+// A sale that is not completed is excluded too (ut-docs#908 review): a
+// reprinted voided sale is no order anyone will prepare.
 func receiptTrackingQROffered(ctx context.Context, d *common.Deps, saleType, saleStatus string, rd receiptDesign) bool {
 	if saleType != "sale" || saleStatus != "completed" || !rd.ShowTrackingQR {
-		return false
-	}
-	if d != nil && d.SyncPrimaryURL(ctx) != "" {
 		return false
 	}
 	return orderTrackingOffered(ctx, d)
@@ -233,12 +195,12 @@ func receiptTrackingQROffered(ctx context.Context, d *common.Deps, saleType, sal
 // check, so the sale keeps one stable token for any later surface or
 // reprint.
 func receiptTrackingPrint(ctx context.Context, d *common.Deps, receiptNo, locale, charset string) (qr []byte, caption, trackingURL string) {
-	token, err := data.NewPOSRepo(d.Db).EnsureOrderTrackingToken(ctx, receiptNo)
-	if err != nil || token == "" {
+	token, err := saleTrackingTokenForQR(ctx, d, receiptNo)
+	if err != nil {
 		logging.L().Warnf("order tracking: no tracking QR on printed receipt %s: token: %v", receiptNo, err)
 		return nil, "", ""
 	}
-	u, ok := orderTrackingLink(token, locale)
+	u, ok := orderTrackingLink(ctx, d, token, locale)
 	if !ok {
 		return nil, "", ""
 	}
@@ -278,109 +240,30 @@ func receiptTrackingScreenView(r *http.Request, d *common.Deps, receiptNo, saleT
 	if !receiptTrackingQROffered(r.Context(), d, saleType, "completed", rd) {
 		return nil
 	}
-	qr, u := orderTrackingQRView(r, data.NewPOSRepo(d.Db), receiptNo, locale)
+	qr, u := orderTrackingQRView(r, d, receiptNo, locale)
 	if qr == "" {
 		return nil
 	}
 	return &receiptTrackingView{QRDataURI: qr, URL: u}
 }
 
-func registerOrderTracking(mux *http.ServeMux, d *common.Deps) {
-	pageFiles := []string{
-		filepath.Join("web", "ui", "pages", "order_tracking.html"),
-		filepath.Join("web", "ui", "partials", "order_tracking_status.html"),
+// trackingQRNoteKey is the receipt designer's note under the greyed-out
+// tracking box: "" while this till can show the QR, the main-till notice while
+// the cloud refuses this till's order list as not the shop's main till
+// (ut-docs#4238 round 3, N4), else the plan note.
+func trackingQRNoteKey(ctx context.Context, d *common.Deps) string {
+	if orderTrackingCloudBase(ctx, d) != "" {
+		return ""
 	}
-	fragmentFiles := []string{
-		filepath.Join("web", "ui", "partials", "order_tracking_status.html"),
+	if d.SyncPrimaryURL(ctx) == "" && orderTrackingRefusedHere(ctx, d) {
+		return "designer.receipt.tracking_qr_main_till_required"
 	}
+	return "designer.receipt.tracking_qr_needs_plan"
+}
 
-	// lookup resolves the path token to a still-visible order. Not-found and
-	// expired are deliberately the same answer — a guessed token must be
-	// indistinguishable from an expired one.
-	lookup := func(r *http.Request) (data.TrackedOrder, string, bool, error) {
-		token := strings.TrimSpace(r.PathValue("token"))
-		repo := data.NewPOSRepo(d.Db)
-		o, found, err := repo.LookupOrderByTrackingToken(r.Context(), token)
-		if err != nil {
-			return data.TrackedOrder{}, token, false, err
-		}
-		if !found {
-			// ut-docs#4206: no sale holds the token yet — it may be a
-			// pay-at-counter order still parked as a held sale, its token
-			// in the payload until the tender hands it to the sale. Same
-			// not-found answer as before when no held order matches.
-			held, heldFound, herr := repo.LookupHeldOrderByTrackingToken(r.Context(), token, time.Now().Add(-pos.OrderTrackingExpiry))
-			if herr != nil {
-				return data.TrackedOrder{}, token, false, herr
-			}
-			if !heldFound {
-				return data.TrackedOrder{}, token, false, nil
-			}
-			held.Status = orderTrackingAwaitingPayment
-			return held, token, true, nil
-		}
-		if !orderTrackingVisible(o, time.Now().UTC()) {
-			return data.TrackedOrder{}, token, false, nil
-		}
-		return o, token, true, nil
-	}
-
-	// Full page. ResolveLocale makes the ?lang= the QR bakes in stick via
-	// the usual cookie, so the phone follows the kiosk's language.
-	mux.HandleFunc("GET /o/{token}", func(w http.ResponseWriter, r *http.Request) {
-		locale := httpx.ResolveLocale(w, r)
-		funcs := httpx.FuncsFor(locale)
-		o, token, ok, err := lookup(r)
-		if err != nil {
-			// No error detail on an anonymous surface. Not RenderError:
-			// this is a customer's own phone (real browser chrome, own
-			// Back button), rendered without the operator base layout —
-			// see this file's own top-of-file comment.
-			http.Error(w, "lookup failed", http.StatusInternalServerError) // page-error:allow anonymous customer surface, no operator layout
-			return
-		}
-		if !ok {
-			w.WriteHeader(http.StatusNotFound)
-			httpx.RenderWith(pageFiles, funcs)("order_tracking.html", map[string]any{
-				"NotFound": true,
-			})(w, r)
-			return
-		}
-		httpx.RenderWith(pageFiles, funcs)("order_tracking.html", orderTrackingStatusData(o, token))(w, r)
-	})
-
-	// Poll fragment: just the status block. The expired/unknown answer is a
-	// 200 (htmx only swaps 2xx) rendered WITHOUT the trigger, so an open
-	// page swaps to "link expired" and stops polling instead of erroring
-	// forever. Deliberately NOT writeOrderStatusFragment: that one shows
-	// who changed the status, which is operator-facing information this
-	// anonymous page must not expose.
-	mux.HandleFunc("GET /o/{token}/status", func(w http.ResponseWriter, r *http.Request) {
-		locale := httpx.ResolveLocale(w, r)
-		funcs := httpx.FuncsFor(locale)
-		o, token, ok, err := lookup(r)
-		if err != nil {
-			http.Error(w, "lookup failed", http.StatusInternalServerError) // page-error:allow htmx poll fragment on the same anonymous customer surface
-			return
-		}
-		var viewData map[string]any
-		switch {
-		case ok:
-			viewData = orderTrackingStatusData(o, token)
-		case orderTrackingResumeGrace(r) > 0:
-			// The page was showing "waiting for payment" and the held row
-			// is gone: the cashier has most likely resumed the order and
-			// is taking payment, so for a short while neither a held row
-			// nor a sale holds the token (ut-docs#4206). Keep showing the
-			// waiting state and polling, bounded by the counter, instead
-			// of telling the customer the link expired. A forged ?w= on a
-			// guessed token gets the same answer whether or not the token
-			// ever existed, so not-found stays indistinguishable.
-			viewData = orderTrackingStatusData(data.TrackedOrder{Status: orderTrackingAwaitingPayment}, token)
-			viewData["Wait"] = orderTrackingResumeGrace(r) + 1
-		default:
-			viewData = map[string]any{"Expired": true, "Poll": false}
-		}
-		httpx.RenderWith(fragmentFiles, funcs)("order_tracking_status", viewData)(w, r)
-	})
+// orderTrackingRefusedHere: the cloud answered this main till's order list
+// main_till_required (cloudsync.KeyOrderTrackingRefused).
+func orderTrackingRefusedHere(ctx context.Context, d *common.Deps) bool {
+	v, _, err := d.Settings.Get(ctx, cloudsync.KeyOrderTrackingRefused)
+	return err == nil && v == "main_till_required"
 }

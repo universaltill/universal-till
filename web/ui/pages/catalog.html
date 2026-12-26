@@ -497,6 +497,11 @@
              openCatalogRow with ?item_id=, emptied by clearForm; hidden
              for a not-yet-saved item like every item-bound panel. */}}
         <div class="item-form-needs-item" id="item-plugin-slot"></div>
+{{- if .AllergensOn }}
+        {{/* ut-docs#8365: the item's and its variants' allergen declarations,
+             filled by openCatalogRow, emptied by clearForm; its own save. */}}
+        <div class="item-form-needs-item" id="item-allergens-slot"></div>
+{{- end }}
       </div>
 
       <!-- ut-docs#1956: the variants/barcodes/cost panel
@@ -1049,6 +1054,9 @@
     dismiss: "{{ T "notice.dismiss" }}",
     itemFormSaving: "{{ T "catalog.item_form.saving" }}",
     itemFormSaved: "{{ T "catalog.item_form.saved" }}",
+{{- if .AllergensOn }}
+    allergensCleared: "{{ T "allergens.renamed_cleared" }}",
+{{- end }}
     itemFormErrorGeneric: "{{ T "catalog.error.server" }}",
     keypadNoTarget: "{{ T "catalog.keypad.no_target" }}",
     keypadFailedGeneric: "{{ T "catalog.keypad.failed_generic" }}",
@@ -1194,6 +1202,9 @@
     // ut-docs#3872: drop A's plugin panels too.
     var pluginSlot = document.getElementById('item-plugin-slot');
     if (pluginSlot) pluginSlot.innerHTML = '';
+{{- if .AllergensOn }}
+    document.getElementById('item-allergens-slot').innerHTML = '';
+{{- end }}
     modifiersLoading = '';
     document.querySelectorAll('.pick-item').forEach(function (el) { el.value = ''; });
     ['image-item-id', 'labels-item-id', 'keypad-item-id'].forEach(function (id) {
@@ -1441,6 +1452,12 @@
       htmx.ajax('GET', '/ui/slot/item.edit.actions?item_id=' + encodeURIComponent(row.dataset.id),
         { target: '#item-plugin-slot', swap: 'innerHTML' });
     }
+{{- if .AllergensOn }}
+    // Emptied first, so item A's declaration never shows under item B.
+    document.getElementById('item-allergens-slot').innerHTML = '';
+    htmx.ajax('GET', '/api/catalog/allergens-panel?item_id=' + encodeURIComponent(row.dataset.id),
+      { source: '#item-form', target: '#item-allergens-slot', swap: 'innerHTML' });
+{{- end }}
     var imgLabel = document.getElementById('image-item-label');
     if (imgLabel) { imgLabel.value = row.dataset.name; document.getElementById('image-item-id').value = row.dataset.id; clearPendingImage(); }
     refreshBuiltinIconState(row.dataset.id);
@@ -1569,7 +1586,24 @@
     // ut-docs#3606: the stamp this save sends, so the Variants tab's item
     // panel forms that showed the same stamp can follow the save below.
     var sentBase = document.getElementById('item-base-updated-at').value;
+{{- if .AllergensOn }}
+    // ut-docs#8365: the edited allergens first. If they are refused or in
+    // conflict, the item stays open and nothing else is saved. Only with the
+    // switch on: switched off, this page is byte for byte main's.
+    var allergensSlot = document.getElementById('item-allergens-slot');
+    // A rename clears the item's allergens; the save answers allergens-cleared.
+    var allergensCleared = false;
+    var onAllergensCleared = function () { allergensCleared = true; };
+    document.body.addEventListener('allergens-cleared', onAllergensCleared);
+    window.UT.saveAllergens(allergensSlot).then(function (saved) {
+      if (saved) return htmx.ajax('POST', url, { source: '#item-form', target: '#catalog-table', swap: 'none' });
+      failed = true;
+      var conflict = allergensSlot.querySelector('[data-allergen-conflict]');
+      if (conflict) renderNotice(msg, 'error', conflict.textContent);
+    })
+{{- else }}
     htmx.ajax('POST', url, { source: '#item-form', target: '#catalog-table', swap: 'none' })
+{{- end }}
       .then(function () {
         submit.disabled = false;
         document.body.removeEventListener('htmx:responseError', markFailed);
@@ -1595,7 +1629,13 @@
             followItemStamp(document.getElementById('item-id').value, sentBase, savedRow.dataset.updatedAt || '');
           }
         }
+{{- if .AllergensOn }}
+        document.body.removeEventListener('allergens-cleared', onAllergensCleared);
+        if (allergensCleared) renderNotice(msg, 'error', NOTICE_MSG.allergensCleared);
+        else renderNotice(msg, 'success', NOTICE_MSG.itemFormSaved);
+{{- else }}
         renderNotice(msg, 'success', NOTICE_MSG.itemFormSaved);
+{{- end }}
         filterRows();
         // ut-docs#1901 UX fix: the form is now a full-screen dialog, not
         // an always-visible side panel — leaving it open after a

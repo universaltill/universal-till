@@ -28,6 +28,7 @@ var (
 		"settings.registration": {Path: "/settings", Anchor: "registration", Permission: "settings", LabelKey: "notifications.action.open_settings"},
 		"plugins.updates":       {Path: "/plugins", Permission: "plugin_management", LabelKey: "notifications.action.open_plugins"},
 		"help.updates":          {Path: "/help/updates", Permission: ViewPermission, LabelKey: "notifications.action.open_help"},
+		"terms.notice":          {Path: "/terms-notice", Permission: "settings", LabelKey: "notifications.action.open_terms_notice"},
 	}
 )
 

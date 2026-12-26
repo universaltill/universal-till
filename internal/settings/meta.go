@@ -17,12 +17,12 @@ func (s *Store) SettingMetaAll(ctx context.Context) (map[string]data.SettingMeta
 	return s.repo.SettingMetaAll(ctx)
 }
 
-func (s *Store) SetFromCloud(ctx context.Context, key, value string, ver, baseVer *int64) error {
-	return s.repo.SetFromCloud(ctx, key, value, ver, baseVer)
+func (s *Store) SetFromCloud(ctx context.Context, key, value string, ver, baseVer *int64, baseOrigin string) error {
+	return s.repo.SetFromCloud(ctx, key, value, ver, baseVer, baseOrigin)
 }
 
-func (s *Store) CheckCloudVersion(ctx context.Context, key string, ver, baseVer *int64) error {
-	return s.repo.CheckCloudVersion(ctx, key, ver, baseVer)
+func (s *Store) CheckCloudVersion(ctx context.Context, key string, ver, baseVer *int64, baseOrigin string) error {
+	return s.repo.CheckCloudVersion(ctx, key, ver, baseVer, baseOrigin)
 }
 
 func (s *Store) MarkCloudApplied(ctx context.Context, key string, ver *int64) error {

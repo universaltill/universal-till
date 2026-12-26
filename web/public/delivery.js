@@ -1,6 +1,7 @@
 // Till delivery UI (ut-docs#7486, ux.md 2026-11-30): the countdown, the
 // chime and the inline panels of the delivery strip (#delivery-strip, every
-// screen) and board (#delivery-board, /channel-orders?view=delivery).
+// screen) and the boards (.delivery-board: /channel-orders?view=delivery and
+// ?view=website).
 //
 // Countdown: computed from the SERVER time each fragment carries
 // (data-server-now-ms) and the cloud's accept_by (data-accept-by-ms), so a
@@ -225,7 +226,7 @@
   }
 
   function tickBoard(now) {
-    var cards = doc.querySelectorAll('#delivery-board [data-accept-by-ms]');
+    var cards = doc.querySelectorAll('.delivery-board [data-accept-by-ms]');
     for (var i = 0; i < cards.length; i++) updateCountdown(cards[i], now);
   }
 
@@ -248,7 +249,7 @@
   var focusKey = null;
   doc.addEventListener('htmx:beforeSwap', function (ev) {
     var t = ev.detail && ev.detail.target;
-    if (!t || t.id !== 'delivery-board') return;
+    if (!t || !t.classList || !t.classList.contains('delivery-board')) return;
     openPanels = {};
     var ds = t.querySelectorAll('details[data-panel]');
     for (var i = 0; i < ds.length; i++) openPanels[ds[i].getAttribute('data-panel')] = ds[i].open;
@@ -261,7 +262,7 @@
     }
   });
   doc.addEventListener('htmx:afterSettle', function () {
-    var b = doc.getElementById('delivery-board');
+    var b = doc.querySelector('.delivery-board');
     if (!b) return;
     if (openPanels) {
       var ds = b.querySelectorAll('details[data-panel]');
@@ -332,7 +333,7 @@
   });
 
   function onBoardLoad() {
-    var b = doc.getElementById('delivery-board');
+    var b = doc.querySelector('.delivery-board');
     if (!b || b._utInit) return;
     b._utInit = true;
     // Narrow screens: columns are an accordion, New open (ux.md Q4).
@@ -342,7 +343,7 @@
     }
     // The strip's Open link lands on the nearest-deadline card's heading.
     var h = root.location.hash;
-    if (h && h.indexOf('#delivery-order-') === 0) {
+    if (h && /^#(delivery|online)-order-/.test(h)) {
       var card = doc.getElementById(h.slice(1));
       var head = card && card.querySelector('.delivery-card-title');
       if (head) head.focus();

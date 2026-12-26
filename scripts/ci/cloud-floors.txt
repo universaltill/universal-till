@@ -13,7 +13,7 @@
 # lines only make sure 0.46.0 is never tagged without the list:
 0.46.0 internal/pages/cloudsync_wire.go extra["plugin_list"]
 0.46.0 internal/pluginsettingsreport/list.go install_id
-# 177 is the migration number PR 3140 holds for the install id column; if
+# 175 is the migration of the install id column (177 in PR 3140); if
 # that migration is ever renumbered, change this line with it (a missing file
 # fails the guard, so the line cannot go stale silently):
-0.46.0 internal/db/migrations/177_directive_results_data.sql install_id
+0.46.0 internal/db/migrations/175_directive_results_data.sql install_id

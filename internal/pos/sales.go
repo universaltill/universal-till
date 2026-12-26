@@ -274,6 +274,9 @@ type SaleInput struct {
 	// transaction, so a sale exists if and only if its legs are settled. An
 	// id with no journal row is skipped; a failed write rolls the sale back.
 	LegRequestIDs []string
+	// LegReason is written on those settled rows; "" but for a refund a manager
+	// confirmed (data.LegReasonManagerRefunded).
+	LegReason string
 }
 
 // VoucherIssueInput is one voucher sold in a sale (ut-docs#1008).
@@ -1662,7 +1665,7 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 			// Idempotent per sale id, so the receipt-number retry that re-runs
 			// the whole transaction never doubles them.
 			if len(in.LegRequestIDs) > 0 {
-				if err := data.NewPaymentLegJournalRepo(sqlDB).SettleLegsTx(ctx, tx, saleID, in.LegRequestIDs); err != nil {
+				if err := data.NewPaymentLegJournalRepo(sqlDB).SettleLegsTx(ctx, tx, saleID, in.LegRequestIDs, in.LegReason); err != nil {
 					return err
 				}
 			}

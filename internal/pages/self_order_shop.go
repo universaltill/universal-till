@@ -922,13 +922,12 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			receiptNo, displayNo = saleID, saleID
 		}
 		// Customer order tracking QR (ut-docs#527) — best-effort: the sale
-		// is committed, so a missing QR (no cloud link yet, ut-docs#4260; encode
-		// error) renders a plain confirmation, never an error. Shop plan
+		// is committed, so a missing QR (no cloud link; encode error) renders a plain confirmation, never an error. Shop plan
 		// and up only (ut-docs#4206): on Local no token is minted at all.
 		var trackingQR template.URL
 		var trackingURL string
 		if orderTrackingOffered(r.Context(), d) {
-			trackingQR, trackingURL = orderTrackingQRView(r, repo, receiptNo, httpx.ResolveLocale(w, r))
+			trackingQR, trackingURL = orderTrackingQRView(r, d, receiptNo, httpx.ResolveLocale(w, r))
 		}
 		httpx.RenderPartial("ui/partials/self_order_confirmation.html", map[string]any{
 			"ReceiptNo":   receiptNo,
@@ -1070,7 +1069,7 @@ func completeCounterOrderCheckout(w http.ResponseWriter, r *http.Request, d *com
 	var trackingQR template.URL
 	var trackingURL string
 	if placed.Snap.TrackingToken != "" {
-		trackingQR, trackingURL = orderTrackingQRForToken(placed.Snap.TrackingToken, httpx.ResolveLocale(w, r))
+		trackingQR, trackingURL = orderTrackingQRForToken(r.Context(), d, placed.Snap.TrackingToken, httpx.ResolveLocale(w, r))
 	}
 
 	httpx.RenderPartial("ui/partials/self_order_confirmation.html", map[string]any{
@@ -1106,6 +1105,9 @@ type counterOrderRequest struct {
 	// by counterOrderTicketTimeout per order). false = the LAN path's
 	// synchronous print before parking.
 	AsyncTicket bool
+	// KitchenNow prints the kitchen ticket at placement for an order without
+	// a table: a website order is cooked before the customer comes to pay.
+	KitchenNow bool
 }
 
 // counterOrderPlaced is placeCounterOrder's outcome. Snap is the payload as
@@ -1166,7 +1168,7 @@ func placeCounterOrder(ctx context.Context, d *common.Deps, req counterOrderRequ
 	if len(snap.Lines) == 0 {
 		return counterOrderPlaced{}, errors.New("basket is empty")
 	}
-	tableBound := snap.TableID != ""
+	ticketNow := snap.TableID != "" || req.KitchenNow
 	orderLines, markSentToKitchen := counterOrderTicketFromSnapshot(&snap)
 
 	// One id for both rows, so a held sale can always be traced back to
@@ -1203,7 +1205,7 @@ func placeCounterOrder(ctx context.Context, d *common.Deps, req counterOrderRequ
 	// Customer order tracking (ut-docs#4206), Shop plan and up: the order
 	// is not a sale yet, so its token is minted now and carried IN the held
 	// payload (BasketSnapshot.TrackingToken) -- set before the payload is
-	// marshalled below. /o/{token} finds the parked order through it, and
+	// marshalled below. The cloud push reports the parked order by it, and
 	// the tender hands it to the paid sale (completeTender). A token error
 	// only costs the QR, never the order.
 	if orderTrackingOffered(ctx, d) {
@@ -1224,7 +1226,7 @@ func placeCounterOrder(ctx context.Context, d *common.Deps, req counterOrderRequ
 	// is not. The failed order's row is removed (ut-docs#2714), so the
 	// guest's retry carries the same C-number as that stray ticket.
 	sentToKitchen := false
-	if tableBound && !req.AsyncTicket {
+	if ticketNow && !req.AsyncTicket {
 		sent, perr := printCounterOrderTicket(ctx, d, order)
 		if perr != nil {
 			logging.L().Warnf("self-order counter checkout: kitchen ticket for %s not printed, it will print at payment: %v", order.DisplayNo, perr)
@@ -1277,7 +1279,7 @@ func placeCounterOrder(ctx context.Context, d *common.Deps, req counterOrderRequ
 		return counterOrderPlaced{}, err
 	}
 	placed := counterOrderPlaced{Order: order, Snap: snap, SentToKitchen: sentToKitchen}
-	if tableBound && req.AsyncTicket {
+	if ticketNow && req.AsyncTicket {
 		placed.TicketDone = printCounterOrderTicketAfterPark(ctx, d, order, snap, string(payload))
 	}
 	return placed, nil

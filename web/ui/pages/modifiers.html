@@ -160,6 +160,12 @@
           <label><input type="checkbox" name="isActive" value="1" {{ if .IsActive }}checked{{ end }}> {{ T "catalog.active" }}</label>
           <button class="btn secondary" type="submit">{{ T "common.save" }}</button>
         </form>
+        {{- if $.AllergensOn }}
+        <details hx-get="/api/catalog/allergens-panel?option_id={{ .ID | urlquery }}" hx-trigger="toggle once" hx-target="find .allergen-slot" hx-swap="innerHTML">
+          <summary>{{ T "allergens.title" }}: {{ .Name }}</summary>
+          <div class="allergen-slot"></div>
+        </details>
+        {{- end }}
         {{ end }}
         <form hx-post="/api/catalog/modifier-option" hx-target="#modifiers-list" hx-swap="outerHTML" class="modifier-admin-option-row">
           <input type="hidden" name="groupId" value="{{ $group.ID }}">

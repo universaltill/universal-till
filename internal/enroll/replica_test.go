@@ -769,3 +769,24 @@ func TestOlderRelayedConfirmationDoesNotWriteClaimed(t *testing.T) {
 		t.Fatalf("entitlement.claimed = %q, an older relay must not overwrite it", got)
 	}
 }
+
+// ut-docs#4238: a replica's tracking QR works only when its MAIN till hands
+// the token on to the cloud, so the main till's own word decides, also when
+// the replica's cache is fresher (it holds its own store token), and an older
+// main till, which says nothing, switches it off.
+func TestRelayedOrderTrackingPageFollowsTheMainTill(t *testing.T) {
+	ctx := context.Background()
+	kv := newFakeKV()
+	_ = kv.Set(ctx, "entitlement.last_confirmed_at", "2026-09-19T12:00:00Z") // fixed-date:ok compared only with another fixed value
+	relay := func(page bool) *entitlement.Cached {
+		return &entitlement.Cached{Plan: "shop", SubscriptionStatus: "active", LastConfirmedAt: "2026-09-18T10:00:00Z", OrderTrackingPage: page} // fixed-date:ok compared only with another fixed value
+	}
+	applyRelayedEntitlement(ctx, kv, relay(true))
+	if !entitlement.MainTillOrderTrackingPage(ctx, kv) {
+		t.Fatal("the main till's order_tracking_page was not stored")
+	}
+	applyRelayedEntitlement(ctx, kv, relay(false))
+	if entitlement.MainTillOrderTrackingPage(ctx, kv) {
+		t.Fatal("a main till that stops vouching must switch the page off")
+	}
+}

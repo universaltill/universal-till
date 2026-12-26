@@ -1,11 +1,16 @@
 package cloudsync
 
 import (
+	"context"
 	"errors"
 	"math/rand/v2"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/entitlement"
 )
 
 // This file holds the pure delay-selection math behind Start's loop
@@ -216,10 +221,11 @@ func (s *scheduler) next(tickErr error) time.Duration {
 		if s.auth != nil && s.auth.lockedOut() {
 			return authRetryWait
 		}
-		return jitteredWait(tickInterval(), s.rng())
+		return jitteredWait(normalWait(), s.rng())
 	}
 	s.fails++
-	d := backoffWait(tickInterval(), backoffCap(), s.fails, s.rng())
+	// Round 3 F6: while website orders are on, back off from the 45 s pace.
+	d := backoffWait(normalWait(), backoffCap(), s.fails, s.rng())
 	if ra := retryAfterHint(tickErr); ra > d {
 		d = ra
 	}
@@ -322,3 +328,33 @@ func AuthChipStatus() AuthChip {
 // the scheduler leaves its hourly wait without waiting for the next tick to
 // succeed (ut-docs#5145).
 func ClearAuthLockout() { tillAuth.observe(nil) }
+
+// websiteOrdersTick is the longest normal wait while this till takes orders
+// from the shop's website (ut-docs#8787, review N2). The cloud's presence is
+// the credential's last_used_at, written at most once a minute, in 5 s
+// buckets, flushed every 15 s (ut-cloud merchantauth/credcache.go). At 45 s
+// (54 s with jitter) a use is skipped by the throttle at most once, so the
+// stored value is at most about 128 s old: inside the 150 s window.
+const websiteOrdersTick = 45 * time.Second
+
+// websiteOrdersOn: this till takes website orders (the plan allows them and
+// the shop turned them on); set by every tick from the settings.
+var websiteOrdersOn atomic.Bool
+
+// noteWebsiteOrders reads whether this till takes website orders. The cloud
+// holds a pickup order only while the till checked in within its presence
+// window (150 s), so the till then checks in every 45 s or sooner; an idle
+// till's quiet check-in (a 304) is enough.
+func noteWebsiteOrders(ctx context.Context, settings *data.SettingsRepo) {
+	v, _, _ := settings.Get(ctx, "delivery.online_orders")
+	websiteOrdersOn.Store(v == "on" && entitlement.OnlineOrders(ctx, settings))
+}
+
+// normalWait is the base of a normal tick: tickInterval, at most
+// websiteOrdersTick while this till takes website orders.
+func normalWait() time.Duration {
+	if ti := tickInterval(); websiteOrdersOn.Load() && ti > websiteOrdersTick {
+		return websiteOrdersTick
+	}
+	return tickInterval()
+}

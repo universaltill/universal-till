@@ -178,7 +178,7 @@ func claimHeldSaleOnPrimaryIf(ctx context.Context, d *common.Deps, client *http.
 	var out struct {
 		Data *syncHeldSaleClaimResult `json:"data"`
 	}
-	req := syncHeldSaleClaimRequest{ID: id}
+	req := syncHeldSaleClaimRequest{ID: id, Purpose: claimPurposeOf(ctx)}
 	if expect != nil {
 		req.ExpectedUpdatedAt, req.ExpectedPayloadSHA256 = expect.UpdatedAt, expect.PayloadSHA256
 	}
