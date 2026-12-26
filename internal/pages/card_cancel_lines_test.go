@@ -13,7 +13,7 @@ import (
 // ut-docs#8548 review: after Cancel the waiting panel never says "The customer
 // can pay now", and it says how long the result can take: the shop's card wait
 // plus its closing margin, rounded up (3 minutes: 225 s, so "4 minutes").
-func TestCardWaitingPanel_CancelLinesAndTheirWiring(t *testing.T) {
+func TestCardWaitingPanel_CancelLinesNameTheWait(t *testing.T) {
 	mux, dp := pickerRig(t)
 	rp := seedReaderPlugin(t, dp, "p.demo", "demopay", true)
 	rp.state = stateAnswer(map[string]string{"tmr_A": "ready"})
@@ -33,13 +33,5 @@ func TestCardWaitingPanel_CancelLinesAndTheirWiring(t *testing.T) {
 			t.Errorf("%s = %q: must name the wait (4 minutes), never invite payment or claim nothing was charged", attr, m[1])
 		}
 	}
-	// The Cancel handler marks the cancel and looks at once; the line for a
-	// progress word comes from progressAttr with that mark.
-	js := readFileForTest(t, repoRootForTest(t)+"/web/public/card-reader-picker.js")
-	if !regexp.MustCompile(`(?s)cancelAsked = true;\s*pollProgress\(\+\+progressRun\)`).MatchString(js) {
-		t.Error("the Cancel handler must set cancelAsked and poll at once")
-	}
-	if !strings.Contains(js, "pa.progressAttr(word, cancelAsked)") {
-		t.Error("showProgress must choose the line with progressAttr(word, cancelAsked)")
-	}
+	// Which line shows when: e2e/unit/card-progress_test.js runs the page script.
 }
