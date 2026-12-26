@@ -467,7 +467,7 @@ func runOnce(dataDir, port string) (*instance, error) {
 		}
 	})
 
-	ctx = app.WithBootProgress(ctx, newInst)
+	ctx = context.WithValue(ctx, app.BootProgressKey{}, app.BootProgress(newInst))
 
 	go func() {
 		defer logging.RecoverAndLog("mobile.run")

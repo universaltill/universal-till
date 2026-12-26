@@ -13,7 +13,7 @@ Branch `fix/8855-android-first-start`, ut-docs#8855.
 
 ## What changed
 
-- `internal/app`: `WithBootProgress` reports when a start works on the
+- `internal/app`: `BootProgress` (in Run's context) reports when a start works on the
   database, and each migration (`db.Options.Progress`, also from the copy that
   ADR-0257 migrates).
 - `mobile`: the limit does not run during database work and starts in full at

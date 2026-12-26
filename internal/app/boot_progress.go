@@ -18,12 +18,9 @@ type BootProgress interface {
 	Migration(done, total int)
 }
 
-type bootProgressKey struct{}
-
-// WithBootProgress returns a ctx whose Run reports to p.
-func WithBootProgress(ctx context.Context, p BootProgress) context.Context {
-	return context.WithValue(ctx, bootProgressKey{}, p)
-}
+// BootProgressKey carries a BootProgress in Run's context:
+// context.WithValue(ctx, app.BootProgressKey{}, p).
+type BootProgressKey struct{}
 
 type noBootProgress struct{}
 
@@ -31,7 +28,7 @@ func (noBootProgress) DatabaseWork(bool)  {}
 func (noBootProgress) Migration(int, int) {}
 
 func bootProgress(ctx context.Context) BootProgress {
-	if p, ok := ctx.Value(bootProgressKey{}).(BootProgress); ok && p != nil {
+	if p, ok := ctx.Value(BootProgressKey{}).(BootProgress); ok && p != nil {
 		return p
 	}
 	return noBootProgress{}
