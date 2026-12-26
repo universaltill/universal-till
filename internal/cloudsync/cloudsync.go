@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -587,6 +588,35 @@ type ModifierGroupOption struct {
 	PriceDeltaMinor int64
 }
 
+// errTickPanicked is the error of a tick that panicked (ut-docs#8773).
+var errTickPanicked = errors.New("sync round panicked")
+
+// tickFn is tick; tests replace it.
+var tickFn = tick
+
+// safeTick runs one round and turns a panic into its error, so that the loop
+// goes on to the next round instead of ending until the till restarts.
+func safeTick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (contacted bool, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			logging.L().Errorf("cloudsync: sync round panicked: %v\n%s", r, debug.Stack())
+			contacted, err = false, fmt.Errorf("%w: %v", errTickPanicked, r)
+		}
+	}()
+	return tickFn(ctx, cfg, db, hooks)
+}
+
+// runJob runs one job of a round; a panic in it is logged and the round goes
+// on with the next job.
+func runJob(name string, job func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			logging.L().Errorf("cloudsync: %s panicked: %v\n%s", name, r, debug.Stack())
+		}
+	}()
+	job()
+}
+
 // tick runs one full sync round (heartbeat up, directives down, apply,
 // report) and says whether the cloud was really contacted: true
 // once the /v1/stores/sync POST succeeded, false for an unregistered
@@ -610,12 +640,12 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// registration internally (no network call when unregistered — see
 	// issue_reports.go's own check) and issuereport.Pending() is a pure local
 	// disk read.
-	uploadPendingIssueReports(ctx, cfg, db)
+	runJob("issue reports", func() { uploadPendingIssueReports(ctx, cfg, db) })
 	// Diagnostic-mode batches (ADR-0092 §4, ut-docs#2169) ride the same
 	// slot for the same reasons: the flush to disk must happen even when
 	// unregistered (the ring is time/size-capped, so a stalled flush loses
 	// events), and the upload self-guards on registration inside.
-	uploadPendingDiagnostics(ctx, cfg, db)
+	runJob("diagnostics", func() { uploadPendingDiagnostics(ctx, cfg, db) })
 
 	if !enroll.HasCredentials(cfg) {
 		// No store identity at start, no start-up check-in this run
@@ -3189,7 +3219,7 @@ func Start(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks, wg 
 			if hooks.BeforeTick != nil {
 				hooks.BeforeTick()
 			}
-			contacted, err := tick(ctx, cfg, db, hooks)
+			contacted, err := safeTick(ctx, cfg, db, hooks)
 			logTickError(err)
 			// ADR-0289: only after a check-in that reached the cloud, so
 			// the till's contact rules decide when this may run at all.

@@ -160,3 +160,25 @@ func (r *POSRepo) ResolveCustomer(ctx context.Context, in CustomerInput, source,
 	}
 	return ResolveResult{Status: ResolveNeedsReview, Candidates: hits}, nil
 }
+
+// CustomerNames returns up to limit customer names, for a bug report to mask
+// in its log lines (ut-docs#8773). Empty names are left out.
+func (r *POSRepo) CustomerNames(ctx context.Context, limit int) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT name FROM customers WHERE name <> '' LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("customer names: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return out, fmt.Errorf("customer names: %w", err)
+		}
+		out = append(out, n)
+	}
+	if err := rows.Err(); err != nil {
+		return out, fmt.Errorf("customer names: %w", err)
+	}
+	return out, nil
+}

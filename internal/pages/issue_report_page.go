@@ -208,12 +208,16 @@ func registerIssueReportPage(mux *http.ServeMux, d *common.Deps) {
 			locale = ""
 		}
 
-		// Sent by the panel only when it showed the text (ut-docs#8757): a missing
-		// field (a cached old panel) means the reporter was not told, and so does
-		// a version this build does not show in this language.
-		partnerNotice := r.FormValue("partner_notice")
-		if n := httpx.PartnerNoticeFor(httpx.ResolveLocale(w, r)); n == nil || n.Version != partnerNotice {
-			partnerNotice = ""
+		// Sent by the panel only when a person ticked the box beside the text
+		// (ut-docs#8757, #8773). It is the client's statement: the till cannot
+		// prove a tick, so this only refuses what it did not show. A missing
+		// field (a cached old panel) means the reporter was not told, and so
+		// does a version this build does not show in the language this report
+		// is saved with. The version stored is the server's own, for that
+		// language, never the text the client sent.
+		partnerNotice := ""
+		if n := httpx.PartnerNoticeFor(locale); locale != "" && n != nil && r.FormValue("partner_notice") == n.Version {
+			partnerNotice = n.Version
 		}
 
 		id, err := issuereport.SaveReport(issuereport.SaveInput{

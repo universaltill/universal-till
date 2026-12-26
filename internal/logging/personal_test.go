@@ -88,12 +88,28 @@ func TestMaskLine(t *testing.T) {
 		`open /Users/Jane Doe/Library/till.db: denied`:                                                        `open /Users/[name]/Library/till.db: denied`,
 		`open "/home/jane van doe/till.db": denied`:                                                           `open "/home/[name]/till.db": denied`,
 		`copy /home/anna to /tmp/x`:                                                                           `copy /home/[name] to /tmp/x`,
+		// Personal data by its shape (second review).
+		`customer lookup failed for jane.doe+x@example.co.uk: boom`:             `customer lookup failed for [email]: boom`,
+		`call +44 7700 900123 or 07700 900123 or +49 (30) 1234567`:              `call [phone] or [phone] or [phone]`,
+		`iban GB82WEST12345698765432 and GB82 WEST 1234 5698 7654 32`:           `iban [iban] and [iban]`,
+		`redeem: {"voucher_id":123456789012,"amount":5}`:                        `redeem: {"voucher_id":…9012,"amount":5}`,
+		`voucher_id: IIII-888888 not found`:                                     `voucher_id: …8888 not found`,
+		`map[voucher_id:MMMM-343434 amount:5]`:                                  `map[voucher_id:…3434 amount:5]`,
+		`{VoucherID:NNNN-565656 Amount:5}`:                                      `{VoucherID:…5656 Amount:5}`,
+		`gift card KKKK-000000 not found`:                                       `gift card …0000 not found`,
+		`voucher number LLLL-121212 not found`:                                  `voucher number …1212 not found`,
+		`GET /x?f=%257B%2522voucher_id%2522%253A%2522CCCC-333333%2522%257D 500`: `GET /x?f=%257B%2522voucher_id%2522%253A%2522%25E2%2580%25A63333%2522%257D 500`,
+		// A message under a voucher key is not a number.
+		`{"voucher_error":"balance too low for this sale","voucher_status":"active"}`: `{"voucher_error":"balance too low for this sale","voucher_status":"active"}`,
 		// Untouched: nothing here names a person or a voucher.
-		`sync: main till unreachable since 10:00`:           `sync: main till unreachable since 10:00`,
-		`stock went to -3 after sale R-7, expected 4`:       `stock went to -3 after sale R-7, expected 4`,
-		`[page-error] GET /items/42 500: load item: locked`: `[page-error] GET /items/42 500: load item: locked`,
-		`printer device "/dev/usb/lp0" is busy`:             `printer device "/dev/usb/lp0" is busy`,
-		`list users: database is locked`:                    `list users: database is locked`,
+		`sync: main till unreachable since 10:00`:                           `sync: main till unreachable since 10:00`,
+		`stock went to -3 after sale R-7, expected 4`:                       `stock went to -3 after sale R-7, expected 4`,
+		`[page-error] GET /items/42 500: load item: locked`:                 `[page-error] GET /items/42 500: load item: locked`,
+		`printer device "/dev/usb/lp0" is busy`:                             `printer device "/dev/usb/lp0" is busy`,
+		`list users: database is locked`:                                    `list users: database is locked`,
+		`backup at 2019-03-04 12:00:01 took 1234 ms, order 100245, v0.45.1`: `backup at 2019-03-04 12:00:01 took 1234 ms, order 100245, v0.45.1`,
+		`sale R-7 total 12.50 at 0x1f00 tid 4096 8192 16384`:                `sale R-7 total 12.50 at 0x1f00 tid 4096 8192 16384`,
+		`the gift card was refused`:                                         `the gift card was refused`,
 	} {
 		got := MaskLine(in)
 		if got != want {
