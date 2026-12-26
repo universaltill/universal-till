@@ -3660,13 +3660,15 @@ body.osk-padded #power-panel { inset-block-end: var(--osk-reserved-height, 17rem
 .power-hint { margin-block: 0 .4rem; font-size: .85em; }
 .power-msg { min-block-size: 1.2rem; margin-block-start: .4rem; }
 .power-msg.error { color: var(--danger, #b00020); font-weight: 600; }
-/* ADR-0281: End of day above the PIN field, the "not closed yet" note and the
+/* ADR-0290: End of day above the PIN field, the "not closed yet" note and the
    "installs the update first" note. Text plus weight carry the meaning, the
    border is decoration only. */
 .power-eod { display: flex; flex-direction: column; gap: .35rem; padding-block-end: .5rem; margin-block-end: .5rem; border-block-end: 1px solid var(--border, #ddd); }
 .power-eod .btn { inline-size: 100%; justify-content: flex-start; text-align: start; }
-.power-day-open, .power-auto-update { margin: 0; font-weight: 600; padding-inline-start: .5rem; border-inline-start: 3px solid var(--accent, #0a66c2); }
-.power-auto-update { margin-block-start: .4rem; font-size: .9em; }
+.power-day-open { margin: 0; font-weight: 600; padding-inline-start: .5rem; border-inline-start: 3px solid var(--accent, #0a66c2); }
+.power-update-line { padding-block-end: .5rem; margin-block-end: .5rem; border-block-end: 1px solid var(--border, #ddd); }
+.power-update-line p { margin: 0; }
+.power-update-line p + p { margin-block-start: .35rem; }
 /* ut-docs#4286: the Renew / Choose-a-plan panel (base.html). Non-modal
    .show() over #ut-scrim like #table-qr-modal: fixed, centred, capped short
    of the viewport so it never covers the status bar (z 460, reachable);

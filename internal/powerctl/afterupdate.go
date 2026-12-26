@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// "Update and close" (ADR-0281): the till writes a one-shot note, runs the
+// "Update and close" (ADR-0290): the till writes a one-shot note, runs the
 // normal update, and the NEW version reads the note at start and then closes,
 // turns the device off or does nothing more. So a device is only switched
 // off after the new version has started.

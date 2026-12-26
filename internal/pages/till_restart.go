@@ -76,12 +76,19 @@ func tillRestartRefusesEdit(d *common.Deps) bool {
 	return true
 }
 
+// eodInFlight counts end-of-day runs (the button and the nightly one). The
+// nightly one is no request, so only this counter shows it (ut-docs#8701).
+var eodInFlight atomic.Int32
+
 // tillRestartBlocker names why a restart must wait ("" = idle), first match
-// wins. It is the same idle notion as autoUpdateBusy plus payment and signer
-// activity.
+// wins. It is the same idle notion as autoUpdateBusy plus payment, end of day
+// and signer activity.
 func tillRestartBlocker(d *common.Deps) string {
 	if why := tillSaleBlocker(d); why != "" {
 		return why
+	}
+	if eodInFlight.Load() > 0 {
+		return "eod_running"
 	}
 	if !fiscalStatusBusy.TryLock() {
 		return "fiscal_busy"
@@ -129,6 +136,7 @@ var tillRestartMessageKey = map[string]string{
 	"shift_closing":       "settings.display.till_restart_refused_shift_closing",
 	"payment_in_flight":   "settings.display.till_restart_refused_payment_in_flight",
 	"fiscal_busy":         "settings.display.till_restart_refused_fiscal_busy",
+	"eod_running":         "power.refused.eod_running",
 }
 
 func writeTillRestartJSON(w http.ResponseWriter, status int, data, errv any) {

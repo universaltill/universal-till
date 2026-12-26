@@ -20,7 +20,7 @@ import (
 )
 
 // "Update and close" on the Power panel, and a downloaded update installed
-// by itself when the till is closed or turned off (ADR-0281, ut-docs#8701).
+// by itself when the till is closed or turned off (ADR-0290, ut-docs#8701).
 //
 // The update path itself is untouched: this file only decides whether an
 // update is ready for this till, leaves a one-shot note (powerctl) saying
@@ -47,7 +47,9 @@ var (
 	powerAfterStartDelay = 4 * time.Second
 	// powerUpdateHold is how long an accepted update may keep the till
 	// "going down" (no basket edits) while it downloads and installs.
-	powerUpdateHold = 15 * time.Minute
+	// The install itself gives up at the same time (the note the new version
+	// reads is honoured for powerctl.AfterUpdateMaxAge, a little longer).
+	powerUpdateHold = 12 * time.Minute
 	powerUpdatePoll = 2 * time.Second
 )
 
@@ -150,8 +152,13 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 	if o.Staged {
 		prepare = updateInstallStagedPrepare
 	}
-	run, err := prepare(updateApplyBgCtx)
+	// Same idle rule as every other install: a refund or an end of day that
+	// started since the PIN is waited for, and after powerUpdateHold the
+	// attempt ends as failed and the till sells again.
+	ctx, cancel := context.WithTimeout(updateApplyBgCtx, powerUpdateHold)
+	run, err := prepare(ctx, autoUpdateIdle(d))
 	if err != nil {
+		cancel()
 		return err
 	}
 	if updateApplyWG != nil {
@@ -159,6 +166,7 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 	}
 	go func() {
 		defer logging.RecoverAndLog("pages.powerUpdate")
+		defer cancel()
 		if updateApplyWG != nil {
 			defer updateApplyWG.Done()
 		}
@@ -270,10 +278,10 @@ func powerAfterUpdateRun(d *common.Deps, posRepo *data.POSRepo) {
 			done()
 			return
 		}
-		if code := tillRestartBlocker(d); code != "" {
+		if !autoUpdateIdle(d)() {
 			endTillRestart()
 			done()
-			logging.L().Infof("power: v%s is running; not closing after the update (%s)", note.Version, code)
+			logging.L().Infof("power: v%s is running; not closing after the update, the till is in use", note.Version)
 			return
 		}
 		action := "till_close"
@@ -329,6 +337,18 @@ func registerPowerUpdate(mux *http.ServeMux, d *common.Deps) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeTillRestartJSON(w, http.StatusOK, out, nil)
 	})
+}
+
+// powerUpdateFailure is why this run's last try failed, in the operator's
+// words ("" = none): the panel shows it until a new try or a restart.
+func powerUpdateFailure(locale string) string {
+	u := &powerUpdateRun
+	u.Lock()
+	defer u.Unlock()
+	if u.failedErr == nil {
+		return ""
+	}
+	return updateApplyErrorText(locale, u.failedErr, updateRetryHint{})
 }
 
 // dayOpen reports whether the till has sales since its last end-of-day

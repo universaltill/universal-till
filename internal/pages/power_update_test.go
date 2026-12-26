@@ -5,21 +5,29 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/powerctl"
+	"github.com/universaltill/universal-till/internal/selfupdate"
+	"github.com/universaltill/universal-till/internal/updates"
 )
 
-// ut-docs#8701 / ADR-0281: End of day and "Update and close" on the Power
+// ut-docs#8701 / ADR-0290: End of day and "Update and close" on the Power
 // panel, and a downloaded update installed when the till is closed.
 
 type powerUpdateHarness struct {
 	*powerHarness
+	t        *testing.T
 	offer    powerOffer
 	starts   atomic.Int32
 	startErr error
@@ -28,7 +36,22 @@ type powerUpdateHarness struct {
 
 func newPowerUpdateHarness(t *testing.T) *powerUpdateHarness {
 	t.Helper()
-	h := &powerUpdateHarness{powerHarness: newPowerHarness(t), dir: t.TempDir()}
+	h := &powerUpdateHarness{powerHarness: newPowerHarness(t), t: t, dir: t.TempDir()}
+	oldCur, oldVer, oldSup, oldGOOS, oldPend, oldProg := autoUpdateCurrent, autoUpdateBuildVersion, updateApplySupported, autoUpdateGOOS, autoUpdatePendingRestart, updateProgressFn
+	oldLast, oldNow, oldStaging, oldASup := powerLastCheck, powerCheckNow, powerStagingFn, autoUpdateSupported
+	t.Cleanup(func() {
+		autoUpdateCurrent, autoUpdateBuildVersion, updateApplySupported, autoUpdateGOOS, autoUpdatePendingRestart, updateProgressFn = oldCur, oldVer, oldSup, oldGOOS, oldPend, oldProg
+		powerLastCheck, powerCheckNow, powerStagingFn, autoUpdateSupported = oldLast, oldNow, oldStaging, oldASup
+	})
+	autoUpdateBuildVersion = func() string { return "1.0.0" }
+	updateApplySupported = func() bool { return true }
+	autoUpdateSupported = func() bool { return updateApplySupported() }
+	autoUpdateGOOS = "linux"
+	autoUpdatePendingRestart = func() string { return "" }
+	updateProgressFn = func() selfupdate.Progress { return selfupdate.Progress{Step: selfupdate.PhaseIdle} }
+	powerCheckNow = func(context.Context) {}
+	powerStagingFn = func() bool { return false }
+	powerStatusNow(updates.Status{Latest: "1.0.0"}, time.Now(), true)
 	oldOffer, oldStart, oldDir, oldRun, oldDelay := powerUpdateOfferFn, powerUpdateStartFn, powerNoteDir, powerRunningVersion, powerAfterStartDelay
 	powerUpdateOfferFn = func(context.Context, *common.Deps) powerOffer { return h.offer }
 	powerUpdateStartFn = func(context.Context, *common.Deps, powerOffer) error { h.starts.Add(1); return h.startErr }
@@ -41,6 +64,34 @@ func newPowerUpdateHarness(t *testing.T) *powerUpdateHarness {
 		powerUpdateReset()
 	})
 	return h
+}
+
+// powerStatusNow fakes what the last look for a new version answered.
+func powerStatusNow(st updates.Status, at time.Time, ok bool) {
+	autoUpdateCurrent = func() updates.Status { return st }
+	powerLastCheck = func() (time.Time, bool) { return at, ok }
+}
+
+// replica makes this an additional till whose main till runs mainVersion.
+func (h *powerUpdateHarness) replica(mainVersion string) {
+	h.t.Helper()
+	for k, v := range map[string]string{"sync.primary_url": "http://127.0.0.1:1", keyMainVersion: mainVersion} {
+		if err := h.d.Settings.Set(h.t.Context(), k, v); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+}
+
+func (h *powerUpdateHarness) doAs(method, path string, form url.Values, u auth.User) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.mux.ServeHTTP(rec, auth.WithUser(req, u))
+	return rec
+}
+
+func (h *powerUpdateHarness) actThen(action, then, pin string) *httptest.ResponseRecorder {
+	return h.doAs(http.MethodPost, "/api/power/"+action, url.Values{"manager_pin": {pin}, "then": {then}}, mgrUser)
 }
 
 func (h *powerUpdateHarness) panel(t *testing.T) string {
@@ -99,26 +150,32 @@ func TestPowerPanel_DayNotClosedNote(t *testing.T) {
 	}
 }
 
-func TestPowerPanel_UpdateEntryOnlyWhenAnUpdateIsReady(t *testing.T) {
+// Close and turn off are both offered, whichever this device can do, and
+// "Update and restart" only where it can do neither.
+func TestPowerPanel_UpdateButtonsOnlyWhenAnUpdateIsReady(t *testing.T) {
 	h := newPowerUpdateHarness(t)
-	if body := h.panel(t); strings.Contains(body, `data-testid="power-update"`) {
-		t.Fatal("no update ready: the entry must not be drawn")
+	thens := func(body string) (out []string) {
+		for _, a := range []string{"close", "off", "restart"} {
+			if strings.Contains(body, `data-power-action="update" data-power-then="`+a+`"`) {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	if got := thens(h.panel(t)); got != nil {
+		t.Fatalf("no update ready: buttons %v", got)
 	}
 	h.offer = powerOffer{Version: "1.1.0"}
-	body := h.panel(t)
-	if !strings.Contains(body, `data-testid="power-update"`) || !strings.Contains(body, "1.1.0") {
-		t.Fatalf("update ready: want the entry with its version:\n%s", body)
-	}
-	if !strings.Contains(body, `data-power-then="off"`) {
-		t.Fatalf("a device that can turn itself off: the entry is 'Update and turn off':\n%s", body)
+	if body := h.panel(t); !slices.Equal(thens(body), []string{"close", "off"}) || !strings.Contains(body, "1.1.0") {
+		t.Fatalf("update ready: want Update and close and Update and turn off, with the version:\n%s", body)
 	}
 	h.offOK = false
-	if body = h.panel(t); !strings.Contains(body, `data-power-then="close"`) {
-		t.Fatalf("no power-off here: the entry is 'Update and close':\n%s", body)
+	if got := thens(h.panel(t)); !slices.Equal(got, []string{"close"}) {
+		t.Fatalf("no power-off here: %v", got)
 	}
 	h.closeKind = powerctl.CloseNone
-	if body = h.panel(t); !strings.Contains(body, `data-power-then="restart"`) {
-		t.Fatalf("neither: the entry is 'Update and restart':\n%s", body)
+	if got := thens(h.panel(t)); !slices.Equal(got, []string{"restart"}) {
+		t.Fatalf("neither: %v", got)
 	}
 }
 
@@ -129,13 +186,191 @@ func TestPowerPanel_SaysWhenCloseInstallsTheUpdateFirst(t *testing.T) {
 	if !strings.Contains(body, `data-testid="power-auto-update-note"`) {
 		t.Fatalf("downloaded update + automatic updates on: Close/Turn off must say they install it first:\n%s", body)
 	}
-	if strings.Contains(body, `data-testid="power-update"`) {
-		t.Fatal("Close and Turn off already install it: no second, identical entry")
+	if !strings.Contains(body, `data-power-then="close"`) {
+		t.Fatal("the shop must still find 'Update and close' by its name")
 	}
 	h.offer.Auto = false
 	body = h.panel(t)
-	if strings.Contains(body, `data-testid="power-auto-update-note"`) || !strings.Contains(body, `data-testid="power-update"`) {
-		t.Fatalf("automatic updates off: no note, and the explicit entry is back:\n%s", body)
+	if strings.Contains(body, `data-testid="power-auto-update-note"`) || !strings.Contains(body, `data-power-then="close"`) {
+		t.Fatalf("automatic updates off: no note, the button stays:\n%s", body)
+	}
+}
+
+func TestPowerUpdate_TheButtonSaysWhatFollows(t *testing.T) {
+	for then, want := range map[string]powerctl.AfterAction{"close": powerctl.AfterClose, "off": powerctl.AfterOff} {
+		h := newPowerUpdateHarness(t)
+		h.offer = powerOffer{Version: "1.1.0"}
+		if rec := h.actThen("update", then, tillRestartTestPIN); rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d: %s", then, rec.Code, rec.Body.String())
+		}
+		if n, ok := h.note(); !ok || n.Action != want {
+			t.Fatalf("%s: note = %+v ok=%v", then, n, ok)
+		}
+	}
+	h := newPowerUpdateHarness(t)
+	h.offer = powerOffer{Version: "1.1.0"}
+	h.offOK = false
+	for _, then := range []string{"off", "format"} { // this device cannot; not an action
+		if rec := h.actThen("update", then, tillRestartTestPIN); rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s = %d: %s", then, rec.Code, rec.Body.String())
+		}
+	}
+	if h.starts.Load() != 0 {
+		t.Fatal("started an update for an action this device cannot do")
+	}
+}
+
+// A cashier may not open Reports, so the link would end on a refusal page.
+func TestPowerPanel_EndOfDayForACashier(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	rec := h.doAs(http.MethodGet, "/ui/power-panel", nil, cashUser)
+	if body := rec.Body.String(); strings.Contains(body, `data-testid="power-eod"`) || !strings.Contains(body, `data-testid="power-eod-manager"`) {
+		t.Fatalf("cashier: want 'a manager closes the day', no link:\n%s", body)
+	}
+}
+
+// The update line is never empty: every state says something and names it.
+func TestPowerPanel_AlwaysSaysWhereTheUpdateStands(t *testing.T) {
+	newer := updates.Status{Available: true, Latest: "1.1.0"}
+	same := updates.Status{Latest: "1.0.0"}
+	checked := time.Now()
+	cases := []struct {
+		name, want, says string
+		set              func(h *powerUpdateHarness)
+	}{
+		{"up to date", "current", "1.0.0", func(h *powerUpdateHarness) { powerStatusNow(same, checked, true) }},
+		{"ready", "ready", "1.1.0", func(h *powerUpdateHarness) {
+			powerStatusNow(newer, checked, true)
+			h.offer = powerOffer{Version: "1.1.0", Staged: true}
+		}},
+		{"downloading", "getting", "1.1.0", func(h *powerUpdateHarness) {
+			powerStatusNow(newer, checked, true)
+			h.offer = powerOffer{Version: "1.1.0"}
+			powerStagingFn = func() bool { return true }
+		}},
+		{"installed, not restarted", "restart_pending", "1.1.0", func(h *powerUpdateHarness) {
+			powerStatusNow(newer, checked, true)
+			autoUpdatePendingRestart = func() string { return "1.1.0" }
+		}},
+		{"installing", "installing", "1.1.0", func(h *powerUpdateHarness) {
+			powerStatusNow(newer, checked, true)
+			updateProgressFn = func() selfupdate.Progress { return selfupdate.Progress{Step: selfupdate.PhaseInstalling} }
+		}},
+		{"no internet", "offline", "1.0.0", func(h *powerUpdateHarness) { powerStatusNow(updates.Status{}, checked, false) }},
+		{"not looked yet", "not_checked", "1.0.0", func(h *powerUpdateHarness) { powerStatusNow(updates.Status{}, time.Time{}, false) }},
+		{"looking switched off", "checks_off", "1.0.0", func(h *powerUpdateHarness) { h.t.Setenv("UT_UPDATE_CHECK", "0") }},
+		{"a test build", "test_build", "dev", func(h *powerUpdateHarness) {
+			autoUpdateBuildVersion = func() string { return "dev" }
+			powerRunningVersion = func() string { return "dev" }
+		}},
+		{"a build ahead of the release", "test_build", "1.0.0", func(h *powerUpdateHarness) {
+			powerStatusNow(updates.Status{Latest: "1.1.0", HeldBack: true}, checked, true)
+		}},
+		{"store build", "store", "1.0.0", func(h *powerUpdateHarness) {
+			h.t.Cleanup(buildinfo.OverrideChannelForTest(buildinfo.ChannelPlay))
+		}},
+		{"App Store build", "store", "1.0.0", func(h *powerUpdateHarness) {
+			h.t.Cleanup(buildinfo.OverrideChannelForTest(buildinfo.ChannelAppStore))
+		}},
+		{"Android, newer version", "android", "1.1.0", func(h *powerUpdateHarness) {
+			autoUpdateGOOS = "android"
+			powerStatusNow(newer, checked, true)
+		}},
+		{"Android, up to date", "current", "1.0.0", func(h *powerUpdateHarness) {
+			autoUpdateGOOS = "android"
+			powerStatusNow(same, checked, true)
+		}},
+		{"cannot replace itself", "manual", "1.1.0", func(h *powerUpdateHarness) {
+			powerStatusNow(newer, checked, true)
+			updateApplySupported = func() bool { return false }
+		}},
+		{"additional till, same version", "main_current", "1.0.0", func(h *powerUpdateHarness) { h.replica("1.0.0") }},
+		{"additional till, main till not reached", "main_unknown", "1.0.0", func(h *powerUpdateHarness) { h.replica("") }},
+		{"additional till never offers latest", "main_current", "1.0.0", func(h *powerUpdateHarness) {
+			h.replica("1.0.0")
+			powerStatusNow(newer, checked, true)
+		}},
+		{"additional till behind, cannot install", "manual", "1.1.0", func(h *powerUpdateHarness) {
+			h.replica("1.1.0")
+			updateApplySupported = func() bool { return false }
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newPowerUpdateHarness(t)
+			c.set(h)
+			body := h.panel(t)
+			if !strings.Contains(body, `data-update-state="`+c.want+`"`) {
+				t.Fatalf("want state %q:\n%s", c.want, body)
+			}
+			line := body[strings.Index(body, `data-testid="power-update-line"`):]
+			line = line[:strings.Index(line, "</p>")]
+			if !strings.Contains(line, c.says) || strings.Contains(line, "power.update") || strings.Contains(line, "%!") {
+				t.Fatalf("line does not read well: %s", line)
+			}
+			if c.want != "ready" && strings.Contains(body, `data-power-action="update"`) {
+				t.Fatal("an update button without an update that is ready")
+			}
+		})
+	}
+}
+
+// The last try failed: the panel says why, and the till can be used and closed.
+func TestPowerPanel_SaysThatTheLastTryFailed(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	h.offer = powerOffer{Version: "1.1.0", Staged: true, Auto: true}
+	powerUpdateFailed("1.1.0", errors.New("install: disk full"))
+	body := h.panel(t)
+	if !strings.Contains(body, `data-testid="power-update-failed"`) || strings.Contains(body, "disk full") {
+		t.Fatalf("want the failure in plain words, never the raw error:\n%s", body)
+	}
+}
+
+// The daily look can be a day old: opening the panel looks again, briefly,
+// and not on every opening.
+func TestPowerPanel_LooksForANewVersionWhenOpened(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	var asked atomic.Int32
+	last := time.Now().Add(-time.Hour)
+	powerCheckNow = func(context.Context) { asked.Add(1); last = time.Now() }
+	powerLastCheck = func() (time.Time, bool) { return last, true }
+	h.panel(t)
+	h.panel(t)
+	if asked.Load() != 1 {
+		t.Fatalf("asked %d times, want once", asked.Load())
+	}
+	last = time.Now().Add(-time.Hour)
+	h.replica("1.0.0")
+	h.panel(t)
+	if asked.Load() != 1 {
+		t.Fatal("an additional till never asks for the latest version")
+	}
+}
+
+// The real start: the install gets the shared idle rule, and gives up in time
+// so the till sells again.
+func TestPowerUpdateStart_InstallsOnlyWhenIdle(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	h.d.SwitchGate = newSwitchGate()
+	oldPrep := updateApplyPrepare
+	t.Cleanup(func() { updateApplyPrepare = oldPrep })
+	var idle func() bool
+	var bounded bool
+	updateApplyPrepare = func(ctx context.Context, f func() bool) (func() error, error) {
+		idle = f
+		_, bounded = ctx.Deadline()
+		return func() error { return nil }, nil
+	}
+	if err := powerUpdateStart(t.Context(), h.d, powerOffer{Version: "1.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if idle == nil || !bounded {
+		t.Fatalf("idle given=%v, time limit=%v", idle != nil, bounded)
+	}
+	leave, _ := h.d.SwitchGate.Enter(t.Context(), time.Second)
+	defer leave()
+	if idle() {
+		t.Fatal("a refund is running: the install must wait")
 	}
 }
 

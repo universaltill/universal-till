@@ -47,7 +47,7 @@ const (
 	powerRestart powerAction = "restart"
 	powerClose   powerAction = "close"
 	powerOff     powerAction = "off"
-	// powerUpdate is "Update and close / turn off" (ADR-0281): install the
+	// powerUpdate is "Update and close / turn off" (ADR-0290): install the
 	// update that is ready, start the new version, then powerThen().
 	powerUpdate powerAction = "update"
 )
@@ -67,6 +67,7 @@ var powerMessageKey = map[string]string{
 	"shift_closing":       "power.refused.shift_closing",
 	"payment_in_flight":   "power.refused.payment_in_flight",
 	"fiscal_busy":         "power.refused.fiscal_busy",
+	"eod_running":         "power.refused.eod_running",
 	"failed":              "power.error.failed",
 	"update_failed":       "power.update.error.start",
 }
@@ -95,21 +96,28 @@ func registerPower(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 	// The panel body: only what this device can really do (htmx fragment).
 	mux.HandleFunc("GET /ui/power-panel", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		powerRefreshStatus(r.Context(), d)
 		offer := powerUpdateOfferFn(r.Context(), d)
-		onClose := powerInstallsOnClose(offer)
+		canClose, canOff := powerSupported(powerClose), powerSupported(powerOff)
+		line, version := powerUpdateLine(r.Context(), d, offer)
+		locale := httpx.ResolveLocale(w, r)
 		httpx.RenderPartial("ui/partials/power_panel.html", map[string]any{
-			// ADR-0281: End of day first, the "not closed yet" note, and the
-			// update that is ready for this till.
+			// ADR-0290: End of day first, the "not closed yet" note, and
+			// where the update stands, always.
 			"dayOpen":         dayOpen(r.Context(), posRepo),
-			"updateVersion":   offer.Version,
-			"updateOnClose":   onClose && (powerSupported(powerClose) || powerSupported(powerOff)),
-			"updateEntry":     offer.Version != "" && !(onClose && (powerSupported(powerClose) || powerSupported(powerOff))),
-			"updateThen":      string(powerThen()),
+			"canCloseDay":     canPerform(d, r, "reports"), // the page the link opens
+			"updateLine":      string(line),
+			"updateLineKey":   powerLineKey[line],
+			"updateVersion":   version,
+			"runningVersion":  powerRunningVersion(),
+			"updateReady":     line == lineReady,
+			"updateFailed":    powerUpdateFailure(locale),
+			"updateOnClose":   line == lineReady && powerInstallsOnClose(offer) && (canClose || canOff),
 			"updateDownloads": !offer.Staged,
 			"canRestart":      powerSupported(powerRestart),
-			"canClose":        powerSupported(powerClose),
+			"canClose":        canClose,
 			"closeNative":     powerCloseKind() == powerctl.CloseNative,
-			"canOff":          powerSupported(powerOff),
+			"canOff":          canOff,
 			"offNotEnabled":   powerOffNotEnabled(),
 			"android":         runtime.GOOS == "android",
 		})(w, r)
@@ -137,6 +145,17 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 		if a == powerUpdate || a == powerClose || a == powerOff {
 			offer = powerUpdateOfferFn(r.Context(), d)
 		}
+		// What follows an update is the button's word; without one, the
+		// strongest thing this device can do.
+		_ = r.ParseForm()
+		then := powerThen()
+		if v := strings.TrimSpace(r.PostForm.Get("then")); a == powerUpdate && v != "" {
+			then = powerctl.AfterAction(v)
+			if then != powerctl.AfterRestart && !powerSupported(powerAction(v)) {
+				writePowerRefusal(w, r, http.StatusServiceUnavailable, "unsupported")
+				return
+			}
+		}
 		if (a == powerUpdate && offer.Version == "") || (a != powerUpdate && !powerSupported(a)) {
 			writePowerRefusal(w, r, http.StatusServiceUnavailable, "unsupported")
 			return
@@ -152,7 +171,6 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 		}
 		// Body only (PostForm): a PIN in the query string would land in
 		// logs, history and Referer headers, so it is ignored.
-		_ = r.ParseForm()
 		pin := strings.TrimSpace(r.PostForm.Get("manager_pin"))
 		if pin == "" { // never reaches AuthorizeManager: no lockout burn
 			writePowerRefusal(w, r, http.StatusForbidden, "pin_required")
@@ -178,11 +196,10 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 			writePowerRefusal(w, r, http.StatusConflict, code)
 			return
 		}
-		// ADR-0281: "Update and close", and Close / Turn off with a downloaded
+		// ADR-0290: "Update and close", and Close / Turn off with a downloaded
 		// update waiting, install the update first; the NEW version then does
 		// the closing (powerAfterUpdateRun), never this one.
 		if a == powerUpdate || ((a == powerClose || a == powerOff) && powerInstallsOnClose(offer)) {
-			then := powerThen()
 			if a != powerUpdate {
 				then = powerctl.AfterAction(a)
 			}
@@ -269,7 +286,7 @@ func powerStartUpdate(r *http.Request, d *common.Deps, posRepo *data.POSRepo, ap
 		powerctl.ClearAfterUpdate(powerNoteDir())
 		u := &powerUpdateRun
 		u.Lock()
-		u.running, u.failedFor = false, offer.Version
+		u.running, u.failedFor, u.failedErr = false, offer.Version, err
 		u.Unlock()
 		logging.L().Errorf("power: update to v%s did not start: %v", offer.Version, err)
 		return false, "update_failed"

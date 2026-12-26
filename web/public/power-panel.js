@@ -93,7 +93,7 @@
     setTimeout(poll, 2500);
   }
 
-  // "Update and close" (ADR-0281): the update installs, the new version
+  // "Update and close" (ADR-0290): the update installs, the new version
   // starts, and that one closes the app or turns the device off. This page
   // stays up through the restart and says where things stand: it polls the
   // progress route, shows a failure with the server's own message (the till
@@ -184,7 +184,7 @@
       fetch('/api/power/' + encodeURIComponent(action), {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ manager_pin: pin }).toString()
+        body: new URLSearchParams({ manager_pin: pin, then: btn.getAttribute('data-power-then') || '' }).toString()
       }).then(function (r) {
         // Signed out (an idle display board's narrowed session is revoked by
         // this request): reload, so the PIN pad asks for sign-in.

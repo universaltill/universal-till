@@ -884,6 +884,8 @@ func eodActorName(ctx context.Context, d *common.Deps, actor string) string {
 // unattended scheduler tick (same "no operator involved" convention as
 // actor="system" above), or whatever the manual run's form supplied.
 func generateEOD(ctx context.Context, d *common.Deps, actor, blockedActorID, annotation string) (data.EODReport, bool, error) {
+	eodInFlight.Add(1) // no restart and no update under it (ut-docs#8701)
+	defer eodInFlight.Add(-1)
 	repo := data.NewPOSRepo(d.Db)
 	from, err := eodWindowFrom(ctx, d, repo)
 	if err != nil {
