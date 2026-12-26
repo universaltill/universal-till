@@ -3,8 +3,12 @@
     <string name="status_starting">Starting the till…</string>
     <string name="status_running">Running at %1$s</string>
     <string name="status_failed">Failed to start: %1$s</string>
-    <!-- ut-docs#7093: the on-reader app's start-failure screen (tap the message to retry). -->
-    <string name="reader_start_failed">The till could not start (%1$s). Tap here to try again.</string>
+    <!-- ut-docs#8855: the screen shown until the till's own page loads. -->
+    <string name="start_wait_message">Starting the till. After an update this can take a few minutes. Do not switch off.</string>
+    <string name="start_wait_step">Updating the data: step %1$d of %2$d</string>
+    <string name="start_failed_message">The till could not start.</string>
+    <string name="start_failed_detail">For support: %1$s</string>
+    <string name="start_failed_action">Try again</string>
     <!-- ut-docs#412: the foreground-service notification must convey that
          the till is running without exposing the internal loopback
          address — status_running (above) still carries the address for

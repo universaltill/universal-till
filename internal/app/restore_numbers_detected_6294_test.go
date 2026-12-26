@@ -241,7 +241,7 @@ func TestRunCallsTheNumberJumpAfterRestoreCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := string(raw)
-	open := strings.Index(src, "database, attemptErr = db.OpenWithOptions(cfg.DBPath, bootDBOptions)")
+	open := strings.Index(src, "database, attemptErr = openBootDB(ctx, cfg.DBPath)")
 	check := strings.Index(src, "bootRestoreChecks(ctx, cfg, database.DB")
 	load := strings.Index(src, "LoadRuntimeConfig(ctx, cfg)")
 	if open < 0 || check < open || load < check {

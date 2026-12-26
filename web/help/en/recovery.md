@@ -124,6 +124,18 @@ computer when convenient; the till's own window comes back after the
 restart. If it doesn't, send support the `desktop.log` file from the log
 folder above: it records why the window couldn't open.
 
+## On an Android till: starting takes long, or the till could not start
+
+The first start after an update can take a few minutes, because the till
+updates its data first. The screen then says "Starting the till" and, while
+the data is updated, which step it is at. Leave the device switched on and
+wait: there is no need to close the app.
+
+If the till cannot start, the screen says "The till could not start" with a
+**Try again** button and a short line for support. Tap **Try again**, or leave
+the app and open it again: it tries again by itself. If it keeps failing, send
+support a photo of that line.
+
 ## On an Android till: a single page fails to load
 
 This is different from the recovery screen above, which is about the
