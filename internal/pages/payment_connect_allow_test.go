@@ -210,7 +210,8 @@ func TestCardReaders_RelayProviderIsNotInTheTypedForm(t *testing.T) {
 	if _, err := dp.Db.Exec(`UPDATE plugin_entries SET config_json = '{"connect":{"source_setting":"credential_source","custody":"relay"}}' WHERE plugin_id = 'p.relay' AND type = 'payment'`); err != nil {
 		t.Fatal(err)
 	}
-	body := cardReadersPage(t, mux, mgr)
+	// Find readers, above the typed form, may offer both.
+	_, body, _ := strings.Cut(cardReadersPage(t, mux, mgr), `data-testid="card-reader-typed"`)
 	if !strings.Contains(body, `<option value="demopay">`) {
 		t.Fatalf("a typed-id provider must stay in the list:\n%s", body)
 	}

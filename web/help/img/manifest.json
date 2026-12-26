@@ -381,7 +381,7 @@
       "sha256": "8353c251d81e03e8f851c00c382255633d8673b41a7fe9a5148351d901e1d3b4"
     },
     "internal/pages/card_readers_page.go": {
-      "sha256": "79f396d875cd0f8894dd1c2840c73ca8641d6c1d7651eb797e4615fa8b0e79df"
+      "sha256": "0d7e33f7662382f6782487161a6d03824aca894508ce7d3a8cd027bf72d40b75"
     },
     "internal/pages/catalog/handlers.go": {
       "sha256": "6516bb792eebd3df3e1f191b15e382aedc41c5a2f6dde4026b39cff71723b3e9"
@@ -2340,7 +2340,7 @@
       "sha256": "a03d48ef9cc9153715d5c24cbca64fa2e3bed1a72e67351f069d9410c28000a7"
     },
     "web/ui/partials/card_reader_settings_body.html": {
-      "sha256": "54579ec9b1696543ca1e16649803ecdf79a1ec13f0a1a754e17b2bbddab80330"
+      "sha256": "10657560df5ef86ee9e38043e5c0d65786c12a33e10730e3c7781eb4df2dcccb"
     },
     "web/ui/partials/cash_given.html": {
       "sha256": "19432c635eb436d0b9d9544ba8594b806c4b8ad6c9a337abb082c50a7b73a88b"

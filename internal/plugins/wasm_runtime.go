@@ -443,6 +443,24 @@ func (w *WasmRuntime) baseTimeout(pluginID string) (time.Duration, bool) {
 	return w.timeout, false
 }
 
+// RefreshNetworkTime reads again whether pluginID may use the network. A grant
+// or a revoke calls it: Sync reads the permission too, but none runs then.
+func (w *WasmRuntime) RefreshNetworkTime(ctx context.Context, db *sql.DB, pluginID string) {
+	if w == nil {
+		return
+	}
+	hasNet, hasTCP := pluginHasNetPermission(ctx, db, pluginID), pluginHasTCPPermission(ctx, db, pluginID)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.hasNet[pluginID], w.hasTCP[pluginID] = hasNet, hasTCP
+}
+
+// NetworkTime reports whether pluginID's calls get the network deadlines.
+func (w *WasmRuntime) NetworkTime(pluginID string) bool {
+	_, ok := w.baseTimeout(pluginID)
+	return ok
+}
+
 // wasmMemoryLimitPages caps every plugin instance's linear memory
 // (ut-docs#2891). wazero's default is 65536 pages — 4 GiB per instance — so a
 // buggy or hostile plugin could OOM a Pi or tablet till mid-sale. 1024 pages

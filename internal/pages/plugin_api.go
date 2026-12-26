@@ -67,6 +67,9 @@ func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
 		// events:receive turning cached declines into real overrides) —
 		// drop cached ".ask" answers (ut-docs#222 review finding).
 		plugins.SharedBus(d.Db).BumpGeneration()
+		if d.Pm != nil {
+			d.Pm.Wasm.RefreshNetworkTime(r.Context(), d.Db, pluginID)
+		}
 
 		locale := httpx.ResolveLocale(w, r)
 		w.WriteHeader(http.StatusOK)
@@ -111,6 +114,9 @@ func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
 		// pre-cache: Ask skips permission-denied subscribers, but only a
 		// generation bump makes the cache re-ask (ut-docs#222 review finding).
 		plugins.SharedBus(d.Db).BumpGeneration()
+		if d.Pm != nil {
+			d.Pm.Wasm.RefreshNetworkTime(r.Context(), d.Db, pluginID)
+		}
 
 		locale := httpx.ResolveLocale(w, r)
 		w.WriteHeader(http.StatusOK)

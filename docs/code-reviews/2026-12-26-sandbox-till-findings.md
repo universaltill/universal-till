@@ -1,0 +1,24 @@
+# Card plugins against the real sandboxes: four till faults (2026-12-26)
+
+Branch `fix/8546-sandbox-till`, card ut-docs#8546. Independent review: pending.
+
+A v0.46.0 till with the SumUp and Stripe plugins was driven through its own
+screens against both providers' sandboxes. The money agreed in every case. These
+faults were in core.
+
+| Fault | Fix | Test (failed first) |
+|---|---|---|
+| A plugin whose `net:` or `tcp:` permission was allowed after it had loaded kept the 2 s limit of a plugin without network, until the next plugin sync. Its first payment was cut off: Stripe took 10.00, the till said "may have been charged". | Grant and revoke re-read the permission (`WasmRuntime.RefreshNetworkTime`). | `TestPluginGrant_NetworkTimeFollowsAtOnce` |
+| ADR-0266 gives every payment plugin the page key `setup`; the install check refused the second one. | A page in `payments.providers` owns no menu key: skipped in `validatePageEntryKeys`, `FindPageKeyConflicts` and `loadMenuEntries`, like `docs`. | `TestPersistManifest_TwoPaymentPluginsWithASetupCard` |
+| With two card plugins Find readers said that no payment plugin is installed. | The form asks which one; Add sends it back. | `TestReaderSettings_FindAsksWhichProviderWhenThereAreTwo` |
+| A refused card (SumUp `payment_failed`, Stripe `generic_decline`) did not say that nothing was charged, although the plugin had the provider's proof (`not_charged`). | New text, only with that proof. | `TestTenderDeclineKey_FailedOnReaderSaysNotChargedOnlyWithProof` |
+
+Look at:
+
+- A marketplace install grants `net:` at the first install, so the first fault
+  needs a permission that was allowed later (imported file, older row, switched
+  off and on again).
+- `loadMenuEntries` no longer keeps a setup card in `MenuPlugins`: `/ext/setup`
+  no longer resolves to it. The card is drawn from `ListPageEntries`, which is unchanged.
+- `TestCardReaders_RelayProviderIsNotInTheTypedForm` now reads the typed form
+  only; it read the whole page, where Find readers may offer that provider.

@@ -194,9 +194,16 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 		case declineCodeReaderTimeout:
 			return "pos.toast.payment_timed_out"
 		case declineCodePaymentFailed:
+			if exitErr.NotCharged() {
+				return "pos.toast.payment_failed_not_charged"
+			}
 			return "pos.toast.payment_failed_on_reader"
 		case declineCodeCurrencyUnsupported, declineCodeUnsupportedCurrency, declineCodeUnsupportedDecimals:
 			return "pos.toast.payment_declined_currency"
+		}
+		// A provider's own code: say that nothing was charged only with its proof.
+		if exitErr.NotCharged() {
+			return "pos.toast.payment_failed_not_charged"
 		}
 	}
 	return "pos.toast.payment_declined"

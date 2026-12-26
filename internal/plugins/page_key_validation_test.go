@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/universaltill/universal-till/internal/config"
 )
 
 // Install-time guard against ut-docs#472: internal/plugins.Manager.MenuPlugins
@@ -199,5 +201,45 @@ VALUES ('com.rb.page', '1.0.0', 'RB Page', 'wasm', './main.wasm', 'https://examp
 	}
 	if n != 1 {
 		t.Fatalf("failed rollback must leave current entries intact, found %d", n)
+	}
+}
+
+// setupManifest is a payment plugin with the setup card of ADR-0266, which
+// gives every payment plugin the same page key.
+func setupManifest(id string) *Manifest {
+	m := pageManifestRoute(id, "setup", "/plugin/"+id+"/setup")
+	m.CanonicalType = "payment"
+	m.Entries[0].View, m.Entries[0].Slot = id+".setup", ProvidersSlot
+	return m
+}
+
+// ut-docs#8546: with SumUp installed the till refused Stripe, because both
+// have the setup card. A page in payments.providers has no menu tile and is
+// addressed by plugin and key, so the key is free for every payment plugin.
+func TestPersistManifest_TwoPaymentPluginsWithASetupCard(t *testing.T) {
+	d := openRealDB(t)
+	ctx := context.Background()
+	for _, id := range []string{"com.first.pay", "com.second.pay"} {
+		if err := PersistManifest(ctx, d.DB, setupManifest(id), InstallOptions{}); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+	// A menu page may use the key too, but only one of them.
+	if err := PersistManifest(ctx, d.DB, pageManifestRoute("com.menu.one", "setup", "/plugin/menu-one"), InstallOptions{}); err != nil {
+		t.Fatalf("menu page beside setup cards: %v", err)
+	}
+	if err := PersistManifest(ctx, d.DB, pageManifestRoute("com.menu.two", "setup", "/plugin/menu-two"), InstallOptions{}); err == nil || !strings.Contains(err.Error(), "com.menu.one") {
+		t.Fatalf("a second menu page with the key must be refused, got: %v", err)
+	}
+	if err := PersistManifest(ctx, d.DB, setupManifest("com.third.pay"), InstallOptions{}); err != nil {
+		t.Fatalf("setup card beside a menu page: %v", err)
+	}
+
+	m, err := Init(ctx, &config.Config{Env: "test"}, d.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.MenuPlugins["setup"].PluginID; got != "com.menu.one" {
+		t.Fatalf("menu entry \"setup\" belongs to %q, want the menu page", got)
 	}
 }
