@@ -27,6 +27,9 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **The floor plan in my. (ut-docs#3386).** The main till now reports its tables and
+  where they stand, so Manage shop can show the plan. The code printed for a
+  table and its open orders are not part of it.
 - **End of day and updates on the Power panel (ut-docs#8701, ADR-0290).** The
   panel always shows **End of day** and one line about updates. **Update and
   close** / **Update and turn off** (manager PIN) downloads the new version
