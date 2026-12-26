@@ -30,6 +30,10 @@ var deviceReportTypes = map[string]bool{
 	TypeFindPrinters:              true, // printer_setup (searching)
 	TypeSetStationPrinter:         true, // printer_setup
 	TypeSetItemStations:           true, // item_stations
+	TypeFindCardReaders:           true, // card_reader_setup
+	TypeAddCardReader:             true, // card_reader_setup
+	TypeChangeCardReader:          true, // card_reader_setup
+	TypeRemoveCardReader:          true, // card_reader_setup
 }
 
 // appliedKinds is what this tick's applied directives changed, for the

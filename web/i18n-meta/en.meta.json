@@ -4235,5 +4235,6 @@
   "printersetup.error.address": {"description": "Refusal when my. sends this till a printer address outside the shop's private network. Shown in the change's result in my.", "review": "standard"},
   "printersetup.error.device": {"description": "Refusal when my. sends this till a printer connection that is not a printer port, for example a normal file. Shown in the change's result in my.", "review": "standard"},
   "printersetup.error.queue": {"description": "Refusal when my. sends the name of a printer set up on the computer and the name cannot be used. Shown in the change's result in my.", "review": "standard"},
-  "printersetup.error.item_not_found": {"description": "Refusal when my. chooses kitchen stations for an item that the main till no longer has. Shown in the change's result in my.", "review": "standard"}
+  "printersetup.error.item_not_found": {"description": "Refusal when my. chooses kitchen stations for an item that the main till no longer has. Shown in the change's result in my.", "review": "standard"},
+  "cardreadersetup.error.gone": {"description": "Refusal when my. changes or removes a card reader that this till no longer has. Shown in the change's result in my.", "review": "standard"}
 }

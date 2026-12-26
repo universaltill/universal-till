@@ -17,11 +17,13 @@ var shopSetupWant = []string{
 	"save_register", "retire_register",
 	"test_print",
 	"set_printer", "find_printers", "set_station_printer", "set_item_stations",
+	"find_card_readers", "add_card_reader", "change_card_reader", "remove_card_reader",
 }
 
 // shopSetupPerTill are the types for one till's own printers; the rest is
 // shop-wide, primary-wins synced data that the main till applies.
-var shopSetupPerTill = map[string]bool{"test_print": true, "set_printer": true, "find_printers": true, "set_station_printer": true}
+var shopSetupPerTill = map[string]bool{"test_print": true, "set_printer": true, "find_printers": true, "set_station_printer": true,
+	"find_card_readers": true, "add_card_reader": true, "change_card_reader": true, "remove_card_reader": true}
 
 func TestShopSetupTypesAreRegistered(t *testing.T) {
 	if len(shopSetupTypes) != len(shopSetupWant) {

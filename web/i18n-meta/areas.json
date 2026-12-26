@@ -28,6 +28,7 @@
         "address",
         "tile_sheet",
         "card_reader",
+        "cardreadersetup",
         "tap",
         "reader",
         "buttons",

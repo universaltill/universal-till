@@ -31,6 +31,10 @@ func shopSetupHooks(d *common.Deps) map[string]cloudsync.ShopSetupHook {
 		cloudsync.TypeFindPrinters:      bind(cloudFindPrinters),
 		cloudsync.TypeSetStationPrinter: bind(cloudSetStationPrinter),
 		cloudsync.TypeSetItemStations:   bind(cloudSetItemStations),
+		cloudsync.TypeFindCardReaders:   bind(cloudFindCardReaders),
+		cloudsync.TypeAddCardReader:     bind(cloudAddCardReader),
+		cloudsync.TypeChangeCardReader:  bind(cloudChangeCardReader),
+		cloudsync.TypeRemoveCardReader:  bind(cloudRemoveCardReader),
 	}
 }
 
@@ -42,16 +46,17 @@ type shopSetupReport func(ctx context.Context, d *common.Deps) any
 // shopSetupReports ride with the config lists (configReportGate); each key is
 // in cloudsync.GatedReportKeys. A var so tests can swap it.
 var shopSetupReports = map[string]shopSetupReport{
-	"tax_codes":     remoteTaxCodesReport,
-	"floor_plan":    remoteFloorPlanReport,
-	"receipt_logo":  remoteReceiptLogoReport,
-	"printer_setup": remotePrinterSetupReport,
-	"item_stations": remoteItemStationsReport,
+	"tax_codes":         remoteTaxCodesReport,
+	"floor_plan":        remoteFloorPlanReport,
+	"receipt_logo":      remoteReceiptLogoReport,
+	"printer_setup":     remotePrinterSetupReport,
+	"item_stations":     remoteItemStationsReport,
+	"card_reader_setup": remoteCardReaderSetupReport,
 }
 
 // askedSetupReports are sent only while the cloud asks for them for this shop
 // (entitlement.AsksSetupReport): they can hold the shop's network addresses.
-var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true}
+var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true, "card_reader_setup": true}
 
 // shopSetupNotBuilt is the handler of a type this release does not apply yet.
 // The cloud reads the wording as "this till is too old".

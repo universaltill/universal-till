@@ -312,7 +312,7 @@ func confirmEntitlement(ctx context.Context, settings *data.SettingsRepo, now ti
 // them: a gate attaches them on a content change or its refresh timer, and
 // Hooks.StateSalt carries the content change into the hash instead, so a
 // refresh-only re-send rides the next POST rather than forcing one.
-var GatedReportKeys = []string{"categories", "modifier_groups", "kitchen_stations", "option_sets", "users", "quick_buttons", "quick_buttons_total", "tax_codes", "floor_plan", "receipt_logo", "printer_setup", "item_stations"}
+var GatedReportKeys = []string{"categories", "modifier_groups", "kitchen_stations", "option_sets", "users", "quick_buttons", "quick_buttons_total", "tax_codes", "floor_plan", "receipt_logo", "printer_setup", "item_stations", "card_reader_setup"}
 
 var gatedReportKey = func() map[string]bool {
 	m := make(map[string]bool, len(GatedReportKeys))

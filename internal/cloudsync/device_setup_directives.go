@@ -20,4 +20,21 @@ const (
 	// of its category's: {item_id, station_ids (JSON array in a string)}; an
 	// empty array goes back to the category's.
 	TypeSetItemStations = "set_item_stations"
+
+	// Card readers of one till. No address, key or pairing code is in any of
+	// them; those are the plugin's own settings and sealed actions.
+
+	// TypeFindCardReaders asks the payment provider for its readers, from one
+	// till: {device_id, method_key?}. "applied" means started; the result is
+	// in the card_reader_setup report.
+	TypeFindCardReaders = "find_card_readers"
+	// TypeAddCardReader adds a reader the provider lists: {device_id,
+	// method_key, reader_ref}; or the shop's own unconnected terminal:
+	// {device_id, external: true, name}.
+	TypeAddCardReader = "add_card_reader"
+	// TypeChangeCardReader: {device_id, reader_id, name?, position?,
+	// kiosk_default?}; position counts from 0.
+	TypeChangeCardReader = "change_card_reader"
+	// TypeRemoveCardReader: {device_id, reader_id}.
+	TypeRemoveCardReader = "remove_card_reader"
 )

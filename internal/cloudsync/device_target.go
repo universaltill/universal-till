@@ -29,6 +29,8 @@ var deviceTargetedTypes = map[string]bool{
 	TypeTestPrint: true,
 	// A printer, and the printer a station uses, belong to one till.
 	TypeSetPrinter: true, TypeFindPrinters: true, TypeSetStationPrinter: true,
+	// So does its list of card readers.
+	TypeFindCardReaders: true, TypeAddCardReader: true, TypeChangeCardReader: true, TypeRemoveCardReader: true,
 }
 
 // ownDeviceID is the device id this till reports in its heartbeat (the id
