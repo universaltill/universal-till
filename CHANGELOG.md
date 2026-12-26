@@ -10,8 +10,8 @@ Release notes for the till. Versions come from the release tag
 - **The till asks the card provider what happened to an unclear payment
   (ut-docs#6577).** For a payment plugin that declares `payment.<key>.status`:
   a payment the till lost track of is looked up instead of charged again, a
-  restart settles payments the last run left open (paid ones are sent back
-  once), and **Payments needing attention** has **Ask the provider**. While the
+  restart closes payments the provider says were never charged (paid ones are
+  listed for a manager, never sent back by themselves), and **Payments needing attention** has **Ask the provider**. While the
   customer pays, the till says whether the card machine has the payment. An
   unclear answer changes nothing. Plugins without the hook behave as before.
 - **An unclear card payment always has a way out (ut-docs#6577).** When the sale

@@ -890,7 +890,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		legEntry := legBase(requestID, p.MethodID, amount, payCurrency, p.ReaderRef)
 		legEntry.TipMinor = authorizeTipMinor(p) // inside amount; a later status question repeats it
 		engine.MarkTenderLegSent()               // ut-docs#8076: this leg may reach a provider or reader
-		resp, dispatched, tapConf, err := authorizeLeg(withLegJournal(detached, journal.hook(legEntry)), d, lockedOn(engine, requestID), legEntry, payload)
+		resp, dispatched, tapConf, err := authorizeLeg(withLegJournal(detached, journal.hook(legEntry)), d, lockedOn(engine, requestID), abandonedUnder, legEntry, payload)
 		var tapStart *tapStartFailedError
 		var tapCancelled *tapCancelledError
 		var tapPending *pos.PaymentPendingError

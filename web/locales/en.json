@@ -6281,7 +6281,7 @@
   "pay.attention.reference": "Provider reference ending %s",
   "pay.attention.retry": "Try refund again",
   "pay.attention.check": "Ask the provider",
-  "pay.attention.check_summary": "Ask the provider what happened to %s (%s). If it was paid, the till sends the money back, because there is no sale for it.",
+  "pay.attention.check_summary": "Ask the provider what happened to %s (%s). If it was paid, the till sends the money back, because there is no sale for it. If the customer already has the goods, cancel here and choose Mark as handled.",
   "pay.attention.check_returned": "The customer had paid. %s was sent back.",
   "pay.attention.check_return_failed": "The customer had paid, but the money could not be sent back. See the row below.",
   "pay.attention.check_not_charged": "The provider confirms nothing was charged. The payment is off the list.",

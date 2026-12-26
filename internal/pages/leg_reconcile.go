@@ -56,9 +56,8 @@ type LegReconcileResult struct {
 //     refunded or sent (ADR-0136 Decision 9.5, ut-docs#7391). A reversing leg
 //     never takes this branch.
 //   - unknown or asked, not a tap, whose plugin declares payment.<key>.status
-//     (ut-docs#6577): the provider is asked once. Approved: captured, then the
-//     same reversal as a captured leg. Declined or cancelled: declined. Any
-//     other answer falls through to:
+//     (ut-docs#6577): the provider is asked once. Declined or cancelled:
+//     declined. Any other answer, approved too, falls through to:
 //   - reversing (crashed mid-send), unknown, asked: warned and logged, and
 //     listed for a manager on Settings -> Payments (Payments needing
 //     attention; Retry for reverse_failed, Resolve; leg_attention.go). Never
@@ -106,32 +105,28 @@ func ReconcilePaymentLegs(ctx context.Context, d *common.Deps, startedAt time.Ti
 	return res
 }
 
-// reconcileByStatus lets the provider settle a leg the last run left open. The
-// calls run outside the live guard, which never spans one; SettleByStatus writes
-// only when the row is still the one that was read, so a manager who dealt with
-// it meanwhile wins. handled=false leaves the leg to the ordinary path.
+// reconcileByStatus closes a leg the last run left open when the provider says
+// that nothing was charged. An approved one is not handled here: the customer
+// may have left with the goods or paid on another till, so a manager decides
+// (Ask the provider sends it back). The call runs outside the live guard, which
+// never spans one; SettleByStatus writes only when the row is still the one that
+// was read, so a manager who dealt with it meanwhile wins. handled=false leaves
+// the leg to the ordinary path.
 func reconcileByStatus(ctx context.Context, d *common.Deps, row data.LegEntry, res *LegReconcileResult) (handled bool) {
 	v, ok := openLegVerdict(ctx, d, row)
-	if !ok || (v.Status != verdictApproved && v.Status != verdictDeclined && v.Status != verdictCancelled) {
+	if !ok || (v.Status != verdictDeclined && v.Status != verdictCancelled) {
 		return false
 	}
-	leg, err := settleOpenLeg(ctx, d, row, v)
+	_, err := settleOpenLeg(ctx, d, row, v)
 	switch {
 	case errors.Is(err, data.ErrLegJournalTransition):
 		return true // changed meanwhile
 	case err != nil:
 		logging.L().Warnf("payment legs: could not record the provider's answer for authorize_request_id %s: %v (ut-docs#6577)", row.RequestID, err)
 		return false
-	case leg == nil:
-		res.NotCharged++
-		logging.L().Infof("payment leg left %s by the last run — method %q, authorize_request_id %s: the provider confirms nothing was charged (%s); closed (ut-docs#6577)", row.State, row.MethodID, row.RequestID, v.Status)
-		return true
 	}
-	if failed := reversePaymentLegs(context.WithoutCancel(ctx), d, []pos.CapturedLeg{*leg}, "payment confirmed by the provider after a restart never became a sale"); failed > 0 {
-		res.ReverseFailed++
-		return true
-	}
-	res.Reversed++
+	res.NotCharged++
+	logging.L().Infof("payment leg left %s by the last run — method %q, authorize_request_id %s: the provider confirms nothing was charged (%s); closed (ut-docs#6577)", row.State, row.MethodID, row.RequestID, v.Status)
 	return true
 }
 
