@@ -86,12 +86,6 @@ func noticeVersionReports(v string) bool {
 	return v == NoticeVersion || v == NoticeVersionV3 || v == NoticeVersionV2
 }
 
-// DenyCountries are the shop countries a till never registers or reports for.
-// It must equal ut-cloud's default CLOUD_REFUSED_COUNTRIES (IR): a test pins
-// the value and the cloud side is documented in the wire contract. Compiled in
-// on purpose (ADR-0145: no services for Iran, nothing crosses planes).
-var DenyCountries = map[string]bool{"IR": true} // core-neutral:allow ADR-0145 sanctions refusal compiled in on purpose; must equal ut-cloud CLOUD_REFUSED_COUNTRIES (ut-docs#6559)
-
 // Why a till does not register or report, for logs and tests.
 const (
 	ReasonDevBuild   = "dev_build"
@@ -100,7 +94,6 @@ const (
 	ReasonStopped    = "stopped"
 	ReasonSetup      = "setup_incomplete"
 	ReasonNotice     = "notice_not_shown"
-	ReasonCountry    = "country_denied"
 	ReasonReplica    = "replica"
 	ReasonHeld       = "held"
 	ReasonBlocked    = "blocked"
@@ -118,7 +111,7 @@ func IsReleaseVersion(v string) bool { return releaseVersionRe.MatchString(strin
 // that must really register against its in-process fake cloud. cfg only sets
 // it for a loopback marketplace endpoint, and it is honoured here only on a
 // source build (never a release-stamped binary), and it waives only the
-// dev-build and never-register guards: demo, stopped, notice, country and
+// dev-build and never-register guards: demo, stopped, notice and
 // replica still apply. Real, CI-smoke and device-test paths never set it.
 func e2eSeam(cfg *config.Config) bool {
 	return cfg != nil && cfg.E2EAutoRegister && !IsReleaseVersion(buildinfo.Version)
@@ -126,7 +119,8 @@ func e2eSeam(cfg *config.Config) bool {
 
 // reportingAllowedWith is the one honesty predicate shared by registration
 // and change events: release build, not a demo, not a throwaway test till,
-// not stopped, set up, notice shown, a served country, not a replica.
+// not stopped, set up, notice shown, not a replica. No country is refused
+// (owner decision 2026-12-26).
 func reportingAllowedWith(cfg *config.Config, get func(string) string) (bool, string) {
 	seam := e2eSeam(cfg)
 	if !seam && !IsReleaseVersion(buildinfo.Version) {
@@ -146,9 +140,6 @@ func reportingAllowedWith(cfg *config.Config, get func(string) string) (bool, st
 	}
 	if get(KeyNoticeShownAt) == "" || !noticeVersionReports(get(KeyNoticeVersion)) {
 		return false, ReasonNotice
-	}
-	if DenyCountries[countryCode(get(StoreCountrySettingsKey))] {
-		return false, ReasonCountry
 	}
 	if strings.TrimSpace(get(keySyncPrimaryURL)) != "" {
 		return false, ReasonReplica
@@ -211,7 +202,7 @@ func ReportingAllowed(ctx context.Context, cfg *config.Config, kv Settings) (boo
 
 // ReportingAllowedIgnoringStop is ReportingAllowed with the "Send usage facts"
 // stop set aside: every other honesty guard (dev build, demo, never-register,
-// setup, notice, country, replica) still applies. It is the gate of the one
+// setup, notice, replica) still applies. It is the gate of the one
 // check-in that delivers the shop's stop to the cloud (ut-docs#7740).
 func ReportingAllowedIgnoringStop(ctx context.Context, cfg *config.Config, kv Settings) (bool, string) {
 	get := kvGetter(ctx, kv)

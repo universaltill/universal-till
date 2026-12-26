@@ -65,7 +65,7 @@ func TestAutoRegisteredUnpaidTillSendsNoNames(t *testing.T) {
 }
 
 // The start-up check-in of an auto-registered till obeys the same guards as
-// register (dev build, demo, never-register, country, notice); a till that was
+// register (dev build, demo, never-register, notice); a till that was
 // not auto-registered keeps today's behaviour.
 func TestStartupCheckinOfAutoRegisteredTillHonoursTheRegisterGuards(t *testing.T) {
 	cases := []struct {
@@ -78,7 +78,7 @@ func TestStartupCheckinOfAutoRegisteredTillHonoursTheRegisterGuards(t *testing.T
 	}{
 		{"all guards pass", true, func(*data.SettingsRepo) {}, "0.30.20", nil, true},
 		{"notice not shown", true, func(s *data.SettingsRepo) { _ = s.Set(context.Background(), enroll.KeyNoticeShownAt, "") }, "0.30.20", nil, false},
-		{"Iran", true, func(s *data.SettingsRepo) { _ = s.Set(context.Background(), enroll.StoreCountrySettingsKey, "IR") }, "0.30.20", nil, false},
+		{"any country, Iran included", true, func(s *data.SettingsRepo) { _ = s.Set(context.Background(), enroll.StoreCountrySettingsKey, "IR") }, "0.30.20", nil, true},
 		{"dev build", true, func(*data.SettingsRepo) {}, "dev", nil, false},
 		{"never register", true, func(*data.SettingsRepo) {}, "0.30.20", func(c *config.Config) { c.NeverRegister = true }, false},
 		{"demo", true, func(*data.SettingsRepo) {}, "0.30.20", func(c *config.Config) { c.Demo = true }, false},

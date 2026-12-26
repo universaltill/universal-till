@@ -63,15 +63,12 @@ func TestReportingAllowed_GuardTable(t *testing.T) {
 		{"e2e seam keeps demo", "dev", func(c *config.Config, _ *fakeKV) { c.E2EAutoRegister, c.Demo = true, true }, false, ReasonDemo},
 		{"e2e seam keeps stopped", "dev", func(c *config.Config, kv *fakeKV) { c.E2EAutoRegister = true; _ = kv.Set(ctx, KeyStopped, "true") }, false, ReasonStopped},
 		{"e2e seam keeps notice", "dev", func(c *config.Config, kv *fakeKV) { c.E2EAutoRegister = true; delete(kv.m, KeyNoticeShownAt) }, false, ReasonNotice},
-		{"e2e seam keeps country", "dev", func(c *config.Config, kv *fakeKV) {
-			c.E2EAutoRegister = true
-			_ = kv.Set(ctx, StoreCountrySettingsKey, "IR")
-		}, false, ReasonCountry},
 		{"stopped", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(ctx, KeyStopped, "true") }, false, ReasonStopped},
 		{"setup incomplete", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(ctx, keySetupCompleted, "false") }, false, ReasonSetup},
 		{"notice never shown", "0.37.0", func(_ *config.Config, kv *fakeKV) { delete(kv.m, KeyNoticeShownAt) }, false, ReasonNotice},
 		{"older notice version", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(ctx, KeyNoticeVersion, "checkin-notice-v0") }, false, ReasonNotice},
-		{"Iran", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(ctx, StoreCountrySettingsKey, "ir") }, false, ReasonCountry},
+		// Owner decision 2026-12-26: no country is refused.
+		{"Iran ok", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(ctx, StoreCountrySettingsKey, "ir") }, true, ""},
 		{"other country ok", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(ctx, StoreCountrySettingsKey, "GB") }, true, ""},
 		{"no country ok", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(ctx, StoreCountrySettingsKey, "") }, true, ""},
 		{"replica", "0.37.0", func(_ *config.Config, kv *fakeKV) { _ = kv.Set(ctx, keySyncPrimaryURL, "http://main:8080") }, false, ReasonReplica},
@@ -90,14 +87,6 @@ func TestReportingAllowed_GuardTable(t *testing.T) {
 				t.Errorf("ReportingPolicy = %v, want %v", p, tc.want)
 			}
 		})
-	}
-}
-
-// ut-cloud's default CLOUD_REFUSED_COUNTRIES is IR (ADR-0145); the till's
-// compiled-in set must be the same.
-func TestDenyCountriesMatchTheCloudDefault(t *testing.T) {
-	if len(DenyCountries) != 1 || !DenyCountries["IR"] {
-		t.Fatalf("DenyCountries = %v, want exactly {IR} (ut-cloud default CLOUD_REFUSED_COUNTRIES)", DenyCountries)
 	}
 }
 
