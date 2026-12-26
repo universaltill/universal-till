@@ -59,6 +59,12 @@ const (
 	LegReasonReversalFailed  = "reversal_failed"
 	LegReasonNoRefundPlugin  = "no_refund_plugin"
 	LegReasonManagerResolved = "manager_resolved"
+	// LegReasonSaleAbandoned: the sale was cleared, parked or replaced while the
+	// outcome of this leg was unknown; a manager settles it (ut-docs#6577).
+	LegReasonSaleAbandoned = "sale_abandoned"
+	// LegReasonStatusChecked: the provider answered payment.<key>.status about a
+	// leg the last run left open (ADR-0136 9.2 amendment 2026-12-24, ut-docs#6577).
+	LegReasonStatusChecked = "status_checked"
 	// What a manager decided about a refund the provider did not confirm
 	// (ADR-0136 D9.8). Refunded: settled with its return, or resolved when the
 	// return could not be recorded. A resolved refund leg with
@@ -95,13 +101,14 @@ var (
 )
 
 // legFrom lists, per target state, the states it may follow ("" = no row
-// yet): the allowed moves of Decision 9.2. unknown|asked -> resolved is the
+// yet): the allowed moves of Decision 9.2. warned -> captured|declined is a
+// status answer only (SettleByStatus). unknown|asked -> resolved is the
 // live close of a settled tap leg (ut-docs#7390); appendTx pins its reason.
 var legFrom = map[string][]string{
 	LegAsked:         {"", LegUnknown, LegDeclined},
-	LegCaptured:      {LegAsked},
+	LegCaptured:      {LegAsked, LegWarned},
 	LegUnknown:       {LegAsked},
-	LegDeclined:      {LegAsked},
+	LegDeclined:      {LegAsked, LegWarned},
 	LegSettled:       {LegCaptured},
 	LegReversing:     {LegCaptured, LegReverseFailed},
 	LegReversed:      {LegReversing},
@@ -262,6 +269,10 @@ func appendTx(ctx context.Context, tx *sql.Tx, cur, e LegEntry, now time.Time) (
 	if !slices.Contains(legFrom[e.State], cur.State) {
 		return cur, fmt.Errorf("%w: %q -> %q", ErrLegJournalTransition, cur.State, e.State)
 	}
+	// warned -> captured|declined: the provider's own status answer, nothing else.
+	if cur.State == LegWarned && (e.State == LegCaptured || e.State == LegDeclined) && e.Reason != LegReasonStatusChecked {
+		return cur, fmt.Errorf("%w: %q -> %q needs reason %q", ErrLegJournalTransition, cur.State, e.State, LegReasonStatusChecked)
+	}
 	// captured -> warned exists only for a charged tap with no sale (ut-docs#7028)
 	// or a refunded card whose return was not recorded (ut-docs#7041).
 	if cur.State == LegCaptured && e.State == LegWarned && e.Reason != LegReasonTapChargedNoSale && e.Reason != LegReasonRefundNoReturn {
@@ -270,6 +281,10 @@ func appendTx(ctx context.Context, tx *sql.Tx, cur, e LegEntry, now time.Time) (
 	// ...and refund_no_return is written on no other move.
 	if e.Reason == LegReasonRefundNoReturn && !(cur.State == LegCaptured && e.State == LegWarned) {
 		return cur, fmt.Errorf("%w: reason %q is only for %q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegCaptured, LegWarned, cur.State, e.State)
+	}
+	// sale_abandoned is for unknown -> warned only (ut-docs#6577).
+	if e.Reason == LegReasonSaleAbandoned && !(cur.State == LegUnknown && e.State == LegWarned) {
+		return cur, fmt.Errorf("%w: reason %q is only for %q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegUnknown, LegWarned, cur.State, e.State)
 	}
 	// ...and the tap reason is written on no other move.
 	if e.Reason == LegReasonTapChargedNoSale && !(cur.State == LegCaptured && e.State == LegWarned) {
@@ -446,6 +461,81 @@ func (r *PaymentLegJournalRepo) AppendChain(ctx context.Context, from LegEntry, 
 		if cur, err = appendTx(ctx, tx, cur, e, now); err != nil {
 			return err
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("%w: commit: %v", ErrJournalWrite, err)
+	}
+	return nil
+}
+
+// StatusCheckable reports whether a payment.<key>.status answer may still settle
+// the leg: it is asked, unknown, or warned by a restart or a cleared sale, not a refund leg, and no
+// reversal of it was ever started (then "approved" would not say whether the
+// money already went back). ut-docs#6577.
+func (r *PaymentLegJournalRepo) StatusCheckable(ctx context.Context, requestID string) (bool, error) {
+	cur, err := latestLeg(ctx, r.db, requestID)
+	if err != nil {
+		return false, fmt.Errorf("read payment leg journal: %w", err)
+	}
+	return statusCheckable(ctx, r.db, cur)
+}
+
+func statusCheckable(ctx context.Context, q legQuerier, cur LegEntry) (bool, error) {
+	switch {
+	case strings.HasPrefix(cur.RequestID, LegRefundKeyPrefix):
+		return false, nil
+	case cur.State == LegAsked, cur.State == LegUnknown:
+	case cur.State == LegWarned && (cur.Reason == LegReasonRestart || cur.Reason == LegReasonSaleAbandoned):
+	default:
+		return false, nil
+	}
+	var n int
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_leg_journal WHERE request_id = ? AND state = ?`, cur.RequestID, LegReversing).Scan(&n); err != nil {
+		return false, fmt.Errorf("read payment leg journal: %w", err)
+	}
+	return n == 0, nil
+}
+
+// SettleByStatus records what the provider answered about a leg that was open:
+// to.State is captured (amount with tip, tip and reference as answered) or
+// declined, with reason status_checked. from must still be the leg's newest row
+// and checkable, else ErrLegJournalTransition and nothing is written. An unknown
+// leg gets the re-ask row first: the provider was asked again. One transaction.
+func (r *PaymentLegJournalRepo) SettleByStatus(ctx context.Context, from, to LegEntry) error {
+	if from.RequestID == "" || to.RequestID != from.RequestID || to.MethodID == "" || to.AmountMinor < 0 || to.TipMinor < 0 ||
+		(to.State != LegCaptured && to.State != LegDeclined) {
+		return ErrLegJournalInvalid
+	}
+	now := time.Now()
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("%w: begin: %v", ErrJournalWrite, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	cur, err := latestLeg(ctx, tx, from.RequestID)
+	if err != nil {
+		return fmt.Errorf("%w: read: %v", ErrJournalWrite, err)
+	}
+	if cur.Seq != from.Seq {
+		return fmt.Errorf("%w: the leg changed since it was read", ErrLegJournalTransition)
+	}
+	ok, err := statusCheckable(ctx, tx, cur)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrJournalWrite, err)
+	}
+	if !ok {
+		return fmt.Errorf("%w: a status answer cannot settle this leg", ErrLegJournalTransition)
+	}
+	if cur.State == LegUnknown {
+		ask := cur
+		ask.State, ask.Reason = LegAsked, ""
+		if cur, err = appendTx(ctx, tx, cur, ask, now); err != nil {
+			return err
+		}
+	}
+	to.Reason = LegReasonStatusChecked
+	if _, err := appendTx(ctx, tx, cur, to, now); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("%w: commit: %v", ErrJournalWrite, err)
