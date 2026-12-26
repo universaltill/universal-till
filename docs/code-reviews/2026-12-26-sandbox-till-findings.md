@@ -1,6 +1,6 @@
 # Card plugins against the real sandboxes: four till faults (2026-12-26)
 
-Branch `fix/8546-sandbox-till`, card ut-docs#8546. Independent review: pending.
+Branch `fix/8546-sandbox-till`, card ut-docs#8546. **Independent review: approved** (2026-12-26, second round, at `1e798c373248e975722d149ffe295c7f3d62312b`).
 
 A v0.46.0 till with the SumUp and Stripe plugins was driven through its own
 screens against both providers' sandboxes. The money agreed in every case. These

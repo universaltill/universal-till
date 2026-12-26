@@ -1971,6 +1971,7 @@
   "plugins.install.error.retryable": "Install failed. You can retry.",
   "plugins.install.error.needs_plan": "Report plugins need the Local Plus plan or above.",
   "plugins.install.error.till_too_old": "This plugin version needs a newer version of the till. Update the till first, then try again. If you already have this plugin, the version you have stays installed.",
+  "plugins.install.error.no_newer": "The marketplace has no newer version of this plugin for this till. The version you have stays installed.",
   "plugins.install.error.bad_min_till": "This plugin version gives a minimum till version that is not a version number, so it can't be installed. Ask the plugin's publisher to fix it. If you already have this plugin, the version you have stays installed.",
   "plugins.install.error.revoked": "The marketplace has withdrawn this plugin version, so it can't be installed. Install another version.",
   "plugins.install.error.permissions_consent": "This update asks for new permissions. A manager has to approve them first: open Plugins and press Update.",
