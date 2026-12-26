@@ -13,7 +13,8 @@
   {{ if eq . "settings.fiscal_provider.blocked.open_shift" }}{{ T "settings.fiscal_provider.blocked.open_shift" }}
   {{ else if eq . "settings.fiscal_provider.blocked.open_sale" }}{{ T "settings.fiscal_provider.blocked.open_sale" }}
   {{ else if eq . "settings.fiscal_provider.blocked.open_transaction" }}{{ T "settings.fiscal_provider.blocked.open_transaction" }}
-  {{ else if eq . "settings.fiscal_provider.blocked.export_first" }}{{ T "settings.fiscal_provider.blocked.export_first" }}{{ end }}
+  {{ else if eq . "settings.fiscal_provider.blocked.export_first" }}{{ T "settings.fiscal_provider.blocked.export_first" }}
+  {{ else if eq . "settings.fiscal_provider.blocked.card_unreadable" }}{{ T "settings.fiscal_provider.blocked.card_unreadable" }}{{ end }}
 </p>{{ end }}
 {{ if .satellite }}<p class="muted">{{ T "settings.fiscal_provider.satellite_readonly" }}</p>{{ end }}
 

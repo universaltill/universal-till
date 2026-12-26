@@ -928,3 +928,58 @@ func TestFiscalProviderPage_StaysReachableWhileAProviderIsChosen(t *testing.T) {
 		t.Errorf("GET after none with no signer = %d, want 404", rec.Code)
 	}
 }
+
+// ut-docs#8922: "signing card" was stored, but this build has no card driver.
+// Without a card there is nothing to export, so the owner gets out; a card
+// that was set up here must be read first, and the page says why.
+func TestFiscalProvider_LeaveCardWithoutDriver(t *testing.T) {
+	leave := func(t *testing.T, to string, drivers []string, stored map[string]string) (string, string, *cnEnv) {
+		t.Helper()
+		old := signingDrivers
+		signingDrivers = func() []string { return drivers }
+		t.Cleanup(func() { signingDrivers = old })
+		e := newCNEnv(t, func() string { return `{"status":"ok"}` })
+		set := map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderHardware}
+		for k, v := range stored {
+			set[k] = v
+		}
+		if err := e.dp.Settings.SetMany(context.Background(), set); err != nil {
+			t.Fatal(err)
+		}
+		rec := e.do(t, http.MethodPost, "/api/settings/fiscal-provider", url.Values{"provider": {to}, "owner_pin": {cnOwnerPIN}})
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		}
+		cur, err := fiscal.ActiveProvider(context.Background(), fiscalSettingsReader(e.dp), "DE")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cur, rec.Header().Get("Location"), e
+	}
+	for _, to := range []string{fiscal.ProviderNone, fiscal.ProviderFiskaltrust} {
+		t.Run("no card, to "+to, func(t *testing.T) {
+			if cur, loc, _ := leave(t, to, nil, nil); cur != to {
+				t.Errorf("still %q, sent to %s", cur, loc)
+			}
+		})
+	}
+	for name, tc := range map[string]struct {
+		drivers []string
+		stored  map[string]string
+	}{
+		"serial stored":             {nil, map[string]string{keySDSerial: "abc"}},
+		"setup finished":            {nil, map[string]string{keySDSetupAt: "2020-01-01T00:00:00Z"}},
+		"card marked as set up":     {nil, map[string]string{fiscal.SigningDeviceConfiguredKey("DE"): "true"}},
+		"driver there, card is not": {[]string{"simulator"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cur, loc, e := leave(t, fiscal.ProviderNone, tc.drivers, tc.stored)
+			if cur != fiscal.ProviderHardware || !strings.Contains(loc, "blocked.card_unreadable") || strings.Contains(loc, "open_transaction") {
+				t.Fatalf("now %q, sent to %s", cur, loc)
+			}
+			if body := e.do(t, http.MethodGet, loc, nil).Body.String(); !strings.Contains(body, "cannot read the signing card") {
+				t.Error("the page does not say why")
+			}
+		})
+	}
+}

@@ -6964,6 +6964,7 @@
   "fiscal.device.warn.export_stale": "No export for {days} days",
   "fiscal.device.warn.nearly_full": "Card almost full: {percent} left",
   "fiscal.device.warn.offline_unconfirmed": "Signing without a connection: not confirmed on this device",
+  "settings.fiscal_provider.blocked.card_unreadable": "The till cannot read the signing card, so it cannot check that everything on it was exported. The provider stays as it is. Connect the card and try again. If this version of the till cannot use the card, contact support.",
   "settings.fiscal_provider.blocked.export_first": "Make a closing export from the card first. It must be saved and checked.",
   "settings.fiscal_provider.blocked.open_sale": "A sale is open or on hold. Finish or void it first.",
   "settings.fiscal_provider.blocked.open_shift": "A shift is open. Close the shift first.",
