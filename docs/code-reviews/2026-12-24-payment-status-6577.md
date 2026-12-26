@@ -6,7 +6,7 @@
 3. at start-up for legs left `asked`/`unknown`;
 4. when a manager taps **Ask the provider** (`POST /api/pay/legs/check`, refund permission + fresh PIN, audited).
 
-While authorize runs, `GET /pay/card/progress` (signed-in operator, every 3 s, display only) shows `progress`: not on the machine, on the machine, cancelling.
+While authorize runs, `GET /api/pay/card/progress` (signed-in operator, every 3 s, display only) shows `progress`: not on the machine, on the machine, cancelling.
 
 Only `approved` for exactly the asked amount, `declined` or `cancelled` closes anything. Contract: ut-docs
 `payment-provider-contract.md`, core seams section A; ADR-0201 §3 and ADR-0136 amendments (Proposed).
@@ -48,5 +48,24 @@ while another payment of it is unknown, and only proof frees it (`paymentVerdict
 Stripe (1.16.4), Dojo (0.2.1) and ZVT (0.2.2). For a shop with one of them the lookup, the automatic return after a restart and the cancel after New
 sale start with this till version. The answers of Teya, Stripe, SumUp and ZVT were read against the contract (paid only with the asked amount, `pending` when a call
 fails). No run of this till against a provider's sandbox was made.
+
+**Found while joining it with main and with the released plugins:**
+- *A SumUp sale could stay locked for ever.* SumUp declares `.status` but refuses it (exit code 1) while its preview setting is off, which is the default and
+  hidden from shops. The till took that as "pending", never repeated the request, and a payment the customer had made could not finish the sale. Now a
+  plugin that ran and refused the question (`verdictRefused`) is treated as one without the hook: Pay sends the same request id again, as main does today.
+  A plugin that cannot be reached, was stopped or crashed still counts as pending. Red first: `sales = 0, authorize ids = [one], want one sale and the
+  same id twice`. The contract (ut-docs, section A) says that every failed call is `pending`: it needs this exception.
+- The waiting panel's attribute `data-on-machine` was escaped as JavaScript by `html/template` (guard-no-inline-handlers): renamed `data-progress-*`.
+- `GET /pay/card/progress` is `GET /api/pay/card/progress` now: it is data, not a page (guard-help-topics).
+
+**For the reviewer: what the released plugins answer** (source read on their main branches; core was not run against a real provider)
+
+| Plugin | paid | not paid | cannot tell / no answer | second charge |
+|---|---|---|---|---|
+| Teya | approved, only for the asked amount | declined / cancelled, only from Teya's final status of a known try | pending | not_found only when its search shows none; core repeats the same id |
+| Stripe | approved, checks request id and currency; two paid ones are pending | cancelled only for a cancelled PaymentIntent | pending | its search can lag: not_found then repeats the same id and idempotency key |
+| SumUp | approved, amount and tip checked | declined / cancelled; pending while an earlier try has no proof | exit 1 with the preview off, else pending | the repeat goes to its own attempt record |
+| Dojo | approved, only for the asked amount and currency (`settle()`) | declined / cancelled only when proved | pending; no record is pending | not_found only when no session was asked for |
+| ZVT | approved for the recorded amount | declined / cancelled | pending | not_found only with a complete record |
 
 Independent review: pending.

@@ -408,7 +408,7 @@
     var p = byId('card-reader-waiting-progress');
     if (!p) return;
     var pa = window.utCardProgress;
-    var attr = pa ? pa.progressAttr(word, cancelAsked) : (word ? 'data-' + word.replace(/_/g, '-') : '');
+    var attr = pa ? pa.progressAttr(word, cancelAsked) : (word ? 'data-progress-' + word.replace(/_/g, '-') : '');
     var text = attr ? p.getAttribute(attr) || '' : '';
     if (p.textContent !== text) p.textContent = text;
     p.hidden = !text;
@@ -418,7 +418,7 @@
       if (run === progressRun) progressTimer = window.setTimeout(function () { pollProgress(run); }, PROGRESS_EVERY_MS);
     };
     if (run !== progressRun) return;
-    fetch('/pay/card/progress', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+    fetch('/api/pay/card/progress', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         if (run !== progressRun) return;
@@ -521,7 +521,7 @@
     if (!word) return '';
     if (cancelAsked && word === 'not_on_machine') return 'data-cancel-not-on-machine';
     if (cancelAsked && word === 'on_machine') return 'data-cancel-on-machine';
-    return 'data-' + String(word).replace(/_/g, '-');
+    return 'data-progress-' + String(word).replace(/_/g, '-');
   }
   // Added to the exports, not in place of them: utCardCharge above has its own.
   if (typeof module !== 'undefined' && module.exports) { module.exports.progressAttr = progressAttr; return; }

@@ -11,6 +11,6 @@ Builds on the progress poll of ut-docs#6577 (universal-till#3136) and merges aft
 **Merged with main after v0.46.0 (2026-12-26).** Text merged cleanly, but main and this branch both set `module.exports` in `card-reader-picker.js`, so
 main's `card-charge_test.js` failed: `promptParts is not a function`. The second block now adds to the exports. In the browser both were separate names.
 
-**Tests.** `e2e/unit/card-progress_test.js`, `e2e/unit/card-charge_test.js`, `card_cancel_wiring_test.go`. No card machine and no provider sandbox was used.
+The waiting panel's attributes are `data-progress-*` since #3136 changed them (html/template escapes `data-on*`).  **Tests.** `e2e/unit/card-progress_test.js`, `e2e/unit/card-charge_test.js`, `card_cancel_wiring_test.go`. No card machine and no provider sandbox was used.
 
 Independent review: pending.

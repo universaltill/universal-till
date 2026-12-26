@@ -13,9 +13,9 @@ test('a cancel the machine never got has its own line', () => {
 });
 
 test('the other words keep their lines', () => {
-  assert.strictEqual(progressAttr('not_on_machine', false), 'data-not-on-machine');
-  assert.strictEqual(progressAttr('cancelling', true), 'data-cancelling');
-  assert.strictEqual(progressAttr('on_machine', false), 'data-on-machine');
+  assert.strictEqual(progressAttr('not_on_machine', false), 'data-progress-not-on-machine');
+  assert.strictEqual(progressAttr('cancelling', true), 'data-progress-cancelling');
+  assert.strictEqual(progressAttr('on_machine', false), 'data-progress-on-machine');
   assert.strictEqual(progressAttr('', true), '');
 });
 

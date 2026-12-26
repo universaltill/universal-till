@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/plugins"
 )
 
 // ut-docs#6577 (ADR-0201 §3, amendment 2026-12-24): payment.<key>.status
@@ -60,7 +62,7 @@ func TestCardProgress_ShowsWhereThePaymentIs(t *testing.T) {
 	mux, dp := newFiscalSignDeps(t)
 	registerCardCancel(mux, dp)
 	get := func() string {
-		req := httptest.NewRequest(http.MethodGet, "/pay/card/progress", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/pay/card/progress", nil)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		return strings.TrimSpace(rec.Body.String())
@@ -106,7 +108,7 @@ func TestCardProgress_SignedOutIs401(t *testing.T) {
 	mux, dp := authRig(t)
 	registerCardCancel(mux, dp)
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/pay/card/progress", nil))
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/pay/card/progress", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("signed out = %d, want 401", rec.Code)
 	}
@@ -353,6 +355,52 @@ func (e *legEnv) seedWarned(t *testing.T, id string) {
 		}
 		if err := legRepo(e.dp).Append(context.Background(), le); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// A plugin can declare the hook and still refuse to answer it (exit code not 0,
+// for example while a preview setting is off). Then the till does what it did
+// without the hook: the same request id goes to the plugin again, which settles
+// it. It must not stay locked for ever on a payment the customer has made.
+func TestTender_LockedRetryWithARefusedStatusRepeatsTheSameRequest(t *testing.T) {
+	mux, dp := newFiscalSignDeps(t)
+	_, authIDs := seedCardPluginWithAnswerFunc(t, dp, nil, func(n int) string {
+		if n == 1 {
+			return "UNKNOWN"
+		}
+		return `{"outcome":"approved","transaction_ref":"ref-2"}`
+	})
+	addSeamHooks(t, dp, map[string]seamAnswer{"status": func(map[string]any) (string, error) {
+		return "", &plugins.HandlerExitError{Code: 1}
+	}})
+	if _, err := dp.Engine.Scan("ABC"); err != nil {
+		t.Fatal(err)
+	}
+	postTender(t, mux, payDemo120)
+	rec := postTender(t, mux, payDemo120)
+	ids := authIDs()
+	if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 1 || len(ids) != 2 || ids[0] != ids[1] {
+		t.Fatalf("sales = %d, authorize ids = %v, want one sale and the same id twice: %s", n, ids, rec.Body.String())
+	}
+}
+
+// html/template escapes an attribute whose name starts with "data-on" as
+// JavaScript, so the line would reach the cashier in quotes and escapes.
+func TestCardWaitingPanel_ProgressLinesArePlainText(t *testing.T) {
+	mux, dp := pickerRig(t)
+	rp := seedReaderPlugin(t, dp, "p.demo", "demopay", true)
+	rp.state = stateAnswer(map[string]string{"tmr_A": "ready"})
+	addReader(t, dp, rp, "A", "tmr_A")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/pos/card-readers?method=demopay", nil))
+	for attr, key := range map[string]string{
+		"data-progress-not-on-machine": "card_reader.waiting.not_on_machine",
+		"data-progress-on-machine":     "card_reader.waiting.on_machine",
+		"data-progress-cancelling":     "card_reader.waiting.progress_cancelling",
+	} {
+		if want := attr + `="` + template.HTMLEscapeString(enText(t, key)) + `"`; !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("the waiting panel lacks %s", want)
 		}
 	}
 }
