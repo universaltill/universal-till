@@ -104,3 +104,36 @@ func TestLegReconcile_SilentStatusStillListsTheLeg(t *testing.T) {
 		t.Fatalf("resolve = %d, leg %s", rec.Code, e.last(t, "b").State)
 	}
 }
+
+// The sale is cleared while the till still asks about an unclear payment, and the
+// answer is "approved". Nobody asked for the money back: it goes to the manager's
+// list, like every other unclear payment of a cleared sale.
+func TestUnknownPayment_ApprovedAfterTheSaleWasClearedIsListed(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		e := legRig(t)
+		wireAbandonedTenderReversal(e.dp)
+		e.card.answer = func(int) string { return "UNKNOWN" }
+		clearNow := !retry
+		seam := addSeamHooksFor(t, e.dp, "p.card", "cardpay", map[string]seamAnswer{"status": func(map[string]any) (string, error) {
+			if !clearNow {
+				return `{"outcome":"pending"}`, nil
+			}
+			e.dp.Engine.AbandonTender(pos.AbandonCleared)
+			return `{"outcome":"approved","amount":120,"transaction_ref":"ref-late"}`, nil
+		}})
+		pay := func() { postTender(t, e.mux, `{"payments":[{"method":"cardpay","amount":120}]}`) }
+		pay()
+		if retry {
+			clearNow = true
+			pay()
+		}
+		asked := seam.of("status")
+		id, _ := asked[len(asked)-1]["authorize_request_id"].(string)
+		if n := len(e.card.refundCalls()); n != 0 {
+			t.Fatalf("retry %v: %d refund(s) with nobody asked", retry, n)
+		}
+		if last := e.last(t, id); last.State != data.LegWarned || last.Reason != data.LegReasonSaleAbandoned {
+			t.Fatalf("retry %v: leg = %s/%q, want it on the manager's list", retry, last.State, last.Reason)
+		}
+	}
+}

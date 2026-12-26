@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +31,16 @@ func TestPaymentStatus_ParseVerdict(t *testing.T) {
 		{"approved with a text amount", `{"outcome":"approved","amount":"120"}`, "pending"},
 		{"declined", `{"outcome":"declined"}`, "declined"},
 		{"cancelled", `{"outcome":"cancelled"}`, "cancelled"},
+		// Independent review H3: the same codes that keep a locked sale locked when
+		// .authorize says them prove nothing here either (ADR-0261).
+		{"declined with a card's code", `{"outcome":"declined","decline_code":"card_declined"}`, "declined"},
+		{"cancelled with its code", `{"outcome":"cancelled","decline_code":"cancelled"}`, "cancelled"},
+		{"declined, no reason known", `{"outcome":"declined","decline_code":"payment_failed"}`, "pending"},
+		{"cancelled after a timeout", `{"outcome":"cancelled","decline_code":"reader_timeout"}`, "pending"},
+		{"declined with an unknown code", `{"outcome":"declined","decline_code":"some_new_word"}`, "pending"},
+		{"declined, not charged is proven", `{"outcome":"declined","decline_code":"payment_failed","not_charged":true}`, "declined"},
+		{"not_charged as text proves nothing", `{"outcome":"declined","decline_code":"payment_failed","not_charged":"true"}`, "pending"},
+		{"outcome_unknown is never an end", `{"outcome":"declined","decline_code":"outcome_unknown","not_charged":true}`, "pending"},
 		{"not found", `{"outcome":"not_found"}`, "not_found"},
 		{"pending", `{"outcome":"pending"}`, "pending"},
 		{"another word", `{"outcome":"paid","amount":120}`, "pending"},
@@ -222,15 +233,17 @@ func TestLegReconcile_StatusSettlesWhatTheLastRunLeftOpen(t *testing.T) {
 		name, answer      string
 		states            []string
 		wantState, reason string
-		refunds           int
 	}{
-		{"unknown, was approved: sent back once", `{"outcome":"approved","amount":135,"transaction_ref":"ref-x"}`, []string{data.LegAsked, data.LegUnknown}, data.LegReversed, "", 1},
-		{"asked, was approved: sent back once", `{"outcome":"approved","amount":135}`, []string{data.LegAsked}, data.LegReversed, "", 1},
-		{"declined", `{"outcome":"declined"}`, []string{data.LegAsked, data.LegUnknown}, data.LegDeclined, data.LegReasonStatusChecked, 0},
-		{"pending", `{"outcome":"pending"}`, []string{data.LegAsked, data.LegUnknown}, data.LegWarned, data.LegReasonRestart, 0},
-		{"not found: a manager decides", `{"outcome":"not_found"}`, []string{data.LegAsked}, data.LegWarned, data.LegReasonRestart, 0},
-		{"another amount", `{"outcome":"approved","amount":100}`, []string{data.LegAsked}, data.LegWarned, data.LegReasonRestart, 0},
-		{"reversal had started: never looked up", `{"outcome":"approved","amount":135}`, []string{data.LegAsked, data.LegCaptured, data.LegReversing}, data.LegWarned, data.LegReasonRestart, 0},
+		// The customer may have left with the goods, or paid on another till: only
+		// a manager sends money back (independent review H4).
+		{"unknown, was approved: a manager decides", `{"outcome":"approved","amount":135,"transaction_ref":"ref-x"}`, []string{data.LegAsked, data.LegUnknown}, data.LegWarned, data.LegReasonRestart},
+		{"asked, was approved: a manager decides", `{"outcome":"approved","amount":135}`, []string{data.LegAsked}, data.LegWarned, data.LegReasonRestart},
+		{"declined for a reason that proves nothing", `{"outcome":"declined","decline_code":"payment_failed"}`, []string{data.LegAsked, data.LegUnknown}, data.LegWarned, data.LegReasonRestart},
+		{"declined", `{"outcome":"declined"}`, []string{data.LegAsked, data.LegUnknown}, data.LegDeclined, data.LegReasonStatusChecked},
+		{"pending", `{"outcome":"pending"}`, []string{data.LegAsked, data.LegUnknown}, data.LegWarned, data.LegReasonRestart},
+		{"not found: a manager decides", `{"outcome":"not_found"}`, []string{data.LegAsked}, data.LegWarned, data.LegReasonRestart},
+		{"another amount", `{"outcome":"approved","amount":100}`, []string{data.LegAsked}, data.LegWarned, data.LegReasonRestart},
+		{"reversal had started: never looked up", `{"outcome":"approved","amount":135}`, []string{data.LegAsked, data.LegCaptured, data.LegReversing}, data.LegWarned, data.LegReasonRestart},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, dp := newFiscalSignDeps(t)
@@ -244,27 +257,26 @@ func TestLegReconcile_StatusSettlesWhatTheLastRunLeftOpen(t *testing.T) {
 			if last.State != c.wantState || last.Reason != c.reason {
 				t.Fatalf("leg = %s/%q, want %s/%q", last.State, last.Reason, c.wantState, c.reason)
 			}
-			got := refunds()
-			if len(got) != c.refunds {
-				t.Fatalf("refund calls = %d, want %d", len(got), c.refunds)
-			}
-			if c.refunds == 1 && (got[0]["amount"] != float64(135) || got[0]["_event_id"] != "reversal:att:0:s") {
-				t.Fatalf("reversal = %+v", got[0])
+			if got := refunds(); len(got) != 0 {
+				t.Fatalf("a restart sent money back: %+v", got)
 			}
 		})
 	}
 }
 
 // The provider's tip came on top of what the till asked for.
-func TestLegReconcile_StatusApprovedSendsTheReaderTipBackToo(t *testing.T) {
-	_, dp := newFiscalSignDeps(t)
-	refunds, _ := seedCardPluginWithAnswerFunc(t, dp, nil, func(int) string { return journalApproved })
-	addSeamHooks(t, dp, map[string]seamAnswer{"status": seamSays(`{"outcome":"approved","amount":120,"tip_amount":30,"transaction_ref":"ref-t"}`)})
-	if err := legRepo(dp).Append(context.Background(), data.LegEntry{RequestID: "t", State: data.LegAsked, MethodID: "demopay", AmountMinor: 120, Currency: "EUR"}); err != nil {
+func TestLegCheck_ApprovedSendsTheReaderTipBackToo(t *testing.T) {
+	e := legRig(t)
+	addSeamHooksFor(t, e.dp, "p.card", "cardpay", map[string]seamAnswer{"status": seamSays(`{"outcome":"approved","amount":120,"tip_amount":30,"transaction_ref":"ref-t"}`)})
+	if err := legRepo(e.dp).Append(context.Background(), data.LegEntry{RequestID: "t", State: data.LegAsked, MethodID: "cardpay", AmountMinor: 120, Currency: "EUR"}); err != nil {
 		t.Fatal(err)
 	}
-	ReconcilePaymentLegs(context.Background(), dp, time.Now().Add(time.Minute))
-	got := refunds()
+	ReconcilePaymentLegs(context.Background(), e.dp, time.Now().Add(time.Minute))
+	if got := e.card.refundCalls(); len(got) != 0 {
+		t.Fatalf("a restart sent money back: %+v", got)
+	}
+	wantFmt(t, e.checkLeg(t, e.manager, "t", dataAPITestManagerPIN), "pay.attention.check_returned")
+	got := e.card.refundCalls()
 	if len(got) != 1 || got[0]["amount"] != float64(150) {
 		t.Fatalf("reversal = %+v, want 150 (120 + 30 tip)", got)
 	}
@@ -359,29 +371,27 @@ func (e *legEnv) seedWarned(t *testing.T, id string) {
 	}
 }
 
-// A plugin can declare the hook and still refuse to answer it (exit code not 0,
-// for example while a preview setting is off). Then the till does what it did
-// without the hook: the same request id goes to the plugin again, which settles
-// it. It must not stay locked for ever on a payment the customer has made.
-func TestTender_LockedRetryWithARefusedStatusRepeatsTheSameRequest(t *testing.T) {
-	mux, dp := newFiscalSignDeps(t)
-	_, authIDs := seedCardPluginWithAnswerFunc(t, dp, nil, func(n int) string {
-		if n == 1 {
-			return "UNKNOWN"
-		}
-		return `{"outcome":"approved","transaction_ref":"ref-2"}`
-	})
-	addSeamHooks(t, dp, map[string]seamAnswer{"status": func(map[string]any) (string, error) {
-		return "", &plugins.HandlerExitError{Code: 1}
-	}})
-	if _, err := dp.Engine.Scan("ABC"); err != nil {
-		t.Fatal(err)
-	}
-	postTender(t, mux, payDemo120)
-	rec := postTender(t, mux, payDemo120)
-	ids := authIDs()
-	if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 1 || len(ids) != 2 || ids[0] != ids[1] {
-		t.Fatalf("sales = %d, authorize ids = %v, want one sale and the same id twice: %s", n, ids, rec.Body.String())
+// A plugin that runs and fails says nothing about the money, whatever its exit
+// code: the sale stays locked and the machine is not asked again. The error is
+// the one the wasm runtime builds for a .status that exits non-zero.
+func TestTender_LockedRetryWithAFailingStatusStaysLocked(t *testing.T) {
+	for name, failure := range map[string]error{
+		"exit without an answer": errors.New("wasm handler: module closed with exit_code(2)"),
+		"exit with a code":       &plugins.HandlerExitError{Code: 2, Stdout: []byte(`{"decline_code":"auth_failed"}`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux, dp := newFiscalSignDeps(t)
+			_, authIDs := seedCardPluginWithAnswerFunc(t, dp, nil, func(int) string { return "UNKNOWN" })
+			addSeamHooks(t, dp, map[string]seamAnswer{"status": func(map[string]any) (string, error) { return "", failure }})
+			if _, err := dp.Engine.Scan("ABC"); err != nil {
+				t.Fatal(err)
+			}
+			postTender(t, mux, payDemo120)
+			postTender(t, mux, payDemo120)
+			if ids := authIDs(); len(ids) != 1 || dp.Engine.TenderLock() == "" {
+				t.Fatalf("authorize ids = %v, locked %v: want one call and a locked sale", ids, dp.Engine.TenderLock() != "")
+			}
+		})
 	}
 }
 

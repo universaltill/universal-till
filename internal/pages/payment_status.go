@@ -19,7 +19,8 @@ import (
 // happened to a payment whose outcome the till does not know. Read only at the
 // provider. An unknown outcome stays unknown until the provider answers: only
 // approved for the asked amount, declined or cancelled closes anything; no
-// answer, a failed call and every other word are "pending".
+// answer, a failed call and every other word are "pending". Money goes back only
+// when a manager asked.
 
 const (
 	verdictApproved  = "approved"
@@ -27,10 +28,6 @@ const (
 	verdictCancelled = "cancelled"
 	verdictNotFound  = "not_found"
 	verdictPending   = "pending"
-	// verdictRefused is core's own word: the plugin ran and refused the question
-	// (exit code not 0), for example while a preview setting is off. It decides
-	// nothing; the till then works as without the hook.
-	verdictRefused = "refused"
 
 	// What the status question is about.
 	statusKindAuthorize = "authorize"
@@ -56,7 +53,9 @@ func (v statusVerdict) tip() money.Money {
 
 // parsePaymentVerdict reads an answer about a payment of amount minor units.
 // An approval that does not repeat exactly that amount is pending: core never
-// records a payment it cannot match.
+// records a payment it cannot match. An end with a decline code that does not
+// free a locked sale when .authorize says it (paymentVerdicts, ADR-0261) proves
+// no more here, unless the answer says not_charged.
 func parsePaymentVerdict(raw []byte, amount int64) statusVerdict {
 	var a struct {
 		Outcome string `json:"outcome"`
@@ -71,7 +70,12 @@ func parsePaymentVerdict(raw []byte, amount int64) statusVerdict {
 			return statusVerdict{Status: verdictPending}
 		}
 		return statusVerdict{Status: verdictApproved, Resp: json.RawMessage(raw)}
-	case verdictDeclined, verdictCancelled, verdictNotFound:
+	case verdictDeclined, verdictCancelled:
+		answer := &plugins.HandlerExitError{Stdout: raw}
+		if code := answer.DeclineCode(); code == "" || paymentVerdicts[code] || answer.NotCharged() {
+			return statusVerdict{Status: a.Outcome, Resp: json.RawMessage(raw)}
+		}
+	case verdictNotFound:
 		return statusVerdict{Status: a.Outcome, Resp: json.RawMessage(raw)}
 	}
 	return statusVerdict{Status: verdictPending, Resp: json.RawMessage(raw)}
@@ -106,8 +110,7 @@ func statusQuestionOf(e data.LegEntry) statusQuestion {
 		ReaderRef: e.ReaderRef, TransactionRef: e.TransactionRef, Amount: money.FromMinor(e.AmountMinor), Tip: money.FromMinor(e.TipMinor)}
 }
 
-// askPaymentStatus asks once. Any failure is pending, except a plugin that refuses
-// the question (verdictRefused).
+// askPaymentStatus asks once. Any failure is pending.
 func askPaymentStatus(ctx context.Context, d *common.Deps, q statusQuestion, timeout time.Duration) statusVerdict {
 	payload := map[string]any{"op": "status", "method": q.Method, "kind": q.Kind, "authorize_request_id": q.RequestID, "amount": q.Amount.Minor()}
 	if isISO4217Code(q.Currency) {
@@ -125,11 +128,6 @@ func askPaymentStatus(ctx context.Context, d *common.Deps, q statusQuestion, tim
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	resp, dispatched, err := blockingPaymentEventDispatch(cctx, d, q.Method, "status", "", payload)
-	var exitErr *plugins.HandlerExitError
-	if errors.As(err, &exitErr) && !errors.Is(err, plugins.ErrHandlerKilled) && !errors.Is(err, plugins.ErrHandlerCrashed) {
-		logging.L().Infof("payment status: the plugin of method %q does not answer for authorize_request_id %s: %v (ut-docs#6577)", q.Method, q.RequestID, err)
-		return statusVerdict{Status: verdictRefused}
-	}
 	if err != nil || !dispatched {
 		logging.L().Warnf("payment status: no answer for method %q, authorize_request_id %s: %v; the outcome stays unknown (ut-docs#6577)", q.Method, q.RequestID, err)
 		return statusVerdict{Status: verdictPending}
@@ -172,8 +170,9 @@ func (e *paymentEndedError) Unwrap() error { return e.exit }
 // authorizeLeg is tapAuthorize that asks payment.<key>.status where the plugin
 // declares it: before the machine when this very request is the one the sale is
 // locked on (so a retry never starts a second payment), and once right after an
-// authorize whose outcome is unknown.
-func authorizeLeg(ctx context.Context, d *common.Deps, wasUnknown bool, leg data.LegEntry, payload map[string]any) (json.RawMessage, bool, *pos.TapConfirmation, error) {
+// authorize whose outcome is unknown. abandoned: the sale was dropped meanwhile;
+// a payment found approved then stays unknown, for a manager to settle.
+func authorizeLeg(ctx context.Context, d *common.Deps, wasUnknown bool, abandoned func() bool, leg data.LegEntry, payload map[string]any) (json.RawMessage, bool, *pos.TapConfirmation, error) {
 	amount := money.FromMinor(leg.AmountMinor)
 	hasStatus := paymentHookDeclared(ctx, d, leg.MethodID, "status")
 	if hasStatus && wasUnknown {
@@ -189,10 +188,13 @@ func authorizeLeg(ctx context.Context, d *common.Deps, wasUnknown bool, leg data
 		}
 		switch v.Status {
 		case verdictApproved:
+			if abandoned() {
+				return nil, true, nil, verdictError(statusVerdict{Status: verdictPending})
+			}
 			return v.Resp, true, nil, nil
-		case verdictNotFound, verdictRefused:
-			// The provider has no such payment, or the plugin does not answer this
-			// question: the same request id goes to the plugin, which settles it.
+		case verdictNotFound:
+			// The provider has no such payment: the same request id goes to the
+			// plugin, which settles it.
 		default:
 			return nil, true, nil, verdictError(v)
 		}
@@ -209,6 +211,9 @@ func authorizeLeg(ctx context.Context, d *common.Deps, wasUnknown bool, leg data
 	// not_found right after the call may only be early: it stays unknown.
 	switch v := askPaymentStatus(ctx, d, statusQuestionOf(leg), paymentStatusTimeout); v.Status {
 	case verdictApproved:
+		if abandoned() {
+			break
+		}
 		return v.Resp, true, nil, nil
 	case verdictDeclined, verdictCancelled:
 		return nil, true, nil, verdictError(v)
@@ -243,7 +248,7 @@ func openLegVerdict(ctx context.Context, d *common.Deps, row data.LegEntry) (v s
 }
 
 // settleOpenLeg records an approved or declined verdict on the leg. captured is
-// the leg to send back: after a restart there is no sale for it.
+// the leg to send back, for the manager who asked: there is no sale for it.
 func settleOpenLeg(ctx context.Context, d *common.Deps, row data.LegEntry, v statusVerdict) (captured *pos.CapturedLeg, err error) {
 	next := row
 	switch v.Status {
@@ -285,10 +290,6 @@ func cardProgress(ctx context.Context, d *common.Deps) (poll bool, progress stri
 		poll = true
 		v := askPaymentStatus(ctx, d, statusQuestion{Method: a.Method, Kind: statusKindAuthorize, RequestID: requestID, Currency: a.Currency,
 			ReaderRef: a.ReaderRef, Amount: money.FromMinor(a.Amount), Tip: money.FromMinor(a.Tip)}, paymentProgressTimeout)
-		if v.Status == verdictRefused {
-			poll = false // it will refuse the next look too
-			continue
-		}
 		if v.Status != verdictPending || len(v.Resp) == 0 {
 			continue
 		}

@@ -732,7 +732,7 @@
       "sha256": "12e63ec04f6ff17c91af6dbbdd056ead3b592499c2b1ddb5989944c1dbd610b4"
     },
     "internal/pages/leg_reconcile.go": {
-      "sha256": "18d46fe232511fef99a3f875458f7559655778cdd83245c9f9be37da6d91e55e"
+      "sha256": "4f15acfc8da5b49d9f6af9ffff158919ca3f1c6de78590bc0fcf39315d737e50"
     },
     "internal/pages/link_status.go": {
       "sha256": "c1adc60d002054ca6ca6f17ad8c388911b504d4ce66cc57e3e03bcc9c7fa8d2d"
@@ -819,7 +819,7 @@
       "sha256": "b4341cba22c2b2ace15f91fa345582677d4c5b3365c56e8a5f8f0a843be572fd"
     },
     "internal/pages/payment_status.go": {
-      "sha256": "904fff1df6bdcff32ea60cac64fe76c300fda63a7a7717ed591481342711260d"
+      "sha256": "f80ea9514b0ed542118f91a23c54e666c49d947558f742a9f3423e8b73c58e18"
     },
     "internal/pages/permission_groups.go": {
       "sha256": "fbd08b5572042772aaf6e2c38ef676e178fdfa8099ff55cb06eae87878f8fd0f"
