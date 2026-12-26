@@ -1,6 +1,6 @@
 # Power panel: End of day, where the update stands, Update and close (ut-docs#8701, ADR-0290)
 
-Independent review: done by a second agent, which did not write the code. It read the code and ran its own browser and real-update tests; six findings, listed below, all fixed. Approved at 84358bf85; later commits hold a test-server fix, the help pictures and this line.
+Independent review: done by a second agent, which did not write the code. It read the code and ran its own browser and real-update tests; eight findings, listed below, all fixed. Approved at 84358bf85, and again at ef3185ff5 (test-server fix, help pictures). The last commit fixes finding 8 and what CI found.
 
 **What a shop sees**
 
@@ -66,8 +66,22 @@ panel top -152 at 1024x600, -160 at 1280x800, -152 at 360x740 with the keyboard 
 | 4 | The new version ran but did not close: the panel stayed on "Installing" | the panel compares versions, says so and can be used; two browser tests |
 | 5 | End of day opened Reports at the top, with the Run button out of sight | the tab is active and its content scrolls into sight; browser test at 1280x720 and 1024x600 (red: tab class "btn secondary") |
 | 6 | HIGH. With no internet or a slow line, the till refused sales while the update was fetched (measured by the reviewer: 496 s) | the till sells until the verified file is ready (`powerInstallIdle`), a new sale or Close app stops the download, and no answer in 10 s ends the try (`selfupdate.Attended`). `TestPowerUpdate_SellsUntilTheFileIsReady`, `TestPowerUpdate_ANewSaleStopsIt`, `TestPowerClose_DuringTheDownload`, `TestAttended_NoAnswerFailsFast`, two browser tests (red: "the till refuses sales while the update downloads", "the scan was refused", "close = 409") |
+| 7 | Three tests failed after other tests in one process: the harness inherited a stopped context | the harness sets its own; `TestPowerUpdateHarness_IgnoresAStoppedContext` |
+| 8 | Low. After a second failed try the older red text stayed above the new one (ut-docs#8849) | hidden at the next confirmed press; browser test |
+
+CI found one more at ef3185ff5: three goroutines without a recover
+(`TestNoUnrecoveredGoroutines`). With only the recover, a caught panic left the
+update "running" and sales blocked for up to 12 minutes, so it now ends like
+any failed update: `TestPowerUpdate_PanicInTheInstall`,
+`TestPowerUpdate_PanicInTheFollowWatcher`, `TestPowerAfterUpdate_PanicWhileClosing`
+(red: "state:updating", "state:finishing", "sales blocked = true").
 
 The mouse test for the first click failed now and then: it clicked 80 ms after
 the keyboard opened, where a digit key still was. The test now waits until the
 button is in sight. It is not the swallowed tap the owner saw, which is still
 not reproduced.
+
+`TestItemGalleryHandler_CashierGets200ReadOnly` failed once in CI by chance, not
+through this change: a picture address ends in its file time in base 36, which
+happened to spell "sort". The test now fixes such a stamp (red with the same
+message), leaves the stamps out and still finds a planted sort control.

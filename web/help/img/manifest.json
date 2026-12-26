@@ -1915,7 +1915,7 @@
       "sha256": "ca4e9491fe4e9fdac6183afccc459b1532a7de09e475ebecec9582a16849159b"
     },
     "web/public/power-panel.js": {
-      "sha256": "7fe9604c823355013ddbec96161008fe2cf7496fec5ff83b8db8d5886a8e6e38"
+      "sha256": "a6c8e4f4b88ccd4e1b747e1fe32170ef33108ec82b8dc66b4f3dc4893a979b20"
     },
     "web/public/qr-scan.js": {
       "sha256": "059c665918058e8fb1e043bbb2188b95780d20da28734b49bb3db7d73ebf9e8c"
@@ -2572,7 +2572,7 @@
       "sha256": "2c141146ede9a95386256f2da4bc30ccfc26b3495157312a1a680ce41dda4c79"
     },
     "web/ui/partials/power_panel.html": {
-      "sha256": "644caf3db93335cdb1b485649cf3760da605e2920d52d3ce7c1463543be36455"
+      "sha256": "b3b117d9582b462ccb85fa55b84856201ac837dbe7fcfa0471a3d72f465fea79"
     },
     "web/ui/partials/receipt.html": {
       "sha256": "842fb660e2f7c8e666b0de7134c416a313486d1afe2ea01131817e8d19fd5216"

@@ -874,3 +874,82 @@ func TestPowerUpdateHarness_IgnoresAStoppedContext(t *testing.T) {
 	updateApplyBgCtx = stopped
 	t.Run("run", TestPowerUpdate_SellsUntilTheFileIsReady)
 }
+
+// powerWaitFailed waits until the panel would show a failed update.
+func (h *powerUpdateHarness) powerWaitFailed(t *testing.T) {
+	t.Helper()
+	var d map[string]any
+	for i := 0; i < 600; i++ {
+		if d = envData(t, h.do(http.MethodGet, "/api/power/update-status", "").Body.String()); d["state"] == "failed" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if d["state"] != "failed" || d["message"] == "" {
+		t.Fatalf("status = %v, want failed with a message", d)
+	}
+	if _, ok := h.note(); ok || tillRestarting() {
+		t.Fatalf("after a caught panic: note left=%v, sales blocked=%v", ok, tillRestarting())
+	}
+	if !h.d.Engine.BeginBasketEdit() {
+		t.Fatal("no basket edit")
+	}
+	defer h.d.Engine.EndBasketEdit()
+	if tillRestartRefusesEdit(h.d) {
+		t.Fatal("the till refuses a sale")
+	}
+}
+
+// A caught panic in the install must end the update like any failure: the
+// panel says so and the till sells, also when the till was already going down.
+func TestPowerUpdate_PanicInTheInstall(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	h.d.SwitchGate = newSwitchGate()
+	h.offer = powerOffer{Version: "1.1.0"}
+	powerUpdateStartFn = powerUpdateStart
+	oldPrep := updateApplyPrepare
+	t.Cleanup(func() { updateApplyPrepare = oldPrep; endTillRestart() })
+	updateApplyPrepare = func(_ context.Context, idle func() bool) (func() error, error) {
+		return func() error {
+			for !idle() {
+				time.Sleep(2 * time.Millisecond)
+			}
+			panic("swap")
+		}, nil
+	}
+	if rec := h.actThen("update", "close", tillRestartTestPIN); rec.Code != http.StatusOK {
+		t.Fatalf("update = %d: %s", rec.Code, rec.Body.String())
+	}
+	h.powerWaitFailed(t)
+}
+
+// The same for the watcher on an additional till.
+func TestPowerUpdate_PanicInTheFollowWatcher(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	oldPoll := powerUpdatePoll
+	powerUpdatePoll = time.Millisecond
+	t.Cleanup(func() { powerUpdatePoll = oldPoll; followForced.set("") })
+	broken := &common.Deps{} // no Settings: reading the follow state panics
+	powerUpdateBegin("1.1.0", powerctl.AfterClose)
+	if err := powerUpdateStart(t.Context(), broken, powerOffer{Version: "1.1.0", Replica: true}); err != nil {
+		t.Fatal(err)
+	}
+	followForced.set("") // the scheduler took the press
+	h.powerWaitFailed(t)
+}
+
+// The new version's own closing: a caught panic leaves it open and selling,
+// and the panel does not wait for a close that will not come.
+func TestPowerAfterUpdate_PanicWhileClosing(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	oldClose := powerCloseFn
+	t.Cleanup(func() { powerCloseFn = oldClose; endTillRestart() })
+	powerCloseFn = func() error { panic("close") }
+	if err := powerctl.WriteAfterUpdate(h.dir, powerctl.AfterUpdateNote{Action: powerctl.AfterClose, Version: "1.0.0", By: "mgr1", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	powerAfterUpdateRun(h.d, data.NewPOSRepo(h.d.Db))
+	if d := envData(t, h.do(http.MethodGet, "/api/power/update-status", "").Body.String()); d["state"] != "idle" || tillRestarting() {
+		t.Fatalf("status = %v, sales blocked = %v", d, tillRestarting())
+	}
+}

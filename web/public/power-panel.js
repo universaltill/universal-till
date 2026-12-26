@@ -185,6 +185,8 @@
       : Promise.resolve(false); // no confirm dialog: never act unconfirmed
     ask.then(function (ok) {
       if (ok !== true) return;
+      var old = c.querySelector('[data-power-old-error]');
+      if (old) old.hidden = true; // the last try's reason: this try has its own answer (ut-docs#8849)
       var pin = pinEl.value;
       var buttons = c.querySelectorAll('[data-power-action]');
       buttons.forEach(function (x) { x.disabled = true; });

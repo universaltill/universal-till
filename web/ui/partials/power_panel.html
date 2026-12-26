@@ -35,7 +35,7 @@
   {{/* Always there, whatever the state (powerUpdateLine). */}}
   <div class="power-update-line">
     <p data-testid="power-update-line" data-update-state="{{ .updateLine }}">{{ if .updateReady }}{{ printf (T .updateLineKey) .updateVersion .runningVersion }}{{ else }}{{ printf (T .updateLineKey) .updateVersion }}{{ end }}</p>
-    {{ if .updateFailed }}<p class="power-msg error" data-testid="power-update-failed">{{ .updateFailed }}</p>{{ end }}
+    {{ if .updateFailed }}<p class="power-msg error" data-power-old-error data-testid="power-update-failed">{{ .updateFailed }}</p>{{ end }}
     {{ if .updateOnClose }}<p class="muted power-hint" data-testid="power-auto-update-note">{{ printf (T "power.update.on_close_note") .updateVersion }}</p>{{ end }}
   </div>
   {{ if or .canRestart .canClose .canOff .updateReady }}

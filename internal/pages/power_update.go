@@ -151,12 +151,16 @@ func powerInstallIdle(ctx context.Context, d *common.Deps, done <-chan struct{})
 		if ctx.Err() != nil || !beginTillRestart() {
 			return false
 		}
+		u.held = true // before the question: a panic in it still releases the flag
 		if !idle() {
+			u.held = false
 			endTillRestart()
 			return false
 		}
-		u.held = true
-		go powerHoldGoingDown(done)
+		go func() {
+			defer logging.RecoverAndLog("power.hold")
+			powerHoldGoingDown(done)
+		}()
 		return true
 	}
 }
@@ -194,8 +198,12 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 		default:
 		}
 		go func() {
+			defer logging.RecoverAndLog("power.follow")
 			defer cancel()
+			ended := false
+			defer func() { powerFailUnlessEnded(o.Version, ended) }()
 			powerWatchFollow(ctx, d, o.Version)
+			ended = true
 		}()
 		return nil
 	}
@@ -216,13 +224,18 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 		updateApplyWG.Add(1)
 	}
 	go func() {
-		defer logging.RecoverAndLog("pages.powerUpdate")
+		defer logging.RecoverAndLog("power.update")
 		defer cancel()
 		if updateApplyWG != nil {
 			defer updateApplyWG.Done()
 		}
-		err := run()
-		close(done)
+		ended := false
+		defer func() { powerFailUnlessEnded(o.Version, ended) }()
+		err := func() error {
+			defer close(done) // first: nothing may refresh the flag after it is released
+			return run()
+		}()
+		ended = true
 		if err != nil {
 			if why := context.Cause(ctx); errors.Is(why, errPowerSaleStarted) || errors.Is(why, errPowerOtherAction) {
 				err = why
@@ -234,10 +247,18 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 	return nil
 }
 
+// powerFailUnlessEnded runs deferred, before the goroutine's RecoverAndLog: a
+// panic ends the update like any failure, so the panel says so and the till
+// sells again, instead of "updating" with the basket shut until a time limit.
+func powerFailUnlessEnded(version string, ended bool) {
+	if !ended {
+		powerUpdateFailed(version, errors.New("the update stopped unexpectedly"))
+	}
+}
+
 // powerHoldGoingDown keeps the "going down" flag fresh while the update
 // installs, so no sale can start under it, for at most powerUpdateHold.
 func powerHoldGoingDown(stop <-chan struct{}) {
-	defer logging.RecoverAndLog("pages.powerHoldGoingDown")
 	deadline := time.Now().Add(powerUpdateHold)
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
@@ -259,7 +280,6 @@ func powerHoldGoingDown(stop <-chan struct{}) {
 // already waits for a quiet moment still comes, as for any additional till,
 // and then only restarts: the note is gone).
 func powerWatchFollow(ctx context.Context, d *common.Deps, target string) {
-	defer logging.RecoverAndLog("pages.powerWatchFollow")
 	// Whatever ends this try ends the press: the scheduler must not restart
 	// the till for it after the panel said it failed.
 	defer func() {
@@ -338,21 +358,34 @@ func powerAfterUpdateRun(d *common.Deps, posRepo *data.POSRepo) {
 	u.afterStart = &note
 	u.Unlock()
 	act := func() {
-		defer logging.RecoverAndLog("pages.powerAfterUpdate")
+		defer logging.RecoverAndLog("power.after_update")
 		done := func() {
 			u.Lock()
 			u.afterStart = nil
 			u.Unlock()
 		}
+		claimed, ended := false, false
+		defer func() { // a panic: stay open and sell
+			if ended {
+				return
+			}
+			if claimed {
+				endTillRestart()
+			}
+			done()
+		}()
 		a := powerClose
 		if note.Action == powerctl.AfterOff {
 			a = powerOff
 		}
 		if !powerSupported(a) || !beginTillRestart() {
+			ended = true
 			done()
 			return
 		}
+		claimed = true
 		if !autoUpdateIdle(d)() {
+			ended = true
 			endTillRestart()
 			done()
 			logging.L().Infof("power: v%s is running; not closing after the update, the till is in use", note.Version)
@@ -373,6 +406,7 @@ func powerAfterUpdateRun(d *common.Deps, posRepo *data.POSRepo) {
 		} else {
 			err = powerCloseFn()
 		}
+		ended = true
 		if err != nil {
 			logging.L().Errorf("power %s after update: %v", a, err)
 			endTillRestart()
@@ -384,6 +418,7 @@ func powerAfterUpdateRun(d *common.Deps, posRepo *data.POSRepo) {
 		return
 	}
 	go func() {
+		defer logging.RecoverAndLog("power.after_update")
 		time.Sleep(powerAfterStartDelay)
 		act()
 	}()

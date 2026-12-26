@@ -83,6 +83,13 @@ test('Update and close that cannot install says so, and the till stays usable', 
   await byId(page, 'power-panel-close').click();
   await openPanel(page);
   await expect(byId(page, 'power-update-failed')).toBeVisible();
+  // A new try takes the older reason away (ut-docs#8849).
+  await byId(page, 'power-pin').fill(ADMIN_PIN);
+  await byId(page, 'power-update-close').click();
+  await expect(page.locator('#ut-confirm[data-armed]')).toBeVisible();
+  await byId(page, 'till-confirm-ok').click();
+  await expect(byId(page, 'power-update-failed')).toBeHidden();
+  await expect(page.locator('#power-msg.error')).toContainText('The till stays open', { timeout: 30_000 });
 });
 
 // A tap on an action seemed to do nothing: with the on-screen keyboard open the
