@@ -1,7 +1,8 @@
 # Dependency updates and Android download retries (2026-12-26)
 
 Branch `chore/deps-1226`, from `main` `fd6c159ae`, later brought up to
-`e369f0227`. Independent review: pending.
+`095c117ba` (v0.46.1). Independent review: approved. The branch also carries the
+armv7 smoke fix, see `2026-12-26-armv7-seccomp-flake.md`.
 
 ## Dependency updates
 
