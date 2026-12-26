@@ -444,15 +444,31 @@ func (w *WasmRuntime) baseTimeout(pluginID string) (time.Duration, bool) {
 }
 
 // RefreshNetworkTime reads again whether pluginID may use the network. A grant
-// or a revoke calls it: Sync reads the permission too, but none runs then.
+// or a revoke calls it: Sync reads the permission too, but none runs then. The
+// permission is saved already, so the read does not stop with the request.
 func (w *WasmRuntime) RefreshNetworkTime(ctx context.Context, db *sql.DB, pluginID string) {
 	if w == nil {
 		return
 	}
-	hasNet, hasTCP := pluginHasNetPermission(ctx, db, pluginID), pluginHasTCPPermission(ctx, db, pluginID)
+	hasNet, hasTCP, err := networkPermissions(context.WithoutCancel(ctx), db, pluginID)
+	if err != nil {
+		logging.L().Warnf("wasm: network permissions of %s: %v", pluginID, err)
+		return
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.hasNet[pluginID], w.hasTCP[pluginID] = hasNet, hasTCP
+}
+
+// networkPermissions reads whether pluginID holds a net: and a tcp: permission.
+// On an error the caller keeps the last good values: a working card plugin must
+// not fall to the short deadline, which cuts off its next payment.
+func networkPermissions(ctx context.Context, db *sql.DB, pluginID string) (hasNet, hasTCP bool, err error) {
+	if hasNet, err = pluginHasNetPermission(ctx, db, pluginID); err != nil {
+		return false, false, err
+	}
+	hasTCP, err = pluginHasTCPPermission(ctx, db, pluginID)
+	return hasNet, hasTCP, err
 }
 
 // NetworkTime reports whether pluginID's calls get the network deadlines.
@@ -611,8 +627,12 @@ func (w *WasmRuntime) Sync(ctx context.Context, db *sql.DB) {
 		}
 	}
 	for id := range active {
-		w.hasNet[id] = pluginHasNetPermission(ctx, db, id)
-		w.hasTCP[id] = pluginHasTCPPermission(ctx, db, id)
+		hasNet, hasTCP, err := networkPermissions(ctx, db, id)
+		if err != nil {
+			logging.L().Warnf("wasm: network permissions of %s: %v", id, err)
+			continue
+		}
+		w.hasNet[id], w.hasTCP[id] = hasNet, hasTCP
 	}
 	w.mu.Unlock()
 	w.refreshTapEntries(ctx, db)

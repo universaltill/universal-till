@@ -623,17 +623,17 @@ func logEgressDenied(pluginID string, err error) {
 
 // pluginHasNetPermission reports whether any granted permission is net:*,
 // which widens the module's event deadline for network round-trips.
-func pluginHasNetPermission(ctx context.Context, db *sql.DB, pluginID string) bool {
+func pluginHasNetPermission(ctx context.Context, db *sql.DB, pluginID string) (bool, error) {
 	perms, err := grantedPermissions(ctx, db, pluginID)
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, p := range perms {
 		if p != BrokerNetPermission && strings.HasPrefix(p, "net:") {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // gateCancelReserve is the slice of a payment gate's deadline kept back for

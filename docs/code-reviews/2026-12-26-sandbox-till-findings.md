@@ -16,13 +16,23 @@ faults were in core.
 ## After the merge with v0.46.2
 
 - Main had none of the four fixes. Only the screenshot record conflicted.
-- Each fix was switched off by itself on the merged code (nine places); its test
+- Each fix was switched off by itself on the merged code (twelve places, the review fixes included); its test
   failed every time and passes with the fix.
 - The other places that grant a permission (the Allow card of a payment plugin,
   Tap to Pay) grant only the payment service and the phone's own reader. Neither
-  sets the network time, so they need no refresh.
+  sets the network time, so they need no refresh. One case is left for a later
+  card: a signing provider's sandbox address counts only while that provider is
+  selected, so changing the provider or environment changes the network time at
+  the next plugin sync. It is not a payment.
 - Added: the manual says that Find readers can ask for the provider, and the
   changelog names the fixes.
+
+## Review findings (first round, on 67edddf7e)
+
+| Finding | Change |
+|---|---|
+| A failed read of the permissions (browser gone, database busy) took the network time away from a working card plugin. | The read no longer stops with the request, and a failed read keeps the last good value, in the plugin sync too. `TestRefreshNetworkTime_AFailedReadKeepsTheTime`, failed first. |
+| The new text named the card machine, but the payment may fail before it, or on a phone. | "The payment did not go through. Nothing was charged. ..." |
 
 Look at:
 

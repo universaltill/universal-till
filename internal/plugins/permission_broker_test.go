@@ -123,7 +123,7 @@ func TestNetStarDoesNotImplyBroker(t *testing.T) {
 	const id2 = "com.test.brokeronly"
 	seedPlugin(t, d, id2)
 	grantPerm(t, d, id2, "net:payment_broker")
-	if pluginHasNetPermission(context.Background(), d, id2) {
+	if permitted(pluginHasNetPermission(context.Background(), d, id2)) {
 		t.Fatal("net:payment_broker widened the plugin's network timeout")
 	}
 	needs, err := PluginNetworkNeeds(context.Background(), d, id2)
