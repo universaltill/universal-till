@@ -26,6 +26,7 @@ func registerPaymentAttentionLine(mux *http.ServeMux, d *common.Deps) {
 		rows, err := attentionLegs(r.Context(), d)
 		if err != nil {
 			logging.L().Errorf("payment attention line: %v", err)
+			w.WriteHeader(http.StatusNoContent) // htmx swaps nothing: the line that is shown stays
 			return
 		}
 		if len(rows) == 0 {

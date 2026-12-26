@@ -20,4 +20,7 @@ permission and the Settings page, as the card does. It has no dismiss button, no
 Pay and the basket stay on the screen, nothing scrolls sideways, and the button leads to the two rows. On a phone the second sentence is left out: with it the
 line took 139 pixels. Not looked at with a real sign-in; the access rule is covered by the Go test.
 
-Independent review: pending.
+**After the independent review (2026-12-26, approved for 13672be32).** When the list cannot be read, the answer is 204, so a line that is shown stays. Before, the empty
+answer took it away for up to 60 seconds. Red first: `TestPaymentAttentionLineStaysWhenTheListCannotBeRead`.
+
+Independent review of this last step: pending.

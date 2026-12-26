@@ -64,3 +64,14 @@ func TestPaymentAttentionLineIsOnEveryPage(t *testing.T) {
 		t.Fatalf("base.html lacks %s", mount)
 	}
 }
+
+// The list cannot be read: 204 leaves the line that is shown in place (an empty
+// 200 would take the warning away until the next poll).
+func TestPaymentAttentionLineStaysWhenTheListCannotBeRead(t *testing.T) {
+	e := legRig(t)
+	e.dropTable(t, "payment_leg_journal")
+	rec := e.do(t, e.manager, http.MethodGet, "/ui/payment-attention-line", nil)
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("%d %q, want 204 and nothing", rec.Code, rec.Body.String())
+	}
+}
