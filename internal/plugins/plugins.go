@@ -382,6 +382,11 @@ func (m *Manager) loadMenuEntries(ctx context.Context, repo *data.PluginRepo) er
 		if row.OverlayOnly {
 			continue
 		}
+		// A payment plugin's setup card is drawn on the card readers page only.
+		// Several plugins share its key (validatePageEntryKeys).
+		if row.Slot == ProvidersSlot {
+			continue
+		}
 		mp := MenuPlugin{
 			PluginID: row.PluginID,
 			Key:      row.Key,

@@ -321,6 +321,9 @@ type readerSettingsView struct {
 	Restored     bool
 	// CanFind: an installed plugin can list the account's readers (Find readers).
 	CanFind bool
+	// FindProviders: the methods Find readers can ask, only when there are two
+	// or more to choose from.
+	FindProviders []readerProviderOption
 	// ConnectProviders: an installed payment plugin connects through its own
 	// card (a connect block), so "no provider" is not what an empty Providers
 	// list means.
@@ -340,6 +343,8 @@ type readerFindView struct {
 	AutoAdded string
 	// Replace: opened because a typed value was not a reader id.
 	Replace bool
+	// MethodKey is the payment method that was asked.
+	MethodKey string
 }
 
 type foundReaderRow struct {
@@ -376,6 +381,9 @@ func buildReaderSettings(ctx context.Context, d *common.Deps) (readerSettingsVie
 		}
 		if ok {
 			opt := readerProviderOption{Key: e.EntryKey, Name: e.Label}
+			if !plugins.IsTapEntryConfig(e.ConfigJSON) {
+				view.FindProviders = append(view.FindProviders, opt)
+			}
 			switch {
 			case relayCustodyEntry(e.ConfigJSON):
 				// Paired through the cloud from the plugin's own card: a typed
@@ -390,6 +398,9 @@ func buildReaderSettings(ctx context.Context, d *common.Deps) (readerSettingsVie
 		}
 	}
 	view.Providers = append(view.Providers, tapProviders...)
+	if len(view.FindProviders) < 2 {
+		view.FindProviders = nil
+	}
 	seenUpdate := map[string]bool{}
 	for _, c := range rows {
 		row := readerSettingsRow{CardReader: c, ProviderName: label[c.MethodKey], KindKey: "card_reader.kind." + c.Kind, PluginName: pluginName[c.MethodKey], UnattendedAllowed: data.CardReaderUnattendedAllowed(c.Kind)}
@@ -890,7 +901,7 @@ func relayCustodyEntry(configJSON string) bool {
 
 // foundView turns a Find readers result into the picker rows.
 func foundView(ctx context.Context, d *common.Deps, res readerFind, replace bool) *readerFindView {
-	fv := &readerFindView{Ran: res.Ran, Err: res.Answer.Error, Replace: replace}
+	fv := &readerFindView{Ran: res.Ran, Err: res.Answer.Error, Replace: replace, MethodKey: res.MethodKey}
 	have := map[string]bool{}
 	if rows, err := data.NewCardReaderRepo(d.Db).ListActiveByMethod(ctx, res.MethodKey); err == nil {
 		for _, c := range rows {

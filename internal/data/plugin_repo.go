@@ -2447,26 +2447,28 @@ type PageKeyConflict struct {
 // standalone table it can outlive — plugin_entries FK CASCADEs when a
 // plugin row is deleted — so any row found here belongs to a plugin that
 // still exists. The plugin's own existing keys never conflict, so
-// reinstall/upgrade stay clean. Companion to validatePaymentEntryKeys'
+// reinstall/upgrade stay clean. An entry in the content slot offMenuSlot has
+// no menu tile and owns no key. Companion to validatePaymentEntryKeys'
 // pattern, deliberately reused for a second entry type rather than
 // namespacing MenuPlugins itself, to keep the two conventions consistent.
-func (r *PluginRepo) FindPageKeyConflicts(ctx context.Context, tx *sql.Tx, pluginID string, keys []string) ([]PageKeyConflict, error) {
+func (r *PluginRepo) FindPageKeyConflicts(ctx context.Context, tx *sql.Tx, pluginID string, keys []string, offMenuSlot string) ([]PageKeyConflict, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
 	exec := r.executor(tx)
 	placeholders := make([]string, len(keys))
-	args := make([]any, len(keys)+1)
+	args := make([]any, len(keys)+2)
 	for i, key := range keys {
 		placeholders[i] = "?"
 		args[i] = key
 	}
-	args[len(keys)] = pluginID
+	args[len(keys)], args[len(keys)+1] = pluginID, offMenuSlot
 	// Batched replacement for what used to be one plugin_entries lookup
 	// per candidate key (ut-docs#1323, install-time N+1).
 	rows, err := exec.QueryContext(ctx, `
 SELECT key, plugin_id FROM plugin_entries
-WHERE type = 'page' AND key IN (`+strings.Join(placeholders, ",")+`) AND plugin_id != ?`, args...)
+WHERE type = 'page' AND key IN (`+strings.Join(placeholders, ",")+`) AND plugin_id != ?
+  AND COALESCE(CASE WHEN json_valid(config_json) THEN json_extract(config_json, '$.content_slot') END, '') != ?`, args...)
 	if err != nil {
 		return nil, pluginObs.wrap("page_key_conflicts", err)
 	}

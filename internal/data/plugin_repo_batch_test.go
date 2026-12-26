@@ -351,7 +351,7 @@ VALUES ('pe-page', 'com.owner.page', 'page', 'takenkey', 'Taken Page', '/plugin/
 	keys := []string{"takenkey", "freekey"}
 	counter := new(int64)
 	countingRepo := NewPluginRepo(openCountingConn(t, path, counter))
-	conflicts, err := countingRepo.FindPageKeyConflicts(ctx, nil, "com.mine.page", keys)
+	conflicts, err := countingRepo.FindPageKeyConflicts(ctx, nil, "com.mine.page", keys, "off.menu")
 	if err != nil {
 		t.Fatalf("FindPageKeyConflicts: %v", err)
 	}
@@ -362,7 +362,7 @@ VALUES ('pe-page', 'com.owner.page', 'page', 'takenkey', 'Taken Page', '/plugin/
 		t.Fatalf("unexpected conflicts: %+v", conflicts)
 	}
 
-	self, err := repo.FindPageKeyConflicts(ctx, nil, "com.owner.page", []string{"takenkey"})
+	self, err := repo.FindPageKeyConflicts(ctx, nil, "com.owner.page", []string{"takenkey"}, "off.menu")
 	if err != nil {
 		t.Fatalf("FindPageKeyConflicts (own key): %v", err)
 	}

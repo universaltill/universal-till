@@ -858,7 +858,10 @@ func validatePageEntryKeys(ctx context.Context, repo *data.PluginRepo, tx *sql.T
 		if e.Key != strings.ToLower(e.Key) {
 			return fmt.Errorf("page entry key %q must be lowercase", e.Key)
 		}
-		if e.Key == DocsEntryKey {
+		// A setup card (ProvidersSlot) has no menu tile either: core addresses
+		// it by plugin and key, and ADR-0266 gives every payment plugin the key
+		// "setup". Counting it kept a shop from having two of them.
+		if e.Key == DocsEntryKey || e.Slot == ProvidersSlot {
 			continue
 		}
 		checkKeys = append(checkKeys, e.Key)
@@ -866,7 +869,7 @@ func validatePageEntryKeys(ctx context.Context, repo *data.PluginRepo, tx *sql.T
 	if len(checkKeys) == 0 {
 		return nil
 	}
-	conflicts, err := repo.FindPageKeyConflicts(ctx, tx, pluginID, checkKeys)
+	conflicts, err := repo.FindPageKeyConflicts(ctx, tx, pluginID, checkKeys, ProvidersSlot)
 	if err != nil {
 		return fmt.Errorf("check page key conflicts: %w", err)
 	}
