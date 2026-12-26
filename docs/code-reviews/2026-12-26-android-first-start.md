@@ -65,4 +65,4 @@ Approved at 383d90e94b6ada0fcac45c1007f6425ae82b2d50, with low findings:
   start.
 - The on-reader and Play builds must pass in CI before the release.
 
-The fix: review pending.
+The fix: approved at 89901f7f2796008ebde5e5b41203d35340bb405c, no findings.
