@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -361,6 +362,12 @@ func TestSigningProof_FailingOnlyOnTheProvidersOwnRefusal(t *testing.T) {
 			if failing(t, e) {
 				t.Fatal("a recovery without an answer must not mark the signer failing")
 			}
+			// Still in failed mode: the queue answers, so the stored state is old.
+			e.status = `{"status":"failed","step":"parse","http_status":201,"queue_state":"out_of_service","failed_mode":true}`
+			e.post(t, "recover", cnOwnerPIN)
+			if failing(t, e) {
+				t.Fatal("a queue in failed mode is an outage, not out of service")
+			}
 			e.status = `{"status":"failed","step":"parse","http_status":201,"queue_state":"out_of_service"}`
 			if rec := e.post(t, "recover", cnOwnerPIN); rec.Code != http.StatusSeeOther {
 				t.Fatalf("recover: %d", rec.Code)
@@ -443,5 +450,32 @@ func TestSigningProof_ConnectScreenShowsTheSteps(t *testing.T) {
 	e.test(t)
 	if b := page(); !strings.Contains(b, "do not count for real sales") {
 		t.Fatal("with the test account the screen must say the steps do not count")
+	}
+}
+
+// The additional till says why it refuses: the sale belongs on the main till.
+func TestSigningProof_AdditionalTillSaysWhy(t *testing.T) {
+	e := newPFEnv(t)
+	e.goLive(t)
+	e.set(t, fiscal.KeySystemOfRecord, "true")
+	if _, err := enforceFiscalGate(context.Background(), e.dp); err != nil {
+		t.Fatalf("the main till is live: %v", err)
+	}
+	e.set(t, "sync.primary_url", "https://main.example.test")
+	if e.sell(t) {
+		t.Fatal("a sale that this till cannot sign was recorded")
+	}
+	_, err := enforceFiscalGate(context.Background(), e.dp)
+	var nc *fiscalNeverConfiguredError
+	if !errors.As(err, &nc) || !nc.additionalTill {
+		t.Fatalf("gate = %v, want the additional till's own refusal", err)
+	}
+	if sale, refund := nc.saleKey(), nc.refundKey(); sale != "pos.toast.fiscal_additional_till" || refund != "refund.error.fiscal_additional_till" {
+		t.Errorf("texts %q, %q", sale, refund)
+	}
+	e.set(t, "sync.primary_url", "")
+	e.set(t, fiscal.SigningProviderProofKey("DE"), "")
+	if _, err := enforceFiscalGate(context.Background(), e.dp); !errors.As(err, &nc) || nc.additionalTill || nc.saleKey() != "pos.toast.fiscal_never_configured" {
+		t.Fatalf("a main till without proof = %v", err)
 	}
 }

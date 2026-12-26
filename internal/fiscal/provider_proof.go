@@ -99,6 +99,9 @@ func cloudAccountProven(ctx context.Context, s SettingsReader, country string) (
 	if !IsCloudAccountProvider(provider) {
 		return true, nil
 	}
+	if additional, err := AdditionalTill(ctx, s); err != nil || additional {
+		return false, err // holds no account, so it cannot sign (ADR-0226 Decision 7)
+	}
 	env, _, err := s.Get(ctx, SigningProviderEnvKey(country))
 	if err != nil {
 		return false, fmt.Errorf("fiscal gate: read %s: %w", SigningProviderEnvKey(country), err)
@@ -110,13 +113,34 @@ func cloudAccountProven(ctx context.Context, s SettingsReader, country string) (
 	return env == CloudEnvProduction && p.Environment == CloudEnvProduction && p.Provider == provider && p.Complete(), nil
 }
 
-// LiveForRealSigning reports whether this shop is live for real signing with a
-// cloud account: it takes real sales, the account is marked configured, and
-// the production proof is complete. The one answer for screens that must say
-// "not ready for real sales". It is false for a market without provider
-// choice, and it stays true while a live signer is failing (that is an outage
-// of a live shop, reported by EvaluateGate). It decides no sale: the gate does.
+// AdditionalTill reports whether this till follows a main till. Such a till gets
+// the shop's posture and proof from it, but never the signing account.
+func AdditionalTill(ctx context.Context, s SettingsReader) (bool, error) {
+	const key = "sync.primary_url"
+	v, _, err := s.Get(ctx, key)
+	if err != nil {
+		return false, fmt.Errorf("fiscal gate: read %s: %w", key, err)
+	}
+	return strings.TrimSpace(v) != "", nil
+}
+
+// LiveForRealSigning reports whether this shop takes real sales and its cloud
+// account is proven for them. The one answer for screens that must say "not
+// ready for real sales". It stays true while a live signer is failing (that is
+// an outage of a live shop, reported by EvaluateGate). It decides no sale: the
+// gate does.
 func LiveForRealSigning(ctx context.Context, s SettingsReader, country string) (bool, error) {
+	if on, err := boolSetting(ctx, s, KeySystemOfRecord); err != nil || !on {
+		return false, err
+	}
+	return ProvenForRealSigning(ctx, s, country)
+}
+
+// ProvenForRealSigning reports whether the shop's cloud account is marked
+// configured with a complete production proof, also while the shop still
+// practises. It is false on an additional till and in a market without
+// provider choice.
+func ProvenForRealSigning(ctx context.Context, s SettingsReader, country string) (bool, error) {
 	if !SupportsSigningProviderChoice(country) {
 		return false, nil
 	}
@@ -124,10 +148,8 @@ func LiveForRealSigning(ctx context.Context, s SettingsReader, country string) (
 	if err != nil || !IsCloudAccountProvider(provider) {
 		return false, err
 	}
-	for _, key := range []string{KeySystemOfRecord, SigningDeviceConfiguredKey(country)} {
-		if on, err := boolSetting(ctx, s, key); err != nil || !on {
-			return false, err
-		}
+	if on, err := boolSetting(ctx, s, SigningDeviceConfiguredKey(country)); err != nil || !on {
+		return false, err
 	}
 	return cloudAccountProven(ctx, s, country)
 }

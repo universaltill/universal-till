@@ -912,7 +912,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			case errors.As(err, &fiscalTF):
 				common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_tse_failing", "refund", err)
 			case errors.As(err, &fiscalNC):
-				common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_never_configured", "refund", err)
+				common.LogAndLocalizedError(w, r, http.StatusConflict, fiscalNC.refundKey(), "refund", err)
 			default:
 				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
 			}

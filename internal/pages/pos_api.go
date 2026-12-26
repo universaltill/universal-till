@@ -308,7 +308,25 @@ func (e *fiscalCannotSignError) Error() string {
 // fiscal-signing device configured. There is deliberately NO override path
 // for this state — same error shape as paymentDeclinedError so each tender
 // surface maps it at its own call site, with no sale row created.
-type fiscalNeverConfiguredError struct{}
+type fiscalNeverConfiguredError struct {
+	// additionalTill: this till can never sign, its main till can.
+	additionalTill bool
+}
+
+// saleKey and refundKey are the texts that say what to do.
+func (e *fiscalNeverConfiguredError) saleKey() string {
+	if e.additionalTill {
+		return "pos.toast.fiscal_additional_till"
+	}
+	return "pos.toast.fiscal_never_configured"
+}
+
+func (e *fiscalNeverConfiguredError) refundKey() string {
+	if e.additionalTill {
+		return "refund.error.fiscal_additional_till"
+	}
+	return "refund.error.fiscal_never_configured"
+}
 
 func (e *fiscalNeverConfiguredError) Error() string {
 	return "fiscal gate: shop is system of record but no fiscal-signing device is configured"
@@ -389,7 +407,7 @@ func enforceFiscalGate(ctx context.Context, d *common.Deps) (fiscal.Gate, error)
 	case fiscal.BlockedNeverConfigured:
 		// Hard block, unconditionally — no override path exists for this
 		// branch, by design (ADR-0048 Decision 2.2).
-		return gate, &fiscalNeverConfiguredError{}
+		return gate, &fiscalNeverConfiguredError{additionalTill: cloudSignerOnMainTill(ctx, d)}
 	case fiscal.BlockedTSEFailing:
 		return gate, &fiscalTSEFailingError{}
 	}
@@ -4156,6 +4174,9 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			var fiscalBusy *fiscalDeviceBusyError
 			if errors.As(err, &fiscalNC) || errors.As(err, &fiscalTF) || errors.As(err, &cannotSign) || errors.As(err, &fiscalBusy) {
 				msgKey := "pos.toast.fiscal_never_configured"
+				if fiscalNC != nil {
+					msgKey = fiscalNC.saleKey()
+				}
 				if errors.As(err, &fiscalTF) {
 					msgKey = "pos.toast.fiscal_tse_failing"
 				}

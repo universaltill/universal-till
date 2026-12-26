@@ -39,6 +39,16 @@ func tillOwnedFiscalKey(key string) bool {
 	return false
 }
 
+// cloudSignerOnMainTill reports whether this is an additional till of a shop
+// whose cloud account signs, which only the main till can.
+func cloudSignerOnMainTill(ctx context.Context, d *common.Deps) bool {
+	if !signingProviderMarket(d) || !tillFollowsMain(ctx, d) {
+		return false
+	}
+	provider, err := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+	return err == nil && fiscal.IsCloudAccountProvider(provider)
+}
+
 // signingAccount is the cloud account this till signs with right now, without
 // its token. ok=false on an additional till, in a market without provider
 // choice, with another provider, or with nothing readable stored.
@@ -91,7 +101,7 @@ func noteProviderAnswer(ctx context.Context, d *common.Deps, op string, asked fi
 	// connection or a server error is an outage: a proven shop goes on selling
 	// (ADR-0241 Decision 4.1, ADR-0048 Decision 1).
 	refused := !res.OK && res.Step == "auth"
-	stopped := op == fiscalStatusOpRecover && res.HTTPStatus/100 == 2 && res.QueueState == QueueOutOfService
+	stopped := op == fiscalStatusOpRecover && res.HTTPStatus/100 == 2 && !res.FailedMode && res.QueueState == QueueOutOfService
 	switch {
 	case refused || stopped:
 		why := "credential_refused"

@@ -19,7 +19,11 @@ In Germany the sales gate (ADR-0048) asked one question about the signer: is the
 
 Turkey, shops with another provider or none, and shops that do not take real sales keep their rules.
 
+## Found in review of 10faf56c and fixed
+- An additional till gets the mark and the proof from its main till, but never the signing account. Its gate was open, and every real sale there would have been recorded as an outage. Now it takes no real sale, refund or cash movement and says that the main till can. Practice mode is unchanged. Signing through the main till does not exist; it needs its own card and an ADR amendment (ADR-0226 Decision 7, ADR-0251).
+
 ## Risks
+- **Known limit:** a proxy that answers 403 while the owner presses Test looks like the provider's refusal and marks a proven account as failing. A later passed test or signed sale clears it.
 - **Known limit:** a German shop with provider "none" and a hand-set mark is still let through, as before. #8924 (the per-shop switch) is meant to close this.
 - **Known limit:** the German plugin keeps the queue state per till, not per account (ut-docs#8956). After a change of account an old "ready" could be taken for the new account's start receipt. The self-test still stops it: that needs a sale signed by the new account.
 - A restored backup or a new main till must do both steps again before real sales. This is intended: the account is not on that till.
@@ -32,4 +36,4 @@ Turkey, shops with another provider or none, and shops that do not take real sal
 - Outage of a proven shop with real sales on (unreachable, failed mode, server error): every sale is recorded and declared as not signed, the proof stays, and the next sale after it is signed again.
 - **Android emulator** (arm64 debug build, no tablet; made-up account, no internet), upgraded over the state a user of the old build could have forged: at start the till took the mark back and emptied the proof. The real sale was refused (5 sales before and after). Setting the mark by hand again did not help. Writing the proof or the environment by hand was refused (400). With real sales off it sold again (tender 0.23 s and 0.13 s).
 - All guards of `ci.yml` pass, except four that this Mac cannot run (python yaml, qemu-arm, a parent commit, pull request text).
-- Run before the commit: the signing-proof, connect and fiscal tests in `internal/pages`. The full `internal/pages`, `internal/data` and `internal/plugins` runs and golangci-lint were not finished at the commit; CI runs them. Not run: `-race`, docs screenshots.
+- Run before the commit: the signing-proof, connect and fiscal tests in `internal/pages`. The full runs of 10faf56c ended after its commit: `internal/pages`, `internal/data`, `internal/fiscal` and `web` pass; `internal/plugins` (no file changed there) hit the 40 minute limit on an overloaded Mac, so CI has to show it. Not run: `-race`, docs screenshots.
