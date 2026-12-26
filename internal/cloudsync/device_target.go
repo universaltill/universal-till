@@ -27,6 +27,8 @@ var deviceTargetedTypes = map[string]bool{
 	"run_plugin_action":       true,
 	// A test page prints on the named till's own printer.
 	TypeTestPrint: true,
+	// A printer, and the printer a station uses, belong to one till.
+	TypeSetPrinter: true, TypeFindPrinters: true, TypeSetStationPrinter: true,
 }
 
 // ownDeviceID is the device id this till reports in its heartbeat (the id

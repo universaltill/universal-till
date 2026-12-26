@@ -30,6 +30,7 @@ import (
 	"github.com/universaltill/universal-till/internal/diagnostics"
 	"github.com/universaltill/universal-till/internal/directivekey"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -987,6 +988,9 @@ func (g *configReportGate) add(ctx context.Context, d *common.Deps, extra map[st
 	}
 	lists := map[string]any{"categories": cats, "modifier_groups": groups, "kitchen_stations": stations, "option_sets": optionSets}
 	for key, report := range shopSetupReports {
+		if askedSetupReports[key] && !entitlement.AsksSetupReport(ctx, d.Settings, key) {
+			continue
+		}
 		if v := report(ctx, d); v != nil {
 			lists[key] = v
 		}

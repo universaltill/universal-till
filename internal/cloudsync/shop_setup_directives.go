@@ -40,7 +40,8 @@ var shopSetupTypes = map[string]bool{
 	TypeSetReceiptLogo: true,
 	TypeSaveTable:      true, TypeSetTableEnabled: true, TypeSetFloorPlan: true,
 	TypeSaveRegister: true, TypeRetireRegister: true,
-	TypeTestPrint: true,
+	TypeTestPrint:  true,
+	TypeSetPrinter: true, TypeFindPrinters: true, TypeSetStationPrinter: true, TypeSetItemStations: true,
 }
 
 // ShopSetupHook applies one shop setup directive and answers the short result
@@ -76,6 +77,7 @@ func applyShopSetup(ctx context.Context, d directive, hooks Hooks) (status, msg 
 	}
 	msg, err := hook(ctx, ShopSetupPayload(d.Payload))
 	if err != nil {
+		noteReason(ctx, err)
 		return "failed", err.Error()
 	}
 	if msg == "" {

@@ -26,6 +26,10 @@ var deviceReportTypes = map[string]bool{
 	TypeSaveTable:                 true, // floor_plan
 	TypeSetTableEnabled:           true, // floor_plan
 	TypeSetFloorPlan:              true, // floor_plan
+	TypeSetPrinter:                true, // printer_setup
+	TypeFindPrinters:              true, // printer_setup (searching)
+	TypeSetStationPrinter:         true, // printer_setup
+	TypeSetItemStations:           true, // item_stations
 }
 
 // appliedKinds is what this tick's applied directives changed, for the

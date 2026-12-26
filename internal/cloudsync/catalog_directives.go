@@ -96,7 +96,8 @@ var mainTillOnlyTypes = map[string]bool{
 	"guest_order": true,
 	// Shop setup from my. (shop_setup_directives.go): tax codes, the receipt
 	// logo, tables and registers are primary-wins synced.
-	TypeSaveTaxCode: true, TypeSetItemsTaxCode: true, TypeSetOptionTaxCodes: true,
+	TypeSetItemStations: true, // shared item routing (ut-docs#8963)
+	TypeSaveTaxCode:     true, TypeSetItemsTaxCode: true, TypeSetOptionTaxCodes: true,
 	TypeSetReceiptLogo: true,
 	TypeSaveTable:      true, TypeSetTableEnabled: true, TypeSetFloorPlan: true,
 	TypeSaveRegister: true, TypeRetireRegister: true,

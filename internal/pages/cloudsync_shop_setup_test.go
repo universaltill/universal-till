@@ -19,6 +19,7 @@ func TestShopSetupHooksAreWired(t *testing.T) {
 		cloudsync.TypeRetireRegister, cloudsync.TypeSaveRegister, cloudsync.TypeSaveTable, cloudsync.TypeSaveTaxCode,
 		cloudsync.TypeSetFloorPlan, cloudsync.TypeSetItemsTaxCode, cloudsync.TypeSetOptionTaxCodes,
 		cloudsync.TypeSetReceiptLogo, cloudsync.TypeSetTableEnabled, cloudsync.TypeTestPrint,
+		cloudsync.TypeSetPrinter, cloudsync.TypeFindPrinters, cloudsync.TypeSetStationPrinter, cloudsync.TypeSetItemStations,
 	}
 	got := make([]string, 0, len(hooks.ShopSetup))
 	for k, h := range hooks.ShopSetup {
@@ -72,7 +73,7 @@ func TestShopSetupReportKeysAreTheGatedOnes(t *testing.T) {
 	for _, k := range cloudsync.GatedReportKeys {
 		gated[k] = true
 	}
-	for _, k := range []string{"tax_codes", "floor_plan", "receipt_logo"} {
+	for _, k := range []string{"tax_codes", "floor_plan", "receipt_logo", "printer_setup", "item_stations"} {
 		if shopSetupReports[k] == nil || !gated[k] {
 			t.Errorf("%s: report %v, gated %v", k, shopSetupReports[k] != nil, gated[k])
 		}

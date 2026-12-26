@@ -27,6 +27,10 @@ func shopSetupHooks(d *common.Deps) map[string]cloudsync.ShopSetupHook {
 		cloudsync.TypeSaveRegister:      bind(cloudSaveRegister),
 		cloudsync.TypeRetireRegister:    bind(cloudRetireRegister),
 		cloudsync.TypeTestPrint:         bind(cloudTestPrint),
+		cloudsync.TypeSetPrinter:        bind(cloudSetPrinter),
+		cloudsync.TypeFindPrinters:      bind(cloudFindPrinters),
+		cloudsync.TypeSetStationPrinter: bind(cloudSetStationPrinter),
+		cloudsync.TypeSetItemStations:   bind(cloudSetItemStations),
 	}
 }
 
@@ -38,10 +42,16 @@ type shopSetupReport func(ctx context.Context, d *common.Deps) any
 // shopSetupReports ride with the config lists (configReportGate); each key is
 // in cloudsync.GatedReportKeys. A var so tests can swap it.
 var shopSetupReports = map[string]shopSetupReport{
-	"tax_codes":    remoteTaxCodesReport,
-	"floor_plan":   remoteFloorPlanReport,
-	"receipt_logo": remoteReceiptLogoReport,
+	"tax_codes":     remoteTaxCodesReport,
+	"floor_plan":    remoteFloorPlanReport,
+	"receipt_logo":  remoteReceiptLogoReport,
+	"printer_setup": remotePrinterSetupReport,
+	"item_stations": remoteItemStationsReport,
 }
+
+// askedSetupReports are sent only while the cloud asks for them for this shop
+// (entitlement.AsksSetupReport): they can hold the shop's network addresses.
+var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true}
 
 // shopSetupNotBuilt is the handler of a type this release does not apply yet.
 // The cloud reads the wording as "this till is too old".
