@@ -233,9 +233,33 @@ func TestUserWriteThrough_ElevatedNeverLogsPIN_7416(t *testing.T) {
 	if !strings.Contains(out, "refused (operator_proof_invalid)") {
 		t.Fatalf("log capture did not see the refusal:\n%s", out)
 	}
-	for _, secret := range []string{"7391", "905124", "actor_pin"} {
-		if strings.Contains(out, secret) {
-			t.Fatalf("log output leaks %q:\n%s", secret, out)
+	if secret := loggedSecret(out, "7391", "905124", "actor_pin"); secret != "" {
+		t.Fatalf("log output leaks %q:\n%s", secret, out)
+	}
+}
+
+// loggedSecret returns the first of secrets that out contains outside of random
+// ids, "" for none.
+func loggedSecret(out string, secrets ...string) string {
+	out = uuidPattern.ReplaceAllString(out, "<id>")
+	for _, s := range secrets {
+		if strings.Contains(out, s) {
+			return s
+		}
+	}
+	return ""
+}
+
+// A till or user id is random hex and can hold the digits of a PIN by chance
+// (seen in CI: ...-fd739105fd06 and the PIN 7391). That is no leak.
+func TestLoggedSecretIgnoresRandomIDs(t *testing.T) {
+	const line = "sync users: created user 3e48d32e-9c1d-42f7-b168-de37b8ff9daa from dae470f0-dad1-4748-9c1b-fd739105fd06"
+	if got := loggedSecret(line, "7391"); got != "" {
+		t.Errorf("a random id counts as a leaked %q", got)
+	}
+	for _, leak := range []string{line + " pin 7391", line + ` {"override_pin":"7391"}`, "x7391y"} {
+		if loggedSecret(leak, "7391") != "7391" {
+			t.Errorf("not seen: %s", leak)
 		}
 	}
 }
