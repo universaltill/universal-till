@@ -15,7 +15,7 @@ ok() { echo "ok   - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 INST="$W/inst"          # SILENT_INSTALL_DIR
 REG="$W/reg"            # stand-in for the registry key: file holds the version
-export SILENT_INSTALL_DIR="$INST" SILENT_TIMEOUT_SECONDS=20 UT_SILENT_TEST=1
+export SILENT_INSTALL_DIR="$INST" SILENT_TIMEOUT_SECONDS=20 SILENT_UNINSTALL_WAIT_SECONDS=2 UT_SILENT_TEST=1
 cat >"$W/regq.sh" <<'Q'
 #!/usr/bin/env bash
 # reg query stand-in: prints the value line when the key file exists, else rc 1.
@@ -34,7 +34,7 @@ sha() { shasum -a 256 "$1" | awk '{print $1}'; }
 # Good installer: creates the dir, an uninstaller that removes exe + key, the key.
 good() {
   mkstub "$W/setup.exe" "mkdir -p '$INST'; echo 1.2.3 >'$REG'; touch '$W/marker' '$INST/unitill-pos.exe'
-printf '#!/usr/bin/env bash\nrm -f \"%s/unitill-pos.exe\" \"%s\"\n' '$INST' '$REG' >'$INST/uninstall.exe'; chmod +x '$INST/uninstall.exe'"
+printf '#!/usr/bin/env bash\nrm -f \"%s/unitill-pos.exe\" \"%s\" \"%s/uninstall.exe\"\n' '$INST' '$REG' '$INST' >'$INST/uninstall.exe'; chmod +x '$INST/uninstall.exe'"
 }
 run() { local rc=0; bash "$S" "$W/setup.exe" "$1" "${2:-1.2.3}" >"$W/out" 2>&1 || rc=$?; echo "$rc"; }
 
@@ -60,6 +60,19 @@ rc=$(run "$(printf '0%.0s' $(seq 1 64))")
 reset
 mkstub "$W/setup.exe" "mkdir -p '$INST'; echo 1.2.3 >'$REG'"
 [ "$(run "$(sha "$W/setup.exe")")" = 1 ] && ok "no uninstall.exe: exit 1" || bad "no uninstall.exe want exit 1"
+
+# The real uninstall.exe copies itself to the temp folder, starts the copy and
+# ends at once: the check must wait for the work, not for the first process.
+reset
+mkstub "$W/setup.exe" "mkdir -p '$INST'; echo 1.2.3 >'$REG'; touch '$INST/unitill-pos.exe'
+printf '#!/usr/bin/env bash\n(sleep 3; rm -f \"%s/unitill-pos.exe\" \"%s\" \"%s/uninstall.exe\") >/dev/null 2>&1 &\n' '$INST' '$REG' '$INST' >'$INST/uninstall.exe'; chmod +x '$INST/uninstall.exe'"
+[ "$(SILENT_UNINSTALL_WAIT_SECONDS=15 run "$(sha "$W/setup.exe")")" = 0 ] && ok "uninstaller that ends before its work is done: exit 0" || { bad "early-ending uninstaller want exit 0"; cat "$W/out" >&2; }
+
+# An uninstall that never removes uninstall.exe is a real fault, named.
+reset
+mkstub "$W/setup.exe" "mkdir -p '$INST'; echo 1.2.3 >'$REG'
+printf '#!/usr/bin/env bash\nrm -f \"%s\"\n' '$REG' >'$INST/uninstall.exe'; chmod +x '$INST/uninstall.exe'"
+[ "$(run "$(sha "$W/setup.exe")")" = 1 ] && grep -q 'uninstall.exe still present' "$W/out" && ok "uninstall.exe left behind: exit 1, named" || bad "leftover uninstall.exe want exit 1 and its name"
 
 # Uninstaller leaves the registry key.
 reset
