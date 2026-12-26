@@ -3,6 +3,7 @@ package pages
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -143,5 +144,61 @@ func TestCloudSetItemsTaxCode_OnlyOnTheMainTill(t *testing.T) {
 	}
 	if _, err := cloudSetItemsTaxCode(t.Context(), d, cloudsync.ShopSetupPayload{"tax_code_id": "", "item_ids": itemIDsJSON(t, fx, "30005")}); err == nil {
 		t.Error("set_items_tax_code was applied")
+	}
+}
+
+// The audit row names the code every changed item had before, so a wrong bulk
+// change can be traced and undone; an item named twice counts once, and one
+// that already has the code is left alone.
+func TestCloudSetItemsTaxCode_AuditSaysWhatEachItemHad(t *testing.T) {
+	fx := newTakeawayRealChainFixture(t, false)
+	d, ctx := fx.dp.dp, t.Context()
+	food, err := data.NewCatalogRepo(d.Db).CreateTaxCode(ctx, "Food 7", 700, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, code := range map[string]any{"has-old": fx.taxID, "has-none": nil, "has-food": food} {
+		if _, err := d.Db.Exec(`INSERT INTO items (id, sku, name, base_price, is_active, tax_code_id, updated_at) VALUES (?, ?, ?, 100, 1, ?, 'before')`, id, id, id, code); err != nil {
+			t.Fatal(err)
+		}
+	}
+	msg, err := cloudSetItemsTaxCode(ctx, d, cloudsync.ShopSetupPayload{"tax_code_id": food, "item_ids": `["has-old","has-none","has-food","has-old","gone"]`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg != "tax code set on 2 item(s); 1 already had it; 1 no longer exist" {
+		t.Errorf("result = %q", msg)
+	}
+	var updated string
+	if err := d.Db.QueryRow(`SELECT updated_at FROM items WHERE id = 'has-food'`).Scan(&updated); err != nil || updated != "before" {
+		t.Errorf("an unchanged item was written: %q (%v)", updated, err)
+	}
+	var raw string
+	if err := d.Db.QueryRow(`SELECT data_json FROM audit_log WHERE action = 'cloud_items_tax_code_set' AND entity_id = ?`, food).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Before map[string]string `json:"before"`
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"has-old": fx.taxID, "has-none": ""}; !reflect.DeepEqual(got.Before, want) {
+		t.Errorf("audit before = %v, want %v", got.Before, want)
+	}
+}
+
+// No audit row, no change.
+func TestCloudSetItemsTaxCode_NoChangeWithoutTheAuditRow(t *testing.T) {
+	fx := newTakeawayRealChainFixture(t, false)
+	d := fx.dp.dp
+	if _, err := d.Db.Exec(`CREATE TRIGGER fail BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cloudSetItemsTaxCode(t.Context(), d, cloudsync.ShopSetupPayload{"tax_code_id": "", "item_ids": itemIDsJSON(t, fx, "30005")}); err == nil {
+		t.Error("applied without an audit row")
+	}
+	if got := itemTaxCode(t, fx, "30005"); got != fx.taxID {
+		t.Errorf("tax code = %q, want %q", got, fx.taxID)
 	}
 }
