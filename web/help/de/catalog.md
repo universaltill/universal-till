@@ -6,7 +6,7 @@ order: 110
 public: true
 summary: "Ihre Produkte: Namen, Preise, Abteilungen, Artikelvarianten (Größe, Geschmack …) und beliebig viele Barcodes pro Artikel oder Variante."
 routes: [/catalog, /import]
-keywords: [artikel, preise, barcode, varianten, modifikatoren, import, export]
+keywords: [artikel, preise, barcode, varianten, modifikatoren, import, export, neuer artikel, artikel anlegen, neues produkt, produkt, preis ändern, artikel löschen, neuen artikel anlegen, bild, bild zum artikel, foto]
 ---
 
 # Katalog, Varianten & Barcodes

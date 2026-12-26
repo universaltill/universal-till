@@ -6,7 +6,7 @@ order: 130
 public: true
 summary: "Die Kasse beobachtet Ihr Geschäft und warnt frühzeitig: Artikel, die bald ausgehen, verbleibende Bestandstage, Bestellvorschläge und ungewöhnlich hohe oder niedrige Umsatztage."
 routes: [/backoffice]
-keywords: [niedriger bestand, benachrichtigungen, digest, warnungen]
+keywords: [niedriger bestand, benachrichtigungen, digest, warnungen, geht aus, fast leer, nachbestellen, ausverkauft]
 ---
 
 # Warnungen & Benachrichtigungen

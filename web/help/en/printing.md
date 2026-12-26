@@ -16,7 +16,7 @@ summary: Prints receipts, invoices and end-of-day reports on a thermal receipt p
 # web/help/en/inventory.md): #900 is a topic whose OWN route is never
 # screenshotted; this topic legitimately claims NO route at all, because
 # every surface it documents already belongs to another topic's page.
-keywords: [printer, receipt, kitchen, labels, paper, reprint, nothing printing, test print]
+keywords: [printer, receipt, kitchen, labels, paper, reprint, nothing printing, test print, print again, receipt again, printer not working, no receipt, open the drawer, open the cash drawer, without a sale, price tags, shelf labels, till roll, lost the receipt, lost receipt, customer lost the receipt]
 ---
 
 # Receipts & printing

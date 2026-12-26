@@ -5,6 +5,7 @@ section: İşi yürütme
 order: 210
 public: true
 summary: Gün, reyon ve ödeme türüne göre satış toplamları; en çok/yavaş satanlar; ölü stok; en yoğun gün ve saatler; kâr marjları; vergi özeti; geçen yıla göre karşılaştırma — ve kasa kapanışı için gün sonu (Z) raporu.
+keywords: [günü kapat, günü kapatmak, kasa kapatma, gün sonu, bugün ne kadar sattım, bugünkü satış, ciro, en çok satan]
 routes: [/reports, /journal, /journal/{receipt}, /shifts, /audit]
 ---
 

@@ -6,7 +6,7 @@ order: 340
 public: true
 summary: Separate cashier and manager accounts with PIN login, and shift tracking so you know who sold what and when the drawer was counted.
 routes: [/users, /pin, /login, /setup, /users/permissions]
-keywords: [pin, staff, roles, sign in, lock, permissions]
+keywords: [pin, staff, roles, sign in, log in, clock in, clock out, lock, permissions, add an employee, new employee, new worker, colleague, new staff, forgot pin, forgotten pin, reset pin, stop staff, who is allowed]
 ---
 
 # Users, PINs & shifts

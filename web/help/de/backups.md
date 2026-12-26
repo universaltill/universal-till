@@ -5,7 +5,7 @@ section: Den Betrieb führen
 order: 250
 public: true
 summary: Momentaufnahmen aller Ihrer Geschäftsdaten (Katalog, Verkäufe, Einstellungen), die Sie herunterladen und sicher aufbewahren können.
-keywords: [sicherung, backup, wiederherstellen, herunterladen, kopie, deinstallieren, entfernen]
+keywords: [sicherung, backup, wiederherstellen, herunterladen, kopie, deinstallieren, entfernen, kasse kaputt, neue kasse, umzug, daten sichern, daten verloren, neuer computer]
 ---
 
 # Datensicherungen

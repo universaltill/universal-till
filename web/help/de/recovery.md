@@ -5,7 +5,7 @@ section: Den Betrieb führen
 order: 255
 public: true
 summary: Was Sie sehen, wenn die Kasse nicht startet, und was jede Aktion auf diesem Bildschirm bewirkt.
-keywords: [wiederherstellung, fehler, startet nicht, absturz, erneut versuchen, sicherer modus, beschädigt, protokoll, logdatei, fehlersuche]
+keywords: [wiederherstellung, fehler, startet nicht, absturz, erneut versuchen, sicherer modus, beschädigt, protokoll, logdatei, fehlersuche, geht nicht auf, hängt, eingefroren]
 ---
 
 # Wiederherstellungsbildschirm

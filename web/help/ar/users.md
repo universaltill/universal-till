@@ -5,6 +5,7 @@ section: الاتصال والإضافات
 order: 340
 public: true
 summary: حسابات منفصلة للصرّاف والمدير بدخول برقم PIN، وتتبع للورديات لتعرف من باع ماذا ومتى عُدّ الدرج.
+keywords: [موظف جديد, إضافة موظف, عامل, نسي الرقم السري, نسيت الرقم السري]
 routes: [/users, /pin, /login, /setup, /users/permissions]
 ---
 

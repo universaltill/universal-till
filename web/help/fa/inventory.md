@@ -5,6 +5,7 @@ section: راه‌اندازی فروشگاه
 order: 120
 public: true
 summary: موجودی هر کالا و تنوع را دنبال می‌کند.
+keywords: [شمارش موجودی, انبارگردانی, چند تا مانده]
 routes: [/inventory, /locations, /ui/inventory/stock-table]
 ---
 
