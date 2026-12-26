@@ -54,7 +54,7 @@ func wasmModule(imports ...wasmImport) []byte {
 }
 
 var (
-	knownImport = wasmImport{module: "ut", name: "log", params: []byte{i32, i32}}
+	knownImport = wasmImport{module: "ut", name: "log_write", params: []byte{i32, i32}}
 	newerImport = wasmImport{module: "ut", name: "no_till_has_this", results: []byte{i32}}
 )
 
@@ -93,9 +93,9 @@ func TestInstall_KeepsTheRunningVersionWhenAFunctionIsMissing(t *testing.T) {
 	}
 	for name, im := range map[string]wasmImport{
 		"no such function":  newerImport,
-		"another form":      {module: "ut", name: "log", params: []byte{i32, i64}},
-		"no such module":    {module: "ut2", name: "log", params: []byte{i32, i32}},
-		"not a function":    {module: "ut", name: "log", kind: 2},
+		"another form":      {module: "ut", name: "log_write", params: []byte{i32, i64}},
+		"no such module":    {module: "ut2", name: "log_write", params: []byte{i32, i32}},
+		"not a function":    {module: "ut", name: "log_write", kind: 2},
 		"unknown to system": {module: "wasi_snapshot_preview1", name: "no_such_call", results: []byte{i32}},
 	} {
 		t.Run(name, func(t *testing.T) {
