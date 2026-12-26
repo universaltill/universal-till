@@ -392,6 +392,7 @@
     progressRun++;
     window.clearTimeout(progressTimer);
     showProgress('');
+    progressLine = null; // the next wait must not inherit this machine's answers
     var w = waitingPanel();
     if (w) w.hidden = true;
     resetCancelButton();
@@ -401,10 +402,17 @@
   var PROGRESS_EVERY_MS = 3000;
   var progressRun = 0;
   var progressTimer = null;
+  // ut-docs#8548: the cashier's cancel was asked; a machine that never took the
+  // payment then gets its own line (progressAttr below).
+  var cancelAsked = false;
+  var progressLine = null; // progressTracker of this wait; a new wait gets its own
   function showProgress(word) {
     var p = byId('card-reader-waiting-progress');
     if (!p) return;
-    var text = word ? p.getAttribute('data-progress-' + word.replace(/_/g, '-')) || '' : '';
+    var pa = window.utCardProgress;
+    if (pa && !progressLine) progressLine = pa.progressTracker();
+    var attr = progressLine ? progressLine(word, cancelAsked) : (word ? 'data-progress-' + word.replace(/_/g, '-') : '');
+    var text = attr ? p.getAttribute(attr) || '' : '';
     if (p.textContent !== text) p.textContent = text;
     p.hidden = !text;
   }
@@ -424,6 +432,7 @@
       .catch(next);
   }
   function resetCancelButton() {
+    cancelAsked = false;
     var b = byId('card-reader-cancel');
     if (b) { b.disabled = false; b.textContent = b.getAttribute('data-label') || b.textContent; }
     var n = byId('card-reader-waiting-note');
@@ -437,6 +446,7 @@
     var note = byId('card-reader-waiting-note');
     if (note) note.hidden = true;
     var reset = function (cannot) {
+      cancelAsked = false;
       b.disabled = false;
       b.textContent = b.getAttribute('data-label') || b.textContent;
       if (cannot && note) note.hidden = false;
@@ -446,7 +456,10 @@
       .then(function (j) {
         // Asked: stay on "Cancelling..." until the tender request answers. Not
         // asked (nothing to cancel, or a plugin that cannot): say so.
-        if (!j || !j.data || j.data.requested !== true) reset(true);
+        if (!j || !j.data || j.data.requested !== true) { reset(true); return; }
+        // Asked: look at once where the payment is (ut-docs#8548).
+        cancelAsked = true;
+        pollProgress(++progressRun);
       })
       .catch(function () { reset(false); });
   });
@@ -499,4 +512,33 @@
       if (msg && info.code !== 'reader_required') say(msg);
     });
   });
+})();
+
+/* ut-docs#8548: which line of the waiting panel a progress word shows. After
+ * the cashier's Cancel, a payment the card machine never took means the machine
+ * does not answer: its own line says so and what to do, and claims nothing
+ * about a charge. Tested by e2e/unit/card-progress_test.js. */
+(function () {
+  'use strict';
+  function progressAttr(word, cancelAsked) {
+    if (!word) return '';
+    if (cancelAsked && word === 'not_on_machine') return 'data-cancel-not-on-machine';
+    if (cancelAsked && word === 'on_machine') return 'data-cancel-on-machine';
+    return 'data-progress-' + String(word).replace(/_/g, '-');
+  }
+  // progressTracker gives the line function of one wait. Plugins answer
+  // "cancelling" after Cancel also while the machine is off, so what the machine
+  // said before decides: a payment it never took keeps the "does not answer"
+  // line until the machine reports it.
+  function progressTracker() {
+    var last = '';
+    return function (word, cancelAsked) {
+      if (word === 'not_on_machine' || word === 'on_machine') last = word;
+      if (cancelAsked && word === 'cancelling' && last === 'not_on_machine') return progressAttr(last, true);
+      return progressAttr(word, cancelAsked);
+    };
+  }
+  // Added to the exports, not in place of them: utCardCharge above has its own.
+  if (typeof module !== 'undefined' && module.exports) { module.exports.progressAttr = progressAttr; module.exports.progressTracker = progressTracker; return; }
+  window.utCardProgress = { progressAttr: progressAttr, progressTracker: progressTracker };
 })();
