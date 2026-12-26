@@ -65,7 +65,7 @@ fails). No run of this till against a provider's sandbox was made.
 | Teya | approved, only for the asked amount | declined / cancelled, only from Teya's final status of a known try | pending | not_found only when its search shows none; core repeats the same id |
 | Stripe | approved, checks request id and currency; two paid ones are pending | cancelled only for a cancelled PaymentIntent | pending | its search can lag: not_found then repeats the same id and idempotency key |
 | SumUp | approved, amount and tip checked | declined / cancelled; pending while an earlier try has no proof | exit 1 with the preview off, else pending | the repeat goes to its own attempt record |
-| Dojo | approved once Dojo shows it captured; `status.go` returns the asked amount without comparing it itself (`settle()` was not read) | declined / cancelled only when proved | pending; no record is pending | not_found only when no session was asked for |
+| Dojo | approved, only for the asked amount and currency (`settle()`) | declined / cancelled only when proved | pending; no record is pending | not_found only when no session was asked for |
 | ZVT | approved for the recorded amount | declined / cancelled | pending | not_found only with a complete record |
 
 Independent review: pending.
