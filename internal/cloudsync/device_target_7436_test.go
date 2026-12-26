@@ -39,6 +39,23 @@ func TestDeviceTargetedTypes_Exactly7436(t *testing.T) {
 	}
 }
 
+// ut-docs#8963: set_till_setting may name one till (a per-till setting of an
+// additional till); without a device it is the main till's, as before.
+func TestDeviceTargetSkipReason_SetTillSettingIsOptionallyTargeted(t *testing.T) {
+	orig := ownDeviceID
+	t.Cleanup(func() { ownDeviceID = orig })
+	ownDeviceID = func() string { return "dev-self" }
+	for dev, want := range map[string]string{"": "", "dev-self": "", "dev-other": "addressed to another till"} {
+		p := map[string]any{"key": "delivery.sound", "value": "off"}
+		if dev != "" {
+			p["device_id"] = dev
+		}
+		if got := deviceTargetSkipReason(directive{ID: "x1", Type: "set_till_setting", Payload: p}); got != want {
+			t.Errorf("device %q: %q, want %q", dev, got, want)
+		}
+	}
+}
+
 func TestDeviceTargetSkipReason_PluginPerTillTypes(t *testing.T) {
 	orig := ownDeviceID
 	t.Cleanup(func() { ownDeviceID = orig })

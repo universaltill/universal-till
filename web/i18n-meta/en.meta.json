@@ -3618,6 +3618,7 @@
   "settings.delivery.unmapped.help": {"description": "Help text of the delivery unmatched-item setting. One short sentence.", "review": "standard"},
   "settings.delivery.unmapped.title": {"description": "Label of the delivery setting that decides what happens to an order with an item the till cannot match. One short phrase.", "review": "standard"},
   "settings.delivery.sound_on": {"description": "Option of the delivery chime setting: new delivery orders play a sound. Very short.", "review": "standard"},
+  "reports.eod.time.label": {"description": "Label of the time at which the till runs the end-of-day report by itself; a time picker follows. Short.", "review": "standard"},
   "reports.eod.enabled.label": {"description": "Label of the switch for the automatic end-of-day report. Short.", "review": "standard"},
   "settings.notifications.help": {"description": "Help text of the notification centre switch. One short sentence.", "review": "standard"},
   "settings.notifications.enable": {"description": "Label of the switch that turns the notification centre on; also shown in the admin's shop type defaults. Short.", "review": "standard"},

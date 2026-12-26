@@ -1160,7 +1160,8 @@ func eodSchedulerTick(ctx context.Context, d *common.Deps, repo *data.POSRepo) {
 		return
 	}
 	done := eodDoneToday(latest, now)
-	if !eodDue(now, enabled, hhmm, done) {
+	// A schedule change made from my. today may keep or skip today's close.
+	if !eodDue(now, enabled, eodTimeToday(now, hhmm, get(keyEODCarry)), done) {
 		return
 	}
 	if _, created, err := generateEOD(ctx, d, "system", "", ""); err != nil {
@@ -1553,6 +1554,7 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 			keyReportsBusinessDayStart: bizDayStart,
 			keyEODArticlePrintMode:     articlePrintMode,
 			keyEODArticlePrintCap:      articlePrintCapRaw,
+			keyEODCarry:                "", // a local save applies as entered (eod_carry.go)
 		}); err != nil {
 			if respondSettingsSyncError(w, r, err) {
 				return

@@ -29,6 +29,11 @@ var deviceTargetedTypes = map[string]bool{
 	TypeTestPrint: true,
 }
 
+// optionallyTargetedTypes name one till only when they carry a device_id: a
+// set_till_setting for a per-till setting of any one till (ut-docs#8963).
+// Without one it is the main till's, as every older cloud sends it.
+var optionallyTargetedTypes = map[string]bool{"set_till_setting": true}
+
 // ownDeviceID is the device id this till reports in its heartbeat (the id
 // the cloud addresses targeted directives to). A var only so a test can
 // swap it.
@@ -44,11 +49,11 @@ func firstTargetSkip(id string) bool { return targetSkipLog.first(id) }
 // till's, or one that arrives before this till knows its own id. A type
 // that names no device is not this check's business ("").
 func deviceTargetSkipReason(d directive) string {
-	if !deviceTargetedTypes[d.Type] {
-		return ""
-	}
 	target, _ := d.Payload["device_id"].(string)
 	target = strings.TrimSpace(target)
+	if !deviceTargetedTypes[d.Type] && (!optionallyTargetedTypes[d.Type] || target == "") {
+		return ""
+	}
 	self := strings.TrimSpace(ownDeviceID())
 	switch {
 	case self == "":

@@ -164,10 +164,10 @@ func cloudSetTillSetting(ctx context.Context, d *common.Deps, rederive func(cont
 // an older cloud's unconditional write, as before.
 func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(context.Context), key, value string, expect *string, cond cloudsync.TillSettingCond) (string, error) {
 	if !allowedRemoteTillSettingKeys[key] {
-		return "", fmt.Errorf("%s is not a remote-configurable till setting", key)
+		return "", tillSettingRefusal(tillSettingNotAllowed, "%s is not a remote-configurable till setting", key)
 	}
 	if err := refuseShopWideDirectiveOnAdditionalTill(ctx, d, key); err != nil {
-		return "", err
+		return "", &cloudsync.ReasonError{Key: tillSettingMainTillOnly, Message: err.Error(), Cause: err}
 	}
 	entry, _ := data.LookupAgentSetting(key)
 	// The till's registry is the authority: a portal that is stale about a
@@ -199,13 +199,13 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 		// entry's On/Off spelling.
 		b, err := strconv.ParseBool(value)
 		if err != nil {
-			return "", fmt.Errorf("%s must be true or false", key)
+			return "", tillSettingRefusal(tillSettingInvalidValue, "%s must be true or false", key)
 		}
 		value = entry.Stored(b)
 	case data.SettingTypeInt:
 		n, err := strconv.Atoi(value)
 		if err != nil || n < entry.Min || n > entry.Max {
-			return "", fmt.Errorf("%s must be between %d and %d %s", key, entry.Min, entry.Max, entry.Unit)
+			return "", tillSettingRefusal(tillSettingInvalidValue, "%s must be between %d and %d %s", key, entry.Min, entry.Max, entry.Unit)
 		}
 		value = strconv.Itoa(n)
 	case data.SettingTypeEnum:
@@ -214,10 +214,20 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 				value = strings.ToLower(value) // the local form case-folds
 			}
 			if !slices.Contains(entry.Options, value) {
-				return "", fmt.Errorf("%s must be one of %s", key, strings.Join(entry.Options, ", "))
+				return "", tillSettingRefusal(tillSettingInvalidValue, "%s must be one of %s", key, strings.Join(entry.Options, ", "))
 			}
 		}
+	case data.SettingTypeText:
+		if ok, err := entry.MatchesPattern(value); err != nil {
+			return "", err
+		} else if !ok {
+			if key == keyEODTime || key == keyReportsBusinessDayStart {
+				return "", tillSettingRefusal(tillSettingTimeFormat, "%s must be a time as HH:MM, for example 05:00", key)
+			}
+			return "", tillSettingRefusal(tillSettingInvalidValue, "%s does not have the expected form", key)
+		}
 	}
+	undo := func() {}
 	// Keys with a rule the type alone cannot express.
 	switch key {
 	case keyPrinterReceiptPolicy:
@@ -226,20 +236,20 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 		// ut-docs#2286/universal-till#1188. Unlike the local form, an
 		// unknown value is refused rather than silently defaulted.
 		if allowed, ok := receiptPolicyAskerFor(d.Db).AskReceiptPolicy(ctx); !receiptPolicyPermitted(value, allowed, ok) {
-			return "", fmt.Errorf("%s is not permitted by the installed country plugin (allowed: %s)", key, strings.Join(allowed, ", "))
+			return "", tillSettingRefusal(tillSettingInvalidValue, "%s is not permitted by the installed country plugin (allowed: %s)", key, strings.Join(allowed, ", "))
 		}
 	case common.KeyBrowsingMode:
 		// The mode lives in RuntimeState (internal/ui reads d.CurrentState()
 		// on every /ui/buttons render), so the generic rederive below is what
 		// makes the sell screen's next paint pick it up.
 		if common.ClampBrowsingMode(value) != value {
-			return "", fmt.Errorf("%s must be one of category_tabs, all_filter_chips, strip_overflow", key)
+			return "", tillSettingRefusal(tillSettingInvalidValue, "%s must be one of category_tabs, all_filter_chips, strip_overflow", key)
 		}
 	case data.OrderTypePromptModeKey:
 		// Fails closed, unlike the generic /api/settings door whose own case
 		// leans on InitOrderTypePromptMode's fallback.
 		if !validOrderTypePromptMode(value) {
-			return "", fmt.Errorf("%s must be one of top, before_item, at_pay, off", key)
+			return "", tillSettingRefusal(tillSettingInvalidValue, "%s must be one of top, before_item, at_pay, off", key)
 		}
 	case data.BarcodeEnabledSymbologiesKey:
 		// settings-barcode (ut-docs#3390): the whole set at once, as the JSON
@@ -254,7 +264,7 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 		// The locale must be installed on this till. The local handler drops
 		// an unknown one silently; a remote result says why nothing changed.
 		if !slices.Contains(httpx.AvailableLocales(), value) {
-			return "", fmt.Errorf("%s: language %q is not installed on this till", key, value)
+			return "", tillSettingRefusal(tillSettingInvalidValue, "%s: language %q is not installed on this till", key, value)
 		}
 		msg, err := cloudSetShopLocale(ctx, d, rederive, value)
 		if err == nil {
@@ -270,6 +280,19 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 			return "", fmt.Errorf("%s: %w", key, err)
 		}
 		value = v
+	case keyEODEnabled, keyEODTime:
+		// Never on without a time, and a change never closes the running day
+		// at once, closes a day twice or drops its close (eod_carry.go).
+		if key == keyEODEnabled && value == entry.On {
+			if at, _, _ := d.Settings.Get(ctx, keyEODTime); !eodTimeRe.MatchString(strings.TrimSpace(at)) {
+				return "", tillSettingRefusal(tillSettingTimeFirst, "%s: set the closing time first", key)
+			}
+		}
+		u, err := carryEODChange(ctx, d, key, value)
+		if err != nil {
+			return "", err
+		}
+		undo = u
 	default:
 		// Fail closed: a list/enum entry with no rule above, or an unknown
 		// type, has no remote validation on this till. Bool, int, plain enum
@@ -286,16 +309,33 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 	}
 	// settings-write:allow a cloud set_till_setting directive: a shop-wide key reaches this only on a main till (refuseShopWideDirectiveOnAdditionalTill, ut-docs#2998); a per-till key is local by definition
 	if err := settingVersionRefusal(key, d.Settings.SetFromCloud(ctx, key, value, cond.Ver, cond.BaseVer, cond.BaseOrigin)); err != nil {
+		undo()
 		return "", err
 	}
 	auditRemoteTillSetting(ctx, d, key, oldValue, value)
-	if key == data.OrderTypePromptModeKey {
+	switch key {
+	case data.OrderTypePromptModeKey:
 		httpx.InitOrderTypePromptMode(value)
+	case data.NotificationsEnabledSettingsKey:
+		applyNotificationsEnabled(ctx, d, value == entry.On)
 	}
 	if rederive != nil {
 		rederive(ctx)
 	}
 	return key + " = " + value, nil
+}
+
+// Codes of the refusals above (data.message_key); my. has the words.
+const (
+	tillSettingNotAllowed   = "till_settings.error.not_allowed"
+	tillSettingMainTillOnly = "till_settings.error.main_till_only"
+	tillSettingInvalidValue = "till_settings.error.invalid_value"
+	tillSettingTimeFormat   = "till_settings.error.time_format"
+	tillSettingTimeFirst    = "till_settings.error.time_first"
+)
+
+func tillSettingRefusal(code, format string, args ...any) error {
+	return &cloudsync.ReasonError{Key: code, Message: fmt.Sprintf(format, args...)}
 }
 
 // settingVersionRefusal turns the repo's version errors into the reason codes
@@ -567,6 +607,11 @@ func tillSettingsReportFor(ctx context.Context, d *common.Deps, entries []data.A
 				out[s.Key] = data.SettingSecretSet
 			}
 		case writable[s.Key]:
+			// An entry added after the registry reports what the till applies
+			// while nothing is stored, so my. never shows an empty choice.
+			if s.MinTillVersion != "" && strings.TrimSpace(v) == "" {
+				v = s.Default
+			}
 			out[s.Key] = v
 		case s.ReadValue:
 			if len(v) > tillSettingsReportMaxReadOnlyValue {
@@ -586,6 +631,10 @@ func tillSettingsReportFor(ctx context.Context, d *common.Deps, entries []data.A
 		}
 	}
 	st := d.CurrentState()
+	// Defaults that follow another choice of the shop (ut-docs#8963).
+	set(keyReceiptShowTrackingQR, strconv.FormatBool(receiptDesignFromSettings(ctx, d).ShowTrackingQR))
+	set(data.KeyCashierQuickAdd, strconv.FormatBool(cashierQuickAdd(ctx, d)))
+	set(common.KeyCurrencyDisplay, common.ClampCurrencyDisplay(out[common.KeyCurrencyDisplay]))
 	if ids, err := data.NewSettingsRepo(d.Db).EnabledBarcodeSymbologies(ctx); err == nil {
 		if b, err := json.Marshal(ids); err == nil {
 			set(data.BarcodeEnabledSymbologiesKey, string(b))

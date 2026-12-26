@@ -3614,6 +3614,7 @@
   "settings.delivery.unmapped.title": "Delivery order with an item that is not in the catalogue",
   "settings.delivery.sound_on": "Sound on",
   "reports.eod.enabled.label": "Close the day automatically",
+  "reports.eod.time.label": "Close the day at",
   "settings.notifications.help": "The notification centre lists update and release news on this till. Nothing blocks a sale.",
   "settings.notifications.enable": "Show the notification centre on this till",
   "settings.group.reports": "Reports",

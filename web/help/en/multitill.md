@@ -56,6 +56,7 @@ Stays on one till only:
 - photos uploaded directly on a joined till;
 - plugins imported from a file;
 - settings that belong to one till (its printer, its screen and display mode, its own register);
+- its automatic end-of-day time, sound for new orders and how long it keeps backups (the owner can set these for one till or for all tills in Manage shop, under Till settings);
 - notifications this till raised itself, and which notifications were read or dismissed on it;
 - a joining till's own sales from before it joined (they stay only in a copy in that till's backups folder).
 
