@@ -1450,6 +1450,9 @@ jobs:
           else
             echo "pin, patch and guard unchanged, skipping the network proof"
           fi
+      # The normal vet and lint skip the files behind this tag.
+      - name: Vet the armv7 smoke
+        run: GOOS=linux GOARCH=arm CGO_ENABLED=0 go vet -tags armv7smoke ./scripts/armv7smoke ./mobile
       - name: armv7 boot stays inside the Android 9 seccomp allow-list
         run: bash scripts/ci/guard-armv7-seccomp.sh "" "${RUNNER_TEMP}/smoke-fork"
       # NEGATIVE proof: with the replace removed (pristine libc) the same guard

@@ -13,6 +13,8 @@ cd "${ROOT_DIR}"
 GUARD="scripts/ci/guard-armv7-seccomp.sh"
 TMP="$(mktemp -d -t guard-armv7-seccomp-XXXXXX)"
 LOG="${TMP}/log"
+APP="${TMP}/app"
+CODE=0
 OUT="${TMP}/out"
 trap 'rm -rf "${TMP}"' EXIT
 FAIL_COUNT=0
@@ -24,12 +26,14 @@ clean_log() {
 342 fstatat64(5,"",0x40800d9c,AT_EMPTY_PATH) = 0
 342 clock_gettime(CLOCK_REALTIME,0x40800d9c) = 0 ({tv_sec = 73,tv_nsec = 21})
 343 futex(0x1,FUTEX_WAIT_PRIVATE,0,NULL) = 0
-OK 200
+342 exit_group(0)
 LOGEOF
+  printf '%s\n' '2026/12/26 03:47:43 listening on [::]:8080' 'OK 200' '[INFO] stopped' > "${APP}"
+  CODE=0
 }
 
 assert_passes() {
-  if bash "${GUARD}" --check-log "${LOG}" >"${OUT}" 2>&1; then
+  if bash "${GUARD}" --check-log "${LOG}" "${APP}" "${CODE}" >"${OUT}" 2>&1; then
     echo "PASS (correctly accepted): $1"
   else
     echo "FAIL (should have been accepted but was rejected): $1"; cat "${OUT}"
@@ -38,7 +42,7 @@ assert_passes() {
 }
 # assert_fails <label> <text that must appear in the output>
 assert_fails() {
-  if bash "${GUARD}" --check-log "${LOG}" >"${OUT}" 2>&1; then
+  if bash "${GUARD}" --check-log "${LOG}" "${APP}" "${CODE}" >"${OUT}" 2>&1; then
     echo "FAIL (should have been rejected but was accepted): $1"
     FAIL_COUNT=$((FAIL_COUNT + 1))
   elif ! grep -q -- "$2" "${OUT}"; then
@@ -62,18 +66,32 @@ assert_fails "clock_gettime64 (403) appears" "clock_gettime64"
 clean_log; echo '342 Unknown syscall 999' >> "${LOG}"
 assert_fails "an unknown syscall number appears" "syscall_999"
 
-# Native qemu (CI) glues the program's stdout onto the strace write() line.
-clean_log; sed -i.bak 's/^OK 200$/14 write(1,0x7170dc0,7)OK 200/' "${LOG}"; echo ' = 7' >> "${LOG}"
-assert_passes "OK 200 glued after the strace write() line"
+# The program's own output is a file of its own: the app log is around the
+# marker there, and the marker must be a whole line.
+clean_log
+assert_passes "OK 200 between app log lines"
 
-clean_log; sed -i.bak 's/^OK 200$/15 futex(0x4bb2a4,FUTEX_WAKE,1) = 0OK 200/' "${LOG}"
-assert_passes "OK 200 glued after another thread's syscall return value"
-
-clean_log; sed -i.bak 's/^OK 200$/15 mmap2(0,4096,3,34,-1,0) = 0x40001000OK 200/' "${LOG}"
-assert_passes "OK 200 glued after another thread's hex syscall return value"
-
-clean_log; sed -i.bak 's/^OK 200$/14 write(1,0x7170dc0,9)NOT OK 200/' "${LOG}"
+clean_log; echo 'NOT OK 200' > "${APP}"
 assert_fails "OK 200 only inside other text" "OK 200"
+
+clean_log; echo 'FAIL start: boom' > "${APP}"; echo '342 write(1,"OK 200",7)OK 200' >> "${LOG}"
+assert_fails "OK 200 only in the syscall trace" "OK 200"
+
+clean_log; CODE=1
+assert_fails "OK 200 but the smoke exited 1" "exited with 1"
+
+# Without a trace there is nothing to judge: never green.
+clean_log; : > "${LOG}"
+assert_fails "an empty trace" "trace is empty or cut off"
+
+clean_log; sed -i.bak '/exit_group/d' "${LOG}"
+assert_fails "a trace that stops before the program ended" "trace is empty or cut off"
+
+clean_log; sed -i.bak 's/^342 exit_group/343 nanosleep(1,0,4400,20)342 exit_group/' "${LOG}"
+assert_passes "exit_group after another thread's unfinished entry"
+
+clean_log; rm "${APP}"
+assert_fails "no output file" "missing"
 
 clean_log; echo '342 mount(0x1,0x2,0x3,0,0) = -1' >> "${LOG}"
 assert_fails "a blacklisted syscall (mount) appears" "mount"
@@ -82,10 +100,10 @@ assert_fails "a blacklisted syscall (mount) appears" "mount"
 clean_log; echo '342 getpid() = 342343 pidfd_open(1,0) = -1' >> "${LOG}"
 assert_fails "a bad syscall glued onto another line" "pidfd_open"
 
-clean_log; sed -i.bak '/^OK 200/d' "${LOG}"
+clean_log; sed -i.bak '/^OK 200/d' "${APP}"
 assert_fails "the OK 200 marker is missing" "OK 200"
 
-clean_log; sed -i.bak 's/^OK 200/FAIL start: boom/' "${LOG}"
+clean_log; sed -i.bak 's/^OK 200/FAIL start: boom/' "${APP}"
 assert_fails "the smoke printed FAIL" "OK 200"
 
 if [ "${FAIL_COUNT}" -ne 0 ]; then
