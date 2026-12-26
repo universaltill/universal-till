@@ -4023,7 +4023,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// card's till-local state are written only by the provider page, the
 		// setup wizard and the service. A free-text edit here could select a
 		// provider without the clean-boundary check or forge "configured".
-		if strings.HasPrefix(key, "fiscal.signing_provider.") || strings.HasPrefix(key, "fiscal.signing_device.") {
+		if tillOwnedFiscalKey(key) {
 			http.Error(w, key+" is not settable via this endpoint", http.StatusBadRequest)
 			return
 		}

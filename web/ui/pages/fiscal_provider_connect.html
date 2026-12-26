@@ -79,6 +79,11 @@
   {{ else }}
     <p class="muted">{{ T "settings.fiscal_connect.test.never" }}</p>
   {{ end }}
+  {{ if .proofStarted }}
+  <p>&#10003; {{ T "settings.fiscal_connect.proof.start_receipt" }}</p>
+  <p>{{ if .proofDone }}&#10003; {{ T "settings.fiscal_connect.proof.self_test" }}{{ else }}{{ T "settings.fiscal_connect.proof.self_test_missing" }}{{ end }}</p>
+  {{ if .proofSandbox }}<p class="muted">{{ T "settings.fiscal_connect.proof.sandbox" }}</p>{{ end }}
+  {{ end }}
   {{/* The recovery result stands on its own: it may be the first record ever
        written (no test pressed), so it is not tied to a test result. */}}
   {{ if eq .recover "ok" }}<p class="login-ok">&#10003; {{ T "settings.fiscal_connect.recover.ok" }}</p>
@@ -104,7 +109,7 @@
 (function () {
   var T = {
     running: "{{ T "settings.fiscal_connect.test.running" }}",
-    removeBody: "{{ T "settings.fiscal_connect.remove.confirm_body" }}",
+    removeBody: "{{ if .removeStopsSales }}{{ T "settings.fiscal_connect.remove.confirm_body_live" }}{{ else }}{{ T "settings.fiscal_connect.remove.confirm_body" }}{{ end }}",
     removeOk: "{{ T "settings.fiscal_connect.remove.confirm_ok" }}",
     removeDismiss: "{{ T "settings.fiscal_connect.remove.confirm_dismiss" }}",
     recoverBody: "{{ T "settings.fiscal_connect.recover.confirm_body" }}",

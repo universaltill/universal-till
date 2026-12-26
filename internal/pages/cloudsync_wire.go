@@ -87,6 +87,9 @@ func rejectRemoteFiscalPostureWrite(d *common.Deps, key string) error {
 	if logicalKey == tseCredentialHeldKey { // ut-docs#7050: restore-detection bookkeeping, never remote
 		return fmt.Errorf("%s is bookkeeping and cannot be set via a remote directive", logicalKey)
 	}
+	if tillOwnedFiscalKey(logicalKey) { // ut-docs#8922: provider choice, environment and proof come from the till's own screens
+		return fmt.Errorf("%s is written by the till and cannot be set via a remote directive", logicalKey)
+	}
 	if logicalKey == wireKeySigningDeviceConfigured || logicalKey == wireKeySigningDeviceFailingSince {
 		return fmt.Errorf("fiscal posture (%s) is owner-only and cannot be set via a remote directive", logicalKey)
 	}

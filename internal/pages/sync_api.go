@@ -1344,6 +1344,8 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		// date and time like the cloud's, and a German till tells the owner
 		// the TSE card moves with the main.
 		logMainChange(r.Context(), d, time.Now().UTC(), actorID, reasonLocalPromote, oldMain, ownDeviceID(r.Context(), d), 0)
+		// The old main till's signing account is not on this till (ut-docs#8922).
+		reconcileSigningProof(r.Context(), d)
 		// A cloud designation that still names the old main must not demote
 		// the till the shop just promoted (cleared when the cloud names it).
 		markLocallyPromoted(r.Context(), d, followedMain)

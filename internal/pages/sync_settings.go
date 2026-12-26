@@ -156,6 +156,12 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 				fail(http.StatusBadRequest, "not_shop_wide", "not a shop-wide setting: "+s.Key)
 				return
 			}
+			if tillOwnedFiscalKey(storage) {
+				// ut-docs#8922: written by the main till's own signing screens
+				// only; a paired till could otherwise forge the proof.
+				fail(http.StatusBadRequest, "fiscal_not_settable", storage+" is not settable")
+				return
+			}
 			if storage == common.KeyShopType || strings.HasPrefix(storage, "shop.template_") {
 				fail(http.StatusConflict, "main_till_only", "the shop type and its template are changed on the main till")
 				return

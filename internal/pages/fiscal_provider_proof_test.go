@@ -1,0 +1,447 @@
+package pages
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/plugins"
+)
+
+// ut-docs#8922: the German sales gate opens only after the accepted start
+// receipt AND a signed sale, both with the production account in use.
+
+const (
+	pfOtherAccount = "4f2b8c1a-0d4e-4a7b-9c11-5e6d7f8a9b0d"
+	pfReady        = `{"status":"ok","environments":["sandbox","production"],"queue_state":"ready"}`
+	pfSigned       = `{"status":"approved","tse":{"transaction_number":7,"signature_counter":42,"serial_number":"s","start_time":"2025-01-01T08:00:00Z","log_time":"2025-01-01T08:00:01Z","signature":"c2ln","signature_algorithm":"ecdsa-plain-SHA384"}}`
+)
+
+type pfEnv struct {
+	*cnEnv
+	status, sign string // what the fake signer answers next
+	onSign       func()
+}
+
+// newPFEnv is the connect test shop with one fake signer that answers the
+// status ask and the sale. Nothing here talks to a provider.
+func newPFEnv(t *testing.T) *pfEnv {
+	t.Helper()
+	e := &pfEnv{cnEnv: newCNEnv(t, nil), status: pfReady, sign: pfSigned}
+	const id = "com.test.signer"
+	for _, q := range []string{
+		`INSERT INTO plugin_hooks (id, plugin_id, event, action, is_active) VALUES ('hook-status-pf', '` + id + `', '` + fiscalProviderStatusAskEvent + `', 'status', 1)`,
+		`INSERT INTO plugin_permissions (id, plugin_id, permission, granted) VALUES ('perm-net-pf', '` + id + `', 'net:` + statusHost + `', 1)`,
+	} {
+		if _, err := e.dp.Db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := func(_ context.Context, ev plugins.Event) (json.RawMessage, error) {
+		if ev.Type == fiscalProviderStatusAskEvent {
+			return json.RawMessage(e.status), nil
+		}
+		if e.onSign != nil {
+			e.onSign()
+		}
+		return json.RawMessage(e.sign), nil
+	}
+	if _, err := plugins.SharedBus(e.dp.Db).SubscribeWithHandler(context.Background(), id, []string{fiscalSignAskEvent, fiscalProviderStatusAskEvent}, h); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *pfEnv) get(t *testing.T, key string) string {
+	t.Helper()
+	v, _, err := e.dp.Settings.Get(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func (e *pfEnv) set(t *testing.T, key, v string) {
+	t.Helper()
+	if err := e.dp.Settings.SetMany(context.Background(), map[string]string{key: v}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *pfEnv) configured(t *testing.T) bool {
+	return e.get(t, fiscal.SigningDeviceConfiguredKey("DE")) == "true"
+}
+
+func (e *pfEnv) proof(t *testing.T) fiscal.ProviderProof {
+	t.Helper()
+	p, err := fiscal.ReadProviderProof(context.Background(), e.dp.Settings, "DE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// connect saves an account and presses Test. The first test is what makes the
+// screen offer production, as on a real till.
+func (e *pfEnv) connect(t *testing.T, account, env string) {
+	t.Helper()
+	if env == fiscal.CloudEnvProduction {
+		e.connect(t, account, fiscal.CloudEnvSandbox)
+	}
+	if rec := e.save(t, account, cnToken, env, cnOwnerPIN); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save %s: %d %s", env, rec.Code, rec.Body.String())
+	}
+	e.test(t)
+}
+
+func (e *pfEnv) test(t *testing.T) {
+	t.Helper()
+	if rec := e.do(t, "POST", connectAPI+"/test", url.Values{}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("test: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// sell tenders one sale and reports whether it was recorded. A refused tender
+// also answers 200 (HTMX) and keeps its basket, so only the sale row counts.
+func (e *pfEnv) sell(t *testing.T) bool {
+	t.Helper()
+	before := countSales(t, e.dp)
+	if !e.dp.Engine.HasItems() {
+		if _, err := e.dp.Engine.Scan("ABC"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fiscalSignTender(t, e.mux, false)
+	return countSales(t, e.dp) == before+1
+}
+
+// countUnsigned counts the sales declared as not signed.
+func countUnsigned(t *testing.T, e *pfEnv) (n int) {
+	t.Helper()
+	if err := e.dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE entity_type = 'sale' AND action = ?`, fiscalSignGapActionSigning).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// goLive runs the whole path to a proven production account.
+func (e *pfEnv) goLive(t *testing.T) {
+	t.Helper()
+	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+	if !e.sell(t) {
+		t.Fatal("self-test sale not recorded")
+	}
+	if !e.configured(t) || !e.proof(t).Complete() {
+		t.Fatalf("not proven: configured %v, proof %+v", e.configured(t), e.proof(t))
+	}
+}
+
+func TestSigningProof_StartReceiptAndSignedSaleOpenTheGate(t *testing.T) {
+	e := newPFEnv(t)
+	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+	if e.configured(t) {
+		t.Fatal("a passed connection test alone must not mark the shop configured")
+	}
+	e.set(t, fiscal.KeySystemOfRecord, "true")
+	if e.sell(t) {
+		t.Fatal("a real sale went through before the self-test")
+	}
+	e.set(t, fiscal.KeySystemOfRecord, "false")
+	if !e.sell(t) || !e.configured(t) {
+		t.Fatalf("self-test sale, configured %v", e.configured(t))
+	}
+	e.set(t, fiscal.KeySystemOfRecord, "true")
+	if !e.sell(t) {
+		t.Fatal("a proven shop must sell")
+	}
+	raw := e.get(t, fiscal.SigningProviderProofKey("DE"))
+	if strings.Contains(raw, cnAccountID) || strings.Contains(raw, cnToken) {
+		t.Fatal("the proof must hold neither the account id nor the token")
+	}
+	if len(cnAudit(t, e.dp, "start_receipt_accepted")) == 0 || len(cnAudit(t, e.dp, "self_test_passed")) != 1 {
+		t.Fatal("both steps belong in the audit log")
+	}
+}
+
+func TestSigningProof_SandboxNeverMarksTheShopConfigured(t *testing.T) {
+	e := newPFEnv(t)
+	e.connect(t, cnAccountID, fiscal.CloudEnvSandbox)
+	if !e.sell(t) {
+		t.Fatal("sandbox sale not recorded")
+	}
+	if p := e.proof(t); !p.Complete() || p.Environment != fiscal.CloudEnvSandbox {
+		t.Fatalf("the sandbox proof is kept for display, got %+v", p)
+	}
+	if e.configured(t) {
+		t.Fatal("a sandbox proof must never mark the shop configured")
+	}
+}
+
+// Only a sale with complete evidence, after the start receipt, is a self-test.
+func TestSigningProof_WhatIsNotASelfTest(t *testing.T) {
+	cases := []struct{ name, status, sign string }{
+		{"queue state unknown", `{"status":"ok","environments":["sandbox","production"]}`, pfSigned},
+		{"queue out of service", `{"status":"ok","environments":["sandbox","production"],"queue_state":"out_of_service"}`, pfSigned},
+		{"provider in failed mode", `{"status":"ok","environments":["sandbox","production"],"queue_state":"ready","failed_mode":true}`, pfSigned},
+		{"approved without evidence", pfReady, `{"status":"approved"}`},
+		{"no transaction number", pfReady, strings.Replace(pfSigned, `"transaction_number":7,`, "", 1)},
+		{"no counter", pfReady, strings.Replace(pfSigned, `"signature_counter":42,`, "", 1)},
+		{"no TSE serial number", pfReady, strings.Replace(pfSigned, `"serial_number":"s",`, "", 1)},
+		{"no log time", pfReady, strings.Replace(pfSigned, `"log_time":"2025-01-01T08:00:01Z",`, "", 1)},
+		{"no algorithm", pfReady, strings.Replace(pfSigned, `,"signature_algorithm":"ecdsa-plain-SHA384"`, "", 1)},
+		{"unreachable", pfReady, `{"status":"unreachable"}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newPFEnv(t)
+			e.status, e.sign = c.status, c.sign
+			e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+			if !e.sell(t) {
+				t.Fatal("the sale itself must go through: the shop is not live")
+			}
+			if e.configured(t) || e.proof(t).Complete() {
+				t.Fatalf("must not count: configured %v, proof %+v", e.configured(t), e.proof(t))
+			}
+		})
+	}
+}
+
+// An account changed while its sale is being signed must not inherit it.
+func TestSigningProof_AccountChangedDuringTheSale(t *testing.T) {
+	e := newPFEnv(t)
+	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+	e.onSign = func() {
+		e.onSign = nil
+		e.save(t, pfOtherAccount, cnToken, fiscal.CloudEnvProduction, cnOwnerPIN)
+		e.test(t)
+	}
+	e.sell(t)
+	if e.configured(t) || e.proof(t).SelfTestAt != "" {
+		t.Fatalf("the new account inherited the old one's sale: %+v", e.proof(t))
+	}
+}
+
+func TestSigningProof_ClearedWhenTheAccountIsNoLongerTheProvenOne(t *testing.T) {
+	cases := []struct {
+		name string
+		do   func(t *testing.T, e *pfEnv)
+	}{
+		{"another account", func(t *testing.T, e *pfEnv) {
+			e.save(t, pfOtherAccount, cnToken, fiscal.CloudEnvProduction, cnOwnerPIN)
+		}},
+		{"another environment", func(t *testing.T, e *pfEnv) {
+			e.save(t, cnAccountID, cnToken, fiscal.CloudEnvSandbox, cnOwnerPIN)
+		}},
+		{"account removed", func(t *testing.T, e *pfEnv) { e.post(t, "remove", cnOwnerPIN) }},
+		{"provider changed", func(t *testing.T, e *pfEnv) {
+			e.do(t, "POST", "/api/settings/fiscal-provider", url.Values{"provider": {fiscal.ProviderNone}, "owner_pin": {cnOwnerPIN}})
+		}},
+		{"country changed", func(t *testing.T, e *pfEnv) {
+			if err := clearFiscalStateForCountryChange(context.Background(), e.dp, "own1", "GB"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"started without the account on disk", func(t *testing.T, e *pfEnv) {
+			if err := fiscal.NewCloudAccountCredentialStore().Delete(); err != nil {
+				t.Fatal(err)
+			}
+			bootTSECredentialCheck(context.Background(), e.dp)
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newPFEnv(t)
+			e.goLive(t)
+			c.do(t, e)
+			if e.configured(t) || e.proof(t).Complete() {
+				t.Fatalf("still proven: configured %v, proof %+v", e.configured(t), e.proof(t))
+			}
+		})
+	}
+}
+
+// A new token for the same account, and a normal restart, keep the proof: a
+// shop that sells must not be stopped by them.
+func TestSigningProof_KeptForTheSameAccount(t *testing.T) {
+	e := newPFEnv(t)
+	e.goLive(t)
+	e.save(t, cnAccountID, "another-placeholder", fiscal.CloudEnvProduction, cnOwnerPIN)
+	bootTSECredentialCheck(context.Background(), e.dp)
+	if !e.configured(t) || !e.proof(t).Complete() {
+		t.Fatalf("proof lost: configured %v, proof %+v", e.configured(t), e.proof(t))
+	}
+}
+
+// An outage of a proven account never stops the shop (ADR-0241 Decision 4.1):
+// the sale is recorded, declared as not signed, and the proof stays.
+func TestSigningProof_OutageOfAProvenShopKeepsSelling(t *testing.T) {
+	for name, answer := range map[string]struct{ status, sign string }{
+		"provider unreachable":    {`{"status":"failed","step":"transport"}`, `{"status":"unreachable"}`},
+		"provider in failed mode": {`{"status":"ok","queue_state":"ready","failed_mode":true}`, `{"status":"unreachable"}`},
+		"provider server error":   {`{"status":"failed","step":"http_status","http_status":503}`, `not json`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newPFEnv(t)
+			e.goLive(t)
+			e.set(t, fiscal.KeySystemOfRecord, "true")
+			e.status, e.sign = answer.status, answer.sign
+			e.test(t)
+			before := countUnsigned(t, e)
+			if !e.sell(t) || !e.sell(t) {
+				t.Fatal("an outage stopped a proven shop")
+			}
+			if got := countUnsigned(t, e); got != before+2 {
+				t.Fatalf("sales declared as not signed: %d, want %d", got, before+2)
+			}
+			if !e.configured(t) || !e.proof(t).Complete() {
+				t.Fatal("an outage must not delete the proof")
+			}
+			e.status, e.sign = pfReady, pfSigned
+			if !e.sell(t) || countUnsigned(t, e) != before+2 {
+				t.Fatal("after the outage the next sale must be signed again")
+			}
+		})
+	}
+}
+
+// An owner who switched the mark off by hand keeps it off: the next signed
+// sale must not switch it on again.
+func TestSigningProof_NeverReSetsAMarkTheOwnerSwitchedOff(t *testing.T) {
+	e := newPFEnv(t)
+	e.goLive(t)
+	e.set(t, fiscal.SigningDeviceConfiguredKey("DE"), "false")
+	e.sell(t)
+	if e.configured(t) {
+		t.Fatal("a sale re-set the mark the owner had switched off")
+	}
+}
+
+// ADR-0226 Decision 3 / ADR-0048 Decision 1: only the provider's own refusal
+// marks the signer failing, never a missing connection.
+func TestSigningProof_FailingOnlyOnTheProvidersOwnRefusal(t *testing.T) {
+	failing := func(t *testing.T, e *pfEnv) bool { return e.get(t, fiscal.SigningDeviceFailingSinceKey("DE")) != "" }
+	for _, step := range []string{"transport", "http_status", "parse", "not_permitted", "no_credential"} {
+		t.Run("not on "+step, func(t *testing.T) {
+			e := newPFEnv(t)
+			e.goLive(t)
+			e.status = `{"status":"failed","step":"` + step + `","http_status":503}`
+			e.test(t)
+			if failing(t, e) {
+				t.Fatalf("step %s must never mark the signer failing", step)
+			}
+		})
+	}
+	// A test shows the last queue state the plugin knows, which may be old.
+	t.Run("not on a stored queue state", func(t *testing.T) {
+		e := newPFEnv(t)
+		e.goLive(t)
+		e.set(t, fiscal.KeySystemOfRecord, "true")
+		e.status = `{"status":"ok","queue_state":"out_of_service"}`
+		e.test(t)
+		if failing(t, e) || !e.sell(t) {
+			t.Fatal("a stored queue state stopped a proven shop")
+		}
+	})
+	for name, c := range map[string]struct {
+		answer string
+		press  func(*testing.T, *pfEnv)
+	}{
+		"credential refused": {`{"status":"failed","step":"auth","http_status":401}`, func(t *testing.T, e *pfEnv) { e.test(t) }},
+		// A recovery receipt was just answered, so this queue state is fresh.
+		"queue out of service after Recover": {"", func(t *testing.T, e *pfEnv) {
+			e.status = `{"status":"ok","queue_state":"ready","failed_mode":true}`
+			e.test(t)
+			// No answer at all: the state beside it is an old one.
+			e.status = `{"status":"failed","step":"transport","queue_state":"out_of_service"}`
+			e.post(t, "recover", cnOwnerPIN)
+			if failing(t, e) {
+				t.Fatal("a recovery without an answer must not mark the signer failing")
+			}
+			e.status = `{"status":"failed","step":"parse","http_status":201,"queue_state":"out_of_service"}`
+			if rec := e.post(t, "recover", cnOwnerPIN); rec.Code != http.StatusSeeOther {
+				t.Fatalf("recover: %d", rec.Code)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newPFEnv(t)
+			e.goLive(t)
+			e.set(t, fiscal.KeySystemOfRecord, "true")
+			e.status = c.answer
+			c.press(t, e)
+			if !failing(t, e) {
+				t.Fatal("must mark the signer failing")
+			}
+			if e.sell(t) {
+				t.Fatal("a failing signer must block a real sale")
+			}
+			e.status = pfReady
+			e.test(t)
+			if failing(t, e) || !e.configured(t) {
+				t.Fatal("a healthy test must clear it and keep the proof")
+			}
+		})
+	}
+	t.Run("never before the shop is proven", func(t *testing.T) {
+		e := newPFEnv(t)
+		e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+		e.status = `{"status":"failed","step":"auth","http_status":401}`
+		e.test(t)
+		if failing(t, e) {
+			t.Fatal("nothing is configured yet, so nothing can be failing")
+		}
+	})
+}
+
+// The proof and the environment are written by the till only: a free-text edit
+// or a cloud directive could forge them.
+func TestSigningProof_NoEditorMayWriteIt(t *testing.T) {
+	e := newPFEnv(t)
+	for _, key := range []string{
+		"fiscal.signing_provider_proof.de", "fiscal.signing_provider_env.de",
+		"fiscal.signing_provider_status.de", "fiscal.signing_provider.de",
+	} {
+		if !tillOwnedFiscalKey(key) {
+			t.Errorf("%s must be refused in the settings editors", key)
+		}
+		if err := rejectRemoteFiscalPostureWrite(e.dp, key); err == nil {
+			t.Errorf("%s must be refused as a cloud directive", key)
+		}
+	}
+	for _, key := range []string{fiscal.KeySystemOfRecord, "store.name"} {
+		if tillOwnedFiscalKey(key) {
+			t.Errorf("%s must stay editable", key)
+		}
+	}
+}
+
+// The owner sees which of the two steps is missing, and is told before
+// removing the account that real sales stop.
+func TestSigningProof_ConnectScreenShowsTheSteps(t *testing.T) {
+	e := newPFEnv(t)
+	page := func() string { return e.do(t, "GET", connectPath, nil).Body.String() }
+	const accepted, sellOne, signed = "Start receipt accepted.", "Ring up one ordinary sale", "A sale came back signed."
+	const stops = "This till then stops taking real sales"
+
+	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+	if b := page(); !strings.Contains(b, accepted) || !strings.Contains(b, sellOne) || strings.Contains(b, signed) || strings.Contains(b, stops) {
+		t.Fatal("after the start receipt the screen must ask for one sale")
+	}
+	e.sell(t)
+	if strings.Contains(page(), stops) {
+		t.Fatal("a shop that takes no real sales loses none")
+	}
+	e.set(t, fiscal.KeySystemOfRecord, "true")
+	if b := page(); !strings.Contains(b, accepted) || !strings.Contains(b, signed) || strings.Contains(b, sellOne) || !strings.Contains(b, stops) {
+		t.Fatal("after the signed sale both steps are done and removing warns")
+	}
+	e.save(t, cnAccountID, cnToken, fiscal.CloudEnvSandbox, cnOwnerPIN)
+	e.test(t)
+	if b := page(); !strings.Contains(b, "do not count for real sales") {
+		t.Fatal("with the test account the screen must say the steps do not count")
+	}
+}
