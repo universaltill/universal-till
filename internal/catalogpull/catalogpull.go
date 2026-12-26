@@ -180,6 +180,12 @@ type Options struct {
 	// TaxRateRefused is the shop country's tax-rate rule (the tax-code
 	// screen's taxCodeRatesRefusedForCountry). Nil = no restriction.
 	TaxRateRefused func(rateBP int, takeawayBP *int) bool
+	// TakeawayRateMoved is told, inside the row's transaction, that a pulled
+	// tax code's takeaway rate moved, so what the shop charges can follow
+	// (pages/takeaway_charge.go); it reports whether it did. After the chunk
+	// commits, TakeawayChargeChanged is called once. Nil = nothing follows.
+	TakeawayRateMoved     func(ctx context.Context, tx *sql.Tx, taxCodeID string, from, to *int) (bool, error)
+	TakeawayChargeChanged func()
 	// ItemPhotoReplaced is told, after the chunk commits, that a pulled
 	// icon replaced an item's thumbnail (ut-docs#3584's one-picture rule),
 	// so the caller can remove a superseded upload's file. Nil = keep.
@@ -361,11 +367,7 @@ func (r *runner) retryDeferred(ctx context.Context, db *sql.DB, res *Result) err
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("catalogpull: commit: %w", err)
 	}
-	if r.opt.ItemPhotoReplaced != nil {
-		for _, ph := range r.photos {
-			r.opt.ItemPhotoReplaced(ph.itemID, ph.path)
-		}
-	}
+	r.committed()
 	return nil
 }
 
@@ -580,6 +582,8 @@ type runner struct {
 	// photos are thumbnails the open chunk's icons replaced, reported to
 	// opt.ItemPhotoReplaced once the chunk commits.
 	photos []replacedPhoto
+	// takeawayMoved: a charged takeaway rate moved in the open transaction.
+	takeawayMoved bool
 	// barcodes are the open page's item_barcode codes, resolved before its
 	// first chunk began (resolveBarcodes).
 	barcodes map[string]barcodeResolution
@@ -603,6 +607,19 @@ type deferredRow struct {
 }
 
 type replacedPhoto struct{ itemID, path string }
+
+// committed tells the caller's rules what the transaction just committed.
+func (r *runner) committed() {
+	if r.opt.ItemPhotoReplaced != nil {
+		for _, ph := range r.photos {
+			r.opt.ItemPhotoReplaced(ph.itemID, ph.path)
+		}
+	}
+	if r.takeawayMoved && r.opt.TakeawayChargeChanged != nil {
+		r.opt.TakeawayChargeChanged()
+	}
+	r.takeawayMoved = false
+}
 
 // applyPage applies one page's rows, each version group in dependency
 // order (dependencyOrder), in chunks of at most commitChunk rows.
@@ -646,11 +663,7 @@ func (r *runner) applyPage(ctx context.Context, p Page, st *state, res *Result) 
 		}
 		tx = nil
 		st.cursor = cursor
-		if r.opt.ItemPhotoReplaced != nil {
-			for _, ph := range r.photos {
-				r.opt.ItemPhotoReplaced(ph.itemID, ph.path)
-			}
-		}
+		r.committed()
 		r.photos = nil
 		if afterChunkCommit != nil {
 			afterChunkCommit()

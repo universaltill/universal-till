@@ -1219,12 +1219,21 @@ ORDER BY rate_basis_points DESC, name`)
 // is UNIQUE; a conflict is reported as ErrTaxCodeNameExists rather than a
 // raw 500 so the handler can surface a validation message.
 func (r *CatalogRepo) CreateTaxCode(ctx context.Context, name string, rateBP int, takeawayBP *int) (string, error) {
+	return createTaxCode(ctx, r.db, name, rateBP, takeawayBP)
+}
+
+// CreateTaxCodeTx is CreateTaxCode inside the caller's transaction.
+func (r *CatalogRepo) CreateTaxCodeTx(ctx context.Context, tx *sql.Tx, name string, rateBP int, takeawayBP *int) (string, error) {
+	return createTaxCode(ctx, tx, name, rateBP, takeawayBP)
+}
+
+func createTaxCode(ctx context.Context, x execer, name string, rateBP int, takeawayBP *int) (string, error) {
 	name, err := CheckSingleLineName(name)
 	if err != nil {
 		return "", err
 	}
 	id := uuid.NewString()
-	_, err = r.db.ExecContext(ctx, `
+	_, err = x.ExecContext(ctx, `
 INSERT INTO tax_codes (id, name, rate_basis_points, takeaway_rate_basis_points, is_active)
 VALUES (?, ?, ?, ?, 1)`, id, name, rateBP, nullableIntPtr(takeawayBP))
 	if err != nil {
@@ -1242,11 +1251,38 @@ VALUES (?, ?, ?, ?, 1)`, id, name, rateBP, nullableIntPtr(takeawayBP))
 // resubmitted unchanged); there is no separate delete method since
 // tax_codes.id is FK-referenced by items.tax_code_id (001_init.sql).
 func (r *CatalogRepo) UpdateTaxCode(ctx context.Context, id, name string, rateBP int, takeawayBP *int, isActive bool) error {
+	return updateTaxCode(ctx, r.db, id, name, rateBP, takeawayBP, isActive)
+}
+
+// UpdateTaxCodeTx is UpdateTaxCode inside the caller's transaction.
+func (r *CatalogRepo) UpdateTaxCodeTx(ctx context.Context, tx *sql.Tx, id, name string, rateBP int, takeawayBP *int, isActive bool) error {
+	return updateTaxCode(ctx, tx, id, name, rateBP, takeawayBP, isActive)
+}
+
+// TaxCodeRatesTx reads a tax code's dine-in and saved takeaway rate (nil =
+// none) inside the caller's transaction; ErrTaxCodeNotFound for an unknown id.
+func (r *CatalogRepo) TaxCodeRatesTx(ctx context.Context, tx *sql.Tx, id string) (rateBP int, takeawayBP *int, err error) {
+	var takeaway sql.NullInt64
+	err = tx.QueryRowContext(ctx, `SELECT rate_basis_points, takeaway_rate_basis_points FROM tax_codes WHERE id = ?`, id).Scan(&rateBP, &takeaway)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil, ErrTaxCodeNotFound
+	}
+	if err != nil {
+		return 0, nil, fmt.Errorf("tax code rates: %w", err)
+	}
+	if takeaway.Valid {
+		v := int(takeaway.Int64)
+		takeawayBP = &v
+	}
+	return rateBP, takeawayBP, nil
+}
+
+func updateTaxCode(ctx context.Context, x execer, id, name string, rateBP int, takeawayBP *int, isActive bool) error {
 	name, err := CheckSingleLineName(name)
 	if err != nil {
 		return err
 	}
-	res, err := r.db.ExecContext(ctx, `
+	res, err := x.ExecContext(ctx, `
 UPDATE tax_codes SET name = ?, rate_basis_points = ?, takeaway_rate_basis_points = ?, is_active = ?
 WHERE id = ?`, name, rateBP, nullableIntPtr(takeawayBP), boolToInt(isActive), id)
 	if err != nil {

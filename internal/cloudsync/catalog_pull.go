@@ -82,6 +82,7 @@ func catalogOptions(hooks Hooks) catalogpull.Options {
 	return catalogpull.Options{
 		ItemInLiveBasket:  hooks.CatalogItemInLiveBasket,
 		TaxRateRefused:    hooks.CatalogTaxRateRefused,
+		TakeawayRateMoved: hooks.CatalogTakeawayRateMoved, TakeawayChargeChanged: hooks.CatalogTakeawayChargeChanged,
 		ItemPhotoReplaced: hooks.CatalogItemPhotoReplaced,
 	}
 }

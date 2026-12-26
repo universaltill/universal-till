@@ -720,8 +720,13 @@ LIMIT 1
 // "not installed" (ut-docs#7473); ActiveHookOwner stays the enabled-only
 // exclusivity check.
 func (r *PluginRepo) HookOwnerAnyState(ctx context.Context, event string) (id string, active, found bool, err error) {
+	return r.HookOwnerAnyStateTx(ctx, nil, event)
+}
+
+// HookOwnerAnyStateTx is HookOwnerAnyState inside the caller's transaction.
+func (r *PluginRepo) HookOwnerAnyStateTx(ctx context.Context, tx *sql.Tx, event string) (id string, active, found bool, err error) {
 	var on int
-	err = r.executor(nil).QueryRowContext(ctx, `
+	err = r.executor(tx).QueryRowContext(ctx, `
 SELECT p.id, p.is_active
 FROM plugins p
 JOIN plugin_hooks h ON h.plugin_id = p.id
@@ -1358,11 +1363,8 @@ func (r *PluginRepo) savePluginSettingsBatch(ctx context.Context, pluginID, scop
 // merge never reads or writes anything but the global row, so a caller
 // needing scoped merge semantics needs a distinct method, not this one.
 //
-// Owns its own transaction (BeginTx, not an injectable tx like
-// InstallPlugin's executor(tx) pattern) — matches settings_repo.go's
-// GetOrCreate precedent. A future caller invoking this while already
-// holding a write transaction on the same DB will block for
-// busy_timeout(5000ms) and then fail with SQLITE_BUSY rather than nest.
+// Owns its own transaction: a caller already holding a write transaction
+// uses EditJSONMapSettingTx.
 func (r *PluginRepo) MergeAdditiveJSONMapSetting(ctx context.Context, pluginID, key string, newEntries map[string]int) (added int, err error) {
 	done := pluginObs.trace("merge_additive_json_map_setting")
 	defer func() { done(err) }()
@@ -1371,116 +1373,15 @@ func (r *PluginRepo) MergeAdditiveJSONMapSetting(ctx context.Context, pluginID, 
 		return 0, nil
 	}
 
-	tx, txErr := r.db.BeginTx(ctx, nil)
-	if txErr != nil {
-		err = pluginObs.wrap("merge_additive_json_map_setting", txErr)
-		return 0, err
-	}
-	defer tx.Rollback()
-
-	existing := map[string]int{}
-	var raw string
-	scanErr := tx.QueryRowContext(ctx, `
-SELECT value_json FROM plugin_settings WHERE plugin_id = ? AND key = ? AND scope = 'global'
-LIMIT 1`,
-		pluginID, key).Scan(&raw)
-	// ADR-0082: a map-typed setting is not normally a secret, but the read
-	// and write here go through the same seal/open seams as every other
-	// path so a sealed row can never be parsed as JSON (it isn't) or, on
-	// the way back, be overwritten in plaintext. An unopenable sealed row
-	// is refused, matching the "never silently clobber" rule below.
-	if scanErr == nil && secrets.IsSealed(raw) {
-		opened, ok := openStoredSettingValue(ctx, pluginID, key, raw)
-		if !ok {
-			err = fmt.Errorf("existing value for %s/%s is sealed and cannot be opened", pluginID, key)
-			return 0, err
+	return r.editJSONMapSetting(ctx, pluginID, key, func(m map[string]int) (n int) {
+		for id, v := range newEntries {
+			if _, ok := m[id]; !ok {
+				m[id] = v
+				n++
+			}
 		}
-		raw = opened
-	}
-	switch {
-	case scanErr != nil && !errors.Is(scanErr, sql.ErrNoRows):
-		err = pluginObs.wrap("merge_additive_json_map_setting", scanErr)
-		return 0, err
-	case scanErr == nil && strings.TrimSpace(raw) != "":
-		// DecodeMapSettingValue (ut-docs#1269) is the shared read-side seam:
-		// it unwraps a string-wrapped value one level (the ut-docs#1255
-		// self-heal case — a manifest default double-encoded at install
-		// time — and any value written via the now-canonical
-		// EncodeMapSettingValue write side below), or passes a raw
-		// object/array/bare-null value through unchanged. Either way, a
-		// value whose content still isn't valid JSON falls through to the
-		// same refuse-to-clobber error as before.
-		if jsonErr := json.Unmarshal([]byte(DecodeMapSettingValue(raw)), &existing); jsonErr != nil {
-			err = fmt.Errorf("existing value for %s/%s is not valid JSON: %w", pluginID, key, jsonErr)
-			return 0, err
-		}
-	}
-	// A stored JSON `null` (bare, or string-wrapped as `"null"` and unwrapped
-	// above) unmarshals SUCCESSFULLY into a map by setting it to nil — found
-	// by independent review, both the pre-existing bare-null case and the
-	// newly-reachable string-wrapped one (plugin_settings_page.go's plain-
-	// text settings form does json.Marshal(val), so a manager typing "null"
-	// into that box stores exactly `"null"`). The merge loop below would
-	// then panic on assignment to a nil map. Re-establish the empty map so
-	// a null-valued setting merges like an absent one, same as any other
-	// falsy-but-technically-valid existing value.
-	if existing == nil {
-		existing = map[string]int{}
-	}
-
-	for id, v := range newEntries {
-		if _, ok := existing[id]; ok {
-			continue
-		}
-		existing[id] = v
-		added++
-	}
-	if added == 0 {
-		return 0, nil
-	}
-
-	// EncodeMapSettingValue (ut-docs#1269) is the shared write-side seam:
-	// marshal the merged map, then JSON-string-wrap it, matching the
-	// canonical shape every other setting type already has on disk.
-	merged, marshalErr := EncodeMapSettingValue(existing)
-	if marshalErr != nil {
-		err = fmt.Errorf("marshal merged value for %s/%s: %w", pluginID, key, marshalErr)
-		return 0, err
-	}
-	toStore, sealErr := sealSettingValue(ctx, key, merged, false)
-	if sealErr != nil {
-		err = sealErr
-		return 0, err
-	}
-
-	res, execErr := tx.ExecContext(ctx, `
-UPDATE plugin_settings SET value_json = ?, updated_at = datetime('now'), ver = ver + 1, origin = 'till', ver_at = ?
-WHERE plugin_id = ? AND key = ? AND scope = 'global'`, toStore, time.Now().UTC().Format(time.RFC3339), pluginID, key)
-	if execErr != nil {
-		err = pluginObs.wrap("merge_additive_json_map_setting", execErr)
-		return 0, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		if _, insErr := tx.ExecContext(ctx, `
-INSERT INTO plugin_settings (id, plugin_id, key, value_json, scope, ver, ver_at)
-VALUES (?, ?, ?, ?, 'global', 2, ?)`, uuid.NewString(), pluginID, key, toStore, time.Now().UTC().Format(time.RFC3339)); insErr != nil {
-			err = pluginObs.wrap("merge_additive_json_map_setting", insErr)
-			return 0, err
-		}
-	}
-	if commitErr := tx.Commit(); commitErr != nil {
-		err = pluginObs.wrap("merge_additive_json_map_setting", commitErr)
-		return 0, err
-	}
-	// ut-docs#1941: added > 0 is guaranteed here (the added == 0 early
-	// return above skips the write entirely), so every commit that reaches
-	// this line changed what an .ask-hook asker would read — fire the hook,
-	// after the commit, same gate mergeTakeawayOverrides used to carry
-	// caller-side (ut-docs#1351).
-	if r.onSettingsChanged != nil {
-		r.onSettingsChanged()
-	}
-	return added, nil
+		return n
+	})
 }
 
 // JSONMapReplace is one ReplaceJSONMapSettingEntries entry: the value the
@@ -1505,81 +1406,126 @@ func (r *PluginRepo) ReplaceJSONMapSettingEntries(ctx context.Context, pluginID,
 	if len(entries) == 0 {
 		return 0, nil
 	}
-	tx, txErr := r.db.BeginTx(ctx, nil)
-	if txErr != nil {
-		err = pluginObs.wrap("replace_json_map_setting_entries", txErr)
-		return 0, err
+	return r.editJSONMapSetting(ctx, pluginID, key, func(m map[string]int) (n int) {
+		for id, e := range entries {
+			if v, ok := m[id]; !ok || v != e.From {
+				continue
+			}
+			if e.To == nil {
+				delete(m, id)
+			} else {
+				m[id] = *e.To
+			}
+			n++
+		}
+		return n
+	})
+}
+
+// editJSONMapSetting is EditJSONMapSettingTx in its own transaction, firing
+// the settings-changed hook after a commit that changed something: a changed
+// setting changes what an .ask-hook asker would read (ut-docs#1351, #1941).
+func (r *PluginRepo) editJSONMapSetting(ctx context.Context, pluginID, key string, edit func(map[string]int) int) (int, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, pluginObs.wrap("edit_json_map_setting", err)
 	}
 	defer tx.Rollback()
-
-	var raw string
-	scanErr := tx.QueryRowContext(ctx, `
-SELECT value_json FROM plugin_settings WHERE plugin_id = ? AND key = ? AND scope = 'global'
-LIMIT 1`, pluginID, key).Scan(&raw)
-	if errors.Is(scanErr, sql.ErrNoRows) {
-		return 0, nil
-	}
-	if scanErr != nil {
-		err = pluginObs.wrap("replace_json_map_setting_entries", scanErr)
+	n, err := r.EditJSONMapSettingTx(ctx, tx, pluginID, key, edit)
+	if err != nil || n == 0 {
 		return 0, err
 	}
-	if secrets.IsSealed(raw) {
-		opened, ok := openStoredSettingValue(ctx, pluginID, key, raw)
-		if !ok {
-			err = fmt.Errorf("existing value for %s/%s is sealed and cannot be opened", pluginID, key)
-			return 0, err
-		}
-		raw = opened
-	}
-	existing := map[string]int{}
-	if strings.TrimSpace(raw) != "" {
-		if jsonErr := json.Unmarshal([]byte(DecodeMapSettingValue(raw)), &existing); jsonErr != nil {
-			err = fmt.Errorf("existing value for %s/%s is not valid JSON: %w", pluginID, key, jsonErr)
-			return 0, err
-		}
-	}
-	if existing == nil {
-		existing = map[string]int{}
-	}
-	for id, e := range entries {
-		v, ok := existing[id]
-		if !ok || v != e.From {
-			continue
-		}
-		if e.To == nil {
-			delete(existing, id)
-		} else {
-			existing[id] = *e.To
-		}
-		changed++
-	}
-	if changed == 0 {
-		return 0, nil
-	}
-	encoded, marshalErr := EncodeMapSettingValue(existing)
-	if marshalErr != nil {
-		err = fmt.Errorf("marshal value for %s/%s: %w", pluginID, key, marshalErr)
-		return 0, err
-	}
-	toStore, sealErr := sealSettingValue(ctx, key, encoded, false)
-	if sealErr != nil {
-		err = sealErr
-		return 0, err
-	}
-	if _, execErr := tx.ExecContext(ctx, `
-UPDATE plugin_settings SET value_json = ?, updated_at = datetime('now'), ver = ver + 1, origin = 'till', ver_at = ?
-WHERE plugin_id = ? AND key = ? AND scope = 'global'`, toStore, time.Now().UTC().Format(time.RFC3339), pluginID, key); execErr != nil {
-		err = pluginObs.wrap("replace_json_map_setting_entries", execErr)
-		return 0, err
-	}
-	if commitErr := tx.Commit(); commitErr != nil {
-		err = pluginObs.wrap("replace_json_map_setting_entries", commitErr)
-		return 0, err
+	if err := tx.Commit(); err != nil {
+		return 0, pluginObs.wrap("edit_json_map_setting", err)
 	}
 	if r.onSettingsChanged != nil {
 		r.onSettingsChanged()
 	}
-	return changed, nil
+	return n, nil
+}
+
+// EditJSONMapSettingTx reads a JSON object setting (string key -> int value,
+// global scope), lets edit change the map and writes it back when edit
+// reports a change, all inside the caller's transaction. The caller tells
+// the plugin bus after its commit (editJSONMapSetting does it here).
+//
+// ADR-0082: the read and the write go through the same seal/open seams as
+// every other path, so a sealed row is never parsed as JSON nor overwritten
+// in plaintext; an unopenable one is refused. A value that is not valid JSON
+// is refused too, never overwritten.
+func (r *PluginRepo) EditJSONMapSettingTx(ctx context.Context, tx *sql.Tx, pluginID, key string, edit func(map[string]int) int) (int, error) {
+	m, err := r.jsonMapSettingTx(ctx, tx, pluginID, key)
+	if err != nil {
+		return 0, err
+	}
+	n := edit(m)
+	if n == 0 {
+		return 0, nil
+	}
+	// EncodeMapSettingValue (ut-docs#1269) is the shared write-side seam:
+	// marshal the map, then JSON-string-wrap it, the shape every other
+	// setting type has on disk.
+	encoded, err := EncodeMapSettingValue(m)
+	if err != nil {
+		return 0, fmt.Errorf("marshal value for %s/%s: %w", pluginID, key, err)
+	}
+	toStore, err := sealSettingValue(ctx, key, encoded, false)
+	if err != nil {
+		return 0, err
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := tx.ExecContext(ctx, `
+UPDATE plugin_settings SET value_json = ?, updated_at = datetime('now'), ver = ver + 1, origin = 'till', ver_at = ?
+WHERE plugin_id = ? AND key = ? AND scope = 'global'`, toStore, now, pluginID, key)
+	if err != nil {
+		return 0, pluginObs.wrap("edit_json_map_setting", err)
+	}
+	if updated, _ := res.RowsAffected(); updated == 0 {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO plugin_settings (id, plugin_id, key, value_json, scope, ver, ver_at)
+VALUES (?, ?, ?, ?, 'global', 2, ?)`, uuid.NewString(), pluginID, key, toStore, now); err != nil {
+			return 0, pluginObs.wrap("edit_json_map_setting", err)
+		}
+	}
+	return n, nil
+}
+
+// JSONMapSetting is the stored map of a JSON object setting (global scope);
+// empty when there is none.
+func (r *PluginRepo) JSONMapSetting(ctx context.Context, pluginID, key string) (map[string]int, error) {
+	return r.jsonMapSettingTx(ctx, nil, pluginID, key)
+}
+
+func (r *PluginRepo) jsonMapSettingTx(ctx context.Context, tx *sql.Tx, pluginID, key string) (map[string]int, error) {
+	m := map[string]int{}
+	var raw string
+	err := r.executor(tx).QueryRowContext(ctx, `
+SELECT value_json FROM plugin_settings WHERE plugin_id = ? AND key = ? AND scope = 'global'
+LIMIT 1`, pluginID, key).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return m, nil
+	}
+	if err != nil {
+		return nil, pluginObs.wrap("json_map_setting", err)
+	}
+	if secrets.IsSealed(raw) {
+		opened, ok := openStoredSettingValue(ctx, pluginID, key, raw)
+		if !ok {
+			return nil, fmt.Errorf("existing value for %s/%s is sealed and cannot be opened", pluginID, key)
+		}
+		raw = opened
+	}
+	if strings.TrimSpace(raw) != "" {
+		// DecodeMapSettingValue (ut-docs#1269) unwraps a string-wrapped value.
+		if err := json.Unmarshal([]byte(DecodeMapSettingValue(raw)), &m); err != nil {
+			return nil, fmt.Errorf("existing value for %s/%s is not valid JSON: %w", pluginID, key, err)
+		}
+	}
+	// A stored JSON null unmarshals into a nil map; treat it as empty.
+	if m == nil {
+		m = map[string]int{}
+	}
+	return m, nil
 }
 
 // PluginActive reports whether a plugin is installed and enabled.

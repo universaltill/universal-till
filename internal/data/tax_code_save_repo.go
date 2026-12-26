@@ -30,6 +30,13 @@ type TaxCodeSaveResult struct {
 	Created bool
 	Name    string
 	Changed []string
+	// RateBP and TakeawayBP are the rates now stored; PrevTakeawayBP is the
+	// takeaway rate the code had before (nil = none, or a new code). A
+	// caller that moves TakeawayBP also moves what the shop charges
+	// (pages/takeaway_charge.go).
+	RateBP         int
+	TakeawayBP     *int
+	PrevTakeawayBP *int
 }
 
 // SaveTaxCodeTx applies s inside the caller's transaction with the rules
@@ -84,6 +91,7 @@ func (r *CatalogRepo) SaveTaxCodeTx(ctx context.Context, tx *sql.Tx, s TaxCodeSa
 		v := int(takeaway.Int64)
 		takeawayBP = &v
 	}
+	res.PrevTakeawayBP = takeawayBP
 	if s.Name != nil {
 		var stored *string
 		if exists {
@@ -134,6 +142,6 @@ VALUES (?, ?, ?, ?, ?)`, s.ID, name, rate, nullableIntPtr(takeawayBP), boolToInt
 		}
 		return res, fmt.Errorf("save tax code: %w", err)
 	}
-	res.Name = name
+	res.Name, res.RateBP, res.TakeawayBP = name, rate, takeawayBP
 	return res, nil
 }

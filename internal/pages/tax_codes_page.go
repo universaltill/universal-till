@@ -32,11 +32,18 @@ type taxCodeRow struct {
 	TakeawayDisplay string // locale-formatted, "" when none (ut-docs#4281)
 	IsActive        bool
 	ToggleVals      string
+	// The saved takeaway rate is not the one charged (takeaway_charge.go):
+	// both, for the row's notice and its two buttons. CanChargeSaved is
+	// false for a saved 0 %, which the rate switch cannot charge.
+	TakeawayDiffers bool
+	ChargedDisplay  string
+	SavedDisplay    string
+	CanChargeSaved  bool
 }
 
 // buildTaxCodeRows assembles the table's view rows from the repository's
 // TaxCodeView rows.
-func buildTaxCodeRows(views []data.TaxCodeView, locale string) []taxCodeRow {
+func buildTaxCodeRows(views []data.TaxCodeView, sw takeawaySwitch, locale string) []taxCodeRow {
 	rows := make([]taxCodeRow, 0, len(views))
 	for _, v := range views {
 		takeawayPct := ""
@@ -54,7 +61,21 @@ func buildTaxCodeRows(views []data.TaxCodeView, locale string) []taxCodeRow {
 			"takeawayRate": takeawayPct,
 			"isActive":     boolToFormFlag(!v.IsActive), // toggle flips the current state
 		})
+		rate := func(bp int) string { return httpx.FormatPercentDisplay(taxrate.FormatPercent(bp), locale) }
+		charged, saved := int(v.RateBP), int(v.RateBP)
+		var savedBP *int
+		if v.TakeawayRateBP != nil {
+			saved = int(*v.TakeawayRateBP)
+			savedBP = &saved
+		}
+		if c := sw.Charged(v.ID, int(v.RateBP)); c != nil {
+			charged = *c
+		}
 		rows = append(rows, taxCodeRow{
+			TakeawayDiffers: v.IsActive && sw.Differs(v.ID, int(v.RateBP), savedBP),
+			ChargedDisplay:  rate(charged),
+			SavedDisplay:    rate(saved),
+			CanChargeSaved:  saved > 0 || savedBP == nil,
 			ID:              v.ID,
 			Name:            v.Name,
 			RatePercent:     taxrate.FormatPercent(int(v.RateBP)),
@@ -213,7 +234,7 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 		funcs := httpx.FuncsFor(httpx.ResolveLocale(w, r))
 		httpx.RenderWith([]string{
 			filepath.Join("web", "ui", "partials", "tax_codes_table.html"),
-		}, funcs)("tax_codes_table", map[string]any{"TaxCodes": buildTaxCodeRows(views, httpx.ResolveLocale(w, r))})(w, r)
+		}, funcs)("tax_codes_table", map[string]any{"TaxCodes": buildTaxCodeRows(views, takeawaySwitchOrNone(r.Context(), d.Db), httpx.ResolveLocale(w, r))})(w, r)
 	}
 
 	mux.HandleFunc("GET /catalog/tax-codes", func(w http.ResponseWriter, r *http.Request) {
@@ -231,7 +252,7 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 			"title":     httpx.T(httpx.RequestLocale(r), "page.title.tax_codes"),
 			"menuItems": d.MenuSnapshot(),
 			"theme":     d.ResolvedTheme(r),
-			"TaxCodes":  buildTaxCodeRows(views, httpx.RequestLocale(r)),
+			"TaxCodes":  buildTaxCodeRows(views, takeawaySwitchOrNone(r.Context(), d.Db), httpx.RequestLocale(r)),
 			// ut-docs#2095: /catalog/tax-codes is NOT an /items rail section
 			// (unlike /catalog, /modifiers, /catalog/option-sets,
 			// ut-docs#2090) -- Catalog's Tax codes button opens it as a
@@ -307,7 +328,11 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, httpx.T(locale, "taxcodes.err.rate_not_de_fiscal"), http.StatusBadRequest)
 			return
 		}
-		if _, err := repo.CreateTaxCode(r.Context(), name, rateBP, takeawayBP); err != nil {
+		if err := createTaxCodeCharged(r.Context(), d.Db, actorIDFor(r), name, rateBP, takeawayBP); err != nil {
+			if errors.Is(err, errTakeawayZero) {
+				http.Error(w, httpx.T(locale, "taxcodes.err.takeaway_zero"), http.StatusBadRequest)
+				return
+			}
 			if errors.Is(err, data.ErrNameInvalidCharacters) {
 				http.Error(w, httpx.T(locale, "common.error.name_invalid_characters"), http.StatusBadRequest)
 				return
@@ -352,8 +377,10 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		active := taxCodeFormActive(r)
-		if err := repo.UpdateTaxCode(r.Context(), id, name, rateBP, takeawayBP, active); err != nil {
+		if err := updateTaxCodeCharged(r.Context(), d.Db, actorIDFor(r), id, name, rateBP, takeawayBP, active); err != nil {
 			switch {
+			case errors.Is(err, errTakeawayZero):
+				http.Error(w, httpx.T(locale, "taxcodes.err.takeaway_zero"), http.StatusBadRequest)
 			case errors.Is(err, data.ErrNameInvalidCharacters):
 				http.Error(w, httpx.T(locale, "common.error.name_invalid_characters"), http.StatusBadRequest)
 			case errors.Is(err, data.ErrTaxCodeNameExists):
@@ -366,5 +393,36 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		renderTaxCodesTable(w, r)
+	})
+
+	// Saved and charged takeaway rate differ: use=saved charges the saved
+	// rate from the next sale, use=charged writes the charged rate to the
+	// code and changes no price.
+	mux.HandleFunc("POST /api/catalog/tax-codes/takeaway-charge", func(w http.ResponseWriter, r *http.Request) {
+		if !canPerform(d, r, "tax_code_management") {
+			common.LocalizedError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
+			return
+		}
+		_ = r.ParseForm()
+		locale := httpx.ResolveLocale(w, r)
+		use := r.Form.Get("use")
+		if use != "saved" && use != "charged" {
+			common.LocalizedError(w, r, http.StatusBadRequest, "taxcodes.err.invalid_form")
+			return
+		}
+		err := settleTakeaway(r.Context(), d.Db, actorIDFor(r), strings.TrimSpace(r.Form.Get("id")), use == "saved",
+			func(rateBP int, takeawayBP *int) bool {
+				return taxCodeRatesRefusedForCountry(d.CurrentState().Country, rateBP, takeawayBP)
+			})
+		switch {
+		case err == nil:
+			renderTaxCodesTable(w, r)
+		case errors.Is(err, data.ErrTaxCodeNotFound):
+			http.Error(w, httpx.T(locale, "taxcodes.err.not_found"), http.StatusNotFound)
+		case errors.Is(err, errTakeawayZero):
+			http.Error(w, httpx.T(locale, "taxcodes.err.takeaway_zero"), http.StatusBadRequest)
+		default:
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "taxcodes.err.save_failed", "taxcodes_takeaway_charge", err)
+		}
 	})
 }

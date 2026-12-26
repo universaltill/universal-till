@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1695,6 +1696,10 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		CatalogTaxRateRefused: func(rateBP int, takeawayBP *int) bool {
 			return taxCodeRatesRefusedForCountry(d.CurrentState().Country, rateBP, takeawayBP)
 		},
+		CatalogTakeawayRateMoved: func(ctx context.Context, tx *sql.Tx, id string, from, to *int) (bool, error) {
+			return followTakeawayTx(ctx, tx, d.Db, "system", id, from, to)
+		},
+		CatalogTakeawayChargeChanged: func() { takeawayChargeChanged(d.Db) },
 		CatalogItemPhotoReplaced: func(itemID, clearedPath string) {
 			removeReplacedItemUpload(itemID, clearedPath)
 			// ut-docs#5124: the open basket's line follows the new icon.

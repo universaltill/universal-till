@@ -456,9 +456,13 @@ type Hooks struct {
 	// tombstoned one is then deactivated, never deleted), the shop
 	// country's tax-rate rule, and removing an upload a pulled icon
 	// replaced. Nil = none / no restriction / keep the file.
-	CatalogItemInLiveBasket  func(ctx context.Context, itemID string) (bool, error)
-	CatalogTaxRateRefused    func(rateBP int, takeawayBP *int) bool
-	CatalogItemPhotoReplaced func(itemID, clearedPath string)
+	CatalogItemInLiveBasket func(ctx context.Context, itemID string) (bool, error)
+	CatalogTaxRateRefused   func(rateBP int, takeawayBP *int) bool
+	// CatalogTakeawayRateMoved and CatalogTakeawayChargeChanged keep the
+	// charged takeaway rate in step with a pulled tax code (catalogpull.Options).
+	CatalogTakeawayRateMoved     func(ctx context.Context, tx *sql.Tx, taxCodeID string, from, to *int) (bool, error)
+	CatalogTakeawayChargeChanged func()
+	CatalogItemPhotoReplaced     func(itemID, clearedPath string)
 	// DeviceExtra contributes extra fields to the device report (e.g. the
 	// current theme + the themes this till can switch to, so the cloud can
 	// render a real design picker instead of a raw key/value form). Keys must

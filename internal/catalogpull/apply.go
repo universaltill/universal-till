@@ -759,7 +759,13 @@ func (r *runner) applyTaxCode(ctx context.Context, tx *sql.Tx, local string, f f
 	if s.Active, err = f.boolPtr("active"); err != nil {
 		return data.TaxCodeSaveResult{}, err
 	}
-	return r.cat.SaveTaxCodeTx(ctx, tx, s, r.opt.TaxRateRefused)
+	res, err := r.cat.SaveTaxCodeTx(ctx, tx, s, r.opt.TaxRateRefused)
+	if err != nil || r.opt.TakeawayRateMoved == nil {
+		return res, err
+	}
+	moved, err := r.opt.TakeawayRateMoved(ctx, tx, local, res.PrevTakeawayBP, res.TakeawayBP)
+	r.takeawayMoved = r.takeawayMoved || moved
+	return res, err
 }
 
 // applyCategory maps a category row: name, parent_cloud_id (null = top
