@@ -5,6 +5,7 @@ section: İşi yürütme
 order: 220
 public: true
 summary: Bir satış için gerçek (vergili) fatura düzenleyin — kurumsal müşteriler veya başlıklı fatura gereken her yer için.
+keywords: [şirkete fatura, firma faturası]
 routes: [/invoices, /invoice/{display_no}]
 ---
 

@@ -5,6 +5,7 @@ section: İşi yürütme
 order: 240
 public: true
 summary: Fişinizde görünenleri (logo, başlık, alt yazı) özelleştirin — canlı önizleme ve kaydetmeden önce test baskısıyla.
+keywords: [fişte logo, fişin altındaki yazı, fiş metni]
 routes: [/receipt-designer]
 ---
 

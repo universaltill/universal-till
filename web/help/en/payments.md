@@ -5,7 +5,7 @@ section: Everyday selling
 order: 20
 public: true
 summary: Cash is built in; card and other payment methods come as plugins from the store — for example a card provider with a card reader (terminal) or QR-code payment.
-keywords: [own terminal, external terminal, cash, card, card reader, which reader, tender, change, split, preferred method, provider fee, refund, plugin, card plugin, qr pay]
+keywords: [own terminal, external terminal, cash, card, card reader, which reader, tender, change, split, preferred method, provider fee, refund, plugin, card plugin, qr pay, give money back, money back, refund a customer, return an item, broken item, card machine, card machine not working, take card payments, pay by card, half cash half card, contactless, wrong amount, charged too much]
 ---
 
 # Payments

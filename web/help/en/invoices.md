@@ -6,7 +6,7 @@ order: 220
 public: true
 summary: Issue a proper (tax) invoice for a sale — for business customers or wherever a titled invoice is required.
 routes: [/invoices, /invoice/{display_no}]
-keywords: [invoice, vat, customer, business, tax invoice, credit note, seller details]
+keywords: [invoice, vat, customer, business, tax invoice, credit note, seller details, company invoice, bill for a company]
 ---
 
 # Invoices & tax invoices

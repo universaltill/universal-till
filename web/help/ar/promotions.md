@@ -5,6 +5,7 @@ section: إعداد متجرك
 order: 125
 public: true
 summary: أنشئ أكواد الخصم وعدّلها وألغِ تفعيلها ليستخدمها العملاء عند الدفع.
+keywords: [إعطاء خصم, رمز خصم]
 routes: [/promotions]
 ---
 

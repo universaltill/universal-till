@@ -9,7 +9,7 @@ routes: [/tills, /ui/tills/pending-pairings, /registers, /sync-quarantine]
 # /registers and /sync-quarantine are never screenshotted (docs-shots only
 # captures routes[0]) — accepted gap, see e2e/tests-docs/lib.js's
 # routedTopics() comment (ut-docs#900).
-keywords: [zweite kasse, kopplung, sync, lan, hauptkasse, register, quarantäne]
+keywords: [zweite kasse, kopplung, sync, lan, hauptkasse, register, quarantäne, weitere kasse, noch eine kasse]
 ---
 
 # Mehrere Kassen (ein Geschäft)

@@ -5,7 +5,7 @@ section: Running the business
 order: 250
 public: true
 summary: Snapshots of all your shop data (catalog, sales, settings) that you can download and keep somewhere safe.
-keywords: [backup, restore, restore backup, download, copy, uninstall, remove, replace, new till, broken, gdpr, cloud, off-site, encrypted]
+keywords: [backup, restore, restore backup, download, copy, uninstall, remove, replace, new till, broken, gdpr, cloud, off-site, encrypted, till broke, broken till, move to a new till, new computer, lost data, save my data, copy of my data]
 routes: [/backups/cloud-restore, /backups/cloud-key]
 ---
 

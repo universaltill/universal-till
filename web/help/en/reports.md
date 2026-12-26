@@ -6,7 +6,7 @@ order: 210
 public: true
 summary: Sales totals by day, department and payment type; best and slow sellers; dead stock; busiest days and hours; margins; tax summary; year-over-year — plus the end-of-day (Z) report for cashing up.
 routes: [/reports, /reports/library/print, /journal, /journal/{receipt}, /shifts, /audit]
-keywords: [reports library, sales by staff, who did it, by staff, report templates, denomination count, count protocol, coin count, day so far, shift slip, shift close slip, z report, x report, x-report, mid-shift, interim report, x read, end of day, takings, journal, shift, audit, tips, tronc, service charge, ask your till, ai, staff breakdown, staff sales, cashier performance, works council, Betriebsrat]
+keywords: [reports library, sales by staff, who did it, by staff, report templates, denomination count, count protocol, coin count, day so far, shift slip, shift close slip, z report, x report, x-report, mid-shift, interim report, x read, end of day, takings, journal, shift, audit, tips, tronc, service charge, ask your till, ai, staff breakdown, staff sales, cashier performance, works council, Betriebsrat, how much did i sell, sell today, sales today, best sellers, sell best, close the day, close the till, cash up, cashing up, balance the till]
 ---
 
 # Reports & end of day

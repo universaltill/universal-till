@@ -5,6 +5,7 @@ section: Dükkanı kurma
 order: 110
 public: true
 summary: "Ürünleriniz: adlar, fiyatlar, reyonlar, ürün varyantları (beden, aroma…) ve ürün ya da varyant başına istediğiniz kadar barkod."
+keywords: [yeni ürün, ürün ekle, ürün eklemek, fiyat değiştir, ürünün fiyatı, fiyatını değiştirmek, ürün sil, fotoğraf, resim]
 routes: [/catalog, /import, /items, /modifiers]
 ---
 

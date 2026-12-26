@@ -6,7 +6,7 @@ order: 140
 public: true
 summary: Die gesamte Kasse spricht Englisch, Türkçe, فارسی und العربية — einschließlich Rechts-nach-links-Layout — und passt sich mit einer Bildschirmtastatur und einstellbarer Textgröße an Touchscreens an.
 routes: [/settings]
-keywords: [theme, skalierung, kiosk, bildschirm, osk, tastatur]
+keywords: [theme, skalierung, kiosk, bildschirm, osk, tastatur, sprache ändern, schrift zu klein, schriftgröße, größere schrift]
 ---
 
 # Sprachen & Anzeige

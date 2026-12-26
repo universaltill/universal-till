@@ -6,7 +6,7 @@ order: 112
 public: true
 summary: "Eine wiederverwendbare Werteliste einmal anlegen — Größe: S / M / L — und daraus die Varianten eines Artikels in einem Schritt erzeugen, für beliebig viele Artikel."
 routes: [/catalog/option-sets]
-keywords: [optionssets, varianten, größe, farbe, erzeugen, sku]
+keywords: [optionssets, varianten, größe, farbe, erzeugen, sku, größen, farben, größen und farben]
 ---
 
 # Optionssets

@@ -6,7 +6,7 @@ order: 111
 public: true
 summary: "Erstellen und bearbeiten Sie Steuercodes — den Vor-Ort-Satz und einen etwaigen Außer-Haus-Satz, der einem Artikel berechnet wird — und aktivieren oder deaktivieren Sie sie."
 routes: [/catalog/tax-codes]
-keywords: [steuer, mwst, satz, außer haus, steuercode]
+keywords: [steuer, mwst, satz, außer haus, steuercode, mehrwertsteuer, mehrwertsteuersatz, steuersatz ändern, umsatzsteuer]
 ---
 
 # Steuercodes
