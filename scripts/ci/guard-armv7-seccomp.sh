@@ -18,18 +18,21 @@
 #       GO_MODFILE   alternate go.mod (go build -modfile), used by the CI
 #                    negative proof (pristine libc must FAIL this guard)
 #       BINARY_OUT   keep the built binary there
-#   guard-armv7-seccomp.sh --check-log LOG
-#       only check an existing strace log (no qemu); what the _test.sh drives
+#   guard-armv7-seccomp.sh --check-log LOG APP_OUTPUT EXIT_CODE
+#       only check the files of an earlier run (no qemu); what the _test.sh drives
 # Needs qemu-arm (apt: qemu-user) for the run mode.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ALLOW="${ROOT_DIR}/scripts/ci/android9-arm-seccomp-allow.txt"
 
-# check_log LOG -> 0 when clean; prints why and returns 1 otherwise.
+# check_log LOG APP_OUTPUT EXIT_CODE -> 0 when clean; prints why and returns 1
+# otherwise.
 check_log() {
-  local log="$1" bad="" rc=0
-  [ -f "${log}" ] || { echo "guard-armv7-seccomp: log ${log} missing" >&2; return 1; }
+  local log="$1" app="$2" code="$3" bad="" rc=0 f
+  for f in "${log}" "${app}"; do
+    [ -f "${f}" ] || { echo "guard-armv7-seccomp: ${f} missing" >&2; return 1; }
+  done
   # strace glues interleaved thread lines together without a newline, so pick
   # "<tid> <name>(" out of the whole stream rather than line starts.
   # qemu prints a number it has no name for as "<tid> Unknown syscall N" (no
@@ -47,22 +50,27 @@ check_log() {
     echo "  anything else is a new dependency/Go change: answer it in the fork patch, or prove the syscall is allowed and regenerate the list (scripts/ci/gen-android9-arm-seccomp-allow.sh)." >&2
     rc=1
   fi
-  # Native qemu writes "<tid> write(1,0x..,7)" to the same file just before the
-  # program's own output, so the marker usually follows a ')' on that line.
-  # Another thread's strace line can land in between and end without a
-  # newline (" = 0"), so the marker may also follow a syscall return value
-  # (ut-docs#6755: a clean exit_group(0) run was reported as failed). A
-  # hex return (mmap2 = 0x40001000) can precede it the same way.
-  if ! grep -aqE '(^|\)|= -?(0x[0-9a-f]+|[0-9]+))OK 200' "${log}"; then
-    echo "guard-armv7-seccomp: the smoke did not print 'OK 200' (boot or GET / failed); log tail:" >&2
-    tail -n 5 "${log}" | cut -c1-200 | sed 's/^/  /' >&2
+  # exit_group is the last syscall of every run that ends by itself. Without it
+  # (it may follow another thread's unfinished entry on the same line) the
+  # trace is empty or cut off, and "no forbidden syscall" would mean nothing.
+  if ! grep -aqE '[0-9]+ exit_group\(' "${log}"; then
+    echo "guard-armv7-seccomp: the syscall trace is empty or cut off (no exit_group): $(wc -l < "${log}" | tr -d ' ') line(s)" >&2
+    rc=1
+  fi
+  if ! grep -aqx 'OK 200' "${app}"; then
+    echo "guard-armv7-seccomp: the smoke did not print 'OK 200' (boot or GET / failed); its last output:" >&2
+    tail -n 15 "${app}" | cut -c1-200 | sed 's/^/  /' >&2
+    rc=1
+  fi
+  if [ "${code}" != 0 ]; then
+    echo "guard-armv7-seccomp: the smoke exited with ${code}, want 0 (124 = stopped after 180 s)" >&2
     rc=1
   fi
   return "${rc}"
 }
 
 if [ "${1:-}" = "--check-log" ]; then
-  check_log "${2:?usage: --check-log LOG}"
+  check_log "${2:?usage: --check-log LOG APP_OUTPUT EXIT_CODE}" "${3:?}" "${4:?}"
   exit $?
 fi
 
@@ -74,13 +82,19 @@ TMP="$(mktemp -d -t armv7-seccomp-XXXXXX)"
 trap 'rm -rf "${TMP}"' EXIT
 BIN="${TMP}/armv7smoke"
 LOG="${TMP}/strace.log"
+APP="${TMP}/app.log"
 
 cd "${ROOT_DIR}"
 args=()
 [ -n "${MODFILE}" ] && args+=("-modfile=${MODFILE}")
-CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build "${args[@]+"${args[@]}"}" -o "${BIN}" ./scripts/armv7smoke
+CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -tags armv7smoke "${args[@]+"${args[@]}"}" -o "${BIN}" ./scripts/armv7smoke
 [ -n "${KEEP}" ] && cp "${BIN}" "${KEEP}"
 
 # A 4.9 kernel uname makes the Go runtime use the time32 futex like a Fire OS 7 device.
-QEMU_UNAME=4.9.190 timeout 180 qemu-arm -strace "${BIN}" > "${LOG}" 2>&1 || true
-check_log "${LOG}"
+# -D: the trace goes to a file of its own. Without it qemu writes the trace to
+# stderr in small pieces, and the program's output can land inside a line: that
+# hid the 'OK 200' of good runs (ut-docs#6755, run 51891773838) and could hide a
+# forbidden syscall the same way.
+code=0
+QEMU_UNAME=4.9.190 timeout 180 qemu-arm -D "${LOG}" -strace "${BIN}" > "${APP}" 2>&1 || code=$?
+check_log "${LOG}" "${APP}" "${code}"

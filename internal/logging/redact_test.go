@@ -127,6 +127,41 @@ var secretSamples = []struct{ line, secret string }{
 	{`hdr {"Set-Cookie":["a=1","second=2"]}`, "second=2"},
 	{`Authorization: Digest username="bob", realm="My Realm", nonce="n0nce", response="r3sp"`, "r3sp"},
 	{"password=a (token='s p q') end", "s p q"},
+
+	// Keys written by an encoder or a struct printer, not by hand.
+	{`body {\"pin\":\"1234\"}`, "1234"},
+	{`body {\"token\":\"abcdef123\"}`, "abcdef123"},
+	{`body {\"api_key\":\"abcdef123\",\"n\":1}`, "abcdef123"},
+	{`body {\\\"password\\\":\\\"two words\\\"}`, "words"},
+	{`body {\"token\":\"cutoff`, "cutoff"},
+	{`body {"token":"cutoff`, "cutoff"},
+	{`{"password":"ab\"cdef"}`, "cdef"},
+	{"GET /x?pin%3D1234 wrong", "1234"},
+	{"GET /x?%22pin%22%3A%221234%22 wrong", "1234"},
+	{"GET /x?%22token%22%3A%22abcdef123%22 wrong", "abcdef123"},
+	{"{UserPIN:1234 Name:x}", "1234"},
+	{"{AdminPin:1234 Name:x}", "1234"},
+	{"{PINHash:abcd12 Name:x}", "abcd12"},
+	{"{UserOTP:778899 Name:x}", "778899"},
+	{"pin 1234 wrong", "1234"},
+	{"PIN is 123456 for till 2", "123456"},
+	{"admin_pin 1234", "1234"},
+	{"UserPIN 1234", "1234"},
+
+	// Card numbers with other separators or glued to a label.
+	{"card 4111.1111.1111.1111 bad", "1111"},
+	{"card=4111%201111%201111%201111 bad", "1111"},
+	{"card%3D4111%2D1111%2D1111%2D1111 bad", "1111"},
+	{"card=%204111111111111111 bad", "4111111111111111"},
+	{"card 4111+1111+1111+1111 bad", "1111"},
+	{"card 4111_1111_1111_1111 bad", "1111"},
+	{"card 3782.822463.10005 bad", "822463"},
+	{"card_4111111111111111 bad", "4111111111111111"},
+	{"4111111111111111_card bad", "4111111111111111"},
+	{"pin 4111 1111 1111 1111", "1111"},
+	{"100%4111111111111111 x", "4111111111111111"},
+	{"50%4111 1111 1111 1111 x", "1111"},
+	{"card%204111 1111 1111 1111 x", "1111"},
 }
 
 func TestRedactRemovesSecrets(t *testing.T) {
@@ -197,6 +232,18 @@ func TestRedactKeepsDiagnosticDetail(t *testing.T) {
 		"mail user@host failed",
 		"token count 3",
 		"user bob@shop.example logged in",
+
+		// Near-misses of the encoded, glued and space rules stay readable.
+		"GPIO pin 17 is high",
+		"pin attempt 3 of 5",
+		"PINNED:3 PINGS:4 Shipping:5",
+		`path {\"items\":3,\"name\":\"Latte\"}`,
+		"took 41.11111111111111 ms, ratio 4.111111111111111",
+		"host 192.168.100.200 version 4.11.1111.1111",
+		"at 2026-12-26T10:00:00+00:00 took 10 20 30", // fixed-date:ok text of a log line, never compared with the clock
+		"diff +12345678 rows, offset +10000000",
+		"id 0f8fad5b-d9cb-469f-a165-70867728950e",
+		"file_4111111111111112_x",
 	}
 	for _, line := range keep {
 		if got := Redact(line); got != line {
@@ -279,6 +326,11 @@ func TestRedactKeepsNeighbours(t *testing.T) {
 		{"user@host", "user@host"},
 		{"Authorization: Token abc123", "Authorization: " + redactedMark},
 		{"Cookie: a=1; b=2", "Cookie: " + redactedMark},
+		// A value cut off before its closing quote ends with its line.
+		{"token: \"cut\ngoroutine 1 [running]:\nmain.go:10", "token: " + redactedMark + "\ngoroutine 1 [running]:\nmain.go:10"},
+		{"private_key=\"BEGIN\nabc\nEND\" next", "private_key=" + redactedMark + " next"}, // closed: the whole value
+		{"token: 'cut\ngoroutine 1", "token: " + redactedMark + "\ngoroutine 1"},
+		{`body {\"token\":\"cut` + "\ngoroutine 1", `body {\"token\":` + redactedMark + "\ngoroutine 1"},
 	} {
 		if got := Redact(c.in); got != c.want {
 			t.Errorf("Redact(%q)\n got: %q\nwant: %q", c.in, got, c.want)

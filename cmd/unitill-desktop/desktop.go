@@ -124,7 +124,8 @@ func main() {
 			fmt.Fprintln(logging.Stderr(), "control channel unavailable:", err)
 		}
 		logging.L().Infof("attaching to the till already running on 127.0.0.1:8080")
-		showWindow("http://127.0.0.1:8080", "Universal Till", -1, ctl)
+		// No child here: a service manager restarts that server, so the window waits.
+		showWindow("http://127.0.0.1:8080", "Universal Till", -1, ctl, &shellWindow{})
 		return
 	}
 
@@ -202,7 +203,7 @@ func main() {
 		fmt.Fprintln(logging.Stderr(), "failed to start the till:", err)
 		os.Exit(1)
 	}
-	defer func() { _ = cmd.Process.Kill() }()
+	defer stopServerWithShell(cmd.Process.Kill)
 
 	// ut-docs#2760: the deferred Kill above never runs when this process
 	// crashes or is killed, which orphaned unitill-pos.exe on Windows (it
@@ -249,22 +250,35 @@ func main() {
 		if exitErr != nil {
 			reason = exitErr.Error()
 		}
-		logDir := filepath.Join(shellDataDir(os.Getenv("UT_DATA_DIR"), paths.Default()), "logs")
-		if p, on := shellLogPath(os.Getenv("UT_LOG_FILE"), os.Getenv("UT_DATA_DIR"), paths.Default(), runtime.GOOS); on {
-			logDir = filepath.Dir(p)
-		}
-		lang := availableShellLang(locales.FS, shellLang(os.Getenv, platformPreferredLang()))
-		page := startupFailurePage(loadShellTranslator(locales.FS, lang), lang, logDir, reason)
-		showStartupFailure("Universal Till", page, ctl)
+		showStartupFailure("Universal Till", renderFailure(startupFailurePage, reason), ctl)
 		return
 	case childTimedOut:
 		logging.L().Warnf("till server not answering on %s after 10s; opening the window anyway", addr)
 	}
 
+	// From here on the server's end closes the window or says why
+	// (ut-docs#8871).
+	win := &shellWindow{stoppedPage: func(reason string) string { return renderFailure(tillStoppedPage, reason) }}
+	go func() {
+		defer logging.RecoverAndLog("desktop.watchChildEnd")
+		watchChildEnd(exited, serverStopExpected.Load, win)
+	}()
+
 	// Blocks until the window closes. On macOS closing the window terminates the
 	// process (skipping the deferred Kill), so the window's close handler
 	// SIGTERMs the server PID set by setChildPid above.
-	showWindow("http://"+addr, "Universal Till", cmd.Process.Pid, ctl)
+	showWindow("http://"+addr, "Universal Till", cmd.Process.Pid, ctl, win)
+}
+
+// renderFailure fills one of the shell's own pages with this machine's
+// language and log folder.
+func renderFailure(page func(tr func(string) string, lang, dataDir, reason string) string, reason string) string {
+	logDir := filepath.Join(shellDataDir(os.Getenv("UT_DATA_DIR"), paths.Default()), "logs")
+	if p, on := shellLogPath(os.Getenv("UT_LOG_FILE"), os.Getenv("UT_DATA_DIR"), paths.Default(), runtime.GOOS); on {
+		logDir = filepath.Dir(p)
+	}
+	lang := availableShellLang(locales.FS, shellLang(os.Getenv, platformPreferredLang()))
+	return page(loadShellTranslator(locales.FS, lang), lang, logDir, reason)
 }
 
 // tillAlreadyRunning reports whether a Universal Till server answers on addr

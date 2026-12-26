@@ -8,9 +8,11 @@
 #    SILENT_TIMEOUT_SECONDS (default 300) is "not silent": killed, exit 1;
 # 3. uninstall.exe exists in the install dir and HKCU ...\Uninstall\UniversalTill
 #    DisplayVersion equals <version> (packaging/windows/installer.nsi);
-# 4. `uninstall.exe /S _?=<dir>` (the `_?=` form makes NSIS wait for the
-#    uninstall) removes the app and the registry key. uninstall.exe itself
-#    stays: a running exe cannot delete itself under `_?=`.
+# 4. `uninstall.exe /S`, as Windows runs it, removes the app, the registry key
+#    and itself. It copies itself to the temp folder, starts the copy and ends
+#    at once, so its end proves nothing: wait up to SILENT_UNINSTALL_WAIT_SECONDS
+#    (default 60) for the result (ut-docs#8869). NSIS's waiting form ` _?=<dir>`
+#    is no way out: it must be unquoted, and our folder name holds a space.
 #
 # Exit codes: 0 ok, 1 check failed, 2 usage / config error.
 # Test overrides (SILENT_INSTALL_DIR, SILENT_REG_QUERY_CMD) are refused unless
@@ -26,6 +28,8 @@ if [ -n "${SILENT_INSTALL_DIR:-}${SILENT_REG_QUERY_CMD:-}" ] && [ "${UT_SILENT_T
 fi
 timeout_s="${SILENT_TIMEOUT_SECONDS:-300}"
 [[ "$timeout_s" =~ ^[0-9]+$ ]] || { echo "silent-install-check: bad SILENT_TIMEOUT_SECONDS" >&2; exit 2; }
+uninstall_wait_s="${SILENT_UNINSTALL_WAIT_SECONDS:-60}"
+[[ "$uninstall_wait_s" =~ ^[0-9]+$ ]] || { echo "silent-install-check: bad SILENT_UNINSTALL_WAIT_SECONDS" >&2; exit 2; }
 
 fail() { echo "silent-install-check: FAIL: $*" >&2; exit 1; }
 
@@ -86,7 +90,20 @@ v="$(reg_version)" || fail "registry key $key missing after /S"
 echo "installed: $dir, DisplayVersion $v"
 
 # 4. silent uninstall
-run_watched "uninstaller" "$dir/uninstall.exe" /S "_?=$dir"
-if reg_version >/dev/null; then fail "registry key $key still present after uninstall"; fi
-[ ! -e "$dir/unitill-pos.exe" ] || fail "unitill-pos.exe still present after uninstall"
-echo "ok: silent install and uninstall of $ver"
+leftover() { # prints why the uninstall is not done yet; empty when it is
+  local f
+  if reg_version >/dev/null; then echo "registry key $key still present"; return; fi
+  # A failed query means "removed" only while the registry can be read at all.
+  # shellcheck disable=SC2086 # regq is a command plus its fixed args
+  if ! $regq 'HKCU\Software\Microsoft\Windows\CurrentVersion' >/dev/null 2>&1; then echo "registry cannot be read"; return; fi
+  for f in unitill-pos.exe unitill-desktop.exe uninstall.exe; do
+    if [ -e "$dir/$f" ]; then echo "$f still present"; return; fi
+  done
+}
+run_watched "uninstaller" "$dir/uninstall.exe" /S
+waited=0
+while left="$(leftover)"; [ -n "$left" ]; do
+  [ "$waited" -lt "$uninstall_wait_s" ] || fail "$left after uninstall (waited ${uninstall_wait_s}s)"
+  sleep 1; waited=$((waited + 1))
+done
+echo "ok: silent install and uninstall of $ver (uninstall finished after ${waited}s)"
