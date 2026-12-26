@@ -198,6 +198,13 @@ func (r *PluginRepo) DeletePlugin(ctx context.Context, tx *sql.Tx, pluginID stri
 	}
 	if hadPrev && trust != "system" { // ADR-0200: built-ins record nothing
 		recordPluginEvent(ctx, exec, pluginID, ChangeActionRemove, prevVersion, "")
+		// The row and its settings are gone now; this entry is what tells a
+		// later install that it is not the first one (FirstInstall).
+		if _, err := exec.ExecContext(ctx, `
+INSERT INTO audit_log (id, entity_type, entity_id, action, data_json, created_at) VALUES (?, 'plugin', ?, ?, '{}', ?)`,
+			uuid.NewString(), pluginID, AuditPluginRemoved, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			return pluginObs.wrap("delete_plugin", err)
+		}
 	}
 	return nil
 }
@@ -712,35 +719,81 @@ LIMIT 1
 	return id, name, true, nil
 }
 
-// HookOwnerAnyState returns the plugin holding a manifest-registered hook
-// for event whether or not it is enabled right now, preferring an active
-// one (then the lowest id, so the answer is stable). found=false: no plugin
-// registered the hook. It is the lookup behind "which plugin owns this
-// extension point" for callers that must tell "installed but disabled" from
-// "not installed" (ut-docs#7473); ActiveHookOwner stays the enabled-only
-// exclusivity check.
-func (r *PluginRepo) HookOwnerAnyState(ctx context.Context, event string) (id string, active, found bool, err error) {
-	return r.HookOwnerAnyStateTx(ctx, nil, event)
+// HookHolder is an installed plugin with a manifest-registered hook.
+type HookHolder struct {
+	ID, Version string
+	Active      bool
 }
 
-// HookOwnerAnyStateTx is HookOwnerAnyState inside the caller's transaction.
-func (r *PluginRepo) HookOwnerAnyStateTx(ctx context.Context, tx *sql.Tx, event string) (id string, active, found bool, err error) {
-	var on int
-	err = r.executor(tx).QueryRowContext(ctx, `
-SELECT p.id, p.is_active
+// HookHoldersTx lists the plugins holding a hook for event whether or not
+// they are enabled right now, the enabled ones first, then by id. It serves
+// callers that must tell "installed but disabled" from "not installed"
+// (ut-docs#7473); ActiveHookOwner stays the enabled-only lookup.
+func (r *PluginRepo) HookHoldersTx(ctx context.Context, tx *sql.Tx, event string) ([]HookHolder, error) {
+	rows, err := r.executor(tx).QueryContext(ctx, `
+SELECT DISTINCT p.id, p.version, p.is_active
 FROM plugins p
 JOIN plugin_hooks h ON h.plugin_id = p.id
 WHERE h.event = ?
 ORDER BY p.is_active DESC, p.id
-LIMIT 1
-`, event).Scan(&id, &on)
-	if err == sql.ErrNoRows {
-		return "", false, false, nil
+`, event)
+	if err != nil {
+		return nil, pluginObs.wrap("hook_holders", err)
+	}
+	defer rows.Close()
+	var out []HookHolder
+	for rows.Next() {
+		var h HookHolder
+		if err := rows.Scan(&h.ID, &h.Version, &h.Active); err != nil {
+			return nil, pluginObs.wrap("hook_holders", err)
+		}
+		out = append(out, h)
+	}
+	return out, pluginObs.wrap("hook_holders", rows.Err())
+}
+
+// Audit actions on a plugin ('plugin', its id) that FirstInstall reads.
+const (
+	AuditPluginRemoved        = "plugin_removed"
+	AuditTakeawayRatesTaken   = "takeaway_rates_taken"
+	auditFirstInstallEvidence = "'" + AuditPluginRemoved + "', '" + AuditTakeawayRatesTaken + "'"
+)
+
+// FirstInstall reports whether the plugin's present install is the first one
+// this till has seen: never updated, switched off and on, or removed before.
+// It reads what the installs left behind, so it holds whichever path
+// installed the plugin; in doubt it answers false.
+func (r *PluginRepo) FirstInstall(ctx context.Context, tx *sql.Tx, pluginID string) (bool, error) {
+	var first bool
+	err := r.executor(tx).QueryRowContext(ctx, `
+SELECT p.installed_at = p.updated_at
+   AND (SELECT COUNT(*) FROM plugin_catalog c WHERE c.id = p.id) = 1
+   AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.entity_type = 'plugin' AND a.entity_id = p.id
+                   AND a.action IN (`+auditFirstInstallEvidence+`))
+FROM plugins p WHERE p.id = ?`, pluginID).Scan(&first)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return first, pluginObs.wrap("first_install", err)
+}
+
+// LastPluginAudit is the newest audit entry of an action on a plugin.
+func (r *PluginRepo) LastPluginAudit(ctx context.Context, pluginID, action string) (dataJSON string, at time.Time, found bool, err error) {
+	var created string
+	err = r.db.QueryRowContext(ctx, `
+SELECT COALESCE(data_json, ''), created_at FROM audit_log
+WHERE entity_type = 'plugin' AND entity_id = ? AND action = ? ORDER BY created_at DESC LIMIT 1`, pluginID, action).Scan(&dataJSON, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", time.Time{}, false, nil
 	}
 	if err != nil {
-		return "", false, false, pluginObs.wrap("hook_owner_any_state", err)
+		return "", time.Time{}, false, pluginObs.wrap("last_plugin_audit", err)
 	}
-	return id, on == 1, true, nil
+	at, err = time.Parse(time.RFC3339, created)
+	if err != nil {
+		return "", time.Time{}, false, pluginObs.wrap("last_plugin_audit", err)
+	}
+	return dataJSON, at, true, nil
 }
 
 // HasActiveLayoutRole reports whether pluginID's persisted registration has
@@ -1454,7 +1507,7 @@ func (r *PluginRepo) editJSONMapSetting(ctx context.Context, pluginID, key strin
 // in plaintext; an unopenable one is refused. A value that is not valid JSON
 // is refused too, never overwritten.
 func (r *PluginRepo) EditJSONMapSettingTx(ctx context.Context, tx *sql.Tx, pluginID, key string, edit func(map[string]int) int) (int, error) {
-	m, err := r.jsonMapSettingTx(ctx, tx, pluginID, key)
+	m, err := r.JSONMapSettingTx(ctx, tx, pluginID, key)
 	if err != nil {
 		return 0, err
 	}
@@ -1490,13 +1543,9 @@ VALUES (?, ?, ?, ?, 'global', 2, ?)`, uuid.NewString(), pluginID, key, toStore, 
 	return n, nil
 }
 
-// JSONMapSetting is the stored map of a JSON object setting (global scope);
-// empty when there is none.
-func (r *PluginRepo) JSONMapSetting(ctx context.Context, pluginID, key string) (map[string]int, error) {
-	return r.jsonMapSettingTx(ctx, nil, pluginID, key)
-}
-
-func (r *PluginRepo) jsonMapSettingTx(ctx context.Context, tx *sql.Tx, pluginID, key string) (map[string]int, error) {
+// JSONMapSettingTx is the stored map of a JSON object setting (global scope),
+// empty when there is none. tx may be nil.
+func (r *PluginRepo) JSONMapSettingTx(ctx context.Context, tx *sql.Tx, pluginID, key string) (map[string]int, error) {
 	m := map[string]int{}
 	var raw string
 	err := r.executor(tx).QueryRowContext(ctx, `

@@ -111,7 +111,7 @@ func TestTaxCodeScreen_DifferingRatesNeverChangeSilently(t *testing.T) {
 	}
 
 	// Keep what is charged: the code takes the charged rate, no price moves.
-	postOK(t, mux, "/api/catalog/tax-codes/takeaway-charge", "use=charged&id="+fx.taxID)
+	postOK(t, mux, "/api/catalog/tax-codes/takeaway-charge", "use=charged&saved_bp=700&charged_bp=1900&id="+fx.taxID)
 	v, err := data.NewCatalogRepo(fx.dp.dp.Db).GetTaxCode(ctx, fx.taxID)
 	if err != nil || v.TakeawayRateBP != nil {
 		t.Errorf("saved rate = %v (%v), want none", v.TakeawayRateBP, err)
@@ -124,7 +124,7 @@ func TestTaxCodeScreen_DifferingRatesNeverChangeSilently(t *testing.T) {
 	if _, err := fx.dp.dp.Db.Exec(`UPDATE tax_codes SET takeaway_rate_basis_points = 700 WHERE id = ?`, fx.taxID); err != nil {
 		t.Fatal(err)
 	}
-	page = postOK(t, mux, "/api/catalog/tax-codes/takeaway-charge", "use=saved&id="+fx.taxID)
+	page = postOK(t, mux, "/api/catalog/tax-codes/takeaway-charge", "use=saved&saved_bp=700&charged_bp=1900&id="+fx.taxID)
 	if got := takeawayTax(t, fx); got != taxAt7 {
 		t.Errorf("charging the saved rate: tax = %d, want %d", got, taxAt7)
 	}
@@ -167,25 +167,75 @@ func TestPulledTaxCode_ChargedRateFollowsOnlyWhenInStep(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fx := newTakeawayRealChainFixture(t, tc.inStep)
 			takeawayTax(t, fx) // the plugin's answer is cached now
-			db := fx.dp.dp.Db
-			hooks := buildCloudHooks(fx.dp.dp, nil)
-			row, _ := json.Marshal(map[string]any{"name": "From the cloud", "rate_basis_points": 1900, "takeaway_rate_basis_points": tc.pulled, "active": true})
-			// The code is linked under its own id: a row the cloud learned from this till.
-			fetch := func(_ context.Context, since int64, _ int) (catalogpull.Page, error) {
-				if since >= 5 {
-					return catalogpull.Page{Next: since, HighWater: 5}, nil
-				}
-				return catalogpull.Page{Rows: []catalogpull.Row{{Kind: "tax_code", CloudID: fx.taxID, Version: 5, Data: row}}, Next: 5, HighWater: 5}, nil
-			}
-			res, err := catalogpull.Run(t.Context(), db, fetch, catalogpull.Options{
-				TaxRateRefused: hooks.CatalogTaxRateRefused, TakeawayRateMoved: hooks.CatalogTakeawayRateMoved,
-				TakeawayChargeChanged: hooks.CatalogTakeawayChargeChanged,
-			})
-			if err != nil || res.Applied != 1 {
-				t.Fatalf("pull: %+v, %v", res, err)
-			}
+			pullTaxCode(t, fx, map[string]any{"name": "From the cloud", "rate_basis_points": 1900, "takeaway_rate_basis_points": tc.pulled, "active": true})
 			if got := takeawayTax(t, fx); got != tc.wantTax {
 				t.Errorf("tax = %d, want %d", got, tc.wantTax)
+			}
+		})
+	}
+}
+
+// A plugin entry equal to the dine-in rate is no takeaway rate of its own. A
+// new dine-in rate from the cloud must not wake it up.
+func TestPulledTaxCode_NewDineInRateIsChargedOnTakeawayToo(t *testing.T) {
+	fx := newTakeawayRealChainFixture(t, false)
+	if _, err := fx.dp.dp.Db.Exec(`UPDATE tax_codes SET rate_basis_points = 700, takeaway_rate_basis_points = NULL WHERE id = ?`, fx.taxID); err != nil {
+		t.Fatal(err)
+	}
+	setEntry(t, fx, 700)
+	pullTaxCode(t, fx, map[string]any{"name": "From the cloud", "rate_basis_points": 1900, "takeaway_rate_basis_points": nil, "active": true})
+	if got := takeawayTax(t, fx); got != taxAt19 {
+		t.Errorf("tax = %d, want %d: takeaway kept the old rate", got, taxAt19)
+	}
+}
+
+// pullTaxCode pulls one tax code row for the fixture's code, linked under its
+// own id: a row the cloud learned from this till.
+func pullTaxCode(t *testing.T, fx *takeawayRealChainFixture, fields map[string]any) {
+	t.Helper()
+	hooks := buildCloudHooks(fx.dp.dp, nil)
+	row, _ := json.Marshal(fields)
+	fetch := func(_ context.Context, since int64, _ int) (catalogpull.Page, error) {
+		if since >= 5 {
+			return catalogpull.Page{Next: since, HighWater: 5}, nil
+		}
+		return catalogpull.Page{Rows: []catalogpull.Row{{Kind: "tax_code", CloudID: fx.taxID, Version: 5, Data: row}}, Next: 5, HighWater: 5}, nil
+	}
+	res, err := catalogpull.Run(t.Context(), fx.dp.dp.Db, fetch, catalogpull.Options{
+		TaxRateRefused: hooks.CatalogTaxRateRefused, TakeawayRateMoved: hooks.CatalogTakeawayRateMoved,
+		TakeawayChargeChanged: hooks.CatalogTakeawayChargeChanged,
+	})
+	if err != nil || res.Applied != 1 {
+		t.Fatalf("pull: %+v, %v", res, err)
+	}
+}
+
+// The tax code, what it charges and the audit row are saved together or not
+// at all.
+func TestTaxCodeScreen_AFailedWriteUndoesTheRest(t *testing.T) {
+	for name, trigger := range map[string]string{
+		"audit":    `BEFORE INSERT ON audit_log WHEN NEW.action = 'takeaway_rate_charged'`,
+		"setting":  `BEFORE UPDATE ON plugin_settings`,
+		"tax code": `BEFORE UPDATE ON tax_codes`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newTakeawayRealChainFixture(t, true)
+			db := fx.dp.dp.Db
+			if _, err := db.Exec(`CREATE TRIGGER fail ` + trigger + ` BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+				t.Fatal(err)
+			}
+			if rec := posPostForm(taxCodesMux(fx), "/api/catalog/tax-codes/update", taxCodeForm(fx.taxID, "Drinks", "19", "5")); rec.Code == http.StatusOK {
+				t.Fatal("saved")
+			}
+			v, err := data.NewCatalogRepo(db).GetTaxCode(t.Context(), fx.taxID)
+			if err != nil || v.TakeawayRateBP == nil || *v.TakeawayRateBP != 700 {
+				t.Errorf("saved rate = %v (%v), want 700", v.TakeawayRateBP, err)
+			}
+			if got := storedTakeawayOverrides(t, fx.dp); got[fx.taxID] != 700 {
+				t.Errorf("charged = %v, want 700", got)
+			}
+			if got := takeawayTax(t, fx); got != taxAt7 {
+				t.Errorf("tax = %d, want %d", got, taxAt7)
 			}
 		})
 	}

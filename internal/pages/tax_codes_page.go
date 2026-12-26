@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/universaltill/universal-till/internal/data"
@@ -39,6 +40,8 @@ type taxCodeRow struct {
 	ChargedDisplay  string
 	SavedDisplay    string
 	CanChargeSaved  bool
+	SavedBP         int // what the two buttons send: the rates they show
+	ChargedBP       int
 }
 
 // buildTaxCodeRows assembles the table's view rows from the repository's
@@ -72,10 +75,12 @@ func buildTaxCodeRows(views []data.TaxCodeView, sw takeawaySwitch, locale string
 			charged = *c
 		}
 		rows = append(rows, taxCodeRow{
-			TakeawayDiffers: v.IsActive && sw.Differs(v.ID, int(v.RateBP), savedBP),
+			TakeawayDiffers: sw.Differs(v.ID, int(v.RateBP), savedBP),
 			ChargedDisplay:  rate(charged),
 			SavedDisplay:    rate(saved),
 			CanChargeSaved:  saved > 0 || savedBP == nil,
+			SavedBP:         saved,
+			ChargedBP:       charged,
 			ID:              v.ID,
 			Name:            v.Name,
 			RatePercent:     taxrate.FormatPercent(int(v.RateBP)),
@@ -279,6 +284,7 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 			taxCodesData["StarterSampleOnly"] = len(rows) == 0 && len(review) == 0
 			taxCodesData["StarterCountryName"] = countryDisplayName(r.Context(), d, locale, d.CurrentState().Country)
 		}
+		taxCodesData["takeawayTaken"] = takeawayTakenNotice(d, r)
 		taxCodesFiles := []string{
 			filepath.Join("web", "ui", "layouts", "base.html"),
 			filepath.Join("web", "ui", "pages", "tax_codes.html"),
@@ -290,6 +296,7 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 			// time, same reasoning as bugreport_panel.html just above.
 			filepath.Join("web", "ui", "partials", "pos_alert.html"),
 			filepath.Join("web", "ui", "partials", "tax_codes_table.html"),
+			filepath.Join("web", "ui", "partials", "takeaway_taken_notice.html"),
 			// ut-docs#6125: the dialog head's in-title Lock + exit-to-OS
 			// ("dialog_status_inline").
 			filepath.Join("web", "ui", "partials", "record_dialog.html"),
@@ -406,11 +413,13 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 		_ = r.ParseForm()
 		locale := httpx.ResolveLocale(w, r)
 		use := r.Form.Get("use")
-		if use != "saved" && use != "charged" {
+		shownSaved, errSaved := strconv.Atoi(r.Form.Get("saved_bp"))
+		shownCharged, errCharged := strconv.Atoi(r.Form.Get("charged_bp"))
+		if (use != "saved" && use != "charged") || errSaved != nil || errCharged != nil {
 			common.LocalizedError(w, r, http.StatusBadRequest, "taxcodes.err.invalid_form")
 			return
 		}
-		err := settleTakeaway(r.Context(), d.Db, actorIDFor(r), strings.TrimSpace(r.Form.Get("id")), use == "saved",
+		err := settleTakeaway(r.Context(), d.Db, actorIDFor(r), strings.TrimSpace(r.Form.Get("id")), use == "saved", shownSaved, shownCharged,
 			func(rateBP int, takeawayBP *int) bool {
 				return taxCodeRatesRefusedForCountry(d.CurrentState().Country, rateBP, takeawayBP)
 			})
@@ -421,6 +430,8 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, httpx.T(locale, "taxcodes.err.not_found"), http.StatusNotFound)
 		case errors.Is(err, errTakeawayZero):
 			http.Error(w, httpx.T(locale, "taxcodes.err.takeaway_zero"), http.StatusBadRequest)
+		case errors.Is(err, errTakeawayMoved):
+			http.Error(w, httpx.T(locale, "taxcodes.err.takeaway_moved"), http.StatusConflict)
 		default:
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "taxcodes.err.save_failed", "taxcodes_takeaway_charge", err)
 		}

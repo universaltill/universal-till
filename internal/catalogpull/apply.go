@@ -763,7 +763,7 @@ func (r *runner) applyTaxCode(ctx context.Context, tx *sql.Tx, local string, f f
 	if err != nil || r.opt.TakeawayRateMoved == nil {
 		return res, err
 	}
-	moved, err := r.opt.TakeawayRateMoved(ctx, tx, local, res.PrevTakeawayBP, res.TakeawayBP)
+	moved, err := r.opt.TakeawayRateMoved(ctx, tx, local, res.PrevRates, res.Rates)
 	r.takeawayMoved = r.takeawayMoved || moved
 	return res, err
 }

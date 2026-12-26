@@ -460,7 +460,7 @@ type Hooks struct {
 	CatalogTaxRateRefused   func(rateBP int, takeawayBP *int) bool
 	// CatalogTakeawayRateMoved and CatalogTakeawayChargeChanged keep the
 	// charged takeaway rate in step with a pulled tax code (catalogpull.Options).
-	CatalogTakeawayRateMoved     func(ctx context.Context, tx *sql.Tx, taxCodeID string, from, to *int) (bool, error)
+	CatalogTakeawayRateMoved     func(ctx context.Context, tx *sql.Tx, taxCodeID string, from, to data.TaxRates) (bool, error)
 	CatalogTakeawayChargeChanged func()
 	CatalogItemPhotoReplaced     func(itemID, clearedPath string)
 	// DeviceExtra contributes extra fields to the device report (e.g. the

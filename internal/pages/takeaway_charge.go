@@ -31,6 +31,35 @@ const takeawayOverrides = "takeaway_rate_overrides"
 // (ut-docs#1351), so 0 % takeaway would be saved and never charged.
 var errTakeawayZero = errors.New("the takeaway rate cannot be 0: leave it out to charge the dine-in rate")
 
+// takeawayRateOwnerTx resolves the plugin that switches rates by order type
+// through a takeaway_rate_overrides setting: it holds the tax.rate.ask hook
+// (ADR-0129 §2) AND its manifest declares the setting. The hook alone is not
+// enough: the UK tax plugin holds it and switches rates its own way. An
+// enabled plugin wins over a disabled one. found=false: none is installed;
+// active=false: installed but disabled (ut-docs#531). tx may be nil.
+func takeawayRateOwnerTx(ctx context.Context, tx *sql.Tx, db *sql.DB) (id string, active, found bool, err error) {
+	holders, err := data.NewPluginRepo(db).HookHoldersTx(ctx, tx, taxRateAskEvent)
+	if err != nil {
+		return "", false, false, err
+	}
+	for _, h := range holders {
+		ok, err := plugins.VersionDeclaresSetting(h.ID, h.Version, takeawayOverrides)
+		if err != nil {
+			// An unreadable manifest: the plugin can't be loaded either.
+			log.Printf("[tax] manifest of %s %s: %v", h.ID, h.Version, err)
+			continue
+		}
+		if ok {
+			return h.ID, h.Active, true, nil
+		}
+	}
+	return "", false, false, nil
+}
+
+func takeawayRateOwner(ctx context.Context, db *sql.DB) (id string, active, found bool, err error) {
+	return takeawayRateOwnerTx(ctx, nil, db)
+}
+
 // takeawaySwitch is what the installed rate switch charges.
 type takeawaySwitch struct {
 	// Active: a plugin that switches rates is installed and on.
@@ -38,46 +67,69 @@ type takeawaySwitch struct {
 	charged map[string]int
 }
 
-func loadTakeawaySwitch(ctx context.Context, db *sql.DB) (takeawaySwitch, error) {
-	owner, active, found, err := takeawayRateOwner(ctx, db)
-	if err != nil || !found || !active {
+// loadTakeawaySwitchTx reads the switch; tx may be nil. A disabled plugin's
+// map is read too, for inStep; it charges nothing (Active false).
+func loadTakeawaySwitchTx(ctx context.Context, tx *sql.Tx, db *sql.DB) (takeawaySwitch, error) {
+	owner, active, found, err := takeawayRateOwnerTx(ctx, tx, db)
+	if err != nil || !found {
 		return takeawaySwitch{}, err
 	}
-	m, err := data.NewPluginRepo(db).JSONMapSetting(ctx, owner, takeawayOverrides)
+	m, err := data.NewPluginRepo(db).JSONMapSettingTx(ctx, tx, owner, takeawayOverrides)
 	if err != nil {
 		return takeawaySwitch{}, err
 	}
-	return takeawaySwitch{Active: true, charged: m}, nil
+	return takeawaySwitch{Active: active, charged: m}, nil
+}
+
+func loadTakeawaySwitch(ctx context.Context, db *sql.DB) (takeawaySwitch, error) {
+	return loadTakeawaySwitchTx(ctx, nil, db)
 }
 
 // Charged is the takeaway rate really charged for a code, nil = the dine-in
 // rate.
 func (s takeawaySwitch) Charged(id string, rateBP int) *int {
-	bp, ok := s.charged[id]
-	if !s.Active || !ok || bp <= 0 || bp == rateBP {
+	if !s.Active {
 		return nil
 	}
-	return &bp
+	return s.entry(id, rateBP)
+}
+
+func (s takeawaySwitch) entry(id string, rateBP int) *int {
+	bp, ok := s.charged[id]
+	if !ok || bp <= 0 {
+		return nil
+	}
+	return ownTakeawayRate(rateBP, &bp)
+}
+
+// ownTakeawayRate is nil when takeaway has no rate of its own: none, or the
+// dine-in rate.
+func ownTakeawayRate(rateBP int, takeawayBP *int) *int {
+	if takeawayBP == nil || *takeawayBP == rateBP {
+		return nil
+	}
+	return takeawayBP
 }
 
 // Differs reports whether the saved takeaway rate is not the charged one.
 func (s takeawaySwitch) Differs(id string, rateBP int, saved *int) bool {
-	if !s.Active {
-		return false
-	}
-	return !sameRate(s.Charged(id, rateBP), saved)
+	return s.Active && !s.inStep(id, rateBP, saved)
+}
+
+// inStep: the plugin holds the saved rate, on or off.
+func (s takeawaySwitch) inStep(id string, rateBP int, saved *int) bool {
+	return sameRate(s.entry(id, rateBP), ownTakeawayRate(rateBP, saved))
 }
 
 func sameRate(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 
-// moveTakeawayTx sets the charged takeaway rate of one code (nil = the
-// dine-in rate) when allowed agrees with the entry it has now, and writes the
-// audit record. The caller calls takeawayChargeChanged after its commit when
-// it answers true. No rate switch installed: nothing to move; the switch
-// takes the saved rates when it is installed.
-func moveTakeawayTx(ctx context.Context, tx *sql.Tx, db *sql.DB, actor, id string, to *int, allowed func(now *int) bool) (bool, error) {
+// chargeTakeawayTx sets the charged takeaway rate of one code (nil = the
+// dine-in rate) and writes the audit record. The caller calls
+// takeawayChargeChanged after its commit when it answers true. No rate switch
+// installed: nothing to move; a first install takes the saved rates.
+func chargeTakeawayTx(ctx context.Context, tx *sql.Tx, db *sql.DB, actor, id string, to *int) (bool, error) {
 	repo := data.NewPluginRepo(db)
-	owner, _, found, err := repo.HookOwnerAnyStateTx(ctx, tx, taxRateAskEvent)
+	owner, _, found, err := takeawayRateOwnerTx(ctx, tx, db)
 	if err != nil || !found {
 		return false, err
 	}
@@ -89,7 +141,7 @@ func moveTakeawayTx(ctx context.Context, tx *sql.Tx, db *sql.DB, actor, id strin
 		if v, ok := m[id]; ok {
 			from = &v
 		}
-		if sameRate(from, to) || !allowed(from) {
+		if sameRate(from, to) {
 			return 0
 		}
 		if to == nil {
@@ -110,18 +162,19 @@ func moveTakeawayTx(ctx context.Context, tx *sql.Tx, db *sql.DB, actor, id strin
 	return true, nil
 }
 
-// chargeTakeawayTx: a person chose this rate.
-func chargeTakeawayTx(ctx context.Context, tx *sql.Tx, db *sql.DB, actor, id string, to *int) (bool, error) {
-	return moveTakeawayTx(ctx, tx, db, actor, id, to, func(*int) bool { return true })
-}
-
-// followTakeawayTx: the code's saved rate moved from `from` to `to`. The
-// charged rate follows only if it was `from`.
-func followTakeawayTx(ctx context.Context, tx *sql.Tx, db *sql.DB, actor, id string, from, to *int) (bool, error) {
-	if sameRate(from, to) {
+// followTakeawayTx: a tax code was saved without anybody choosing its takeaway
+// rate. The charge follows only if saved and charged rate were in step before.
+// An entry equal to the old dine-in rate is in step with "no takeaway rate":
+// it goes away with that rate instead of waking up as a rate nobody chose.
+func followTakeawayTx(ctx context.Context, tx *sql.Tx, db *sql.DB, actor, id string, from, to data.TaxRates) (bool, error) {
+	if from.RateBP == to.RateBP && sameRate(from.TakeawayBP, to.TakeawayBP) {
 		return false, nil
 	}
-	return moveTakeawayTx(ctx, tx, db, actor, id, to, func(now *int) bool { return sameRate(now, from) })
+	sw, err := loadTakeawaySwitchTx(ctx, tx, db)
+	if err != nil || !sw.inStep(id, from.RateBP, from.TakeawayBP) {
+		return false, err
+	}
+	return chargeTakeawayTx(ctx, tx, db, actor, id, to.TakeawayBP)
 }
 
 // takeawayChargeChanged makes the next sale ask the plugin again: answers are
@@ -134,7 +187,7 @@ func refuseZeroTakeawayTx(ctx context.Context, tx *sql.Tx, db *sql.DB, takeawayB
 	if takeawayBP == nil || *takeawayBP > 0 {
 		return nil
 	}
-	_, _, found, err := data.NewPluginRepo(db).HookOwnerAnyStateTx(ctx, tx, taxRateAskEvent)
+	_, _, found, err := takeawayRateOwnerTx(ctx, tx, db)
 	if err != nil {
 		return err
 	}
@@ -167,8 +220,8 @@ func withTakeawayTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) (bool, 
 }
 
 // createTaxCodeCharged and updateTaxCodeCharged are the Tax codes screen's
-// saves. An update that leaves the takeaway rate as it was (a rename, the
-// on/off button) never moves the charged rate.
+// saves. A takeaway rate the person changed is charged; anything else (a
+// rename, on/off, a new dine-in rate) goes by followTakeawayTx.
 func createTaxCodeCharged(ctx context.Context, db *sql.DB, actor, name string, rateBP int, takeawayBP *int) error {
 	repo := data.NewCatalogRepo(db)
 	return withTakeawayTx(ctx, db, func(tx *sql.Tx) (bool, error) {
@@ -186,36 +239,49 @@ func createTaxCodeCharged(ctx context.Context, db *sql.DB, actor, name string, r
 func updateTaxCodeCharged(ctx context.Context, db *sql.DB, actor, id, name string, rateBP int, takeawayBP *int, active bool) error {
 	repo := data.NewCatalogRepo(db)
 	return withTakeawayTx(ctx, db, func(tx *sql.Tx) (bool, error) {
-		_, was, err := repo.TaxCodeRatesTx(ctx, tx, id)
+		oldRate, was, err := repo.TaxCodeRatesTx(ctx, tx, id)
 		if err != nil {
 			return false, err
 		}
-		moves := !sameRate(was, takeawayBP)
-		if moves {
+		typed := !sameRate(was, takeawayBP)
+		if typed {
 			if err := refuseZeroTakeawayTx(ctx, tx, db, takeawayBP); err != nil {
 				return false, err
 			}
 		}
-		if err := repo.UpdateTaxCodeTx(ctx, tx, id, name, rateBP, takeawayBP, active); err != nil || !moves {
+		if err := repo.UpdateTaxCodeTx(ctx, tx, id, name, rateBP, takeawayBP, active); err != nil {
 			return false, err
 		}
-		return chargeTakeawayTx(ctx, tx, db, actor, id, takeawayBP)
+		if typed {
+			return chargeTakeawayTx(ctx, tx, db, actor, id, takeawayBP)
+		}
+		return followTakeawayTx(ctx, tx, db, actor, id,
+			data.TaxRates{RateBP: oldRate, TakeawayBP: was}, data.TaxRates{RateBP: rateBP, TakeawayBP: takeawayBP})
 	})
 }
 
+// errTakeawayMoved: the rates are no longer the ones the person was shown.
+var errTakeawayMoved = errors.New("the tax code's rates changed since the page was shown")
+
 // settleTakeaway ends a difference between the saved and the charged
 // takeaway rate: useSaved charges the saved rate, else the code takes the
-// rate that is charged and nothing a customer pays changes.
-func settleTakeaway(ctx context.Context, db *sql.DB, actor, id string, useSaved bool, refused func(rateBP int, takeawayBP *int) bool) error {
+// rate that is charged and this till's prices stay. shownSaved and
+// shownCharged are the rates the person saw (the dine-in rate where takeaway
+// has none of its own); anything else by now is errTakeawayMoved.
+func settleTakeaway(ctx context.Context, db *sql.DB, actor, id string, useSaved bool, shownSaved, shownCharged int, refused func(rateBP int, takeawayBP *int) bool) error {
 	repo := data.NewCatalogRepo(db)
-	sw, err := loadTakeawaySwitch(ctx, db)
-	if err != nil {
-		return err
-	}
 	return withTakeawayTx(ctx, db, func(tx *sql.Tx) (bool, error) {
 		rate, saved, err := repo.TaxCodeRatesTx(ctx, tx, id)
-		if err != nil || !sw.Active {
+		if err != nil {
 			return false, err
+		}
+		sw, err := loadTakeawaySwitchTx(ctx, tx, db)
+		if err != nil {
+			return false, err
+		}
+		charged := sw.Charged(id, rate)
+		if !sw.Active || effectiveRate(rate, saved) != shownSaved || effectiveRate(rate, charged) != shownCharged {
+			return false, errTakeawayMoved
 		}
 		if useSaved {
 			if saved != nil && *saved <= 0 {
@@ -223,11 +289,17 @@ func settleTakeaway(ctx context.Context, db *sql.DB, actor, id string, useSaved 
 			}
 			return chargeTakeawayTx(ctx, tx, db, actor, id, saved)
 		}
-		save := data.TaxCodeSave{ID: id, TakeawayBP: sw.Charged(id, rate)}
-		save.ClearTakeaway = save.TakeawayBP == nil
+		save := data.TaxCodeSave{ID: id, TakeawayBP: charged, ClearTakeaway: charged == nil}
 		_, err = repo.SaveTaxCodeTx(ctx, tx, save, refused)
 		return false, err
 	})
+}
+
+func effectiveRate(rateBP int, takeawayBP *int) int {
+	if takeawayBP == nil {
+		return rateBP
+	}
+	return *takeawayBP
 }
 
 // takeawaySwitchOrNone is loadTakeawaySwitch for a screen: a read error logs

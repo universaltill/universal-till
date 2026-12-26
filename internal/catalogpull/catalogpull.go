@@ -181,10 +181,10 @@ type Options struct {
 	// screen's taxCodeRatesRefusedForCountry). Nil = no restriction.
 	TaxRateRefused func(rateBP int, takeawayBP *int) bool
 	// TakeawayRateMoved is told, inside the row's transaction, that a pulled
-	// tax code's takeaway rate moved, so what the shop charges can follow
+	// tax code was saved, with its rates before and after, so what the shop charges can follow
 	// (pages/takeaway_charge.go); it reports whether it did. After the chunk
 	// commits, TakeawayChargeChanged is called once. Nil = nothing follows.
-	TakeawayRateMoved     func(ctx context.Context, tx *sql.Tx, taxCodeID string, from, to *int) (bool, error)
+	TakeawayRateMoved     func(ctx context.Context, tx *sql.Tx, taxCodeID string, from, to data.TaxRates) (bool, error)
 	TakeawayChargeChanged func()
 	// ItemPhotoReplaced is told, after the chunk commits, that a pulled
 	// icon replaced an item's thumbnail (ut-docs#3584's one-picture rule),

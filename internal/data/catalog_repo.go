@@ -1328,7 +1328,18 @@ FROM tax_codes WHERE id = ?`, id).Scan(&v.ID, &v.Name, &v.RateBP, &takeaway, &ac
 // excluding inactive codes, exactly as today, because the catalog page's
 // tax-code select (web/ui/pages/catalog.html) depends on that.
 func (r *CatalogRepo) ListAllTaxCodes(ctx context.Context) ([]TaxCodeView, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	return listAllTaxCodes(ctx, r.db)
+}
+
+// ListAllTaxCodesTx is ListAllTaxCodes inside the caller's transaction.
+func (r *CatalogRepo) ListAllTaxCodesTx(ctx context.Context, tx *sql.Tx) ([]TaxCodeView, error) {
+	return listAllTaxCodes(ctx, tx)
+}
+
+func listAllTaxCodes(ctx context.Context, q interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}) ([]TaxCodeView, error) {
+	rows, err := q.QueryContext(ctx, `
 SELECT id, name, rate_basis_points, takeaway_rate_basis_points, is_active
 FROM tax_codes
 ORDER BY rate_basis_points DESC, name`)
