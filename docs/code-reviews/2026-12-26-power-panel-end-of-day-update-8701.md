@@ -1,0 +1,56 @@
+# Power panel: End of day, where the update stands, Update and close (ut-docs#8701, ADR-0290)
+
+Independent review: pending.
+
+**What a shop sees**
+
+- **End of day** first, for everybody who may open Reports. A cashier who may not reads that a manager closes the day; the link would end on a refusal page. "Today is not closed yet" stands above it when the till has sales since the last close.
+- **One line about the update, always.** 14 states in `power_update_line.go`, each with its own sentence. A test walks all of them and fails on an empty line.
+- **Update and close / Update and turn off**, each where the device can do it. The new version starts once, then it closes the app or turns the device off.
+- With automatic updates on, a downloaded update is installed by **Close app** and **Turn off the device** themselves (Linux, Raspberry Pi, portable Mac).
+
+**Decisions**
+
+1. **One idle rule.** Nightly install, additional till, Install now, Android install and this panel all use `tillRestartBlocker` plus the switch gate of ADR-0287. Before, the updates looked at the basket and the shift close only, and Install now did not look at the basket at all.
+2. An end of day counts as busy while it runs (`eodInFlight`).
+3. An install from the panel ends after 12 minutes, so a till that never gets idle sells again. The note for the new version is good for 15.
+4. The panel looks for a newer version when the last answered look is older than 15 minutes, and waits 1.5 s at most. A cashier can open the panel, so the look is limited, never per opening.
+5. A newer release wins over an older downloaded copy. Found in the container: a broken 0.46.4 on disk hid 0.46.5.
+6. With the on-screen keyboard open the panel's top was 152 px above the screen at 1024x600. It is now capped to the space above the keyboard. The panel's messages stand under the PIN instead of at its end.
+
+**Red first**
+
+```
+a changing request (a refund) is running, but the till counts as idle for an update
+the signing device is in use, but the till counts as idle for an update
+end of day runs: idle=true blocker="", want busy with eod_running
+open sale: status=202 prepared=true   (Install now under an open sale)
+newer release out: offer = {Version:1.1.0 Staged:true ...}
+panel top -152 at 1024x600, -160 at 1280x800, -152 at 360x740 with the keyboard open
+```
+
+**Real installs** (signed stand-in release server, throwaway key; shop made on the released v0.45.1, then this branch as 0.46.1)
+
+| Case | Result |
+|---|---|
+| Linux arm64 container, Update and close to 0.46.2 | installed, started once, closed by itself; next start 0.46.2, item still there |
+| Linux, plain Close app with 0.46.3 downloaded | the same, with no update button pressed |
+| Linux, signed release whose program does not start | refused, till stays open on the old version, item still there |
+| Linux, release with another file's signature | refused, the same |
+| Linux as root with a stand-in `systemctl`, Update and turn off | 0.46.6 started, then `systemctl poweroff` was called once |
+| Linux, sale open | Update and close and Install now both refused with the reason |
+| Portable Mac arm64, no connection to the release server, Close app | the downloaded 0.46.2 installed, closed by itself, item still there |
+
+**Not tested**
+
+- A real Raspberry Pi: `sudo` grant, kiosk start, real power-off. The command was only recorded.
+- Windows: neither the installer nor its hand-over ran.
+- The Mac app (.app) and Android, on a device.
+- Two real tills where the additional one follows; covered by Go tests only.
+- "The first tap after the PIN is swallowed" (seen twice on 23 December through Chrome automation) did not come back in 22 tries: mouse and touch, press held 150 ms, keyboard on and off, three sizes. Two things that look the same were found and fixed (decision 6). A PIN typed before the panel has loaded is still lost; the panel then says so under the PIN.
+
+**Risks to check**
+
+- The switch gate counts every changing request. A plugin page that posts without a pause can hold an update back; the nightly run then tries again the next night.
+- `autoUpdateIdle` is asked again right before the restart, after the files are swapped. A sale started in between keeps the old program running with the new files on disk until it ends (as before this change).
+- Other languages: English only here (ADR-0160). Until Weblate has them the new sentences are English on a till in another language.

@@ -145,7 +145,8 @@ const dialogShots: Record<string, DialogShot> = {
 //   3. `make docs-shots`, commit the new PNGs and manifest.json.
 // A declared stem with no recipe, or a recipe no markdown references, throws
 // at load, before anything is captured or the manifest written. Extras run on
-// the default auth-off till (8091), except the plugins topic's (plugins till, ut-docs#335).
+// the default auth-off till (8091), except the plugins topic's (plugins till, ut-docs#335) and
+// the power topic's (power till, ut-docs#8701).
 type ExtraShot = {
   route: string;
   setup?: (page: Page) => Promise<void>;
@@ -156,6 +157,10 @@ type ExtraShot = {
   interact?: (page: Page) => Promise<void>;
   ready: (page: Page) => Promise<void>;
 };
+
+const POWER_BASE = 'http://127.0.0.1:8114';
+const POWER_FAKE = 'http://127.0.0.1:8115';
+const POWER_TILL_TOPICS = ['power'];
 
 const DEFAULT_BROWSING_MODE = 'category_tabs';
 
@@ -191,6 +196,29 @@ function browseShot(mode: string, ready: (page: Page) => Promise<void>): ExtraSh
     },
     teardown: (page) => setBrowsingMode(page, DEFAULT_BROWSING_MODE),
     ready,
+  };
+}
+
+// The Power panel (ut-docs#8701), captured on the power till: signed in, with a
+// fake release server that says whether v1.1.0 exists. `buttons` scrolls the
+// panel to its update buttons.
+function powerPanelShot(mode: 'current' | 'ok', state: string, buttons: boolean): ExtraShot {
+  return {
+    route: '/settings',
+    setup: async (page) => {
+      expect((await page.request.post(`${POWER_FAKE}/_mode?m=${mode}`)).ok()).toBe(true);
+      expect((await page.request.post('/api/update/check')).ok()).toBe(true);
+    },
+    interact: async (page) => {
+      await page.getByTestId('nav-power').click();
+      await expect(page.getByTestId('power-update-line')).toHaveAttribute('data-update-state', state);
+      if (buttons) await page.getByTestId('power-update-line').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.mouse.move(0, 0);
+    },
+    ready: async (page) => {
+      await expect(page.getByTestId('power-update-line')).toHaveAttribute('data-update-state', state);
+    },
   };
 }
 
@@ -347,6 +375,8 @@ const extraShots: Record<string, ExtraShot> = {
   // card (settings.html resolveHash).
   'backups-card': settingsCardShot('settings-backup'),
   'updates-card': settingsCardShot('settings-update'),
+  'power-panel': powerPanelShot('current', 'current', false),
+  'power-update': powerPanelShot('ok', 'ready', true),
   'data-management-card': settingsCardShot('settings-data'),
   'telemetry-card': settingsCardShot('settings-telemetry'),
   // ut-docs#7720 (ADR-0238): the shop-details topic's town or city, contact
@@ -981,7 +1011,7 @@ for (const topic of topics.filter((t) => !AUTH_TILL_TOPICS.includes(t.id) && !MO
 // Extra inline shots (ut-docs#2615), after every default-till topic so nothing
 // above ever sees a changed till setting; each recipe restores it in finally.
 for (const [tid, stems] of Object.entries(declaredExtraShots)) {
-  if (PLUGINS_TILL_TOPICS.includes(tid)) continue; // captured on the plugins till below
+  if (PLUGINS_TILL_TOPICS.includes(tid) || POWER_TILL_TOPICS.includes(tid)) continue; // captured on their own till below
   for (const stem of stems) {
     for (const locale of LOCALES as string[]) {
       test(`screenshot: ${stem} (${locale})`, async ({ page }) => {
@@ -1095,6 +1125,27 @@ test.describe('notifications (notices till)', () => {
           await expect(page.getByTestId('notification-row').first()).toBeVisible();
         } finally {
           await page.request.post('/api/settings/notifications', { form: { enabled: '' } });
+        }
+      });
+    }
+  }
+});
+
+test.describe('Power panel (power till)', () => {
+  test.use({ baseURL: POWER_BASE });
+  for (const stem of POWER_TILL_TOPICS.flatMap((tid) => declaredExtraShots[tid] ?? [])) {
+    const shot = extraShots[stem];
+    for (const locale of LOCALES as string[]) {
+      test(`screenshot: ${stem} (${locale})`, async ({ page }) => {
+        await ensureOperator(page);
+        await ensureFullEffects(page);
+        try {
+          await shot.setup?.(page);
+          await capture(page, stem, locale, shot.route, shot.interact);
+          await shot.ready(page);
+        } catch (e) {
+          fs.rmSync(path.join(imgRoot, locale, `${stem}.png`), { force: true });
+          throw e;
         }
       });
     }

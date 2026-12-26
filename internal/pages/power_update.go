@@ -64,13 +64,6 @@ var powerUpdateRun struct {
 	afterStart *powerctl.AfterUpdateNote // the note this (new) process is acting on
 }
 
-func powerUpdateReset() {
-	u := &powerUpdateRun
-	u.Lock()
-	defer u.Unlock()
-	u.running, u.version, u.then, u.failedFor, u.failedErr, u.afterStart = false, "", "", "", nil, nil
-}
-
 // powerUpdateOffer answers "is a newer version ready for THIS till". A store
 // build, Android (the shell installs, with a manager's tap: ADR-0209), a dev
 // build and an install that cannot replace itself are never offered one. An
@@ -98,11 +91,17 @@ func powerUpdateOffer(ctx context.Context, d *common.Deps) powerOffer {
 		return powerOffer{Version: target, Staged: staged == target, Auto: in.AutoEnabled != "false", Replica: true}
 	}
 	enabled, _ := autoUpdateSchedule(get)
-	if staged != "" {
+	st := autoUpdateCurrent()
+	latest := ""
+	if st.Available {
+		latest = normVersion(st.Latest)
+	}
+	// The copy on disk, unless a newer release than that one is known.
+	if staged != "" && (latest == "" || latest == staged) {
 		return powerOffer{Version: staged, Staged: true, Auto: enabled}
 	}
-	if st := autoUpdateCurrent(); st.Available && st.Latest != "" {
-		return powerOffer{Version: normVersion(st.Latest), Auto: enabled}
+	if latest != "" {
+		return powerOffer{Version: latest, Auto: enabled}
 	}
 	return powerOffer{}
 }

@@ -25,7 +25,7 @@
     {{ if .dayOpen }}<p class="power-day-open" data-testid="power-day-open">{{ if .canCloseDay }}{{ T "power.eod.day_open" }}{{ else }}{{ T "power.eod.day_open_manager" }}{{ end }}</p>{{ end }}
     {{ if .canCloseDay }}
     <a class="btn {{ if .dayOpen }}primary{{ else }}secondary{{ end }} power-eod-link" href="/reports?tab=eod" data-testid="power-eod">
-      <span class="btn-ico" aria-hidden="true">{{ icon "clipboard-list" }}</span> {{ T "power.eod.btn" }}</a>
+      <span class="btn-ico" aria-hidden="true">{{ icon "calendar" }}</span> {{ T "power.eod.btn" }}</a>
     <p class="muted power-hint">{{ T "power.eod.hint" }}</p>
     {{ else }}
     <p class="muted power-hint" data-testid="power-eod-manager">{{ T "power.eod.manager_only" }}</p>
@@ -43,6 +43,9 @@
     <input type="password" id="power-pin" name="manager_pin" inputmode="numeric" autocomplete="off"
            data-testid="power-pin">
   </label>
+  {{/* Beside the PIN, not at the panel's end: down there an answer was cut off
+       or out of sight on a short screen. */}}
+  <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
   <div class="power-actions">
     {{ if .updateReady }}
     {{ if .canClose }}
@@ -86,5 +89,4 @@
   {{ end }}
   {{ if and (not .canOff) .offNotEnabled }}<p class="muted power-hint" data-testid="power-off-unavailable">{{ T "power.off.not_enabled" }}</p>{{ end }}
   {{ if .android }}<p class="muted power-hint" data-testid="power-android-note">{{ T "power.android_note" }}</p>{{ end }}
-  <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
 </div>

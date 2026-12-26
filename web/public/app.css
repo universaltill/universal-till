@@ -3651,14 +3651,18 @@ body.osk-padded #pfand-modal .modifier-actions {
   background: var(--surface, #fff); color: var(--text, inherit);
 }
 #power-panel[open] { display: flex; flex-direction: column; overflow: hidden; }
-body.osk-padded #power-panel { inset-block-end: var(--osk-reserved-height, 17rem); margin-block-end: 0; }
+/* Capped to the space above the keyboard: the panel is longer than that, and
+   without the cap its top (title, close, End of day) left the screen. */
+body.osk-padded #power-panel { inset-block-end: var(--osk-reserved-height, 17rem); margin-block-end: 0;
+  max-block-size: calc(100vh - var(--osk-reserved-height, 17rem) - .5rem);
+  max-block-size: calc(100dvh - var(--osk-reserved-height, 17rem) - .5rem); }
 .power-panel-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex: none; }
 .power-panel-head h3 { margin: 0; }
 .power-panel-body { overflow-y: auto; min-block-size: 0; flex: 1 1 auto; overscroll-behavior: contain; padding-block-start: .5rem; }
 .power-actions { display: flex; flex-direction: column; gap: .35rem; margin-block-start: .5rem; }
 .power-actions .btn { inline-size: 100%; justify-content: flex-start; text-align: start; }
 .power-hint { margin-block: 0 .4rem; font-size: .85em; }
-.power-msg { min-block-size: 1.2rem; margin-block-start: .4rem; }
+.power-msg:not(:empty) { margin-block-start: .4rem; }
 .power-msg.error { color: var(--danger, #b00020); font-weight: 600; }
 /* ADR-0290: End of day above the PIN field, the "not closed yet" note and the
    "installs the update first" note. Text plus weight carry the meaning, the

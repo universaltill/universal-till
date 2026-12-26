@@ -74,9 +74,6 @@ func writeAfterUpdateRaw(dir string, n AfterUpdateNote) error {
 // ClearAfterUpdate removes the note (the update failed or was refused).
 func ClearAfterUpdate(dir string) { _ = os.Remove(filepath.Join(dir, afterUpdateFile)) }
 
-// PeekAfterUpdate reads the note without consuming it (the progress route).
-func PeekAfterUpdate(dir string) (AfterUpdateNote, bool) { return readAfterUpdate(dir) }
-
 func readAfterUpdate(dir string) (AfterUpdateNote, bool) {
 	path := filepath.Join(dir, afterUpdateFile)
 	info, err := os.Lstat(path)

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -104,7 +106,12 @@ func (h *powerUpdateHarness) panel(t *testing.T) string {
 }
 
 func (h *powerUpdateHarness) note() (powerctl.AfterUpdateNote, bool) {
-	return powerctl.PeekAfterUpdate(h.dir)
+	var n powerctl.AfterUpdateNote
+	b, err := os.ReadFile(filepath.Join(h.dir, "power-after-update.json"))
+	if err != nil {
+		return n, false
+	}
+	return n, json.Unmarshal(b, &n) == nil
 }
 
 // waitCloses waits for the close that runs right after the response.
@@ -617,5 +624,29 @@ func TestPowerUpdate_DemoTillDeniesTheNewRoutes(t *testing.T) {
 		if !demoDeniedRoutes[k] {
 			t.Errorf("%s is not denied on a demo till", k)
 		}
+	}
+}
+
+func powerUpdateReset() {
+	u := &powerUpdateRun
+	u.Lock()
+	defer u.Unlock()
+	u.running, u.version, u.then, u.failedFor, u.failedErr, u.afterStart = false, "", "", "", nil, nil
+}
+
+// A downloaded copy of an older release must not hide a newer one: the
+// container run (ut-docs#8701) kept offering a broken 0.46.4 while 0.46.5 was out.
+func TestPowerUpdateOffer_NewerReleaseThanTheDownloadedOne(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	old := autoUpdateStagedVersion
+	t.Cleanup(func() { autoUpdateStagedVersion = old })
+	autoUpdateStagedVersion = func() string { return "1.1.0" }
+	powerStatusNow(updates.Status{Available: true, Latest: "1.2.0"}, time.Now(), true)
+	if o := powerUpdateOffer(t.Context(), h.d); o.Version != "1.2.0" || o.Staged {
+		t.Fatalf("newer release out: offer = %+v", o)
+	}
+	powerStatusNow(updates.Status{}, time.Now(), false) // no internet: what is on the till
+	if o := powerUpdateOffer(t.Context(), h.d); o.Version != "1.1.0" || !o.Staged {
+		t.Fatalf("offline: offer = %+v", o)
 	}
 }

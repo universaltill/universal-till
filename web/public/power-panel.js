@@ -71,6 +71,7 @@
     m.textContent = text;
     m.className = 'power-msg ' + (kind || '');
     if (kind === 'error') m.setAttribute('role', 'alert'); else m.removeAttribute('role');
+    if (text) m.scrollIntoView({ block: 'nearest' }); // a scrolled panel must not hide the answer
   }
 
   function waitForTill(slowText) {
