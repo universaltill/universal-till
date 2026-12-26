@@ -47,3 +47,22 @@ func TestSafeTickTurnsAPanicIntoAnError(t *testing.T) {
 		t.Fatalf("contacted %v, err %v", contacted, err)
 	}
 }
+
+// The parts around the tick must not end the loop either.
+func TestSyncRoundSurvivesPanickingHooks(t *testing.T) {
+	orig := tickFn
+	t.Cleanup(func() { tickFn = orig })
+	ticked := false
+	tickFn = func(context.Context, *config.Config, *sql.DB, Hooks) (bool, error) {
+		ticked = true
+		return true, nil // reached the cloud: the terms notices run, with no database
+	}
+	after := false
+	err := syncRound(context.Background(), nil, nil, Hooks{
+		BeforeTick: func() { panic("before") },
+		AfterTick:  func(context.Context, bool, error) { after = true; panic("after") },
+	})
+	if err != nil || !ticked || !after {
+		t.Fatalf("err %v, ticked %v, after %v", err, ticked, after)
+	}
+}

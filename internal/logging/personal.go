@@ -299,61 +299,6 @@ func looksLikeNumber(s string) bool {
 	return len(s) <= 64 && !strings.ContainsAny(s, " \t") && strings.ContainsAny(s, "0123456789")
 }
 
-var (
-	emailRe = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}`)
-	// Candidates only: phoneDigits decides.
-	phoneRe = regexp.MustCompile(`(?:\+|\b0)[\d(][\d ()\-]{6,20}\d`)
-	ibanRe  = regexp.MustCompile(`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b`)
-)
-
-// maskContacts masks email addresses, phone numbers and IBANs, wherever they
-// stand (second review of ut-docs#8773).
-func maskContacts(line string) string {
-	if strings.Contains(line, "@") {
-		line = emailRe.ReplaceAllString(line, "[email]")
-	}
-	line = phoneRe.ReplaceAllStringFunc(line, func(m string) string {
-		m = strings.TrimRight(m, " -(")
-		digits := 0
-		for _, c := range m {
-			if c >= '0' && c <= '9' {
-				digits++
-			}
-		}
-		if m[0] == '+' && digits >= 8 && digits <= 15 || m[0] == '0' && digits >= 10 && digits <= 13 && strings.ContainsAny(m, " -") {
-			return "[phone]"
-		}
-		return m
-	})
-	return ibanRe.ReplaceAllStringFunc(line, func(m string) string {
-		if validIBAN(strings.ReplaceAll(m, " ", "")) {
-			return "[iban]"
-		}
-		return m
-	})
-}
-
-// validIBAN checks the ISO 13616 check digits, so that a code that only looks
-// like one stays.
-func validIBAN(s string) bool {
-	if len(s) < 15 || len(s) > 34 {
-		return false
-	}
-	s = s[4:] + s[:4]
-	rest := 0
-	for _, c := range s {
-		switch {
-		case c >= '0' && c <= '9':
-			rest = (rest*10 + int(c-'0')) % 97
-		case c >= 'A' && c <= 'Z':
-			rest = (rest*100 + int(c-'A'+10)) % 97
-		default:
-			return false
-		}
-	}
-	return rest == 1
-}
-
 // isPathOrURL tells an address in quotes from a number that has slashes.
 func isPathOrURL(s string) bool {
 	return strings.HasPrefix(s, "/") || strings.Contains(s, "://")

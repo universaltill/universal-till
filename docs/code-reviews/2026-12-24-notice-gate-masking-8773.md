@@ -13,9 +13,9 @@ Date: 2026-12-24. Written by the author of the change, after the review of #3138
 ## Masking
 
 - **B1.** No regular expression is built from a stored value any more. Names are found by reading the line and the value the same way: URL and `%q` escapes decoded, accents dropped, `ß` as `ss`, Turkish `i`/`ı`/`İ` as one letter, final sigma as sigma, in lower case. A broken character is one more letter. `MaskLogs` and the lookup hook recover from a panic, and the sync loop runs each job and each round under its own recover.
-- **B2.** By rule: email addresses, phone numbers (8 to 15 digits with `+`, or 10 to 13 starting with 0 and spaced), IBANs that pass their check digits. From the database: customer names, up to 50,000. Other spellings: `ISIK`, `GROSS`, `ΝΊΚΟΣ`, `JOSE NUNEZ`. Voucher numbers without quotes: `voucher_id: X`, `map[voucher_id:X]`, `{VoucherID:X}`, `"voucher_id":123`, `gift card X` and `voucher number X` when X has a digit. JSON encoded twice.
+- **B2.** By rule: email addresses, phone numbers and IBANs. From the database: customer names, phone numbers and email addresses, up to 50,000 customers. Other spellings: `ISIK`, `GROSS`, `ΝΊΚΟΣ`, `JOSE NUNEZ`. Voucher numbers without quotes: `voucher_id: X`, `map[voucher_id:X]`, `{VoucherID:X}`, `"voucher_id":123`, `gift card X` and `voucher number X` when X has a digit. JSON encoded twice.
 - **B3.** Only keys that name a number (`voucher`, `vouchers`, `voucher_id(s)`, `voucher_code(s)`, `voucher_number(s)`) are masked, and only values of one word with a digit, so `voucher_error` text stays. A name under 4 letters (`Can`) counts only with its stored capitals: `can` stays, `Can` at the start of a sentence is masked.
-- **Limits:** `JUERGEN` for `Jürgen`, transliterations between scripts, a name split over two log lines, phone numbers written with dots, an IBAN with a wrong check digit, and customer names past 50,000.
+- **Limits:** see the last section.
 
 ## Legal text
 
@@ -28,4 +28,25 @@ Failing first: `e2e/tests/bugreport-partner-notice-reach-8773.spec.ts`, `interna
 ## Merged with main after v0.46.0 (2026-12-26)
 
 Only the screenshot hash record conflicted. No code was changed. The partner notice stays off; this release step is about the masking and the sync loop.
+## Rebuilt after the independent review (2026-12-26)
+
+The first version looked for shapes in the raw line. Now there is one reading of a line (`internal/logging/readview.go`), used by the shape rules and by the search for the shop's own
+values: URL, backslash and HTML escapes undone up to three deep, invisible characters dropped, digits of other scripts as 0 to 9. Each byte leads back to its place in the line.
+
+- **Phone numbers** (`contacts.go`): by shape, after a key such as `phone`, and the shop's stored numbers by their digits with any separators, with or without the country code or the 0.
+  Not taken: a UUID, a date, a barcode after its key, a short count after a plus sign, and a number in one piece directly after `order`, `receipt`, `table` or `item`. A short number directly after a spaced phone number is masked with it: nothing tells it apart.
+- **Email addresses** with letters of any script, and the stored ones also without a full domain. **IBANs** in lower case and with dashes.
+- **Names**: spaces, dashes and underscores count as one space; all apostrophes as one; Arabic and Persian yeh and kaf as one letter each. In Chinese, Japanese, Korean and Thai a name
+  is found inside running text, from two characters.
+- **Useful text stays**: a job word as a customer's name (`Admin`) is ignored, and a one-word customer name (`Bill`, `Test`) counts only with its capital or all in capitals.
+- **Sync loop**: the parts before and after a round have their own recover too (`syncRound`).
+- **The logger**: masking runs wherever a warning is written, so it has its own recover. A line it cannot mask is left out of the kept lines with a fixed text; the till goes on.
+
+**Limits.** Not masked: a first name or surname alone, `Doe, Jane`, `JaneDoe`, a one-word customer name in lower case, a staff name of one or two letters, `JUERGEN` for `Jürgen`, a name in
+another script than stored, a name split over two log lines, an unknown phone number of fewer than nine digits without a key, an IBAN with a wrong check digit, and customers past 50,000
+except by shape. A phone number the shop has not stored, in one piece directly after `order`, `receipt`, `table` or `item`, is read as that record's number. A number of ten digits that starts
+with 0 and has no such word before it is masked as a phone number, also when it is a barcode.
+
+Tests: `contacts_test.go`, `private_forms_test.go`, `private_contacts_test.go`, `issue_report_panic_test.go`, `customer_names_test.go`.
+
 Independent review: pending.

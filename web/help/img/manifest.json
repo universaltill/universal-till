@@ -708,7 +708,7 @@
       "sha256": "1dae7bdc3d927a759bace45894d694f614fa74a7c7038638b0c65470ea1f36b7"
     },
     "internal/pages/issue_report_private.go": {
-      "sha256": "a0a96cb7b592eac98f6f238861bec46b3cdc09b8e15605c5039b2df2580b5a91"
+      "sha256": "394b7289110e0610a0d11a14f0fb84a99b053461ba6812b01bd55f717886b63d"
     },
     "internal/pages/itemsnav/itemsnav.go": {
       "sha256": "c9d11f8fe1462e1dbb1d94c6de1bf4609560c0e1fe6bff6b01bb96c8bdb768d9"

@@ -37,7 +37,7 @@ func TestIssueReportPost_LogsCarryNoShopValues(t *testing.T) {
 		`INSERT INTO tills(id,name,bearer_hash,enrolled_at,device_id) VALUES('t1','Bar South','h','2024-01-01T00:00:00Z','till-aabbccddeeff')`,
 		`INSERT INTO settings(key,value) VALUES('till.name','Front Desk') ON CONFLICT(key) DO UPDATE SET value='Front Desk'`,
 		`INSERT INTO registers(id,name,is_active) VALUES('r-old','Old Kiosk',0)`,
-		`INSERT INTO customers(id,name,email) VALUES('c1','Robin Sample','robin@example.test')`,
+		`INSERT INTO customers(id,name,email,phone) VALUES('c1','Robin Sample','robin@localhost','020 555 0142')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -52,7 +52,7 @@ func TestIssueReportPost_LogsCarryNoShopValues(t *testing.T) {
 	issuereport.PrivateValuesLookup = func(text string) (issuereport.PrivateValues, error) {
 		return reportPrivateValues(t.Context(), d, text)
 	}
-	private := []string{"jdoe", "Jordan Example", "Bar South", "till-aabbccddeeff", "Front Desk", "Old Kiosk", "GS-2026-004711", "Robin Sample", "robin@example.test"}
+	private := []string{"jdoe", "Jordan Example", "Bar South", "till-aabbccddeeff", "Front Desk", "Old Kiosk", "GS-2026-004711", "Robin Sample", "robin@localhost", "020 555 0142", "205550142"}
 	for _, v := range private {
 		logging.L().Errorf("odd line about %s here", v)
 	}

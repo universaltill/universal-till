@@ -43,7 +43,7 @@ func TestMaskLogsFindsOtherSpellings(t *testing.T) {
 		"JOSE NUNEZ at %4A%6F%73%C3%A9 Nu%C3%B1ez": "[name] at [name]",
 		// A short name only with its capital, so that the word stays.
 		"the till can not print; Can pressed": "the till can not print; [name] pressed",
-		"ANA and ana and Ana":                 "ANA and ana and [name]",
+		"ANA and ana and Ana":                 "[name] and ana and [name]",
 		"Canada and Cancel stay":              "Canada and Cancel stay",
 		"Ana's key":                           "[name]'s key",
 	} {

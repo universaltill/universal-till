@@ -3,11 +3,8 @@ package issuereport
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -23,6 +20,8 @@ type PrivateValues struct {
 	Devices   []string
 	Vouchers  []string // gift voucher numbers
 	Customers []string // customer names
+	Phones    []string // customers' phone numbers, as stored
+	Emails    []string // customers' email addresses
 }
 
 // PrivateValuesLookup, when set (Init), returns the shop's private values.
@@ -33,6 +32,9 @@ var PrivateValuesLookup func(text string) (PrivateValues, error)
 
 // minPrivateLen: a shorter value would blank ordinary letters all over a line.
 const minPrivateLen = 3
+
+// minUnspacedLen: a full name in Chinese or Korean can have two characters.
+const minUnspacedLen = 2
 
 // roleWords are login names that name a job, not a person. They also occur in
 // routes and messages ("/admin"), where support needs them.
@@ -77,30 +79,35 @@ func MaskLogs(logs []logging.Problem) (out []logging.Problem, err error) {
 		out[i].Msg = msg
 		text.WriteString(msg)
 		text.WriteByte('\n')
-		if strings.ContainsAny(msg, `%\+`) {
-			text.WriteString(unescape(msg))
+		if strings.ContainsAny(msg, `%\+&`) {
+			plain := logging.ReadPlain(msg).Text
+			text.WriteString(plain)
+			text.WriteByte('\n')
+			text.WriteString(strings.ReplaceAll(plain, "+", " ")) // a query's space
 			text.WriteByte('\n')
 		}
 	}
-	views := make([]view, len(out))
-	words := map[string]bool{}
+	views := make([]logging.View, len(out))
+	words := newLineWords()
 	for i := range out {
-		views[i] = readView(out[i].Msg)
-		for w := range strings.FieldsFuncSeq(views[i].text, notWordRune) {
-			words[w] = true
-		}
+		views[i] = logging.ReadFolded(out[i].Msg)
+		words.add(views[i].Text)
 	}
 	var values []privateValue
+	phones := logging.PhoneNumbers{}
 	if PrivateValuesLookup != nil {
 		pv, lerr := lookupPrivateValues(text.String())
 		if lerr != nil {
 			err = fmt.Errorf("read the shop's names: %w", lerr)
 		}
 		values = pv.compile(words) // on an error, what could be read is still used
+		for _, p := range pv.Phones {
+			phones.Add(p)
+		}
 	}
 	for i := range out {
 		msg := maskValues(out[i].Msg, views[i], values)
-		msg = logging.MaskLine(msg)
+		msg = logging.MaskLine(phones.Mask(msg))
 		if long[i] {
 			msg = cutBytes(msg, min(maxLineBytes, len(msg)-cutMargin)) + "…"
 		}
@@ -126,25 +133,6 @@ func cutBytes(s string, n int) string {
 		n--
 	}
 	return s[:max(n, 0)]
-}
-
-var escapeRe = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2})+|\+|\\u[0-9A-Fa-f]{4}|\\["\\]`)
-
-// unescape undoes URL and %q escapes wherever they stand, so that a voucher
-// number written that way is found in the shop's list.
-func unescape(s string) string {
-	return escapeRe.ReplaceAllStringFunc(s, func(m string) string {
-		if m[0] == '\\' {
-			if u, err := strconv.Unquote(`"` + m + `"`); err == nil {
-				return u
-			}
-			return m
-		}
-		if u, err := url.QueryUnescape(m); err == nil {
-			return u
-		}
-		return m
-	})
 }
 
 // MaxMaskFailCount is how many upload ticks a report waits for the shop's

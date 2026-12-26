@@ -617,6 +617,26 @@ func runJob(name string, job func()) {
 	job()
 }
 
+// syncRound is one turn of Start's loop. Each part has its own recover: the
+// loop goes on whatever one of them does.
+func syncRound(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) error {
+	if hooks.BeforeTick != nil {
+		runJob("before the round", hooks.BeforeTick)
+	}
+	contacted, err := safeTick(ctx, cfg, db, hooks)
+	logTickError(err)
+	// ADR-0289: only after a check-in that reached the cloud, so the till's
+	// contact rules decide when this may run at all. Before AfterTick, which
+	// raises what was pulled.
+	if contacted && err == nil {
+		runJob("terms notices", func() { syncTermsNotices(ctx, cfg, data.NewSettingsRepo(db), hooks.NoticeLang) })
+	}
+	if hooks.AfterTick != nil {
+		runJob("after the round", func() { hooks.AfterTick(ctx, contacted, err) })
+	}
+	return err
+}
+
 // tick runs one full sync round (heartbeat up, directives down, apply,
 // report) and says whether the cloud was really contacted: true
 // once the /v1/stores/sync POST succeeded, false for an unregistered
@@ -3216,20 +3236,7 @@ func Start(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks, wg 
 			case <-hooks.Kick:
 			default:
 			}
-			if hooks.BeforeTick != nil {
-				hooks.BeforeTick()
-			}
-			contacted, err := safeTick(ctx, cfg, db, hooks)
-			logTickError(err)
-			// ADR-0289: only after a check-in that reached the cloud, so
-			// the till's contact rules decide when this may run at all.
-			// Before AfterTick, which raises what was pulled.
-			if contacted && err == nil {
-				syncTermsNotices(ctx, cfg, data.NewSettingsRepo(db), hooks.NoticeLang)
-			}
-			if hooks.AfterTick != nil {
-				hooks.AfterTick(ctx, contacted, err)
-			}
+			err := syncRound(ctx, cfg, db, hooks)
 			// No kicks while backing off. That includes the flat hourly
 			// wait of an ADR-0116 D6 lock-out (schedule.go's authTracker); a
 			// cloud nudge can't end it, the link itself is refused on a 401.

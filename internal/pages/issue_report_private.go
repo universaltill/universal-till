@@ -10,7 +10,7 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
-// maxReportCustomers caps the customer names a report reads.
+// maxReportCustomers caps the customers a report reads.
 const maxReportCustomers = 50000
 
 // reportPrivateValues reads the names and numbers of this shop that a bug
@@ -39,9 +39,13 @@ func reportPrivateValues(ctx context.Context, d *common.Deps, text string) (issu
 	}
 
 	// Bounded, so that a shop with very many customers still saves its
-	// report in time; names past the limit are not masked.
-	customers, customersErr := posRepo.CustomerNames(ctx, maxReportCustomers)
-	pv.Customers = customers
+	// report in time; customers past the limit are masked by shape only.
+	customers, customersErr := posRepo.CustomerContacts(ctx, maxReportCustomers)
+	for _, c := range customers {
+		pv.Customers = append(pv.Customers, c.Name)
+		pv.Phones = append(pv.Phones, c.Phone, c.PhoneE164)
+		pv.Emails = append(pv.Emails, c.Email)
+	}
 
 	var vouchersErr error
 	pv.Vouchers, vouchersErr = posRepo.VoucherIDsIn(ctx, text)

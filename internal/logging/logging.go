@@ -242,13 +242,30 @@ func ResolveProblemsWhere(match func(key string) bool) int {
 	return n
 }
 
+// maskFailedLine is kept for a line whose masking failed.
+const maskFailedLine = "log line left out: it could not be masked"
+
+// maskKept masks a line for the ring; a variable for its test.
+var maskKept = MaskLine
+
+// maskForRing never panics: this runs inside the logger, wherever a warning is
+// written, and a fault here must not stop the till.
+func maskForRing(msg string) (out string) {
+	defer func() {
+		if recover() != nil {
+			out = maskFailedLine
+		}
+	}()
+	return maskKept(msg)
+}
+
 func remember(level Level, key, msg string) {
 	if level < Warn {
 		return
 	}
 	// This text leaves the till, so it names no voucher, person or till
 	// (ut-docs#8773). The till's own log file keeps the line as written.
-	msg = MaskLine(msg)
+	msg = maskForRing(msg)
 	recentMu.Lock()
 	defer recentMu.Unlock()
 	// clock.Now (not time.Now) so the back-office "recent problems" panel's
