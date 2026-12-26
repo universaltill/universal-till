@@ -1,0 +1,51 @@
+# Currency decimals after a restore in the phone app (ut-docs#8878)
+
+## Problem
+
+The decimals a shop uses for its currency are decided once and stored
+(`store.currency_decimals_in_force`). The decision is also kept in memory, so
+a settings fault while the till runs never changes it. The phone app restarts
+the till inside the same process. After a restore, the decision made for the
+replaced database was still in memory. It won over the sales in the restored
+database and was stored there: "RWF:0" over sales written in hundredths.
+
+Affected: v0.45.1 to v0.46.2, only where the till restarts in its own process,
+and only for a currency whose decimals differ from what older builds used. A
+desktop till starts a new process.
+
+## Change
+
+- `CheckCurrencyDecimalsAtStart` forgets the decision in memory before it reads
+  the database. Nothing is served at that point. While the till runs the rule
+  is unchanged: a fault keeps the decision in force.
+- A database that already holds the wrong decision is reported, not repaired.
+  The sign is a finished sale in that currency from before 2026-12-25 UTC, when
+  no build with the stored decision existed, together with a decision for the
+  new decimals. The sales since the restore follow the new decimals, so neither
+  reading is right for all amounts.
+
+## Limits
+
+- A shop that stayed on an older build after 2026-12-25 and has no sale from
+  before that day is not detected.
+- A shop that kept two decimals, changed to another currency and then back is
+  reported too. That is correct: its older amounts do show wrong.
+- There is no button that corrects the amounts. Restoring the old backup again
+  with this version reads it correctly, but the sales made since are not in it.
+
+## Tests
+
+Failed before the fix, pass with it:
+
+- `TestProcrestart_RestoredBackupDecidesItsOwnCurrencyDecimals` (mobile): a real
+  restore and restart inside one process;
+- `TestCheckCurrencyDecimalsAtStart_ForgetsTheEarlierDatabase`;
+- `TestCheckCurrencyDecimalsAtStart_FaultIsRefusedAfterAnEarlierDatabase`;
+- `TestCheckCurrencyDecimalsAtStart_ReportsAStoredDecisionThatContradictsOldSales`;
+- `TestHasSalesInCurrencyBefore`.
+
+Not tried on a real phone.
+
+## Review
+
+Independent review: pending.

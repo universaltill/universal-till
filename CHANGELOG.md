@@ -7,6 +7,13 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **A backup restored in the phone app keeps its own decimals (ut-docs#8878).**
+  Some currencies, such as the Rwandan franc, were written with two decimals by
+  older versions and have none now. The phone app restarts inside itself after a
+  restore, and in versions 0.45.1 to 0.46.2 it could read the restored amounts
+  the way the replaced data was read, a hundred times too large. Every start now
+  reads this from the restored data. A till where this already happened reports it
+  as a problem and changes no amount by itself: contact support.
 - **Close app closes the window (ut-docs#8871).** On the Mac app, the Windows
   app and the portable Linux version, **Close app** stopped the till but left its
   dead window open. The window now closes with the till. If the till program

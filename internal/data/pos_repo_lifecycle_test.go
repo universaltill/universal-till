@@ -1116,3 +1116,40 @@ func TestHasCompletedSales(t *testing.T) {
 		t.Fatalf("a completed sale must count as sales history: has=%v err=%v", has, err)
 	}
 }
+
+// ut-docs#8878: sales written before a moment, in one currency. Both stored
+// time forms count, an open basket and another currency do not.
+func TestHasSalesInCurrencyBefore(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	at := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	check := func(step string, want bool) {
+		t.Helper()
+		if got, err := dbx.repo.HasSalesInCurrencyBefore(ctx, "RWF", at); err != nil || got != want {
+			t.Fatalf("%s: has=%v err=%v, want %v", step, got, err, want)
+		}
+	}
+	set := func(id, currency, created string) {
+		t.Helper()
+		if _, err := dbx.d.DB.ExecContext(ctx, `UPDATE sales SET currency = ?, created_at = ? WHERE id = ?`, currency, created, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("no sales", false)
+	seedLifecycleSale(t, dbx, "o", "R-O", "sale", "open", "2026-01-01T10:00:00Z", 100, 20)
+	set("o", "RWF", "2026-01-01T10:00:00Z")
+	check("open basket", false)
+	seedLifecycleSale(t, dbx, "s", "R-S", "sale", "completed", "2026-01-01T10:00:00Z", 100, 20)
+	set("s", "GBP", "2026-01-01T10:00:00Z")
+	check("another currency", false)
+	set("s", "RWF", "2026-02-01T00:00:00Z")
+	check("at the moment itself", false)
+	set("s", "RWF", "2026-02-01T00:30:00+01:00")
+	check("before it in another time zone", true)
+	set("s", "RWF", "2026-01-31 23:59:59")
+	check("before it, plain form", true)
+	if _, err := dbx.d.DB.ExecContext(ctx, `UPDATE sales SET status = 'voided' WHERE id = 's'`); err != nil {
+		t.Fatal(err)
+	}
+	check("voided", true)
+}
