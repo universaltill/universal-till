@@ -27,6 +27,10 @@ const (
 	verdictCancelled = "cancelled"
 	verdictNotFound  = "not_found"
 	verdictPending   = "pending"
+	// verdictRefused is core's own word: the plugin ran and refused the question
+	// (exit code not 0), for example while a preview setting is off. It decides
+	// nothing; the till then works as without the hook.
+	verdictRefused = "refused"
 
 	// What the status question is about.
 	statusKindAuthorize = "authorize"
@@ -102,7 +106,8 @@ func statusQuestionOf(e data.LegEntry) statusQuestion {
 		ReaderRef: e.ReaderRef, TransactionRef: e.TransactionRef, Amount: money.FromMinor(e.AmountMinor), Tip: money.FromMinor(e.TipMinor)}
 }
 
-// askPaymentStatus asks once. Any failure is pending.
+// askPaymentStatus asks once. Any failure is pending, except a plugin that refuses
+// the question (verdictRefused).
 func askPaymentStatus(ctx context.Context, d *common.Deps, q statusQuestion, timeout time.Duration) statusVerdict {
 	payload := map[string]any{"op": "status", "method": q.Method, "kind": q.Kind, "authorize_request_id": q.RequestID, "amount": q.Amount.Minor()}
 	if isISO4217Code(q.Currency) {
@@ -120,6 +125,11 @@ func askPaymentStatus(ctx context.Context, d *common.Deps, q statusQuestion, tim
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	resp, dispatched, err := blockingPaymentEventDispatch(cctx, d, q.Method, "status", "", payload)
+	var exitErr *plugins.HandlerExitError
+	if errors.As(err, &exitErr) && !errors.Is(err, plugins.ErrHandlerKilled) && !errors.Is(err, plugins.ErrHandlerCrashed) {
+		logging.L().Infof("payment status: the plugin of method %q does not answer for authorize_request_id %s: %v (ut-docs#6577)", q.Method, q.RequestID, err)
+		return statusVerdict{Status: verdictRefused}
+	}
 	if err != nil || !dispatched {
 		logging.L().Warnf("payment status: no answer for method %q, authorize_request_id %s: %v; the outcome stays unknown (ut-docs#6577)", q.Method, q.RequestID, err)
 		return statusVerdict{Status: verdictPending}
@@ -180,8 +190,9 @@ func authorizeLeg(ctx context.Context, d *common.Deps, wasUnknown bool, leg data
 		switch v.Status {
 		case verdictApproved:
 			return v.Resp, true, nil, nil
-		case verdictNotFound:
-			// The provider has no such payment: the same request goes to the machine.
+		case verdictNotFound, verdictRefused:
+			// The provider has no such payment, or the plugin does not answer this
+			// question: the same request id goes to the plugin, which settles it.
 		default:
 			return nil, true, nil, verdictError(v)
 		}
@@ -274,6 +285,10 @@ func cardProgress(ctx context.Context, d *common.Deps) (poll bool, progress stri
 		poll = true
 		v := askPaymentStatus(ctx, d, statusQuestion{Method: a.Method, Kind: statusKindAuthorize, RequestID: requestID, Currency: a.Currency,
 			ReaderRef: a.ReaderRef, Amount: money.FromMinor(a.Amount), Tip: money.FromMinor(a.Tip)}, paymentProgressTimeout)
+		if v.Status == verdictRefused {
+			poll = false // it will refuse the next look too
+			continue
+		}
 		if v.Status != verdictPending || len(v.Resp) == 0 {
 			continue
 		}

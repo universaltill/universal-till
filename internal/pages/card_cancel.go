@@ -164,7 +164,7 @@ func registerCardCancel(mux *http.ServeMux, d *common.Deps) {
 	})
 
 	// Where the waiting payment is (ut-docs#6577), polled by the waiting panel.
-	mux.HandleFunc("GET /pay/card/progress", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/pay/card/progress", func(w http.ResponseWriter, r *http.Request) {
 		if !tapSignedIn(w, r) {
 			return
 		}

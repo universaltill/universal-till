@@ -80,9 +80,9 @@
       <p class="tap-amount card-reader-waiting-amount" data-testid="card-reader-waiting-amount" id="card-reader-waiting-amount">{{ money .Total }}</p>
       <p class="card-reader-waiting-hint">{{ T "card_reader.waiting.hint" }}</p>
       {{/* Where the payment is, when the plugin can say (payment.<key>.status,
-           GET /pay/card/progress). Display only. */}}
+           GET /api/pay/card/progress). Display only. */}}
       <p id="card-reader-waiting-progress" class="card-reader-waiting-progress" data-testid="card-reader-waiting-progress" hidden
-         data-not-on-machine="{{ T "card_reader.waiting.not_on_machine" }}" data-on-machine="{{ T "card_reader.waiting.on_machine" }}" data-cancelling="{{ T "card_reader.waiting.progress_cancelling" }}"></p>
+         data-progress-not-on-machine="{{ T "card_reader.waiting.not_on_machine" }}" data-progress-on-machine="{{ T "card_reader.waiting.on_machine" }}" data-progress-cancelling="{{ T "card_reader.waiting.progress_cancelling" }}"></p>
       <p id="card-reader-waiting-note" class="muted card-reader-waiting-note" data-testid="card-reader-waiting-note" hidden>{{ T "card_reader.waiting.cannot_cancel" }}</p>
       <button type="button" id="card-reader-cancel" class="btn secondary tap-btn" data-testid="card-reader-cancel"
               data-label="{{ T "card_reader.waiting.cancel" }}" data-label-busy="{{ T "card_reader.waiting.cancelling" }}">{{ T "card_reader.waiting.cancel" }}</button>

@@ -404,7 +404,7 @@
   function showProgress(word) {
     var p = byId('card-reader-waiting-progress');
     if (!p) return;
-    var text = word ? p.getAttribute('data-' + word.replace(/_/g, '-')) || '' : '';
+    var text = word ? p.getAttribute('data-progress-' + word.replace(/_/g, '-')) || '' : '';
     if (p.textContent !== text) p.textContent = text;
     p.hidden = !text;
   }
@@ -413,7 +413,7 @@
       if (run === progressRun) progressTimer = window.setTimeout(function () { pollProgress(run); }, PROGRESS_EVERY_MS);
     };
     if (run !== progressRun) return;
-    fetch('/pay/card/progress', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+    fetch('/api/pay/card/progress', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         if (run !== progressRun) return;
