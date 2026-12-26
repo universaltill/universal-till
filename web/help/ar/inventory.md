@@ -5,6 +5,7 @@ section: إعداد متجرك
 order: 120
 public: true
 summary: يتتبع الكمية المتوفرة لكل منتج وصنف فرعي.
+keywords: [عد المخزون, جرد, كم بقي في المخزون]
 routes: [/inventory, /locations, /ui/inventory/stock-table]
 ---
 

@@ -5,7 +5,7 @@ section: Running the business
 order: 255
 public: true
 summary: What you see if the till fails to start, and what each action on that screen does.
-keywords: [recovery, error, won't start, crash, safe mode, corrupt, log, log file, troubleshooting]
+keywords: [recovery, error, won't start, crash, safe mode, corrupt, log, log file, troubleshooting, does not start, does not open, stuck, frozen]
 ---
 
 # Recovery screen

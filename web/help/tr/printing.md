@@ -5,6 +5,7 @@ section: İşi yürütme
 order: 230
 public: true
 summary: Fişleri, faturaları ve gün sonu raporlarını termal fiş yazıcısında veya normal ofis yazıcısında basar; mutfak siparişleri ayrı yazıcıya gidebilir.
+keywords: [fiş yazıcısı, yazdırmıyor, fişi tekrar yazdır, yazıcı çalışmıyor, para çekmecesi, fiyat etiketi, fiş rulosu]
 ---
 
 # Fiş ve yazdırma

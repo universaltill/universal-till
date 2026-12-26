@@ -5,7 +5,7 @@ section: Verbinden & erweitern
 order: 236
 public: true
 summary: Koppeln Sie einen Bluetooth-Barcode-Scanner oder eine Waage direkt aus der Kasse heraus mit der Kasse — scannen, auf Koppeln tippen, fertig — ohne jemals die Einstellungen des Betriebssystems zu öffnen.
-keywords: [bluetooth, scanner, barcode, waage, koppeln, pairing, HID, kabellos, vergessen]
+keywords: [bluetooth, scanner, barcode, waage, koppeln, pairing, HID, kabellos, vergessen, kabelloser scanner, barcodescanner]
 routes: [/bluetooth-devices]
 ---
 

@@ -6,7 +6,7 @@ order: 125
 public: true
 summary: Erstellen, bearbeiten und deaktivieren Sie Aktionscodes, die Kunden an der Kasse einlösen.
 routes: [/promotions]
-keywords: [aktion, promotion, rabatt, gutscheincode, code]
+keywords: [aktion, promotion, rabatt, gutscheincode, code, rabatt geben, rabattcode, nachlass]
 ---
 
 # Aktionen & Aktionscodes

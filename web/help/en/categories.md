@@ -5,7 +5,7 @@ section: Setting up your shop
 order: 114
 public: true
 summary: Group your catalog into categories — the tabs on the sale screen and the department a product lists under — and create, rename, reorder or deactivate them here.
-keywords: [category, categories, department, sale screen, tabs, kitchen routing, search]
+keywords: [category, categories, department, sale screen, tabs, kitchen routing, search, delete a category, old category]
 routes: [/categories]
 ---
 
