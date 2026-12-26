@@ -397,17 +397,17 @@ func hostTCPClose(ctx context.Context, handle int32) int32 {
 // pluginHasTCPPermission reports whether any granted permission is tcp:*,
 // which widens the module's event deadline for device round-trips (same
 // mechanism as pluginHasNetPermission for net:).
-func pluginHasTCPPermission(ctx context.Context, db *sql.DB, pluginID string) bool {
+func pluginHasTCPPermission(ctx context.Context, db *sql.DB, pluginID string) (bool, error) {
 	perms, err := data.NewPluginRepo(db).ListPermissions(ctx, pluginID)
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, p := range perms {
 		if p.Granted && strings.HasPrefix(p.Permission, "tcp:") {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // tcpEgressDialer applies the plugin egress policy (wasm_egress.go) to

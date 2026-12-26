@@ -7,6 +7,15 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **The first card payment is no longer cut off (ut-docs#8546).** When a manager
+  allowed a payment plugin's internet permission after the plugin had started,
+  its first payment was stopped after 2 seconds and shown as "may have been
+  charged". The longer time now applies as soon as the permission is given.
+- **Two payment plugins on one till (ut-docs#8546).** The till refused to install
+  a second payment plugin with its own setup card. It installs now, and **Find
+  readers** asks which provider to search.
+- **A refused card says that nothing was charged (ut-docs#8546).** The till says
+  so only when the payment plugin reports that nothing was charged.
 - **Plugins fit the till (ut-docs#8865).** The till now tells the marketplace its
   version, so the marketplace can offer an older till the newest plugin version
   it can run. The till never replaces an installed plugin with an older version

@@ -169,11 +169,11 @@ func TestProviderGrant_PlainNetGrantUnchanged(t *testing.T) {
 	seedPlugin(t, d2, id)
 	grantPerm(t, d2, id, provRow(ftProvider, ftSandbox))
 	setProviderState(t, d2, fiscal.ProviderNone, "")
-	if pluginHasNetPermission(context.Background(), d2, id) {
+	if permitted(pluginHasNetPermission(context.Background(), d2, id)) {
 		t.Fatal("provider row counted as a net: grant while its provider is not selected")
 	}
 	setProviderState(t, d2, ftProvider, "sandbox")
-	if !pluginHasNetPermission(context.Background(), d2, id) {
+	if !permitted(pluginHasNetPermission(context.Background(), d2, id)) {
 		t.Fatal("selected provider's grant should widen the event deadline like net:")
 	}
 }
@@ -190,7 +190,7 @@ func TestProviderGrant_DoesNotTouchTCPOrOtherHosts(t *testing.T) {
 	if ok, _ := validationGrantMatch(context.Background(), d, id, ftSandbox); ok {
 		t.Fatal("validation grant derived from a provider row")
 	}
-	if pluginHasTCPPermission(context.Background(), d, id) {
+	if permitted(pluginHasTCPPermission(context.Background(), d, id)) {
 		t.Fatal("tcp widened")
 	}
 }
