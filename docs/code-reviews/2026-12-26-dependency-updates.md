@@ -64,6 +64,11 @@ started again.
   the same on `main` (they compare with a local docs checkout that is behind).
   One timing test (`..._FastWithRandomCloudIDsAndUnlinkedMarks`) took 183 ms
   against a limit of 100 ms on the loaded Mac; run alone it passed twice.
+- Contract tests: the first CI run failed. `pact-go` links with `-L/tmp`, and Go
+  1.27.5 checks every library file in such a folder, so it stopped at its own
+  half-written files in `/tmp`. The step now sets `GOTMPDIR` to the runner's
+  temp folder. In a Linux container (arm64) the tests fail the same way without
+  it and pass with it, also with an empty build cache. The till is not affected.
 - `resolveBuildDependencies` with real repositories: 65 classpaths, 76 files.
 - Gradle against a local server with real answers: a library download was
   repeated on 429 and 503 and not on 404. For a plugin lookup Gradle prints the

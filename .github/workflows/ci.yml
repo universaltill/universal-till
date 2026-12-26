@@ -1323,6 +1323,9 @@ jobs:
         env:
           LIBRARY_PATH: /usr/local/lib
           LD_LIBRARY_PATH: /usr/local/lib
+          # pact-go links with -L/tmp, and Go (since 1.27.5) checks every library
+          # file in such a folder. Go's own build folder must not be in there.
+          GOTMPDIR: ${{ runner.temp }}
         run: go test -tags=contract ./tests/contract
       - name: Publish Pact contracts
         if: ${{ env.PACT_BROKER_BASE_URL != '' && env.PACT_BROKER_TOKEN != '' }}
