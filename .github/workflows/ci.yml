@@ -94,6 +94,8 @@ jobs:
         run: bash scripts/ci/guard-cloud-floors_test.sh
       - name: Host-function list guard regression test (ut-docs#8865)
         run: bash scripts/ci/guard-host-functions_test.sh
+      - name: Tests of the plugins' minimum-till check (ut-docs#8865)
+        run: python3 scripts/plugin-ci/check_min_till_test.py
       - name: Latest-stable-tag helper self-test (ut-docs#1807)
         run: bash scripts/ci/latest-stable-tag_test.sh
       - name: Release checksums completeness check regression test (ut-docs#2863)

@@ -10,6 +10,8 @@ First step of the approved design on ut-docs#8865. Nothing changes in a shop.
 - `hostfunctions_test.go`: the list matches what the till really registers; released entries (up to 0.46.1) are frozen by a checksum.
 - `scripts/ci/guard-host-functions.sh`: before a tag is made, a new function must name exactly that release. It compares with the release before it.
 
+- `scripts/plugin-ci/check-min-till.py`: the check for the plugins' CI. It reads the finished bundle and fails when `min_pos_version` is older than a function in its `.wasm` files. Plugin repositories carry exact copies of it and of the list. An empty minimum and the placeholder `1.0.0` count as "any till".
+
 ## How the versions were found
 
 From the release tags, not from memory: for each of the plain `v0.x.y` tags the registered functions and their Go signatures were read, and the version is the first tag from which a function exists unchanged up to v0.46.1. No function was ever removed or changed its shape. The oldest tag is v0.10.0, so "0.10.0" means "that or older".
@@ -19,6 +21,8 @@ From the release tags, not from memory: for each of the plain `v0.x.y` tags the 
 ## Tests
 
 Red first: the list tests without the list, the guard test without the guard. The guard test covers a release that slips, a release that comes earlier, a function missing in the named release, a changed shape with and without a new version, a removed function, 0.46.10 after 0.46.9, and a pre-release tag. The frozen part has its own test for each kind of change.
+
+Plugin check: 13 tests, red first, with modules built by hand and cut at every byte. Run on the latest bundle of all 23 published plugins (26 December 2026): it fails for Stripe 1.16.4 only, "payment_connect needs till 0.43.0, the manifest says 0.36.3", and passes for the other 22.
 
 ## Please look at
 
