@@ -395,6 +395,36 @@ func TestTender_LockedRetryWithAFailingStatusStaysLocked(t *testing.T) {
 	}
 }
 
+// A plugin that gives no answer to the status question cannot settle the sale by
+// another Pay, so the locked sale says what to do instead. A plugin that answers
+// "pending" keeps the text that asks for Pay again.
+func TestTender_LockedSaleSaysWhatToDoWhenThePluginGivesNoAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer string
+		err    error
+		want   string
+	}{
+		"no answer": {"", errors.New("wasm handler: module closed with exit_code(2)"), "pos.toast.payment_outcome_no_answer"},
+		"pending":   {`{"outcome":"pending"}`, nil, "pos.toast.payment_outcome_unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux, dp := newFiscalSignDeps(t)
+			_, authIDs := seedCardPluginWithAnswerFunc(t, dp, nil, func(int) string { return "UNKNOWN" })
+			addSeamHooks(t, dp, map[string]seamAnswer{"status": func(map[string]any) (string, error) { return tc.answer, tc.err }})
+			scan(t, dp)
+			for _, when := range []string{"first Pay", "Pay again"} {
+				rec := postTender(t, mux, payDemo120)
+				if want := template.HTMLEscapeString(enText(t, tc.want)); !strings.Contains(rec.Body.String(), want) {
+					t.Errorf("%s: want %q in %s", when, want, rec.Body.String())
+				}
+			}
+			if n := len(authIDs()); n != 1 || dp.Engine.TenderLock() == "" {
+				t.Errorf("authorize calls %d, lock %q: want one call and a locked sale", n, dp.Engine.TenderLock())
+			}
+		})
+	}
+}
+
 // html/template escapes an attribute whose name starts with "data-on" as
 // JavaScript, so the line would reach the cashier in quotes and escapes.
 func TestCardWaitingPanel_ProgressLinesArePlainText(t *testing.T) {

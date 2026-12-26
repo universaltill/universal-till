@@ -42,6 +42,9 @@ const (
 type statusVerdict struct {
 	Status string
 	Resp   json.RawMessage
+	// NoAnswer: pending because the plugin gave no answer at all, not because it
+	// said so. The money is as unknown as before; only the cashier's text differs.
+	NoAnswer bool
 }
 
 func (v statusVerdict) tip() money.Money {
@@ -130,7 +133,7 @@ func askPaymentStatus(ctx context.Context, d *common.Deps, q statusQuestion, tim
 	resp, dispatched, err := blockingPaymentEventDispatch(cctx, d, q.Method, "status", "", payload)
 	if err != nil || !dispatched {
 		logging.L().Warnf("payment status: no answer for method %q, authorize_request_id %s: %v; the outcome stays unknown (ut-docs#6577)", q.Method, q.RequestID, err)
-		return statusVerdict{Status: verdictPending}
+		return statusVerdict{Status: verdictPending, NoAnswer: true}
 	}
 	return parsePaymentVerdict(resp, q.Amount.Minor())
 }
@@ -154,10 +157,22 @@ func verdictError(v statusVerdict) error {
 	out, _ := json.Marshal(map[string]string{"decline_code": code})
 	exit := &plugins.HandlerExitError{Code: 2, Stdout: out}
 	if code == declineCodeOutcomeUnknown {
+		if v.NoAnswer {
+			return &statusNoAnswerError{exit}
+		}
 		return exit
 	}
 	return &paymentEndedError{exit}
 }
+
+// statusNoAnswerError marks an unknown outcome the plugin could not be asked
+// about (for example a plugin too old to answer): another Pay cannot settle it.
+type statusNoAnswerError struct{ err error }
+
+func (e *statusNoAnswerError) Error() string {
+	return "no answer to the payment status question: " + e.err.Error()
+}
+func (e *statusNoAnswerError) Unwrap() error { return e.err }
 
 // paymentEndedError: the provider said this payment is over and nothing was
 // charged. It settles the leg whatever its decline code, and its request id is
@@ -209,7 +224,8 @@ func authorizeLeg(ctx context.Context, d *common.Deps, wasUnknown bool, abandone
 		return resp, dispatched, conf, err
 	}
 	// not_found right after the call may only be early: it stays unknown.
-	switch v := askPaymentStatus(ctx, d, statusQuestionOf(leg), paymentStatusTimeout); v.Status {
+	v := askPaymentStatus(ctx, d, statusQuestionOf(leg), paymentStatusTimeout)
+	switch v.Status {
 	case verdictApproved:
 		if abandoned() {
 			break
@@ -217,6 +233,9 @@ func authorizeLeg(ctx context.Context, d *common.Deps, wasUnknown bool, abandone
 		return v.Resp, true, nil, nil
 	case verdictDeclined, verdictCancelled:
 		return nil, true, nil, verdictError(v)
+	}
+	if v.NoAnswer {
+		err = &statusNoAnswerError{err}
 	}
 	return resp, dispatched, conf, err
 }

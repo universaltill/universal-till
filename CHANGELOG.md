@@ -18,6 +18,10 @@ Release notes for the till. Versions come from the release tag
   listed for a manager, never sent back by themselves), and **Payments needing attention** has **Ask the provider**. While the
   customer pays, the till says whether the card machine has the payment. An
   unclear answer changes nothing. Plugins without the hook behave as before.
+  **With SumUp, update the SumUp plugin to 1.14.5 or later first.** An older one
+  can leave an unclear payment without an answer. The till then keeps the sale
+  locked and says what to do: New sale, look at the payment at the provider, and
+  update the payment plugin.
 - **An unclear card payment always has a way out (ut-docs#6577).** When the sale
   is cleared, the payment appears under **Payments needing attention** at once,
   not after the next restart, also when the plugin is off or not connected. A
