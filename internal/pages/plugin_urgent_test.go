@@ -61,6 +61,10 @@ func (r *urgentRig) publish(version string, change func(*plugins.Manifest)) {
 	if m.Description == "broken module" {
 		guest = []byte("not a wasm module")
 	}
+	if m.Description == "missing function" {
+		// (import "ut" "no_till_has_this" (func)): compiles, cannot start.
+		guest = []byte("\x00asm\x01\x00\x00\x00\x01\x04\x01\x60\x00\x00\x02\x17\x01\x02ut\x10no_till_has_this\x00\x00")
+	}
 	signPluginManifest(r.t, m, r.mkt.privateKey, map[string][]byte{"plugin.wasm": guest})
 	if m.Author != "unsigned" {
 		c := *m
@@ -416,6 +420,56 @@ func TestUrgent_BrokenModuleNeverReachesTheSwitch(t *testing.T) {
 	r.tick()
 	if r.mkt.downloadTokenHits() != hits {
 		t.Fatal("a version that does not run is tried again")
+	}
+}
+
+// ut-docs#8952: the version compiles but needs a function this till does not
+// have. It is not switched in, is not downloaded again, and the manager reads
+// that the till needs an update.
+func TestUrgent_MissingTillFunctionNeverReachesTheSwitch(t *testing.T) {
+	r := newUrgentRig(t)
+	r.publish("1.14.0", func(m *plugins.Manifest) { m.Description = "missing function" })
+	r.mark("1.14.0")
+	r.tick()
+	if v := r.version(); v != "1.13.0" {
+		t.Fatalf("installed %q, which cannot start here", v)
+	}
+	r.wantWaiting("1.14.0", urgentWaitTillOld)
+	if !r.dp.Pm.Wasm.Loaded(urgentTestPlugin, "1.13.0") {
+		t.Fatal("the old version is not loaded any more")
+	}
+	hits := r.mkt.downloadTokenHits()
+	r.tick()
+	if r.mkt.downloadTokenHits() != hits {
+		t.Fatal("downloaded again although this till cannot run it")
+	}
+	if body := pluginsPageBody(t, r.dp); !strings.Contains(body, "It needs a newer version of Universal Till") {
+		t.Fatal("the Plugins page does not say why the update waits")
+	}
+}
+
+// The same on an additional till that follows the main till.
+func TestUrgent_AdditionalTillKeepsItsVersionWhenAFunctionIsMissing(t *testing.T) {
+	for _, urgent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("urgent %v", urgent), func(t *testing.T) {
+			r := newUrgentRig(t)
+			r.publish("1.14.0", func(m *plugins.Manifest) { m.Description = "missing function" })
+			if urgent {
+				r.mark("1.14.0")
+			}
+			key := tillTooOldKey(urgentTestListing, "1.14.0")
+			t.Cleanup(func() { tillTooOldRefusals.Delete(key) })
+			rows := r.follower("1.14.0")
+			convergePluginSet(t.Context(), r.dp, rows)
+			if v := r.version(); v != "1.13.0" || !r.dp.Pm.Wasm.Loaded(urgentTestPlugin, "1.13.0") {
+				t.Fatalf("installed %q, want 1.13.0 kept and loaded", v)
+			}
+			hits := r.mkt.downloadTokenHits()
+			convergePluginSet(t.Context(), r.dp, rows)
+			if r.mkt.downloadTokenHits() != hits {
+				t.Fatal("downloaded again although this till cannot run it")
+			}
+		})
 	}
 }
 

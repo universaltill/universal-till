@@ -20,6 +20,11 @@ Release notes for the till. Versions come from the release tag
   version, so the marketplace can offer an older till the newest plugin version
   it can run. The till never replaces an installed plugin with an older version
   on its own, unless the installed one was withdrawn.
+- **A plugin version this till can't run is not installed (ut-docs#8952).** Before
+  the till switches to another plugin version, it checks that it has every till
+  function the version needs. If one is missing, the version you have keeps
+  running and the till says that it needs an update. Before, the new version was
+  installed and its card payments failed.
 - **Close app closes the window (ut-docs#8871).** On the Mac app, the Windows
   app and the portable Linux version, **Close app** stopped the till but left its
   dead window open. The window now closes with the till. If the till program
