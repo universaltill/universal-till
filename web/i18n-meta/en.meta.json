@@ -1186,7 +1186,7 @@
   "channel_orders.refused.stale": {"description": "Refusal reason: the action was queued for more than 30 days.", "review": "standard"},
   "channel_orders.refused.plan_required": {"description": "Refusal reason: the subscription plan does not cover this sales channel.", "review": "standard"},
   "channel_orders.refused.connection_revoked": {"description": "Refusal reason: the channel connection was removed. my.universaltill.com is a web address; keep it.", "review": "standard"},
-  "channel_orders.refused.order_changed": {"description": "Refusal reason: the order's content changed before the cancel reached the shop.", "review": "standard"},
+  "channel_orders.refused.order_changed": {"description": "Refusal reason: the order's content changed before the accept or cancel reached the shop.", "review": "standard"},
   "channel_orders.refused.unknown_order": {"description": "Refusal reason: the order id is unknown to the cloud.", "review": "standard"},
   "channel_orders.refused.window_expired": {"description": "Refusal reason on a delivery order: the platform's time to answer ran out (the order was already rejected or cancelled there), so the tap was not taken.", "review": "standard"},
   "channel_orders.refused.invalid_action": {"description": "Refusal reason: the shipment or cancel details broke a rule.", "review": "standard"},

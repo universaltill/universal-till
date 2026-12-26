@@ -3813,7 +3813,7 @@
   "channel_orders.refused.stale": "این اقدام بیش از ۳۰ روز در انتظار ارسال ماند و انجام نشد. سفارش را بررسی کنید و اگر هنوز لازم است دوباره انجام دهید.",
   "channel_orders.refused.plan_required": "طرح شما دیگر شامل این کانال فروش نیست.",
   "channel_orders.refused.connection_revoked": "این کانال فروش دیگر متصل نیست. آن را از my.universaltill.com دوباره متصل کنید.",
-  "channel_orders.refused.order_changed": "سفارش پس از باز کردن شما تغییر کرد. آن را بررسی کنید و در صورت نیاز دوباره لغو کنید.",
+  "channel_orders.refused.order_changed": "سفارش پس از باز کردن شما تغییر کرد. آن را بررسی کنید و دوباره تلاش کنید.",
   "channel_orders.refused.unknown_order": "فروشگاه اینترنتی این سفارش را نمی‌شناسد.",
   "channel_orders.refused.invalid_action": "فروشگاه اینترنتی جزئیات ارسالی را رد کرد. آنها را بررسی کنید و دوباره تلاش کنید.",
   "channel_orders.refused.generic": "فروشگاه اینترنتی تغییر را رد کرد. سفارش را در فروشگاه اینترنتی بررسی کنید.",

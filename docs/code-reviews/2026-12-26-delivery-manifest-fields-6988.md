@@ -12,4 +12,7 @@
   Its one difference left (`Actions`) comes from the cloud branch being behind its main.
 - Merge order: together with the ut-cloud delivery core. Alone, it turns that mirror test red.
 
+Wording: `channel_orders.refused.order_changed` told a refused accept to "cancel again"; now
+"Check it and try again." in en, tr, ar, fa (tr, ar, fa not checked by a native speaker).
+
 Independent review: pending.

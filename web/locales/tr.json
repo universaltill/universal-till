@@ -3813,7 +3813,7 @@
   "channel_orders.refused.stale": "Bu işlem 30 günden uzun süre gönderilmeyi bekledi, bu yüzden uygulanmadı. Siparişi kontrol edin ve hâlâ gerekiyorsa yeniden yapın.",
   "channel_orders.refused.plan_required": "Planınız artık bu satış kanalını içermiyor.",
   "channel_orders.refused.connection_revoked": "Bu satış kanalının bağlantısı artık yok. my.universaltill.com üzerinden yeniden bağlayın.",
-  "channel_orders.refused.order_changed": "Sipariş siz açtıktan sonra değişti. Kontrol edin ve gerekirse yeniden iptal edin.",
+  "channel_orders.refused.order_changed": "Sipariş siz açtıktan sonra değişti. Kontrol edip yeniden deneyin.",
   "channel_orders.refused.unknown_order": "Çevrimiçi mağaza bu siparişi tanımıyor.",
   "channel_orders.refused.invalid_action": "Çevrimiçi mağaza gönderilen bilgileri reddetti. Kontrol edip yeniden deneyin.",
   "channel_orders.refused.generic": "Çevrimiçi mağaza değişikliği reddetti. Siparişi çevrimiçi mağazada kontrol edin.",
