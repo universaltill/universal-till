@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"golang.org/x/net/http/httpguts"
 )
 
 // downloadTimeout bounds one whole download: a device log grows to hundreds of
@@ -48,6 +50,9 @@ func fetchFor(ctx context.Context, db *sql.DB, base *http.Client, pluginID strin
 		return 0, fmt.Errorf("download for %s: the request is not valid", pluginID)
 	}
 	for k, v := range d.Headers {
+		if !httpguts.ValidHeaderFieldName(k) { // net/http's error would show it
+			return 0, fmt.Errorf("download for %s: a header name is not valid", pluginID)
+		}
 		req.Header.Set(k, v)
 	}
 	req.Header.Set("User-Agent", "UniversalTill-plugin/"+pluginID)

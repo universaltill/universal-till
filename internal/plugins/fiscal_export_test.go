@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,6 +30,7 @@ func TestFetchFor(t *testing.T) {
 		http.Redirect(w, r, "https://other.example.com/steal", http.StatusFound)
 	})
 	mux.HandleFunc("/steal", func(http.ResponseWriter, *http.Request) { other.Add(1) })
+	mux.HandleFunc("/cut", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
 	srv := httptest.NewUnstartedServer(mux)
 	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	srv.StartTLS()
@@ -56,6 +58,7 @@ func TestFetchFor(t *testing.T) {
 		"another plugin":            {"p2", "files.example.com/file", 1 << 20},
 		"a redirect":                {"p1", "files.example.com/away", 1 << 20},
 		"not found":                 {"p1", "files.example.com/none", 1 << 20},
+		"a cut connection":          {"p1", "files.example.com/cut?t=secret-1", 1 << 20},
 		"too large":                 {"p1", "files.example.com/file", 1000},
 	} {
 		if _, err := get(c.id, c.path, c.limit); err == nil {
@@ -63,6 +66,9 @@ func TestFetchFor(t *testing.T) {
 		} else if strings.Contains(err.Error(), "secret-1") {
 			t.Errorf("%s: the error shows the token: %v", name, err)
 		}
+	}
+	if _, err := fetchFor(context.Background(), db, env.client(pool), "p1", Download{Method: "POST", URL: "https://files.example.com/file", Headers: map[string]string{"secret-1 x": "v"}}, io.Discard, 1<<20); err == nil || strings.Contains(err.Error(), "secret-1") {
+		t.Errorf("an invalid header name: %v", err)
 	}
 	if other.Load() != 0 {
 		t.Error("the token went to the redirect's target")
