@@ -40,4 +40,5 @@ origin/main. The full suite was not run locally; CI runs it.
 ## After the first review
 
 Fixed, each with a test that failed first: an outside address beside another mode, the port rule, the till's own address, and an
-address or host name taken as a printer's name. Independent review of these fixes: **pending**.
+address or host name taken as a printer's name. Independent review of these fixes: **approved** on 27 December 2026.
+A restart of the till forgets its last search, so a found printer on an unusual port is refused until the next search.

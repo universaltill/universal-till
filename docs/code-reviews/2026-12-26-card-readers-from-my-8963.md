@@ -34,4 +34,4 @@ guards pass. The full suite was not run locally; CI runs it. Tested only against
 ## After the first review
 
 One change of a reader (name, place, kiosk) is now one transaction: all of it or nothing. A repeat writes nothing and adds no audit
-row. Both with a test that failed first. Independent review of these fixes: **pending**.
+row. Both with a test that failed first. Independent review of these fixes: **approved** on 27 December 2026.
