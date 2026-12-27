@@ -19,4 +19,4 @@ audit log with its item ids.
 tax charged; 350 items in one message; refusals; an additional till; the report;
 the snapshot. The run with a real cloud is not done yet.
 
-Independent review: pending.
+Independent review: approved at 99fa40303afc2b1dece0119848ea5f18a6c3e8c6, 2026-12-27; help pictures still to be made.

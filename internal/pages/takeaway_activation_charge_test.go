@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -161,6 +162,29 @@ func TestTaxPlugin_NothingMovesTheRateOfAnOlderInstall(t *testing.T) {
 				t.Errorf("tax = %d, want %d: the charged rate moved by itself", got, taxAt19)
 			}
 		})
+	}
+}
+
+// After a restart the installer no longer knows what it installed, so the same
+// version installs in full. A pre-install check takes the same full path.
+func TestTaxPlugin_SameVersionAgainAfterARestart(t *testing.T) {
+	fx := newTakeawayRealChainFixture(t, false)
+	for _, q := range []string{`DELETE FROM audit_log`, `UPDATE plugins SET installed_at = '2026-10-01T10:00:00Z', updated_at = '2026-10-01T10:00:00Z'`} {
+		if _, err := fx.dp.dp.Db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ran := false
+	pre := func(context.Context, *plugins.Manifest, string) error { ran = true; return nil }
+	var err error
+	withPaths(fx.dp.dataDir, func() {
+		_, err = cloudInstallPluginVersionTiered(t.Context(), fx.dp.dp, "listing-taxov", "", pre, false, nil, true, "")
+	})
+	if err != nil || !ran {
+		t.Fatalf("the full install did not run: %v %v", ran, err)
+	}
+	if got := takeawayTax(t, fx); got != taxAt19 {
+		t.Errorf("tax = %d, want %d: a reinstall moved the charged rate", got, taxAt19)
 	}
 }
 
