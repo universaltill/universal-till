@@ -6,7 +6,7 @@
 -- reset the same day would build smaller, and a smaller package is never
 -- sent. A row is written only after the cloud answered 200. Nothing here is
 -- money or personal data. Never synced to another till.
-CREATE TABLE day_record_uploads (
+CREATE TABLE IF NOT EXISTS day_record_uploads (
     day            TEXT PRIMARY KEY,
     content_sha256 TEXT NOT NULL,
     sales_count    INTEGER NOT NULL,
