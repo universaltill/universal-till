@@ -151,5 +151,42 @@ func ProvenForRealSigning(ctx context.Context, s SettingsReader, country string)
 	if on, err := boolSetting(ctx, s, SigningDeviceConfiguredKey(country)); err != nil || !on {
 		return false, err
 	}
+	if ok, err := realSigningAllowed(ctx, s, country); err != nil || !ok {
+		return false, err
+	}
 	return cloudAccountProven(ctx, s, country)
+}
+
+// The cloud's two answers that real German signing depends on, as
+// internal/entitlement stores them. The sale path must not import that package
+// (ADR-0060: no plan ever decides about a sale), so the names are repeated
+// here; a test there compares them.
+const (
+	KeyCloudRealSigning = "entitlement.de_fiscal_production"
+	KeyCloudTestShop    = "entitlement.test_shop"
+)
+
+// realSigningAllowed reports whether this shop may take real sales with real
+// signing: the cloud's switch is on AND the shop is known not to be a test shop
+// (ADR-0241, ut-docs#8924). Anything unknown is a no; a read error is returned,
+// never read as an answer. Markets without provider choice keep their rules.
+func realSigningAllowed(ctx context.Context, s SettingsReader, country string) (bool, error) {
+	if !SupportsSigningProviderChoice(country) {
+		return true, nil
+	}
+	on, _, err := s.Get(ctx, KeyCloudRealSigning)
+	if err != nil {
+		return false, fmt.Errorf("fiscal: read %s: %w", KeyCloudRealSigning, err)
+	}
+	test, _, err := s.Get(ctx, KeyCloudTestShop)
+	if err != nil {
+		return false, fmt.Errorf("fiscal: read %s: %w", KeyCloudTestShop, err)
+	}
+	return on == "true" && test == "false", nil
+}
+
+// RealSalesAllowed reports whether "real sales" (KeySystemOfRecord) may be
+// turned on in country now.
+func RealSalesAllowed(ctx context.Context, s SettingsReader, country string) (bool, error) {
+	return realSigningAllowed(ctx, s, country)
 }

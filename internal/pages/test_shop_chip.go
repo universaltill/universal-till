@@ -26,6 +26,9 @@ func registerTestShopChip(mux *http.ServeMux, d *common.Deps) {
 			text, title = "test_mode.banner", "test_mode.banner_title"
 		case noRealSales(r.Context(), d):
 			text, title = "fiscal.real_sales_off.banner", "fiscal.real_sales_off.banner_title"
+			if ok, err := fiscal.RealSalesAllowed(r.Context(), fiscalSettingsReader(d), d.CurrentState().Country); err == nil && !ok {
+				title = "fiscal.real_sales_off.banner_title_switch"
+			}
 		}
 		if text == "" {
 			w.WriteHeader(http.StatusOK)

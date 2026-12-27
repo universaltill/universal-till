@@ -103,9 +103,16 @@ const (
 	// test (sandbox) shop (ADR-0204, ut-docs#6739). Written only when the
 	// block carries a JSON boolean, so an absent or unreadable value keeps
 	// the last one (a failed cloud read never flips a test shop to live).
-	// Read through TestShop. Display only (banner, receipt line): NEVER a
-	// sale gate, and no provider name anywhere in core.
+	// Read through TestShop for display (banner, receipt line), which stops
+	// no sale. internal/fiscal reads it for real German signing. No
+	// provider name anywhere in core.
 	KeyTestShop = "entitlement.test_shop"
+	// KeyDEFiscalProduction: "true" | "false" — the cloud's per-shop switch for
+	// real German signing (ADR-0241, ut-docs#8924). Written only when the
+	// block carries a JSON boolean: a failed cloud read never stops a
+	// trading shop. Read by internal/fiscal, under its own name for this key.
+	// It is no plan: no unpaid or ended subscription changes it (ADR-0060).
+	KeyDEFiscalProduction = "entitlement.de_fiscal_production"
 	// KeyCatalogTagsUpload: "true" | "false" — whether the cloud accepts an
 	// item's `tags` in a catalogue change upload (contract
 	// cloud-catalog-changes.md "Accepted fields": the block's
@@ -199,6 +206,17 @@ func CatalogTagsUpload(ctx context.Context, r Reader) bool {
 func TestShop(ctx context.Context, r Reader) bool {
 	v, found, err := r.Get(ctx, KeyTestShop)
 	return err == nil && found && v == "true"
+}
+
+// knownBool reads one "true"/"false" row; nil for no row, anything else or a
+// read error.
+func knownBool(ctx context.Context, r Reader, key string) *bool {
+	v, _, err := r.Get(ctx, key)
+	if err != nil || (v != "true" && v != "false") {
+		return nil
+	}
+	b := v == "true"
+	return &b
 }
 
 // StoreClaimed is the cloud's last word on whether the store has an owner
@@ -572,6 +590,9 @@ type Block struct {
 	// Test says whether the cloud marks the shop a test shop (ADR-0204).
 	// Raw like Claimed: only a JSON boolean is cached.
 	Test json.RawMessage `json:"test"`
+	// DEFiscalProduction is the per-shop switch for real German signing
+	// (ut-docs#8924). Raw like Claimed: only a JSON boolean is cached.
+	DEFiscalProduction json.RawMessage `json:"de_fiscal_production"`
 	// CatalogChanges is the cloud's list of the fields it accepts in a
 	// catalogue change upload ({"fields": {"item": [...], ...}}, contract
 	// cloud-catalog-changes.md "Accepted fields"). Raw like CatalogMaster:
@@ -731,6 +752,9 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 	if v, ok := rawBool(b.Test); ok {
 		m[KeyTestShop] = strconv.FormatBool(v)
 	}
+	if v, ok := rawBool(b.DEFiscalProduction); ok {
+		m[KeyDEFiscalProduction] = strconv.FormatBool(v)
+	}
 	return m, nil
 }
 
@@ -782,6 +806,10 @@ type Cached struct {
 	// OrderTrackingPage is KeyOrderTrackingPage relayed (ut-docs#4238). An
 	// older main till does not send it: false, so its replicas show no QR.
 	OrderTrackingPage bool `json:"order_tracking_page,omitempty"`
+	// DEFiscalProduction and TestShop are KeyDEFiscalProduction and KeyTestShop
+	// relayed (ut-docs#8924); nil (omitted) when this till was never told.
+	DEFiscalProduction *bool `json:"de_fiscal_production,omitempty"`
+	TestShop           *bool `json:"test_shop,omitempty"`
 }
 
 // ReadCached reads the four settings rows, plus KeyStoreClaimed when known. ok is false when the cache was
@@ -808,6 +836,7 @@ func ReadCached(ctx context.Context, r Reader) (c Cached, ok bool) {
 	if v, known := StoreClaimed(ctx, r); known {
 		c.Claimed = &v
 	}
+	c.DEFiscalProduction, c.TestShop = knownBool(ctx, r, KeyDEFiscalProduction), knownBool(ctx, r, KeyTestShop)
 	// A main till the cloud refuses as not the store's main till prints no
 	// QR itself, and vouches the same to its replicas and kiosks (ut-docs#4238
 	// round 4, F2).
@@ -845,6 +874,12 @@ func (c Cached) RelayValues() (map[string]string, error) {
 	}
 	if c.Claimed != nil {
 		m[KeyStoreClaimed] = strconv.FormatBool(*c.Claimed)
+	}
+	if c.DEFiscalProduction != nil {
+		m[KeyDEFiscalProduction] = strconv.FormatBool(*c.DEFiscalProduction)
+	}
+	if c.TestShop != nil {
+		m[KeyTestShop] = strconv.FormatBool(*c.TestShop)
 	}
 	return m, nil
 }

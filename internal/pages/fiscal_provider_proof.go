@@ -33,6 +33,7 @@ func tillOwnedFiscalKey(key string) bool {
 	for _, p := range []string{
 		"fiscal.signing_provider.", "fiscal.signing_provider_env.", "fiscal.signing_provider_status.",
 		"fiscal.signing_provider_proof.", "fiscal.signing_device.", "fiscal.day_close.",
+		"entitlement.", // the cloud's answers, real signing among them (ut-docs#8924)
 	} {
 		if strings.HasPrefix(key, p) {
 			return true
@@ -319,7 +320,7 @@ func firstSaleAllowed(d *common.Deps, engine *pos.Service, in pos.SaleInput, pay
 // checked here, before anything is signed.
 func beginFirstSale(ctx context.Context, d *common.Deps, engine *pos.Service, in pos.SaleInput, payments []pos.PaymentInput, actorID string, refused error) (bool, error) {
 	var closed *fiscalNeverConfiguredError
-	if !errors.As(refused, &closed) || closed.additionalTill {
+	if !errors.As(refused, &closed) || closed.additionalTill || closed.signingOff {
 		return false, refused
 	}
 	account, ok := signingAccount(ctx, d)
@@ -358,4 +359,25 @@ func isSelfTest(res fiscalSignResult) bool {
 
 func queueInService(res providerStatusResult) bool {
 	return res.OK && !res.FailedMode && (res.QueueState == QueueReady || res.QueueState == QueueInitialOperationSent)
+}
+
+// errRealSalesNotAllowed: the cloud's switch for real signing is not on for
+// this shop, or it is not known to be a live shop (ADR-0241, ut-docs#8924).
+var errRealSalesNotAllowed = errors.New("real sales cannot be turned on: real signing is not switched on for this shop")
+
+// rejectRealSalesOn is the one check of every writer of "real sales"
+// (settings page, additional till, cloud directive). Only turning it on is
+// checked; every other key and value passes.
+func rejectRealSalesOn(ctx context.Context, d *common.Deps, key, value string) error {
+	if key != fiscal.KeySystemOfRecord || !fiscal.Truthy(value) {
+		return nil
+	}
+	ok, err := fiscal.RealSalesAllowed(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errRealSalesNotAllowed
+	}
+	return nil
 }

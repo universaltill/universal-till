@@ -1469,6 +1469,9 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			if err := rejectRemoteFiscalPostureWrite(d, key); err != nil {
 				return "", err
 			}
+			if err := rejectRealSalesOn(ctx, d, key, value); err != nil {
+				return "", err
+			}
 			// ut-docs#4295: display.mode is per-till, so the check above
 			// lets it through on a joined till; the till-role rules still
 			// hold. A directive has no operator to confirm the
