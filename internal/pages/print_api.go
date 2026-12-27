@@ -317,7 +317,7 @@ func receiptDesignFromSettings(ctx context.Context, d *common.Deps) receiptDesig
 }
 
 // receiptTaxRowsShown reports whether the receipt carries the lump
-// Subtotal and Tax rows (and the voucher row that reconciles them).
+// Subtotal and Tax rows.
 // The designer switch (receipt.show_tax) decides first. A shop whose own
 // standard rate is 0 % does not print a zero tax row: where there is no
 // tax, "Tax 0.00" and a Subtotal equal to the total are noise
@@ -565,9 +565,10 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// ut-docs#5739: multi-purpose vouchers issued by this sale are in TOTAL
 	// but deliberately in neither Subtotal nor Tax (a liability, not revenue),
 	// so without this row the rows above do not add up to TOTAL. Same row the
-	// journal detail page shows (ut-docs#4256). Gated like the Subtotal/Tax
-	// rows it reconciles.
-	if taxRows && detail.VoucherIssueTotal != 0 {
+	// journal detail page shows (ut-docs#4256). Only the designer switch
+	// hides it: a 0 % shop drops the empty tax rows but still needs this one
+	// to explain the total (ut-docs#8894).
+	if rd.ShowTax && detail.VoucherIssueTotal != 0 {
 		doc.Totals = append(doc.Totals, print.KV{Label: T("receipt.vouchers.issued"), Amount: money(detail.VoucherIssueTotal)})
 	}
 	doc.Totals = append(doc.Totals, print.KV{Label: T("receipt.paper.total"), Amount: money(detail.Total), Strong: true})

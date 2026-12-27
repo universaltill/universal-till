@@ -4794,10 +4794,11 @@ func withDisplayNo(no string) receiptOpt {
 	return func(m map[string]any) { m["DisplayNo"] = no }
 }
 
-// withTaxRows overrides the designer's show-tax flag with the answer of
-// receiptTaxRowsShown (ut-docs#8894).
+// withTaxRows sets whether the Subtotal and Tax rows show, the answer of
+// receiptTaxRowsShown (ut-docs#8894). Without it they follow the designer's
+// show-tax flag, which alone still gates the vouchers-issued row.
 func withTaxRows(show bool) receiptOpt {
-	return func(m map[string]any) { m["ShowTax"] = show }
+	return func(m map[string]any) { m["TaxRows"] = show }
 }
 
 // withCustomer (ut-docs#8255): the customer block, same content and order as
@@ -4985,6 +4986,7 @@ func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLin
 		"DesignFooter":  design.Footer,
 		"DesignVAT":     receiptVATLine(design, screenLocale),
 		"ShowTax":       design.ShowTax,
+		"TaxRows":       design.ShowTax, // withTaxRows overrides
 		"ShowBarcode":   design.ShowBarcode,
 		// ut-docs#908: the customer order-tracking QR — nil means no block.
 		"Tracking": tracking,

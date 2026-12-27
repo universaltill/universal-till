@@ -203,11 +203,11 @@
   {{ end }}
 </ul>
 <div class="totals">
-  {{ if .ShowTax }}
+  {{ if .TaxRows }}
   <div>{{ T "basket.subtotal" }}: {{ money .Subtotal }}</div>
   {{ end }}
   {{ if gt .SaleDiscount 0 }}<div>{{ T "basket.discount" }}{{ if eq .SaleDiscountType "percent" }} ({{ bpPercent .SaleDiscountRaw }}){{ end }}: -{{ money .SaleDiscount }}</div>{{ end }}
-  {{ if .ShowTax }}
+  {{ if .TaxRows }}
   <div>{{ T "basket.tax" }}: {{ money .TaxTotal }}</div>
   {{ end }}
   {{ if .ServiceCharge }}<div data-testid="receipt-service-charge">{{ T "journal.detail.service_charge" }}: {{ money .ServiceCharge }}</div>{{ end }}

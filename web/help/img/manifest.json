@@ -87,7 +87,7 @@
       "tr": "99af83ca3e7a1522a4080fca3d6c93d84caf43eaf78360d43494b8df3db5c0df"
     },
     "designer": {
-      "en": "82034d81f8b0fe2a427ee2e83d33250520c416f1a3b58bfb1259eb41d8157b5e",
+      "en": "20bbc5077e632d40b337efd1d02350eac391ca7e258bf4131300481bf2e0587b",
       "fa": "4f511f0c74ff56502019b90cc6ce4a7e23d72a7f701c8f364e3f40dcc2179150",
       "ar": "51fe7f8aa86f7f1663875134f2e66ab120144a58fbef67d20367cee384c978a1",
       "tr": "bd2ae6cd8ae4f71393c4ddd47ae361c0a1f835f38edb14ce37d93ba42a959979"
@@ -2584,7 +2584,7 @@
       "sha256": "b3b117d9582b462ccb85fa55b84856201ac837dbe7fcfa0471a3d72f465fea79"
     },
     "web/ui/partials/receipt.html": {
-      "sha256": "842fb660e2f7c8e666b0de7134c416a313486d1afe2ea01131817e8d19fd5216"
+      "sha256": "f7ec642bc91a778ae2e46cca6f2ef21963901ca4c4a44358eebe147938206dbc"
     },
     "web/ui/partials/receipt_auto_reset.html": {
       "sha256": "fd7927c49b5429d97a6c53cf8ec977d88cc57d4c56acc69ca647a17eee5ea461"

@@ -2,10 +2,14 @@ package pages
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/print"
@@ -124,13 +128,88 @@ func TestBuildReceiptDoc_ZeroRateShopShowTaxOffStillHides(t *testing.T) {
 	assertTaxRows(t, receiptDocFor(t, dp, "R-Z6"), false)
 }
 
-func TestBuildReceiptDoc_ZeroRateShopVoucherRowFollowsTaxRows(t *testing.T) {
+// amountOf reads the figure out of a formatted amount ("QAR 12.00" -> 1200).
+func amountOf(t *testing.T, s string) int64 {
+	t.Helper()
+	m := regexp.MustCompile(`(\d+)\.(\d\d)`).FindStringSubmatch(s)
+	if m == nil {
+		t.Fatalf("no amount in %q", s)
+	}
+	n, err := strconv.ParseInt(m[1]+m[2], 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// The voucher row is what explains a total above the goods lines
+// (ut-docs#5739), so it prints even when the tax rows are left out.
+func TestBuildReceiptDoc_ZeroRateShopVoucherRowShowsWithoutTaxRows(t *testing.T) {
 	dp := newZeroRateReceiptDeps(t)
 	seedVoucherTotalsSale(t, dp, "z7", "R-Z7", 1200, 2500)
 	doc := receiptDocFor(t, dp, "R-Z7")
 	assertTaxRows(t, doc, false)
-	if _, ok := totalsByLabel(doc)["Vouchers issued"]; ok {
-		t.Errorf("Vouchers issued row must follow the tax rows: %+v", doc.Totals)
+	var sum, total int64
+	for _, l := range doc.Lines {
+		sum += amountOf(t, l.Amount)
+	}
+	for _, kv := range doc.Totals {
+		if kv.Label == "TOTAL" {
+			total = amountOf(t, kv.Amount)
+			continue
+		}
+		sum += amountOf(t, kv.Amount)
+	}
+	if total != 3700 || sum != total {
+		t.Errorf("visible rows add up to %d, TOTAL = %d, want 3700; totals = %+v", sum, total, doc.Totals)
+	}
+}
+
+// The same on the older on-screen card: no Subtotal or Tax, the voucher row
+// stays; the designer switch still hides all three.
+func TestRenderReceipt_ZeroRateVoucherRowShowsWithoutTaxRows(t *testing.T) {
+	chdirRoot(t)
+	lines := []pos.SaleLineInput{{Name: "Apple", Qty: 1, UnitPrice: money.FromMinor(1200)}}
+	payments := []pos.PaymentInput{{MethodID: "cash", Amount: 3700}}
+	issued := []receiptVoucherIssue{{Code: "GS-1", Amount: 2500}}
+	render := func(design receiptDesign, opts ...receiptOpt) string {
+		t.Helper()
+		html, err := renderReceipt(voucherTotalsFuncs(), "123", lines, payments, 1200, 0, 3700, true, 0, "", 0, nil, false, false, false, false, nil, nil, "My Store", design, "", issued, "", nil, nil, "", "en", 0, opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return html
+	}
+	row := func(html, key string) bool { return strings.Contains(html, "<div>"+key+":") }
+
+	html := render(receiptDesign{ShowTax: true}, withTaxRows(false))
+	if row(html, "basket.subtotal") || row(html, "basket.tax") {
+		t.Error("Subtotal/Tax rows must be left out")
+	}
+	var sum int64
+	for _, re := range []string{`<span>(\$[\d.]+)</span></li>`, `receipt\.vouchers\.issued: (\$[\d.]+)`} {
+		m := regexp.MustCompile(re).FindStringSubmatch(html)
+		if m == nil {
+			t.Fatalf("no row matching %s", re)
+		}
+		sum += amountOf(t, m[1])
+	}
+	m := regexp.MustCompile(`basket\.total: (\$[\d.]+)`).FindStringSubmatch(html)
+	if m == nil {
+		t.Fatal("no total row")
+	}
+	if total := amountOf(t, m[1]); total != 3700 || sum != total {
+		t.Errorf("visible rows add up to %d, total = %d, want 3700", sum, total)
+	}
+
+	// No option: the tax rows follow the designer switch.
+	html = render(receiptDesign{ShowTax: true})
+	if !row(html, "basket.subtotal") || !row(html, "basket.tax") {
+		t.Error("without withTaxRows the Subtotal/Tax rows must show")
+	}
+	html = render(receiptDesign{ShowTax: false})
+	if row(html, "basket.subtotal") || row(html, "basket.tax") || strings.Contains(html, `data-testid="receipt-voucher-total"`) {
+		t.Error("designer switch off must hide Subtotal, Tax and the voucher row")
 	}
 }
 
@@ -226,4 +305,50 @@ func TestReceiptPaperForSale_ZeroRateShop(t *testing.T) {
 	// Positive control: the same sale on a shop with a rate shows both.
 	dp.UpdateState(func(s *common.RuntimeState) { s.TaxRateBP = 2000 })
 	check(true)
+}
+
+// The tender handler applies the same rule to the older card.
+func TestTender_OlderCardFollowsTaxRowRule8894(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		bp   int
+		want bool
+	}{{"0% shop", 0, false}, {"20% shop, zero-rated goods", 2000, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, dp := newFiscalTestDeps(t)
+			pinDefaultLocale(t, "en")
+			dp.UpdateState(func(s *common.RuntimeState) { s.TaxRateBP = tc.bp })
+			dp.Engine = pos.NewServiceWithResolver(pos.Config{TaxInclusive: true}, stubResolver{
+				"ABC": {SKU: "ABC", Name: "Apple", Qty: 1, PriceCents: 120, ItemID: "itm1"},
+			})
+			// An unreadable column: the sale commits, the paper cannot be built.
+			if _, err := dp.Db.Exec(`CREATE TRIGGER break_paper AFTER INSERT ON sales BEGIN UPDATE sales SET offline = 'x' WHERE id = NEW.id; END`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := dp.Engine.Scan("ABC"); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/pos/tender", strings.NewReader(`{"payments":[{"method":"cash","amount":120}],"offline":true}`))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			body := rec.Body.String()
+			var tax int64
+			var no string
+			if err := dp.Db.QueryRow(`SELECT receipt_no, tax_total FROM sales`).Scan(&no, &tax); err != nil {
+				t.Fatalf("%v: %d %s", err, rec.Code, body)
+			}
+			if tax != 0 {
+				t.Fatalf("tax_total = %d, the case needs an untaxed sale", tax)
+			}
+			if !strings.Contains(body, `class="receipt-lines"`) {
+				t.Fatalf("the older card did not render: %d %.600s", rec.Code, body)
+			}
+			for _, label := range []string{"<div>Subtotal:", "<div>Tax:"} {
+				if got := strings.Contains(body, label); got != tc.want {
+					t.Errorf("%s present = %v, want %v", label, got, tc.want)
+				}
+			}
+		})
+	}
 }
