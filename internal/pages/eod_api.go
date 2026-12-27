@@ -1194,6 +1194,7 @@ func StartEODScheduler(ctx context.Context, d *common.Deps, wg *sync.WaitGroup) 
 				return
 			case <-ticker.C:
 				eodSchedulerTick(ctx, d, repo)
+				cancelSignedNoSales(ctx, d, time.Now())
 				retryFiscalDayClose(ctx, d, time.Now())
 				pruneReportArchive(ctx, d, repo, time.Now(), &lastPruneDay)
 			}

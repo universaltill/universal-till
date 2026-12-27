@@ -1626,6 +1626,20 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				fmt.Errorf("refund refused: client disconnected before fiscal signing: %w", err))
 			return
 		}
+		// A refund the provider paid out already did happen: it is signed in any
+		// case, and never cancelled.
+		var trial error
+		if !refundDelivered {
+			trial = checkBeforeSigning(recordCtx, d, saleInput)
+		}
+		if err := trial; err != nil {
+			if errors.Is(err, data.ErrRefundAttemptCommitted) {
+				refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
+				return
+			}
+			common.LogAndLocalizedError(w, r, http.StatusBadRequest, classifyTenderError(err), "refund", err)
+			return
+		}
 		signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput, actorID, !refundDelivered)
 		if signRes.Asked {
 			recordCtx = context.WithoutCancel(recordCtx) // a signer may have signed: record it (ADR-0044 D1)
@@ -1661,6 +1675,9 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// reads like nothing happened and invites a second refund).
 			if confirmed == nil { // a confirmed one stays listed as it was
 				warnRefundNoReturn(context.WithoutCancel(recordCtx), d, legEntry, err)
+			}
+			if ferr := data.NewFiscalSignJournalRepo(d.Db).NeverCancel(context.WithoutCancel(recordCtx), saleInput.SaleID); ferr != nil {
+				logging.L().Errorf("refund %s: %v", saleInput.SaleID, ferr)
 			}
 			recordFiscalSignedNoSale(context.WithoutCancel(recordCtx), d, saleInput, signRes, actorID, err) // ut-docs#7021
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.refunded_not_recorded", "refund", err)

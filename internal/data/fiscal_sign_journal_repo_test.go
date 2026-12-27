@@ -19,12 +19,14 @@ func newFiscalSignJournalDB(t *testing.T) *sql.DB {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	mig, err := os.ReadFile("../db/migrations/163_fiscal_sign_journal.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(string(mig)); err != nil {
-		t.Fatalf("apply migration: %v", err)
+	for _, f := range []string{"163_fiscal_sign_journal.sql", "182_fiscal_sign_journal_ask.sql"} {
+		mig, err := os.ReadFile("../db/migrations/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(mig)); err != nil {
+			t.Fatalf("apply %s: %v", f, err)
+		}
 	}
 	return db
 }
