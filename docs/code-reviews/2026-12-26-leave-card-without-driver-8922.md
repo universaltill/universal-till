@@ -12,3 +12,6 @@ A card that was set up in a way that left none of the three traces would not be 
 
 ## Tests
 Seen failing first, then passing: the POST to "none" and to fiskaltrust without a card; stored serial, setup date, configured mark, and a build with a driver but no card stay refused, and the page shows the reason. The existing test for leaving a card after its export is unchanged. No real card was used.
+
+## Addition 2026-12-27
+A stored mark that cannot be read is an error and the provider stays; before, it looked like "no card". The mark is read as everywhere else ("true", "1", "on"). Both seen failing first.

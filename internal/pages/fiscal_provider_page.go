@@ -50,7 +50,11 @@ func providerBoundaryBlockers(ctx context.Context, d *common.Deps, from, to stri
 			// The card cannot be read, so nothing proves that it was exported.
 			// Only a build without any driver that never set a card up here has
 			// nothing to check: "signing card" was stored without a card.
-			if len(signingDrivers()) > 0 || sdCardEverSetUp(ctx, d) {
+			everSetUp, err := sdCardEverSetUp(ctx, d)
+			if err != nil {
+				return nil, err
+			}
+			if len(signingDrivers()) > 0 || everSetUp {
 				out = append(out, "settings.fiscal_provider.blocked.card_unreadable")
 			}
 		default:
@@ -68,10 +72,17 @@ func providerBoundaryBlockers(ctx context.Context, d *common.Deps, from, to stri
 	return out, nil
 }
 
-// sdCardEverSetUp: this till has a trace of a card that was set up here.
-func sdCardEverSetUp(ctx context.Context, d *common.Deps) bool {
-	return sdGet(ctx, d, keySDSerial) != "" || sdGet(ctx, d, keySDSetupAt) != "" ||
-		sdGet(ctx, d, fiscal.SigningDeviceConfiguredKey(d.CurrentState().Country)) == "true"
+// sdCardEverSetUp: this till has a trace of a card that was set up here. A trace
+// that cannot be read is an error, never "no card".
+func sdCardEverSetUp(ctx context.Context, d *common.Deps) (bool, error) {
+	for _, key := range []string{keySDSerial, keySDSetupAt} {
+		v, _, err := d.Settings.Get(ctx, key)
+		if err != nil || strings.TrimSpace(v) != "" {
+			return err == nil, err
+		}
+	}
+	v, _, err := d.Settings.Get(ctx, fiscal.SigningDeviceConfiguredKey(d.CurrentState().Country))
+	return err == nil && settingIsTrue(v), err
 }
 
 func uitoa(n uint64) string {

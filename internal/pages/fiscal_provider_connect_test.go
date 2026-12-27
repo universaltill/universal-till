@@ -971,6 +971,7 @@ func TestFiscalProvider_LeaveCardWithoutDriver(t *testing.T) {
 		"serial stored":             {nil, map[string]string{keySDSerial: "abc"}},
 		"setup finished":            {nil, map[string]string{keySDSetupAt: "2020-01-01T00:00:00Z"}},
 		"card marked as set up":     {nil, map[string]string{fiscal.SigningDeviceConfiguredKey("DE"): "true"}},
+		"card marked with 1":        {nil, map[string]string{fiscal.SigningDeviceConfiguredKey("DE"): "1"}},
 		"driver there, card is not": {[]string{"simulator"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -982,5 +983,20 @@ func TestFiscalProvider_LeaveCardWithoutDriver(t *testing.T) {
 				t.Error("the page does not say why")
 			}
 		})
+	}
+}
+
+// A mark that cannot be read must never look like "no card was set up".
+func TestProvider_CardMarkUnreadableKeepsTheCard(t *testing.T) {
+	e := newCNEnv(t, func() string { return "" })
+	old := signingDrivers
+	signingDrivers = func() []string { return nil }
+	t.Cleanup(func() { signingDrivers = old })
+	if _, err := e.dp.Db.Exec(`ALTER TABLE settings RENAME TO settings_gone`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := providerBoundaryBlockers(t.Context(), e.dp, fiscal.ProviderHardware, fiscal.ProviderNone)
+	if err == nil {
+		t.Fatalf("blockers %v and no error, want the read error", got)
 	}
 }
