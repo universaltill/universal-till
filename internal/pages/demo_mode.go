@@ -901,6 +901,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /api/catalog/barcode-backfill":               true,
 	"GET /api/catalog/sku-backfill":                   true,
 	"GET /api/catalog/tags":                           true, // ut-docs#7870: a read of the till's own tag list
+	"GET /api/catalog/option-tax-example":             true, // ADR-0294: a read, shows the rate before an option is saved
 	"GET /api/catalog/allergens-panel":                true, // ut-docs#8365: a read of the item's allergen panel
 	"GET /api/catalog/export":                         true,
 	"GET /api/catalog/item-variants":                  true,

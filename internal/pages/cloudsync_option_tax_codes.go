@@ -11,7 +11,11 @@ import (
 
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/entitlement"
+	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/pos"
 )
 
 // cloudSetOptionTaxCodes sets the tax codes of a modifier group's options from
@@ -99,4 +103,31 @@ func optionTaxTillsReady(ctx context.Context, d *common.Deps, repo *data.Modifie
 			data.OptionTaxMinTillVersion, strings.Join(names, ", "))
 	}
 	return nil
+}
+
+// optionTaxExamples is each modifier group's example item with the rates it is
+// charged without any option, as the till's own engine and tax plugin work them
+// out: my. shows with it which rate an option leads to before it is saved
+// (ADR-0294 section 8). nil for a group without a priced item, while the tax
+// plugin gives no answer, and for a shop without the switch.
+func optionTaxExamples(ctx context.Context, d *common.Deps) map[string]any {
+	if d.Engine == nil || !entitlement.OptionTaxCodes(ctx, data.NewSettingsRepo(d.Db)) {
+		return nil
+	}
+	items, err := data.NewModifierRepo(d.Db).OptionTaxExampleItems(ctx)
+	if err != nil {
+		logging.L().Warnf("cloudsync: option tax examples failed: %v", err)
+		return nil
+	}
+	out := make(map[string]any, len(items))
+	for group, it := range items {
+		if bp := d.Engine.OptionTaxExample(it, pos.TaxChoice{}); !bp.Blocked {
+			ex := map[string]any{"name": it.Name, "price_minor": it.PriceMinor, "dine_in_bp": bp.DineInBP}
+			if !httpx.OrderTypeOff() { // no key: every sale has the one rate
+				ex["takeaway_bp"] = bp.TakeawayBP
+			}
+			out[group] = ex
+		}
+	}
+	return out
 }

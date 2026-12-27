@@ -1,7 +1,7 @@
 # A tax code on a modifier option
 
 An option can carry a tax code. The line is charged the highest rate among the item's code and those of the chosen
-options, so the VAT of a drink changes with the milk and is never less than the item's. ADR-0294 (Proposed). Migration 181. Planned release: 0.47.0.
+options, so the VAT of a drink changes with the milk and is never less than the item's. ADR-0294 (Accepted 2026-12-27). Migration 181 on this branch, renumbered at the join. Planned release: 0.47.0.
 
 ## How it works
 
@@ -33,10 +33,24 @@ options, so the VAT of a drink changes with the milk and is never less than the 
 - Lasting warning on the Modifiers and Tills pages, and a row that cannot be dismissed in the notification centre (that
   centre is switched off by default). It is not in the status bar of the sale screen.
 
+## Rate example before saving (27 December, ADR-0294 section 8)
+
+`GET /api/catalog/option-tax-example` answers a line under each option form: one active item with a price that uses the
+group (linked directly, else through a category), its price with the option, and for dine in and takeaway the rate and the
+tax with and without the option. The rates come from `pos.Service.OptionTaxExample`, the function that charges a sale, with
+the real plugin. It never says a rate is right. The check-in report carries the item as `tax_example` in each modifier
+group, only while the switch is on, so my. shows the same. my. also needs `takeaway_charged_bp` of each tax code, which
+`feat/vat-online-setup` adds to the report: without it my. would show the dine-in rate for takeaway. That branch goes first.
+Red first: `option_tax_example_test.go:66: example: 404 404 page not found`. Independent review of this part: pending.
+
 ## Migration number
 
 181 is in two places: the file name `internal/db/migrations/181_option_tax_code.sql` (and its first comment line) and the
 key of its checksum in `internal/db/shipped_migrations_test.go`. The checksum itself does not change with the number.
+
+Decision for the join (27 December): the migration order guard allows no gap, so the fiskaltrust branch takes 180 and 181
+and merges first. This migration takes the next free number at the join, 182 as it looks now, also in 0.47.0. The file
+stays 181 on this branch until then; the rename is part of the join, and the migration guards run again after it.
 
 ## Switch
 
@@ -52,7 +66,7 @@ always syncs: switching off must never lower a tax.
 - An older main till ignores the field an updated additional till sends it.
 - A cheaper code on an option has no effect. The editor and the help say which way round to set it.
 - A till that is not linked to the cloud never gets the switch, so its editor stays without the field.
-- The migration guard is red until 180 is on main.
+- The migration order guard is red on this branch until the migration is renumbered at the join: see above.
 
 ## Red first
 

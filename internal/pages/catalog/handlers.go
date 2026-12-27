@@ -1904,6 +1904,12 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		renderModifierMutationResult(w, r, itemID, http.StatusOK, "")
 	})
 
+	mux.HandleFunc("GET /api/catalog/option-tax-example", func(w http.ResponseWriter, r *http.Request) {
+		if requireCatalogManagement(w, r) {
+			optionTaxExample(w, r, d)
+		}
+	})
+
 	// A person says a till that has been silent for long is no longer used, so
 	// it does not stand in the way of a tax code on an option (ADR-0294).
 	mux.HandleFunc("POST /api/catalog/option-tax-unused-till", func(w http.ResponseWriter, r *http.Request) {

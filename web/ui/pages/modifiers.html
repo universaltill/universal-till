@@ -191,6 +191,9 @@
           <label>{{ T "catalog.tax_code" }} <select name="taxCodeId"><option value="">{{ T "catalog.modifiers.tax_code_item" }}</option>{{ range $.TaxCodes }}{{ if or .IsActive (eq .ID $code) }}<option value="{{ .ID }}"{{ if eq .ID $code }} selected{{ end }}>{{ .Name }}{{ if not .IsActive }} ({{ T "catalog.tax_code.inactive" }}){{ end }}</option>{{ end }}{{ end }}</select></label>
           {{- end }}
           <button class="btn secondary" type="submit">{{ T "common.save" }}</button>
+          {{- if or $.OptionTaxOn .TaxCodeID }}
+          <div class="modifier-tax-example" aria-live="polite" data-testid="option-tax-example" hx-get="/api/catalog/option-tax-example" hx-include="closest form" hx-target="this" hx-swap="innerHTML" hx-trigger="{{ if .TaxCodeID }}load, {{ end }}change from:closest form, input delay:400ms from:closest form"></div>
+          {{- end }}
         </form>
         {{- if $.AllergensOn }}
         <details hx-get="/api/catalog/allergens-panel?option_id={{ .ID | urlquery }}" hx-trigger="toggle once" hx-target="find .allergen-slot" hx-swap="innerHTML">
@@ -208,6 +211,9 @@
           <label>{{ T "catalog.tax_code" }} <select name="taxCodeId"><option value="">{{ T "catalog.modifiers.tax_code_item" }}</option>{{ range $.TaxCodes }}{{ if .IsActive }}<option value="{{ .ID }}">{{ .Name }}</option>{{ end }}{{ end }}</select></label>
           {{- end }}
           <button class="btn" type="submit">{{ T "catalog.modifiers.add_option" }}</button>
+          {{- if $.OptionTaxOn }}
+          <div class="modifier-tax-example" aria-live="polite" data-testid="option-tax-example" hx-get="/api/catalog/option-tax-example" hx-include="closest form" hx-target="this" hx-swap="innerHTML" hx-trigger="change from:closest form, input delay:400ms from:closest form"></div>
+          {{- end }}
         </form>
       </div>
 
