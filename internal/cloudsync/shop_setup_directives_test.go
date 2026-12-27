@@ -18,6 +18,7 @@ var shopSetupWant = []string{
 	"test_print",
 	"set_printer", "find_printers", "set_station_printer", "set_item_stations",
 	"find_card_readers", "add_card_reader", "change_card_reader", "remove_card_reader",
+	"set_shop_currency", "set_report_storage",
 }
 
 // shopSetupPerTill are the types for one till's own printers; the rest is

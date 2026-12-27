@@ -35,6 +35,8 @@ func shopSetupHooks(d *common.Deps) map[string]cloudsync.ShopSetupHook {
 		cloudsync.TypeAddCardReader:     bind(cloudAddCardReader),
 		cloudsync.TypeChangeCardReader:  bind(cloudChangeCardReader),
 		cloudsync.TypeRemoveCardReader:  bind(cloudRemoveCardReader),
+		cloudsync.TypeSetShopCurrency:   bind(cloudSetShopCurrency),
+		cloudsync.TypeSetReportStorage:  bind(cloudSetReportStorage),
 	}
 }
 
@@ -52,11 +54,12 @@ var shopSetupReports = map[string]shopSetupReport{
 	"printer_setup":     remotePrinterSetupReport,
 	"item_stations":     remoteItemStationsReport,
 	"card_reader_setup": remoteCardReaderSetupReport,
+	"shop_basics":       remoteShopBasicsReport,
 }
 
 // askedSetupReports are sent only while the cloud asks for them for this shop
 // (entitlement.AsksSetupReport): they can hold the shop's network addresses.
-var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true, "card_reader_setup": true}
+var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true, "card_reader_setup": true, "shop_basics": true}
 
 // shopSetupNotBuilt is the handler of a type this release does not apply yet.
 // The cloud reads the wording as "this till is too old".
