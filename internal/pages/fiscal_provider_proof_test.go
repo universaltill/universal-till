@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
@@ -31,6 +32,7 @@ type pfEnv struct {
 	*cnEnv
 	status, sign string // what the fake signer answers next
 	onSign       func()
+	onStatus     func(context.Context)
 	onPayload    func(json.RawMessage)
 }
 
@@ -49,8 +51,11 @@ func newPFEnv(t *testing.T) *pfEnv {
 			t.Fatal(err)
 		}
 	}
-	h := func(_ context.Context, ev plugins.Event) (json.RawMessage, error) {
+	h := func(ctx context.Context, ev plugins.Event) (json.RawMessage, error) {
 		if ev.Type == fiscalProviderStatusAskEvent {
+			if e.onStatus != nil {
+				e.onStatus(ctx)
+			}
 			return json.RawMessage(e.status), nil
 		}
 		if e.onSign != nil {
@@ -871,5 +876,24 @@ func TestRealSigningOff_SaysWhy(t *testing.T) {
 				t.Errorf("switch on, notice %q", b)
 			}
 		})
+	}
+}
+
+// ut-docs#8922: the check before the first cash sale holds a customer, so it
+// gets the limit of a signature, not the longer one of the Test button.
+func TestFirstSale_TheCheckHasTheLimitOfASignature(t *testing.T) {
+	e := newPFEnv(t)
+	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+	allowRealSigning(t, e.dp)
+	e.set(t, fiscal.KeySystemOfRecord, "true")
+	var left time.Duration
+	e.onStatus = func(ctx context.Context) {
+		if at, ok := ctx.Deadline(); ok {
+			left = time.Until(at)
+		}
+	}
+	e.sell(t)
+	if left <= 0 || left > fiscalSignAskBudget {
+		t.Fatalf("the check may take %v, want at most %v", left, fiscalSignAskBudget)
 	}
 }

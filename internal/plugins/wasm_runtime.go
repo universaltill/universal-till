@@ -350,7 +350,9 @@ func (w *WasmRuntime) callDeadline(pluginID string, ev Event) (time.Duration, Ev
 		db := w.db
 		w.mu.Unlock()
 		if db != nil {
-			w.RefreshNetworkTime(context.Background(), db, pluginID)
+			ctx, cancel := context.WithTimeout(context.Background(), networkReadLimit)
+			w.refreshNetworkTime(ctx, db, pluginID)
+			cancel()
 		}
 	}
 	if ev.Hop > 0 || ev.Scheduled {
@@ -471,7 +473,15 @@ func (w *WasmRuntime) RefreshNetworkTime(ctx context.Context, db *sql.DB, plugin
 	if w == nil {
 		return
 	}
-	hasNet, hasTCP, err := networkPermissions(context.WithoutCancel(ctx), db, pluginID)
+	w.refreshNetworkTime(context.WithoutCancel(ctx), db, pluginID)
+}
+
+// networkReadLimit bounds the read before a signing call: a database that does
+// not answer must not hold a sale. The last known value is used then.
+const networkReadLimit = time.Second
+
+func (w *WasmRuntime) refreshNetworkTime(ctx context.Context, db *sql.DB, pluginID string) {
+	hasNet, hasTCP, err := networkPermissions(ctx, db, pluginID)
 	if err != nil {
 		logging.L().Warnf("wasm: network permissions of %s: %v", pluginID, err)
 		return
