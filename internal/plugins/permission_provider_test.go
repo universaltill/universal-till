@@ -544,3 +544,13 @@ func TestProviderPermissions_ProductionHostInAManifest(t *testing.T) {
 		}
 	}
 }
+
+// ut-docs#8977: the export files come from the provider's cash register host,
+// one per environment like the signing hosts.
+func TestProviderHosts_ExportFiles(t *testing.T) {
+	for env, host := range map[string]string{fiscal.CloudEnvSandbox: "cloudcashbox-sandbox.fiskaltrust.de", fiscal.CloudEnvProduction: "cloudcashbox.fiskaltrust.de"} {
+		if got, ok := providerHostEnv(fiscal.ProviderFiskaltrust, host); !ok || got != env {
+			t.Errorf("%s: %q, %v, want %s", host, got, ok, env)
+		}
+	}
+}

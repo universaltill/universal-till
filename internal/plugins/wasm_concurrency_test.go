@@ -44,7 +44,9 @@ func TestIsSalePathEvent(t *testing.T) {
 		// network I/O, so it never holds the signer's sale-path slot.
 		FiscalProviderStatusAskEvent,
 		// ut-docs#8927: a closed day or a cash movement, never part of a sale.
-		FiscalRecordAskEvent} {
+		FiscalRecordAskEvent,
+		// ut-docs#8977: the daily fetch of the export files.
+		FiscalExportAskEvent} {
 		if isSalePathEvent(ev) {
 			t.Errorf("isSalePathEvent(%q) = true, want false", ev)
 		}

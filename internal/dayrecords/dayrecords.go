@@ -35,7 +35,10 @@ sale_id in the other tables is id in sales.csv.
 unsigned_sales.csv lists the sales made while the signing device could not be
 reached. settled_at is empty when no signature was found or added later.
 manifest.json lists every table with its number of rows and its SHA-256 checksum.
-Not included: names of customers and staff, and free-text notes.
+fiscal_sign_journal.csv lists signatures whose sale was never saved.
+cash_movements.csv lists cash put into (+) or taken out of (-) the drawer.
+Not included: names of customers and staff, and text typed by staff (notes,
+reasons, payment references).
 This is not the export of the signing device (TAR) and not a DSFinV-K file.
 `
 
@@ -64,21 +67,7 @@ type manifest struct {
 
 // Build makes the package of one day from its tables.
 func Build(storeID string, d data.DayRecords) (Package, error) {
-	// A fixed file time: the build time would make every build different.
-	day, err := time.Parse(time.DateOnly, d.Day)
-	if err != nil {
-		return Package{}, fmt.Errorf("day records: %w", err)
-	}
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	put := func(name string, body []byte) error {
-		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: day})
-		if err != nil {
-			return err
-		}
-		_, err = w.Write(body)
-		return err
-	}
+	var files []File
 	m := manifest{FormatVersion: formatVersion, Day: d.Day, StoreID: storeID, Sales: d.Sales}
 	for _, t := range d.Tables {
 		var b bytes.Buffer
@@ -89,26 +78,47 @@ func Build(storeID string, d data.DayRecords) (Package, error) {
 			return Package{}, fmt.Errorf("day records %s: %w", t.Name, err)
 		}
 		name := t.Name + ".csv"
-		if err := put(name, b.Bytes()); err != nil {
-			return Package{}, fmt.Errorf("day records %s: %w", t.Name, err)
-		}
+		files = append(files, File{name, b.Bytes()})
 		m.Files = append(m.Files, manifestFile{Name: name, Rows: len(t.Rows), SHA256: sum(b.Bytes())})
 	}
 	mb, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return Package{}, fmt.Errorf("day records manifest: %w", err)
 	}
-	if err := put("manifest.json", mb); err != nil {
-		return Package{}, fmt.Errorf("day records manifest: %w", err)
+	p, err := Pack(d.Day, append(files, File{"manifest.json", mb}, File{"README.txt", []byte(readme)}))
+	p.Sales = d.Sales
+	return p, err
+}
+
+// File is one file of a package.
+type File struct {
+	Name string
+	Body []byte
+}
+
+// Pack makes the package of day from files. The same files give the same bytes.
+func Pack(day string, files []File) (Package, error) {
+	// A fixed file time: the build time would make every build different.
+	at, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return Package{}, fmt.Errorf("day records: %w", err)
 	}
-	if err := put("README.txt", []byte(readme)); err != nil {
-		return Package{}, fmt.Errorf("day records readme: %w", err)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, f := range files {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: f.Name, Method: zip.Deflate, Modified: at})
+		if err == nil {
+			_, err = w.Write(f.Body)
+		}
+		if err != nil {
+			return Package{}, fmt.Errorf("day records %s: %w", f.Name, err)
+		}
 	}
 	if err := zw.Close(); err != nil {
 		return Package{}, fmt.Errorf("day records: %w", err)
 	}
 	h := sum(buf.Bytes())
-	return Package{Day: d.Day, Period: d.Day + "T-" + h[:16], SHA256: h, Sales: d.Sales, ZIP: buf.Bytes()}, nil
+	return Package{Day: day, Period: day + "T-" + h[:16], SHA256: h, ZIP: buf.Bytes()}, nil
 }
 
 // Content is the JSON the archive stores for p.

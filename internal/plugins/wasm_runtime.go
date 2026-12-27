@@ -1458,7 +1458,13 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 // signer-controlled tx_id string, persisted and later echoed into every
 // fiscal.sign.ask request for the sale) bypass the redaction/size
 // discipline every other value-returning hook gets.
+//
+// fiscal.export.ask answers with the headers of a request, the account's access
+// token among them (ut-docs#8977): only the size is logged.
 func wasmResultLogLine(pluginID, eventType, out string) string {
+	if eventType == FiscalExportAskEvent {
+		return fmt.Sprintf("[wasm:%s] result (%s, %d bytes)", pluginID, eventType, len(out))
+	}
 	if !strings.HasSuffix(eventType, ".ask") && !strings.HasSuffix(eventType, ".authorize") && !strings.HasSuffix(eventType, ".refund") &&
 		eventType != FiscalSignStartEvent && !isPaymentSeamEvent(eventType) {
 		return fmt.Sprintf("[wasm:%s] result: %s", pluginID, out)

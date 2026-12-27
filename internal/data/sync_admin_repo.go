@@ -571,6 +571,7 @@ var nonAdminTables = map[string]string{
 	"promotions_cloud_uploads":             "which promotions THIS (main) till has delivered to the cloud, and at which revision (ADR-0276, migration 167) — upload bookkeeping, never synced",
 	"sales_aggregate_uploads":              "which daily sales rollups THIS till has already delivered to the cloud (ut-docs#2535, content-hash ledger) — only the primary uploads, and syncing it would make a replica believe it had sent days it never did",
 	"day_record_uploads":                   "which daily packages of till and TSE records THIS till has already delivered to the cloud archive (ut-docs#8977): only the main till uploads, and syncing it would make a replica believe it had sent days it never did",
+	"fiscal_export_uploads":                "which export files of the signing service THIS (main) till has delivered to the cloud archive (ut-docs#8977) — upload bookkeeping like day_record_uploads, never synced",
 	"voucher_transactions":                 "per-sale voucher issue/redemption/top-up ledger (top-ups: ut-docs#4252) plus manager balance adjustments (ut-docs#4253) — same append-only reasoning as payments; stays per-till exactly like vouchers below (ut-docs#1668) — this till's own local ledger row, never dumped/applied. Its 'redemption' rows double as the cross-till idempotency key, (voucher_id, sale_id), ADR-0084 — see the vouchers entry below",
 
 	// Plugin install machinery — already named above. The installed SET

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -14,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/dayrecords"
 )
 
 // dayCloud is the archive route: GET says whether day packages are taken,
@@ -208,5 +211,41 @@ func TestDayRecords_BadDaysDoNotBlockAndARoundIsBounded(t *testing.T) {
 	push()
 	if len(c.posts) != 15 {
 		t.Errorf("after two rounds %d days, want 15", len(c.posts))
+	}
+}
+
+// ut-docs#8977: the export files of the signing service use the same door.
+func TestArchiveTakesAndSendRecords(t *testing.T) {
+	c, d, _ := dayFixture(t, true)
+	srv := httptest.NewServer(c)
+	defer srv.Close()
+	cfg := testCfg(srv.URL)
+	ctx := context.Background()
+	if ok, err := ArchiveTakesRecords(ctx, cfg, d); err != nil || !ok {
+		t.Fatalf("takes = %v, %v", ok, err)
+	}
+	p := dayrecords.Package{Period: "2027-01-15T-0123456789abcdef", SHA256: "s", ZIP: []byte("z")}
+	if err := SendRecords(ctx, cfg, "closing_export", p); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.posts) != 1 || c.posts[0].Kind != "closing_export" || c.posts[0].Period != p.Period || c.posts[0].StoreID != "store-1" {
+		t.Fatalf("posts = %+v", c.posts)
+	}
+	if err := SendRecords(ctx, cfg, "closing_export", dayrecords.Package{ZIP: make([]byte, 6_000_000)}); !errors.Is(err, ErrRecordsRefused) || len(c.posts) != 1 {
+		t.Errorf("too large: %v", err)
+	}
+	c.status = http.StatusBadRequest
+	if err := SendRecords(ctx, cfg, "closing_export", p); !errors.Is(err, ErrRecordsRefused) {
+		t.Errorf("refused: %v", err)
+	}
+	c.status = http.StatusBadGateway
+	if err := SendRecords(ctx, cfg, "closing_export", p); err == nil || errors.Is(err, ErrRecordsRefused) {
+		t.Errorf("server trouble: %v", err)
+	}
+	if _, err := d.Exec(`INSERT INTO settings (key, value) VALUES ('sync.primary_url', 'http://main') ON CONFLICT(key) DO UPDATE SET value = excluded.value`); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := ArchiveTakesRecords(ctx, cfg, d); err != nil || ok {
+		t.Errorf("an additional till: %v, %v", ok, err)
 	}
 }

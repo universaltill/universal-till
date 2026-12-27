@@ -164,6 +164,7 @@ var reimportManifest = []manifestEntry{
 	{name: "sale_links_archive", class: classImmutable},
 	{name: "sales_aggregate_uploads", class: classMutable},
 	{name: "day_record_uploads", class: classMutable},
+	{name: "fiscal_export_uploads", class: classMutable},
 	{name: "sales_journal_uploads", class: classMutable},
 	{name: "sales_mirror_acks", class: classMutable}, // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)
 	{name: "sales_mirror_log", class: classMutable},  // sales-mirror:allow manifest entry (table name only, no query; ADR-0257)

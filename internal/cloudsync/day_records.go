@@ -68,18 +68,11 @@ func pushDayRecords(ctx context.Context, cfg *config.Config, db *sql.DB) {
 }
 
 func sendDayRecords(ctx context.Context, cfg *config.Config, db *sql.DB, now time.Time) error {
-	settings := data.NewSettingsRepo(db)
-	if tillID, ok := reportArchiveTillID(ctx, settings); !ok || tillID != "" {
-		return nil // a joined till: its sales are in the main till's package
-	}
-	if _, replaced := enroll.ReplacedState(ctx, settings); replaced {
-		return nil
-	}
 	repo := data.NewDayRecordsRepo(db)
 	if signed, err := repo.HasSignedSales(ctx); err != nil || !signed {
 		return err
 	}
-	if wanted, err := dayRecordsWanted(ctx, cfg); err != nil || !wanted {
+	if takes, err := ArchiveTakesRecords(ctx, cfg, db); err != nil || !takes {
 		return err
 	}
 	storeID := enroll.Effective(cfg).Marketplace.StoreID
@@ -132,24 +125,10 @@ func sendDay(ctx context.Context, cfg *config.Config, repo *data.DayRecordsRepo,
 		logging.L().Warnf("cloudsync: day records %s: %d sales here, %d in the archive: not sent", day, pkg.Sales, held.Sales)
 		return false, nil
 	}
-	content, err := pkg.Content()
-	if err != nil {
-		return false, err
-	}
-	if len(content) > dayRecordsMaxBytes {
-		logging.L().Errorf("cloudsync: day records %s: %d bytes is too large for the archive, kept on this till", day, len(content))
+	if err := SendRecords(ctx, cfg, dayrecords.Kind, pkg); errors.Is(err, ErrRecordsRefused) {
+		logging.L().Errorf("cloudsync: day records %s stay on this till: %v", day, err)
 		return false, nil
-	}
-	payload, err := json.Marshal(reportArchiveUpload{StoreID: storeID, Kind: dayrecords.Kind, Period: pkg.Period, Content: content})
-	if err != nil {
-		return false, err
-	}
-	if _, err := post(ctx, cfg, reportArchivePath, payload); err != nil {
-		var se *statusError
-		if errors.As(err, &se) && rejectedRollup(se.StatusCode) {
-			logging.L().Warnf("cloudsync: day records %s rejected (%d), kept on this till", day, se.StatusCode)
-			return false, nil
-		}
+	} else if err != nil {
 		return false, err
 	}
 	return true, repo.RecordUpload(ctx, day, data.DayRecordUpload{SHA256: pkg.SHA256, Sales: pkg.Sales}, readAt)
@@ -188,4 +167,41 @@ func dayRecordsWanted(ctx context.Context, cfg *config.Config) (bool, error) {
 		return false, fmt.Errorf("read the archive's answer: %w", err)
 	}
 	return answer.Data.DayRecords.Enabled, nil
+}
+
+// ErrRecordsRefused: the archive will never take this package as it is.
+var ErrRecordsRefused = errors.New("the archive refused the records")
+
+// ArchiveTakesRecords says whether this till may send packages now: it is the
+// shop's main till, and the cloud takes this shop's packages.
+func ArchiveTakesRecords(ctx context.Context, cfg *config.Config, db *sql.DB) (bool, error) {
+	settings := data.NewSettingsRepo(db)
+	if tillID, ok := reportArchiveTillID(ctx, settings); !ok || tillID != "" {
+		return false, nil // a joined till: its sales are in the main till's package
+	}
+	if _, replaced := enroll.ReplacedState(ctx, settings); replaced {
+		return false, nil
+	}
+	return dayRecordsWanted(ctx, cfg)
+}
+
+// SendRecords uploads one package of kind.
+func SendRecords(ctx context.Context, cfg *config.Config, kind string, pkg dayrecords.Package) error {
+	content, err := pkg.Content()
+	if err != nil {
+		return err
+	}
+	if len(content) > dayRecordsMaxBytes {
+		return fmt.Errorf("%w: %d bytes is too large", ErrRecordsRefused, len(content))
+	}
+	payload, err := json.Marshal(reportArchiveUpload{StoreID: enroll.Effective(cfg).Marketplace.StoreID, Kind: kind, Period: pkg.Period, Content: content})
+	if err != nil {
+		return err
+	}
+	_, err = post(ctx, cfg, reportArchivePath, payload)
+	var se *statusError
+	if errors.As(err, &se) && rejectedRollup(se.StatusCode) {
+		return fmt.Errorf("%w (%d)", ErrRecordsRefused, se.StatusCode)
+	}
+	return err
 }
