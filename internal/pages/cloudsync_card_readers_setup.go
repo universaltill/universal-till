@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -131,51 +132,32 @@ func cloudChangeCardReader(ctx context.Context, d *common.Deps, p cloudsync.Shop
 	if err != nil || c.RemovedAt != "" {
 		return "", readerGone(err)
 	}
-	changed := map[string]any{"was": c.Name}
+	rows, err := repo.ListActive(ctx)
+	if err != nil {
+		return "", err
+	}
+	at := slices.IndexFunc(rows, func(r data.CardReader) bool { return r.ID == id })
+	ch, changed := data.CardReaderChange{Name: name, UnattendedDefault: kiosk}, map[string]any{"was": c.Name}
+	same := true
 	if name != nil {
-		changed["name"] = *name
-		if err := repo.Rename(ctx, id, *name); err != nil {
-			return "", readerRepoRefusal(err)
-		}
+		changed["name"], same = *name, same && *name == c.Name
 	}
 	if kiosk != nil {
-		changed["kiosk_default"] = *kiosk
-		if err := repo.SetUnattendedDefault(ctx, id, *kiosk); err != nil {
-			return "", readerRepoRefusal(err)
-		}
+		changed["kiosk_default"], same = *kiosk, same && *kiosk == c.UnattendedDefault
 	}
 	if position != nil {
-		changed["position"] = *position
-		if err := moveCardReaderTo(ctx, repo, id, int(*position)); err != nil {
-			return "", err
-		}
+		to := int(min(max(*position, 0), int64(len(rows)-1)))
+		ch.Position = &to
+		changed["position"], same = to, same && to == at
+	}
+	if same { // a redelivery
+		return "card reader saved", nil
+	}
+	if err := repo.Change(ctx, id, ch); err != nil {
+		return "", readerRepoRefusal(err)
 	}
 	auditCloudDirective(ctx, d, "card_reader", id, "card_reader_changed", changed)
 	return "card reader saved", nil
-}
-
-func moveCardReaderTo(ctx context.Context, repo *data.CardReaderRepo, id string, to int) error {
-	rows, err := repo.ListActive(ctx)
-	if err != nil {
-		return err
-	}
-	at := 0
-	for i, c := range rows {
-		if c.ID == id {
-			at = i
-		}
-	}
-	for to = min(max(to, 0), len(rows)-1); at != to; {
-		dir := 1
-		if at > to {
-			dir = -1
-		}
-		if err := repo.Move(ctx, id, dir); err != nil {
-			return err
-		}
-		at += dir
-	}
-	return nil
 }
 
 func readerGone(err error) error {

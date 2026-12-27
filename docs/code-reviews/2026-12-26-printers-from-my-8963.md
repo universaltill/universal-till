@@ -14,7 +14,7 @@ Independent review: **pending**. Decision: ADR-0295 (Proposed). ut-cloud half: b
 
 | Risk | Held by |
 |---|---|
-| The cloud makes the till write to any address, file or service | Only a private IPv4 address with port 1024 or higher, no host name, or a known printer port (`/dev/usb/lp0` and the like). What a manager typed at the till is not judged unless the change touches it. |
+| The cloud makes the till write to any address, file or service | Only a private IPv4 address of another device, without a port, with a port from 9100 to 9109 or found by this till's own last search; no host name; or a known printer port (`/dev/usb/lp0` and the like). A sent address is checked in every mode. What a manager typed at the till is not judged unless the change touches it. |
 | The shop's network addresses leave the till too early | Not sent until the cloud asks for them for this shop (test). The audit rows hold no address. |
 | A search holds up the check-in | It runs in the background; the message is answered "started" and the result comes with the next report. |
 | A failed search reads as "no printers" | State `failed` with no list; `done` with an empty list only after a search that ran. |
@@ -26,6 +26,9 @@ Independent review: **pending**. Decision: ADR-0295 (Proposed). ut-cloud half: b
 - The help topic for printers does not mention my. yet; it changes when the switch goes on.
 - Paper stays 80 mm; pairing a Bluetooth printer stays on the till.
 - Not tested with a real printer.
+- A restart forgets the last search: a found printer on another port must then be searched again.
+- `test_print` is answered with "not supported" here; its handler is in another branch and must be joined before the tag, or its switch stays off.
+- When a release is cut, `internal/pages/testdata/shop_setup_answered.json` goes to ut-cloud `internal/claims/testdata/till_answers/<version>.json`. ut-cloud's CI fails until it is there, if the list changed.
 
 ## Checked
 
@@ -33,3 +36,8 @@ Failing first: `internal/cloudsync` (types unknown, no message key), `internal/p
 After: `internal/entitlement`, the named tests of `internal/pages`, `internal/i18nmeta`, `internal/msgfmt` and `internal/notify` pass; the module builds.
 `internal/cloudsync` passes except `TestChannelOrderVendoredSchemaIsCurrent`, which reads the shared ut-docs checkout; the file equals ut-docs
 origin/main. The full suite was not run locally; CI runs it.
+
+## After the first review
+
+Fixed, each with a test that failed first: an outside address beside another mode, the port rule, the till's own address, and an
+address or host name taken as a printer's name. Independent review of these fixes: **pending**.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,9 @@ func TestCloudSetPrinter_Partial(t *testing.T) {
 }
 
 func TestCloudSetPrinter_Refuses(t *testing.T) {
+	old := ownLANAddresses
+	t.Cleanup(func() { ownLANAddresses = old })
+	ownLANAddresses = func() []net.IP { return []net.IP{net.IPv4(192, 168, 1, 7)} }
 	for name, tc := range map[string]struct {
 		p    cloudsync.ShopSetupPayload
 		want string
@@ -113,11 +117,22 @@ func TestCloudSetPrinter_Refuses(t *testing.T) {
 		"path tricks":           {cloudsync.ShopSetupPayload{"mode": "device", "device": "/dev/usb/../sda"}, errPrinterDevice.Error()},
 		"kitchen on a file":     {cloudsync.ShopSetupPayload{"kitchen_address": "/dev/sda"}, errPrinterAddress.Error()},
 		"system name as option": {cloudsync.ShopSetupPayload{"mode": "system", "address": "-oraw"}, errPrinterQueue.Error()},
-		"mode":                  {cloudsync.ShopSetupPayload{"mode": "fax"}, "bad mode"},
-		"charset":               {cloudsync.ShopSetupPayload{"charset": "ebcdic"}, "bad charset"},
-		"drawer pin":            {cloudsync.ShopSetupPayload{"drawer_pin": "3"}, "bad drawer_pin"},
-		"wrong shape":           {cloudsync.ShopSetupPayload{"mode": true}, "bad mode"},
-		"nothing":               {cloudsync.ShopSetupPayload{"device_id": "x"}, "nothing to change"},
+		// A sent address is checked whatever the mode: the till's own form shows
+		// it, and a manager who picks Network there would use it.
+		"outside address beside a device": {cloudsync.ShopSetupPayload{"mode": "device", "device": "/dev/usb/lp0", "address": "203.0.113.9:9100"}, errPrinterAddress.Error()},
+		"outside address while off":       {cloudsync.ShopSetupPayload{"mode": "off", "address": "203.0.113.9:9100"}, errPrinterAddress.Error()},
+		"outside address as a queue":      {cloudsync.ShopSetupPayload{"mode": "system", "address": "203.0.113.9"}, errPrinterQueue.Error()},
+		"host name as a queue":            {cloudsync.ShopSetupPayload{"mode": "system", "address": "printer.example.com"}, errPrinterQueue.Error()},
+		"another service's port":          {cloudsync.ShopSetupPayload{"mode": "network", "address": "192.168.1.20:8080"}, errPrinterAddress.Error()},
+		"a database's port":               {cloudsync.ShopSetupPayload{"kitchen_address": "192.168.1.20:6379"}, errPrinterAddress.Error()},
+		"port after the last raw one":     {cloudsync.ShopSetupPayload{"kitchen_address": "192.168.1.20:9110"}, errPrinterAddress.Error()},
+		"this till's own address":         {cloudsync.ShopSetupPayload{"mode": "network", "address": "192.168.1.7:9100"}, errPrinterAddress.Error()},
+		"this till's kitchen address":     {cloudsync.ShopSetupPayload{"kitchen_address": "192.168.1.7"}, errPrinterAddress.Error()},
+		"mode":                            {cloudsync.ShopSetupPayload{"mode": "fax"}, "bad mode"},
+		"charset":                         {cloudsync.ShopSetupPayload{"charset": "ebcdic"}, "bad charset"},
+		"drawer pin":                      {cloudsync.ShopSetupPayload{"drawer_pin": "3"}, "bad drawer_pin"},
+		"wrong shape":                     {cloudsync.ShopSetupPayload{"mode": true}, "bad mode"},
+		"nothing":                         {cloudsync.ShopSetupPayload{"device_id": "x"}, "nothing to change"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newCloudSyncTestDeps(t)
@@ -131,6 +146,18 @@ func TestCloudSetPrinter_Refuses(t *testing.T) {
 				t.Fatalf("%d audits for a refusal", n)
 			}
 		})
+	}
+}
+
+// What a manager typed at the till stays, and does not block another field.
+func TestCloudSetPrinter_LeavesTheTillsOwnAddress(t *testing.T) {
+	d := newCloudSyncTestDeps(t)
+	setNetworkPrinter(t, d, "printer.local:8080")
+	if _, err := cloudSetPrinter(t.Context(), d, cloudsync.ShopSetupPayload{"charset": "win1250"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := printerSetting(t, d, keyPrinterAddress); got != "printer.local:8080" {
+		t.Errorf("address = %q", got)
 	}
 }
 
@@ -373,5 +400,40 @@ func TestPrinterSetup_SentOnlyWhenTheCloudAsks(t *testing.T) {
 	}
 	if e := send("printer_setup"); !hasKey(e, "printer_setup") || hasKey(e, "item_stations") {
 		t.Fatalf("asked for printer_setup only: %v", e)
+	}
+}
+
+// A port that is not a raw printing one is taken only for a printer that this
+// till's own last search found; never this till, never outside.
+func TestCloudSetPrinter_TakesAFoundPrinterOnAnotherPort(t *testing.T) {
+	d := newCloudSyncTestDeps(t)
+	resetPrinterSearch(t)
+	oldOwn, oldBrowse := ownLANAddresses, discoveryBrowsePrinters
+	t.Cleanup(func() { ownLANAddresses, discoveryBrowsePrinters = oldOwn, oldBrowse })
+	ownLANAddresses = func() []net.IP { return []net.IP{net.IPv4(192, 168, 1, 7)} }
+	discoveryBrowsePrinters = func(context.Context, time.Duration) ([]discovery.PrinterCandidate, error) {
+		return []discovery.PrinterCandidate{{Name: "Odd", Address: "192.168.1.70:4028"}, {Name: "Self", Address: "192.168.1.7:4028"},
+			{Name: "Out", Address: "203.0.113.9:9100"}, {Name: "System", Address: "192.168.1.70:80"}}, nil
+	}
+	set := func(addr string) error {
+		_, err := cloudSetPrinter(t.Context(), d, cloudsync.ShopSetupPayload{"mode": "network", "address": addr, "kitchen_address": addr})
+		return err
+	}
+	if err := set("192.168.1.70:4028"); err == nil {
+		t.Fatal("taken before any search")
+	}
+	if _, err := cloudFindPrinters(t.Context(), d, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s := waitPrinterSearch(t, d, "done"); len(s["found"].([]any)) != 1 {
+		t.Fatalf("found = %v", s["found"])
+	}
+	if err := set("192.168.1.70:4028"); err != nil {
+		t.Errorf("the found printer: %v", err)
+	}
+	for _, bad := range []string{"192.168.1.70:4029", "192.168.1.71:4028", "192.168.1.7:4028", "203.0.113.9:9100", "192.168.1.70:80"} {
+		if err := set(bad); err == nil {
+			t.Errorf("%s was taken", bad)
+		}
 	}
 }

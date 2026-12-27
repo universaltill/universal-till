@@ -30,3 +30,8 @@ Independent review: **pending**. Decision: ADR-0295 (Proposed). The cloud's swit
 Failing first: `internal/cloudsync` (types unknown), `internal/pages` (did not compile without the handlers), and later the audit entry (`audit {}`).
 After: the named tests of `internal/cloudsync`, `internal/pages` and `internal/i18nmeta` pass, the module builds, the core-neutral, text and plugin-settings
 guards pass. The full suite was not run locally; CI runs it. Tested only against a fake provider, not with a real reader.
+
+## After the first review
+
+One change of a reader (name, place, kiosk) is now one transaction: all of it or nothing. A repeat writes nothing and adds no audit
+row. Both with a test that failed first. Independent review of these fixes: **pending**.

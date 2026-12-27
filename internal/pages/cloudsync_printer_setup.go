@@ -14,6 +14,7 @@ import (
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/discovery"
+	"github.com/universaltill/universal-till/internal/lanip"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
@@ -23,11 +24,13 @@ import (
 //
 // The till writes bytes to whatever these settings name, so what the cloud
 // may set is narrower than what a manager may type at the till: a private
-// IPv4 address (no host name, which could later point elsewhere) on a port
-// above the system ports, or a known printer device path, never any file.
+// IPv4 address that is not this till's own (no host name, which could later
+// point elsewhere), without a port, on a raw printing port or found by this
+// till's own last search, or a known printer device path, never any file. A sent address is checked in every
+// mode: the till's own form shows it, also while the mode does not use it.
 
 var (
-	errPrinterAddress = printerRefusal("address", "The printer address must be an address in the shop's own network.")
+	errPrinterAddress = printerRefusal("address", "The printer address must be another device in the shop's own network, with no port, a port from 9100 to 9109, or one this till found in its last search.")
 	errPrinterDevice  = printerRefusal("device", "The printer connection must be a printer port of this till.")
 	errPrinterQueue   = printerRefusal("queue", "The printer name contains characters that cannot be used.")
 )
@@ -40,28 +43,54 @@ func printerRefusal(key, msg string) error {
 
 var (
 	printerDevicePath = regexp.MustCompile(`^/dev/(usb/lp|lp|ttyUSB|ttyACM|rfcomm)[0-9]{1,3}$`)
-	printerQueueName  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,126}$`)
+	// No dot: an address or a host name is never stored as a printer's name.
+	printerQueueName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,126}$`)
 )
 
-// lanPrinterAddress reports whether addr is a private IPv4 address with an
-// optional port.
+// lanPrinterAddress reports whether addr is another device's private IPv4
+// address, without a port or on a raw printing port.
 func lanPrinterAddress(addr string) bool {
+	return otherDeviceAddress(addr, 9100, 9109)
+}
+
+// foundPrinterAddress is what a search may answer: a printer that announces
+// itself may listen on another port, never on a system one.
+func foundPrinterAddress(addr string) bool {
+	return otherDeviceAddress(addr, 1024, 65535)
+}
+
+// settablePrinterAddress is a network printer my. may set: one with the usual
+// port, or one that this till's own last search found.
+func settablePrinterAddress(addr string) bool {
+	if lanPrinterAddress(addr) {
+		return true
+	}
+	printerSearch.Lock()
+	defer printerSearch.Unlock()
+	return printerSearch.last != nil && foundPrinterAddress(addr) &&
+		slices.ContainsFunc(printerSearch.last.Found, func(f foundPrinter) bool { return f.Address == addr })
+}
+
+func otherDeviceAddress(addr string, minPort, maxPort int) bool {
 	host := addr
 	if h, p, err := net.SplitHostPort(addr); err == nil {
 		n, err := strconv.Atoi(p)
-		if err != nil || n < 1024 || n > 65535 {
+		if err != nil || n < minPort || n > maxPort {
 			return false
 		}
 		host = h
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && ip.To4() != nil && ip.IsPrivate()
+	return ip != nil && ip.To4() != nil && ip.IsPrivate() && !slices.ContainsFunc(ownLANAddresses(), ip.Equal)
 }
+
+// ownLANAddresses are this till's own addresses; a var only as a test seam.
+var ownLANAddresses = lanip.IPv4s
 
 // kitchenPrinterAddress is a station's or the kitchen's printer: a network
 // address or a printer port of this till (print.TransportForAddress).
 func kitchenPrinterAddress(addr string) bool {
-	return lanPrinterAddress(addr) || printerDevicePath.MatchString(addr)
+	return settablePrinterAddress(addr) || printerDevicePath.MatchString(addr)
 }
 
 func cloudSetPrinter(ctx context.Context, d *common.Deps, p cloudsync.ShopSetupPayload) (string, error) {
@@ -115,9 +144,10 @@ func cloudSetPrinter(ctx context.Context, d *common.Deps, p cloudsync.ShopSetupP
 // checkPrinterSetup checks the set-up as it would be after the change. What
 // a manager typed at the till is not judged unless this change touches it.
 func checkPrinterSetup(now map[string]string, sent map[string]bool) error {
+	addr := now["address"]
 	switch now["mode"] {
 	case "network":
-		if (sent["mode"] || sent["address"]) && !lanPrinterAddress(now["address"]) {
+		if (sent["mode"] || sent["address"]) && !settablePrinterAddress(addr) {
 			return errPrinterAddress
 		}
 	case "device":
@@ -125,18 +155,19 @@ func checkPrinterSetup(now map[string]string, sent map[string]bool) error {
 			return errPrinterDevice
 		}
 	case "system":
-		if (sent["mode"] || sent["address"]) && now["address"] != "" && !printerQueueName.MatchString(now["address"]) {
+		if (sent["mode"] || sent["address"]) && addr != "" && !printerQueueName.MatchString(addr) {
 			return errPrinterQueue
 		}
-	case "off", "":
-		if sent["mode"] && now["mode"] == "" {
+	case "off":
+	case "":
+		if sent["mode"] {
 			return errors.New("bad mode")
-		}
-		if sent["address"] && now["address"] != "" && !lanPrinterAddress(now["address"]) {
-			return errPrinterAddress
 		}
 	default:
 		return errors.New("bad mode")
+	}
+	if sent["address"] && addr != "" && now["mode"] != "system" && !settablePrinterAddress(addr) {
+		return errPrinterAddress
 	}
 	if sent["device"] && now["device"] != "" && !printerDevicePath.MatchString(now["device"]) {
 		return errPrinterDevice
@@ -246,7 +277,7 @@ func cloudFindPrinters(ctx context.Context, d *common.Deps, _ cloudsync.ShopSetu
 		}
 		list := []foundPrinter{}
 		for _, c := range found {
-			if len(list) < maxFoundPrinters && lanPrinterAddress(c.Address) {
+			if len(list) < maxFoundPrinters && foundPrinterAddress(c.Address) {
 				list = append(list, foundPrinter{Name: peripheralName(c.Name), Address: c.Address})
 			}
 		}
