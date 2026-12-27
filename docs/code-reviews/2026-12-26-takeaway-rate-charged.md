@@ -31,7 +31,9 @@ Up to v0.46.2 an install, an enable and every update of the tax plugin added the
 
 "First" is read from what installs leave behind: the plugin row was never updated, one version only in `plugin_catalog`, no removal and no earlier take-over in the audit log, and an empty map. In doubt nothing is taken. The two buttons send the rates they show; if either changed since, the till answers 409 and changes nothing.
 
-**Known limit:** a plugin removed before this release left no trace of the removal. Installing the same version again then counts as a first install: it takes the saved rates and shows them. The same is true for a shop whose only install was removed with its settings.
+A removal by a till before v0.47.0 counts too: it left a `plugin_uninstall` audit row (`TestTaxPlugin_EachRemovalTraceStopsTheTakeover`). A first install that fails halfway is undone as a removal, so the retry takes no rates; the Tax codes page shows the difference and a person picks.
+
+**Found in the real cloud-to-till run (2026-12-27):** a plugin without `events:receive` (a file import before its permissions are given, or one withdrawn later) is never asked, so 19 % was charged on takeaway while the till and my. showed 7 % as charged. The rate switch now counts as on only when the plugin may be asked, and Settings shows the missing tax plugin notice (`TestTaxPlugin_WithoutItsPermissionShowsNoChargedRate`, red before the fix). Store and built-in installs give the permission themselves. Giving it later starts charging the plugin's rates, like switching it on.
 
 A plugin that ships switched off takes nothing when it is switched on for the first time; the Tax codes page then shows the differences.
 

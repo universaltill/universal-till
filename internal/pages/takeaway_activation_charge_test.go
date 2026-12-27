@@ -119,6 +119,28 @@ func TestTaxPlugin_ReinstallMovesNothing(t *testing.T) {
 }
 
 // An additional till takes the main till's rates by sync, not the saved ones.
+// Each trace of a removal is evidence on its own. A till before v0.47.0 left
+// only plugin_uninstall.
+func TestTaxPlugin_EachRemovalTraceStopsTheTakeover(t *testing.T) {
+	for _, only := range []string{"plugin_removed", "plugin_uninstall"} {
+		t.Run(only, func(t *testing.T) {
+			fx := newTakeawayRealChainFixture(t, false)
+			pluginPost(t, fx, "uninstall", ``)
+			if _, err := fx.dp.dp.Db.Exec(`DELETE FROM audit_log WHERE entity_type = 'plugin' AND action <> ?`, only); err != nil {
+				t.Fatal(err)
+			}
+			var left int
+			if err := fx.dp.dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE entity_type = 'plugin'`).Scan(&left); err != nil || left != 1 {
+				t.Fatalf("%d %s rows (%v), want 1", left, only, err)
+			}
+			fx.dp.install(t, "listing-taxov") // the same version
+			if got := takeawayTax(t, fx); got != taxAt19 {
+				t.Errorf("tax = %d, want %d: a reinstall moved the charged rate", got, taxAt19)
+			}
+		})
+	}
+}
+
 func TestTaxPlugin_FirstInstallOnAnAdditionalTillTakesNothing(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	initTestPaths(t)
@@ -181,6 +203,32 @@ func TestTaxCodeScreen_RateTypedWhileThePluginIsOff(t *testing.T) {
 	pluginPost(t, fx, "enable", ``)
 	if got := takeawayTax(t, fx); got != taxAt5 {
 		t.Errorf("tax = %d, want %d", got, taxAt5)
+	}
+}
+
+// The bus never asks a plugin without events:receive (a file import before its
+// permissions are given, or one withdrawn later): it charges nothing, so
+// neither the till nor the cloud may show its rate as charged.
+func TestTaxPlugin_WithoutItsPermissionShowsNoChargedRate(t *testing.T) {
+	fx := newTakeawayRealChainFixture(t, false)
+	setEntry(t, fx, 700)
+	revoke := httptest.NewRequest(http.MethodPost, "/api/plugins/permissions/revoke", strings.NewReader("plugin_id="+taxDePluginID+"&permission=events%3Areceive"))
+	revoke.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	mux := http.NewServeMux()
+	registerPluginAPI(mux, fx.dp.dp)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, revoke)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("revoke = %d %s", rec.Code, rec.Body)
+	}
+	if got := takeawayTax(t, fx); got != taxAt19 {
+		t.Fatalf("tax = %d, want %d", got, taxAt19)
+	}
+	if r := taxCodeReport(t, fx, fx.taxID); r["takeaway_switch"] != false || r["takeaway_charged_bp"] != nil {
+		t.Errorf("the report claims a charged rate: %v", r)
+	}
+	if missing, err := missingTaxRateSwitcher(t.Context(), fx.dp.dp, "DE"); err != nil || !missing {
+		t.Errorf("missing switch notice = %v (%v), want it", missing, err)
 	}
 }
 

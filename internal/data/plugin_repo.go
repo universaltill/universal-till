@@ -719,23 +719,26 @@ LIMIT 1
 	return id, name, true, nil
 }
 
-// HookHolder is an installed plugin with a manifest-registered hook.
+// HookHolder is an installed plugin with a manifest-registered hook. Active:
+// the event bus asks it, so it is enabled and may receive events.
 type HookHolder struct {
 	ID, Version string
 	Active      bool
 }
 
 // HookHoldersTx lists the plugins holding a hook for event whether or not
-// they are enabled right now, the enabled ones first, then by id. It serves
+// they are active right now, the active ones first, then by id. It serves
 // callers that must tell "installed but disabled" from "not installed"
 // (ut-docs#7473); ActiveHookOwner stays the enabled-only lookup.
 func (r *PluginRepo) HookHoldersTx(ctx context.Context, tx *sql.Tx, event string) ([]HookHolder, error) {
 	rows, err := r.executor(tx).QueryContext(ctx, `
-SELECT DISTINCT p.id, p.version, p.is_active
+SELECT DISTINCT p.id, p.version, p.is_active = 1 AND EXISTS (
+    SELECT 1 FROM plugin_permissions pp
+    WHERE pp.plugin_id = p.id AND pp.permission = 'events:receive' AND pp.granted = 1) AS asked
 FROM plugins p
 JOIN plugin_hooks h ON h.plugin_id = p.id
 WHERE h.event = ?
-ORDER BY p.is_active DESC, p.id
+ORDER BY asked DESC, p.id
 `, event)
 	if err != nil {
 		return nil, pluginObs.wrap("hook_holders", err)
@@ -755,8 +758,9 @@ ORDER BY p.is_active DESC, p.id
 // Audit actions on a plugin ('plugin', its id) that FirstInstall reads.
 const (
 	AuditPluginRemoved        = "plugin_removed"
+	auditPluginUninstalled    = "plugin_uninstall" // plugins.UninstallPlugin, also before v0.47.0
 	AuditTakeawayRatesTaken   = "takeaway_rates_taken"
-	auditFirstInstallEvidence = "'" + AuditPluginRemoved + "', '" + AuditTakeawayRatesTaken + "'"
+	auditFirstInstallEvidence = "'" + AuditPluginRemoved + "', '" + auditPluginUninstalled + "', '" + AuditTakeawayRatesTaken + "'"
 )
 
 // FirstInstall reports whether the plugin's present install is the first one
