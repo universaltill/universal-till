@@ -640,6 +640,7 @@ func refundAttemptIDFromForm(form url.Values) string {
 func registerRefund(mux *http.ServeMux, d *common.Deps) {
 	repo := data.NewPOSRepo(d.Db)
 	authOff := auth.Disabled(os.Getenv("UT_AUTH"))
+	registerRefundByHand(mux, d)
 
 	mux.HandleFunc("GET /refund/{receipt}", func(w http.ResponseWriter, r *http.Request) {
 		receipt := r.PathValue("receipt")
@@ -775,6 +776,10 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// asked) although the sale was paid through one; the screen says so
 			// when one is picked.
 			"RecordOnly": refundRecordOnlyMethods(r.Context(), d, detail),
+			// ut-docs#8978: this sale's payments through a connected card terminal
+			// can have been paid back there by hand.
+			"ByHand":       offerRefundByHand(r.Context(), d, repo, detail, len(openRows) > 0),
+			"HandDecimals": saleCurrencyDecimals(detail.Currency), "HandCurrency": currencyLabel(detail.Currency),
 			// ut-docs#7846: exact-match whitelist; any other value is ignored.
 			"Notice":  refundNoticeFromQuery(r),
 			"Methods": methods,
@@ -898,6 +903,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// completes, to write the same AllowedWithOverride audit marker
 		// completeTender writes for a sale.
 		gate, err := enforceFiscalGate(r.Context(), d)
+		hand, herr := handRefundOf(r.Context(), repo, confirmed)
+		if herr != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", herr)
+			return
+		}
 		if err != nil {
 			// Only the two gate sentinels are a 409 "the till refuses this
 			// refund" — enforceFiscalGate also surfaces a settings-store
@@ -1624,6 +1634,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			saleInput.LegRequestIDs = []string{legKey}
 			if confirmed != nil {
 				saleInput.LegReason = data.LegReasonManagerRefunded
+			}
+			if hand != nil {
+				saleInput.ReturnAudit = handReturnAudit(hand, confirmed)
+				if len(saleInput.Payments) == 1 {
+					saleInput.Payments[0].ReceiptText = fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "refund.by_hand.receipt_note"), hand.SlipNo)
+				}
 			}
 		}
 

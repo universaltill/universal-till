@@ -277,6 +277,16 @@ type SaleInput struct {
 	// LegReason is written on those settled rows; "" but for a refund a manager
 	// confirmed (data.LegReasonManagerRefunded).
 	LegReason string
+	// ReturnAudit is an audit row that must exist if and only if this return does
+	// (ut-docs#8978: who confirmed a refund made by hand). nil for none.
+	ReturnAudit *ReturnAudit
+}
+
+// ReturnAudit is one audit_log row of a return, written in its transaction under
+// the return's receipt number.
+type ReturnAudit struct {
+	Action, ActorID, BlockedActorID string
+	Payload                         map[string]any
 }
 
 // VoucherIssueInput is one voucher sold in a sale (ut-docs#1008).
@@ -1666,6 +1676,11 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 			// the whole transaction never doubles them.
 			if len(in.LegRequestIDs) > 0 {
 				if err := data.NewPaymentLegJournalRepo(sqlDB).SettleLegsTx(ctx, tx, saleID, in.LegRequestIDs, in.LegReason); err != nil {
+					return err
+				}
+			}
+			if a := in.ReturnAudit; a != nil {
+				if err := repo.InsertAuditElevated(ctx, tx, a.ActorID, a.BlockedActorID, "sale", receiptNo, a.Action, a.Payload, now, ""); err != nil {
 					return err
 				}
 			}

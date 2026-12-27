@@ -341,6 +341,10 @@ func buildEODDoc(rep data.EODReport, storeName, charset string, articleMode stri
 		{Label: T("reports.zpaper.tax_net"), Amount: money(rep.TaxNet)},
 		{Label: T("reports.zpaper.net"), Amount: money(rep.DisplayNet().Minor()), Strong: true},
 	}
+	if rep.HandRefundCount > 0 { // part of the refunds above, never added (ut-docs#8978)
+		doc.Footer = append(doc.Footer, eodRow(fmt.Sprintf(T("reports.zpaper.hand_refunds"), rep.HandRefundCount), "-"+money(rep.HandRefundTotal)))
+		doc.Footer = append(doc.Footer, print.WrapWords(T("reports.zpaper.hand_refunds_note"), print.Width)...)
+	}
 	for _, m := range rep.Methods {
 		doc.Payments = append(doc.Payments, print.KV{Label: method(m.Method), Amount: money(m.In - m.Out)})
 	}

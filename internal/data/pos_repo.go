@@ -2527,6 +2527,11 @@ type EODReport struct {
 	Gross       int64  `json:"gross"`
 	RefundCount int    `json:"refund_count"`
 	RefundTotal int64  `json:"refund_total"`
+	// HandRefundCount/HandRefundTotal (ut-docs#8978, ADR-0136 9.10): returns whose
+	// money went back by hand on the card terminal, confirmed by a manager and not
+	// by the terminal. Already inside RefundCount/RefundTotal: never add them.
+	HandRefundCount int   `json:"hand_refund_count,omitempty"`
+	HandRefundTotal int64 `json:"hand_refund_total,omitempty"`
 	// CancelCount/CancelTotal (ut-docs#1012) are sales VOIDED (status =
 	// 'voided') in this window — a completed sale later cancelled/
 	// reversed (a "Storno" of a receipt), distinct from RefundCount/
@@ -2905,6 +2910,9 @@ WHERE status = 'completed' AND local_date BETWEEN date(?) AND date(?)`,
 		return rep, fmt.Errorf("eod totals: %w", err)
 	}
 	rep.Net = rep.Gross - rep.RefundTotal
+	if err := r.handRefundTotals(ctx, &rep, `s.local_date BETWEEN date(?) AND date(?)`, from, to); err != nil {
+		return rep, err
+	}
 
 	// Cancellations (ut-docs#1012) — a completed sale later voided/
 	// reversed (a "Storno"), a separate scan from the totals query above
@@ -3200,6 +3208,10 @@ WHERE status = 'completed' AND `+win, args...).
 		return rep, fmt.Errorf("eod instant totals: %w", err)
 	}
 	rep.Net = rep.Gross - rep.RefundTotal
+	handWin, handArgs := instantWindow(saleArrivalCol("s"), from, to)
+	if err := r.handRefundTotals(ctx, &rep, handWin, handArgs...); err != nil {
+		return rep, err
+	}
 
 	// Cancellations (ut-docs#1012) — same separate 'voided' scan as
 	// dateRangeSummary (see its inline comment and CancelCount's doc

@@ -187,6 +187,32 @@ func checkOrElevateApproval(dp *common.Deps, r *http.Request, binding, pin, tok 
 	return check, ""
 }
 
+// checkFreshPINBound always asks for a manager's PIN, also when the session holds
+// the action, and the PIN only counts for the exact request the prompt summarised
+// (see checkOrElevateBound for binding and the returned token).
+func checkFreshPINBound(dp *common.Deps, r *http.Request, binding, action string) (elevationCheck, string) {
+	actorID, pin, tok := getSessionUserID(r), r.Form.Get("override_pin"), r.Form.Get("approval")
+	ask := func(err error) (elevationCheck, string) {
+		return elevationCheck{Outcome: needsElevation, ActorID: actorID, Err: err}, elevationApprovals.mint(actorID, binding)
+	}
+	switch {
+	case !sameOriginRequest(r):
+		return ask(errStepUpCrossOrigin)
+	case pin == "":
+		return ask(nil)
+	case !elevationApprovals.valid(tok, binding):
+		return ask(errApprovalStale)
+	}
+	check := verifyElevationPIN(dp, r, actorID, pin, action)
+	if check.Outcome != elevated {
+		return check, tok
+	}
+	if !elevationApprovals.consume(tok, binding) {
+		return ask(errApprovalStale)
+	}
+	return check, ""
+}
+
 // elevationJSONCode maps elevationCheck.Err to the JSON error code of a
 // refused elevated JSON request (ut-docs#7140; #7141 reuses it).
 func elevationJSONCode(err error) string {
