@@ -16,7 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
-// Registers added, renamed and retired from my. (ut-docs#3387), through the
+// Registers added, renamed, retired and activated again from my. (ut-docs#3387), through the
 // same POSRepo calls and refusals as the till's own /registers page. Main till
 // only: registers are its to change and go to the others from here.
 
@@ -112,6 +112,33 @@ func cloudRetireRegister(ctx context.Context, d *common.Deps, p cloudsync.ShopSe
 		return reg.Name + " retired", nil
 	}
 	return "", &cloudsync.ReasonError{Key: registerNotFound, Message: "register " + id + " not found"}
+}
+
+// cloudActivateRegister takes a retired register back: {register_id,
+// expect_name} (ut-docs#9001), like Activate on the till's Registers page.
+func cloudActivateRegister(ctx context.Context, d *common.Deps, p cloudsync.ShopSetupPayload) (string, error) {
+	repo, regs, err := registersToChange(ctx, d)
+	if err != nil {
+		return "", err
+	}
+	id, seen := payloadText(p, "register_id"), payloadText(p, "expect_name")
+	i := slices.IndexFunc(regs, func(r data.RegisterAdmin) bool { return r.ID == id })
+	switch {
+	case i < 0:
+		return "", &cloudsync.ReasonError{Key: registerNotFound, Message: "register " + id + " not found"}
+	case seen == "":
+		return "", &cloudsync.ReasonError{Key: registerChanged, Message: "expect_name is missing"}
+	case regs[i].IsActive:
+		return regs[i].Name + " (no change)", nil
+	}
+	if err := repo.ReactivateRegister(ctx, id, seen); errors.Is(err, data.ErrRegisterChanged) {
+		return "", &cloudsync.ReasonError{Key: registerChanged, Message: err.Error()}
+	} else if err != nil {
+		return "", err
+	}
+	auditCloudDirective(ctx, d, "register", id, "register_activate", map[string]any{"via": "cloud"})
+	d.NudgeLink(fleetlink.ScopeAdmin)
+	return regs[i].Name + " active", nil
 }
 
 func registersToChange(ctx context.Context, d *common.Deps) (*data.POSRepo, []data.RegisterAdmin, error) {

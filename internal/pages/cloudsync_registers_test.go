@@ -6,6 +6,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/settings"
 )
 
 func registerRefusal(t *testing.T, err error, key string) {
@@ -129,6 +130,56 @@ func TestCloudRetireRegister(t *testing.T) {
 	if err := dp.Db.QueryRow(`SELECT COUNT(*) FROM shifts WHERE register_id = ?`, id).Scan(&shifts); err != nil || shifts != 1 {
 		t.Fatalf("its history: %d, %v", shifts, err)
 	}
+}
+
+// A retired register comes back with its history, and only the one that was seen
+// (ut-docs#9001).
+func TestCloudActivateRegister(t *testing.T) {
+	dp := newCloudSyncTestDeps(t)
+	repo := data.NewPOSRepo(dp.Db)
+	if _, err := repo.EnsureRegister(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	id, err := repo.CreateRegister(t.Context(), "Bar", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.RetireRegister(t.Context(), id, data.RetiredManual, "", data.RetireOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	hook := shopSetupHooks(dp)[cloudsync.TypeActivateRegister]
+	if hook == nil {
+		t.Fatal("activate_register has no handler")
+	}
+	activate := func(id, seen string) error {
+		_, err := hook(t.Context(), cloudsync.ShopSetupPayload{"register_id": id, "expect_name": seen})
+		return err
+	}
+	registerRefusal(t, activate("gone", "x"), "registers.error.not_found")
+	registerRefusal(t, activate(id, "Old name"), "registers.error.changed")
+	registerRefusal(t, activate(id, ""), "registers.error.changed")
+	if registerByID(t, dp, id).IsActive {
+		t.Fatal("activated a register that was changed since")
+	}
+	for range 2 { // again: active already, done
+		if err := activate(id, "Bar"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !registerByID(t, dp, id).IsActive {
+		t.Fatal("still retired")
+	}
+	links, err := repo.ListRegisterDevices(t.Context())
+	if err != nil || links[id].RetiredReason != "" || !links[id].RetiredAt.IsZero() {
+		t.Fatalf("an active register is still called retired: %+v, %v", links[id], err)
+	}
+	if n := rowCount(t, dp, `SELECT COUNT(*) FROM audit_log WHERE action = 'register_activate' AND entity_id = ?`, id); n != 1 {
+		t.Fatalf("%d log rows, want 1", n)
+	}
+	if err := settings.NewStore(dp.Db).Set(t.Context(), "sync.primary_url", "http://main.test"); err != nil {
+		t.Fatal(err)
+	}
+	registerRefusal(t, activate(id, "Bar"), "registers.error.replica_use_primary")
 }
 
 // Shifts stay on the till they were opened on, so the main till cannot see one

@@ -52,7 +52,7 @@ func revokeTillAndRetireRegister(ctx context.Context, d *common.Deps, tillID, re
 	}
 	if err := repo.DeleteTill(ctx, tillID); err != nil {
 		if retiredID != "" {
-			if aerr := posRepo.ReactivateRegister(ctx, retiredID, actorID); aerr != nil {
+			if aerr := posRepo.ReactivateRegister(ctx, retiredID, ""); aerr != nil {
 				logging.L().Errorf("revoke till %s failed and register %s could not be re-activated: %v", tillID, retiredID, aerr)
 			}
 		}

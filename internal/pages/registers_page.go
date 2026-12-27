@@ -317,7 +317,7 @@ func registerRegisters(mux *http.ServeMux, d *common.Deps) {
 		if activate {
 			// ut-docs#7098: also clears the retired history, so the link table
 			// never calls an active register retired.
-			if err := posRepo.ReactivateRegister(r.Context(), id, actor.ID); err != nil {
+			if err := posRepo.ReactivateRegister(r.Context(), id, ""); err != nil {
 				renderRegistersDialogError(w, r, "registers.error.update")
 				return
 			}

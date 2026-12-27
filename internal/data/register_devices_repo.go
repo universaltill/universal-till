@@ -357,18 +357,21 @@ func registerFree(ctx context.Context, tx *sql.Tx, registerID string, opts Retir
 
 // ReactivateRegister is the undo of RetireRegister: is_active = 1 and the
 // retired columns cleared, so the link table never calls an active register
-// retired.
-func (r *POSRepo) ReactivateRegister(ctx context.Context, registerID, actorID string) error {
+// retired. seenName, when set, is the name the caller saw: another one now
+// refuses with ErrRegisterChanged.
+func (r *POSRepo) ReactivateRegister(ctx context.Context, registerID, seenName string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("reactivate register: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, `UPDATE registers SET is_active = 1 WHERE id = ?`, registerID)
+	res, err := tx.ExecContext(ctx, `UPDATE registers SET is_active = 1 WHERE id = ?1 AND (?2 = '' OR name = ?2)`, registerID, seenName)
 	if err != nil {
 		return fmt.Errorf("reactivate register: %w", err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n, _ := res.RowsAffected(); n == 0 && seenName != "" {
+		return ErrRegisterChanged
+	} else if n == 0 {
 		return fmt.Errorf("reactivate register: %s not found", registerID)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE register_devices SET retired_reason = '', retired_at = NULL WHERE register_id = ?`, registerID); err != nil {

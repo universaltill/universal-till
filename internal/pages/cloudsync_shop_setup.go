@@ -26,6 +26,7 @@ func shopSetupHooks(d *common.Deps) map[string]cloudsync.ShopSetupHook {
 		cloudsync.TypeSetFloorPlan:        bind(cloudSetFloorPlan),
 		cloudsync.TypeSaveRegister:        bind(cloudSaveRegister),
 		cloudsync.TypeRetireRegister:      bind(cloudRetireRegister),
+		cloudsync.TypeActivateRegister:    bind(cloudActivateRegister),
 		cloudsync.TypeTestPrint:           bind(cloudTestPrint),
 		cloudsync.TypeSetPaymentSettings:  bind(cloudSetPaymentSettings),
 		cloudsync.TypeSetSellScreen:       bind(cloudSetSellScreen),
