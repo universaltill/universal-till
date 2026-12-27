@@ -82,6 +82,16 @@ func registerVerdicts(ctx context.Context, d *common.Deps, rows []tills.Row, now
 	return verdicts, byID, nil
 }
 
+// registerTillLive reports whether the register's till is enrolled and not an
+// old entry of the account. It never touches the network: with no account list
+// at hand every enrolled till counts as live, and removing the till, which
+// needs no network either, frees its register.
+func registerTillLive(ctx context.Context, d *common.Deps, registerID string) (bool, error) {
+	rows, _ := mergedTillRows(ctx, d, false)
+	verdicts, _, err := registerVerdicts(ctx, d, rows, time.Now(), 0)
+	return verdicts[registerID].State == registeraudit.StateLive, err
+}
+
 // registerGhostFor turns a verdict into what the row shows.
 func registerGhostFor(res registeraudit.Result, row data.RegisterAuditRow) registerGhost {
 	g := registerGhost{TillName: row.TillName, IsSelf: row.IsSelf, Result: res, RetiredOn: row.RetiredAt}

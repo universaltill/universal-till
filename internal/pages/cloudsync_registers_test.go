@@ -35,7 +35,7 @@ func TestCloudSaveRegister_Adds(t *testing.T) {
 	}
 	_, err := cloudSaveRegister(t.Context(), dp, cloudsync.ShopSetupPayload{"new_id": "22222222-2222-4222-8222-222222222222", "name": "Bar"})
 	registerRefusal(t, err, "registers.error.name_used")
-	for _, bad := range []cloudsync.ShopSetupPayload{{"new_id": "x", "name": " "}, {"name": "Y"}, {"id": "a", "new_id": "b", "name": "Y"}} {
+	for _, bad := range []cloudsync.ShopSetupPayload{{"new_id": "x", "name": " "}, {"name": "Y"}, {"id": "a", "new_id": "b", "name": "Y"}, {"new_id": "not-an-id", "name": "Y"}} {
 		_, err = cloudSaveRegister(t.Context(), dp, bad)
 		registerRefusal(t, err, "registers.error.required")
 	}
@@ -128,5 +128,42 @@ func TestCloudRetireRegister(t *testing.T) {
 	var shifts int
 	if err := dp.Db.QueryRow(`SELECT COUNT(*) FROM shifts WHERE register_id = ?`, id).Scan(&shifts); err != nil || shifts != 1 {
 		t.Fatalf("its history: %d, %v", shifts, err)
+	}
+}
+
+// Shifts stay on the till they were opened on, so the main till cannot see one
+// on an additional till. While a till still uses a register, it is not retired
+// from my.; once that till is removed, it can be.
+func TestCloudRetireRegister_AnotherTillUsesIt(t *testing.T) {
+	dp := newCloudSyncTestDeps(t)
+	repo := data.NewPOSRepo(dp.Db)
+	if _, err := repo.EnsureRegister(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	id, name, err := repo.CreateRegisterForEnrolment(t.Context(), "Bar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO tills (id, name, bearer_hash) VALUES ('t1', 'Bar till', 'h')`,
+		`INSERT INTO register_devices (register_id, till_id, source) VALUES ('` + id + `', 't1', 'enrol') ON CONFLICT(register_id) DO UPDATE SET till_id = 't1'`,
+	} {
+		if _, err := dp.Db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	retire := func() error {
+		_, err := cloudRetireRegister(t.Context(), dp, cloudsync.ShopSetupPayload{"register_id": id, "expect_name": name})
+		return err
+	}
+	registerRefusal(t, retire(), "registers.error.retire_in_use")
+	if !registerByID(t, dp, id).IsActive {
+		t.Fatal("retired the register of a working till")
+	}
+	if _, err := dp.Db.Exec(`DELETE FROM tills WHERE id = 't1'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := retire(); err != nil {
+		t.Fatal(err)
 	}
 }

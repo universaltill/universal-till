@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fleetlink"
@@ -38,6 +40,9 @@ func cloudSaveRegister(ctx context.Context, d *common.Deps, p cloudsync.ShopSetu
 	}
 	if name == "" || (id == "") == (newID == "") {
 		return "", &cloudsync.ReasonError{Key: "registers.error.required", Message: "a register needs a name and either id or new_id"}
+	}
+	if newID != "" && uuid.Validate(newID) != nil {
+		return "", &cloudsync.ReasonError{Key: "registers.error.required", Message: "new_id is not a UUID"}
 	}
 	i := slices.IndexFunc(regs, func(r data.RegisterAdmin) bool { return r.ID == cmp.Or(id, newID) })
 	var reg *data.RegisterAdmin
@@ -87,14 +92,19 @@ func cloudRetireRegister(ctx context.Context, d *common.Deps, p cloudsync.ShopSe
 		if seen == "" {
 			return "", &cloudsync.ReasonError{Key: registerChanged, Message: "expect_name is missing"}
 		}
-		if _, err := repo.RetireRegister(ctx, id, data.RetiredManual, "", data.RetireOpts{ActorID: "system", SeenName: seen}); err != nil {
+		live, err := registerTillLive(ctx, d, id)
+		if err != nil {
+			return "", err
+		}
+		if _, err := repo.RetireRegister(ctx, id, data.RetiredManual, "", data.RetireOpts{ActorID: "system", SeenName: seen, NotInUse: live}); err != nil {
 			for _, r := range []struct {
 				is  error
 				key string
 			}{
 				{data.ErrRegisterChanged, registerChanged},
 				{data.ErrRetireSelf, "registers.error.retire_self"}, {data.ErrRetireLast, "registers.error.retire_last"},
-				{data.ErrRetireOpenShift, "registers.error.retire_open_shift"}, {data.ErrRetireUnsent, "registers.error.retire_unsent"},
+				{data.ErrRetireOpenShift, "registers.error.retire_open_shift"}, {data.ErrRetireInUse, "registers.error.retire_in_use"},
+				{data.ErrRetireUnsent, "registers.error.retire_unsent"},
 			} {
 				if errors.Is(err, r.is) {
 					return "", &cloudsync.ReasonError{Key: r.key, Message: err.Error()}

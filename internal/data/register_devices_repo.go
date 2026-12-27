@@ -40,6 +40,7 @@ var (
 	ErrRetireSelf        = errors.New("cannot retire this till's own register")
 	ErrRetireLast        = errors.New("cannot retire the last active register")
 	ErrRetireOpenShift   = errors.New("register has an open shift")
+	ErrRetireInUse       = errors.New("a till still uses this register")
 	ErrRetireUnsent      = errors.New("register has sales not sent to the cloud yet")
 )
 
@@ -60,6 +61,9 @@ type RetireOpts struct {
 	// SeenName, when set, is the name the caller saw: another one now refuses
 	// with ErrRegisterChanged, compared in the write itself.
 	SeenName string
+	// NotInUse refuses with ErrRetireInUse while the register's till is still
+	// enrolled: a shift open on an additional till is not visible here.
+	NotInUse bool
 }
 
 // RetireResult reports what RetireRegister did.
@@ -228,8 +232,9 @@ func (r *POSRepo) OwnRegisterID(ctx context.Context) (string, error) {
 // RetireRegister soft-disables a register and records why, in one transaction.
 // Never a DELETE, never touches sales, shifts or no_sale_events. Refusals, in
 // order: this till's own register (ErrRetireSelf), the last active register
-// (ErrRetireLast), an open shift (ErrRetireOpenShift), sales not yet sent to
-// the cloud (ErrRetireUnsent). An already-retired register is a no-op.
+// (ErrRetireLast), an open shift (ErrRetireOpenShift), its till still enrolled
+// when opts.NotInUse (ErrRetireInUse), sales not yet sent to the cloud
+// (ErrRetireUnsent). An already-retired register is a no-op.
 func (r *POSRepo) RetireRegister(ctx context.Context, registerID, reason, supersededBy string, opts RetireOpts) (RetireResult, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -269,6 +274,17 @@ func (r *POSRepo) RetireRegister(ctx context.Context, registerID, reason, supers
 	}
 	if n > 0 {
 		return RetireResult{}, ErrRetireOpenShift
+	}
+	if opts.NotInUse {
+		regs, err := AuditRegisters(ctx, tx)
+		if err != nil {
+			return RetireResult{}, fmt.Errorf("retire register: %w", err)
+		}
+		for _, reg := range regs {
+			if reg.RegisterID == registerID && reg.TillExists {
+				return RetireResult{}, ErrRetireInUse
+			}
+		}
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sales WHERE register_id = ? AND sync_status NOT IN ('synced','sent')`, registerID).Scan(&n); err != nil {
 		return RetireResult{}, fmt.Errorf("retire register: %w", err)

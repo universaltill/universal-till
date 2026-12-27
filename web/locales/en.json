@@ -2570,6 +2570,7 @@
   "registers.error.rename": "Could not rename register (name already used?)",
   "registers.error.replica_use_primary": "This till follows a main till — manage registers on the main till.",
   "registers.error.required": "Name is required",
+  "registers.error.retire_in_use": "A till still uses this register. Remove that till first.",
   "registers.error.retire_last": "This is the last active register, so it cannot be retired.",
   "registers.error.retire_open_shift": "A shift is still open on this register. Close it first.",
   "registers.error.retire_self": "This is this till's own register.",
