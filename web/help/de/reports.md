@@ -254,25 +254,25 @@ dieser Meldung und wie ein Inhaber eine vorübergehende Ausnahme gewähren kann.
 Das Hinzufügen von Bargeld ist davon nie betroffen.
 
 Eine Pfandrückgabe-Auszahlung wird gegen die offene Schicht des **eigenen
-Registers dieser Kasse** gebucht — auch wenn gleichzeitig die Schicht eines
-anderen Registers offen ist, landet sie nie auf der anderen Schublade. In
-einem Geschäft mit mehr als einem Register muss die Kasse zunächst wissen,
-welches Register sie ist: Legen Sie „Kassenplatz für Auszahlungen“ unter Einstellungen
+Kassenplatzes dieser Kasse** gebucht — auch wenn gleichzeitig die Schicht eines
+anderen Kassenplatzes offen ist, landet sie nie auf der anderen Schublade. In
+einem Geschäft mit mehr als einem Kassenplatz muss die Kasse zunächst wissen,
+welcher Kassenplatz sie ist: Legen Sie „Kassenplatz für Auszahlungen“ unter Einstellungen
 → Kassen fest, sonst wird die Auszahlung mit einer entsprechenden Meldung
 abgelehnt.
 
-Auch beim Eröffnen einer neuen Schicht erscheint eine Registerauswahl. In
-einem Geschäft mit mehr als einem Register ist inzwischen standardmäßig das
-eigene Register dieser Kasse voreingestellt (unter Einstellungen → Kassen
+Auch beim Eröffnen einer neuen Schicht erscheint eine Auswahl der Kassenplätze. In
+einem Geschäft mit mehr als einem Kassenplatz ist inzwischen standardmäßig der
+eigene Kassenplatz dieser Kasse voreingestellt (unter Einstellungen → Kassen
 festgelegt), sodass das Eröffnen einer Schicht an der Kasse, an der Sie
 stehen, normalerweise keine Auswahl mehr erfordert — Sie können für den
-seltenen Fall, dass eine Schicht auf einem anderen Register eröffnet werden
-muss, weiterhin ein anderes Register aus der Liste wählen.
+seltenen Fall, dass eine Schicht auf einem anderen Kassenplatz eröffnet werden
+muss, weiterhin einen anderen Kassenplatz aus der Liste wählen.
 
 ## Die Schublade beim Abschluss zählen: Abschöpfen & neue Wechselgeldkasse
 
 Das Startgeld für eine neue Schicht wird **automatisch übernommen** vom
-letzten Abschluss des Registers — was der vorherige Abschluss in der
+letzten Abschluss des Kassenplatzes — was der vorherige Abschluss in der
 Schublade hinterlassen hat, ist bereits vorausgefüllt, sodass Sie es
 bestätigen, statt es erneut einzutippen. Sie können die Zahl weiterhin
 bearbeiten, falls die Schublade zwischenzeitlich korrigiert wurde; was Sie
@@ -284,7 +284,7 @@ Bargeld wie bisher ein. Zwei optionale Zusätze kommen hinzu:
 - **Abschöpfen in den Safe** — der Betrag, den Sie als Teil des Abschlusses
   von der Schublade in den Safe verlegen. Das gezählte Bargeld minus das
   Abgeschöpfte wird zur **neuen Wechselgeldkasse** der Schublade, mit der die
-  nächste Schicht auf diesem Register eröffnet wird. Ein Abschöpfen kann das
+  nächste Schicht auf diesem Kassenplatz eröffnet wird. Ein Abschöpfen kann das
   gezählte Bargeld nie übersteigen, und es ändert nie die erwartete Zahl —
   die Abweichung vergleicht immer Ihre Zählung mit den Einnahmen *vor* dem
   Abschöpfen, sodass das Verlegen von Geld in den Safe keinen Fehlbetrag
@@ -332,8 +332,8 @@ mindestens eine Anpassung im Zeitraum gibt.
 Die Kassenjournal-Seite (die Beleg-/Sync-Liste außerhalb des Verkaufsbildschirms)
 zeigt standardmäßig die Verkäufe aller Kassen, neueste zuerst, mit der Kasse,
 die jede Bestellung aufgenommen hat, in ihrer eigenen Spalte — sodass eine
-Maschine die gesamten Einnahmen des Geschäfts überblicken kann, ohne zu jedem
-Register zu gehen. Wechseln Sie zu „Diese Kasse“, um nur die eigenen Verkäufe
+Maschine die gesamten Einnahmen des Geschäfts überblicken kann, ohne zu jeder
+Kasse zu gehen. Wechseln Sie zu „Diese Kasse“, um nur die eigenen Verkäufe
 dieser Maschine zu sehen.
 
 Verwenden Sie die Filterzeile über der Liste:
