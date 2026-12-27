@@ -225,6 +225,7 @@ func TestAutoRetireDefaultOff(t *testing.T) {
 // second call within 24 h all keep everything.
 func TestAutoRetireOn30Days(t *testing.T) {
 	_, d, _ := ghostShop(t)
+	stubLinkedPeers(t, fleetlink.PeerInfo{TillID: "tB", HasReport: true, Report: fleetlink.Report{Registers: "r-live"}})
 	ctx := t.Context()
 	set := func(k, v string) {
 		t.Helper()

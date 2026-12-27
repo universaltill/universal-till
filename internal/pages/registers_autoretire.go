@@ -22,7 +22,9 @@ import (
 // read (an unknown list never retires anything, ADR-0003). It retires only
 // what Classify calls AutoRetireOK: its till is gone or replaced, the device
 // id is known, no sale for the quiet period, no open shift, no unsent sale,
-// never the shop's own or the last active register. Reversible (Activate).
+// never the shop's own or the last active register. And, as for a person's
+// retire, only when every other till has said that it sells elsewhere
+// (ut-docs#9001). Reversible (Activate).
 const (
 	settingAutoRetireEnabled = "registers.auto_retire_enabled" // "1" = on, absent/0 = off
 	settingAutoRetireDays    = "registers.auto_retire_days"    // 7..365, default 30
@@ -88,12 +90,13 @@ func maybeAutoRetireRegisters(ctx context.Context, d *common.Deps, rows []tills.
 	}
 	repo := data.NewPOSRepo(d.Db)
 	var retired []string
+	opts := data.RetireOpts{TillsOn: tillsOnRegisters(ctx, d, rows)}
 	for id, res := range verdicts {
 		if !res.AutoRetireOK {
 			continue
 		}
 		reason := data.RetiredStaleAuto
-		if _, rerr := repo.RetireRegister(ctx, id, reason, "", data.RetireOpts{}); rerr != nil {
+		if _, rerr := repo.RetireRegister(ctx, id, reason, "", opts); rerr != nil {
 			continue // a guard bit between the look and the write: leave it
 		}
 		retired = append(retired, id)

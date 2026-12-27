@@ -98,26 +98,32 @@ func registerVerdicts(ctx context.Context, d *common.Deps, rows []tills.Row, now
 // that became the main till still has its own row here, and its own register
 // and open shifts have refusals of their own.
 func retireOpts(ctx context.Context, d *common.Deps, actorID, seenName string) data.RetireOpts {
-	o := data.RetireOpts{ActorID: actorID, SeenName: seenName, TillsOn: map[string][]string{}}
-	if self, err := discovery.ReportedTillID(ctx, d.Settings); err == nil && self != "" {
-		o.TillsOn[self] = nil
-	}
 	rows, _ := mergedTillRows(ctx, d, false)
+	return data.RetireOpts{ActorID: actorID, SeenName: seenName, TillsOn: tillsOnRegisters(ctx, d, rows)}
+}
+
+// tillsOnRegisters is what is known of where each till sells
+// (data.RetireOpts.TillsOn); rows are the merged Tills list, nil when unknown.
+func tillsOnRegisters(ctx context.Context, d *common.Deps, rows []tills.Row) map[string][]string {
+	on := map[string][]string{}
+	if self, err := discovery.ReportedTillID(ctx, d.Settings); err == nil && self != "" {
+		on[self] = nil
+	}
 	for _, p := range linkedPeers(d) {
 		switch {
 		case !p.HasReport || p.Report.Registers == "": // an older till
 		case p.Report.Registers == fleetlink.NoRegister:
-			o.TillsOn[p.TillID] = nil
+			on[p.TillID] = nil
 		default:
-			o.TillsOn[p.TillID] = strings.Fields(p.Report.Registers)
+			on[p.TillID] = strings.Fields(p.Report.Registers)
 		}
 	}
 	for _, r := range rows {
-		if _, linked := o.TillsOn[r.ID]; !linked && r.State == tills.StateOldEntry && !r.IsSelf {
-			o.TillsOn[r.ID] = nil
+		if _, linked := on[r.ID]; !linked && r.State == tills.StateOldEntry && !r.IsSelf {
+			on[r.ID] = nil
 		}
 	}
-	return o
+	return on
 }
 
 // linkedPeers is every till linked to this main till now; a var for tests.

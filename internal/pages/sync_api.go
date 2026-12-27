@@ -1261,7 +1261,7 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			return
 		}
 		// ut-docs#7098: removing a till retires the register it owned.
-		if err := revokeTillAndRetireRegister(r.Context(), repo, posRepo, id, data.RetiredRevoked, actor); err != nil {
+		if err := revokeTillAndRetireRegister(r.Context(), d, id, data.RetiredRevoked, actor); err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "sync_api", err)
 			return
 		}
