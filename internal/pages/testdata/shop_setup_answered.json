@@ -5,12 +5,19 @@
   "find_printers",
   "remove_card_reader",
   "report:card_reader_setup",
+  "report:floor_plan",
   "report:item_stations",
   "report:printer_setup",
   "report:shop_basics",
+  "report:tax_codes",
+  "save_table",
+  "save_tax_code",
+  "set_floor_plan",
   "set_item_stations",
+  "set_items_tax_code",
   "set_printer",
   "set_report_storage",
   "set_shop_currency",
-  "set_station_printer"
+  "set_station_printer",
+  "set_table_enabled"
 ]
