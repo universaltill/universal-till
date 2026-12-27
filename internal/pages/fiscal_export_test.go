@@ -34,8 +34,7 @@ type exportEnv struct {
 	refuse error
 	sent   []sentExport
 	disk   func() diskspace.Usage
-	busy   bool
-	during func(context.Context) error // while a file downloads
+	during func() // while a file downloads
 }
 
 type sentExport struct {
@@ -64,14 +63,12 @@ func newExportEnv(t *testing.T) *exportEnv {
 	}
 	e.dp.Cfg.DataDir = t.TempDir()
 	e.x = &fiscalExports{d: e.dp,
-		fetch: func(ctx context.Context, signer string, dl plugins.Download, w io.Writer, _ int64) (int64, error) {
+		fetch: func(_ context.Context, signer string, dl plugins.Download, w io.Writer, _ int64) (int64, error) {
 			if signer != id || dl.Method != "POST" || dl.Headers["accesstoken"] != "TOKEN-1" {
 				t.Errorf("fetch %s %+v", signer, dl)
 			}
 			if e.during != nil {
-				if err := e.during(ctx); err != nil {
-					return 0, err
-				}
+				e.during()
 			}
 			n, err := w.Write(e.files[dl.URL[strings.LastIndex(dl.URL, "/")+1:]])
 			return int64(n), err
@@ -97,7 +94,6 @@ func newExportEnv(t *testing.T) *exportEnv {
 		},
 		store: func() string { return "store-1" },
 		probe: func(string) (diskspace.Usage, error) { return e.disk(), nil },
-		busy:  func(context.Context) bool { return e.busy },
 	}
 	e.disk = func() diskspace.Usage { return diskspace.Usage{Free: 20 << 30, Total: 32 << 30} }
 	return e
@@ -448,55 +444,34 @@ func TestFiscalExports_ATestShopMayUseATestAccount(t *testing.T) {
 	}
 }
 
-// The signing service may do one thing at a time, and an export takes longer
-// than a sale waits for its signature (ut-docs#9002): the sale goes first.
-func TestFiscalExports_SalesGoFirst(t *testing.T) {
+// No file is fetched while a day closing runs at the signing service, and one
+// that starts during a download holds back the next file only. Sales go on
+// beside an export (sandbox, 2026-12-27), so they hold back nothing.
+func TestFiscalExports_NotDuringAClosing(t *testing.T) {
 	e := newExportEnv(t)
 	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
 	e.close(t, "day-1", "2027-01-15T12:00:00Z")
 	e.files["closing"] = closingZIP("2027-01-15_00001")
 	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
 	now := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	runs := func() { fiscalClosingUntil.Store(time.Now().Add(time.Hour).UnixNano()) }
+	t.Cleanup(func() { fiscalClosingUntil.Store(0); fiscalAsks.Store(0) })
 
-	e.busy = true
-	if wait := e.x.round(t.Context(), now); len(e.asks) != 0 || wait > 2*time.Minute {
-		t.Fatalf("something is being sold: asked %v, looks again after %v", e.asks, wait)
-	}
-
-	// A sale that starts during the download: it stops at once, and the sale
-	// waits longer, because the service may not have noticed yet.
-	e.busy = false
-	t.Cleanup(func() { fiscalAsks.Store(0); fiscalExportUntil.Store(0) })
-	e.during = func(ctx context.Context) error {
-		if fiscalWait(time.Second) != fiscalClosingWait {
-			t.Error("a sale during the download waits the usual time only")
-		}
-		fiscalAsks.Store(1)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(5 * time.Second):
-			t.Error("the download goes on beside a sale")
-			return nil
-		}
-	}
-	wait := e.x.round(t.Context(), now)
-	if len(e.sent) != 0 || wait > 2*time.Minute || e.x.deviceFails != 0 || len(e.asks) != 1 {
-		t.Errorf("sent %v, asked %v, again after %v, failures %d", e.kinds(), e.asks, wait, e.x.deviceFails)
-	}
-	if fiscalWait(time.Second) != fiscalClosingWait {
-		t.Error("right after the stop a sale waits the usual time only")
-	}
-	if left, _ := os.ReadDir(e.dp.Cfg.DataDir); len(left) != 0 {
-		t.Errorf("files left on the till: %v", left)
+	runs()
+	if wait := e.x.round(t.Context(), now); len(e.asks) != 0 || wait != time.Minute {
+		t.Errorf("a closing runs: asked %v, looks again after %v", e.asks, wait)
 	}
 
-	fiscalAsks.Store(0)
+	fiscalClosingUntil.Store(0)
+	fiscalAsks.Store(1) // a sale waits for its signature
+	e.asks, e.sent, e.during = nil, nil, runs
+	if wait := e.x.round(t.Context(), now); len(e.sent) != 1 || len(e.asks) != 1 || wait != time.Minute || e.x.deviceFails != 0 {
+		t.Errorf("a closing starts: sent %v, asked %v, again after %v, failures %d", e.kinds(), e.asks, wait, e.x.deviceFails)
+	}
+
+	fiscalClosingUntil.Store(0)
 	e.during = nil
-	if e.x.round(t.Context(), now.Add(time.Minute)); len(e.sent) != 2 {
-		t.Errorf("after the sale: sent %v", e.kinds())
-	}
-	if fiscalWait(time.Second) != time.Second {
-		t.Error("the longer wait does not end with the download")
+	if e.x.round(t.Context(), now); len(e.sent) != 2 {
+		t.Errorf("after the closing: sent %v", e.kinds())
 	}
 }

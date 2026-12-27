@@ -29,9 +29,6 @@ var (
 	// fiscalClosingWait is how long a sale, a return or a cash movement waits
 	// for its answer in that time. A var for the tests only.
 	fiscalClosingWait = plugins.FiscalSignTimeout
-	// fiscalExportUntil is the same for the download of an export file
-	// (fiscal_export.go).
-	fiscalExportUntil atomic.Int64
 	// fiscalAsks counts the sales, returns and cash movements that wait for the
 	// signing service now.
 	fiscalAsks atomic.Int32
@@ -42,9 +39,9 @@ func fiscalClosingRuns() bool {
 }
 
 // fiscalWait is how long to wait for the answer to a sale, a return or a cash
-// movement: usual, or longer while a closing or an export may still run.
+// movement: usual, or longer while a closing may still run.
 func fiscalWait(usual time.Duration) time.Duration {
-	if fiscalClosingRuns() || time.Now().UnixNano() < fiscalExportUntil.Load() {
+	if fiscalClosingRuns() {
 		return fiscalClosingWait
 	}
 	return usual
