@@ -51,6 +51,13 @@ type ModifierOption struct {
 	PriceDeltaMinor int64
 	SortOrder       int
 	IsActive        bool
+	// TaxCodeID is the option's own tax code, "" = none (the line keeps the
+	// item's). TaxRateBP is that code's rate, read with it. The create, update
+	// and save paths ignore both: a code is written only by SetOptionTaxCodes
+	// (or ModifierGroupSave.OptionTaxCodes), so a sender that does not know
+	// the field never clears it.
+	TaxCodeID string
+	TaxRateBP int
 }
 
 type ModifierRepo struct {
@@ -141,8 +148,9 @@ func (r *ModifierRepo) attachOptions(ctx context.Context, groups []ModifierGroup
 	}
 	placeholders, args := inPlaceholders(groupIDs)
 	optQuery := `
-SELECT o.id, o.group_id, o.name, o.price_delta_minor, o.sort_order, o.is_active
+SELECT o.id, o.group_id, o.name, o.price_delta_minor, o.sort_order, o.is_active, COALESCE(t.id, ''), COALESCE(t.rate_basis_points, 0)
 FROM item_modifier_options o
+LEFT JOIN tax_codes t ON t.id = o.tax_code_id
 WHERE o.group_id IN (` + placeholders + `)`
 	if !includeInactive {
 		optQuery += ` AND o.is_active = 1`
@@ -157,7 +165,7 @@ WHERE o.group_id IN (` + placeholders + `)`
 	for optRows.Next() {
 		var o ModifierOption
 		var active int
-		if err := optRows.Scan(&o.ID, &o.GroupID, &o.Name, &o.PriceDeltaMinor, &o.SortOrder, &active); err != nil {
+		if err := optRows.Scan(&o.ID, &o.GroupID, &o.Name, &o.PriceDeltaMinor, &o.SortOrder, &active, &o.TaxCodeID, &o.TaxRateBP); err != nil {
 			return fmt.Errorf("scan modifier option: %w", err)
 		}
 		o.IsActive = active == 1
@@ -454,8 +462,9 @@ ORDER BY g.name, g.id`)
 	}
 
 	optRows, err := r.db.QueryContext(ctx, `
-SELECT o.id, o.group_id, o.name, o.price_delta_minor, o.sort_order, o.is_active
+SELECT o.id, o.group_id, o.name, o.price_delta_minor, o.sort_order, o.is_active, COALESCE(t.id, ''), COALESCE(t.rate_basis_points, 0)
 FROM item_modifier_options o
+LEFT JOIN tax_codes t ON t.id = o.tax_code_id
 ORDER BY o.sort_order, o.name`)
 	if err != nil {
 		return nil, fmt.Errorf("list modifier options: %w", err)
@@ -464,7 +473,7 @@ ORDER BY o.sort_order, o.name`)
 	for optRows.Next() {
 		var o ModifierOption
 		var active int
-		if err := optRows.Scan(&o.ID, &o.GroupID, &o.Name, &o.PriceDeltaMinor, &o.SortOrder, &active); err != nil {
+		if err := optRows.Scan(&o.ID, &o.GroupID, &o.Name, &o.PriceDeltaMinor, &o.SortOrder, &active, &o.TaxCodeID, &o.TaxRateBP); err != nil {
 			return nil, fmt.Errorf("scan modifier option: %w", err)
 		}
 		o.IsActive = active == 1
@@ -1189,6 +1198,10 @@ WHERE id NOT IN (SELECT group_id FROM item_modifier_group_links)
 
 // CreateOption adds a selectable option to a modifier group.
 func (r *ModifierRepo) CreateOption(ctx context.Context, id, groupID, name string, priceDeltaMinor int64, sortOrder int) (string, error) {
+	return createOption(ctx, r.db, id, groupID, name, priceDeltaMinor, sortOrder)
+}
+
+func createOption(ctx context.Context, ex execer, id, groupID, name string, priceDeltaMinor int64, sortOrder int) (string, error) {
 	name, err := CheckSingleLineName(name)
 	if err != nil {
 		return "", err
@@ -1202,7 +1215,7 @@ func (r *ModifierRepo) CreateOption(ctx context.Context, id, groupID, name strin
 	if priceDeltaMinor < 0 {
 		return "", errors.New("price_delta_minor must be >= 0 (additive-only in v1)")
 	}
-	_, err = r.db.ExecContext(ctx, `
+	_, err = ex.ExecContext(ctx, `
 INSERT INTO item_modifier_options (id, group_id, name, price_delta_minor, sort_order)
 VALUES (?, ?, ?, ?, ?)
 `, id, groupID, name, priceDeltaMinor, sortOrder)
@@ -1214,6 +1227,10 @@ VALUES (?, ?, ?, ?, ?)
 
 // UpdateOption edits an existing option's fields.
 func (r *ModifierRepo) UpdateOption(ctx context.Context, id, name string, priceDeltaMinor int64, sortOrder int, isActive bool) error {
+	return updateOption(ctx, r.db, id, name, priceDeltaMinor, sortOrder, isActive)
+}
+
+func updateOption(ctx context.Context, ex execer, id, name string, priceDeltaMinor int64, sortOrder int, isActive bool) error {
 	name, err := CheckSingleLineName(name)
 	if err != nil {
 		return err
@@ -1231,7 +1248,7 @@ func (r *ModifierRepo) UpdateOption(ctx context.Context, id, name string, priceD
 	if isActive {
 		active = 1
 	}
-	_, err = r.db.ExecContext(ctx, `
+	_, err = ex.ExecContext(ctx, `
 UPDATE item_modifier_options
 SET name = ?, price_delta_minor = ?, sort_order = ?, is_active = ?
 WHERE id = ?
@@ -1275,6 +1292,11 @@ type SelectedModifier struct {
 	GroupName       string
 	OptionName      string
 	PriceDeltaMinor int64
+	// TaxCodeID / TaxRateBP are the option's own tax code and its rate when
+	// it was chosen ("" = none). They ride in a parked sale; an older till
+	// that re-parks it drops them and keeps the line's own tax code.
+	TaxCodeID string `json:"TaxCodeID,omitempty"`
+	TaxRateBP int    `json:"TaxRateBP,omitempty"`
 }
 
 // InsertSaleLineModifiers persists a sale line's chosen modifiers. Called

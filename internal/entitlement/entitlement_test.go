@@ -158,6 +158,7 @@ func TestBlockValues(t *testing.T) {
 		KeyOrderTrackingPage: "false",
 		KeyCatalogAllergens:  "false",
 		KeySetupReports:      "",
+		KeyOptionTaxCodes:    "false",
 	}
 	for k, v := range want {
 		if got[k] != v {

@@ -109,8 +109,10 @@ import (
 // item's tags (ut-docs#7870, ADR-0246): a till that upgrades after the cloud
 // already holds tags picks them up with one re-pull. The re-pull is safe for
 // tags made on the till meanwhile: they merge with the cloud's set, three
-// ways (applyItemTags), and are never reset to it.
-const ApplierVersion = 6
+// ways (applyItemTags), and are never reset to it. 7: a modifier option's tax
+// code: a till that upgrades after the cloud already holds codes picks them
+// up, so it does not go on charging the item's own.
+const ApplierVersion = 7
 
 // Settings keys of the pull state. "cloudsync." is a per-till settings
 // family (data.PerTillSettingPrefixes): never LAN-synced, so the main

@@ -166,8 +166,15 @@ func tillsRosterData(ctx context.Context, d *common.Deps, w http.ResponseWriter,
 		}
 		rows = append(rows, row)
 	}
+	var optionTaxOld []string // ADR-0294: tills that charge too little tax
+	if primaryURL == "" {
+		if optionTaxOld, err = data.NewTillsRepo(d.Db).TillsWithoutOptionTax(ctx, now); err != nil {
+			log.Printf("tills: option tax codes: %v", err)
+		}
+	}
 	locale := httpx.ResolveLocale(w, r)
 	return map[string]any{
+		"OptionTaxOldTills":   strings.Join(optionTaxOld, ", "),
 		"Tills":               rows,
 		"PrimaryTillName":     tillNameOrDefault(ctx, d, locale),
 		"SyncPrimary":         primaryURL,

@@ -1313,6 +1313,7 @@ func remoteModifierGroupsReport(ctx context.Context, d *common.Deps) []map[strin
 	if err != nil {
 		logging.L().Warnf("cloudsync: modifier option allergens report failed: %v", err)
 	}
+	examples := optionTaxExamples(ctx, d)
 	out := make([]map[string]any, 0, len(groups))
 	for _, g := range groups {
 		opts := g.Options
@@ -1330,6 +1331,9 @@ func remoteModifierGroupsReport(ctx context.Context, d *common.Deps) []map[strin
 				"allergens":         nil, // not declared
 				"may_contain":       nil,
 				"dietary":           nil,
+				// "" = none; a till that does not know the field leaves the
+				// key out.
+				"tax_code_id": o.TaxCodeID,
 			}
 			if a := declared[o.ID]; a != nil {
 				row["allergens"], row["may_contain"], row["dietary"] = a.Allergens, a.MayContain, a.Dietary
@@ -1348,7 +1352,7 @@ func remoteModifierGroupsReport(ctx context.Context, d *common.Deps) []map[strin
 		for _, it := range reported {
 			items = append(items, map[string]any{"id": it.ID, "name": it.Name})
 		}
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"id":           g.ID,
 			"name":         g.Name,
 			"required":     g.Required,
@@ -1360,7 +1364,11 @@ func remoteModifierGroupsReport(ctx context.Context, d *common.Deps) []map[strin
 			"category_ids": capIDs(categoryIDs),
 			"items":        items,
 			"items_total":  len(g.Items),
-		})
+		}
+		if ex := examples[g.ID]; ex != nil {
+			row["tax_example"] = ex
+		}
+		out = append(out, row)
 	}
 	return out
 }

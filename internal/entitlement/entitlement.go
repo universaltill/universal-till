@@ -160,6 +160,13 @@ const (
 	// a cloud that stops asking stops the report. Read through
 	// AsksSetupReport.
 	KeySetupReports = "entitlement.setup_reports"
+	// KeyOptionTaxCodes: "true" | "false" — the runtime switch of the tax code
+	// field in the modifier option editor, default off, turned on in the
+	// cloud's admin. It switches the field only: a code that is already set
+	// always applies and always syncs, because switching it off must never
+	// lower a tax. Kept and per till like the rest of "entitlement."; read
+	// through OptionTaxCodes. NEVER a sale gate.
+	KeyOptionTaxCodes = "entitlement.option_tax_codes"
 )
 
 // maxSetupReports bounds the cached list.
@@ -207,6 +214,10 @@ func AsksSetupReport(ctx context.Context, r Reader, name string) bool {
 	v, found, err := r.Get(ctx, KeySetupReports)
 	return err == nil && found && slices.Contains(strings.Split(v, ","), name)
 }
+
+// OptionTaxCodes reports whether the tax code field of the option editor is
+// switched on (KeyOptionTaxCodes).
+func OptionTaxCodes(ctx context.Context, r Reader) bool { return isTrue(ctx, r, KeyOptionTaxCodes) }
 
 // CatalogTagsUpload reports whether the cloud last said it accepts an
 // item's tags in a catalogue change upload (KeyCatalogTagsUpload). No row,
@@ -627,6 +638,9 @@ type Block struct {
 	// CatalogAllergens switches the allergen editor on (ut-docs#8365). Raw
 	// like Claimed: anything but the JSON boolean true is off.
 	CatalogAllergens json.RawMessage `json:"catalog_allergens"`
+	// OptionTaxCodes switches the tax code field of the option editor on. Raw
+	// like Claimed: anything but the JSON boolean true is off.
+	OptionTaxCodes json.RawMessage `json:"option_tax_codes"`
 	// SetupReports names the parts of the till's set-up the cloud asks for
 	// (ut-docs#8963). Raw like Claimed: anything but a list of names is none.
 	SetupReports json.RawMessage `json:"setup_reports"`
@@ -727,11 +741,11 @@ func (b Block) catalogMaster() string {
 	return s
 }
 
-// Values validates b and returns the settings rows to write: eleven always
+// Values validates b and returns the settings rows to write: always
 // (the four ADR-0060 §4 rows, ADR-0117 §2's cloud_link tier/mode, ADR-0162
 // §1's catalog_master, ADR-0163's shop currency and decimals, whether the
-// cloud accepts item tags in a change upload, and the allergen editor's
-// switch) plus a twelfth,
+// cloud accepts item tags in a change upload, and the switches of the
+// allergen editor and the option tax code field) plus
 // KeyStoreClaimed, only when the block carries a boolean `claimed` — leaving
 // it out is how the last value is kept (SetMany writes just the map's keys).
 // last_confirmed_at = now (UTC). An unknown plan or status is an error — the
@@ -759,6 +773,7 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 	}
 	tier := LinkTier(b.CloudLink)
 	allergensOn, _ := rawBool(b.CatalogAllergens)
+	optionTaxOn, _ := rawBool(b.OptionTaxCodes)
 	m := map[string]string{
 		KeyPlan:               string(plan),
 		KeySubscriptionStatus: status,
@@ -778,6 +793,7 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 		KeyOnlineOrders:      strconv.FormatBool(b.onlineOrders()),
 		KeyCatalogAllergens:  strconv.FormatBool(allergensOn),
 		KeySetupReports:      b.setupReports(),
+		KeyOptionTaxCodes:    strconv.FormatBool(optionTaxOn),
 	}
 	if b.LinkWantedForS != nil { // present (0 included) = the cloud's current answer; absent = keep the last, it expires by itself
 		m[KeyCloudLinkWantedUntil] = LinkWantedUntil(now, *b.LinkWantedForS)

@@ -46,6 +46,9 @@ type refundLineView struct {
 	// of the same product at the same price but different modes/tax rates
 	// are distinguishable on the refund screen.
 	OrderType string
+	// Modifiers: the chosen options' names. An option can change the tax of
+	// the line (ADR-0294), so it tells two rows apart as OrderType does.
+	Modifiers []string
 }
 
 // saleIsTaxInclusive infers the original sale's pricing mode from its own
@@ -103,7 +106,7 @@ func refundableLines(detail data.SaleDetail, returned map[string]float64, return
 		}
 		out = append(out, refundLineView{
 			Index: i, Name: l.Name, SKU: l.SKU, UnitPrice: l.UnitPrice,
-			Sold: l.Qty, Remaining: remaining, Prefill: remaining, OrderType: l.OrderType,
+			Sold: l.Qty, Remaining: remaining, Prefill: remaining, OrderType: l.OrderType, Modifiers: l.Modifiers,
 		})
 		// Multiple original lines sharing a key split the same remaining
 		// pool; charge this line's view against it so the page never
