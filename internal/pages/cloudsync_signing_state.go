@@ -42,18 +42,18 @@ type signingStateReport struct {
 	Additional bool `json:"additional"`
 }
 
-const signingStateKey = "fiscal_signing"
+const signingStateName = "fiscal_signing"
 
 // addSigningState puts the state into every device report, outside the config
 // lists' gate: the cloud reads a report without it as "not known", so an old
 // "ready" cannot outlive what this till can say. A change forces a check-in,
 // because the key is part of the state hash.
 func addSigningState(ctx context.Context, d *common.Deps, extra map[string]any) {
-	if !entitlement.AsksSetupReport(ctx, d.Settings, signingStateKey) {
+	if !entitlement.AsksSetupReport(ctx, d.Settings, signingStateName) {
 		return
 	}
 	if v := remoteSigningStateReport(ctx, d); v != nil {
-		extra[signingStateKey] = v
+		extra[signingStateName] = v
 	}
 }
 
