@@ -280,8 +280,8 @@ func ownerPINCheck(d *common.Deps, r *http.Request, pin string) (id string, code
 	return approver.ID, 0, "", nil
 }
 
-// fiscalNotReady reports whether the page must say "not ready for real sales"
-// (ut-docs#8918): in a market with a signing provider, until the shop is live
+// fiscalNotReady reports whether the signing pages must say that this is test
+// mode (ut-docs#8918): in a market with a signing provider, until the shop is live
 // for real signing. Settings that cannot be read count as not ready. It only
 // informs; the sales gate decides on its own.
 func fiscalNotReady(ctx context.Context, d *common.Deps) bool {

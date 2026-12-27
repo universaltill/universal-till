@@ -10,13 +10,16 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
-// The Fiscal / TSE provider page says "Not ready for real sales" at the top
-// until the shop is live for real signing (ut-docs#8918).
+// The Fiscal / TSE provider page says "Test mode. Germany is not live yet" until
+// the shop is live for real signing, and no longer (ut-docs#8918).
 
-const notReadyMark = `data-testid="fiscal-not-ready"`
+func saysTestMode(body string) bool {
+	return strings.Contains(body, en("settings.fiscal_provider.shadow_notice"))
+}
 
 // liveSigning is everything a shop has once it is really live: the account in
-// production, both halves of the proof, and real sales switched on.
+// production, both halves of the proof, the cloud's switch for real signing (and
+// its word that this is no test shop), and real sales switched on.
 func liveSigning(t *testing.T) map[string]string {
 	t.Helper()
 	proof, err := json.Marshal(fiscal.ProviderProof{
@@ -32,12 +35,14 @@ func liveSigning(t *testing.T) map[string]string {
 		fiscal.SigningProviderKey("DE"):         fiscal.ProviderFiskaltrust,
 		fiscal.SigningProviderEnvKey("DE"):      fiscal.CloudEnvProduction,
 		fiscal.SigningProviderProofKey("DE"):    string(proof),
+		fiscal.KeyCloudRealSigning:              "true",
+		fiscal.KeyCloudTestShop:                 "false",
 	}
 }
 
-// Every step of the go-live that is still open keeps the banner; a finished
+// Every step of the go-live that is still open keeps the sentence; a finished
 // shop loses it by itself.
-func TestFiscalProviderPage_BannerUntilTheShopIsLive(t *testing.T) {
+func TestFiscalProviderPage_TestModeUntilTheShopIsLive(t *testing.T) {
 	for name, open := range map[string]map[string]string{
 		"nothing done":      {fiscal.KeySystemOfRecord: "false", fiscal.SigningDeviceConfiguredKey("DE"): "false", fiscal.SigningProviderProofKey("DE"): ""},
 		"no real sales":     {fiscal.KeySystemOfRecord: "false"},
@@ -46,35 +51,34 @@ func TestFiscalProviderPage_BannerUntilTheShopIsLive(t *testing.T) {
 		"test account":      {fiscal.SigningProviderEnvKey("DE"): fiscal.CloudEnvSandbox},
 		"no provider":       {fiscal.SigningProviderKey("DE"): fiscal.ProviderNone},
 		"old card provider": {fiscal.SigningProviderKey("DE"): fiscal.ProviderHardware},
+		"cloud switch off":  {fiscal.KeyCloudRealSigning: "false"},
+		"switch not heard":  {fiscal.KeyCloudRealSigning: ""},
+		"test shop":         {fiscal.KeyCloudTestShop: "true"},
+		"shop kind unknown": {fiscal.KeyCloudTestShop: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newCNEnv(t, okAnswer)
 			setAll(t, e, liveSigning(t))
 			setAll(t, e, open)
-			body := providerPageBody(t, e)
-			at := strings.Index(body, notReadyMark)
-			if at < 0 || !strings.Contains(body, en("settings.fiscal_provider.not_ready.title")) {
-				t.Fatal("no banner")
-			}
-			if at > strings.Index(body, en("settings.fiscal_provider.intro")) {
-				t.Fatal("the banner must be above the page's first text")
+			if !saysTestMode(providerPageBody(t, e)) {
+				t.Fatal("an unfinished shop does not read that this is test mode")
 			}
 		})
 	}
 	e := newCNEnv(t, okAnswer)
 	setAll(t, e, liveSigning(t))
-	if strings.Contains(providerPageBody(t, e), notReadyMark) {
-		t.Fatal("the banner stays on a shop that is live")
+	if saysTestMode(providerPageBody(t, e)) {
+		t.Fatal("a live shop still reads that Germany is not live")
 	}
 	// A signer that fails later has its own banners; this is not an unfinished set-up.
 	setAll(t, e, map[string]string{fiscal.SigningDeviceFailingSinceKey("DE"): "2026-01-03T03:04:05Z"})
-	if strings.Contains(providerPageBody(t, e), notReadyMark) {
-		t.Fatal("the banner is back on a live shop whose signer is failing")
+	if saysTestMode(providerPageBody(t, e)) {
+		t.Fatal("test mode is back on a live shop whose signer is failing")
 	}
 }
 
 // No other country sees it: the page itself answers 404 there, and the rule
-// says so on its own too. A setting that cannot be read shows the banner.
+// says so on its own too. Settings that cannot be read count as not ready.
 func TestFiscalNotReady_OnlyWhereAProviderIsChosen(t *testing.T) {
 	e := newCNEnv(t, okAnswer)
 	if !fiscalNotReady(context.Background(), e.dp) {
@@ -82,19 +86,19 @@ func TestFiscalNotReady_OnlyWhereAProviderIsChosen(t *testing.T) {
 	}
 	e.dp.UpdateState(func(s *common.RuntimeState) { s.Country = "GB" })
 	if fiscalNotReady(context.Background(), e.dp) {
-		t.Fatal("a country without provider choice shows the banner")
+		t.Fatal("a country without provider choice counts as not ready")
 	}
 	e.dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
 	setAll(t, e, liveSigning(t))
 	_ = e.dp.Db.Close()
 	if !fiscalNotReady(context.Background(), e.dp) {
-		t.Fatal("settings that cannot be read must show the banner")
+		t.Fatal("settings that cannot be read must count as not ready")
 	}
 }
 
-// The connect page says "Germany is not live yet" only as long as the banner is
-// there: on a live shop the two pages must not contradict each other.
-func TestConnectPage_TestModeSentenceEndsWithTheBanner(t *testing.T) {
+// The connect page follows the same rule: the two pages must not contradict each
+// other.
+func TestConnectPage_TestModeSentenceEndsWhenLive(t *testing.T) {
 	e := newCNEnv(t, okAnswer)
 	page := func() string { return e.do(t, "GET", connectPath, nil).Body.String() }
 	if !strings.Contains(page(), en("settings.fiscal_provider.shadow_notice")) {
@@ -106,20 +110,27 @@ func TestConnectPage_TestModeSentenceEndsWithTheBanner(t *testing.T) {
 	}
 }
 
-// An additional till of a live shop cannot sign, so the banner stays there, but
-// it must not say that the shop's set-up is unfinished (ut-docs#8922).
-func TestFiscalProviderPage_BannerOnAnAdditionalTill(t *testing.T) {
+// An additional till never signs itself, so its shop's test mode is not its own:
+// it reads that the main till decides, never that a live shop is not live
+// (ut-docs#8922).
+func TestFiscalProviderPage_AdditionalTillPointsAtTheMainTill(t *testing.T) {
 	e := newCNEnv(t, okAnswer)
 	setAll(t, e, liveSigning(t))
 	setAll(t, e, map[string]string{"sync.primary_url": "http://primary.example"})
 	body := providerPageBody(t, e)
-	if !strings.Contains(body, notReadyMark) || !strings.Contains(body, en("settings.fiscal_provider.not_ready.additional_till")) {
-		t.Fatal("the additional till does not say that the main till takes real sales")
+	if !strings.Contains(body, en("settings.fiscal_provider.satellite_readonly")) {
+		t.Fatal("the additional till does not point at the main till")
 	}
-	if strings.Contains(body, en("settings.fiscal_provider.not_ready.body")) {
-		t.Fatal("it says that the set-up of a live shop is not finished")
+	if saysTestMode(body) || saysTestMode(e.do(t, "GET", connectPath, nil).Body.String()) {
+		t.Fatal("an additional till of a live shop reads that Germany is not live")
 	}
-	if strings.Contains(e.do(t, "GET", connectPath, nil).Body.String(), en("settings.fiscal_provider.shadow_notice")) {
-		t.Fatal("the connect page says that Germany is not live, in a live shop")
+}
+
+// Texts that wait for the legal read are not in this build (ut-docs#8918).
+func TestFiscalProviderPage_NoTextThatWaitsForTheLegalRead(t *testing.T) {
+	for _, key := range []string{"title", "body", "additional_till"} {
+		if k := "settings.fiscal_provider.not_ready." + key; en(k) != k {
+			t.Errorf("%s is in the bundle: %q", k, en(k))
+		}
 	}
 }
