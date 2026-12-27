@@ -333,7 +333,10 @@ func beginFirstSale(ctx context.Context, d *common.Deps, engine *pos.Service, in
 	if !firstSaleAllowed(d, engine, in, payments, actorID) {
 		return false, &fiscalNeverConfiguredError{first: firstSaleCashOnly}
 	}
-	res := askFiscalProviderStatus(ctx, d, fiscalStatusOpTest)
+	// A customer waits: the limit of a signature, not the longer one of a test.
+	checkCtx, cancel := context.WithTimeout(ctx, fiscalSignAskBudget)
+	defer cancel()
+	res := askFiscalProviderStatus(checkCtx, d, fiscalStatusOpTest)
 	if !queueInService(res) {
 		logging.L().Warnf("signing proof: the first sale was refused, the connection check failed (step %q, queue %q)", res.Step, res.QueueState)
 		return false, &fiscalNeverConfiguredError{first: firstSaleNotSigned}
