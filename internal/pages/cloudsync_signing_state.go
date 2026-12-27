@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/entitlement"
@@ -33,7 +34,7 @@ type signingStateReport struct {
 	// cannot say (a signing card, an additional till, a read error).
 	Ready     *bool               `json:"ready"`
 	RealSales *bool               `json:"real_sales"`
-	Signing   string              `json:"signing"` // on | off | paused | unknown
+	Signing   string              `json:"signing"` // on | off | paused | failing | unknown
 	LastCheck *signingCheckReport `json:"last_check"`
 	// DeviceState is the signing card's state, only when the shop uses one.
 	DeviceState string `json:"device_state"`
@@ -90,6 +91,12 @@ func remoteSigningStateReport(ctx context.Context, d *common.Deps) any {
 		if _, _, err := s.Get(ctx, fiscalSigningSwitchKey); err != nil {
 			rep.Signing = "unknown"
 		}
+	}
+	// A failing device blocks sales whatever the switch says.
+	if since, _, err := s.Get(ctx, fiscal.SigningDeviceFailingSinceKey(country)); err != nil {
+		rep.Signing = "unknown"
+	} else if strings.TrimSpace(since) != "" {
+		rep.Signing = "failing"
 	}
 	if last, ok := fiscalStatusLast(ctx, d); ok {
 		rep.LastCheck = &signingCheckReport{
