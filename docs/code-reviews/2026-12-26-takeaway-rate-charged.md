@@ -1,6 +1,10 @@
 # A takeaway rate typed on a tax code is charged
 
-Date: 2026-12-26. Independent review: approved at 99fa40303afc2b1dece0119848ea5f18a6c3e8c6, 2026-12-27; help pictures still to be made.
+Date: 2026-12-26.
+
+Reviewers: ad619dbce31664caa approved the code after d2557e2def21076f067b5cc13639a16bf0bb9c20 up to 99fa40303afc2b1dece0119848ea5f18a6c3e8c6 and read the one later commit up to ef4f7ae48853e46d81f6f123ffdea60bdfc4df73. a417dd10f0d999d01 reviewed the base d2557e2def21076f067b5cc13639a16bf0bb9c20 (its blocking findings are fixed in 99fa4030) and d95cacd62af82ddaf0b19fec07ce54b08f873705 (confirm button label).
+
+**Open:** help pictures for en/tax-codes before the release. The ADR-0151 amendment 96cb6827ed78aac247cb14ddc405e2429c738fdd is Proposed and not accepted yet.
 
 ## The fault
 
@@ -49,3 +53,5 @@ A plugin that ships switched off takes nothing when it is switched on for the fi
 ## Tests
 
 Real chain: tax-code screen, wasm tax plugin, scan handler (`takeaway_charge_test.go`). The four screen tests ran red before the change. The pull test was written after the change. The follow-up tests (`takeaway_activation_charge_test.go`) ran red first: update, rollback, off and on, cloud install, each with no entry, in step and not in step; reinstall; additional till; first install; import; sample data; stale button; dine-in change; deactivated code.
+
+Sale test by a417dd10f0d999d01 on d95cacd62af82ddaf0b19fec07ce54b08f873705: passed. Real German tax plugin 0.16.5 built from ut-plugin-tax-de 7c986a6038ba0639151616993537f3c47b14fe3b; country DE, prices include tax, cash sales through the real handlers, checking the tax rate and tax amount stored on each sale line. Covered: no plugin; first install takes the saved 7 %; my. clears and sets it; refund of an older 7 % sale; rename; removal on the till screen; plugin update with saved and charged rates apart (the same plugin code published as 0.16.6); keep charged; an item moved to another code. Not covered: card or split payment, discounts, prices without tax. The test is a scratch test and is not in the repository.

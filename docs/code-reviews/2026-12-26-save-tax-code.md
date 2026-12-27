@@ -30,6 +30,8 @@ and the items' tax code. The cloud side is behind `my_tax_codes_enabled` (off).
 the real chain (tax plugin and scan handler). The full pages package was not
 run on the Mac.
 
-Independent review: approved at 99fa40303afc2b1dece0119848ea5f18a6c3e8c6, 2026-12-27; help pictures still to be made.
+Reviewers: ad619dbce31664caa approved the code after d2557e2def21076f067b5cc13639a16bf0bb9c20 up to 99fa40303afc2b1dece0119848ea5f18a6c3e8c6 and read the one later commit up to ef4f7ae48853e46d81f6f123ffdea60bdfc4df73. a417dd10f0d999d01 reviewed the base d2557e2def21076f067b5cc13639a16bf0bb9c20 (its blocking findings are fixed in 99fa4030) and d95cacd62af82ddaf0b19fec07ce54b08f873705 (confirm button label).
+
+**Open:** help pictures for en/tax-codes before the release. The ADR-0151 amendment 96cb6827ed78aac247cb14ddc405e2429c738fdd is Proposed and not accepted yet.
 
 **After review:** a new dine-in rate and `keep_charged_takeaway` in one message are refused by the cloud and the till: with no own takeaway rate charged, "keep" would have followed the new rate. `takeaway_charged_seen_bp` stays optional on the till; the cloud refuses a rate change without it.

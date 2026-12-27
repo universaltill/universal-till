@@ -19,4 +19,6 @@ audit log with its item ids.
 tax charged; 350 items in one message; refusals; an additional till; the report;
 the snapshot. The run with a real cloud is not done yet.
 
-Independent review: approved at 99fa40303afc2b1dece0119848ea5f18a6c3e8c6, 2026-12-27; help pictures still to be made.
+Reviewers: ad619dbce31664caa approved the code after d2557e2def21076f067b5cc13639a16bf0bb9c20 up to 99fa40303afc2b1dece0119848ea5f18a6c3e8c6 and read the one later commit up to ef4f7ae48853e46d81f6f123ffdea60bdfc4df73. a417dd10f0d999d01 reviewed the base d2557e2def21076f067b5cc13639a16bf0bb9c20 (its blocking findings are fixed in 99fa4030) and d95cacd62af82ddaf0b19fec07ce54b08f873705 (confirm button label).
+
+**Open:** help pictures for en/tax-codes before the release. The ADR-0151 amendment 96cb6827ed78aac247cb14ddc405e2429c738fdd is Proposed and not accepted yet. LOW: setting the codes of items has no check against what the person saw.
