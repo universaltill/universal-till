@@ -141,7 +141,8 @@ func setupUpdateCheckHandler(d *common.Deps, svc *auth.Service) http.HandlerFunc
 		if st.Latest == "" || !st.Available {
 			// st.Latest == "": the check failed or timed out — nothing was
 			// ever confirmed, so say nothing (never an error on this screen).
-			// !st.Available: genuinely up to date — nothing to prompt either.
+			// !st.Available: genuinely up to date, or this till's file is not
+			// in the release yet — nothing to prompt either.
 			return
 		}
 		if setupUpdateSupported() {
@@ -175,6 +176,10 @@ func setupUpdateApplyHandler(d *common.Deps, svc *auth.Service) http.HandlerFunc
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
 		st := setupUpdateCheckNow(r.Context())
+		if st.NotReady { // ut-docs#8981
+			fmt.Fprint(w, updateNotReadyHTML(locale, st.Latest))
+			return
+		}
 		if !st.Available {
 			fmt.Fprint(w, setupUpdateAlreadyCurrentHTML(locale))
 			return

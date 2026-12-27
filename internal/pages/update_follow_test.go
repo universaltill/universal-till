@@ -251,8 +251,8 @@ func TestFollowErrorCode(t *testing.T) {
 		// Non-200 checksums.txt keeps today's code; a .sig outage is not a signature failure.
 		{errors.New("checksum not found for v1.4.0: checksums.txt answered HTTP 404"), "checksum"},
 		{fmt.Errorf("download release signature: %w", errors.New("HTTP 503")), "download"},
-		{errors.New("no release archive for linux/arm64 (x)"), "no_archive"},
-		{errors.New("no macOS .dmg in release v1.4.0"), "no_archive"},
+		{fmt.Errorf("no release archive for linux/arm64 (x): %w", selfupdate.ErrFileMissing), "no_archive"},
+		{fmt.Errorf("no Windows installer in release v1.4.0 (x): %w", selfupdate.ErrFileMissing), "no_archive"},
 		{errors.New("back up current binary: permission denied"), "install"},
 		{&url.Error{Op: "Get", URL: "https://api.github.com/x", Err: errors.New("dial tcp: no route to host")}, "network"},
 	} {

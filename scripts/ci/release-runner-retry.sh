@@ -7,7 +7,7 @@
 #
 # Called by .github/workflows/release-runner-retry.yml when a Release run
 # did not succeed. It re-runs ("Re-run failed jobs") only when ALL of:
-#   - fewer than MAX_ATTEMPTS (default 3) attempts have run;
+#   - fewer than MAX_ATTEMPTS (default 8) attempts have run;
 #   - every failed/cancelled/timed-out job is runner-starved: conclusion
 #     `cancelled` AND a check-run annotation saying "was not acquired by
 #     Runner". A real build/notarize failure is never retried here;
@@ -17,6 +17,12 @@
 #     job (e.g. linux-shells on the hosted arm pool) skips goreleaser and
 #     publish-release; a re-run started with GITHUB_TOKEN may not fire
 #     another workflow_run, so only one automatic retry is promised.
+#
+# After publishing it does not stop at one re-run (ut-docs#8981: v0.46.3's
+# macos-app got no runner, and its re-run waited 12 minutes for one). A re-run by GITHUB_TOKEN may fire no new
+# workflow_run, so main() itself waits for the new attempt to end and, starved
+# again, pauses (5, 10, 20, then 30 minutes) and re-runs, up to MAX_ATTEMPTS.
+# Every attempt is judged afresh: a real failure ends it at once.
 #
 # `keep-tag` mode (cleanup-orphaned-tag in release.yml) applies the same rule
 # so the two cannot disagree: it prints `keep` only when this run will be
@@ -32,7 +38,7 @@
 #
 # Inputs (env): REPO, RUN_ID, RUN_ATTEMPT, GH_TOKEN (read by `gh`),
 # EVENT and HEAD_BRANCH (the triggering run's event and head_branch; for a
-# tag push head_branch is the tag name), optional MAX_ATTEMPTS (3) and
+# tag push head_branch is the tag name), optional MAX_ATTEMPTS (8) and
 # PREPUBLISH_MAX_ATTEMPTS (2).
 #
 # list_jobs/annotations_for/rerun_failed/tag_exists are their own functions so
@@ -58,6 +64,48 @@ rerun_failed() {
 # tag_exists <tag>: succeeds only when the tag ref is still in the repo.
 tag_exists() {
   gh api "repos/${REPO}/git/ref/tags/$1" >/dev/null
+}
+
+# run_state: "attempt<TAB>status<TAB>conclusion" of the run now.
+run_state() {
+  gh api "repos/${REPO}/actions/runs/${RUN_ID}" --jq '[.run_attempt, .status, (.conclusion // "")] | @tsv'
+}
+
+pause() { sleep "$1"; }
+
+# pause_before <attempt that starved>: seconds to wait before re-running it.
+pause_before() {
+  case "$1" in
+    1) echo 0 ;; # the first re-run is immediate, as before
+    2) echo 300 ;;
+    3) echo 600 ;;
+    4) echo 1200 ;;
+    *) echo 1800 ;;
+  esac
+}
+
+# current_attempt <ours>: the run's newest attempt.
+current_attempt() {
+  local state
+  state="$(run_state)" || return 1
+  printf '%s\n' "${state%%$'\t'*}"
+}
+
+# wait_for_attempt <attempt>: prints its conclusion once that attempt (or a
+# later one) has ended. A failed call is asked again: only the job's own
+# timeout ends the wait.
+wait_for_attempt() {
+  local attempt status conclusion state
+  while :; do
+    if state="$(run_state)"; then
+      IFS=$'\t' read -r attempt status conclusion <<<"${state}"
+      if [ "${attempt}" -ge "$1" ] && [ "${status}" = completed ]; then
+        printf '%s\n' "${conclusion}"
+        return 0
+      fi
+    fi
+    sleep 60
+  done
 }
 
 # decide: reads "name<TAB>conclusion<TAB>starved(0|1)" lines on stdin and
@@ -174,7 +222,31 @@ release_tag() {
 }
 
 main() {
-  local max="${MAX_ATTEMPTS:-3}" premax="${PREPUBLISH_MAX_ATTEMPTS:-2}" jobs listing verdict tag
+  local next conclusion pause_secs
+  while :; do
+    RERUN_PUBLISHED=0
+    judge || return 1
+    [ "${RERUN_PUBLISHED}" = 1 ] || return 0
+    pause_secs="$(pause_before "${RUN_ATTEMPT}")"
+    if [ "${pause_secs}" -gt 0 ]; then pause "${pause_secs}"; fi
+    # Somebody may have pressed "Re-run failed jobs" meanwhile: wait for that
+    # attempt instead of asking for another.
+    next="$(current_attempt "${RUN_ATTEMPT}")" || return 1
+    if [ "${next}" -le "${RUN_ATTEMPT}" ]; then
+      rerun_failed || return 1
+      next=$((RUN_ATTEMPT + 1))
+    fi
+    conclusion="$(wait_for_attempt "${next}")" || return 1
+    echo "Release run ${RUN_ID}: attempt ${next} ended: ${conclusion}"
+    if [ "${conclusion}" = success ]; then return 0; fi
+    RUN_ATTEMPT="${next}"
+  done
+}
+
+# judge: one look at attempt RUN_ATTEMPT. Re-runs an unpublished release itself
+# (once); for a published one it sets RERUN_PUBLISHED=1 and main() goes on.
+judge() {
+  local max="${MAX_ATTEMPTS:-8}" premax="${PREPUBLISH_MAX_ATTEMPTS:-2}" jobs listing verdict tag
   if [ "${RUN_ATTEMPT}" -ge "${max}" ]; then
     echo "::warning::Release run ${RUN_ID}: automatic runner retries are used up (attempt ${RUN_ATTEMPT} of ${max}). Use \"Re-run failed jobs\" by hand."
     return 0
@@ -217,8 +289,8 @@ main() {
       echo "::warning::Release run ${RUN_ID}: not retrying automatically, these jobs failed for a reason other than runner starvation: ${verdict#REAL }. Fix it, then \"Re-run failed jobs\" by hand."
       ;;
     RERUN*)
-      echo "Release run ${RUN_ID}: re-running runner-starved jobs: ${verdict#RERUN }"
-      rerun_failed || return 1
+      echo "Release run ${RUN_ID}: re-running runner-starved jobs: ${verdict#RERUN } (attempt ${RUN_ATTEMPT} of ${max})"
+      RERUN_PUBLISHED=1
       ;;
   esac
 }

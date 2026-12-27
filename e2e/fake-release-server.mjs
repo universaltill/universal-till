@@ -8,6 +8,7 @@
 //   POST /_mode?m=ok|broken   switch the asset the next /latest advertises
 //   POST /_mode?m=current|down the running version is the newest | 503
 //                             (power-panel-update-8701)
+//   POST /_mode?m=nofile      the new version is out without this till's file (ut-docs#8981)
 //   GET  /_info               {"running","versions"} for the spec's assertions
 //
 // Usage: node fake-release-server.mjs <port> <bundle.json> <running> <offered> <skipped> [dead port]
@@ -38,11 +39,16 @@ http
     if (req.method === 'GET' && url.pathname === '/latest') {
       if (mode === 'down') return json(res, 503, { error: 'down' });
       const tag = mode === 'current' ? running : offered;
+      // The archives the till looks for before it offers a version.
+      const files = mode === 'nofile' ? [] : ['linux_amd64', 'linux_arm64', 'darwin_amd64', 'darwin_arm64'].map((s) => `unitill-pos_${tag}_${s}.tar.gz`);
       const asset = mode === 'ok' ? '/release-notes.json' : '/missing/release-notes.json';
       return json(res, 200, {
         tag_name: `v${tag}`,
         html_url: `https://github.com/universaltill/universal-till/releases/tag/v${tag}`,
-        assets: [{ name: 'release-notes.json', browser_download_url: base + asset }],
+        assets: [
+          { name: 'release-notes.json', state: 'uploaded', browser_download_url: base + asset },
+          ...files.map((name) => ({ name, state: 'uploaded', browser_download_url: `${base}/missing/${name}` })),
+        ],
       });
     }
     if (req.method === 'GET' && url.pathname === '/release-notes.json') {
@@ -51,7 +57,7 @@ http
     }
     if (req.method === 'POST' && url.pathname === '/_mode') {
       const m = url.searchParams.get('m');
-      if (!['ok', 'broken', 'current', 'down'].includes(m)) return json(res, 400, { error: 'unknown mode' });
+      if (!['ok', 'broken', 'current', 'down', 'nofile'].includes(m)) return json(res, 400, { error: 'unknown mode' });
       mode = m;
       return json(res, 200, { mode });
     }

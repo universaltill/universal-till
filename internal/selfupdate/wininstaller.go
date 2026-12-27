@@ -94,7 +94,7 @@ func applyWindowsInstaller(ctx context.Context, exe, version string, idle func()
 		}
 	}
 	if setupURL == "" {
-		return fmt.Errorf("no Windows installer in release v%s (%s)", version, setupName)
+		return fmt.Errorf("no Windows installer in release v%s (%s): %w", version, setupName, ErrFileMissing)
 	}
 	// Integrity root (ADR-0178), fail closed as on every other platform:
 	// the signed checksums, before any download.
