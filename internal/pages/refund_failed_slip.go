@@ -30,7 +30,7 @@ type failedRefund struct {
 // approval's. ok is false for every answer that is not a definitive refusal:
 // on an unknown or partial outcome paper saying "not made" could be false.
 func failedRefundSlip(exitErr *plugins.HandlerExitError, declineKey string) (string, bool) {
-	if exitErr == nil || (declineKey != "refund.error.provider_declined" && declineKey != refundVoidNotPossibleText) {
+	if exitErr == nil || (declineKey != "refund.error.provider_declined" && declineKey != refundRefusedText && declineKey != refundVoidNotPossibleText) {
 		return "", false
 	}
 	return pluginReportedReceiptText(exitErr.Stdout)
