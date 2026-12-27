@@ -67,7 +67,7 @@ To show it anyway, a manager opens **Settings → Payments** and ticks **Keep th
 
 If the connected terminal is broken:
 
-1. Type the amount into a terminal yourself and let the customer pay.
+1. Type the amount yourself into a terminal that works, and let the customer pay there.
 2. On the till, tap **Pay**, then **Card by hand**.
 3. The till asks: **Has the customer paid … on the terminal?** If the terminal's receipt shows that the payment went through, a manager enters their PIN and taps **Confirm**. If not, tap **Cancel**: nothing is recorded.
 

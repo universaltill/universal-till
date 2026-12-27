@@ -21,17 +21,17 @@ Bargeld ist eingebaut; Karte und andere Zahlungsmethoden kommen als Plugins aus 
 
 ## Die einfache Taste „Karte“ neben einem verbundenen Kartenterminal
 
-Die einfache Taste **Karte** bucht einen Verkauf als bezahlt. Sie fragt kein Terminal. Ist ein Kartenterminal mit der Kasse verbunden, kann ein falscher Tipp darauf bedeuten, dass die Ware das Geschäft verlässt und niemand bezahlt hat. Deshalb blendet die Kasse diese Taste aus, sobald ein Kartenterminal verbunden ist. Ein Geschäft ohne verbundenes Terminal sieht sie immer.
+Die einfache Taste **Karte** bucht einen Verkauf als bezahlt. Sie fragt kein Terminal. Ist ein Kartenterminal mit der Kasse verbunden, kann ein versehentlicher Tipp auf diese Taste dazu führen, dass die Ware das Geschäft verlässt und niemand bezahlt hat. Deshalb blendet die Kasse diese Taste aus, sobald ein Kartenterminal verbunden ist. Ein Geschäft ohne verbundenes Terminal sieht sie immer.
 
 Um sie trotzdem anzuzeigen, öffnet ein Manager **Einstellungen → Zahlungen** und setzt das Häkchen bei **Einfache Taste „Karte“ neben einem verbundenen Kartenterminal behalten**.
 
 Wenn das verbundene Terminal defekt ist:
 
-1. Geben Sie den Betrag selbst an einem Terminal ein und lassen Sie den Kunden bezahlen.
+1. Geben Sie den Betrag selbst an einem Terminal ein, das funktioniert, und lassen Sie den Kunden dort bezahlen.
 2. Tippen Sie an der Kasse auf die Bezahltaste und dann auf **Karte von Hand**.
 3. Die Kasse fragt: **Hat der Kunde … am Terminal bezahlt?** Ist die Zahlung laut Beleg des Terminals erfolgt, gibt ein Manager seine PIN ein und tippt auf **Bestätigen**. Wenn nicht, tippen Sie auf **Abbrechen**: Es wird nichts erfasst.
 
-Das gilt für einen Verkauf. Im Kassenjournal steht bei der Zahlung **Kartenzahlung von Hand erfasst, von einem Manager bestätigt**. Ist eine frühere Kartenzahlung für denselben Verkauf noch nicht geklärt, klären Sie zuerst diese.
+Das gilt nur für diesen einen Verkauf. Im Kassenjournal steht bei der Zahlung **Kartenzahlung von Hand erfasst, von einem Manager bestätigt**. Ist eine frühere Kartenzahlung für denselben Verkauf noch nicht geklärt, klären Sie zuerst diese.
 
 ## Wechselgeld bei einem Barverkauf geben
 
