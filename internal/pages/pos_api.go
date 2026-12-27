@@ -1365,6 +1365,18 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		why = "tender refused (the client disconnected before fiscal signing)"
 		return "", fmt.Errorf("tender refused: client disconnected before fiscal signing: %w", err)
 	}
+	// ut-docs#6653: the legs' settled rows are written inside the sale's own
+	// transaction (a leg with no journal row is skipped there).
+	saleInput.LegRequestIDs = saleInput.LegRequestIDs[:0:0]
+	for _, id := range legRequestIDs {
+		if id != "" {
+			saleInput.LegRequestIDs = append(saleInput.LegRequestIDs, id)
+		}
+	}
+	if err := checkBeforeSigning(recordCtx, d, saleInput); err != nil {
+		why = "tender refused (the sale cannot be stored, nothing was signed)"
+		return "", err
+	}
 	// No abandonedUnder() / attempt check after the ask, and none may be
 	// added (ut-docs#7019): the commit point is held, so BeginAbandon refuses
 	// and no cashier or kiosk clear/park/resume/landing can rotate the
@@ -1422,14 +1434,6 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		return "", &fiscalNeverConfiguredError{first: firstSaleNotSigned}
 	}
 
-	// ut-docs#6653: the legs' settled rows are written inside the sale's own
-	// transaction (a leg with no journal row is skipped there).
-	saleInput.LegRequestIDs = saleInput.LegRequestIDs[:0:0]
-	for _, id := range legRequestIDs {
-		if id != "" {
-			saleInput.LegRequestIDs = append(saleInput.LegRequestIDs, id)
-		}
-	}
 	saleID, err := pos.CompleteSale(recordCtx, d.Db, saleInput)
 	if err != nil {
 		// ut-docs#6602: no sale row; the deferred reversal sends the

@@ -200,7 +200,9 @@ func TestFiscalSigningKeysRename_GateDecisionSurvivesUpgrade(t *testing.T) {
 				// same Open also runs 011, which needs it to land the
 				// renamed posture rows on the country's own row — the row
 				// the gate reads since ADR-0083.
-				rows := map[string]string{fiscal.KeySystemOfRecord: "true", "store.country": country}
+				rows := map[string]string{fiscal.KeySystemOfRecord: "true", "store.country": country,
+					// Germany also needs the cloud's word for this shop (ADR-0241).
+					fiscal.KeyCloudRealSigning: "true", fiscal.KeyCloudTestShop: "false"}
 				for k, v := range c.oldRows {
 					rows[k] = v
 				}
@@ -338,6 +340,7 @@ func TestFiscalSigningKeysRename_MultiTillSkewDoesNotBlockBoot(t *testing.T) {
 	rows["fiscal.tse_configured"] = "true"
 	rows[flatSigningDeviceFailingSinceKey] = ""
 	rows["fiscal.tse_failing_since"] = "2026-08-14T09:00:00Z"
+	rows[fiscal.KeyCloudRealSigning], rows[fiscal.KeyCloudTestShop] = "true", "false" // ADR-0241
 	seedSettings(t, d, rows)
 	if err := d.Close(); err != nil {
 		t.Fatalf("close pre-migration DB: %v", err)

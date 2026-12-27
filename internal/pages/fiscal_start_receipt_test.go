@@ -1,6 +1,8 @@
 package pages
 
 import (
+	"html"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -119,5 +121,47 @@ func TestStartReceipt_OnlyForALiveAccountThatMaySign(t *testing.T) {
 				t.Error("the signer was asked")
 			}
 		})
+	}
+}
+
+// The export takes the shop's name, address and numbers from the provider's
+// portal, and the till cannot read them there (ut-docs#8926). So the owner says
+// that they are right before the live service is started, next to what the till
+// has.
+func TestStartReceipt_TheOwnerConfirmsThePortalDetails(t *testing.T) {
+	e := newPFEnv(t)
+	allowRealSigning(t, e.dp)
+	e.set(t, keyInvoiceSellerName, "Example Trading GmbH")
+	e.set(t, keyInvoiceSellerAddress, "Example Street 1, 10115 Berlin")
+	e.status = srNotStarted
+	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+	body := html.UnescapeString(e.page(t))
+	for _, want := range []string{`name="details_checked"`, "Example Trading GmbH", "Example Street 1", en("settings.fiscal_connect.start.details_check")} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the start card lacks %q", want)
+		}
+	}
+	// The tax number: what was typed at setup, or that there is none.
+	none := en("settings.fiscal_connect.start.not_entered")
+	if n := strings.Count(body, none); n != 2 { // tax number and VAT number
+		t.Errorf("%d details marked as not entered, want 2", n)
+	}
+	if err := saveTSEProvisioningState(t.Context(), e.dp, &tseProvisioningState{Status: tseStatusPendingKickoff, Country: "DE", Identity: tseBusinessIdentity{TaxNumber: "12/345/67890"}}); err != nil {
+		t.Fatal(err)
+	}
+	if body := e.page(t); !strings.Contains(body, "12/345/67890") || strings.Count(body, none) != 1 {
+		t.Error("the tax number from setup is not shown")
+	}
+	e.status = srStarted
+	rec := e.do(t, "POST", connectAPI+"/start", url.Values{"owner_pin": {cnOwnerPIN}})
+	if rec.Code != 422 || !strings.Contains(bodyText(rec), en("settings.fiscal_connect.start.details_missing")) {
+		t.Errorf("started without the confirmation: %d", rec.Code)
+	}
+	if e.proof(t).StartReceiptAt != "" || len(cnAudit(t, e.dp, "start_receipt_requested")) != 0 {
+		t.Fatal("a start receipt was asked for")
+	}
+	e.follow(t, e.post(t, "start", cnOwnerPIN))
+	if asked := cnAudit(t, e.dp, "start_receipt_requested"); len(asked) != 1 || !strings.Contains(asked[0], `"details_checked":true`) {
+		t.Errorf("audit %v", asked)
 	}
 }

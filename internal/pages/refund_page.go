@@ -1672,6 +1672,20 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				fmt.Errorf("refund refused: client disconnected before fiscal signing: %w", err))
 			return
 		}
+		// A refund the provider paid out already did happen: it is signed in any
+		// case, and never cancelled.
+		var trial error
+		if !refundDelivered {
+			trial = checkBeforeSigning(recordCtx, d, saleInput)
+		}
+		if err := trial; err != nil {
+			if errors.Is(err, data.ErrRefundAttemptCommitted) {
+				refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
+				return
+			}
+			common.LogAndLocalizedError(w, r, http.StatusBadRequest, classifyTenderError(err), "refund", err)
+			return
+		}
 		signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput, actorID, !refundDelivered)
 		if signRes.Asked {
 			recordCtx = context.WithoutCancel(recordCtx) // a signer may have signed: record it (ADR-0044 D1)

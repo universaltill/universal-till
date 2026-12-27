@@ -916,7 +916,7 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 	// ut-docs#7021: journal the ask before it is sent, so a signature never
 	// outlives its sale without a durable trace. A till that cannot write the
 	// row asks nothing when the caller can still refuse (journalRequired).
-	if err := beginFiscalSignJournal(ctx, d, in, payload, actorID); err != nil {
+	if err := beginFiscalSignJournal(ctx, d, in, payload, actorID, journalRequired); err != nil {
 		if journalRequired {
 			return fiscalSignResult{Outcome: fiscalSignJournalFailed, Reason: err.Error()}
 		}

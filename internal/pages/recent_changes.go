@@ -318,6 +318,9 @@ func registerRecentChanges(mux *http.ServeMux, d *common.Deps, posRepo *data.POS
 					skipped++
 					continue
 				}
+			} else if err := rejectRealSalesOn(ctx, d, row.Key, row.OldValue); err != nil {
+				skipped++ // the value that was there before is not allowed now
+				continue
 			} else {
 				writes[row.Key] = row.OldValue // "" for a value that was unset
 			}

@@ -38,6 +38,7 @@ const (
 	fiscalMoveDifference = "difference" // counted against expected: DifferenzSollIst
 
 	fiscalRecordTaken       = "recorded"
+	fiscalRecordKnown       = "already-known"
 	fiscalRecordUnreachable = "unreachable"
 	fiscalRecordNotNeeded   = "not-supported"
 
@@ -54,6 +55,8 @@ type fiscalRecordAsk struct {
 	Amount   int64  `json:"amount_minor,omitempty"`
 	// TaxRateBP is sent with a deposit refund only: its VAT follows the goods.
 	TaxRateBP int `json:"tax_rate_bp,omitempty"`
+	// Sale is the fiscal.sign.ask of the sale to cancel (sale_cancel only).
+	Sale json.RawMessage `json:"sale,omitempty"`
 }
 
 // pendingDayClose also keeps when to try again.
@@ -80,6 +83,9 @@ func askFiscalRecord(ctx context.Context, d *common.Deps, rec fiscalRecordAsk) s
 		return fiscalRecordUnreachable
 	}
 	keepOtherReceipts(ctx, d, asked, in.Receipts)
+	if in.Status == fiscalRecordKnown { // it took this record before
+		return fiscalRecordTaken
+	}
 	if in.Status != fiscalRecordTaken && in.Status != fiscalRecordNotNeeded {
 		return fiscalRecordUnreachable
 	}

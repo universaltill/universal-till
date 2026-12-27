@@ -226,8 +226,12 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 				fail(http.StatusBadRequest, "fiscal_not_settable", tseCredentialHeldKey+" is not settable")
 				return
 			case keyInvoiceSellerName, keyInvoiceSellerAddress:
-				if err := rejectRealSalesOn(ctx, d, s.Key, s.Value); err != nil {
+				if err := rejectRealSalesOn(ctx, d, s.Key, s.Value); errors.Is(err, errShopDetailsMissing) {
 					fail(http.StatusConflict, "shop_details_missing", err.Error())
+					return
+				} else if err != nil {
+					logging.L().Errorf("sync settings from %s: %s: %v", till.ID, s.Key, err)
+					fail(http.StatusInternalServerError, "server_error", "server error")
 					return
 				}
 			case fiscal.KeySystemOfRecord:

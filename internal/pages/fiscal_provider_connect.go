@@ -352,8 +352,14 @@ func registerStartReceipt(mux *http.ServeMux, d *common.Deps, writable func(http
 			httpx.RenderError(w, r, code, key, perr)
 			return
 		}
+		if r.PostFormValue("details_checked") != "yes" {
+			renderConnect(w, r, d, http.StatusUnprocessableEntity, connectView{}.fail("start.details_missing", "details_checked"))
+			return
+		}
+		// Asked is asked: a closed page must not lose the answer.
+		ctx = context.WithoutCancel(ctx)
 		asked, _ := signingAccount(ctx, d)
-		connectAudit(ctx, d, actor, "start_receipt_requested", map[string]any{"provider": asked.Provider, "environment": asked.Environment})
+		connectAudit(ctx, d, actor, "start_receipt_requested", map[string]any{"provider": asked.Provider, "environment": asked.Environment, "details_checked": true})
 		ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpStart)
 		if !ans.Busy {
 			noteProviderAnswer(ctx, d, fiscalStatusOpStart, asked, actor, ans)
@@ -511,6 +517,11 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 	}
 	if last.Recover == "failed" {
 		view["recoverStepKey"] = connectStepKeys[last.RecoverStep]
+	}
+	seller, _ := sellerConfig(ctx, d)
+	view["sellerName"], view["sellerAddress"], view["sellerVATNo"] = seller.Name, seller.Address, seller.VATNo
+	if st, err := loadTSEProvisioningState(ctx, d); err == nil && st != nil {
+		view["shopTaxNo"] = st.Identity.TaxNumber // typed at setup, if at all
 	}
 	if view["canStart"] = canStartQueue(ctx, d); last.StartStep != "" {
 		view["startStepKey"] = connectStepKeys[last.StartStep]
