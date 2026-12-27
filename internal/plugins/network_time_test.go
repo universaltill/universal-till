@@ -100,8 +100,10 @@ func TestCallDeadline_SignerChosenAfterTheAddOnWasLoaded(t *testing.T) {
 		t.Fatalf("without the provider: %v", got)
 	}
 	setProviderState(t, d, ftProvider, "sandbox")
-	if got := at(FiscalSignAskEvent); got != w.netTimeout {
-		t.Errorf("sign: %v, want %v", got, w.netTimeout)
+	// A sale behind a day closing waits up to 30 seconds. The till itself stops
+	// after 10 at every other time (ut-docs#9002).
+	if got := at(FiscalSignAskEvent); got != 30*time.Second {
+		t.Errorf("sign: %v", got)
 	}
 	// A day closing takes the provider 9 seconds and more (ut-docs#9002).
 	if got := at(FiscalRecordAskEvent); got != 45*time.Second {

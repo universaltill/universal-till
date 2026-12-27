@@ -72,7 +72,7 @@ func askFiscalRecord(ctx context.Context, d *common.Deps, rec fiscalRecordAsk) s
 	if !ok {
 		return ""
 	}
-	budget := fiscalRecordBudget
+	budget := fiscalWait(fiscalRecordBudget)
 	if rec.Kind == fiscalRecordDayClose {
 		budget = fiscalDayCloseBudget
 	}
@@ -177,11 +177,15 @@ func notePendingDayClose(ctx context.Context, d *common.Deps, p *pendingDayClose
 }
 
 func askDayClose(ctx context.Context, d *common.Deps, p pendingDayClose) {
+	// Until it answers, but not longer than the till waits for it, the signer
+	// holds everything else back (fiscal_closing_wait.go).
+	fiscalClosingUntil.Store(time.Now().Add(fiscalDayCloseBudget).UnixNano())
 	res := askFiscalRecord(ctx, d, p.fiscalRecordAsk)
 	if res != fiscalRecordTaken && res != fiscalRecordNotNeeded {
 		logging.L().Warnf("fiscal day close: the signer did not take %s; the till tries again", p.ID)
 		return
 	}
+	fiscalClosingUntil.Store(0)
 	fiscalDayCloseMu.Lock()
 	if res == fiscalRecordTaken {
 		if err := d.Settings.SetMany(context.WithoutCancel(ctx), map[string]string{keyFiscalDayCloseConfirmed: p.ID}); err != nil {
@@ -209,7 +213,10 @@ func recordFiscalCashMovement(ctx context.Context, d *common.Deps, id, movement 
 	rec := fiscalRecordAsk{ID: id, Kind: fiscalRecordCash, Movement: movement, At: now.UTC().Format(time.RFC3339), Amount: amount.Minor(), TaxRateBP: rateBP}
 	saveOpenCashMovement(ctx, d, rec, now)
 	ctx = context.WithoutCancel(ctx)
+	fiscalAsks.Add(1)
+	defer fiscalAsks.Add(-1)
 	sent := fiscalRecords.run(func() {
+		markCashMovementSent(ctx, d, id)
 		switch askFiscalRecord(ctx, d, rec) {
 		case fiscalRecordTaken:
 			dropOpenCashMovement(ctx, d, id)
@@ -223,7 +230,7 @@ func recordFiscalCashMovement(ctx context.Context, d *common.Deps, id, movement 
 	})
 	select {
 	case <-sent:
-	case <-time.After(fiscalRecordBudget):
+	case <-time.After(fiscalWait(fiscalRecordBudget)):
 	}
 }
 

@@ -2052,6 +2052,7 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   function begin() {
     cur = { id: mintId(), lines: linesNow() };
     if (document.body.dataset.utTenderCheck && !chk) report(''); // a final verdict ends here
+    document.body.dispatchEvent(new CustomEvent('ut:tender-begin')); // ut-docs#9002
     return cur.id;
   }
   window.utTenderBegin = begin;

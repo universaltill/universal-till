@@ -1148,13 +1148,16 @@ func reportArchiveOnMainTill(ctx context.Context, d *common.Deps) bool {
 // no *http.Request here, so it's never reachable through checkOrElevate —
 // generateEOD is always called with the literal ("system", "") actor pair.
 func eodSchedulerTick(ctx context.Context, d *common.Deps, repo *data.POSRepo) {
+	eodSchedulerTickAt(ctx, d, repo, time.Now())
+}
+
+func eodSchedulerTickAt(ctx context.Context, d *common.Deps, repo *data.POSRepo, now time.Time) {
 	get := func(key string) string {
 		v, _, _ := d.Settings.Get(ctx, key)
 		return strings.TrimSpace(v)
 	}
 	enabled := get(keyEODEnabled) == "true"
 	hhmm := get(keyEODTime)
-	now := time.Now()
 	// alreadyDone (ADR-0066 Decision 5, ut-docs#1140/#1141): moved off
 	// HasArchivedReport(ctx, "eod", day) — there is no "day" concept for
 	// the "eod" kind anymore — to LatestArchivedAt's result falling on
@@ -1169,16 +1172,42 @@ func eodSchedulerTick(ctx context.Context, d *common.Deps, repo *data.POSRepo) {
 	if err != nil {
 		return
 	}
-	done := eodDoneToday(latest, now)
+	// An open sale goes first (ut-docs#9002). A close that waits stays due, also
+	// past midnight, until it ran or somebody closed the day by hand.
+	state := get(keyEODWait)
+	since, waiting := eodWaitingSince(state)
+	if waiting && (!enabled || latest != nil && latest.After(since)) {
+		saveEODWait(ctx, d, state, "")
+		state, waiting = "", false
+	}
+	done := eodDone(latest, now, state)
 	// A schedule change made from my. today may keep or skip today's close.
-	if !eodDue(now, enabled, eodTimeToday(now, hhmm, get(keyEODCarry)), done) {
+	if !waiting && !eodDue(now, enabled, eodTimeToday(now, hhmm, get(keyEODCarry)), done) {
+		return
+	}
+	if !waiting {
+		since = now
+	}
+	if now.Before(eodWaitEnd(since, get(keyReportsBusinessDayStart))) && eodHeldBySale(ctx, d) {
+		if !waiting {
+			saveEODWait(ctx, d, state, since.UTC().Format(time.RFC3339))
+			logging.L().Infof("end-of-day report waits for an open sale")
+		}
 		return
 	}
 	if _, created, err := generateEOD(ctx, d, "system", "", ""); err != nil {
 		logging.L().Errorf("eod scheduled run: %v", err)
+		return
 	} else if created {
 		logging.L().Infof("end-of-day report generated")
 	}
+	next := ""
+	if since.Format("2006-01-02") != now.Format("2006-01-02") {
+		if at, err := repo.LatestArchivedAt(ctx, "eod"); err == nil && at != nil {
+			next = eodWaitedClose(*at)
+		}
+	}
+	saveEODWait(ctx, d, state, next)
 }
 
 // StartEODScheduler runs the background end-of-day loop (docs: G30). Lives
@@ -1233,6 +1262,7 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 	repo := data.NewPOSRepo(d.Db)
 	registerEODDayX(mux, d)                                                    // ut-docs#5800: day-so-far X report
 	mux.HandleFunc("GET /api/reports/eod/closing", handleFiscalClosingLine(d)) // ut-docs#9002
+	mux.HandleFunc("GET /ui/fiscal/closing-wait", handleFiscalClosingWait())   // ut-docs#9002
 
 	mux.HandleFunc("POST /api/reports/eod/run", func(w http.ResponseWriter, r *http.Request) {
 		// Mutating + audit-writing (ut-docs#557/#794): a denied session gets

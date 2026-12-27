@@ -18,16 +18,22 @@ import (
 	"github.com/universaltill/universal-till/internal/pos"
 )
 
+// wait returns when everything in the queue is done.
+func (q *fiscalRecordQueue) wait() { q.running.Wait() }
+
 type recordEnv struct {
 	*pfEnv
-	answer string
-	asked  []map[string]any
-	during func()          // runs while the signer is asked
-	waits  []time.Duration // how long the till is ready to wait for each answer
+	answer    string
+	asked     []map[string]any
+	during    func()                 // runs while the signer is asked
+	answerFor func(id string) string // when set, instead of answer
+	waits     []time.Duration        // how long the till is ready to wait for each answer
 }
 
 func newRecordEnv(t *testing.T) *recordEnv {
 	t.Helper()
+	fiscalClosingUntil.Store(0)
+	t.Cleanup(func() { fiscalClosingUntil.Store(0) })
 	e := &recordEnv{pfEnv: newPFEnv(t), answer: `{"status":"recorded"}`}
 	e.listen(t, e.dp)
 	return e
@@ -51,6 +57,10 @@ func (e *recordEnv) listen(t *testing.T, dp *common.Deps) {
 		e.asked = append(e.asked, m)
 		if e.during != nil {
 			e.during()
+		}
+		if e.answerFor != nil {
+			id, _ := m["record_id"].(string)
+			return json.RawMessage(e.answerFor(id)), nil
 		}
 		return json.RawMessage(e.answer), nil
 	}
