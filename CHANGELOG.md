@@ -13,7 +13,8 @@ Release notes for the till. Versions come from the release tag
   Linux, Raspberry Pi, Android) now looks for its own file first. While it is
   missing, the till says that the version is not ready for this computer yet
   and looks again every hour. An additional till waits in the same way and no
-  longer needs a restart to try again.
+  longer needs a restart to try again. On a kind of computer that no version is
+  made for, such as an Intel Mac, the till says that instead.
 - **A backup restored in the phone app keeps its own decimals (ut-docs#8878).**
   Older versions wrote some currencies with two decimals that now have none
   (such as the Rwandan franc) or three (such as the Kuwaiti dinar). The phone app

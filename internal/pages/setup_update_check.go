@@ -176,8 +176,8 @@ func setupUpdateApplyHandler(d *common.Deps, svc *auth.Service) http.HandlerFunc
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
 		st := setupUpdateCheckNow(r.Context())
-		if st.NotReady { // ut-docs#8981
-			fmt.Fprint(w, updateNotReadyHTML(locale, st.Latest))
+		if st.NotReady || st.NoFile { // ut-docs#8981
+			fmt.Fprint(w, updateNotReadyHTML(locale, st))
 			return
 		}
 		if !st.Available {

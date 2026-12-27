@@ -889,7 +889,7 @@
       "sha256": "93e5f123112a09d763a0b9a61acada59a93dac6413e4438d988bf9c04b4373c5"
     },
     "internal/pages/power_update_line.go": {
-      "sha256": "c40635fc7585e00eafa83f8675d3613e5000cc77f8db7c208a06ee1f253c4e44"
+      "sha256": "7f309a09715924785ba84d2c899bedfe68ca9e807f2d9477a76b78214bf688c1"
     },
     "internal/pages/promotions_page.go": {
       "sha256": "aabbe3ae4a251f0494ce142ad9b04c91c86394651746d50f46f43481b0c8d1fd"
@@ -1024,7 +1024,7 @@
       "sha256": "6711d4fd3921aa8441d910473253facc605d80fc2d5a025f5229d3d15d64caae"
     },
     "internal/pages/setup_update_check.go": {
-      "sha256": "4ccb8e50157e17dc96b7dc4908a7e5402ffbfdb7b6155856579a3867a53ce84d"
+      "sha256": "8a23655cecd6c9453a98d504274d76944c80d3055f1b95ba6126077c1c9bd4d8"
     },
     "internal/pages/shift_events.go": {
       "sha256": "434c8787e600cae444d20d50185de7b8e8f46752c43ba40f2664205e42afdf68"
@@ -1165,7 +1165,7 @@
       "sha256": "b02a048cf558e5ad7bd99563938abdcf2005e518f8894752382d53046d066480"
     },
     "internal/pages/update_follow.go": {
-      "sha256": "c2578948dad54bd9346d2c3b02adbe70f86a5d7aa734000445468da83d6c9db1"
+      "sha256": "67c2754c02cbdbdf123c74153f019f878e7f500e7423650ec816d0a58b262205"
     },
     "internal/pages/update_stage.go": {
       "sha256": "757fda7b16980a136d55e45bdee2e26a18f072f068e6ba2d8e164f8fb429edc3"

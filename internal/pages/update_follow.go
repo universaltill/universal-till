@@ -142,11 +142,11 @@ func (w *followWait) rearm(target string, notBefore time.Time) {
 // till's file is tried again.
 const followFileRetry = time.Hour
 
-// fileNotReady reports whether the last check found version without the file
-// for this till's system (updates.Status.NotReady, ut-docs#8981).
+// fileNotReady reports whether the last check found version without a file for
+// this till's system, for now or for good (updates.Status, ut-docs#8981).
 func fileNotReady(version string) bool {
 	st := autoUpdateCurrent()
-	return st.NotReady && normVersion(st.Latest) == version
+	return (st.NotReady || st.NoFile) && normVersion(st.Latest) == version
 }
 
 // shiftCloseInFlight counts CloseShift requests being handled right now

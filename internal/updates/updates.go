@@ -82,12 +82,17 @@ type Status struct {
 	// for this till's own system is not in it yet (releases are published
 	// before the Mac file is built; ut-docs#8981). Available is false then.
 	NotReady bool
+	// NoFile: a newer release exists, but releases never have a file for this
+	// till's system (32-bit Linux on ARM, an Intel Mac). Available and
+	// NotReady are false then.
+	NoFile bool
 }
 
 // releaseFiles names the release files this till could install for a version,
 // any one of which is enough. internal/selfupdate sets it (it knows the
-// system and the kind of install, and downloads by the same names). nil, or
-// an empty answer, means "not known": the release is offered as before.
+// system and the kind of install, and downloads by the same names). A nil
+// answer means "not known": the release is offered as before. An empty one
+// means that releases never have a file for this system (Status.NoFile).
 var releaseFiles func(version string) []string
 
 // SetReleaseFiles registers the names. Called once, from a package init.
@@ -371,8 +376,10 @@ func checkRelease(ctx context.Context) bool {
 	// A file still being uploaded has another state than "uploaded"; a mirror
 	// may leave the state out. No list at all (a minimal mirror) says nothing
 	// about the files, so such a release is offered as before.
+	want := ReleaseFiles(latest)
+	noFile := want != nil && len(want) == 0
 	ready := true
-	if want := ReleaseFiles(latest); len(want) > 0 && rel.Assets != nil {
+	if len(want) > 0 && rel.Assets != nil {
 		ready = false
 		for _, a := range rel.Assets {
 			if (a.State == "" || a.State == "uploaded") && slices.Contains(want, a.Name) {
@@ -382,8 +389,9 @@ func checkRelease(ctx context.Context) bool {
 		}
 	}
 	st := Status{
-		Available: newer && safe && ready,
+		Available: newer && safe && ready && !noFile,
 		NotReady:  newer && safe && !ready,
+		NoFile:    newer && safe && noFile,
 		HeldBack:  newer && !safe,
 		Latest:    latest,
 		URL:       rel.HTMLURL,

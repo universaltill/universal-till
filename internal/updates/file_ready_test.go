@@ -55,6 +55,26 @@ func TestCheckNow_OfferedOnlyWithThisTillsFile(t *testing.T) {
 	}
 }
 
+// A system the releases have no file for (32-bit Linux on ARM, an Intel Mac)
+// is told so. "Not ready yet" would never come true, whatever the list says.
+func TestCheckNow_NoFileForThisSystem(t *testing.T) {
+	for _, assets := range []string{`[]`, `[{"name":"till-0.2.0-other.pkg"}]`, `null`} {
+		resetState(t)
+		stubReleaseFiles(t)
+		SetReleaseFiles(func(string) []string { return []string{} })
+		withCheckServer(t, "0.1.2", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"tag_name":"v0.2.0","html_url":"u","assets":` + assets + `}`))
+		})
+		got := CheckNow(context.Background())
+		if !got.NoFile || got.Available || got.NotReady || got.Latest != "0.2.0" {
+			t.Errorf("assets %s: CheckNow = %+v, want only NoFile", assets, got)
+		}
+		if next := nextCheckIn(got); next != 24*time.Hour {
+			t.Errorf("next check in %s, want 24h: nothing is about to arrive", next)
+		}
+	}
+}
+
 // "Not ready" is only for a release this till would otherwise be offered.
 func TestCheckNow_NotReadyOnlyForAnOfferableRelease(t *testing.T) {
 	for _, c := range []struct {
@@ -72,7 +92,7 @@ func TestCheckNow_NotReadyOnlyForAnOfferableRelease(t *testing.T) {
 				_, _ = w.Write([]byte(`{"tag_name":"v0.2.0","html_url":"u","assets":[]}`))
 			})
 			got := CheckNow(context.Background())
-			if got.Available || got.NotReady || got.HeldBack != c.heldBack {
+			if got.Available || got.NotReady || got.NoFile || got.HeldBack != c.heldBack {
 				t.Fatalf("CheckNow = %+v, want neither available nor not-ready, HeldBack=%v", got, c.heldBack)
 			}
 		})

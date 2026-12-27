@@ -112,8 +112,9 @@ func init() { updates.SetReleaseFiles(ownReleaseFiles) }
 // version (any one is enough), so internal/updates offers a release only when
 // one of them is in it (ut-docs#8981). The names are the ones the install
 // paths below look for; an install that cannot update itself gets the file
-// its owner would install by hand. nil: no file is ever published for it (an
-// Intel Mac) or a store updates it, and the version is shown as before.
+// its owner would install by hand. nil: not known, or a store updates it, and
+// the version is shown as before. Empty: releases have no file for this system
+// (an Intel Mac, 32-bit Linux on ARM), and the till says so.
 func ownReleaseFiles(version string) []string {
 	switch hostGOOS {
 	case "windows":
@@ -130,14 +131,17 @@ func ownReleaseFiles(version string) []string {
 		}
 		return []string{"unitill-pos-android-latest.apk"}
 	}
+	// What .goreleaser.yaml and release.yml build besides the above.
+	switch hostGOOS + "/" + goarch {
+	case "darwin/arm64", "linux/amd64", "linux/arm64":
+	default:
+		return []string{}
+	}
 	exe, err := osExecutable()
 	if err != nil {
 		return nil
 	}
 	if hostGOOS == "darwin" && appBundlePath(exe) != "" {
-		if !macAppBundleSupported(goarch) {
-			return nil
-		}
 		return []string{macDmgName(version)}
 	}
 	if hostGOOS == "linux" && strings.HasPrefix(exe, "/usr/") {

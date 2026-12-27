@@ -242,6 +242,16 @@ RERUN_FAILS=1
 expect_fail "(i) failing rerun-failed-jobs call exits non-zero"
 RERUN_FAILS=0
 
+# (i2) an error or an unknown answer while judging is never "nothing to do":
+# bash ignores set -e inside a function called with "|| return".
+eval "$(declare -f decide | sed '1s/^decide/real_decide/')"
+# shellcheck disable=SC2329 # main() calls it
+decide() { return 1; }
+expect_fail "(i2) a failing decision exits non-zero"
+decide() { echo "SOMETHING new"; }
+expect_fail "(i3) an unknown decision exits non-zero"
+eval "$(declare -f real_decide | sed '1s/^real_decide/decide/')"
+
 # (j) executed directly (as the workflow does) with a stub `gh` on PATH: the
 # main guard runs main and the real network functions issue the POST.
 TMP="$(mktemp -d)"

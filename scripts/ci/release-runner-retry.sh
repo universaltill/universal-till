@@ -245,6 +245,8 @@ main() {
 
 # judge: one look at attempt RUN_ATTEMPT. Re-runs an unpublished release itself
 # (once); for a published one it sets RERUN_PUBLISHED=1 and main() goes on.
+# main() calls it with "|| return", so set -e is off in here: every step that
+# can fail needs its own "|| return 1".
 judge() {
   local max="${MAX_ATTEMPTS:-8}" premax="${PREPUBLISH_MAX_ATTEMPTS:-2}" jobs listing verdict tag
   if [ "${RUN_ATTEMPT}" -ge "${max}" ]; then
@@ -253,7 +255,7 @@ judge() {
   fi
   jobs="$(list_jobs)" || return 1
   listing="$(listing_from "${jobs}")" || return 1
-  verdict="$(decide <<<"${listing}")"
+  verdict="$(decide <<<"${listing}")" || return 1
   case "${verdict}" in
     NOPUBLISH)
       echo "::notice::Release run ${RUN_ID}: publish-release did not succeed and not only for runner starvation (or nothing failed), so the release never published (cleanup-orphaned-tag removed its tag). Not retrying; dispatch a fresh release."
@@ -291,6 +293,10 @@ judge() {
     RERUN*)
       echo "Release run ${RUN_ID}: re-running runner-starved jobs: ${verdict#RERUN } (attempt ${RUN_ATTEMPT} of ${max})"
       RERUN_PUBLISHED=1
+      ;;
+    *)
+      echo "::error::Release run ${RUN_ID}: unknown decision '${verdict}'; nothing was re-run."
+      return 1
       ;;
   esac
 }

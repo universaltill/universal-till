@@ -21,7 +21,10 @@ func TestOwnReleaseFiles(t *testing.T) {
 	}{
 		{"Mac app", "darwin", "arm64", app, []string{"unitill-pos-1.2.3-macOS-arm64.dmg"}},
 		{"Mac, portable", "darwin", "arm64", "/Users/x/till/unitill-pos", []string{"unitill-pos_1.2.3_darwin_arm64.tar.gz"}},
-		{"Intel Mac: never built", "darwin", "amd64", app, nil},
+		{"Intel Mac: never built", "darwin", "amd64", app, []string{}},
+		{"Intel Mac, bare program", "darwin", "amd64", "/opt/till/unitill-pos", []string{}},
+		{"32-bit Linux on ARM", "linux", "arm", "/opt/unitill/bin/unitill-pos", []string{}},
+		{"another system", "freebsd", "amd64", "/opt/unitill/bin/unitill-pos", []string{}},
 		{"Windows", "windows", "amd64", `C:\till\unitill-pos.exe`, []string{"unitill-pos-setup-1.2.3.exe"}},
 		{"Linux", "linux", "amd64", "/opt/unitill/bin/unitill-pos", []string{"unitill-pos_1.2.3_linux_amd64.tar.gz"}},
 		{"Raspberry Pi", "linux", "arm64", "/opt/unitill/bin/unitill-pos", []string{"unitill-pos_1.2.3_linux_arm64.tar.gz"}},
@@ -37,8 +40,8 @@ func TestOwnReleaseFiles(t *testing.T) {
 			osExecutable = func() (string, error) { return c.exe, nil }
 			hostGOOS, goarch = c.goos, c.arch
 			// Asked through updates: that is what the version check calls.
-			if got := updates.ReleaseFiles("1.2.3"); !slices.Equal(got, c.want) {
-				t.Fatalf("files = %q, want %q", got, c.want)
+			if got := updates.ReleaseFiles("1.2.3"); !slices.Equal(got, c.want) || (got == nil) != (c.want == nil) {
+				t.Fatalf("files = %q, want %q (nil: not known, empty: none ever)", got, c.want)
 			}
 		})
 	}
