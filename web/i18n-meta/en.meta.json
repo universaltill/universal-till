@@ -2799,7 +2799,7 @@
   "registers.error.changed": {"description": "Reason shown in Manage shop when a register's name was changed at the till after the owner opened the page. Nothing was written.", "review": "standard", "max_length": 80},
   "registers.error.name_used": {"description": "Reason shown in Manage shop when another register, a retired one included, already has the name the owner typed.", "review": "standard", "max_length": 60},
   "registers.error.not_found": {"description": "Reason shown in Manage shop when the register the owner changed is not on the till any more.", "review": "standard", "max_length": 60},
-  "registers.error.retire_in_use": {"description": "Reason shown in Manage shop when the owner retires a register that an enrolled till still sells on. Tells what to do first.", "review": "standard", "max_length": 90},
+  "registers.error.retire_in_use": {"description": "Reason shown on the Registers page and in Manage shop when a register that an enrolled till still sells on is retired. Tells what to do first.", "review": "standard", "max_length": 90},
   "registers.error.retire_last": {"description": "Registers page error after pressing Retire on the only active register. Shown in a red line at the top of the page.", "review": "standard", "max_length": 90},
   "registers.error.retire_open_shift": {"description": "Registers page error after pressing Retire on a register that still has an open shift. Tells the manager what to do next.", "review": "standard", "max_length": 90},
   "registers.error.retire_self": {"description": "Registers page error after pressing Retire on the register of the till the manager is using; that one can never be retired.", "review": "standard", "max_length": 80},
