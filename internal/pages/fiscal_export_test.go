@@ -191,7 +191,7 @@ func TestFiscalExports_AfterEachClosing(t *testing.T) {
 	if e.asks[asked]["from"] <= "2026-01-15T12:00:00Z" || e.asks[asked]["from"] >= "2026-01-15T12:01:00Z" {
 		t.Errorf("the second window starts at %s", e.asks[asked]["from"])
 	}
-	if body := e.sent[3].files["device-log.tar"]; bytes.Contains(body, []byte("entry 1799575200")) || !bytes.Contains(body, []byte(fmt.Sprintf("entry %d", unix("2026-01-16T11:59:00Z")))) {
+	if body := e.sent[3].files["device-log.tar"]; bytes.Contains(body, []byte(fmt.Sprintf("entry %d", unix("2026-01-10T10:00:00Z")))) || !bytes.Contains(body, []byte(fmt.Sprintf("entry %d", unix("2026-01-16T11:59:00Z")))) {
 		t.Error("the new entries are not the new ones")
 	}
 
