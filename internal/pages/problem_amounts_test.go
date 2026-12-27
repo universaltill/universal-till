@@ -40,7 +40,7 @@ func (a problemAmount) check(t *testing.T, what, text string) {
 			continue
 		}
 		found = true
-		if raw := fmt.Sprintf("%d", a.minor); !strings.Contains(p.Msg, a.want) || strings.Contains(p.Msg, raw+" ") || strings.Contains(p.Msg, raw+",") {
+		if raw := fmt.Sprintf("%d", a.minor); !strings.Contains(p.Msg, a.want) || strings.Contains(p.Msg, raw) {
 			t.Errorf("%s, %d %s: want %q in: %s", what, a.minor, a.code, a.want, p.Msg)
 		}
 		if r := logging.Redact(p.Msg); !strings.Contains(r, a.want) {
@@ -68,7 +68,7 @@ func TestProblems_PaymentWarningsShowMoney(t *testing.T) {
 		a.check(t, "failed reversal", "reversing captured payment FAILED")
 		a.check(t, "reversal without a journal row", "is NOT journaled")
 
-		warnRefundNoReturn(ctx, dp, data.LegEntry{RequestID: "refund:s1:demopay:x", State: data.LegCaptured, MethodID: "demopay", AmountMinor: a.minor, Currency: a.code}, errors.New("stopped"))
+		warnRefundNoReturn(ctx, dp, data.LegEntry{RequestID: "refund:s1:demopay:x", State: data.LegCaptured, MethodID: "demopay", AmountMinor: a.minor, Currency: a.code}, fmt.Errorf("sale: %w", pos.PaymentsShortError{NetPaid: amount, Total: money.FromMinor(2 * a.minor)}))
 		a.check(t, "refund without a return", "the return was not recorded")
 
 		if err := legRepo(dp).Append(ctx, data.LegEntry{RequestID: "req-boot", State: data.LegAsked, MethodID: "demopay", AmountMinor: a.minor, Currency: a.code}); err != nil {
@@ -82,15 +82,15 @@ func TestProblems_PaymentWarningsShowMoney(t *testing.T) {
 func TestProblems_ReplayAndCloudPriceShowMoney(t *testing.T) {
 	for _, a := range problemAmounts {
 		err := fmt.Errorf("sale: %w", pos.PaymentsShortError{NetPaid: money.FromMinor(a.minor), Total: money.FromMinor(2 * a.minor)})
-		if got := replayErrorText(err, a.code); !strings.Contains(got, "payments ("+a.want+")") {
+		if got := errorTextWithMoney(err, a.code); !strings.Contains(got, "payments ("+a.want+")") {
 			t.Errorf("replay: %s, want %s", got, a.want)
 		}
 	}
 	over := fmt.Errorf("payment 1 (amount 5000, outstanding 1000): %w", pos.ErrVoucherOvertender)
-	if got := replayErrorText(over, "EUR"); strings.Contains(got, "5000") {
+	if got := errorTextWithMoney(over, "EUR"); strings.Contains(got, "5000") {
 		t.Errorf("replay: %s", got)
 	}
-	if got := replayErrorText(errors.New("disk full"), "EUR"); got != "disk full" {
+	if got := errorTextWithMoney(errors.New("disk full"), "EUR"); got != "disk full" {
 		t.Errorf("another error changed: %s", got)
 	}
 }
