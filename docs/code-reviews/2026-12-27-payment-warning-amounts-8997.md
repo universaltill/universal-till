@@ -30,4 +30,4 @@ and the cloud answer.
 
 Red first: with the old warnings the EUR, JPY and BHD cases failed and the scan named all 11 lines.
 
-Independent review: pending.
+Independent review: approved by a1d5f59c21a617b94 at 65de11093b50cfea3d8465da3b163b06941c6df3, by reading; the tests have to be green in the CI of the joined branch.
