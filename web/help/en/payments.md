@@ -59,6 +59,20 @@ The till waits as long as the card machine is still busy with the customer (a ti
 
 A card machine whose plugin cannot be stopped from the till shows **This card machine cannot be stopped from the till**; cancel on the card machine itself.
 
+## The plain Card button beside a connected card terminal
+
+The plain **Card** button records a sale as paid. It does not ask any terminal. When a card terminal is connected to the till, a wrong tap on it would mean that the goods leave the shop and nobody has paid. So the till hides this button as soon as a card terminal is connected. A shop without a connected terminal always sees it.
+
+To show it anyway, a manager opens **Settings → Payments** and ticks **Keep the plain Card button beside a connected card terminal**.
+
+If the connected terminal is broken:
+
+1. Type the amount into a terminal yourself and let the customer pay.
+2. On the till, tap **Pay**, then **Card by hand**.
+3. The till asks: **Has the customer paid … on the terminal?** If the terminal's receipt shows that the payment went through, a manager enters their PIN and taps **Confirm**. If not, tap **Cancel**: nothing is recorded.
+
+This counts for one sale. In the journal the payment is marked **Card payment entered by hand, confirmed by a manager**. If an earlier card payment for the same sale is not clear yet, settle that one first.
+
 ## How long the card machine waits
 
 A manager chooses how long the customer has to pay on the card machine: **Settings → Payments → Wait for the customer on the card machine**, then **2 minutes**, **3 minutes** or **4 minutes**, then **Apply**. Until you choose, it is 4 minutes.

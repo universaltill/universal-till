@@ -8380,6 +8380,11 @@ type SaleDetailPayment struct {
 	// exactly the behaviour that peer had.
 	VoucherID string `json:"voucher_id,omitempty"`
 	PaidAt    string `json:"paid_at"`
+	// ByHand (ut-docs#8985): a manager entered this card payment by hand. Read
+	// from the sale's audit row, never from the payment's free text. On the
+	// journal wire so the main till can write its own row; omitempty keeps the
+	// wire additive.
+	ByHand bool `json:"by_hand,omitempty"`
 }
 
 // GetSaleDetailByID is GetSaleDetail keyed on the sale id (invoices store
@@ -8514,8 +8519,9 @@ ORDER BY sl.line_no, slm.rowid`, d.ID)
 	payRows, err := r.db.QueryContext(ctx, `
 SELECT id, method_id, amount, change_given, tip_amount, COALESCE(tip_recipient, 'employee'), COALESCE(reference, ''),
        COALESCE(masked_pan, ''), COALESCE(auth_code, ''), COALESCE(terminal_id, ''), COALESCE(trace_id, ''), COALESCE(receipt_text, ''),
-       COALESCE(voucher_id, ''), paid_at
-FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
+       COALESCE(voucher_id, ''), paid_at,
+       method_id = ? AND EXISTS (SELECT 1 FROM audit_log WHERE entity_type = 'sale' AND entity_id = ? AND action = ?)
+FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, PaymentMethodCard, d.ReceiptNo, AuditCardByHand, d.ID)
 	if err != nil {
 		return SaleDetail{}, false, fmt.Errorf("get sale payments: %w", err)
 	}
@@ -8523,7 +8529,7 @@ FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
 	for payRows.Next() {
 		var p SaleDetailPayment
 		if err := payRows.Scan(&p.ID, &p.Method, &p.Amount, &p.ChangeGiven, &p.TipAmount, &p.TipRecipient, &p.Reference,
-			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.ReceiptText, &p.VoucherID, &p.PaidAt); err != nil {
+			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.ReceiptText, &p.VoucherID, &p.PaidAt, &p.ByHand); err != nil {
 			return SaleDetail{}, false, fmt.Errorf("scan sale payment: %w", err)
 		}
 		d.Payments = append(d.Payments, p)

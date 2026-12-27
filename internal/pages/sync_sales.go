@@ -798,6 +798,11 @@ func applyJournalWith(ctx context.Context, d *common.Deps, tillID string, j jour
 			// peer's journal) keeps the generic behaviour unchanged.
 			VoucherID: p.VoucherID,
 		})
+		if p.ByHand && p.Method == data.PaymentMethodCard {
+			// Who confirmed it stays in the audit log of the till that sold.
+			in.ReturnAudit = &pos.ReturnAudit{Action: data.AuditCardByHand, ActorID: in.ActorID, Payload: map[string]any{
+				"amount_minor": p.Amount, "tip_minor": p.TipAmount, "currency": j.Sale.Currency, "confirmed_by": "manager", "from_till": tillID}}
+		}
 	}
 	if _, err := completeSaleForReplay(ctx, d.Db, in); err != nil {
 		// ut-docs#1127, ADR-0065: a permanent (non-retryable) failure of

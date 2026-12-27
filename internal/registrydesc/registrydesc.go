@@ -81,7 +81,8 @@ var regionCard = map[string]string{
 	// The cashier tip form is a fieldset inside the Payments card (ut-docs#7107).
 	"settings-payments-tips": "settings-payments",
 	// The card machine wait is a fieldset inside the Payments card (ut-docs#8740).
-	"settings-payments-card-wait": "settings-payments",
+	"settings-payments-card-wait":  "settings-payments",
+	"settings-payments-plain-card": "settings-payments",
 	// ut-docs#7173: the two kiosk groups are anchors inside the one Kiosk card.
 	"settings-kiosk-idle-reset":   "settings-kiosk",
 	"settings-kiosk-payment-mode": "settings-kiosk",

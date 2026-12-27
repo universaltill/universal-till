@@ -42,7 +42,7 @@ var (
 		"Method": "method", "Amount": "amount_minor", "ChangeGiven": "change_given_minor", "TipAmount": "tip_minor",
 	}
 	saleDetailPaymentNever = []string{
-		"ID", "Reference", "MaskedPAN", "AuthCode", "TerminalID", "TraceID", "VoucherID", "PaidAt", "TipRecipient",
+		"ID", "Reference", "MaskedPAN", "AuthCode", "TerminalID", "TraceID", "VoucherID", "PaidAt", "TipRecipient", "ByHand",
 		"ReceiptText", // never on the live frame (ADR-0155 amendment, ut-docs#8722); it travels in the held journal and the LAN copy
 	}
 )
