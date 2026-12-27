@@ -2,7 +2,7 @@
 
 - **Card:** ut-docs#8963 (epic ut-docs#8966), groups 3, 7 and 8. Also ut-docs#3318, #3384, #2945.
 - **ADR:** ut-docs ADR-0295 (Proposed).
-- **Independent review:** pending.
+- **Independent review:** a417dd10f0d999d01 read the non-test code at 2c084da6489e814302499557a5cfee91dce1cf80 and approved it; no tests were run by the reviewer.
 
 ## What changed
 

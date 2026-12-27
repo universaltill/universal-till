@@ -1,6 +1,6 @@
 # A till's card readers from my. (ut-docs#8963)
 
-Independent review: **pending**. Decision: ADR-0295 (Proposed). The cloud's switch `my_card_readers_enabled` (off, per shop) decides whether anything is sent.
+Reviewer: a417dd10f0d999d01 read the non-test code at 2c084da6489e814302499557a5cfee91dce1cf80 and approved it; no tests were run by the reviewer. Decision: ADR-0295 (Proposed). The cloud's switch `my_card_readers_enabled` (off, per shop) decides whether anything is sent.
 
 ## What changed
 
@@ -34,4 +34,4 @@ guards pass. The full suite was not run locally; CI runs it. Tested only against
 ## After the first review
 
 One change of a reader (name, place, kiosk) is now one transaction: all of it or nothing. A repeat writes nothing and adds no audit
-row. Both with a test that failed first. Independent review of these fixes: **pending**.
+row. Both with a test that failed first. The review above covers these fixes.

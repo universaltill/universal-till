@@ -28,12 +28,11 @@ func reportRetentionCloudAllowed(ctx context.Context, d *common.Deps, now time.T
 // registerReportRetentionModeAPI mounts the mode setting; called from
 // registerReportArchiveAPI so the route wiring is unchanged.
 func registerReportRetentionModeAPI(mux *http.ServeMux, d *common.Deps, repo *data.POSRepo) {
-	// Mode setting (ADR-0147 §1, which amends ADR-0040 §1): the mode stays
-	// till-owned. It is written here, shop-wide through the main till on an
-	// additional till (#2997), and only reported read-only to the cloud
-	// (#3390, cloudsync_wire.go reportedReadOnlyTillSettingKeys) — choosing
-	// it decides when local legal records are deleted, so the confirmation
-	// and the elevation stay at the till. "till" is always allowed;
+	// Mode setting (ADR-0147 §1, which amends ADR-0040 §1): written here,
+	// shop-wide through the main till on an additional till (#2997). my. may
+	// choose "till" and "both" (ADR-0295, cloudSetReportStorage). "cloud" is
+	// chosen here only: it makes the till delete its own legal records, so its
+	// confirmation and elevation stay at the till. "till" is always allowed;
 	// "cloud"/"both" only while this till's cached entitlement allows
 	// cloud_backup (fail closed: no cache, stale past grace, lapsed → 409).
 	// A later lapse never resets the mode: uploads are refused, the status

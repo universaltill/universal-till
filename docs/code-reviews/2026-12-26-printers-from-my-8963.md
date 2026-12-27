@@ -1,6 +1,6 @@
 # This till's printers and an item's kitchen stations from my. (ut-docs#8963)
 
-Independent review: **pending**. Decision: ADR-0295 (Proposed). ut-cloud half: branch `feat/2646-my-parity`,
+Reviewer: a417dd10f0d999d01 read the non-test code at 2c084da6489e814302499557a5cfee91dce1cf80 and approved it; no tests were run by the reviewer. Decision: ADR-0295 (Proposed). ut-cloud half: branch `feat/2646-my-parity`,
 `docs/code-reviews/2026-12-26-printers-from-my-8963.md`; switch there: `my_printer_setup_enabled`, off.
 
 ## What changed
@@ -40,4 +40,4 @@ origin/main. The full suite was not run locally; CI runs it.
 ## After the first review
 
 Fixed, each with a test that failed first: an outside address beside another mode, the port rule, the till's own address, and an
-address or host name taken as a printer's name. Independent review of these fixes: **pending**.
+address or host name taken as a printer's name. The review above covers these fixes.
