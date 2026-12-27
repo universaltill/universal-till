@@ -716,6 +716,20 @@ func FormatMoneyIn(minor int64, code, locale string) string {
 	return formatMoneyCurrency(minor, c.withOwnSymbol(CurrencyDisplayMode()), locale, true)
 }
 
+// FormatMoneyCode renders an amount this till wrote (a payment, a price) for an
+// English text that is read far from the till's screen: the Problems list, the
+// log, an answer to the cloud ("EUR 12.00", "JPY 1,200", "BHD 12.500"). Always
+// the ISO code and Latin digits, whatever the display settings. The decimals are
+// the ones the till writes the currency with, so a till that keeps an earlier
+// build's two decimals for BHD reads its own amounts right; FormatMoneyIn is for
+// amounts that arrive in ISO's units. An empty code is the till's own currency.
+func FormatMoneyCode(minor int64, code string) string {
+	if strings.TrimSpace(code) == "" {
+		code = ActiveCurrency().Code
+	}
+	return formatMoneyCurrency(minor, CurrencyByCode(code).resolveDisplay(CurrencyDisplayCode), "en", false)
+}
+
 // FormatMoneyInDisplay is FormatMoneyIn for on-screen HTML: the same RTL
 // left-to-right isolate FormatMoneyDisplay applies, for a code-prefixed or
 // negative prefix amount in a named currency ("USD ١٢٫٥٠" on an ar till).

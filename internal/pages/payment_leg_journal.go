@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -129,8 +130,8 @@ func journalReversal(ctx context.Context, d *common.Deps, leg pos.CapturedLeg, s
 		case err == nil:
 			// captured, reverse_failed or already reversing: nothing to say.
 		case errors.Is(err, data.ErrLegJournalTransition):
-			logging.L().Warnf("payment leg journal: reversal of authorize_request_id %s (method %q, %d %s, transaction_ref %s) is NOT journaled: the leg is %s and %q cannot follow it; the reversal is still sent (ADR-0136 9.3, ut-docs#7698)",
-				leg.RequestID, leg.MethodID, leg.Amount.Minor(), leg.Currency, maskedLegRef(leg.TransactionRef), legStateOrNone(from), state)
+			logging.L().Warnf("payment leg journal: reversal of authorize_request_id %s (method %q, %s, transaction_ref %s) is NOT journaled: the leg is %s and %q cannot follow it; the reversal is still sent (ADR-0136 9.3, ut-docs#7698)",
+				leg.RequestID, leg.MethodID, httpx.FormatMoneyCode(leg.Amount.Minor(), leg.Currency), maskedLegRef(leg.TransactionRef), legStateOrNone(from), state)
 		default:
 			logging.L().Warnf("payment leg journal: could not record reversing for authorize_request_id %s (method %q, transaction_ref %s): %v; the reversal is NOT journaled and is still sent (ADR-0136 9.3, ut-docs#7698)",
 				leg.RequestID, leg.MethodID, maskedLegRef(leg.TransactionRef), err)
@@ -172,8 +173,8 @@ func legFromRow(e data.LegEntry) pos.CapturedLeg {
 // ut-docs#7041).
 func warnRefundNoReturn(ctx context.Context, d *common.Deps, e data.LegEntry, cause error) bool {
 	orig, _ := data.RefundLegOriginalSale(e.RequestID)
-	logging.L().Errorf("card refund SENT to the customer but the return was not recorded — method %q, amount %d %s, original sale %s, refund key %s, reference %s, cause: %v; listed under Payments needing attention (ADR-0136 Decision 9.8, ut-docs#7041)",
-		e.MethodID, e.AmountMinor, e.Currency, orig, e.RequestID, maskedLegRef(e.TransactionRef), cause)
+	logging.L().Errorf("card refund SENT to the customer but the return was not recorded — method %q, amount %s, original sale %s, refund key %s, reference %s, cause: %v; listed under Payments needing attention (ADR-0136 Decision 9.8, ut-docs#7041)",
+		e.MethodID, httpx.FormatMoneyCode(e.AmountMinor, e.Currency), orig, e.RequestID, maskedLegRef(e.TransactionRef), cause)
 	next := e
 	next.State, next.Reason, next.At = data.LegWarned, data.LegReasonRefundNoReturn, time.Time{}
 	if err := data.NewPaymentLegJournalRepo(d.Db).Append(ctx, next); err != nil {
