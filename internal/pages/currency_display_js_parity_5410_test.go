@@ -76,7 +76,7 @@ func TestUtCurrencyFormat_MatchesGoForEveryCurrencyAndMode(t *testing.T) {
 				httpx.InitCurrencyDisplay("auto")
 				httpx.InitCurrencyOwnSymbol(c.Code + ":" + place + ":€")
 			}
-			for _, locale := range []string{"en", "de-DE", "fr-FR", "es-ES", "it-IT", "pt-PT", "nl-NL", "el-GR", "tr-TR", "ar-SA", "fa-IR", "ur-PK", "en-IN", "zh-Hans", "ar-qa", "de-at", "pt-br", "es-mx"} {
+			for _, locale := range []string{"en", "de-DE", "fr-FR", "es-ES", "it-IT", "pt-PT", "nl-NL", "el-GR", "tr-TR", "ar-SA", "fa-IR", "ur-PK", "en-IN", "zh-Hans", "ar-qa", "de-at", "pt-br", "es-mx", "de-ch", "fr-ch", "ar-ma", "sv"} {
 				add(c, mode, locale, 1234567)
 				add(c, mode, locale, -1250)
 			}

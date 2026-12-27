@@ -164,11 +164,67 @@ func TestFormatMoneyPrint_SignFollowsTheLanguage(t *testing.T) {
 	}
 }
 
-func TestNumberSeparators_DecimalMarkIsCLDR(t *testing.T) {
+// cldrMark is one CLDR separator as the till writes it: one kind of space and
+// apostrophe, and the marks of other scripts as the ASCII ones that
+// LocalizeDigits turns back.
+func cldrMark(s string) string {
+	return strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2019", "'", "\u066c", ",", "\u2e41", ",", "\u060c", ",", "\u066b", ".").Replace(s)
+}
+
+// ut-docs#9004: the region counts too, for every language pack that can come.
+func TestNumberSeparators_EveryCLDRLocale(t *testing.T) {
 	rows := loadCLDR(t)
-	for _, loc := range []string{"en", "de", "fr", "es", "it", "pt-PT", "nl", "tr", "el", "zh", "ms"} {
-		if _, dec := numberSeparators(loc); string(dec) != rows[loc].Decimal {
-			t.Errorf("%s: decimal mark %q, CLDR %q", loc, dec, rows[loc].Decimal)
+	rows["pt-BR"], rows["pt"] = rows["pt"], rows["pt-PT"] // the till's "pt" is pt-PT
+	for loc, row := range rows {
+		want := cldrMark(row.Group) + cldrMark(row.Decimal)
+		if localeDigits(loc) != nil {
+			want = ",." // written with the locale's own digits and marks
+		}
+		for _, tag := range []string{loc, strings.ToLower(loc), strings.ReplaceAll(loc, "-", "_")} {
+			if th, dec := numberSeparators(tag); string([]byte{th, dec}) != want {
+				t.Errorf("%s: %q, CLDR %q", tag, string([]byte{th, dec}), want)
+			}
+		}
+	}
+	for tag, want := range map[string]string{"de-DE": ".,", "es-ES": ".,", "zh-Hans-SG": ",.", "xx": ",.", "": ",."} {
+		if th, dec := numberSeparators(tag); string([]byte{th, dec}) != want {
+			t.Errorf("%q: %q, want %q", tag, string([]byte{th, dec}), want)
+		}
+	}
+}
+
+func TestRegionalSeparators_ScreenPaperAndTypedAmounts(t *testing.T) {
+	defer SnapshotStateForTests()()
+	for _, c := range []struct{ cur, loc, screen, paper, percent, typed string }{
+		{"MXN", "es-mx", "MXN 1,234,567.89", "MXN 1,234,567.89", "7.50 %", "4.32"},
+		{"CHF", "de-ch", "CHF" + nbsp + "1'234'567.89", "CHF 1'234'567.89", "7.50 %", "4.32"},
+		{"CHF", "fr-ch", "1'234'567.89" + nbsp + "CHF", "1'234'567.89 CHF", "7.50 %", "4.32"},
+		{"BRL", "pt-br", "BRL" + nbsp + "1.234.567,89", "BRL 1.234.567,89", "7,50%", "4,32"},
+		{"EUR", "ar-ma", "١٬٢٣٤٬٥٦٧٫٨٩" + nbsp + "€", "€1,234,567.89", "7.50%", "4.32"},
+	} {
+		InitCurrency(c.cur)
+		if got := FormatMoney(123456789, c.loc); got != c.screen {
+			t.Errorf("%s screen: %q, want %q", c.loc, got, c.screen)
+		}
+		if got := FormatMoneyPrint(123456789, c.loc, "cp858"); got != c.paper {
+			t.Errorf("%s paper: %q, want %q", c.loc, got, c.paper)
+		}
+		if got := FormatPercentBP(750, c.loc); got != c.percent {
+			t.Errorf("%s percent: %q, want %q", c.loc, got, c.percent)
+		}
+		if got := LocalizeMajor("4.32", c.loc); got != c.typed {
+			t.Errorf("%s typed: %q, want %q", c.loc, got, c.typed)
+		}
+	}
+	// Three decimals: the region's own decimal mark is read, the other one is
+	// its thousands mark and refused.
+	for loc, own := range map[string]string{"es-mx": "1.250", "es-es": "1,250", "de-ch": "1.250", "de-at": "1,250"} {
+		other := strings.NewReplacer(",", ".", ".", ",").Replace(own)
+		if got, err := ParseMoneyMajorIn(own, 3, loc); err != nil || got != 1250 {
+			t.Errorf("%s: %q read as %d, %v", loc, own, got, err)
+		}
+		if got, err := ParseMoneyMajorIn(other, 3, loc); err == nil {
+			t.Errorf("%s: %q read as %d, want it refused", loc, other, got)
 		}
 	}
 }
