@@ -174,3 +174,47 @@ func TestPowerUpdateOffer_AdditionalTillFileNotReady(t *testing.T) {
 		t.Fatalf("offer = %+v, want 9.9.9 once the file is there", got)
 	}
 }
+
+// A system the releases have no file for: every place says that, and none
+// says "not ready yet" or "up to date" or starts an install.
+func TestUpdate_NoFileForThisSystem(t *testing.T) {
+	noFile := updates.Status{Latest: "9.9.9", NoFile: true}
+	result := html.EscapeString(fmt.Sprintf(httpx.T("en", "settings.update.no_file"), "9.9.9"))
+	refused := httpx.T("en", "settings.update.error.no_file")
+	if strings.Contains(result+refused, "settings.update") {
+		t.Fatal("the texts are missing")
+	}
+	origCheck, origApply, origAndroid := updateCheckNow, updateApplyCheckNow, androidInstallCheckNow
+	origSupported, origPrepare := updateApplySupported, updateApplyPrepare
+	t.Cleanup(func() {
+		updateCheckNow, updateApplyCheckNow, androidInstallCheckNow = origCheck, origApply, origAndroid
+		updateApplySupported, updateApplyPrepare = origSupported, origPrepare
+	})
+	answer := func(context.Context) updates.Status { return noFile }
+	updateCheckNow, updateApplyCheckNow, androidInstallCheckNow = answer, answer, answer
+	updateApplySupported = func() bool { return true }
+	updateApplyPrepare = func(context.Context, func() bool) (func() error, error) {
+		t.Error("an install was started")
+		return func() error { return nil }, nil
+	}
+	if body := postUpdate(t, "/api/update/check").Body.String(); !strings.Contains(body, result) {
+		t.Errorf("check: %q, want %q", body, result)
+	}
+	for _, path := range []string{"/api/update/apply", "/api/update/android-install"} {
+		if rec := postUpdate(t, path); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), refused) {
+			t.Errorf("%s: %d %q, want 409 %q", path, rec.Code, rec.Body.String(), refused)
+		}
+	}
+	mux, _, _ := newFullAuthDeps(t)
+	applyCalls := stubSetupUpdateSeams(t, noFile, true, nil)
+	if body := postSetupUpdate(t, mux, "/api/setup/update-apply").Body.String(); !strings.Contains(body, result) || *applyCalls != 0 {
+		t.Errorf("setup: calls %d, body %q", *applyCalls, body)
+	}
+	dp := newFollowReplicaDeps(t, "9.9.9")
+	stubAutoUpdateSeams(t, noFile, noFile, true, nil)
+	applied := stubFollowSeams(t, "1.3.0", true, nil)
+	autoUpdateTick(t.Context(), dp, tickNow)
+	if len(*applied) != 0 || powerUpdateOffer(t.Context(), dp).Version != "" {
+		t.Errorf("additional till: applied %v, or offered", *applied)
+	}
+}

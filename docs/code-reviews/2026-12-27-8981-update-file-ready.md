@@ -33,3 +33,17 @@ the re-run script's cases r1 to r5 failed before the code. The browser test in
 **Limits.** A till that runs v0.46.3 or older still offers a version too early;
 only the next update brings this repair. The new texts are English until
 Weblate delivers the other languages.
+
+## Follow-up (review of PR 3202)
+
+- **A system without any file.** An Intel Mac or 32-bit Linux on ARM was told
+  "not ready yet" for ever. It now has its own state, `NoFile`: the till says
+  that the version is not made for this kind of computer, offers nothing, and
+  looks once a day.
+- **Hidden errors in `release-runner-retry.sh`.** `set -e` is off inside
+  `judge`, because it is called with `|| return`. A failed decision ended the
+  job as a success. It now fails the job, and so does an unknown decision.
+
+Tests red first: `TestCheckNow_NoFileForThisSystem`, `TestOwnReleaseFiles`,
+`TestUpdate_NoFileForThisSystem`, the Power panel case `no_file`, and cases i2
+and i3 of the script test.
