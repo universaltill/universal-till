@@ -930,6 +930,7 @@ var demoAllowedRoutes = map[string]bool{
 	"POST /api/catalog/option-set/active":             true,
 	"POST /api/catalog/option-set/delete":             true,
 	"POST /api/catalog/option-set/rename":             true,
+	"POST /api/catalog/option-tax-unused-till":        true,
 	"POST /api/catalog/tax-codes":                     true,
 	"POST /api/catalog/tax-codes/update":              true,
 	"POST /api/catalog/tax-codes/apply-starter-rates": true, // ADR-0275: same kind of tax-code edit as update

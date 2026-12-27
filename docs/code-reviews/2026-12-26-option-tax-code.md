@@ -44,6 +44,8 @@ always syncs: switching off must never lower a tax.
 
 ## Risks
 
+- The catalogue feed can set a code without the old till check; the lasting warning then shows. The cloud sends no
+  option groups in the feed today.
 - An older additional till that joins after codes were set charges the item's own code; the warning says so.
 - An additional till that was updated but has not pinged yet still blocks for a few seconds.
 - An older main till ignores the field an updated additional till sends it.
@@ -63,6 +65,7 @@ always syncs: switching off must never lower a tax.
 - a till that joined a minute ago counted as silent: `Joining;silent;`
 - review: `item_modifier_options (position 42) comes before its parent tax_codes (position 140)`; starter code only an
   option uses `active:false`; feed with a code that is off: `tax codes "-,-"`, the group was refused whole
+- review: `route "POST /api/catalog/option-tax-unused-till" is on neither demoAllowedRoutes nor demoDeniedRoutes`
 - The first repository tests in `internal/data` were written after that code and were not seen red.
 
 `TestOrderTypeTaxSwitching_ModifierInheritsParentRate` (ut-docs#1013) forbade any tax field on a chosen option. It is

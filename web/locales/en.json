@@ -7523,7 +7523,7 @@
   "catalog.modifiers.tax_code_unused": "No longer used",
   "catalog.modifiers.tax_code_unused_confirm": "Is %s no longer used? If it sells again with an old version, it charges the item's tax code, not the option's.",
   "catalog.modifiers.tax_code_unused_refused": "This till was in use in the last 30 days. Update it, or remove it on the Tills page.",
-  "catalog.modifiers.tax_code_old_tills": "%s is too old for tax codes on options. It charges the item's tax code, which can be too little tax. Update it, or remove it on the Tills page.",
+  "catalog.modifiers.tax_code_old_tills": "Too old for tax codes on options: %s. An older till charges the item's tax code, which can be too little tax. Update it, or remove it on the Tills page.",
   "notifications.kind.option_tax_old_till.title": "A till may charge too little tax",
   "notifications.kind.option_tax_old_till.body": "Too old for tax codes on options: %s. Update or remove it on the Tills page.",
   "notifications.action.open_tills": "Open Tills"
