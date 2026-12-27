@@ -92,15 +92,19 @@ func TestFormatMoneyDisplay_RTLCodePrefixNegativeIsolated(t *testing.T) {
 	defer SnapshotStateForTests()()
 	InitCurrency("AED")
 	InitCurrencyDisplay("auto")
-	// A code prefix is a leading symbol: the negative amount is isolated so
-	// the sign stays left of the code (ut-docs#3880).
+	// Arabic writes the code after the number (CLDR), and a suffix amount
+	// reads right to left as it is: no isolate (ut-docs#8976). Persian keeps
+	// the code in front, isolated.
+	if got, want := FormatMoneyDisplay(-1250, "fa"), "\u2066-AED ۱۲٫۵۰\u2069"; got != want {
+		t.Errorf("fa: got %q want %q", got, want)
+	}
 	got := FormatMoneyDisplay(-1250, "ar")
-	want := "⁦-AED ١٢٫٥٠⁩"
+	want := "-١٢٫٥٠\u00a0AED"
 	if got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 	InitCurrencyDisplay("symbol")
-	if got := FormatMoneyDisplay(-1250, "ar"); got != "-١٢٫٥٠ د.إ" {
+	if got := FormatMoneyDisplay(-1250, "ar"); got != "-١٢٫٥٠\u00a0د.إ" {
 		t.Errorf("symbol suffix must stay unwrapped: %q", got)
 	}
 }
@@ -150,14 +154,14 @@ func TestFormatMoneyDisplay_RTLCodePrefixPositiveIsolated(t *testing.T) {
 	defer SnapshotStateForTests()()
 	InitCurrency("AED")
 	InitCurrencyDisplay("auto")
-	if got, want := FormatMoneyDisplay(1250, "ar"), "⁦AED ١٢٫٥٠⁩"; got != want {
+	if got, want := FormatMoneyDisplay(1250, "ar"), "١٢٫٥٠\u00a0AED"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 	if got, want := FormatMoneyDisplay(1250, "en"), "AED 12.50"; got != want {
 		t.Errorf("LTR must stay plain: %q want %q", got, want)
 	}
 	InitCurrencyDisplay("symbol") // suffix symbol: unwrapped
-	if got := FormatMoneyDisplay(1250, "ar"); got != "١٢٫٥٠ د.إ" {
+	if got := FormatMoneyDisplay(1250, "ar"); got != "١٢٫٥٠\u00a0د.إ" {
 		t.Errorf("suffix symbol: %q", got)
 	}
 	InitCurrency("JPY") // one-rune prefix symbol: unwrapped
@@ -172,10 +176,10 @@ func TestFormatMoneyInDisplay_RTLIsolate(t *testing.T) {
 	defer SnapshotStateForTests()()
 	InitCurrency("AED")
 	InitCurrencyDisplay("code")
-	if got, want := FormatMoneyInDisplay(1250, "USD", "ar"), "⁦USD ١٢٫٥٠⁩"; got != want {
+	if got, want := FormatMoneyInDisplay(1250, "USD", "ar"), "١٢٫٥٠\u00a0USD"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
-	if got, want := FormatMoneyInDisplay(-1250, "USD", "ar"), "⁦-USD ١٢٫٥٠⁩"; got != want {
+	if got, want := FormatMoneyInDisplay(-1250, "USD", "ar"), "-١٢٫٥٠\u00a0USD"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 	if got, want := FormatMoneyInDisplay(1250, "USD", "en"), "USD 12.50"; got != want {

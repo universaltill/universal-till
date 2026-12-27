@@ -25,7 +25,7 @@ type CurrencyInfo struct {
 	Code     string
 	Name     string // picker label
 	Display  string // symbol or word
-	Suffix   bool   // display goes after the number (logical order)
+	Suffix   bool   // display always goes after the number (logical order); when false the language decides (moneyPlacement)
 	Decimals int    // minor units per major = 10^Decimals
 	// PreferCode marks a currency whose symbol is a script-specific glyph
 	// (Arabic-script), so display mode "auto"
@@ -33,6 +33,9 @@ type CurrencyInfo struct {
 	// registry is the single source of truth: no call site or template
 	// special-cases a currency (ut-docs#5410).
 	PreferCode bool
+	// PlaceFixed marks a position the shop chose itself (its own symbol):
+	// Suffix is then the answer in every language.
+	PlaceFixed bool
 	// Denominations lists the currency's real circulating physical
 	// banknotes and coins, in minor units, strictly descending (largest
 	// first — the order the shift-close cash-count grid renders in,
@@ -287,6 +290,7 @@ func (c CurrencyInfo) withOwnSymbol(mode string) CurrencyInfo {
 	if mode != CurrencyDisplayCode {
 		if o, _ := currencyOwnSymbol.Load().(ownCurrencySymbol); o.code != "" && o.code == c.Code {
 			c.Display, c.Suffix, c.PreferCode = o.text, o.after, false
+			c.PlaceFixed = true // the shop chose the position, the language does not move it
 			return c
 		}
 	}
@@ -477,9 +481,26 @@ func FormatMoneyPrint(minor int64, locale, charset string) string {
 		// for AED/SAR/IQD shops) as pass-through, but a thermal head has no
 		// Arabic glyphs, so the symbol would print as mojibake (review).
 		c.Display = c.Code
-		c.Suffix = false
+		c.Suffix, c.PlaceFixed = false, false
 	}
-	return formatMoneyCurrency(minor, c, locale, false)
+	return formatMoneyOnPaper(minor, c, locale, false)
+}
+
+// FormatMoneyPaper is FormatMoney laid out for paper (formatMoneyOnPaper),
+// with the locale's digits and the shop's sign as they are: the printed
+// invoice.
+func FormatMoneyPaper(minor int64, locale string) string {
+	return formatMoneyOnPaper(minor, ActiveCurrency(), locale, true)
+}
+
+func formatMoneyOnPaper(minor int64, c CurrencyInfo, locale string, digitShape bool) string {
+	if IsRTL(locale) {
+		// Paper is drawn left to right without bidi, so a sign after the
+		// number in reading order is a sign on its left here.
+		c.PlaceFixed = true
+	}
+	// A plain space: not every printer's code page has the no-break one.
+	return strings.ReplaceAll(formatMoneyCurrency(minor, c, locale, digitShape), "\u00a0", " ")
 }
 
 // Digit sets for locales that write numbers in their own numerals.
@@ -620,7 +641,7 @@ func numberSeparators(locale string) (thousands, decimal byte) {
 	}
 	switch lang {
 	// Continental-European convention: 1.234,56.
-	case "de", "es", "it", "nl", "tr":
+	case "de", "el", "es", "it", "nl", "tr":
 		return '.', ','
 	// French convention: a space groups thousands, comma decimals.
 	// European Portuguese (CLDR pt-PT) is the same family (ut-docs#2964).
@@ -729,7 +750,8 @@ func FormatMoneyInDisplay(minor int64, code, locale string) string {
 }
 
 func rtlIsolatePrefix(minor int64, c CurrencyInfo, locale string) bool {
-	return IsRTL(locale) && !c.Suffix && (minor < 0 || utf8.RuneCountInString(strings.TrimSpace(c.Display)) > 1)
+	after, _ := moneyPlacement(c, locale)
+	return IsRTL(locale) && !after && (minor < 0 || utf8.RuneCountInString(strings.TrimSpace(c.Display)) > 1)
 }
 
 // FormatDecimal renders a plain decimal string ("-1234.5", digits with one
@@ -759,17 +781,12 @@ func formatMoneyCurrency(minor int64, c CurrencyInfo, locale string, digitShape 
 	if digitShape {
 		num = LocalizeDigits(num, locale)
 	}
-	var out string
-	switch {
-	case c.Suffix:
-		out = num + " " + c.Display
-	// single-rune symbols hug the number; words/codes get one space (the
-	// unknown-code fallback's Display already ends in one -- trimmed so it
-	// is not doubled, matching utCurrency.format's "XYZ 1.99")
-	case len([]rune(strings.TrimSpace(c.Display))) > 1:
-		out = strings.TrimSpace(c.Display) + " " + num
-	default:
-		out = c.Display + num
+	// The language places the currency sign (money_placement.go, ut-docs#8976).
+	sign := strings.TrimSpace(c.Display)
+	after, gap := moneyPlacement(c, locale)
+	out := sign + gap + num
+	if after {
+		out = num + gap + sign
 	}
 	// ut-docs#3880: the sign leads the whole amount, symbol included
 	// ("-£42.50", "-¥300", "-42,50 €"), as CLDR formats a negative currency

@@ -1470,6 +1470,18 @@ func FuncsFor(locale string) template.FuncMap {
 		}
 		return ""
 	}
+	// {{ currencyafter }} / {{ currencygap }}: where this page's language
+	// writes the currency sign and the space it leaves (moneyPlacement), so
+	// window.utCurrency (web/public/app.js) needs no rule of its own
+	// (ut-docs#8976).
+	funcs["currencyafter"] = func() bool {
+		after, _ := moneyPlacement(ActiveCurrency(), locale)
+		return after
+	}
+	funcs["currencygap"] = func() string {
+		_, gap := moneyPlacement(ActiveCurrency(), locale)
+		return gap
+	}
 	funcs["currency"] = ActiveCurrency // {{ currency.Code }} etc.
 	funcs["currencies"] = Currencies   // every offered currency
 	// The currency picker's two groups (web/ui/partials/currency_picker.html).

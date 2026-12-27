@@ -46,8 +46,9 @@
 
 // Currency metadata comes from <body data-currency-*> (set by base.html from
 // the configured currency). Decimals drive the major<->minor conversion:
-// GBP=2 (pence), IRR/IRT=0 (no subunit). Suffix currencies (rial/toman)
-// render the word after the number. data-number-thousands/-decimal (same
+// GBP=2 (pence), IRR/IRT=0 (no subunit). data-currency-suffix="1" puts the
+// sign after the number and data-currency-gap is the space between them; the
+// server decides both from the currency and the page's language. data-number-thousands/-decimal (same
 // convention as server-side httpx.FormatMoney, ut-docs#1130) keep this
 // client-rendered money agreeing with server-rendered money on the same
 // screen (e.g. the payment overlay's pills next to the server-rendered
@@ -70,6 +71,9 @@ window.utCurrency = (function(){
   var factor = Math.pow(10, decimals);
   var display = d.currencyDisplay || '£';
   var suffix = d.currencySuffix === '1';
+  // ut-docs#8976: the server says what stands between sign and number for
+  // this page's language ("4,32\u00a0€"); no attribute means nothing.
+  var gap = d.currencyGap || '';
   var thousandsSep = d.numberThousands || ',';
   var decimalSep = d.numberDecimal || '.';
   // ut-docs#2679: exactly 10 code points or no shaping at all.
@@ -101,10 +105,10 @@ window.utCurrency = (function(){
     var num = groupDigits(major.toString());
     if (decimals > 0) num += decimalSep + String(units % factor).padStart(decimals, '0');
     num = shapeDigits(num);
-    // ut-docs#5410: a word or code ("AED", "XYZ ") leads with one space,
-    // the twin of Go's formatMoneyCurrency; a one-rune symbol hugs the digits.
+    // The twin of Go's formatMoneyCurrency; the place of the sign and the gap
+    // come from the server (moneyPlacement).
     var word = display.trim();
-    var out = suffix ? num + ' ' + display : (Array.from(word).length > 1 ? word + ' ' + num : display + num);
+    var out = suffix ? num + gap + word : word + gap + num;
     var rtl = document.documentElement && document.documentElement.dir === 'rtl';
     // ut-docs#5410: a positive word/code prefix ("AED 12.50") is isolated in
     // RTL too, twin of Go's FormatMoneyDisplay; one-rune symbols stay bare.
