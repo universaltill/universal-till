@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"database/sql"
 	"net/http"
 	"testing"
 	"time"
@@ -123,4 +124,24 @@ func TestRetire_FollowsTheRegisterATillIsOnNow(t *testing.T) {
 	if !registerByID(t, m.dp, terrace).IsActive || registerByID(t, m.dp, spare).IsActive {
 		t.Fatal("the wrong register is retired")
 	}
+
+	// A shift can be opened on another register than the till's own: the main
+	// till hears of it at once.
+	const corner = "55555555-5555-4555-8555-555555555555"
+	for _, db := range []*sql.DB{m.dp.Db, replica.Db} {
+		if err := data.NewPOSRepo(db).CreateRegisterWithID(ctx, corner, "Corner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := replica.Db.Exec(`INSERT INTO users (id, username, display_name, role, is_active) VALUES ('c1', 'c1', 'Sam', 'cashier', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	registerShiftsAPI(mux, replica)
+	if rec := postForm(mux, "/api/shifts/open", map[string][]string{"register_id": {corner}, "cashier_id": {"c1"}, "opening_cash": {"0"}}, &auth.User{ID: "c1", Role: "cashier"}); rec.Code >= 300 {
+		t.Fatalf("open shift: %d %s", rec.Code, rec.Body.String())
+	}
+	if !waitFor(t, 3*time.Second, func() bool { return reported() == terrace+" "+corner }) {
+		t.Fatalf("after opening a shift: reported %q", reported())
+	}
+	registerRefusal(t, retire(corner, "Corner"), "registers.error.retire_in_use")
 }

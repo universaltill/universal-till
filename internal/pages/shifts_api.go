@@ -134,6 +134,9 @@ func OpenShift(dp *common.Deps) http.HandlerFunc {
 		}
 
 		respondShiftSuccess(w, r, ShiftOpenResponse{ShiftID: opened.ShiftID, Success: true})
+		if dp.LinkClient != nil {
+			dp.LinkClient.Redial() // the register may be another than the till's own: tell the main till now (ut-docs#3387)
+		}
 		dispatchShiftOpened(ctx, dp, opened) // best-effort, after commit and response (ut-docs#5770)
 	}
 }

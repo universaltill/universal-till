@@ -267,6 +267,27 @@ func TestHub_OnReportGetsTheLiveLinksReport(t *testing.T) {
 	}
 }
 
+// ut-docs#3387: a till can be moved while its link is down, so what it said
+// over the old link is not its word on the new one.
+func TestHub_NewLinkStartsWithoutTheOldReport(t *testing.T) {
+	hub := NewHub(HubOptions{Config: fastConfig(), Hello: testHello})
+	defer hub.Close()
+	fc, _ := servePeer(t, hub, "till-2")
+	fc.next(t)
+	fc.send(t, mustMsg(t, "r-1", TypeHello, "", Hello{TillID: "till-2", Role: "replica", Version: "v1"}))
+	fc.send(t, mustMsg(t, "r-2", TypeReport, "", Report{Version: "v1", Registers: "old"}))
+	has := func() bool { p := hub.Peers(); return len(p) == 1 && p[0].HasReport }
+	waitFor(t, "the first report", has)
+	next, _ := servePeer(t, hub, "till-2")
+	next.next(t)
+	if has() {
+		t.Fatal("the old report counts on the new link")
+	}
+	next.send(t, mustMsg(t, "r-1", TypeHello, "", Hello{TillID: "till-2", Role: "replica", Version: "v1"}))
+	next.send(t, mustMsg(t, "r-2", TypeReport, "", Report{Version: "v1", Registers: "new"}))
+	waitFor(t, "the new report", func() bool { return has() && hub.Peers()[0].Report.Registers == "new" })
+}
+
 func TestHub_ReportStoreIsBounded(t *testing.T) {
 	cfg := fastConfig()
 	cfg.MaxReports = 2

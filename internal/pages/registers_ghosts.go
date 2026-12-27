@@ -94,9 +94,14 @@ func registerVerdicts(ctx context.Context, d *common.Deps, rows []tills.Row, now
 // entry of the account is on none. Nothing here touches the internet, and
 // removing a lost till, which needs none either, frees its register. A register
 // that looks quiet gets no exception: sales of an additional till arrive here
-// without their register (applyJournal).
+// without their register (applyJournal). This till does not ask itself: one
+// that became the main till still has its own row here, and its own register
+// and open shifts have refusals of their own.
 func retireOpts(ctx context.Context, d *common.Deps, actorID, seenName string) data.RetireOpts {
 	o := data.RetireOpts{ActorID: actorID, SeenName: seenName, TillsOn: map[string][]string{}}
+	if self, err := discovery.ReportedTillID(ctx, d.Settings); err == nil && self != "" {
+		o.TillsOn[self] = nil
+	}
 	rows, _ := mergedTillRows(ctx, d, false)
 	for _, p := range linkedPeers(d) {
 		switch {

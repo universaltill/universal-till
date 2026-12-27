@@ -1,7 +1,7 @@
 # Registers from Manage shop (ut-docs#3387, part 3)
 
-Independent review: `ad619dbce31664caa`, 27 December. Not approved at `dec058cd8` and `44feb676d`; the answers are
-below, third round pending.
+Independent review: `ad619dbce31664caa`, 27 December. Not approved at `dec058cd8`, `44feb676d` and `0b6dca093`; the
+answers are below, fourth round pending.
 
 When a register is free:
 
@@ -11,6 +11,11 @@ When a register is free:
 - A person's retire, from my. or on the Registers page, needs every enrolled till to be linked now and on another
   register. On it: `registers.error.retire_in_use`. Off, or too old to report: `registers.error.retire_tills_unknown`.
   Compared in the retire's own transaction (`RetireOpts.TillsOn`).
+- A till that became the main till still has its own row in its list and does not ask itself. Its own register and open
+  shifts have refusals of their own; every other till is still asked. Becoming the main till clears the till's
+  own register, as before this change: until a person picks one in Settings it is on none and does not guess, so the one
+  it had can be retired.
+- A new link starts without what the till said over the old one, and opening a shift is told to the main till at once.
 - No exception for a register that looks quiet: the sales of an additional till arrive on the main till without their
   register (`applyJournal`), so a busy one can look unused.
 - The way out for a lost till needs no internet: removing it on the main till retires its register, or frees it when
