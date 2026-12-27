@@ -1,6 +1,8 @@
 # No plain Card button beside a connected card terminal (ut-docs#8985)
 
-Independent review: code approved for c9da046061a3c56cf878eb03f8940872a32cbe5f, with one Low to fix before the merge (below). What came after it needs a short look.
+Independent review: code approved for c9da046061a3c56cf878eb03f8940872a32cbe5f, with one Low to fix before the merge (below).
+
+#8985 at 2d1a5c208a3abc8ace4361712e07795b1a7ff574: approved by reading, on condition that the PlainCard, Journal, SaleDetail and SyncSales tests are green in 3209's CI.
 
 ## What
 
