@@ -3,6 +3,7 @@ package pages
 import (
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -212,5 +213,31 @@ func TestStarterTaxCodes_SampleOnlyWarningTalksAboutSampleItems(t *testing.T) {
 	}
 	if strings.Contains(body, html.EscapeString(httpx.T("en", "taxcodes.starter.title"))) {
 		t.Error("sample-only warning must not say tax codes carry another country's rates")
+	}
+}
+
+// ut-docs#8988: a sample item the shop renamed is never moved, but the page
+// says so, by name, and offers no button when nothing else would change.
+func TestStarterTaxCodes_RenamedSampleItemIsListedToCheck(t *testing.T) {
+	mux, d := germanTaxCodesDeps(t, 1900)
+	if err := data.NewDemoSeedRepo(d.Db).SeedDemoCatalogue(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Db.Exec(`UPDATE items SET name = 'Milch <1L>' WHERE id = 'itm008'`); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/catalog/tax-codes/apply-starter-rates", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("apply: %d %s", rec.Code, rec.Body)
+	}
+	body := getTaxCodesPage(t, mux)
+	want := html.EscapeString(strings.Replace(httpx.T("en", "taxcodes.starter.sample_renamed"), "%s", "Milch <1L>", 1))
+	if !strings.Contains(body, want) {
+		t.Errorf("the renamed item is not listed:\n%.3000s", body)
+	}
+	if strings.Contains(body, "apply-starter-rates") {
+		t.Error("a button that would change nothing")
 	}
 }

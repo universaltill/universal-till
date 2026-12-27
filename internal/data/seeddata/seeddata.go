@@ -35,7 +35,7 @@ import (
 var DemoCatalogueSQL string
 
 // DemoCountryTaxCTE is a WITH clause naming demo_country_tax(country,
-// item_id, from_code, to_code): per-country tax codes for the sample items
+// item_id, from_code, to_code, seeded_name): per-country tax codes for the sample items
 // (ADR-0275). The caller appends its own SELECT; nothing is written, so a
 // page view can read it without a transaction (review S2).
 //

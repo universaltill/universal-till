@@ -79,9 +79,9 @@ func TestPlanStarterSampleItems_ReadOnlyWhileAnotherWriterHoldsTheLock(t *testin
 	if got.err != nil {
 		t.Fatalf("plan while another connection writes: %v", got.err)
 	}
-	// All 37 DE rows: the planned re-rate makes tax_std 19 % and tax_red 7 %.
-	if got.n != 37 {
-		t.Errorf("sample items to move = %d, want 37", got.n)
+	// All 38 DE rows: the planned re-rate makes tax_std 19 % and tax_red 7 %.
+	if got.n != 38 {
+		t.Errorf("sample items to move = %d, want 38", got.n)
 	}
 	if c := itemTaxCode(t, db, "itm009"); c != "tax_zero" {
 		t.Errorf("the plan moved butter to %s; it must not write", c)

@@ -318,6 +318,33 @@ func (r *CatalogRepo) PlanStarterSampleItems(ctx context.Context, want StarterTa
 	return n, nil
 }
 
+// RenamedStarterSampleItems names the active sample items the country's data
+// would move but for their name: the shop renamed them, so they are its own
+// and stay on another country's code. The Tax codes page asks to check them.
+func (r *CatalogRepo) RenamedStarterSampleItems(ctx context.Context, want StarterTaxRates) ([]string, error) {
+	if !seeddata.DemoCountryTaxHasRows(normaliseCountryCode(want.Country)) {
+		return nil, nil
+	}
+	rows, err := r.db.QueryContext(ctx, seeddata.DemoCountryTaxCTE+`
+SELECT i.name FROM demo_country_tax m
+JOIN items i ON i.id = m.item_id AND i.is_sample_data = 1 AND i.is_active = 1 AND i.tax_code_id = m.from_code AND i.name <> m.seeded_name
+WHERE m.country = ?
+ORDER BY i.name, i.id`, normaliseCountryCode(want.Country))
+	if err != nil {
+		return nil, fmt.Errorf("renamed sample items: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("renamed sample items: scan: %w", err)
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
 // sampleTargetCodes are the starter codes a sample item may move to: each
 // active at the country's starter rate, as the codes stand plus the
 // planned changes (none when called inside the apply, after the writes).
@@ -357,8 +384,8 @@ func sampleTargetCodes(ctx context.Context, q starterQuerier, want StarterTaxRat
 }
 
 // sampleMovesQuery selects cols over the country's rows of
-// seeddata/demo_country_tax.sql whose item is still sample data on its
-// seeded code and whose target is one of targets.
+// seeddata/demo_country_tax.sql whose item is still sample data with its
+// seeded name and code and whose target is one of targets.
 func sampleMovesQuery(cols string, want StarterTaxRates, targets []string) (string, []any) {
 	args := []any{normaliseCountryCode(want.Country)}
 	for _, t := range targets {
@@ -366,7 +393,7 @@ func sampleMovesQuery(cols string, want StarterTaxRates, targets []string) (stri
 	}
 	return seeddata.DemoCountryTaxCTE + `
 SELECT ` + cols + ` FROM demo_country_tax m
-JOIN items i ON i.id = m.item_id AND i.is_sample_data = 1 AND i.tax_code_id = m.from_code
+JOIN items i ON i.id = m.item_id AND i.is_sample_data = 1 AND i.tax_code_id = m.from_code AND i.name = m.seeded_name
 WHERE m.country = ? AND m.to_code IN (?` + strings.Repeat(", ?", len(targets)-1) + `)`, args
 }
 
