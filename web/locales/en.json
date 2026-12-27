@@ -3696,6 +3696,7 @@
   "settings.printer.system_unavailable": "Regular printer can't print on this till — no printer is set up in its operating system. Choose Network (IP) or USB device for your receipt printer.",
   "settings.printer.test": "Print test receipt",
   "settings.printer.test_failed": "Print failed",
+  "settings.printer.test_off": "No receipt printer is set up. Choose a connection first.",
   "settings.printer.test_ok": "Test receipt sent — check the printer",
   "settings.printer.title": "Receipt printer",
   "settings.receipt_designer.title": "Receipt designer",
