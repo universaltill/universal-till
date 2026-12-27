@@ -501,6 +501,7 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 		}
 		view["proofSandbox"] = proof.Environment != fiscal.CloudEnvProduction
 	}
+	view["notReady"] = fiscalNotReady(ctx, d) && !cloudSignerOnMainTill(ctx, d)
 	view["removeStopsSales"], _ = fiscal.LiveForRealSigning(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
 	// The success banner comes from the redirect (?msg=, known keys only).
 	view["msgKey"] = httpx.QueryMsgKey(r)

@@ -64,7 +64,7 @@
     {{ end }}
     <form method="post" action="/api/fiscal/device/check"><button type="submit" class="btn secondary">{{ T "fiscal.device.actions.check_again" }}</button></form>
   </div>
-  <p class="muted">{{ T "settings.fiscal_provider.shadow_notice" }}</p>
+  {{ if .notReady }}<p class="muted">{{ T "settings.fiscal_provider.shadow_notice" }}</p>{{ end }}
   {{ end }}
 </div>
 </div>

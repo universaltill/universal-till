@@ -124,12 +124,21 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		cur, _ := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
 		drivers := signingdevice.Drivers()
 		st := signingdevice.Default().Status()
+		// A provider that cannot be chosen any more, or a card this build has no
+		// driver for, is shown as no provider (ADR-0293). Only what is shown:
+		// the stored value and the sales gate do not change.
+		oldChoice := false
+		hardwareOK := fiscal.Selectable(fiscal.ProviderHardware, drivers)
+		if !fiscal.IsCloudAccountProvider(cur) && !(cur == fiscal.ProviderHardware && hardwareOK) {
+			oldChoice = cur != fiscal.ProviderNone
+			cur = fiscal.ProviderNone
+		}
 		providerData := map[string]any{
 			"title":         httpx.T(httpx.RequestLocale(r), "settings.fiscal_provider.title"),
 			"theme":         d.ResolvedTheme(r),
 			"menuItems":     d.MenuSnapshot(),
 			"current":       cur,
-			"hardwareOK":    fiscal.Selectable(fiscal.ProviderHardware, drivers),
+			"oldChoice":     oldChoice,
 			"cloudProvider": fiscal.ProviderFiskaltrust,
 			"cloudOK":       fiscal.SelectableCloud(fiscal.ProviderFiskaltrust, signingProviderFlagOn(d), fiscalStatusAvailable(ctx, d)),
 			"satellite":     tillFollowsMain(ctx, d),
@@ -137,6 +146,9 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			"deviceState":   string(st.State),
 			"signingOff":    sdGet(ctx, d, fiscalSigningSwitchKey) == fiscalSigningSwitchOff,
 			"signingPaused": fiscalBreakerOpen(d),
+			"notReady":      fiscalNotReady(ctx, d),
+			// Holds no account and never signs: not an unfinished set-up.
+			"mainTillSigns": cloudSignerOnMainTill(ctx, d),
 			"msgKey":        httpx.QueryMsgKey(r),
 			"blockers":      r.URL.Query()["blocked"],
 		}
@@ -266,4 +278,17 @@ func ownerPINCheck(d *common.Deps, r *http.Request, pin string) (id string, code
 		return "", http.StatusForbidden, "fiscaldevice.error.owner_required", nil
 	}
 	return approver.ID, 0, "", nil
+}
+
+// fiscalNotReady reports whether the page must say "not ready for real sales"
+// (ut-docs#8918): in a market with a signing provider, until the shop is live
+// for real signing. Settings that cannot be read count as not ready. It only
+// informs; the sales gate decides on its own.
+func fiscalNotReady(ctx context.Context, d *common.Deps) bool {
+	country := d.CurrentState().Country
+	if !fiscal.SupportsSigningProviderChoice(country) {
+		return false
+	}
+	live, err := fiscal.LiveForRealSigning(ctx, fiscalSettingsReader(d), country)
+	return err != nil || !live
 }

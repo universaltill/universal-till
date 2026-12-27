@@ -4,19 +4,21 @@ title: Hardware signing card (TSE), set-up and daily use
 section: Setting up your shop
 order: 114
 public: false
-summary: "Choose the hardware signing card as this shop's provider, set the card up once with its PIN and PUK codes, see its state, and export its log every day. Test mode only for now."
+summary: "Choose this shop's signing provider and see whether it is ready for real sales. For a till that already uses a signing card: set-up, state and daily export. Test mode only for now."
 routes: [/ui/settings/fiscal-provider, /ui/fiscal/device, /ui/fiscal/device/setup, /ui/fiscal/device/unblock, /ui/fiscal/device/export, /ui/fiscal/unsigned-sales]
 keywords: [unsigned sales, outage, tse, signing card, pin, puk, export, germany, fiscal, hardware, provider]
 ---
 # Hardware signing card (TSE), set-up and daily use
 
-This feature ships for **testing only**. Germany is not live yet, so signatures made with this set-up are for testing. The **Fiscal / TSE provider** page is switched on by default (an operator can still switch it off with `DE_TSE_PROVIDER_CHOICE_ENABLED=false`). It appears for a manager inside **Menu > Administration** only when the shop's country is one where the shop chooses its signing provider (Germany today) **and** a signing add-on for that market is installed and enabled under **Plugins**. Without the add-on there is no tile and the page does not exist, so install the add-on first. A shop that has already chosen a provider keeps the page, so the owner can always switch back to **None**. The hardware signing card itself works only on the **main till**, in a build that includes the card driver, and only after you choose **Hardware TSE** as the provider.
+This feature ships for **testing only**. Germany is not live yet, so signatures made with this set-up are for testing. The **Fiscal / TSE provider** page is switched on by default (an operator can still switch it off with `DE_TSE_PROVIDER_CHOICE_ENABLED=false`). It appears for a manager inside **Menu > Administration** only when the shop's country is one where the shop chooses its signing provider (Germany today) **and** a signing add-on for that market is installed and enabled under **Plugins**. Without the add-on there is no tile and the page does not exist, so install the add-on first. A shop that has already chosen a provider keeps the page, so the owner can always switch back to **None**. A hardware signing card is no longer offered as a new choice. The parts below about the card are for a till that already uses one; it works only on the **main till**, in a build that includes the card driver.
 
 ## Choose the provider
 
-**Menu > Administration > Fiscal / TSE provider** lists the ways this shop can sign its sales. **None** is the default. **Hardware TSE** needs a signing card plugged into this main till. Changing the provider needs the owner's PIN, and only when nothing is open: no open shift, no sale on hold and no open transaction on the card. Leaving the hardware provider also needs a saved, checked export that covers everything the card signed. Satellite tills show the choice but cannot change it.
+**Menu > Administration > Fiscal / TSE provider** lists the ways this shop can sign its sales. **None** is the default, and the one signing service you can choose is **fiskaltrust**. A till that stored one of the older choices, which can no longer be used, shows **None** with a note that an older choice is still saved; change to **None** or choose fiskaltrust to clear it. Changing the provider needs the owner's PIN, and only when nothing is open: no open shift, no sale on hold and no open transaction on a card. Leaving the hardware provider also needs a saved, checked export that covers everything the card signed. Satellite tills show the choice but cannot change it.
 
 A cloud signing service appears as its own card, with a **Connect** button, only when a signing add-on for it is installed. Choosing it works the same way (owner PIN, nothing open). See [Connect a cloud signing service](/help/cloud-signing-connect) for entering its CashBox id and access token.
+
+While the set-up is not finished, the top of the page says **Not ready for real sales**. The till checks this itself: the notice goes away when the account is in production, the start receipt was accepted, a sale was signed and the shop is switched to real sales. You cannot dismiss it. Until then use the till for testing only. On an additional till it stays, because only the main till can sign real sales.
 
 ## Set the card up (once)
 
