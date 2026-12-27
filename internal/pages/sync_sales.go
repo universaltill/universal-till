@@ -17,6 +17,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fleetlink"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
@@ -798,6 +799,11 @@ func applyJournalWith(ctx context.Context, d *common.Deps, tillID string, j jour
 			// peer's journal) keeps the generic behaviour unchanged.
 			VoucherID: p.VoucherID,
 		})
+		if p.ByHand && p.Method == data.PaymentMethodCard {
+			// Who confirmed it stays in the audit log of the till that sold.
+			in.ReturnAudit = &pos.ReturnAudit{Action: data.AuditCardByHand, ActorID: in.ActorID, Payload: map[string]any{
+				"amount_minor": p.Amount, "tip_minor": p.TipAmount, "currency": j.Sale.Currency, "confirmed_by": "manager", "from_till": tillID}}
+		}
 	}
 	if _, err := completeSaleForReplay(ctx, d.Db, in); err != nil {
 		// ut-docs#1127, ADR-0065: a permanent (non-retryable) failure of
@@ -1091,7 +1097,7 @@ func registerSyncSales(mux *http.ServeMux, d *common.Deps) {
 		for _, j := range batch {
 			ok, quarantineReason, err := applyJournalWith(r.Context(), d, till.ID, j, widened)
 			if err != nil {
-				logging.L().Errorf("sync apply %s from %s: %v", j.Sale.ReceiptNo, till.ID, err)
+				logging.L().Errorf("sync apply %s from %s: %s", j.Sale.ReceiptNo, till.ID, replayErrorText(err, j.Sale.Currency))
 				common.LocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.apply_failed")
 				return
 			}
@@ -1524,4 +1530,17 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 	}
 	logging.L().Infof("sync push: %d sale(s) journaled to the primary", sent)
 	return false
+}
+
+// replayErrorText is a replay failure for the Problems list, where a raw amount
+// of minor units would be read as money. The error itself keeps its raw text.
+func replayErrorText(err error, currency string) string {
+	var short pos.PaymentsShortError
+	switch {
+	case errors.As(err, &short):
+		return fmt.Sprintf("payments (%s) do not cover total (%s)", httpx.FormatMoneyCode(short.NetPaid.Minor(), currency), httpx.FormatMoneyCode(short.Total.Minor(), currency))
+	case errors.Is(err, pos.ErrVoucherOvertender):
+		return pos.ErrVoucherOvertender.Error()
+	}
+	return err.Error()
 }

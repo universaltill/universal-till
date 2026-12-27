@@ -327,3 +327,14 @@ func TestApplyMacAppArmedRefusesUnsignedReleaseBeforeDownload(t *testing.T) {
 		t.Errorf("leaked work dirs: %d (was %d)", after, before)
 	}
 }
+
+// ut-docs#8981: the missing Mac file is its own error, not a broken install.
+func TestApplyMacApp_FileMissingIsItsOwnError(t *testing.T) {
+	oldVer := buildinfo.Version
+	buildinfo.Version = "0.1.0"
+	t.Cleanup(func() { buildinfo.Version = oldVer })
+	newReleaseServer(t, "v0.2.0", map[string][]byte{"unitill-pos_0.2.0_darwin_arm64.tar.gz": []byte("x")})
+	if err := applyMacApp(context.Background(), "/Applications/Universal Till.app", "", nil); !errors.Is(err, ErrFileMissing) {
+		t.Fatalf("err = %v, want ErrFileMissing", err)
+	}
+}

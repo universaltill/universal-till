@@ -76,9 +76,22 @@ Press **Test connection**. The result shows under **Result**; see the list furth
 
 ## After connecting
 
-The token is never shown again. To change only the CashBox id, leave the token field empty: the stored token is kept. **Remove token** (owner PIN, then a question) makes this till forget it; signing then stops until you enter a token again, and sales are still finished. In Germany, do not take real sales on this till while no token is stored.
+The token is never shown again. To change only the CashBox id, leave the token field empty: the stored token is kept. **Remove token** (owner PIN, then a question) makes this till forget it; signing then stops until you enter a token again, and sales are still finished. In a shop that already takes real sales with the live account, removing the token, or saving another CashBox id or environment, also stops real sales until both steps below are done again. In Germany, do not take real sales on this till while no token is stored.
 
 A satellite till holds no token and shows no account details: it shows only a note that the signing service is set up at the main till. Only the owner can change or test the connection, and only on the main till.
+
+## Two steps before real sales
+
+The till takes real sales with a live account only after two steps, both made with the live account that is stored on this till. The **Result** card shows them.
+
+1. **Start receipt accepted.** With a live account, the card **Send the start receipt** appears after a passed test. First compare the shop's name, address, tax number and, if it has one, VAT number in the signing service's portal: exports take them from there, not from the till. Tick the box, type the owner PIN, press **Send the start receipt** and confirm. It is sent once and starts the live service. A test or a sale never sends it. If no answer arrives, press again: the till first asks whether the service has already started, and does not start it twice. In the test environment the add-on starts the queue by itself.
+2. **A sale came back signed.** Ring up one ordinary sale paid in cash, without a tip and without a gift voucher. A shop that already records real sales can make no other sale before this one. The step is done when the service returns a complete signature for it.
+
+A passed connection test alone is not enough. Steps done in the test environment are shown, but they do not count for real sales. A new token for the same CashBox keeps both steps. Another CashBox, another environment, another provider, another country or a new main till starts them again.
+
+**When the internet or the service fails later**, the till goes on selling. Each such receipt says that it was not signed, and the till records the sale as not signed. Fix the cause without delay.
+
+Only a clear answer from the service stops real sales: it refuses the token when you press **Test connection**, or it answers a recovery receipt with "the queue is out of service". Real sales then stop until a test passes again. An owner can allow unsigned sales for a limited time.
 
 ## If the test does not pass
 
@@ -90,14 +103,14 @@ Pressing **Test connection** asks the add-on to reach the service with your toke
 - **No answer in time**: try again in a moment.
 - **Service refused the token**: check the CashBox id and enter the token again.
 - **Answer not as expected**: check the CashBox id and the environment.
-- **Signing service reachable, but the queue is not started**: the token was accepted, but the add-on reports that the signing queue is out of service (not started). If the add-on gives a reason, its code is shown in small text. Sales stay unsigned until the queue is started; check the CashBox in the signing service portal, then test again. The Result card also shows the queue state. "Start receipt sent, not yet confirmed" is not an error: the start receipt was sent and the first signed sale confirms it. "Ready" means the queue is started.
+- **Signing service reachable, but the queue is not started**: the token was accepted, but the add-on reports that the signing queue is out of service (not started). If the add-on gives a reason, its code is shown in small text. Sales stay unsigned until the queue is started; check the CashBox in the signing service portal, then test again. The Result card also shows the queue state. "Started. No sale signed yet." is not an error: the start receipt was sent and the first signed sale confirms it. "Ready" means the queue is started.
 - **Add-on not allowed to use the token**: update the add-on.
 - **Not the provider chosen for this shop**: choose the service (Step 7), then test again.
 - **Service answered with an error**: try again later.
 
 The add-on may reach the service's test address only while this service is the signing provider selected for your shop and the environment is set to the test environment. With another provider, with no provider, or with a live environment it has no permission to reach it, and the button is not shown. The add-on settings page lists this permission with a note saying it counts only while that provider is the selected one and its connection is set to sandbox (test).
 
-The button is only there when the add-on can be tested. A test never blocks a sale and never changes anything at the service. You can repeat it as often as you like; each test and its result (passed or the failed step) is recorded in the audit trail.
+The button is only there when the add-on can be tested. In a shop that does not take real sales yet, a test never blocks a sale. You can repeat it as often as you like; each test and its result (passed or the failed step) is recorded in the audit trail.
 
 ## Recovery receipt
 
@@ -113,6 +126,6 @@ On **Menu > Administration > Fiscal / TSE provider** the **Signing** card shows 
 
 ## Good to know
 
-- Nothing here sets the shop up as live. Saving a token does not switch the till to the signing service for sales; the provider choice does that.
+- Nothing here switches the shop to real sales. The two steps above are needed for it, but do not switch it on. Saving a token does not switch the till to the signing service for sales; the provider choice does that.
 - The till records who saved or removed the token and who asked for a recovery receipt. The token and the PIN are never written to the log or the audit trail; a test or recovery records only whether it passed and, if not, the failed step.
 - After a successful test, the page may list tills that have no entry in the fiscal register yet. Registering each till and its TSE with your tax office is your own duty and the till does not do it; see the "Reminder for tills without an entry" section in the Fiscal register help topic.

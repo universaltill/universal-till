@@ -18,7 +18,7 @@ packages, and the cloud's switch is off.
   No names of customers or staff, no notes, no card slip text, no practice sales.
 - **A day with fewer sales than before is not sent**, so a data loss on the till never
   becomes the newest version in the archive.
-- **Migration 230 is a local number.** It takes the next free one when this joins main.
+- **Migration 185** is promised to this branch; 184 belongs to another one that merges first.
 
 ## Found by the tests
 

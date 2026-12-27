@@ -29,6 +29,8 @@ const (
 	lineAndroid        powerLineState = "android"      // Android asks a manager for a tap (ADR-0209)
 	lineManual         powerLineState = "manual"       // newer version, but this install cannot replace itself
 	lineStore          powerLineState = "store"        // an app store updates it (ADR-0194)
+	lineNotReady       powerLineState = "not_ready"    // newer version, but its file for this system is not there yet
+	lineNoFile         powerLineState = "no_file"      // newer version, but releases have no file for this system
 	lineTestBuild      powerLineState = "test_build"
 	lineChecksOff      powerLineState = "checks_off" // UT_UPDATE_CHECK=0
 	lineNotChecked     powerLineState = "not_checked"
@@ -48,6 +50,8 @@ var powerLineKey = map[powerLineState]string{
 	lineAndroid:        "power.update.line.android",
 	lineManual:         "power.update.line.manual",
 	lineStore:          "power.update.line.store",
+	lineNotReady:       "power.update.line.not_ready",
+	lineNoFile:         "power.update.line.no_file",
 	lineTestBuild:      "power.update.line.test_build",
 	lineChecksOff:      "power.update.line.checks_off",
 	lineNotChecked:     "power.update.line.not_checked",
@@ -97,6 +101,10 @@ func powerUpdateLine(ctx context.Context, d *common.Deps, offer powerOffer) (pow
 		return lineMainUnknown, running
 	case replica && !followBehind(in):
 		return lineMainCurrent, running
+	case st.NoFile && fileNotReady(latest): // ut-docs#8981
+		return lineNoFile, latest
+	case fileNotReady(latest):
+		return lineNotReady, latest
 	case !replica && !st.Available:
 		return powerNoNewerLine(st), running
 	case selfupdate.InstallBridgeAvailable(autoUpdateGOOS):

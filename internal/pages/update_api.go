@@ -259,13 +259,15 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	// ut-docs#8493: download at any time, also mid-sale; install only below.
 	staging := autoUpdateStageTick(ctx, enabled, now)
 	staged := ""
-	if enabled {
+	asked := updateAsked.Load() // "Update now" from my. (ut-docs#8963): any hour, updates off too
+	if enabled || asked {
 		staged = autoUpdateStagedVersion()
 	}
-	if !autoUpdateDue(now, enabled, hhmm, offset, lastAttempt) {
+	due := autoUpdateDue(now, enabled, hhmm, offset, lastAttempt)
+	if !due && !asked {
 		return
 	}
-	if !autoUpdateCurrent().Available && staged == "" {
+	if !asked && !autoUpdateCurrent().Available && staged == "" {
 		return
 	}
 	if !autoUpdateSupported() {
@@ -295,8 +297,11 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	// Mark the attempt BEFORE calling Apply so a failure (or a stale-cache
 	// miss below) never retries twice in one day — repeated large downloads
 	// on failure would be wasteful/aggressive.
-	_, slotDate := autoUpdateSlot(now, hhmm, offset)
-	_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
+	updateAsked.Store(false)
+	if due {
+		_, slotDate := autoUpdateSlot(now, hhmm, offset)
+		_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
+	}
 	if staged != "" {
 		installStagedRelease(ctx, staged, autoUpdateIdle(d))
 		return
@@ -585,6 +590,8 @@ func updateApplyErrorKey(err error) string {
 		return "settings.update.error.verify_failed"
 	case "newer_data":
 		return "settings.update.error.newer_data"
+	case "no_archive":
+		return "settings.update.error.not_ready"
 	}
 	return "settings.update.error.failed"
 }
@@ -640,9 +647,10 @@ func updateApplyErrorText(locale string, err error, hint updateRetryHint) string
 // updateApplyErrorStatus is the HTTP status for a failed apply: 409 when
 // another update is already being applied (a double press, logged at Info),
 // or the release was refused as possibly older than the till's data
-// (ut-docs#6958), otherwise 502 — the release source or the install failed.
+// (ut-docs#6958) or has no file for this till yet (ut-docs#8981), otherwise
+// 502 — the release source or the install failed.
 func updateApplyErrorStatus(err error) int {
-	if c := followErrorCode(err); c == "busy" || c == "newer_data" {
+	if c := followErrorCode(err); c == "busy" || c == "newer_data" || c == "no_archive" {
 		return http.StatusConflict
 	}
 	return http.StatusBadGateway
@@ -690,6 +698,25 @@ func updateHeldBackHTML(locale string) string {
 		html.EscapeString(buildinfo.Version))
 }
 
+// updateNotReadyHTML is the check result for a release without a file for this
+// till's system, for now or for good (ut-docs#8981).
+func updateNotReadyHTML(locale string, st updates.Status) string {
+	key := "settings.update.not_ready"
+	if st.NoFile {
+		key = "settings.update.no_file"
+	}
+	return fmt.Sprintf(`<span>ℹ %s</span>`,
+		html.EscapeString(fmt.Sprintf(httpx.T(locale, key), st.Latest)))
+}
+
+// updateNotReadyErrorKey is the same as the answer to an install request.
+func updateNotReadyErrorKey(st updates.Status) string {
+	if st.NoFile {
+		return "settings.update.error.no_file"
+	}
+	return "settings.update.error.not_ready"
+}
+
 func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("POST /api/update/apply", func(w http.ResponseWriter, r *http.Request) {
 		if refuseInAppUpdate(w, r) { // ADR-0194 §2.3: store builds are updated by the store
@@ -727,6 +754,10 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		st := updateApplyCheckNow(r.Context())
 		if !st.Available && st.HeldBack { // ut-docs#6958: refusal, not "up to date"
 			respondUpdateApplyError(w, r, http.StatusConflict, "settings.update.error.newer_data", "update_apply", nil)
+			return
+		}
+		if st.NotReady || st.NoFile { // ut-docs#8981: not "up to date" either
+			respondUpdateApplyError(w, r, http.StatusConflict, updateNotReadyErrorKey(st), "update_apply", nil)
 			return
 		}
 		if !st.Available {
@@ -863,6 +894,9 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		if st := androidInstallCheckNow(r.Context()); !st.Available && st.HeldBack {
 			respondUpdateApplyError(w, r, http.StatusConflict, "settings.update.error.newer_data", "update_android_install", nil)
 			return
+		} else if st.NotReady || st.NoFile { // ut-docs#8981
+			respondUpdateApplyError(w, r, http.StatusConflict, updateNotReadyErrorKey(st), "update_android_install", nil)
+			return
 		} else if !st.Available {
 			respondUpdateApplyCurrent(w, httpx.ResolveLocale(w, r))
 			return
@@ -985,6 +1019,8 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			fmt.Fprintf(w, `<span>✗ %s</span>`, html.EscapeString(httpx.T(locale, "settings.update.check_failed")))
 		case st.HeldBack: // ut-docs#6958: a release exists but is not offered
 			fmt.Fprint(w, updateHeldBackHTML(locale))
+		case st.NotReady || st.NoFile:
+			fmt.Fprint(w, updateNotReadyHTML(locale, st))
 		case !st.Available:
 			fmt.Fprintf(w, `<span>✓ %s (v%s)</span>`,
 				html.EscapeString(httpx.T(locale, "settings.update.up_to_date")),

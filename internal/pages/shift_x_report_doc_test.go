@@ -90,6 +90,15 @@ func TestBuildXReportDoc_NegativeAdjustmentSignFirst(t *testing.T) {
 	}
 }
 
+func TestBuildXReportDoc_CashPutInHasItsName(t *testing.T) {
+	xdocSetup(t)
+	r := xdocReport()
+	r.Cash.Adjustments = []data.XAdjustment{{Type: "float", Amount: money.FromMinor(700)}}
+	if foot := strings.Join(buildXReportDoc(r, "S", "utf8").Footer, "\n"); !strings.Contains(foot, "Cash put in") {
+		t.Fatalf("footer:\n%s", foot)
+	}
+}
+
 // ut-docs#7774 AC8: NET = sales - returns - tax; payment lines stay per-method Net.
 func TestBuildXReportDoc_NetExcludesTax_7774(t *testing.T) {
 	xdocSetup(t)

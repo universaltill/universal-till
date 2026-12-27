@@ -33,8 +33,16 @@ list_jobs() {
   if [ "${LIST_FAILS}" = 1 ]; then
     return 1
   fi
+  # main() runs in a subshell, so "asked before" is kept in a file.
+  if [ -n "${AFTER_JOBS_FILE}" ] && [ -s "${LISTED_FILE}" ]; then
+    cat "${AFTER_JOBS_FILE}"
+    return 0
+  fi
+  if [ -n "${AFTER_JOBS_FILE}" ]; then echo listed >"${LISTED_FILE}"; fi
   printf '%s\n' "${JOBS_JSON}"
 }
+AFTER_JOBS_FILE="" # when set: the jobs listing from the second look on
+LISTED_FILE=""
 ANN_FAILS=0
 KEEP_IDS=" "   # cleanup job ids whose annotations are the keep warning
 DELETE_IDS=" " # ... the delete warning
@@ -108,6 +116,19 @@ export EVENT=push HEAD_BRANCH=v1.2.3
 # Read by the sourced script's network functions (redefined above, so unused).
 export REPO=o/r RUN_ID=1
 
+# ut-docs#8981: after a re-run of a published release the script waits for the
+# new attempt and, starved again, pauses and re-runs. Each entry of ATTEMPTS is
+# how attempt 2, 3, ... ended; the pauses are printed, never slept.
+ATTEMPTS="success"
+wait_for_attempt() { # <attempt>
+  local -a ends
+  read -r -a ends <<<"${ATTEMPTS}"
+  printf '%s\n' "${ends[$(($1 - 2))]:-cancelled}"
+}
+pause() { echo "PAUSE $1"; }
+NOW_ATTEMPT=""
+current_attempt() { printf '%s\n' "${NOW_ATTEMPT:-$1}"; }
+
 # (a) the real incident
 mkjobs "prepare:1:success" "publish-release:2:success" "macos-app:3:cancelled" "macos-dmg-attach:4:skipped"
 STARVED_IDS=" 3 "
@@ -160,8 +181,35 @@ run_case "(d5) unpublished run with no failures is not re-run" 0 1
 # (e) attempts exhausted
 mkjobs "publish-release:2:success" "macos-app:3:cancelled" "macos-dmg-attach:4:skipped"
 STARVED_IDS=" 3 "
-run_case "(e) attempt >= MAX_ATTEMPTS is not re-run" 0 3
-MAX_ATTEMPTS=5 run_case "(e2) MAX_ATTEMPTS is overridable" 1 3
+run_case "(e) attempt >= MAX_ATTEMPTS is not re-run" 0 8
+MAX_ATTEMPTS=9 run_case "(e2) MAX_ATTEMPTS is overridable" 1 8
+
+# (r) ut-docs#8981: v0.46.3's macos-app got no runner twice; the re-run by
+# GITHUB_TOKEN fires no new workflow_run, so this run itself has to go on.
+# loop_case <label> <want reruns> <want pauses> <attempts' ends> [text]
+loop_case() {
+  local label="$1" want="$2" pauses="$3" needle="${5:-}" out rc=0 got gotp
+  out="$(ATTEMPTS="$4" RUN_ATTEMPT=1 main 2>&1)" || rc=$?
+  got="$(grep -c RERUN-CALLED <<<"${out}" || true)"
+  gotp="$(sed -n 's/^PAUSE //p' <<<"${out}" | tr '\n' ' ' | sed 's/ $//')"
+  if [ "${rc}" -ne 0 ]; then fail "${label}: exit ${rc} (${out})"
+  elif [ "${got}" != "${want}" ]; then fail "${label}: ${got} re-runs, want ${want} (${out})"
+  elif [ "${gotp}" != "${pauses}" ]; then fail "${label}: pauses '${gotp}', want '${pauses}'"
+  elif [ -n "${needle}" ] && [[ "${out}" != *"${needle}"* ]]; then fail "${label}: output lacks '${needle}' (${out})"
+  else pass "${label}"; fi
+}
+loop_case "(r1) the re-run gets a runner: one re-run, no pause" 1 "" "success"
+loop_case "(r2) starved twice more: re-runs with growing pauses" 3 "300 600" "cancelled cancelled success"
+loop_case "(r3) always starved: stops at MAX_ATTEMPTS and says so" 7 "300 600 1200 1800 1800 1800" "" "used up"
+# (r4) the second attempt fails for a real reason: never re-run.
+AFTER_JOBS_FILE="$(mktemp)"
+printf '%s\n' '{"jobs":[{"name":"publish-release","id":2,"conclusion":"success"},{"name":"macos-app","id":5,"conclusion":"failure"}]}' >"${AFTER_JOBS_FILE}"
+LISTED_FILE="$(mktemp)"
+loop_case "(r4) a real failure on the next attempt ends it" 1 "" "failure success" "other than runner starvation"
+rm -f "${AFTER_JOBS_FILE}" "${LISTED_FILE}"
+AFTER_JOBS_FILE=""
+# (r5) somebody else re-ran it during the pause: no second re-run on top.
+NOW_ATTEMPT=3 loop_case "(r5) an attempt started by someone else is waited for, not doubled" 0 "" "cancelled success"
 
 # (f) all green
 mkjobs "publish-release:2:success" "macos-app:3:success"
@@ -194,6 +242,22 @@ RERUN_FAILS=1
 expect_fail "(i) failing rerun-failed-jobs call exits non-zero"
 RERUN_FAILS=0
 
+# (i2) an error or an unknown answer while judging is never "nothing to do":
+# bash ignores set -e inside a function called with "|| return".
+eval "$(declare -f decide | sed '1s/^decide/real_decide/')"
+# shellcheck disable=SC2329 # main() calls it
+decide() { return 1; }
+expect_fail "(i2) a failing decision exits non-zero"
+decide() { echo "SOMETHING new"; }
+expect_fail "(i3) an unknown decision exits non-zero"
+eval "$(declare -f real_decide | sed '1s/^real_decide/decide/')"
+
+# (i4) a job list that cannot be read is an error, not "never published"
+SAVED_JOBS="${JOBS_JSON}"
+JOBS_JSON="<html>no json</html>"
+expect_fail "(i4) an unreadable jobs listing exits non-zero"
+JOBS_JSON="${SAVED_JOBS}"
+
 # (j) executed directly (as the workflow does) with a stub `gh` on PATH: the
 # main guard runs main and the real network functions issue the POST.
 TMP="$(mktemp -d)"
@@ -205,6 +269,7 @@ echo "$*" >>"${GH_LOG}"
 case "$*" in
   *"-X POST"*rerun-failed-jobs*) exit 0 ;;
   *"/jobs?"*) cat "${GH_FIXTURES}/jobs.json" ;;
+  *"actions/runs/42 --jq"*) if grep -q "X POST" "${GH_LOG}"; then printf '2\tcompleted\tsuccess\n'; else printf '1\tcompleted\tcancelled\n'; fi ;;
   *check-runs/3/annotations*) echo "The job was not acquired by Runner of type hosted even after multiple attempts" ;;
   *annotations*) echo "Process completed with exit code 1." ;;
   *) echo "unexpected gh call: $*" >&2; exit 2 ;;
@@ -432,6 +497,17 @@ if [[ "${gr_needs}" == *linux-shells* ]] && grep -qF 'ubuntu-22.04-arm' <<<"${ls
   pass "wiring premise: goreleaser needs linux-shells, which runs on ubuntu-22.04-arm"
 else
   fail "wiring premise changed: goreleaser no longer needs an arm linux-shells job; revisit ut-docs#5205"
+fi
+
+# ut-docs#8981: the retry job lives through all pauses, one per Release run.
+RWF="$(grep -vE '^[[:space:]]*#' "${ROOT_DIR}/.github/workflows/release-runner-retry.yml")"
+if [[ "${RWF}" == *"timeout-minutes: 350"* ]]; then pass "wiring: the retry job may run through all pauses"; else fail "wiring: release-runner-retry.yml needs timeout-minutes: 350"; fi
+# The workflow's own expression, matched as text.
+# shellcheck disable=SC2016
+if [[ "${RWF}" == *'group: release-runner-retry-${{ github.event.workflow_run.id }}'* && "${RWF}" == *"cancel-in-progress: false"* ]]; then
+  pass "wiring: one retry job per Release run"
+else
+  fail "wiring: release-runner-retry.yml needs a concurrency group per Release run"
 fi
 
 echo "${PASS_COUNT} passed, ${FAIL_COUNT} failed"

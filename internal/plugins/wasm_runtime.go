@@ -245,6 +245,9 @@ func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Dura
 	if netPermitted && timeout < wait {
 		timeout = wait
 	}
+	if netPermitted && eventType == FiscalProviderStatusAskEvent && timeout < FiscalStatusTimeout {
+		timeout = FiscalStatusTimeout
+	}
 	if isExportClassEvent(eventType) && timeout < exportTimeout {
 		timeout = exportTimeout
 	}
@@ -256,6 +259,13 @@ func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Dura
 	}
 	return timeout
 }
+
+// FiscalStatusTimeout is the deadline of the owner's Test, Recover and start
+// receipt (fiscal.provider.status.ask) for a signer with a network permission.
+// One press can send up to four requests, and a sandbox queue that was idle
+// needed more than 3 seconds for one (seen 2026-12-11). The provider names no
+// answer time.
+const FiscalStatusTimeout = 30 * time.Second
 
 // TapGateTimeout is the deadline of a payment.<key>.authorize/.refund
 // dispatch of an entry declaring tap: true (ADR-0125 §3d, ut-docs#6455): a
@@ -332,6 +342,19 @@ func (w *WasmRuntime) cardWaitLimit() time.Duration {
 // runs. A value that came in with the payload is never believed. Every other
 // event is returned untouched.
 func (w *WasmRuntime) callDeadline(pluginID string, ev Event) (time.Duration, Event) {
+	if strings.HasPrefix(ev.Type, "fiscal.") {
+		// A signer's host counts only while the shop has chosen that provider
+		// (permission_provider.go), and that choice is made while the plugin
+		// is loaded. So its network time is read for every call (ut-docs#8922).
+		w.mu.Lock()
+		db := w.db
+		w.mu.Unlock()
+		if db != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), networkReadLimit)
+			w.refreshNetworkTime(ctx, db, pluginID)
+			cancel()
+		}
+	}
 	if ev.Hop > 0 || ev.Scheduled {
 		// A plugin-published event (hop > 0, ADR-0121 §3) or a schedule tick
 		// (§8) is ordinary work: no event-class floor (payment gate, export,
@@ -450,7 +473,15 @@ func (w *WasmRuntime) RefreshNetworkTime(ctx context.Context, db *sql.DB, plugin
 	if w == nil {
 		return
 	}
-	hasNet, hasTCP, err := networkPermissions(context.WithoutCancel(ctx), db, pluginID)
+	w.refreshNetworkTime(context.WithoutCancel(ctx), db, pluginID)
+}
+
+// networkReadLimit bounds the read before a signing call: a database that does
+// not answer must not hold a sale. The last known value is used then.
+const networkReadLimit = time.Second
+
+func (w *WasmRuntime) refreshNetworkTime(ctx context.Context, db *sql.DB, pluginID string) {
+	hasNet, hasTCP, err := networkPermissions(ctx, db, pluginID)
 	if err != nil {
 		logging.L().Warnf("wasm: network permissions of %s: %v", pluginID, err)
 		return

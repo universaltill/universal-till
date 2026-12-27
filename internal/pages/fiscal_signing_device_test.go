@@ -392,6 +392,7 @@ func TestSigningDevice_OutageDeclaresThenBlocksNextSale(t *testing.T) {
 	e.installGuest(t)
 	// Germany goes live only now: the wizard refuses an unverified self-test
 	// on a live shop, so the declaration comes after set-up.
+	allowRealSigning(t, e.dp)
 	if err := e.dp.Settings.Set(context.Background(), fiscal.KeySystemOfRecord, "true"); err != nil {
 		t.Fatal(err)
 	}
@@ -588,6 +589,7 @@ func TestSigningDevice_LiveModeUnconfiguredCardRefusesBeforeTender(t *testing.T)
 	if st := signingdevice.Default().Status().State; st != signingdevice.StateNeedsSetup {
 		t.Fatalf("fresh card state = %s", st)
 	}
+	allowRealSigning(t, e.dp)
 	if err := e.dp.Settings.Set(context.Background(), fiscal.KeySystemOfRecord, "true"); err != nil {
 		t.Fatal(err)
 	}
@@ -620,6 +622,7 @@ func TestSigningDevice_ShadowModeUnconfiguredCardProceedsAndSaysSo(t *testing.T)
 	if page.Code != 200 || !strings.Contains(page.Body.String(), html.EscapeString(en("fiscal.device.shadow.unsigned_until_setup"))) {
 		t.Fatalf("the card page must say sales go unsigned until set-up: %d %.600s", page.Code, page.Body.String())
 	}
+	allowRealSigning(t, e.dp)
 	if err := e.dp.Settings.Set(context.Background(), fiscal.KeySystemOfRecord, "true"); err != nil {
 		t.Fatal(err)
 	}

@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"sync"
@@ -30,7 +31,8 @@ import (
 //     is never overridden — reported;
 //   - no completed or voided sale yet: adopt it, audited as "system" — but
 //     never with a sale in progress (a basket with lines anywhere, or a
-//     parked sale): that tick is skipped and the next one retries;
+//     parked sale) or a joined till that may have one (changeShopCurrency):
+//     that tick is skipped and the next one retries;
 //   - otherwise: never change by itself (it would relabel every recorded
 //     amount), report an open problem and show managers a status chip.
 //
@@ -85,59 +87,43 @@ func reconcileShopCurrency(ctx context.Context, d *common.Deps) {
 			till, shop)
 		return
 	}
-	hasSales, err := data.NewPOSRepo(d.Db).HasCompletedSales(ctx)
-	if err != nil {
-		logging.L().Warnf("[cloudsync] shop currency: cannot tell whether this till has sales, trying again next sync: %v", err)
-		return
-	}
-	if hasSales {
-		warnShopCurrencyProblem(till, shop,
-			"[cloudsync] this till sells in %s but the shop's currency on my. is %s; change it in Settings or ask support",
-			till, shop)
-		return
-	}
-	if busy, err := shopCurrencySaleInProgress(ctx, d); err != nil || busy {
-		if err != nil {
-			logging.L().Warnf("[cloudsync] shop currency: cannot tell whether a sale is parked, trying again next sync: %v", err)
-		} else {
-			logging.L().Infof("[cloudsync] shop currency: a sale is in progress, adopting %s at a later sync", shop)
+	if err := switchShopCurrency(ctx, d, till, shop, shop); err != nil {
+		var ref *currencyRefusal
+		switch {
+		case !errors.As(err, &ref):
+			logging.L().Warnf("[cloudsync] shop currency: adopting %s failed, trying again next sync: %v", shop, err)
+		case ref.key == currencyKeyHasSales:
+			warnShopCurrencyProblem(till, shop,
+				"[cloudsync] this till sells in %s but the shop's currency on my. is %s; the shop has sales, so the till keeps its currency. Ask support",
+				till, shop)
+		default:
+			logging.L().Infof("[cloudsync] shop currency: adopting %s at a later sync: %v", shop, err)
 		}
 		return
 	}
-	// ut-docs#157: the persist happens under the state write lock, and the
-	// runtime changes only once it succeeded — a concurrent Settings save
-	// can't interleave, and a failed write never becomes the runtime state.
-	var persistErr error
-	adopted := false
-	st := d.UpdateState(func(s *common.RuntimeState) {
-		if s.Currency != till {
-			return // changed since read: decide again next sync
-		}
-		// settings-write:allow main-till only: a till that follows a main till returned above (ADR-0163 amendment)
-		persistErr = d.Settings.SetMany(ctx, map[string]string{
-			common.KeyCurrency:                 shop,
-			common.KeyCurrencyConfirmed:        "true",
-			entitlement.KeyShopCurrencyAdopted: shop,
-		})
-		if persistErr == nil {
-			s.Currency = shop
-			adopted = true
-		}
-	})
-	if persistErr != nil {
-		logging.L().Warnf("[cloudsync] shop currency: adopting %s failed, trying again next sync: %v", shop, persistErr)
-		return
-	}
-	if !adopted {
-		return
-	}
-	common.InitCurrencyFromState(st)
-	markCurrencyChosen(ctx, d.Settings, shop) // adopted with no sales yet: the data file's decimals
 	auditCloudDirective(ctx, d, "settings", common.KeyCurrency, "currency_adopted_from_cloud",
 		map[string]any{"from": till, "to": shop})
 	logging.L().Infof("[cloudsync] adopted the shop's currency %s from my. (was %s; no sales yet)", shop, till)
 	noteShopCurrencyDecimals(ctx, d, shop)
 	resolveShopCurrencyProblem()
+}
+
+// switchShopCurrency changes the main till's currency from from to to under
+// changeShopCurrency; adopted is the cloud's currency that is settled by it (""
+// for none). The caller holds shopCurrencyMu.
+func switchShopCurrency(ctx context.Context, d *common.Deps, from, to, adopted string) error {
+	kv := map[string]string{common.KeyCurrency: to, common.KeyCurrencyConfirmed: "true"}
+	if adopted != "" {
+		kv[entitlement.KeyShopCurrencyAdopted] = adopted
+	}
+	err := changeShopCurrency(ctx, d, from, to, func() error {
+		// settings-write:allow main-till only: both callers return on a till that follows a main till (ADR-0163 amendment)
+		return d.Settings.SetManyBeforeFirstSale(ctx, kv)
+	})
+	if err == nil {
+		markCurrencyChosen(ctx, d.Settings, to) // no sales yet: the data file's decimals
+	}
+	return err
 }
 
 // shopCurrencySaleInProgress reports whether a sale is under way anywhere on

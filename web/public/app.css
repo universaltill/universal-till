@@ -1279,6 +1279,8 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 .modifier-admin-group-row input[type="text"]:not([data-osk-type]) { flex: 1 1 10rem; min-inline-size: 8rem; }
 .modifier-admin-option-row { padding-inline-start: 1rem; }
 .modifier-admin-option-row input[type="text"]:not([data-osk-type]) { flex: 1 1 8rem; min-inline-size: 6rem; }
+.modifier-tax-example { flex: 1 1 100%; }
+.modifier-tax-example p, .modifier-tax-example ul { margin-block: .25rem; }
 .modifier-admin-option-row.vg-inactive { opacity: .55; }
 .modifier-admin-options { margin-block-start: .35rem; }
 .modifier-admin-group-new { border: 1px dashed var(--border); border-radius: var(--radius);

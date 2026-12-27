@@ -156,6 +156,12 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 				fail(http.StatusBadRequest, "not_shop_wide", "not a shop-wide setting: "+s.Key)
 				return
 			}
+			if tillOwnedFiscalKey(storage) {
+				// ut-docs#8922: written by the main till's own signing screens
+				// only; a paired till could otherwise forge the proof.
+				fail(http.StatusBadRequest, "fiscal_not_settable", storage+" is not settable")
+				return
+			}
 			if storage == common.KeyShopType || strings.HasPrefix(storage, "shop.template_") {
 				fail(http.StatusConflict, "main_till_only", "the shop type and its template are changed on the main till")
 				return
@@ -219,8 +225,28 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			case tseCredentialHeldKey:
 				fail(http.StatusBadRequest, "fiscal_not_settable", tseCredentialHeldKey+" is not settable")
 				return
+			case keyInvoiceSellerName, keyInvoiceSellerAddress:
+				if err := rejectRealSalesOn(ctx, d, s.Key, s.Value); errors.Is(err, errShopDetailsMissing) {
+					fail(http.StatusConflict, "shop_details_missing", err.Error())
+					return
+				} else if err != nil {
+					logging.L().Errorf("sync settings from %s: %s: %v", till.ID, s.Key, err)
+					fail(http.StatusInternalServerError, "server_error", "server error")
+					return
+				}
 			case fiscal.KeySystemOfRecord:
 				needsFiscalAuthority = true
+				if err := rejectRealSalesOn(ctx, d, fiscal.KeySystemOfRecord, s.Value); errors.Is(err, errRealSalesNotAllowed) {
+					fail(http.StatusConflict, "real_signing_off", err.Error())
+					return
+				} else if errors.Is(err, errShopDetailsMissing) {
+					fail(http.StatusConflict, "shop_details_missing", err.Error())
+					return
+				} else if err != nil {
+					logging.L().Errorf("sync settings from %s: real sales: %v", till.ID, err)
+					fail(http.StatusInternalServerError, "server_error", "server error")
+					return
+				}
 			case wireKeySigningDeviceConfigured:
 				needsFiscalAuthority = true
 				// ut-docs#7050: a manual configured write retires the
@@ -324,6 +350,24 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			}
 		}
 
+		// The currency has its own rules, checked before a country in the same
+		// batch resets anything (changeShopCurrency checks again).
+		refused := func(err error) bool {
+			var ref *currencyRefusal
+			if !errors.As(err, &ref) {
+				return false
+			}
+			logging.L().Infof("sync settings: currency change from %s refused: %v", till.ID, err)
+			writeSyncOrdersJSON(w, http.StatusConflict, nil, syncUserError{Code: ref.syncCode(), Message: ref.Error(), Till: ref.till})
+			return true
+		}
+		if err := shopCurrencyRefused(ctx, d, kv[common.KeyCurrency]); err != nil {
+			if !refused(err) {
+				serverError("currency check", err)
+			}
+			return
+		}
+		ctx = withTillsAsked(ctx)
 		// ut-docs#2980: decided before anything is written -- the refresh
 		// below reloads state from the database and would hide the change.
 		countryChanged := countryInBatch && countryChanging(d, country)
@@ -362,8 +406,17 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			}
 		}
 
-		if err := d.Settings.SetMany(data.WithChange(ctx, data.ChangeContext{ActorRole: actor.Role, ActorRef: in.ActorID}), kv); err != nil {
-			serverError("write", err)
+		wctx := data.WithChange(ctx, data.ChangeContext{ActorRole: actor.Role, ActorRef: in.ActorID})
+		write := func() error { return d.Settings.SetMany(wctx, kv) }
+		if to, from := kv[common.KeyCurrency], d.CurrentState().Currency; to != "" && to != from {
+			write = func() error {
+				return changeShopCurrency(ctx, d, from, to, func() error { return d.Settings.SetManyBeforeFirstSale(wctx, kv) })
+			}
+		}
+		if err := write(); err != nil {
+			if !refused(err) {
+				serverError("write", err)
+			}
 			return
 		}
 		now := time.Now().UTC().Format(time.RFC3339)

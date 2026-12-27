@@ -63,15 +63,20 @@ func registerNotificationsSettings(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "settings_notifications", err)
 			return
 		}
-		// Local rows are kept when switched off (no personal data; read marks
-		// survive a toggle); nothing is raised while off.
-		notify.SetCenterOn(on)
-		notify.Touch()
-		if on {
-			reconcileAllNotifications(r.Context(), d) // rows appear at once
-		}
+		applyNotificationsEnabled(r.Context(), d, on)
 		settingsAudit(r, data.NewPOSRepo(d.Db), elevationCheck{ActorID: settingsActorID(r)}, "settings", data.NotificationsEnabledSettingsKey, "notifications_enabled_changed", map[string]any{"enabled": on})
 		w.Header().Set("HX-Trigger", "notifications-changed")
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// applyNotificationsEnabled puts a saved switch in force without a restart.
+// Local rows are kept when switched off (no personal data; read marks survive
+// a toggle); nothing is raised while off.
+func applyNotificationsEnabled(ctx context.Context, d *common.Deps, on bool) {
+	notify.SetCenterOn(on)
+	notify.Touch()
+	if on && d.Notify != nil {
+		reconcileAllNotifications(ctx, d) // rows appear at once
+	}
 }

@@ -1211,6 +1211,7 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		// clears the stored list. More than 16 entries is ignored, not wiped.
 		if caps := strings.Fields(r.Header.Get(orderNoCapsHeader)); len(caps) <= 16 {
 			_ = repo.RecordTillCapabilities(r.Context(), till.ID, caps, time.Now())
+			reconcileOptionTaxTills(r.Context(), d)
 		}
 		// ut-docs#5058: a replaced main till advertises no link (its link
 		// route refuses), so its tills poll instead of redialling every 30s.
@@ -1270,6 +1271,7 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		if d.Link != nil {
 			d.Link.Disconnect(id)
 		}
+		reconcileOptionTaxTills(r.Context(), d)
 		_ = posRepo.InsertAudit(r.Context(), nil, actor, "till", id, "till_revoked",
 			nil, time.Now().UTC().Format(time.RFC3339), "")
 		// No HX-Refresh (ut-docs#2904): the Revoke button refreshes only
@@ -1344,6 +1346,8 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 		// date and time like the cloud's, and a German till tells the owner
 		// the TSE card moves with the main.
 		logMainChange(r.Context(), d, time.Now().UTC(), actorID, reasonLocalPromote, oldMain, ownDeviceID(r.Context(), d), 0)
+		// The old main till's signing account is not on this till (ut-docs#8922).
+		reconcileSigningProof(r.Context(), d)
 		// A cloud designation that still names the old main must not demote
 		// the till the shop just promoted (cleared when the cloud names it).
 		markLocallyPromoted(r.Context(), d, followedMain)

@@ -275,6 +275,7 @@ func TestSettingsWriteThrough_UpsertImpliedKeysOneBatch(t *testing.T) {
 	main := newSettingsSyncMain(t)
 	mux, dp := newSettingsSyncReplica(t, main.srv.URL)
 
+	everyTillIdle(t, main.dp)
 	rec := postForm(mux, "/api/settings/upsert", url.Values{"key": {common.KeyCurrency}, "value": {"EUR"}}, &mgrUser)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("upsert currency = %d %q", rec.Code, rec.Body.String())

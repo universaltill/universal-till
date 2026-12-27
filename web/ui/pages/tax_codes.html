@@ -24,6 +24,7 @@
   <a class="btn secondary" href="/items"{{ if .InItemsShell }} data-action="close-closest"{{ end }}><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.catalog" }}</a>
 </div>
 
+{{ template "takeaway_taken_notice.html" . }}
 {{ if or .StarterMismatch .StarterNeedsReview .StarterSampleItems }}
 <!-- ADR-0275: the starter tax codes still carry another country's rates
      (migration 001 seeds the UK's). Nothing changes until a manager

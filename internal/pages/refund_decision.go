@@ -74,6 +74,8 @@ type managerRefund struct {
 	leg                  data.LegEntry
 	total                *typedTotal
 	changed              bool // set by the handler: refused, the books are not as the manager saw them
+	cannotSign           bool // set by the handler: the signer works and refuses this sale's data
+	noSigner             bool // set by the handler: signing was set up, nothing can sign any more
 	managerID, blockedID string
 }
 
@@ -83,6 +85,12 @@ func managerRefundFrom(ctx context.Context) *managerRefund {
 	m, _ := ctx.Value(managerRefundKey{}).(*managerRefund)
 	return m
 }
+
+// errHandCannotSign: a refund made by hand whose return the signer refuses.
+var errHandCannotSign = errors.New("the signing service cannot sign the return of this refund as presented")
+
+// errHandNoSigner: a refund made by hand on a till whose signer was removed.
+var errHandNoSigner = errors.New("signing is set up but no signer answered for this till")
 
 var errRefundTotalChanged = errors.New("the refunds of this sale changed since the manager saw them")
 
@@ -215,6 +223,12 @@ func bookConfirmedRefund(r *http.Request, mux http.Handler, d *common.Deps, cur 
 	if m.changed {
 		return "", "", errRefundTotalChanged
 	}
+	if m.cannotSign {
+		return "", "", errHandCannotSign
+	}
+	if m.noSigner {
+		return "", "", errHandNoSigner
+	}
 	return "", strings.TrimSpace(rec.body.String()), nil
 }
 
@@ -330,8 +344,15 @@ func resolveRefundLeg(w http.ResponseWriter, r *http.Request, mux http.Handler, 
 			// The refund screen's text speaks of refunding another way, so it is
 			// logged, not shown: the money already went back.
 			logging.L().Errorf("payment legs resolve: return of confirmed refund %s not recorded: %v %s", cur.RequestID, err, refusal)
+			text := "pay.attention.refund_decision.not_recorded"
+			if errors.Is(err, errHandCannotSign) {
+				text = "refund.by_hand.error.cannot_sign"
+			}
+			if errors.Is(err, errHandNoSigner) {
+				text = "refund.by_hand.error.no_signing"
+			}
 			renderLegCard(w, r, d, http.StatusConflict, legCardView{ShowList: true, FlashWarn: true, Unbookable: cur.RequestID,
-				Flash: httpx.T(locale, "pay.attention.refund_decision.not_recorded")})
+				Flash: httpx.T(locale, text)})
 			return
 		}
 		p["return_receipt"] = receipt

@@ -134,6 +134,8 @@ func TestFiscalGate_RefundNonGermanShopUnaffected(t *testing.T) {
 	mux, dp := newRefundFiscalTestDeps(t)
 	for k, v := range map[string]string{
 		fiscal.KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production":        "true",
+		"entitlement.test_shop":                   "false",
 		fiscal.SigningDeviceConfiguredKey("GB"):   "false",
 		fiscal.SigningDeviceFailingSinceKey("GB"): "2026-08-14T09:00:00Z",
 		fiscal.SigningDeviceConfiguredKey("DE"):   "false",

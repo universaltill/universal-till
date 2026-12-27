@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -277,6 +278,17 @@ type SaleInput struct {
 	// LegReason is written on those settled rows; "" but for a refund a manager
 	// confirmed (data.LegReasonManagerRefunded).
 	LegReason string
+	// ReturnAudit is an audit row that must exist if and only if this sale or
+	// return does (ut-docs#8978: who confirmed a refund made by hand; #8985: a
+	// card payment entered by hand). nil for none.
+	ReturnAudit *ReturnAudit
+}
+
+// ReturnAudit is one audit_log row of a return, written in its transaction under
+// the return's receipt number.
+type ReturnAudit struct {
+	Action, ActorID, BlockedActorID string
+	Payload                         map[string]any
 }
 
 // VoucherIssueInput is one voucher sold in a sale (ut-docs#1008).
@@ -1075,6 +1087,27 @@ func CheckStockAvailable(ctx context.Context, sqlDB *sql.DB, in SaleInput) error
 // CompleteSale persists a sale (or return) with lines, payments, stock movements, discounts, and optional sale link.
 // It enforces payment coverage, FK constraints, and uses a single transaction for integrity.
 func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, error) {
+	return completeSale(ctx, sqlDB, in, false)
+}
+
+// errCheckedOnly rolls a checked sale back.
+var errCheckedOnly = errors.New("checked only")
+
+// CheckSale does everything CompleteSale does and takes it back, so that a sale
+// the till cannot store is refused before it is signed (ut-docs#8926). It does
+// not change in, and it asks no other till.
+func CheckSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) error {
+	in.Lines = slices.Clone(in.Lines)
+	in.Payments = slices.Clone(in.Payments)
+	in.VoucherIssues = slices.Clone(in.VoucherIssues)
+	_, err := completeSale(ctx, sqlDB, in, true)
+	if errors.Is(err, errCheckedOnly) {
+		return nil
+	}
+	return err
+}
+
+func completeSale(ctx context.Context, sqlDB *sql.DB, in SaleInput, checkOnly bool) (string, error) {
 	repo := data.NewPOSRepo(sqlDB)
 	// A voucher-only sale (ut-docs#1008) is legitimate — a customer buying
 	// just a gift voucher rings no article line at all.
@@ -1261,7 +1294,7 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 	// ADR-0259: an additional till asks the main till for the order number
 	// now, before any transaction is open.
 	orderNoMode, orderNoRemote := data.OrderNoLegacy, ""
-	if in.DisplayNo == "" && RemoteOrderNo != nil {
+	if in.DisplayNo == "" && RemoteOrderNo != nil && !checkOnly {
 		orderNoMode, orderNoRemote = RemoteOrderNo(ctx, saleID, in.RegisterID)
 	}
 
@@ -1669,6 +1702,11 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 					return err
 				}
 			}
+			if a := in.ReturnAudit; a != nil {
+				if err := repo.InsertAuditElevated(ctx, tx, a.ActorID, a.BlockedActorID, "sale", receiptNo, a.Action, a.Payload, now, ""); err != nil {
+					return err
+				}
+			}
 			pluginVersions, err := repo.ListActivePluginVersions(ctx, tx)
 			if err != nil {
 				return err
@@ -1693,7 +1731,9 @@ func CompleteSale(ctx context.Context, sqlDB *sql.DB, in SaleInput) (string, err
 			}, time.Now().UTC().Format(time.RFC3339), ""); err != nil {
 				return err
 			}
-
+			if checkOnly {
+				return errCheckedOnly
+			}
 			return nil
 		})
 		if err == nil {

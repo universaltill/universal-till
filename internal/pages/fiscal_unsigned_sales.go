@@ -16,6 +16,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -101,6 +102,7 @@ const (
 	signingOutageReasonOffline     = "offline"
 	signingOutageReasonUnreachable = "signer_unreachable"
 	signingOutageReasonSignerError = "signer_error"
+	signingOutageReasonNoSigner    = "no_signer"
 )
 
 // signingOutageReasonFor maps a sign result to the outage cause it stands for,
@@ -116,8 +118,31 @@ func signingOutageReasonFor(res fiscalSignResult) string {
 			return res.OutageReason
 		}
 		return signingOutageReasonOffline
+	case fiscalSignNoSigner, fiscalSignNoOpinion:
+		return res.OutageReason // set by unsignedGap for a live shop only
 	}
 	return ""
+}
+
+// unsignedGap reports whether the completed sale must be declared as not
+// signed. In a market with a signing duty that includes a sale nobody signed:
+// no add-on is active, or the active one has no opinion (ut-docs#8922). It is
+// an outage only while the shop takes real sales.
+func unsignedGap(ctx context.Context, d *common.Deps, res fiscalSignResult) (fiscalSignResult, bool) {
+	if res.Outcome.isFailure() || res.Outcome == fiscalSignSkippedOffline {
+		return res, true
+	}
+	if (res.Outcome != fiscalSignNoSigner && res.Outcome != fiscalSignNoOpinion) || !signingProviderMarket(d) {
+		return res, false
+	}
+	if res.Reason == "" {
+		res.Reason = "no signing add-on signed this sale"
+	}
+	// A failed read counts as real sales: the outage record is the safe side.
+	if v, _, err := fiscalSettingsReader(d).Get(ctx, fiscal.KeySystemOfRecord); err != nil || formFlagTruthy(v) {
+		res.OutageReason = signingOutageReasonNoSigner
+	}
+	return res, true
 }
 
 // closeSigningOutageOnApproval ends the open outage once a signature is
@@ -177,6 +202,8 @@ func signingOutageReasonKey(code string) string {
 		return "settings.fiscal_unsigned.outage.reason_signer_unreachable"
 	case signingOutageReasonSignerError:
 		return "settings.fiscal_unsigned.outage.reason_signer_error"
+	case signingOutageReasonNoSigner:
+		return "settings.fiscal_unsigned.outage.reason_no_signer"
 	}
 	return "settings.fiscal_unsigned.outage.reason_unknown"
 }
@@ -340,19 +367,23 @@ func registerFiscalUnsignedSales(mux *http.ServeMux, d *common.Deps) {
 		}
 		from, to, ok := parseUnsignedDates(r)
 		format := r.URL.Query().Get("format")
-		if !ok || (format != "csv" && format != "json") {
+		if !ok || (format != "csv" && format != "json" && format != "outages") {
 			common.LocalizedError(w, r, http.StatusBadRequest, "settings.fiscal_unsigned.error.date")
 			return
 		}
 		ctx := r.Context()
 		now := time.Now().UTC()
 		name := "unsigned-sales-" + now.Format("20060102-150405")
-		if format == "csv" {
+		ext := format
+		if format == "outages" {
+			name, ext = "signing-outages-"+now.Format("20060102-150405"), "csv"
+		}
+		if ext == "csv" {
 			w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		} else {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		}
-		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.`+format+`"`)
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.`+ext+`"`)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 
 		count, err := streamUnsignedExport(ctx, repo, w, format, from, to, now)
@@ -507,6 +538,13 @@ func renderUnsignedPage(w http.ResponseWriter, r *http.Request, d *common.Deps, 
 // streamUnsignedExport writes the whole range page by page (never more than one
 // page in memory) and marks each written page exported. Returns rows written.
 func streamUnsignedExport(ctx context.Context, repo *data.POSRepo, w http.ResponseWriter, format, from, to string, now time.Time) (int, error) {
+	if format == "outages" {
+		outages, err := repo.SigningOutagesInDays(ctx, from, to, true)
+		if err != nil {
+			return 0, err
+		}
+		return len(outages), unsignedsales.WriteOutagesCSV(w, outages)
+	}
 	flusher, _ := w.(http.Flusher)
 	count := 0
 	var afterAt, afterID string
@@ -518,7 +556,7 @@ func streamUnsignedExport(ctx context.Context, repo *data.POSRepo, w http.Respon
 			return 0, err
 		}
 	} else {
-		ver, _ := json.Marshal(unsignedsales.Version)
+		ver, _ := json.Marshal(unsignedsales.ExportVersion)
 		gen, _ := json.Marshal(now.Format(time.RFC3339))
 		if _, err := w.Write([]byte(`{"version":` + string(ver) + `,"generated_at":` + string(gen) + `,"sales":[`)); err != nil {
 			return 0, err
@@ -559,7 +597,15 @@ func streamUnsignedExport(ctx context.Context, repo *data.POSRepo, w http.Respon
 		}
 	}
 	if cw == nil {
-		if _, err := w.Write([]byte("]}")); err != nil {
+		outages, err := repo.SigningOutagesInDays(ctx, from, to, true)
+		if err != nil {
+			return count, err
+		}
+		b, err := json.Marshal(outages)
+		if err != nil {
+			return count, err
+		}
+		if _, err := w.Write([]byte(`],"signing_outages":` + string(b) + "}")); err != nil {
 			return count, err
 		}
 	}

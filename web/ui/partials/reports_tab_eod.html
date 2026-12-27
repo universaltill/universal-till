@@ -66,7 +66,7 @@
         {{ if $canRunEOD }}<td>{{ qty .Sales }}</td><td>{{ money .Net }}</td><td>{{ money .Tips }}</td>{{ end }}
         <td><button class="btn secondary" hx-post="/api/reports/eod/print/{{ .Period }}" hx-target="#eod-msg" hx-swap="innerHTML">🖨</button></td>
       </tr>
-      {{ if or .ArticleGroups .Articles .Operators .Staff .OrderTypes .FiscalDevice .NoSaleCount .LateNote }}
+      {{ if or .ArticleGroups .Articles .Operators .Staff .OrderTypes .FiscalDevice .NoSaleCount .LateNote .HandRefundCount }}
       <!-- ut-docs#1010: per-article-group/per-article/per-operator
            breakdowns for THIS archived report, same single-day-only
            breakdowns as the printed Z-report's BY ARTICLE GROUP/BY
@@ -85,6 +85,7 @@
            the previous close), so it never reads as an extra amount. -->
       <tr>
         <td colspan="{{ if $canRunEOD }}5{{ else }}2{{ end }}" style="padding-inline-start:1.5rem">
+          {{ if .HandRefundCount }}<p data-testid="eod-hand-refunds" style="margin:.2rem 0 .8rem"><strong>{{ printf (T "reports.zpaper.hand_refunds") .HandRefundCount }}: -{{ money .HandRefundTotal }}</strong><br><span class="muted">{{ T "reports.zpaper.hand_refunds_note" }}</span></p>{{ end }}
           {{ with .LateNote }}
           <strong>{{ T "reports.eod.late_title" }}</strong>
           <p class="muted" style="margin:.2rem 0">{{ T "reports.eod.late_note" }}</p>

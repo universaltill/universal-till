@@ -46,6 +46,9 @@ type refundLineView struct {
 	// of the same product at the same price but different modes/tax rates
 	// are distinguishable on the refund screen.
 	OrderType string
+	// Modifiers: the chosen options' names. An option can change the tax of
+	// the line (ADR-0294), so it tells two rows apart as OrderType does.
+	Modifiers []string
 }
 
 // saleIsTaxInclusive infers the original sale's pricing mode from its own
@@ -103,7 +106,7 @@ func refundableLines(detail data.SaleDetail, returned map[string]float64, return
 		}
 		out = append(out, refundLineView{
 			Index: i, Name: l.Name, SKU: l.SKU, UnitPrice: l.UnitPrice,
-			Sold: l.Qty, Remaining: remaining, Prefill: remaining, OrderType: l.OrderType,
+			Sold: l.Qty, Remaining: remaining, Prefill: remaining, OrderType: l.OrderType, Modifiers: l.Modifiers,
 		})
 		// Multiple original lines sharing a key split the same remaining
 		// pool; charge this line's view against it so the page never
@@ -640,6 +643,7 @@ func refundAttemptIDFromForm(form url.Values) string {
 func registerRefund(mux *http.ServeMux, d *common.Deps) {
 	repo := data.NewPOSRepo(d.Db)
 	authOff := auth.Disabled(os.Getenv("UT_AUTH"))
+	registerRefundByHand(mux, d)
 
 	mux.HandleFunc("GET /refund/{receipt}", func(w http.ResponseWriter, r *http.Request) {
 		receipt := r.PathValue("receipt")
@@ -775,6 +779,10 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// asked) although the sale was paid through one; the screen says so
 			// when one is picked.
 			"RecordOnly": refundRecordOnlyMethods(r.Context(), d, detail),
+			// ut-docs#8978: this sale's payments through a connected card terminal
+			// can have been paid back there by hand.
+			"ByHand":       offerRefundByHand(r.Context(), d, repo, detail, len(openRows) > 0),
+			"HandDecimals": saleCurrencyDecimals(detail.Currency), "HandCurrency": currencyLabel(detail.Currency),
 			// ut-docs#7846: exact-match whitelist; any other value is ignored.
 			"Notice":  refundNoticeFromQuery(r),
 			"Methods": methods,
@@ -898,7 +906,16 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// completes, to write the same AllowedWithOverride audit marker
 		// completeTender writes for a sale.
 		gate, err := enforceFiscalGate(r.Context(), d)
-		if err != nil {
+		hand, herr := handRefundOf(r.Context(), repo, confirmed)
+		if herr != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", herr)
+			return
+		}
+		// ADR-0136 9.10: a refund already made by hand on the terminal is recorded
+		// although the signing device fails, and marked as not signed. A till that was
+		// never set up for signing still refuses it.
+		handUnsigned := hand != nil && errors.As(err, new(*fiscalTSEFailingError))
+		if err != nil && !handUnsigned {
 			// Only the two gate sentinels are a 409 "the till refuses this
 			// refund" — enforceFiscalGate also surfaces a settings-store
 			// READ failure from EvaluateGate, which is an internal fault,
@@ -912,7 +929,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			case errors.As(err, &fiscalTF):
 				common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_tse_failing", "refund", err)
 			case errors.As(err, &fiscalNC):
-				common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_never_configured", "refund", err)
+				common.LogAndLocalizedError(w, r, http.StatusConflict, fiscalNC.refundKey(), "refund", err)
 			default:
 				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
 			}
@@ -1194,6 +1211,24 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 		}
+		// ut-docs#8965: a full refund on the day of the sale cancels the card
+		// payment instead, when the plugin can do that.
+		legRepo := data.NewPaymentLegJournalRepo(d.Db)
+		asVoid := false
+		if confirmed != nil {
+			asVoid = strings.HasSuffix(confirmed.leg.RequestID, data.RefundVoidSuffix)
+		} else if requestID != "" {
+			var verr error
+			if asVoid, verr = refundAsVoid(context.WithoutCancel(r.Context()), d, legRepo, detail.ID, method, requestID, legs, legRefunds,
+				refundTotal.Minor(), r.Form.Get("refund_way")); verr != nil {
+				common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", verr)
+				return
+			}
+		}
+		if asVoid {
+			requestID += data.RefundVoidSuffix
+			refundPayload["void"] = true
+		}
 		// ut-docs#8595: what is already booked on each payment. Added after the key
 		// above, so a repeat of an open refund keeps its id, also one an older
 		// till version asked.
@@ -1218,7 +1253,6 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		if confirmed != nil {
 			legKey = confirmed.leg.RequestID // the sale may have another return since
 		}
-		legRepo := data.NewPaymentLegJournalRepo(d.Db)
 		wasUnknown := false // this is a repeat of a refund the provider never confirmed
 		if cur, ok, lerr := legRepo.Latest(refundCtx, legKey); lerr != nil {
 			common.LogAndLocalizedError(w, r, http.StatusServiceUnavailable, "refund.error.journal_unavailable", "refund", lerr)
@@ -1329,8 +1363,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// The summary names the method as the screen does (UX M1); the
 			// hidden field and the binding keep the raw id.
 			methodName := httpx.MethodLabel(locale, paymentMethodLabels(r.Context(), d, locale), method)
+			extras := refundApprovalExtras(detail, guard, refundTotal, legs, legRefunds)
+			if asVoid { // a PIN for the cancellation is none for a refund to the card
+				extras = append(extras, "void")
+			}
 			elev, tok := checkOrElevateBound(d, r, approvalBinding("/api/refund", actorID,
-				[]string{"refund"}, hidden, refundApprovalExtras(detail, guard, refundTotal, legs, legRefunds)...), "refund")
+				[]string{"refund"}, hidden, extras...), "refund")
 			switch elev.Outcome {
 			case needsElevation:
 				hidden = append(hidden, elevationHiddenField{Name: "approval", Value: tok})
@@ -1462,12 +1500,17 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			} else {
 				tracker.note(refundCtx, legEntry, data.LegDeclined)
 			}
-			if declineKey == "refund.error.provider_declined" || declineKey == "refund.error.currency" || declineKey == refundNotSentText {
+			if declineKey == "refund.error.provider_declined" || declineKey == "refund.error.currency" || declineKey == refundNotSentText || declineKey == refundVoidNotPossibleText {
 				// "Choose another method" and "Refund another way" would pay twice if an earlier refund of
 				// this sale did go through. Not known counts as yes.
 				if had, herr := legRepo.HadUnconfirmedRefund(refundCtx, detail.ID); had || herr != nil {
 					declineKey = "refund.error.declined_earlier_unconfirmed"
 				}
+			}
+			// The refund to the card is offered as a step of its own, never sent
+			// from here (ut-docs#8965).
+			if asVoid && declineKey == refundVoidNotPossibleText {
+				w.Header().Set("X-UT-Refund-Offer", refundWayCard)
 			}
 			// After the check above: no paper says "not made" when an earlier
 			// refund of this sale may have gone through.
@@ -1599,6 +1642,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			if confirmed != nil {
 				saleInput.LegReason = data.LegReasonManagerRefunded
 			}
+			if hand != nil {
+				saleInput.ReturnAudit = handReturnAudit(hand, confirmed, handUnsigned)
+				if len(saleInput.Payments) == 1 {
+					saleInput.Payments[0].ReceiptText = fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "refund.by_hand.receipt_note"), hand.SlipNo)
+				}
+			}
 		}
 
 		// fiscal.sign.ask (ADR-0044 Decision 1, ut-docs#999/#1405): a refund
@@ -1626,6 +1675,20 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				fmt.Errorf("refund refused: client disconnected before fiscal signing: %w", err))
 			return
 		}
+		// A refund the provider paid out already did happen: it is signed in any
+		// case, and never cancelled.
+		var trial error
+		if !refundDelivered {
+			trial = checkBeforeSigning(recordCtx, d, saleInput)
+		}
+		if err := trial; err != nil {
+			if errors.Is(err, data.ErrRefundAttemptCommitted) {
+				refuseRefundAlreadyRecorded(w, r, detail.ID, refundAttemptID)
+				return
+			}
+			common.LogAndLocalizedError(w, r, http.StatusBadRequest, classifyTenderError(err), "refund", err)
+			return
+		}
 		signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput, actorID, !refundDelivered)
 		if signRes.Asked {
 			recordCtx = context.WithoutCancel(recordCtx) // a signer may have signed: record it (ADR-0044 D1)
@@ -1639,11 +1702,41 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// after this request succeeds, so a refusal re-collects nothing. A
 		// refund a provider already sent back keeps proceed-and-declare
 		// below (ADR-0146 Decision 3, ut-docs#3556).
-		if signRes.Outcome == fiscalSignCannotSign && !refundDelivered {
+		// A refund made by hand is refused too (ADR-0136 9.10): the claim keeps the sale
+		// closed, and the manager records it once the data is corrected.
+		if signRes.Outcome == fiscalSignCannotSign && (!refundDelivered || hand != nil) {
 			closeFiscalSignJournal(context.WithoutCancel(recordCtx), d, saleInput.SaleID) // nothing signed (ut-docs#7021)
+			if hand != nil {
+				confirmed.cannotSign = true
+			}
 			common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_cannot_sign", "refund",
 				errors.New("fiscal signer answered cannot-sign for a refund with no money moved yet (ADR-0146)"))
 			return
+		}
+
+		if hand != nil {
+			// Signing was set up and nothing here can sign any more: refused like a
+			// till that was never set up (ADR-0136 9.10). A device reported as
+			// failing is the case the manager's override is for.
+			gone := signRes.Outcome == fiscalSignNoSigner || signRes.Outcome == fiscalSignNoOpinion
+			if gone && !handUnsigned {
+				must, err := saleMustBeSigned(recordCtx, d)
+				if err != nil || must { // nothing was signed: no open question stays behind
+					closeFiscalSignJournal(context.WithoutCancel(recordCtx), d, saleInput.SaleID)
+				}
+				if err != nil {
+					common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
+					return
+				}
+				if must {
+					confirmed.noSigner = true
+					common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_never_configured", "refund",
+						fmt.Errorf("return of a refund made by hand refused: %w", errHandNoSigner))
+					return
+				}
+			}
+			saleInput.ReturnAudit.Payload["recorded_unsigned"] = signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline ||
+				(handUnsigned && signRes.Outcome != fiscalSignApproved)
 		}
 
 		// ut-docs#7021: the till could not journal the ask, so nothing was
@@ -1716,6 +1809,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 				log.Printf("fiscal gate: unsigned_override audit marker for refund %s failed: %v", saleID, auditErr)
 			}
 		}
+		// The device was failing and no signer said anything else: say so, as for any
+		// other gap (receipt, journal, list of unsigned sales). ADR-0136 9.10.
+		if handUnsigned && signRes.Outcome != fiscalSignApproved && !signRes.Outcome.isFailure() && signRes.Outcome != fiscalSignSkippedOffline {
+			signRes = fiscalSignResult{Outcome: fiscalSignFailedEntry, Reason: "signing device reported as failing; refund made by hand on the card terminal"}
+		}
 		// fiscal.sign.ask proceed-and-declare (ADR-0044/ADR-0041 Decision E,
 		// ut-docs#999/#1405): the refund is already committed — a failed (or
 		// known-offline-skipped) signing dispatch is now DECLARED, never
@@ -1723,8 +1821,8 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// signing gap. Never re-attempted for a completed refund (ADR-0056,
 		// ut-docs#839). Best-effort, log-only on failure, same as the
 		// unsigned_override block above.
-		if signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline {
-			declareUnsignedFiscalSale(recordCtx, repo, saleID, actorID, signRes)
+		if gap, unsigned := unsignedGap(recordCtx, d, signRes); unsigned {
+			declareUnsignedFiscalSale(recordCtx, repo, saleID, actorID, gap)
 			// A cannot-sign answer is a property of the refund's own data, not a
 			// connection fault: no outage banner, no Recover prompt.
 			if signRes.Outcome != fiscalSignCannotSign {

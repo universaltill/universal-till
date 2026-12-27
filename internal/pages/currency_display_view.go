@@ -22,7 +22,7 @@ type currencyDisplayOption struct {
 // currencyDisplayOptions builds the select for the shop's currency: the
 // examples come from the registry resolver, never from per-currency code, so
 // "Automatic" shows whatever auto resolves to for THIS currency (ut-docs#5410).
-// The example is isolated (LRI/PDI) in an RTL locale so the digits and code
+// The example is isolated (LRI or RLI, PDI) in an RTL locale so the digits and code
 // keep their order inside the surrounding RTL label; no digits live in the
 // translated strings.
 func currencyDisplayOptions(currentMode, locale string) []currencyDisplayOption {
@@ -37,7 +37,11 @@ func currencyDisplayOptions(currentMode, locale string) []currencyDisplayOption 
 	} {
 		ex := httpx.FormatMoneyWith(currencyDisplayExampleMinor, c, locale, true, m.value)
 		if rtl {
-			ex = "⁦" + ex + "⁩"
+			open := "\u2066" // left to right: the sign leads
+			if httpx.MoneySignFollows(locale) {
+				open = "\u2067" // right to left: the number leads (Arabic)
+			}
+			ex = open + ex + "\u2069"
 		}
 		out = append(out, currencyDisplayOption{
 			Value:    m.value,

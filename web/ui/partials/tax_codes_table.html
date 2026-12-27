@@ -20,7 +20,21 @@
               data-active="{{ if .IsActive }}1{{ else }}0{{ end }}">
             <td class="catalog-name">{{ .Name }}</td>
             <td>{{ .RateDisplay }}</td>
-            <td>{{ if .TakeawayPercent }}{{ .TakeawayDisplay }}{{ else }}—{{ end }}</td>
+            <td>{{ if .TakeawayPercent }}{{ .TakeawayDisplay }}{{ else }}—{{ end }}
+              {{- if .TakeawayDiffers }}
+              <div class="notice-block-warn" data-takeaway-differs="{{ .ID }}">
+                <p><span class="row-warn-icon" aria-hidden="true">⚠</span>{{ printf (T "taxcodes.takeaway_differs") .ChargedDisplay .SavedDisplay }}</p>
+                {{ if .CanChargeSaved }}
+                <button class="btn secondary" type="button" name="use" value="saved"
+                        hx-post="/api/catalog/tax-codes/takeaway-charge" hx-vals='{{ jsonVals "id" .ID "saved_bp" .SavedBP "charged_bp" .ChargedBP }}'
+                        hx-confirm="{{ printf (T "taxcodes.takeaway_charge_confirm") .Name .SavedDisplay .ChargedDisplay }}" data-confirm-ok="{{ T "taxcodes.takeaway_charge_ok" }}"
+                        hx-target="#tax-codes-table" hx-swap="outerHTML">{{ printf (T "taxcodes.takeaway_charge_btn") .SavedDisplay }}</button>
+                {{ end }}
+                <button class="btn secondary" type="button" name="use" value="charged"
+                        hx-post="/api/catalog/tax-codes/takeaway-charge" hx-vals='{{ jsonVals "id" .ID "saved_bp" .SavedBP "charged_bp" .ChargedBP }}'
+                        hx-target="#tax-codes-table" hx-swap="outerHTML">{{ printf (T "taxcodes.takeaway_keep_btn") .ChargedDisplay }}</button>
+              </div>
+              {{- end }}</td>
             <td>{{ if .IsActive }}✓{{ else }}—{{ end }}</td>
             <td class="btn-actions">
               <button class="btn secondary tax-code-edit" type="button">{{ T "common.edit" }}</button>

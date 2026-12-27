@@ -13,6 +13,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
@@ -476,7 +477,14 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// VAT invoice needs. No VAT number configured = no change at all.
 	seller, _ := sellerConfig(ctx, d)
 	vatRegistered := seller.VATNo != ""
-	if vatRegistered {
+	// Where sales are signed the receipt always names the seller, its address
+	// and the VAT rates, with or without a VAT number (KassenSichV section 6
+	// numbers 1 and 5).
+	sellerAndRates := vatRegistered || fiscal.SupportsSigningProviderChoice(d.CurrentState().Country)
+	if sellerAndRates {
+		if fiscal.SupportsSigningProviderChoice(d.CurrentState().Country) && seller.Name != "" && !strings.EqualFold(seller.Name, strings.TrimSpace(doc.StoreName)) && !headerHasLine(rd.Header, seller.Name) {
+			doc.Meta = append(doc.Meta, seller.Name)
+		}
 		if seller.Address != "" && !headerHasLine(rd.Header, seller.Address) {
 			doc.Meta = append(doc.Meta, seller.Address)
 		}
@@ -486,7 +494,7 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		// header line is free text, e.g. "VAT No: GB123456789" or
 		// "VAT GB123456789", never byte-identical to this Meta line the way
 		// the address check above can be).
-		if !headerContains(rd.Header, seller.VATNo) {
+		if vatRegistered && !headerContains(rd.Header, seller.VATNo) {
 			doc.Meta = append(doc.Meta, Tf("receipt.paper.vat_no", seller.VATNo))
 		}
 	}
@@ -561,7 +569,7 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// a VAT-registered seller's receipt needs. Deliberately NOT gated by
 	// rd.ShowTax — that toggle keeps hiding only the lump Subtotal/Tax rows
 	// above. Same vatBreakdown the issued invoice uses, so the two agree.
-	if vatRegistered {
+	if sellerAndRates {
 		for _, b := range vatBreakdown(detail) {
 			doc.Totals = append(doc.Totals, print.KV{
 				Label:  T("receipt.total_incl_vat") + " " + httpx.FormatPercentBP(int64(b.RateBP), printLocale),

@@ -1058,6 +1058,8 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 		// created just now or already existed (an existing row's pairing may
 		// not be in the plugin's setting yet).
 		takeawayOverrides := map[string]int{}
+		takeawayKept := false // a matched code charges another rate than the file
+		createdTaxCodes := map[string]bool{}
 		overridesSet := 0
 		overridesFailed := false
 		overridesPluginDisabled := false
@@ -1205,6 +1207,7 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 					}
 					if taxCreated {
 						taxCodesCreated++
+						createdTaxCodes[id] = true
 					}
 					taxCodeID = &id
 					pendingOverrideBP = takeawayBP
@@ -1556,25 +1559,11 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 			// someone knows to check the plugin's settings. With the plugin
 			// not installed this is silently skipped: core has still done its
 			// whole job (correct-rate tax codes), a valid outcome, not an
-			// error. Merge-not-clobber: a key already present in the setting
-			// (a merchant's hand-set override) is never overwritten.
+			// error. Only codes this import created are charged: a code the
+			// shop already had keeps what it charges, and the summary says so.
 			if len(takeawayOverrides) > 0 {
-				if _, active, found, err := takeawayRateOwner(r.Context(), d.Db); err != nil {
-					log.Printf("[import] resolve the %s owner: %v", taxRateAskEvent, err)
-					overridesFailed = true
-				} else if found && active {
-					overridesSet, overridesFailed = mergeTakeawayOverrides(r.Context(), d.Db, takeawayOverrides)
-				} else if found {
-					// Installed but disabled (ut-docs#531): distinguish this
-					// from "not installed at all" — a merchant importing
-					// before enabling the plugin gets correct tax codes but
-					// silently no takeaway overrides, and re-enabling later
-					// won't retroactively fix this import's rows.
-					overridesPluginDisabled = true
-				}
-				// found == false (not installed at all): stays silent, per
-				// #512's original design — a shop with no German tax plugin
-				// genuinely has nothing to configure.
+				c := chargeImportedTakeaway(r.Context(), d.Db, takeawayOverrides, createdTaxCodes)
+				overridesSet, overridesFailed, overridesPluginDisabled, takeawayKept = c.Set, c.Failed, c.PluginOff, c.Kept
 			}
 			if giftVouchersCreated > 0 {
 				seededVoucherRemovedID, seededVoucherRemoved = retireSeededGiftVoucherItem(r.Context(), d)
@@ -1585,6 +1574,7 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 					"seeded_gift_voucher_item_removed":   seededVoucherRemoved != "",
 					"seeded_gift_voucher_item_id":        seededVoucherRemovedID,
 					"takeaway_overrides_plugin_disabled": overridesPluginDisabled,
+					"takeaway_rates_kept":                takeawayKept,
 					// ut-docs#970: record what currency these rows were
 					// actually priced under, alongside whether this request
 					// is the one that just confirmed it (vs. an already-
@@ -1653,6 +1643,10 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 					T("import.status.tax_overrides_plugin_disabled"))
 			}
 			b.WriteString(`</p>`)
+			if takeawayKept {
+				fmt.Fprintf(&b, `<p data-takeaway-kept="1"><span class="row-warn-icon" aria-hidden="true">⚠</span>%s <a href="/catalog/tax-codes">%s</a></p>`,
+					htmlEscape(T("import.status.takeaway_kept")), htmlEscape(T("taxcodes.title")))
+			}
 			if seededVoucherRemoved != "" {
 				// Both halves escaped; the key carries exactly one %s.
 				fmt.Fprintf(&b, `<p data-seeded-voucher-removed="1">%s</p>`,
@@ -2083,16 +2077,44 @@ func exportItemType(t string) string {
 	return t
 }
 
-// takeawayRateOwner resolves the plugin that owns the order-type rate switch
-// — the holder of the tax.rate.ask hook (ADR-0129 §2, ut-docs#7473), found
-// by hook, never by a plugin id or a country. Its takeaway_rate_overrides
-// setting is what the import populates (Germany's §12 UStG switch,
-// ut-docs#512); other jurisdictions' plugins have their own setting shapes.
-// An enabled holder wins over a disabled one. found=false: no installed
-// plugin holds the hook (nothing to configure); active=false: installed but
-// disabled (ut-docs#531).
-func takeawayRateOwner(ctx context.Context, db *sql.DB) (id string, active, found bool, err error) {
-	return data.NewPluginRepo(db).HookOwnerAnyState(ctx, taxRateAskEvent)
+// importedTakeaway is what an import did with its takeaway rates.
+type importedTakeaway struct {
+	Set       int
+	Failed    bool
+	PluginOff bool // a rate switch is installed but off (ut-docs#531): it charges them once it is on
+	Kept      bool // a code the shop already had charges another rate than the file
+}
+
+// chargeImportedTakeaway hands an import's takeaway rates (tax code id ->
+// basis points) to the tax plugin, for the codes the import created. None
+// installed: nothing to configure; a first install takes the saved rates.
+func chargeImportedTakeaway(ctx context.Context, db *sql.DB, rates map[string]int, created map[string]bool) (out importedTakeaway) {
+	_, active, found, err := takeawayRateOwner(ctx, db)
+	if err != nil {
+		log.Printf("[import] resolve the %s owner: %v", taxRateAskEvent, err)
+		out.Failed = true
+		return out
+	}
+	if !found {
+		return out
+	}
+	out.PluginOff = !active
+	made := map[string]int{}
+	for id, bp := range rates {
+		if created[id] {
+			made[id] = bp
+		}
+	}
+	if len(made) > 0 {
+		out.Set, out.Failed = mergeTakeawayOverrides(ctx, db, made)
+	}
+	sw := takeawaySwitchOrNone(ctx, db)
+	for id, bp := range rates {
+		if v, ok := sw.charged[id]; !created[id] && (!ok || v != bp) {
+			out.Kept = true
+		}
+	}
+	return out
 }
 
 // mergeTakeawayOverrides folds the override pairs discovered by one import
@@ -2162,87 +2184,30 @@ func currentTakeawayOverrides(ctx context.Context, repo *data.PluginRepo, ownerI
 	return out
 }
 
-// reconcileTaxDeTakeawayOverridesOnActivate mirrors mergeTakeawayOverrides
-// for the OTHER direction of ut-docs#512/#1370: a catalog import can
-// happen BEFORE the German tax plugin is installed (tax codes created,
-// overrides silently skipped — the ut-docs#531 branch), and nothing
-// re-visits those tax codes once the plugin activates later. Reconciles
-// from every ACTIVE tax code's pinned takeaway rate (not just the rows one
-// import just touched), covering "the plugin was installed/re-enabled
-// after the catalog already existed" the way mergeTakeawayOverrides covers
-// "the catalog was imported after the plugin already existed". Add-only
-// via the same MergeAdditiveJSONMapSetting — a manual override is never
-// touched. Safe to call after every activation (install, enable, upgrade)
-// of the rate-switch owner: idempotent, a shop with nothing new to reconcile is a
-// clean no-op (no write, no generation bump).
-//
-// Product decision (2026-09-01, ut-docs#1370): a successful country-plugin
-// install/enable IS the consent boundary — the applicable default legal
-// values become ACTIVE overrides immediately, not a placeholder-only
-// suggestion the settings screen renders as if it were configured.
-func reconcileTaxDeTakeawayOverridesOnActivate(ctx context.Context, db *sql.DB) (added int, failed bool) {
-	taxCodes, err := data.NewCatalogRepo(db).ListTaxCodes(ctx)
-	if err != nil {
-		log.Printf("[plugins] list tax codes for takeaway_rate_overrides reconcile: %v", err)
-		return 0, true
-	}
-	discovered := map[string]int{}
-	for _, tc := range taxCodes {
-		// > 0: the real plugin treats rate<=0 as "no opinion" (ut-docs#1351),
-		// so a zero-pinned entry would be a dead write.
-		if tc.TakeawayRateBP != nil && *tc.TakeawayRateBP > 0 {
-			discovered[tc.ID] = int(*tc.TakeawayRateBP)
-		}
-	}
-	if len(discovered) == 0 {
-		return 0, false
-	}
-	return mergeTakeawayOverrides(ctx, db, discovered)
-}
-
-// reconcileTaxDeTakeawayOverridesIfActivated calls
-// reconcileTaxDeTakeawayOverridesOnActivate exactly when pluginID is the
-// German tax plugin, logging (never failing the caller) on error. Every
-// plugin-activation call site in this package should call this right
-// before its own ReloadPlugins — ut-docs#1370's second review round found
-// two operator-facing activation paths (import-from-file, Plugin Store
-// install) that had been missed because the guard was duplicated per call
-// site instead of centralized; a future new activation path now only
-// needs to call this one function to be covered.
-func reconcileTaxDeTakeawayOverridesIfActivated(ctx context.Context, db *sql.DB, pluginID string) {
-	ownerID, _, found, err := takeawayRateOwner(ctx, db)
-	if err != nil {
-		log.Printf("[plugins] resolve the %s owner for takeaway_rate_overrides reconcile: %v", taxRateAskEvent, err)
-		return
-	}
-	if !found || pluginID != ownerID {
-		return
-	}
-	if _, failed := reconcileTaxDeTakeawayOverridesOnActivate(ctx, db); failed {
-		log.Printf("[plugins] reconcile takeaway_rate_overrides on activation of %s: failed, see prior log line", pluginID)
-	}
-}
-
 // loadSampleData seeds the sample catalogue plus the sample customers and
 // promo codes (every row is_sample_data = 1, removable from Settings → Data).
-// After a successful catalogue seed it re-runs the German tax plugin's
-// takeaway reconcile (ut-docs#167): the café items' dine-in/takeaway tax code
-// lands long after the setup wizard's installBasePluginsForSetup may already
-// have activated — and reconciled — that plugin. Both seeds are idempotent
+// After a successful catalogue seed the takeaway rate of the sample café code
+// is handed to the tax plugin (ut-docs#167): the setup wizard may have
+// installed the plugin long before. Only a code this load creates is charged;
+// the shop's own codes keep what they charge. Both seeds are idempotent
 // (INSERT OR IGNORE); the first error is returned after both were tried.
 func loadSampleData(ctx context.Context, db *sql.DB) error {
 	seedRepo := data.NewDemoSeedRepo(db)
+	known, err := taxCodeIDs(ctx, db)
+	if err != nil {
+		return fmt.Errorf("list tax codes: %w", err)
+	}
 	catErr := seedRepo.SeedDemoCatalogue(ctx)
 	if catErr == nil {
 		// ADR-0275: the sample café code and the sample items' links are
 		// seeded for the UK; make them the shop's country's (even on a till
-		// that has sold: they are sample data) BEFORE the add-only takeaway
-		// reconcile below. An override entry an earlier load left at the
+		// that has sold: they are sample data) BEFORE its takeaway
+		// rate is charged below. An override entry an earlier load left at the
 		// old rate is moved with the code (followStarterTakeawayOverrides).
 		if country, rates, ok := starterTaxRatesFromSettings(ctx, db); ok {
 			applyStarterTaxCodesAtSetup(ctx, db, common.RuntimeState{Country: country, TaxRateBP: rates.StandardBP}, "sample_data")
 		}
-		reconcileTaxDeTakeawayOverridesIfActive(ctx, db)
+		chargeNewTaxCodes(ctx, db, known)
 	}
 	cpErr := seedRepo.SeedDemoCustomersPromos(ctx)
 	if catErr != nil {
@@ -2293,28 +2258,6 @@ func writeSampleDataError(w io.Writer, T func(string) string) {
 	fmt.Fprintf(w, `<div class="notice-block-warn" role="alert"><p>%s</p></div>`+
 		`<button type="button" class="btn primary" hx-post="/api/import/sample-data" hx-target="#sample-data-msg" hx-swap="innerHTML" hx-disabled-elt="this" data-testid="sample-data-load">%s</button>`,
 		htmlEscape(T("import.sample.error")), htmlEscape(T("import.sample.load_btn")))
-}
-
-// reconcileTaxDeTakeawayOverridesIfActive runs the same add-only reconcile
-// for a path that pins takeaway rates on tax codes while the German tax
-// plugin may ALREADY be active — loading sample data (ut-docs#167,
-// loadSampleData): the setup wizard installs the country's base plugins
-// long before the shop loads sample data from /import, so a synchronous
-// tax-de install has already reconciled without the demo café code. Installed-but-disabled or not installed: nothing to do now — the
-// activation reconcile covers the code when the plugin is enabled or
-// installed later. Best-effort: logs, never fails the caller.
-func reconcileTaxDeTakeawayOverridesIfActive(ctx context.Context, db *sql.DB) {
-	ownerID, active, found, err := takeawayRateOwner(ctx, db)
-	if err != nil {
-		log.Printf("[plugins] resolve the %s owner for takeaway_rate_overrides reconcile: %v", taxRateAskEvent, err)
-		return
-	}
-	if !found || !active {
-		return
-	}
-	if _, failed := reconcileTaxDeTakeawayOverridesOnActivate(ctx, db); failed {
-		log.Printf("[plugins] reconcile takeaway_rate_overrides for %s: failed, see prior log line", ownerID)
-	}
 }
 
 // zipMagic is the local-file-header signature every non-empty ZIP (a .bkp
@@ -2593,6 +2536,11 @@ func importCurrencyActor(r *http.Request) elevationCheck {
 // write-through's own message and status when the main till refused or was
 // away, otherwise the handler's generic 500.
 func respondImportCurrencySaveError(w http.ResponseWriter, r *http.Request, T func(string) string, err error) {
+	var ref *currencyRefusal
+	if errors.As(err, &ref) {
+		http.Error(w, ref.text(httpx.ResolveLocale(w, r)), http.StatusConflict)
+		return
+	}
 	if errors.Is(err, common.ErrStateStale) {
 		w.Header().Set("Retry-After", settingsRefreshingRetryAfter)
 		http.Error(w, T(settingsRefreshingKey), http.StatusServiceUnavailable)

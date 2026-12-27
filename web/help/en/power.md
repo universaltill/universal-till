@@ -50,6 +50,7 @@ Under End of day the panel always says where the update stands:
 | **On Android a manager installs it with one tap** | A manager opens Settings → Software update. |
 | **The device's app store updates it** | Nothing here. Google Play or the App Store does it. |
 | **This till cannot install it by itself** | Get the new version from the download page and install it by hand. |
+| **It is not ready for this computer yet** | Nothing. The till looks again every hour and offers it when it is there. |
 | **It could not look for a newer one** | Check the internet connection, then open the panel again. The till keeps selling. |
 | **Test build**, or **looking for new versions is switched off** | Whoever set this till up chose that. |
 

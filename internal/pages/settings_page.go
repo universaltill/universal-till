@@ -653,6 +653,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		payDefault, _, _ := d.Settings.Get(r.Context(), "payments.default_method")
 		tipPresetsValue := pos.FormatTipPresets(common.TipPresetBPs(r.Context(), d.Settings))
 		cardWaitRaw, _, _ := d.Settings.Get(r.Context(), data.CardWaitMinutesKey)
+		plainCardOn, _, _ := d.Settings.Get(r.Context(), data.PlainCardButtonKey)
 		type feeRow struct {
 			ID, Name   string
 			PercentMaj string
@@ -1056,6 +1057,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			"tipsEnabled":           common.TipsEnabled(r.Context(), d.Settings),
 			"tipPresetsValue":       tipPresetsValue,
 			"cardWaitMinutes":       data.CardWaitMinutes(cardWaitRaw), // ut-docs#8740
+			"plainCardOn":           plainCardOn == "1",
 			"payFees":               feeRows,
 			"tapSettingsAvailable":  tapSettingsAvailable(), // ut-docs#6458: link only with a native bridge
 			"exportEntries":         exportEntries,
@@ -1299,6 +1301,31 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		}
 		settingsAudit(r, posRepo, elev, "settings", data.CardWaitMinutesKey, "payments_card_wait_changed",
 			map[string]any{"minutes": n})
+		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "plugins.settings.saved"))
+	})
+
+	// Keep the plain Card button beside a connected card terminal (ut-docs#8985).
+	mux.HandleFunc("POST /api/settings/payments-plain-card", func(w http.ResponseWriter, r *http.Request) {
+		locale := httpx.ResolveLocale(w, r)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_ = r.ParseForm()
+		on := "0"
+		if r.Form.Get("on") == "1" {
+			on = "1"
+		}
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
+		if elev.Outcome == needsElevation {
+			renderElevationPrompt(w, r, "/api/settings/payments-plain-card", "#pay-plain-card-msg",
+				httpx.T(locale, "elevation.summary.payments_plain_card"), []elevationHiddenField{{Name: "on", Value: on}}, elev)
+			return
+		}
+		if err := saveShopSettings(r.Context(), d, elev, map[string]string{data.PlainCardButtonKey: on}); err != nil {
+			if !respondSettingsSyncFragment(w, r, err) {
+				fmt.Fprintf(w, `<span class="error">✗ %s</span>`, html.EscapeString(err.Error()))
+			}
+			return
+		}
+		settingsAudit(r, posRepo, elev, "settings", data.PlainCardButtonKey, "payments_plain_card_changed", map[string]any{"on": on == "1"})
 		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "plugins.settings.saved"))
 	})
 
@@ -3633,6 +3660,17 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// applies them together; on a main till they are written after it.
 		extra := map[string]string{}
 		follows := tillFollowsMain(r.Context(), d)
+		if !follows {
+			// Before a country in the same save resets anything.
+			if err := shopCurrencyRefused(r.Context(), d, currencyCode); err != nil {
+				if respondCurrencyRefusal(w, r, err) {
+					return
+				}
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "settings", err) // page-error:allow /api/ route
+				return
+			}
+			r = r.WithContext(withTillsAsked(r.Context()))
+		}
 		if v := currencyCode; v != "" {
 			st.Currency = v
 			auditPayload["currency"] = v
@@ -4023,7 +4061,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// card's till-local state are written only by the provider page, the
 		// setup wizard and the service. A free-text edit here could select a
 		// provider without the clean-boundary check or forge "configured".
-		if strings.HasPrefix(key, "fiscal.signing_provider.") || strings.HasPrefix(key, "fiscal.signing_device.") {
+		if tillOwnedFiscalKey(key) {
 			http.Error(w, key+" is not settable via this endpoint", http.StatusBadRequest)
 			return
 		}
@@ -4103,6 +4141,20 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				httpx.RenderError(w, r, http.StatusForbidden, "fiscaldevice.error.owner_required", nil)
 				return
 			}
+		}
+		if err := rejectRealSalesOn(r.Context(), d, logicalKey, value); errors.Is(err, errRealSalesNotAllowed) {
+			httpx.RenderError(w, r, http.StatusConflict, "fiscaldevice.error.real_signing_off", nil)
+			return
+		} else if errors.Is(err, errShopDetailsMissing) {
+			httpx.RenderError(w, r, http.StatusConflict, "fiscaldevice.error.shop_details_missing", nil)
+			return
+		} else if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "settings", err) // page-error:allow /api/ route
+			return
+		}
+		realSalesOffBy, ok := realSalesOffApprover(w, r, d, key, logicalKey, storageKey, value)
+		if !ok {
+			return
 		}
 		// ut-docs#1750: a country edit goes through the shared invariant
 		// every writer of store.country uses (fiscal_country_change.go) —
@@ -4219,9 +4271,12 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// Recorded against the row actually written (the per-country
 			// storage key, ADR-0083), so the trail names the market whose
 			// posture changed rather than the flat logical name.
+			payload := map[string]any{"actor": getSessionUserID(r), "from": prevFiscalValue, "to": value}
+			if realSalesOffBy != "" {
+				payload["approved_by"] = realSalesOffBy
+			}
 			if auditErr := data.NewPOSRepo(d.Db).InsertAudit(r.Context(), nil, getSessionUserID(r),
-				"fiscal_settings", storageKey, fiscalToggleAction,
-				map[string]any{"actor": getSessionUserID(r), "from": prevFiscalValue, "to": value},
+				"fiscal_settings", storageKey, fiscalToggleAction, payload,
 				time.Now().UTC().Format(time.RFC3339), ""); auditErr != nil {
 				logging.L().Errorf("fiscal settings: audit log for %s (%s -> %s) failed: %v", storageKey, prevFiscalValue, value, auditErr)
 			}

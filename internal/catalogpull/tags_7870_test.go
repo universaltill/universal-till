@@ -198,7 +198,7 @@ func TestCatalogPullTagsNotAListRefusesTheRow(t *testing.T) {
 }
 
 func TestApplierVersionBumpRepulls(t *testing.T) {
-	const wantVersion = 6
+	const wantVersion = 7
 	if ApplierVersion != wantVersion {
 		t.Fatalf("ApplierVersion = %d, want %d", ApplierVersion, wantVersion)
 	}
