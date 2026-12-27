@@ -18,13 +18,19 @@ import (
 
 func TestRefundRefused_TextsKeepRefusedAndUnclearApart(t *testing.T) {
 	refused := strings.ToLower(enText(t, refundRefusedText))
-	for _, want := range []string{"no money went back", "a manager", "slip", "journal", "once in cash", "keep the slip", "not clear", "no cash"} {
+	for _, want := range []string{"no money went back", "give no cash yet", "a manager", "disputed", "an empty journal proves nothing", "only after the till has recorded", "slip", "journal", "once in cash", "keep the slip", "not clear", "no cash"} {
 		if !strings.Contains(refused, want) {
 			t.Errorf("the refusal does not say %q: %s", want, refused)
 		}
 	}
 	if strings.Contains(refused, "try again") {
 		t.Errorf("the refusal says try again: %s", refused)
+	}
+	if i := strings.Index(refused, "give no cash yet"); i < 0 || i > strings.Index(refused, "once in cash") || i > strings.Index(refused, "no money went back") {
+		t.Errorf("the warning must come first: %s", refused)
+	}
+	if partial := strings.ToLower(enText(t, "refund.error.partial")); !strings.Contains(partial, "do not give cash") {
+		t.Errorf("part of it went back: %s", partial)
 	}
 	unclear := strings.ToLower(enText(t, "refund.error.outcome_unknown"))
 	if !strings.Contains(unclear, "do not give cash") || strings.Contains(unclear, "no money went back") {

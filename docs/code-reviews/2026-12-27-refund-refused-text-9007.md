@@ -10,7 +10,7 @@ that only then the refund is paid once in cash.
   recorded or signed, cash on the same screen is one return.
 - The new text is also in the two lists that `provider_declined` was in: the check for an earlier refund that is not
   confirmed (then the till still warns before cash), and the printed "refund not made" slip.
-- `refund.error.outcome_unknown` now also says "Do not give cash".
+- `refund.error.outcome_unknown` and `refund.error.partial` now also say "Do not give cash".
 - Help page "sell", English and German.
 
 **Not changed**
@@ -22,5 +22,12 @@ Which answer the CCV A960 gives for a girocard is not tried yet (row 12 of the f
 
 **Tests.** Red first on the unchanged till: refused then cash, and refused after a refused cancellation, both got the old
 text. New: `TestRefundRefused_*`. All tests with "Refund" in the name pass in `internal/pages`; no full suite was run.
+
+**Second read of the texts.** The first version could be read as "pay cash now". It now starts with "Give no cash yet",
+says that an empty journal proves nothing, and that cash is given only after the till has recorded the return. The text
+test asked for these points first and failed.
+
+**Disputed payments.** Stripe also sends `refund_denied` when the customer has disputed the payment. Cash would then pay
+twice, so the text and the help also ask for that (reviewer's point).
 
 Independent review: pending.
