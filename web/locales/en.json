@@ -184,6 +184,7 @@
   "taxcodes.err.takeaway_zero": "The takeaway rate cannot be 0 %. Leave it empty to charge the dine-in rate.",
   "taxcodes.err.takeaway_moved": "The rates changed since this page was opened. Nothing was changed. Reload the page and choose again.",
   "taxcodes.takeaway_charge_btn": "Charge %s",
+  "taxcodes.takeaway_charge_ok": "Charge new rate",
   "taxcodes.takeaway_charge_confirm": "%s: charge %s on takeaway sales from now on, instead of %s? Past sales do not change.",
   "taxcodes.takeaway_differs": "Takeaway sales are charged %s now. This code says %s.",
   "taxcodes.takeaway_keep_btn": "Keep %s",

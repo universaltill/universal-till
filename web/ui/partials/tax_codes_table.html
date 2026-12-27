@@ -27,7 +27,7 @@
                 {{ if .CanChargeSaved }}
                 <button class="btn secondary" type="button" name="use" value="saved"
                         hx-post="/api/catalog/tax-codes/takeaway-charge" hx-vals='{{ jsonVals "id" .ID "saved_bp" .SavedBP "charged_bp" .ChargedBP }}'
-                        hx-confirm="{{ printf (T "taxcodes.takeaway_charge_confirm") .Name .SavedDisplay .ChargedDisplay }}" data-confirm-ok="{{ printf (T "taxcodes.takeaway_charge_btn") .SavedDisplay }}"
+                        hx-confirm="{{ printf (T "taxcodes.takeaway_charge_confirm") .Name .SavedDisplay .ChargedDisplay }}" data-confirm-ok="{{ T "taxcodes.takeaway_charge_ok" }}"
                         hx-target="#tax-codes-table" hx-swap="outerHTML">{{ printf (T "taxcodes.takeaway_charge_btn") .SavedDisplay }}</button>
                 {{ end }}
                 <button class="btn secondary" type="button" name="use" value="charged"
