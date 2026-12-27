@@ -1608,6 +1608,7 @@
   "inventory.stocktake.note": {"description": "Inventory > Stock-take review: label of the optional note saved with the count (up to 200 characters).", "review": "standard"},
   "inventory.stocktake.blank_hint": {"description": "Inventory > Stock-take: hint above the count table explaining that an empty box is not counted and 0 means none on the shelf.", "review": "standard"},
   "inventory.stocktake.bad_number": {"description": "Inventory > Stock-take: message under a Counted box holding something that is not a quantity.", "review": "standard"},
+  "inventory.stocktake.read_as": {"description": "Inventory > Stock-take: note under a Counted box and in the review, when the comma or point somebody typed could also be a thousands mark (1,234). {value} is the number as the till read it, {whole} the other reading without a mark (1234). Keep both placeholders.", "review": "standard"},
   "inventory.stocktake.too_many": {"description": "Inventory > Stock-take: message in the bottom bar when more than 500 lines have a count; Review stays off.", "review": "standard"},
   "inventory.stocktake.none_counted": {"description": "Inventory > Stock-take: message in the bottom bar while no line has a count; Review stays off.", "review": "standard"},
   "inventory.stocktake.fix_rows": {"description": "Inventory > Stock-take: message in the bottom bar while a Counted box holds an invalid value; Review stays off.", "review": "standard"},

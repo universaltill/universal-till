@@ -5939,6 +5939,7 @@
   "inventory.stocktake.note": "Note (optional)",
   "inventory.stocktake.blank_hint": "Leave blank if not counted. Enter 0 if none are on the shelf.",
   "inventory.stocktake.bad_number": "Enter a number, up to 3 decimals",
+  "inventory.stocktake.read_as": "Read as {value} with 3 decimals, not as {whole}. If you counted {whole}, type {whole}.",
   "inventory.stocktake.too_many": "Up to 500 lines per stock-take — apply this section, then start another",
   "inventory.stocktake.none_counted": "Enter at least one count to review.",
   "inventory.stocktake.fix_rows": "Fix the highlighted counts first.",
