@@ -1,4 +1,5 @@
 [
+  "activate_register",
   "add_card_reader",
   "change_card_reader",
   "delete_modifier_group.only_unused",
@@ -17,6 +18,8 @@
   "report:shop_basics",
   "report:tax_codes",
   "report:vouchers",
+  "retire_register",
+  "save_register",
   "save_table",
   "save_tax_code",
   "set_floor_plan",
@@ -31,5 +34,6 @@
   "set_shop_currency",
   "set_station_printer",
   "set_table_enabled",
-  "start_update"
+  "start_update",
+  "test_print"
 ]

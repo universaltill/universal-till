@@ -39,16 +39,6 @@ func TestShopSetupHooksAreWired(t *testing.T) {
 	}
 }
 
-// A handler that is not built yet refuses with the wording the cloud reads as
-// "this till is too old"; it never answers as applied.
-func TestShopSetupEmptyHandlersRefuse(t *testing.T) {
-	typ := cloudsync.TypeSetReceiptLogo
-	msg, err := shopSetupNotBuilt(typ)(context.Background(), nil)
-	if msg != "" || err == nil || err.Error() != typ+" is not supported on this till" {
-		t.Fatalf("msg=%q err=%v", msg, err)
-	}
-}
-
 // A report that answers nil is left out (the cloud keeps its copy) and does
 // not hold back the other lists; one that answers a list rides along.
 func TestShopSetupReportsJoinTheConfigReport(t *testing.T) {

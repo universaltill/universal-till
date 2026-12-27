@@ -2,7 +2,6 @@ package pages
 
 import (
 	"context"
-	"errors"
 
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -71,11 +70,3 @@ var shopSetupReports = map[string]shopSetupReport{
 // addresses or its payment settings.
 var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true, "card_reader_setup": true, "shop_basics": true,
 	"payment_settings": true, "vouchers": true, "low_stock": true, "shop_alerts": true}
-
-// shopSetupNotBuilt is the handler of a type this release does not apply yet.
-// The cloud reads the wording as "this till is too old".
-func shopSetupNotBuilt(typ string) cloudsync.ShopSetupHook {
-	return func(context.Context, cloudsync.ShopSetupPayload) (string, error) {
-		return "", errors.New(typ + " is not supported on this till")
-	}
-}
