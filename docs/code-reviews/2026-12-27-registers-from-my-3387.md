@@ -1,7 +1,8 @@
 # Registers from Manage shop (ut-docs#3387, part 3)
 
 Independent review: `ad619dbce31664caa`, 27 December. **Approved** at `6d4b4c8fdfcb458b475a4bef3fc183725df2d6c5`, after
-three rounds that were not (`dec058cd8`, `44feb676d`, `0b6dca093`); the answers are below.
+three rounds that were not (`dec058cd8`, `44feb676d`, `0b6dca093`); the answers are below. The two commits on top are
+**approved** at `ee16b24b439413e6b2ad76bbd331df0e17522f22`, no findings.
 
 When a register is free:
 
@@ -13,7 +14,7 @@ When a register is free:
   Compared in the retire's own transaction (`RetireOpts.TillsOn`).
 - A till that became the main till still has its own row in its list and does not ask itself. Its own register and open
   shifts have refusals of their own; every other till is still asked. At the approved hash, becoming the main
-  till still cleared the till's own register, as before. A later commit, not reviewed yet, keeps it (`sync.till_register_id`):
+  till still cleared the till's own register, as before. The next commit keeps it, as ADR-0234 says (`sync.till_register_id`):
   nobody is asked for what the till knows, and its register is refused as its own.
 - A new link starts without what the till said over the old one, and opening a shift is told to the main till at once.
 - No exception for a register that looks quiet: the sales of an additional till arrive on the main till without their
