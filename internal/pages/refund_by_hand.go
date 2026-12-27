@@ -237,6 +237,10 @@ func registerRefundByHand(mux *http.ServeMux, d *common.Deps) {
 			broken(err)
 			return
 		}
+		if len(legs) > 1 && legs[0].TraceID == "" { // the screen has no choice for them
+			refuse(http.StatusConflict, "several_payments")
+			return
+		}
 		choice, at := strings.TrimSpace(r.Form.Get("refund_leg")), 0
 		if len(legs) > 1 {
 			at = slices.IndexFunc(legs, func(l refundLeg) bool { return l.PaymentID == choice })
