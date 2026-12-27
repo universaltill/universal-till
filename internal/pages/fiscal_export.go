@@ -16,6 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/dayrecords"
 	"github.com/universaltill/universal-till/internal/diskspace"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/fiscalexport"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -105,7 +106,8 @@ func (x *fiscalExports) removeLeftovers() {
 // round fetches what is missing and says when to look again.
 func (x *fiscalExports) round(ctx context.Context, now time.Time) time.Duration {
 	acc, ok := signingAccount(ctx, x.d) // the main till only
-	if !ok || acc.Environment != fiscal.CloudEnvProduction {
+	// A test account's files are no records of a shop: only a test shop sends them.
+	if !ok || acc.Environment != fiscal.CloudEnvProduction && !entitlement.TestShop(ctx, x.d.Settings) {
 		return fiscalExportIdle
 	}
 	signer, ok := signerFor(ctx, x.d, plugins.FiscalExportAskEvent)

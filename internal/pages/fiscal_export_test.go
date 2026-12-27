@@ -18,6 +18,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/dayrecords"
 	"github.com/universaltill/universal-till/internal/diskspace"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
@@ -413,4 +414,28 @@ func tablesHolding(t *testing.T, db *sql.DB, text string) (out []string) {
 		}
 	}
 	return out
+}
+
+// A shop that the cloud marks as a test shop tries the whole way out with a
+// test account; a real shop's tests never go into the archive.
+func TestFiscalExports_ATestShopMayUseATestAccount(t *testing.T) {
+	e := newExportEnv(t)
+	e.connect(t, cnAccountID, fiscal.CloudEnvSandbox)
+	e.close(t, "day-1", "2027-01-15T12:00:00Z")
+	e.files["closing"] = closingZIP("2027-01-15_00001")
+	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
+	now := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	for _, c := range []struct {
+		mark string
+		sent int
+	}{{"", 0}, {"false", 0}, {"true", 2}} {
+		if c.mark != "" {
+			if err := e.dp.Settings.Set(t.Context(), entitlement.KeyTestShop, c.mark); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if e.x.round(t.Context(), now); len(e.sent) != c.sent {
+			t.Errorf("test shop %q: sent %v", c.mark, e.kinds())
+		}
+	}
 }
