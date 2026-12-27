@@ -138,15 +138,15 @@ type starterTaxReviewRow struct {
 }
 
 // starterTaxMismatch lists what the warning shows: the planned changes,
-// the seeded codes the till does not change by itself (review), and how
-// many sample items would move. Plain reads only (review S2).
-func starterTaxMismatch(ctx context.Context, d *common.Deps, locale string) (rows []starterTaxMismatchRow, review []starterTaxReviewRow, sampleItems int, err error) {
+// the seeded codes the till does not change by itself (review), how many
+// sample items would move, and the ones the shop renamed, which do not. Plain reads only (review S2).
+func starterTaxMismatch(ctx context.Context, d *common.Deps, locale string) (rows []starterTaxMismatchRow, review []starterTaxReviewRow, sampleItems int, renamed []string, err error) {
 	st := d.CurrentState()
 	rates := starterTaxRatesFor(st.Country, st.TaxRateBP)
 	repo := data.NewCatalogRepo(d.Db)
 	plan, err := repo.PlanStarterTaxCodes(ctx, rates)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, 0, nil, err
 	}
 	for _, ch := range plan {
 		rows = append(rows, starterTaxMismatchRow{
@@ -158,13 +158,16 @@ func starterTaxMismatch(ctx context.Context, d *common.Deps, locale string) (row
 	}
 	needsReview, err := repo.StarterTaxCodeNeedsReview(ctx, rates)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, 0, nil, err
 	}
 	for _, rv := range needsReview {
 		review = append(review, starterTaxReviewRow{ID: rv.ID, Name: rv.Name, Rate: starterRateText(rv.RateBP, rv.TakeawayBP, locale), InUse: rv.InUse})
 	}
-	sampleItems, err = repo.PlanStarterSampleItems(ctx, rates)
-	return rows, review, sampleItems, err
+	if sampleItems, err = repo.PlanStarterSampleItems(ctx, rates); err != nil {
+		return nil, nil, 0, nil, err
+	}
+	renamed, err = repo.RenamedStarterSampleItems(ctx, rates)
+	return rows, review, sampleItems, renamed, err
 }
 
 // starterRateText formats a rate (and takeaway rate) like the Tax codes

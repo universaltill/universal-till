@@ -69,6 +69,28 @@ func TestStarterTaxCodes_GermanSampleFoodAndDrinks8988(t *testing.T) {
 		if n, err := NewCatalogRepo(db).PlanStarterSampleItems(context.Background(), de); err != nil || n != 0 {
 			t.Errorf("the warning still counts it: %d %v", n, err)
 		}
+		if got, err := NewCatalogRepo(db).RenamedStarterSampleItems(context.Background(), de); err != nil || len(got) != 1 || got[0] != "Hugo" {
+			t.Errorf("the page says nothing about it: %v %v", got, err)
+		}
+		// Not once the shop has given it another code, kept it as its own or switched it off.
+		for _, set := range []string{"tax_code_id = 'tax_red'", "is_sample_data = 0", "is_active = 0"} {
+			tx, err := db.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(`UPDATE items SET ` + set + ` WHERE id = 'itm052'`); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := NewCatalogRepo(db).RenamedStarterSampleItems(context.Background(), de); err != nil || len(got) != 0 {
+				t.Errorf("%s: still listed: %v %v", set, got, err)
+			}
+			if _, err := db.Exec(`UPDATE items SET tax_code_id = 'tax_demo_cafe', is_sample_data = 1, is_active = 1 WHERE id = 'itm052'`); err != nil {
+				t.Fatal(err)
+			}
+		}
 	})
 	t.Run("United Kingdom", func(t *testing.T) {
 		db := seeded(t)

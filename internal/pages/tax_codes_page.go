@@ -247,12 +247,13 @@ func registerTaxCodes(mux *http.ServeMux, d *common.Deps) {
 		// ADR-0275: starter codes still on another country's rates. Best
 		// effort: a read error renders the page without the warning.
 		locale := httpx.ResolveLocale(w, r)
-		if rows, review, sampleItems, err := starterTaxMismatch(r.Context(), d, locale); err != nil {
+		if rows, review, sampleItems, renamed, err := starterTaxMismatch(r.Context(), d, locale); err != nil {
 			logging.L().Errorf("starter tax codes check: %v", err)
-		} else if len(rows) > 0 || len(review) > 0 || sampleItems > 0 {
+		} else if len(rows) > 0 || len(review) > 0 || sampleItems > 0 || len(renamed) > 0 {
 			taxCodesData["StarterMismatch"] = rows
 			taxCodesData["StarterNeedsReview"] = review
 			taxCodesData["StarterSampleItems"] = sampleItems
+			taxCodesData["StarterSampleRenamed"] = renamed
 			// Only sample items differ: the warning talks about them, not
 			// about tax codes on another country's rates.
 			taxCodesData["StarterSampleOnly"] = len(rows) == 0 && len(review) == 0
