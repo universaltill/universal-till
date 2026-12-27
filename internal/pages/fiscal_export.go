@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -38,8 +39,9 @@ const (
 	// Every try sends the parts of a grown device log again, for ten years: after
 	// 1, 3 and 9 hours it is tried once a day.
 	fiscalExportSlowest = 24 * time.Hour
-	fiscalExportRound   = 40 // closings of one round, for a till that catches up
-	fiscalExportFails   = 3  // failed closings that end a round
+	fiscalExportBusy    = time.Minute // while something is being sold
+	fiscalExportRound   = 40          // closings of one round, for a till that catches up
+	fiscalExportFails   = 3           // failed closings that end a round
 	fiscalExportAsk     = 10 * time.Second
 	fiscalExportMax     = 1 << 30
 	fiscalExportTemp    = "fiscal-export-"
@@ -59,6 +61,7 @@ type fiscalExports struct {
 	send  func(ctx context.Context, kind string, p dayrecords.Package) error
 	store func() string
 	probe func(string) (diskspace.Usage, error)
+	busy  func(context.Context) bool // something is being sold, or a closing runs
 
 	// The device log's failures in a row, and when it is tried again.
 	deviceFails int
@@ -77,6 +80,7 @@ func StartFiscalExports(ctx context.Context, d *common.Deps, wg *sync.WaitGroup)
 		},
 		store: func() string { return enroll.Effective(d.Cfg).Marketplace.StoreID },
 		probe: diskspace.Probe,
+		busy:  func(ctx context.Context) bool { return fiscalClosingRuns() || eodHeldBySale(ctx, d) },
 	}
 	wg.Add(1)
 	go func() {
@@ -102,6 +106,9 @@ func (x *fiscalExports) removeLeftovers() {
 		_ = os.Remove(f)
 	}
 }
+
+// errSaleFirst: the export gives way to a sale. Not a failure.
+var errSaleFirst = errors.New("a sale goes first")
 
 // round fetches what is missing and says when to look again.
 func (x *fiscalExports) round(ctx context.Context, now time.Time) time.Duration {
@@ -129,6 +136,9 @@ func (x *fiscalExports) round(ctx context.Context, now time.Time) time.Duration 
 	if len(closings) == 0 || len(due) == 0 && closings[len(closings)-1].Device {
 		return fiscalExportIdle
 	}
+	if x.busy(ctx) {
+		return fiscalExportBusy
+	}
 	if takes, err := x.takes(ctx); err != nil || !takes {
 		if err != nil {
 			logging.L().Warnf("fiscal export: ask the archive (will retry): %v", err)
@@ -139,7 +149,9 @@ func (x *fiscalExports) round(ctx context.Context, now time.Time) time.Duration 
 	// back the others.
 	failed, sent := 0, 0
 	for i := len(due) - 1; i >= 0 && failed < fiscalExportFails && sent < fiscalExportRound; i-- {
-		if err := x.closing(ctx, repo, acc, signer, due[i], now); err != nil {
+		if err := x.closing(ctx, repo, acc, signer, due[i], now); errors.Is(err, errSaleFirst) {
+			return fiscalExportBusy
+		} else if err != nil {
 			logging.L().Warnf("fiscal export: closing %s (will retry): %v", due[i].Ref, err)
 			failed++
 			continue
@@ -149,7 +161,9 @@ func (x *fiscalExports) round(ctx context.Context, now time.Time) time.Duration 
 	if last := closings[len(closings)-1]; !last.Device && now.Before(x.deviceNext) {
 		failed++ // still waiting
 	} else if !last.Device {
-		if err := x.device(ctx, repo, acc, signer, last, now); err != nil {
+		if err := x.device(ctx, repo, acc, signer, last, now); errors.Is(err, errSaleFirst) {
+			return fiscalExportBusy
+		} else if err != nil {
 			logging.L().Warnf("fiscal export: device log after %s (will retry): %v", last.Ref, err)
 			failed++
 			wait := fiscalExportAgain
@@ -260,6 +274,9 @@ func (x *fiscalExports) upload(ctx context.Context, info fiscalexport.Info, f *o
 // download asks the signer how to get the export and fetches it into a file.
 // The signer's answer holds the account's secret: it goes into no log.
 func (x *fiscalExports) download(ctx context.Context, signer, export, from, to string) (*os.File, int64, error) {
+	if x.busy(ctx) {
+		return nil, 0, errSaleFirst
+	}
 	if err := x.room(0); err != nil {
 		return nil, 0, err
 	}
@@ -277,7 +294,11 @@ func (x *fiscalExports) download(ctx context.Context, signer, export, from, to s
 	if err != nil {
 		return nil, 0, err
 	}
-	n, err := x.fetch(ctx, signer, in.Request, x.roomy(f), fiscalExportMax)
+	fetchCtx, done := giveWay(ctx)
+	n, err := x.fetch(fetchCtx, signer, in.Request, x.roomy(f), fiscalExportMax)
+	if done() {
+		err = errSaleFirst
+	}
 	if err == nil && n == 0 {
 		err = errors.New("the service has no file yet")
 	}
@@ -296,6 +317,45 @@ func (x *fiscalExports) temp() (*os.File, error) {
 		return nil, fmt.Errorf("fiscal export: %w", err)
 	}
 	return f, nil
+}
+
+// giveWay ends the download as soon as a sale waits for its signature: the
+// service may do one thing at a time, and an export takes longer than the till
+// waits (ut-docs#9002). Whether the service then stops too is not known, so
+// sales wait longer until then and for a moment after. done says whether a sale
+// ended it.
+func giveWay(ctx context.Context) (context.Context, func() bool) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	fiscalExportUntil.Store(math.MaxInt64)
+	stopped := make(chan struct{})
+	go func() {
+		defer logging.RecoverAndLog("pages.fiscalExports.giveWay")
+		defer close(stopped)
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if fiscalAsks.Load() > 0 {
+					cancel(errSaleFirst)
+					return
+				}
+			}
+		}
+	}()
+	return ctx, func() bool {
+		cancel(nil)
+		<-stopped
+		sale := errors.Is(context.Cause(ctx), errSaleFirst)
+		until := int64(0)
+		if sale {
+			until = time.Now().Add(fiscalClosingWait).UnixNano()
+		}
+		fiscalExportUntil.Store(until)
+		return sale
+	}
 }
 
 // room fails when n more bytes would leave less free space than the till needs:
