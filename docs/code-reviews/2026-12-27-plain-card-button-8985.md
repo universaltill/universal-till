@@ -8,7 +8,7 @@ Independent review: code approved for c9da046061a3c56cf878eb03f8940872a32cbe5f, 
 - "Set up" names no plugin: the method asks before the sale (authorize hook) and has a reader this till can use, or a granted `tcp:@setting` permission whose address is filled in.
 - `payments.plain_card_button` = `1` brings the button back. Shop-wide, in the settings registry.
 - Broken terminal: "Card by hand" asks whether the customer has paid this amount on the terminal; a manager's fresh PIN is the yes. The approval is bound to the tender attempt and the amount, and counts once. Refused while a card payment of the sale is unclear.
-- The payment has the internal reference `entered_by_hand`: the journal translates it, the receipt leaves it out. Audit row `card_by_hand`, in the sale's transaction.
+- The only mark is the audit row `card_by_hand`, written by the server in the sale's transaction. The journal reads it (`by_hand` on the payment); the receipt does not show it.
 - The reader app keeps its own, stricter rule.
 
 ## Findings
