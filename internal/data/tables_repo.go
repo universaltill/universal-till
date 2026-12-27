@@ -168,6 +168,64 @@ UPDATE tables SET label = ?, area_zone = ?, seat_count = ?, shape = ?, updated_a
 	return nil
 }
 
+// CreateTableWithID is CreateTable for a table whose id was given out before
+// the till heard of it (my., ut-docs#3386). created is false when the id is
+// already there: a repeated message adds nothing and changes nothing.
+func (r *POSRepo) CreateTableWithID(ctx context.Context, t Table) (created bool, err error) {
+	if !validTableShape(t.Shape) {
+		return false, fmt.Errorf("create table: invalid shape %q", t.Shape)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	token, err := NewTableGuestToken()
+	if err != nil {
+		return false, fmt.Errorf("create table: %w", err)
+	}
+	res, err := r.db.ExecContext(ctx, `
+INSERT INTO tables (id, label, area_zone, seat_count, shape, pos_x, pos_y, enabled, created_at, updated_at, guest_token)
+VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+		t.ID, t.Label, t.AreaZone, max(t.SeatCount, 0), t.Shape, clampToCanvas(t.PosX), clampToCanvas(t.PosY), now, now, token)
+	if err != nil {
+		return false, fmt.Errorf("create table: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// UpdateTableFrom is UpdateTable for an edit made elsewhere: it writes next's
+// name, area, seats and shape only while the row still holds was's. false: it
+// changed in between, nothing was written.
+func (r *POSRepo) UpdateTableFrom(ctx context.Context, was, next Table) (bool, error) {
+	if !validTableShape(next.Shape) {
+		return false, fmt.Errorf("update table: invalid shape %q", next.Shape)
+	}
+	res, err := r.db.ExecContext(ctx, `
+UPDATE tables SET label = ?, area_zone = ?, seat_count = ?, shape = ?, updated_at = ?
+WHERE id = ? AND label = ? AND area_zone = ? AND seat_count = ? AND shape = ?`,
+		next.Label, next.AreaZone, max(next.SeatCount, 0), next.Shape, time.Now().UTC().Format(time.RFC3339),
+		was.ID, was.Label, was.AreaZone, was.SeatCount, was.Shape)
+	if err != nil {
+		return false, fmt.Errorf("update table: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// MoveTableFrom is SetTablePosition with the same rule: only while the table
+// still stands where was says.
+func (r *POSRepo) MoveTableFrom(ctx context.Context, was Table, posX, posY int) (bool, error) {
+	res, err := r.db.ExecContext(ctx, `
+UPDATE tables SET pos_x = ?, pos_y = ?, updated_at = ? WHERE id = ? AND pos_x = ? AND pos_y = ?`,
+		clampToCanvas(posX), clampToCanvas(posY), time.Now().UTC().Format(time.RFC3339), was.ID, was.PosX, was.PosY)
+	if err != nil {
+		return false, fmt.Errorf("move table: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// ClampTablePosition is where a table put at (x, y) really stands.
+func ClampTablePosition(x, y int) (int, int) { return clampToCanvas(x), clampToCanvas(y) }
+
 // SetTablePosition persists a drag-to-place move. Coordinates are clamped to
 // the logical canvas here, not trusted from the client.
 func (r *POSRepo) SetTablePosition(ctx context.Context, id string, posX, posY int) error {
