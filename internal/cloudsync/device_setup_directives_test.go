@@ -26,7 +26,7 @@ func TestDeviceSetupTypesAreRegistered(t *testing.T) {
 			t.Errorf("%s without a handler: %q %q", typ, status, msg)
 		}
 	}
-	for _, k := range []string{"printer_setup", "item_stations", "card_reader_setup"} {
+	for _, k := range []string{"printer_setup", "item_stations", "card_reader_setup", "fiscal_signing"} {
 		if !gatedReportKey[k] {
 			t.Errorf("%s is not in GatedReportKeys", k)
 		}

@@ -29,7 +29,7 @@ func TestStateHashIgnoresGatedKeys(t *testing.T) {
 	if a != b {
 		t.Fatalf("gated keys %v moved the hash", GatedReportKeys)
 	}
-	want := "categories,modifier_groups,kitchen_stations,option_sets,users,quick_buttons,quick_buttons_total,tax_codes,floor_plan,receipt_logo,printer_setup,item_stations,card_reader_setup"
+	want := "categories,modifier_groups,kitchen_stations,option_sets,users,quick_buttons,quick_buttons_total,tax_codes,floor_plan,receipt_logo,printer_setup,item_stations,card_reader_setup,fiscal_signing"
 	if got := strings.Join(GatedReportKeys, ","); got != want {
 		t.Fatalf("GatedReportKeys = %q, want %q", got, want)
 	}
