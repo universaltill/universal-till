@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"mime"
 	"net/http"
 	"net/url"
@@ -647,6 +648,7 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 				"EODRows":          eodRows,
 				"EODEnabled":       eodEnabled == "true",
 				"EODTime":          eodTime,
+				"FiscalClosing":    template.HTML(openClosingLine(r.Context(), d, httpx.ResolveLocale(w, r))),
 				"BusinessDayStart": bizDayStart,
 				"ArticlePrintMode": articlePrintMode,
 				"ArticlePrintCap":  articlePrintCap,

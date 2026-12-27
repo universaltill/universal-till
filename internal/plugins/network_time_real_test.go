@@ -64,8 +64,8 @@ func TestCallDeadline_ABlockedDatabaseDoesNotHoldTheSale(t *testing.T) {
 	}()
 	select {
 	case v := <-got:
-		if v != w.netTimeout {
-			t.Errorf("limit %v, want the last known %v", v, w.netTimeout)
+		if v != FiscalSignTimeout {
+			t.Errorf("limit %v, want the last known %v", v, FiscalSignTimeout)
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("the call waits for the database")

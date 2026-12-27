@@ -11,7 +11,7 @@
   </section>
   <div style="display:flex; gap:.5rem; align-items:center; flex-wrap:wrap">
     <button class="btn primary" hx-post="/api/reports/eod/run" hx-target="#eod-msg" hx-swap="innerHTML">{{ T "reports.eod.run" }}</button>
-    <span id="eod-msg" aria-live="polite"></span>
+    <span id="eod-msg" aria-live="polite">{{ .FiscalClosing }}</span>
     <form hx-post="/api/settings/eod" hx-swap="none" style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; margin-inline-start:auto">
       <label style="display:flex; gap:.3rem; align-items:center">
         <input type="checkbox" name="enabled" {{ if .EODEnabled }}checked{{ end }}> {{ T "reports.eod.auto" }}

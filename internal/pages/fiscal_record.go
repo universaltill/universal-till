@@ -43,6 +43,7 @@ const (
 	fiscalRecordNotNeeded   = "not-supported"
 
 	fiscalRecordBudget     = 10 * time.Second // one signed receipt, like a sale
+	fiscalDayCloseBudget   = plugins.FiscalRecordTimeout
 	fiscalDayCloseInterval = 15 * time.Minute
 )
 
@@ -71,7 +72,11 @@ func askFiscalRecord(ctx context.Context, d *common.Deps, rec fiscalRecordAsk) s
 	if !ok {
 		return ""
 	}
-	askCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fiscalRecordBudget)
+	budget := fiscalWait(fiscalRecordBudget)
+	if rec.Kind == fiscalRecordDayClose {
+		budget = fiscalDayCloseBudget
+	}
+	askCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
 	defer cancel()
 	asked, _ := signingAccount(ctx, d)
 	raw, answered, err := plugins.SharedBus(d.Db).AskPlugin(askCtx, signer, plugins.FiscalRecordAskEvent, rec)
@@ -86,7 +91,7 @@ func askFiscalRecord(ctx context.Context, d *common.Deps, rec fiscalRecordAsk) s
 	if in.Status == fiscalRecordKnown { // it took this record before
 		return fiscalRecordTaken
 	}
-	if in.Status != fiscalRecordTaken && in.Status != fiscalRecordNotNeeded {
+	if in.Status != fiscalRecordTaken && in.Status != fiscalRecordNotNeeded && in.Status != fiscalRecordNotFound {
 		return fiscalRecordUnreachable
 	}
 	return in.Status
@@ -148,8 +153,15 @@ func retryFiscalDayClose(ctx context.Context, d *common.Deps, now time.Time) {
 	}
 	fiscalDayCloseMu.Unlock()
 	if ok {
-		askDayClose(ctx, d, p)
+		startDayClose(ctx, d, p)
 	}
+}
+
+// startDayClose sends the closing in the background: it takes the signer 9
+// seconds and more, and the day end does not wait for that.
+func startDayClose(ctx context.Context, d *common.Deps, p pendingDayClose) {
+	ctx = context.WithoutCancel(ctx)
+	fiscalRecords.run(func() { askDayClose(ctx, d, p) })
 }
 
 // notePendingDayClose saves p with the time of its next try. The caller holds
@@ -165,12 +177,21 @@ func notePendingDayClose(ctx context.Context, d *common.Deps, p *pendingDayClose
 }
 
 func askDayClose(ctx context.Context, d *common.Deps, p pendingDayClose) {
+	// Until it answers, but not longer than the till waits for it, the signer
+	// holds everything else back (fiscal_closing_wait.go).
+	fiscalClosingUntil.Store(time.Now().Add(fiscalDayCloseBudget).UnixNano())
 	res := askFiscalRecord(ctx, d, p.fiscalRecordAsk)
 	if res != fiscalRecordTaken && res != fiscalRecordNotNeeded {
 		logging.L().Warnf("fiscal day close: the signer did not take %s; the till tries again", p.ID)
 		return
 	}
+	fiscalClosingUntil.Store(0)
 	fiscalDayCloseMu.Lock()
+	if res == fiscalRecordTaken {
+		if err := d.Settings.SetMany(context.WithoutCancel(ctx), map[string]string{keyFiscalDayCloseConfirmed: p.ID}); err != nil {
+			logging.L().Errorf("fiscal day close: %v", err)
+		}
+	}
 	if now, ok := readPendingDayClose(ctx, d); ok && now.ID == p.ID {
 		setPendingDayClose(ctx, d, "")
 	}
@@ -181,15 +202,35 @@ func askDayClose(ctx context.Context, d *common.Deps, p pendingDayClose) {
 }
 
 // recordFiscalCashMovement tells the signer about cash put into (positive) or
-// taken out of the drawer. It is asked once: what it did not take stays marked,
-// it is never signed later (ADR-0056).
+// taken out of the drawer. It is sent once. Without an answer the till asks for
+// one later (askAgainCashMovements). The caller waits for the usual answer
+// time, so that a till that is switched off next has sent it.
 func recordFiscalCashMovement(ctx context.Context, d *common.Deps, id, movement string, amount money.Money, rateBP int) {
-	switch askFiscalRecord(ctx, d, fiscalRecordAsk{ID: id, Kind: fiscalRecordCash, Movement: movement, At: time.Now().UTC().Format(time.RFC3339), Amount: amount.Minor(), TaxRateBP: rateBP}) {
-	case fiscalRecordTaken:
-		auditFiscalRecord(ctx, d, id, "fiscal_cash_movement_recorded")
-	case fiscalRecordUnreachable:
-		auditFiscalRecord(ctx, d, id, "fiscal_cash_movement_not_recorded")
-		logging.L().Warnf("fiscal record: the signer did not take cash movement %s", id)
+	if _, ok := signerFor(ctx, d, plugins.FiscalRecordAskEvent); !ok {
+		return
+	}
+	now := time.Now()
+	rec := fiscalRecordAsk{ID: id, Kind: fiscalRecordCash, Movement: movement, At: now.UTC().Format(time.RFC3339), Amount: amount.Minor(), TaxRateBP: rateBP}
+	saveOpenCashMovement(ctx, d, rec, now)
+	ctx = context.WithoutCancel(ctx)
+	fiscalAsks.Add(1)
+	defer fiscalAsks.Add(-1)
+	sent := fiscalRecords.run(func() {
+		markCashMovementSent(ctx, d, id)
+		switch askFiscalRecord(ctx, d, rec) {
+		case fiscalRecordTaken:
+			dropOpenCashMovement(ctx, d, id)
+			auditFiscalRecord(ctx, d, id, "fiscal_cash_movement_recorded")
+		case fiscalRecordUnreachable, fiscalRecordNotFound:
+			auditFiscalRecord(ctx, d, id, "fiscal_cash_movement_not_recorded")
+			logging.L().Warnf("fiscal record: no answer for cash movement %s; the till asks for it later", id)
+		default: // nobody takes records
+			dropOpenCashMovement(ctx, d, id)
+		}
+	})
+	select {
+	case <-sent:
+	case <-time.After(fiscalWait(fiscalRecordBudget)):
 	}
 }
 

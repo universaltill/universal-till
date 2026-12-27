@@ -860,6 +860,9 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// its own till_id (ut-docs#4438, ADR-0147 amendment 2). Throttled and
 	// self-logging; never fails the tick.
 	pushReportArchives(ctx, cfg, db)
+	// The daily package of till and signature records (ADR-0296, ut-docs#8977):
+	// main till only, and only while the cloud says that it takes them.
+	pushDayRecords(ctx, cfg, db)
 	// Image fetches share one budget per tick: after the first
 	// transport-level failure (errImageFetchUnreachable) no further fetch is
 	// tried this tick, and each affected directive stays pending (no result
