@@ -18,7 +18,10 @@ var shopSetupAnswered []byte
 
 // answeredFields are fields a message gained after a released till already knew
 // the message, as "<type>.<field>": an older till would silently ignore them.
-var answeredFields = map[string]bool{}
+var answeredFields = map[string]bool{
+	// TestDeleteModifierGroup_OnlyUnused8963 (cloudsync) holds it to this.
+	"delete_modifier_group.only_unused": true,
+}
 
 // testdata/shop_setup_answered.json lists the shop setup messages this till
 // really applies: a type whose handler still says "is not supported on this

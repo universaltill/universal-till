@@ -1,6 +1,6 @@
 # This till's printers and an item's kitchen stations from my. (ut-docs#8963)
 
-Independent review: approved by aa703ba5c828625a0 at 26df88c6cd3fdb66df54372af386c18447cf246f. Decision: ADR-0295 (Proposed). ut-cloud half: branch `feat/2646-my-parity`,
+Independent review: approved by aa703ba5c828625a0 at 26df88c6cd3fdb66df54372af386c18447cf246f. A second reader, a417dd10f0d999d01, read the non-test code at 2c084da6489e814302499557a5cfee91dce1cf80 and approved it, without running tests. Decision: ADR-0295 (Proposed). ut-cloud half: branch `feat/2646-my-parity`,
 `docs/code-reviews/2026-12-26-printers-from-my-8963.md`; switch there: `my_printer_setup_enabled`, off.
 
 ## What changed

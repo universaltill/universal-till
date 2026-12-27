@@ -16,6 +16,8 @@ var shopSetupWant = []string{
 	"save_table", "set_table_enabled", "set_floor_plan",
 	"save_register", "retire_register",
 	"test_print",
+	"set_payment_settings",
+	"set_sell_screen", "generate_missing_skus", "start_update",
 	"set_printer", "find_printers", "set_station_printer", "set_item_stations",
 	"find_card_readers", "add_card_reader", "change_card_reader", "remove_card_reader",
 	"set_shop_currency", "set_report_storage",
@@ -23,7 +25,7 @@ var shopSetupWant = []string{
 
 // shopSetupPerTill are the types for one till's own printers; the rest is
 // shop-wide, primary-wins synced data that the main till applies.
-var shopSetupPerTill = map[string]bool{"test_print": true, "set_printer": true, "find_printers": true, "set_station_printer": true,
+var shopSetupPerTill = map[string]bool{"test_print": true, "start_update": true, "set_printer": true, "find_printers": true, "set_station_printer": true,
 	"find_card_readers": true, "add_card_reader": true, "change_card_reader": true, "remove_card_reader": true}
 
 func TestShopSetupTypesAreRegistered(t *testing.T) {
@@ -75,7 +77,7 @@ func TestShopSetupReachesItsOwnHandler(t *testing.T) {
 }
 
 func TestShopSetupReportKeysAreGated(t *testing.T) {
-	for _, k := range []string{"tax_codes", "floor_plan", "receipt_logo"} {
+	for _, k := range []string{"tax_codes", "floor_plan", "receipt_logo", "payment_settings", "vouchers", "low_stock", "shop_alerts"} {
 		if !gatedReportKey[k] {
 			t.Errorf("%s would force a full check-in every tick: not in GatedReportKeys", k)
 		}

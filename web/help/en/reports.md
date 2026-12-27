@@ -117,6 +117,20 @@ just after midnight can show under a pre-midnight hour label (e.g. 22:00)
 rather than its real clock time, consistent with Day/Week/Month/Year
 already counting that sale as part of the previous business day.
 
+Changing the start never changes a sale: reports only group the same sales
+by the new start, past days too.
+
+## Changing the end of day from Manage shop
+
+The owner or a manager can also set the business day start, the automatic
+end-of-day time and what the printed list shows in Manage shop
+(my.universaltill.com), under **Till settings**. The till applies the
+change the next time it is online and shows the new value here.
+
+- Set the time before you switch the automatic close on. Without a time the till refuses the switch.
+- If the new time has already passed today and today is not closed yet, the till closes today at the old time and uses the new time from tomorrow. No day is closed twice. If the automatic close was off and its time has already passed today, the first automatic close is tomorrow.
+- The end-of-day time belongs to one till. In Manage shop, choose the till, or tick the box to set it on every till.
+
 ## Gift vouchers on the day-end (Z) report
 
 When your shop sells or accepts multi-purpose gift vouchers, the printed

@@ -83,6 +83,13 @@ func TestSettingsRegistry_ExistingRemoteSetIsPreserved(t *testing.T) {
 		"auth.idle_lock_minutes", "kiosk.payment_mode", "store.locale", "store.staff_locales",
 		CardWaitMinutesKey, // ut-docs#8740: a waiting time of 2..4 minutes, bounded by the int rule
 		PlainCardButtonKey, // ut-docs#8985
+		// ut-docs#8963 (ADR-0295): what the owner manages from my. too.
+		"backup.retention_days", "customers.cashier_quick_add", "delivery.sound", "delivery.unmapped_policy",
+		"notifications.enabled", "printer.voucher_slip", "receipt.show_barcode", "receipt.show_customer",
+		"receipt.show_logo", "receipt.show_sku", "receipt.show_staff", "receipt.show_tax",
+		"receipt.show_tracking_qr", "receipt.show_vat", "registers.auto_retire_days", "registers.auto_retire_enabled",
+		"reports.business_day_start", "reports.eod_article_print_cap", "reports.eod_article_print_mode", "reports.eod_enabled",
+		"reports.eod_time", "sell.ask_staff", "store.currency_display",
 	}
 	got := RemoteWritableKeys()
 	for _, k := range want {

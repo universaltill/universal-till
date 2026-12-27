@@ -1,6 +1,6 @@
 # A till's card readers from my. (ut-docs#8963)
 
-Independent review: approved by aa703ba5c828625a0 at 26df88c6cd3fdb66df54372af386c18447cf246f. Decision: ADR-0295 (Proposed). The cloud's switch `my_card_readers_enabled` (off, per shop) decides whether anything is sent.
+Independent review: approved by aa703ba5c828625a0 at 26df88c6cd3fdb66df54372af386c18447cf246f. A second reader, a417dd10f0d999d01, read the non-test code at 2c084da6489e814302499557a5cfee91dce1cf80 and approved it, without running tests. Decision: ADR-0295 (Proposed). The cloud's switch `my_card_readers_enabled` (off, per shop) decides whether anything is sent.
 
 ## What changed
 

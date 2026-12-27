@@ -82,11 +82,17 @@ func TestCloudSetReportStorage(t *testing.T) {
 		return err
 	}
 	wantReason(t, set("elsewhere"), "settings.retention.err_invalid_mode")
-	wantReason(t, set("cloud"), "settings.retention.err_needs_subscription")
+	wantReason(t, set("both"), "settings.retention.err_needs_subscription")
 	if got := settingValue(t, d, common.KeyReportRetentionMode); got != "" {
 		t.Fatalf("a refusal stored %q", got)
 	}
 	allowCloudBackup(t, d)
+	// "Cloud only" makes the till delete its own reports: not from the cloud,
+	// whatever the plan (ADR-0295).
+	wantReason(t, set("cloud"), "shopbasics.error.cloud_only_at_till")
+	if got := settingValue(t, d, common.KeyReportRetentionMode); got != "" {
+		t.Fatalf("a refusal stored %q", got)
+	}
 	for range 2 { // the second one is a repeated message
 		if err := set("both"); err != nil {
 			t.Fatal(err)

@@ -20,7 +20,8 @@ func TestDeviceTargetedTypes_Exactly7436(t *testing.T) {
 	want := map[string]bool{
 		"rename_till": true, "print_report": true, "kiosk_unlock": true,
 		"set_till_plugin_setting": true, "run_plugin_action": true,
-		"test_print": true, "set_printer": true, "find_printers": true, "set_station_printer": true,
+		"test_print": true, "start_update": true, // ut-docs#8963
+		"set_printer": true, "find_printers": true, "set_station_printer": true,
 		"find_card_readers": true, "add_card_reader": true, "change_card_reader": true, "remove_card_reader": true,
 	}
 	if len(deviceTargetedTypes) != len(want) {
@@ -38,6 +39,23 @@ func TestDeviceTargetedTypes_Exactly7436(t *testing.T) {
 	}
 	if !mainTillOnlyTypes["set_plugin_secret"] {
 		t.Error("set_plugin_secret must stay main-till only")
+	}
+}
+
+// ut-docs#8963: set_till_setting may name one till (a per-till setting of an
+// additional till); without a device it is the main till's, as before.
+func TestDeviceTargetSkipReason_SetTillSettingIsOptionallyTargeted(t *testing.T) {
+	orig := ownDeviceID
+	t.Cleanup(func() { ownDeviceID = orig })
+	ownDeviceID = func() string { return "dev-self" }
+	for dev, want := range map[string]string{"": "", "dev-self": "", "dev-other": "addressed to another till"} {
+		p := map[string]any{"key": "delivery.sound", "value": "off"}
+		if dev != "" {
+			p["device_id"] = dev
+		}
+		if got := deviceTargetSkipReason(directive{ID: "x1", Type: "set_till_setting", Payload: p}); got != want {
+			t.Errorf("device %q: %q, want %q", dev, got, want)
+		}
 	}
 }
 

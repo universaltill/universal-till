@@ -33,8 +33,6 @@ var settingsHandlerKeysWithoutRegistryEntry = map[string]string{
 	"shop.overrides":                        "the shop's own deviations from its shop type (JSON, ADR-0254); not cloud material, tier never",
 	"update.auto_time":                      "slice 3: update schedule time, same card as update.auto_enabled (sensitive: changes when code runs)",
 	"update.fleet_follow":                   "slice 3: fleet update policy next_idle|nightly, same card; sensitive",
-	"receipt.show_tax":                      "slice 3: receipt layout toggle (normal tier bool)",
-	"receipt.show_vat":                      "ut-docs#7941: receipt layout toggle (normal tier bool)",
 	"fiscal.signing_device_credential_held": "ut-docs#7050: restore-detection bookkeeping row on the main till, never remote (cloudsync_wire.go), not a choice; tier never",
 	"receipt.voucher_slip_text":             "slice 3: gift voucher slip text (sensitive: free text printed for customers)",
 }

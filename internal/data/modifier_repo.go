@@ -1155,6 +1155,19 @@ WHERE id NOT IN (SELECT group_id FROM item_modifier_group_links)
 	return int(n), nil
 }
 
+// GroupInUse reports whether an item or a category still offers the group:
+// the opposite of DeleteUnassignedGroups' "unassigned" (ut-docs#3318).
+func (r *ModifierRepo) GroupInUse(ctx context.Context, id string) (bool, error) {
+	var used bool
+	err := r.db.QueryRowContext(ctx, `
+SELECT EXISTS (SELECT 1 FROM item_modifier_group_links WHERE group_id = ?1)
+    OR EXISTS (SELECT 1 FROM category_modifier_group_links WHERE group_id = ?1)`, id).Scan(&used)
+	if err != nil {
+		return false, fmt.Errorf("modifier group in use: %w", err)
+	}
+	return used, nil
+}
+
 // CountUnassignedGroups returns how many groups DeleteUnassignedGroups would
 // delete right now — the SAME "neither category nor item link" WHERE clause,
 // as a COUNT instead of a DELETE (ut-docs#2421). The bulk-delete handler

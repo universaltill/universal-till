@@ -308,6 +308,9 @@ type Hooks struct {
 	DeleteCategory      func(ctx context.Context, id, moveItemsTo string) (string, error)
 	SaveModifierGroup   func(ctx context.Context, p data.ModifierGroupSave) (string, error)
 	DeleteModifierGroup func(ctx context.Context, id string) (string, error)
+	// ModifierGroupUnused refuses a group an item or category still offers;
+	// asked first when delete_modifier_group carries only_unused (ut-docs#3318).
+	ModifierGroupUnused func(ctx context.Context, id string) error
 	// DeleteItem handles "delete_item" {id} (ut-docs#3317): the owner
 	// deleted an item in my., which offers Delete only while the cloud's
 	// copy says the item was never sold. That flag is advisory: the hook
@@ -1671,7 +1674,15 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if id == "" {
 			return "failed", "missing id"
 		}
-		msg, err = hooks.DeleteModifierGroup(ctx, id)
+		if only, _ := d.Payload["only_unused"].(bool); only {
+			if hooks.ModifierGroupUnused == nil {
+				return "failed", "only_unused is not supported on this till"
+			}
+			err = hooks.ModifierGroupUnused(ctx, id)
+		}
+		if err == nil {
+			msg, err = hooks.DeleteModifierGroup(ctx, id)
+		}
 	case "save_option_set":
 		if hooks.SaveOptionSet == nil {
 			return "failed", "save_option_set is not supported on this till"

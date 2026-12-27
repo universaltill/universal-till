@@ -30,6 +30,10 @@ The quickest way to see where a till stands: tap **Power** on the left rail. The
 4. A till that runs a test build (a pre-release or nightly build) isn't offered releases from here, because a release can be older than the data the test build has already written, and installing it could stop the till opening its data. **Check now** says "This till runs a test build, so new releases aren't installed from here", the update chip stays hidden, and nightly automatic updates skip it. The till keeps working as it is. To move it to a release, install a newer build by hand.
 5. A new version can come out a little before its file for every kind of computer is ready, most often for the Mac. The till is then not offered the version: **Check now** says "Version … is not ready for this computer yet", the update chip stays hidden, and nothing is downloaded. The till looks again every hour and offers the update as soon as the file is there. An additional till waits in the same way before it follows its main till. If the till says that a version "is not made for this kind of computer", waiting does not help: Universal Till is not made for that computer, for example a Mac with an Intel processor.
 
+## Update from my.
+
+In my.universaltill.com the owner or a manager can press **Update now** on one till's page. The till looks for a newer version and installs it as soon as no sale, payment or end of day is open. It works with automatic updates switched off too. An additional till installs its main till's version. A till that gets its updates from an app store, or an Android till, is updated on the device.
+
 ## If the download is slow or stops
 
 On a slow, unreliable or filtered connection, the till keeps trying by itself instead of giving up at the first problem. Selling is not affected while it does.

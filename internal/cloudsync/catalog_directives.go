@@ -101,6 +101,7 @@ var mainTillOnlyTypes = map[string]bool{
 	TypeSaveTaxCode: true, TypeSetItemsTaxCode: true, TypeSetOptionTaxCodes: true,
 	TypeSetReceiptLogo: true,
 	TypeSaveTable:      true, TypeSetTableEnabled: true, TypeSetFloorPlan: true,
+	TypeSetPaymentSettings: true, TypeSetSellScreen: true, TypeGenerateMissingSKUs: true,
 	TypeSaveRegister: true, TypeRetireRegister: true,
 }
 

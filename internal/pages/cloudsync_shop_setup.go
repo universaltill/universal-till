@@ -17,26 +17,30 @@ func shopSetupHooks(d *common.Deps) map[string]cloudsync.ShopSetupHook {
 		return func(ctx context.Context, p cloudsync.ShopSetupPayload) (string, error) { return f(ctx, d, p) }
 	}
 	return map[string]cloudsync.ShopSetupHook{
-		cloudsync.TypeSaveTaxCode:       bind(cloudSaveTaxCode),
-		cloudsync.TypeSetItemsTaxCode:   bind(cloudSetItemsTaxCode),
-		cloudsync.TypeSetOptionTaxCodes: bind(cloudSetOptionTaxCodes),
-		cloudsync.TypeSetReceiptLogo:    bind(cloudSetReceiptLogo),
-		cloudsync.TypeSaveTable:         bind(cloudSaveTable),
-		cloudsync.TypeSetTableEnabled:   bind(cloudSetTableEnabled),
-		cloudsync.TypeSetFloorPlan:      bind(cloudSetFloorPlan),
-		cloudsync.TypeSaveRegister:      bind(cloudSaveRegister),
-		cloudsync.TypeRetireRegister:    bind(cloudRetireRegister),
-		cloudsync.TypeTestPrint:         bind(cloudTestPrint),
-		cloudsync.TypeSetPrinter:        bind(cloudSetPrinter),
-		cloudsync.TypeFindPrinters:      bind(cloudFindPrinters),
-		cloudsync.TypeSetStationPrinter: bind(cloudSetStationPrinter),
-		cloudsync.TypeSetItemStations:   bind(cloudSetItemStations),
-		cloudsync.TypeFindCardReaders:   bind(cloudFindCardReaders),
-		cloudsync.TypeAddCardReader:     bind(cloudAddCardReader),
-		cloudsync.TypeChangeCardReader:  bind(cloudChangeCardReader),
-		cloudsync.TypeRemoveCardReader:  bind(cloudRemoveCardReader),
-		cloudsync.TypeSetShopCurrency:   bind(cloudSetShopCurrency),
-		cloudsync.TypeSetReportStorage:  bind(cloudSetReportStorage),
+		cloudsync.TypeSaveTaxCode:         bind(cloudSaveTaxCode),
+		cloudsync.TypeSetItemsTaxCode:     bind(cloudSetItemsTaxCode),
+		cloudsync.TypeSetOptionTaxCodes:   bind(cloudSetOptionTaxCodes),
+		cloudsync.TypeSetReceiptLogo:      bind(cloudSetReceiptLogo),
+		cloudsync.TypeSaveTable:           bind(cloudSaveTable),
+		cloudsync.TypeSetTableEnabled:     bind(cloudSetTableEnabled),
+		cloudsync.TypeSetFloorPlan:        bind(cloudSetFloorPlan),
+		cloudsync.TypeSaveRegister:        bind(cloudSaveRegister),
+		cloudsync.TypeRetireRegister:      bind(cloudRetireRegister),
+		cloudsync.TypeTestPrint:           bind(cloudTestPrint),
+		cloudsync.TypeSetPaymentSettings:  bind(cloudSetPaymentSettings),
+		cloudsync.TypeSetSellScreen:       bind(cloudSetSellScreen),
+		cloudsync.TypeGenerateMissingSKUs: bind(cloudGenerateMissingSKUs),
+		cloudsync.TypeStartUpdate:         bind(cloudStartUpdate),
+		cloudsync.TypeSetPrinter:          bind(cloudSetPrinter),
+		cloudsync.TypeFindPrinters:        bind(cloudFindPrinters),
+		cloudsync.TypeSetStationPrinter:   bind(cloudSetStationPrinter),
+		cloudsync.TypeSetItemStations:     bind(cloudSetItemStations),
+		cloudsync.TypeFindCardReaders:     bind(cloudFindCardReaders),
+		cloudsync.TypeAddCardReader:       bind(cloudAddCardReader),
+		cloudsync.TypeChangeCardReader:    bind(cloudChangeCardReader),
+		cloudsync.TypeRemoveCardReader:    bind(cloudRemoveCardReader),
+		cloudsync.TypeSetShopCurrency:     bind(cloudSetShopCurrency),
+		cloudsync.TypeSetReportStorage:    bind(cloudSetReportStorage),
 	}
 }
 
@@ -51,6 +55,10 @@ var shopSetupReports = map[string]shopSetupReport{
 	"tax_codes":         remoteTaxCodesReport,
 	"floor_plan":        remoteFloorPlanReport,
 	"receipt_logo":      remoteReceiptLogoReport,
+	"payment_settings":  remotePaymentSettingsReport,
+	"vouchers":          remoteVouchersReport,
+	"low_stock":         remoteLowStockReport,
+	"shop_alerts":       remoteShopAlertsReport,
 	"printer_setup":     remotePrinterSetupReport,
 	"item_stations":     remoteItemStationsReport,
 	"card_reader_setup": remoteCardReaderSetupReport,
@@ -58,8 +66,10 @@ var shopSetupReports = map[string]shopSetupReport{
 }
 
 // askedSetupReports are sent only while the cloud asks for them for this shop
-// (entitlement.AsksSetupReport): they can hold the shop's network addresses.
-var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true, "card_reader_setup": true, "shop_basics": true}
+// (entitlement.AsksSetupReport): they can hold the shop's network
+// addresses or its payment settings.
+var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true, "card_reader_setup": true, "shop_basics": true,
+	"payment_settings": true, "vouchers": true, "low_stock": true, "shop_alerts": true}
 
 // shopSetupNotBuilt is the handler of a type this release does not apply yet.
 // The cloud reads the wording as "this till is too old".

@@ -51,15 +51,19 @@ func cloudSetShopCurrency(ctx context.Context, d *common.Deps, p cloudsync.ShopS
 	return "currency " + code, nil
 }
 
-// cloudSetReportStorage follows the card on the till (ADR-0147 §1): "till" is
-// always allowed, "cloud" and "both" only with a plan that has cloud backup.
+// cloudSetReportStorage: "till" is always allowed, "both" only with a plan
+// that has cloud backup. "cloud" is refused: it makes the till delete its own
+// reports, and the cloud keeps them for the full legal time on some plans only.
+// It stays a choice at the till (ADR-0147 §1, ADR-0295).
 func cloudSetReportStorage(ctx context.Context, d *common.Deps, p cloudsync.ShopSetupPayload) (string, error) {
 	if err := requirePrimaryDirective(ctx, d); err != nil {
 		return "", err
 	}
 	mode := p.ID("mode")
 	switch mode {
-	case common.ReportRetentionModeTill, common.ReportRetentionModeCloud, common.ReportRetentionModeBoth:
+	case common.ReportRetentionModeTill, common.ReportRetentionModeBoth:
+	case common.ReportRetentionModeCloud:
+		return "", basicsRefusal("shopbasics.error.cloud_only_at_till")
 	default:
 		return "", basicsRefusal("settings.retention.err_invalid_mode")
 	}
