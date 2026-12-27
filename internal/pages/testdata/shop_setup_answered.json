@@ -21,6 +21,7 @@
   "set_floor_plan",
   "set_item_stations",
   "set_items_tax_code",
+  "set_option_tax_codes",
   "set_payment_settings",
   "set_printer",
   "set_report_storage",

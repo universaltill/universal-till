@@ -1,4 +1,4 @@
--- 181_option_tax_code.sql — an optional tax code on a modifier option: a
+-- 183_option_tax_code.sql — an optional tax code on a modifier option: a
 -- drink made with another milk can be taxed at another rate.
 --
 --   * NULL = the option has no say: the line keeps the item's own tax code.
