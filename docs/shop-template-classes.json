@@ -4,6 +4,7 @@
     "backup.retention_days",
     "payments.card_wait_minutes",
     "payments.default_method",
+    "payments.plain_card_button",
     "payments.tip_presets",
     "payments.tips_enabled",
     "reports.business_day_start",
