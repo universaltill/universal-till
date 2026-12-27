@@ -610,52 +610,6 @@ func groupIndianStyle(s string, sep byte) string {
 	return b.String()
 }
 
-// numberSeparators returns the thousands and decimal separator bytes for
-// locale's Latin-digit grouping convention (ut-docs#1130) — applied to a
-// plain "1234.56"-shaped string BEFORE any digit-shape substitution
-// (LocalizeDigits). Table-driven by locale base language, the same
-// per-locale-family pattern as localeDigits above. Covers every one of
-// this product's unconditionally-preset country defaults
-// (internal/data.BuiltinCountryDefaults — GB/US/DE/FR/ES/IT/NL/TR all set
-// store.locale directly at setup) plus every bundled UI locale
-// (web/locales/*.json: en/fa/ar/tr), not just the card's own DE headline
-// example — a table with only one non-default entry left every other
-// European default (and TR, a locale this product SHIPS, not just a
-// plugin-supplied one) still wrong, which was this review's own blocker
-// finding. Defaults to the international/English convention (comma
-// thousands, period decimal) for anything else not listed — including
-// fa/ur/ps/ar, whose own separator GLYPHS (٬ ٫) are substituted
-// afterward by LocalizeDigits.
-//
-// LATENT RISK, not yet real: this table is byte-value-agnostic of
-// LocalizeDigits' own separator-glyph substitution, which assumes
-// ','=thousands/'.'=decimal unconditionally (see its doc comment). The
-// two tables currently never overlap — no locale below is also a
-// digit-substituted one (fa/ur/ps/ar) — so nothing mis-swaps today. The
-// day a digit-substituted locale needs a non-default separator pair
-// (e.g. a Maghrebi Arabic variant using '.' for thousands), this needs a
-// role-aware substitution instead of LocalizeDigits' current byte-value
-// one, or grouping and decimal glyphs will silently swap.
-func numberSeparators(locale string) (thousands, decimal byte) {
-	lang := strings.ToLower(locale)
-	if i := strings.IndexAny(lang, "-_"); i > 0 {
-		lang = lang[:i]
-	}
-	switch lang {
-	// Continental-European convention: 1.234,56.
-	case "de", "el", "es", "it", "nl", "tr":
-		return '.', ','
-	// French convention: a space groups thousands, comma decimals.
-	// European Portuguese (CLDR pt-PT) is the same family (ut-docs#2964).
-	// Brazilian Portuguese groups with '.' instead; no pt-BR locale ships
-	// yet, and the day one does this case needs a region split.
-	case "fr", "pt":
-		return ' ', ','
-	default:
-		return ',', '.'
-	}
-}
-
 // formatGrouped re-renders a plain decimal string v (Go's usual "-1234.56"
 // shape, one optional leading '-', one optional '.') using locale's
 // grouping/decimal-separator convention — shared by the FormatMoney* and
