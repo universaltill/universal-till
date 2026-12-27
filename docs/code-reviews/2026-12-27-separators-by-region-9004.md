@@ -41,4 +41,5 @@ Where the point is the decimal mark there is no note, because there is one readi
 Proof: `TestStockCount_SaysHowItReadAnAmbiguousMark` red first; the stock-take browser spec green in German at 1024x600 and
 360x740. The note is English only until the translation run; the German help has no stock-take section yet.
 
-Independent review of the note: pending.
+Independent review of the note: 3d6a405b32b7bb626eea145cb1bb55559a55a335 approved by agent a0b40dbe57c7faec2, no findings. The
+browser spec ran before the last condition was added; CI or the joined head runs it again.
