@@ -129,7 +129,8 @@ DELETE FROM brands
 
 -- The demo tax code (ut-docs#167) goes only when no remaining item — a
 -- kept demo item or an operator's own — uses it (items.tax_code_id is a
--- live FK), and only while still pristine. The pristine rule is NOT
+-- live FK), no modifier option does (item_modifier_options.tax_code_id is
+-- one too), and only while still pristine. The pristine rule is NOT
 -- relaxed in the relaxed variant: a changed rate is shop tax configuration,
 -- not a sample row. A leftover takeaway_rate_overrides entry in the German
 -- tax plugin's settings for a removed code is inert (it keys a code no
@@ -153,7 +154,8 @@ DELETE FROM tax_codes
                        AND json_extract(a.data_json, '$.to.name') = tax_codes.name
                        AND json_extract(a.data_json, '$.to.rate_bp') = tax_codes.rate_basis_points
                        AND json_extract(a.data_json, '$.to.takeaway_rate_bp') IS tax_codes.takeaway_rate_basis_points)))
-   AND NOT EXISTS (SELECT 1 FROM items i WHERE i.tax_code_id = tax_codes.id);
+   AND NOT EXISTS (SELECT 1 FROM items i WHERE i.tax_code_id = tax_codes.id)
+   AND NOT EXISTS (SELECT 1 FROM item_modifier_options o WHERE o.tax_code_id = tax_codes.id);
 
 -- TEMP tables are per-connection: drop them so a later run on the same
 -- pooled connection starts clean.

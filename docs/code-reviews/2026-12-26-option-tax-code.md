@@ -113,6 +113,10 @@ till. Flat white, price with the tax inside:
 - a joined till with version 0.46.2: my. shows the banner and refuses a new code (409, names the till). A till built
   without this change cannot open the main till's data after joining; the main till warned about it.
 
+Found in the review of the join (a1d5f59c21a617b94): "Remove sample data" failed as a whole when only an option still used
+the sample tax code. Both removal scripts keep the code now. Red first: `FOREIGN KEY constraint failed (787)`, on a new
+till and on one that has traded.
+
 Not run: cloud-managed catalogue live, a sale on the second till, a kiosk or phone order in the browser (tests only).
 
 Independent review: pending.
