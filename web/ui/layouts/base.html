@@ -1073,7 +1073,7 @@
       <button type="button" class="notice-dismiss" aria-label="{{ T "notice.dismiss" }}">✕</button>
     </div>
     {{- /* ut-docs#9002: while a payment waits behind a day closing at the signing service; empty until then. */}}
-    {{ if not kiosk }}<div id="fiscal-closing-wait" hx-get="/ui/fiscal/closing-wait" hx-trigger="ut:tender-begin from:body delay:2s, htmx:beforeRequest[detail.requestConfig.verb=='post' && (detail.pathInfo.requestPath=='/api/refund' || detail.pathInfo.requestPath.indexOf('/api/shifts/')==0)] from:body delay:2s" hx-swap="outerHTML"></div>{{ end }}
+    {{ if not kiosk }}<div id="fiscal-closing-wait" hx-get="/ui/fiscal/closing-wait" hx-trigger="ut:tender-begin from:body delay:2s, htmx:beforeRequest[detail.requestConfig.verb=='post' && (detail.pathInfo.requestPath=='/api/refund' || detail.pathInfo.requestPath=='/api/refund/by-hand' || detail.pathInfo.requestPath.indexOf('/api/shifts/')==0)] from:body delay:2s" hx-swap="outerHTML"></div>{{ end }}
     <main class="container">{{ template "content" . }}</main>
     <!-- Screen readers hear a CHANGE of link state, not every poll: the
          script below copies the chip's text here only when its

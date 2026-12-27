@@ -1172,15 +1172,15 @@ func eodSchedulerTickAt(ctx context.Context, d *common.Deps, repo *data.POSRepo,
 	if err != nil {
 		return
 	}
-	// An open sale goes first (ut-docs#9002). A close that waits stays due, also
-	// past midnight, until it ran or somebody closed the day by hand.
+	done := eodDoneToday(latest, now)
+	// An open sale goes first (ut-docs#9002). A close that waits stays due until
+	// it ran or somebody closed the day by hand.
 	state := get(keyEODWait)
-	since, waiting := eodWaitingSince(state)
-	if waiting && (!enabled || latest != nil && latest.After(since)) {
+	since, waiting := eodWaitingSince(state, now)
+	if state != "" && (!waiting || !enabled || done) {
 		saveEODWait(ctx, d, state, "")
 		state, waiting = "", false
 	}
-	done := eodDone(latest, now, state)
 	// A schedule change made from my. today may keep or skip today's close.
 	if !waiting && !eodDue(now, enabled, eodTimeToday(now, hhmm, get(keyEODCarry)), done) {
 		return
@@ -1201,13 +1201,7 @@ func eodSchedulerTickAt(ctx context.Context, d *common.Deps, repo *data.POSRepo,
 	} else if created {
 		logging.L().Infof("end-of-day report generated")
 	}
-	next := ""
-	if since.Format("2006-01-02") != now.Format("2006-01-02") {
-		if at, err := repo.LatestArchivedAt(ctx, "eod"); err == nil && at != nil {
-			next = eodWaitedClose(*at)
-		}
-	}
-	saveEODWait(ctx, d, state, next)
+	saveEODWait(ctx, d, state, "")
 }
 
 // StartEODScheduler runs the background end-of-day loop (docs: G30). Lives

@@ -135,7 +135,7 @@ When the service gives no answer to a cash movement, the till asks for the answe
 
 The signing service does one thing at a time. A payment, a refund or a cash movement that you start during the closing waits until the closing is done. The till shows why: **The signing service is still closing the day.** This can take up to 30 seconds. Do not press again.
 
-The automatic end of day waits for this reason until no sale is open: at most 30 minutes, and never past the end of your business day (setting **Business day starts at**). After that it closes the day even if a basket is still open.
+The automatic end of day waits for this reason until no sale is open: at most 30 minutes, never past the end of your business day (setting **Business day starts at**), and never past midnight. After that it closes the day even if a basket is still open.
 
 If the service gives no answer in this time, the sale is complete and the receipt says that it is not signed. The service may have signed the sale a little later. Then the sale is in the service's records, and only the receipt lacks the signature.
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -178,9 +179,10 @@ func TestEODSchedulerTick_WaitsForAnOpenSale(t *testing.T) {
 		waits            time.Duration
 	}{
 		{"evening", "20:00", "", day(20, 1), 30 * time.Minute},
-		{"the business day ends first", "23:50", "", day(23, 50), 10 * time.Minute},
-		{"a bar past midnight", "23:50", "04:00", day(23, 50), 30 * time.Minute},
-		{"a bar that closes at two", "02:00", "02:10", day(2, 0), 10 * time.Minute},
+		{"the calendar day ends first", "23:50", "", day(23, 50), 9 * time.Minute},
+		{"also in a bar", "23:50", "04:00", day(23, 50), 9 * time.Minute},
+		{"a bar that closes at two", "02:00", "04:00", day(2, 0), 30 * time.Minute},
+		{"its business day ends first", "02:00", "02:10", day(2, 0), 10 * time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newRecordEnv(t)
@@ -224,41 +226,94 @@ func TestEODSchedulerTick_ClosesWhenTheSaleIsDone(t *testing.T) {
 	from := time.Date(2026, 3, 10, 23, 50, 0, 0, time.Local)
 	eodSchedulerTickAt(t.Context(), e.dp, repo, from)
 	e.sell(t)
-	eodSchedulerTickAt(t.Context(), e.dp, repo, from.Add(11*time.Minute))
+	eodSchedulerTickAt(t.Context(), e.dp, repo, from.Add(5*time.Minute))
 	fiscalRecords.wait()
 	if len(e.asked) != 1 || e.asked[0]["kind"] != "day_close" {
 		t.Fatalf("asked %v", e.asked)
 	}
 	// The next tick closes nothing again.
-	eodSchedulerTickAt(t.Context(), e.dp, repo, from.Add(12*time.Minute))
+	eodSchedulerTickAt(t.Context(), e.dp, repo, from.Add(6*time.Minute))
 	fiscalRecords.wait()
 	if len(e.asked) != 1 {
 		t.Errorf("closed twice: %v", e.asked)
 	}
 }
 
-// A close that waited past midnight belongs to the evening before. It does not
-// count as the close of the new day.
-func TestEODSchedulerTick_WaitedCloseIsNotTheNextDays(t *testing.T) {
+// The till keeps one close for each calendar day (ADR-0066). So the waiting
+// ends before midnight: a close at 00:20 would take the place of the new day's
+// own, and the evening after would not be closed.
+func TestEODSchedulerTick_EveryEveningIsClosed(t *testing.T) {
 	e := newRecordEnv(t)
 	repo := data.NewPOSRepo(e.dp.Db)
-	now := time.Now()
-	if err := e.dp.Settings.SetMany(t.Context(), map[string]string{keyEODEnabled: "true", keyEODTime: "00:00"}); err != nil {
+	if err := e.dp.Settings.SetMany(t.Context(), map[string]string{keyEODEnabled: "true", keyEODTime: "23:50", keyReportsBusinessDayStart: "04:00"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := generateEOD(t.Context(), e.dp, "system", "", ""); err != nil {
+	old := eodClock
+	t.Cleanup(func() { eodClock = old })
+	eodClock.waitUntil = func(context.Context, time.Time) error { return nil }
+	if _, err := e.dp.Engine.Scan("ABC"); err != nil { // forgotten, on both evenings
 		t.Fatal(err)
+	}
+	from := time.Date(2026, 3, 10, 23, 45, 0, 0, time.Local)
+	for now := from; now.Before(from.Add(25 * time.Hour)); now = now.Add(30 * time.Second) {
+		eodClock.now = func() time.Time { return now }
+		eodSchedulerTickAt(t.Context(), e.dp, repo, now)
 	}
 	fiscalRecords.wait()
-	at, err := repo.LatestArchivedAt(t.Context(), "eod")
-	if err != nil || at == nil {
-		t.Fatal(at, err)
+	var days []string
+	rows, err := e.dp.Db.Query(`SELECT created_at FROM report_archive WHERE kind = 'eod' ORDER BY created_at`)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if eodDone(at, now, "") != true {
-		t.Error("a usual close counts for today")
+	defer rows.Close()
+	for rows.Next() {
+		var at string
+		if err := rows.Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		when, err := time.Parse(time.DateTime, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		days = append(days, when.Local().Format("02 15:04"))
 	}
-	if eodDone(at, now, eodWaitedClose(*at)) {
-		t.Error("yesterday's late close counts for today")
+	if len(days) != 2 || days[0] != "10 23:59" || days[1] != "11 23:59" {
+		t.Errorf("closed at %v, want once on each evening", days)
+	}
+}
+
+// A till that was switched off while the day end waited does not close the new
+// day in the morning for it.
+func TestEODSchedulerTick_YesterdaysWaitingIsOver(t *testing.T) {
+	e := newRecordEnv(t)
+	repo := data.NewPOSRepo(e.dp.Db)
+	if err := e.dp.Settings.SetMany(t.Context(), map[string]string{keyEODEnabled: "true", keyEODTime: "20:00"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.dp.Engine.Scan("ABC"); err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2026, 3, 10, 20, 0, 0, 0, time.Local)
+	eodSchedulerTickAt(t.Context(), e.dp, repo, from)
+	eodSchedulerTickAt(t.Context(), e.dp, repo, from.Add(12*time.Hour))
+	if at, err := repo.LatestArchivedAt(t.Context(), "eod"); err != nil || at != nil {
+		t.Errorf("closed at %v, %v", at, err)
+	}
+}
+
+// The cashier's line starts for everything that waits for the signing service.
+func TestFiscalClosing_LineStartsForEveryWaitingRequest(t *testing.T) {
+	chdirRoot(t)
+	for _, f := range []string{"web/ui/layouts/base.html", "web/ui/partials/fiscal_closing_wait.html"} {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"ut:tender-begin", "'/api/refund'", "'/api/refund/by-hand'", "'/api/shifts/'"} {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s: no %s", f, want)
+			}
+		}
 	}
 }
 

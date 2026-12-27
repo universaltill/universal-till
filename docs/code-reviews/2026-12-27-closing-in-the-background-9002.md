@@ -18,7 +18,7 @@
 - One movement without an answer goes to the end of the list and holds back no other. The list belongs to its own till and is not in the admin copy.
 - **Sales during a closing.** The signing service does one thing at a time. While a closing has no answer, and for at most 45 seconds after it was sent, a sale, a return or a cash movement waits up to 30 seconds instead of 10. The plugin runtime allows a signature 30 seconds; the till's own limit ends it after 10 at every other time. The cashier reads why (`GET /ui/fiscal/closing-wait`).
 - If the 30 seconds pass, the sale is complete and declared as not signed, as before. The stored reason says that the service may have signed it later. The help tells the shop what to do.
-- **The automatic day end waits for an open sale**, only where a signer takes records: at most 30 minutes and never past the end of the shop's own business day. The waiting survives a restart and midnight. A close that waited past midnight does not count as the close of the new day.
+- **The automatic day end waits for an open sale**, only where a signer takes records: at most 30 minutes, never past the end of the shop's own business day, and never past 23:59. The last limit is needed because the till keeps one close for each calendar day (ADR-0066, enforced in `ArchiveReport`): a close at 00:20 would take the place of the new day's own. A bar that closes at 02:00 still gets its 30 minutes. The waiting survives a restart on the same day.
 
 ## Limits
 
@@ -26,6 +26,8 @@
 - The till waits up to 10 seconds for a movement (30 during a closing) before the page goes on. This is so that a till that is switched off next has usually sent it.
 - Cash moved during the closing counts for the next closing at the service. The help says so.
 - A signature that comes after the till stopped waiting is not fetched. ADR-0056, Option S, asks the owner about that.
+- When a closing fails at once, for example without a network, the longer wait still lasts 45 seconds. Up to three sales can then wait 30 seconds each before the till stops asking (circuit breaker).
+- As before this change: a day closed by hand after midnight counts for the new calendar day, so the automatic close of that evening does not run.
 - The self-order kiosk waits longer too, but does not show the line.
 - Not run on Android. Its call limits are in a test.
 
@@ -36,3 +38,4 @@
 - Sandbox, 27 December, plugin 0.21.0: three closings took 9 to 16 seconds and were recorded at the first try. Cash taken out while a closing was on its way was recorded right after it (6.5 seconds). A movement whose answer was missing got the first answer (one row in the export), and one that was never sent was written down as missing. The two open movements were put into the till's list by hand. Not run on Android.
 - Review points K-1 to K-6 and the smaller ones: the tests were written first. 14 of them failed on empty stand-ins; the two for two sales behind each other, the close after the sale and the till without a signing service were green from the start and only guard. All are green now, also with the race check.
 - Sandbox, 27 December: with till 0.47.0, 12 of 14 calls during a closing were answered in 9.4 to 9.8 seconds, and 2 cash movements passed the limit of 10 although the service recorded them. A sale behind two closings was declared as not signed and signed by the service 5 seconds later. With this branch and plugin 0.21.0: 6 sales, 3 returns and 3 cash movements behind one or two closings were all signed or recorded, after 7.4 to 16.3 seconds. A sale and a return sent at the same moment were both signed. The line showed each time, also above the open pay window (looked at in a browser, English, desktop size).
+- Second review, L-1 to L-6: the browser no longer gives up after 30 seconds on the shift actions; the waiting ends before midnight; a movement whose "sent" mark could not be saved is not called "not sent"; the cashier's line starts for a return by hand too. The tests were red first. L-6 is accepted and named under Limits.

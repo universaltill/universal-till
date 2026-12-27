@@ -81,10 +81,12 @@ type openCashMovement struct {
 }
 
 var (
-	fiscalCashMu sync.Mutex // guards keyFiscalCashOpen and fiscalCashQueued
+	fiscalCashMu sync.Mutex // guards keyFiscalCashOpen and the two maps
 	// fiscalCashQueued holds the movements that wait for their turn in this
-	// process. One that is neither sent nor here was lost with a stop.
+	// process, fiscalCashSent the ones it sent, also when the mark could not be
+	// saved. One that is in neither and not marked was lost with a stop.
 	fiscalCashQueued = map[string]bool{}
+	fiscalCashSent   = map[string]bool{}
 )
 
 // changeOpenCashMovements reads the list, lets f change it and saves it.
@@ -128,6 +130,7 @@ func saveOpenCashMovement(ctx context.Context, d *common.Deps, rec fiscalRecordA
 func markCashMovementSent(ctx context.Context, d *common.Deps, id string) {
 	changeOpenCashMovements(ctx, d, func(l []openCashMovement) []openCashMovement {
 		delete(fiscalCashQueued, id)
+		fiscalCashSent[id] = true
 		for i := range l {
 			l[i].Sent = l[i].Sent || l[i].ID == id
 		}
@@ -137,6 +140,7 @@ func markCashMovementSent(ctx context.Context, d *common.Deps, id string) {
 
 func dropOpenCashMovement(ctx context.Context, d *common.Deps, id string) {
 	changeOpenCashMovements(ctx, d, func(l []openCashMovement) (keep []openCashMovement) {
+		delete(fiscalCashSent, id)
 		for _, m := range l {
 			if m.ID != id {
 				keep = append(keep, m)
@@ -163,7 +167,7 @@ func askAgainCashMovements(ctx context.Context, d *common.Deps, now time.Time) {
 			next, err := time.Parse(time.RFC3339, m.Next)
 			switch at, aerr := time.Parse(time.RFC3339, m.At); {
 			case fiscalCashQueued[m.ID]: // its turn comes
-			case !m.Sent:
+			case !m.Sent && !fiscalCashSent[m.ID]:
 				ended[m.ID] = "fiscal_cash_movement_not_sent"
 				continue
 			case aerr != nil || now.Sub(at) > fiscalCashGiveUp:

@@ -234,6 +234,25 @@ func TestFiscalRecord_CashMovementSurvivesARestart(t *testing.T) {
 	}
 }
 
+// The till could not write down that it sent a movement. It did send it, so the
+// log must not say that it was never sent.
+func TestFiscalRecord_SentMarkCannotBeSaved(t *testing.T) {
+	e := newRecordEnv(t)
+	e.answer = `{"status":"unreachable"}`
+	if _, err := e.dp.Db.Exec(`CREATE TRIGGER no_mark BEFORE UPDATE ON settings WHEN NEW.key = 'fiscal.cash_movement.open' AND NEW.value LIKE '%"sent":true%' BEGIN SELECT RAISE(ABORT, 'disk'); END`); err != nil {
+		t.Fatal(err)
+	}
+	recordFiscalCashMovement(t.Context(), e.dp, "m-1", fiscalMoveSkim, money.FromMinor(-500), 0)
+	if _, err := e.dp.Db.Exec(`DROP TRIGGER no_mark`); err != nil {
+		t.Fatal(err)
+	}
+	e.answer = `{"status":"recorded"}`
+	e.askAgain(t, 20*time.Minute)
+	if len(e.asked) != 2 || e.asked[1]["kind"] != "cash_movement_ask" || e.audited(t, "fiscal_cash_movement_not_sent") != 0 {
+		t.Errorf("asked %v, not sent %d", e.asked, e.audited(t, "fiscal_cash_movement_not_sent"))
+	}
+}
+
 // A movement that still waits for its turn in this till is no lost one.
 func TestFiscalRecord_WaitingCashMovementIsNotLost(t *testing.T) {
 	e := newRecordEnv(t)

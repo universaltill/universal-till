@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -80,34 +79,31 @@ func handleFiscalClosingWait() http.HandlerFunc {
 }
 
 // keyEODWait: since when (RFC 3339) the automatic day end waits for an open
-// sale, or the close that waited past midnight (eodWaitedClose). Per till like
-// every reports.eod_ key; "_state" keeps it out of the setting history.
+// sale, "" when it does not. Per till like every reports.eod_ key; "_state"
+// keeps it out of the setting history.
 const keyEODWait = "reports.eod_wait_state"
 
 // eodWaitMax: a forgotten basket must not stop the close of the day.
 const eodWaitMax = 30 * time.Minute
 
-const eodClosedLate = "closed "
-
-func eodWaitedClose(at time.Time) string { return eodClosedLate + at.UTC().Format(time.RFC3339) }
-
-// eodDone is eodDoneToday without a close that waited past midnight: that one
-// belongs to the evening before.
-func eodDone(latest *time.Time, now time.Time, waited string) bool {
-	return eodDoneToday(latest, now) && waited != eodWaitedClose(*latest)
-}
-
 // eodWaitEnd is the last moment the day end waits: 30 minutes after since, and
-// never past the end of the shop's own business day.
+// never past the end of the shop's own business day. The till keeps one close
+// for each calendar day (ADR-0066), so it also ends a minute before midnight:
+// a close after that would take the place of the new day's own.
 func eodWaitEnd(since time.Time, businessDayStart string) time.Time {
-	end := since.Add(eodWaitMax)
-	hh, mm := data.ParseBusinessDayStart(businessDayStart)
-	next := time.Date(since.Year(), since.Month(), since.Day(), hh, mm, 0, 0, since.Location())
-	if !next.After(since) {
-		next = next.AddDate(0, 0, 1)
+	at := func(day, hh, mm int) time.Time {
+		return time.Date(since.Year(), since.Month(), since.Day()+day, hh, mm, 0, 0, since.Location())
 	}
-	if next.Before(end) {
-		return next
+	hh, mm := data.ParseBusinessDayStart(businessDayStart)
+	next := at(0, hh, mm)
+	if !next.After(since) {
+		next = at(1, hh, mm)
+	}
+	end := since.Add(eodWaitMax)
+	for _, t := range []time.Time{next, at(0, 23, 59)} {
+		if t.Before(end) {
+			end = t
+		}
 	}
 	return end
 }
@@ -130,7 +126,10 @@ func saveEODWait(ctx context.Context, d *common.Deps, old, v string) {
 	}
 }
 
-func eodWaitingSince(state string) (time.Time, bool) {
-	since, err := time.Parse(time.RFC3339, strings.TrimSpace(state))
-	return since.Local(), err == nil
+// eodWaitingSince reads keyEODWait. Waiting of an earlier day is over: a till
+// that was off then goes on with today's own time.
+func eodWaitingSince(state string, now time.Time) (time.Time, bool) {
+	since, err := time.Parse(time.RFC3339, state)
+	since = since.In(now.Location())
+	return since, err == nil && since.Format(time.DateOnly) == now.Format(time.DateOnly)
 }
