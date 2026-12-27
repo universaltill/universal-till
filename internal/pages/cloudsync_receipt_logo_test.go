@@ -184,7 +184,14 @@ func TestReceiptLogo3387_RefusesBadMessages(t *testing.T) {
 // What arrives is checked again here: no picture, an SVG with a script, and a
 // file that is a picture but too large for the printer path.
 func TestReceiptLogo3387_ChecksThePicture(t *testing.T) {
+	// Few pixels, but an edge over the limit; all black, so only its size refuses it.
+	long := image.NewGray(image.Rect(0, 0, receiptLogoMaxEdge+1, 8))
+	var longPNG bytes.Buffer
+	if err := png.Encode(&longPNG, long); err != nil {
+		t.Fatal(err)
+	}
 	for name, body := range map[string][]byte{
+		"long": longPNG.Bytes(),
 		"text": []byte("not a picture"),
 		"svg":  []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`),
 		"bomb": newOversizedPNGBytes(t),
@@ -213,5 +220,52 @@ func TestReceiptLogo3387_AdditionalTillRefuses(t *testing.T) {
 		"position": "left", "show": false, "expect_sha256": "", "expect_position": "center", "expect_show": false,
 	}); err == nil {
 		t.Fatal("an additional till changed the shop's logo")
+	}
+}
+
+// The picture is stored first. When its settings cannot be, the picture before
+// it comes back, or no picture when there was none.
+func TestReceiptLogo3387_PutsThePictureBack(t *testing.T) {
+	d := newCloudSyncTestDeps(t)
+	set := func(pic []byte, expect logoReport) error {
+		_, err := cloudSetReceiptLogo(serving(t, pic), d, cloudsync.ShopSetupPayload{
+			"position": "left", "show": true, "sha256": shaOf(pic),
+			"expect_sha256": expect.SHA256, "expect_position": expect.Position, "expect_show": expect.Show,
+		})
+		return err
+	}
+	block := func() {
+		t.Helper()
+		for _, q := range []string{
+			`CREATE TRIGGER no_logo_ins BEFORE INSERT ON settings WHEN NEW.key LIKE 'receipt.%' BEGIN SELECT RAISE(ABORT, 'full'); END`,
+			`CREATE TRIGGER no_logo_upd BEFORE UPDATE ON settings WHEN NEW.key LIKE 'receipt.%' BEGIN SELECT RAISE(ABORT, 'full'); END`,
+		} {
+			if _, err := d.Db.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	first, second := logoPicture(t, 40, 20), logoPicture(t, 60, 20)
+	none := logoReport{Position: "center"}
+	block()
+	if err := set(first, none); err == nil {
+		t.Fatal("the settings were written")
+	}
+	if r := readLogoReport(t, d); r != none {
+		t.Fatalf("a picture was left behind: %+v", r)
+	}
+	if _, err := d.Db.Exec(`DROP TRIGGER no_logo_ins; DROP TRIGGER no_logo_upd`); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(first, none); err != nil {
+		t.Fatal(err)
+	}
+	was := readLogoReport(t, d)
+	block()
+	if err := set(second, was); err == nil {
+		t.Fatal("the settings were written")
+	}
+	if r := readLogoReport(t, d); r != was || r.SHA256 != shaOf(first) {
+		t.Fatalf("the old picture is gone: %+v, want %+v", r, was)
 	}
 }
