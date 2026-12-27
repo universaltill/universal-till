@@ -292,6 +292,21 @@ func AuthorizeWaitFromConfig(configJSON string) (time.Duration, bool) {
 	return d, true
 }
 
+// SameDayVoidField: config `"same_day_void": true` of a payment entry says that
+// its plugin can cancel a whole card payment on the day it was taken. Core then
+// sends a full refund on that day with `"void": true` (ut-docs#8965).
+const SameDayVoidField = "same_day_void"
+
+// SameDayVoidFromConfig reads that flag; anything but true is false.
+func SameDayVoidFromConfig(configJSON string) bool {
+	var c map[string]any // exact key, as IsTapEntryConfig
+	if configJSON == "" || json.Unmarshal([]byte(configJSON), &c) != nil {
+		return false
+	}
+	on, _ := c[SameDayVoidField].(bool)
+	return on
+}
+
 // validateTapFields enforces the tap declaration rules: the broker
 // permissions belong to payment plugins only, and an entry declaring
 // tap: true must be a payment entry of a plugin declaring device:tap_to_pay.

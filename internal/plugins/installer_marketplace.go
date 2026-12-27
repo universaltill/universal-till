@@ -480,6 +480,10 @@ func (i *MarketplaceInstaller) installBundleFile(ctx context.Context, spec bundl
 		}
 	}
 
+	if err := refuseMissingFunctions(manifest, extractDir); err != nil {
+		return nil, err
+	}
+
 	// The caller's extra gate (ADR-0172 §2.4/§3), still before the live
 	// directory is touched: a refusal leaves nothing behind.
 	if spec.PreInstall != nil {

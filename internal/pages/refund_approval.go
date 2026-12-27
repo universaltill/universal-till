@@ -27,6 +27,9 @@ func refundApprovalFields(detail data.SaleDetail, method string, form url.Values
 		{Name: "offline", Value: offline},
 		{Name: "refund_attempt_id", Value: strings.TrimSpace(form.Get("refund_attempt_id"))},
 	}
+	if form.Get("refund_way") == refundWayCard { // only then, so every other prompt is unchanged
+		f = append(f, elevationHiddenField{Name: "refund_way", Value: refundWayCard})
+	}
 	for i := range detail.Lines { // index order = numeric N order
 		n := "qty_" + strconv.Itoa(i)
 		f = append(f, elevationHiddenField{Name: n, Value: refundQtyCanon(form.Get(n))})

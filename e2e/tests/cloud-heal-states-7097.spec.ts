@@ -119,7 +119,8 @@ test.describe('till self-heal states (ut-docs#7097)', () => {
           } else {
             await expect(chipButton).toHaveCount(0);
           }
-          await expect(page.getByText(/internet/i)).toHaveCount(0);
+          // Not "No internet" anywhere. Settings also holds What's new, and a release note may use the word.
+          await expect(page.getByText(/internet/i).and(page.locator(':not([data-testid="release-note"] *)'))).toHaveCount(0);
 
           // The page: same sentence, one button (a self-healing till has neither banner nor button).
           const banner = page.locator('[data-testid="tills-heal-banner"]');

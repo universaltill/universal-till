@@ -147,15 +147,21 @@ func RefundLegKey(saleID, method, requestID string) string {
 	return LegRefundKeyPrefix + saleID + ":" + method + ":" + requestID
 }
 
+// RefundVoidSuffix ends the request id of a refund sent as a cancellation of the
+// card payment (ut-docs#8965). The refund to the card of the same form has the id
+// without it, so the two are never the same request.
+const RefundVoidSuffix = ":void"
+
 // RefundLegAttemptID is the refund_attempt_id inside a refund leg key built by
-// POST /api/refund: refund:<sale>:<method>:<attempt id>:<16-hex digest>. false for a
+// POST /api/refund: refund:<sale>:<method>:<attempt id>:<16-hex digest>, with
+// RefundVoidSuffix behind it for a cancellation of the card payment. false for a
 // key minted without an attempt id (no digest) or another sale/method.
 func RefundLegAttemptID(key, saleID, method string) (string, bool) {
 	tail, ok := strings.CutPrefix(key, RefundLegKey(saleID, method, ""))
 	if !ok {
 		return "", false
 	}
-	id, dig, ok := strings.Cut(tail, ":")
+	id, dig, ok := strings.Cut(strings.TrimSuffix(tail, RefundVoidSuffix), ":")
 	if !ok || id == "" || strings.Contains(dig, ":") || len(dig) != 16 {
 		return "", false
 	}
