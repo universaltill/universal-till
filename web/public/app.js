@@ -2052,6 +2052,7 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   function begin() {
     cur = { id: mintId(), lines: linesNow() };
     if (document.body.dataset.utTenderCheck && !chk) report(''); // a final verdict ends here
+    document.body.dispatchEvent(new CustomEvent('ut:tender-begin')); // ut-docs#9002
     return cur.id;
   }
   window.utTenderBegin = begin;
@@ -2722,6 +2723,8 @@ document.addEventListener('click', function(e){
   var UT_UNBOUNDED_PATHS = ['/api/backup/', '/api/import', '/api/catalog/export-save',
                             '/api/update/apply', '/api/setup/update-apply',
                             '/api/pos/tender', '/api/refund', '/api/self-order/checkout',
+                            // ut-docs#9002: cash movements wait behind a day closing
+                            '/api/shifts/open', '/api/shifts/close', '/api/shifts/adjustment', '/api/shifts/pfandrueckgabe',
                             '/api/sync/join', '/api/setup/join',
                             '/api/pay/legs/resolve', '/api/pay/legs/check',
                             '/api/fiscal/device/export',

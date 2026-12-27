@@ -227,8 +227,8 @@ func cloudFindCardReaders(ctx context.Context, d *common.Deps, p cloudsync.ShopS
 	bg := context.WithoutCancel(ctx)
 	d.AsyncWork.Add(1)
 	go func() {
-		defer d.AsyncWork.Done()
 		defer logging.RecoverAndLog("cloudsync.findCardReaders")
+		defer d.AsyncWork.Done()
 		res := &cardReaderSearchReport{State: "failed", Method: want, Error: "unknown"}
 		defer func() {
 			res.At = time.Now().UTC().Format(time.RFC3339)

@@ -175,15 +175,15 @@ func splitProviderRow(perm string) (key, host string, ok bool) {
 	return key, h, true
 }
 
-// isProviderPermissionRow reports whether perm is a well-formed stored row
-// for a known provider and one of its allow-listed hosts.
-func isProviderPermissionRow(perm string) bool {
+// ProviderPermissionEnv is the environment of the host such a row names, for
+// the grants UI; ok is false for any other permission.
+func ProviderPermissionEnv(perm string) (env string, ok bool) {
 	key, host, ok := splitProviderRow(perm)
-	return ok && providerHostAllowed(key, host)
+	if !ok {
+		return "", false
+	}
+	return providerHostEnv(key, host)
 }
-
-// IsProviderPermission is the exported form for the grants UI.
-func IsProviderPermission(perm string) bool { return isProviderPermissionRow(perm) }
 
 // activeProviderEnv returns the selected provider key and the environment whose
 // hosts count right now; "" when none do, including on any read error (fail

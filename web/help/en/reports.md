@@ -120,6 +120,30 @@ already counting that sale as part of the previous business day.
 Changing the start never changes a sale: reports only group the same sales
 by the new start, past days too.
 
+## End of day on a till that signs its sales
+
+A till that signs its sales through a signing service also tells the service that the day is closed. This takes a few seconds and goes on after the report is printed. The line next to **Run end-of-day report** shows how it stands:
+
+- **The signing service has not confirmed this day closing yet. Leave the till switched on. It asks again by itself.** After an outage the till asks every 15 minutes. If the till was switched off, it goes on with the closing when it is on again. A cash movement that was not sent by then is lost for the service, so do not switch the till off yet.
+- **The signing service has confirmed this day closing.** The day is closed there too.
+
+After Run end-of-day report, wait for the line **The signing service has confirmed this day closing** before you put cash in or take cash out. Cash that you move earlier can count for the next day at the signing service.
+
+When the service gives no answer to a cash movement, the till asks for the answer later. It does not send the movement a second time. A movement that never reached the service stays in the till's own records only.
+
+### Selling while the day is closed
+
+The signing service does one thing at a time. A payment, a refund or a cash movement that you start during the closing waits until the closing is done. The till shows why: **The signing service is still closing the day.** This can take up to 30 seconds. Do not press again.
+
+The automatic end of day waits for this reason until no sale is open: at most 30 minutes, never past the end of your business day (setting **Business day starts at**), and never past midnight. After that it closes the day even if a basket is still open.
+
+If the service gives no answer in this time, the sale is complete and the receipt says that it is not signed. The service may have signed the sale a little later. Then the sale is in the service's records, and only the receipt lacks the signature.
+
+- Do not ring the sale up again. Else it counts twice.
+- Give the customer the receipt as it is.
+- Keep the list of unsigned sales together with the export of that day.
+- The sale screen then shows a red line. It stays until an owner uses **Send recovery receipt** in Settings, also when later sales are signed again.
+
 ## Changing the end of day from Manage shop
 
 The owner or a manager can also set the business day start, the automatic

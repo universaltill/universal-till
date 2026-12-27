@@ -42,6 +42,8 @@ func TestDescribePermission_ADR0121DescKeys(t *testing.T) {
 		"net:validation:[2001:db8::1]":     "plugins.permissions.desc.net_validation",
 		// ut-docs#7838: a provider-scoped sandbox grant says when it counts.
 		"provider:fiskaltrust:net:possystem-api-sandbox.fiskaltrust.eu": "plugins.permissions.desc.provider_sandbox",
+		// ut-docs#8920: the live address must not read "never a live address".
+		"provider:fiskaltrust:net:possystem-api.fiskaltrust.eu": "plugins.permissions.desc.provider_live",
 	}
 	for perm, key := range want {
 		b := describePermission(perm)
@@ -144,11 +146,11 @@ func TestPluginStoreRendersADR0121PermissionDescriptionsAsVisibleText(t *testing
 	}
 }
 
-// ut-docs#7838: a production host, a wildcard or an unknown provider is no
+// ut-docs#7838: another host, a wildcard or an unknown provider is no
 // provider grant and gets no description.
 func TestDescribePermission_ProviderRowsMustBeWellFormed(t *testing.T) {
 	for _, perm := range []string{
-		"provider:fiskaltrust:net:possystem-api.fiskaltrust.eu",
+		"provider:fiskaltrust:net:other.fiskaltrust.eu",
 		"provider:fiskaltrust:net:*",
 		"provider:bogus:net:possystem-api-sandbox.fiskaltrust.eu",
 	} {

@@ -4462,6 +4462,8 @@ body.osk-padded #power-panel { inset-block-end: var(--osk-reserved-height, 17rem
   font-weight: 600; font-size: .92rem; border: 1px solid transparent;
   opacity: 1; transition: opacity .25s ease; flex-shrink: 0; }
 .pos-notice.hide { opacity: 0; }
+/* ut-docs#9002: above the payment window, which stays open while it waits. */
+.pos-notice.info.fiscal-closing-wait { position: fixed; inset-block-start: .5rem; inset-inline: 1rem; z-index: 600; margin: 0; background: var(--surface); }
 .pos-notice[hidden] { display: none; }
 .pos-notice .notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .receipt-recovered-notice { margin-block-end: .5rem; padding: .55rem .8rem;

@@ -364,6 +364,37 @@ func TestCashierCancelFitsBesideARunningAuthorizeOnAMobileTill(t *testing.T) {
 	relCancel()
 }
 
+// ut-docs#9002: on Android a plugin has two slots. While a day closing holds
+// the ordinary one, a sale takes the slot kept for sales. A second sale waits
+// for the first free slot and is not lost, and one that finds none in its time
+// never reaches the signer.
+func TestTwoSalesBehindADayClosingOnAMobileTill(t *testing.T) {
+	g := newWasmCallGate(wasmConcurrencyLimits("android"))
+	take := func(wait time.Duration, event string) (func(), error) {
+		ctx, stop := context.WithTimeout(context.Background(), wait)
+		defer stop()
+		return g.acquire(ctx, "signer", isSalePathEvent(event))
+	}
+	closing, err := take(time.Second, FiscalRecordAskEvent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := take(time.Second, FiscalSignAskEvent)
+	if err != nil {
+		t.Fatalf("the first sale: %v", err)
+	}
+	if _, err := take(50*time.Millisecond, FiscalSignAskEvent); err == nil {
+		t.Fatal("three calls on two slots")
+	}
+	time.AfterFunc(100*time.Millisecond, closing)
+	second, err := take(5*time.Second, FiscalSignAskEvent)
+	if err != nil {
+		t.Fatalf("the second sale: %v", err)
+	}
+	first()
+	second()
+}
+
 // ADR-0287: while a payment plugin's files are switched, no call into it runs
 // and none is lost: the hold is refused while a call runs, a new call waits.
 func TestWasmHoldIsExclusivePerPlugin(t *testing.T) {

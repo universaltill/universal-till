@@ -1003,8 +1003,12 @@ func signedByAccountInUse(ctx context.Context, d *common.Deps, at string) bool {
 // Called only from the live tender dispatch — the one and only time a sale
 // is ever asked (ADR-0056, ut-docs#839).
 func askFiscalSign(ctx context.Context, bus *plugins.EventBus, payload fiscalSignAskPayload) fiscalSignResult {
-	askCtx, cancel := context.WithTimeout(ctx, fiscalSignAskBudget)
+	// Behind a day closing the signer needs longer (ut-docs#9002).
+	closing := fiscalClosingRuns()
+	askCtx, cancel := context.WithTimeout(ctx, fiscalWait(fiscalSignAskBudget))
 	defer cancel()
+	fiscalAsks.Add(1)
+	defer fiscalAsks.Add(-1)
 	resp, ok, err := bus.Ask(askCtx, fiscalSignAskEvent, payload)
 	if err != nil {
 		if errors.Is(askCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
@@ -1013,7 +1017,7 @@ func askFiscalSign(ctx context.Context, bus *plugins.EventBus, payload fiscalSig
 			// vs. the backend it talks to being slow/down. Classified
 			// backend-level: the failure is about reachability, not this
 			// sale's own data.
-			return fiscalSignResult{Outcome: fiscalSignFailedBackend, Reason: fmt.Sprintf("signing dispatch failed: %v", err)}
+			return fiscalSignResult{Outcome: fiscalSignFailedBackend, Reason: fiscalNoAnswerReason(err, closing)}
 		}
 		// A real handler/guest error (e.g. a wasm trap on this specific
 		// payload) within budget: this plugin answered, badly, for THIS

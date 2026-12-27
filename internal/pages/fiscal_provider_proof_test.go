@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,6 +35,8 @@ type pfEnv struct {
 	onSign       func()
 	onStatus     func(context.Context)
 	onPayload    func(json.RawMessage)
+	signMu       sync.Mutex
+	signWait     time.Duration // how long the till is ready to wait for the last signature
 }
 
 // newPFEnv is the connect test shop with one fake signer that answers the
@@ -58,8 +61,16 @@ func newPFEnv(t *testing.T) *pfEnv {
 			}
 			return json.RawMessage(e.status), nil
 		}
+		if until, ok := ctx.Deadline(); ok {
+			e.signMu.Lock()
+			e.signWait = time.Until(until)
+			e.signMu.Unlock()
+		}
 		if e.onSign != nil {
 			e.onSign()
+		}
+		if ctx.Err() != nil { // the till stopped waiting: a real add-on is cut off
+			return nil, ctx.Err()
 		}
 		if e.onPayload != nil {
 			e.onPayload(ev.Payload)

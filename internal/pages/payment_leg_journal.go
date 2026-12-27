@@ -173,8 +173,8 @@ func legFromRow(e data.LegEntry) pos.CapturedLeg {
 // ut-docs#7041).
 func warnRefundNoReturn(ctx context.Context, d *common.Deps, e data.LegEntry, cause error) bool {
 	orig, _ := data.RefundLegOriginalSale(e.RequestID)
-	logging.L().Errorf("card refund SENT to the customer but the return was not recorded — method %q, amount %s, original sale %s, refund key %s, reference %s, cause: %v; listed under Payments needing attention (ADR-0136 Decision 9.8, ut-docs#7041)",
-		e.MethodID, httpx.FormatMoneyCode(e.AmountMinor, e.Currency), orig, e.RequestID, maskedLegRef(e.TransactionRef), cause)
+	logging.L().Errorf("card refund SENT to the customer but the return was not recorded — method %q, amount %s, original sale %s, refund key %s, reference %s, cause: %s; listed under Payments needing attention (ADR-0136 Decision 9.8, ut-docs#7041)",
+		e.MethodID, httpx.FormatMoneyCode(e.AmountMinor, e.Currency), orig, e.RequestID, maskedLegRef(e.TransactionRef), errorTextWithMoney(cause, e.Currency))
 	next := e
 	next.State, next.Reason, next.At = data.LegWarned, data.LegReasonRefundNoReturn, time.Time{}
 	if err := data.NewPaymentLegJournalRepo(d.Db).Append(ctx, next); err != nil {
