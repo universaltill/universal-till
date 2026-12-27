@@ -2539,7 +2539,7 @@
       "sha256": "dfad865ab39d9c96c4ccce872ccf0987cf2ed8cb8c7c4b83ee38c5a7361482b7"
     },
     "web/ui/partials/fiscal_closing_wait.html": {
-      "sha256": "c48197acef3e411ba2fcaa889d04b418232e2c8a46cf8666940468518c8d7ecc"
+      "sha256": "84ca27f27dca1c68d38bf960fcbc89dffdafb337a9b5b492b5760dd4d743d372"
     },
     "web/ui/partials/fiscal_register_reminder.html": {
       "sha256": "d55cacf1e34d9da1e8703d0914eed46c21eadb277930bb08e904eeadbb28e573"
