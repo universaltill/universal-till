@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -125,7 +126,8 @@ func optionTaxExamples(ctx context.Context, d *common.Deps) map[string]any {
 	}
 	out := make(map[string]any, len(items))
 	start := time.Now()
-	for group, it := range items {
+	for _, group := range slices.Sorted(maps.Keys(items)) { // one order: see the time limit
+		it := items[group]
 		// Answers are remembered, failures are not: a tax plugin that keeps
 		// timing out must not hold up the check-in for every group. A group
 		// left out has no example until the next one.

@@ -1,9 +1,11 @@
 package pages
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/catalog"
+	"github.com/universaltill/universal-till/internal/pos"
 )
 
 // Before an option is saved, its row shows which rate a drink gets with it,
@@ -43,6 +46,8 @@ func TestOptionTaxExample_RealChain(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	catalog.Register(mux, d)
+	asker := &pluginTaxRateAsker{db: d.Db}
+	d.Engine.SetTaxRateAsker(asker)
 	get := func(group, price, code string) string {
 		t.Helper()
 		q := url.Values{"groupId": {group}, "name": {"Oat"}, "priceDeltaMajor": {price}, "taxCodeId": {code}}
@@ -68,6 +73,9 @@ func TestOptionTaxExample_RealChain(t *testing.T) {
 		"Dine in: 19.00% tax (£0.69). Without this option: 19.00%.",
 		"Takeaway: 19.00% tax (£0.69). Without this option: 7.00%.")
 	check("no code", get("g-milk", "", ""), "£3.80", "Takeaway: 7.00% tax (£0.25). Without this option: 7.00%.")
+	if body := strings.TrimSpace(get("g-milk", "", "no-such-code")); body != "" {
+		t.Errorf("an unknown tax code must show no rate: %s", body)
+	}
 	check("no item", get("g-free", "", std), "No item with a price uses this group yet")
 	if body := get("g-milk", "abc", std); strings.Contains(body, "£") {
 		t.Errorf("an unreadable price must show no amount: %s", body)
@@ -102,10 +110,72 @@ func TestOptionTaxExample_RealChain(t *testing.T) {
 	}
 	httpx.InitOrderTypePromptMode("top")
 
+	// The tax plugin gives no answer: no rate on the page, no example for my.
+	d.Engine.SetTaxRateAsker(silentTaxAsker{})
+	body = get("g-milk", "", std)
+	check("no answer", body, "The tax plugin gives no answer")
+	if strings.Contains(body, "%") {
+		t.Errorf("no answer, but a rate: %s", body)
+	}
+	for _, g := range remoteModifierGroupsReport(ctx, d) {
+		if g["tax_example"] != nil {
+			t.Errorf("no answer, but the report has %v", g["tax_example"])
+		}
+	}
+	d.Engine.SetTaxRateAsker(asker)
+
 	// The wrong way round: the drink has 19 %, "cow's milk" the milk code. The
 	// drink stays at 19 %, and the page says so before the option is saved.
 	if _, err := d.Db.Exec(`UPDATE items SET tax_code_id = ? WHERE id = ?`, std, itemID); err != nil {
 		t.Fatal(err)
 	}
 	check("cow option on a 19 % drink", get("g-milk", "", milk), "Takeaway: 19.00% tax (£0.61). Without this option: 19.00%.")
+}
+
+type silentTaxAsker struct{}
+
+func (silentTaxAsker) AskTaxRateBP(pos.BasketLine, string) (int, bool, bool) { return 0, false, true }
+
+type recordingTaxAsker struct{ items []string }
+
+func (a *recordingTaxAsker) AskTaxRateBP(l pos.BasketLine, _ string) (int, bool, bool) {
+	a.items = append(a.items, l.ItemID)
+	return 0, false, false
+}
+
+// The groups are asked for in one order: when the time runs out, the same
+// groups have an example every time, and the report does not change by itself.
+func TestOptionTaxExamples_FixedOrder(t *testing.T) {
+	_, d := newPOSTestDeps(t)
+	ctx := t.Context()
+	const groups = 40 // many: a few can come out of a map in order by chance
+	for i := range groups {
+		n := fmt.Sprintf("%02d", i)
+		for _, q := range []string{
+			`INSERT INTO items (id, sku, name, base_price) VALUES ('ex-` + n + `', 'ex-` + n + `', 'Item', 100)`,
+			`INSERT INTO item_modifier_groups (id, name) VALUES ('ex-` + n + `', 'Group')`,
+			`INSERT INTO item_modifier_group_links (item_id, group_id) VALUES ('ex-` + n + `', 'ex-` + n + `')`,
+		} {
+			if _, err := d.Db.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// A shop without the switch reports no example at all.
+	for _, g := range remoteModifierGroupsReport(ctx, d) {
+		if g["tax_example"] != nil {
+			t.Fatalf("switched off, but the report has %v", g["tax_example"])
+		}
+	}
+	if err := data.NewSettingsRepo(d.Db).Set(ctx, entitlement.KeyOptionTaxCodes, "true"); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recordingTaxAsker{}
+	d.Engine.SetTaxRateAsker(rec)
+	if got := optionTaxExamples(ctx, d); len(got) != groups {
+		t.Fatalf("examples = %v", got)
+	}
+	if len(rec.items) == 0 || !slices.IsSorted(rec.items) {
+		t.Errorf("asked in the order %v", rec.items)
+	}
 }

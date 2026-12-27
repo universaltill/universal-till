@@ -25,7 +25,8 @@ func TestOptionTaxExampleItems(t *testing.T) {
 		`INSERT INTO item_modifier_groups (id, name) VALUES ('g-cat', 'Milk'), ('g-both', 'Size'), ('g-out', 'Lemon'), ('g-none', 'Unused')`,
 		`INSERT INTO category_modifier_group_links (category_id, group_id) VALUES ('c1', 'g-cat'), ('c1', 'g-both'), ('c2', 'g-out')`,
 		`INSERT INTO item_modifier_group_links (item_id, group_id) VALUES ('i-direct', 'g-both')`,
-		`INSERT INTO item_modifier_group_opt_outs (item_id, group_id) VALUES ('i-out', 'g-cat'), ('i-tea', 'g-out')`,
+		`INSERT INTO item_modifier_group_opt_outs (item_id, group_id) VALUES ('i-out', 'g-cat'), ('i-tea', 'g-out'),
+			('i-ok', 'g-both')`, /* another group: still the example of g-cat */
 	} {
 		if _, err := d.DB.Exec(q); err != nil {
 			t.Fatal(q, err)

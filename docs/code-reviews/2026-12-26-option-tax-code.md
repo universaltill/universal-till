@@ -47,15 +47,21 @@ Second review, first round (15043e80, not approved): the example could be an ite
 first: `through the category: {ItemID:i-out Name:A opted out ...}`. A tax plugin that keeps failing could hold up a
 check-in: the examples now stop asking after 2 seconds in total, and a group left out has no example until the next
 check-in. The example covers one option only; another chosen option can raise the rate further, as the help says. The German
-help was read by a second reader for language only. Independent review of the fixed state: pending.
+help was read by a second reader for language only. Approved (code only) at
+6e922fa6.
+
+After that approval, one small commit: the groups are asked for in one order, so a slow tax plugin leaves out the same ones
+every time and the report does not change by itself; tests for an unknown tax code, for a plugin that gives no answer (page
+and report), for a shop without the switch, and for an item that opted out of another group. Red first: `asked in the order
+[ex-24 ex-24 ex-32 ...]`. Each of the other tests fails when its condition is taken out. Quick review of this commit: pending.
 
 ## Migration number
 
 181 is in two places: the file name `internal/db/migrations/181_option_tax_code.sql` (and its first comment line) and the
 key of its checksum in `internal/db/shipped_migrations_test.go`. The checksum itself does not change with the number.
 
-Decision for the join (27 December): the migration order guard allows no gap, so the fiskaltrust branch takes 180 and 181
-and merges first. This migration takes the next free number at the join, 182 as it looks now, also in 0.47.0. The file
+Decision for the join (27 December): the migration order guard allows no gap, so the fiskaltrust branch takes 180 to 182
+and goes first. This migration takes the next free number at the join, 183 as it looks now, also in 0.47.0. The file
 stays 181 on this branch until then; the rename is part of the join, and the migration guards run again after it.
 
 ## Switch
