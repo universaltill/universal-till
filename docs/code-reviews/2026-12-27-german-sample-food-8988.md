@@ -20,6 +20,7 @@ Independent review: **pending**. Decision: ADR-0275, amendment of 27 December 20
 
 Failing first: `itm052 = {dineIn:1900 takeaway:700}, want {dineIn:700 takeaway:700}`, and no `seeded_name` column.
 After: the starter tax code and sample data tests of `internal/data` pass. CI runs the rest.
+CI then found one older test that counted 37 German sample items to move; it is 38 with the sandwich, and the test says so now.
 
 ## Not in this change
 
