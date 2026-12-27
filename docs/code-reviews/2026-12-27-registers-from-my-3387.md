@@ -1,17 +1,29 @@
 # Registers from Manage shop (ut-docs#3387, part 3)
 
-Independent review: `ad619dbce31664caa`, 27 December. Not approved at `dec058cd8`; the answers are below, second round pending.
+Independent review: `ad619dbce31664caa`, 27 December. Not approved at `dec058cd8` and `44feb676d`; the answers are
+below, third round pending.
 
-Answers to the review:
+When a register is free:
 
-- Shifts stay on the till they were opened on, so the main till cannot see one on an additional till. A register is
-  now not retired while its till is live (`registerTillLive`: enrolled, and not an old entry of the account), checked
-  again in the transaction; reason `registers.error.retire_in_use`. The till's own Registers page has the same rule.
-- With no account list at hand an enrolled till counts as live. The way out needs no internet: removing the till on the
-  main till retires its register, or frees it when unsent sales held it.
+- Shifts stay on the till they were opened on, and a manager can put a till on another register after it joined. So each
+  additional till reports over the link the registers it sells on: the one it is set to and any with a shift open there
+  (`fleetlink.Report.Registers`). It does so on connect, at once when the register is changed, and at the usual check.
+- A person's retire, from my. or on the Registers page, needs every enrolled till to be linked now and on another
+  register. On it: `registers.error.retire_in_use`. Off, or too old to report: `registers.error.retire_tills_unknown`.
+  Compared in the retire's own transaction (`RetireOpts.TillsOn`).
+- No exception for a register that looks quiet: the sales of an additional till arrive on the main till without their
+  register (`applyJournal`), so a busy one can look unused.
+- The way out for a lost till needs no internet: removing it on the main till retires its register, or frees it when
+  unsent sales held it. An old entry of the account counts as on no register.
 - Known: a till removed online that was seen here in the last day has no Remove button (ut-docs#7305), so its register
-  waits up to a day.
-- `new_id` must be a UUID. The four new texts have their entries in `web/i18n-meta/en.meta.json`.
+  waits up to a day. A till that is moved within the seconds before the main till notices a dead link is not seen.
+- Not in this change, and older than it: the automatic clean-up and the retire that follows removing a till go by the
+  register a till joined with. They can retire one another till was moved to; the clean-up's 30 days without a sale have
+  the weakness above. Own card, ut-docs#9001, for 0.48.0.
+
+Other answers: `new_id` must be a UUID. The new texts have their entries in `web/i18n-meta/en.meta.json`.
+
+What it does:
 
 - `save_register` adds (`new_id`, `name`) or renames (`id`, `name`, `expect_name`); `retire_register` retires
   (`register_id`, `expect_name`). Main till only. Nothing is ever deleted.

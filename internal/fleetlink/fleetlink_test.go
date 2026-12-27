@@ -903,3 +903,14 @@ func TestVerifiedPinOf(t *testing.T) {
 		}
 	}
 }
+
+// A list of registers is kept whole or dropped: cut, it would hide one in use.
+func TestReport_RegistersAreKeptWholeOrDropped(t *testing.T) {
+	for in, want := range map[string]string{
+		"r1 r2": "r1 r2", NoRegister: NoRegister, strings.Repeat("x", maxReportRegisters+1): "",
+	} {
+		if r, ok := decodeReport(json.RawMessage(`{"registers":"` + in + `"}`)); !ok || r.Registers != want {
+			t.Errorf("%.20q: %.20q, %v", in, r.Registers, ok)
+		}
+	}
+}

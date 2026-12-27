@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -41,6 +42,7 @@ var (
 	ErrRetireLast        = errors.New("cannot retire the last active register")
 	ErrRetireOpenShift   = errors.New("register has an open shift")
 	ErrRetireInUse       = errors.New("a till still uses this register")
+	ErrRetireTillUnknown = errors.New("a till has not said which register it uses")
 	ErrRetireUnsent      = errors.New("register has sales not sent to the cloud yet")
 )
 
@@ -61,9 +63,12 @@ type RetireOpts struct {
 	// SeenName, when set, is the name the caller saw: another one now refuses
 	// with ErrRegisterChanged, compared in the write itself.
 	SeenName string
-	// NotInUse refuses with ErrRetireInUse while the register's till is still
-	// enrolled: a shift open on an additional till is not visible here.
-	NotInUse bool
+	// TillsOn, when not nil, is what is known of the enrolled tills: till id to
+	// the registers it sells on now, empty for a till that is gone or sells on
+	// none. A till on this register refuses with ErrRetireInUse, one that is
+	// not in the map with ErrRetireTillUnknown: a shift open on an additional
+	// till is not visible here.
+	TillsOn map[string][]string
 }
 
 // RetireResult reports what RetireRegister did.
@@ -232,9 +237,10 @@ func (r *POSRepo) OwnRegisterID(ctx context.Context) (string, error) {
 // RetireRegister soft-disables a register and records why, in one transaction.
 // Never a DELETE, never touches sales, shifts or no_sale_events. Refusals, in
 // order: this till's own register (ErrRetireSelf), the last active register
-// (ErrRetireLast), an open shift (ErrRetireOpenShift), its till still enrolled
-// when opts.NotInUse (ErrRetireInUse), sales not yet sent to the cloud
-// (ErrRetireUnsent). An already-retired register is a no-op.
+// (ErrRetireLast), an open shift (ErrRetireOpenShift), a till on it or perhaps
+// on it when opts.TillsOn is set (ErrRetireInUse, ErrRetireTillUnknown), sales
+// not yet sent to the cloud (ErrRetireUnsent). An already-retired register is a
+// no-op.
 func (r *POSRepo) RetireRegister(ctx context.Context, registerID, reason, supersededBy string, opts RetireOpts) (RetireResult, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -275,15 +281,9 @@ func (r *POSRepo) RetireRegister(ctx context.Context, registerID, reason, supers
 	if n > 0 {
 		return RetireResult{}, ErrRetireOpenShift
 	}
-	if opts.NotInUse {
-		regs, err := AuditRegisters(ctx, tx)
-		if err != nil {
-			return RetireResult{}, fmt.Errorf("retire register: %w", err)
-		}
-		for _, reg := range regs {
-			if reg.RegisterID == registerID && reg.TillExists {
-				return RetireResult{}, ErrRetireInUse
-			}
+	if opts.TillsOn != nil {
+		if err := registerFree(ctx, tx, registerID, opts); err != nil {
+			return RetireResult{}, err
 		}
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sales WHERE register_id = ? AND sync_status NOT IN ('synced','sent')`, registerID).Scan(&n); err != nil {
@@ -323,6 +323,36 @@ ON CONFLICT(register_id) DO UPDATE SET retired_reason = excluded.retired_reason,
 		return RetireResult{}, fmt.Errorf("retire register: %w", err)
 	}
 	return RetireResult{}, nil
+}
+
+// registerFree is RetireRegister's check that no enrolled till is on it.
+func registerFree(ctx context.Context, tx *sql.Tx, registerID string, opts RetireOpts) error {
+	regs, err := AuditRegisters(ctx, tx)
+	if err != nil {
+		return fmt.Errorf("retire register: %w", err)
+	}
+	joined := ""
+	for _, reg := range regs {
+		if reg.RegisterID == registerID {
+			joined = reg.TillID
+		}
+	}
+	tills, err := AuditTills(ctx, tx)
+	if err != nil {
+		return fmt.Errorf("retire register: %w", err)
+	}
+	unknown := false
+	for _, t := range tills {
+		on, known := opts.TillsOn[t.ID]
+		if slices.Contains(on, registerID) || !known && t.ID == joined {
+			return ErrRetireInUse
+		}
+		unknown = unknown || !known
+	}
+	if unknown {
+		return ErrRetireTillUnknown
+	}
+	return nil
 }
 
 // ReactivateRegister is the undo of RetireRegister: is_active = 1 and the

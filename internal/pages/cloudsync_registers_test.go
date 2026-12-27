@@ -107,14 +107,14 @@ func TestCloudRetireRegister(t *testing.T) {
 	if !registerByID(t, dp, id).IsActive {
 		t.Fatal("retired a register that was changed since")
 	}
-	if _, err := dp.Db.Exec(`PRAGMA foreign_keys = OFF; INSERT INTO shifts (id, register_id, cashier_id, opened_at) VALUES ('s1', ?, 'u1', '2026-12-27T08:00:00Z')`, id); err != nil {
+	if _, err := dp.Db.Exec(`PRAGMA foreign_keys = OFF; INSERT INTO shifts (id, register_id, cashier_id, opened_at) VALUES ('s1', ?, 'u1', datetime('now', '-8 hours'))`, id); err != nil {
 		t.Fatal(err)
 	}
 	registerRefusal(t, retire(id, "Bar"), "registers.error.retire_open_shift")
 	if !registerByID(t, dp, id).IsActive {
 		t.Fatal("retired with an open shift")
 	}
-	if _, err := dp.Db.Exec(`UPDATE shifts SET closed_at = '2026-12-27T18:00:00Z' WHERE id = 's1'`); err != nil {
+	if _, err := dp.Db.Exec(`UPDATE shifts SET closed_at = datetime('now') WHERE id = 's1'`); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 { // again: retired already, done

@@ -340,12 +340,7 @@ func registerRegisters(mux *http.ServeMux, d *common.Deps) {
 			}
 			renderRegistersDialogError(w, r, key)
 		}
-		live, err := registerTillLive(r.Context(), d, id)
-		if err != nil {
-			fail("registers.error.update")
-			return
-		}
-		if _, err := posRepo.RetireRegister(r.Context(), id, data.RetiredManual, "", data.RetireOpts{ActorID: actor.ID, NotInUse: live}); err != nil {
+		if _, err := posRepo.RetireRegister(r.Context(), id, data.RetiredManual, "", retireOpts(r.Context(), d, actor.ID, "")); err != nil {
 			switch {
 			case errors.Is(err, data.ErrRetireSelf):
 				fail("registers.error.retire_self")
@@ -359,6 +354,8 @@ func registerRegisters(mux *http.ServeMux, d *common.Deps) {
 				fail("registers.error.retire_open_shift")
 			case errors.Is(err, data.ErrRetireInUse):
 				fail("registers.error.retire_in_use")
+			case errors.Is(err, data.ErrRetireTillUnknown):
+				fail("registers.error.retire_tills_unknown")
 			case errors.Is(err, data.ErrRetireUnsent):
 				fail("registers.error.retire_unsent")
 			default:

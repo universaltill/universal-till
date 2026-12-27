@@ -2574,6 +2574,7 @@
   "registers.error.retire_last": "This is the last active register, so it cannot be retired.",
   "registers.error.retire_open_shift": "A shift is still open on this register. Close it first.",
   "registers.error.retire_self": "This is this till's own register.",
+  "registers.error.retire_tills_unknown": "One of your tills has not said which register it uses. Switch it on and update it, or remove it, then try again.",
   "registers.error.retire_unsent": "This register has sales not sent to the cloud yet. Try again when the till is online.",
   "registers.error.update": "Could not update register",
   "registers.in_use_hint": "Has shift/sale history",

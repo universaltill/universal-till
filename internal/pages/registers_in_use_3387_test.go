@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"context"
 	"errors"
 	"net/url"
 	"testing"
@@ -10,6 +9,7 @@ import (
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
@@ -73,9 +73,8 @@ func TestRetire_LostTillOffline(t *testing.T) {
 	for _, unsent := range []bool{false, true} {
 		dev := map[bool]string{false: devA, true: devB}[unsent]
 		a := parseEnrol(t, enrolForTest(t, mux, mintEnrolTokenForTest(t, mux), "Lost "+dev[5:9], dev))
-		if live, err := registerTillLive(context.Background(), d, a.RegisterID); err != nil || !live {
-			t.Fatalf("live = %v, %v", live, err)
-		}
+		_, err := cloudRetireRegister(t.Context(), d, cloudsync.ShopSetupPayload{"register_id": a.RegisterID, "expect_name": registerByID(t, d, a.RegisterID).Name})
+		registerRefusal(t, err, "registers.error.retire_in_use")
 		if unsent {
 			if _, err := d.Db.Exec(`INSERT INTO sales (id, receipt_no, subtotal, total, register_id, sync_status) VALUES ('s1','R1',0,0,?,'queued')`, a.RegisterID); err != nil {
 				t.Fatal(err)
@@ -95,6 +94,61 @@ func TestRetire_LostTillOffline(t *testing.T) {
 		rec := postForm(mux, "/api/registers/"+a.RegisterID+"/active", url.Values{"active": {"0"}, "reason": {"manual"}}, nil)
 		if registerActive(t, d, a.RegisterID) {
 			t.Fatalf("still active: %d %q", rec.Code, rec.Header().Get("Location"))
+		}
+	}
+}
+
+func stubLinkedPeers(t *testing.T, peers ...fleetlink.PeerInfo) {
+	t.Helper()
+	old := linkedPeers
+	linkedPeers = func(*common.Deps) []fleetlink.PeerInfo { return peers }
+	t.Cleanup(func() { linkedPeers = old })
+}
+
+// What a till reports decides, never how quiet the register looks here: the
+// sales of an additional till arrive without their register. r-g2 belonged to a
+// till that was removed long ago and had its last sale 90 days ago; tB may have
+// been moved to it.
+func TestRetire_QuietRegisterWaitsForEveryTill(t *testing.T) {
+	report := func(registers string) []fleetlink.PeerInfo {
+		return []fleetlink.PeerInfo{{TillID: "tB", HasReport: true, Report: fleetlink.Report{Registers: registers}}}
+	}
+	for name, c := range map[string]struct {
+		peers []fleetlink.PeerInfo
+		want  string // the refusal, "" = retired
+	}{
+		"its till is off":            {nil, "registers.error.retire_tills_unknown"},
+		"linked, no report yet":      {[]fleetlink.PeerInfo{{TillID: "tB"}}, "registers.error.retire_tills_unknown"},
+		"an older till":              {report(""), "registers.error.retire_tills_unknown"},
+		"it is on it":                {report("r-g2"), "registers.error.retire_in_use"},
+		"a shift is open on it":      {report("r-g2 r-live"), "registers.error.retire_in_use"},
+		"set to it, shift elsewhere": {report("r-g1 r-g2"), "registers.error.retire_in_use"},
+		"it is on another":           {report("r-live"), ""},
+		"it sells on none":           {report(fleetlink.NoRegister), ""},
+	} {
+		for _, way := range []string{"page", "my"} {
+			t.Run(name+"/"+way, func(t *testing.T) {
+				resetFleetCache()
+				mux, d, m := ghostShop(t)
+				stubLinkedPeers(t, c.peers...)
+				if way == "page" {
+					rec := postForm(mux, "/api/registers/r-g2/active", url.Values{"active": {"0"}, "reason": {"manual"}}, &m)
+					want := "/registers"
+					if c.want != "" {
+						want += "?err=" + c.want
+					}
+					if got := rec.Header().Get("Location"); got != want {
+						t.Errorf("%d %q, want %q", rec.Code, got, want)
+					}
+				} else if _, err := cloudRetireRegister(t.Context(), d, cloudsync.ShopSetupPayload{"register_id": "r-g2", "expect_name": "iphone-till"}); c.want != "" {
+					registerRefusal(t, err, c.want)
+				} else if err != nil {
+					t.Error(err)
+				}
+				if registerActive(t, d, "r-g2") != (c.want != "") {
+					t.Error("the register's state is wrong")
+				}
+			})
 		}
 	}
 }
