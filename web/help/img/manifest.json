@@ -2143,7 +2143,7 @@
       "sha256": "d285b1538e9b0808756b7c3be69e7b7fc79d11341b330ddbcc7dcf1c57765289"
     },
     "web/ui/layouts/base.html": {
-      "sha256": "99fff6c04f5378a6edb8a1a018541925507491d29fc1f0e6c2a7385134506e53"
+      "sha256": "50779cc38799ba5a797ed293e6c88788eac628bcf499612dd985ae41c583c81e"
     },
     "web/ui/pages/about.html": {
       "sha256": "77878bee796f72fba60fc139f551574f9d6b2f18c90a5f79f87a593170d36d9a"
@@ -2539,7 +2539,7 @@
       "sha256": "dfad865ab39d9c96c4ccce872ccf0987cf2ed8cb8c7c4b83ee38c5a7361482b7"
     },
     "web/ui/partials/fiscal_closing_wait.html": {
-      "sha256": "84ca27f27dca1c68d38bf960fcbc89dffdafb337a9b5b492b5760dd4d743d372"
+      "sha256": "f6ee34427e4bf951c271c08573daef2004b147ebf556c85828d94a0eaf4b5ed4"
     },
     "web/ui/partials/fiscal_register_reminder.html": {
       "sha256": "d55cacf1e34d9da1e8703d0914eed46c21eadb277930bb08e904eeadbb28e573"
