@@ -105,6 +105,13 @@
              required {{ moneyplaceholderlocal currency.Decimals 0 }}
              data-input="minor:pfand-amount-minor">
     </label>
+    {{ if .depositRates }}
+    <label>{{ T "pfand.modal.vat_rate" }}
+      <select name="tax_rate_bp" data-testid="pfand-vat-rate">
+        {{ range .depositRates }}<option value="{{ .BP }}"{{ if .Default }} selected{{ end }}>{{ .Label }}</option>{{ end }}
+      </select>
+    </label>
+    {{ end }}
     <div id="pfand-result" class="muted" style="min-height:1.3rem"></div>
     <div class="modifier-actions">
       <button type="button" class="btn secondary"

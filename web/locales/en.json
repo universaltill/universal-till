@@ -1842,6 +1842,7 @@
   "pfand.modal.cancel": "Cancel",
   "pfand.modal.confirm": "Pay Out",
   "pfand.modal.title": "Deposit refund",
+  "pfand.modal.vat_rate": "VAT rate of the returned goods",
   "pfand.recorded": "Deposit refund recorded: %s",
   "plugin.content.fallback_notice": "This content isn't available in your language yet — showing what's there so far.",
   "plugin.content.meta": "Content v%s · updated %s",

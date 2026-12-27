@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
@@ -47,6 +48,8 @@ type fiscalRecordAsk struct {
 	// Movement says what kind of cash movement it is: skim, payout, adjustment or deposit_refund.
 	Movement string `json:"movement,omitempty"`
 	Amount   int64  `json:"amount_minor,omitempty"`
+	// TaxRateBP is sent with a deposit refund only: its VAT follows the goods.
+	TaxRateBP int `json:"tax_rate_bp,omitempty"`
 }
 
 // pendingDayClose also keeps when to try again.
@@ -146,8 +149,8 @@ func sendDayClose(ctx context.Context, d *common.Deps, p pendingDayClose, now ti
 // recordFiscalCashMovement tells the signer about cash put into (positive) or
 // taken out of the drawer. It is asked once: what it did not take stays marked,
 // it is never signed later (ADR-0056).
-func recordFiscalCashMovement(ctx context.Context, d *common.Deps, id, movement string, amount money.Money) {
-	switch askFiscalRecord(ctx, d, fiscalRecordAsk{ID: id, Kind: fiscalRecordCash, Movement: movement, At: time.Now().UTC().Format(time.RFC3339), Amount: amount.Minor()}) {
+func recordFiscalCashMovement(ctx context.Context, d *common.Deps, id, movement string, amount money.Money, rateBP int) {
+	switch askFiscalRecord(ctx, d, fiscalRecordAsk{ID: id, Kind: fiscalRecordCash, Movement: movement, At: time.Now().UTC().Format(time.RFC3339), Amount: amount.Minor(), TaxRateBP: rateBP}) {
 	case fiscalRecordTaken:
 		auditFiscalRecord(ctx, d, id, "fiscal_cash_movement_recorded")
 	case fiscalRecordUnreachable:
@@ -155,3 +158,58 @@ func recordFiscalCashMovement(ctx context.Context, d *common.Deps, id, movement 
 		logging.L().Warnf("fiscal record: the signer did not take cash movement %s", id)
 	}
 }
+
+// depositRate is one choice in the deposit window.
+type depositRate struct {
+	BP      int
+	Label   string
+	Default bool
+}
+
+// depositRates are the shop's VAT rates for the deposit window. The VAT of a
+// deposit follows the goods it was paid for, and only staff see which goods
+// come back. Empty when nobody needs the answer: no signer that takes records,
+// or a shop with one rate.
+func depositRates(ctx context.Context, d *common.Deps) []depositRate {
+	if _, ok := signerFor(ctx, d, plugins.FiscalRecordAskEvent); !ok {
+		return nil
+	}
+	codes, err := data.NewCatalogRepo(d.Db).ListTaxCodes(ctx)
+	if err != nil {
+		logging.L().Warnf("deposit refund: read the tax rates: %v", err)
+		return nil
+	}
+	standard := d.CurrentState().TaxRateBP
+	var out []depositRate
+	seen := map[int]bool{}
+	for _, c := range codes {
+		if bp := int(c.RateBP); !seen[bp] {
+			seen[bp] = true
+			out = append(out, depositRate{BP: bp, Label: fmtRateBP(bp), Default: bp == standard})
+		}
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	return out
+}
+
+// depositRateOf checks the chosen rate; 0 stands for the shop's own rate.
+func depositRateOf(ctx context.Context, d *common.Deps, chosen int) (int, error) {
+	standard := d.CurrentState().TaxRateBP
+	if chosen == 0 || chosen == standard {
+		return standard, nil
+	}
+	codes, err := data.NewCatalogRepo(d.Db).ListTaxCodes(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range codes {
+		if int(c.RateBP) == chosen {
+			return chosen, nil
+		}
+	}
+	return 0, errUnknownDepositRate
+}
+
+var errUnknownDepositRate = errors.New("this shop has no such VAT rate")

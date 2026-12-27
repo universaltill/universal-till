@@ -148,7 +148,7 @@ func TestFiscalRecord_NobodyToTell(t *testing.T) {
 // the signer did not take is marked; the money has moved all the same.
 func TestFiscalRecord_CashMovement(t *testing.T) {
 	e := newRecordEnv(t)
-	recordFiscalCashMovement(t.Context(), e.dp, "m-1", "skim", money.FromMinor(-1250))
+	recordFiscalCashMovement(t.Context(), e.dp, "m-1", "skim", money.FromMinor(-1250), 0)
 	if len(e.asked) != 1 || e.asked[0]["kind"] != "cash_movement" || e.asked[0]["record_id"] != "m-1" || e.asked[0]["movement"] != "skim" || e.asked[0]["amount_minor"] != float64(-1250) {
 		t.Fatalf("asked %v", e.asked)
 	}
@@ -157,7 +157,7 @@ func TestFiscalRecord_CashMovement(t *testing.T) {
 	}
 	for _, bad := range []string{`{"status":"unreachable"}`, `nonsense`, `{"status":"ok"}`} {
 		e.answer = bad
-		recordFiscalCashMovement(t.Context(), e.dp, "m-2", "skim", money.FromMinor(100))
+		recordFiscalCashMovement(t.Context(), e.dp, "m-2", "skim", money.FromMinor(100), 0)
 	}
 	if e.audited(t, "fiscal_cash_movement_not_recorded") != 3 {
 		t.Errorf("%d marked", e.audited(t, "fiscal_cash_movement_not_recorded"))
@@ -194,21 +194,57 @@ func TestFiscalRecord_EveryCashMovementIsTold(t *testing.T) {
 	}
 	post("/api/shifts/adjustment", `{"shift_id":"`+shift+`","type":"payout","amount":-500,"reason":"secret words"}`)
 	post("/api/shifts/adjustment", `{"shift_id":"`+shift+`","type":"adjustment","amount":700,"reason":"x"}`)
+	dp.UpdateState(func(s *common.RuntimeState) { s.TaxRateBP = 1900 })
+	if _, err := dp.Db.Exec(`UPDATE tax_codes SET is_active = 0; INSERT INTO tax_codes(id,name,rate_basis_points,is_active) VALUES('t19','Deposit 19',1900,1),('t7','Deposit 7',700,1)`); err != nil {
+		t.Fatal(err)
+	}
+	// ut-docs#8927: the VAT of a deposit follows the goods; the shop's own rate
+	// unless staff chose another one of the shop's rates.
 	post("/api/shifts/pfandrueckgabe", `{"amount":25}`)
-	post("/api/shifts/close", `{"shift_id":"`+shift+`","closing_cash":5175,"skim":3000}`)
-	want := []float64{-500, 700, -25, -3000}
-	moves := []string{"payout", "adjustment", "deposit_refund", "skim"}
+	post("/api/shifts/pfandrueckgabe", `{"amount":15,"tax_rate_bp":700}`)
+	bad := httptest.NewRequest(http.MethodPost, "/api/shifts/pfandrueckgabe", strings.NewReader(`{"amount":15,"tax_rate_bp":1234}`))
+	bad.Header.Set("Content-Type", "application/json")
+	badRec := httptest.NewRecorder()
+	mux.ServeHTTP(badRec, auth.WithUser(bad, auth.User{ID: "user1"}))
+	if badRec.Code != http.StatusBadRequest {
+		t.Errorf("a rate the shop does not have: %d", badRec.Code)
+	}
+	post("/api/shifts/close", `{"shift_id":"`+shift+`","closing_cash":5160,"skim":3000}`)
+	want := []float64{-500, 700, -25, -15, -3000}
+	rates := []any{nil, nil, float64(1900), float64(700), nil}
+	moves := []string{"payout", "adjustment", "deposit_refund", "deposit_refund", "skim"}
 	if len(e.asked) != len(want) {
 		t.Fatalf("asked %v", e.asked)
 	}
 	ids := map[any]bool{}
 	for i, a := range e.asked {
 		ids[a["record_id"]] = true
-		if a["amount_minor"] != want[i] || a["movement"] != moves[i] || a["kind"] != "cash_movement" || strings.Contains(fmt.Sprint(a), "secret") {
+		if a["amount_minor"] != want[i] || a["movement"] != moves[i] || a["tax_rate_bp"] != rates[i] || a["kind"] != "cash_movement" || strings.Contains(fmt.Sprint(a), "secret") {
 			t.Errorf("%d: %v, want %v", i, a, want[i])
 		}
 	}
 	if len(ids) != len(want) || ids[""] {
 		t.Errorf("ids %v", ids)
+	}
+}
+
+// The deposit window asks for the VAT rate only when a signer needs it and the
+// shop has more than one rate.
+func TestFiscalRecord_DepositRateChoice(t *testing.T) {
+	plain := newPFEnv(t)
+	if _, err := plain.dp.Db.Exec(`UPDATE tax_codes SET is_active = 0; INSERT INTO tax_codes(id,name,rate_basis_points,is_active) VALUES('t19','Deposit 19',1900,1),('t19b','Deposit 19 drinks',1900,1),('t7','Deposit 7',700,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if got := depositRates(t.Context(), plain.dp); len(got) != 0 {
+		t.Errorf("asked without a signer: %v", got)
+	}
+	e := newRecordEnv(t)
+	if _, err := e.dp.Db.Exec(`UPDATE tax_codes SET is_active = 0; INSERT INTO tax_codes(id,name,rate_basis_points,is_active) VALUES('t19','Deposit 19',1900,1),('t19b','Deposit 19 drinks',1900,1),('t7','Deposit 7',700,1)`); err != nil {
+		t.Fatal(err)
+	}
+	e.dp.UpdateState(func(s *common.RuntimeState) { s.TaxRateBP = 700 })
+	got := depositRates(t.Context(), e.dp)
+	if len(got) != 2 || got[0] != (depositRate{BP: 1900, Label: "19%"}) || got[1] != (depositRate{BP: 700, Label: "7%", Default: true}) {
+		t.Errorf("rates %+v", got)
 	}
 }
