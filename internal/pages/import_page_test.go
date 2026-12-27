@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/settings"
 )
@@ -904,15 +907,28 @@ const cafeTaxCSV = "Name,SKU,Price,Tax rate,Takeaway tax\n" +
 	"Tea,T5,2.00,7,7\n" +
 	"Poster,T6,5.00,19,\n"
 
-// seedRateAskHook registers a tax.rate.ask hook row for pluginID — what the
-// rate-switch owner lookup (ut-docs#7473) finds the plugin by, in place of
-// its id.
+// seedRateAskHook makes pluginID the shop's rate switch the way an install
+// does: its tax.rate.ask hook row, and an installed manifest that declares
+// takeaway_rate_overrides (ut-docs#7473).
 func seedRateAskHook(t *testing.T, db *sql.DB, pluginID string) {
 	t.Helper()
 	if _, err := db.Exec(
 		`INSERT INTO plugin_hooks (id, plugin_id, event, action, priority, is_active, config_json)
 		 VALUES (?, ?, ?, 'answer', 0, 1, '{}')`, "hook-"+pluginID, pluginID, taxRateAskEvent); err != nil {
 		t.Fatalf("seed tax.rate.ask hook for %s: %v", pluginID, err)
+	}
+	var version string
+	if err := db.QueryRow(`SELECT version FROM plugins WHERE id = ?`, pluginID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	usePaths(t, t.TempDir())
+	dir := filepath.Join(paths.Plugins(), pluginID, version)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(plugins.Manifest{ID: pluginID, Name: pluginID, Version: version, Runtime: "wasm", Entrypoint: "plugin.wasm", Settings: []plugins.ManifestSetting{{Key: takeawayOverrides, Scope: "global"}}})
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -1224,8 +1240,8 @@ func TestImport_TaxOverridesSkippedWhenPluginNotInstalled(t *testing.T) {
 // ut-docs#531: installed-but-disabled must warn distinctly from
 // not-installed-at-all (which stays silent, per TestImport_
 // TaxOverridesSkippedWhenPluginNotInstalled above) — a merchant who
-// imports before enabling the plugin needs to know the overrides step
-// didn't run, not just see nothing.
+// imports before enabling the plugin needs to know that takeaway is charged
+// the dine-in rate until then, not just see nothing.
 func TestImport_TaxOverridesWarnsDistinctlyWhenPluginDisabled(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	dp := newImportTestDeps(t)
@@ -1249,13 +1265,14 @@ func TestImport_TaxOverridesWarnsDistinctlyWhenPluginDisabled(t *testing.T) {
 	if latteRate != 1900 || latteTA == nil || *latteTA != 700 {
 		t.Fatalf("Latte pair = (%d,%v), want (1900,&700) even with plugin disabled", latteRate, latteTA)
 	}
-	var n int
-	if err := dp.Db.QueryRow(
-		`SELECT COUNT(*) FROM plugin_settings WHERE key = 'takeaway_rate_overrides'`).Scan(&n); err != nil {
+	// The new code's own rate is kept for the plugin: switching it on takes
+	// over nothing by itself.
+	var code string
+	if err := dp.Db.QueryRow(`SELECT tax_code_id FROM items WHERE sku = 'T1'`).Scan(&code); err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Fatalf("plugin disabled: takeaway_rate_overrides must not be written, got %d rows", n)
+	if got := storedTakeawayOverridesDB(t, dp.Db); len(got) != 1 || got[code] != 700 {
+		t.Fatalf("plugin disabled: overrides = %v, want only the new code at 700", got)
 	}
 	// The distinct warning fires, not the generic "could not be saved" one
 	// (that's reserved for an actual write failure).

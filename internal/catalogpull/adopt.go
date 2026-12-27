@@ -712,11 +712,7 @@ func (r *runner) applyAdoptAnswers(ctx context.Context, st *adoptState, entries 
 	res.Linked += linked
 	res.Refused += refused
 	res.Changed = res.Changed || applyRes.Applied > 0
-	if r.opt.ItemPhotoReplaced != nil {
-		for _, ph := range r.photos {
-			r.opt.ItemPhotoReplaced(ph.itemID, ph.path)
-		}
-	}
+	r.committed()
 	return n, nil
 }
 

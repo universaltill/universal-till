@@ -56,6 +56,8 @@ type SnapshotItem struct {
 	// applied.
 	OptionSetIDs []string
 	Variants     []SnapshotVariant
+	// TaxCodeID is items.tax_code_id, "" for none (the shop's default rate).
+	TaxCodeID string
 }
 
 // CatalogSnapshotItems reads the whole catalog for the cloud snapshot
@@ -72,7 +74,7 @@ func (r *CatalogRepo) CatalogSnapshotItems(ctx context.Context) ([]SnapshotItem,
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, name, COALESCE(sku, ''), base_price, COALESCE(category_id, ''), COALESCE(color, ''),
        is_active, is_weighed, stock_untracked, age_restricted, item_type, COALESCE(icon, ''),
-       net_quantity_value, net_quantity_unit, sell_screen_hidden, sell_screen_removed, unavailable_until
+       net_quantity_value, net_quantity_unit, sell_screen_hidden, sell_screen_removed, unavailable_until, COALESCE(tax_code_id, '')
 FROM items
 ORDER BY is_active DESC, name, id`)
 	if err != nil {
@@ -84,7 +86,7 @@ ORDER BY is_active DESC, name, id`)
 		var nqValue sql.NullInt64
 		var nqUnit sql.NullString
 		var hidden, removed bool
-		if err := rows.Scan(&it.ID, &it.Name, &it.SKU, &it.PriceMinor, &it.CategoryID, &it.Color, &it.Active, &it.IsWeighed, &it.StockUntracked, &it.AgeRestricted, &it.ItemType, &it.Icon, &nqValue, &nqUnit, &hidden, &removed, &it.UnavailableUntil); err != nil {
+		if err := rows.Scan(&it.ID, &it.Name, &it.SKU, &it.PriceMinor, &it.CategoryID, &it.Color, &it.Active, &it.IsWeighed, &it.StockUntracked, &it.AgeRestricted, &it.ItemType, &it.Icon, &nqValue, &nqUnit, &hidden, &removed, &it.UnavailableUntil, &it.TaxCodeID); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("catalog snapshot: items: %w", err)
 		}

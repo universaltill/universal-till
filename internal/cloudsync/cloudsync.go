@@ -459,9 +459,13 @@ type Hooks struct {
 	// tombstoned one is then deactivated, never deleted), the shop
 	// country's tax-rate rule, and removing an upload a pulled icon
 	// replaced. Nil = none / no restriction / keep the file.
-	CatalogItemInLiveBasket  func(ctx context.Context, itemID string) (bool, error)
-	CatalogTaxRateRefused    func(rateBP int, takeawayBP *int) bool
-	CatalogItemPhotoReplaced func(itemID, clearedPath string)
+	CatalogItemInLiveBasket func(ctx context.Context, itemID string) (bool, error)
+	CatalogTaxRateRefused   func(rateBP int, takeawayBP *int) bool
+	// CatalogTakeawayRateMoved and CatalogTakeawayChargeChanged keep the
+	// charged takeaway rate in step with a pulled tax code (catalogpull.Options).
+	CatalogTakeawayRateMoved     func(ctx context.Context, tx *sql.Tx, taxCodeID string, from, to data.TaxRates) (bool, error)
+	CatalogTakeawayChargeChanged func()
+	CatalogItemPhotoReplaced     func(itemID, clearedPath string)
 	// DeviceExtra contributes extra fields to the device report (e.g. the
 	// current theme + the themes this till can switch to, so the cloud can
 	// render a real design picker instead of a raw key/value form). Keys must
@@ -2666,8 +2670,11 @@ type snapshotItemRow struct {
 	// ItemType (ut-docs#4214): "standard" or "gift_voucher" — my. shows it,
 	// and the cloud's customer-facing surfaces (online shop, digital menu)
 	// leave gift voucher items out; save_item's item_type sets it.
-	ItemType string   `json:"item_type"`
-	Qty      *float64 `json:"qty,omitempty"`
+	ItemType string `json:"item_type"`
+	// TaxCodeID (ut-docs#2646): "" = none, the shop's default rate. Always
+	// sent, so the cloud can tell none from an older till.
+	TaxCodeID string   `json:"tax_code_id"`
+	Qty       *float64 `json:"qty,omitempty"`
 	// Barcode is the legacy primary barcode, kept for a schema-1 reader.
 	Barcode                   string   `json:"barcode"`
 	Barcodes                  []string `json:"barcodes"`
@@ -2887,6 +2894,7 @@ func pushSnapshot(ctx context.Context, cfg *config.Config, db *sql.DB, tilePosit
 			SellScreen:   it.SellScreen,
 
 			UnavailableUntil:  it.UnavailableUntil,
+			TaxCodeID:         it.TaxCodeID,
 			snapshotAllergens: wireAllergens(itemAllergens[it.ID]),
 		}
 		if len(it.Barcodes) > 0 {

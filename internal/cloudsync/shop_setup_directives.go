@@ -10,7 +10,8 @@ import "context"
 // "this till is too old" (claims.DirectiveReasonCode), never as applied.
 const (
 	// TypeSaveTaxCode creates or edits a tax code: {id, create?, name?,
-	// rate_bp?, takeaway_rate_bp?, clear_takeaway?, active?}.
+	// rate_bp?, takeaway_rate_bp?, clear_takeaway?, keep_charged_takeaway?,
+	// takeaway_charged_seen_bp?, active?}.
 	TypeSaveTaxCode = "save_tax_code"
 	// TypeSetItemsTaxCode gives many items one tax code in one message:
 	// {tax_code_id, item_ids (JSON array in a string)}.
