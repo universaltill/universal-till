@@ -2278,6 +2278,8 @@
   "pos.toast.fiscal_additional_till": "Sale not completed: this till cannot take real sales yet. Only the main till can sign them. Take the sale at the main till. The basket is kept here.",
   "pos.toast.fiscal_cannot_sign": "Sale not completed: this sale can't be signed as presented. Change the tip, discount or rate, or void the sale. Any card payment already taken is reversed automatically.",
   "pos.toast.fiscal_device_no_receipt": "The fiscal device didn't confirm a receipt — check the device before taking payment again",
+  "pos.toast.fiscal_first_sale_cash": "Sale not completed: the signing service must sign one sale first. Take one real sale that is paid in cash, at this till. After that all payment types are open.",
+  "pos.toast.fiscal_first_sale_not_signed": "Sale not completed: the signing service did not confirm this sale. Give the cash back. Check the connection under Settings, then take the sale again. The basket is kept.",
   "pos.toast.fiscal_never_configured": "Sale not completed: this shop is set to record real sales as its country's legal system of record, but no fiscal-signing device is configured, so the till will not record this sale. Set up your country's required fiscal-signing device — your own hardware, your own cloud account, or a managed subscription, where available — or ask an administrator to take the shop out of live-sales mode until it's ready.",
   "pos.toast.fiscal_tse_failing": "Sale not completed: the shop's fiscal-signing device is currently reported as failing, so the till will not record this sale. An owner (admin) can grant a temporary, time-limited override, or try again once the device is working.",
   "receipt.drawer.open_by_hand": "The cash drawer did not open. Open it by hand.",

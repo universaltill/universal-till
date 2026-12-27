@@ -311,12 +311,21 @@ func (e *fiscalCannotSignError) Error() string {
 type fiscalNeverConfiguredError struct {
 	// additionalTill: this till can never sign, its main till can.
 	additionalTill bool
+	// first is set while the shop's new account waits for its first signed
+	// sale (firstSale* in fiscal_provider_proof.go).
+	first firstSaleState
 }
 
 // saleKey and refundKey are the texts that say what to do.
 func (e *fiscalNeverConfiguredError) saleKey() string {
 	if e.additionalTill {
 		return "pos.toast.fiscal_additional_till"
+	}
+	switch e.first {
+	case firstSaleCashOnly:
+		return "pos.toast.fiscal_first_sale_cash"
+	case firstSaleNotSigned:
+		return "pos.toast.fiscal_first_sale_not_signed"
 	}
 	return "pos.toast.fiscal_never_configured"
 }
@@ -508,8 +517,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// enforced right here by re-evaluating against wall-clock time on every
 	// tender — no background job; blocking resumes on the next attempt.
 	gate, err := enforceFiscalGate(ctx, d)
+	proving := false
 	if err != nil {
-		return "", err
+		if proving, err = beginFirstSale(ctx, d, engine, saleInput, payments, actorID, err); err != nil {
+			return "", err
+		}
 	}
 
 	// ut-docs#1768: RequiresHardGate's posture flag proves the shop's
@@ -1380,6 +1392,19 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		engine.RotateTenderAttemptIDIf(attemptID)
 		log.Printf("tender refused: fiscal sign journal unavailable (%s) — %d captured leg(s) being reversed (ut-docs#7021)", signRes.Reason, len(capturedLegs))
 		return "", fmt.Errorf("tender refused: fiscal sign journal unavailable: %s", signRes.Reason)
+	}
+
+	// ADR-0241 point 5(a): the first sale of a new account exists only when it
+	// came back signed. Cash is handed back, so no leg has to be reversed.
+	if proving && !provesAccount(detached, d, signingWith, signingKnown, signRes) {
+		why = "tender refused (the first sale of a new signing account was not signed)"
+		if signRes.Outcome == fiscalSignNoOpinion {
+			closeFiscalSignJournal(detached, d, saleInput.SaleID) // it said that it signed nothing
+		} else {
+			recordFiscalSignedNoSale(detached, d, saleInput, signRes, actorID, errFirstSaleNotSigned)
+		}
+		engine.RotateTenderAttemptIDIf(attemptID)
+		return "", &fiscalNeverConfiguredError{first: firstSaleNotSigned}
 	}
 
 	// ut-docs#6653: the legs' settled rows are written inside the sale's own

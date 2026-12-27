@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/pos"
 )
 
 // How a shop with a cloud signing account earns
@@ -83,7 +85,7 @@ func noteProviderAnswer(ctx context.Context, d *common.Deps, op string, asked fi
 		logging.L().Errorf("signing proof: %v", err)
 		return
 	}
-	inService := res.OK && !res.FailedMode && (res.QueueState == QueueReady || res.QueueState == QueueInitialOperationSent)
+	inService := queueInService(res)
 	if inService && (!p.SameAccount(asked) || p.StartReceiptAt == "") {
 		p = fiscal.ProofFor(asked)
 		p.StartReceiptAt = time.Now().UTC().Format(time.RFC3339)
@@ -149,7 +151,7 @@ func (e *fiscalTSEEvidence) completeEvidence() bool {
 // was sent to the signer. Best effort: a failed write leaves the shop
 // unproven, and the next signed sale tries again.
 func noteSignedSale(ctx context.Context, d *common.Deps, asked fiscal.CloudAccount, saleID, actor string, res fiscalSignResult) {
-	if res.Outcome != fiscalSignApproved || !res.Evidence.completeEvidence() || res.AskTotal <= 0 {
+	if !isSelfTest(res) {
 		return
 	}
 	fiscalProofMu.Lock()
@@ -283,4 +285,77 @@ func reconcileSigningProof(ctx context.Context, d *common.Deps) {
 	if err := clearSigningProofLocked(ctx, d, "", "account_not_on_this_till"); err != nil {
 		logging.L().Errorf("signing proof: clear: %v", err)
 	}
+}
+
+// The first real sale of a new account (ADR-0241 point 5(a)): a shop that
+// already takes real sales proves a new account with one sale that is paid in
+// cash, by staff, at the main till. Nothing else is open before it.
+
+type firstSaleState int
+
+const (
+	firstSaleCashOnly  firstSaleState = iota + 1 // the account waits, but this sale does not qualify
+	firstSaleNotSigned                           // it was tried and is not proven to be signed
+)
+
+var errFirstSaleNotSigned = errors.New("the first sale of a new signing account came back without a complete signature")
+
+// firstSaleAllowed: a plain cash sale by staff on the cashier's own basket.
+func firstSaleAllowed(d *common.Deps, engine *pos.Service, in pos.SaleInput, payments []pos.PaymentInput, actorID string) bool {
+	if engine != d.Engine || actorID == "kiosk" || in.Offline || defaultedSaleType(in.SaleType) != "sale" || len(in.VoucherIssues) > 0 || len(payments) == 0 {
+		return false
+	}
+	for _, p := range payments {
+		if p.MethodID != "cash" || p.VoucherID != "" || !p.TipAmount.IsZero() {
+			return false
+		}
+	}
+	return true
+}
+
+// beginFirstSale decides what a closed gate means for this sale. refused is
+// the gate's own error; it stays unless the shop's production account has its
+// start receipt and only the first signed sale is missing. The connection is
+// checked here, before anything is signed.
+func beginFirstSale(ctx context.Context, d *common.Deps, engine *pos.Service, in pos.SaleInput, payments []pos.PaymentInput, actorID string, refused error) (bool, error) {
+	var closed *fiscalNeverConfiguredError
+	if !errors.As(refused, &closed) || closed.additionalTill {
+		return false, refused
+	}
+	account, ok := signingAccount(ctx, d)
+	if !ok || account.Environment != fiscal.CloudEnvProduction {
+		return false, refused
+	}
+	p, err := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+	if err != nil || !p.SameAccount(account) || p.StartReceiptAt == "" || p.Complete() {
+		return false, refused
+	}
+	if !firstSaleAllowed(d, engine, in, payments, actorID) {
+		return false, &fiscalNeverConfiguredError{first: firstSaleCashOnly}
+	}
+	res := askFiscalProviderStatus(ctx, d, fiscalStatusOpTest)
+	if !queueInService(res) {
+		logging.L().Warnf("signing proof: the first sale was refused, the connection check failed (step %q, queue %q)", res.Step, res.QueueState)
+		return false, &fiscalNeverConfiguredError{first: firstSaleNotSigned}
+	}
+	return true, nil
+}
+
+// provesAccount: the sale came back signed, complete, from the account that is
+// still in use.
+func provesAccount(ctx context.Context, d *common.Deps, asked fiscal.CloudAccount, known bool, res fiscalSignResult) bool {
+	if !known || !isSelfTest(res) {
+		return false
+	}
+	now, ok := signingAccount(ctx, d)
+	return ok && now == asked
+}
+
+// isSelfTest: an approved answer that proves a signature.
+func isSelfTest(res fiscalSignResult) bool {
+	return res.Outcome == fiscalSignApproved && res.Evidence.completeEvidence() && res.AskTotal > 0
+}
+
+func queueInService(res providerStatusResult) bool {
+	return res.OK && !res.FailedMode && (res.QueueState == QueueReady || res.QueueState == QueueInitialOperationSent)
 }

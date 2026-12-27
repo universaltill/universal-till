@@ -1,4 +1,6 @@
 {
+  "pos.toast.fiscal_first_sale_cash": {"description": "Notice on the sale screen: the shop takes real sales, but its new signing account has not signed a sale yet. Only a sale paid fully in cash can be the first. Never claim compliance or certification.", "review": "legal"},
+  "pos.toast.fiscal_first_sale_not_signed": {"description": "Notice on the sale screen: the first sale of a new signing account was not confirmed as signed, so it was not recorded. The cashier hands the cash back. Never claim compliance or certification.", "review": "legal"},
   "settings.fiscal_unsigned.outage.reason_no_signer": {"description": "Cause of a signing outage in the list of unsigned sales: the till had no active signing add-on, or the add-on was not set up. States a fact, never a compliance claim.", "review": "legal"},
   "pos.toast.fiscal_additional_till": {"description": "Notice on the sale screen of an additional till (one that follows a main till) in a market with a signing duty: this till cannot sign sales, only the main till can. The basket is kept. Never claim compliance or certification.", "review": "legal"},
   "refund.error.fiscal_additional_till": {"description": "Refusal of a refund, cash paid in or cash paid out on an additional till: this till cannot sign, only the main till can. Never claim compliance or certification.", "review": "legal"},

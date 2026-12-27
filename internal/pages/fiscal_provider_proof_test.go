@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
+	"github.com/universaltill/universal-till/internal/pos"
 )
 
 // ut-docs#8922: the German sales gate opens only after the accepted start
@@ -150,7 +153,9 @@ func TestSigningProof_StartReceiptAndSignedSaleOpenTheGate(t *testing.T) {
 		t.Fatal("a passed connection test alone must not mark the shop configured")
 	}
 	e.set(t, fiscal.KeySystemOfRecord, "true")
-	if e.sell(t) {
+	// By card: one cash sale may be the self-test of a live shop (ADR-0241 5(a)).
+	before := countSales(t, e.dp)
+	if e.tenderText(t, `{"payments":[{"method":"card","amount":120}]}`); countSales(t, e.dp) != before {
 		t.Fatal("a real sale went through before the self-test")
 	}
 	e.set(t, fiscal.KeySystemOfRecord, "false")
@@ -535,4 +540,163 @@ func TestSigningProof_NoSignerElsewhereIsNotDeclared(t *testing.T) {
 			t.Errorf("outcome %d declared in a market without a signing duty", o)
 		}
 	}
+}
+
+// firstSale is a shop that takes real sales with a new account: the start
+// receipt is accepted, nothing has been signed yet.
+func firstSale(t *testing.T) *pfEnv {
+	t.Helper()
+	e := newPFEnv(t)
+	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+	e.set(t, fiscal.KeySystemOfRecord, "true")
+	return e
+}
+
+// tenderText tenders the basket with body and returns what the screen gets.
+func (e *pfEnv) tenderText(t *testing.T, body string) string {
+	t.Helper()
+	if !e.dp.Engine.HasItems() {
+		if _, err := e.dp.Engine.Scan("ABC"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/pos/tender", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	e.mux.ServeHTTP(rec, req)
+	return rec.Body.String() + rec.Header().Get("HX-Trigger")
+}
+
+// ADR-0241 point 5(a): a live shop proves a new account with one sale paid in
+// cash. It is recorded only because it came back signed; then all is open.
+func TestSigningProof_FirstCashSaleOfALiveShopProvesTheAccount(t *testing.T) {
+	e := firstSale(t)
+	if !e.sell(t) {
+		t.Fatal("the signed cash sale was refused")
+	}
+	if !e.configured(t) || !e.proof(t).Complete() {
+		t.Fatalf("configured %v, proof %+v", e.configured(t), e.proof(t))
+	}
+	if n := countUnsigned(t, e); n != 0 {
+		t.Errorf("%d unsigned sales", n)
+	}
+	e.sign = `{"status":"unreachable"}`
+	if !e.sell(t) {
+		t.Error("an outage after the proof must not stop the shop")
+	}
+}
+
+// Without the whole signature there is no sale, and the owner sees the attempt.
+func TestSigningProof_FirstSaleNotSignedIsNotRecorded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sign   string
+		change func(*testing.T, *pfEnv)
+		asked  bool
+	}{
+		"no answer":        {`{"status":"unreachable"}`, nil, true},
+		"approved, empty":  {`{"status":"approved"}`, nil, true},
+		"no serial number": {strings.Replace(pfSigned, `"serial_number":"s"`, `"serial_number":""`, 1), nil, true},
+		"no opinion":       {`{"status":"not-this-terminal"}`, nil, false}, // it said that it signed nothing
+		"account changed meanwhile": {pfSigned, func(t *testing.T, e *pfEnv) {
+			e.onSign = func() { e.save(t, pfOtherAccount, cnToken, fiscal.CloudEnvProduction, cnOwnerPIN) }
+		}, true},
+		"signing service does not answer the check": {pfSigned, func(_ *testing.T, e *pfEnv) {
+			e.status = `{"status":"failed","step":"transport"}`
+		}, false},
+		"add-on gone": {pfSigned, func(_ *testing.T, e *pfEnv) { plugins.SharedBus(e.dp.Db).Unsubscribe("com.test.signer") }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := firstSale(t)
+			e.sign = tc.sign
+			if tc.change != nil {
+				tc.change(t, e)
+			}
+			before := countSales(t, e.dp)
+			text := e.tenderText(t, `{"payments":[{"method":"cash","amount":120}]}`)
+			if countSales(t, e.dp) != before || e.configured(t) || e.proof(t).Complete() {
+				t.Fatal("a sale that is not proven to be signed was recorded")
+			}
+			if !strings.Contains(text, "Give the cash back") {
+				t.Errorf("the cashier is not told to give the cash back: %s", text)
+			}
+			if !e.dp.Engine.HasItems() {
+				t.Error("the basket is gone")
+			}
+			var kept int
+			if err := e.dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action = 'fiscal_signed_no_sale'`).Scan(&kept); err != nil {
+				t.Fatal(err)
+			}
+			if (kept == 1) != tc.asked {
+				t.Errorf("%d attempts kept, asked %v", kept, tc.asked)
+			}
+		})
+	}
+	t.Run("the next attempt can succeed", func(t *testing.T) {
+		e := firstSale(t)
+		e.sign = `{"status":"unreachable"}`
+		if e.sell(t) {
+			t.Fatal("recorded")
+		}
+		e.sign = pfSigned
+		if !e.sell(t) || !e.configured(t) {
+			t.Fatal("the second attempt was refused")
+		}
+	})
+}
+
+// Everything but one plain cash sale by staff waits for the proof.
+func TestSigningProof_FirstSaleIsCashOnly(t *testing.T) {
+	asked := false
+	refused := func(t *testing.T, e *pfEnv, body string) string {
+		t.Helper()
+		asked, e.onSign = false, func() { asked = true }
+		before := countSales(t, e.dp)
+		text := e.tenderText(t, body)
+		if countSales(t, e.dp) != before || asked {
+			t.Fatalf("recorded %v, asked %v", countSales(t, e.dp) != before, asked)
+		}
+		return text
+	}
+	for name, body := range map[string]string{
+		"card":          `{"payments":[{"method":"card","amount":120}]}`,
+		"cash and card": `{"payments":[{"method":"cash","amount":20},{"method":"card","amount":100}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if text := refused(t, firstSale(t), body); !strings.Contains(text, "paid in cash") {
+				t.Errorf("the cashier is not told what to do: %s", text)
+			}
+		})
+	}
+	cash := `{"payments":[{"method":"cash","amount":120}]}`
+	t.Run("no start receipt", func(t *testing.T) {
+		e := firstSale(t)
+		e.set(t, fiscal.SigningProviderProofKey("DE"), "")
+		refused(t, e, cash)
+	})
+	t.Run("sandbox account", func(t *testing.T) {
+		e := newPFEnv(t)
+		e.connect(t, cnAccountID, fiscal.CloudEnvSandbox)
+		e.set(t, fiscal.KeySystemOfRecord, "true")
+		refused(t, e, cash)
+	})
+	t.Run("additional till", func(t *testing.T) {
+		e := firstSale(t)
+		e.set(t, "sync.primary_url", "https://main.example.test")
+		refused(t, e, cash)
+	})
+	t.Run("offline", func(t *testing.T) {
+		refused(t, firstSale(t), `{"payments":[{"method":"cash","amount":120}],"offline":true}`)
+	})
+	t.Run("kiosk", func(t *testing.T) {
+		e := firstSale(t)
+		in := pos.SaleInput{Payments: []pos.PaymentInput{{MethodID: "cash", Amount: money.FromMinor(120)}}}
+		if firstSaleAllowed(e.dp, &pos.Service{}, in, in.Payments, "kiosk") {
+			t.Error("a kiosk sale is not made by staff")
+		}
+	})
+	t.Run("refund and cash movement", func(t *testing.T) {
+		if _, err := enforceFiscalGate(context.Background(), firstSale(t).dp); err == nil {
+			t.Error("the shared gate is open")
+		}
+	})
 }
