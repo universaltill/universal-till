@@ -104,40 +104,51 @@ func reconcileShopCurrency(ctx context.Context, d *common.Deps) {
 		}
 		return
 	}
-	// ut-docs#157: the persist happens under the state write lock, and the
-	// runtime changes only once it succeeded — a concurrent Settings save
-	// can't interleave, and a failed write never becomes the runtime state.
-	var persistErr error
-	adopted := false
-	st := d.UpdateState(func(s *common.RuntimeState) {
-		if s.Currency != till {
-			return // changed since read: decide again next sync
-		}
-		// settings-write:allow main-till only: a till that follows a main till returned above (ADR-0163 amendment)
-		persistErr = d.Settings.SetMany(ctx, map[string]string{
-			common.KeyCurrency:                 shop,
-			common.KeyCurrencyConfirmed:        "true",
-			entitlement.KeyShopCurrencyAdopted: shop,
-		})
-		if persistErr == nil {
-			s.Currency = shop
-			adopted = true
-		}
-	})
-	if persistErr != nil {
-		logging.L().Warnf("[cloudsync] shop currency: adopting %s failed, trying again next sync: %v", shop, persistErr)
+	adopted, err := switchShopCurrency(ctx, d, till, shop, shop)
+	if err != nil {
+		logging.L().Warnf("[cloudsync] shop currency: adopting %s failed, trying again next sync: %v", shop, err)
 		return
 	}
 	if !adopted {
-		return
+		return // changed since read: decide again next sync
 	}
-	common.InitCurrencyFromState(st)
-	markCurrencyChosen(ctx, d.Settings, shop) // adopted with no sales yet: the data file's decimals
 	auditCloudDirective(ctx, d, "settings", common.KeyCurrency, "currency_adopted_from_cloud",
 		map[string]any{"from": till, "to": shop})
 	logging.L().Infof("[cloudsync] adopted the shop's currency %s from my. (was %s; no sales yet)", shop, till)
 	noteShopCurrencyDecimals(ctx, d, shop)
 	resolveShopCurrencyProblem()
+}
+
+// switchShopCurrency changes the main till's currency from from to to, before
+// its first sale; adopted is the cloud's currency that is settled by it ("" for
+// none). It reports false when the currency is no longer from. The caller holds
+// shopCurrencyMu and has checked for sales.
+func switchShopCurrency(ctx context.Context, d *common.Deps, from, to, adopted string) (bool, error) {
+	kv := map[string]string{common.KeyCurrency: to, common.KeyCurrencyConfirmed: "true"}
+	if adopted != "" {
+		kv[entitlement.KeyShopCurrencyAdopted] = adopted
+	}
+	// ut-docs#157: the persist happens under the state write lock, and the
+	// runtime changes only once it succeeded — a concurrent Settings save
+	// can't interleave, and a failed write never becomes the runtime state.
+	var persistErr error
+	changed := false
+	st := d.UpdateState(func(s *common.RuntimeState) {
+		if s.Currency != from {
+			return
+		}
+		// settings-write:allow main-till only: both callers return on a till that follows a main till (ADR-0163 amendment)
+		if persistErr = d.Settings.SetMany(ctx, kv); persistErr == nil {
+			s.Currency = to
+			changed = true
+		}
+	})
+	if persistErr != nil || !changed {
+		return false, persistErr
+	}
+	common.InitCurrencyFromState(st)
+	markCurrencyChosen(ctx, d.Settings, to) // no sales yet: the data file's decimals
+	return true, nil
 }
 
 // shopCurrencySaleInProgress reports whether a sale is under way anywhere on

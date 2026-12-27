@@ -31,6 +31,16 @@ func shopSetupHooks(d *common.Deps) map[string]cloudsync.ShopSetupHook {
 		cloudsync.TypeSetSellScreen:       bind(cloudSetSellScreen),
 		cloudsync.TypeGenerateMissingSKUs: bind(cloudGenerateMissingSKUs),
 		cloudsync.TypeStartUpdate:         bind(cloudStartUpdate),
+		cloudsync.TypeSetPrinter:          bind(cloudSetPrinter),
+		cloudsync.TypeFindPrinters:        bind(cloudFindPrinters),
+		cloudsync.TypeSetStationPrinter:   bind(cloudSetStationPrinter),
+		cloudsync.TypeSetItemStations:     bind(cloudSetItemStations),
+		cloudsync.TypeFindCardReaders:     bind(cloudFindCardReaders),
+		cloudsync.TypeAddCardReader:       bind(cloudAddCardReader),
+		cloudsync.TypeChangeCardReader:    bind(cloudChangeCardReader),
+		cloudsync.TypeRemoveCardReader:    bind(cloudRemoveCardReader),
+		cloudsync.TypeSetShopCurrency:     bind(cloudSetShopCurrency),
+		cloudsync.TypeSetReportStorage:    bind(cloudSetReportStorage),
 	}
 }
 
@@ -42,13 +52,23 @@ type shopSetupReport func(ctx context.Context, d *common.Deps) any
 // shopSetupReports ride with the config lists (configReportGate); each key is
 // in cloudsync.GatedReportKeys. A var so tests can swap it.
 var shopSetupReports = map[string]shopSetupReport{
-	"tax_codes":        remoteTaxCodesReport,
-	"floor_plan":       remoteFloorPlanReport,
-	"receipt_logo":     remoteReceiptLogoReport,
-	"payment_settings": remotePaymentSettingsReport,
-	"vouchers":         remoteVouchersReport,
-	"low_stock":        remoteLowStockReport,
+	"tax_codes":         remoteTaxCodesReport,
+	"floor_plan":        remoteFloorPlanReport,
+	"receipt_logo":      remoteReceiptLogoReport,
+	"payment_settings":  remotePaymentSettingsReport,
+	"vouchers":          remoteVouchersReport,
+	"low_stock":         remoteLowStockReport,
+	"printer_setup":     remotePrinterSetupReport,
+	"item_stations":     remoteItemStationsReport,
+	"card_reader_setup": remoteCardReaderSetupReport,
+	"shop_basics":       remoteShopBasicsReport,
 }
+
+// askedSetupReports are sent only while the cloud asks for them for this shop
+// (entitlement.AsksSetupReport): they can hold the shop's network
+// addresses or its payment settings.
+var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true, "card_reader_setup": true, "shop_basics": true,
+	"payment_settings": true, "vouchers": true, "low_stock": true}
 
 // shopSetupNotBuilt is the handler of a type this release does not apply yet.
 // The cloud reads the wording as "this till is too old".

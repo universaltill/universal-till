@@ -55,6 +55,9 @@ var shopSetupTypes = map[string]bool{
 	TypeTestPrint:          true,
 	TypeSetPaymentSettings: true,
 	TypeSetSellScreen:      true, TypeGenerateMissingSKUs: true, TypeStartUpdate: true,
+	TypeSetPrinter: true, TypeFindPrinters: true, TypeSetStationPrinter: true, TypeSetItemStations: true,
+	TypeFindCardReaders: true, TypeAddCardReader: true, TypeChangeCardReader: true, TypeRemoveCardReader: true,
+	TypeSetShopCurrency: true, TypeSetReportStorage: true,
 }
 
 // ShopSetupHook applies one shop setup directive and answers the short result
@@ -90,6 +93,7 @@ func applyShopSetup(ctx context.Context, d directive, hooks Hooks) (status, msg 
 	}
 	msg, err := hook(ctx, ShopSetupPayload(d.Payload))
 	if err != nil {
+		noteReason(ctx, err)
 		return "failed", err.Error()
 	}
 	if msg == "" {

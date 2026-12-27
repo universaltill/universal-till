@@ -18,7 +18,15 @@ var shopSetupWant = []string{
 	"test_print",
 	"set_payment_settings",
 	"set_sell_screen", "generate_missing_skus", "start_update",
+	"set_printer", "find_printers", "set_station_printer", "set_item_stations",
+	"find_card_readers", "add_card_reader", "change_card_reader", "remove_card_reader",
+	"set_shop_currency", "set_report_storage",
 }
+
+// shopSetupPerTill are the types for one till's own printers; the rest is
+// shop-wide, primary-wins synced data that the main till applies.
+var shopSetupPerTill = map[string]bool{"test_print": true, "start_update": true, "set_printer": true, "find_printers": true, "set_station_printer": true,
+	"find_card_readers": true, "add_card_reader": true, "change_card_reader": true, "remove_card_reader": true}
 
 func TestShopSetupTypesAreRegistered(t *testing.T) {
 	if len(shopSetupTypes) != len(shopSetupWant) {
@@ -28,12 +36,10 @@ func TestShopSetupTypesAreRegistered(t *testing.T) {
 		if !shopSetupTypes[typ] {
 			t.Errorf("%s is not registered", typ)
 		}
-		// Shop-wide, primary-wins synced data: the main till applies it. A
-		// test print is for one till's own printer.
-		if got, want := mainTillOnlyTypes[typ], typ != TypeTestPrint && typ != TypeStartUpdate; got != want {
+		if got, want := mainTillOnlyTypes[typ], !shopSetupPerTill[typ]; got != want {
 			t.Errorf("%s main till only = %v, want %v", typ, got, want)
 		}
-		if got, want := deviceTargetedTypes[typ], typ == TypeTestPrint || typ == TypeStartUpdate; got != want {
+		if got, want := deviceTargetedTypes[typ], shopSetupPerTill[typ]; got != want {
 			t.Errorf("%s device targeted = %v, want %v", typ, got, want)
 		}
 	}

@@ -29,6 +29,10 @@ var deviceTargetedTypes = map[string]bool{
 	TypeTestPrint: true,
 	// A till updates itself only.
 	TypeStartUpdate: true,
+	// A printer, and the printer a station uses, belong to one till.
+	TypeSetPrinter: true, TypeFindPrinters: true, TypeSetStationPrinter: true,
+	// So does its list of card readers.
+	TypeFindCardReaders: true, TypeAddCardReader: true, TypeChangeCardReader: true, TypeRemoveCardReader: true,
 }
 
 // optionallyTargetedTypes name one till only when they carry a device_id: a

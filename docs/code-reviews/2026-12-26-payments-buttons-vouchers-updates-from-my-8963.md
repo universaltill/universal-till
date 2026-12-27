@@ -21,3 +21,4 @@
   the test-build check. It is spent before the attempt, so a failure does not loop. It does not use up the nightly slot.
 - A press is kept in memory only; a restart before the install forgets it.
 - Names on sale lines are NOT reported and cannot be set: a new flow of staff names waits for the legal read.
+- `payment_settings`, `vouchers` and `low_stock` are sent only while the cloud asks for them (`askedSetupReports`).
