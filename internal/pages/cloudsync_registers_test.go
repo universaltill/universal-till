@@ -103,6 +103,10 @@ func TestCloudRetireRegister(t *testing.T) {
 	registerRefusal(t, retire(own, registerByID(t, dp, own).Name), "registers.error.retire_self")
 	registerRefusal(t, retire("gone", "x"), "registers.error.not_found")
 	registerRefusal(t, retire(id, "Old name"), "registers.error.changed")
+	registerRefusal(t, retire(id, ""), "registers.error.changed")
+	if !registerByID(t, dp, id).IsActive {
+		t.Fatal("retired a register that was changed since")
+	}
 	if _, err := dp.Db.Exec(`PRAGMA foreign_keys = OFF; INSERT INTO shifts (id, register_id, cashier_id, opened_at) VALUES ('s1', ?, 'u1', '2026-12-27T08:00:00Z')`, id); err != nil {
 		t.Fatal(err)
 	}

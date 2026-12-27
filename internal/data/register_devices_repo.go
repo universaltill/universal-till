@@ -57,6 +57,9 @@ type RegisterDevice struct {
 // RetireOpts are the audit details of a retire.
 type RetireOpts struct {
 	ActorID string
+	// SeenName, when set, is the name the caller saw: another one now refuses
+	// with ErrRegisterChanged, compared in the write itself.
+	SeenName string
 }
 
 // RetireResult reports what RetireRegister did.
@@ -274,8 +277,12 @@ func (r *POSRepo) RetireRegister(ctx context.Context, registerID, reason, supers
 		return RetireResult{}, ErrRetireUnsent
 	}
 
-	if _, err := tx.ExecContext(ctx, `UPDATE registers SET is_active = 0 WHERE id = ?`, registerID); err != nil {
+	upd, err := tx.ExecContext(ctx, `UPDATE registers SET is_active = 0 WHERE id = ?1 AND (?2 = '' OR name = ?2)`, registerID, opts.SeenName)
+	if err != nil {
 		return RetireResult{}, fmt.Errorf("retire register: %w", err)
+	}
+	if n, _ := upd.RowsAffected(); n == 0 {
+		return RetireResult{}, ErrRegisterChanged
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	if _, err := tx.ExecContext(ctx, `

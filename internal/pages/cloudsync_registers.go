@@ -54,13 +54,14 @@ func cloudSaveRegister(ctx context.Context, d *common.Deps, p cloudsync.ShopSetu
 		id, err = newID, repo.CreateRegisterWithID(ctx, newID, name)
 	case reg == nil:
 		return "", &cloudsync.ReasonError{Key: registerNotFound, Message: "register " + id + " not found"}
-	case payloadText(p, "expect_name") != reg.Name:
-		return "", &cloudsync.ReasonError{Key: registerChanged, Message: "the register is called " + reg.Name + " now"}
 	default:
-		action, err = "register_update", repo.RenameRegister(ctx, id, name)
+		action, err = "register_update", repo.RenameRegisterFrom(ctx, id, payloadText(p, "expect_name"), name)
 	}
-	if errors.Is(err, data.ErrRegisterNameUsed) {
+	switch {
+	case errors.Is(err, data.ErrRegisterNameUsed):
 		return "", &cloudsync.ReasonError{Key: registerNameUsed, Message: "another register is called " + name}
+	case errors.Is(err, data.ErrRegisterChanged):
+		return "", &cloudsync.ReasonError{Key: registerChanged, Message: err.Error()}
 	}
 	if err != nil {
 		return "", err
@@ -82,14 +83,16 @@ func cloudRetireRegister(ctx context.Context, d *common.Deps, p cloudsync.ShopSe
 		if reg.ID != id {
 			continue
 		}
-		if reg.IsActive && payloadText(p, "expect_name") != reg.Name {
-			return "", &cloudsync.ReasonError{Key: registerChanged, Message: "the register is called " + reg.Name + " now"}
+		seen := payloadText(p, "expect_name")
+		if seen == "" {
+			return "", &cloudsync.ReasonError{Key: registerChanged, Message: "expect_name is missing"}
 		}
-		if _, err := repo.RetireRegister(ctx, id, data.RetiredManual, "", data.RetireOpts{ActorID: "system"}); err != nil {
+		if _, err := repo.RetireRegister(ctx, id, data.RetiredManual, "", data.RetireOpts{ActorID: "system", SeenName: seen}); err != nil {
 			for _, r := range []struct {
 				is  error
 				key string
 			}{
+				{data.ErrRegisterChanged, registerChanged},
 				{data.ErrRetireSelf, "registers.error.retire_self"}, {data.ErrRetireLast, "registers.error.retire_last"},
 				{data.ErrRetireOpenShift, "registers.error.retire_open_shift"}, {data.ErrRetireUnsent, "registers.error.retire_unsent"},
 			} {

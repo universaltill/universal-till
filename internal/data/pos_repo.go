@@ -4855,11 +4855,25 @@ func (r *POSRepo) CreateRegisterForEnrolment(ctx context.Context, baseName strin
 // RenameRegister changes a register's display name; the id (and every
 // shift/sale row keyed by it) is unaffected.
 func (r *POSRepo) RenameRegister(ctx context.Context, id, newName string) error {
+	return r.renameRegister(ctx, id, nil, newName)
+}
+
+// ErrRegisterChanged: the register no longer has the name the caller saw.
+var ErrRegisterChanged = errors.New("register was changed since")
+
+// RenameRegisterFrom is RenameRegister for a caller that saw the name earlier
+// (my., ut-docs#3387). The name is compared in the write itself, so a rename at
+// the till in between is never overwritten: ErrRegisterChanged.
+func (r *POSRepo) RenameRegisterFrom(ctx context.Context, id, seen, newName string) error {
+	return r.renameRegister(ctx, id, &seen, newName)
+}
+
+func (r *POSRepo) renameRegister(ctx context.Context, id string, seen *string, newName string) error {
 	newName, err := CheckSingleLineName(newName)
 	if err != nil {
 		return err
 	}
-	res, err := r.db.ExecContext(ctx, `UPDATE registers SET name = ? WHERE id = ?`, newName, id)
+	res, err := r.db.ExecContext(ctx, `UPDATE registers SET name = ?1 WHERE id = ?2 AND (?3 IS NULL OR name = ?3)`, newName, id, seen)
 	if isUniqueViolation(err) {
 		return ErrRegisterNameUsed
 	}
@@ -4867,6 +4881,9 @@ func (r *POSRepo) RenameRegister(ctx context.Context, id, newName string) error 
 		return fmt.Errorf("rename register: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		if seen != nil {
+			return ErrRegisterChanged
+		}
 		return fmt.Errorf("rename register: %s not found", id)
 	}
 	return nil
