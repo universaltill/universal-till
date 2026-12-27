@@ -260,7 +260,7 @@ func TestFiscalExports_NothingForATestAccountOrAnArchiveThatIsOff(t *testing.T) 
 }
 
 // A full disk stops sales, so an export never takes the last space: not at the
-// start, not while it downloads and not for the second file of a device log.
+// start and not while it downloads.
 func TestFiscalExports_NeverFillTheDisk(t *testing.T) {
 	const total = 32 << 30
 	floor := diskspace.Floor(total)
@@ -294,6 +294,32 @@ func TestFiscalExports_NeverFillTheDisk(t *testing.T) {
 		if e.x.round(t.Context(), now.Add(48*time.Hour)); len(e.sent) != 2 {
 			t.Errorf("%s: with room again sent %v", name, e.kinds())
 		}
+	}
+}
+
+// The new entries of a device log are a second file beside the whole one.
+func TestFiscalExports_TheSecondDeviceFileNeedsRoomToo(t *testing.T) {
+	e := newExportEnv(t)
+	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+	e.close(t, "day-1", "2027-01-15T12:00:00Z")
+	e.files["closing"] = closingZIP("2027-01-15_00001")
+	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
+	now := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	e.x.round(t.Context(), now)
+	e.close(t, "day-2", "2027-01-16T12:00:00Z")
+	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"), unix("2027-01-16T11:00:00Z"))
+	e.disk = func() diskspace.Usage {
+		if files, _ := os.ReadDir(e.dp.Cfg.DataDir); len(files) > 1 {
+			return diskspace.Usage{Total: 32 << 30}
+		}
+		return diskspace.Usage{Free: 20 << 30, Total: 32 << 30}
+	}
+	e.x.round(t.Context(), now.Add(24*time.Hour))
+	if got := e.kinds(); len(got) != 3 || !strings.Contains(got[2], "closing_export") {
+		t.Errorf("sent %v, want the second closing but not its device log", got)
+	}
+	if left, _ := os.ReadDir(e.dp.Cfg.DataDir); len(left) != 0 {
+		t.Errorf("files left on the till: %v", left)
 	}
 }
 
