@@ -168,6 +168,9 @@ func (imp *Importer) Import(ctx context.Context, req *ImportRequest) (*ImportRes
 	if err := refuseOnOlderTill(manifest, buildinfo.Version); err != nil {
 		return nil, err
 	}
+	if err := refuseMissingFunctions(manifest, tempDir); err != nil {
+		return nil, err
+	}
 
 	result := &ImportResult{
 		PluginID: manifest.ID,
