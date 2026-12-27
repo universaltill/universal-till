@@ -67,7 +67,7 @@ func serving(t *testing.T, body []byte) context.Context {
 	})
 }
 
-func wantRefusal(t *testing.T, err error, key string) {
+func wantLogoRefusal(t *testing.T, err error, key string) {
 	t.Helper()
 	var re *cloudsync.ReasonError
 	if !errors.As(err, &re) || re.Key != key {
@@ -141,7 +141,7 @@ func TestReceiptLogo3387_NeverOverwritesUnseenChange(t *testing.T) {
 			p := base()
 			change(p)
 			_, err := cloudSetReceiptLogo(serving(t, pic), d, p)
-			wantRefusal(t, err, receiptLogoChanged)
+			wantLogoRefusal(t, err, receiptLogoChanged)
 			if r := readLogoReport(t, d); r != (logoReport{Position: "center"}) {
 				t.Fatalf("something was written: %+v", r)
 			}
@@ -176,7 +176,7 @@ func TestReceiptLogo3387_RefusesBadMessages(t *testing.T) {
 			}
 			change(p)
 			_, err := cloudSetReceiptLogo(serving(t, pic), d, p)
-			wantRefusal(t, err, receiptLogoInvalid)
+			wantLogoRefusal(t, err, receiptLogoInvalid)
 			if r := readLogoReport(t, d); r != (logoReport{Position: "center"}) {
 				t.Fatalf("something was written: %+v", r)
 			}
@@ -207,7 +207,7 @@ func TestReceiptLogo3387_ChecksThePicture(t *testing.T) {
 				"position": "left", "show": true, "sha256": shaOf(body),
 				"expect_sha256": "", "expect_position": "center", "expect_show": false,
 			})
-			wantRefusal(t, err, receiptLogoUnreadable)
+			wantLogoRefusal(t, err, receiptLogoUnreadable)
 			if r := readLogoReport(t, d); r != (logoReport{Position: "center"}) {
 				t.Fatalf("something was written: %+v", r)
 			}

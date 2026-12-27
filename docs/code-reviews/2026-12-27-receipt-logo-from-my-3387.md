@@ -1,6 +1,7 @@
 # The receipt logo from Manage shop (ut-docs#3387)
 
-Independent review: `ad619dbce31664caa`, 27 December. Not approved at `b666f859e`; the answers are below, second round pending.
+Independent review: `ad619dbce31664caa`, 27 December. Not approved at `b666f859e`; the answers are below, second round approved at
+`7c6411226767cfde0adf16271150c76fe1467b8a`.
 
 Answers to the review:
 
