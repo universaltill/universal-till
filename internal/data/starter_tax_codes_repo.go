@@ -357,8 +357,8 @@ func sampleTargetCodes(ctx context.Context, q starterQuerier, want StarterTaxRat
 }
 
 // sampleMovesQuery selects cols over the country's rows of
-// seeddata/demo_country_tax.sql whose item is still sample data on its
-// seeded code and whose target is one of targets.
+// seeddata/demo_country_tax.sql whose item is still sample data with its
+// seeded name and code and whose target is one of targets.
 func sampleMovesQuery(cols string, want StarterTaxRates, targets []string) (string, []any) {
 	args := []any{normaliseCountryCode(want.Country)}
 	for _, t := range targets {
@@ -366,7 +366,7 @@ func sampleMovesQuery(cols string, want StarterTaxRates, targets []string) (stri
 	}
 	return seeddata.DemoCountryTaxCTE + `
 SELECT ` + cols + ` FROM demo_country_tax m
-JOIN items i ON i.id = m.item_id AND i.is_sample_data = 1 AND i.tax_code_id = m.from_code
+JOIN items i ON i.id = m.item_id AND i.is_sample_data = 1 AND i.tax_code_id = m.from_code AND i.name = m.seeded_name
 WHERE m.country = ? AND m.to_code IN (?` + strings.Repeat(", ?", len(targets)-1) + `)`, args
 }
 
