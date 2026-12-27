@@ -7047,7 +7047,7 @@
   "settings.fiscal_connect.queue.reason.code": "Reason given by the add-on",
   "settings.fiscal_connect.queue.label": "Signing queue",
   "settings.fiscal_connect.queue.state.out_of_service": "Out of service (not started)",
-  "settings.fiscal_connect.queue.state.initial_operation_sent": "Start receipt sent, not yet confirmed",
+  "settings.fiscal_connect.queue.state.initial_operation_sent": "Started. No sale signed yet.",
   "settings.fiscal_connect.queue.state.ready": "Ready",
   "settings.fiscal_connect.queue.not_started": "Signing service reachable, but the queue is not started",
   "settings.fiscal_connect.test.last": "Last test",

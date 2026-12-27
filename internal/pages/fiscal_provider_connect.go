@@ -408,6 +408,10 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 	// The two steps before real sales (ut-docs#8922), for the stored account only.
 	if proof, err := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), d.CurrentState().Country); err == nil && stored && proof.SameAccount(rec) {
 		view["proofStarted"], view["proofDone"] = proof.StartReceiptAt != "", proof.Complete()
+		// The stored state is that of the last test; a sale signed since says more.
+		if proof.Complete() && view["queueState"] == QueueInitialOperationSent {
+			view["queueState"] = QueueReady
+		}
 		view["proofSandbox"] = proof.Environment != fiscal.CloudEnvProduction
 	}
 	view["removeStopsSales"], _ = fiscal.LiveForRealSigning(ctx, fiscalSettingsReader(d), d.CurrentState().Country)

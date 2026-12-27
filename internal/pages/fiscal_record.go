@@ -41,7 +41,7 @@ const (
 	fiscalRecordUnreachable = "unreachable"
 	fiscalRecordNotNeeded   = "not-supported"
 
-	fiscalRecordBudget     = 5 * time.Second
+	fiscalRecordBudget     = 10 * time.Second // one signed receipt, like a sale
 	fiscalDayCloseInterval = 15 * time.Minute
 )
 
