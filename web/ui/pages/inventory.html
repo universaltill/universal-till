@@ -214,6 +214,7 @@
     none_counted: "{{ T "inventory.stocktake.none_counted" }}",
     fix_rows: "{{ T "inventory.stocktake.fix_rows" }}",
     too_many: "{{ T "inventory.stocktake.too_many" }}",
+    read_as: "{{ T "inventory.stocktake.read_as" }}",
     discard_confirm: "{{ T "inventory.stocktake.discard_confirm" }}",
     leave_confirm: "{{ T "inventory.stocktake.leave_confirm" }}",
     discard: "{{ T "inventory.stocktake.discard" }}",
@@ -439,7 +440,7 @@
   // Nothing here uses a <form> (the on-screen keyboard's Enter submits the
   // enclosing form), a <dialog> or beforeunload (all would block the
   // status bar); confirmations are an inline strip in the sticky bar.
-  var st = { active: false, mode: 'count', counts: {}, bad: {}, busy: false, pending: '', leaveHref: '', lines: [] };
+  var st = { active: false, mode: 'count', counts: {}, bad: {}, whole: {}, busy: false, pending: '', leaveHref: '', lines: [] };
   var card = document.getElementById('stock-levels-card');
   var startBtn = document.getElementById('stocktake-start');
   var picker = document.getElementById('stocktake-picker');
@@ -452,15 +453,26 @@
   function parseCount(text, row) {
     // Persian/Arabic-Indic digits to Latin (fa/ar keyboards), 
     var t = text.trim().replace(/[\u06F0-\u06F9]/g, function (c) { return String(c.charCodeAt(0) - 0x06F0); })
-      .replace(/[\u0660-\u0669]/g, function (c) { return String(c.charCodeAt(0) - 0x0660); })
-      .replace(/\u066B/g, '.');
+      .replace(/[\u0660-\u0669]/g, function (c) { return String(c.charCodeAt(0) - 0x0660); });
+    // Where the comma is the decimal mark, three digits after one comma or
+    // point can also be thousands: whole is that other reading, for the note
+    // (ut-docs#9008). Where the point is the decimal mark there is one reading
+    // only: "1.234" is a decimal and "1,234" is refused below.
+    var both = decimalSep === ',' && /^([1-9]\d{0,2})[.,](\d{3})$/.exec(t);
+    t = t.replace(/\u066B/g, '.');
     // A comma is accepted as a decimal point on any keyboard ("1,5"), but "1,234" is
     // ambiguous where the separator is '.': refuse it rather than read it as 1.234.
     if (decimalSep !== ',' && /^\d+,\d{3}$/.test(t)) return { bad: true };
     t = t.replace(',', '.');
     if (t === '') return { blank: true };
     if (!/^\d+(\.\d{1,3})?$/.test(t)) return { bad: true };
-    return { value: Number(t) };
+    return { value: Number(t), whole: both ? both[1] + both[2] : '' };
+  }
+  // The note says what was understood; it never blocks, because three
+  // decimals are normal for a weighed item.
+  function readAsText(value, whole) {
+    var fields = { '{value}': value.toFixed(3).replace('.', decimalSep), '{whole}': whole };
+    return '⚠ ' + T.read_as.replace(/\{value\}|\{whole\}/g, function (m) { return fields[m]; });
   }
   function countedKeys() { return Object.keys(st.counts); }
   function setBusyStart(busy) {
@@ -484,7 +496,7 @@
         setBusyStart(false);
         if (!r.ok) { showLoadError(r.status === 409 ? T.replica_use_main : (r.status === 403 ? T.forbidden : T.load_failed)); return; }
         picker.hidden = true;
-        st.active = true; st.mode = 'count'; st.counts = {}; st.bad = {}; st.pending = '';
+        st.active = true; st.mode = 'count'; st.counts = {}; st.bad = {}; st.whole = {}; st.pending = '';
         card.dataset.stocktake = '1';
         card.innerHTML = r.text;
         startBtn.hidden = true;
@@ -518,7 +530,7 @@
     sbRO.observe(sb);
   }
   function exitCount() {
-    st.active = false; st.counts = {}; st.bad = {}; st.pending = '';
+    st.active = false; st.counts = {}; st.bad = {}; st.whole = {}; st.pending = '';
     delete card.dataset.stocktake;
     if (startBtn) startBtn.hidden = false;
     lowCard.hidden = false;
@@ -552,10 +564,14 @@
     if (!inp) return;
     var row = inp.closest('.stocktake-row'), key = row.dataset.key;
     var p = parseCount(inp.value, row);
-    delete st.counts[key]; delete st.bad[key];
+    delete st.counts[key]; delete st.bad[key]; delete st.whole[key];
+    if (p.whole) st.whole[key] = p.whole;
     if (p.bad) st.bad[key] = true; else if (!p.blank) st.counts[key] = p.value;
     inp.setAttribute('aria-invalid', p.bad ? 'true' : 'false');
     row.querySelector('.stocktake-err').hidden = !p.bad;
+    var note = row.querySelector('.stocktake-read-as');
+    note.textContent = p.whole ? readAsText(p.value, p.whole) : '';
+    note.hidden = !p.whole;
     updateBar();
   });
   card.addEventListener('keydown', function (ev) {
@@ -605,7 +621,7 @@
       var key = row.dataset.key;
       if (!(key in st.counts)) return;
       var parts = key.split('|');
-      out.push({ item_id: parts[0], variant_id: parts[1], target: st.counts[key],
+      out.push({ item_id: parts[0], variant_id: parts[1], target: st.counts[key], whole: st.whole[key],
         name: row.dataset.name, stock: Number(row.dataset.stock) });
     });
     return out;
@@ -642,6 +658,13 @@
       else { var b = el('bdi', '', (d > 0 ? '+' : '-') + fmtNum(Math.abs(d))); td.appendChild(b); }
       tr.appendChild(td);
       tb.appendChild(tr);
+      if (l.whole) {
+        var nr = el('tr', 'stocktake-line-read-as');
+        var nc = el('td', '', readAsText(l.target, l.whole));
+        nc.colSpan = 4;
+        nr.appendChild(nc);
+        tb.appendChild(nr);
+      }
       if (errByIdx[i]) {
         tr.classList.add('stocktake-row-bad');
         var er = el('tr', 'stocktake-line-err');

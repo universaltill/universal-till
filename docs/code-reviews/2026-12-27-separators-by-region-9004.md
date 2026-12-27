@@ -28,6 +28,17 @@ every currency in 22 locales.
 
 The ut-cloud copy for the receipt preview is under the same card; it can merge before or after this branch.
 
-Independent review: 1861dc27 approved, no blocking finding. For the release notes: shops in such a region, en-ZA above all,
-see new marks after the update. Open, low: the stock count follows the new decimal mark too, so on an en-ZA till "1,234" is
-now read as 1.234 without a warning (it was refused before).
+Independent review: 1861dc27355de259c9d158fffb4c450d8f73a5f9 approved by agent a0b40dbe57c7faec2, no blocking finding. For the release notes: shops in such a region, en-ZA above all,
+see new marks after the update. The stock count follows the new decimal mark too: on an
+en-ZA till "1,234" is now read as 1.234 (it was refused before). ut-docs#9008 below answers that.
+
+## Stock count note (ut-docs#9008)
+
+Where the comma is the decimal mark, a count with exactly three digits after a comma or point gets a note, under the box and
+in the review: how it was read, and what to type for the other number. It does not block, and the saved number is unchanged.
+Where the point is the decimal mark there is no note, because there is one reading.
+
+Proof: `TestStockCount_SaysHowItReadAnAmbiguousMark` red first; the stock-take browser spec green in German at 1024x600 and
+360x740. The note is English only until the translation run; the German help has no stock-take section yet.
+
+Independent review of the note: pending.

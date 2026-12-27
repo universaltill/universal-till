@@ -9013,6 +9013,8 @@ html[dir="rtl"] .pos-notice.important::after { transform-origin: right center; }
 .stocktake-input[aria-invalid="true"] { outline: 2px solid var(--danger); }
 .stocktake-err { font-size: .85rem; color: var(--danger); }
 .stocktake-line-err td, .stocktake-row-bad td { color: var(--danger); }
+.stocktake-read-as { font-size: .85rem; white-space: normal; max-inline-size: 16rem; margin-inline-start: auto; }
+.stocktake-line-read-as td { font-size: .9rem; }
 .stocktake-note { display: flex; flex-direction: column; gap: .2rem; margin-block-start: .8rem; }
 .stocktake-bar { position: sticky; inset-block-end: var(--stocktake-sb-h, 0px); background: var(--surface); border-block-start: 1px solid var(--border);
   padding-block: .5rem; margin-block-start: .8rem; z-index: 5; }
