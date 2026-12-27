@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
@@ -30,9 +31,11 @@ const (
 	// What moved the cash. A signer needs it: cash to the safe, a payout for
 	// goods and a deposit refund are different records in Germany (DSFinV-K
 	// 3.0.1: Geldtransit, Auszahlung, PfandRueckzahlung).
-	// The other two values, "payout" and "adjustment", come from the request.
-	fiscalMoveSkim    = "skim"
-	fiscalMoveDeposit = "deposit_refund"
+	// "payout", "adjustment" and "float" also come from the request.
+	fiscalMoveSkim       = "skim"
+	fiscalMoveDeposit    = "deposit_refund"
+	fiscalMoveFloat      = "float"      // cash put into the drawer: Geldtransit
+	fiscalMoveDifference = "difference" // counted against expected: DifferenzSollIst
 
 	fiscalRecordTaken       = "recorded"
 	fiscalRecordUnreachable = "unreachable"
@@ -46,7 +49,7 @@ type fiscalRecordAsk struct {
 	ID   string `json:"record_id"`
 	Kind string `json:"kind"`
 	At   string `json:"at"` // RFC 3339, UTC
-	// Movement says what kind of cash movement it is: skim, payout, adjustment or deposit_refund.
+	// Movement says what kind of cash movement it is, see fiscalMoveSkim.
 	Movement string `json:"movement,omitempty"`
 	Amount   int64  `json:"amount_minor,omitempty"`
 	// TaxRateBP is sent with a deposit refund only: its VAT follows the goods.
@@ -104,34 +107,55 @@ func readPendingDayClose(ctx context.Context, d *common.Deps) (p pendingDayClose
 	return p, json.Unmarshal([]byte(v), &p) == nil && p.ID != ""
 }
 
-// recordFiscalDayClose tells the signer that the day was closed at. It is
-// saved first, so a stop in between loses nothing. An older closing that was
-// never taken is replaced: one closing receipt covers everything before it.
+// fiscalDayCloseMu guards the pending closing: a repeat that is answered late
+// must neither overwrite nor clear a newer one.
+var fiscalDayCloseMu sync.Mutex
+
+// recordFiscalDayClose tells the signer that the day was closed at.
 func recordFiscalDayClose(ctx context.Context, d *common.Deps, period string, at time.Time) {
-	if _, ok := signerFor(ctx, d, plugins.FiscalRecordAskEvent); !ok {
-		return
+	if p, ok := saveFiscalDayClose(ctx, d, period, at); ok {
+		askDayClose(ctx, d, p)
 	}
+}
+
+// saveFiscalDayClose notes the closing before it is sent, so a stop in between
+// loses nothing. An older closing that was never taken is replaced: one
+// closing receipt covers everything before it.
+func saveFiscalDayClose(ctx context.Context, d *common.Deps, period string, at time.Time) (pendingDayClose, bool) {
+	if _, ok := signerFor(ctx, d, plugins.FiscalRecordAskEvent); !ok {
+		return pendingDayClose{}, false
+	}
+	fiscalDayCloseMu.Lock()
+	defer fiscalDayCloseMu.Unlock()
 	if old, ok := readPendingDayClose(ctx, d); ok {
 		auditFiscalRecord(ctx, d, old.ID, "fiscal_day_close_missed")
 	}
-	sendDayClose(ctx, d, pendingDayClose{fiscalRecordAsk: fiscalRecordAsk{
-		ID: "day-" + period, Kind: fiscalRecordDayClose, At: at.UTC().Format(time.RFC3339)}}, time.Now())
+	p := pendingDayClose{fiscalRecordAsk: fiscalRecordAsk{
+		ID: "day-" + period, Kind: fiscalRecordDayClose, At: at.UTC().Format(time.RFC3339)}}
+	notePendingDayClose(ctx, d, &p, time.Now())
+	return p, true
 }
 
 // retryFiscalDayClose sends the pending closing again, with the same id and
 // time, so the signer can never record it twice.
 func retryFiscalDayClose(ctx context.Context, d *common.Deps, now time.Time) {
+	fiscalDayCloseMu.Lock()
 	p, ok := readPendingDayClose(ctx, d)
-	if !ok {
-		return
+	if next, err := time.Parse(time.RFC3339, p.Next); ok && err == nil && now.Before(next) {
+		ok = false
 	}
-	if next, err := time.Parse(time.RFC3339, p.Next); err == nil && now.Before(next) {
-		return
+	if ok {
+		notePendingDayClose(ctx, d, &p, now)
 	}
-	sendDayClose(ctx, d, p, now)
+	fiscalDayCloseMu.Unlock()
+	if ok {
+		askDayClose(ctx, d, p)
+	}
 }
 
-func sendDayClose(ctx context.Context, d *common.Deps, p pendingDayClose, now time.Time) {
+// notePendingDayClose saves p with the time of its next try. The caller holds
+// fiscalDayCloseMu.
+func notePendingDayClose(ctx context.Context, d *common.Deps, p *pendingDayClose, now time.Time) {
 	p.Next = now.Add(fiscalDayCloseInterval).UTC().Format(time.RFC3339)
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -139,14 +163,21 @@ func sendDayClose(ctx context.Context, d *common.Deps, p pendingDayClose, now ti
 		return
 	}
 	setPendingDayClose(ctx, d, string(raw))
-	switch askFiscalRecord(ctx, d, p.fiscalRecordAsk) {
-	case fiscalRecordTaken:
-		setPendingDayClose(ctx, d, "")
-		auditFiscalRecord(ctx, d, p.ID, "fiscal_day_close_recorded")
-	case fiscalRecordNotNeeded:
-		setPendingDayClose(ctx, d, "")
-	default:
+}
+
+func askDayClose(ctx context.Context, d *common.Deps, p pendingDayClose) {
+	res := askFiscalRecord(ctx, d, p.fiscalRecordAsk)
+	if res != fiscalRecordTaken && res != fiscalRecordNotNeeded {
 		logging.L().Warnf("fiscal day close: the signer did not take %s; the till tries again", p.ID)
+		return
+	}
+	fiscalDayCloseMu.Lock()
+	if now, ok := readPendingDayClose(ctx, d); ok && now.ID == p.ID {
+		setPendingDayClose(ctx, d, "")
+	}
+	fiscalDayCloseMu.Unlock()
+	if res == fiscalRecordTaken {
+		auditFiscalRecord(ctx, d, p.ID, "fiscal_day_close_recorded")
 	}
 }
 
@@ -160,6 +191,18 @@ func recordFiscalCashMovement(ctx context.Context, d *common.Deps, id, movement 
 	case fiscalRecordUnreachable:
 		auditFiscalRecord(ctx, d, id, "fiscal_cash_movement_not_recorded")
 		logging.L().Warnf("fiscal record: the signer did not take cash movement %s", id)
+	}
+}
+
+// recordFiscalOpening tells the signer what changed in the drawer since the last
+// close: more cash was put in, less is missing. Taking cash out has its own
+// forms, so nobody told the till why it is less.
+func recordFiscalOpening(ctx context.Context, d *common.Deps, shiftID string, opening, carried money.Money) {
+	switch diff := opening - carried; {
+	case diff > 0:
+		recordFiscalCashMovement(ctx, d, "open-"+shiftID, fiscalMoveFloat, diff, 0)
+	case diff < 0:
+		recordFiscalCashMovement(ctx, d, "open-"+shiftID, fiscalMoveDifference, diff, 0)
 	}
 }
 
@@ -197,11 +240,17 @@ func depositRates(ctx context.Context, d *common.Deps) []depositRate {
 	standard := d.CurrentState().TaxRateBP
 	var out []depositRate
 	seen := map[int]bool{}
+	own := false
 	for _, c := range codes {
 		if bp := int(c.RateBP); !seen[bp] {
 			seen[bp] = true
+			own = own || bp == standard
 			out = append(out, depositRate{BP: bp, Label: fmtRateBP(bp), Default: bp == standard})
 		}
+	}
+	// Without a chosen rate the browser would take the first one silently.
+	if !own && len(out) > 0 {
+		out = append([]depositRate{{BP: standard, Label: fmtRateBP(standard), Default: true}}, out...)
 	}
 	if len(out) < 2 {
 		return nil

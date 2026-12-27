@@ -4225,6 +4225,7 @@
   "shifts.default_register": "Default",
   "shifts.error.cashier_not_operator": "This person can't open a shift. Choose an active till user and try again.",
   "shifts.expected": "Expected",
+  "shifts.float_in": "Cash put in (change money)",
   "shifts.formula": "Expected = opening cash + net cash payments + adjustments. Variance = counted − expected.",
   "shifts.formula_title": "How expected cash is calculated",
   "shifts.history": "History",

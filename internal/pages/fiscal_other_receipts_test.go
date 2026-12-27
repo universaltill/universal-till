@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/money"
 )
@@ -55,5 +56,12 @@ func TestOtherReceipts_AreKept(t *testing.T) {
 	recordFiscalCashMovement(t.Context(), e.dp, "m-3", "skim", money.FromMinor(-1), 0)
 	if got := rows(); len(got) != 3 || e.audited(t, "fiscal_cash_movement_recorded") != 3 {
 		t.Errorf("%d rows, %d recorded", len(got), e.audited(t, "fiscal_cash_movement_recorded"))
+	}
+	// The same reference from the other environment is another receipt.
+	if err := data.NewPOSRepo(e.dp.Db).KeepFiscalOtherReceipt(t.Context(), data.FiscalOtherReceipt{Ref: "m-1", Kind: "cash_movement", Provider: acc.Provider, Environment: fiscal.CloudEnvProduction, Signatures: "[]"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(); len(got) != 4 {
+		t.Errorf("%d rows, want the production receipt too", len(got))
 	}
 }

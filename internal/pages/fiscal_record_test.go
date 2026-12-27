@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,12 +15,14 @@ import (
 	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
+	"github.com/universaltill/universal-till/internal/pos"
 )
 
 type recordEnv struct {
 	*pfEnv
 	answer string
 	asked  []map[string]any
+	during func() // runs once while the signer is asked
 }
 
 func newRecordEnv(t *testing.T) *recordEnv {
@@ -42,6 +45,9 @@ func (e *recordEnv) listen(t *testing.T, dp *common.Deps) {
 			t.Error(err)
 		}
 		e.asked = append(e.asked, m)
+		if e.during != nil {
+			e.during()
+		}
 		return json.RawMessage(e.answer), nil
 	}
 	if _, err := plugins.SharedBus(dp.Db).SubscribeWithHandler(context.Background(), id, []string{plugins.FiscalRecordAskEvent}, h); err != nil {
@@ -234,9 +240,9 @@ func TestFiscalRecord_EveryCashMovementIsTold(t *testing.T) {
 	}
 	setReal("false")
 	post("/api/shifts/close", `{"shift_id":"`+shift+`","closing_cash":5160,"skim":3000}`)
-	want := []float64{-500, 700, -25, -15, -3000}
-	rates := []any{nil, nil, float64(1900), float64(700), nil}
-	moves := []string{"payout", "adjustment", "deposit_refund", "deposit_refund", "skim"}
+	want := []float64{5000, -500, 700, -25, -15, -3000}
+	rates := []any{nil, nil, nil, float64(1900), float64(700), nil}
+	moves := []string{"float", "payout", "adjustment", "deposit_refund", "deposit_refund", "skim"}
 	if len(e.asked) != len(want) {
 		t.Fatalf("asked %v", e.asked)
 	}
@@ -269,6 +275,117 @@ func TestFiscalRecord_DepositRateChoice(t *testing.T) {
 	e.dp.UpdateState(func(s *common.RuntimeState) { s.TaxRateBP = 700 })
 	got := depositRates(t.Context(), e.dp)
 	if len(got) != 2 || got[0] != (depositRate{BP: 1900, Label: "19%"}) || got[1] != (depositRate{BP: 700, Label: "7%", Default: true}) {
+		t.Errorf("rates %+v", got)
+	}
+}
+
+// moves lists movement and amount of the cash movements asked so far.
+func (e *recordEnv) moves() (out []string) {
+	for _, a := range e.asked {
+		if a["kind"] == "cash_movement" {
+			out = append(out, fmt.Sprintf("%v %v", a["movement"], a["amount_minor"]))
+		}
+	}
+	return out
+}
+
+// Cash that comes in when a shift opens, and a count that differs from what
+// the till expects, are told to the signer. An unchanged drawer is not.
+func TestFiscalRecord_DrawerAtOpeningAndClose(t *testing.T) {
+	e := newRecordEnv(t)
+	post := func(h http.HandlerFunc, body string) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		rec := httptest.NewRecorder()
+		h(rec, req)
+		var m struct {
+			Data map[string]any `json:"data"`
+		}
+		if rec.Code >= 300 || json.Unmarshal(rec.Body.Bytes(), &m) != nil || m.Data == nil {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+		return m.Data
+	}
+	var user, reg string
+	if err := e.dp.Db.QueryRow(`SELECT id FROM users WHERE is_active = 1 LIMIT 1`).Scan(&user); err != nil {
+		if _, err := e.dp.Db.Exec(`INSERT INTO users (id, username, display_name, role_id, is_active) VALUES ('u-cash','cash','Cash','cashier',1)`); err != nil {
+			t.Fatal(err)
+		}
+		user = "u-cash"
+	}
+	if err := e.dp.Db.QueryRow(`SELECT id FROM registers LIMIT 1`).Scan(&reg); err != nil {
+		reg = "reg1"
+		if _, err := e.dp.Db.Exec(`INSERT INTO registers(id,name,is_active) VALUES('reg1','Front Till',1)`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func(cash int) string {
+		return post(OpenShift(e.dp), fmt.Sprintf(`{"register_id":%q,"cashier_id":%q,"opening_cash":%d}`, reg, user, cash))["shift_id"].(string)
+	}
+	id := open(10000)
+	post(CloseShift(e.dp), fmt.Sprintf(`{"shift_id":%q,"closing_cash":9950}`, id))
+	id = open(9950) // what the last close left
+	post(CloseShift(e.dp), fmt.Sprintf(`{"shift_id":%q,"closing_cash":9950}`, id))
+	open(9900)
+	want := []string{"float 10000", "difference -50", "difference -50"}
+	if got := e.moves(); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("told %v, want %v", got, want)
+	}
+	seen := map[any]bool{}
+	for _, a := range e.asked {
+		if seen[a["record_id"]] {
+			t.Errorf("record id %v twice", a["record_id"])
+		}
+		seen[a["record_id"]] = true
+	}
+}
+
+// Putting cash into the drawer has its own choice, so the signer knows what it
+// is. Only cash going in counts.
+func TestFiscalRecord_CashPutIn(t *testing.T) {
+	page, err := os.ReadFile("web/ui/pages/shifts.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pos.RecordCashAdjustment(t.Context(), newPFEnv(t).dp.Db, pos.CashAdjustmentInput{ShiftID: "x", Type: "float", Amount: money.FromMinor(-5), Reason: "r", ActorID: "a"}); err == nil || strings.Contains(err.Error(), "type must be") || !strings.Contains(err.Error(), "positive") {
+		t.Errorf("cash put in with a negative amount: %v", err)
+	}
+	for _, v := range []string{`<option value="float">`, `<option value="skim">`} {
+		if !strings.Contains(string(page), v) {
+			t.Errorf("the form lacks %s", v)
+		}
+	}
+}
+
+// An older closing that is taken late must not clear the newer one.
+func TestFiscalRecord_LateAnswerKeepsTheNewerClosing(t *testing.T) {
+	e := newRecordEnv(t)
+	e.answer = `{"status":"unreachable"}`
+	recordFiscalDayClose(t.Context(), e.dp, "2020-01-01T20:00:00Z", time.Date(2020, 1, 1, 20, 0, 0, 0, time.UTC))
+	e.during = func() {
+		e.during = nil
+		e.answer = `{"status":"unreachable"}`
+		recordFiscalDayClose(t.Context(), e.dp, "2020-01-02T20:00:00Z", time.Date(2020, 1, 2, 20, 0, 0, 0, time.UTC))
+		e.answer = `{"status":"recorded"}`
+	}
+	retryFiscalDayClose(t.Context(), e.dp, time.Now().Add(time.Hour))
+	if p, ok := readPendingDayClose(t.Context(), e.dp); !ok || p.ID != "day-2020-01-02T20:00:00Z" {
+		t.Errorf("pending %+v, %v", p, ok)
+	}
+}
+
+// The deposit window always has the shop's own rate, also when no active tax
+// code carries it, and it is the chosen one.
+func TestFiscalRecord_DepositRateChoiceHasTheShopsOwn(t *testing.T) {
+	e := newRecordEnv(t)
+	if _, err := e.dp.Db.Exec(`UPDATE tax_codes SET is_active = 0; INSERT INTO tax_codes(id,name,rate_basis_points,is_active) VALUES('t7','Deposit 7',700,1)`); err != nil {
+		t.Fatal(err)
+	}
+	e.dp.UpdateState(func(s *common.RuntimeState) { s.TaxRateBP = 1900 })
+	got := depositRates(t.Context(), e.dp)
+	if len(got) != 2 || got[0] != (depositRate{BP: 1900, Label: "19%", Default: true}) || got[1].Default {
 		t.Errorf("rates %+v", got)
 	}
 }

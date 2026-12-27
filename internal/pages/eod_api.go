@@ -992,6 +992,8 @@ func generateEOD(ctx context.Context, d *common.Deps, actor, blockedActorID, ann
 	if err != nil || !created {
 		return rep, created, err
 	}
+	// Noted before the print, which can take 15 seconds; sent after it.
+	closing, tell := saveFiscalDayClose(ctx, d, period, to)
 	if rep.RestoredFromBackup != nil {
 		if cerr := repo.ClearRestoreMarker(ctx); cerr != nil {
 			logging.L().Errorf("eod: clear restore marker: %v", cerr)
@@ -1014,7 +1016,9 @@ func generateEOD(ctx context.Context, d *common.Deps, actor, blockedActorID, ann
 			logging.L().Errorf("eod print: %v", perr)
 		}
 	}
-	recordFiscalDayClose(ctx, d, period, to)
+	if tell {
+		askDayClose(ctx, d, closing)
+	}
 	return rep, true, nil
 }
 
