@@ -146,6 +146,8 @@ func TestFiscalGate_CashAdjustmentNonGermanShopUnaffected(t *testing.T) {
 	shiftID := openShiftForFiscalGateTest(t, mux, dp)
 	for k, v := range map[string]string{
 		fiscal.KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production":        "true",
+		"entitlement.test_shop":                   "false",
 		fiscal.SigningDeviceConfiguredKey("GB"):   "false",
 		fiscal.SigningDeviceFailingSinceKey("GB"): "2026-08-14T09:00:00Z",
 		fiscal.SigningDeviceConfiguredKey("DE"):   "false",

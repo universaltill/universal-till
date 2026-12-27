@@ -244,6 +244,16 @@ func EvaluateGate(ctx context.Context, s SettingsReader, country string, now tim
 		return Gate{Decision: BlockedNeverConfigured}, nil
 	}
 
+	// Real German sales also need the cloud's switch for this shop, and a shop
+	// known not to be a test shop (ADR-0241, ut-docs#8924). No override.
+	allowed, err := realSigningAllowed(ctx, s, country)
+	if err != nil {
+		return Gate{}, err
+	}
+	if !allowed {
+		return Gate{Decision: BlockedNeverConfigured}, nil
+	}
+
 	// A cloud signing account also needs its proof: the accepted start receipt
 	// and the self-test, in production (provider_proof.go, ut-docs#8922). The
 	// mark alone could be set by hand. Same hard block, no override.
@@ -309,6 +319,10 @@ func boolSetting(ctx context.Context, s SettingsReader, key string) (bool, error
 	}
 	return parseBoolSetting(v), nil
 }
+
+// Truthy is the parsing every fiscal flag is read with, for a writer that must
+// know what a value will mean.
+func Truthy(v string) bool { return parseBoolSetting(v) }
 
 // parseBoolSetting mirrors the settings page's own truthy convention
 // (settings_page.go's upsert handler): "true"/"1"/"on", case-insensitive.

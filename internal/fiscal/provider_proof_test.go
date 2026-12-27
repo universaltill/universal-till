@@ -17,6 +17,8 @@ func cloudShop(proof string) fakeSettings {
 		"fiscal.signing_provider_env.de":      "production",
 		"fiscal.signing_device_configured.de": "true",
 		"fiscal.signing_provider_proof.de":    proof,
+		"entitlement.de_fiscal_production":    "true",
+		"entitlement.test_shop":               "false",
 	}}
 }
 
@@ -193,6 +195,38 @@ func TestProvenForRealSigning(t *testing.T) {
 		live, err2 := LiveForRealSigning(context.Background(), s, tc.country)
 		if err != nil || err2 != nil || proven != tc.proven || live != tc.live {
 			t.Errorf("%s: proven %v, live %v (%v, %v)", name, proven, live, err, err2)
+		}
+	}
+}
+
+// ut-docs#8924: with real sales on, a German shop also needs the cloud's switch
+// and must be known not to be a test shop. No override opens it.
+func TestEvaluateGate_RealSigningSwitch(t *testing.T) {
+	for name, c := range map[string]struct {
+		sw, test string
+		want     Decision
+	}{
+		"on":                   {"true", "false", Allowed},
+		"off":                  {"false", "false", BlockedNeverConfigured},
+		"never received":       {"", "false", BlockedNeverConfigured},
+		"test shop":            {"true", "true", BlockedNeverConfigured},
+		"test shop is unknown": {"true", "", BlockedNeverConfigured},
+	} {
+		s := cloudShop(completeProductionProof)
+		s.vals["entitlement.de_fiscal_production"] = c.sw
+		s.vals["entitlement.test_shop"] = c.test
+		s.vals["fiscal.signing_override_until"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+		g, err := EvaluateGate(context.Background(), s, "DE", time.Now())
+		if err != nil || g.Decision != c.want {
+			t.Errorf("%s: got (%v, %v), want %v", name, g.Decision, err, c.want)
+		}
+		live, err := LiveForRealSigning(context.Background(), s, "DE")
+		if err != nil || live != (c.want == Allowed) {
+			t.Errorf("%s: live = (%v, %v)", name, live, err)
+		}
+		s.vals[KeySystemOfRecord] = "false"
+		if g, err := EvaluateGate(context.Background(), s, "DE", time.Now()); err != nil || g.Decision != Allowed {
+			t.Errorf("%s, real sales off: got (%v, %v), want Allowed", name, g.Decision, err)
 		}
 	}
 }

@@ -409,6 +409,7 @@ func TestFiscalSignAsk_RepeatedFailuresNeverTripADR0048Gate(t *testing.T) {
 	mux, dp := newFiscalSignDeps(t)
 	ctx := context.Background()
 	dp.UpdateState(func(st *common.RuntimeState) { st.Country = "DE" })
+	allowRealSigning(t, dp)
 	if err := dp.Settings.Set(ctx, fiscal.KeySystemOfRecord, "true"); err != nil {
 		t.Fatal(err)
 	}

@@ -311,6 +311,9 @@ func (e *fiscalCannotSignError) Error() string {
 type fiscalNeverConfiguredError struct {
 	// additionalTill: this till can never sign, its main till can.
 	additionalTill bool
+	// signingOff: the cloud's switch for real signing is not on for this shop
+	// (ut-docs#8924).
+	signingOff bool
 	// first is set while the shop's new account waits for its first signed
 	// sale (firstSale* in fiscal_provider_proof.go).
 	first firstSaleState
@@ -320,6 +323,9 @@ type fiscalNeverConfiguredError struct {
 func (e *fiscalNeverConfiguredError) saleKey() string {
 	if e.additionalTill {
 		return "pos.toast.fiscal_additional_till"
+	}
+	if e.signingOff {
+		return "pos.toast.fiscal_real_signing_off"
 	}
 	switch e.first {
 	case firstSaleCashOnly:
@@ -333,6 +339,9 @@ func (e *fiscalNeverConfiguredError) saleKey() string {
 func (e *fiscalNeverConfiguredError) refundKey() string {
 	if e.additionalTill {
 		return "refund.error.fiscal_additional_till"
+	}
+	if e.signingOff {
+		return "refund.error.fiscal_real_signing_off"
 	}
 	return "refund.error.fiscal_never_configured"
 }
@@ -416,7 +425,8 @@ func enforceFiscalGate(ctx context.Context, d *common.Deps) (fiscal.Gate, error)
 	case fiscal.BlockedNeverConfigured:
 		// Hard block, unconditionally — no override path exists for this
 		// branch, by design (ADR-0048 Decision 2.2).
-		return gate, &fiscalNeverConfiguredError{additionalTill: cloudSignerOnMainTill(ctx, d)}
+		allowed, aerr := fiscal.RealSalesAllowed(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		return gate, &fiscalNeverConfiguredError{additionalTill: cloudSignerOnMainTill(ctx, d), signingOff: aerr == nil && !allowed}
 	case fiscal.BlockedTSEFailing:
 		return gate, &fiscalTSEFailingError{}
 	}

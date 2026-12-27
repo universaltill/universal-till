@@ -38,6 +38,7 @@ type pfEnv struct {
 func newPFEnv(t *testing.T) *pfEnv {
 	t.Helper()
 	e := &pfEnv{cnEnv: newCNEnv(t, nil), status: pfReady, sign: pfSigned}
+	allowRealSigning(t, e.dp)
 	const id = "com.test.signer"
 	for _, q := range []string{
 		`INSERT INTO plugin_hooks (id, plugin_id, event, action, is_active) VALUES ('hook-status-pf', '` + id + `', '` + fiscalProviderStatusAskEvent + `', 'status', 1)`,
@@ -418,6 +419,7 @@ func TestSigningProof_NoEditorMayWriteIt(t *testing.T) {
 	for _, key := range []string{
 		"fiscal.signing_provider_proof.de", "fiscal.signing_provider_env.de",
 		"fiscal.signing_provider_status.de", "fiscal.signing_provider.de",
+		"entitlement.de_fiscal_production", "entitlement.test_shop", // ut-docs#8924: the cloud's answers
 	} {
 		if !tillOwnedFiscalKey(key) {
 			t.Errorf("%s must be refused in the settings editors", key)
@@ -794,5 +796,74 @@ func registerOnce(e *pfEnv) {
 	if !chipOn[e] {
 		chipOn[e] = true
 		registerTestShopChip(e.mux, e.dp)
+	}
+}
+
+// ut-docs#8924: "real sales" goes on only while the cloud's switch is on and
+// the shop is known not to be a test shop. Turning it off always works.
+func TestRealSales_NeedTheCloudSwitch(t *testing.T) {
+	for name, c := range map[string]struct {
+		sw, test string
+		ok       bool
+	}{
+		"on": {"true", "false", true}, "off": {"false", "false", false}, "never received": {"", "false", false},
+		"test shop": {"true", "true", false}, "test shop unknown": {"true", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newPFEnv(t)
+			registerSettings(e.mux, e.dp)
+			e.set(t, "entitlement.de_fiscal_production", c.sw)
+			e.set(t, "entitlement.test_shop", c.test)
+			want := map[bool]string{true: "true", false: ""}[c.ok]
+			rec := e.do(t, "POST", "/api/settings/upsert", url.Values{"key": {fiscal.KeySystemOfRecord}, "value": {"true"}, "override_pin": {cnOwnerPIN}})
+			if got := e.get(t, fiscal.KeySystemOfRecord); got != want {
+				t.Fatalf("settings editor: stored %q, want %q (%d %s)", got, want, rec.Code, rec.Body.String())
+			}
+			if err := rejectRealSalesOn(context.Background(), e.dp, fiscal.KeySystemOfRecord, "1"); (err == nil) != c.ok {
+				t.Fatalf("other writers: %v, want allowed=%v", err, c.ok)
+			}
+			if err := rejectRealSalesOn(context.Background(), e.dp, fiscal.KeySystemOfRecord, "false"); err != nil {
+				t.Fatalf("turning real sales off: %v", err)
+			}
+		})
+	}
+}
+
+// allowRealSigning is what the cloud tells a live shop whose switch is on.
+func allowRealSigning(t *testing.T, dp *common.Deps) {
+	t.Helper()
+	if err := dp.Settings.SetMany(context.Background(), map[string]string{"entitlement.de_fiscal_production": "true", "entitlement.test_shop": "false"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ut-docs#8924: with the switch off nothing gets through, also not the first
+// cash sale, and the till says that it is the switch.
+func TestRealSigningOff_SaysWhy(t *testing.T) {
+	for name, live := range map[string]bool{"proven shop": true, "new account": false} {
+		t.Run(name, func(t *testing.T) {
+			e := newPFEnv(t)
+			if live {
+				e.goLive(t)
+			} else {
+				e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+			}
+			e.set(t, fiscal.KeySystemOfRecord, "true")
+			e.set(t, "entitlement.de_fiscal_production", "false")
+			before := countSales(t, e.dp)
+			text := e.tenderText(t, `{"payments":[{"method":"cash","amount":120}]}`)
+			if countSales(t, e.dp) != before || !strings.Contains(text, "Real signing is not switched on for this shop") {
+				t.Errorf("%d sales, %s", countSales(t, e.dp)-before, text)
+			}
+			registerOnce(e)
+			e.set(t, fiscal.KeySystemOfRecord, "false")
+			if b := e.do(t, http.MethodGet, "/ui/test-shop-chip", nil).Body.String(); !strings.Contains(b, "Not ready for real sales") || !strings.Contains(b, "Universal Till has not switched on real signing") {
+				t.Errorf("notice %q", b)
+			}
+			e.set(t, "entitlement.de_fiscal_production", "true")
+			if b := e.do(t, http.MethodGet, "/ui/test-shop-chip", nil).Body.String(); strings.Contains(b, "Universal Till has not") {
+				t.Errorf("switch on, notice %q", b)
+			}
+		})
 	}
 }

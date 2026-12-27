@@ -227,6 +227,14 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 				return
 			case fiscal.KeySystemOfRecord:
 				needsFiscalAuthority = true
+				if err := rejectRealSalesOn(ctx, d, fiscal.KeySystemOfRecord, s.Value); errors.Is(err, errRealSalesNotAllowed) {
+					fail(http.StatusConflict, "real_signing_off", err.Error())
+					return
+				} else if err != nil {
+					logging.L().Errorf("sync settings from %s: real sales: %v", till.ID, err)
+					fail(http.StatusInternalServerError, "server_error", "server error")
+					return
+				}
 			case wireKeySigningDeviceConfigured:
 				needsFiscalAuthority = true
 				// ut-docs#7050: a manual configured write retires the
