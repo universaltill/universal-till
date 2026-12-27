@@ -29,6 +29,7 @@ test('refund to the card is its own step (ut-docs#8965)', async ({ page }) => {
   await expect(btn).toBeVisible();
   // No: nothing is sent.
   await btn.click();
+  await expect(page.locator('#ut-confirm')).toContainText('already cancelled there');
   await page.locator('#ut-confirm [data-ut-confirm="cancel"]').click();
   expect(ways).toEqual(['']);
   // Refund again is the cancellation again, never the card refund.
