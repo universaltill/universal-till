@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/universaltill/universal-till/internal/cloudsync"
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/imaging"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -24,6 +26,14 @@ const (
 
 	receiptLogoPublicPath = "/public/assets/logo/receipt-logo.png"
 )
+
+// receiptLogoMaxBytes is above any picture of receiptLogoMaxEdge squared
+// without extra data in the file (4 bytes a pixel).
+const receiptLogoMaxBytes = 5 << 20
+
+// receiptLogoMu is held while the logo file is replaced: here from the last
+// comparison to the end of the write, and by the designer's upload and remove.
+var receiptLogoMu sync.Mutex
 
 // receiptLogoState is the till's logo now, and what a change asks for.
 type receiptLogoState struct {
@@ -71,9 +81,30 @@ func cloudSetReceiptLogo(ctx context.Context, d *common.Deps, p cloudsync.ShopSe
 	if want.Show && want.SHA256 == "" {
 		return "", receiptLogoRefusal(receiptLogoInvalid, "there is no logo to print")
 	}
+	var raw []byte
+	if want.SHA256 != "" && want.SHA256 != now.SHA256 {
+		if raw, err = fetchReceiptLogo(ctx, want.SHA256); err != nil {
+			return "", err
+		}
+	}
+	// The download can take a minute: what somebody saved at the till meanwhile
+	// is the newer choice. The two settings have other writers (an additional
+	// till, the assistant), so they are compared again in their own write.
+	receiptLogoMu.Lock()
+	defer receiptLogoMu.Unlock()
+	changed := receiptLogoRefusal(receiptLogoChanged, "the receipt logo was changed since; nothing was written")
+	seen := map[string]string{}
+	for _, k := range []string{keyReceiptLogoAlign, keyReceiptShowLogo} {
+		if seen[k], _, err = d.Settings.Get(ctx, k); err != nil {
+			return "", err
+		}
+	}
+	if currentReceiptLogo(ctx, d) != now {
+		return "", changed
+	}
 	undo := func() {}
 	if want.SHA256 != now.SHA256 {
-		if undo, err = storeReceiptLogo(ctx, want.SHA256); err != nil {
+		if undo, err = storeReceiptLogo(raw); err != nil {
 			return "", err
 		}
 	}
@@ -82,8 +113,11 @@ func cloudSetReceiptLogo(ctx context.Context, d *common.Deps, p cloudsync.ShopSe
 		kv[keyReceiptShowLogo] = "true"
 	}
 	// settings-write:allow set_receipt_logo from my.: requirePrimaryDirective above keeps these shop-wide keys on the main till
-	if err := d.Settings.SetMany(ctx, kv); err != nil {
+	if err := d.Settings.SetManyIfSame(ctx, kv, seen); err != nil {
 		undo()
+		if errors.Is(err, data.ErrSettingChanged) {
+			return "", changed
+		}
 		return "", err
 	}
 	auditCloudDirective(ctx, d, "settings", "receipt", "cloud_receipt_logo_set", map[string]any{"old": now, "new": want, "via": "cloud"})
@@ -123,9 +157,24 @@ func readReceiptLogoChange(p cloudsync.ShopSetupPayload) (want, expect receiptLo
 	return want, expect, sum, nil
 }
 
-// storeReceiptLogo downloads, checks and writes the picture ("" removes it);
-// undo puts the previous file back.
-func storeReceiptLogo(ctx context.Context, sha string) (undo func(), err error) {
+// fetchReceiptLogo downloads and checks the picture. The cloud sends a PNG of
+// the designer's own size. It is stored as it is, so its checksum stays the one
+// my. knows; anything else is refused.
+func fetchReceiptLogo(ctx context.Context, sha string) ([]byte, error) {
+	raw, err := cloudsync.FetchImage(ctx, sha)
+	if err != nil {
+		return nil, err
+	}
+	img, _, err := imaging.DecodeBoundedFormats(raw, receiptLogoMaxEdge*receiptLogoMaxEdge, map[string]bool{"png": true})
+	if err != nil || len(raw) > receiptLogoMaxBytes || max(img.Bounds().Dx(), img.Bounds().Dy()) > receiptLogoMaxEdge || print.RasterLogo(raw) == nil {
+		return nil, receiptLogoRefusal(receiptLogoUnreadable, "the logo picture could not be read, or it is too large")
+	}
+	return raw, nil
+}
+
+// storeReceiptLogo writes the picture (nil removes it); undo puts the previous
+// file back. The caller holds receiptLogoMu.
+func storeReceiptLogo(raw []byte) (undo func(), err error) {
 	path := receiptLogoPath()
 	old, readErr := os.ReadFile(path)
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
@@ -142,21 +191,11 @@ func storeReceiptLogo(ctx context.Context, sha string) (undo func(), err error) 
 			logging.L().Errorf("receipt logo: put the previous one back: %v", e)
 		}
 	}
-	if sha == "" {
+	if raw == nil {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
 		return undo, nil
-	}
-	raw, err := cloudsync.FetchImage(ctx, sha)
-	if err != nil {
-		return nil, err
-	}
-	// The cloud sends a PNG of the designer's own size. It is stored as it is,
-	// so its checksum stays the one my. knows; anything else is refused.
-	img, _, err := imaging.DecodeBoundedFormats(raw, receiptLogoMaxEdge*receiptLogoMaxEdge, map[string]bool{"png": true})
-	if err != nil || max(img.Bounds().Dx(), img.Bounds().Dy()) > receiptLogoMaxEdge || print.RasterLogo(raw) == nil {
-		return nil, receiptLogoRefusal(receiptLogoUnreadable, "the logo picture could not be read, or it is too large")
 	}
 	return undo, writeReceiptLogo(path, raw)
 }
@@ -176,7 +215,7 @@ func writeReceiptLogo(path string, raw []byte) error {
 		tmp.Close()
 		return err
 	}
-	if err := errors.Join(tmp.Chmod(0o644), tmp.Close()); err != nil {
+	if err := errors.Join(tmp.Chmod(0o644), tmp.Sync(), tmp.Close()); err != nil {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)

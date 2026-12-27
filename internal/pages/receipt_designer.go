@@ -334,7 +334,9 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if r.FormValue("remove") == "1" {
+			receiptLogoMu.Lock()
 			_ = os.Remove(receiptLogoPath())
+			receiptLogoMu.Unlock()
 			_ = posRepo.InsertAudit(r.Context(), nil, getSessionUserID(r), "settings", "receipt", "receipt_logo_removed",
 				nil, time.Now().UTC().Format(time.RFC3339), "")
 			fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "designer.receipt.logo_removed"))
@@ -370,6 +372,8 @@ func registerReceiptDesigner(mux *http.ServeMux, d *common.Deps) {
 		// item images, plugin uploads, and backups, which each MkdirAll
 		// their own target dir) -- without this the FIRST logo upload
 		// ever attempted on a new till fails with ENOENT.
+		receiptLogoMu.Lock()
+		defer receiptLogoMu.Unlock()
 		if err := os.MkdirAll(filepath.Dir(receiptLogoPath()), 0o755); err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "designer.receipt.save_failed", "designer", err)
 			return
