@@ -1,6 +1,17 @@
 # The receipt logo from Manage shop (ut-docs#3387)
 
-Independent review: pending.
+Independent review: `ad619dbce31664caa`, 27 December. Not approved at `b666f859e`; the answers are below, second round pending.
+
+Answers to the review:
+
+- A logo, place or switch saved at the till while the picture was downloading (up to a minute) was overwritten. Now the
+  picture is fetched and checked first. Then, under `receiptLogoMu` (also taken by the designer's upload and remove), the
+  logo is compared again, and the two settings once more in their own write (`SetManyIfSame`), because an additional
+  till and the assistant write them too. The old picture comes back before the lock is released.
+- A picture file over 5 MiB is refused. The file is synced before it replaces the old one.
+- An all-white picture is accepted, as in the designer.
+- Known: a crash between the picture and its settings leaves the new picture with the old place. The message sent again is
+  then refused as changed; the owner sees the real state and saves once more.
 
 - `set_receipt_logo` is carried out on the main till: the picture, its place and whether it prints, together. If a later
   step fails, the earlier ones are undone.

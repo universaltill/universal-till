@@ -355,6 +355,27 @@ func (r *SettingsRepo) SetMany(ctx context.Context, kv map[string]string) error 
 	return r.setMany(ctx, kv, setManyHooks{})
 }
 
+// ErrSettingChanged: a setting no longer holds the value the caller saw.
+var ErrSettingChanged = errors.New("setting changed since it was read")
+
+// SetManyIfSame is SetMany while every setting in seen still holds that value
+// ("" for no row), compared in the write's own transaction; otherwise
+// ErrSettingChanged and nothing is written.
+func (r *SettingsRepo) SetManyIfSame(ctx context.Context, kv, seen map[string]string) error {
+	return r.setMany(ctx, kv, setManyHooks{before: func(ctx context.Context, tx SyncQuerier) error {
+		for k, want := range seen {
+			var got string
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key = ?), '')`, k).Scan(&got); err != nil {
+				return err
+			}
+			if got != want {
+				return ErrSettingChanged
+			}
+		}
+		return nil
+	}})
+}
+
 // setManyHooks are optional steps run inside setMany's transaction: before
 // runs after BeginTx, ahead of the upserts; after runs once the upserts are
 // written, ahead of Commit. A hook error rolls the whole write back.
