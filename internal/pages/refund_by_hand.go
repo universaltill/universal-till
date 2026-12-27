@@ -355,7 +355,7 @@ func registerRefundByHand(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			var never *fiscalNeverConfiguredError
-			if _, gerr := enforceFiscalGate(ctx, d); errors.As(gerr, &never) {
+			if _, gerr := enforceFiscalGate(ctx, d); errors.Is(err, errHandNoSigner) || errors.As(gerr, &never) {
 				notRecorded("no_signing", why)
 				return
 			}
@@ -398,6 +398,17 @@ func handRefundOf(ctx context.Context, repo *data.POSRepo, m *managerRefund) (*d
 		return nil, err
 	}
 	return &h, nil
+}
+
+// saleMustBeSigned: this till records real sales in a country whose sales a
+// signer signs one by one. A country whose payment device prints the legal
+// receipt itself has no such signer.
+func saleMustBeSigned(ctx context.Context, d *common.Deps) (bool, error) {
+	country := d.CurrentState().Country
+	if !fiscal.RequiresHardGate(country) || fiscal.RequiresPerSaleDeviceReceipt(country) {
+		return false, nil
+	}
+	return fiscal.IsSystemOfRecord(ctx, fiscalSettingsReader(d))
 }
 
 // handReturnAudit is the audit row of the return of h: a person confirmed it, not

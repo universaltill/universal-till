@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
 )
 
 // The money is out already: a signing device that fails must not hide the return.
@@ -25,7 +26,7 @@ func TestRefundByHand_AFailingTSEKeepsTheReturnMarkedNotSigned(t *testing.T) {
 	if kind := saleFiscalSigningGapKind(t.Context(), data.NewPOSRepo(m.dp.Db), id); kind != fiscalSignGapActionSigning {
 		t.Errorf("the return is marked %q, want %q (not signed)", kind, fiscalSignGapActionSigning)
 	}
-	if p := m.handAudit(); p["signing_device_failing"] != true || p["slip_no"] != "0042" || p["reason"] == "" {
+	if p := m.handAudit(); p["signing_device_failing"] != true || p["recorded_unsigned"] != true || p["slip_no"] != "0042" || p["reason"] == "" {
 		t.Errorf("the override is not in the audit row: %v", p)
 	}
 	if code, _ := m.refundBy("cash", 1); code != http.StatusConflict {
@@ -79,5 +80,41 @@ func TestRefundByHand_AnUnreachableSignerIsMarkedNotSigned(t *testing.T) {
 	if n := countAuditRows(t, m.dp, fiscalSignGapActionSigning); n != 1 {
 		t.Errorf("%d not-signed markers, want 1", n)
 	}
+	if p := m.handAudit(); p["recorded_unsigned"] != true || p["signing_device_failing"] != false {
+		t.Errorf("the return's own audit row does not say it is unsigned: %v", p)
+	}
 	m.want("end", 0, 120, 0)
+}
+
+// Signing was set up and its plugin is gone, or answers that this till is not
+// its terminal: nothing can sign, so the return is refused as on a till that was
+// never set up. It is never recorded without a mark.
+func TestRefundByHand_ARemovedSignerIsRefused(t *testing.T) {
+	for name, seed := range map[string]func(*moneyRig){
+		"plugin removed":    func(*moneyRig) {},
+		"not this terminal": func(m *moneyRig) { signerAnswering(m.t, m.dp, "com.test.signer", `{"status":"not-this-terminal"}`) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMoneyRig(t, 1, "EUR")
+			makeGermanSystemOfRecord(t, m.dp)
+			if err := m.dp.Settings.Set(t.Context(), fiscal.SigningDeviceConfiguredKey("DE"), "true"); err != nil {
+				t.Fatal(err)
+			}
+			seed(m)
+			code, body := m.byHand(1, "0042", nil)
+			text := enText(t, "refund.by_hand.error.no_signing")
+			if code != http.StatusConflict || !strings.Contains(body, text) || m.returns(t) != 0 {
+				t.Fatalf("= %d %s, %d returns", code, body, m.returns(t))
+			}
+			if got := m.say(m.refundLegs(t, data.LegWarned)[0], "refunded", http.StatusConflict); !strings.Contains(got, text) || m.returns(t) != 0 {
+				t.Errorf("again from the list: %s, %d returns", got, m.returns(t))
+			}
+			if legs := m.refundLegs(t, data.LegWarned); len(legs) != 1 {
+				t.Errorf("%d claims on the manager's list, want 1", len(legs))
+			}
+			if n := countRows(t, m.dp, "SELECT COUNT(*) FROM fiscal_sign_journal"); n != 0 {
+				t.Errorf("%d open signing questions left behind, want 0", n)
+			}
+		})
+	}
 }

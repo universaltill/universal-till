@@ -1697,6 +1697,29 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 
+		if hand != nil {
+			// Signing was set up and nothing here can sign any more: refused like a
+			// till that was never set up (ADR-0136 9.10). A device reported as
+			// failing is the case the manager's override is for.
+			gone := signRes.Outcome == fiscalSignNoSigner || signRes.Outcome == fiscalSignNoOpinion
+			if gone && !handUnsigned {
+				must, err := saleMustBeSigned(recordCtx, d)
+				if err != nil {
+					common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
+					return
+				}
+				if must {
+					closeFiscalSignJournal(context.WithoutCancel(recordCtx), d, saleInput.SaleID)
+					confirmed.noSigner = true
+					common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_never_configured", "refund",
+						fmt.Errorf("return of a refund made by hand refused: %w", errHandNoSigner))
+					return
+				}
+			}
+			saleInput.ReturnAudit.Payload["recorded_unsigned"] = signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline ||
+				(handUnsigned && signRes.Outcome != fiscalSignApproved)
+		}
+
 		// ut-docs#7021: the till could not journal the ask, so nothing was
 		// asked and no money has moved (a provider refund asks anyway).
 		if signRes.Outcome == fiscalSignJournalFailed {
