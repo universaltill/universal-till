@@ -2593,7 +2593,7 @@ func cloudSetPrice(ctx context.Context, d *common.Deps, itemID string, priceMino
 		return "", err
 	}
 	auditCloudDirective(ctx, d, "item", itemID, "cloud_price_set", map[string]any{"price_minor": priceMinor})
-	return fmt.Sprintf("price set to %d (minor units)", priceMinor), nil
+	return "price set to " + httpx.FormatMoneyCode(priceMinor, ""), nil
 }
 
 // cloudRenameItem is the rename_item hook, primary-gated and audited like

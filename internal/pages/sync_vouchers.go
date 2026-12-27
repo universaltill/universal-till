@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
@@ -247,7 +248,8 @@ func registerSyncVouchers(mux *http.ServeMux, d *common.Deps) {
 			writeSyncOrdersJSON(w, http.StatusConflict, nil, syncVoucherErrNotMultiPurpose)
 			return
 		case errors.Is(err, data.ErrVoucherRedemptionAmountMismatch):
-			logging.L().Errorf("sync voucher redeem %s for sale %s: %v", logging.MaskVoucher(id), in.SaleID, err)
+			// Not err itself: it holds raw minor units, and Problems shows this line.
+			logging.L().Errorf("sync voucher redeem %s for sale %s: %v (now %s)", logging.MaskVoucher(id), in.SaleID, data.ErrVoucherRedemptionAmountMismatch, httpx.FormatMoneyCode(in.AmountMinor, ""))
 			writeSyncOrdersJSON(w, http.StatusConflict, nil, syncVoucherErrAmountMismatch)
 			return
 		case err != nil:

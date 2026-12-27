@@ -1077,7 +1077,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 					Unknown:  []pos.UnknownLeg{{MethodID: p.MethodID, Currency: payCurrency, RequestID: requestID, Amount: amount, ReaderRowID: p.ReaderRowID, Tap: isTapLeg, TapReason: tapPendingReason(tapPending)}},
 				})
 				ownCaptured = false
-				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %d, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, amount.Minor(), requestID)
+				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %s, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, httpx.FormatMoneyCode(amount.Minor(), payCurrency), requestID)
 				var noAnswer *statusNoAnswerError
 				return "", &paymentOutcomeUnknownError{Method: p.MethodID, NoAnswer: errors.As(err, &noAnswer)}
 			}
@@ -5368,7 +5368,7 @@ func reversePaymentLegsDetail(ctx context.Context, d *common.Deps, legs []pos.Ca
 			// is sent. Without it the leg stayed captured and was never listed.
 			journalReversal(ctx, d, leg, data.LegReversing, "")
 			journalReversal(ctx, d, leg, data.LegReverseFailed, data.LegReasonMainTillOnly)
-			logging.L().Warnf("%s, but this additional till cannot return a card tap — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s: refund it on the main till (ADR-0198 Amendment 2026-11-23)", what, leg.MethodID, leg.Amount.Minor(), leg.Currency, leg.RequestID, maskTxnRef(leg.TransactionRef))
+			logging.L().Warnf("%s, but this additional till cannot return a card tap — method %q, amount %s, authorize_request_id %s, transaction_ref %s: refund it on the main till (ADR-0198 Amendment 2026-11-23)", what, leg.MethodID, httpx.FormatMoneyCode(leg.Amount.Minor(), leg.Currency), leg.RequestID, maskTxnRef(leg.TransactionRef))
 			continue
 		}
 		// ut-docs#6653: reversing is journaled before the send, the outcome
@@ -5380,7 +5380,7 @@ func reversePaymentLegsDetail(ctx context.Context, d *common.Deps, legs []pos.Ca
 		if _, err := sendLegReversal(ctx, d, leg, 1); err != nil {
 			failed++
 			journalReversal(ctx, d, leg, data.LegReverseFailed, data.LegReasonReversalFailed)
-			logging.L().Warnf("%s, but reversing captured payment FAILED — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s: %v — check the payment provider and refund manually if the capture stands (ADR-0136, ut-docs#3309, #6602)", what, leg.MethodID, leg.Amount.Minor(), leg.Currency, leg.RequestID, maskTxnRef(leg.TransactionRef), err)
+			logging.L().Warnf("%s, but reversing captured payment FAILED — method %q, amount %s, authorize_request_id %s, transaction_ref %s: %v — check the payment provider and refund manually if the capture stands (ADR-0136, ut-docs#3309, #6602)", what, leg.MethodID, httpx.FormatMoneyCode(leg.Amount.Minor(), leg.Currency), leg.RequestID, maskTxnRef(leg.TransactionRef), err)
 			continue
 		}
 		journalReversal(ctx, d, leg, data.LegReversed, "")

@@ -571,11 +571,11 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		switch {
 		case sendErr != nil:
 			outcome, reason = data.LegReverseFailed, data.LegReasonReversalFailed
-			logging.L().Warnf("manager retry of a failed reversal FAILED again — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s, attempt %d: %v — check the payment provider and refund manually if the capture stands (ut-docs#6653)", leg.MethodID, leg.Amount.Minor(), leg.Currency, id, maskTxnRef(leg.TransactionRef), n, sendErr)
+			logging.L().Warnf("manager retry of a failed reversal FAILED again — method %q, amount %s, authorize_request_id %s, transaction_ref %s, attempt %d: %v — check the payment provider and refund manually if the capture stands (ut-docs#6653)", leg.MethodID, httpx.FormatMoneyCode(leg.Amount.Minor(), leg.Currency), id, maskTxnRef(leg.TransactionRef), n, sendErr)
 		case !dispatched:
 			// No plugin heard the refund: that is not a refund.
 			outcome, reason = data.LegReverseFailed, data.LegReasonNoRefundPlugin
-			logging.L().Warnf("manager retry of a failed reversal reached no payment plugin — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s, attempt %d (ut-docs#6653)", leg.MethodID, leg.Amount.Minor(), leg.Currency, id, maskTxnRef(leg.TransactionRef), n)
+			logging.L().Warnf("manager retry of a failed reversal reached no payment plugin — method %q, amount %s, authorize_request_id %s, transaction_ref %s, attempt %d (ut-docs#6653)", leg.MethodID, httpx.FormatMoneyCode(leg.Amount.Minor(), leg.Currency), id, maskTxnRef(leg.TransactionRef), n)
 		}
 		journalReversal(ctx, d, leg, outcome, reason)
 		settingsAudit(r.WithContext(ctx), data.NewPOSRepo(d.Db), elev, "payment_leg", id, "payment_leg_retry", map[string]any{
