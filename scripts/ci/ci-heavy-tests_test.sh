@@ -149,6 +149,28 @@ check_heavy() {
   done
 }
 
+# test-rest runs about 70 packages side by side, and internal/db alone came to
+# 586 s of go test's default 600 s, then over it. Same limit as release.yml's
+# release-tests. The job must outlast its serial commands' limits (20 min, then
+# go test's default 10 for the marketplace step) by 5 min, so go test's own
+# limit fires first and prints which test was running.
+check_rest() {
+  local rest tm
+  rest="$(job_block test-rest)"
+  # shellcheck disable=SC2016
+  if grep -qF 'run: go test -timeout 20m $(go list ./... | grep -vE' <<<"$rest"; then
+    pass "test-rest: go test has -timeout 20m"
+  else
+    fail "test-rest: the main go test lacks -timeout 20m"
+  fi
+  tm="$(sed -nE 's/^    timeout-minutes: ([0-9]+).*/\1/p' <<<"$rest")"
+  if [ "${tm:-0}" -ge 35 ]; then
+    pass "test-rest: timeout-minutes ${tm} >= 35"
+  else
+    fail "test-rest: timeout-minutes ${tm:-none} < 35 (20 + 10 + 5)"
+  fi
+}
+
 # Self-test: a synthetic workflow with the legs back in build, a needs: and
 # a missing leg must be reported.
 selftest_wf="$(mktemp)"
@@ -206,10 +228,11 @@ else
 fi
 
 check_heavy
+check_rest
 
 # Nothing dropped: every package build's plain Test step filters out of
 # `go list ./...` is named by another `go test` command in ci.yml.
-re="$(sed -nE "s/^[[:space:]]*run: go test \\\$\(go list \.\/\.\.\. \| grep -vE '([^']+)'\)\$/\1/p" "$WF")"
+re="$(sed -nE "s/^[[:space:]]*run: go test (-timeout [0-9]+m )?\\\$\(go list \.\/\.\.\. \| grep -vE '([^']+)'\)\$/\2/p" "$WF")"
 if [ -z "$re" ]; then
   fail "could not find build's plain Test step (run: go test \$(go list ./... | grep -vE '...')) in ${WF}"
 else
