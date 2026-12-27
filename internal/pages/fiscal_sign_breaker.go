@@ -64,7 +64,7 @@ func probeFiscalSigner(ctx context.Context, d *common.Deps) (ok, busy bool) {
 		return false, true
 	}
 	defer fiscalStatusBusy.Unlock()
-	askCtx, cancel := context.WithTimeout(ctx, fiscalProviderStatusBudget)
+	askCtx, cancel := context.WithTimeout(ctx, fiscalSignAskBudget)
 	defer cancel()
 	raw, answered, err := plugins.SharedBus(d.Db).AskPlugin(askCtx, signer, fiscalProviderStatusAskEvent, map[string]string{"op": fiscalStatusOpTest})
 	if err != nil || !answered || len(raw) > fiscalProviderStatusMaxAnswer {

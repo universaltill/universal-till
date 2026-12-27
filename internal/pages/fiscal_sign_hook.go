@@ -999,8 +999,8 @@ func askFiscalSign(ctx context.Context, bus *plugins.EventBus, payload fiscalSig
 	defer cancel()
 	resp, ok, err := bus.Ask(askCtx, fiscalSignAskEvent, payload)
 	if err != nil {
-		if errors.Is(askCtx.Err(), context.DeadlineExceeded) {
-			// The budget itself expired — nothing answered in time, which
+		if errors.Is(askCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			// The budget itself, or the plugin's own deadline, expired — nothing answered in time, which
 			// says nothing about whether THIS plugin's handler is broken
 			// vs. the backend it talks to being slow/down. Classified
 			// backend-level: the failure is about reachability, not this

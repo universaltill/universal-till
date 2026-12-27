@@ -27,8 +27,8 @@ import (
 
 const fiscalProviderStatusAskEvent = plugins.FiscalProviderStatusAskEvent
 
-// fiscalProviderStatusBudget bounds the blocking ask (contract: 5000 ms).
-const fiscalProviderStatusBudget = 5000 * time.Millisecond
+// fiscalProviderStatusBudget bounds the blocking ask an owner waits for.
+const fiscalProviderStatusBudget = plugins.FiscalStatusTimeout
 
 // fiscalProviderStatusMaxAnswer caps the answer core will parse; a signer
 // that prints more is treated as a parse failure.
@@ -197,7 +197,7 @@ func askFiscalProviderStatus(ctx context.Context, d *common.Deps, op string) pro
 	defer cancel()
 	raw, answered, err := plugins.SharedBus(d.Db).AskPlugin(askCtx, signer, fiscalProviderStatusAskEvent, map[string]string{"op": op})
 	switch {
-	case err != nil && errors.Is(askCtx.Err(), context.DeadlineExceeded):
+	case err != nil && (errors.Is(askCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)):
 		res.Step = "timeout"
 	case err != nil || !answered:
 		res.Step = "parse"
