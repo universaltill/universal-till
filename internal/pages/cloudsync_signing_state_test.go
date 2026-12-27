@@ -88,6 +88,25 @@ func TestSigningState_OffAndPaused(t *testing.T) {
 	}
 }
 
+// A signing device known to be failing blocks sales: that is never "on", and it
+// wins over off and paused.
+func TestSigningState_FailingDeviceIsNotOn(t *testing.T) {
+	d, set := signingStateShop(t)
+	set(fiscal.SigningDeviceFailingSinceKey("DE"), "2027-06-01T09:00:00Z")
+	if r, raw := signingReport(t, d); r.Signing != "failing" {
+		t.Errorf("failing = %s", raw)
+	}
+	set(fiscalSigningSwitchKey, fiscalSigningSwitchOff)
+	if r, raw := signingReport(t, d); r.Signing != "failing" {
+		t.Errorf("failing and switched off = %s", raw)
+	}
+	set(fiscalSigningSwitchKey, "")
+	set(fiscal.SigningDeviceFailingSinceKey("DE"), "")
+	if r, raw := signingReport(t, d); r.Signing != "on" {
+		t.Errorf("working again = %s", raw)
+	}
+}
+
 // The last check says when, whether and what, and never where or with which
 // account.
 func TestSigningState_LastCheckWithoutDetails(t *testing.T) {
