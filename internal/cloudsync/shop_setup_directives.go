@@ -1,6 +1,9 @@
 package cloudsync
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // Shop setup directives: the owner sets up tax codes, the receipt logo, the
 // tables and the registers in my., and prints a test page. The dispatch here
@@ -87,12 +90,30 @@ func (p ShopSetupPayload) ID(k string) string {
 	return ""
 }
 
+type imageFetchKey struct{}
+
+// WithImageFetch gives a handler the check-in's picture download.
+func WithImageFetch(ctx context.Context, fetch func(ctx context.Context, sha string) ([]byte, error)) context.Context {
+	return context.WithValue(ctx, imageFetchKey{}, fetch)
+}
+
+// FetchImage downloads a picture my. stored for this shop and checks it hashes
+// to sha. An unreachable cloud leaves the message pending, as for a catalogue
+// image.
+func FetchImage(ctx context.Context, sha string) ([]byte, error) {
+	fetch, _ := ctx.Value(imageFetchKey{}).(func(ctx context.Context, sha string) ([]byte, error))
+	if fetch == nil {
+		return nil, errors.New("this till cannot download pictures right now; save the change again to retry")
+	}
+	return fetch(ctx, sha)
+}
+
 func applyShopSetup(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 	hook := hooks.ShopSetup[d.Type]
 	if hook == nil {
 		return "failed", d.Type + " is not supported on this till"
 	}
-	msg, err := hook(ctx, ShopSetupPayload(d.Payload))
+	msg, err := hook(WithImageFetch(ctx, hooks.fetchCatalogImage), ShopSetupPayload(d.Payload))
 	if err != nil {
 		noteReason(ctx, err)
 		return "failed", err.Error()
