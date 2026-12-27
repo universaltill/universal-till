@@ -4271,5 +4271,15 @@
   "elevation.summary.terms_notice": {"description": "Summary line in the manager PIN prompt when recording that the terms change notice was read.", "review": "standard", "max_length": 80},
   "notifications.kind.terms_notice.title": {"description": "Title of the notification centre row for a manager: a new version of the Merchant Terms or of the Data Processing Agreement waits to be read (ADR-0289).", "review": "legal", "max_length": 60},
   "notifications.kind.terms_notice.body": {"description": "Body of the notification centre row about a terms change notice that waits to be read by a manager.", "review": "legal"},
-  "notifications.action.open_terms_notice": {"description": "Button on the terms change notice row of the notification centre; opens the notice page.", "review": "standard", "max_length": 30}
+  "notifications.action.open_terms_notice": {"description": "Button on the terms change notice row of the notification centre; opens the notice page.", "review": "standard", "max_length": 30},
+  "printersetup.error.address": {"description": "Refusal when my. sends this till a printer address outside the shop's private network, one of the till itself, or one with another port than 9100 to 9109 that the till's own last printer search did not find. Shown in the change's result in my.", "review": "standard"},
+  "printersetup.error.device": {"description": "Refusal when my. sends this till a printer connection that is not a printer port, for example a normal file. Shown in the change's result in my.", "review": "standard"},
+  "printersetup.error.queue": {"description": "Refusal when my. sends the name of a printer set up on the computer and the name cannot be used. Shown in the change's result in my.", "review": "standard"},
+  "printersetup.error.item_not_found": {"description": "Refusal when my. chooses kitchen stations for an item that the main till no longer has. Shown in the change's result in my.", "review": "standard"},
+  "cardreadersetup.error.gone": {"description": "Refusal when my. changes or removes a card reader that this till no longer has. Shown in the change's result in my.", "review": "standard"},
+  "shopbasics.error.currency_unknown": {"description": "Refusal when my. sends a currency code this till does not offer. Shown in the change's result in my.", "review": "standard"},
+  "shopbasics.error.currency_moved": {"description": "Refusal when the shop's currency was changed by somebody else at the same moment. Shown on the till's Settings page and in the change's result in my.", "review": "standard"},
+  "shopbasics.error.has_sales": {"description": "Refusal when my. changes the currency of a shop that has recorded sales. Shown in the change's result in my.", "review": "standard"},
+  "shopbasics.error.joined_till": {"description": "Refusal of a currency change while an additional till cannot be shown to be without sales. {till} is that till's name. Shown on the till's Settings page and in the change's result in my.", "review": "standard"},
+  "shopbasics.error.sale_open": {"description": "Refusal when my. changes the currency while a sale is open or parked on the main till. Shown in the change's result in my.", "review": "standard"}
 }

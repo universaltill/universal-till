@@ -111,6 +111,9 @@ func newHTTPTransport() *http.Transport {
 // short human message for the cloud's result column. A nil hook marks the
 // directive type unsupported on this till.
 type Hooks struct {
+	// ShopSetup holds the handlers of the shop setup directives
+	// (shop_setup_directives.go), by directive type.
+	ShopSetup  map[string]ShopSetupHook
 	SetSetting func(ctx context.Context, key, value string) (string, error)
 	// SetTillSetting handles the "set_till_setting" directive (ut-docs#2289;
 	// Decision 1 of the shared portal-till configuration design in
@@ -1802,6 +1805,9 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return statusRetry, err.Error()
 		}
 	default:
+		if shopSetupTypes[d.Type] {
+			return applyShopSetup(ctx, d, hooks)
+		}
 		return "failed", "unknown directive type " + d.Type
 	}
 	if err != nil {

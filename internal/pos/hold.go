@@ -477,3 +477,17 @@ func validPluginLineRef(ref, by string) bool {
 	return pluginLineRefRe.MatchString(ref) &&
 		pluginLineRefByRe.MatchString(by) && !strings.Contains(by, "..")
 }
+
+// WhileIdle runs fn while this engine has no sale under way and none can start:
+// no line, by-hand entry, tender, taken card money, basket edit or abandon. It
+// reports false, fn not run, when there is one. fn holds the engine's lock, so
+// it must not call the engine; a scan or tender that arrives meanwhile waits.
+func (s *Service) WhileIdle(fn func() error) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.lines) > 0 || len(s.basket.AddByHand) > 0 || s.tenderInFlight || s.committing || s.tenderLock != "" ||
+		len(s.pendingTender.Captured) > 0 || len(s.pendingTender.Unknown) > 0 || s.basketEdits > 0 || s.abandons > 0 {
+		return false, nil
+	}
+	return true, fn()
+}

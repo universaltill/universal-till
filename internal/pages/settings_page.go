@@ -3633,6 +3633,17 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// applies them together; on a main till they are written after it.
 		extra := map[string]string{}
 		follows := tillFollowsMain(r.Context(), d)
+		if !follows {
+			// Before a country in the same save resets anything.
+			if err := shopCurrencyRefused(r.Context(), d, currencyCode); err != nil {
+				if respondCurrencyRefusal(w, r, err) {
+					return
+				}
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "settings", err) // page-error:allow /api/ route
+				return
+			}
+			r = r.WithContext(withTillsAsked(r.Context()))
+		}
 		if v := currencyCode; v != "" {
 			st.Currency = v
 			auditPayload["currency"] = v

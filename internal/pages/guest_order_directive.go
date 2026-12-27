@@ -58,6 +58,8 @@ func cloudGuestOrder(ctx context.Context, d *common.Deps, o cloudsync.GuestOrder
 	if o.Pickup {
 		return cloudPickupOrder(ctx, d, o)
 	}
+	guestOrderCurrencyMu.RLock()
+	defer guestOrderCurrencyMu.RUnlock()
 	currency := d.CurrentState().Currency
 
 	// Idempotency (ADR-0159 §5): a re-delivery whose first apply parked

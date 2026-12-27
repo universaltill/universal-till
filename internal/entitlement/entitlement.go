@@ -26,6 +26,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -153,7 +154,16 @@ const (
 	// like the rest of "entitlement."; read through CatalogAllergens. NEVER
 	// a sale gate.
 	KeyCatalogAllergens = "entitlement.catalog_allergens"
+	// KeySetupReports lists, sorted and comma-separated, the parts of this
+	// till's set-up the cloud asks for (ut-docs#8963): a printer's network
+	// address leaves the till only while it is asked for. Always written, so
+	// a cloud that stops asking stops the report. Read through
+	// AsksSetupReport.
+	KeySetupReports = "entitlement.setup_reports"
 )
+
+// maxSetupReports bounds the cached list.
+const maxSetupReports = 32
 
 func isTrue(ctx context.Context, r Reader, key string) bool {
 	v, found, err := r.Get(ctx, key)
@@ -189,6 +199,13 @@ func MainTillOrderTrackingPage(ctx context.Context, r Reader) bool {
 func CatalogAllergens(ctx context.Context, r Reader) bool {
 	v, found, err := r.Get(ctx, KeyCatalogAllergens)
 	return err == nil && found && v == "true"
+}
+
+// AsksSetupReport reports whether the cloud asks for this part of the till's
+// set-up (KeySetupReports). No row or a read error is false.
+func AsksSetupReport(ctx context.Context, r Reader, name string) bool {
+	v, found, err := r.Get(ctx, KeySetupReports)
+	return err == nil && found && slices.Contains(strings.Split(v, ","), name)
 }
 
 // CatalogTagsUpload reports whether the cloud last said it accepts an
@@ -610,6 +627,24 @@ type Block struct {
 	// CatalogAllergens switches the allergen editor on (ut-docs#8365). Raw
 	// like Claimed: anything but the JSON boolean true is off.
 	CatalogAllergens json.RawMessage `json:"catalog_allergens"`
+	// SetupReports names the parts of the till's set-up the cloud asks for
+	// (ut-docs#8963). Raw like Claimed: anything but a list of names is none.
+	SetupReports json.RawMessage `json:"setup_reports"`
+}
+
+// setupReports is SetupReports as KeySetupReports stores it.
+func (b Block) setupReports() string {
+	var in, out []string
+	if len(b.SetupReports) == 0 || json.Unmarshal(b.SetupReports, &in) != nil {
+		return ""
+	}
+	for _, s := range in {
+		if s != "" && len(s) <= 40 && strings.Trim(s, "abcdefghijklmnopqrstuvwxyz_") == "" && len(out) < maxSetupReports {
+			out = append(out, s)
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, ",")
 }
 
 func (b Block) onlineOrders() bool {
@@ -742,6 +777,7 @@ func (b Block) Values(now time.Time) (map[string]string, error) {
 		KeyOrderTrackingPage: strconv.FormatBool(b.orderTrackingPage()),
 		KeyOnlineOrders:      strconv.FormatBool(b.onlineOrders()),
 		KeyCatalogAllergens:  strconv.FormatBool(allergensOn),
+		KeySetupReports:      b.setupReports(),
 	}
 	if b.LinkWantedForS != nil { // present (0 included) = the cloud's current answer; absent = keep the last, it expires by itself
 		m[KeyCloudLinkWantedUntil] = LinkWantedUntil(now, *b.LinkWantedForS)

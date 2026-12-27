@@ -4228,6 +4228,20 @@ WHERE s.status = 'completed' AND s.till_id = ''
 	return n, nil
 }
 
+// HasUnpushedLocalHistory also counts a sale that was voided before the main
+// till had it: it is never pushed, but its amounts exist on this till.
+func (r *POSRepo) HasUnpushedLocalHistory(ctx context.Context) (bool, error) {
+	var has bool
+	err := r.db.QueryRowContext(ctx, `
+SELECT EXISTS(SELECT 1 FROM sales s
+WHERE s.status IN ('completed', 'voided') AND s.till_id = ''
+  AND NOT EXISTS (SELECT 1 FROM sales_pushed p WHERE p.sale_id = s.id))`).Scan(&has)
+	if err != nil {
+		return false, fmt.Errorf("unpushed local history: %w", err)
+	}
+	return has, nil
+}
+
 // MarkSalesPushed records that the main till accepted these sales
 // (INSERT OR IGNORE, one transaction; at stored as RFC3339 UTC). Empty ids:
 // no-op.

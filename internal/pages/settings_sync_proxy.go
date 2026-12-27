@@ -9,6 +9,7 @@ import (
 	"html"
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -60,6 +61,8 @@ var settingsSyncProxyClient = lantls.NewPeerClient(userSyncTimeout)
 type errSettingsSync struct {
 	Status int
 	Code   string
+	// Till is the till the refusal is about, when it names one.
+	Till string
 	// promptable: the handler is gated by settingsChangeCheck and the
 	// refusal is a session-allowed save the operator can confirm with a PIN
 	// (ut-docs#8095); the respond helpers then open the PIN dialog.
@@ -105,6 +108,8 @@ func settingsSyncMessageKey(se *errSettingsSync) string {
 		return "settings.error.main_till_proof_locked"
 	case "tls_required":
 		return "settings.error.main_till_tls_required"
+	case "currency_has_sales", "currency_sale_open", "currency_joined_till", "currency_currency_moved":
+		return "shopbasics.error." + strings.TrimPrefix(se.Code, "currency_")
 	default:
 		return "settings.error.main_till_refused"
 	}
@@ -112,7 +117,11 @@ func settingsSyncMessageKey(se *errSettingsSync) string {
 
 // settingsSyncMessage is the translated message for a failed write-through.
 func settingsSyncMessage(r *http.Request, w http.ResponseWriter, se *errSettingsSync) string {
-	return httpx.T(httpx.ResolveLocale(w, r), settingsSyncMessageKey(se))
+	return se.text(httpx.ResolveLocale(w, r))
+}
+
+func (e *errSettingsSync) text(locale string) string {
+	return strings.ReplaceAll(httpx.T(locale, settingsSyncMessageKey(e)), "{till}", e.Till)
 }
 
 // settingsSyncStatus is the status a failed write-through answers with:
@@ -168,6 +177,9 @@ const (
 // main till could not be reached. False when err is not a write-through
 // failure.
 func respondSettingsSyncError(w http.ResponseWriter, r *http.Request, err error) bool {
+	if respondCurrencyRefusal(w, r, err) {
+		return true
+	}
 	if errors.Is(err, common.ErrStateStale) {
 		w.Header().Set("Retry-After", settingsRefreshingRetryAfter)
 		httpx.RefuseText(w, httpx.T(httpx.ResolveLocale(w, r), settingsRefreshingKey), http.StatusServiceUnavailable)
@@ -249,6 +261,9 @@ func saveShopSettings(ctx context.Context, d *common.Deps, elev elevationCheck, 
 			logging.L().Errorf("settings sync: local mirror failed (the main till holds the change; the next pull lands it): %v", err)
 		}
 	}
+	if to, from := local[common.KeyCurrency], d.CurrentState().Currency; to != "" && to != from {
+		return changeShopCurrency(ctx, d, from, to, func() error { return d.Settings.SetManyBeforeFirstSale(ctx, local) })
+	}
 	switch len(local) {
 	case 0:
 		return nil
@@ -313,7 +328,7 @@ func applySettingsOnMain(ctx context.Context, d *common.Deps, client *http.Clien
 		// Only a 4xx is the main till's decision about this change; a 5xx
 		// or a proxy's page is "couldn't get an answer".
 		if decodeErr == nil && out.Error != nil && resp.StatusCode < 500 {
-			se.Code = out.Error.Code
+			se.Code, se.Till = out.Error.Code, out.Error.Till
 		}
 		logging.L().Infof("settings sync: main till answered %s on %v (code %q) — change refused", resp.Status, keys, se.Code)
 		return nil, se
@@ -344,7 +359,13 @@ func saveStateThrough(ctx context.Context, d *common.Deps, elev elevationCheck, 
 		return common.ErrStateStale
 	}
 	if !tillFollowsMain(ctx, d) {
-		if err := common.SaveState(ctx, d.Settings, st); err != nil {
+		var err error
+		if st.Currency != base.Currency {
+			err = changeShopCurrency(ctx, d, base.Currency, st.Currency, func() error { return common.SaveStateBeforeFirstSale(ctx, d.Settings, st) })
+		} else {
+			err = common.SaveState(ctx, d.Settings, st)
+		}
+		if err != nil {
 			return err
 		}
 		if len(extra) > 0 {
