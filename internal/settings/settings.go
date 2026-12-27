@@ -86,6 +86,11 @@ func (s *Store) SetMany(ctx context.Context, kv map[string]string) error {
 	return s.repo.SetMany(ctx, kv)
 }
 
+// SetManyBeforeFirstSale is data.SettingsRepo.SetManyBeforeFirstSale.
+func (s *Store) SetManyBeforeFirstSale(ctx context.Context, kv map[string]string) error {
+	return s.repo.SetManyBeforeFirstSale(ctx, kv)
+}
+
 // SetIfReplica is data.SettingsRepo.SetIfReplica: the pairs are written in one
 // transaction only while this till still has a sync.primary_url, else
 // data.ErrNotReplica (ut-docs#5903).

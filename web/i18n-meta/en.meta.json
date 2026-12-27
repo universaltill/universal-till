@@ -4238,6 +4238,8 @@
   "printersetup.error.item_not_found": {"description": "Refusal when my. chooses kitchen stations for an item that the main till no longer has. Shown in the change's result in my.", "review": "standard"},
   "cardreadersetup.error.gone": {"description": "Refusal when my. changes or removes a card reader that this till no longer has. Shown in the change's result in my.", "review": "standard"},
   "shopbasics.error.currency_unknown": {"description": "Refusal when my. sends a currency code this till does not offer. Shown in the change's result in my.", "review": "standard"},
+  "shopbasics.error.currency_moved": {"description": "Refusal when the shop's currency was changed by somebody else at the same moment. Shown on the till's Settings page and in the change's result in my.", "review": "standard"},
   "shopbasics.error.has_sales": {"description": "Refusal when my. changes the currency of a shop that has recorded sales. Shown in the change's result in my.", "review": "standard"},
+  "shopbasics.error.joined_till": {"description": "Refusal of a currency change while an additional till cannot be shown to be without sales. {till} is that till's name. Shown on the till's Settings page and in the change's result in my.", "review": "standard"},
   "shopbasics.error.sale_open": {"description": "Refusal when my. changes the currency while a sale is open or parked on the main till. Shown in the change's result in my.", "review": "standard"}
 }

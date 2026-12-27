@@ -21,8 +21,8 @@ func basicsRefusal(key string) error {
 	return &cloudsync.ReasonError{Key: key, Message: httpx.T("en", key)}
 }
 
-// cloudSetShopCurrency changes the currency only while no sale exists and none
-// is open: afterwards every recorded amount would change its meaning.
+// cloudSetShopCurrency changes the currency under the same guard as the till's
+// own Settings page (changeShopCurrency).
 func cloudSetShopCurrency(ctx context.Context, d *common.Deps, p cloudsync.ShopSetupPayload) (string, error) {
 	if err := requirePrimaryDirective(ctx, d); err != nil {
 		return "", err
@@ -37,29 +37,15 @@ func cloudSetShopCurrency(ctx context.Context, d *common.Deps, p cloudsync.ShopS
 	if from == code { // a redelivery
 		return "currency " + code, nil
 	}
-	hasSales, err := data.NewPOSRepo(d.Db).HasCompletedSales(ctx)
-	if err != nil {
-		return "", err
-	}
-	if hasSales {
-		return "", basicsRefusal("shopbasics.error.has_sales")
-	}
-	busy, err := shopCurrencySaleInProgress(ctx, d)
-	if err != nil {
-		return "", err
-	}
-	if busy {
-		return "", basicsRefusal("shopbasics.error.sale_open")
-	}
 	// The next check-in can still carry the cloud's earlier currency; marked
 	// as adopted, it does not flip this change back (reconcileShopCurrency).
 	adopted, _ := entitlement.ShopCurrency(ctx, d.Settings)
-	changed, err := switchShopCurrency(ctx, d, from, code, adopted)
-	if err != nil {
+	if err := switchShopCurrency(ctx, d, from, code, adopted); err != nil {
+		var ref *currencyRefusal
+		if errors.As(err, &ref) {
+			return "", ref.reason()
+		}
 		return "", err
-	}
-	if !changed {
-		return "", errors.New("the currency was changed at the till at the same moment")
 	}
 	auditCloudDirective(ctx, d, "settings", common.KeyCurrency, "currency_changed_from_cloud", map[string]any{"from": from, "to": code})
 	return "currency " + code, nil

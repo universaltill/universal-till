@@ -6,11 +6,18 @@ Independent review: **pending**. ADR-0295 (Proposed) overrides the till-only rul
 
 | Risk | Held by |
 |---|---|
-| Recorded amounts change their meaning | Refused once a completed or voided sale exists, and while one is open or on hold (tests). |
+| Recorded amounts change their meaning | Refused once a completed or voided sale exists, or a joined till's sale waits in quarantine, and while one is open, being paid or on hold (tests, for each way to change it). |
+| A sale starts between the check and the change | The sale and parked-sale checks and the write are one database transaction. The cashier's and the kiosk's engine stay locked until the new currency runs, so a scan waits (tests, with the reviewer's race tests). An order from outside the shop holds its own lock. |
+| A joined till has sales the main till does not know | With each pull a joined till says whether it is idle: no open, parked or unsent sale. The main till refuses, and names the till, unless every joined till said so in the last 70 seconds. An offline till, or one too old to say it, counts as not idle (tests, one with a real pull). |
 | The next check-in flips the currency back | The cloud's earlier currency is marked as settled in the same write (test). |
-| Two code paths write the currency differently | One function, `switchShopCurrency`, for the check-in rule and for my.; the older tests of that rule pass unchanged. |
+| Two code paths write the currency differently | One guard, `changeShopCurrency`, for my., the check-in rule, both forms of the Settings page, an additional till's Settings page and an import. The Settings page had no sale check before (ut-docs#8984). The first-run wizard is not covered: nothing can have been sold before it. |
 | Reports leave the till without a plan | "cloud" and "both" need the same entitlement check as the card on the till; "till" always works (test). |
 | A repeated message writes twice | Same value: applied, nothing written, no second audit row (tests). |
+
+Known limits:
+- A joined till that opens a sale in the seconds after it said it was idle keeps selling in the old currency until its next pull; that sale arrives in the old currency.
+- A currency message has no end date. A main till that was offline for weeks still applies it, under the same guard.
+- A shop with sales can no longer change its currency in Settings. That is wanted; there is no way round it on the till.
 
 The currency list carries the decimals the shop would have, so the cloud can record both.
 Failing first: the types and the handlers were missing. After: the focused cloudsync, pages and i18n runs pass. No full suite locally; CI runs it. No real shop or cloud was used.

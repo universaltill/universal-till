@@ -259,6 +259,8 @@ func acceptOnlineOrder(ctx context.Context, d *common.Deps, id string, minutes i
 		if err := json.Unmarshal([]byte(o.LinesJSON), &lines); err != nil {
 			return "", fmt.Errorf("online order %s: lines: %w", id, err)
 		}
+		guestOrderCurrencyMu.RLock()
+		defer guestOrderCurrencyMu.RUnlock()
 		snap, refusal, err := pickupBasket(ctx, d, lines, o.QuotedMinor, now)
 		if err != nil {
 			return "", err

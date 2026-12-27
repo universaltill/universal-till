@@ -155,6 +155,7 @@ func registerSyncAdmin(mux *http.ServeMux, d *common.Deps) *data.SyncAdminRepo {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "error": "unauthorized"})
 			return
 		}
+		d.NoteTillIdle(till.ID, r.Header.Get(tillIdleHeader) == "1")
 		// ut-docs#1368: check the fingerprint FIRST — on an unchanged poll
 		// (the common case) this alone answers the request from the
 		// generation cache, with no table scan and no re-marshal/re-hash of
@@ -602,6 +603,9 @@ func syncPullTick(ctx context.Context, d *common.Deps, client *http.Client, refr
 		return
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
+	if thisTillIdle(ctx, d) {
+		req.Header.Set(tillIdleHeader, "1")
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		// ut-docs#2722: counts toward "main till unreachable" — WARN once

@@ -292,6 +292,11 @@ type Deps struct {
 	// the first contact since start.
 	mainContact atomic.Pointer[time.Time]
 
+	// tillsIdle is what each joined till last said about its own sales
+	// (NoteTillIdle), by till id. In memory only: after a restart every till is
+	// asked again. Zero value ready.
+	tillsIdle sync.Map
+
 	// SyncPullNow, when non-nil, asks the replica admin-pull loop
 	// (pages.StartSyncPull) for one pull now — the link's nudge. Set once
 	// by StartSyncPull at boot; capacity 1, so any number of nudges before
@@ -922,4 +927,26 @@ func (d *Deps) MainContact() time.Time {
 // MarkHeldChanged and across restarts; nothing else may be read into it.
 func (d *Deps) HeldToken() string {
 	return heldBoot + "." + strconv.FormatInt(d.heldGen.Load(), 10)
+}
+
+type tillIdleReport struct {
+	idle bool
+	at   time.Time
+}
+
+// NoteTillIdle keeps what a joined till says of itself with each pull: idle
+// means no open or held sale and none the main till has not got yet.
+func (d *Deps) NoteTillIdle(tillID string, idle bool) {
+	d.tillsIdle.Store(tillID, tillIdleReport{idle: idle, at: time.Now()})
+}
+
+// TillIdle is the last such report; ok is false when it is older than maxAge or
+// was never given (a till build that does not send it).
+func (d *Deps) TillIdle(tillID string, maxAge time.Duration) (idle, ok bool) {
+	v, found := d.tillsIdle.Load(tillID)
+	if !found {
+		return false, false
+	}
+	r := v.(tillIdleReport)
+	return r.idle, time.Since(r.at) <= maxAge
 }
