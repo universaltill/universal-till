@@ -454,10 +454,11 @@
     // Persian/Arabic-Indic digits to Latin (fa/ar keyboards), 
     var t = text.trim().replace(/[\u06F0-\u06F9]/g, function (c) { return String(c.charCodeAt(0) - 0x06F0); })
       .replace(/[\u0660-\u0669]/g, function (c) { return String(c.charCodeAt(0) - 0x0660); });
-    // Three digits after one comma or point can also be a thousands mark:
-    // whole is that other reading, for the note (ut-docs#9008). The Arabic
-    // decimal mark, replaced below, has one reading only.
-    var both = /^([1-9]\d{0,2})[.,](\d{3})$/.exec(t);
+    // Where the comma is the decimal mark, three digits after one comma or
+    // point can also be thousands: whole is that other reading, for the note
+    // (ut-docs#9008). Where the point is the decimal mark there is one reading
+    // only: "1.234" is a decimal and "1,234" is refused below.
+    var both = decimalSep === ',' && /^([1-9]\d{0,2})[.,](\d{3})$/.exec(t);
     t = t.replace(/\u066B/g, '.');
     // A comma is accepted as a decimal point on any keyboard ("1,5"), but "1,234" is
     // ambiguous where the separator is '.': refuse it rather than read it as 1.234.
