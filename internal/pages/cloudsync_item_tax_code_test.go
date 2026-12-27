@@ -1,14 +1,18 @@
 package pages
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/settings"
 )
 
@@ -200,5 +204,28 @@ func TestCloudSetItemsTaxCode_NoChangeWithoutTheAuditRow(t *testing.T) {
 	}
 	if got := itemTaxCode(t, fx, "30005"); got != fx.taxID {
 		t.Errorf("tax code = %q, want %q", got, fx.taxID)
+	}
+}
+
+// A tax plugin that holds the hook but declares no takeaway_rate_overrides
+// (the UK one) switches rates its own way: my. must not offer a takeaway rate
+// that would never be charged.
+func TestTaxCodesReport_OwnerWithoutTheSetting(t *testing.T) {
+	fx := newTakeawayRealChainFixture(t, false)
+	files, err := filepath.Glob(filepath.Join(paths.Plugins(), "*", "*", "manifest.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no installed manifest (%v)", err)
+	}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, bytes.ReplaceAll(raw, []byte(takeawayOverrides), []byte("another_setting")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := taxCodeReport(t, fx, fx.taxID); r["takeaway_switch"] != false || r["takeaway_charged_bp"] != nil {
+		t.Errorf("report = %v", r)
 	}
 }
