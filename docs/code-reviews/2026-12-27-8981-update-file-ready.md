@@ -1,0 +1,35 @@
+# Review record: an update is offered only when its file is there (ut-docs#8981)
+
+**What happened.** v0.46.3 was published at 01:42 UTC. Its Mac file followed at
+02:11, because GitHub had no Mac machine for the first try. A Mac till offered
+the update in between and failed to install it. Publishing before the Mac file
+is ready is on purpose (ut-docs#2917) and stays.
+
+**Change in the till.**
+
+- `internal/selfupdate` names the file this install would take (Mac app,
+  Windows, Linux archive or package, Raspberry Pi, Android per processor), next
+  to the code that downloads it. `internal/updates` offers a version only when
+  that file is in the release and its upload is complete.
+- Otherwise the state is `NotReady`: no chip, no offer, no download. **Check
+  now**, the Power panel, first-time setup and the update button say that the
+  version is not ready for this computer yet. The till looks again every hour.
+- An additional till spends no attempt while the file is missing. If the
+  install itself finds the file missing, it tries again after an hour. Before,
+  it needed a restart.
+- A release list without any file list (a small mirror), an Intel Mac and iOS
+  behave as before: nothing is known about their file.
+
+**Change in the release.** `release-runner-retry.sh` waits for the new attempt
+of a published release and re-runs it again while GitHub has no machine: up to
+8 attempts, with pauses of 5, 10, 20 and then 30 minutes. Any other failure
+ends it at once. A release that is not published keeps its single re-run.
+
+**Tests, red first.** `file_ready_test.go`, `release_files_test.go`,
+`macapp_darwin_test.go`, `update_not_ready_test.go`, `power_update_test.go` and
+the re-run script's cases r1 to r5 failed before the code. The browser test in
+`power-panel-update-8701.spec.ts` was written after it.
+
+**Limits.** A till that runs v0.46.3 or older still offers a version too early;
+only the next update brings this repair. The new texts are English until
+Weblate delivers the other languages.

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -77,6 +78,27 @@ type Status struct {
 	// (the running build is a pre-release whose data may be newer than that
 	// release; ut-docs#6958). Available is false then.
 	HeldBack bool
+	// NotReady: a newer release this till may install exists, but the file
+	// for this till's own system is not in it yet (releases are published
+	// before the Mac file is built; ut-docs#8981). Available is false then.
+	NotReady bool
+}
+
+// releaseFiles names the release files this till could install for a version,
+// any one of which is enough. internal/selfupdate sets it (it knows the
+// system and the kind of install, and downloads by the same names). nil, or
+// an empty answer, means "not known": the release is offered as before.
+var releaseFiles func(version string) []string
+
+// SetReleaseFiles registers the names. Called once, from a package init.
+func SetReleaseFiles(fn func(version string) []string) { releaseFiles = fn }
+
+// ReleaseFiles is what this till looks for in the release of a version.
+func ReleaseFiles(version string) []string {
+	if releaseFiles == nil {
+		return nil
+	}
+	return releaseFiles(version)
 }
 
 var state atomic.Value // Status
@@ -219,7 +241,8 @@ func TryCheckNow(ctx context.Context) (Status, bool) {
 	return Current(), ok
 }
 
-// Start launches the background checker: once ~30s after boot, then daily.
+// Start launches the background checker: once ~30s after boot, then daily, or
+// hourly while the newest release lacks this till's file (NotReady).
 // Set UT_UPDATE_CHECK=0 to disable (e.g. air-gapped tills). wg is marked Done
 // once the checker goroutine has fully exited (ctx cancelled) — callers use
 // it to wait out shutdown instead of returning while the goroutine still runs.
@@ -242,18 +265,25 @@ func Start(ctx context.Context, wg *sync.WaitGroup) {
 		case <-ctx.Done():
 			return
 		}
-		checkOnce(ctx)
-		t := time.NewTicker(24 * time.Hour)
-		defer t.Stop()
 		for {
+			checkOnce(ctx)
+			t := time.NewTimer(nextCheckIn(Current()))
 			select {
 			case <-t.C:
-				checkOnce(ctx)
 			case <-ctx.Done():
+				t.Stop()
 				return
 			}
 		}
 	}()
+}
+
+// nextCheckIn is the wait before the next background check.
+func nextCheckIn(st Status) time.Duration {
+	if st.NotReady {
+		return time.Hour // the missing file usually follows soon (ut-docs#8981)
+	}
+	return 24 * time.Hour
 }
 
 // Enabled reports whether an air-gapped/opted-out install has explicitly
@@ -317,8 +347,9 @@ func checkRelease(ctx context.Context) bool {
 		TagName string `json:"tag_name"`
 		HTMLURL string `json:"html_url"`
 		Assets  []struct {
-			Name string `json:"name"`
-			URL  string `json:"browser_download_url"`
+			Name  string `json:"name"`
+			URL   string `json:"browser_download_url"`
+			State string `json:"state"`
 		} `json:"assets"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
@@ -337,8 +368,22 @@ func checkRelease(ctx context.Context) bool {
 	}
 	newer := Newer(latest, buildinfo.Version)
 	safe := SchemaSafe(latest, buildinfo.Version)
+	// A file still being uploaded has another state than "uploaded"; a mirror
+	// may leave the state out. No list at all (a minimal mirror) says nothing
+	// about the files, so such a release is offered as before.
+	ready := true
+	if want := ReleaseFiles(latest); len(want) > 0 && rel.Assets != nil {
+		ready = false
+		for _, a := range rel.Assets {
+			if (a.State == "" || a.State == "uploaded") && slices.Contains(want, a.Name) {
+				ready = true
+				break
+			}
+		}
+	}
 	st := Status{
-		Available: newer && safe,
+		Available: newer && safe && ready,
+		NotReady:  newer && safe && !ready,
 		HeldBack:  newer && !safe,
 		Latest:    latest,
 		URL:       rel.HTMLURL,

@@ -102,6 +102,58 @@ var ErrApplyInProgress = errors.New("an update is already being applied")
 // ErrUnsupported means this install type updates via a native mechanism.
 var ErrUnsupported = errors.New("in-app update isn't available for this install; run the installer (a portable Windows zip) or reinstall (this install's directory isn't self-update-writable)")
 
+// ErrFileMissing means the release exists, but not (yet) with the file this
+// till would install (ut-docs#8981).
+var ErrFileMissing = errors.New("this till's file is not in the release")
+
+func init() { updates.SetReleaseFiles(ownReleaseFiles) }
+
+// ownReleaseFiles names the release files this install could take for a
+// version (any one is enough), so internal/updates offers a release only when
+// one of them is in it (ut-docs#8981). The names are the ones the install
+// paths below look for; an install that cannot update itself gets the file
+// its owner would install by hand. nil: no file is ever published for it (an
+// Intel Mac) or a store updates it, and the version is shown as before.
+func ownReleaseFiles(version string) []string {
+	switch hostGOOS {
+	case "windows":
+		return []string{windowsSetupName(version)}
+	case "ios":
+		return nil
+	case "android":
+		// The names SelfUpdateActivity downloads (android/app/build.gradle.kts).
+		switch goarch {
+		case "arm64":
+			return []string{"unitill-pos-android-arm64-latest.apk"}
+		case "arm":
+			return []string{"unitill-pos-android-armv7-latest.apk"}
+		}
+		return []string{"unitill-pos-android-latest.apk"}
+	}
+	exe, err := osExecutable()
+	if err != nil {
+		return nil
+	}
+	if hostGOOS == "darwin" && appBundlePath(exe) != "" {
+		if !macAppBundleSupported(goarch) {
+			return nil
+		}
+		return []string{macDmgName(version)}
+	}
+	if hostGOOS == "linux" && strings.HasPrefix(exe, "/usr/") {
+		return []string{fmt.Sprintf("unitill-pos_%s_linux_%s.deb", version, goarch)}
+	}
+	return []string{archiveFileName(version, hostGOOS, goarch)}
+}
+
+func macDmgName(version string) string {
+	return fmt.Sprintf("unitill-pos-%s-macOS-arm64.dmg", version)
+}
+
+func archiveFileName(version, goos, arch string) string {
+	return fmt.Sprintf("unitill-pos_%s_%s_%s.tar.gz", version, goos, arch)
+}
+
 // Supported reports whether Apply can run for this build/install.
 func Supported() bool {
 	exe, err := osExecutable()
@@ -473,7 +525,7 @@ func applyLocked(ctx context.Context, version string, idle func() bool) error {
 	}
 	version = strings.TrimPrefix(rel.TagName, "v")
 
-	archiveName := fmt.Sprintf("unitill-pos_%s_%s_%s.tar.gz", version, runtime.GOOS, runtime.GOARCH)
+	archiveName := archiveFileName(version, runtime.GOOS, runtime.GOARCH)
 	archiveURL := ""
 	for _, a := range rel.Assets {
 		if a.Name == archiveName {
@@ -481,7 +533,7 @@ func applyLocked(ctx context.Context, version string, idle func() bool) error {
 		}
 	}
 	if archiveURL == "" {
-		return fmt.Errorf("no release archive for %s/%s (%s)", runtime.GOOS, runtime.GOARCH, archiveName)
+		return fmt.Errorf("no release archive for %s/%s (%s): %w", runtime.GOOS, runtime.GOARCH, archiveName, ErrFileMissing)
 	}
 	// Trusted release host first (ut-docs#4080), then the integrity root (ADR-0178): the signed checksums, before any download.
 	if err := rel.requireTrustedRelease(archiveURL); err != nil {

@@ -7,6 +7,13 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **An update is offered only when its file for this till is there (ut-docs#8981).**
+  A new version comes out before its Mac file is ready. A Mac till offered it
+  anyway, failed to install it and did not say why. Every till (Mac, Windows,
+  Linux, Raspberry Pi, Android) now looks for its own file first. While it is
+  missing, the till says that the version is not ready for this computer yet
+  and looks again every hour. An additional till waits in the same way and no
+  longer needs a restart to try again.
 - **A backup restored in the phone app keeps its own decimals (ut-docs#8878).**
   Older versions wrote some currencies with two decimals that now have none
   (such as the Rwandan franc) or three (such as the Kuwaiti dinar). The phone app
