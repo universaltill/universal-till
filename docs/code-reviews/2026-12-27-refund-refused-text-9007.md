@@ -30,4 +30,15 @@ test asked for these points first and failed.
 **Disputed payments.** Stripe also sends `refund_denied` when the customer has disputed the payment. Cash would then pay
 twice, so the text and the help also ask for that (reviewer's point).
 
-Independent review: pending.
+**Old Stripe plugins.** Before 1.14.1 the Stripe plugin sent `refund_denied` for a Tap to Pay refund whose answer was lost.
+On such a till "No money went back" can be false, and only the manager's check of the provider's list prevents a double
+payment. Shops should run Stripe 1.14.1 or later.
+
+**Independent review:** approved at `ccdd009c9d5c53c1779184f6df59e9dd217f83bb`, no blocking finding. Six of seven broken
+variants were caught by named tests; removing only `delivered` was not, and the reviewer does not count it as a gap.
+Not checked: full suite, browser, a real terminal.
+
+Open after the review:
+- Before 0.48.0 ships: the German texts of the new key, `outcome_unknown` and `partial`.
+- Follow-up: `declined` and `card_declined` should get the new text too (no plugin read here sends them for a refund).
+- Follow-up in the ZVT plugin: send `cancelled_on_terminal` when the card was not held in time or staff pressed stop.
