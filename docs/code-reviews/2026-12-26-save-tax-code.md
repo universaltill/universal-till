@@ -31,3 +31,5 @@ the real chain (tax plugin and scan handler). The full pages package was not
 run on the Mac.
 
 Independent review: pending.
+
+**After review:** a new dine-in rate and `keep_charged_takeaway` in one message are refused by the cloud and the till: with no own takeaway rate charged, "keep" would have followed the new rate. `takeaway_charged_seen_bp` stays optional on the till; the cloud refuses a rate change without it.

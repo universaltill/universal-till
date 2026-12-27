@@ -713,7 +713,9 @@ func registerPluginStoreAPI(mux *http.ServeMux, d *common.Deps) {
 			CurrentVersion: result.Version,
 			State:          plugins.InstallStateActive,
 		})
-		takeSavedRatesOnFirstInstall(r.Context(), d, result.PluginID)
+		if !result.AlreadyInstalled {
+			takeSavedRatesOnFirstInstall(r.Context(), d, result.PluginID)
+		}
 		if err := d.ReloadPlugins(r.Context()); err != nil {
 			logging.L().Warnf("[PluginStore] reload after install: %v", err)
 		}

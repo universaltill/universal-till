@@ -448,7 +448,9 @@ func handleInstallFromMarketplace(d *common.Deps) http.HandlerFunc {
 			State:          plugins.InstallStateActive,
 		})
 
-		takeSavedRatesOnFirstInstall(ctx, d, result.PluginID)
+		if !result.AlreadyInstalled {
+			takeSavedRatesOnFirstInstall(ctx, d, result.PluginID)
+		}
 
 		// Reload plugin manager to pick up the new plugin and rebuild the
 		// nav so newly registered pages appear immediately (serialized —

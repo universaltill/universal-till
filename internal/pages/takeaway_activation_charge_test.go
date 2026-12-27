@@ -118,7 +118,52 @@ func TestTaxPlugin_ReinstallMovesNothing(t *testing.T) {
 	}
 }
 
-// An additional till takes the main till's rates by sync, not the saved ones.
+// A shop whose plugin was installed once by a till before v0.47.0 has no audit
+// row to tell. Nothing that happens to that plugin moves its charged rate.
+func TestTaxPlugin_NothingMovesTheRateOfAnOlderInstall(t *testing.T) {
+	forget := func(t *testing.T, fx *takeawayRealChainFixture) {
+		t.Helper()
+		if _, err := fx.dp.dp.Db.Exec(`DELETE FROM audit_log`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, act := range map[string]func(t *testing.T, fx *takeawayRealChainFixture){
+		"update": func(t *testing.T, fx *takeawayRealChainFixture) {
+			publishTaxVersion(t, fx, "1.1.0")
+			pluginPost(t, fx, "update", `{}`)
+		},
+		"cloud update": func(t *testing.T, fx *takeawayRealChainFixture) {
+			publishTaxVersion(t, fx, "1.1.0")
+			fx.dp.install(t, "listing-taxov")
+		},
+		"off and on": func(t *testing.T, fx *takeawayRealChainFixture) {
+			pluginPost(t, fx, "disable", ``)
+			pluginPost(t, fx, "enable", ``)
+		},
+		"same version again": func(t *testing.T, fx *takeawayRealChainFixture) {
+			fx.dp.install(t, "listing-taxov")
+		},
+		"removed, then a newer version": func(t *testing.T, fx *takeawayRealChainFixture) {
+			pluginPost(t, fx, "uninstall", ``)
+			forget(t, fx)
+			publishTaxVersion(t, fx, "1.1.0")
+			fx.dp.install(t, "listing-taxov")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newTakeawayRealChainFixture(t, false)
+			forget(t, fx)
+			if _, err := fx.dp.dp.Db.Exec(`UPDATE plugins SET installed_at = '2026-10-01T10:00:00Z', updated_at = '2026-10-01T10:00:00Z'`); err != nil {
+				t.Fatal(err)
+			}
+			act(t, fx)
+			if got := takeawayTax(t, fx); got != taxAt19 {
+				t.Errorf("tax = %d, want %d: the charged rate moved by itself", got, taxAt19)
+			}
+		})
+	}
+}
+
 // Each trace of a removal is evidence on its own. A till before v0.47.0 left
 // only plugin_uninstall.
 func TestTaxPlugin_EachRemovalTraceStopsTheTakeover(t *testing.T) {
@@ -141,6 +186,7 @@ func TestTaxPlugin_EachRemovalTraceStopsTheTakeover(t *testing.T) {
 	}
 }
 
+// An additional till takes the main till's rates by sync, not the saved ones.
 func TestTaxPlugin_FirstInstallOnAnAdditionalTillTakesNothing(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	initTestPaths(t)

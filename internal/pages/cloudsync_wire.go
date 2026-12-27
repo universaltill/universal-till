@@ -2359,7 +2359,7 @@ func cloudInstallPluginVersionFollowing(ctx context.Context, d *common.Deps, lis
 		CurrentVersion: result.Version, State: plugins.InstallStateActive,
 	})
 	// An inactive install (the main has it off, ut-docs#6930) charges nothing.
-	if !inactive {
+	if !inactive && !result.AlreadyInstalled {
 		takeSavedRatesOnFirstInstall(ctx, d, result.PluginID)
 	}
 	// ReloadPlugins nil-checks d.Pm (this path used to dereference it bare

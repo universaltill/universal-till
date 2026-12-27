@@ -33,6 +33,8 @@ Up to v0.46.2 an install, an enable and every update of the tax plugin added the
 
 A removal by a till before v0.47.0 counts too: it left a `plugin_uninstall` audit row (`TestTaxPlugin_EachRemovalTraceStopsTheTakeover`). A first install that fails halfway is undone as a removal, so the retry takes no rates; the Tax codes page shows the difference and a person picks.
 
+Installing a version that is already in place does nothing and takes nothing (`MarketplaceInstallResult.AlreadyInstalled`). Before, a second click or a repeated message from the cloud moved the rate of a shop whose plugin an older till had installed (`TestTaxPlugin_NothingMovesTheRateOfAnOlderInstall`, red before the fix).
+
 **Found in the real cloud-to-till run (2026-12-27):** a plugin without `events:receive` (a file import before its permissions are given, or one withdrawn later) is never asked, so 19 % was charged on takeaway while the till and my. showed 7 % as charged. The rate switch now counts as on only when the plugin may be asked, and Settings shows the missing tax plugin notice (`TestTaxPlugin_WithoutItsPermissionShowsNoChargedRate`, red before the fix). Store and built-in installs give the permission themselves. Giving it later starts charging the plugin's rates, like switching it on.
 
 A plugin that ships switched off takes nothing when it is switched on for the first time; the Tax codes page then shows the differences.

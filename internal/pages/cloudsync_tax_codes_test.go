@@ -93,6 +93,7 @@ func TestCloudSaveTaxCode_CreateAndRefusals(t *testing.T) {
 		"a rate that is no number":     {"id": id, "rate_bp": "19"},
 		"set and cleared":              {"id": id, "takeaway_rate_bp": 700.0, "clear_takeaway": true},
 		"nothing to change":            {"id": id},
+		"kept beside a new rate":       {"id": id, "rate_bp": 2000.0, "keep_charged_takeaway": true},
 		"a new code without a rate":    {"id": "0b7a3c86-5e0f-4f0e-8a71-2f3b6f5f9d01", "create": true, "name": "No rate"},
 	} {
 		if _, err := cloudSaveTaxCode(ctx, d, p); err == nil {

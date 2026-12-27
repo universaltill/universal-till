@@ -65,6 +65,10 @@ func decodeTaxCodeSave(p cloudsync.ShopSetupPayload) (taxCodeSave, error) {
 	if s.KeepCharged && (s.TakeawayBP != nil || s.ClearTakeaway) {
 		return s, errors.New("a takeaway rate cannot be both set and kept")
 	}
+	if s.KeepCharged && s.RateBP != nil {
+		// With no own takeaway rate charged, "keep" would follow the new one.
+		return s, errors.New("a new dine-in rate and a kept takeaway rate cannot be sent together")
+	}
 	if s.Name == nil && s.RateBP == nil && s.Active == nil && !s.setsTakeaway() {
 		return s, errors.New("nothing to change")
 	}

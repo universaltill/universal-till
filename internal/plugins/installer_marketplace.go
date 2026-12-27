@@ -92,6 +92,8 @@ type MarketplaceInstallResult struct {
 	PluginID string
 	Name     string
 	Version  string
+	// AlreadyInstalled: this very version was in place and nothing was done.
+	AlreadyInstalled bool
 }
 
 func NewMarketplaceInstaller(cfg *config.Config, client *marketplace.Client, db *sql.DB) (*MarketplaceInstaller, error) {
@@ -253,6 +255,7 @@ func (i *MarketplaceInstaller) Install(ctx context.Context, req MarketplaceInsta
 
 	if prev, ok := i.alreadyInstalled(ctx, req, tokenResp.Version); ok {
 		logging.L().Infof("[MarketplaceInstaller] listing %s already installed at %s: nothing to do", req.ListingID, prev.Version)
+		prev.AlreadyInstalled = true
 		return prev, nil
 	}
 
