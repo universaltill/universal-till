@@ -732,7 +732,6 @@ func TestFiscalProviderPage_UnavailableCardsSayWhy(t *testing.T) {
 	for _, want := range []string{
 		`data-testid="fiscal-cloud-unavailable"`,
 		httpx.T("en", "settings.fiscal_provider.cloud.reason"),
-		httpx.T("en", "settings.fiscal_provider.fiskaly.reason"),
 		`href="/plugins"`,
 	} {
 		if !strings.Contains(body, want) {

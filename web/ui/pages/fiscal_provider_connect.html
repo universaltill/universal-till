@@ -5,7 +5,7 @@
 </div>
 <p><a class="btn secondary" href="/ui/settings/fiscal-provider">{{ T "settings.fiscal_provider.title" }}</a></p>
 <p class="muted">{{ T "settings.fiscal_connect.intro" }}</p>
-<p class="muted">{{ T "settings.fiscal_provider.shadow_notice" }}</p>
+{{ if .notReady }}<p class="muted">{{ T "settings.fiscal_provider.shadow_notice" }}</p>{{ end }}
 {{ if .satellite }}<p class="muted" role="status">{{ T "settings.fiscal_connect.satellite_readonly" }}</p>
 {{ else if not .ownerOK }}<p class="muted" role="status">{{ T "settings.fiscal_connect.owner_required" }}</p>{{ end }}
 {{ if .msgKey }}<p class="login-ok" role="status">{{ T .msgKey }}</p>{{ end }}

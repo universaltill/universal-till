@@ -111,10 +111,10 @@
       "tr": "2387d0301ab88d08b91f1a4668ac0240bc66c91783393ebb33b99277d3d367e6"
     },
     "hardware-tse": {
-      "en": "b9291b5892878179d0661715356ae330b0368f8a83152d7b07ce0f6ca30cfc40",
-      "fa": "b9291b5892878179d0661715356ae330b0368f8a83152d7b07ce0f6ca30cfc40",
-      "ar": "b9291b5892878179d0661715356ae330b0368f8a83152d7b07ce0f6ca30cfc40",
-      "tr": "b9291b5892878179d0661715356ae330b0368f8a83152d7b07ce0f6ca30cfc40"
+      "en": "70b62d30b32bfc5e1b5d98acaac5629c982914db56d55a1161d415068fb7a36a",
+      "fa": "70b62d30b32bfc5e1b5d98acaac5629c982914db56d55a1161d415068fb7a36a",
+      "ar": "70b62d30b32bfc5e1b5d98acaac5629c982914db56d55a1161d415068fb7a36a",
+      "tr": "70b62d30b32bfc5e1b5d98acaac5629c982914db56d55a1161d415068fb7a36a"
     },
     "inventory": {
       "en": "361d2def672298d1160cb00e038f8e6e7130dc5ffc538584be9648420a45bc92",
@@ -688,10 +688,10 @@
       "sha256": "3c6f14c1882ec9cf431fa33c6d646f01a3e7c4989ebabf5d94922d294022e21b"
     },
     "internal/pages/fiscal_provider_connect.go": {
-      "sha256": "3779a881ee8dc1d14067471c598e64861468d7c1a072e076bd1e5e4f1f74f334"
+      "sha256": "5184f0ca362e22d4edf9f4f84ad4e57771663ae214808c3127eb462326b04245"
     },
     "internal/pages/fiscal_provider_page.go": {
-      "sha256": "9793e9f4eaed9b009e50af8d29b8da5e0045dd796a957777719d7844db2e149e"
+      "sha256": "a05ab246ef24e0451f461534fbadf52987fc09c94378ae2290c09c1f2b0ab01a"
     },
     "internal/pages/fiscal_provider_proof.go": {
       "sha256": "d87db08f0480567c93fbb67fd60520a6ba6f1da828b0a17351f627e126535028"
@@ -2212,7 +2212,7 @@
       "sha256": "8534b7cca277d58ddf9af064fe13d04e254a9abf7cf580166615512399cf7390"
     },
     "web/ui/pages/fiscal_hw_device.html": {
-      "sha256": "43b8584d0ce6c1698043694b3533cf4604eaa03b007925f457f059854e3e9cca"
+      "sha256": "9b1bf0131732b2254c0da29497be766204f53c4e904a594a8d33091a8552d65c"
     },
     "web/ui/pages/fiscal_hw_export.html": {
       "sha256": "0454ff91d48bb00d93a25b548e6e1bfed413a610648a1e38d1c615ca4f07c419"
@@ -2224,10 +2224,10 @@
       "sha256": "b6d48cee0a7603206051ee5186b23402c32bf42cf75879d1a5dcea8840f3b82f"
     },
     "web/ui/pages/fiscal_provider.html": {
-      "sha256": "fce5f8e7ed00f772da6f52df2ee67ecfcd471855da35e2d930198f98ba15f35c"
+      "sha256": "45f6e83ca82a98a96cd2fb110dfb8af7cc5584e187e8e1f346d04a232f0c485b"
     },
     "web/ui/pages/fiscal_provider_connect.html": {
-      "sha256": "267c953aad425d63ef0d549b4d504c72415151dc0915eb027af2dfd11f39a5aa"
+      "sha256": "301da91bc0448c37302f8fc434ad533bb62865baea3568e94b80c928eefdd87e"
     },
     "web/ui/pages/fiscal_register.html": {
       "sha256": "a4f332c93afc1f797aec46ddc8375c9e3913a3c42eb5fe6549a04dfc05802587"
