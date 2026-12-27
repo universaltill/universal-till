@@ -518,8 +518,10 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 	if last.Recover == "failed" {
 		view["recoverStepKey"] = connectStepKeys[last.RecoverStep]
 	}
-	if seller, _ := sellerConfig(ctx, d); true {
-		view["sellerName"], view["sellerAddress"], view["sellerVATNo"] = seller.Name, seller.Address, seller.VATNo
+	seller, _ := sellerConfig(ctx, d)
+	view["sellerName"], view["sellerAddress"], view["sellerVATNo"] = seller.Name, seller.Address, seller.VATNo
+	if st, err := loadTSEProvisioningState(ctx, d); err == nil && st != nil {
+		view["shopTaxNo"] = st.Identity.TaxNumber // typed at setup, if at all
 	}
 	if view["canStart"] = canStartQueue(ctx, d); last.StartStep != "" {
 		view["startStepKey"] = connectStepKeys[last.StartStep]

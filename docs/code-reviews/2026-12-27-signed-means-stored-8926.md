@@ -8,7 +8,8 @@ In the sandbox run of 27 December one sale was signed and then refused, because 
 
 - **Trial before signing.** `pos.CheckSale` runs the whole store step in a transaction and rolls it back. The till does it before it asks a signer, for sales and refunds. Without a signer nothing changes.
 - **Cancellation after signing** (`fiscal_sign_cancel.go`, migration 182). When storing fails although the trial passed, the till asks the signer to cancel the sale. It repeats the same request every 15 minutes for 48 hours. ADR-0044 amendment, **Proposed**: the German plugin does it in the sandbox only. In production the entry stays with the manager, as before.
-- **A refund the card provider already paid out** skips the trial and is never cancelled. The money moved, so its signed record is right.
+- **A refund the card provider already paid out** skips the trial and is never cancelled. The money moved, so its signed record is right. What was signed for it is not kept, so nothing can be sent.
+- **A sale the till has after all** is never cancelled: the store step can report an error although the sale was saved.
 
 ## What the trial touches
 
@@ -18,9 +19,9 @@ One exception: when a receipt number is taken already, the counter is set right 
 
 ## Risks
 
-- One more database transaction per signed sale; the numbers are in the pull request.
+- One more database transaction per signed sale. On a Mac with 200,000 past sales it takes 5 ms on average, 10 ms in the slowest twentieth; the numbers for a slower machine are in the pull request.
 - A refund the card provider paid out has no trial, so there nothing is refused earlier than before.
-- The first cancellation the signer does not take stops the round, so newer ones wait too. All of them stay on the manager's list.
+- After three cancellations that did not get through, the round ends. They stay on the manager's list.
 - A shop that never closes its day looks through all its past sales for a free order number. That search was there before; now it runs twice per signed sale.
 - Between the signature and the note of it the till can stop. Then nobody knows whether the sale was signed, and a manager sees it, as before.
 

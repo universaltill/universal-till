@@ -98,9 +98,10 @@
   {{ if .startStepKey }}<p class="error" role="alert">&#9888; {{ T "settings.fiscal_connect.start.failed" }} {{ T .startStepKey }}</p>{{ end }}
   <p>{{ T "settings.fiscal_connect.start.details" }}</p>
   <ul>
-    <li>{{ T "settings.invoice.seller_name" }}: <bdi>{{ or .sellerName "-" }}</bdi></li>
-    <li>{{ T "settings.invoice.seller_address" }}: <bdi>{{ or .sellerAddress "-" }}</bdi></li>
-    <li>{{ T "settings.invoice.seller_vat_no" }}: <bdi>{{ or .sellerVATNo "-" }}</bdi></li>
+    <li>{{ T "settings.invoice.seller_name" }}: {{ if .sellerName }}<bdi>{{ .sellerName }}</bdi>{{ else }}{{ T "settings.fiscal_connect.start.not_entered" }}{{ end }}</li>
+    <li>{{ T "settings.invoice.seller_address" }}: {{ if .sellerAddress }}<bdi>{{ .sellerAddress }}</bdi>{{ else }}{{ T "settings.fiscal_connect.start.not_entered" }}{{ end }}</li>
+    <li>{{ T "setup.tse.tax_number" }}: {{ if .shopTaxNo }}<bdi>{{ .shopTaxNo }}</bdi>{{ else }}{{ T "settings.fiscal_connect.start.not_entered" }}{{ end }}</li>
+    <li>{{ T "settings.invoice.seller_vat_no" }}: {{ if .sellerVATNo }}<bdi>{{ .sellerVATNo }}</bdi>{{ else }}{{ T "settings.fiscal_connect.start.not_entered" }}{{ end }}</li>
   </ul>
   <label><input type="checkbox" name="details_checked" value="yes" required{{ if eq .errField "details_checked" }} aria-invalid="true" aria-describedby="connect-error"{{ end }}> {{ T "settings.fiscal_connect.start.details_check" }}</label>
   <label for="connect-start-pin">{{ T "settings.fiscal_provider.confirm.pin" }}</label>

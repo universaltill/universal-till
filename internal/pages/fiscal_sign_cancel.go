@@ -25,6 +25,7 @@ const (
 	// so an older sale is for a person to look at.
 	fiscalCancelMaxAge = 48 * time.Hour
 	fiscalCancelBatch  = 20
+	fiscalCancelMisses = 3 // a signer that is away is not asked twenty times
 )
 
 var fiscalCancels struct {
@@ -49,7 +50,21 @@ func cancelSignedNoSales(ctx context.Context, d *common.Deps, now time.Time) {
 		logging.L().Errorf("fiscal signing: read the sales to cancel: %v", err)
 		return
 	}
+	misses := 0
 	for _, e := range rows {
+		stored, err := repo.SaleExists(ctx, e.SaleID)
+		if err != nil {
+			logging.L().Errorf("fiscal signing: %v", err)
+			continue
+		}
+		if stored { // the store step reported an error, but the sale is there
+			if _, err := repo.MarkHandled(ctx, e.SaleID); err != nil {
+				logging.L().Errorf("fiscal signing: %v", err)
+				continue
+			}
+			logging.ResolveProblems(fiscalSignedNoSaleProblemPrefix + e.SaleID)
+			continue
+		}
 		if !signedByAccountInUse(ctx, d, e.UpdatedAt.UTC().Format(time.DateTime)) {
 			continue // another account signed it: a manager decides
 		}
@@ -59,7 +74,10 @@ func cancelSignedNoSales(ctx context.Context, d *common.Deps, now time.Time) {
 				fiscalCancels.next = map[*common.Deps]time.Time{}
 			}
 			fiscalCancels.next[d] = now.Add(fiscalCancelInterval)
-			return
+			if misses++; res == fiscalRecordNotNeeded || misses == fiscalCancelMisses {
+				return
+			}
+			continue
 		}
 		if _, err := repo.MarkHandled(context.WithoutCancel(ctx), e.SaleID); err != nil {
 			logging.L().Errorf("fiscal signing: sale %s is cancelled at the signer, but not here: %v", e.SaleID, err)

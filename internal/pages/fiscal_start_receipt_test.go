@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"html"
 	"net/url"
 	"strings"
 	"testing"
@@ -134,11 +135,22 @@ func TestStartReceipt_TheOwnerConfirmsThePortalDetails(t *testing.T) {
 	e.set(t, keyInvoiceSellerAddress, "Example Street 1, 10115 Berlin")
 	e.status = srNotStarted
 	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
-	body := e.page(t)
+	body := html.UnescapeString(e.page(t))
 	for _, want := range []string{`name="details_checked"`, "Example Trading GmbH", "Example Street 1", en("settings.fiscal_connect.start.details_check")} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the start card lacks %q", want)
 		}
+	}
+	// The tax number: what was typed at setup, or that there is none.
+	none := en("settings.fiscal_connect.start.not_entered")
+	if n := strings.Count(body, none); n != 2 { // tax number and VAT number
+		t.Errorf("%d details marked as not entered, want 2", n)
+	}
+	if err := saveTSEProvisioningState(t.Context(), e.dp, &tseProvisioningState{Status: tseStatusPendingKickoff, Country: "DE", Identity: tseBusinessIdentity{TaxNumber: "12/345/67890"}}); err != nil {
+		t.Fatal(err)
+	}
+	if body := e.page(t); !strings.Contains(body, "12/345/67890") || strings.Count(body, none) != 1 {
+		t.Error("the tax number from setup is not shown")
 	}
 	e.status = srStarted
 	rec := e.do(t, "POST", connectAPI+"/start", url.Values{"owner_pin": {cnOwnerPIN}})

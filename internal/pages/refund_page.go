@@ -1676,9 +1676,6 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			if confirmed == nil { // a confirmed one stays listed as it was
 				warnRefundNoReturn(context.WithoutCancel(recordCtx), d, legEntry, err)
 			}
-			if ferr := data.NewFiscalSignJournalRepo(d.Db).NeverCancel(context.WithoutCancel(recordCtx), saleInput.SaleID); ferr != nil {
-				logging.L().Errorf("refund %s: %v", saleInput.SaleID, ferr)
-			}
 			recordFiscalSignedNoSale(context.WithoutCancel(recordCtx), d, saleInput, signRes, actorID, err) // ut-docs#7021
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.refunded_not_recorded", "refund", err)
 			return

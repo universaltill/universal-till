@@ -146,15 +146,6 @@ func (r *FiscalSignJournalRepo) ListOpen(ctx context.Context, limit int) ([]Fisc
 	return r.list(ctx, `state IN (?, ?)`, limit, FiscalSignSignedNoSale, FiscalSignWarned)
 }
 
-// NeverCancel takes a refund that was really paid out off the list of what may be
-// cancelled at the signer.
-func (r *FiscalSignJournalRepo) NeverCancel(ctx context.Context, saleID string) error {
-	if _, err := r.db.ExecContext(ctx, `UPDATE fiscal_sign_journal SET ask_json = '' WHERE sale_id = ?`, saleID); err != nil {
-		return fmt.Errorf("fiscal sign journal: keep %s from being cancelled: %w", saleID, err)
-	}
-	return nil
-}
-
 // ListCancellable returns the signed_no_sale rows asked after since whose signed
 // content is known, oldest first.
 func (r *FiscalSignJournalRepo) ListCancellable(ctx context.Context, since time.Time, limit int) ([]FiscalSignEntry, error) {

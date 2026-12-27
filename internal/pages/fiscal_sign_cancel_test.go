@@ -92,3 +92,31 @@ func TestSignedNoSale_WhatStaysWithTheManager(t *testing.T) {
 		})
 	}
 }
+
+// The store step can report an error although the sale was saved. A sale the till
+// has is never cancelled.
+func TestSignedNoSale_AStoredSaleIsNotCancelled(t *testing.T) {
+	e := newCancelEnv(t)
+	e.answer = `{"status":"recorded"}`
+	signedNoSale(t, e, "s-1", signedAnswer)
+	if _, err := e.dp.Db.Exec(`INSERT INTO sales (id, receipt_no, subtotal, total) VALUES ('s-1', 'R-1', 101, 120)`); err != nil {
+		t.Fatal(err)
+	}
+	cancelSignedNoSales(t.Context(), e.dp, time.Now())
+	if len(e.asked) != 0 || e.journalState(t, "s-1") != data.FiscalSignHandled || logging.HasOpenProblem(fiscalSignedNoSaleProblemPrefix+"s-1") {
+		t.Errorf("asked %d times, state %s", len(e.asked), e.journalState(t, "s-1"))
+	}
+}
+
+// One cancellation that never gets through does not hold back the others.
+func TestSignedNoSale_TheNextOneIsAskedToo(t *testing.T) {
+	e := newCancelEnv(t)
+	e.answer = `{"status":"unreachable"}`
+	for _, id := range []string{"s-1", "s-2", "s-3", "s-4"} {
+		signedNoSale(t, e, id, signedAnswer)
+	}
+	cancelSignedNoSales(t.Context(), e.dp, time.Now())
+	if len(e.asked) != fiscalCancelMisses {
+		t.Errorf("asked %d times, want %d", len(e.asked), fiscalCancelMisses)
+	}
+}

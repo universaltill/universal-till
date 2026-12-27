@@ -21,11 +21,16 @@ import (
 const fiscalSignedNoSaleProblemPrefix = "fiscal.signed_no_sale."
 
 // beginFiscalSignJournal writes the asked row. Amount is the payload's total
-// (int64 minor units, the DTO boundary).
-func beginFiscalSignJournal(ctx context.Context, d *common.Deps, in *pos.SaleInput, p fiscalSignAskPayload, actorID string) error {
-	ask, err := json.Marshal(p)
-	if err != nil {
-		return err
+// (int64 minor units, the DTO boundary). cancellable is false for a refund that
+// was paid out already: what was signed for it is never cancelled, so it is not
+// kept.
+func beginFiscalSignJournal(ctx context.Context, d *common.Deps, in *pos.SaleInput, p fiscalSignAskPayload, actorID string, cancellable bool) error {
+	var ask []byte
+	if cancellable {
+		var err error
+		if ask, err = json.Marshal(p); err != nil {
+			return err
+		}
 	}
 	return data.NewFiscalSignJournalRepo(d.Db).Begin(ctx, data.FiscalSignEntry{
 		AskJSON:     string(ask),
