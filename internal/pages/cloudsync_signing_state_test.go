@@ -36,6 +36,7 @@ func signingStateShop(t *testing.T) (*common.Deps, func(key, value string)) {
 	set(fiscal.SigningProviderEnvKey("DE"), fiscal.CloudEnvProduction)
 	set(fiscal.SigningProviderProofKey("DE"), string(proof))
 	set(fiscal.KeySystemOfRecord, "true")
+	allowRealSigning(t, d)
 	orig := fiscalBreakerApplies
 	fiscalBreakerApplies = func(context.Context, *common.Deps) bool { return true }
 	t.Cleanup(func() { fiscalBreakerApplies = orig; fiscalBreakerFor(d).reset() })
@@ -70,6 +71,21 @@ func TestSigningState_LivePractisingAndUnproven(t *testing.T) {
 	set(fiscal.SigningProviderProofKey("DE"), "")
 	if r, raw := signingReport(t, d); !isBool(r.Ready, false) || !isBool(r.RealSales, true) {
 		t.Errorf("not proven = %s", raw)
+	}
+}
+
+// A proven account is not ready while the cloud does not allow this shop real
+// signing: the till refuses its sales (ut-docs#8924).
+func TestSigningState_NotReadyWithoutTheCloudsPermission(t *testing.T) {
+	d, set := signingStateShop(t)
+	set(fiscal.KeyCloudRealSigning, "false")
+	if r, raw := signingReport(t, d); !isBool(r.Ready, false) {
+		t.Errorf("switch off = %s", raw)
+	}
+	set(fiscal.KeyCloudRealSigning, "true")
+	set(fiscal.KeyCloudTestShop, "true")
+	if r, raw := signingReport(t, d); !isBool(r.Ready, false) {
+		t.Errorf("test shop = %s", raw)
 	}
 }
 
