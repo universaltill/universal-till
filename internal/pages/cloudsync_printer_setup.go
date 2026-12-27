@@ -253,8 +253,8 @@ func cloudFindPrinters(ctx context.Context, d *common.Deps, _ cloudsync.ShopSetu
 	bg := context.WithoutCancel(ctx)
 	d.AsyncWork.Add(1)
 	go func() {
-		defer d.AsyncWork.Done()
 		defer logging.RecoverAndLog("cloudsync.findPrinters")
+		defer d.AsyncWork.Done()
 		res := &printerSearchReport{State: "failed"}
 		// Deferred so a panic in the search still ends it.
 		defer func() {
