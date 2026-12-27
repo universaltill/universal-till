@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -93,6 +94,17 @@ func TestOptionTaxExample_RealChain(t *testing.T) {
 		if ex["name"] != name || ex["price_minor"] != int64(380) || ex["dine_in_bp"] != 1900 || ex["takeaway_bp"] != 700 {
 			t.Errorf("tax_example = %v", ex)
 		}
+		// The final rates with each code, so my. does no arithmetic of its own.
+		want := map[string]any{
+			std:  map[string]any{"dine_in_bp": 1900, "takeaway_bp": 1900},
+			milk: map[string]any{"dine_in_bp": 1900, "takeaway_bp": 700},
+		}
+		with, _ := ex["with_code"].(map[string]any)
+		for code, rates := range want {
+			if !reflect.DeepEqual(with[code], rates) {
+				t.Errorf("with_code[%s] = %v, want %v", code, with[code], rates)
+			}
+		}
 	}
 
 	// A shop that does not ask for the order type: one line, one rate.
@@ -177,5 +189,61 @@ func TestOptionTaxExamples_FixedOrder(t *testing.T) {
 	}
 	if len(rec.items) == 0 || !slices.IsSorted(rec.items) {
 		t.Errorf("asked in the order %v", rec.items)
+	}
+}
+
+// eatInAsker charges more on the premises for one tax code of one item, as a
+// tax plugin may, and gives no answer for another code.
+type eatInAsker struct{ raised, silent string }
+
+func (a eatInAsker) AskTaxRateBP(l pos.BasketLine, orderType string) (int, bool, bool) {
+	if l.ItemID == "ex-1" && l.TaxCodeID == a.raised && orderType == "" {
+		return 2000, true, false
+	}
+	return 0, false, l.TaxCodeID == a.silent
+}
+
+// The rate saved on a tax code is not always the one that is charged, not even
+// on the premises: the report has what the till charges, and nothing for a
+// code without an answer.
+func TestOptionTaxExamples_RatesAreTheChargedOnes(t *testing.T) {
+	_, d := newPOSTestDeps(t)
+	ctx := t.Context()
+	if err := data.NewSettingsRepo(d.Db).Set(ctx, entitlement.KeyOptionTaxCodes, "true"); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO tax_codes (id, name, rate_basis_points, is_active) VALUES ('z-item', 'Zero', 0, 1), ('z-hot', 'Zero, hot', 0, 1), ('z-silent', 'Silent', 500, 1), ('z-off', 'Off', 900, 0)`,
+		`INSERT INTO items (id, sku, name, base_price, tax_code_id) VALUES ('ex-1', 'ex-1', 'Sandwich', 300, 'z-item')`,
+		`INSERT INTO item_modifier_groups (id, name) VALUES ('ex-g', 'Extras')`,
+		`INSERT INTO item_modifier_group_links (item_id, group_id) VALUES ('ex-1', 'ex-g')`,
+	} {
+		if _, err := d.Db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Engine.SetTaxRateAsker(eatInAsker{raised: "z-hot", silent: "z-silent"})
+	ex, _ := optionTaxExamples(ctx, d)["ex-g"].(map[string]any)
+	with, _ := ex["with_code"].(map[string]any)
+	if want := (map[string]any{"dine_in_bp": 2000, "takeaway_bp": 0}); !reflect.DeepEqual(with["z-hot"], want) {
+		t.Errorf("raised on the premises: %v, want %v", with["z-hot"], want)
+	}
+	if want := (map[string]any{"dine_in_bp": 0, "takeaway_bp": 0}); !reflect.DeepEqual(with["z-item"], want) {
+		t.Errorf("the item's own code: %v, want %v", with["z-item"], want)
+	}
+	if with["z-silent"] != nil || with["z-off"] != nil {
+		t.Errorf("no answer and switched off must be left out: %v", with)
+	}
+	// More codes than the report takes: the first ones by rate and name, the
+	// same at every check-in.
+	for i := range optionTaxExampleMaxCodes + 5 {
+		if _, err := d.Db.Exec(`INSERT INTO tax_codes (id, name, rate_basis_points) VALUES (?, ?, 9000)`, fmt.Sprintf("m-%02d", i), fmt.Sprintf("Many %02d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ex, _ = optionTaxExamples(ctx, d)["ex-g"].(map[string]any)
+	with, _ = ex["with_code"].(map[string]any)
+	if len(with) != optionTaxExampleMaxCodes || with["m-00"] == nil || with[fmt.Sprintf("m-%02d", optionTaxExampleMaxCodes-1)] == nil || with[fmt.Sprintf("m-%02d", optionTaxExampleMaxCodes)] != nil {
+		t.Errorf("%d codes, want the first %d: %v", len(with), optionTaxExampleMaxCodes, with)
 	}
 }
