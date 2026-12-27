@@ -669,6 +669,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/settings/fiscal-provider/connect/remove":  true,
 	"POST /api/settings/fiscal-provider/connect/test":    true,
 	"POST /api/settings/fiscal-provider/connect/recover": true,
+	"POST /api/settings/fiscal-provider/connect/start":   true,
 	"GET /ui/fiscal/device":                              true,
 	"POST /api/fiscal/device/check":                      true,
 	"GET /ui/fiscal/device/setup":                        true,
