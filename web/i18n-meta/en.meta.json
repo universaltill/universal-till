@@ -3710,6 +3710,7 @@
   "settings.fiscal_unsigned.filter": {"description": "Button applying the date filter.", "review": "standard"},
   "settings.fiscal_unsigned.download_csv": {"description": "Link downloading the unsigned sales as a CSV file.", "review": "standard"},
   "settings.fiscal_unsigned.download_json": {"description": "Link downloading the unsigned sales as a JSON file.", "review": "standard"},
+  "settings.fiscal_unsigned.download_outages": {"description": "Link downloading the list of times when the signing service could not be used, as a CSV file.", "review": "standard"},
   "settings.fiscal_unsigned.col.when": {"description": "Column heading: when the sale was made.", "review": "standard"},
   "settings.fiscal_unsigned.col.receipt": {"description": "Column heading: receipt number.", "review": "standard"},
   "settings.fiscal_unsigned.col.total": {"description": "Column heading: sale total.", "review": "standard"},

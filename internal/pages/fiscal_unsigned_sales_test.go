@@ -98,6 +98,36 @@ func TestUnsignedSalesExport_CSVRowsColumnsAndInjection(t *testing.T) {
 	}
 }
 
+// ut-docs#8218: the till's own export also lists the outages, with and without
+// an unsigned sale in them. CSV has them in a file of their own.
+func TestUnsignedSalesExport_CarriesTheOutages(t *testing.T) {
+	e := newUSEnv(t, false)
+	if _, err := e.dp.Db.Exec(`INSERT INTO fiscal_signing_outages(id,started_at,ended_at,reason,unsigned_count) VALUES
+		('o-1','2026-06-15T10:00:00Z','2026-06-15T11:00:00Z','offline',0), ('o-2','2026-07-15T10:00:00Z',NULL,'signer_unreachable',0)`); err != nil {
+		t.Fatal(err)
+	}
+	body := e.as(t, usManager, "GET", "/api/fiscal/unsigned-sales/export?format=json&from=2026-06-14&to=2026-06-16", nil).Body.String()
+	if !json.Valid([]byte(body)) || !strings.Contains(body, `"sales":[],"signing_outages":[{"id":"o-1","started_at":"2026-06-15T10:00:00Z","ended_at":"2026-06-15T11:00:00Z","duration_seconds":3600,"reason":"offline","unsigned_count":0}]}`) {
+		t.Errorf("json: %s", body)
+	}
+	rec := e.as(t, usManager, "GET", "/api/fiscal/unsigned-sales/export?format=outages", nil)
+	want := "outage_id,started_at,ended_at,duration_seconds,reason,unsigned_count\no-1,2026-06-15T10:00:00Z,2026-06-15T11:00:00Z,3600,offline,0\no-2,2026-07-15T10:00:00Z,,,signer_unreachable,0\n"
+	if got := strings.TrimPrefix(rec.Body.String(), unsignedsales.UTF8BOM); got != want || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/csv") ||
+		!strings.Contains(rec.Header().Get("Content-Disposition"), ".csv") {
+		t.Errorf("csv: %q %v", got, rec.Header())
+	}
+	var facts string
+	if err := e.dp.Db.QueryRow(`SELECT data_json FROM audit_log WHERE action = 'unsigned_sales_export' ORDER BY rowid DESC LIMIT 1`).Scan(&facts); err != nil || !strings.Contains(facts, `"format":"outages"`) {
+		t.Errorf("audit %s %v", facts, err)
+	}
+	if rec := e.as(t, usCashier, "GET", "/api/fiscal/unsigned-sales/export?format=outages", nil); strings.Contains(rec.Body.String(), "o-1") {
+		t.Error("a cashier got the outages")
+	}
+	if page := e.as(t, usManager, "GET", "/ui/fiscal/unsigned-sales", nil).Body.String(); !strings.Contains(page, "format=outages") {
+		t.Error("no download on the page")
+	}
+}
+
 func TestUnsignedSalesExport_JSONShapeDateFilterAndMarksExported(t *testing.T) {
 	e := newUSEnv(t, false)
 	e.seedUS(t, "s1", "R-1", "2026-06-15T09:00:00Z", 1250, "x")
@@ -119,7 +149,7 @@ func TestUnsignedSalesExport_JSONShapeDateFilterAndMarksExported(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("%v\n%s", err, rec.Body.String())
 	}
-	if got.Version != "unsigned_sales.v1" || len(got.Sales) != 1 || got.Sales[0].SaleID != "s2" ||
+	if got.Version != "unsigned_sales.v2" || len(got.Sales) != 1 || got.Sales[0].SaleID != "s2" ||
 		got.Sales[0].TotalMinor != 99 || got.Sales[0].Currency != "EUR" || got.Sales[0].SoldAt != "2026-06-16T09:00:00Z" {
 		t.Fatalf("payload = %+v", got)
 	}

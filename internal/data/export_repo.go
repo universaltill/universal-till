@@ -27,6 +27,11 @@ type ExportSaleRow struct {
 	// a sale is never presented as signed when this is true. An export
 	// plugin must carry it into its file.
 	NotSigned bool `json:"not_signed"`
+	// NotSignedReason is why (ut-docs#8218): the outcome code of the signing
+	// attempt (backend, entry, offline), cannot_sign or override; "" for a
+	// signed sale. SigningOutageID is the outage it fell into, "" for none.
+	NotSignedReason string `json:"not_signed_reason"`
+	SigningOutageID string `json:"signing_outage_id"`
 }
 
 // ExportSaleTaxLine is one tax band's net/tax totals within a single sale.
@@ -317,37 +322,52 @@ ORDER BY created_at ASC, receipt_no ASC`, from, to)
 	for _, k := range keys {
 		out[k.idx].TaxLines = taxLinesBySale[k.id]
 		out[k.idx].Payments = paymentsBySale[k.id]
-		out[k.idx].NotSigned = unsigned[k.id]
+		if gap, ok := unsigned[k.id]; ok {
+			out[k.idx].NotSigned, out[k.idx].NotSignedReason, out[k.idx].SigningOutageID = true, gap.reason, gap.outage
+		}
 	}
 	return out, nil
 }
 
-// exportNotSignedSales returns the ids of the in-range sales that carry an
+// notSignedGap is why an exported sale has no signature.
+type notSignedGap struct{ reason, outage string }
+
+// exportNotSignedSales returns the in-range sales that carry an
 // unsigned gap marker: unsigned_fiscal_signing / unsigned_fiscal_cannot_sign
 // (unless a historical fiscal_signing_resolved row says a pre-1.4.0 build
 // signed it later, same rule as the receipt notice) or unsigned_override.
 // One range-scoped query, same bounds as the sale query.
-func (r *POSRepo) exportNotSignedSales(ctx context.Context, from, to string) (map[string]bool, error) {
+func (r *POSRepo) exportNotSignedSales(ctx context.Context, from, to string) (map[string]notSignedGap, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT DISTINCT s.id
+SELECT s.id,
+       CASE a.action WHEN 'unsigned_override' THEN 'override' WHEN 'unsigned_fiscal_cannot_sign' THEN 'cannot_sign'
+            ELSE COALESCE(NULLIF(json_extract(a.data_json, '$.outcome'), ''), 'unknown') END,
+       CASE WHEN a.action = 'unsigned_fiscal_signing' THEN COALESCE((SELECT o.id FROM fiscal_signing_outages o
+            WHERE datetime(o.started_at) <= datetime(a.created_at)
+              AND (o.ended_at IS NULL OR datetime(o.ended_at) >= datetime(a.created_at))
+            ORDER BY o.started_at DESC LIMIT 1), '') ELSE '' END
 FROM sales s
 JOIN audit_log a ON a.entity_type = 'sale' AND a.entity_id = s.id
 WHERE s.status = 'completed' AND s.sale_type = 'sale'
   AND s.created_at >= ? AND s.created_at <= ?
   AND ( a.action = 'unsigned_override'
      OR ( a.action IN ('unsigned_fiscal_signing', 'unsigned_fiscal_cannot_sign')
-          AND NOT EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id AND r.action = 'fiscal_signing_resolved') ) )`, from, to)
+          AND NOT EXISTS (SELECT 1 FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id AND r.action = 'fiscal_signing_resolved') ) )
+ORDER BY a.created_at, a.id`, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("export not-signed sales: %w", err)
 	}
 	defer rows.Close()
-	out := map[string]bool{}
+	out := map[string]notSignedGap{}
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var gap notSignedGap
+		if err := rows.Scan(&id, &gap.reason, &gap.outage); err != nil {
 			return nil, fmt.Errorf("scan not-signed sale: %w", err)
 		}
-		out[id] = true
+		if _, seen := out[id]; !seen { // the first mark is the one of the sale itself
+			out[id] = gap
+		}
 	}
 	return out, rows.Err()
 }

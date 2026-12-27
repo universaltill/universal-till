@@ -17,6 +17,7 @@
   <p>
     <a class="btn secondary" href="/api/fiscal/unsigned-sales/export?format=csv&amp;from={{ .from }}&amp;to={{ .to }}" download hx-boost="false">{{ T "settings.fiscal_unsigned.download_csv" }}</a>
     <a class="btn secondary" href="/api/fiscal/unsigned-sales/export?format=json&amp;from={{ .from }}&amp;to={{ .to }}" download hx-boost="false">{{ T "settings.fiscal_unsigned.download_json" }}</a>
+    <a class="btn secondary" href="/api/fiscal/unsigned-sales/export?format=outages&amp;from={{ .from }}&amp;to={{ .to }}" download hx-boost="false">{{ T "settings.fiscal_unsigned.download_outages" }}</a>
   </p>
   {{ if .rows }}
   <div class="table-scroll" style="overflow-x:auto">

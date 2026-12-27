@@ -7324,6 +7324,7 @@
   "settings.fiscal_unsigned.filter": "Filter",
   "settings.fiscal_unsigned.download_csv": "Download CSV",
   "settings.fiscal_unsigned.download_json": "Download JSON",
+  "settings.fiscal_unsigned.download_outages": "Download outages (CSV)",
   "settings.fiscal_unsigned.col.when": "Date and time",
   "settings.fiscal_unsigned.col.receipt": "Receipt",
   "settings.fiscal_unsigned.col.total": "Total",

@@ -109,6 +109,9 @@ type exportRequestPayload struct {
 	// Locale is the requesting operator's UI language (pluginAskLocale), so
 	// the plugin can answer in it (ut-docs#4472); empty from an older till.
 	Locale string `json:"locale"`
+	// SigningOutages are the times in [From, To] when the signer could not be
+	// used (ut-docs#8218), gated like Sales: null without them, "[]" for none.
+	SigningOutages []data.SigningOutageExport `json:"signing_outages"`
 }
 
 // pluginAskLocale is the Locale an import/export ask carries: the
@@ -682,6 +685,7 @@ func registerDataAPI(mux *http.ServeMux, d *common.Deps) {
 		}
 
 		var sales []data.ExportSaleRow
+		var outages []data.SigningOutageExport
 		if hasSales && !wantsEODCloses && !wantsFiscalRegisterDE {
 			// ut-docs#439: reject before the expensive batch gather (and the
 			// WASM dispatch after it) if the matched row count exceeds the
@@ -702,6 +706,10 @@ func registerDataAPI(mux *http.ServeMux, d *common.Deps) {
 			}
 			sales, err = posRepo.SalesForExport(r.Context(), from, to)
 			if err != nil {
+				respond(w, http.StatusInternalServerError, false, err.Error())
+				return
+			}
+			if outages, err = posRepo.SigningOutagesInDays(r.Context(), from, to, false); err != nil {
 				respond(w, http.StatusInternalServerError, false, err.Error())
 				return
 			}
@@ -815,7 +823,7 @@ func registerDataAPI(mux *http.ServeMux, d *common.Deps) {
 		// plugin's answer to the same event type (ut-docs#189 review).
 		resp, ok, err := plugins.SharedBus(d.Db).AskPlugin(r.Context(), entry.PluginID, "export.requested.ask", exportRequestPayload{
 			From: from, To: to, EntryKey: entry.Key, Sales: sales, Stock: stock, Items: items, TaxCodes: taxCodes,
-			EODCloses: eodCloses, FiscalRegisterDE: fiscalRegisterDE, Locale: pluginAskLocale(r),
+			EODCloses: eodCloses, FiscalRegisterDE: fiscalRegisterDE, Locale: pluginAskLocale(r), SigningOutages: outages,
 		})
 		if err != nil {
 			respond(w, http.StatusInternalServerError, false, err.Error())
