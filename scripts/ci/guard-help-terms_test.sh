@@ -74,6 +74,16 @@ else
 fi
 cp "${TERMS}.orig" "${TERMS}"
 
+DE2="web/help/de/tables.md"
+printf '%s\n' '- Öffnen Sie **Register** über das Menü.' >>"${DE2}"
+LINE="$(wc -l <"${DE2}" | tr -d ' ')"
+run
+if [ "${RC}" -ne 0 ] && has "${OUT}" "${DE2}:${LINE}:" && has "${OUT}" 'use "Kassenplatz"'; then
+  pass "the German registers page is called what the menu calls it"
+else
+  fail "planted Register: rc=${RC} out=${OUT}"
+fi
+
 if [ "${fails}" -ne 0 ]; then
   echo "${fails} check(s) failed" >&2
   exit 1

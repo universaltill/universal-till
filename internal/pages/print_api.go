@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"os"
 	"strconv"
@@ -1137,28 +1138,16 @@ func registerPrintAPI(mux *http.ServeMux, d *common.Deps) {
 			common.LocalizedError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
-		cfg := printerConfig(ctx, d)
-		var err error
-		if !cfg.Enabled() {
-			err = fmt.Errorf("printer is off — pick a printer type first")
-		}
+		err := printTestPage(r.Context(), d)
 		locale := httpx.ResolveLocale(w, r)
-		if err == nil {
-			doc := print.Doc{
-				StoreName: shopNameOrEmpty(ctx, d),
-				Meta:      []string{"TEST PRINT", httpx.FormatDateTimeLatin(time.Now(), httpx.DefaultLocale())},
-				Totals:    []print.KV{{Label: "Printer", Amount: "OK", Strong: true}},
-				Footer:    []string{"Universal Till"},
-				Charset:   cfg.Charset,
-			}
-			err = print.PrintDoc(ctx, cfg, doc)
-		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err != nil {
+			msg := httpx.T(locale, "settings.printer.test_failed") + ": " + err.Error()
+			if errors.Is(err, errPrinterOff) {
+				msg = httpx.T(locale, "settings.printer.test_off")
+			}
 			w.WriteHeader(http.StatusBadGateway)
-			fmt.Fprintf(w, `<span class="muted">✗ %s</span>`, httpx.T(locale, "settings.printer.test_failed")+": "+err.Error())
+			fmt.Fprintf(w, `<span class="muted">✗ %s</span>`, html.EscapeString(msg))
 			return
 		}
 		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "settings.printer.test_ok"))

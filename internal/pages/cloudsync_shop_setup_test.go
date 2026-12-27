@@ -16,7 +16,7 @@ func TestShopSetupHooksAreWired(t *testing.T) {
 	d := newCloudSyncTestDeps(t)
 	hooks := buildCloudHooks(d, func(context.Context) {})
 	want := []string{
-		cloudsync.TypeRetireRegister, cloudsync.TypeSaveRegister, cloudsync.TypeSaveTable, cloudsync.TypeSaveTaxCode,
+		cloudsync.TypeActivateRegister, cloudsync.TypeRetireRegister, cloudsync.TypeSaveRegister, cloudsync.TypeSaveTable, cloudsync.TypeSaveTaxCode,
 		cloudsync.TypeSetFloorPlan, cloudsync.TypeSetItemsTaxCode, cloudsync.TypeSetOptionTaxCodes,
 		cloudsync.TypeSetReceiptLogo, cloudsync.TypeSetTableEnabled, cloudsync.TypeTestPrint,
 		// ut-docs#8963

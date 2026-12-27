@@ -30,9 +30,10 @@ const (
 	TypeSetTableEnabled = "set_table_enabled"
 	TypeSetFloorPlan    = "set_floor_plan"
 	// TypeSaveRegister adds or renames a register; TypeRetireRegister retires
-	// one (never deleted).
-	TypeSaveRegister   = "save_register"
-	TypeRetireRegister = "retire_register"
+	// one (never deleted); TypeActivateRegister takes a retired one back.
+	TypeSaveRegister     = "save_register"
+	TypeRetireRegister   = "retire_register"
+	TypeActivateRegister = "activate_register"
 	// TypeTestPrint prints a test page on one till's own receipt printer:
 	// {device_id}. Any till, device-targeted like print_report.
 	TypeTestPrint = "test_print"
@@ -55,7 +56,7 @@ var shopSetupTypes = map[string]bool{
 	TypeSaveTaxCode: true, TypeSetItemsTaxCode: true, TypeSetOptionTaxCodes: true,
 	TypeSetReceiptLogo: true,
 	TypeSaveTable:      true, TypeSetTableEnabled: true, TypeSetFloorPlan: true,
-	TypeSaveRegister: true, TypeRetireRegister: true,
+	TypeSaveRegister: true, TypeRetireRegister: true, TypeActivateRegister: true,
 	TypeTestPrint:          true,
 	TypeSetPaymentSettings: true,
 	TypeSetSellScreen:      true, TypeGenerateMissingSKUs: true, TypeStartUpdate: true,
