@@ -11,6 +11,7 @@
   "report:low_stock",
   "report:payment_settings",
   "report:printer_setup",
+  "report:shop_alerts",
   "report:shop_basics",
   "report:tax_codes",
   "report:vouchers",

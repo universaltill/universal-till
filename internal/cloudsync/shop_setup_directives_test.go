@@ -77,7 +77,7 @@ func TestShopSetupReachesItsOwnHandler(t *testing.T) {
 }
 
 func TestShopSetupReportKeysAreGated(t *testing.T) {
-	for _, k := range []string{"tax_codes", "floor_plan", "receipt_logo", "payment_settings", "vouchers", "low_stock"} {
+	for _, k := range []string{"tax_codes", "floor_plan", "receipt_logo", "payment_settings", "vouchers", "low_stock", "shop_alerts"} {
 		if !gatedReportKey[k] {
 			t.Errorf("%s would force a full check-in every tick: not in GatedReportKeys", k)
 		}

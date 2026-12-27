@@ -10,7 +10,7 @@ import (
 // cloud asked for them, each on its own (ut-docs#8963).
 func TestMoneyAndStockReportsAreSentOnlyWhenTheCloudAsks8963(t *testing.T) {
 	d := newCloudSyncTestDeps(t)
-	names := []string{"payment_settings", "vouchers", "low_stock"}
+	names := []string{"payment_settings", "vouchers", "low_stock", "shop_alerts"}
 	for _, asked := range append([]string{""}, names...) {
 		if err := d.Settings.Set(t.Context(), entitlement.KeySetupReports, asked); err != nil {
 			t.Fatal(err)

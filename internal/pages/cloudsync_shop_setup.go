@@ -58,6 +58,7 @@ var shopSetupReports = map[string]shopSetupReport{
 	"payment_settings":  remotePaymentSettingsReport,
 	"vouchers":          remoteVouchersReport,
 	"low_stock":         remoteLowStockReport,
+	"shop_alerts":       remoteShopAlertsReport,
 	"printer_setup":     remotePrinterSetupReport,
 	"item_stations":     remoteItemStationsReport,
 	"card_reader_setup": remoteCardReaderSetupReport,
@@ -68,7 +69,7 @@ var shopSetupReports = map[string]shopSetupReport{
 // (entitlement.AsksSetupReport): they can hold the shop's network
 // addresses or its payment settings.
 var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true, "card_reader_setup": true, "shop_basics": true,
-	"payment_settings": true, "vouchers": true, "low_stock": true}
+	"payment_settings": true, "vouchers": true, "low_stock": true, "shop_alerts": true}
 
 // shopSetupNotBuilt is the handler of a type this release does not apply yet.
 // The cloud reads the wording as "this till is too old".
