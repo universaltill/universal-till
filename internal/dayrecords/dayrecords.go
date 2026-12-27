@@ -32,6 +32,8 @@ Each .csv file is one table: UTF-8, comma separated, first line = column names.
 Money is in the smallest unit of the currency (1234 = 12.34 EUR).
 Times are as the till stored them; "Z" at the end means UTC.
 sale_id in the other tables is id in sales.csv.
+unsigned_sales.csv lists the sales made while the signing device could not be
+reached. settled_at is empty when no signature was found or added later.
 manifest.json lists every table with its number of rows and its SHA-256 checksum.
 Not included: names of customers and staff, and free-text notes.
 This is not the export of the signing device (TAR) and not a DSFinV-K file.

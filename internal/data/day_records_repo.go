@@ -53,6 +53,7 @@ const daySales = `SELECT s.id FROM sales s WHERE ` + realSale + ` AND (` + saleD
 // column added later stays here too until someone lists it.
 type dayRecordTable struct {
 	name    string
+	from    string // the source when it is not the table of that name
 	columns string
 	where   string // ?1 is the day
 	order   string
@@ -79,6 +80,15 @@ var dayRecordTables = []dayRecordTable{
 		columns: "sale_id, qr_payload, lines_json, created_at"},
 	{name: "fiscal_sign_journal", order: "sale_id", where: `sale_id IN (` + daySales + `)`,
 		columns: "sale_id, sale_type, state, outcome, amount_minor, currency, reason, asked_at, updated_at"},
+	// The sales that completed without a signature. The provider's own export
+	// does not have them, so this list is the only place that names them.
+	{name: "unsigned_sales", order: "sale_id", where: `sale_id IN (` + daySales + `)`,
+		from: `(SELECT s.id AS sale_id, s.receipt_no, s.created_at, s.currency, s.total, min(a.created_at) AS unsigned_at,
+  (SELECT min(r.created_at) FROM audit_log r WHERE r.entity_type = 'sale' AND r.entity_id = s.id
+    AND r.action IN ('fiscal_signing_resolved', 'fiscal_signing_reconciled')) AS settled_at
+  FROM audit_log a JOIN sales s ON s.id = a.entity_id
+  WHERE a.entity_type = 'sale' AND a.action = 'unsigned_fiscal_signing' GROUP BY s.id)`,
+		columns: "sale_id, receipt_no, created_at, currency, total, unsigned_at, settled_at"},
 	{name: "fiscal_signing_outages", order: "started_at, id", where: `date(started_at, 'localtime') <= ?1 AND (ended_at IS NULL OR ended_at = '' OR date(ended_at, 'localtime') >= ?1)`,
 		columns: "id, started_at, ended_at, reason, unsigned_count"},
 	{name: "fiscal_other_receipts", order: "signed_at, receipt_ref", maybe: true, where: `environment = 'production' AND date(signed_at, 'localtime') = ?1`,
@@ -101,7 +111,8 @@ var personalReportKeys = []string{"operators", "staff", "no_sale_operators"}
 func (r *DayRecordsRepo) HasSignedSales(ctx context.Context) (bool, error) {
 	var ok bool
 	err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM fiscal_tse_signatures)
-		OR EXISTS (SELECT 1 FROM fiscal_receipt_evidence) OR EXISTS (SELECT 1 FROM fiscal_sign_journal)`).Scan(&ok)
+		OR EXISTS (SELECT 1 FROM fiscal_receipt_evidence) OR EXISTS (SELECT 1 FROM fiscal_sign_journal)
+		OR EXISTS (SELECT 1 FROM audit_log WHERE entity_type = 'sale' AND action = 'unsigned_fiscal_signing')`).Scan(&ok)
 	if err != nil {
 		return false, fmt.Errorf("day records: signed sales: %w", err)
 	}
@@ -173,7 +184,11 @@ func (r *DayRecordsRepo) Read(ctx context.Context, day string) (DayRecords, erro
 func readDayTable(ctx context.Context, tx *sql.Tx, t dayRecordTable, day string) (DayRecordTable, error) {
 	out := DayRecordTable{Name: t.name, Columns: strings.Split(t.columns, ", ")}
 	// Names and conditions come from dayRecordTables only, never from outside.
-	rows, err := tx.QueryContext(ctx, `SELECT `+t.columns+` FROM `+t.name+` WHERE `+t.where+` ORDER BY `+t.order, day)
+	from := t.name
+	if t.from != "" {
+		from = t.from
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT `+t.columns+` FROM `+from+` WHERE `+t.where+` ORDER BY `+t.order, day)
 	if err != nil {
 		return out, err
 	}

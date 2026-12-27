@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -164,5 +165,44 @@ func TestDayRecords_DueDays(t *testing.T) {
 	}
 	if _, ok, _ := repo.Upload(ctx, "2027-01-11"); ok {
 		t.Fatal("a day never sent has an upload")
+	}
+}
+
+// The provider's export has no sale that was made while the signer was
+// unreachable, so the package names those sales itself.
+func TestDayRecords_ListsSalesMadeWithoutASignature(t *testing.T) {
+	d := dayDB(t)
+	repo := data.NewDayRecordsRepo(d)
+	ctx := context.Background()
+	for _, id := range []string{"signed", "open", "later"} {
+		daySale(t, d, id, "2027-01-15", nil)
+	}
+	daySale(t, d, "practice", "2027-01-15", 1)
+	daySale(t, d, "nextday", "2027-01-16", nil)
+	dayExec(t, d, `DELETE FROM fiscal_tse_signatures`)
+	if ok, err := repo.HasSignedSales(ctx); err != nil || ok {
+		t.Fatalf("no signature and no try: %v, %v", ok, err)
+	}
+	for i, id := range []string{"open", "later", "practice", "nextday"} {
+		dayExec(t, d, `INSERT INTO audit_log (id, entity_type, entity_id, action, created_at) VALUES (?, 'sale', ?, 'unsigned_fiscal_signing', '2027-01-15T10:00:05Z')`, "u"+strconv.Itoa(i), id)
+	}
+	dayExec(t, d, `INSERT INTO audit_log (id, entity_type, entity_id, action, created_at) VALUES ('r', 'sale', 'later', 'fiscal_signing_reconciled', '2027-01-15T12:00:00Z')`)
+	if ok, err := repo.HasSignedSales(ctx); err != nil || !ok {
+		t.Fatalf("a till whose signer never answered must still be archived: %v, %v", ok, err)
+	}
+	got, err := repo.Read(ctx, "2027-01-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := dayTable(t, got, "unsigned_sales")
+	if want := []string{"sale_id", "receipt_no", "created_at", "currency", "total", "unsigned_at", "settled_at"}; !reflect.DeepEqual(u.Columns, want) {
+		t.Fatalf("columns = %v", u.Columns)
+	}
+	want := [][]string{
+		{"later", "R-later", "2027-01-15T10:00:00Z", "EUR", "1000", "2027-01-15T10:00:05Z", "2027-01-15T12:00:00Z"},
+		{"open", "R-open", "2027-01-15T10:00:00Z", "EUR", "1000", "2027-01-15T10:00:05Z", ""},
+	}
+	if !reflect.DeepEqual(u.Rows, want) {
+		t.Errorf("rows = %v\nwant %v", u.Rows, want)
 	}
 }
