@@ -2,11 +2,10 @@ package pages
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -47,12 +46,15 @@ const kitchenStationNameMaxRunes = 100
 
 const kitchenStationOffNote = " (turned off: choose the printer on this till, then turn it on)"
 
+// kitchenStationRefusal carries the text key as well, so that my. says it in
+// the reader's language (ut-docs#8918).
 func kitchenStationRefusal(key string) error {
-	return errors.New(httpx.T("en", key))
+	return &cloudsync.ReasonError{Key: key, Message: httpx.T("en", key)}
 }
 
 func kitchenStationNotFound(id string) error {
-	return fmt.Errorf("%s: %s", httpx.T("en", "kitchenstations.error.not_found"), id)
+	const key = "kitchenstations.error.not_found"
+	return &cloudsync.ReasonError{Key: key, Message: httpx.T("en", key) + ": " + id}
 }
 
 func findKitchenStation(stations []data.KitchenStation, id string) (data.KitchenStation, bool) {
