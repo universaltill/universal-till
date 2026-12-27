@@ -4776,11 +4776,36 @@ func (r *POSRepo) CreateRegister(ctx context.Context, name string, locationID *s
 
 func (r *POSRepo) createRegister(ctx context.Context, name string, locationID *string) (string, error) {
 	id := uuid.NewString()
-	if _, err := r.db.ExecContext(ctx,
-		`INSERT INTO registers (id, name, location_id, is_active) VALUES (?, ?, ?, 1)`, id, name, locationID); err != nil {
-		return "", fmt.Errorf("create register: %w", err)
+	if err := r.insertRegister(ctx, id, name, locationID); err != nil {
+		return "", err
 	}
 	return id, nil
+}
+
+func (r *POSRepo) insertRegister(ctx context.Context, id, name string, locationID *string) error {
+	if _, err := r.db.ExecContext(ctx,
+		`INSERT INTO registers (id, name, location_id, is_active) VALUES (?, ?, ?, 1)`, id, name, locationID); err != nil {
+		return fmt.Errorf("create register: %w", err)
+	}
+	return nil
+}
+
+// ErrRegisterNameUsed: another register, active or not, has this name.
+var ErrRegisterNameUsed = errors.New("register name already used")
+
+// CreateRegisterWithID adds an active register under an id the caller chose
+// (my. chose it, so the same message twice adds one, ut-docs#3387). Without a
+// location, like the /registers page's default.
+func (r *POSRepo) CreateRegisterWithID(ctx context.Context, id, name string) error {
+	name, err := CheckSingleLineName(name)
+	if err != nil {
+		return err
+	}
+	err = r.insertRegister(ctx, id, name, nil)
+	if isUniqueViolation(err) && strings.Contains(err.Error(), "registers.name") {
+		return ErrRegisterNameUsed
+	}
+	return err
 }
 
 // CreateRegisterForEnrolment auto-provisions a register for a joining till
@@ -4835,6 +4860,9 @@ func (r *POSRepo) RenameRegister(ctx context.Context, id, newName string) error 
 		return err
 	}
 	res, err := r.db.ExecContext(ctx, `UPDATE registers SET name = ? WHERE id = ?`, newName, id)
+	if isUniqueViolation(err) {
+		return ErrRegisterNameUsed
+	}
 	if err != nil {
 		return fmt.Errorf("rename register: %w", err)
 	}
