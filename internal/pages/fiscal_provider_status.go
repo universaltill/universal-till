@@ -30,6 +30,10 @@ const fiscalProviderStatusAskEvent = plugins.FiscalProviderStatusAskEvent
 // fiscalProviderStatusBudget bounds the blocking ask (contract: 5000 ms).
 const fiscalProviderStatusBudget = 5000 * time.Millisecond
 
+// fiscalStartReceiptBudget: a start asks the queue first and then starts it,
+// so it is two requests. Nobody waits at the till for it.
+const fiscalStartReceiptBudget = 20 * time.Second
+
 // fiscalProviderStatusMaxAnswer caps the answer core will parse; a signer
 // that prints more is treated as a parse failure.
 const fiscalProviderStatusMaxAnswer = 4096
@@ -43,6 +47,7 @@ var fiscalStatusBusy sync.Mutex
 const (
 	fiscalStatusOpTest    = "test"
 	fiscalStatusOpRecover = "recover"
+	fiscalStatusOpStart   = "start"
 )
 
 // Steps the screen can show. The plugin names the first six; core adds the
@@ -176,7 +181,7 @@ func fiscalStatusCanTest(ctx context.Context, d *common.Deps) bool {
 // step diagnosis, but only for a host that is one of the signer's granted
 // net: hosts. A test also records the non-secret last result for display.
 func askFiscalProviderStatus(ctx context.Context, d *common.Deps, op string) providerStatusResult {
-	if op != fiscalStatusOpTest && op != fiscalStatusOpRecover {
+	if op != fiscalStatusOpTest && op != fiscalStatusOpRecover && op != fiscalStatusOpStart {
 		return providerStatusResult{}
 	}
 	signer, ok := fiscalStatusSigner(ctx, d)
@@ -188,7 +193,11 @@ func askFiscalProviderStatus(ctx context.Context, d *common.Deps, op string) pro
 	}
 	defer fiscalStatusBusy.Unlock()
 	res := providerStatusResult{Available: true}
-	askCtx, cancel := context.WithTimeout(ctx, fiscalProviderStatusBudget)
+	budget := fiscalProviderStatusBudget
+	if op == fiscalStatusOpStart {
+		budget = fiscalStartReceiptBudget
+	}
+	askCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	raw, answered, err := plugins.SharedBus(d.Db).AskPlugin(askCtx, signer, fiscalProviderStatusAskEvent, map[string]string{"op": op})
 	switch {
@@ -272,6 +281,7 @@ type providerStatusLast struct {
 	NeedsRecoverAt time.Time `json:"needs_recover_at,omitempty"`
 	// Recover is the outcome of the last recovery press ("ok" or "failed"),
 	// RecoverStep its step; both cleared by the next test.
+	StartStep   string `json:"start_step,omitempty"` // why the last start receipt was not accepted ("" = none, or accepted)
 	Recover     string `json:"recover,omitempty"`
 	RecoverStep string `json:"recover_step,omitempty"`
 }

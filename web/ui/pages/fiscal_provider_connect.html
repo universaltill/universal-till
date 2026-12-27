@@ -91,6 +91,18 @@
   {{ if .recoverStepKey }}<p>{{ T .recoverStepKey }}</p>{{ end }}{{ end }}
 </div>
 
+{{ if and .canStart (not .readOnly) (not .unavailable) }}
+<form method="post" action="/api/settings/fiscal-provider/connect/start" class="card" id="connect-start-form">
+  <h3>{{ T "settings.fiscal_connect.start" }}</h3>
+  <p>{{ T "settings.fiscal_connect.start.intro" }}</p>
+  {{ if .startStepKey }}<p class="error" role="alert">&#9888; {{ T "settings.fiscal_connect.start.failed" }} {{ T .startStepKey }}</p>{{ end }}
+  <label for="connect-start-pin">{{ T "settings.fiscal_provider.confirm.pin" }}</label>
+  <input id="connect-start-pin" type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required>
+  <div class="connect-actions">
+    <button type="submit" class="btn primary" id="connect-start">{{ T "settings.fiscal_connect.start" }}</button>
+  </div>
+</form>
+{{ end }}
 {{ if and .failedMode (not .readOnly) (not .unavailable) }}
 <form method="post" action="/api/settings/fiscal-provider/connect/recover" class="card" id="connect-recover-form">
   <h3>{{ T "settings.fiscal_connect.recover" }}</h3>
@@ -112,6 +124,8 @@
     removeBody: "{{ if .removeStopsSales }}{{ T "settings.fiscal_connect.remove.confirm_body_live" }}{{ else }}{{ T "settings.fiscal_connect.remove.confirm_body" }}{{ end }}",
     removeOk: "{{ T "settings.fiscal_connect.remove.confirm_ok" }}",
     removeDismiss: "{{ T "settings.fiscal_connect.remove.confirm_dismiss" }}",
+    startBody: "{{ T "settings.fiscal_connect.start.confirm_body" }}",
+    startOk: "{{ T "settings.fiscal_connect.start.confirm_ok" }}",
     recoverBody: "{{ T "settings.fiscal_connect.recover.confirm_body" }}",
     recoverOk: "{{ T "settings.fiscal_connect.recover.confirm_ok" }}",
     recoverDismiss: "{{ T "settings.fiscal_connect.recover.confirm_dismiss" }}"
@@ -140,6 +154,7 @@
     });
   }
   askThenSubmit(document.getElementById('connect-remove'), T.removeBody, T.removeOk, T.removeDismiss, document.getElementById('connect-pin'));
+  askThenSubmit(document.getElementById('connect-start'), T.startBody, T.startOk, T.recoverDismiss, document.getElementById('connect-start-pin'));
   askThenSubmit(document.getElementById('connect-recover'), T.recoverBody, T.recoverOk, T.recoverDismiss, document.getElementById('connect-recover-pin'));
   // Test: busy while it runs, a second press is ignored.
   var testForm = document.getElementById('connect-test-form');
