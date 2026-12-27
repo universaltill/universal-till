@@ -43,6 +43,7 @@ var shopSetupTypes = map[string]bool{
 	TypeTestPrint:  true,
 	TypeSetPrinter: true, TypeFindPrinters: true, TypeSetStationPrinter: true, TypeSetItemStations: true,
 	TypeFindCardReaders: true, TypeAddCardReader: true, TypeChangeCardReader: true, TypeRemoveCardReader: true,
+	TypeSetShopCurrency: true, TypeSetReportStorage: true,
 }
 
 // ShopSetupHook applies one shop setup directive and answers the short result

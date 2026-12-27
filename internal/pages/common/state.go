@@ -613,6 +613,16 @@ func StateStale(store *settings.Store) bool {
 var ErrStateStale = errors.New("settings: the till has not yet read a change to its stored settings; nothing was saved")
 
 func SaveState(ctx context.Context, store *settings.Store, st RuntimeState) error {
+	return saveState(ctx, store, st, store.SetMany)
+}
+
+// SaveStateBeforeFirstSale is SaveState for a state with another currency: see
+// data.SettingsRepo.SetManyBeforeFirstSale.
+func SaveStateBeforeFirstSale(ctx context.Context, store *settings.Store, st RuntimeState) error {
+	return saveState(ctx, store, st, store.SetManyBeforeFirstSale)
+}
+
+func saveState(ctx context.Context, store *settings.Store, st RuntimeState, write func(context.Context, map[string]string) error) error {
 	// The Get-then-SetMany is NOT one transaction (ut-docs#1555 review
 	// finding F4): a deliberate window-mode/launch-on-startup change racing
 	// a concurrent unrelated Settings save could theoretically interleave
@@ -628,7 +638,7 @@ func SaveState(ctx context.Context, store *settings.Store, st RuntimeState) erro
 		return ErrStateStale
 	}
 	// settings-write:allow the helper itself: every caller in internal/pages is guarded for common.SaveState (ut-docs#2979)
-	return store.SetMany(ctx, StateKV(ctx, store, st))
+	return write(ctx, StateKV(ctx, store, st))
 }
 
 // SaveBootState is SaveState for the boot-time "persist resolved defaults"

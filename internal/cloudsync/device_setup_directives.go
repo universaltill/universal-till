@@ -37,4 +37,9 @@ const (
 	TypeChangeCardReader = "change_card_reader"
 	// TypeRemoveCardReader: {device_id, reader_id}.
 	TypeRemoveCardReader = "remove_card_reader"
+
+	// TypeSetShopCurrency changes the shop's currency before its first sale:
+	// {currency}. TypeSetReportStorage: {mode: till | cloud | both}. Main till.
+	TypeSetShopCurrency  = "set_shop_currency"
+	TypeSetReportStorage = "set_report_storage"
 )

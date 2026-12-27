@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -385,17 +386,57 @@ func (r *CardReaderRepo) createTx(ctx context.Context, tx *sql.Tx, in CardReader
 	return id, nil
 }
 
+// CardReaderChange is one change of a reader; a nil field stays. Position
+// counts from 0 in picker order; past the end is the last place.
+type CardReaderChange struct {
+	Name              *string
+	UnattendedDefault *bool
+	Position          *int
+}
+
+// Change applies all of ch or none of it.
+func (r *CardReaderRepo) Change(ctx context.Context, id string, ch CardReaderChange) error {
+	return r.inTx(ctx, "change", func(tx *sql.Tx) error {
+		if ch.Name != nil {
+			if err := renameReader(ctx, tx, id, *ch.Name); err != nil {
+				return err
+			}
+		}
+		if ch.UnattendedDefault != nil {
+			if err := setUnattendedReader(ctx, tx, id, *ch.UnattendedDefault); err != nil {
+				return err
+			}
+		}
+		if ch.Position != nil {
+			return moveReader(ctx, tx, id, func(int) int { return *ch.Position })
+		}
+		return nil
+	})
+}
+
+// inTx runs fn in one transaction; a refusal keeps its own error.
+func (r *CardReaderRepo) inTx(ctx context.Context, op string, fn func(*sql.Tx) error) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return cardReaderObs.wrap(op, err)
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // Rename changes the display name.
 func (r *CardReaderRepo) Rename(ctx context.Context, id, name string) error {
+	return r.inTx(ctx, "rename", func(tx *sql.Tx) error { return renameReader(ctx, tx, id, name) })
+}
+
+func renameReader(ctx context.Context, tx *sql.Tx, id, name string) error {
 	name, ok := cleanReaderName(name)
 	if !ok {
 		return ErrCardReaderName
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return cardReaderObs.wrap("rename", err)
-	}
-	defer tx.Rollback()
 	var n int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM card_readers WHERE id = ? AND removed_at IS NULL`, id).Scan(&n); err != nil {
 		return cardReaderObs.wrap("rename", err)
@@ -411,7 +452,7 @@ func (r *CardReaderRepo) Rename(ctx context.Context, id, name string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE card_readers SET name=?, updated_at=datetime('now') WHERE id=?`, name, id); err != nil {
 		return cardReaderObs.wrap("rename", err)
 	}
-	return tx.Commit()
+	return nil
 }
 
 // Move shifts a reader one place up (-1) or down (+1) in picker order.
@@ -419,45 +460,44 @@ func (r *CardReaderRepo) Move(ctx context.Context, id string, dir int) error {
 	if dir != -1 && dir != 1 {
 		return fmt.Errorf("card reader move: direction must be -1 or 1")
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return cardReaderObs.wrap("move", err)
-	}
-	defer tx.Rollback()
+	return r.inTx(ctx, "move", func(tx *sql.Tx) error {
+		return moveReader(ctx, tx, id, func(at int) int { return at + dir })
+	})
+}
+
+// moveReader puts a reader at place(where it is now), kept inside the list.
+func moveReader(ctx context.Context, tx *sql.Tx, id string, place func(at int) int) error {
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM card_readers WHERE removed_at IS NULL ORDER BY sort_order, created_at, id`)
 	if err != nil {
 		return cardReaderObs.wrap("move", err)
 	}
+	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var s string
 		if err := rows.Scan(&s); err != nil {
-			rows.Close()
 			return cardReaderObs.wrap("move", err)
 		}
 		ids = append(ids, s)
 	}
-	rows.Close()
-	at := -1
-	for i, s := range ids {
-		if s == id {
-			at = i
-		}
+	if err := rows.Err(); err != nil {
+		return cardReaderObs.wrap("move", err)
 	}
+	at := slices.Index(ids, id)
 	if at < 0 {
 		return ErrCardReaderNotFound
 	}
-	to := at + dir
-	if to < 0 || to >= len(ids) {
+	to := min(max(place(at), 0), len(ids)-1)
+	if to == at {
 		return nil
 	}
-	ids[at], ids[to] = ids[to], ids[at]
+	ids = slices.Insert(slices.Delete(ids, at, at+1), to, id)
 	for i, s := range ids { // renumber densely: stable order after any history of edits
 		if _, err := tx.ExecContext(ctx, `UPDATE card_readers SET sort_order=? WHERE id=?`, i, s); err != nil {
 			return cardReaderObs.wrap("move", err)
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // SetUnattendedDefault marks (on=true) the one reader a self-order/kiosk sale
@@ -465,19 +505,19 @@ func (r *CardReaderRepo) Move(ctx context.Context, id string, dir int) error {
 // never eligible (the self-order kiosk never shows it), nor is an sdk reader
 // (no kiosk row in v1, ADR-0205 §3) or an external one (needs a cashier).
 func (r *CardReaderRepo) SetUnattendedDefault(ctx context.Context, id string, on bool) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return cardReaderObs.wrap("unattended", err)
-	}
-	defer tx.Rollback()
+	return r.inTx(ctx, "unattended", func(tx *sql.Tx) error { return setUnattendedReader(ctx, tx, id, on) })
+}
+
+func setUnattendedReader(ctx context.Context, tx *sql.Tx, id string, on bool) error {
 	var kind string
-	err = tx.QueryRowContext(ctx, `SELECT kind FROM card_readers WHERE id=? AND removed_at IS NULL`, id).Scan(&kind)
+	err := tx.QueryRowContext(ctx, `SELECT kind FROM card_readers WHERE id=? AND removed_at IS NULL`, id).Scan(&kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrCardReaderNotFound
 	}
 	if err != nil {
 		return cardReaderObs.wrap("unattended", err)
 	}
+	v := 0
 	if on {
 		if !CardReaderUnattendedAllowed(kind) {
 			return ErrCardReaderKind
@@ -485,15 +525,12 @@ func (r *CardReaderRepo) SetUnattendedDefault(ctx context.Context, id string, on
 		if _, err := tx.ExecContext(ctx, `UPDATE card_readers SET unattended_default=0 WHERE unattended_default=1`); err != nil {
 			return cardReaderObs.wrap("unattended", err)
 		}
-	}
-	v := 0
-	if on {
 		v = 1
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE card_readers SET unattended_default=?, updated_at=datetime('now') WHERE id=?`, v, id); err != nil {
 		return cardReaderObs.wrap("unattended", err)
 	}
-	return tx.Commit()
+	return nil
 }
 
 // TouchLastUsed stamps the reader as the newest used on this till (picker

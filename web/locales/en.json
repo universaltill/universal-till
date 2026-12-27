@@ -7520,9 +7520,14 @@
   "notifications.kind.terms_notice.title": "A change to our terms",
   "notifications.kind.terms_notice.body": "A new version of a document that applies to your shop waits to be read by a manager.",
   "notifications.action.open_terms_notice": "Read the notice",
-  "printersetup.error.address": "The printer address must be an address in the shop's own network.",
+  "printersetup.error.address": "The printer address must be another device in the shop's own network, with no port, a port from 9100 to 9109, or one this till found in its last search.",
   "printersetup.error.device": "The printer connection must be a printer port of this till.",
   "printersetup.error.queue": "The printer name contains characters that cannot be used.",
   "printersetup.error.item_not_found": "This item is no longer on the till.",
-  "cardreadersetup.error.gone": "This card reader is no longer on the till."
+  "cardreadersetup.error.gone": "This card reader is no longer on the till.",
+  "shopbasics.error.currency_unknown": "This till does not know this currency. Update the till, or choose another one.",
+  "shopbasics.error.currency_moved": "The currency was changed at the till at the same moment. Look at it again, then try again.",
+  "shopbasics.error.has_sales": "The shop already has sales, so its currency cannot be changed.",
+  "shopbasics.error.joined_till": "The till \"{till}\" is offline, needs an update, has a sale open, or has not sent its sales. Turn it on, update it and finish its sales, then try again. If it is no longer used, remove it first.",
+  "shopbasics.error.sale_open": "A sale is open or on hold on the till. Finish or void it, then try again."
 }

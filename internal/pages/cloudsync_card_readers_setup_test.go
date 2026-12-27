@@ -236,3 +236,66 @@ func TestCloudChangeCardReader_AuditSaysWhatChanged(t *testing.T) {
 		}
 	}
 }
+
+// One message is one change: a refused part leaves the others undone too, and
+// a repeated message is not written to the log again.
+func TestCloudChangeCardReader_AllOrNothing(t *testing.T) {
+	d := newCloudSyncTestDeps(t)
+	repo := data.NewCardReaderRepo(d.Db)
+	c, err := repo.Create(t.Context(), data.CardReader{Name: "Old", MethodKey: data.PaymentMethodCardExternal, Kind: data.CardReaderKindExternal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audits := func() (n int) {
+		if err := d.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='card_reader_changed'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// An external reader cannot serve the kiosk.
+	if _, err := cloudChangeCardReader(t.Context(), d, cloudsync.ShopSetupPayload{"reader_id": c.ID, "name": "New", "kiosk_default": true}); err == nil {
+		t.Fatal("the kiosk choice was taken")
+	}
+	if got, _ := repo.Get(t.Context(), c.ID); got.Name != "Old" || audits() != 0 {
+		t.Errorf("after a refusal: name %q, %d audits", got.Name, audits())
+	}
+	for range 2 {
+		if _, err := cloudChangeCardReader(t.Context(), d, cloudsync.ShopSetupPayload{"reader_id": c.ID, "name": "New", "position": float64(0), "kiosk_default": false}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := repo.Get(t.Context(), c.ID); got.Name != "New" || audits() != 1 {
+		t.Errorf("after the same message twice: name %q, %d audits", got.Name, audits())
+	}
+}
+
+func TestCloudChangeCardReader_MovesToAPlace(t *testing.T) {
+	d := newCloudSyncTestDeps(t)
+	repo := data.NewCardReaderRepo(d.Db)
+	var ids []string
+	for _, n := range []string{"A", "B", "C", "D"} {
+		c, err := repo.Create(t.Context(), data.CardReader{Name: n, MethodKey: data.PaymentMethodCardExternal, Kind: data.CardReaderKindExternal})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, c.ID)
+	}
+	order := func() (s string) {
+		rows, err := repo.ListActive(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			s += r.Name
+		}
+		return s
+	}
+	for _, step := range []struct {
+		id, want string
+		to       float64
+	}{{ids[3], "DABC", 0}, {ids[0], "DBCA", 9}, {ids[0], "DBAC", 2}} {
+		if _, err := cloudChangeCardReader(t.Context(), d, cloudsync.ShopSetupPayload{"reader_id": step.id, "position": step.to}); err != nil || order() != step.want {
+			t.Errorf("to %v: %s %v, want %s", step.to, order(), err, step.want)
+		}
+	}
+}

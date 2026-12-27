@@ -330,6 +330,23 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			}
 		}
 
+		// The currency has its own rules, checked before a country in the same
+		// batch resets anything (changeShopCurrency checks again).
+		refused := func(err error) bool {
+			var ref *currencyRefusal
+			if !errors.As(err, &ref) {
+				return false
+			}
+			logging.L().Infof("sync settings: currency change from %s refused: %v", till.ID, err)
+			writeSyncOrdersJSON(w, http.StatusConflict, nil, syncUserError{Code: ref.syncCode(), Message: ref.Error(), Till: ref.till})
+			return true
+		}
+		if err := shopCurrencyRefused(ctx, d, kv[common.KeyCurrency]); err != nil {
+			if !refused(err) {
+				serverError("currency check", err)
+			}
+			return
+		}
 		// ut-docs#2980: decided before anything is written -- the refresh
 		// below reloads state from the database and would hide the change.
 		countryChanged := countryInBatch && countryChanging(d, country)
@@ -368,8 +385,17 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			}
 		}
 
-		if err := d.Settings.SetMany(data.WithChange(ctx, data.ChangeContext{ActorRole: actor.Role, ActorRef: in.ActorID}), kv); err != nil {
-			serverError("write", err)
+		wctx := data.WithChange(ctx, data.ChangeContext{ActorRole: actor.Role, ActorRef: in.ActorID})
+		write := func() error { return d.Settings.SetMany(wctx, kv) }
+		if to, from := kv[common.KeyCurrency], d.CurrentState().Currency; to != "" && to != from {
+			write = func() error {
+				return changeShopCurrency(ctx, d, from, to, func() error { return d.Settings.SetManyBeforeFirstSale(wctx, kv) })
+			}
+		}
+		if err := write(); err != nil {
+			if !refused(err) {
+				serverError("write", err)
+			}
 			return
 		}
 		now := time.Now().UTC().Format(time.RFC3339)

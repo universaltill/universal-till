@@ -34,6 +34,8 @@ var deviceReportTypes = map[string]bool{
 	TypeAddCardReader:             true, // card_reader_setup
 	TypeChangeCardReader:          true, // card_reader_setup
 	TypeRemoveCardReader:          true, // card_reader_setup
+	TypeSetShopCurrency:           true, // shop_basics
+	TypeSetReportStorage:          true, // shop_basics
 }
 
 // appliedKinds is what this tick's applied directives changed, for the

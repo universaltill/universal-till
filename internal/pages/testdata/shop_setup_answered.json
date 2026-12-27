@@ -1,0 +1,16 @@
+[
+  "add_card_reader",
+  "change_card_reader",
+  "find_card_readers",
+  "find_printers",
+  "remove_card_reader",
+  "report:card_reader_setup",
+  "report:item_stations",
+  "report:printer_setup",
+  "report:shop_basics",
+  "set_item_stations",
+  "set_printer",
+  "set_report_storage",
+  "set_shop_currency",
+  "set_station_printer"
+]
