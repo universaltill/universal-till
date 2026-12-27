@@ -19,6 +19,20 @@ Bargeld ist eingebaut; Karte und andere Zahlungsmethoden kommen als Plugins aus 
 3. Tippen Sie an der Kasse auf die Bezahltaste (sie zeigt die Summe), um das Zahlungsfeld zu öffnen (der Warenkorb bleibt sichtbar, während es offen ist) — die bevorzugte Methode steht vorn, und jede Schaltfläche kann eine geschätzte Gebühr anzeigen (Anbietergebühren unter Einstellungen → Zahlungen festlegen; der Prozentsatz hat höchstens zwei Nachkommastellen: `2.75` wird akzeptiert, `2.875` abgelehnt) — wählen Sie die günstigere; eine abgelehnte Karte lässt den Warenkorb unverändert. Die bevorzugte Methode ist die erste Schaltfläche des Feldes und nimmt dessen volle Breite ein — Bezahltaste, dann diese Schaltfläche belastet den genauen geschuldeten Betrag mit zwei Tipps.
 4. Diese Schnellschaltflächen unter dem Reiter **Zahlen** des Feldes belasten immer den *genauen* geschuldeten Betrag in dieser einen Methode — es gibt dort keine Möglichkeit, Wechselgeld zu erfassen oder den Gesamtbetrag aufzuteilen. Für alles andere (fälliges Wechselgeld, mehr als eine Methode) verwenden Sie **Aufteilen** — siehe unten.
 
+## Die einfache Taste „Karte“ neben einem verbundenen Kartenterminal
+
+Die einfache Taste **Karte** bucht einen Verkauf als bezahlt. Sie fragt kein Terminal. Ist ein Kartenterminal mit der Kasse verbunden, kann ein versehentlicher Tipp auf diese Taste dazu führen, dass die Ware das Geschäft verlässt und niemand bezahlt hat. Deshalb blendet die Kasse diese Taste aus, sobald ein Kartenterminal verbunden ist. Ein Geschäft ohne verbundenes Terminal sieht sie immer.
+
+Um sie trotzdem anzuzeigen, öffnet ein Manager **Einstellungen → Zahlungen** und setzt das Häkchen bei **Einfache Taste „Karte“ neben einem verbundenen Kartenterminal behalten**.
+
+Wenn das verbundene Terminal defekt ist:
+
+1. Geben Sie den Betrag selbst an einem Terminal ein, das funktioniert, und lassen Sie den Kunden dort bezahlen.
+2. Tippen Sie an der Kasse auf die Bezahltaste und dann auf **Karte von Hand**.
+3. Die Kasse fragt: **Hat der Kunde … am Terminal bezahlt?** Ist die Zahlung laut Beleg des Terminals erfolgt, gibt ein Manager seine PIN ein und tippt auf **Bestätigen**. Wenn nicht, tippen Sie auf **Abbrechen**: Es wird nichts erfasst.
+
+Das gilt nur für diesen einen Verkauf. Im Kassenjournal steht bei der Zahlung **Kartenzahlung von Hand erfasst, von einem Manager bestätigt**. Ist eine frühere Kartenzahlung für denselben Verkauf noch nicht geklärt, klären Sie zuerst diese.
+
 ## Wechselgeld bei einem Barverkauf geben
 
 Die Schnellschaltfläche „Bargeld“ kann kein Wechselgeld erfassen, da sie immer den genauen Gesamtbetrag bucht. Um Wechselgeld zurückzugeben, wechseln Sie stattdessen zum Reiter **Aufteilen**, auch bei einem ansonsten gewöhnlichen Barverkauf mit nur einer Methode:
