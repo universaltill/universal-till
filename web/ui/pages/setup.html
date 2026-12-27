@@ -208,7 +208,7 @@
             <p class="muted" data-install-pending="{{ .installPendingLang }}">{{ printf (T "setup.language.install_pending") .installPendingLang (locale) }}</p>
           {{ end }}
           <div class="setup-langs" x-data="{ pick: '' }">
-            {{ $current := locale }}
+            {{ $current := pickedlocale }}
             <!-- ut-docs#4731: one drop-down, the till's current locale (the
                  system language on a first run) preselected. No name=, so
                  the wizard's own POST never carries it. Bundled locales

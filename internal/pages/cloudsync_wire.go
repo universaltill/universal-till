@@ -253,7 +253,7 @@ func cloudSetTillSettingCond(ctx context.Context, d *common.Deps, rederive func(
 	case common.KeyLocale:
 		// The locale must be installed on this till. The local handler drops
 		// an unknown one silently; a remote result says why nothing changed.
-		if !slices.Contains(httpx.AvailableLocales(), value) {
+		if !httpx.InstalledLocale(value) {
 			return "", fmt.Errorf("%s: language %q is not installed on this till", key, value)
 		}
 		msg, err := cloudSetShopLocale(ctx, d, rederive, value)

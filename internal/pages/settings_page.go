@@ -30,6 +30,7 @@ import (
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/fxlevel"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pages/settingsnav"
@@ -2889,16 +2890,15 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// Same matching as the read side (StaffLocalesFor): "DE" or
 			// "de-DE" mean the installed "de".
 			m := httpx.MatchLocale(v, available)
-			if m == "" {
-				// Not installed: accepted only if the catalog offers a pack
-				// for it (the card never lists anything else).
-				b := baseLang(strings.ReplaceAll(strings.TrimSpace(v), "_", "-"))
-				if b == "" || !offeredLocaleSet(r.Context(), d)[b] {
-					httpx.RefuseText(w, httpx.T(locale, "settings.staff_languages.error_unknown"), http.StatusBadRequest)
-					return
-				}
-				download = append(download, b)
+			// Not installed as this exact tag: a catalog pack of it is
+			// downloaded, not replaced by its installed base language.
+			if own := localetag.Normalize(strings.TrimSpace(v)); own != localetag.Normalize(m) && offeredLocaleSet(r.Context(), d)[own] {
+				download = append(download, own)
 				continue
+			}
+			if m == "" { // neither installed nor offered by the catalog
+				httpx.RefuseText(w, httpx.T(locale, "settings.staff_languages.error_unknown"), http.StatusBadRequest)
+				return
 			}
 			picked[m] = true
 		}
@@ -3734,7 +3734,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// raw keys sitewide for anything with no request to resolve a
 			// per-browser preference from — notification email in
 			// particular, the exact case this card exists to fix.
-			if slices.Contains(httpx.AvailableLocales(), v) {
+			if httpx.InstalledLocale(v) {
 				// ut-docs#5751: a bare pick of the shop's own language keeps
 				// its region (en-US stays en-US), so date order survives.
 				stored := resolveShopLocalePick(r.Context(), d, v, st.Country)
@@ -3846,7 +3846,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// ut-docs#4477: queued for a background download; the Language
 			// card's chip applies it through this handler once it has
 			// arrived. st.Locale stays as it is until then.
-			auditPayload["locale_install"] = baseLang(installLocale)
+			auditPayload["locale_install"] = localetag.Normalize(installLocale)
 		}
 		settingsAudit(r, posRepo, elev, "settings", "-", "store_settings_saved", auditPayload)
 		settingsRespondSaved(w, r, elev)
@@ -4186,7 +4186,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			kv[common.KeyLocale] = derivedLocale
 		}
 		localeGeneration := int64(-1)
-		if key == common.KeyLocale && slices.Contains(httpx.AvailableLocales(), value) && tillFollowsMain(r.Context(), d) {
+		if key == common.KeyLocale && httpx.InstalledLocale(value) && tillFollowsMain(r.Context(), d) {
 			cur, _, _ := d.Settings.Get(r.Context(), common.KeyLocaleGeneration)
 			n, _ := strconv.ParseInt(cur, 10, 64)
 			localeGeneration = n + 1
@@ -4278,7 +4278,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				// code, which just falls back to a plain "CODE 1.23"
 				// format), so this is closer in kind to the
 				// KeyServiceChargeRate validation below than to Currency.
-				if slices.Contains(httpx.AvailableLocales(), value) {
+				if httpx.InstalledLocale(value) {
 					s.Locale = value
 				}
 			case common.KeyTaxInclusive:
@@ -4330,7 +4330,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			if localeGeneration >= 0 {
 				// Already bumped through the main till with the locale.
 				httpx.SetLocaleGeneration(localeGeneration)
-			} else if slices.Contains(httpx.AvailableLocales(), value) {
+			} else if httpx.InstalledLocale(value) {
 				retireLocaleOverrides(r.Context(), d.Settings)
 			}
 		case common.KeyTaxInclusive, common.KeyTaxRate, common.KeyServiceChargeRate, common.KeyCountry:

@@ -97,7 +97,7 @@ func TestManualPrint_NoFieldStaysShopLanguage(t *testing.T) {
 }
 
 func TestManualPrint_UnknownCustomerLocaleFallsBackToShop(t *testing.T) {
-	for _, v := range []string{"xx", "../etc", " ", "tr/../../x", "TR"} {
+	for _, v := range []string{"xx", "../etc", " ", "tr/../../x"} {
 		code, raw, _ := manualPrint(t, "customer_locale="+url.QueryEscape(v))
 		if code != http.StatusOK {
 			t.Fatalf("%q: status = %d, want 200 (an unknown locale is never an error)", v, code)
@@ -105,6 +105,17 @@ func TestManualPrint_UnknownCustomerLocaleFallsBackToShop(t *testing.T) {
 		if !bytes.Contains(raw, []byte("Receipt ")) {
 			t.Fatalf("%q: not the shop's English copy: %q", v, raw)
 		}
+	}
+}
+
+// ut-docs#8880: letter case does not make an installed language unknown.
+func TestManualPrint_CustomerLocaleInAnyCase(t *testing.T) {
+	code, raw, _ := manualPrint(t, "customer_locale=TR")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	if bytes.Contains(raw, []byte("Receipt ")) {
+		t.Fatalf("not the customer's Turkish copy: %q", raw)
 	}
 }
 
