@@ -28,4 +28,6 @@ every currency in 22 locales.
 
 The ut-cloud copy for the receipt preview is under the same card; it can merge before or after this branch.
 
-Independent review: pending.
+Independent review: 1861dc27 approved, no blocking finding. For the release notes: shops in such a region, en-ZA above all,
+see new marks after the update. Open, low: the stock count follows the new decimal mark too, so on an en-ZA till "1,234" is
+now read as 1.234 without a warning (it was refused before).
