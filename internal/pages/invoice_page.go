@@ -230,7 +230,7 @@ func buildInvoiceDoc(ctx context.Context, d *common.Deps, inv data.InvoiceRow, s
 		doc.Lines = append(doc.Lines, print.Line{
 			Name:   l.Name,
 			Qty:    formatQty(l.Qty),
-			Amount: httpx.FormatMoney(l.LineTotal, locale),
+			Amount: httpx.FormatMoneyPaper(l.LineTotal, locale),
 			// " - ", not the on-screen " · ": an ascii-charset printer
 			// would print the middle dot as '?'.
 			Sub: invoiceLineSub(l, locale, " - ", false),
@@ -238,14 +238,14 @@ func buildInvoiceDoc(ctx context.Context, d *common.Deps, inv data.InvoiceRow, s
 	}
 	for _, b := range bands {
 		doc.Totals = append(doc.Totals, print.KV{
-			Label:  fmt.Sprintf("%s %s: %s + %s", T("invoice.vat"), httpx.FormatPercentBP(int64(b.RateBP), locale), httpx.FormatMoney(b.Net, locale), httpx.FormatMoney(b.Tax, locale)),
-			Amount: httpx.FormatMoney(b.Gross, locale),
+			Label:  fmt.Sprintf("%s %s: %s + %s", T("invoice.vat"), httpx.FormatPercentBP(int64(b.RateBP), locale), httpx.FormatMoneyPaper(b.Net, locale), httpx.FormatMoneyPaper(b.Tax, locale)),
+			Amount: httpx.FormatMoneyPaper(b.Gross, locale),
 		})
 	}
 	doc.Totals = append(doc.Totals,
-		print.KV{Label: T("invoice.net"), Amount: httpx.FormatMoney(inv.NetTotal, locale)},
-		print.KV{Label: T("invoice.tax"), Amount: httpx.FormatMoney(inv.TaxTotal, locale)},
-		print.KV{Label: T("invoice.total"), Amount: httpx.FormatMoney(inv.GrossTotal, locale)},
+		print.KV{Label: T("invoice.net"), Amount: httpx.FormatMoneyPaper(inv.NetTotal, locale)},
+		print.KV{Label: T("invoice.tax"), Amount: httpx.FormatMoneyPaper(inv.TaxTotal, locale)},
+		print.KV{Label: T("invoice.total"), Amount: httpx.FormatMoneyPaper(inv.GrossTotal, locale)},
 	)
 	return doc
 }
@@ -548,7 +548,11 @@ func invoiceLineSub(l data.SaleDetailLine, locale, sep string, display bool) str
 	if !ok {
 		return ""
 	}
-	s := httpx.T(locale, "invoice.unit_price") + ": " + httpx.FormatMoney(unit, locale)
+	money := httpx.FormatMoneyPaper
+	if display {
+		money = httpx.FormatMoney
+	}
+	s := httpx.T(locale, "invoice.unit_price") + ": " + money(unit, locale)
 	// ut-docs#3337 review (S2): a discounted line's net÷qty figure is the
 	// post-discount effective price, not the catalogue unit price — label
 	// it rather than let it pass as the undiscounted unit price an
