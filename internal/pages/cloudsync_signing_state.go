@@ -16,13 +16,14 @@ import (
 
 type signingCheckReport struct {
 	// At is "" when no check was ever pressed and only NeedsRecover is known.
-	At           string `json:"at"`
-	OK           bool   `json:"ok"`
-	Step         string `json:"step"`
-	QueueState   string `json:"queue_state"`
-	QueueReason  string `json:"queue_reason"`
-	FailedMode   bool   `json:"failed_mode"`
-	NeedsRecover bool   `json:"needs_recover"`
+	At          string `json:"at"`
+	OK          bool   `json:"ok"`
+	Step        string `json:"step"`
+	QueueState  string `json:"queue_state"`
+	QueueReason string `json:"queue_reason"`
+	FailedMode  bool   `json:"failed_mode"`
+	// NeedsRecover only where this till offers the recovery receipt.
+	NeedsRecover bool `json:"needs_recover"`
 }
 
 type signingStateReport struct {
@@ -72,7 +73,7 @@ func remoteSigningStateReport(ctx context.Context, d *common.Deps) any {
 	if last, ok := fiscalStatusLast(ctx, d); ok {
 		rep.LastCheck = &signingCheckReport{
 			OK: last.OK(), Step: last.Step, QueueState: last.QueueState, QueueReason: last.QueueReason,
-			FailedMode: last.FailedMode, NeedsRecover: last.needsRecover(),
+			FailedMode: last.FailedMode, NeedsRecover: last.needsRecover() && fiscalRecoverReachable(ctx, d),
 		}
 		if !last.At.IsZero() {
 			rep.LastCheck.At = last.At.UTC().Format(time.RFC3339)

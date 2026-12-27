@@ -90,6 +90,8 @@ func TestSigningState_OffAndPaused(t *testing.T) {
 // account.
 func TestSigningState_LastCheckWithoutDetails(t *testing.T) {
 	d, _ := signingStateShop(t)
+	unsignedSigner(t, d, "com.test.signer")
+	makeRecoverReachable(t, d)
 	at := time.Date(2027, 6, 1, 9, 0, 0, 0, time.UTC)
 	writeFiscalStatusLast(t.Context(), d, providerStatusLast{At: at, Status: "failed", Step: "auth", Host: "host-secret.example.test", Environments: []string{"env-secret"}, QueueState: QueueOutOfService, QueueReason: "not_started", FailedMode: true})
 	r, raw := signingReport(t, d)
@@ -104,6 +106,14 @@ func TestSigningState_LastCheckWithoutDetails(t *testing.T) {
 	writeFiscalStatusLast(t.Context(), d, providerStatusLast{NeedsRecover: true, NeedsRecoverAt: at})
 	if r, _ := signingReport(t, d); r.LastCheck == nil || r.LastCheck.At != "" || !r.LastCheck.NeedsRecover {
 		t.Errorf("flag only = %+v", r.LastCheck)
+	}
+	// Where the till offers no recovery (here: another signer was chosen since)
+	// my. must not send the owner to look for it.
+	if err := d.Settings.Set(t.Context(), fiscal.SigningProviderKey("DE"), fiscal.ProviderNone); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := signingReport(t, d); r.LastCheck != nil && r.LastCheck.NeedsRecover {
+		t.Errorf("asks for a recovery the till does not offer: %+v", r.LastCheck)
 	}
 }
 
