@@ -342,6 +342,26 @@ func TestFiscalRecord_DrawerAtOpeningAndClose(t *testing.T) {
 	}
 }
 
+// Cash put in through the form reaches the signer as "float".
+func TestFiscalRecord_CashPutInIsTold(t *testing.T) {
+	t.Setenv("UT_AUTH", "off")
+	mux, dp := newShiftsAPITestDeps(t)
+	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	seedFiscalSignPluginRows(t, dp, "com.test.signer", true)
+	e := &recordEnv{answer: `{"status":"recorded"}`}
+	e.listen(t, dp)
+	if _, err := dp.Db.Exec(`INSERT INTO registers(id,name,is_active) VALUES('reg1','Front Till',1); INSERT INTO shifts(id,register_id,cashier_id,opened_at,opening_cash) VALUES('s1','reg1','user1',datetime('now'),0)`); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/shifts/adjustment", strings.NewReader(`{"shift_id":"s1","type":"float","amount":700,"reason":"change"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, auth.WithUser(req, auth.User{ID: "user1"}))
+	if got := strings.Join(e.moves(), ","); rec.Code != http.StatusOK || got != "float 700" {
+		t.Errorf("told %q: %d %s", got, rec.Code, rec.Body.String())
+	}
+}
+
 // Putting cash into the drawer has its own choice, so the signer knows what it
 // is. Only cash going in counts.
 func TestFiscalRecord_CashPutIn(t *testing.T) {
