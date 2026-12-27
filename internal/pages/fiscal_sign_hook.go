@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -50,6 +51,13 @@ const fiscalSignAskEvent = plugins.FiscalSignAskEvent
 // A var, not a const, purely as a test seam (same pattern as print_api.go's
 // printAsyncTimeout) — nothing outside _test.go ever reassigns it.
 var fiscalSignAskBudget = 10000 * time.Millisecond
+
+// fiscalSignAskOriginal is the sale a return gives back.
+type fiscalSignAskOriginal struct {
+	SaleID string `json:"sale_id"` // the id it was asked under
+	Signed bool   `json:"signed"`  // by the signing account in use now
+	Full   bool   `json:"full"`    // this one return gives back the whole sale
+}
 
 // fiscalSignAskLine is one article line. Amount is after the line's own
 // discount; Amount and Tax read like Net and Tax of the VAT breakdown. No
@@ -145,6 +153,9 @@ type fiscalSignAskPayload struct {
 	// Lines (contract 1.20.0, ut-docs#8926) are the article lines, with the
 	// rate stored on each. VATBreakdown stays the authority for the sums.
 	Lines []fiscalSignAskLine `json:"lines,omitempty"`
+	// OriginalSale (contract 1.21.0, ut-docs#8925) is the sale a return belongs
+	// to. Only on a return that has one.
+	OriginalSale *fiscalSignAskOriginal `json:"original_sale,omitempty"`
 	// VoucherIssues (contract 1.14.0, ut-docs#4232) lists every voucher
 	// this sale issues, purpose normalised to data.VoucherPurposeMulti /
 	// data.VoucherPurposeSingle. A multi-purpose voucher (Mehrzweck-
@@ -881,6 +892,7 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 			payload.StartedTxRevision = start.TxRevision
 		}
 	}
+	payload.OriginalSale = fiscalOriginalSale(ctx, d, in, payload.Total)
 	payload.OrderID = fiscalOrderIDFor(ctx, bus, data.NewPOSRepo(d.Db), in.HeldOriginID)
 	// ut-docs#6910: the ask itself runs detached from the client. Once it is
 	// sent a signer may have signed, and a signed transaction with no sale row
@@ -905,6 +917,45 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 		closeSigningOutageOnApproval(ctx, d)
 	}
 	return res
+}
+
+// fiscalOriginalSale describes the sale a return belongs to, nil without one.
+// A failed read says "not signed, not full": the signer then makes no claim
+// about the original.
+func fiscalOriginalSale(ctx context.Context, d *common.Deps, in *pos.SaleInput, total int64) *fiscalSignAskOriginal {
+	if defaultedSaleType(in.SaleType) != "return" || in.OriginalSaleID == "" {
+		return nil
+	}
+	out := &fiscalSignAskOriginal{SaleID: in.OriginalSaleID}
+	facts, err := data.NewPOSRepo(d.Db).OriginalSaleFacts(ctx, in.OriginalSaleID)
+	if err != nil {
+		logging.L().Warnf("fiscal signing: read original sale %s of a return: %v", in.OriginalSaleID, err)
+		return out
+	}
+	out.Signed = signedByAccountInUse(ctx, d, facts.SignedAt)
+	out.Full = facts.Found && !facts.Returned && facts.Total == total
+	return out
+}
+
+// signedByAccountInUse reports whether a signature stored at was made by the
+// cloud account in use now. A stored signature does not name its account, so
+// the start receipt decides: another CashBox, environment or provider starts a
+// new proof. When in doubt it says no; the signer then names no original.
+func signedByAccountInUse(ctx context.Context, d *common.Deps, at string) bool {
+	signed, err := time.Parse(time.DateTime, at)
+	if err != nil {
+		return false
+	}
+	acc, ok := signingAccount(ctx, d)
+	if !ok {
+		return false
+	}
+	p, err := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+	if err != nil || !p.SameAccount(acc) {
+		return false
+	}
+	start, err := time.Parse(time.RFC3339, p.StartReceiptAt)
+	return err == nil && !signed.Before(start)
 }
 
 // askFiscalSign performs one budget-bound Ask and classifies the answer.

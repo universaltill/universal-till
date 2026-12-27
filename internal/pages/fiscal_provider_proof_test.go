@@ -25,6 +25,7 @@ type pfEnv struct {
 	*cnEnv
 	status, sign string // what the fake signer answers next
 	onSign       func()
+	onPayload    func(json.RawMessage)
 }
 
 // newPFEnv is the connect test shop with one fake signer that answers the
@@ -47,6 +48,9 @@ func newPFEnv(t *testing.T) *pfEnv {
 		}
 		if e.onSign != nil {
 			e.onSign()
+		}
+		if e.onPayload != nil {
+			e.onPayload(ev.Payload)
 		}
 		return json.RawMessage(e.sign), nil
 	}
