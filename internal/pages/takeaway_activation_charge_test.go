@@ -357,7 +357,7 @@ func TestImport_MatchedCodeKeepsItsCharge(t *testing.T) {
 	mux := http.NewServeMux()
 	registerImport(mux, fx.dp.dp)
 	csv := "Name,SKU,Price,Tax rate,Takeaway tax\nLatte,T1,3.50,19,7\nSoup,T2,3.50,19,5\n"
-	body, ct := multipartCSV(t, csv, map[string]string{"commit": "1", "confirm_currency": "EUR"})
+	body, ct := multipartCSV(t, csv, map[string]string{"commit": "1", "confirm_currency": fx.dp.dp.CurrentState().Currency})
 	req := httptest.NewRequest(http.MethodPost, "/api/import", body)
 	req.Header.Set("Content-Type", ct)
 	rec := httptest.NewRecorder()
