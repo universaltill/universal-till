@@ -369,6 +369,9 @@ var errRealSalesNotAllowed = errors.New("real sales cannot be turned on: real si
 // (settings page, additional till, cloud directive). Only turning it on is
 // checked; every other key and value passes.
 func rejectRealSalesOn(ctx context.Context, d *common.Deps, key, value string) error {
+	if key == keyInvoiceSellerName || key == keyInvoiceSellerAddress {
+		return rejectEmptyShopDetails(ctx, d, value)
+	}
 	if key != fiscal.KeySystemOfRecord || !fiscal.Truthy(value) {
 		return nil
 	}
@@ -379,5 +382,23 @@ func rejectRealSalesOn(ctx context.Context, d *common.Deps, key, value string) e
 	if !ok {
 		return errRealSalesNotAllowed
 	}
+	if seller, _ := sellerConfig(ctx, d); fiscal.SupportsSigningProviderChoice(d.CurrentState().Country) && (seller.Name == "" || seller.Address == "") {
+		return errShopDetailsMissing
+	}
 	return nil
+}
+
+// errShopDetailsMissing: a receipt of a real sale must carry the seller's full
+// name and address (KassenSichV section 6 number 1).
+var errShopDetailsMissing = errors.New("real sales need the shop's full name and address on the receipt")
+
+// rejectEmptyShopDetails keeps name and address while the shop sells for real.
+func rejectEmptyShopDetails(ctx context.Context, d *common.Deps, value string) error {
+	if strings.TrimSpace(value) != "" || !fiscal.SupportsSigningProviderChoice(d.CurrentState().Country) {
+		return nil
+	}
+	if on, err := fiscal.IsSystemOfRecord(ctx, fiscalSettingsReader(d)); err != nil || !on {
+		return err
+	}
+	return errShopDetailsMissing
 }

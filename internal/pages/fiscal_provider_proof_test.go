@@ -818,6 +818,8 @@ func TestRealSales_NeedTheCloudSwitch(t *testing.T) {
 			registerSettings(e.mux, e.dp)
 			e.set(t, "entitlement.de_fiscal_production", c.sw)
 			e.set(t, "entitlement.test_shop", c.test)
+			e.set(t, keyInvoiceSellerName, "Example Trading GmbH")
+			e.set(t, keyInvoiceSellerAddress, "Example Street 1, 10115 Berlin")
 			want := map[bool]string{true: "true", false: ""}[c.ok]
 			rec := e.do(t, "POST", "/api/settings/upsert", url.Values{"key": {fiscal.KeySystemOfRecord}, "value": {"true"}, "override_pin": {cnOwnerPIN}})
 			if got := e.get(t, fiscal.KeySystemOfRecord); got != want {

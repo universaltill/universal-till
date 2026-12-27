@@ -225,10 +225,18 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			case tseCredentialHeldKey:
 				fail(http.StatusBadRequest, "fiscal_not_settable", tseCredentialHeldKey+" is not settable")
 				return
+			case keyInvoiceSellerName, keyInvoiceSellerAddress:
+				if err := rejectRealSalesOn(ctx, d, s.Key, s.Value); err != nil {
+					fail(http.StatusConflict, "shop_details_missing", err.Error())
+					return
+				}
 			case fiscal.KeySystemOfRecord:
 				needsFiscalAuthority = true
 				if err := rejectRealSalesOn(ctx, d, fiscal.KeySystemOfRecord, s.Value); errors.Is(err, errRealSalesNotAllowed) {
 					fail(http.StatusConflict, "real_signing_off", err.Error())
+					return
+				} else if errors.Is(err, errShopDetailsMissing) {
+					fail(http.StatusConflict, "shop_details_missing", err.Error())
 					return
 				} else if err != nil {
 					logging.L().Errorf("sync settings from %s: real sales: %v", till.ID, err)

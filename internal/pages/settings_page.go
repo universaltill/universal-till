@@ -4107,6 +4107,9 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		if err := rejectRealSalesOn(r.Context(), d, logicalKey, value); errors.Is(err, errRealSalesNotAllowed) {
 			httpx.RenderError(w, r, http.StatusConflict, "fiscaldevice.error.real_signing_off", nil)
 			return
+		} else if errors.Is(err, errShopDetailsMissing) {
+			httpx.RenderError(w, r, http.StatusConflict, "fiscaldevice.error.shop_details_missing", nil)
+			return
 		} else if err != nil {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "settings", err) // page-error:allow /api/ route
 			return
