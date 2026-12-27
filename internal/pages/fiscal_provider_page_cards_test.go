@@ -74,6 +74,20 @@ func TestFiscalProviderPage_OldStoredProviderReadsAsNone(t *testing.T) {
 	}
 }
 
+// "Change to None here" is only said where the form is: an additional till cannot
+// change the provider.
+func TestFiscalProviderPage_OldChoiceNoteOnlyWithItsForm(t *testing.T) {
+	e := newCNEnv(t, okAnswer)
+	setAll(t, e, map[string]string{fiscal.SigningProviderKey("DE"): fiscal.ProviderFiskalyManaged, "sync.primary_url": "http://primary.example"})
+	body := providerPageBody(t, e)
+	if strings.Contains(body, `name="provider" value="none"`) {
+		t.Fatal("an additional till has the form")
+	}
+	if strings.Contains(body, en("settings.fiscal_provider.none.old_choice")) {
+		t.Error("the page tells an additional till to change to None, without a form for it")
+	}
+}
+
 // The old managed choice can be left for both choices of the page: sending the
 // form works, not only showing it. (The signing card has its own rules.)
 func TestFiscalProviderPage_OldManagedChoiceCanBeLeft(t *testing.T) {

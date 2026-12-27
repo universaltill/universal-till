@@ -124,6 +124,13 @@ func TestFiscalProviderPage_AdditionalTillPointsAtTheMainTill(t *testing.T) {
 	if saysTestMode(body) || saysTestMode(e.do(t, "GET", connectPath, nil).Body.String()) {
 		t.Fatal("an additional till of a live shop reads that Germany is not live")
 	}
+	// On purpose also while the shop is not live: this till does not know the
+	// main till's state, so it points there and says nothing about it.
+	setAll(t, e, map[string]string{fiscal.KeySystemOfRecord: "false", fiscal.SigningProviderProofKey("DE"): ""})
+	body = providerPageBody(t, e)
+	if !strings.Contains(body, en("settings.fiscal_provider.satellite_readonly")) || saysTestMode(body) {
+		t.Fatal("an additional till of an unfinished shop must only point at the main till")
+	}
 }
 
 // Texts that wait for the legal read are not in this build (ut-docs#8918).
