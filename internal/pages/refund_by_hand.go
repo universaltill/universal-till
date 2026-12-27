@@ -51,7 +51,8 @@ func validHandReason(s string) bool {
 }
 
 // refundByHandHere: the sale was made on this till, and this is a main or
-// standalone till. Another till's own list would not know of the claim.
+// standalone till: it alone records and signs (ADR-0086). Another till's own list
+// would not know of the claim.
 func refundByHandHere(ctx context.Context, d *common.Deps, repo *data.POSRepo, saleID string) (bool, error) {
 	if d.SyncPrimaryURL(ctx) != "" {
 		return false, nil
@@ -349,16 +350,16 @@ func registerRefundByHand(mux *http.ServeMux, d *common.Deps) {
 		receipt, refusal, err := bookConfirmedRefund(r, mux, d, cur, nil, elev)
 		if err != nil || receipt == "" {
 			why := fmt.Errorf("return of %s not recorded: %v %s", key, err, refusal)
-			var never *fiscalNeverConfiguredError
-			var failing *fiscalTSEFailingError
-			switch _, gerr := enforceFiscalGate(ctx, d); {
-			case errors.As(gerr, &never):
-				notRecorded("no_signing", why)
-			case errors.As(gerr, &failing):
-				notRecorded("signing_failing", why)
-			default:
-				notRecorded("not_recorded", why)
+			if errors.Is(err, errHandCannotSign) {
+				notRecorded("cannot_sign", why)
+				return
 			}
+			var never *fiscalNeverConfiguredError
+			if _, gerr := enforceFiscalGate(ctx, d); errors.As(gerr, &never) {
+				notRecorded("no_signing", why)
+				return
+			}
+			notRecorded("not_recorded", why)
 			return
 		}
 		w.Header().Set("HX-Redirect", "/journal/"+url.PathEscape(receipt))
@@ -378,10 +379,10 @@ func otherActor(e elevationCheck) string {
 func allRemainingChosen(detail data.SaleDetail, guard refundGuardState, lines []pos.SaleLineInput) bool {
 	var left, chosen float64
 	for _, l := range detail.Lines {
-		left += l.Quantity - guard.returnedQtyByLine[l.ID]
+		left += l.Qty - guard.returnedQtyByLine[l.ID]
 	}
 	for _, l := range lines {
-		chosen += l.Quantity
+		chosen += l.Qty
 	}
 	return chosen > left-0.0005
 }
@@ -400,10 +401,11 @@ func handRefundOf(ctx context.Context, repo *data.POSRepo, m *managerRefund) (*d
 }
 
 // handReturnAudit is the audit row of the return of h: a person confirmed it, not
-// the terminal. It is written in the return's own transaction.
-func handReturnAudit(h *data.HandRefund, m *managerRefund) *pos.ReturnAudit {
+// the terminal. It is written in the return's own transaction. With a failing
+// signing device it is also the manager's override for this one return.
+func handReturnAudit(h *data.HandRefund, m *managerRefund, signingFailing bool) *pos.ReturnAudit {
 	return &pos.ReturnAudit{Action: data.AuditHandRefund, ActorID: m.managerID, BlockedActorID: m.blockedID, Payload: map[string]any{
 		"confirmed_by": "person", "terminal_confirmed": false, "kind": h.Kind, "slip_no": h.SlipNo, "reason": h.Reason, "method": h.Method,
-		"amount": h.Amount, "terminal_total": h.Total, "original": h.OriginalNo, "manager_id": h.ManagerID, "leg": m.leg.RequestID,
+		"amount": h.Amount, "terminal_total": h.Total, "original": h.OriginalNo, "manager_id": h.ManagerID, "leg": m.leg.RequestID, "signing_device_failing": signingFailing,
 	}}
 }

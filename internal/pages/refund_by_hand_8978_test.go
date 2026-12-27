@@ -93,11 +93,11 @@ func (m *moneyRig) handAudit() map[string]any {
 // The case of the card: the terminal refuses, staff cancel by hand.
 func TestRefundByHand_AfterARefusedRefundNothingIsPaidAgain(t *testing.T) {
 	m := newMoneyRig(t, 2, "GBP")
-	m.setRefundError(refundCode("declined"))
+	refundAnswerOverrides.Store(m.dp.Db, func(string, map[string]any) (json.RawMessage, error) { return nil, refundCode("declined") })
 	if code, _ := m.refundBy("demopay", 2); code != http.StatusPaymentRequired {
 		t.Fatalf("refused refund = %d", code)
 	}
-	refundErrOverrides.Delete(m.dp.Db)
+	refundAnswerOverrides.Store(m.dp.Db, m.prov.answer)
 	before := m.stock(t)
 	m.recorded(2, "0042", url.Values{"hand_kind": {"void"}})
 	if m.prov.sent != 0 {
@@ -195,6 +195,7 @@ func TestRefundByHand_AClaimWithoutAReturnKeepsTheSaleClosed(t *testing.T) {
 		t.Fatalf("= %d %s", code, body)
 	}
 	m.exec(t, `DROP TRIGGER no_return`)
+	m.restart()
 	m.refused("cash", 1, "refund.error.other_refund_unconfirmed")
 	m.refused("demopay", 1, "refund.error.other_refund_unconfirmed")
 	open := m.refundLegs(t, data.LegWarned)
