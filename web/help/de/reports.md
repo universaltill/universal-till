@@ -257,7 +257,7 @@ Eine Pfandrückgabe-Auszahlung wird gegen die offene Schicht des **eigenen
 Kassenplatzes dieser Kasse** gebucht — auch wenn gleichzeitig die Schicht eines
 anderen Kassenplatzes offen ist, landet sie nie auf der anderen Schublade. In
 einem Geschäft mit mehr als einem Kassenplatz muss die Kasse zunächst wissen,
-welcher Kassenplatz sie ist: Legen Sie „Kassenplatz für Auszahlungen“ unter Einstellungen
+an welchem Kassenplatz sie steht: Legen Sie „Kassenplatz für Auszahlungen“ unter Einstellungen
 → Kassen fest, sonst wird die Auszahlung mit einer entsprechenden Meldung
 abgelehnt.
 
@@ -266,7 +266,7 @@ einem Geschäft mit mehr als einem Kassenplatz ist inzwischen standardmäßig de
 eigene Kassenplatz dieser Kasse voreingestellt (unter Einstellungen → Kassen
 festgelegt), sodass das Eröffnen einer Schicht an der Kasse, an der Sie
 stehen, normalerweise keine Auswahl mehr erfordert — Sie können für den
-seltenen Fall, dass eine Schicht auf einem anderen Kassenplatz eröffnet werden
+seltenen Fall, dass eine Schicht an einem anderen Kassenplatz eröffnet werden
 muss, weiterhin einen anderen Kassenplatz aus der Liste wählen.
 
 ## Die Schublade beim Abschluss zählen: Abschöpfen & neue Wechselgeldkasse
@@ -284,7 +284,7 @@ Bargeld wie bisher ein. Zwei optionale Zusätze kommen hinzu:
 - **Abschöpfen in den Safe** — der Betrag, den Sie als Teil des Abschlusses
   von der Schublade in den Safe verlegen. Das gezählte Bargeld minus das
   Abgeschöpfte wird zur **neuen Wechselgeldkasse** der Schublade, mit der die
-  nächste Schicht auf diesem Kassenplatz eröffnet wird. Ein Abschöpfen kann das
+  nächste Schicht an diesem Kassenplatz eröffnet wird. Ein Abschöpfen kann das
   gezählte Bargeld nie übersteigen, und es ändert nie die erwartete Zahl —
   die Abweichung vergleicht immer Ihre Zählung mit den Einnahmen *vor* dem
   Abschöpfen, sodass das Verlegen von Geld in den Safe keinen Fehlbetrag
