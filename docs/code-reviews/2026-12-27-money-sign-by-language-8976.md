@@ -66,3 +66,17 @@ The space is U+00A0 on screen, so an amount never breaks over two lines.
   (`internal/receiptpreview/tillprint`); its mirror test turns red when this
   merges, until the preview has both rules (ut-docs#3387).
 - The till sends no receipts by email, so there was nothing to change there.
+
+## Second state, after the first review round (a96d4719: not approved)
+
+- Arabic screens: a code or sign after the number is one right-to-left isolate (U+2067 ... U+2069), in Go and in app.js.
+  Measured in Chrome in the page, in `<bdi>` and under `dir="ltr"`: bare text and a leading U+200F change order between
+  them, the isolate does not. A word in Arabic script stays bare, as before.
+- Paper: when the printer lacks the shop's own symbol, the code printed instead keeps the position the shop chose.
+- New tests for the printed invoice and the settings examples. With the screen formatter put back in the invoice (total
+  and unit price) and the isolate taken out of the examples, both fail.
+- Red first: `before in de-DE: "4,32 EUR", want "EUR 4,32"`; `got "١٢٫٥٠\u00a0€" want "\u2067١٢٫٥٠\u00a0€\u2069"`.
+- Accepted, on card ut-docs#8983: very wide amounts in the Z-report's VAT table are cut one column earlier, and the left
+  column of two-column reports shifts from 10,000.00 EUR on.
+
+Independent review of this state: pending.

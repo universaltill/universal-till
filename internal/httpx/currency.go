@@ -481,7 +481,9 @@ func FormatMoneyPrint(minor int64, locale, charset string) string {
 		// for AED/SAR/IQD shops) as pass-through, but a thermal head has no
 		// Arabic glyphs, so the symbol would print as mojibake (review).
 		c.Display = c.Code
-		c.Suffix, c.PlaceFixed = false, false
+		if !c.PlaceFixed { // the shop's own position holds for the code too
+			c.Suffix = false
+		}
 	}
 	return formatMoneyOnPaper(minor, c, locale, false)
 }
@@ -697,23 +699,15 @@ func FormatMoney(minor int64, locale string) string {
 // the bidi algorithm gives "-" and a symbol like "¥" the paragraph's RTL
 // direction, so "-¥۳۰۰" showed as "۳۰۰¥-" while "-KWD ..." kept another
 // order. A suffix amount ("-۱۲٬۳۴۵ ریال") already reads sign-first right to
-// left with the word where a positive amount has it, so it is left alone.
+// left with the word where a positive amount has it, so it is left alone;
+// a Latin code or symbol that follows gets a right-to-left isolate (rtlIsolate).
 // Screen only: print paths (the ESC/POS raster has no bidi handling) keep
 // FormatMoney / FormatMoneyPrint, which never emit bidi controls.
 func FormatMoneyDisplay(minor int64, locale string) string {
 	s := FormatMoney(minor, locale)
 	// ActiveCurrency is already resolved against the display mode, so a
-	// code prefix ("-AED ١٢٫٥٠") is isolated like any leading symbol.
-	c := ActiveCurrency()
-	if rtlIsolatePrefix(minor, c, locale) {
-		// A word/code prefix ("AED ١٢٫٥٠") is isolated for positives too:
-		// unwrapped, the RTL paragraph puts the code on the right of the
-		// digits ("١٢٫٥٠ AED", ut-docs#5410 Tester finding). A one-rune
-		// symbol positive already reads correctly (the symbol is an
-		// ET/neutral next to the digits), so it stays unwrapped.
-		return "\u2066" + s + "\u2069"
-	}
-	return s
+	// code is isolated like any other sign.
+	return rtlIsolate(s, minor, ActiveCurrency(), locale)
 }
 
 func formatMoney(minor int64, locale string, digitShape bool) string {
@@ -743,15 +737,32 @@ func FormatMoneyIn(minor int64, code, locale string) string {
 func FormatMoneyInDisplay(minor int64, code, locale string) string {
 	s := FormatMoneyIn(minor, code, locale)
 	c := CurrencyByCode(code).withOwnSymbol(CurrencyDisplayMode())
-	if rtlIsolatePrefix(minor, c, locale) {
+	return rtlIsolate(s, minor, c, locale)
+}
+
+// rtlIsolate keeps the order of s, an amount of minor in c, on a right-to-left
+// page.
+//
+// A sign after the number ("١٢٫٥٠ AED" in Arabic) gets a right-to-left isolate
+// (U+2067): bare, or with only a U+200F in front, the sign and the minus
+// change sides between the page, a <bdi> and dir="ltr" (measured in Chrome,
+// ut-docs#8976). A word in Arabic script has its own direction and stays bare.
+//
+// A code or word before the number ("AED ١٢٫٥٠"), and any negative amount with
+// the sign before it, gets a left-to-right one (U+2066); a positive amount
+// after a one-character symbol already reads correctly (ut-docs#5410).
+func rtlIsolate(s string, minor int64, c CurrencyInfo, locale string) string {
+	if !IsRTL(locale) {
+		return s
+	}
+	after, _ := moneyPlacement(c, locale)
+	switch {
+	case after && !hasArabicScript(c.Display):
+		return "\u2067" + s + "\u2069"
+	case !after && (minor < 0 || utf8.RuneCountInString(strings.TrimSpace(c.Display)) > 1):
 		return "\u2066" + s + "\u2069"
 	}
 	return s
-}
-
-func rtlIsolatePrefix(minor int64, c CurrencyInfo, locale string) bool {
-	after, _ := moneyPlacement(c, locale)
-	return IsRTL(locale) && !after && (minor < 0 || utf8.RuneCountInString(strings.TrimSpace(c.Display)) > 1)
 }
 
 // FormatDecimal renders a plain decimal string ("-1234.5", digits with one

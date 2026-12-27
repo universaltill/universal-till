@@ -60,7 +60,8 @@ func TestFormatMoney(t *testing.T) {
 // the paragraph's RTL direction and "¥-۳۰۰" displayed as "۳۰۰-¥" while
 // "KWD -۰٫۰۵" kept its order. A suffix amount ("-۱۲٬۳۴۵ ریال") already
 // reads sign-first right to left with the word where a positive amount has
-// it, so it is never wrapped; nor is an LTR locale or a positive amount.
+// it, so it is never wrapped; nor is an LTR locale. A symbol after the number
+// (Arabic) is one right-to-left isolate (ut-docs#8976).
 // FormatMoney itself stays free of bidi controls: it also feeds the ESC/POS
 // invoice raster, which has no bidi handling.
 func TestFormatMoneyDisplay(t *testing.T) {
@@ -74,7 +75,7 @@ func TestFormatMoneyDisplay(t *testing.T) {
 		want         string
 	}{
 		{"JPY", "fa", -300, lri + "-¥۳۰۰" + pdi},
-		{"JPY", "ar", -300, "-٣٠٠\u00a0¥"},
+		{"JPY", "ar", -300, "\u2067-٣٠٠\u00a0¥\u2069"},
 		{"KWD", "fa", -50, lri + "-KWD ۰٫۰۵۰" + pdi},
 		{"GBP", "fa-IR", -4250, lri + "-£۴۲٫۵۰" + pdi},
 		{"IRR", "fa", -12345, "-۱۲٬۳۴۵ ریال"},

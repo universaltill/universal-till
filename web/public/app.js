@@ -112,13 +112,19 @@ window.utCurrency = (function(){
     var rtl = document.documentElement && document.documentElement.dir === 'rtl';
     // ut-docs#5410: a positive word/code prefix ("AED 12.50") is isolated in
     // RTL too, twin of Go's FormatMoneyDisplay; one-rune symbols stay bare.
-    if (!neg) return (rtl && !suffix && Array.from(word).length > 1) ? '\u2066' + out + '\u2069' : out;
+    // ut-docs#8976: a sign after the number is one right-to-left isolate, twin
+    // of Go's rtlIsolate; a word in Arabic script stays bare.
+    if (rtl && suffix) {
+      if (neg) out = '-' + out;
+      return /[\u0600-\u077F\uFB50-\uFEFF]/.test(word) ? out : '\u2067' + out + '\u2069';
+    }
+    if (!neg) return (rtl && Array.from(word).length > 1) ? '\u2066' + out + '\u2069' : out;
     // ut-docs#3880, the twin of Go's formatMoney/FormatMoneyDisplay: the
     // sign leads the whole amount ("-£42.50", never "£-42.50"), and on an
     // RTL page a prefix-symbol negative is one left-to-right isolate so
     // the sign stays left of the symbol.
     out = '-' + out;
-    return rtl && !suffix ? '\u2066' + out + '\u2069' : out;
+    return rtl ? '\u2066' + out + '\u2069' : out;
   }
   // ut-docs#2819: strict grammar, the client twin of Go's
   // httpx.ParseMoneyMajor (plus an optional leading minus for the payout/

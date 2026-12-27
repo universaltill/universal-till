@@ -8,13 +8,14 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/print"
 )
 
-// ut-docs#8976: a German shop's receipt and invoice print "12,00 €", with a
+// ut-docs#8976: a German shop's receipt prints "12,00 €", with a
 // plain space, inside the receipt width, as the printer's own bytes.
-func TestMoneySign_PrintedReceiptAndInvoiceInGerman(t *testing.T) {
+func TestMoneySign_PrintedReceiptInGerman(t *testing.T) {
 	_, dp := newPrintAPITestDeps(t)
 	defer httpx.SnapshotStateForTests()()
 	ctx := t.Context()
@@ -111,5 +112,54 @@ func TestMoneySign_NoExportOrPayloadUsesTheFormatter(t *testing.T) {
 	})
 	if err != nil || seen < 200 {
 		t.Fatalf("walked %d files, err %v", seen, err)
+	}
+}
+
+// The printed invoice has every amount as "12,00 €" with a plain space: lines,
+// unit prices, VAT rows and totals.
+func TestMoneySign_PrintedInvoiceInGerman(t *testing.T) {
+	_, dp := newInvoiceTestDeps(t)
+	defer httpx.SnapshotStateForTests()()
+	setSeller(t, dp)
+	seedMixedRateSale(t, dp, "sale-mix", "R-MIX", "2026-09-30T10:00:00Z")
+	sale, _, err := data.NewPOSRepo(dp.Db).GetSaleDetail(t.Context(), "R-MIX")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := issueInvoice(t.Context(), dp, sale, "invoice", "", "Jane Doe", "", "", "user1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpx.InitCurrency("EUR")
+	pinDefaultLocale(t, "de-DE")
+	doc := buildInvoiceDoc(t.Context(), dp, inv, sale)
+	texts := []string{}
+	for _, l := range doc.Lines {
+		texts = append(texts, l.Amount, l.Sub)
+	}
+	for _, kv := range doc.Totals {
+		texts = append(texts, kv.Amount)
+	}
+	if len(texts) < 7 {
+		t.Fatalf("too few amounts: %q", texts)
+	}
+	for _, s := range texts {
+		if !strings.Contains(s, " €") || strings.Contains(s, "\u00a0€") {
+			t.Errorf("printed amount %q, want a plain space before the sign", s)
+		}
+	}
+}
+
+// The examples in the currency settings keep their order inside the
+// right-to-left list.
+func TestMoneySign_SettingsExampleIsIsolated(t *testing.T) {
+	defer httpx.SnapshotStateForTests()()
+	httpx.InitCurrency("AED")
+	for locale, open := range map[string]string{"ar": "\u2067", "fa": "\u2066"} {
+		for _, o := range currencyDisplayOptions("auto", locale) {
+			if !strings.Contains(o.Label, open) || !strings.Contains(o.Label, "\u2069") {
+				t.Errorf("%s %s: %q has no isolate", locale, o.Value, o.Label)
+			}
+		}
 	}
 }

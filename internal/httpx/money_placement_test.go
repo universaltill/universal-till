@@ -184,3 +184,36 @@ func TestFormatMoneyPaper(t *testing.T) {
 		}
 	}
 }
+
+// A printer without the shop's own symbol prints the code, in the place the
+// shop chose, in every language.
+func TestFormatMoneyPrint_OwnPositionHoldsForTheCode(t *testing.T) {
+	defer SnapshotStateForTests()()
+	InitCurrency("EUR")
+	for _, c := range []struct{ place, loc, want string }{
+		{"before", "de-DE", "EUR 4,32"},
+		{"after", "de-DE", "4,32 EUR"},
+		{"before", "en-GB", "EUR 4.32"},
+		{"after", "en-GB", "4.32 EUR"},
+	} {
+		InitCurrencyOwnSymbol("EUR:" + c.place + ":€")
+		if got := FormatMoneyPrint(432, c.loc, "ascii"); got != c.want {
+			t.Errorf("%s in %s: %q, want %q", c.place, c.loc, got, c.want)
+		}
+	}
+}
+
+// A one-character sign after the number needs the same isolate as a code; an
+// Arabic-script word has its own direction and stays bare.
+func TestFormatMoneyDisplay_ArabicSignAfterIsIsolated(t *testing.T) {
+	defer SnapshotStateForTests()()
+	InitCurrency("EUR")
+	if got, want := FormatMoneyDisplay(1250, "ar"), "\u2067١٢٫٥٠\u00a0€\u2069"; got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+	InitCurrency("IRR")
+	InitCurrencyDisplay(CurrencyDisplaySymbol)
+	if got := FormatMoneyDisplay(-1250, "fa"); strings.ContainsAny(got, "\u2066\u2067\u2069") {
+		t.Errorf("own word: %q", got)
+	}
+}

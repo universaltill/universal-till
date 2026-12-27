@@ -92,14 +92,14 @@ func TestFormatMoneyDisplay_RTLCodePrefixNegativeIsolated(t *testing.T) {
 	defer SnapshotStateForTests()()
 	InitCurrency("AED")
 	InitCurrencyDisplay("auto")
-	// Arabic writes the code after the number (CLDR), and a suffix amount
-	// reads right to left as it is: no isolate (ut-docs#8976). Persian keeps
-	// the code in front, isolated.
+	// Arabic writes the code after the number (CLDR): a right-to-left isolate
+	// keeps it there in a page, a <bdi> and dir="ltr" (ut-docs#8976). Persian
+	// keeps the code in front, isolated left to right.
 	if got, want := FormatMoneyDisplay(-1250, "fa"), "\u2066-AED ۱۲٫۵۰\u2069"; got != want {
 		t.Errorf("fa: got %q want %q", got, want)
 	}
 	got := FormatMoneyDisplay(-1250, "ar")
-	want := "-١٢٫٥٠\u00a0AED"
+	want := "\u2067-١٢٫٥٠\u00a0AED\u2069"
 	if got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
@@ -154,7 +154,7 @@ func TestFormatMoneyDisplay_RTLCodePrefixPositiveIsolated(t *testing.T) {
 	defer SnapshotStateForTests()()
 	InitCurrency("AED")
 	InitCurrencyDisplay("auto")
-	if got, want := FormatMoneyDisplay(1250, "ar"), "١٢٫٥٠\u00a0AED"; got != want {
+	if got, want := FormatMoneyDisplay(1250, "ar"), "\u2067١٢٫٥٠\u00a0AED\u2069"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 	if got, want := FormatMoneyDisplay(1250, "en"), "AED 12.50"; got != want {
@@ -176,10 +176,10 @@ func TestFormatMoneyInDisplay_RTLIsolate(t *testing.T) {
 	defer SnapshotStateForTests()()
 	InitCurrency("AED")
 	InitCurrencyDisplay("code")
-	if got, want := FormatMoneyInDisplay(1250, "USD", "ar"), "١٢٫٥٠\u00a0USD"; got != want {
+	if got, want := FormatMoneyInDisplay(1250, "USD", "ar"), "\u2067١٢٫٥٠\u00a0USD\u2069"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
-	if got, want := FormatMoneyInDisplay(-1250, "USD", "ar"), "-١٢٫٥٠\u00a0USD"; got != want {
+	if got, want := FormatMoneyInDisplay(-1250, "USD", "ar"), "\u2067-١٢٫٥٠\u00a0USD\u2069"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 	if got, want := FormatMoneyInDisplay(1250, "USD", "en"), "USD 12.50"; got != want {
