@@ -17,6 +17,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/dayrecords"
+	"github.com/universaltill/universal-till/internal/diskspace"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
@@ -31,6 +32,7 @@ type exportEnv struct {
 	takes  bool
 	refuse error
 	sent   []sentExport
+	disk   func() diskspace.Usage
 }
 
 type sentExport struct {
@@ -86,7 +88,9 @@ func newExportEnv(t *testing.T) *exportEnv {
 			return nil
 		},
 		store: func() string { return "store-1" },
+		probe: func(string) (diskspace.Usage, error) { return e.disk(), nil },
 	}
+	e.disk = func() diskspace.Usage { return diskspace.Usage{Free: 20 << 30, Total: 32 << 30} }
 	return e
 }
 
@@ -252,6 +256,77 @@ func TestFiscalExports_NothingForATestAccountOrAnArchiveThatIsOff(t *testing.T) 
 	e.x.round(t.Context(), now)
 	if len(e.asks) != 0 || len(e.sent) != 0 {
 		t.Fatalf("asked %v, sent %v", e.asks, e.kinds())
+	}
+}
+
+// A full disk stops sales, so an export never takes the last space: not at the
+// start, not while it downloads and not for the second file of a device log.
+func TestFiscalExports_NeverFillTheDisk(t *testing.T) {
+	const total = 32 << 30
+	floor := diskspace.Floor(total)
+	now := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	for name, free := range map[string][]uint64{
+		"already low":       {floor - 1},
+		"no room for more":  {floor + 10},
+		"low while loading": {floor + 1<<30, floor - 1},
+	} {
+		e := newExportEnv(t)
+		e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+		e.close(t, "day-1", "2027-01-15T12:00:00Z")
+		e.files["closing"] = closingZIP("2027-01-15_00001")
+		e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
+		looks := 0
+		e.disk = func() diskspace.Usage {
+			f := free[min(looks, len(free)-1)]
+			looks++
+			return diskspace.Usage{Free: f, Total: total}
+		}
+		if wait := e.x.round(t.Context(), now); len(e.sent) != 0 || wait < fiscalExportAgain {
+			t.Errorf("%s: sent %v, again after %v", name, e.kinds(), wait)
+		}
+		if left, _ := os.ReadDir(e.dp.Cfg.DataDir); len(left) != 0 {
+			t.Errorf("%s: files left on the till: %v", name, left)
+		}
+		if name == "already low" && len(e.asks) != 0 {
+			t.Errorf("%s: asked for a download", name)
+		}
+		e.disk = func() diskspace.Usage { return diskspace.Usage{Free: 20 << 30, Total: total} }
+		if e.x.round(t.Context(), now.Add(48*time.Hour)); len(e.sent) != 2 {
+			t.Errorf("%s: with room again sent %v", name, e.kinds())
+		}
+	}
+}
+
+// Each try sends the parts of a grown log again, and they stay for ten years:
+// the device log waits longer after every failure in a row.
+func TestFiscalExports_ADeviceLogThatFailsWaitsLonger(t *testing.T) {
+	e := newExportEnv(t)
+	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
+	e.close(t, "day-1", "2027-01-15T12:00:00Z")
+	e.files["closing"] = closingZIP("2027-01-15_00001")
+	e.files["device"] = []byte("not a log")
+	device := func() (n int) {
+		for _, a := range e.asks {
+			if a["export"] == "device" {
+				n++
+			}
+		}
+		return n
+	}
+	start := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	var at []int
+	for h := range 60 {
+		before := device()
+		if e.x.round(t.Context(), start.Add(time.Duration(h)*time.Hour)); device() > before {
+			at = append(at, h)
+		}
+	}
+	if fmt.Sprint(at) != "[0 1 4 13 37]" {
+		t.Errorf("tried at hours %v", at)
+	}
+	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
+	if e.x.round(t.Context(), start.Add(100*time.Hour)); len(e.sent) != 2 || e.x.deviceFails != 0 {
+		t.Errorf("sent %v, failures %d", e.kinds(), e.x.deviceFails)
 	}
 }
 
