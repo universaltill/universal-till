@@ -90,7 +90,7 @@ func (e *cnEnv) save(t *testing.T, account, token, env, pin string) *httptest.Re
 
 func (e *cnEnv) post(t *testing.T, op, pin string) *httptest.ResponseRecorder {
 	t.Helper()
-	return e.do(t, "POST", connectAPI+"/"+op, url.Values{"owner_pin": {pin}})
+	return e.do(t, "POST", connectAPI+"/"+op, url.Values{"owner_pin": {pin}, "details_checked": {"yes"}})
 }
 
 // follow asserts rec is a 303 (POST-redirect-GET, like the sibling provider

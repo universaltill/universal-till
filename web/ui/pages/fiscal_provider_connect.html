@@ -96,6 +96,13 @@
   <h3>{{ T "settings.fiscal_connect.start" }}</h3>
   <p>{{ T "settings.fiscal_connect.start.intro" }}</p>
   {{ if .startStepKey }}<p class="error" role="alert">&#9888; {{ T "settings.fiscal_connect.start.failed" }} {{ T .startStepKey }}</p>{{ end }}
+  <p>{{ T "settings.fiscal_connect.start.details" }}</p>
+  <ul>
+    <li>{{ T "settings.invoice.seller_name" }}: <bdi>{{ or .sellerName "-" }}</bdi></li>
+    <li>{{ T "settings.invoice.seller_address" }}: <bdi>{{ or .sellerAddress "-" }}</bdi></li>
+    <li>{{ T "settings.invoice.seller_vat_no" }}: <bdi>{{ or .sellerVATNo "-" }}</bdi></li>
+  </ul>
+  <label><input type="checkbox" name="details_checked" value="yes" required{{ if eq .errField "details_checked" }} aria-invalid="true" aria-describedby="connect-error"{{ end }}> {{ T "settings.fiscal_connect.start.details_check" }}</label>
   <label for="connect-start-pin">{{ T "settings.fiscal_provider.confirm.pin" }}</label>
   <input id="connect-start-pin" type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required>
   <div class="connect-actions">
@@ -147,6 +154,7 @@
     btn.addEventListener('click', function (e) {
       e.preventDefault();
       if (!pinInput.value) { pinInput.focus(); pinInput.reportValidity(); return; }
+      if (!btn.formNoValidate && !btn.form.reportValidity()) return;
       if (!window.UT || typeof window.UT.confirm !== 'function') return;
       window.UT.confirm(body, { opener: btn, ok: ok, dismiss: dismiss }).then(function (yes) {
         if (yes === true) btn.form.requestSubmit(btn);
