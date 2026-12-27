@@ -12,6 +12,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
 )
@@ -123,6 +124,26 @@ func TestOptionTaxCode_RealChain(t *testing.T) {
 		t.Fatalf("refund: %d %s", rec.Code, rec.Body.String())
 	}
 	bands("oat takeaway refunded", 380, 380)
+}
+
+// Two drinks at the same price and order type differ only in the option, and
+// so in their tax: the refund page must tell the two rows apart.
+func TestRefundPageShowsTheChosenOptions(t *testing.T) {
+	line := func(id, option string, bp int) data.SaleDetailLine {
+		return data.SaleDetailLine{ID: id, ItemID: "i", Name: "Flat white", SKU: "FW", Qty: 1, UnitPrice: 380,
+			TaxRateBP: bp, OrderType: "takeaway", Modifiers: []string{option}}
+	}
+	lines := refundableLines(data.SaleDetail{Lines: []data.SaleDetailLine{line("l1", "Cow <milk>", 700), line("l2", "Oat", 1900)}},
+		map[string]float64{}, map[string]float64{})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/refund/R-1", nil)
+	httpx.Render("ui/pages/refund.html", map[string]any{"Lines": lines, "Sale": data.SaleDetail{ReceiptNo: "R-1", OrderType: "takeaway"}})(rec, req)
+	_, rows, ok := strings.Cut(rec.Body.String(), "<tbody>")
+	rows, _, _ = strings.Cut(rows, "</tbody>")
+	cow, oat, two := strings.Cut(rows, `name="qty_0"`)
+	if !ok || !two || !strings.Contains(cow, "+ Cow &lt;milk&gt;") || strings.Contains(cow, "+ Oat") || !strings.Contains(oat, "+ Oat") {
+		t.Fatalf("each row must name its option:\n%s", rows)
+	}
 }
 
 // The guest's phone order and the kiosk's pay-at-the-counter order build the
@@ -257,5 +278,17 @@ func TestCloudSetOptionTaxCodes(t *testing.T) {
 	setReplica(t, dp)
 	if _, err := send(`[{"id":"o-m","tax_code_id":""}]`); err == nil {
 		t.Fatal("an additional till must refuse it")
+	}
+}
+
+// The sale page has a "Refund this line" button on every row.
+func TestSalePageShowsTheChosenOptions(t *testing.T) {
+	mux, d := newJournalMux(t)
+	seedJournalPageSale(t, d, "sale-1", "R-100", "sale")
+	if _, err := d.Db.Exec(`INSERT INTO sale_line_modifiers (id, sale_line_id, group_name_snapshot, option_name_snapshot, price_delta_minor) VALUES ('m1', 'sale-1-l1', 'Milk', 'Oat', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if body := refundJournalGet(t, mux, "/journal/R-100"); !strings.Contains(body, "+ Oat") {
+		t.Fatal("the row must name the chosen option")
 	}
 }

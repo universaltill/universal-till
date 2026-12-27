@@ -288,3 +288,23 @@ func TestAddingToALineAnOlderTillParkedKeepsTheRate(t *testing.T) {
 	back.SetOrderType(OrderTypeTakeaway)
 	wantTax(t, back, 1900, 800, 128)
 }
+
+// As above with an option that is dearer for takeaway only: the drink added
+// again brings the item's own code back, so on the premises its rate counts.
+func TestAddingToALineAnOlderTillParkedBringsTheItemsCodeBack(t *testing.T) {
+	coffee := flatWhite()
+	coffee.TaxCodeID = "std"
+	flip := []data.SelectedModifier{taxOption("x", "flip", 500)}
+	s := cafeBasket(OrderTypeTakeaway)
+	s.AddLineWithModifiers(coffee, 1, flip)
+	snap := s.Snapshot()
+	snap.Lines[0].ItemTax = nil
+	mods := append([]data.SelectedModifier(nil), snap.Lines[0].Modifiers...)
+	mods[0].TaxCodeID, mods[0].TaxRateBP = "", 0
+	snap.Lines[0].Modifiers = mods
+	back := cafeBasket(OrderTypeTakeaway)
+	back.RestoreHeld(snap, HeldOrigin{})
+	back.AddLineWithModifiers(coffee, 1, flip)
+	back.SetOrderType("")
+	wantTax(t, back, 1900, 800, 128)
+}

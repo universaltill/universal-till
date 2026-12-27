@@ -77,7 +77,7 @@
       <tbody>
         {{ range $i, $line := .Sale.Lines }}
           <tr>
-            <td class="catalog-name">{{ .Name }}{{ if .StaffName }} <small class="muted journal-line-staff" data-testid="journal-line-staff">{{ .StaffName }}</small>{{ end }}{{ if eq $.Sale.OrderType "mixed" }} <span class="muted line-mode">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</span>{{ end }}</td>
+            <td class="catalog-name">{{ .Name }}{{ if .StaffName }} <small class="muted journal-line-staff" data-testid="journal-line-staff">{{ .StaffName }}</small>{{ end }}{{ if eq $.Sale.OrderType "mixed" }} <span class="muted line-mode">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</span>{{ end }}{{ if .Modifiers }}<ul class="line-modifiers">{{ range .Modifiers }}<li class="muted">+ {{ . }}</li>{{ end }}</ul>{{ end }}</td>
             <td class="muted">{{ .SKU }}</td>
             <td>{{ qty .Qty }}</td>
             <td>{{ money .UnitPrice }}</td>

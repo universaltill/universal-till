@@ -80,7 +80,9 @@
             {{/* ut-docs#1181 (ADR-0073): a mixed sale can hold the same product
                  twice at the same price with different modes/tax rates -- the
                  marker is what tells the two rows apart. */}}
-            {{ if eq $.Sale.OrderType "mixed" }}<span class="muted line-mode" data-testid="refund-line-mode-{{ .Index }}">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</span>{{ end }}</td>
+            {{ if eq $.Sale.OrderType "mixed" }}<span class="muted line-mode" data-testid="refund-line-mode-{{ .Index }}">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</span>{{ end }}
+            {{/* ADR-0294: the option can change the tax of the line. */}}
+            {{ if .Modifiers }}<ul class="line-modifiers">{{ range .Modifiers }}<li class="muted">+ {{ . }}</li>{{ end }}</ul>{{ end }}</td>
           <td>{{ .Sold }}</td>
           <td>{{ .Remaining }}</td>
           <td>{{ money .UnitPrice }}</td>

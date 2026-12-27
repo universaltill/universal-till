@@ -12,7 +12,8 @@ options, so the VAT of a drink changes with the milk and is never less than the 
 - The tax plugin is unchanged: it is asked once per tax code. The line is blocked when any of them is.
 - `BasketLine.ItemTax` keeps the item's own code while an option's is the line's, also in a parked sale. The line itself
   carries the dearest one, so a sale re-parked by an older till is not taxed lower.
-- Refunds, receipts and the day report use the rate stored with the sale: no change was needed.
+- Refunds, receipts and the day report use the rate stored with the sale. The refund page and the sale page now show the
+  chosen options, so two drinks at the same price with different tax can be told apart.
 
 ## Sync
 
@@ -66,6 +67,7 @@ always syncs: switching off must never lower a tax.
 - review: `item_modifier_options (position 42) comes before its parent tax_codes (position 140)`; starter code only an
   option uses `active:false`; feed with a code that is off: `tax codes "-,-"`, the group was refused whole
 - review: `route "POST /api/catalog/option-tax-unused-till" is on neither demoAllowedRoutes nor demoDeniedRoutes`
+- review: `each row must name its option` (refund page), `the row must name the chosen option` (sale page)
 - The first repository tests in `internal/data` were written after that code and were not seen red.
 
 `TestOrderTypeTaxSwitching_ModifierInheritsParentRate` (ut-docs#1013) forbade any tax field on a chosen option. It is
