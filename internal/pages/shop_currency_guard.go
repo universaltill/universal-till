@@ -86,27 +86,43 @@ func shopCurrencyRefused(ctx context.Context, d *common.Deps, to string) error {
 	if busy {
 		return &currencyRefusal{key: currencyKeySaleOpen}
 	}
-	name, err := joinedTillNotIdle(ctx, d)
+	name, found, err := joinedTillNotIdle(ctx, d)
 	if err != nil {
 		return err
 	}
-	if name != "" {
+	if found {
 		return &currencyRefusal{key: currencyKeyJoinedTill, till: name}
 	}
 	return nil
 }
 
+type tillsAskedKey struct{}
+
+// withTillsAsked marks a request whose shopCurrencyRefused already asked the
+// joined tills: the second check reads their answers and does not wait again. A
+// till that sent the change gives up after userSyncTimeout.
+func withTillsAsked(ctx context.Context) context.Context {
+	return context.WithValue(ctx, tillsAskedKey{}, true)
+}
+
 // joinedTillNotIdle names a joined till that is not known to be idle: offline,
-// not heard from lately, too old to say, or with a sale the main till lacks.
-func joinedTillNotIdle(ctx context.Context, d *common.Deps) (string, error) {
+// not heard from lately, too old to say, or with a sale the main till lacks. A
+// till without a name is named by its id.
+func joinedTillNotIdle(ctx context.Context, d *common.Deps) (name string, found bool, err error) {
 	list, err := data.NewTillsRepo(d.Db).ListTills(ctx)
 	if err != nil || len(list) == 0 {
-		return "", err
+		return "", false, err
 	}
+	wait := tillIdleWait
 	asked := time.Now()
-	d.NudgeLink(fleetlink.ScopeAdmin)
+	if ctx.Value(tillsAskedKey{}) != nil {
+		wait = 0
+	} else {
+		d.NudgeLink(fleetlink.ScopeAdmin)
+	}
 	for {
-		name, late := "", false
+		late := false
+		name, found = "", false
 		for _, t := range list {
 			idle, fresh := d.TillIdle(t.ID, time.Since(asked))
 			if !fresh {
@@ -114,15 +130,18 @@ func joinedTillNotIdle(ctx context.Context, d *common.Deps) (string, error) {
 				idle, fresh = d.TillIdle(t.ID, tillIdleMaxAge)
 			}
 			if !idle || !fresh {
-				name = t.Name
+				found = true
+				if name = t.Name; name == "" {
+					name = t.ID
+				}
 			}
 		}
-		if !late || time.Since(asked) >= tillIdleWait {
-			return name, nil
+		if !late || time.Since(asked) >= wait {
+			return name, found, nil
 		}
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return "", false, ctx.Err()
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
@@ -192,8 +211,8 @@ func idleOrRefused(idle bool, err error) error {
 // thisTillIdle is what a joined till says of itself. Anything it cannot tell is
 // "not idle".
 func thisTillIdle(ctx context.Context, d *common.Deps) bool {
-	unsent, err := countQueuedSales(ctx, data.NewPOSRepo(d.Db))
-	if err != nil || unsent > 0 {
+	unsent, err := data.NewPOSRepo(d.Db).HasUnpushedLocalHistory(ctx)
+	if err != nil || unsent {
 		return false
 	}
 	busy, err := shopCurrencySaleInProgress(ctx, d)

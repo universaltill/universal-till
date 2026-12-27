@@ -1,6 +1,6 @@
 # Currency and where reports are kept, from my. (ut-docs#8963)
 
-Independent review: **pending**. ADR-0295 (Proposed) overrides the till-only rule of ADR-0147 §1. The cloud asks for the report `shop_basics` only while `my_shop_basics_enabled` is on for the shop.
+Independent review: **approved** for the currency guard at 9fa2e849a0ddef868c72d3d9b793be6c0a72a608; three low findings of that review are fixed after it (last section). ADR-0295 (Proposed) overrides the till-only rule of ADR-0147 §1. The cloud asks for the report `shop_basics` only while `my_shop_basics_enabled` is on for the shop.
 
 `set_shop_currency` and `set_report_storage` run on the main till only.
 
@@ -15,9 +15,14 @@ Independent review: **pending**. ADR-0295 (Proposed) overrides the till-only rul
 | A repeated message writes twice | Same value: applied, nothing written, no second audit row (tests). |
 
 Known limits:
-- A joined till that opens a sale in the seconds after it said it was idle keeps selling in the old currency until its next pull; that sale arrives in the old currency.
+- A joined till that opens a sale after it said it was idle keeps selling in the old currency until its next pull; that sale arrives in the old currency. The gap is the time since its last answer: up to 2 seconds when it answers the question at once, up to 70 seconds when it does not.
 - A currency message has no end date. A main till that was offline for weeks still applies it, under the same guard.
 - A shop with sales can no longer change its currency in Settings. That is wanted; there is no way round it on the till.
 
 The currency list carries the decimals the shop would have, so the cloud can record both.
 Failing first: the types and the handlers were missing. After: the focused cloudsync, pages and i18n runs pass. No full suite locally; CI runs it. No real shop or cloud was used.
+
+Low findings after the approval, each with a test that failed first:
+- A joined till without a name did not stand in the way. It does now, and the refusal shows its id.
+- A sale that was voided before the main till had it did not count as unsent. It does now. Such a sale is never sent, so that till keeps the currency locked.
+- A change sent by a joined till waited for the tills twice (up to 4 seconds), close to that till's own limit of 5 seconds. It waits once now, as does the Settings page.

@@ -347,6 +347,7 @@ func registerSyncSettings(mux *http.ServeMux, d *common.Deps, refresh func(conte
 			}
 			return
 		}
+		ctx = withTillsAsked(ctx)
 		// ut-docs#2980: decided before anything is written -- the refresh
 		// below reloads state from the database and would hide the change.
 		countryChanged := countryInBatch && countryChanging(d, country)
