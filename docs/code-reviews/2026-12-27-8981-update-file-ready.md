@@ -47,3 +47,9 @@ Weblate delivers the other languages.
 Tests red first: `TestCheckNow_NoFileForThisSystem`, `TestOwnReleaseFiles`,
 `TestUpdate_NoFileForThisSystem`, the Power panel case `no_file`, and cases i2
 and i3 of the script test.
+
+Second review, both low:
+
+- A job list that is not JSON counted as "never published" and ended the job as
+  a success. `listing_from` now fails (case i4, red first).
+- The help page still promised an Intel Mac a link to the download page.

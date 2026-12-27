@@ -252,6 +252,12 @@ decide() { echo "SOMETHING new"; }
 expect_fail "(i3) an unknown decision exits non-zero"
 eval "$(declare -f real_decide | sed '1s/^real_decide/decide/')"
 
+# (i4) a job list that cannot be read is an error, not "never published"
+SAVED_JOBS="${JOBS_JSON}"
+JOBS_JSON="<html>no json</html>"
+expect_fail "(i4) an unreadable jobs listing exits non-zero"
+JOBS_JSON="${SAVED_JOBS}"
+
 # (j) executed directly (as the workflow does) with a stub `gh` on PATH: the
 # main guard runs main and the real network functions issue the POST.
 TMP="$(mktemp -d)"

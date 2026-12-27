@@ -162,7 +162,7 @@ build_listing() {
 # jobs listing (main() keeps the JSON for release_tag: one listing call).
 listing_from() {
   local jobs="$1" rows name id conclusion starved notes
-  rows="$(jq -r '.jobs[] | [.name, (.id | tostring), (.conclusion // "")] | @tsv' <<<"${jobs}")"
+  rows="$(jq -r '.jobs[] | [.name, (.id | tostring), (.conclusion // "")] | @tsv' <<<"${jobs}")" || return 1
   while IFS=$'\t' read -r name id conclusion; do
     [ -n "${name}" ] || continue
     starved=0
