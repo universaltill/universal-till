@@ -3,6 +3,7 @@ package data_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"reflect"
 	"strconv"
 	"strings"
@@ -204,5 +205,142 @@ func TestDayRecords_ListsSalesMadeWithoutASignature(t *testing.T) {
 	}
 	if !reflect.DeepEqual(u.Rows, want) {
 		t.Errorf("rows = %v\nwant %v", u.Rows, want)
+	}
+}
+
+func dayRead(t *testing.T, d *sql.DB, day string) data.DayRecords {
+	t.Helper()
+	got, err := data.NewDayRecordsRepo(d).Read(context.Background(), day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// Names and typed notes stay on the till, wherever they were typed.
+func TestDayRecords_NamesAndTypedTextStayOnTheTill(t *testing.T) {
+	d := dayDB(t)
+	daySale(t, d, "s1", "2027-01-15", nil)
+	rep, err := json.Marshal(data.EODReport{Day: "2027-01-15", Gross: 4711, GeneratedBy: "Petra Muster", Annotation: "Anna called in sick",
+		Operators: []data.OperatorSales{{DisplayName: "Petra Muster"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dayExec(t, d, `INSERT INTO report_archive (id, kind, period, content_json, created_at) VALUES ('z1','eod','2027-01-15T22:00:00+01:00',?,'2027-01-15T21:00:00Z')`, string(rep))
+	dayExec(t, d, `INSERT INTO report_archive (id, kind, period, content_json, created_at) VALUES ('z2','eod','2027-01-15T23:00:00+01:00','{"gross":1,"a_new_field":"Petra Muster"}','2027-01-15T22:00:00Z')`)
+	dayExec(t, d, `INSERT INTO no_sale_events (id, created_at, local_date, reason) VALUES ('n1','2027-01-15T11:00:00Z','2027-01-15','change for Max Beispiel')`)
+	dayExec(t, d, `INSERT OR IGNORE INTO payment_methods (id, name) VALUES ('card','Card')`)
+	dayExec(t, d, `INSERT INTO payments (id, sale_id, method_id, amount, currency, reference, auth_code) VALUES ('p1','s1','card',1000,'EUR','table of Max Beispiel','A-1')`)
+	dayExec(t, d, `INSERT INTO audit_log (id, entity_type, entity_id, action, data_json, created_at) VALUES ('c1','shift','sh1','cash_adjustment','{"type":"payout","amount":-7654,"reason":"wages Petra Muster"}','2027-01-15T12:00:00Z')`)
+	b, err := json.Marshal(dayRead(t, d, "2027-01-15"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"Muster", "called in sick", "Beispiel"} {
+		if strings.Contains(string(b), bad) {
+			t.Errorf("leaves the till: %q", bad)
+		}
+	}
+	for _, good := range []string{`\"gross\":4711`, "A-1", "-7654", "payout"} {
+		if !strings.Contains(string(b), good) {
+			t.Errorf("missing: %s", good)
+		}
+	}
+}
+
+// Every part of a day-end report is decided on: it goes, or it names people
+// and stays. A new field fails here until somebody decides.
+func TestDayRecords_EveryReportFieldIsDecided(t *testing.T) {
+	stays := map[string]bool{"generated_by": true, "annotation": true, "operators": true, "staff": true, "no_sale_operators": true}
+	rt := reflect.TypeOf(data.EODReport{})
+	for i := range rt.NumField() {
+		name, _, _ := strings.Cut(rt.Field(i).Tag.Get("json"), ",")
+		if goes := data.DayReportKey(name); goes == stays[name] {
+			t.Errorf("report field %q: goes = %v, stays = %v", name, goes, stays[name])
+		}
+	}
+}
+
+// A signature whose sale was never saved belongs into the package: it is the
+// only trace of it on the till.
+func TestDayRecords_ASignatureWithoutASale(t *testing.T) {
+	d := dayDB(t)
+	daySale(t, d, "s1", "2027-01-15", nil)
+	add := func(id, at string) {
+		dayExec(t, d, `INSERT INTO fiscal_sign_journal (sale_id, sale_type, state, outcome, amount_minor, currency, evidence_json, receipt_json, reason, asked_at, updated_at)
+			VALUES (?,'sale','signed_no_sale','approved',4321,'EUR','{"transaction_number":77,"signature_counter":9,"serial_number":"SER","signature":"SIG-77","note":"Petra Muster"}','{"qr_payload":"QR-77","lines":["Petra Muster"]}','error.db',?,?)`, id, at, at)
+	}
+	add("never-saved", "2027-01-15T12:00:00Z")
+	add("other-day", "2027-01-16T12:00:00Z")
+	tab := dayTable(t, dayRead(t, d, "2027-01-15"), "fiscal_sign_journal")
+	if len(tab.Rows) != 1 {
+		t.Fatalf("rows = %v", tab.Rows)
+	}
+	row := strings.Join(tab.Rows[0], "|")
+	for _, want := range []string{"never-saved", "|77|9|SER|", "SIG-77", "QR-77", "4321"} {
+		if !strings.Contains(row, want) {
+			t.Errorf("no %s in %s", want, row)
+		}
+	}
+	if strings.Contains(row, "Petra") {
+		t.Errorf("a name leaves the till: %s", row)
+	}
+}
+
+func TestDayRecords_CashMovementsOptionsAndReturns(t *testing.T) {
+	d := dayDB(t)
+	daySale(t, d, "s1", "2027-01-14", nil)
+	daySale(t, d, "s2", "2027-01-15", nil)
+	dayExec(t, d, `INSERT INTO audit_log (id, entity_type, entity_id, action, data_json, created_at) VALUES
+		('c1','shift','sh1','cash_adjustment','{"type":"payout","amount":-7654,"currency":"EUR"}','2027-01-15T12:00:00Z'),
+		('c2','shift','sh1','cash_adjustment','{"type":"skim","amount":-5000}','2027-01-16T12:00:00Z')`)
+	dayExec(t, d, `INSERT INTO sale_line_modifiers (id, sale_line_id, group_name_snapshot, option_name_snapshot, price_delta_minor) VALUES ('m1','l-s2','Milk','Oat',50), ('m2','l-s1','Milk','Oat',50)`)
+	dayExec(t, d, `INSERT INTO sale_links (id, sale_id, original_sale_id, reason) VALUES ('k1','s2','s1','return')`)
+	got := dayRead(t, d, "2027-01-15")
+	for name, want := range map[string][]string{
+		"cash_movements":      {"c1", "sh1", "payout", "-7654", "2027-01-15T12:00:00Z"},
+		"sale_line_modifiers": {"m1", "l-s2", "", "", "Milk", "Oat", "50"},
+		"sale_links":          {"k1", "s2", "s1"},
+	} {
+		if rows := dayTable(t, got, name).Rows; len(rows) != 1 || !reflect.DeepEqual(rows[0], want) {
+			t.Errorf("%s = %v, want %v", name, rows, want)
+		}
+	}
+}
+
+// A day without a sale is still a day: the shop was open, or money moved.
+func TestDayRecords_ADayWithoutASaleIsDue(t *testing.T) {
+	d := dayDB(t)
+	repo := data.NewDayRecordsRepo(d)
+	ctx := context.Background()
+	daySale(t, d, "s1", "2027-01-10", nil)
+	dayExec(t, d, `INSERT INTO report_archive (id, kind, period, content_json, created_at) VALUES ('z1','eod','2027-01-11T22:00:00+01:00','{"gross":0}','2027-01-11T21:00:00Z')`)
+	dayExec(t, d, `INSERT INTO report_archive (id, kind, period, content_json, created_at, test_mode) VALUES ('z2','eod','2027-01-12T22:00:00+01:00','{"gross":0}','2027-01-12T21:00:00Z',1)`)
+	dayExec(t, d, `INSERT INTO no_sale_events (id, created_at, local_date) VALUES ('n1','2027-01-13T11:00:00Z','2027-01-13')`)
+	dayExec(t, d, `INSERT INTO audit_log (id, entity_type, entity_id, action, data_json, created_at) VALUES ('c1','shift','sh1','cash_adjustment','{"type":"payout","amount":-1}','2027-01-14T12:00:00Z')`)
+	dayExec(t, d, `INSERT INTO fiscal_sign_journal (sale_id, sale_type, state, outcome, amount_minor, currency, asked_at, updated_at) VALUES ('x','sale','signed_no_sale','approved',1,'EUR','2027-01-15T12:00:00Z','2027-01-15T12:00:00Z')`)
+	due := func() string {
+		t.Helper()
+		days, err := repo.DueDays(ctx, "2027-02-20", "2027-02-06", 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(days, " ")
+	}
+	if got := due(); got != "2027-01-10 2027-01-11 2027-01-13 2027-01-14 2027-01-15" {
+		t.Fatalf("due = %s", got)
+	}
+	for _, day := range strings.Fields(due()) {
+		if err := repo.RecordUpload(ctx, day, data.DayRecordUpload{SHA256: "x"}, time.Date(2027, 1, 20, 0, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := due(); got != "" {
+		t.Fatalf("still due: %s", got)
+	}
+	// A report made later for an old day.
+	dayExec(t, d, `INSERT INTO report_archive (id, kind, period, content_json, created_at) VALUES ('z3','eod','2027-01-10T23:00:00+01:00','{"gross":0}','2027-01-25T21:00:00Z')`)
+	if got := due(); got != "2027-01-10" {
+		t.Fatalf("due after a late report: %q", got)
 	}
 }
