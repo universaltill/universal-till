@@ -7,10 +7,12 @@ package plugins
 //
 // naming hosts the plugin may reach ONLY while the shop's selected signing
 // provider (fiscal.ActiveProvider for the shop country) equals that key AND
-// that provider's connection environment is sandbox
-// (fiscal.signing_provider_env.<cc> == "sandbox"). Everything else admits
-// nothing: an unknown key, another provider's key, provider none /
-// hardware_tse / unset, environment production / unset.
+// that provider's connection environment (fiscal.signing_provider_env.<cc>) is
+// the one the host belongs to. A production host also needs the shop's switch
+// for real signing and a shop known not to be a test shop
+// (fiscal.RealSalesAllowed, ADR-0226 amendment 2026-12-26, ut-docs#8920).
+// Everything else admits nothing: an unknown key, another provider's key,
+// provider none / hardware_tse / unset, environment unset.
 //
 // Storage reuses plugin_permissions: each entry is one row named
 // provider:<key>:net:<host>, so the grant / revoke / prune flow and the
@@ -40,26 +42,33 @@ import (
 
 const providerPermPrefix = "provider:"
 
-// providerSandboxHosts is the core-side allow-list of hosts a provider's
-// provider_permissions may name: SANDBOX hosts only. A production host is
-// never admitted here. Adding one needs an ADR-0226 amendment AND a
-// production PosSystemId for the provider (owner decision 2026-12-03);
-// until then Germany stays shadow/test only.
-var providerSandboxHosts = map[string][]string{
-	fiscal.ProviderFiskaltrust: {"possystem-api-sandbox.fiskaltrust.eu"}, // core-neutral:allow ADR-0226 sandbox host, provider-scoped (#7838)
+// providerHosts is the core-side allow-list of hosts a provider's
+// provider_permissions may name, by the connection environment each belongs
+// to. Another host needs an ADR-0226 amendment. ut-cloud's pkg/manifest keeps
+// the same list.
+var providerHosts = map[string]map[string][]string{
+	fiscal.ProviderFiskaltrust: { // core-neutral:allow ADR-0226 hosts, provider-scoped (#7838, #8920)
+		fiscal.CloudEnvSandbox:    {"possystem-api-sandbox.fiskaltrust.eu"}, // core-neutral:allow ADR-0226 sandbox host (#7838)
+		fiscal.CloudEnvProduction: {"possystem-api.fiskaltrust.eu"},         // core-neutral:allow ADR-0226 production host (#8920)
+	},
 }
 
-// providerEnvSandbox is the only connection environment in which provider
-// grants count.
-const providerEnvSandbox = "sandbox"
-
-func providerHostAllowed(key, host string) bool {
-	for _, h := range providerSandboxHosts[key] {
-		if normGrantHost(h) == normGrantHost(host) {
-			return true
+// providerHostEnv is the environment host belongs to for provider key; ok is
+// false when the list does not name it.
+func providerHostEnv(key, host string) (env string, ok bool) {
+	for env, hosts := range providerHosts[key] {
+		for _, h := range hosts {
+			if normGrantHost(h) == normGrantHost(host) {
+				return env, true
+			}
 		}
 	}
-	return false
+	return "", false
+}
+
+func providerHostAllowed(key, host string) bool {
+	_, ok := providerHostEnv(key, host)
+	return ok
 }
 
 // providerPlainHost extracts the host of a plain net:<exact public hostname>
@@ -84,12 +93,12 @@ func providerPlainHost(entry string) (string, bool) {
 }
 
 // validateProviderPermissions refuses a manifest whose provider_permissions
-// is malformed or names anything but an allow-listed sandbox host of a known
+// is malformed or names anything but an allow-listed host of a known
 // provider. Called by validatePermissions, so ParseManifest and
 // ManifestVerifier.VerifyManifest both run it.
 func validateProviderPermissions(m *Manifest) error {
 	for key, entries := range m.ProviderPermissions {
-		if _, known := providerSandboxHosts[key]; !known {
+		if _, known := providerHosts[key]; !known {
 			return fmt.Errorf("manifest provider_permissions: unknown provider %q", key)
 		}
 		for _, e := range entries {
@@ -98,7 +107,7 @@ func validateProviderPermissions(m *Manifest) error {
 				return fmt.Errorf("manifest provider_permissions[%q]: %q is not a plain net:<public hostname> entry", key, e)
 			}
 			if !providerHostAllowed(key, h) {
-				return fmt.Errorf("manifest provider_permissions[%q]: host %q is not an allowed sandbox host for this provider (production hosts need an ADR amendment)", key, h)
+				return fmt.Errorf("manifest provider_permissions[%q]: host %q is not an allowed host for this provider (another host needs an ADR amendment)", key, h)
 			}
 			// The same host as a plain net: permission would be an
 			// unconditional grant and defeat the provider scoping.
@@ -167,7 +176,7 @@ func splitProviderRow(perm string) (key, host string, ok bool) {
 }
 
 // isProviderPermissionRow reports whether perm is a well-formed stored row
-// for a known provider and one of its allow-listed sandbox hosts.
+// for a known provider and one of its allow-listed hosts.
 func isProviderPermissionRow(perm string) bool {
 	key, host, ok := splitProviderRow(perm)
 	return ok && providerHostAllowed(key, host)
@@ -176,34 +185,46 @@ func isProviderPermissionRow(perm string) bool {
 // IsProviderPermission is the exported form for the grants UI.
 func IsProviderPermission(perm string) bool { return isProviderPermissionRow(perm) }
 
-// activeSandboxProvider returns the selected provider key when (and only
-// when) the shop's connection environment for it is sandbox; "" otherwise,
-// including on any read error (fail closed). The country is the shop's
-// store country, as for fiscal_credential_get.
-func activeSandboxProvider(ctx context.Context, db *sql.DB) string {
+// activeProviderEnv returns the selected provider key and the environment whose
+// hosts count right now; "" when none do, including on any read error (fail
+// closed). Production needs RealSalesAllowed. The country is the shop's store
+// country, as for fiscal_credential_get. Read at every use, never cached.
+func activeProviderEnv(ctx context.Context, db *sql.DB) (key, env string) {
 	settings := data.NewSettingsRepo(db)
 	country, _, err := settings.Get(ctx, data.StoreCountrySettingsKey)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	country = strings.TrimSpace(country)
 	if country == "" {
-		return ""
+		return "", ""
 	}
 	active, err := fiscal.ActiveProvider(ctx, settings, country)
 	if err != nil || active == fiscal.ProviderNone || active == fiscal.ProviderHardware {
-		return ""
+		return "", ""
 	}
 	env, ok, err := settings.Get(ctx, fiscal.SigningProviderEnvKey(country))
-	if err != nil || !ok || strings.TrimSpace(env) != providerEnvSandbox {
-		return ""
+	if err != nil || !ok {
+		return "", ""
 	}
-	return active
+	switch env = strings.TrimSpace(env); env {
+	case fiscal.CloudEnvSandbox:
+		return active, env
+	case fiscal.CloudEnvProduction:
+		if !fiscal.SupportsSigningProviderChoice(country) {
+			return "", ""
+		}
+		if ok, err := fiscal.RealSalesAllowed(ctx, settings, country); err != nil || !ok {
+			return "", ""
+		}
+		return active, env
+	}
+	return "", ""
 }
 
 // expandGrantedPermissions turns the granted rows into the permission list
 // readers match against: provider rows are removed, and each one that holds
-// RIGHT NOW (key == active provider in sandbox, host still on the allow-list)
+// RIGHT NOW (key == active provider, host on the list for its environment)
 // contributes its plain net:<host>.
 func expandGrantedPermissions(ctx context.Context, db *sql.DB, granted []string) []string {
 	out := make([]string, 0, len(granted))
@@ -218,13 +239,16 @@ func expandGrantedPermissions(ctx context.Context, db *sql.DB, granted []string)
 	if len(provRows) == 0 {
 		return out
 	}
-	active := activeSandboxProvider(ctx, db)
+	active, env := activeProviderEnv(ctx, db)
 	if active == "" {
 		return out
 	}
 	for _, p := range provRows {
 		key, host, ok := splitProviderRow(p)
-		if ok && key == active && providerHostAllowed(key, host) {
+		if !ok || key != active {
+			continue
+		}
+		if hostEnv, known := providerHostEnv(key, host); known && hostEnv == env {
 			out = append(out, "net:"+host)
 		}
 	}
