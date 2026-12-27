@@ -30,4 +30,10 @@ and the cloud answer.
 
 Red first: with the old warnings the EUR, JPY and BHD cases failed and the scan named all 11 lines.
 
-Independent review: pending.
+Independent review of 65de11093b50cfea3d8465da3b163b06941c6df3: approved by reading, on condition that the
+TestProblems_*, TestFormatMoneyCode, TestCloudSetPrice_AnswersWithMoney, leg journal, reconcile, SyncSales and
+SyncVouchers tests are green in 3209's CI.
+
+- Low 1, fixed after that commit: the cause in "card refund SENT" could hold raw amounts (`errorTextWithMoney`).
+- Low 2, for the signing work: its new text should use `FormatMoneyCode`. No effect in EUR.
+- Six of the 11 warnings and the voucher line are covered only by the source test or not at all; accepted.

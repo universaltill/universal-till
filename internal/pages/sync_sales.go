@@ -1092,7 +1092,7 @@ func registerSyncSales(mux *http.ServeMux, d *common.Deps) {
 		for _, j := range batch {
 			ok, quarantineReason, err := applyJournalWith(r.Context(), d, till.ID, j, widened)
 			if err != nil {
-				logging.L().Errorf("sync apply %s from %s: %s", j.Sale.ReceiptNo, till.ID, replayErrorText(err, j.Sale.Currency))
+				logging.L().Errorf("sync apply %s from %s: %s", j.Sale.ReceiptNo, till.ID, errorTextWithMoney(err, j.Sale.Currency))
 				common.LocalizedError(w, r, http.StatusUnprocessableEntity, "sync.error.apply_failed")
 				return
 			}
@@ -1527,9 +1527,9 @@ func syncPushSales(ctx context.Context, d *common.Deps, client *http.Client, pri
 	return false
 }
 
-// replayErrorText is a replay failure for the Problems list, where a raw amount
+// errorTextWithMoney is an error for the Problems list, where a raw amount
 // of minor units would be read as money. The error itself keeps its raw text.
-func replayErrorText(err error, currency string) string {
+func errorTextWithMoney(err error, currency string) string {
 	var short pos.PaymentsShortError
 	switch {
 	case errors.As(err, &short):
