@@ -996,7 +996,8 @@ func generateEOD(ctx context.Context, d *common.Deps, actor, blockedActorID, ann
 	if err != nil || !created {
 		return rep, created, err
 	}
-	// Noted before the print, which can take 15 seconds; sent after it.
+	// Noted before the print, which can take 15 seconds; sent after it, in the
+	// background.
 	closing, tell := saveFiscalDayClose(ctx, d, period, to)
 	if rep.RestoredFromBackup != nil {
 		if cerr := repo.ClearRestoreMarker(ctx); cerr != nil {
@@ -1021,7 +1022,7 @@ func generateEOD(ctx context.Context, d *common.Deps, actor, blockedActorID, ann
 		}
 	}
 	if tell {
-		askDayClose(ctx, d, closing)
+		startDayClose(ctx, d, closing)
 	}
 	return rep, true, nil
 }
@@ -1201,6 +1202,7 @@ func StartEODScheduler(ctx context.Context, d *common.Deps, wg *sync.WaitGroup) 
 				eodSchedulerTick(ctx, d, repo)
 				cancelSignedNoSales(ctx, d, time.Now())
 				retryFiscalDayClose(ctx, d, time.Now())
+				askAgainCashMovements(ctx, d, time.Now())
 				pruneReportArchive(ctx, d, repo, time.Now(), &lastPruneDay)
 			}
 		}
@@ -1229,7 +1231,8 @@ func StartEODScheduler(ctx context.Context, d *common.Deps, wg *sync.WaitGroup) 
 
 func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 	repo := data.NewPOSRepo(d.Db)
-	registerEODDayX(mux, d) // ut-docs#5800: day-so-far X report
+	registerEODDayX(mux, d)                                                    // ut-docs#5800: day-so-far X report
+	mux.HandleFunc("GET /api/reports/eod/closing", handleFiscalClosingLine(d)) // ut-docs#9002
 
 	mux.HandleFunc("POST /api/reports/eod/run", func(w http.ResponseWriter, r *http.Request) {
 		// Mutating + audit-writing (ut-docs#557/#794): a denied session gets
@@ -1279,11 +1282,11 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		if !created {
-			fmt.Fprintf(w, `<span class="muted">%s</span>`, httpx.T(locale, "reports.eod.exists"))
+			fmt.Fprintf(w, `<span class="muted">%s</span> %s`, httpx.T(locale, "reports.eod.exists"), openClosingLine(r.Context(), d, locale))
 			return
 		}
-		fmt.Fprintf(w, `<span>✓ %s — %s %s</span>`, httpx.T(locale, "reports.eod.done"),
-			httpx.T(locale, "reports.eod.net"), httpx.FormatMoneyDisplay(rep.DisplayNet().Minor(), locale))
+		fmt.Fprintf(w, `<span>✓ %s — %s %s</span> %s`, httpx.T(locale, "reports.eod.done"),
+			httpx.T(locale, "reports.eod.net"), httpx.FormatMoneyDisplay(rep.DisplayNet().Minor(), locale), fiscalClosingLine(r.Context(), d, "day-"+rep.To, locale))
 	})
 
 	// Reprint an archived report.

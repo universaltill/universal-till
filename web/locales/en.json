@@ -2765,6 +2765,8 @@
   "reports.zpaper.by_staff": "BY STAFF",
   "reports.zpaper.staff_row": "%s (%d)",
   "reports.eod.by_order_type": "By order type",
+  "reports.eod.closing_confirmed": "The signing service has confirmed this day closing.",
+  "reports.eod.closing_open": "The signing service has not confirmed this day closing yet. The till asks again by itself.",
   "reports.eod.done": "Report generated and printed",
   "reports.eod.exists": "Today's report already exists (see the list below)",
   "reports.eod.failed": "Report failed",

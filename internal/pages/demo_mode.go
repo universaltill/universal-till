@@ -980,6 +980,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /api/invoices/export":                              true,
 	"GET /api/reports/worker-allocations/export":            true,
 	"GET /api/reports/tips-suggestions":                     true,
+	"GET /api/reports/eod/closing":                          true, // ut-docs#9002: open or confirmed, nothing else
 	"GET /invoice/{display_no}":                             true,
 	"GET /invoices":                                         true,
 	"GET /refund/{receipt}":                                 true,

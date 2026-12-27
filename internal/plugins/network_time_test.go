@@ -100,10 +100,12 @@ func TestCallDeadline_SignerChosenAfterTheAddOnWasLoaded(t *testing.T) {
 		t.Fatalf("without the provider: %v", got)
 	}
 	setProviderState(t, d, ftProvider, "sandbox")
-	for _, e := range []string{FiscalSignAskEvent, "fiscal.record.ask"} {
-		if got := at(e); got != w.netTimeout {
-			t.Errorf("%s: %v, want %v", e, got, w.netTimeout)
-		}
+	if got := at(FiscalSignAskEvent); got != w.netTimeout {
+		t.Errorf("sign: %v, want %v", got, w.netTimeout)
+	}
+	// A day closing takes the provider 9 seconds and more (ut-docs#9002).
+	if got := at(FiscalRecordAskEvent); got != 45*time.Second {
+		t.Errorf("record: %v", got)
 	}
 	// A test may send a health check and then the start receipt.
 	if got := at(FiscalProviderStatusAskEvent); got != 30*time.Second {

@@ -22,7 +22,8 @@ type recordEnv struct {
 	*pfEnv
 	answer string
 	asked  []map[string]any
-	during func() // runs once while the signer is asked
+	during func()          // runs while the signer is asked
+	waits  []time.Duration // how long the till is ready to wait for each answer
 }
 
 func newRecordEnv(t *testing.T) *recordEnv {
@@ -35,11 +36,14 @@ func newRecordEnv(t *testing.T) *recordEnv {
 // listen makes the shop's signer take records.
 func (e *recordEnv) listen(t *testing.T, dp *common.Deps) {
 	t.Helper()
+	t.Cleanup(fiscalRecords.wait)
 	const id = "com.test.signer"
 	if _, err := dp.Db.Exec(`INSERT INTO plugin_hooks (id, plugin_id, event, action, is_active) VALUES ('hook-record', ?, ?, 'record', 1)`, id, plugins.FiscalRecordAskEvent); err != nil {
 		t.Fatal(err)
 	}
-	h := func(_ context.Context, ev plugins.Event) (json.RawMessage, error) {
+	h := func(ctx context.Context, ev plugins.Event) (json.RawMessage, error) {
+		until, _ := ctx.Deadline()
+		e.waits = append(e.waits, time.Until(until))
 		m := map[string]any{}
 		if err := json.Unmarshal(ev.Payload, &m); err != nil {
 			t.Error(err)
@@ -69,6 +73,7 @@ func (e *recordEnv) audited(t *testing.T, action string) int {
 func TestFiscalRecord_DayClose(t *testing.T) {
 	e := newRecordEnv(t)
 	rep, created, err := generateEOD(t.Context(), e.dp, "system", "", "")
+	fiscalRecords.wait()
 	if err != nil || !created {
 		t.Fatalf("created %v, %v", created, err)
 	}
@@ -82,6 +87,7 @@ func TestFiscalRecord_DayClose(t *testing.T) {
 		t.Fatalf("second close: %v, %v", created, err)
 	}
 	retryFiscalDayClose(t.Context(), e.dp, time.Now().Add(time.Hour))
+	fiscalRecords.wait()
 	if len(e.asked) != 1 || e.audited(t, "fiscal_day_close_recorded") != 1 {
 		t.Errorf("asked %d times, %d recorded", len(e.asked), e.audited(t, "fiscal_day_close_recorded"))
 	}
@@ -95,15 +101,20 @@ func TestFiscalRecord_DayCloseIsRepeatedAfterAnOutage(t *testing.T) {
 	if _, created, err := generateEOD(t.Context(), e.dp, "system", "", ""); err != nil || !created {
 		t.Fatalf("the close failed: %v, %v", created, err)
 	}
+	fiscalRecords.wait()
 	now := time.Now()
 	retryFiscalDayClose(t.Context(), e.dp, now.Add(time.Minute))
+	fiscalRecords.wait()
 	if len(e.asked) != 1 {
 		t.Fatalf("asked %d times within a minute", len(e.asked))
 	}
 	retryFiscalDayClose(t.Context(), e.dp, now.Add(20*time.Minute))
+	fiscalRecords.wait()
 	e.answer = `{"status":"recorded"}`
 	retryFiscalDayClose(t.Context(), e.dp, now.Add(40*time.Minute))
+	fiscalRecords.wait()
 	retryFiscalDayClose(t.Context(), e.dp, now.Add(60*time.Minute))
+	fiscalRecords.wait()
 	if len(e.asked) != 3 {
 		t.Fatalf("asked %d times, want 3", len(e.asked))
 	}
@@ -126,6 +137,7 @@ func TestFiscalRecord_NextDayCloseReplacesAMissedOne(t *testing.T) {
 	}
 	e.answer = `{"status":"recorded"}`
 	retryFiscalDayClose(t.Context(), e.dp, time.Now().Add(time.Hour))
+	fiscalRecords.wait()
 	if last := e.asked[len(e.asked)-1]; last["record_id"] != "day-2020-01-02T20:00:00Z" {
 		t.Errorf("sent %v", last)
 	}
@@ -145,6 +157,7 @@ func TestFiscalRecord_NobodyToTell(t *testing.T) {
 	e.answer = `{"status":"not-supported"}`
 	recordFiscalDayClose(t.Context(), e.dp, "2020-01-01T20:00:00Z", time.Date(2020, 1, 1, 20, 0, 0, 0, time.UTC))
 	retryFiscalDayClose(t.Context(), e.dp, time.Now().Add(time.Hour))
+	fiscalRecords.wait()
 	if len(e.asked) != 1 {
 		t.Errorf("asked %d times", len(e.asked))
 	}
@@ -391,6 +404,7 @@ func TestFiscalRecord_LateAnswerKeepsTheNewerClosing(t *testing.T) {
 		e.answer = `{"status":"recorded"}`
 	}
 	retryFiscalDayClose(t.Context(), e.dp, time.Now().Add(time.Hour))
+	fiscalRecords.wait()
 	if p, ok := readPendingDayClose(t.Context(), e.dp); !ok || p.ID != "day-2020-01-02T20:00:00Z" {
 		t.Errorf("pending %+v, %v", p, ok)
 	}

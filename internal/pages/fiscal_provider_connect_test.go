@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"bytes"
 	"context"
 	"html/template"
 	"net/http"
@@ -32,7 +31,7 @@ const (
 type cnEnv struct {
 	mux  *http.ServeMux
 	dp   *common.Deps
-	logs *bytes.Buffer
+	logs *syncBuffer
 }
 
 // newCNEnv: flag on, market DE, owner + manager users, a signer answering the
@@ -50,7 +49,7 @@ func newCNEnv(t *testing.T, answer func() string) *cnEnv {
 	dp.AuthSvc = auth.NewService(dp.Db)
 	registerFiscalProvider(mux, dp)
 	registerFiscalProviderConnect(mux, dp)
-	logs := &bytes.Buffer{}
+	logs := &syncBuffer{}
 	t.Cleanup(logging.CaptureForTest(logs))
 	oh, _ := auth.HashPIN(cnOwnerPIN)
 	mh, _ := auth.HashPIN(cnMgrPIN)

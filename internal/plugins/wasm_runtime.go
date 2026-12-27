@@ -248,6 +248,9 @@ func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Dura
 	if netPermitted && eventType == FiscalProviderStatusAskEvent && timeout < FiscalStatusTimeout {
 		timeout = FiscalStatusTimeout
 	}
+	if netPermitted && eventType == FiscalRecordAskEvent && timeout < FiscalRecordTimeout {
+		timeout = FiscalRecordTimeout
+	}
 	if isExportClassEvent(eventType) && timeout < exportTimeout {
 		timeout = exportTimeout
 	}
@@ -266,6 +269,11 @@ func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Dura
 // needed more than 3 seconds for one (seen 2026-12-11). The provider names no
 // answer time.
 const FiscalStatusTimeout = 30 * time.Second
+
+// FiscalRecordTimeout is the longest a signer may take for a record that is not
+// a sale (fiscal.record.ask). A day closing took 8.5 to more than 10 seconds
+// in the sandbox (ut-docs#9002). The till gives a cash movement less.
+const FiscalRecordTimeout = 45 * time.Second
 
 // TapGateTimeout is the deadline of a payment.<key>.authorize/.refund
 // dispatch of an entry declaring tap: true (ADR-0125 §3d, ut-docs#6455): a

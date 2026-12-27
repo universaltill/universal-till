@@ -120,6 +120,17 @@ already counting that sale as part of the previous business day.
 Changing the start never changes a sale: reports only group the same sales
 by the new start, past days too.
 
+## End of day on a till that signs its sales
+
+A till that signs its sales through a signing service also tells the service that the day is closed. This takes a few seconds and goes on after the report is printed. The line next to **Run end-of-day report** shows how it stands:
+
+- **The signing service has not confirmed this day closing yet. The till asks again by itself.** You need to do nothing. After an outage the till asks every 15 minutes. If you switch it off, it goes on when it is on again.
+- **The signing service has confirmed this day closing.** The day is closed there too.
+
+After Run end-of-day report, wait until the page confirms the report before you put cash in or take cash out. Cash that you move earlier can count for the next day at the signing service.
+
+When the service gives no answer to a cash movement, the till asks for the answer later. It does not send the movement a second time. A movement that never reached the service stays in the till's own records only.
+
 ## Changing the end of day from Manage shop
 
 The owner or a manager can also set the business day start, the automatic
