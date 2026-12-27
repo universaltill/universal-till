@@ -117,13 +117,6 @@ func readPendingDayClose(ctx context.Context, d *common.Deps) (p pendingDayClose
 // must neither overwrite nor clear a newer one.
 var fiscalDayCloseMu sync.Mutex
 
-// recordFiscalDayClose tells the signer that the day was closed at.
-func recordFiscalDayClose(ctx context.Context, d *common.Deps, period string, at time.Time) {
-	if p, ok := saveFiscalDayClose(ctx, d, period, at); ok {
-		askDayClose(ctx, d, p)
-	}
-}
-
 // saveFiscalDayClose notes the closing before it is sent, so a stop in between
 // loses nothing. An older closing that was never taken is replaced: one
 // closing receipt covers everything before it.

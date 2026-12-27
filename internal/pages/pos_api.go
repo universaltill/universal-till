@@ -317,6 +317,8 @@ type fiscalNeverConfiguredError struct {
 	// first is set while the shop's new account waits for its first signed
 	// sale (firstSale* in fiscal_provider_proof.go).
 	first firstSaleState
+	// waiting: only that first signed sale is missing.
+	waiting bool
 }
 
 // saleKey and refundKey are the texts that say what to do.
@@ -332,6 +334,10 @@ func (e *fiscalNeverConfiguredError) saleKey() string {
 		return "pos.toast.fiscal_first_sale_cash"
 	case firstSaleNotSigned:
 		return "pos.toast.fiscal_first_sale_not_signed"
+	case firstSaleTip:
+		return "pos.toast.fiscal_first_sale_tip"
+	case firstSaleVoucher:
+		return "pos.toast.fiscal_first_sale_voucher"
 	}
 	return "pos.toast.fiscal_never_configured"
 }
@@ -342,6 +348,9 @@ func (e *fiscalNeverConfiguredError) refundKey() string {
 	}
 	if e.signingOff {
 		return "refund.error.fiscal_real_signing_off"
+	}
+	if e.waiting {
+		return "refund.error.fiscal_first_sale"
 	}
 	return "refund.error.fiscal_never_configured"
 }
@@ -426,7 +435,9 @@ func enforceFiscalGate(ctx context.Context, d *common.Deps) (fiscal.Gate, error)
 		// Hard block, unconditionally — no override path exists for this
 		// branch, by design (ADR-0048 Decision 2.2).
 		allowed, aerr := fiscal.RealSalesAllowed(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
-		return gate, &fiscalNeverConfiguredError{additionalTill: cloudSignerOnMainTill(ctx, d), signingOff: aerr == nil && !allowed}
+		closed := &fiscalNeverConfiguredError{additionalTill: cloudSignerOnMainTill(ctx, d), signingOff: aerr == nil && !allowed}
+		closed.waiting = !closed.additionalTill && !closed.signingOff && waitsForFirstSale(ctx, d)
+		return gate, closed
 	case fiscal.BlockedTSEFailing:
 		return gate, &fiscalTSEFailingError{}
 	}

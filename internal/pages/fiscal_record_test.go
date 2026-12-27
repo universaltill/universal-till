@@ -409,3 +409,10 @@ func TestFiscalRecord_DepositRateChoiceHasTheShopsOwn(t *testing.T) {
 		t.Errorf("rates %+v", got)
 	}
 }
+
+// recordFiscalDayClose is both halves of the day end, as eod_api.go calls them.
+func recordFiscalDayClose(ctx context.Context, d *common.Deps, period string, at time.Time) {
+	if p, ok := saveFiscalDayClose(ctx, d, period, at); ok {
+		askDayClose(ctx, d, p)
+	}
+}

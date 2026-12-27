@@ -297,42 +297,56 @@ type firstSaleState int
 const (
 	firstSaleCashOnly  firstSaleState = iota + 1 // the account waits, but this sale does not qualify
 	firstSaleNotSigned                           // it was tried and is not proven to be signed
+	firstSaleTip
+	firstSaleVoucher
 )
 
 var errFirstSaleNotSigned = errors.New("the first sale of a new signing account came back without a complete signature")
 
-// firstSaleAllowed: a plain cash sale by staff on the cashier's own basket.
-func firstSaleAllowed(d *common.Deps, engine *pos.Service, in pos.SaleInput, payments []pos.PaymentInput, actorID string) bool {
-	if engine != d.Engine || actorID == "kiosk" || in.Offline || defaultedSaleType(in.SaleType) != "sale" || len(in.VoucherIssues) > 0 || len(payments) == 0 {
-		return false
+// firstSaleProblem says why this is not a plain cash sale by staff on the
+// cashier's own basket; 0 when it is one.
+func firstSaleProblem(d *common.Deps, engine *pos.Service, in pos.SaleInput, payments []pos.PaymentInput, actorID string) firstSaleState {
+	if engine != d.Engine || actorID == "kiosk" || in.Offline || defaultedSaleType(in.SaleType) != "sale" || len(payments) == 0 {
+		return firstSaleCashOnly
 	}
+	if len(in.VoucherIssues) > 0 {
+		return firstSaleVoucher
+	}
+	var problem firstSaleState
 	for _, p := range payments {
-		if p.MethodID != "cash" || p.VoucherID != "" || !p.TipAmount.IsZero() {
-			return false
+		switch {
+		case p.VoucherID != "":
+			return firstSaleVoucher
+		case p.MethodID != "cash":
+			problem = firstSaleCashOnly
+		case !p.TipAmount.IsZero() && problem == 0:
+			problem = firstSaleTip
 		}
 	}
-	return true
+	return problem
+}
+
+// waitsForFirstSale: the shop's production account has its start receipt, and
+// only the first signed sale is missing.
+func waitsForFirstSale(ctx context.Context, d *common.Deps) bool {
+	account, ok := signingAccount(ctx, d)
+	if !ok || account.Environment != fiscal.CloudEnvProduction {
+		return false
+	}
+	p, err := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+	return err == nil && p.SameAccount(account) && p.StartReceiptAt != "" && !p.Complete()
 }
 
 // beginFirstSale decides what a closed gate means for this sale. refused is
-// the gate's own error; it stays unless the shop's production account has its
-// start receipt and only the first signed sale is missing. The connection is
+// the gate's own error; it stays unless only the first signed sale is missing. The connection is
 // checked here, before anything is signed.
 func beginFirstSale(ctx context.Context, d *common.Deps, engine *pos.Service, in pos.SaleInput, payments []pos.PaymentInput, actorID string, refused error) (bool, error) {
 	var closed *fiscalNeverConfiguredError
-	if !errors.As(refused, &closed) || closed.additionalTill || closed.signingOff {
+	if !errors.As(refused, &closed) || !closed.waiting {
 		return false, refused
 	}
-	account, ok := signingAccount(ctx, d)
-	if !ok || account.Environment != fiscal.CloudEnvProduction {
-		return false, refused
-	}
-	p, err := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
-	if err != nil || !p.SameAccount(account) || p.StartReceiptAt == "" || p.Complete() {
-		return false, refused
-	}
-	if !firstSaleAllowed(d, engine, in, payments, actorID) {
-		return false, &fiscalNeverConfiguredError{first: firstSaleCashOnly}
+	if problem := firstSaleProblem(d, engine, in, payments, actorID); problem != 0 {
+		return false, &fiscalNeverConfiguredError{first: problem}
 	}
 	// A customer waits: the limit of a signature, not the longer one of a test.
 	checkCtx, cancel := context.WithTimeout(ctx, fiscalSignAskBudget)
