@@ -1,7 +1,7 @@
 # Registers from Manage shop (ut-docs#3387, part 3)
 
-Independent review: `ad619dbce31664caa`, 27 December. Not approved at `dec058cd8`, `44feb676d` and `0b6dca093`; the
-answers are below, fourth round pending.
+Independent review: `ad619dbce31664caa`, 27 December. **Approved** at `6d4b4c8fdfcb458b475a4bef3fc183725df2d6c5`, after
+three rounds that were not (`dec058cd8`, `44feb676d`, `0b6dca093`); the answers are below.
 
 When a register is free:
 
