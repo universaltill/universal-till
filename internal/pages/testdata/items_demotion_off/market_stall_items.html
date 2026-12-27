@@ -851,7 +851,7 @@
       <a class="btn secondary" href="/settings#settings-printer">Set up a receipt printer</a>
       <button type="button" class="notice-dismiss" aria-label="Dismiss">✕</button>
     </div>
-    <div id="fiscal-closing-wait" hx-get="/ui/fiscal/closing-wait" hx-trigger="ut:tender-begin from:body delay:2s, htmx:beforeRequest[detail.requestConfig.verb=='post' && (detail.pathInfo.requestPath=='/api/refund' || detail.pathInfo.requestPath=='/api/refund/by-hand' || detail.pathInfo.requestPath.indexOf('/api/shifts/')==0)] from:body delay:2s" hx-swap="outerHTML"></div>
+    <div id="fiscal-closing-wait" data-persist hx-get="/ui/fiscal/closing-wait" hx-trigger="ut:tender-begin from:body delay:2s, htmx:beforeRequest[detail.requestConfig.verb=='post' && (detail.pathInfo.requestPath=='/api/refund' || detail.pathInfo.requestPath=='/api/refund/by-hand' || detail.pathInfo.requestPath.indexOf('/api/shifts/')==0)] from:body delay:2s" hx-swap="outerHTML"></div>
     <main class="container">
 <div class="page-head">
   <h1>Items</h1>

@@ -1,10 +1,11 @@
 {{/* ut-docs#9002: why a payment, a return or a cash movement takes longer while a
      day closing runs at the signing service. It asks every second and gets 204
      while nothing changes, so a screen reader hears it once. Idle: the quiet
-     starter (base.html carries the same one). */}}
+     starter (base.html carries the same one); data-persist there too, because
+     htmx lends it the old class and app.js would remove it as a notice. */}}
 {{ if .Waits }}
 <div id="fiscal-closing-wait" class="pos-notice info fiscal-closing-wait" role="alert" data-persist data-testid="fiscal-closing-wait"
      hx-get="/ui/fiscal/closing-wait?shown=1" hx-trigger="every 1s" hx-swap="outerHTML"><span class="notice-text">{{ T "fiscal.closing_wait" }}</span></div>
 {{ else }}
-<div id="fiscal-closing-wait" hx-get="/ui/fiscal/closing-wait" hx-trigger="ut:tender-begin from:body delay:2s, htmx:beforeRequest[detail.requestConfig.verb=='post' && (detail.pathInfo.requestPath=='/api/refund' || detail.pathInfo.requestPath=='/api/refund/by-hand' || detail.pathInfo.requestPath.indexOf('/api/shifts/')==0)] from:body delay:2s" hx-swap="outerHTML"></div>
+<div id="fiscal-closing-wait" data-persist hx-get="/ui/fiscal/closing-wait" hx-trigger="ut:tender-begin from:body delay:2s, htmx:beforeRequest[detail.requestConfig.verb=='post' && (detail.pathInfo.requestPath=='/api/refund' || detail.pathInfo.requestPath=='/api/refund/by-hand' || detail.pathInfo.requestPath.indexOf('/api/shifts/')==0)] from:body delay:2s" hx-swap="outerHTML"></div>
 {{ end }}
