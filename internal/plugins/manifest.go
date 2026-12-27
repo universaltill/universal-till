@@ -66,9 +66,9 @@ type Manifest struct {
 	Permissions []string `json:"permissions,omitempty"`
 
 	// ProviderPermissions (ut-docs#7838, ADR-0226 amendment 2026-12-03):
-	// {"<provider key>": ["net:<sandbox host>"]}, counting only while the
-	// shop's selected signing provider equals the key and its environment is
-	// sandbox (permission_provider.go). omitempty, so a manifest without it
+	// {"<provider key>": ["net:<host>"]}, counting only while the shop's
+	// selected signing provider equals the key and its environment is the one
+	// the host belongs to (permission_provider.go). omitempty, so a manifest without it
 	// marshals byte-identically and old signatures verify; ut-cloud's
 	// signing.CanonicalManifest must mirror it right after permissions.
 	ProviderPermissions map[string][]string `json:"provider_permissions,omitempty"`
