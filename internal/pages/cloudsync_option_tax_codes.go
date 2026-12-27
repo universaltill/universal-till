@@ -105,6 +105,10 @@ func optionTaxTillsReady(ctx context.Context, d *common.Deps, repo *data.Modifie
 	return nil
 }
 
+// optionTaxExamplesBudget is how long one check-in may ask the tax plugin for
+// the examples; a question that has begun is finished.
+const optionTaxExamplesBudget = 2 * time.Second
+
 // optionTaxExamples is each modifier group's example item with the rates it is
 // charged without any option, as the till's own engine and tax plugin work them
 // out: my. shows with it which rate an option leads to before it is saved
@@ -120,7 +124,14 @@ func optionTaxExamples(ctx context.Context, d *common.Deps) map[string]any {
 		return nil
 	}
 	out := make(map[string]any, len(items))
+	start := time.Now()
 	for group, it := range items {
+		// Answers are remembered, failures are not: a tax plugin that keeps
+		// timing out must not hold up the check-in for every group. A group
+		// left out has no example until the next one.
+		if time.Since(start) > optionTaxExamplesBudget {
+			break
+		}
 		if bp := d.Engine.OptionTaxExample(it, pos.TaxChoice{}); !bp.Blocked {
 			ex := map[string]any{"name": it.Name, "price_minor": it.PriceMinor, "dine_in_bp": bp.DineInBP}
 			if !httpx.OrderTypeOff() { // no key: every sale has the one rate

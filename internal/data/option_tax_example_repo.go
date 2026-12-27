@@ -14,14 +14,15 @@ type OptionTaxExampleItem struct {
 }
 
 // OptionTaxExampleItems returns one active item with a price for every group
-// that has one: an item the group is linked to, else one of its categories,
-// first by name.
+// that has one: an item the group is linked to, else one of its categories
+// that did not opt out of the group, first by name.
 func (r *ModifierRepo) OptionTaxExampleItems(ctx context.Context) (map[string]OptionTaxExampleItem, error) {
 	rows, err := r.db.QueryContext(ctx, `
 WITH linked AS (
   SELECT group_id, item_id, 0 AS via FROM item_modifier_group_links
   UNION ALL
   SELECT l.group_id, i.id, 1 FROM category_modifier_group_links l JOIN items i ON i.category_id = l.category_id
+  WHERE NOT EXISTS (SELECT 1 FROM item_modifier_group_opt_outs oo WHERE oo.item_id = i.id AND oo.group_id = l.group_id)
 ), ranked AS (
   SELECT linked.group_id, i.id, i.name, i.base_price, COALESCE(t.id, '') AS code, COALESCE(t.rate_basis_points, 0) AS bp,
          ROW_NUMBER() OVER (PARTITION BY linked.group_id ORDER BY linked.via, i.name, i.id) AS n

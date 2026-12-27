@@ -41,7 +41,13 @@ tax with and without the option. The rates come from `pos.Service.OptionTaxExamp
 the real plugin. It never says a rate is right. The check-in report carries the item as `tax_example` in each modifier
 group, only while the switch is on, so my. shows the same. my. also needs `takeaway_charged_bp` of each tax code, which
 `feat/vat-online-setup` adds to the report: without it my. would show the dine-in rate for takeaway. That branch goes first.
-Red first: `option_tax_example_test.go:66: example: 404 404 page not found`. Independent review of this part: pending.
+Red first: `option_tax_example_test.go:66: example: 404 404 page not found`.
+
+Second review, first round (15043e80, not approved): the example could be an item that opted out of the group. Fixed, red
+first: `through the category: {ItemID:i-out Name:A opted out ...}`. A tax plugin that keeps failing could hold up a
+check-in: the examples now stop asking after 2 seconds in total, and a group left out has no example until the next
+check-in. The example covers one option only; another chosen option can raise the rate further, as the help says. The German
+help was read by a second reader for language only. Independent review of the fixed state: pending.
 
 ## Migration number
 
