@@ -4236,5 +4236,15 @@
   "elevation.summary.terms_notice": {"description": "Summary line in the manager PIN prompt when recording that the terms change notice was read.", "review": "standard", "max_length": 80},
   "notifications.kind.terms_notice.title": {"description": "Title of the notification centre row for a manager: a new version of the Merchant Terms or of the Data Processing Agreement waits to be read (ADR-0289).", "review": "legal", "max_length": 60},
   "notifications.kind.terms_notice.body": {"description": "Body of the notification centre row about a terms change notice that waits to be read by a manager.", "review": "legal"},
-  "notifications.action.open_terms_notice": {"description": "Button on the terms change notice row of the notification centre; opens the notice page.", "review": "standard", "max_length": 30}
+  "notifications.action.open_terms_notice": {"description": "Button on the terms change notice row of the notification centre; opens the notice page.", "review": "standard", "max_length": 30},
+  "elevation.summary.payments_plain_card": {"description": "Manager PIN dialog: what the PIN allows when the setting settings.payments.plain_card is changed.", "review": "standard"},
+  "settings.payments.plain_card": {"description": "Settings, Payments: checkbox label, also shown in my. The plain Card button is the one that only records a card payment.", "review": "standard"},
+  "settings.payments.plain_card_help": {"description": "Settings, Payments: help under the checkbox settings.payments.plain_card, also shown in my.", "review": "standard"},
+  "tender.card_by_hand": {"description": "Pay screen: button for one card payment a manager enters by hand because the connected terminal is broken. Keep it short.", "review": "standard"},
+  "tender.card_by_hand.sub": {"description": "Pay screen: small second line on the button tender.card_by_hand.", "review": "standard"},
+  "tender.card_by_hand.summary": {"description": "Manager PIN dialog after the button tender.card_by_hand; the PIN is the yes to this question. Do not quote a word from the terminal's slip.", "review": "standard", "placeholders": ["amount to pay with currency"]},
+  "pos.toast.plain_card_hidden": {"description": "Sale screen message: a plain card payment was refused because a card terminal is connected.", "review": "standard"},
+  "pos.toast.card_by_hand_unclear": {"description": "Sale screen message: Card by hand was refused because an earlier card payment of this sale may have gone through.", "review": "standard"},
+  "pos.toast.card_by_hand_not_here": {"description": "Sale screen message: Card by hand was refused, for example because no card terminal is connected.", "review": "standard"},
+  "journal.detail.card_by_hand": {"description": "Journal, one sale, payments: note under a card payment that a manager entered by hand.", "review": "standard"}
 }

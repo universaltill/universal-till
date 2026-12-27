@@ -277,8 +277,9 @@ type SaleInput struct {
 	// LegReason is written on those settled rows; "" but for a refund a manager
 	// confirmed (data.LegReasonManagerRefunded).
 	LegReason string
-	// ReturnAudit is an audit row that must exist if and only if this return does
-	// (ut-docs#8978: who confirmed a refund made by hand). nil for none.
+	// ReturnAudit is an audit row that must exist if and only if this sale or
+	// return does (ut-docs#8978: who confirmed a refund made by hand; #8985: a
+	// card payment entered by hand). nil for none.
 	ReturnAudit *ReturnAudit
 }
 

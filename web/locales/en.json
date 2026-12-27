@@ -4684,7 +4684,7 @@
   "tender.card_reader": "Card reader",
   "tender.card_by_hand": "Card by hand",
   "tender.card_by_hand.sub": "Terminal broken. Manager only.",
-  "tender.card_by_hand.summary": "Has the customer paid %s on the terminal? Confirm only if the terminal's receipt says approved. The till does not ask the terminal, and the sale is marked as entered by hand.",
+  "tender.card_by_hand.summary": "Has the customer paid %s on the terminal? Confirm only if the terminal's receipt shows that the payment went through. The till does not ask the terminal, and the sale is marked as entered by hand.",
   "pos.toast.plain_card_hidden": "This till has a connected card terminal. Use its button. If the terminal is broken, a manager can use Card by hand.",
   "pos.toast.card_by_hand_unclear": "A card payment for this sale is not clear yet. Settle it first.",
   "pos.toast.card_by_hand_not_here": "Card by hand is not available for this payment.",

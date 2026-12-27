@@ -1,6 +1,8 @@
 package pages
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -209,20 +211,20 @@ func TestPlainCard_ByHandNeedsAManagerForEverySale(t *testing.T) {
 	if got := rec.Header().Get("HX-Retarget"); got != "#basket" {
 		t.Errorf("the receipt goes to %q, want #basket", got)
 	}
-	if strings.Contains(rec.Body.String(), data.PaymentReferenceByHand) {
-		t.Error("the internal mark is on the receipt")
-	}
 	if len(rp.authCalls()) != 0 {
 		t.Error("the terminal was asked")
 	}
-	var ref, manager string
-	if err := c.dp.Db.QueryRow(`SELECT p.reference, a.data_json FROM payments p JOIN sales s ON s.id = p.sale_id
+	var ref, manager, receipt string
+	if err := c.dp.Db.QueryRow(`SELECT COALESCE(p.reference, ''), a.data_json, s.receipt_no FROM payments p JOIN sales s ON s.id = p.sale_id
 		JOIN audit_log a ON a.entity_type = 'sale' AND a.entity_id = s.receipt_no AND a.action = 'card_by_hand'
-		WHERE p.method_id = 'card'`).Scan(&ref, &manager); err != nil {
+		WHERE p.method_id = 'card'`).Scan(&ref, &manager, &receipt); err != nil {
 		t.Fatalf("mark and audit row: %v", err)
 	}
-	if ref != data.PaymentReferenceByHand {
-		t.Errorf("reference = %q", ref)
+	if ref != "" {
+		t.Errorf("reference = %q, want none", ref)
+	}
+	if !c.journalSaysByHand(receipt) {
+		t.Error("the journal does not say it")
 	}
 	scan(t, c.dp)
 	if c.confirm(tok, "2468"); c.sales() != 1 {
@@ -274,5 +276,75 @@ func TestPlainCard_SettingIsInTheRegistryForTheCloud(t *testing.T) {
 	}
 	if shopWideLockRegions[s.Region] != data.PlainCardButtonKey {
 		t.Errorf("region %q is not locked with its key", s.Region)
+	}
+}
+
+func (c *plainCardRig) journalSaysByHand(receipt string) bool {
+	c.t.Helper()
+	mux := http.NewServeMux()
+	registerJournal(mux, c.dp)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/journal/"+receipt, nil))
+	if rec.Code != http.StatusOK {
+		c.t.Fatalf("journal %s = %d", receipt, rec.Code)
+	}
+	return strings.Contains(rec.Body.String(), `data-testid="journal-payment-by-hand"`)
+}
+
+// The journal names a manager only for a payment a manager confirmed. The Split
+// reference is free text, so nothing typed there may look like it: it is shown
+// as what it is, a reference.
+func TestPlainCard_NothingTypedLooksConfirmed(t *testing.T) {
+	c := newPlainCardRig(t)
+	for i, typed := range []string{"entered_by_hand", "card_by_hand", enText(t, "journal.detail.card_by_hand")} {
+		scan(t, c.dp)
+		body, _ := json.Marshal(map[string]any{"by_hand": true, "payments": []map[string]any{
+			{"method": "card", "amount": 120, "reference": typed, "by_hand": true}}})
+		req := httptest.NewRequest(http.MethodPost, "/api/pos/tender", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		c.mux.ServeHTTP(rec, req)
+		if c.sales() != i+1 {
+			t.Fatalf("%q: %d %s", typed, rec.Code, rec.Body.String())
+		}
+		var receipt string
+		if err := c.dp.Db.QueryRow(`SELECT s.receipt_no FROM sales s JOIN payments p ON p.sale_id = s.id WHERE p.reference = ?`, typed).Scan(&receipt); err != nil {
+			t.Fatal(err)
+		}
+		if c.journalSaysByHand(receipt) {
+			t.Errorf("%q: the journal says a manager confirmed it", typed)
+		}
+	}
+	if n := countRows(t, c.dp, `SELECT COUNT(*) FROM audit_log WHERE action = 'card_by_hand'`); n != 0 {
+		t.Errorf("%d audit rows", n)
+	}
+}
+
+// A sale of an additional till keeps the mark on the main till; a typed text
+// does not become one on the way.
+func TestPlainCard_ByHandReachesTheMainTill(t *testing.T) {
+	_, dp := newSyncSalesTestDeps(t)
+	repo := data.NewPOSRepo(dp.Db)
+	for id, byHand := range map[string]bool{"r-hand": true, "r-typed": false} {
+		j := seedJournalSale(id, "T2-"+id, "sale", "", "itm1", 1, 100)
+		j.Sale.Payments = []data.SaleDetailPayment{{Method: "card", Amount: 100, ByHand: byHand}}
+		if !byHand {
+			j.Sale.Payments[0].Reference = "entered_by_hand"
+		}
+		wire, err := json.Marshal(j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got journalSale
+		if err := json.Unmarshal(wire, &got); err != nil {
+			t.Fatal(err)
+		}
+		if applied, why, err := applyJournal(t.Context(), dp, "till-1", got); err != nil || !applied {
+			t.Fatalf("%s: applied=%v %s %v", id, applied, why, err)
+		}
+		d, ok, err := repo.GetSaleDetailByID(t.Context(), id)
+		if err != nil || !ok || len(d.Payments) != 1 || d.Payments[0].ByHand != byHand {
+			t.Errorf("%s on the main till: %+v %v %v", id, d.Payments, ok, err)
+		}
 	}
 }

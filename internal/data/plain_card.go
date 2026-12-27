@@ -10,11 +10,8 @@ const (
 	// no terminal is asked.
 	PaymentMethodCard = "card"
 
-	// PaymentReferenceByHand marks a card payment a manager entered by hand
-	// because the connected terminal could not be asked. An internal mark: the
-	// journal translates it, the receipt leaves it out.
-	PaymentReferenceByHand = "entered_by_hand"
-
-	// AuditCardByHand is that payment's audit row (entity sale, id = receipt number).
+	// AuditCardByHand is the audit row of a sale whose one card payment a manager
+	// entered by hand (entity sale, id = receipt number), written in the sale's
+	// transaction. It is the only mark: no text a request can carry sets it.
 	AuditCardByHand = "card_by_hand"
 )

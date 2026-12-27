@@ -159,8 +159,8 @@ func renderBasketToast(w http.ResponseWriter, r *http.Request, d *common.Deps, k
 
 // approveCardByHand runs the manager step of a card payment entered by hand: the
 // dialog asks whether the customer has paid this amount on the terminal, and a
-// fresh PIN is the yes. ok=false: the answer is written. On ok the payment is
-// marked and the sale carries its audit row.
+// fresh PIN is the yes. ok=false: the answer is written. On ok the sale carries
+// its audit row, which is what marks the payment.
 func approveCardByHand(w http.ResponseWriter, r *http.Request, d *common.Deps, in *pos.SaleInput, payments []pos.PaymentInput) (ok bool) {
 	// The dialog posts from outside the basket, so every answer names its target.
 	w.Header().Set("HX-Retarget", "#basket")
@@ -189,7 +189,6 @@ func approveCardByHand(w http.ResponseWriter, r *http.Request, d *common.Deps, i
 			fmt.Sprintf(httpx.T(locale, "tender.card_by_hand.summary"), httpx.FormatMoneyDisplay(amount, locale)), hidden, elev)
 		return false
 	}
-	payments[0].Reference = data.PaymentReferenceByHand
 	in.ReturnAudit = &pos.ReturnAudit{Action: data.AuditCardByHand, ActorID: elev.ApproverID, BlockedActorID: otherActor(elev),
 		Payload: map[string]any{"amount_minor": amount, "tip_minor": payments[0].TipAmount.Minor(), "currency": in.Currency, "confirmed_by": "manager"}}
 	return true

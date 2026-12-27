@@ -69,7 +69,7 @@ If the connected terminal is broken:
 
 1. Type the amount into a terminal yourself and let the customer pay.
 2. On the till, tap **Pay**, then **Card by hand**.
-3. The till asks: **Has the customer paid … on the terminal?** If the terminal's receipt says approved, a manager enters their PIN and taps **Confirm**. If not, tap **Cancel**: nothing is recorded.
+3. The till asks: **Has the customer paid … on the terminal?** If the terminal's receipt shows that the payment went through, a manager enters their PIN and taps **Confirm**. If not, tap **Cancel**: nothing is recorded.
 
 This counts for one sale. In the journal the payment is marked **Card payment entered by hand, confirmed by a manager**. If an earlier card payment for the same sale is not clear yet, settle that one first.
 
