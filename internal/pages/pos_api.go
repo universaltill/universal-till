@@ -158,11 +158,12 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 		switch exitErr.DeclineCode() {
 		case declineCodeNoReader:
 			return "pos.toast.payment_declined_no_reader"
-		case declineCodeReaderOffline:
+		// The names of a card machine on the shop network (ut-docs#8965).
+		case declineCodeReaderOffline, "terminal_unreachable", "no_reply":
 			return "pos.toast.payment_declined_reader_offline"
-		case declineCodeReaderBusy:
+		case declineCodeReaderBusy, "terminal_busy":
 			return "pos.toast.payment_declined_reader_busy"
-		case declineCodeAuthFailed:
+		case declineCodeAuthFailed, "registration_failed", "invalid_password":
 			return "pos.toast.payment_declined_auth_failed"
 		case declineCodeNoSecretKey:
 			return "pos.toast.payment_declined_key_missing"
@@ -188,7 +189,7 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_declined_reader_mode_mismatch"
 		case declineCodeInvalidHostCred:
 			return "pos.toast.payment_declined_connection_refresh"
-		case declineCodeCancelled:
+		case declineCodeCancelled, "cancelled_on_terminal":
 			return "pos.toast.payment_cancelled"
 		case declineCodeCardDeclined, declineCodeInsufficientFunds, declineCodeExpiredCard, declineCodePinRequired:
 			// One text for every refusal of the card itself: the cashier is
