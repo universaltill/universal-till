@@ -55,7 +55,7 @@
           data-field-canrole="{{ if $canRole }}1{{ else }}0{{ end }}"
           data-field-canpromote="{{ if $canPromote }}1{{ else }}0{{ end }}"
           data-field-active="{{ if .IsActive }}1{{ else }}0{{ end }}"{{ end }}>
-        <td>{{ if or $canEdit $canPromote }}<button type="button" class="record-row-open" data-record-edit aria-describedby="users-row-edit-hint"><span class="record-row-name">{{ .ShownName }}</span></button>{{ else }}{{ .ShownName }}{{ end }} <span class="muted" dir="ltr">({{ .Username }})</span></td>
+        <td>{{ if or $canEdit $canPromote }}<button type="button" class="record-row-open" data-record-edit aria-describedby="users-row-edit-hint"><span class="record-row-name">{{ .ShownName }}</span></button>{{ else }}{{ .ShownName }}{{ end }} <span class="muted" dir="ltr">({{ .Username }})</span>{{ if .CashierNo }}<br><span class="muted">{{ printf (T "users.cashier_no") .CashierNo }}</span>{{ end }}</td>
         <td>{{ .RoleLabel }}</td>
         <td>{{ if .HasPIN }}{{ T "users.pin_set" }}{{ else }}<span class="muted">{{ T "users.pin_unset" }}</span>{{ end }}</td>
         <td>{{ if .IsActive }}{{ T "users.active" }}{{ else }}<span class="muted">{{ T "users.inactive" }}</span>{{ end }}</td>

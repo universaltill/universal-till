@@ -5003,6 +5003,7 @@
   "users.activate": "Activate",
   "users.active": "active",
   "users.change_role": "Change role",
+  "users.cashier_no": "Cashier number %d",
   "users.col.pin": "PIN",
   "users.col.role": "Role",
   "users.col.status": "Status",

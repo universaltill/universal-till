@@ -3275,6 +3275,7 @@
   "pos.error.discount_negative": {"description": "Error returned by the sale API when a payment request carries a negative sale discount. Nothing was charged and the basket is unchanged.", "review": "standard"},
   "auth.error.pin_change_limit": {"description": "Error shown on the change-PIN screen, and when a manager sets a staff PIN, once that person's PIN has been changed 5 times in the last 24 hours. Nothing was changed; suggests asking a manager or trying again tomorrow.", "review": "standard"},
   "users.search_placeholder": {"description": "Placeholder and accessible name of the search box above the Users list.", "review": "standard"},
+  "users.cashier_no": {"description": "Users page, under a user's name: the number a cloud signing service gets instead of the name. %d is the number.", "review": "standard", "placeholders": ["the cashier number"]},
   "users.deactivate_confirm": {"description": "Question asked before Deactivate in the Edit user dialog; the verb button is 'Deactivate'.", "review": "standard"},
   "users.edit_title": {"description": "Title of the Users dialog when an existing user is opened from the list.", "review": "standard"},
   "users.pin_label": {"description": "Visible label of the PIN field in the Edit user dialog (the field keeps no placeholder-only meaning).", "review": "standard"},

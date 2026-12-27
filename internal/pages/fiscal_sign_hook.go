@@ -171,6 +171,9 @@ type fiscalSignAskPayload struct {
 	// Omitted when the sale issues none, so an existing signer sees no
 	// shape change.
 	VoucherIssues []fiscalSignAskVoucherIssue `json:"voucher_issues,omitempty"`
+	// CashierNo is a stable number for who took the sale (contract 1.26.0). The
+	// name is personal data and is not sent.
+	CashierNo int64 `json:"cashier_no,omitempty"`
 }
 
 // fiscalSignAskVoucherIssue is one voucher sold in the signed sale
@@ -898,6 +901,11 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 	}
 	payload.OriginalSale = fiscalOriginalSale(ctx, d, in, payload.Total)
 	addFiscalLineFacts(ctx, d, in, payload.Lines)
+	if n, err := data.NewPOSRepo(d.Db).FiscalCashierNumber(ctx, in.CashierID); err != nil {
+		logging.L().Warnf("fiscal signing: cashier number for sale %s: %v", in.SaleID, err)
+	} else {
+		payload.CashierNo = n
+	}
 	payload.OrderID = fiscalOrderIDFor(ctx, bus, data.NewPOSRepo(d.Db), in.HeldOriginID)
 	// ut-docs#6910: the ask itself runs detached from the client. Once it is
 	// sent a signer may have signed, and a signed transaction with no sale row

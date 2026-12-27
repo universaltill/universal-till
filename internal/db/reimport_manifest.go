@@ -75,6 +75,7 @@ var reimportManifest = []manifestEntry{
 	{name: "delivery_signals", class: classMutable},
 	{name: "demo_instance", class: classMutable},
 	{name: "directive_results", class: classMutable},
+	{name: "fiscal_cashier_numbers", class: classImmutable},
 	{name: "fiscal_device_receipts", class: classImmutable},
 	{name: "fiscal_order_starts", class: classImmutable},
 	{name: "fiscal_receipt_evidence", class: classImmutable},

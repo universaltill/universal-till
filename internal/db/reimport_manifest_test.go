@@ -164,7 +164,7 @@ var wantImmutable = []string{
 	// refunds, tax, receipts, Z reports, fiscal journals, number series, audit
 	"refund_attempts", "refund_leg_choices", "invoices", "fiscal_receipt_evidence", "report_archive",
 	"fiscal_tse_reconciled_signatures", "fiscal_sign_starts", "fiscal_sign_journal", "fiscal_order_starts",
-	"fiscal_signing_outages", "number_series", "order_no_issued", "audit_log",
+	"fiscal_signing_outages", "fiscal_cashier_numbers", "number_series", "order_no_issued", "audit_log",
 	// reset archive
 	"reset_batches", "age_verifications_archive", "cleared_baskets_archive", "held_sales_archive",
 	"invoices_archive", "no_sale_events_archive", "payments_archive", "sale_charges_archive",
@@ -174,8 +174,8 @@ var wantImmutable = []string{
 }
 
 func TestReimportManifest_ImmutableExactSet(t *testing.T) {
-	if len(wantImmutable) != 44 {
-		t.Fatalf("literal list has %d tables, want 44", len(wantImmutable))
+	if len(wantImmutable) != 45 {
+		t.Fatalf("literal list has %d tables, want 45", len(wantImmutable))
 	}
 	got := manifestNames(classImmutable)
 	want := append([]string(nil), wantImmutable...)
