@@ -73,6 +73,8 @@ type fiscalSignAskLine struct {
 	Tax       int64       `json:"tax"`
 	RateBP    int         `json:"rate_bp"`
 	Takeaway  bool        `json:"takeaway,omitempty"` // contract 1.24.0
+	Group     string      `json:"group,omitempty"`    // contract 1.25.0: the article's category
+	Unit      string      `json:"unit,omitempty"`     // contract 1.25.0: "each" or "kg"
 }
 
 // fiscalSignAskPayload is the event payload a subscribing signing plugin
@@ -894,6 +896,7 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 		}
 	}
 	payload.OriginalSale = fiscalOriginalSale(ctx, d, in, payload.Total)
+	addFiscalLineFacts(ctx, d, in, payload.Lines)
 	payload.OrderID = fiscalOrderIDFor(ctx, bus, data.NewPOSRepo(d.Db), in.HeldOriginID)
 	// ut-docs#6910: the ask itself runs detached from the client. Once it is
 	// sent a signer may have signed, and a signed transaction with no sale row
@@ -918,6 +921,34 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 		closeSigningOutageOnApproval(ctx, d)
 	}
 	return res
+}
+
+// addFiscalLineFacts adds the product group and the unit of each article as the
+// catalog has them now; the sale line stores neither. Without them the sale is
+// asked all the same. The article's own unit text is free text, so only the
+// weighed mark counts.
+func addFiscalLineFacts(ctx context.Context, d *common.Deps, in *pos.SaleInput, lines []fiscalSignAskLine) {
+	ids := make([]string, 0, len(in.Lines))
+	for _, l := range in.Lines {
+		if l.ItemID != "" {
+			ids = append(ids, l.ItemID)
+		}
+	}
+	facts, err := data.NewCatalogRepo(d.Db).SaleLineFacts(ctx, ids)
+	if err != nil {
+		logging.L().Warnf("fiscal signing: read product groups: %v", err)
+		return
+	}
+	for i, l := range in.Lines {
+		f, ok := facts[l.ItemID]
+		if !ok || i >= len(lines) {
+			continue
+		}
+		lines[i].Group, lines[i].Unit = f.Group, "each"
+		if f.Weighed {
+			lines[i].Unit = "kg"
+		}
+	}
 }
 
 // fiscalOriginalSale describes the sale a return belongs to, nil without one.
