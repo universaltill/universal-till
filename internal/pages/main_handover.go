@@ -136,6 +136,7 @@ func applyMainDesignation(ctx context.Context, d *common.Deps, des handover.Desi
 		}
 		_ = d.Settings.Set(ctx, handover.SettingFollowedDevice, des.MainDeviceID)
 		logMainChange(ctx, d, now, actorCloud, reasonCloudDesignation, followedOrAddr(self.FollowedDeviceID, self.PrimaryAddr), self.DeviceID, des.LinkVersion)
+		reconcileSigningProof(ctx, d) // the old main's signing account is not on this till (ut-docs#8922)
 	case handover.ActionDemote, handover.ActionFollow:
 		// In place: only the pointer moves. Records, outbox, till id and
 		// register stay; a demoted main is no longer the recorder, because

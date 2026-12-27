@@ -395,6 +395,8 @@ func TestTender_ShadowMarketSystemOfRecordAndPostureKeyDoNotLift(t *testing.T) {
 	h := newShadowDocsHarness(t, "PT", receiptPolicyAlways)
 	if err := h.dp.Settings.SetMany(context.Background(), map[string]string{
 		fiscal.KeySystemOfRecord:                "true",
+		"entitlement.de_fiscal_production":      "true",
+		"entitlement.test_shop":                 "false",
 		fiscal.SigningDeviceConfiguredKey("PT"): "true",
 	}); err != nil {
 		t.Fatal(err)

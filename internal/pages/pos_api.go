@@ -309,7 +309,43 @@ func (e *fiscalCannotSignError) Error() string {
 // fiscal-signing device configured. There is deliberately NO override path
 // for this state — same error shape as paymentDeclinedError so each tender
 // surface maps it at its own call site, with no sale row created.
-type fiscalNeverConfiguredError struct{}
+type fiscalNeverConfiguredError struct {
+	// additionalTill: this till can never sign, its main till can.
+	additionalTill bool
+	// signingOff: the cloud's switch for real signing is not on for this shop
+	// (ut-docs#8924).
+	signingOff bool
+	// first is set while the shop's new account waits for its first signed
+	// sale (firstSale* in fiscal_provider_proof.go).
+	first firstSaleState
+}
+
+// saleKey and refundKey are the texts that say what to do.
+func (e *fiscalNeverConfiguredError) saleKey() string {
+	if e.additionalTill {
+		return "pos.toast.fiscal_additional_till"
+	}
+	if e.signingOff {
+		return "pos.toast.fiscal_real_signing_off"
+	}
+	switch e.first {
+	case firstSaleCashOnly:
+		return "pos.toast.fiscal_first_sale_cash"
+	case firstSaleNotSigned:
+		return "pos.toast.fiscal_first_sale_not_signed"
+	}
+	return "pos.toast.fiscal_never_configured"
+}
+
+func (e *fiscalNeverConfiguredError) refundKey() string {
+	if e.additionalTill {
+		return "refund.error.fiscal_additional_till"
+	}
+	if e.signingOff {
+		return "refund.error.fiscal_real_signing_off"
+	}
+	return "refund.error.fiscal_never_configured"
+}
 
 func (e *fiscalNeverConfiguredError) Error() string {
 	return "fiscal gate: shop is system of record but no fiscal-signing device is configured"
@@ -390,7 +426,8 @@ func enforceFiscalGate(ctx context.Context, d *common.Deps) (fiscal.Gate, error)
 	case fiscal.BlockedNeverConfigured:
 		// Hard block, unconditionally — no override path exists for this
 		// branch, by design (ADR-0048 Decision 2.2).
-		return gate, &fiscalNeverConfiguredError{}
+		allowed, aerr := fiscal.RealSalesAllowed(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		return gate, &fiscalNeverConfiguredError{additionalTill: cloudSignerOnMainTill(ctx, d), signingOff: aerr == nil && !allowed}
 	case fiscal.BlockedTSEFailing:
 		return gate, &fiscalTSEFailingError{}
 	}
@@ -491,8 +528,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// enforced right here by re-evaluating against wall-clock time on every
 	// tender — no background job; blocking resumes on the next attempt.
 	gate, err := enforceFiscalGate(ctx, d)
+	proving := false
 	if err != nil {
-		return "", err
+		if proving, err = beginFirstSale(ctx, d, engine, saleInput, payments, actorID, err); err != nil {
+			return "", err
+		}
 	}
 
 	// ut-docs#1768: RequiresHardGate's posture flag proves the shop's
@@ -1326,6 +1366,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// and no cashier or kiosk clear/park/resume/landing can rotate the
 	// attempt; a check here would bring back the signed-but-unrecorded tender
 	// this order removes.
+	signingWith, signingKnown := signingAccount(recordCtx, d) // before the ask: a changed account must not inherit this sale (ut-docs#8922)
 	signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput, actorID, true)
 	if signRes.Asked {
 		recordCtx = detached // a signer may have signed: record it (ADR-0044 D1)
@@ -1362,6 +1403,19 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		engine.RotateTenderAttemptIDIf(attemptID)
 		log.Printf("tender refused: fiscal sign journal unavailable (%s) — %d captured leg(s) being reversed (ut-docs#7021)", signRes.Reason, len(capturedLegs))
 		return "", fmt.Errorf("tender refused: fiscal sign journal unavailable: %s", signRes.Reason)
+	}
+
+	// ADR-0241 point 5(a): the first sale of a new account exists only when it
+	// came back signed. Cash is handed back, so no leg has to be reversed.
+	if proving && !provesAccount(detached, d, signingWith, signingKnown, signRes) {
+		why = "tender refused (the first sale of a new signing account was not signed)"
+		if signRes.Outcome == fiscalSignNoOpinion {
+			closeFiscalSignJournal(detached, d, saleInput.SaleID) // it said that it signed nothing
+		} else {
+			recordFiscalSignedNoSale(detached, d, saleInput, signRes, actorID, errFirstSaleNotSigned)
+		}
+		engine.RotateTenderAttemptIDIf(attemptID)
+		return "", &fiscalNeverConfiguredError{first: firstSaleNotSigned}
 	}
 
 	// ut-docs#6653: the legs' settled rows are written inside the sale's own
@@ -1453,8 +1507,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// never re-attempted for a completed sale (ADR-0056, ut-docs#839).
 	// Best-effort, log-only on failure, exactly like the unsigned_override
 	// block above.
-	if signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline {
-		declareUnsignedFiscalSale(ctx, repo, saleID, actorID, signRes)
+	if gap, unsigned := unsignedGap(ctx, d, signRes); unsigned {
+		declareUnsignedFiscalSale(ctx, repo, saleID, actorID, gap)
 		if signRes.Outcome != fiscalSignCannotSign {
 			noteFiscalSigningFailed(ctx, d)
 		}
@@ -1468,6 +1522,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if signRes.Outcome == fiscalSignApproved {
 		recordFiscalTSEEvidence(ctx, repo, saleID, actorID, signRes.Evidence)
 		recordFiscalReceiptEvidence(ctx, repo, saleID, actorID, signRes.Receipt)
+		if signingKnown {
+			noteSignedSale(ctx, d, signingWith, saleID, actorID, signRes)
+		}
 	}
 
 	// The sale is committed: the table it was served at is free again.
@@ -4153,6 +4210,9 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			var fiscalBusy *fiscalDeviceBusyError
 			if errors.As(err, &fiscalNC) || errors.As(err, &fiscalTF) || errors.As(err, &cannotSign) || errors.As(err, &fiscalBusy) {
 				msgKey := "pos.toast.fiscal_never_configured"
+				if fiscalNC != nil {
+					msgKey = fiscalNC.saleKey()
+				}
 				if errors.As(err, &fiscalTF) {
 					msgKey = "pos.toast.fiscal_tse_failing"
 				}

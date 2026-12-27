@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -262,6 +263,15 @@ func registerInvoices(mux *http.ServeMux, d *common.Deps) {
 		sellerName := strings.TrimSpace(r.Form.Get("seller_name"))
 		sellerAddress := strings.TrimSpace(r.Form.Get("seller_address"))
 		sellerVATNo := strings.TrimSpace(r.Form.Get("seller_vat_no"))
+		for k, v := range map[string]string{keyInvoiceSellerName: sellerName, keyInvoiceSellerAddress: sellerAddress} {
+			if err := rejectRealSalesOn(r.Context(), d, k, v); errors.Is(err, errShopDetailsMissing) {
+				httpx.RenderError(w, r, http.StatusConflict, "fiscaldevice.error.shop_details_missing", nil)
+				return
+			} else if err != nil {
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "invoice_settings", err)
+				return
+			}
+		}
 		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			locale := httpx.ResolveLocale(w, r)

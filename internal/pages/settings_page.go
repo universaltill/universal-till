@@ -4023,7 +4023,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// card's till-local state are written only by the provider page, the
 		// setup wizard and the service. A free-text edit here could select a
 		// provider without the clean-boundary check or forge "configured".
-		if strings.HasPrefix(key, "fiscal.signing_provider.") || strings.HasPrefix(key, "fiscal.signing_device.") {
+		if tillOwnedFiscalKey(key) {
 			http.Error(w, key+" is not settable via this endpoint", http.StatusBadRequest)
 			return
 		}
@@ -4103,6 +4103,20 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				httpx.RenderError(w, r, http.StatusForbidden, "fiscaldevice.error.owner_required", nil)
 				return
 			}
+		}
+		if err := rejectRealSalesOn(r.Context(), d, logicalKey, value); errors.Is(err, errRealSalesNotAllowed) {
+			httpx.RenderError(w, r, http.StatusConflict, "fiscaldevice.error.real_signing_off", nil)
+			return
+		} else if errors.Is(err, errShopDetailsMissing) {
+			httpx.RenderError(w, r, http.StatusConflict, "fiscaldevice.error.shop_details_missing", nil)
+			return
+		} else if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "settings", err) // page-error:allow /api/ route
+			return
+		}
+		realSalesOffBy, ok := realSalesOffApprover(w, r, d, key, logicalKey, storageKey, value)
+		if !ok {
+			return
 		}
 		// ut-docs#1750: a country edit goes through the shared invariant
 		// every writer of store.country uses (fiscal_country_change.go) —
@@ -4219,9 +4233,12 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// Recorded against the row actually written (the per-country
 			// storage key, ADR-0083), so the trail names the market whose
 			// posture changed rather than the flat logical name.
+			payload := map[string]any{"actor": getSessionUserID(r), "from": prevFiscalValue, "to": value}
+			if realSalesOffBy != "" {
+				payload["approved_by"] = realSalesOffBy
+			}
 			if auditErr := data.NewPOSRepo(d.Db).InsertAudit(r.Context(), nil, getSessionUserID(r),
-				"fiscal_settings", storageKey, fiscalToggleAction,
-				map[string]any{"actor": getSessionUserID(r), "from": prevFiscalValue, "to": value},
+				"fiscal_settings", storageKey, fiscalToggleAction, payload,
 				time.Now().UTC().Format(time.RFC3339), ""); auditErr != nil {
 				logging.L().Errorf("fiscal settings: audit log for %s (%s -> %s) failed: %v", storageKey, prevFiscalValue, value, auditErr)
 			}

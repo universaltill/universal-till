@@ -116,16 +116,13 @@ func SigningDeviceConfiguredKey(country string) string {
 // market must not turn another market's healthy device into
 // BlockedTSEFailing.
 //
-// Not operator-settable via any UI, and — deliberately — NO production
-// writer exists yet: the fiscal.sign.ask point (ut-docs#675) does not drive
-// this key, because none of the failures it can observe (timeout, transport
-// error, plugin-declared "unreachable", unusable answer) distinguishes "the
-// device itself is known bad" (expired cert, a TSE dongle pulled,
-// provider-reported fault — what this key means, ADR-0048 Decision 1) from
-// "we currently can't reach it". A future fiscal.sign.ask contract version
-// adding a device-confirmed-broken response state would be the right first
-// writer. Set directly in tests only. Never to be set from a mere
-// network-offline condition (ADR-0048 Decision 1).
+// Not operator-settable via any UI. Written by the hardware signing service,
+// and for a cloud account when the provider itself refused the credential, or
+// answered a recovery receipt with its queue out of service (ut-docs#8922). The fiscal.sign.ask point never sets it:
+// none of the failures it can observe (timeout, transport error,
+// plugin-declared "unreachable", unusable answer) distinguishes "the device
+// itself is known bad" from "we currently can't reach it". Never to be set from
+// a mere network-offline condition (ADR-0048 Decision 1).
 func SigningDeviceFailingSinceKey(country string) string {
 	return "fiscal.signing_device_failing_since." + strings.ToLower(strings.TrimSpace(country))
 }
@@ -247,6 +244,27 @@ func EvaluateGate(ctx context.Context, s SettingsReader, country string, now tim
 		return Gate{Decision: BlockedNeverConfigured}, nil
 	}
 
+	// Real German sales also need the cloud's switch for this shop, and a shop
+	// known not to be a test shop (ADR-0241, ut-docs#8924). No override.
+	allowed, err := realSigningAllowed(ctx, s, country)
+	if err != nil {
+		return Gate{}, err
+	}
+	if !allowed {
+		return Gate{Decision: BlockedNeverConfigured}, nil
+	}
+
+	// A cloud signing account also needs its proof: the accepted start receipt
+	// and the self-test, in production (provider_proof.go, ut-docs#8922). The
+	// mark alone could be set by hand. Same hard block, no override.
+	proven, err := cloudAccountProven(ctx, s, country)
+	if err != nil {
+		return Gate{}, err
+	}
+	if !proven {
+		return Gate{Decision: BlockedNeverConfigured}, nil
+	}
+
 	failingSinceKey := SigningDeviceFailingSinceKey(country)
 	failingSince, _, err := s.Get(ctx, failingSinceKey)
 	if err != nil {
@@ -301,6 +319,10 @@ func boolSetting(ctx context.Context, s SettingsReader, key string) (bool, error
 	}
 	return parseBoolSetting(v), nil
 }
+
+// Truthy is the parsing every fiscal flag is read with, for a writer that must
+// know what a value will mean.
+func Truthy(v string) bool { return parseBoolSetting(v) }
 
 // parseBoolSetting mirrors the settings page's own truthy convention
 // (settings_page.go's upsert handler): "true"/"1"/"on", case-insensitive.

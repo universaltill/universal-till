@@ -22,8 +22,9 @@ import (
 // kept only in the cloud-account credential store on this till (never in
 // settings, our cloud, a log, an audit row, a URL or any page). Germany is
 // shadow/test only (ADR-0040): nothing here claims compliance. This screen
-// does NOT set fiscal.signing_device_configured (ADR-0226 D4: that needs a
-// registration and a self-test, held).
+// does NOT set fiscal.signing_device_configured by itself (ADR-0226 D4): a
+// passed test only records the accepted start receipt, and the first signed
+// sale after it completes the proof (fiscal_provider_proof.go, ut-docs#8922).
 
 const (
 	connectPath   = "/ui/settings/fiscal-provider/connect"
@@ -50,11 +51,16 @@ var connectStepKeys = map[string]string{
 	"timeout":           "settings.fiscal_connect.step.timeout",
 	"transport":         "settings.fiscal_connect.step.transport",
 	"http_status":       "settings.fiscal_connect.step.http_status",
+	stepRequestRefused:  "settings.fiscal_connect.step.request_refused",
 	"auth":              "settings.fiscal_connect.step.auth",
 	"parse":             "settings.fiscal_connect.step.parse",
+	stepQueueClosed:     "settings.fiscal_connect.step.queue_closed",
 	"not_permitted":     "settings.fiscal_connect.step.not_permitted",
 	"busy":              "settings.fiscal_connect.step.busy",
 }
+
+// stepQueueClosed is the queue_reason of a signing queue that does not run.
+const stepQueueClosed = "queue_closed"
 
 func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 	available := func(w http.ResponseWriter, r *http.Request) bool {
@@ -149,6 +155,16 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		rec := fiscal.CloudAccount{Provider: fiscal.ProviderFiskaltrust, AccountID: accountID, AccessToken: strings.TrimSpace(token), Environment: env}
+		// The proof belongs to one account in one environment. It goes first: if
+		// it cannot be cleared, the account is not changed (ut-docs#8922).
+		proof, perr := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		if perr == nil && !proof.SameAccount(rec) {
+			perr = clearSigningProof(ctx, d, actor, "account_changed")
+		}
+		if perr != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", perr)
+			return
+		}
 		if err := store.Save(rec); err != nil {
 			logging.L().Errorf("fiscal connect: save failed")
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", nil)
@@ -175,6 +191,10 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			httpx.RenderError(w, r, code, key, perr)
+			return
+		}
+		if err := clearSigningProof(ctx, d, actor, "account_removed"); err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
 			return
 		}
 		if err := fiscal.NewCloudAccountCredentialStore().Delete(); err != nil {
@@ -216,7 +236,11 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			recordConnectStep(ctx, d, "provider_inactive")
 			result(false, "provider_inactive")
 		default:
+			asked, known := signingAccount(ctx, d)
 			ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpTest)
+			if known && !ans.Busy {
+				noteProviderAnswer(ctx, d, fiscalStatusOpTest, asked, actor, ans)
+			}
 			result(ans.OK, recoverStep(ans))
 			if ans.Busy {
 				renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
@@ -225,6 +249,8 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		}
 		redirect(w, r, "")
 	})
+
+	registerStartReceipt(mux, d, writable)
 
 	mux.HandleFunc("POST /api/settings/fiscal-provider/connect/recover", func(w http.ResponseWriter, r *http.Request) {
 		if !writable(w, r) {
@@ -255,7 +281,11 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		connectAudit(ctx, d, actor, "recovery_requested", map[string]any{"provider": fiscal.ProviderFiskaltrust})
+		asked, known := signingAccount(ctx, d)
 		ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpRecover)
+		if known && !ans.Busy {
+			noteProviderAnswer(ctx, d, fiscalStatusOpRecover, asked, actor, ans)
+		}
 		connectAudit(ctx, d, actor, "recovery_result", map[string]any{"provider": fiscal.ProviderFiskaltrust, "ok": ans.OK, "step": recoverStep(ans)})
 		if ans.Busy {
 			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
@@ -272,6 +302,81 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		}
 		writeFiscalStatusLast(ctx, d, last)
 		redirect(w, r, "")
+	})
+}
+
+// canStartQueue: the stored account is a live one of a shop that may sign for
+// real, its last test passed, and no start receipt was accepted yet
+// (ut-docs#8923). In the test environment the add-on starts the queue itself.
+func canStartQueue(ctx context.Context, d *common.Deps) bool {
+	acc, ok := signingAccount(ctx, d)
+	if !ok || acc.Environment != fiscal.CloudEnvProduction || !fiscalStatusCanTest(ctx, d) {
+		return false
+	}
+	if last, ok := fiscalStatusLast(ctx, d); !ok || last.Status != "ok" {
+		return false
+	}
+	if ok, err := fiscal.RealSalesAllowed(ctx, fiscalSettingsReader(d), d.CurrentState().Country); err != nil || !ok {
+		return false
+	}
+	p, err := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+	return err == nil && (!p.SameAccount(acc) || p.StartReceiptAt == "")
+}
+
+// registerStartReceipt is the owner's one press that starts a live signing
+// queue. Neither a test nor a sale ever does it.
+func registerStartReceipt(mux *http.ServeMux, d *common.Deps, writable func(http.ResponseWriter, *http.Request) bool) {
+	mux.HandleFunc("POST /api/settings/fiscal-provider/connect/start", func(w http.ResponseWriter, r *http.Request) {
+		if !writable(w, r) {
+			return
+		}
+		ctx := r.Context()
+		pin := r.FormValue("owner_pin")
+		delete(r.PostForm, "owner_pin")
+		delete(r.Form, "owner_pin")
+		if !fiscalRecoverBusy.TryLock() {
+			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
+			return
+		}
+		defer fiscalRecoverBusy.Unlock()
+		if !canStartQueue(ctx, d) {
+			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("start.unavailable", ""))
+			return
+		}
+		actor, code, key, perr := ownerPINCheck(d, r, pin)
+		if code != 0 {
+			if code == http.StatusForbidden {
+				renderConnect(w, r, d, code, connectView{}.fail("pin_wrong", "owner_pin"))
+				return
+			}
+			httpx.RenderError(w, r, code, key, perr)
+			return
+		}
+		asked, _ := signingAccount(ctx, d)
+		connectAudit(ctx, d, actor, "start_receipt_requested", map[string]any{"provider": asked.Provider, "environment": asked.Environment})
+		ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpStart)
+		if !ans.Busy {
+			noteProviderAnswer(ctx, d, fiscalStatusOpStart, asked, actor, ans)
+		}
+		accepted := queueInService(ans)
+		connectAudit(ctx, d, actor, "start_receipt_result", map[string]any{"provider": asked.Provider, "environment": asked.Environment, "ok": accepted, "step": recoverStep(ans)})
+		if ans.Busy {
+			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
+			return
+		}
+		fiscalStatusLastMu.Lock()
+		last, _ := fiscalStatusLast(ctx, d)
+		last.StartStep = ""
+		if accepted {
+			last.QueueState, last.QueueReason = ans.QueueState, ""
+		} else if ans.QueueReason == stepQueueClosed {
+			last.StartStep = stepQueueClosed
+		} else if last.StartStep = recoverStep(ans); last.StartStep == "" {
+			last.StartStep = "parse"
+		}
+		writeFiscalStatusLast(ctx, d, last)
+		fiscalStatusLastMu.Unlock()
+		http.Redirect(w, r, connectPath, http.StatusSeeOther)
 	})
 }
 
@@ -381,6 +486,16 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 		"recover":       last.Recover,
 		"errField":      v.errField,
 	}
+	// The two steps before real sales (ut-docs#8922), for the stored account only.
+	if proof, err := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), d.CurrentState().Country); err == nil && stored && proof.SameAccount(rec) {
+		view["proofStarted"], view["proofDone"] = proof.StartReceiptAt != "", proof.Complete()
+		// The stored state is that of the last test; a sale signed since says more.
+		if proof.Complete() && view["queueState"] == QueueInitialOperationSent {
+			view["queueState"] = QueueReady
+		}
+		view["proofSandbox"] = proof.Environment != fiscal.CloudEnvProduction
+	}
+	view["removeStopsSales"], _ = fiscal.LiveForRealSigning(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
 	// The success banner comes from the redirect (?msg=, known keys only).
 	view["msgKey"] = httpx.QueryMsgKey(r)
 	if hasLast && last.Status == "ok" {
@@ -396,6 +511,9 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 	}
 	if last.Recover == "failed" {
 		view["recoverStepKey"] = connectStepKeys[last.RecoverStep]
+	}
+	if view["canStart"] = canStartQueue(ctx, d); last.StartStep != "" {
+		view["startStepKey"] = connectStepKeys[last.StartStep]
 	}
 	// The page holds account details: never cached. The status is written on
 	// the first byte so the locale cookie ResolveLocale may set still goes out.

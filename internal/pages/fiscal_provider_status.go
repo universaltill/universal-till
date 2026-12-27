@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -26,12 +27,13 @@ import (
 
 const fiscalProviderStatusAskEvent = plugins.FiscalProviderStatusAskEvent
 
-// fiscalProviderStatusBudget bounds the blocking ask (contract: 5000 ms).
-const fiscalProviderStatusBudget = 5000 * time.Millisecond
+// fiscalProviderStatusBudget bounds the blocking ask an owner waits for.
+const fiscalProviderStatusBudget = plugins.FiscalStatusTimeout
 
 // fiscalProviderStatusMaxAnswer caps the answer core will parse; a signer
-// that prints more is treated as a parse failure.
-const fiscalProviderStatusMaxAnswer = 4096
+// that prints more is treated as a parse failure. The signatures of the
+// receipts it sent are in the answer (contract 1.27.0).
+const fiscalProviderStatusMaxAnswer = 256 << 10
 
 // fiscalStatusBusy allows one test or recover at a time: two presses (two
 // tabs, a double tap) could otherwise hold both of the signer's WASM slots
@@ -42,11 +44,16 @@ var fiscalStatusBusy sync.Mutex
 const (
 	fiscalStatusOpTest    = "test"
 	fiscalStatusOpRecover = "recover"
+	fiscalStatusOpStart   = "start"
 )
 
 // Steps the screen can show. The plugin names the first six; core adds the
 // four network steps by diagnosing a transport failure.
 const stepTransport = "transport"
+
+// stepRequestRefused: the service answered 400. fiskaltrust answers so when the
+// account id or the token is not known, so the text names them.
+const stepRequestRefused = "request_refused"
 
 var fiscalPluginSteps = []string{"no_credential", "http_status", "auth", "parse", stepTransport, "not_permitted"}
 
@@ -123,12 +130,19 @@ type rawProviderStatus struct {
 	FailedMode   bool     `json:"failed_mode"`
 	QueueState   string   `json:"queue_state"`
 	QueueReason  string   `json:"queue_reason"`
+	// Receipts are the signed receipts of this ask, for the till to keep.
+	Receipts []rawOtherReceipt `json:"receipts"`
 }
 
 // fiscalStatusSigner is the active signer when it also answers the status
 // ask: the active owner of fiscal.sign.ask AND a subscriber of the status
 // event. Anyone else is never asked.
 func fiscalStatusSigner(ctx context.Context, d *common.Deps) (string, bool) {
+	return signerFor(ctx, d, fiscalProviderStatusAskEvent)
+}
+
+// signerFor is the active signer when it also subscribes to event.
+func signerFor(ctx context.Context, d *common.Deps, event string) (string, bool) {
 	if d == nil || d.Db == nil {
 		return "", false
 	}
@@ -136,7 +150,7 @@ func fiscalStatusSigner(ctx context.Context, d *common.Deps) (string, bool) {
 	if err != nil || !found {
 		return "", false
 	}
-	if !slices.Contains(plugins.SharedBus(d.Db).SubscriberIDs(fiscalProviderStatusAskEvent), id) {
+	if !slices.Contains(plugins.SharedBus(d.Db).SubscriberIDs(event), id) {
 		return "", false
 	}
 	return id, true
@@ -171,7 +185,7 @@ func fiscalStatusCanTest(ctx context.Context, d *common.Deps) bool {
 // step diagnosis, but only for a host that is one of the signer's granted
 // net: hosts. A test also records the non-secret last result for display.
 func askFiscalProviderStatus(ctx context.Context, d *common.Deps, op string) providerStatusResult {
-	if op != fiscalStatusOpTest && op != fiscalStatusOpRecover {
+	if op != fiscalStatusOpTest && op != fiscalStatusOpRecover && op != fiscalStatusOpStart {
 		return providerStatusResult{}
 	}
 	signer, ok := fiscalStatusSigner(ctx, d)
@@ -183,11 +197,12 @@ func askFiscalProviderStatus(ctx context.Context, d *common.Deps, op string) pro
 	}
 	defer fiscalStatusBusy.Unlock()
 	res := providerStatusResult{Available: true}
+	asked, _ := signingAccount(ctx, d)
 	askCtx, cancel := context.WithTimeout(ctx, fiscalProviderStatusBudget)
 	defer cancel()
 	raw, answered, err := plugins.SharedBus(d.Db).AskPlugin(askCtx, signer, fiscalProviderStatusAskEvent, map[string]string{"op": op})
 	switch {
-	case err != nil && errors.Is(askCtx.Err(), context.DeadlineExceeded):
+	case err != nil && (errors.Is(askCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)):
 		res.Step = "timeout"
 	case err != nil || !answered:
 		res.Step = "parse"
@@ -199,6 +214,7 @@ func askFiscalProviderStatus(ctx context.Context, d *common.Deps, op string) pro
 			res.Step = "parse"
 			break
 		}
+		keepOtherReceipts(ctx, d, asked, in.Receipts)
 		res.OK = in.Status == "ok"
 		res.FailedMode = in.FailedMode
 		res.QueueState = cleanQueueState(in.QueueState)
@@ -220,6 +236,9 @@ func askFiscalProviderStatus(ctx context.Context, d *common.Deps, op string) pro
 			res.Step = in.Step
 			if !slices.Contains(fiscalPluginSteps, res.Step) {
 				res.Step = "parse"
+			}
+			if res.Step == "http_status" && res.HTTPStatus == http.StatusBadRequest {
+				res.Step = stepRequestRefused
 			}
 			if res.Step == stepTransport && res.Host != "" {
 				dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -264,6 +283,7 @@ type providerStatusLast struct {
 	NeedsRecoverAt time.Time `json:"needs_recover_at,omitempty"`
 	// Recover is the outcome of the last recovery press ("ok" or "failed"),
 	// RecoverStep its step; both cleared by the next test.
+	StartStep   string `json:"start_step,omitempty"` // why the last start receipt was not accepted ("" = none, or accepted)
 	Recover     string `json:"recover,omitempty"`
 	RecoverStep string `json:"recover_step,omitempty"`
 }

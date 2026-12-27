@@ -290,11 +290,14 @@ func applyRelayedEntitlement(ctx context.Context, kv Settings, c *entitlement.Ca
 			return
 		}
 	}
-	// KeyStoreClaimed (ut-docs#3532) is written only when relayed: an absent
+	// KeyStoreClaimed (ut-docs#3532), KeyTestShop and KeyDEFiscalProduction
+	// (ut-docs#8924) are written only when relayed: an absent
 	// value leaves the replica's own row alone.
 	keys := []string{entitlement.KeyPlan, entitlement.KeySubscriptionStatus, entitlement.KeyExpiresAt}
-	if _, ok := vals[entitlement.KeyStoreClaimed]; ok {
-		keys = append(keys, entitlement.KeyStoreClaimed)
+	for _, k := range []string{entitlement.KeyStoreClaimed, entitlement.KeyTestShop, entitlement.KeyDEFiscalProduction} {
+		if _, ok := vals[k]; ok {
+			keys = append(keys, k)
+		}
 	}
 	keys = append(keys, entitlement.KeyLastConfirmedAt)
 	for _, k := range keys {

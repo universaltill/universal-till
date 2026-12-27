@@ -42,7 +42,9 @@ func TestIsSalePathEvent(t *testing.T) {
 		"tips.suggest.ask",
 		// ut-docs#7296: the owner-fired Test/Recover ask runs up to 5 s with
 		// network I/O, so it never holds the signer's sale-path slot.
-		FiscalProviderStatusAskEvent} {
+		FiscalProviderStatusAskEvent,
+		// ut-docs#8927: a closed day or a cash movement, never part of a sale.
+		FiscalRecordAskEvent} {
 		if isSalePathEvent(ev) {
 			t.Errorf("isSalePathEvent(%q) = true, want false", ev)
 		}

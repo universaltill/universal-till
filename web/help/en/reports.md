@@ -495,7 +495,13 @@ and the reason; a manager types their PIN there, and that approval counts only
 for exactly what the prompt shows. If you change the amount, the reason or the
 shift before approving, the till asks again. The same goes for a skim to the
 safe when closing a shift. Adding cash (a positive amount, e.g. a float
-top-up) never needs either. A bottle-deposit (Pfandrückgabe) payout follows the
+top-up) never needs either. Choose **Cash put in (change money)** when you put
+change into the drawer, and **Skim to safe** when you take cash to the safe or
+the bank; **Adjustment** is for a correction only. A till that signs its
+receipts tells the signing service about the first two, about payouts, about
+change added when a shift opens and about a difference found when you count.
+It cannot tell it what an **Adjustment** was, so that one is marked as not
+recorded. A bottle-deposit (Pfandrückgabe) payout follows the
 same permission: a role with **Cash adjustments** (a manager by default)
 records it with no PIN, and any other role sees the same prompt.
 Enter the amount removed as a negative number (e.g. "-50" for a 50-unit
@@ -508,6 +514,11 @@ or a refund does, so it is refused while no TSE is set up or the TSE is
 failing. See **Selling** → "German shops: TSE and real sales" for what that
 message means and how an owner can grant a temporary override. Adding cash
 is never affected.
+
+In a German shop with a signing service and more than one VAT rate, the
+deposit window also asks for the VAT rate of the returned goods. Your usual
+rate is already chosen. Once such a till sells for real it refuses a deposit
+refund and pays nothing out, because the signing service cannot record one yet.
 
 A bottle-deposit (Pfandrückgabe) payout is recorded against **this till's
 own register's** open shift — even when another register's shift is open
