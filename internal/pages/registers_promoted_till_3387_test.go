@@ -43,7 +43,7 @@ func TestRetire_PromotedTillDoesNotWaitForItself(t *testing.T) {
 				}
 			}
 			st := settings.NewStore(sat.Db)
-			for k, v := range map[string]string{"sync.primary_url": "http://main.test", "sync.till_id": tillID, "sync.bearer": "tok"} {
+			for k, v := range map[string]string{"sync.primary_url": "http://main.test", "sync.till_id": tillID, "sync.bearer": "tok", pos.SettingsKeyTillRegisterID: own} {
 				if err := st.Set(ctx, k, v); err != nil {
 					t.Fatal(err)
 				}
@@ -58,9 +58,9 @@ func TestRetire_PromotedTillDoesNotWaitForItself(t *testing.T) {
 			if err := data.NewSettingsRepo(sat.Db).PromoteReplica(ctx); err != nil {
 				t.Fatal(err)
 			}
-			// Becoming the main till clears its register: a person picks it again.
-			if err := st.Set(ctx, pos.SettingsKeyTillRegisterID, own); err != nil {
-				t.Fatal(err)
+			// It keeps its own register: nobody picks it again.
+			if got, err := pos.ResolveTillRegisterID(ctx, sat.Db, st); err != nil || got != own {
+				t.Fatalf("own register after becoming the main till = %q, %v; want %q", got, err, own)
 			}
 			retire := func(id, name string) error {
 				_, err := cloudRetireRegister(ctx, sat, cloudsync.ShopSetupPayload{"register_id": id, "expect_name": name})
