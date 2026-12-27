@@ -72,6 +72,7 @@ type fiscalSignAskLine struct {
 	Amount    int64       `json:"amount"`
 	Tax       int64       `json:"tax"`
 	RateBP    int         `json:"rate_bp"`
+	Takeaway  bool        `json:"takeaway,omitempty"` // contract 1.24.0
 }
 
 // fiscalSignAskPayload is the event payload a subscribing signing plugin
@@ -1056,6 +1057,15 @@ func buildFiscalSignPayload(in *pos.SaleInput, now time.Time) fiscalSignAskPaylo
 	subtotal, taxTotal := money.Zero, money.Zero
 	perRate := map[int]*fiscalSignAskVATLine{}
 	lines := make([]fiscalSignAskLine, 0, len(in.Lines))
+	// The same rule as CompleteSale: the lines say it, and the sale's own
+	// "takeaway" counts only when no line says anything.
+	allTakeaway := in.OrderType == pos.OrderTypeTakeaway
+	for _, l := range in.Lines {
+		if pos.NormalizeLineOrderType(l.OrderType) != "" {
+			allTakeaway = false
+			break
+		}
+	}
 	for _, l := range in.Lines {
 		lineNet := pos.AmountForQuantity(l.UnitPrice, l.Qty).Sub(l.LineDiscount)
 		lineTax, _ := pos.ComputeTaxBasisPoints(lineNet, l.TaxRateBasisPoints, in.TaxInclusive)
@@ -1073,6 +1083,7 @@ func buildFiscalSignPayload(in *pos.SaleInput, now time.Time) fiscalSignAskPaylo
 			Quantity:  json.Number(strconv.FormatFloat(l.Qty, 'f', -1, 64)),
 			UnitPrice: l.UnitPrice.Minor(), Discount: l.LineDiscount.Minor(),
 			Amount: lineNet.Minor(), Tax: lineTax.Minor(), RateBP: l.TaxRateBasisPoints,
+			Takeaway: allTakeaway || pos.NormalizeLineOrderType(l.OrderType) == pos.OrderTypeTakeaway,
 		})
 	}
 	// ut-docs#4232: a single-purpose voucher is a taxable line of the sale

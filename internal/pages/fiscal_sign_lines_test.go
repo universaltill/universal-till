@@ -36,7 +36,7 @@ func TestFiscalSignPayload_ArticleLines(t *testing.T) {
 	want := []fiscalSignAskLine{
 		{Number: "CAP-1", Barcode: "4006381333931", Name: "Cappuccino", Quantity: "2", UnitPrice: 480, Discount: 60, Amount: 900, Tax: 144, RateBP: 1900},
 		{Name: "Cheese", Quantity: "0.345", UnitPrice: 1199, Amount: 414, Tax: 27, RateBP: 700},
-		{Number: "CAP-1", Name: "Cappuccino", Quantity: "1", UnitPrice: 480, Amount: 480, Tax: 31, RateBP: 700},
+		{Number: "CAP-1", Name: "Cappuccino", Quantity: "1", UnitPrice: 480, Amount: 480, Tax: 31, RateBP: 700, Takeaway: true},
 	}
 	if !reflect.DeepEqual(p.Lines, want) {
 		t.Fatalf("lines\n got %+v\nwant %+v", p.Lines, want)
