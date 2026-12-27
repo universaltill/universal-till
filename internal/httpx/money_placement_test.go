@@ -217,3 +217,19 @@ func TestFormatMoneyDisplay_ArabicSignAfterIsIsolated(t *testing.T) {
 		t.Errorf("own word: %q", got)
 	}
 }
+
+// Regional language packs name their language in small letters (ut-docs#8880).
+func TestFormatMoneyDisplay_RegionalCodeInSmallLetters(t *testing.T) {
+	defer SnapshotStateForTests()()
+	InitCurrency("EUR")
+	for _, loc := range []string{"ar-QA", "ar-AE", "de-AT", "de-CH", "pt-BR", "es-MX", "en-IN", "fa-AF", "zh-Hant"} {
+		if got, want := FormatMoneyDisplay(-123456789, strings.ToLower(loc)), FormatMoneyDisplay(-123456789, loc); got != want {
+			t.Errorf("%s: %q in small letters, %q otherwise", loc, got, want)
+		}
+	}
+	for loc, want := range map[string]string{"de-at": "€" + nbsp + "4,32", "pt-br": "€" + nbsp + "4,32", "ar-qa": "\u2067٤٫٣٢" + nbsp + "€\u2069"} {
+		if got := FormatMoneyDisplay(432, loc); got != want {
+			t.Errorf("%s: %q, want %q", loc, got, want)
+		}
+	}
+}
