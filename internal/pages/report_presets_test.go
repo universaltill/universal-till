@@ -75,7 +75,7 @@ func TestReportPresets_ActiveChipMatchesCurrentWindow(t *testing.T) {
 	}
 	for _, c := range cases {
 		r := reqWithQuery(t, c.query)
-		presets := reportPresets(r, parseReportWindow(r, ""), "")
+		presets := reportPresets(r, parseReportWindow(r, "", time.Monday), "", time.Monday)
 		got := activePresetLabels(presets)
 		if strings.Join(got, ",") != strings.Join(c.want, ",") {
 			t.Errorf("%q: active presets = %v, want %v", c.query, got, c.want)
@@ -99,7 +99,7 @@ func TestReportPresets_QueriesUseBusinessDate(t *testing.T) {
 	// and the clock (an explicit anchor elsewhere).
 	for _, q := range []string{"", "?period=year&anchor=2001-06-15"} {
 		r := reqWithQuery(t, q)
-		checkPresetQueries(t, reportPresets(r, parseReportWindow(r, bizStart), bizStart), today)
+		checkPresetQueries(t, reportPresets(r, parseReportWindow(r, bizStart, time.Monday), bizStart, time.Monday), today)
 	}
 }
 

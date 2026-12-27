@@ -1756,7 +1756,7 @@ func TestWorkerAllocationDateRange_MapsThroughBusinessDayBoundary(t *testing.T) 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/ui/reports/tab/tips"+c.query, nil)
-			window := parseReportWindow(req, c.bizStart)
+			window := parseReportWindow(req, c.bizStart, time.Monday)
 			gotFrom, gotTo := workerAllocationDateRange(window)
 			if gotFrom != c.wantFrom || gotTo != c.wantTo {
 				t.Fatalf("window [%s, %s) -> dates %s..%s, want %s..%s",

@@ -1492,6 +1492,13 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "business_day_start must be HH:MM", http.StatusBadRequest)
 			return
 		}
+		// First day of the week (ut-docs#8933). "" is the country's default,
+		// stored as such so it keeps following the shop's country.
+		weekStart := strings.TrimSpace(r.Form.Get("week_start"))
+		if _, ok := data.ParseWeekday(weekStart); weekStart != "" && !ok {
+			http.Error(w, "week_start must be a day of the week", http.StatusBadRequest)
+			return
+		}
 		// Printed "BY ARTICLE" section (ut-docs#1650) — a sibling field on
 		// this same panel/endpoint, same "blank means unconfigured/default"
 		// convention as business_day_start above (resolveEODArticlePrintSettings
@@ -1534,6 +1541,7 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 					{Name: "enabled", Value: enabledRaw},
 					{Name: "time", Value: hhmm},
 					{Name: "business_day_start", Value: bizDayStart},
+					{Name: "week_start", Value: weekStart},
 					{Name: "article_print_mode", Value: articlePrintMode},
 					{Name: "article_print_cap", Value: articlePrintCapRaw},
 				}, elev)
@@ -1543,14 +1551,16 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 		if elev.Outcome == elevated {
 			actorID = elev.ApproverID
 		}
-		// ut-docs#2997: one batch. reports.business_day_start is shop-wide
-		// and goes through the main till on an additional till; the other
-		// four keys are per-till and are written here only after the main
-		// till accepted it. A refusal writes nothing and is not audited.
+		// ut-docs#2997: one batch. reports.business_day_start and
+		// reports.week_start are shop-wide and go through the main till on an
+		// additional till; the other four keys are per-till and are written
+		// here only after the main till accepted them. A refusal writes
+		// nothing and is not audited.
 		if err := saveShopSettings(r.Context(), d, elev, map[string]string{
 			keyEODEnabled:              fmt.Sprintf("%t", enabled),
 			keyEODTime:                 hhmm,
 			keyReportsBusinessDayStart: bizDayStart,
+			data.ReportsWeekStartKey:   weekStart,
 			keyEODArticlePrintMode:     articlePrintMode,
 			keyEODArticlePrintCap:      articlePrintCapRaw,
 		}); err != nil {
@@ -1563,6 +1573,7 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 		now := time.Now().UTC().Format(time.RFC3339)
 		payload := map[string]any{
 			"enabled": enabled, "time": hhmm, "business_day_start": bizDayStart,
+			"week_start":         weekStart,
 			"article_print_mode": articlePrintMode, "article_print_cap": articlePrintCapRaw,
 		}
 		if elev.Outcome == elevated {

@@ -83,7 +83,8 @@ Next to the top row, pick how you want the period worked out:
 
 - **Custom** — the original rolling window (the last 24 hours, or 7/14/30/90 days back from now).
 - **Day / Week / Month / Year** — a real calendar period instead of a rolling
-  count: Day is one trading day, Week is Monday–Sunday, Month is a calendar
+  count: Day is one trading day, Week is seven days from your shop's first day
+  of the week (see below), Month is a calendar
   month, Year is a calendar year. A date picker appears next to the choice so
   you can look at a past period — e.g. pick Month and a date in July to see
   July's numbers, even if today is in August.
@@ -116,6 +117,27 @@ This shift also applies to Sales trend's busiest-hour chart — a sale made
 just after midnight can show under a pre-midnight hour label (e.g. 22:00)
 rather than its real clock time, consistent with Day/Week/Month/Year
 already counting that sale as part of the previous business day.
+
+## First day of the week
+
+**Week starts on** (in the Day-end tab, next to **Business day starts at**)
+decides which seven days make a week: the **This week** chip, the **Week**
+period, "This week", "Last week" and grouping by week in the Reports library,
+and the order of the days in the busiest-days chart.
+
+Leave it on **Usual for your country** and the till follows your shop's
+country:
+
+- Sunday: India, Pakistan, Portugal, Qatar, Saudi Arabia and the United States.
+- Saturday: Iran.
+- Monday: every other country.
+
+Or pick a day yourself; your choice stays even if the shop's country changes.
+Changing it regroups past weeks too, because weekly figures are worked out
+when you look at them. Day totals, day-end reports, months and years do not
+change.
+
+Reports on my. (the online account) still use Monday weeks.
 
 ## Gift vouchers on the day-end (Z) report
 

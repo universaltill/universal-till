@@ -36,6 +36,7 @@ func TestAgentSettingsCatalogue_CoversEverySettingsRegion_4129(t *testing.T) {
 		// receipt designer and the Reports end-of-day tab, shown read-only.
 		"receipt.show_sku": true, "receipt.show_staff": true, "receipt.show_customer": true, "receipt.show_barcode": true, "receipt.show_logo": true,
 		"receipt.logo_align": true, "reports.business_day_start": true, "receipt.show_tracking_qr": true,
+		"reports.week_start": true, // ut-docs#8933: the Reports Day-end form, beside the business-day start
 		// Per-till shop preferences the shop type template starts (owner 2026-12-13).
 		"theme": true, "notifications.enabled": true, "reports.eod_enabled": true, "reports.eod_article_print_mode": true,
 		"reports.eod_article_print_cap": true, "backup.retention_days": true, "delivery.sound": true, "delivery.unmapped_policy": true,
