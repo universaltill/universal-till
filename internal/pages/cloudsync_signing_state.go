@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/fiscal/signingdevice"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -27,17 +28,32 @@ type signingCheckReport struct {
 }
 
 type signingStateReport struct {
-	Provider string `json:"provider"`
+	Provider string `json:"provider"` // "" = this till cannot say
 	// Ready: the cloud account is proven for real signing. Nil = this till
 	// cannot say (a signing card, an additional till, a read error).
 	Ready     *bool               `json:"ready"`
 	RealSales *bool               `json:"real_sales"`
-	Signing   string              `json:"signing"` // on | off | paused
+	Signing   string              `json:"signing"` // on | off | paused | unknown
 	LastCheck *signingCheckReport `json:"last_check"`
 	// DeviceState is the signing card's state, only when the shop uses one.
 	DeviceState string `json:"device_state"`
 	// Additional: this till follows a main till and holds no signing account.
 	Additional bool `json:"additional"`
+}
+
+const signingStateKey = "fiscal_signing"
+
+// addSigningState puts the state into every device report, outside the config
+// lists' gate: the cloud reads a report without it as "not known", so an old
+// "ready" cannot outlive what this till can say. A change forces a check-in,
+// because the key is part of the state hash.
+func addSigningState(ctx context.Context, d *common.Deps, extra map[string]any) {
+	if !entitlement.AsksSetupReport(ctx, d.Settings, signingStateKey) {
+		return
+	}
+	if v := remoteSigningStateReport(ctx, d); v != nil {
+		extra[signingStateKey] = v
+	}
 }
 
 // remoteSigningStateReport is this till's `fiscal_signing`; nil in a market
@@ -50,7 +66,7 @@ func remoteSigningStateReport(ctx context.Context, d *common.Deps) any {
 	provider, err := fiscal.ActiveProvider(ctx, s, country)
 	if err != nil {
 		logging.L().Warnf("cloudsync: signing state report: %v", err)
-		return nil
+		return signingStateReport{Signing: "unknown"}
 	}
 	rep := signingStateReport{Provider: provider, Signing: "on", Additional: tillFollowsMain(ctx, d)}
 	if provider == fiscal.ProviderHardware {
@@ -69,6 +85,11 @@ func remoteSigningStateReport(ctx context.Context, d *common.Deps) any {
 		rep.Signing = "off"
 	case fiscalBreakerReasonOpen:
 		rep.Signing = "paused"
+	default:
+		// Selling goes on as if it were on; my. must not claim that it is.
+		if _, _, err := s.Get(ctx, fiscalSigningSwitchKey); err != nil {
+			rep.Signing = "unknown"
+		}
 	}
 	if last, ok := fiscalStatusLast(ctx, d); ok {
 		rep.LastCheck = &signingCheckReport{

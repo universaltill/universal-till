@@ -52,12 +52,11 @@ var shopSetupReports = map[string]shopSetupReport{
 	"printer_setup":     remotePrinterSetupReport,
 	"item_stations":     remoteItemStationsReport,
 	"card_reader_setup": remoteCardReaderSetupReport,
-	"fiscal_signing":    remoteSigningStateReport,
 }
 
 // askedSetupReports are sent only while the cloud asks for them for this shop
 // (entitlement.AsksSetupReport): network addresses, card readers and the signing state.
-var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true, "card_reader_setup": true, "fiscal_signing": true}
+var askedSetupReports = map[string]bool{"printer_setup": true, "item_stations": true, "card_reader_setup": true}
 
 // shopSetupNotBuilt is the handler of a type this release does not apply yet.
 // The cloud reads the wording as "this till is too old".

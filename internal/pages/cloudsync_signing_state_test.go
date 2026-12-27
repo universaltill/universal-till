@@ -3,10 +3,12 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/cloudsync"
 	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -140,14 +142,35 @@ func TestSigningState_OnlyWhereAShopChoosesItsSigner(t *testing.T) {
 	}
 }
 
-func TestSigningState_SentOnlyWhenTheCloudAsks(t *testing.T) {
+// The state goes with every check-in, not only when it changed: the cloud reads
+// a missing one as "not known", so a till that cannot say never keeps an old
+// "ready" alive.
+func TestSigningState_SentWithEveryCheckinTheCloudAsksFor(t *testing.T) {
 	d, set := signingStateShop(t)
-	for asked, want := range map[string]bool{"": false, "fiscal_signing": true} {
-		set(entitlement.KeySetupReports, asked)
-		extra := map[string]any{}
-		(&configReportGate{}).add(t.Context(), d, extra)
-		if hasKey(extra, "fiscal_signing") != want {
-			t.Errorf("asked for %q: sent = %v", asked, !want)
+	extra := buildCloudHooks(d, func(context.Context) {}).DeviceExtra
+	for range 2 {
+		if hasKey(extra(t.Context()), "fiscal_signing") {
+			t.Error("sent without being asked")
 		}
+	}
+	set(entitlement.KeySetupReports, "fiscal_signing")
+	for i := range 3 {
+		if !hasKey(extra(t.Context()), "fiscal_signing") {
+			t.Errorf("check-in %d without the state", i)
+		}
+	}
+	if slices.Contains(cloudsync.GatedReportKeys, "fiscal_signing") {
+		t.Error("a change of the state would not force a check-in")
+	}
+}
+
+// A till that cannot read its settings says so; it does not say "on".
+func TestSigningState_UnreadableIsUnknown(t *testing.T) {
+	d, _ := signingStateShop(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	r, ok := remoteSigningStateReport(ctx, d).(signingStateReport)
+	if !ok || r.Provider != "" || r.Ready != nil || r.RealSales != nil || r.Signing != "unknown" {
+		t.Errorf("report = %+v (%v)", r, ok)
 	}
 }

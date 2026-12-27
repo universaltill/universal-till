@@ -1909,6 +1909,7 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 			// category/modifier editors to pre-fill from real state. Sent
 			// only when it changed (see configReportGate).
 			configGate.add(ctx, d, extra)
+			addSigningState(ctx, d, extra)
 			// The visible sale-screen grid head + total, for the cloud's
 			// layout panel (ut-docs#2562; every till reports, only the
 			// main till applies the directive). See quickButtonsReportGate.
