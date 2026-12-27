@@ -1,6 +1,6 @@
 # A till's card readers from my. (ut-docs#8963)
 
-Independent review: **pending**. Decision: ADR-0295 (Proposed). The cloud's switch `my_card_readers_enabled` (off, per shop) decides whether anything is sent.
+Independent review: approved by aa703ba5c828625a0 at 26df88c6cd3fdb66df54372af386c18447cf246f. Decision: ADR-0295 (Proposed). The cloud's switch `my_card_readers_enabled` (off, per shop) decides whether anything is sent.
 
 ## What changed
 

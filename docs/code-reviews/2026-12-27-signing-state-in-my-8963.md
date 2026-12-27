@@ -1,6 +1,6 @@
 # How a till signs, reported for my. (ut-docs#8963)
 
-Independent review: **pending**. The cloud's switch `my_signing_state_enabled` (off, per shop) decides whether anything is sent.
+Independent review: approved by a1d5f59c21a617b94 at 64c8645af2cc5bfbfc41649c6be30a581bca92a9 and 41892a0f79c5ca2f8ca9ed8b2cbfe8f88fd4aa3c. The cloud's switch `my_signing_state_enabled` (off, per shop) decides whether anything is sent.
 
 One more report of the check-in, `fiscal_signing`, in markets where a shop chooses its signing provider: provider, account proven, real sales on, signing on, off or
 paused, the last check, and the state of a signing card. It reads only; no message changes any of it.

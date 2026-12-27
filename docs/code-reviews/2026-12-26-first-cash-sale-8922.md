@@ -1,6 +1,6 @@
 # The first sale of a new signing account (ut-docs#8922, ADR-0241 point 5a)
 
-**Independent review: pending.**
+**Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a.**
 
 ## What changed
 - A shop that already takes real sales can prove a new account without switching real sales off. One sale is let through the closed gate: paid only in cash, by staff, on the cashier's basket of the main till, online, without voucher or tip. The start receipt must be accepted, and the connection is checked right before.

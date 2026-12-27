@@ -1,6 +1,6 @@
 # Article lines for the signer (ut-docs#8926)
 
-**Independent review: pending.**
+**Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a.**
 
 ## What changed
 - `fiscal.sign.ask` carries `lines` (contract 1.20.0): article number, barcode, name, quantity, unit price, discount, amount, tax and the rate stored on the sale line. Amount and tax are the values the VAT breakdown already used; nothing is worked out a second time.

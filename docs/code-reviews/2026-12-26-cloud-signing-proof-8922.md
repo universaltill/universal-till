@@ -1,6 +1,6 @@
 # Real sales need a proven cloud signing account (ut-docs#8922)
 
-Independent review: pending.
+Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a.
 
 ## What was wrong
 In Germany the sales gate (ADR-0048) asked one question about the signer: is the "configured" mark on? An owner can set that mark by hand. So a shop with a cloud signing account could take real sales with a test account, with an account that never signed anything, or with none. Seen on a running till (Android emulator, build of 7f12e88d): no internet, made-up account, mark set by hand, real sales on: the sale was recorded.

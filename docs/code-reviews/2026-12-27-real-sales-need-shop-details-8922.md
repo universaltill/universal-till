@@ -1,6 +1,6 @@
 # Real sales need the shop's name and address (ut-docs#8922)
 
-**Independent review: pending.**
+**Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a.**
 
 ## What changed
 

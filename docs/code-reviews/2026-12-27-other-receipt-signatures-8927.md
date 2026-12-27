@@ -1,6 +1,6 @@
 # The till keeps the signatures of receipts without a sale (ut-docs#8927)
 
-**Independent review: pending.**
+**Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a.**
 
 ## What changed
 - New table `fiscal_other_receipts`: start receipt, zero receipt, day closing and cash movement, each with number, queue, time and signature list as the provider sent it (contract 1.27.0). Nothing changes or deletes a row.

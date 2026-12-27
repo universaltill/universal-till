@@ -1,6 +1,6 @@
 # The currency sign follows the language (ut-docs#8976)
 
-Independent review: pending. Branch `feat/money-sign-by-language`, planned for v0.47.0.
+Independent review: approved (code) by a0b40dbe57c7faec2 at 9613ce3fd9be5d01318a28fe5fd76ef04e07fd38. Branch `feat/money-sign-by-language`, planned for v0.47.0.
 
 A German till wrote "€4,32". German writes "4,32 €". The place of the sign came
 from the currency table alone; the language only set the separators.
@@ -79,4 +79,4 @@ The space is U+00A0 on screen, so an amount never breaks over two lines.
 - Accepted, on card ut-docs#8983: very wide amounts in the Z-report's VAT table are cut one column earlier, and the left
   column of two-column reports shifts from 10,000.00 EUR on.
 
-Independent review of this state: pending.
+Independent review of this state: approved (code) by a0b40dbe57c7faec2 at 9613ce3fd9be5d01318a28fe5fd76ef04e07fd38.

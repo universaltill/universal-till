@@ -1,6 +1,6 @@
 # Every change of the drawer reaches the signer (ut-docs#8927)
 
-**Independent review: pending.** Follows the review of df94d55c.
+**Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a.** Follows the review of df94d55c.
 
 ## What changed
 - Opening a shift with more cash than the last close left is told as `float`, with less as `difference`. A count that differs at close is told as `difference`, before the skim.

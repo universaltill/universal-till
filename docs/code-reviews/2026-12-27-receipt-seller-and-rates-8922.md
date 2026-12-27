@@ -1,6 +1,6 @@
 # Receipts of a signing market name the seller and the VAT rates (ut-docs#8922)
 
-**Independent review: pending.**
+**Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a.**
 
 ## What changed
 A receipt in a market whose sales are signed (Germany) always shows the seller's full name, its address and the amount at each VAT rate. Until now the address and the rates were printed only when the shop had entered a VAT number, so a shop without one gave neither.

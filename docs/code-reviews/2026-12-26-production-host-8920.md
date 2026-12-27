@@ -1,6 +1,6 @@
 # The production host of fiskaltrust (ut-docs#8920)
 
-**Independent review: pending. The owner accepted the ADR-0226 amendment on 2026-12-27. No shop signs for real before the list "before the first real sale" is complete.**
+**Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a. The owner accepted the ADR-0226 amendment on 2026-12-27. No shop signs for real before the list "before the first real sale" is complete.**
 
 ## What changed
 - The list of provider hosts names one production host, for fiskaltrust only, inside `provider_permissions` only.

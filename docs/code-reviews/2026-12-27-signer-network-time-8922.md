@@ -1,6 +1,6 @@
 # A signing service gets its time (ut-docs#8922)
 
-**Independent review: pending.**
+**Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a.**
 
 ## What was wrong
 Seen on 2026-12-27 with a real sandbox account. A signer's host counts as a network permission only while the shop has chosen that provider. The till read this when the add-on was loaded or a permission changed, not when the provider was chosen. So every call to the service, a sale too, was stopped after 2 seconds until the next restart. The connection test passed its health check, then lost the answer to the start receipt, and the screen said that the answer was unexpected.

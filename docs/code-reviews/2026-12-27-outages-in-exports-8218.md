@@ -1,6 +1,6 @@
 # Outages in the exports (ut-docs#8218)
 
-**Independent review: pending.**
+**Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a.**
 
 ## What changed
 - `export.requested.ask`: each sale says `not_signed_reason` and `signing_outage_id`; a new list `signing_outages` holds every outage that overlaps the days. `not_signed` is unchanged. Gated like the sales.

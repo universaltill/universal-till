@@ -1,6 +1,6 @@
 # Currency and where reports are kept, from my. (ut-docs#8963)
 
-Independent review: **approved** for the currency guard at 9fa2e849a0ddef868c72d3d9b793be6c0a72a608; three low findings of that review are fixed after it (last section). ADR-0295 (Proposed) overrides the till-only rule of ADR-0147 §1. The cloud asks for the report `shop_basics` only while `my_shop_basics_enabled` is on for the shop.
+Independent review: **approved** for the currency guard at 9fa2e849a0ddef868c72d3d9b793be6c0a72a608; its three low findings are fixed and approved at 47581784936855e989b32e46105c738d96fd5b95 (last section). ADR-0295 (Proposed) overrides the till-only rule of ADR-0147 §1. The cloud asks for the report `shop_basics` only while `my_shop_basics_enabled` is on for the shop.
 
 `set_shop_currency` and `set_report_storage` run on the main till only.
 

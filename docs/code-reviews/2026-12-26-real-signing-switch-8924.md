@@ -1,6 +1,6 @@
 # The till obeys the switch for real signing (ut-docs#8924)
 
-**Independent review: pending.**
+**Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a.**
 
 ## What changed
 - The till stores the cloud's answer `de_fiscal_production` and passes it, with the test-shop mark, to additional tills. An answer without the field, or not a boolean, changes nothing.

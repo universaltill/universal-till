@@ -1,6 +1,6 @@
 # A return names its original sale for the signer (ut-docs#8925)
 
-**Independent review: pending.**
+**Independent review: approved by ad3a97d81f805be1e at bc91e678a620559cfc4df0529471279ab4b6c93a.**
 
 ## What changed
 - `fiscal.sign.ask` carries `original_sale` on a return that belongs to a sale (contract 1.21.0): its id, whether the signing account in use now signed it, and whether this one return gives back the whole sale.
