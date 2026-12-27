@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -91,5 +92,31 @@ func TestSaleScreen8963_ReplicaRefuses(t *testing.T) {
 	}
 	if _, err := cloudSetSellScreen(t.Context(), d, cloudsync.ShopSetupPayload{"item_id": "x", "state": "hidden"}); err == nil {
 		t.Error("an extra till changed the quick buttons")
+	}
+}
+
+// ut-docs#3318: the hook the till wires for only_unused refuses a group an
+// item still offers, on the real schema.
+func TestSaleScreen8963_ModifierGroupInUseIsRefused(t *testing.T) {
+	d := newCloudSyncTestDeps(t)
+	db := openPagesTestDB(t)
+	t.Cleanup(func() { db.Close() })
+	d.Db = db
+	for _, q := range []string{
+		`INSERT INTO items (id, name, base_price, is_active) VALUES ('i1', 'Latte', 300, 1)`,
+		`INSERT INTO item_modifier_groups (id, name) VALUES ('g-used', 'Milk'), ('g-free', 'Syrup')`,
+		`INSERT INTO item_modifier_group_links (item_id, group_id) VALUES ('i1', 'g-used')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	unused := buildCloudHooks(d, func(context.Context) {}).ModifierGroupUnused
+	var re *cloudsync.ReasonError
+	if err := unused(t.Context(), "g-used"); !errors.As(err, &re) || re.Key != modifierGroupInUse {
+		t.Errorf("used group: %v, want %s", err, modifierGroupInUse)
+	}
+	if err := unused(t.Context(), "g-free"); err != nil {
+		t.Errorf("free group: %v", err)
 	}
 }
