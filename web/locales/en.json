@@ -2562,6 +2562,7 @@
   "refund.by_hand.receipt_note": "Paid back on the card terminal, slip %s",
   "refund.by_hand.closed_unrecorded": "The money is noted as paid back, and this sale takes no other refund. No return was recorded, because no choice of goods has this amount (for example a tip, or one card of several). Call support to correct the books.",
   "refund.by_hand.error.kind": "Choose what was done on the terminal. Nothing was recorded.",
+  "refund.by_hand.error.several_payments": "This sale has several card payments, and the terminal gave no reference for them. The till cannot tell which one was paid back, so nothing was recorded. Keep the terminal's receipt and contact support.",
   "refund.by_hand.error.slip": "Enter the receipt number from the terminal's slip: up to 11 digits or letters, never a card number. Nothing was recorded.",
   "refund.by_hand.error.reason": "Enter a short reason, without a card number. Nothing was recorded.",
   "refund.by_hand.error.total": "The total does not fit: it must be what this till has already recorded as paid back for this payment, plus this amount. Nothing was recorded. Check the terminal's journal, and call support if it is not clear.",

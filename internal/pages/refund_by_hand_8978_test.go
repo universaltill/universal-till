@@ -291,3 +291,22 @@ func TestRefundByHand_OneSlipForTwoSalesAtOnce(t *testing.T) {
 		t.Errorf("slip 42 after 0042: %q / %q, %d returns", a, b, m.returns(t))
 	}
 }
+
+// More than the card paid cannot have gone back to it: refused before the claim.
+func TestRefundByHand_NeverMoreThanTheCardPaid(t *testing.T) {
+	m := newMoneyRig(t, 1, "EUR")
+	m.sell(t, `[{"method":"demopay","amount":120},{"method":"cash","amount":120}]`)
+	m.receipt = m.receiptNo(t, 2)
+	m.notRecorded("two articles, one paid by card", 2, "0042", nil, "refund.error.payment_exhausted")
+	m.recorded(1, "0042", nil)
+}
+
+// Card payments the terminal gave no reference for cannot be told apart, and the
+// screen offers no choice: the refusal says so.
+func TestRefundByHand_SeveralPaymentsWithoutAReference(t *testing.T) {
+	m := newMoneyRig(t, 1, "EUR")
+	m.sell(t, `[{"method":"demopay","amount":120},{"method":"demopay","amount":120}]`)
+	m.receipt = m.receiptNo(t, 2)
+	m.exec(t, `UPDATE payments SET trace_id = NULL`)
+	m.notRecorded("two payments, no reference", 1, "0042", nil, "refund.by_hand.error.several_payments")
+}

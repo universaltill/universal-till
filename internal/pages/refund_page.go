@@ -1704,12 +1704,14 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			gone := signRes.Outcome == fiscalSignNoSigner || signRes.Outcome == fiscalSignNoOpinion
 			if gone && !handUnsigned {
 				must, err := saleMustBeSigned(recordCtx, d)
+				if err != nil || must { // nothing was signed: no open question stays behind
+					closeFiscalSignJournal(context.WithoutCancel(recordCtx), d, saleInput.SaleID)
+				}
 				if err != nil {
 					common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
 					return
 				}
 				if must {
-					closeFiscalSignJournal(context.WithoutCancel(recordCtx), d, saleInput.SaleID)
 					confirmed.noSigner = true
 					common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_never_configured", "refund",
 						fmt.Errorf("return of a refund made by hand refused: %w", errHandNoSigner))
