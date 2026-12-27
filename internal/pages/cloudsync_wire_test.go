@@ -2878,6 +2878,12 @@ func TestRemoteConfigReport_CategoriesGroupsStationsLinked(t *testing.T) {
 	if _, err := mods.CreateOption(ctx, "opt_soy", "grp_milk", "Soy", 0, 0); err != nil {
 		t.Fatalf("create Soy: %v", err)
 	}
+	if _, err := dp.Db.ExecContext(ctx, `INSERT INTO tax_codes (id, name, rate_basis_points, is_active) VALUES ('tc_oat', 'Full rate', 1900, 1)`); err != nil {
+		t.Fatalf("seed tax code: %v", err)
+	}
+	if _, err := dp.Db.ExecContext(ctx, `UPDATE item_modifier_options SET tax_code_id = 'tc_oat' WHERE id = 'opt_oat'`); err != nil {
+		t.Fatalf("give Oat a tax code: %v", err)
+	}
 	if _, err := mods.CreateGroup(ctx, "grp_size", "Size", false, 0, 1, 1); err != nil {
 		t.Fatalf("create Size: %v", err)
 	}
@@ -2984,7 +2990,13 @@ func TestRemoteConfigReport_CategoriesGroupsStationsLinked(t *testing.T) {
 		t.Fatalf("decode Milk options: %v", err)
 	}
 	assertExactKeys(t, "Milk.options[0]", milkObj.Options[0], "id", "name", "price_delta_minor", "sort_order", "active",
-		"allergens", "may_contain", "dietary")
+		"allergens", "may_contain", "dietary", "tax_code_id")
+	// ADR-0294: "" means no code (Soy); a missing key means an older till.
+	for i, want := range []string{`"tax_code_id":""`, `"tax_code_id":"tc_oat"`} {
+		if !strings.Contains(string(milkObj.Options[i]), want) {
+			t.Errorf("Milk.options[%d] = %s, want %s", i, milkObj.Options[i], want)
+		}
+	}
 	// ut-docs#8365: nobody declared Soy, somebody declared Oat has none.
 	for i, want := range []string{`"allergens":null`, `"allergens":[]`} {
 		if !strings.Contains(string(milkObj.Options[i]), want) {
