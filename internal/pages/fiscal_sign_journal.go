@@ -3,10 +3,13 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -145,8 +148,8 @@ func raiseFiscalSignedNoSale(e data.FiscalSignEntry) {
 		signed = "may have been signed by the TSE"
 	}
 	logging.L().WarnProblemf(fiscalSignedNoSaleProblemPrefix+e.SaleID,
-		"fiscal signing: %s %s (%d %s) %s but the till could not save it (%s); no sale, no receipt; the till did not sign it again; keep this record for your tax adviser (ADR-0044 D1, ut-docs#7021)",
-		e.SaleType, e.SaleID, e.AmountMinor, e.Currency, signed, fiscalSignJournalReasonText(e))
+		"fiscal signing: %s %s (%s) %s but the till could not save it (%s); no sale, no receipt; the till did not sign it again; keep this record for your tax adviser (ADR-0044 D1, ut-docs#7021)",
+		e.SaleType, e.SaleID, httpx.FormatMoneyIn(money.FromMinor(e.AmountMinor).Minor(), strings.ToUpper(e.Currency), "en"), signed, fiscalSignJournalReasonText(e))
 }
 
 func fiscalSignJournalReasonText(e data.FiscalSignEntry) string {

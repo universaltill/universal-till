@@ -701,7 +701,7 @@ func TestSigningProof_FirstSaleIsCashOnly(t *testing.T) {
 	t.Run("kiosk", func(t *testing.T) {
 		e := firstSale(t)
 		in := pos.SaleInput{Payments: []pos.PaymentInput{{MethodID: "cash", Amount: money.FromMinor(120)}}}
-		if firstSaleAllowed(e.dp, &pos.Service{}, in, in.Payments, "kiosk") {
+		if firstSaleProblem(e.dp, &pos.Service{}, in, in.Payments, "kiosk") == 0 {
 			t.Error("a kiosk sale is not made by staff")
 		}
 	})
@@ -895,5 +895,44 @@ func TestFirstSale_TheCheckHasTheLimitOfASignature(t *testing.T) {
 	e.sell(t)
 	if left <= 0 || left > fiscalSignAskBudget {
 		t.Fatalf("the check may take %v, want at most %v", left, fiscalSignAskBudget)
+	}
+}
+
+// The refusal names what is wrong with this sale, and a refund before the first
+// signed sale says that this sale is missing, not that there is no signer.
+func TestSigningProof_TheRefusalNamesTheReason(t *testing.T) {
+	e := firstSale(t)
+	cash := func() (pos.SaleInput, []pos.PaymentInput) {
+		p := []pos.PaymentInput{{MethodID: "cash", Amount: money.FromMinor(120)}}
+		return pos.SaleInput{SaleType: "sale", Currency: "EUR", Payments: p}, p
+	}
+	for want, spoil := range map[string]func(*pos.SaleInput, []pos.PaymentInput){
+		"pos.toast.fiscal_first_sale_cash": func(_ *pos.SaleInput, p []pos.PaymentInput) { p[0].MethodID = "card" },
+		"pos.toast.fiscal_first_sale_tip":  func(_ *pos.SaleInput, p []pos.PaymentInput) { p[0].TipAmount = money.FromMinor(20) },
+		"pos.toast.fiscal_first_sale_voucher": func(in *pos.SaleInput, _ []pos.PaymentInput) {
+			in.VoucherIssues = []pos.VoucherIssueInput{{Amount: 500}}
+		},
+	} {
+		in, p := cash()
+		spoil(&in, p)
+		_, refused := enforceFiscalGate(t.Context(), e.dp)
+		var nc *fiscalNeverConfiguredError
+		if _, err := beginFirstSale(t.Context(), e.dp, e.dp.Engine, in, p, "own1", refused); !errors.As(err, &nc) || nc.saleKey() != want {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	in, p := cash()
+	p[0].VoucherID = "GS-1"
+	_, refused := enforceFiscalGate(t.Context(), e.dp)
+	var nc *fiscalNeverConfiguredError
+	if _, err := beginFirstSale(t.Context(), e.dp, e.dp.Engine, in, p, "own1", refused); !errors.As(err, &nc) || nc.saleKey() != "pos.toast.fiscal_first_sale_voucher" {
+		t.Errorf("paid with a voucher: %v", err)
+	}
+	if !errors.As(refused, &nc) || nc.refundKey() != "refund.error.fiscal_first_sale" {
+		t.Errorf("a refund before the first signed sale says %q", nc.refundKey())
+	}
+	e.set(t, "entitlement.de_fiscal_production", "false")
+	if _, off := enforceFiscalGate(t.Context(), e.dp); !errors.As(off, &nc) || nc.refundKey() != "refund.error.fiscal_real_signing_off" {
+		t.Error("with the switch off the refund says something else")
 	}
 }
