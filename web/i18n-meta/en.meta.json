@@ -4253,6 +4253,7 @@
   "printersetup.error.queue": {"description": "Refusal when my. sends the name of a printer set up on the computer and the name cannot be used. Shown in the change's result in my.", "review": "standard"},
   "printersetup.error.item_not_found": {"description": "Refusal when my. chooses kitchen stations for an item that the main till no longer has. Shown in the change's result in my.", "review": "standard"},
   "cardreadersetup.error.gone": {"description": "Refusal when my. changes or removes a card reader that this till no longer has. Shown in the change's result in my.", "review": "standard"},
+  "shopbasics.error.cloud_only_at_till": { "description": "Reason shown in my. when the main till refuses to keep end-of-day reports in the cloud only. That choice makes the till delete its own copy, so it is made at the till.", "review": "standard" },
   "shopbasics.error.currency_unknown": {"description": "Refusal when my. sends a currency code this till does not offer. Shown in the change's result in my.", "review": "standard"},
   "shopbasics.error.has_sales": {"description": "Refusal when my. changes the currency of a shop that has recorded sales. Shown in the change's result in my.", "review": "standard"},
   "shopbasics.error.sale_open": {"description": "Refusal when my. changes the currency while a sale is open or parked on the main till. Shown in the change's result in my.", "review": "standard"}
