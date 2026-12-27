@@ -1,0 +1,11 @@
+{{/* The tax plugin's first install started to charge the takeaway rates saved
+     on the tax codes. Input: .takeawayTaken = *takeawayTakenView (nil renders
+     nothing); shown for 30 days on the plugins page and the Tax codes page. */}}
+{{ with .takeawayTaken }}
+<div class="notice-block-warn" role="status" data-testid="takeaway-rates-taken">
+  <p>{{ printf (T "taxcodes.takeaway_taken") .Date }}</p>
+  <ul>
+    {{ range .Codes }}<li>{{ printf (T "taxcodes.takeaway_taken_row") .Name .Takeaway .Rate }}</li>{{ end }}
+  </ul>
+</div>
+{{ end }}

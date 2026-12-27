@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1695,6 +1696,10 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		CatalogTaxRateRefused: func(rateBP int, takeawayBP *int) bool {
 			return taxCodeRatesRefusedForCountry(d.CurrentState().Country, rateBP, takeawayBP)
 		},
+		CatalogTakeawayRateMoved: func(ctx context.Context, tx *sql.Tx, id string, from, to data.TaxRates) (bool, error) {
+			return followTakeawayTx(ctx, tx, d.Db, "system", id, from, to)
+		},
+		CatalogTakeawayChargeChanged: func() { takeawayChargeChanged(d.Db) },
 		CatalogItemPhotoReplaced: func(itemID, clearedPath string) {
 			removeReplacedItemUpload(itemID, clearedPath)
 			// ut-docs#5124: the open basket's line follows the new icon.
@@ -2353,14 +2358,9 @@ func cloudInstallPluginVersionFollowing(ctx context.Context, d *common.Deps, lis
 		ListingID: listingID, PluginID: result.PluginID, PluginName: result.Name,
 		CurrentVersion: result.Version, State: plugins.InstallStateActive,
 	})
-	// ut-docs#1370: same post-activation reconcile as
-	// handleInstallFromMarketplace — a directive/sync install (or pinned
-	// upgrade) of the German tax plugin folds the catalog's pinned takeaway
-	// rates into takeaway_rate_overrides, add-only. Best-effort, logged.
-	// An inactive install (the main has it off, ut-docs#6930) is not an
-	// activation: no takeaway reconcile (the replica gets it via admin sync).
-	if !inactive {
-		reconcileTaxDeTakeawayOverridesIfActivated(ctx, d.Db, result.PluginID)
+	// An inactive install (the main has it off, ut-docs#6930) charges nothing.
+	if !inactive && !result.AlreadyInstalled {
+		takeSavedRatesOnFirstInstall(ctx, d, result.PluginID)
 	}
 	// ReloadPlugins nil-checks d.Pm (this path used to dereference it bare
 	// while cloudRemovePlugin checked — now both are safe) and serializes

@@ -233,6 +233,12 @@ func InstalledManifest(ctx context.Context, db *sql.DB, pluginID string) (*Manif
 	if !ok {
 		return nil, false, nil
 	}
+	return manifestOfVersion(pluginID, version)
+}
+
+// manifestOfVersion reads one installed version's manifest.json; ok=false
+// when the file is absent (see InstalledManifest).
+func manifestOfVersion(pluginID, version string) (*Manifest, bool, error) {
 	// Same traversal guard as Exporter.Export: id/version come from the DB
 	// here, not a request, but the resolved path must still stay under the
 	// plugin base dir.
@@ -254,4 +260,20 @@ func InstalledManifest(ctx context.Context, db *sql.DB, pluginID string) (*Manif
 		return nil, false, fmt.Errorf("parse manifest for %s v%s: %w", pluginID, version, err)
 	}
 	return m, true, nil
+}
+
+// VersionDeclaresSetting reports whether an installed version's manifest
+// declares a setting. A stored plugin_settings row proves nothing: core has
+// written rows a plugin never declared.
+func VersionDeclaresSetting(pluginID, version, key string) (bool, error) {
+	m, ok, err := manifestOfVersion(pluginID, version)
+	if err != nil || !ok {
+		return false, err
+	}
+	for _, s := range m.Settings {
+		if s.Key == key {
+			return true, nil
+		}
+	}
+	return false, nil
 }
