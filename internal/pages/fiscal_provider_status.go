@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -47,6 +48,10 @@ const (
 // Steps the screen can show. The plugin names the first six; core adds the
 // four network steps by diagnosing a transport failure.
 const stepTransport = "transport"
+
+// stepRequestRefused: the service answered 400. fiskaltrust answers so when the
+// account id or the token is not known, so the text names them.
+const stepRequestRefused = "request_refused"
 
 var fiscalPluginSteps = []string{"no_credential", "http_status", "auth", "parse", stepTransport, "not_permitted"}
 
@@ -220,6 +225,9 @@ func askFiscalProviderStatus(ctx context.Context, d *common.Deps, op string) pro
 			res.Step = in.Step
 			if !slices.Contains(fiscalPluginSteps, res.Step) {
 				res.Step = "parse"
+			}
+			if res.Step == "http_status" && res.HTTPStatus == http.StatusBadRequest {
+				res.Step = stepRequestRefused
 			}
 			if res.Step == stepTransport && res.Host != "" {
 				dctx, cancel := context.WithTimeout(ctx, 10*time.Second)

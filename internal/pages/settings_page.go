@@ -4104,6 +4104,10 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 		}
+		realSalesOffBy, ok := realSalesOffApprover(w, r, d, key, logicalKey, storageKey, value)
+		if !ok {
+			return
+		}
 		// ut-docs#1750: a country edit goes through the shared invariant
 		// every writer of store.country uses (fiscal_country_change.go) —
 		// before the value is persisted, so a failure can never leave the
@@ -4219,9 +4223,12 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// Recorded against the row actually written (the per-country
 			// storage key, ADR-0083), so the trail names the market whose
 			// posture changed rather than the flat logical name.
+			payload := map[string]any{"actor": getSessionUserID(r), "from": prevFiscalValue, "to": value}
+			if realSalesOffBy != "" {
+				payload["approved_by"] = realSalesOffBy
+			}
 			if auditErr := data.NewPOSRepo(d.Db).InsertAudit(r.Context(), nil, getSessionUserID(r),
-				"fiscal_settings", storageKey, fiscalToggleAction,
-				map[string]any{"actor": getSessionUserID(r), "from": prevFiscalValue, "to": value},
+				"fiscal_settings", storageKey, fiscalToggleAction, payload,
 				time.Now().UTC().Format(time.RFC3339), ""); auditErr != nil {
 				logging.L().Errorf("fiscal settings: audit log for %s (%s -> %s) failed: %v", storageKey, prevFiscalValue, value, auditErr)
 			}

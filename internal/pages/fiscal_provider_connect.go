@@ -51,6 +51,7 @@ var connectStepKeys = map[string]string{
 	"timeout":           "settings.fiscal_connect.step.timeout",
 	"transport":         "settings.fiscal_connect.step.transport",
 	"http_status":       "settings.fiscal_connect.step.http_status",
+	stepRequestRefused:  "settings.fiscal_connect.step.request_refused",
 	"auth":              "settings.fiscal_connect.step.auth",
 	"parse":             "settings.fiscal_connect.step.parse",
 	"not_permitted":     "settings.fiscal_connect.step.not_permitted",

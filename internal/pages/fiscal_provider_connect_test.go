@@ -366,6 +366,16 @@ func TestConnect_TestResultsPerStep(t *testing.T) {
 	}
 }
 
+// Seen in the sandbox: a wrong id or token is answered with 400, not 401.
+func TestConnect_BadRequestAsksToCheckTheValues(t *testing.T) {
+	e := newCNEnv(t, func() string { return `{"status":"failed","step":"http_status","http_status":400}` })
+	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)
+	body := e.follow(t, e.post(t, "test", ""))
+	if !strings.Contains(body, en("settings.fiscal_connect.step.request_refused")) || strings.Contains(body, en("settings.fiscal_connect.step.http_status")) {
+		t.Fatalf("%s", body)
+	}
+}
+
 func TestConnect_TestOKStoresLastResultAndOffersEnvironments(t *testing.T) {
 	e := newCNEnv(t, func() string { return `{"status":"ok","environments":["sandbox","production"]}` })
 	e.save(t, cnAccountID, cnToken, "sandbox", cnOwnerPIN)

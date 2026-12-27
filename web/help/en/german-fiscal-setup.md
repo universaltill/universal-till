@@ -15,6 +15,10 @@ This page explains the German route that signs sales through a **fiskaltrust clo
 
 Germany is in **shadow / test** mode. Signatures made now are for testing and are not relied on as your real signing. A shop moves to **production mode** only when it is switched on for that shop (it is off by default, set by Universal Till staff, and recorded), after your own provider set-up has been tested against the production environment. Until then, German fiscal screens show a test label. Do not take real sales in Germany on this till while it is in test mode. Only Universal Till staff can switch production on or off.
 
+While real sales are off, every page of the till shows **Not ready for real sales - practice only**. Turning real sales off again needs the owner's PIN, and the till records who did it.
+
+The first real sale with a new CashBox must be one real purchase, paid in **cash**, at the main till. The till records it only when it comes back signed. If it does not, give the cash back, check the connection and take the sale again. After that all payment types are open. The same happens again after you connect another CashBox or replace the main till.
+
 ## What you bring
 
 - **Your own fiskaltrust operator account.** The account, its contract and its support are yours. Universal Till is not the operator and does not set up or hold your TSE.

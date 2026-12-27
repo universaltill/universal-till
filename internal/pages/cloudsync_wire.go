@@ -30,6 +30,7 @@ import (
 	"github.com/universaltill/universal-till/internal/diagnostics"
 	"github.com/universaltill/universal-till/internal/directivekey"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -90,7 +91,8 @@ func rejectRemoteFiscalPostureWrite(d *common.Deps, key string) error {
 	if tillOwnedFiscalKey(logicalKey) { // ut-docs#8922: provider choice, environment and proof come from the till's own screens
 		return fmt.Errorf("%s is written by the till and cannot be set via a remote directive", logicalKey)
 	}
-	if logicalKey == wireKeySigningDeviceConfigured || logicalKey == wireKeySigningDeviceFailingSince {
+	if logicalKey == wireKeySigningDeviceConfigured || logicalKey == wireKeySigningDeviceFailingSince ||
+		(logicalKey == fiscal.KeySystemOfRecord && signingProviderMarket(d)) { // needs the owner's PIN (ADR-0241 point 6)
 		return fmt.Errorf("fiscal posture (%s) is owner-only and cannot be set via a remote directive", logicalKey)
 	}
 	return nil

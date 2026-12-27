@@ -700,3 +700,99 @@ func TestSigningProof_FirstSaleIsCashOnly(t *testing.T) {
 		}
 	})
 }
+
+// ADR-0241 point 6: "real sales" goes off only with the owner's PIN, typed
+// for exactly this, after a plain warning; who did it is recorded.
+func TestRealSales_OffNeedsTheOwnersPIN(t *testing.T) {
+	off := func(e *pfEnv, value, pin string) *httptest.ResponseRecorder {
+		f := url.Values{"key": {fiscal.KeySystemOfRecord}, "value": {value}}
+		if pin != "" {
+			f.Set("override_pin", pin)
+		}
+		return e.do(t, http.MethodPost, "/api/settings/upsert", f)
+	}
+	for _, value := range []string{"false", "", "no"} {
+		e := newPFEnv(t)
+		registerSettings(e.mux, e.dp)
+		e.goLive(t)
+		e.set(t, fiscal.KeySystemOfRecord, "true")
+		rec := off(e, value, "")
+		if e.get(t, fiscal.KeySystemOfRecord) != "true" {
+			t.Fatalf("value %q: real sales went off without a PIN", value)
+		}
+		if b := rec.Body.String(); !strings.Contains(b, "elevation-modal") || !strings.Contains(b, "without a real signature") {
+			t.Fatalf("value %q: no dialog that says what happens: %s", value, b)
+		}
+		for _, pin := range []string{"000000", cnMgrPIN} {
+			if off(e, value, pin); e.get(t, fiscal.KeySystemOfRecord) != "true" {
+				t.Fatalf("PIN %s turned real sales off", pin)
+			}
+		}
+		off(e, value, cnOwnerPIN)
+		if got := e.get(t, fiscal.KeySystemOfRecord); got != value {
+			t.Fatalf("the owner could not turn real sales off: %q", got)
+		}
+		var payload string
+		if err := e.dp.Db.QueryRow(`SELECT data_json FROM audit_log WHERE action = 'system_of_record_changed' ORDER BY rowid DESC LIMIT 1`).Scan(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(payload, `"approved_by":"own1"`) || !strings.Contains(payload, `"from":"true"`) || strings.Contains(payload, cnOwnerPIN) {
+			t.Errorf("audit %s", payload)
+		}
+	}
+	t.Run("another market is unchanged", func(t *testing.T) {
+		e := newPFEnv(t)
+		registerSettings(e.mux, e.dp)
+		e.goLive(t)
+		e.set(t, fiscal.KeySystemOfRecord, "true")
+		e.dp.UpdateState(func(s *common.RuntimeState) { s.Country = "TR" })
+		if off(e, "false", ""); e.get(t, fiscal.KeySystemOfRecord) != "false" {
+			t.Error("a market without provider choice got the new question")
+		}
+	})
+	t.Run("never by a cloud directive", func(t *testing.T) {
+		e := newPFEnv(t)
+		e.goLive(t)
+		e.set(t, fiscal.KeySystemOfRecord, "true")
+		if err := rejectRemoteFiscalPostureWrite(e.dp, fiscal.KeySystemOfRecord); err == nil {
+			t.Error("the cloud could switch real sales without the owner's PIN")
+		}
+	})
+}
+
+// ADR-0241 point 6: a German till that takes no real sales says so above every
+// page, for everybody, and it cannot be closed.
+func TestRealSales_LastingNoticeWhileOff(t *testing.T) {
+	notice := func(e *pfEnv) string {
+		registerOnce(e)
+		return e.do(t, http.MethodGet, "/ui/test-shop-chip", nil).Body.String()
+	}
+	e := newPFEnv(t)
+	if b := notice(e); !strings.Contains(b, "Not ready for real sales") {
+		t.Fatalf("no notice: %q", b)
+	}
+	e.goLive(t)
+	e.set(t, fiscal.KeySystemOfRecord, "true")
+	if b := notice(e); strings.TrimSpace(b) != "" {
+		t.Errorf("a live shop shows %q", b)
+	}
+	e.set(t, fiscal.KeySystemOfRecord, "false")
+	e.dp.UpdateState(func(s *common.RuntimeState) { s.Country = "GB" })
+	if b := notice(e); strings.TrimSpace(b) != "" {
+		t.Errorf("a market without a signing duty shows %q", b)
+	}
+	e.dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	e.set(t, "entitlement.test_shop", "true")
+	if b := notice(e); !strings.Contains(b, "TEST shop") || strings.Contains(b, "Not ready") {
+		t.Errorf("a test shop shows %q", b)
+	}
+}
+
+var chipOn = map[*pfEnv]bool{}
+
+func registerOnce(e *pfEnv) {
+	if !chipOn[e] {
+		chipOn[e] = true
+		registerTestShopChip(e.mux, e.dp)
+	}
+}
