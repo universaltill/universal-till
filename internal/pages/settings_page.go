@@ -1057,7 +1057,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			"tipsEnabled":           common.TipsEnabled(r.Context(), d.Settings),
 			"tipPresetsValue":       tipPresetsValue,
 			"cardWaitMinutes":       data.CardWaitMinutes(cardWaitRaw), // ut-docs#8740
-			"plainCardOn":           plainCardOn == "1",
+			"plainCardOn":           plainCardOn != "0",
 			"payFees":               feeRows,
 			"tapSettingsAvailable":  tapSettingsAvailable(), // ut-docs#6458: link only with a native bridge
 			"exportEntries":         exportEntries,

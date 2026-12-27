@@ -425,7 +425,7 @@
       "type": "bool",
       "tier": "normal",
       "secret": false,
-      "default": "0",
+      "default": "1",
       "on": "1",
       "off": "0",
       "min": null,
@@ -453,7 +453,7 @@
       "unit": "",
       "pattern": "",
       "label": "Keep the plain Card button beside a connected card terminal",
-      "help": "The plain Card button records a sale as paid and asks no terminal. It is hidden as soon as a card terminal is connected to the till, so that nobody taps it by mistake. A shop without a connected terminal always sees it.",
+      "help": "The plain Card button records a sale as paid and asks no terminal. If a card terminal is connected to the till, remove the tick to hide the button, so that nobody taps it by mistake. A shop without a connected terminal always sees it.",
       "option_label_keys": null,
       "option_labels": null,
       "option_hints": null

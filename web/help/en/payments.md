@@ -61,11 +61,11 @@ A card machine whose plugin cannot be stopped from the till shows **This card ma
 
 ## The plain Card button beside a connected card terminal
 
-The plain **Card** button records a sale as paid. It does not ask any terminal. When a card terminal is connected to the till, a wrong tap on it would mean that the goods leave the shop and nobody has paid. So the till hides this button as soon as a card terminal is connected. A shop without a connected terminal always sees it.
+The plain **Card** button records a sale as paid. It does not ask any terminal. When a card terminal is connected to the till, a wrong tap on it would mean that the goods leave the shop and nobody has paid. So you can hide the button on a till with a connected card terminal. A shop without a connected terminal always sees it.
 
-To show it anyway, a manager opens **Settings → Payments** and ticks **Keep the plain Card button beside a connected card terminal**.
+To hide it, a manager opens **Settings → Payments** and removes the tick from **Keep the plain Card button beside a connected card terminal**.
 
-If the connected terminal is broken:
+If the button is hidden and the connected terminal is broken:
 
 1. Type the amount yourself into a terminal that works, and let the customer pay there.
 2. On the till, tap **Pay**, then **Card by hand**.

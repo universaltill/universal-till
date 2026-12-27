@@ -3717,7 +3717,7 @@
   "settings.payments.card_wait_4": "4 minutes",
   "settings.payments.card_wait_invalid": "Choose 2, 3 or 4 minutes.",
   "settings.payments.plain_card": "Keep the plain Card button beside a connected card terminal",
-  "settings.payments.plain_card_help": "The plain Card button records a sale as paid and asks no terminal. It is hidden as soon as a card terminal is connected to the till, so that nobody taps it by mistake. A shop without a connected terminal always sees it.",
+  "settings.payments.plain_card_help": "The plain Card button records a sale as paid and asks no terminal. If a card terminal is connected to the till, remove the tick to hide the button, so that nobody taps it by mistake. A shop without a connected terminal always sees it.",
   "settings.printer.address": "Printer address",
   "settings.printer.apply": "Save printer",
   "settings.printer.charset": "Characters",

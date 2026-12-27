@@ -110,14 +110,14 @@ for (const vp of [
   });
 }
 
-// ut-docs#8985: beside a connected reader the plain Card button is hidden, unless
-// the shop keeps it (payments.plain_card_button).
+// ut-docs#8985: the plain Card button stays beside a connected reader until
+// the shop hides it (payments.plain_card_button).
 async function keepPlainCard(on: '0' | '1'): Promise<void> {
   const res = await page.request.post('/api/settings/payments-plain-card', { form: { on } });
   expect(await res.text()).toContain('✓'); // a refusal is also a 200
 }
 
-test('O1: a connected reader hides the plain card button; when kept, the two read differently', async () => {
+test('O1: beside a connected reader the plain card button reads differently; the shop can hide it', async () => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await page.locator('.scan-row input[name=code]').fill('5000000000012');
@@ -125,18 +125,18 @@ test('O1: a connected reader hides the plain card button; when kept, the two rea
   await expect(page.locator('#basket')).toContainText('Coca-Cola');
   await page.getByTestId('payment-open').click();
   const plain = page.locator('#panel-pay .pay-grid [data-method=card]');
-  await expect(page.getByTestId('pay-card-readers')).toBeVisible();
-  await expect(plain).toHaveCount(0);
+  await expect(plain).toHaveText('Card');
+  await expect(page.getByTestId('pay-card-readers')).toContainText('Card reader');
 
-  await keepPlainCard('1');
+  await keepPlainCard('0');
   try {
     await page.goto('/');
     await expect(page.locator('#basket')).toContainText('Coca-Cola');
     await page.getByTestId('payment-open').click();
-    await expect(plain).toHaveText('Card');
-    await expect(page.getByTestId('pay-card-readers')).toContainText('Card reader');
+    await expect(page.getByTestId('pay-card-readers')).toBeVisible();
+    await expect(plain).toHaveCount(0);
   } finally {
-    await keepPlainCard('0');
+    await keepPlainCard('1');
   }
 });
 

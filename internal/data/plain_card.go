@@ -3,7 +3,8 @@ package data
 // The plain Card button beside a connected card terminal (ut-docs#8985).
 const (
 	// PlainCardButtonKey is the shop-wide switch that keeps the plain Card
-	// button on a till with a connected card terminal. Unset = hidden there.
+	// button on a till with a connected card terminal. Unset = shown there;
+	// only "0" hides it.
 	PlainCardButtonKey = "payments.plain_card_button"
 
 	// PaymentMethodCard is the built-in card tender: it only records a payment,

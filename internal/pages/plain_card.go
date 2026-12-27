@@ -20,8 +20,8 @@ import (
 
 // ut-docs#8985: the built-in Card method records a card payment and asks no
 // terminal. On a till with a connected card terminal one wrong tap books a sale
-// as paid that nobody paid, so it is hidden and refused there. The shop can
-// switch it back on; if the terminal is broken, a manager enters one card
+// as paid that nobody paid, so the shop can hide it there; it is then refused
+// too. While it is hidden and the terminal is broken, a manager enters one card
 // payment by hand with a PIN.
 
 // errPlainCardHidden: a plain card leg on a till with a connected terminal.
@@ -100,7 +100,7 @@ func plainCardHidden(ctx context.Context, d *common.Deps) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if on == "1" {
+	if on != "0" {
 		return false, nil
 	}
 	return connectedCardTerminal(ctx, d)

@@ -29,6 +29,10 @@ func newPlainCardRig(t *testing.T) *plainCardRig {
 	registerIndex(mux, dp)
 	dp.AuthSvc = auth.NewService(dp.Db)
 	seedOperatorWithPIN(t, dp.AuthSvc)
+	// These tests are about a shop that hides the button; the default shows it.
+	if err := dp.Settings.Set(t.Context(), data.PlainCardButtonKey, "0"); err != nil {
+		t.Fatal(err)
+	}
 	return &plainCardRig{t, mux, dp}
 }
 
@@ -114,6 +118,20 @@ func TestPlainCard_ShopWithoutATerminalSeesNoChange(t *testing.T) {
 	}
 	seedReaderPlugin(t, c.dp, "com.example.a", "alpha", true)
 	c.wantShown("plugin installed, no terminal set up", true)
+}
+
+// Until a shop hides it, the button stays beside a connected terminal.
+func TestPlainCard_ShownBesideATerminalUntilTheShopHidesIt(t *testing.T) {
+	c := newPlainCardRig(t)
+	if _, err := c.dp.Db.Exec(`DELETE FROM settings WHERE key = ?`, data.PlainCardButtonKey); err != nil {
+		t.Fatal(err)
+	}
+	c.terminal("com.example.a", "alpha")
+	c.wantShown("never chosen", true)
+	scan(t, c.dp)
+	if c.tap(); c.sales() != 1 {
+		t.Error("the button is shown, but its payment was refused")
+	}
 }
 
 func TestPlainCard_HiddenAndRefusedBesideATerminalOfAnyPlugin(t *testing.T) {
@@ -271,7 +289,7 @@ func TestPlainCard_ByHandOnlyWhereTheButtonIsHidden(t *testing.T) {
 
 func TestPlainCard_SettingIsInTheRegistryForTheCloud(t *testing.T) {
 	s, ok := data.LookupAgentSetting(data.PlainCardButtonKey)
-	if !ok || !s.RemoteWritable || s.Default != "0" || s.On != "1" || s.Off != "0" || s.MinTillVersion != "0.47.0" {
+	if !ok || !s.RemoteWritable || s.Default != "1" || s.On != "1" || s.Off != "0" || s.MinTillVersion != "0.47.0" {
 		t.Fatalf("%s = %+v, %v", data.PlainCardButtonKey, s, ok)
 	}
 	if shopWideLockRegions[s.Region] != data.PlainCardButtonKey {
