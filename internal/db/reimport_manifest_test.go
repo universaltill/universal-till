@@ -164,7 +164,7 @@ var wantImmutable = []string{
 	// refunds, tax, receipts, Z reports, fiscal journals, number series, audit
 	"refund_attempts", "refund_leg_choices", "invoices", "fiscal_receipt_evidence", "report_archive",
 	"fiscal_tse_reconciled_signatures", "fiscal_sign_starts", "fiscal_sign_journal", "fiscal_order_starts",
-	"fiscal_signing_outages", "fiscal_cashier_numbers", "number_series", "order_no_issued", "audit_log",
+	"fiscal_signing_outages", "fiscal_other_receipts", "fiscal_cashier_numbers", "number_series", "order_no_issued", "audit_log",
 	// reset archive
 	"reset_batches", "age_verifications_archive", "cleared_baskets_archive", "held_sales_archive",
 	"invoices_archive", "no_sale_events_archive", "payments_archive", "sale_charges_archive",
@@ -174,8 +174,8 @@ var wantImmutable = []string{
 }
 
 func TestReimportManifest_ImmutableExactSet(t *testing.T) {
-	if len(wantImmutable) != 45 {
-		t.Fatalf("literal list has %d tables, want 45", len(wantImmutable))
+	if len(wantImmutable) != 46 {
+		t.Fatalf("literal list has %d tables, want 46", len(wantImmutable))
 	}
 	got := manifestNames(classImmutable)
 	want := append([]string(nil), wantImmutable...)
@@ -320,6 +320,7 @@ func TestReimportManifest_DerivedVarsAndLookup(t *testing.T) {
 var roundTripOverride = map[string]any{
 	"worker_allocations_archive.source_type":   "tip",
 	"invoices.kind":                            "invoice",
+	"fiscal_other_receipts.kind":               "start",
 	"stock_movements_archive.variant_id":       nil,
 	"sale_lines_archive.variant_id":            nil,
 	"sale_lines.variant_id":                    nil,

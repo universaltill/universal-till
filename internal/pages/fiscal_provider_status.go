@@ -31,8 +31,9 @@ const fiscalProviderStatusAskEvent = plugins.FiscalProviderStatusAskEvent
 const fiscalProviderStatusBudget = 5000 * time.Millisecond
 
 // fiscalProviderStatusMaxAnswer caps the answer core will parse; a signer
-// that prints more is treated as a parse failure.
-const fiscalProviderStatusMaxAnswer = 4096
+// that prints more is treated as a parse failure. The signatures of the
+// receipts it sent are in the answer (contract 1.27.0).
+const fiscalProviderStatusMaxAnswer = 256 << 10
 
 // fiscalStatusBusy allows one test or recover at a time: two presses (two
 // tabs, a double tap) could otherwise hold both of the signer's WASM slots
@@ -128,6 +129,8 @@ type rawProviderStatus struct {
 	FailedMode   bool     `json:"failed_mode"`
 	QueueState   string   `json:"queue_state"`
 	QueueReason  string   `json:"queue_reason"`
+	// Receipts are the signed receipts of this ask, for the till to keep.
+	Receipts []rawOtherReceipt `json:"receipts"`
 }
 
 // fiscalStatusSigner is the active signer when it also answers the status
@@ -193,6 +196,7 @@ func askFiscalProviderStatus(ctx context.Context, d *common.Deps, op string) pro
 	}
 	defer fiscalStatusBusy.Unlock()
 	res := providerStatusResult{Available: true}
+	asked, _ := signingAccount(ctx, d)
 	askCtx, cancel := context.WithTimeout(ctx, fiscalProviderStatusBudget)
 	defer cancel()
 	raw, answered, err := plugins.SharedBus(d.Db).AskPlugin(askCtx, signer, fiscalProviderStatusAskEvent, map[string]string{"op": op})
@@ -209,6 +213,7 @@ func askFiscalProviderStatus(ctx context.Context, d *common.Deps, op string) pro
 			res.Step = "parse"
 			break
 		}
+		keepOtherReceipts(ctx, d, asked, in.Receipts)
 		res.OK = in.Status == "ok"
 		res.FailedMode = in.FailedMode
 		res.QueueState = cleanQueueState(in.QueueState)

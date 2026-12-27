@@ -67,13 +67,16 @@ func askFiscalRecord(ctx context.Context, d *common.Deps, rec fiscalRecordAsk) s
 	}
 	askCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fiscalRecordBudget)
 	defer cancel()
+	asked, _ := signingAccount(ctx, d)
 	raw, answered, err := plugins.SharedBus(d.Db).AskPlugin(askCtx, signer, plugins.FiscalRecordAskEvent, rec)
 	var in struct {
-		Status string `json:"status"`
+		Status   string            `json:"status"`
+		Receipts []rawOtherReceipt `json:"receipts"`
 	}
 	if err != nil || !answered || len(raw) > fiscalProviderStatusMaxAnswer || json.Unmarshal(raw, &in) != nil {
 		return fiscalRecordUnreachable
 	}
+	keepOtherReceipts(ctx, d, asked, in.Receipts)
 	if in.Status != fiscalRecordTaken && in.Status != fiscalRecordNotNeeded {
 		return fiscalRecordUnreachable
 	}

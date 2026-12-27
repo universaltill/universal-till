@@ -267,26 +267,26 @@ func TestFiscalProviderStatus_LastResultIsStoredWithoutDetail(t *testing.T) {
 	}
 }
 
-// An answer over 4 KiB is not parsed: a runaway signer is a parse failure (L2).
+// An answer over the cap is not parsed: a runaway signer is a parse failure (L2).
 func TestFiscalProviderStatus_OversizeAnswerIsAParseFailure(t *testing.T) {
 	dp := statusDeps(t)
 	seedStatusSigner(t, dp, "com.test.signer", true, func() string {
-		return `{"status":"ok","host":"` + strings.Repeat("a", 5000) + `"}`
+		return `{"status":"ok","host":"` + strings.Repeat("a", fiscalProviderStatusMaxAnswer) + `"}`
 	})
 	res := askFiscalProviderStatus(context.Background(), dp, "test")
 	if res.OK || res.Step != "parse" {
-		t.Fatalf("a 5000-byte answer gave %+v, want failed step parse", res)
+		t.Fatalf("an answer over the cap gave %+v, want failed step parse", res)
 	}
 }
 
 func TestFiscalProviderStatus_AnswerJustUnderTheCapIsParsed(t *testing.T) {
 	dp := statusDeps(t)
 	seedStatusSigner(t, dp, "com.test.signer", true, func() string {
-		pad := strings.Repeat(" ", 4000)
+		pad := strings.Repeat(" ", fiscalProviderStatusMaxAnswer-15)
 		return `{"status":"ok"}` + pad
 	})
 	if res := askFiscalProviderStatus(context.Background(), dp, "test"); !res.OK {
-		t.Fatalf("a 4015-byte answer gave %+v, want ok", res)
+		t.Fatalf("an answer at the cap gave %+v, want ok", res)
 	}
 }
 
