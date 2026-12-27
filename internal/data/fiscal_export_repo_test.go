@@ -18,11 +18,11 @@ func TestFiscalExports(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	keep("old-queue", "day_close", "production", "q-0", "2027-01-01T20:00:00Z")
-	keep("day-2", "day_close", "production", "q-1", "2027-01-16T20:00:00.5Z")
-	keep("day-1", "day_close", "production", "q-1", "2027-01-15T20:00:00Z")
-	keep("cash", "cash_movement", "production", "q-1", "2027-01-16T12:00:00Z")
-	keep("test", "day_close", "sandbox", "q-1", "2027-01-16T21:00:00Z")
+	keep("old-queue", "day_close", "production", "q-0", "2026-01-01T20:00:00Z")
+	keep("day-2", "day_close", "production", "q-1", "2026-01-16T20:00:00.5Z")
+	keep("day-1", "day_close", "production", "q-1", "2026-01-15T20:00:00Z")
+	keep("cash", "cash_movement", "production", "q-1", "2026-01-16T12:00:00Z")
+	keep("test", "day_close", "sandbox", "q-1", "2026-01-16T21:00:00Z")
 	r := data.NewFiscalExportRepo(d)
 	got, err := r.DayClosings(ctx, "prov", "production")
 	if err != nil || len(got) != 2 || got[0].Ref != "day-1" || got[1].Ref != "day-2" {
@@ -34,7 +34,7 @@ func TestFiscalExports(t *testing.T) {
 	if s, err := r.DeviceLog(ctx, "prov", "production", "q-1"); err != nil || s.Newest != 0 || !s.LastWhole.IsZero() {
 		t.Fatalf("log state = %+v, %v", s, err)
 	}
-	at := time.Date(2027, 1, 16, 21, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 1, 16, 21, 0, 0, 0, time.UTC)
 	for _, err := range []error{
 		r.RecordClosing(ctx, "prov", "production", got[0], at), r.RecordClosing(ctx, "prov", "production", got[0], at), // twice is fine
 		r.RecordDevice(ctx, "prov", "production", got[0], true, 500, at),

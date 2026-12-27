@@ -55,14 +55,14 @@ func entry(at int64, body string) file {
 }
 
 func TestClosings(t *testing.T) {
-	z := zipOf(t, file{"2027-01-15_00001/cashpointclosing.csv", "a"}, file{"2027-01-15_00001/transactions.csv", "b"},
-		file{"2027-01-15_00002/cashpointclosing.csv", "c"}, file{"other/readme.txt", "d"})
+	z := zipOf(t, file{"2026-01-15_00001/cashpointclosing.csv", "a"}, file{"2026-01-15_00001/transactions.csv", "b"},
+		file{"2026-01-15_00002/cashpointclosing.csv", "c"}, file{"other/readme.txt", "d"})
 	got, err := Closings(bytes.NewReader(z), int64(len(z)))
-	if err != nil || !reflect.DeepEqual(got, []string{"2027-01-15_00001", "2027-01-15_00002"}) {
+	if err != nil || !reflect.DeepEqual(got, []string{"2026-01-15_00001", "2026-01-15_00002"}) {
 		t.Fatalf("closings = %v, %v", got, err)
 	}
 	damaged := bytes.Clone(z)
-	damaged[len("2027-01-15_00001/cashpointclosing.csv")+30] ^= 0xff // the first file's first byte
+	damaged[len("2026-01-15_00001/cashpointclosing.csv")+30] ^= 0xff // the first file's first byte
 	none := zipOf(t, file{"x/readme.txt", "d"})
 	for name, b := range map[string][]byte{"empty answer": nil, "not a zip": []byte("<html>"), "cut": z[:len(z)-30], "damaged": damaged, "no closing": none} {
 		if got, err := Closings(bytes.NewReader(b), int64(len(b))); err == nil {
@@ -116,7 +116,7 @@ func TestNewEntries(t *testing.T) {
 func packed(t *testing.T, body []byte) []dayrecords.Package {
 	t.Helper()
 	var out []dayrecords.Package
-	err := Pack(Info{StoreID: "store-1", Day: "2027-01-15", Kind: KindDevice, Content: ContentWhole, Name: "device-log.tar", ClosingRef: "day-1", LogOldest: 100, LogLast: 300},
+	err := Pack(Info{StoreID: "store-1", Day: "2026-01-15", Kind: KindDevice, Content: ContentWhole, Name: "device-log.tar", ClosingRef: "day-1", LogOldest: 100, LogLast: 300},
 		bytes.NewReader(body), int64(len(body)), func(p dayrecords.Package) error { out = append(out, p); return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func open(t *testing.T, z []byte) map[string][]byte {
 
 func TestPackOneFile(t *testing.T) {
 	ps := packed(t, []byte("the file"))
-	if len(ps) != 1 || !strings.HasPrefix(ps[0].Period, "2027-01-15T-") || ps[0].Period[12:] != ps[0].SHA256[:16] {
+	if len(ps) != 1 || !strings.HasPrefix(ps[0].Period, "2026-01-15T-") || ps[0].Period[12:] != ps[0].SHA256[:16] {
 		t.Fatalf("packages = %d", len(ps))
 	}
 	f := open(t, ps[0].ZIP)
@@ -155,7 +155,7 @@ func TestPackOneFile(t *testing.T) {
 	if err := json.Unmarshal(f["manifest.json"], &m); err != nil {
 		t.Fatal(err)
 	}
-	for k, want := range map[string]any{"kind": "device_export", "content": "whole_device_log", "store_id": "store-1", "day": "2027-01-15",
+	for k, want := range map[string]any{"kind": "device_export", "content": "whole_device_log", "store_id": "store-1", "day": "2026-01-15",
 		"closing_ref": "day-1", "file": "device-log.tar", "file_size": 8.0, "part": 1.0, "parts": 1.0, "oldest_entry": "1970-01-01T00:01:40Z", "newest_entry": "1970-01-01T00:05:00Z"} {
 		if m[k] != want {
 			t.Errorf("manifest %s = %v, want %v", k, m[k], want)

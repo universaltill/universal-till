@@ -152,16 +152,16 @@ func unix(s string) int64 {
 func TestFiscalExports_AfterEachClosing(t *testing.T) {
 	e := newExportEnv(t)
 	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
-	now := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	now := time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC)
 	if e.x.round(t.Context(), now); len(e.asks) != 0 {
 		t.Fatalf("asked without a closing: %v", e.asks)
 	}
-	e.close(t, "day-1", "2027-01-15T12:00:00Z")
-	e.files["closing"] = closingZIP("2027-01-15_00001")
-	first := deviceTAR(unix("2027-01-10T10:00:00Z"), unix("2027-01-15T11:59:00Z"))
+	e.close(t, "day-1", "2026-01-15T12:00:00Z")
+	e.files["closing"] = closingZIP("2026-01-15_00001")
+	first := deviceTAR(unix("2026-01-10T10:00:00Z"), unix("2026-01-15T11:59:00Z"))
 	e.files["device"] = first
 	e.x.round(t.Context(), now)
-	want := "2027-01-15 closing_export closing|2027-01-15 device_export whole_device_log"
+	want := "2026-01-15 closing_export closing|2026-01-15 device_export whole_device_log"
 	if got := strings.Join(e.kinds(), "|"); got != want {
 		t.Fatalf("sent %s", got)
 	}
@@ -172,7 +172,7 @@ func TestFiscalExports_AfterEachClosing(t *testing.T) {
 		t.Errorf("manifest %v", m)
 	}
 	// The window reaches past the closing, whose own time the service rounds.
-	if e.asks[0]["export"] != "closing" || e.asks[0]["to"] <= "2027-01-15T12:00:00Z" || e.asks[0]["from"] >= "2027-01-15T00:00:00Z" {
+	if e.asks[0]["export"] != "closing" || e.asks[0]["to"] <= "2026-01-15T12:00:00Z" || e.asks[0]["from"] >= "2026-01-15T00:00:00Z" {
 		t.Errorf("asked %v", e.asks[0])
 	}
 	asked := len(e.asks)
@@ -181,25 +181,25 @@ func TestFiscalExports_AfterEachClosing(t *testing.T) {
 	}
 
 	// Next day: only what is new on the device, the days before it overlapping.
-	e.close(t, "day-2", "2027-01-16T12:00:00Z")
-	e.files["closing"] = closingZIP("2027-01-16_00002")
-	e.files["device"] = deviceTAR(unix("2027-01-10T10:00:00Z"), unix("2027-01-15T11:59:00Z"), unix("2027-01-16T11:59:00Z"))
+	e.close(t, "day-2", "2026-01-16T12:00:00Z")
+	e.files["closing"] = closingZIP("2026-01-16_00002")
+	e.files["device"] = deviceTAR(unix("2026-01-10T10:00:00Z"), unix("2026-01-15T11:59:00Z"), unix("2026-01-16T11:59:00Z"))
 	e.x.round(t.Context(), now.AddDate(0, 0, 1))
-	if got := strings.Join(e.kinds()[2:], "|"); got != "2027-01-16 closing_export closing|2027-01-16 device_export new_device_entries" {
+	if got := strings.Join(e.kinds()[2:], "|"); got != "2026-01-16 closing_export closing|2026-01-16 device_export new_device_entries" {
 		t.Fatalf("sent %s", got)
 	}
-	if e.asks[asked]["from"] <= "2027-01-15T12:00:00Z" || e.asks[asked]["from"] >= "2027-01-15T12:01:00Z" {
+	if e.asks[asked]["from"] <= "2026-01-15T12:00:00Z" || e.asks[asked]["from"] >= "2026-01-15T12:01:00Z" {
 		t.Errorf("the second window starts at %s", e.asks[asked]["from"])
 	}
-	if body := e.sent[3].files["device-log.tar"]; bytes.Contains(body, []byte("entry 1799575200")) || !bytes.Contains(body, []byte(fmt.Sprintf("entry %d", unix("2027-01-16T11:59:00Z")))) {
+	if body := e.sent[3].files["device-log.tar"]; bytes.Contains(body, []byte("entry 1799575200")) || !bytes.Contains(body, []byte(fmt.Sprintf("entry %d", unix("2026-01-16T11:59:00Z")))) {
 		t.Error("the new entries are not the new ones")
 	}
 
 	// A new month: the whole log again.
-	e.close(t, "day-3", "2027-02-01T12:00:00Z")
-	e.files["device"] = deviceTAR(unix("2027-01-10T10:00:00Z"), unix("2027-02-01T11:59:00Z"))
-	e.x.round(t.Context(), time.Date(2027, 2, 1, 12, 30, 0, 0, time.UTC))
-	if got := e.kinds(); got[len(got)-1] != "2027-02-01 device_export whole_device_log" {
+	e.close(t, "day-3", "2026-02-01T12:00:00Z")
+	e.files["device"] = deviceTAR(unix("2026-01-10T10:00:00Z"), unix("2026-02-01T11:59:00Z"))
+	e.x.round(t.Context(), time.Date(2026, 2, 1, 12, 30, 0, 0, time.UTC))
+	if got := e.kinds(); got[len(got)-1] != "2026-02-01 device_export whole_device_log" {
 		t.Fatalf("sent %v", got)
 	}
 }
@@ -209,14 +209,14 @@ func TestFiscalExports_AfterEachClosing(t *testing.T) {
 func TestFiscalExports_AnotherDevice(t *testing.T) {
 	e := newExportEnv(t)
 	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
-	e.files["closing"] = closingZIP("2027-01-15_00001")
-	e.close(t, "day-1", "2027-01-15T12:00:00Z")
-	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
-	e.x.round(t.Context(), time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC))
-	e.close(t, "day-2", "2027-01-16T12:00:00Z")
-	e.files["device"] = deviceTAR(unix("2027-01-16T11:00:00Z"))
-	e.x.round(t.Context(), time.Date(2027, 1, 16, 12, 30, 0, 0, time.UTC))
-	if got := e.kinds(); len(got) != 4 || got[3] != "2027-01-16 device_export whole_device_log" {
+	e.files["closing"] = closingZIP("2026-01-15_00001")
+	e.close(t, "day-1", "2026-01-15T12:00:00Z")
+	e.files["device"] = deviceTAR(unix("2026-01-15T11:00:00Z"))
+	e.x.round(t.Context(), time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC))
+	e.close(t, "day-2", "2026-01-16T12:00:00Z")
+	e.files["device"] = deviceTAR(unix("2026-01-16T11:00:00Z"))
+	e.x.round(t.Context(), time.Date(2026, 1, 16, 12, 30, 0, 0, time.UTC))
+	if got := e.kinds(); len(got) != 4 || got[3] != "2026-01-16 device_export whole_device_log" {
 		t.Fatalf("sent %v", got)
 	}
 }
@@ -226,17 +226,17 @@ func TestFiscalExports_AnotherDevice(t *testing.T) {
 func TestFiscalExports_AGapStaysOpen(t *testing.T) {
 	e := newExportEnv(t)
 	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
-	e.close(t, "day-1", "2027-01-15T12:00:00Z")
-	now := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
-	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
+	e.close(t, "day-1", "2026-01-15T12:00:00Z")
+	now := time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC)
+	e.files["device"] = deviceTAR(unix("2026-01-15T11:00:00Z"))
 	wait := e.x.round(t.Context(), now)
-	if got := e.kinds(); len(got) != 1 || got[0] != "2027-01-15 device_export whole_device_log" {
+	if got := e.kinds(); len(got) != 1 || got[0] != "2026-01-15 device_export whole_device_log" {
 		t.Fatalf("sent %v", got)
 	}
 	if wait < 30*time.Minute {
 		t.Errorf("tries again after %v: a large file must not be fetched every few minutes", wait)
 	}
-	e.files["closing"] = closingZIP("2027-01-15_00001")
+	e.files["closing"] = closingZIP("2026-01-15_00001")
 	e.refuse = errors.New("offline")
 	e.x.round(t.Context(), now.Add(time.Hour))
 	if len(e.sent) != 1 {
@@ -244,7 +244,7 @@ func TestFiscalExports_AGapStaysOpen(t *testing.T) {
 	}
 	e.refuse = nil
 	e.x.round(t.Context(), now.Add(2*time.Hour))
-	if got := e.kinds(); len(got) != 2 || got[1] != "2027-01-15 closing_export closing" {
+	if got := e.kinds(); len(got) != 2 || got[1] != "2026-01-15 closing_export closing" {
 		t.Fatalf("sent %v", got)
 	}
 }
@@ -252,11 +252,11 @@ func TestFiscalExports_AGapStaysOpen(t *testing.T) {
 func TestFiscalExports_NothingForATestAccountOrAnArchiveThatIsOff(t *testing.T) {
 	e := newExportEnv(t)
 	e.connect(t, cnAccountID, fiscal.CloudEnvSandbox)
-	e.close(t, "day-1", "2027-01-15T12:00:00Z")
-	now := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	e.close(t, "day-1", "2026-01-15T12:00:00Z")
+	now := time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC)
 	e.x.round(t.Context(), now)
 	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
-	e.close(t, "day-1", "2027-01-15T12:00:00Z")
+	e.close(t, "day-1", "2026-01-15T12:00:00Z")
 	e.takes = false
 	e.x.round(t.Context(), now)
 	if len(e.asks) != 0 || len(e.sent) != 0 {
@@ -269,7 +269,7 @@ func TestFiscalExports_NothingForATestAccountOrAnArchiveThatIsOff(t *testing.T) 
 func TestFiscalExports_NeverFillTheDisk(t *testing.T) {
 	const total = 32 << 30
 	floor := diskspace.Floor(total)
-	now := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	now := time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC)
 	for name, free := range map[string][]uint64{
 		"already low":       {floor - 1},
 		"no room for more":  {floor + 10},
@@ -277,9 +277,9 @@ func TestFiscalExports_NeverFillTheDisk(t *testing.T) {
 	} {
 		e := newExportEnv(t)
 		e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
-		e.close(t, "day-1", "2027-01-15T12:00:00Z")
-		e.files["closing"] = closingZIP("2027-01-15_00001")
-		e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
+		e.close(t, "day-1", "2026-01-15T12:00:00Z")
+		e.files["closing"] = closingZIP("2026-01-15_00001")
+		e.files["device"] = deviceTAR(unix("2026-01-15T11:00:00Z"))
 		looks := 0
 		e.disk = func() diskspace.Usage {
 			f := free[min(looks, len(free)-1)]
@@ -306,13 +306,13 @@ func TestFiscalExports_NeverFillTheDisk(t *testing.T) {
 func TestFiscalExports_TheSecondDeviceFileNeedsRoomToo(t *testing.T) {
 	e := newExportEnv(t)
 	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
-	e.close(t, "day-1", "2027-01-15T12:00:00Z")
-	e.files["closing"] = closingZIP("2027-01-15_00001")
-	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
-	now := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	e.close(t, "day-1", "2026-01-15T12:00:00Z")
+	e.files["closing"] = closingZIP("2026-01-15_00001")
+	e.files["device"] = deviceTAR(unix("2026-01-15T11:00:00Z"))
+	now := time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC)
 	e.x.round(t.Context(), now)
-	e.close(t, "day-2", "2027-01-16T12:00:00Z")
-	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"), unix("2027-01-16T11:00:00Z"))
+	e.close(t, "day-2", "2026-01-16T12:00:00Z")
+	e.files["device"] = deviceTAR(unix("2026-01-15T11:00:00Z"), unix("2026-01-16T11:00:00Z"))
 	e.disk = func() diskspace.Usage {
 		if files, _ := os.ReadDir(e.dp.Cfg.DataDir); len(files) > 1 {
 			return diskspace.Usage{Total: 32 << 30}
@@ -333,8 +333,8 @@ func TestFiscalExports_TheSecondDeviceFileNeedsRoomToo(t *testing.T) {
 func TestFiscalExports_ADeviceLogThatFailsWaitsLonger(t *testing.T) {
 	e := newExportEnv(t)
 	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
-	e.close(t, "day-1", "2027-01-15T12:00:00Z")
-	e.files["closing"] = closingZIP("2027-01-15_00001")
+	e.close(t, "day-1", "2026-01-15T12:00:00Z")
+	e.files["closing"] = closingZIP("2026-01-15_00001")
 	e.files["device"] = []byte("not a log")
 	device := func() (n int) {
 		for _, a := range e.asks {
@@ -344,7 +344,7 @@ func TestFiscalExports_ADeviceLogThatFailsWaitsLonger(t *testing.T) {
 		}
 		return n
 	}
-	start := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	start := time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC)
 	var at []int
 	for h := range 60 {
 		before := device()
@@ -355,7 +355,7 @@ func TestFiscalExports_ADeviceLogThatFailsWaitsLonger(t *testing.T) {
 	if fmt.Sprint(at) != "[0 1 4 13 37]" {
 		t.Errorf("tried at hours %v", at)
 	}
-	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
+	e.files["device"] = deviceTAR(unix("2026-01-15T11:00:00Z"))
 	if e.x.round(t.Context(), start.Add(100*time.Hour)); len(e.sent) != 2 || e.x.deviceFails != 0 {
 		t.Errorf("sent %v, failures %d", e.kinds(), e.x.deviceFails)
 	}
@@ -367,9 +367,9 @@ func TestFiscalExports_ADeviceLogThatFailsWaitsLonger(t *testing.T) {
 func TestFiscalExports_TheTokenIsKeptNowhere(t *testing.T) {
 	e := newExportEnv(t)
 	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
-	e.close(t, "day-1", "2027-01-15T12:00:00Z")
-	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z")) // and a closing that fails: its error is kept
-	e.x.round(t.Context(), time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC))
+	e.close(t, "day-1", "2026-01-15T12:00:00Z")
+	e.files["device"] = deviceTAR(unix("2026-01-15T11:00:00Z")) // and a closing that fails: its error is kept
+	e.x.round(t.Context(), time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC))
 	if len(e.asks) != 2 || len(e.sent) != 1 {
 		t.Fatalf("asks %v, sent %v", e.asks, e.kinds())
 	}
@@ -425,10 +425,10 @@ func tablesHolding(t *testing.T, db *sql.DB, text string) (out []string) {
 func TestFiscalExports_ATestShopMayUseATestAccount(t *testing.T) {
 	e := newExportEnv(t)
 	e.connect(t, cnAccountID, fiscal.CloudEnvSandbox)
-	e.close(t, "day-1", "2027-01-15T12:00:00Z")
-	e.files["closing"] = closingZIP("2027-01-15_00001")
-	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
-	now := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	e.close(t, "day-1", "2026-01-15T12:00:00Z")
+	e.files["closing"] = closingZIP("2026-01-15_00001")
+	e.files["device"] = deviceTAR(unix("2026-01-15T11:00:00Z"))
+	now := time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC)
 	for _, c := range []struct {
 		mark string
 		sent int
@@ -450,10 +450,10 @@ func TestFiscalExports_ATestShopMayUseATestAccount(t *testing.T) {
 func TestFiscalExports_NotDuringAClosing(t *testing.T) {
 	e := newExportEnv(t)
 	e.connect(t, cnAccountID, fiscal.CloudEnvProduction)
-	e.close(t, "day-1", "2027-01-15T12:00:00Z")
-	e.files["closing"] = closingZIP("2027-01-15_00001")
-	e.files["device"] = deviceTAR(unix("2027-01-15T11:00:00Z"))
-	now := time.Date(2027, 1, 15, 12, 30, 0, 0, time.UTC)
+	e.close(t, "day-1", "2026-01-15T12:00:00Z")
+	e.files["closing"] = closingZIP("2026-01-15_00001")
+	e.files["device"] = deviceTAR(unix("2026-01-15T11:00:00Z"))
+	now := time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC)
 	runs := func() { fiscalClosingUntil.Store(time.Now().Add(time.Hour).UnixNano()) }
 	t.Cleanup(func() { fiscalClosingUntil.Store(0); fiscalAsks.Store(0) })
 

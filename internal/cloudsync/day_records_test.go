@@ -224,7 +224,7 @@ func TestArchiveTakesAndSendRecords(t *testing.T) {
 	if ok, err := ArchiveTakesRecords(ctx, cfg, d); err != nil || !ok {
 		t.Fatalf("takes = %v, %v", ok, err)
 	}
-	p := dayrecords.Package{Period: "2027-01-15T-0123456789abcdef", SHA256: "s", ZIP: []byte("z")}
+	p := dayrecords.Package{Period: "2026-01-15T-0123456789abcdef", SHA256: "s", ZIP: []byte("z")}
 	if err := SendRecords(ctx, cfg, "closing_export", p); err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ import (
 )
 
 func sample(total string) data.DayRecords {
-	return data.DayRecords{Day: "2027-01-15", Sales: 1, Tables: []data.DayRecordTable{
+	return data.DayRecords{Day: "2026-01-15", Sales: 1, Tables: []data.DayRecordTable{
 		{Name: "sales", Columns: []string{"id", "total", "text"}, Rows: [][]string{{"s1", total, "a, \"b\"\nc"}}},
 		{Name: "shifts", Columns: []string{"id"}},
 	}}
@@ -48,7 +48,7 @@ func TestBuild(t *testing.T) {
 	}
 	sum := sha256.Sum256(p.ZIP)
 	h := hex.EncodeToString(sum[:])
-	if p.SHA256 != h || p.Period != "2027-01-15T-"+h[:16] || p.Day != "2027-01-15" || p.Sales != 1 {
+	if p.SHA256 != h || p.Period != "2026-01-15T-"+h[:16] || p.Day != "2026-01-15" || p.Sales != 1 {
 		t.Fatalf("package = %s %s %s %d", p.Period, p.SHA256, p.Day, p.Sales)
 	}
 	f := files(t, p.ZIP)
@@ -74,7 +74,7 @@ func TestBuild(t *testing.T) {
 	if err := json.Unmarshal(f["manifest.json"], &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Day != "2027-01-15" || m.StoreID != "store-1" || len(m.Files) != 2 {
+	if m.Day != "2026-01-15" || m.StoreID != "store-1" || len(m.Files) != 2 {
 		t.Fatalf("manifest = %+v", m)
 	}
 	for _, x := range m.Files {
