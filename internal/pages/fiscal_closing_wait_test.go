@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -166,6 +167,27 @@ func TestFiscalClosing_CashierSeesWhyItTakesLonger(t *testing.T) {
 		}
 	}
 	e.sell(t)
+}
+
+// htmx gives the quiet starter the class of the line it replaces for a moment,
+// so app.js would remove it as an old notice and the next wait on the page
+// would show nothing: both starters are marked as page state.
+func TestFiscalClosing_StarterIsNoToast(t *testing.T) {
+	for _, f := range []string{"web/ui/partials/fiscal_closing_wait.html", "web/ui/layouts/base.html"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tags := regexp.MustCompile(`<div id="fiscal-closing-wait"[^>]*`).FindAllString(string(b), -1)
+		if len(tags) == 0 {
+			t.Errorf("%s: no starter", f)
+		}
+		for _, tag := range tags {
+			if !strings.Contains(tag, " data-persist") {
+				t.Errorf("%s lacks data-persist: %.90s", f, tag)
+			}
+		}
+	}
 }
 
 // The automatic day end waits for an open sale, so that no customer stands
