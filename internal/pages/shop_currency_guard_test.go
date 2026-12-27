@@ -241,9 +241,54 @@ func TestThisTillIdle(t *testing.T) {
 	if thisTillIdle(t.Context(), d) {
 		t.Error("idle with a sale the main till has not got")
 	}
+	if _, err := d.Db.Exec(`UPDATE sales SET status = 'voided'`); err != nil {
+		t.Fatal(err)
+	}
+	if thisTillIdle(t.Context(), d) {
+		t.Error("idle with a voided sale the main till has not got")
+	}
+	if err := data.NewPOSRepo(d.Db).MarkSalesPushed(t.Context(), []string{"s-1"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !thisTillIdle(t.Context(), d) {
+		t.Error("not idle although the main till has the voided sale")
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if thisTillIdle(ctx, d) {
 		t.Error("idle although it cannot tell")
+	}
+}
+
+// A till without a name still stands in the way; the refusal shows its id.
+func TestShopCurrencyGuard_TillWithoutName(t *testing.T) {
+	defer func(w time.Duration) { tillIdleWait = w }(tillIdleWait)
+	tillIdleWait = 10 * time.Millisecond
+	_, d := newShopCurrencyDeps(t, "GBP", "")
+	id, err := data.NewTillsRepo(d.Db).InsertTill(t.Context(), "", hashBearer("tok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := shopCurrencyRefused(t.Context(), d, "JPY"); err == nil || !strings.Contains(err.Error(), id) {
+		t.Errorf("err = %v, want a refusal naming %s", err, id)
+	}
+}
+
+// A request that checked before it wrote anything waits for the tills once: the
+// till that asked gives up after userSyncTimeout.
+func TestShopCurrencyGuard_WaitsForTheTillsOnce(t *testing.T) {
+	defer httpx.SnapshotStateForTests()()
+	defer func(w time.Duration) { tillIdleWait = w }(tillIdleWait)
+	tillIdleWait = 400 * time.Millisecond
+	main := newSyncSettingsTestDeps(t)
+	everyTillIdle(t, main.dp)
+	start := time.Now()
+	rec := postSyncSettingsApply(main.mux, settingsApplyBody(t, syncSettingsApplyRequest{Settings: one(common.KeyCurrency, "JPY"), ActorID: "m-1"}), syncSettingsBearer)
+	took := time.Since(start)
+	if rec.Code != http.StatusOK || mustSetting(t, main.dp, common.KeyCurrency) != "JPY" {
+		t.Fatalf("apply: %d %s", rec.Code, rec.Body.String())
+	}
+	if took < tillIdleWait || took >= 2*tillIdleWait {
+		t.Errorf("took %v, want one wait of %v", took, tillIdleWait)
 	}
 }

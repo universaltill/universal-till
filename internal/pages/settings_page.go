@@ -3642,6 +3642,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "settings", err) // page-error:allow /api/ route
 				return
 			}
+			r = r.WithContext(withTillsAsked(r.Context()))
 		}
 		if v := currencyCode; v != "" {
 			st.Currency = v
