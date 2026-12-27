@@ -209,6 +209,30 @@ func TestFiscalRecord_EveryCashMovementIsTold(t *testing.T) {
 	if badRec.Code != http.StatusBadRequest {
 		t.Errorf("a rate the shop does not have: %d", badRec.Code)
 	}
+	// While the till sells for real, a deposit refund is refused before anything
+	// is paid out: the signing service cannot record one yet (ut-docs#8927).
+	setReal := func(v string) {
+		if _, err := dp.Db.Exec(`INSERT INTO settings(key, value) VALUES('fiscal.system_of_record', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setReal("true")
+	asked, moved := len(e.asked), 0
+	count := func() (n int) {
+		if err := dp.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action = 'cash_adjustment'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	moved = count()
+	real := httptest.NewRequest(http.MethodPost, "/api/shifts/pfandrueckgabe", strings.NewReader(`{"amount":25,"tax_rate_bp":1900}`))
+	real.Header.Set("Content-Type", "application/json")
+	realRec := httptest.NewRecorder()
+	mux.ServeHTTP(realRec, auth.WithUser(real, auth.User{ID: "user1"}))
+	if realRec.Code != http.StatusConflict || !strings.Contains(realRec.Body.String(), "Nothing was paid out") || len(e.asked) != asked || count() != moved {
+		t.Errorf("deposit refund on a till that sells for real: %d %s", realRec.Code, realRec.Body.String())
+	}
+	setReal("false")
 	post("/api/shifts/close", `{"shift_id":"`+shift+`","closing_cash":5160,"skim":3000}`)
 	want := []float64{-500, 700, -25, -15, -3000}
 	rates := []any{nil, nil, float64(1900), float64(700), nil}

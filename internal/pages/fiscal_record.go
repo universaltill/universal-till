@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -157,6 +158,17 @@ func recordFiscalCashMovement(ctx context.Context, d *common.Deps, id, movement 
 		auditFiscalRecord(ctx, d, id, "fiscal_cash_movement_not_recorded")
 		logging.L().Warnf("fiscal record: the signer did not take cash movement %s", id)
 	}
+}
+
+// depositRefundRefused: a till that sells for real and whose signer takes
+// records pays out no deposit, because the signing service cannot record one
+// yet (ut-docs#8927). In test mode the refund goes through, so that it can be
+// tried.
+func depositRefundRefused(ctx context.Context, d *common.Deps) (bool, error) {
+	if _, ok := signerFor(ctx, d, plugins.FiscalRecordAskEvent); !ok {
+		return false, nil
+	}
+	return fiscal.IsSystemOfRecord(ctx, fiscalSettingsReader(d))
 }
 
 // depositRate is one choice in the deposit window.

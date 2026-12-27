@@ -683,6 +683,13 @@ func PfandRueckgabe(dp *common.Deps) http.HandlerFunc {
 			respondAdjustmentError(w, r, http.StatusBadRequest, "amount must be greater than zero")
 			return
 		}
+		if refused, err := depositRefundRefused(ctx, dp); err != nil {
+			respondAdjustmentError(w, r, http.StatusInternalServerError, err.Error())
+			return
+		} else if refused {
+			respondAdjustmentError(w, r, http.StatusConflict, httpx.T(httpx.ResolveLocale(w, r), "pfand.error.cannot_be_recorded"))
+			return
+		}
 		rateBP, err := depositRateOf(ctx, dp, req.TaxRateBP)
 		if err != nil {
 			status := http.StatusInternalServerError

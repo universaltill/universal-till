@@ -511,7 +511,8 @@ is never affected.
 
 In a German shop with a signing service and more than one VAT rate, the
 deposit window also asks for the VAT rate of the returned goods. Your usual
-rate is already chosen.
+rate is already chosen. Once such a till sells for real it refuses a deposit
+refund and pays nothing out, because the signing service cannot record one yet.
 
 A bottle-deposit (Pfandrückgabe) payout is recorded against **this till's
 own register's** open shift — even when another register's shift is open

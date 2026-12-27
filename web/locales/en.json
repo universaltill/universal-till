@@ -1838,6 +1838,7 @@
   "permissions.unlocks": "Unlocks: %s",
   "permissions.unlocks_separator": ", ",
   "pfand.action": "Deposit refund",
+  "pfand.error.cannot_be_recorded": "This till cannot take bottle deposits back yet: the signing service cannot record a deposit refund. Nothing was paid out.",
   "pfand.modal.amount": "Amount",
   "pfand.modal.cancel": "Cancel",
   "pfand.modal.confirm": "Pay Out",
