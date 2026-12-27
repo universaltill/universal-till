@@ -1,7 +1,7 @@
 # Registers from Manage shop (ut-docs#3387, part 3)
 
-Independent review: `ad619dbce31664caa`, 27 December. Not approved at `dec058cd8`, `44feb676d` and `0b6dca093`; the
-answers are below, fourth round pending.
+Independent review: `ad619dbce31664caa`, 27 December. **Approved** at `6d4b4c8fdfcb458b475a4bef3fc183725df2d6c5`, after
+three rounds that were not (`dec058cd8`, `44feb676d`, `0b6dca093`); the answers are below.
 
 When a register is free:
 
@@ -12,9 +12,9 @@ When a register is free:
   register. On it: `registers.error.retire_in_use`. Off, or too old to report: `registers.error.retire_tills_unknown`.
   Compared in the retire's own transaction (`RetireOpts.TillsOn`).
 - A till that became the main till still has its own row in its list and does not ask itself. Its own register and open
-  shifts have refusals of their own; every other till is still asked. Becoming the main till clears the till's
-  own register, as before this change: until a person picks one in Settings it is on none and does not guess, so the one
-  it had can be retired.
+  shifts have refusals of their own; every other till is still asked. At the approved hash, becoming the main
+  till still cleared the till's own register, as before. A later commit, not reviewed yet, keeps it (`sync.till_register_id`):
+  nobody is asked for what the till knows, and its register is refused as its own.
 - A new link starts without what the till said over the old one, and opening a shift is told to the main till at once.
 - No exception for a register that looks quiet: the sales of an additional till arrive on the main till without their
   register (`applyJournal`), so a busy one can look unused.
