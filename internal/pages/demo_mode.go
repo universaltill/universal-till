@@ -1110,6 +1110,7 @@ var demoAllowedRoutes = map[string]bool{
 	"POST /api/settings/payments-default":               true,
 	"POST /api/settings/payments-tips":                  true,
 	"POST /api/settings/payments-card-wait":             true,
+	"POST /api/settings/payments-plain-card":            true,
 	"POST /api/settings/payments-fee":                   true,
 	"POST /api/settings/remove-demo-catalogue":          true,
 	"POST /api/settings/save":                           true,

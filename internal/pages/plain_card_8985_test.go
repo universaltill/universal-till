@@ -1,0 +1,278 @@
+package pages
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/pages/common"
+)
+
+// ut-docs#8985: the plain Card button only records a card payment. Beside a
+// connected card terminal one wrong tap books a sale as paid that nobody paid.
+
+type plainCardRig struct {
+	t   *testing.T
+	mux *http.ServeMux
+	dp  *common.Deps
+}
+
+func newPlainCardRig(t *testing.T) *plainCardRig {
+	mux, dp := readerRig(t)
+	registerIndex(mux, dp)
+	dp.AuthSvc = auth.NewService(dp.Db)
+	seedOperatorWithPIN(t, dp.AuthSvc)
+	return &plainCardRig{t, mux, dp}
+}
+
+func (c *plainCardRig) screen() string {
+	c.t.Helper()
+	rec := httptest.NewRecorder()
+	c.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusOK {
+		c.t.Fatalf("sale screen = %d", rec.Code)
+	}
+	return rec.Body.String()
+}
+
+var (
+	plainCardButton = regexp.MustCompile(`data-method="card"`)
+	splitCardOption = regexp.MustCompile(`<option[^>]*value="card"`)
+)
+
+func (c *plainCardRig) wantShown(name string, shown bool) {
+	c.t.Helper()
+	page := c.screen()
+	if got := plainCardButton.MatchString(page); got != shown {
+		c.t.Errorf("%s: plain Card on the pay screen = %v, want %v", name, got, shown)
+	}
+	if got := splitCardOption.MatchString(page); got != shown {
+		c.t.Errorf("%s: plain Card in Split = %v, want %v", name, got, shown)
+	}
+	if got := strings.Contains(page, `data-testid="pay-card-by-hand"`); got == shown {
+		c.t.Errorf("%s: the by-hand button = %v, want %v", name, got, !shown)
+	}
+}
+
+func (c *plainCardRig) sales() (n int) {
+	c.t.Helper()
+	if err := c.dp.Db.QueryRow(`SELECT COUNT(*) FROM sales WHERE sale_type = 'sale'`).Scan(&n); err != nil {
+		c.t.Fatal(err)
+	}
+	return n
+}
+
+func (c *plainCardRig) post(form url.Values) *httptest.ResponseRecorder {
+	c.t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/api/pos/tender", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	rec := httptest.NewRecorder()
+	c.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func (c *plainCardRig) tap() *httptest.ResponseRecorder {
+	return c.post(url.Values{"method": {"card"}, "amount": {"0"}})
+}
+
+// ask opens the by-hand dialog; confirm answers it with pin.
+func (c *plainCardRig) ask() (tok string, body string) {
+	c.t.Helper()
+	rec := c.post(url.Values{"method": {"card"}, "amount": {"0"}, "by_hand": {"1"}})
+	body = bodyText(rec)
+	if m := regexp.MustCompile(`name="approval" value="([^"]+)"`).FindStringSubmatch(body); m != nil {
+		tok = m[1]
+	}
+	return tok, body
+}
+
+func (c *plainCardRig) confirm(tok, pin string) *httptest.ResponseRecorder {
+	return c.post(url.Values{"method": {"card"}, "amount": {"0"}, "by_hand": {"1"}, "approval": {tok}, "override_pin": {pin}})
+}
+
+func (c *plainCardRig) terminal(id, method string) *readerPlugin {
+	c.t.Helper()
+	rp := seedReaderPlugin(c.t, c.dp, id, method, true)
+	addReader(c.t, c.dp, rp, "Front", "ref_"+method)
+	return rp
+}
+
+func TestPlainCard_ShopWithoutATerminalSeesNoChange(t *testing.T) {
+	c := newPlainCardRig(t)
+	c.wantShown("no plugin", true)
+	scan(t, c.dp)
+	if rec := c.tap(); rec.Code != http.StatusOK || c.sales() != 1 {
+		t.Fatalf("plain Card = %d, sales %d: %s", rec.Code, c.sales(), rec.Body.String())
+	}
+	seedReaderPlugin(t, c.dp, "com.example.a", "alpha", true)
+	c.wantShown("plugin installed, no terminal set up", true)
+}
+
+func TestPlainCard_HiddenAndRefusedBesideATerminalOfAnyPlugin(t *testing.T) {
+	for _, m := range []string{"alpha", "beta"} {
+		t.Run(m, func(t *testing.T) {
+			c := newPlainCardRig(t)
+			c.terminal("com.example."+m, m)
+			c.wantShown("terminal set up", false)
+			scan(t, c.dp)
+			for name, post := range map[string]func() *httptest.ResponseRecorder{
+				"stale page": c.tap,
+				"split": func() *httptest.ResponseRecorder {
+					req := httptest.NewRequest(http.MethodPost, "/api/pos/tender", strings.NewReader(tenderBody(leg("card", 120, ""))))
+					req.Header.Set("Content-Type", "application/json")
+					rec := httptest.NewRecorder()
+					c.mux.ServeHTTP(rec, req)
+					return rec
+				},
+			} {
+				if rec := post(); c.sales() != 0 || !strings.Contains(bodyText(rec), enText(t, "pos.toast.plain_card_hidden")) {
+					t.Errorf("%s = %d, sales %d: want refused with its text: %s", name, rec.Code, c.sales(), rec.Body.String())
+				}
+			}
+			if len(c.dp.Engine.Lines()) == 0 {
+				t.Error("the basket was lost")
+			}
+		})
+	}
+}
+
+// A plugin that reaches its terminal at an address typed into its settings.
+func TestPlainCard_TerminalByAddress(t *testing.T) {
+	c := newPlainCardRig(t)
+	rp := seedReaderPlugin(t, c.dp, "com.example.lan", "lan", true)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := c.dp.Db.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO plugin_permissions (id, plugin_id, permission, granted) VALUES ('p-lan-tcp', ?, 'tcp:@setting:host:port', 1)`, rp.PluginID)
+	c.wantShown("no address yet", true)
+	exec(`INSERT INTO plugin_settings (id, plugin_id, key, value_json, scope, scope_id) VALUES ('s-lan', ?, 'host', '"192.0.2.10"', 'register', 'reg1')`, rp.PluginID)
+	c.wantShown("address set", false)
+	exec(`UPDATE plugin_settings SET value_json = '" "' WHERE id = 's-lan'`)
+	c.wantShown("address removed", true)
+	exec(`UPDATE plugin_settings SET value_json = '"192.0.2.10"' WHERE id = 's-lan'`)
+	exec(`UPDATE plugin_permissions SET granted = 0 WHERE id = 'p-lan-tcp'`)
+	c.wantShown("connection not allowed", true)
+}
+
+func TestPlainCard_BackWhenTheTerminalIsGoneOrTheShopWantsIt(t *testing.T) {
+	c := newPlainCardRig(t)
+	rp := c.terminal("com.example.a", "alpha")
+	if err := c.dp.Settings.Set(t.Context(), data.PlainCardButtonKey, "1"); err != nil {
+		t.Fatal(err)
+	}
+	c.wantShown("switched on by the shop", true)
+	scan(t, c.dp)
+	if c.tap(); c.sales() != 1 {
+		t.Error("the shop switched it on, but it was refused")
+	}
+	if err := c.dp.Settings.Set(t.Context(), data.PlainCardButtonKey, "0"); err != nil {
+		t.Fatal(err)
+	}
+	c.wantShown("switched off again", false)
+	if _, err := c.dp.Db.Exec(`UPDATE plugins SET is_active = 0 WHERE id = ?`, rp.PluginID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.dp.Db.Exec(`UPDATE plugin_entries SET is_active = 0 WHERE plugin_id = ?`, rp.PluginID); err != nil {
+		t.Fatal(err)
+	}
+	c.wantShown("plugin off", true)
+}
+
+func TestPlainCard_ByHandNeedsAManagerForEverySale(t *testing.T) {
+	c := newPlainCardRig(t)
+	rp := c.terminal("com.example.a", "alpha")
+	scan(t, c.dp)
+	tok, body := c.ask()
+	if tok == "" || c.sales() != 0 || !strings.Contains(body, "Has the customer paid") {
+		t.Fatalf("dialog: token %q, sales %d: %s", tok, c.sales(), body)
+	}
+	if c.confirm(tok, "9999"); c.sales() != 0 {
+		t.Fatal("a wrong PIN recorded the sale")
+	}
+	if c.post(url.Values{"method": {"card"}, "amount": {"0"}, "by_hand": {"1"}, "override_pin": {"2468"}}); c.sales() != 0 {
+		t.Fatal("a PIN without the dialog recorded the sale")
+	}
+	tok, _ = c.ask()
+	rec := c.confirm(tok, "2468")
+	if rec.Code != http.StatusOK || c.sales() != 1 {
+		t.Fatalf("by hand = %d, sales %d: %s", rec.Code, c.sales(), rec.Body.String())
+	}
+	if got := rec.Header().Get("HX-Retarget"); got != "#basket" {
+		t.Errorf("the receipt goes to %q, want #basket", got)
+	}
+	if strings.Contains(rec.Body.String(), data.PaymentReferenceByHand) {
+		t.Error("the internal mark is on the receipt")
+	}
+	if len(rp.authCalls()) != 0 {
+		t.Error("the terminal was asked")
+	}
+	var ref, manager string
+	if err := c.dp.Db.QueryRow(`SELECT p.reference, a.data_json FROM payments p JOIN sales s ON s.id = p.sale_id
+		JOIN audit_log a ON a.entity_type = 'sale' AND a.entity_id = s.receipt_no AND a.action = 'card_by_hand'
+		WHERE p.method_id = 'card'`).Scan(&ref, &manager); err != nil {
+		t.Fatalf("mark and audit row: %v", err)
+	}
+	if ref != data.PaymentReferenceByHand {
+		t.Errorf("reference = %q", ref)
+	}
+	scan(t, c.dp)
+	if c.confirm(tok, "2468"); c.sales() != 1 {
+		t.Error("one approval paid two sales")
+	}
+}
+
+// The approver confirmed one amount: a changed basket needs a new approval.
+func TestPlainCard_ByHandIsBoundToTheSale(t *testing.T) {
+	c := newPlainCardRig(t)
+	c.terminal("com.example.a", "alpha")
+	scan(t, c.dp)
+	tok, _ := c.ask()
+	scan(t, c.dp)
+	if c.confirm(tok, "2468"); c.sales() != 0 {
+		t.Error("an approval for one article paid two")
+	}
+}
+
+// A card payment that may have gone through is settled first.
+func TestPlainCard_ByHandNotWhileAPaymentIsUnclear(t *testing.T) {
+	c := newPlainCardRig(t)
+	rp := c.terminal("com.example.a", "alpha")
+	rp.answer = func(int) string { return "UNKNOWN" }
+	scan(t, c.dp)
+	c.post(url.Values{"method": {"alpha"}, "amount": {"0"}})
+	if c.dp.Engine.TenderLock() == "" {
+		t.Fatal("set-up: the basket is not locked")
+	}
+	tok, body := c.ask()
+	if tok != "" || c.sales() != 0 || !strings.Contains(body, enText(t, "pos.toast.card_by_hand_unclear")) {
+		t.Errorf("by hand beside an unclear payment: token %q, sales %d: %s", tok, c.sales(), body)
+	}
+}
+
+// Without a hidden Card button there is no by-hand way either.
+func TestPlainCard_ByHandOnlyWhereTheButtonIsHidden(t *testing.T) {
+	c := newPlainCardRig(t)
+	scan(t, c.dp)
+	if tok, _ := c.ask(); tok != "" || c.sales() != 0 {
+		t.Errorf("token %q, sales %d", tok, c.sales())
+	}
+}
+
+func TestPlainCard_SettingIsInTheRegistryForTheCloud(t *testing.T) {
+	s, ok := data.LookupAgentSetting(data.PlainCardButtonKey)
+	if !ok || !s.RemoteWritable || s.Default != "0" || s.On != "1" || s.Off != "0" || s.MinTillVersion != "0.47.0" {
+		t.Fatalf("%s = %+v, %v", data.PlainCardButtonKey, s, ok)
+	}
+	if shopWideLockRegions[s.Region] != data.PlainCardButtonKey {
+		t.Errorf("region %q is not locked with its key", s.Region)
+	}
+}

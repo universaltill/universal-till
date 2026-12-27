@@ -138,6 +138,7 @@
                 {{ if .MaskedPAN }}
                   <br><small class="muted">{{ .MaskedPAN }}{{ if .AuthCode }} &middot; {{ T "receipt.auth_code" }} {{ .AuthCode }}{{ end }}</small>
                 {{ else if .VoucherID }}<br><small class="muted" data-testid="journal-payment-voucher">{{ if $.CanViewVouchers }}<a href="{{ index $.VoucherHrefs .VoucherID }}"><code class="pill-code">{{ .VoucherID }}</code></a>{{ else }}<code class="pill-code">{{ .VoucherID }}</code>{{ end }}{{ if .Reference }} &middot; {{ .Reference }}{{ end }}</small>
+                {{ else if eq .Reference "entered_by_hand" }}<br><small class="muted" data-testid="journal-payment-by-hand">{{ T "journal.detail.card_by_hand" }}</small>
                 {{ else if .Reference }}<br><small class="muted">{{ .Reference }}</small>{{ end }}
                 {{ if or .TerminalID .TraceID }}
                   <br><small class="muted">{{ if .TerminalID }}{{ T "journal.detail.terminal_id" }} {{ with index $.ReaderNames .TerminalID }}{{ . }}{{ else }}{{ .TerminalID }}{{ end }}{{ end }}{{ if and .TerminalID .TraceID }} &middot; {{ end }}{{ if .TraceID }}{{ T "journal.detail.trace_id" }} {{ .TraceID }}{{ end }}</small>

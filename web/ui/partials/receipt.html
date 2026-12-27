@@ -225,7 +225,7 @@
           {{ if .MaskedPAN }}
             <small>{{ .MaskedPAN }}{{ if .AuthCode }} &middot; {{ T "receipt.auth_code" }} {{ .AuthCode }}{{ end }}</small>
           {{ else if .VoucherID }}<small class="receipt-voucher-code">{{ .VoucherID }}{{ if .Reference }} &middot; {{ .Reference }}{{ end }}</small>
-          {{ else if .Reference }}<small>{{ .Reference }}</small>{{ end }}
+          {{ else if and .Reference (ne .Reference "entered_by_hand") }}<small>{{ .Reference }}</small>{{ end }}
         </div>
         <div>
           {{ money .Tendered }}

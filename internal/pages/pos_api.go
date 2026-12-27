@@ -656,6 +656,10 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if err := readerCardGate(ctx, d, payMethodIDs); err != nil {
 		return "", err
 	}
+	// ut-docs#8985: no plain card leg beside a connected card terminal.
+	if err := plainCardGate(ctx, d, payMethodIDs); err != nil {
+		return "", err
+	}
 	if err := tapOfferGate(ctx, d, readerSource, saleInput.Offline, payMethodIDs); err != nil {
 		return "", err
 	}
@@ -4015,7 +4019,18 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 		}
-		saleID, err := completeTender(r.Context(), d, d.Engine, repo, saleInput, payments, getSessionUserID(r), kitchenDeltaFilter(goodsLines))
+		tenderCtx := r.Context()
+		if r.Form.Get("by_hand") == "1" { // ut-docs#8985
+			if !approveCardByHand(w, r, d, &saleInput, payments) {
+				return
+			}
+			tenderCtx = withCardByHand(tenderCtx)
+		}
+		saleID, err := completeTender(tenderCtx, d, d.Engine, repo, saleInput, payments, getSessionUserID(r), kitchenDeltaFilter(goodsLines))
+		if errors.Is(err, errPlainCardHidden) {
+			renderBasketToast(w, r, d, "pos.toast.plain_card_hidden")
+			return
+		}
 		if err != nil {
 			// ut-docs#6566: a reader choice refused before any money moved
 			// (none picked, invalid, busy): 409/400 + HX-Trigger, the till

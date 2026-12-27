@@ -1606,6 +1606,13 @@ func kioskCheckoutMethods(ctx context.Context, d *common.Deps, repo *data.POSRep
 	}
 	methods = withoutTapEntries(ctx, d, methods)
 	methods = withoutExternalCardMethod(methods)
+	hidden, err := plainCardHidden(ctx, d) // ut-docs#8985
+	if err != nil {
+		return nil, err
+	}
+	if hidden {
+		methods = withoutPlainCard(methods)
+	}
 	return kioskAuthorizedMethods(ctx, d, methods), nil
 }
 

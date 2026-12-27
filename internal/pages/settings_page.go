@@ -653,6 +653,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		payDefault, _, _ := d.Settings.Get(r.Context(), "payments.default_method")
 		tipPresetsValue := pos.FormatTipPresets(common.TipPresetBPs(r.Context(), d.Settings))
 		cardWaitRaw, _, _ := d.Settings.Get(r.Context(), data.CardWaitMinutesKey)
+		plainCardOn, _, _ := d.Settings.Get(r.Context(), data.PlainCardButtonKey)
 		type feeRow struct {
 			ID, Name   string
 			PercentMaj string
@@ -1056,6 +1057,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			"tipsEnabled":           common.TipsEnabled(r.Context(), d.Settings),
 			"tipPresetsValue":       tipPresetsValue,
 			"cardWaitMinutes":       data.CardWaitMinutes(cardWaitRaw), // ut-docs#8740
+			"plainCardOn":           plainCardOn == "1",
 			"payFees":               feeRows,
 			"tapSettingsAvailable":  tapSettingsAvailable(), // ut-docs#6458: link only with a native bridge
 			"exportEntries":         exportEntries,
@@ -1299,6 +1301,31 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		}
 		settingsAudit(r, posRepo, elev, "settings", data.CardWaitMinutesKey, "payments_card_wait_changed",
 			map[string]any{"minutes": n})
+		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "plugins.settings.saved"))
+	})
+
+	// Keep the plain Card button beside a connected card terminal (ut-docs#8985).
+	mux.HandleFunc("POST /api/settings/payments-plain-card", func(w http.ResponseWriter, r *http.Request) {
+		locale := httpx.ResolveLocale(w, r)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_ = r.ParseForm()
+		on := "0"
+		if r.Form.Get("on") == "1" {
+			on = "1"
+		}
+		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
+		if elev.Outcome == needsElevation {
+			renderElevationPrompt(w, r, "/api/settings/payments-plain-card", "#pay-plain-card-msg",
+				httpx.T(locale, "elevation.summary.payments_plain_card"), []elevationHiddenField{{Name: "on", Value: on}}, elev)
+			return
+		}
+		if err := saveShopSettings(r.Context(), d, elev, map[string]string{data.PlainCardButtonKey: on}); err != nil {
+			if !respondSettingsSyncFragment(w, r, err) {
+				fmt.Fprintf(w, `<span class="error">✗ %s</span>`, html.EscapeString(err.Error()))
+			}
+			return
+		}
+		settingsAudit(r, posRepo, elev, "settings", data.PlainCardButtonKey, "payments_plain_card_changed", map[string]any{"on": on == "1"})
 		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "plugins.settings.saved"))
 	})
 
