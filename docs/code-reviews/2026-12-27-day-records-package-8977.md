@@ -27,5 +27,5 @@ packages, and the cloud's switch is off.
 
 ## Checks
 
-Every new test was seen failing first. Self-review only: an independent review is needed
-before the merge. Not run on a real till or against a real cloud.
+Every new test was seen failing first. Independent review: approved by a0b40dbe57c7faec2 at `44aec2a209e530f273eca2067ee025501966b7a5` (code only, switched off). One low
+point stays open: a day closing that starts during a running download is not measured. Not run on a real till or against a real cloud.

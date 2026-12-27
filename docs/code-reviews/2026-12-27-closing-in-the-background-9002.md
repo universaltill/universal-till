@@ -1,6 +1,6 @@
 # The day closing goes on in the background, and cash movements are asked for again (ut-docs#9002)
 
-- Independent review: pending.
+- Independent review: approved by ad3a97d81f805be1e at `03cb6dfd1e7c1b0b87d24fae2540400e35d3954d`, by reading.
 - Base: `73a1e9e6f5e6fede29ef3fc0e0222762418fa8e7` (0.47.0, PR 3209). For 0.48.0.
 - Rests on ADR-0056 amendment 2 of 2026-12-27, which is **Proposed**. Until it is accepted the German plugin answers the asking in the sandbox only.
 
