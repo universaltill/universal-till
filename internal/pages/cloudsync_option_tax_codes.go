@@ -110,10 +110,13 @@ func optionTaxTillsReady(ctx context.Context, d *common.Deps, repo *data.Modifie
 // the examples; a question that has begun is finished.
 const optionTaxExamplesBudget = 2 * time.Second
 
+// optionTaxExampleMaxCodes bounds the report: every example lists the codes.
+const optionTaxExampleMaxCodes = 30
+
 // optionTaxExamples is each modifier group's example item with the rates it is
-// charged without any option, as the till's own engine and tax plugin work them
-// out: my. shows with it which rate an option leads to before it is saved
-// (ADR-0294 section 8). nil for a group without a priced item, while the tax
+// charged without any option and with each active tax code (with_code), as the
+// till's own engine and tax plugin work them out: my. shows with it which rate
+// an option leads to before it is saved (ADR-0294 section 8). nil for a group without a priced item, while the tax
 // plugin gives no answer, and for a shop without the switch.
 func optionTaxExamples(ctx context.Context, d *common.Deps) map[string]any {
 	if d.Engine == nil || !entitlement.OptionTaxCodes(ctx, data.NewSettingsRepo(d.Db)) {
@@ -124,8 +127,24 @@ func optionTaxExamples(ctx context.Context, d *common.Deps) map[string]any {
 		logging.L().Warnf("cloudsync: option tax examples failed: %v", err)
 		return nil
 	}
+	codes, err := data.NewCatalogRepo(d.Db).ListAllTaxCodes(ctx)
+	if err != nil {
+		logging.L().Warnf("cloudsync: option tax examples failed: %v", err)
+		return nil
+	}
 	out := make(map[string]any, len(items))
 	start := time.Now()
+	// The first active codes in the list's own order: which ones are left out
+	// does not change from one check-in to the next.
+	codes = slices.DeleteFunc(codes, func(c data.TaxCodeView) bool { return !c.IsActive })
+	codes = codes[:min(len(codes), optionTaxExampleMaxCodes)]
+	rates := func(bp pos.OptionTaxRates) map[string]any {
+		m := map[string]any{"dine_in_bp": bp.DineInBP}
+		if !httpx.OrderTypeOff() { // no key: every sale has the one rate
+			m["takeaway_bp"] = bp.TakeawayBP
+		}
+		return m
+	}
 	for _, group := range slices.Sorted(maps.Keys(items)) { // one order: see the time limit
 		it := items[group]
 		// Answers are remembered, failures are not: a tax plugin that keeps
@@ -135,10 +154,19 @@ func optionTaxExamples(ctx context.Context, d *common.Deps) map[string]any {
 			break
 		}
 		if bp := d.Engine.OptionTaxExample(it, pos.TaxChoice{}); !bp.Blocked {
-			ex := map[string]any{"name": it.Name, "price_minor": it.PriceMinor, "dine_in_bp": bp.DineInBP}
-			if !httpx.OrderTypeOff() { // no key: every sale has the one rate
-				ex["takeaway_bp"] = bp.TakeawayBP
+			// Asked with the item itself, as a sale would be. A code without an
+			// answer is left out: my. then says that its rate is not known yet.
+			with := make(map[string]any, len(codes))
+			for _, c := range codes {
+				if time.Since(start) > optionTaxExamplesBudget {
+					break
+				}
+				if b := d.Engine.OptionTaxExample(it, pos.TaxChoice{Code: c.ID, RateBP: int(c.RateBP)}); !b.Blocked {
+					with[c.ID] = rates(b)
+				}
 			}
+			ex := rates(bp)
+			ex["name"], ex["price_minor"], ex["with_code"] = it.Name, it.PriceMinor, with
 			out[group] = ex
 		}
 	}

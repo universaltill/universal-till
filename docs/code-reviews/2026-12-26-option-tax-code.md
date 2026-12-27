@@ -39,8 +39,10 @@ options, so the VAT of a drink changes with the milk and is never less than the 
 group (linked directly, else through a category), its price with the option, and for dine in and takeaway the rate and the
 tax with and without the option. The rates come from `pos.Service.OptionTaxExample`, the function that charges a sale, with
 the real plugin. It never says a rate is right. The check-in report carries the item as `tax_example` in each modifier
-group, only while the switch is on, so my. shows the same. my. also needs `takeaway_charged_bp` of each tax code, which
-`feat/vat-online-setup` adds to the report: without it my. would show the dine-in rate for takeaway. That branch goes first.
+group, only while the switch is on, so my. shows the same. The report also carries
+`with_code`: for each active tax code, up to 30 in the list's own order, the rates the till would charge for that item with
+that code, asked with the item itself. my. shows these and calculates nothing, because a tax plugin can raise the dine-in
+rate too. A code left out (over the limit, out of time, no answer) shows "not sent yet" in my.
 Red first: `option_tax_example_test.go:66: example: 404 404 page not found`.
 
 Second review, first round (15043e80, not approved): the example could be an item that opted out of the group. Fixed, red
