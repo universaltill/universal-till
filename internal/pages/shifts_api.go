@@ -355,6 +355,9 @@ func CloseShift(dp *common.Deps) http.HandlerFunc {
 			return
 		}
 
+		if closed.Skim > 0 {
+			recordFiscalCashMovement(ctx, dp, "skim-"+closed.ShiftID, fiscalMoveSkim, -closed.Skim, 0)
+		}
 		// The response, the stored row and the event are one value (ut-docs#5770).
 		resp := ShiftCloseResponse{
 			Success:      true,
@@ -622,6 +625,7 @@ func RecordCashAdjustment(dp *common.Deps) http.HandlerFunc {
 			return
 		}
 		auditCashAdjustmentOverride(ctx, dp, gate, actorID, adjustmentID)
+		recordFiscalCashMovement(ctx, dp, adjustmentID, req.Type, money.FromMinor(req.Amount), 0)
 
 		respondAdjustmentSuccess(w, r, CashAdjustmentResponse{AdjustmentID: adjustmentID, Success: true})
 	}
@@ -630,6 +634,8 @@ func RecordCashAdjustment(dp *common.Deps) http.HandlerFunc {
 // PfandRueckgabeRequest models input for a bottle-deposit cash payout.
 type PfandRueckgabeRequest struct {
 	Amount int64 `json:"amount"` // minor units, must be > 0 (the amount paid out)
+	// TaxRateBP is the VAT rate of the goods the deposit was paid for; 0 = the shop's own rate.
+	TaxRateBP int `json:"tax_rate_bp"`
 	// ManagerPIN and Approval: the JSON second step of the bound approval
 	// (ut-docs#7141); see ShiftCloseRequest.
 	ManagerPIN string `json:"manager_pin"`
@@ -663,10 +669,34 @@ func PfandRueckgabe(dp *common.Deps) http.HandlerFunc {
 					req.Amount = amt
 				}
 			}
+			if v := r.FormValue("tax_rate_bp"); v != "" {
+				bp, err := strconv.Atoi(v)
+				if err != nil {
+					respondAdjustmentError(w, r, http.StatusBadRequest, errUnknownDepositRate.Error())
+					return
+				}
+				req.TaxRateBP = bp
+			}
 		}
 
 		if req.Amount <= 0 {
 			respondAdjustmentError(w, r, http.StatusBadRequest, "amount must be greater than zero")
+			return
+		}
+		if refused, err := depositRefundRefused(ctx, dp); err != nil {
+			respondAdjustmentError(w, r, http.StatusInternalServerError, err.Error())
+			return
+		} else if refused {
+			respondAdjustmentError(w, r, http.StatusConflict, httpx.T(httpx.ResolveLocale(w, r), "pfand.error.cannot_be_recorded"))
+			return
+		}
+		rateBP, err := depositRateOf(ctx, dp, req.TaxRateBP)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, errUnknownDepositRate) {
+				status = http.StatusBadRequest
+			}
+			respondAdjustmentError(w, r, status, err.Error())
 			return
 		}
 
@@ -709,7 +739,7 @@ func PfandRueckgabe(dp *common.Deps) http.HandlerFunc {
 		pin, tok := shiftsApprovalInputs(r, jsonBody, req.ManagerPIN, req.Approval)
 		approver, blocked, ok := shiftsBoundGate(dp, w, r, "/api/shifts/pfandrueckgabe", "#pfand-result",
 			fmt.Sprintf(httpx.T(locale, "elevation.summary.pfand_payout"), httpx.FormatMoneyDisplay(req.Amount, locale)),
-			[]elevationHiddenField{{"amount", strconv.FormatInt(req.Amount, 10)}},
+			[]elevationHiddenField{{"amount", strconv.FormatInt(req.Amount, 10)}, {"tax_rate_bp", strconv.Itoa(rateBP)}},
 			[]string{registerID, current.ID, current.OpenedAt}, pin, tok)
 		if !ok {
 			return
@@ -744,6 +774,7 @@ func PfandRueckgabe(dp *common.Deps) http.HandlerFunc {
 			return
 		}
 		auditCashAdjustmentOverride(ctx, dp, gate, actorID, adjustmentID)
+		recordFiscalCashMovement(ctx, dp, adjustmentID, fiscalMoveDeposit, -money.FromMinor(req.Amount), rateBP)
 
 		respondPfandSuccess(w, r, CashAdjustmentResponse{AdjustmentID: adjustmentID, Success: true}, req.Amount)
 	}

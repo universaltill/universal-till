@@ -509,6 +509,11 @@ failing. See **Selling** → "German shops: TSE and real sales" for what that
 message means and how an owner can grant a temporary override. Adding cash
 is never affected.
 
+In a German shop with a signing service and more than one VAT rate, the
+deposit window also asks for the VAT rate of the returned goods. Your usual
+rate is already chosen. Once such a till sells for real it refuses a deposit
+refund and pays nothing out, because the signing service cannot record one yet.
+
 A bottle-deposit (Pfandrückgabe) payout is recorded against **this till's
 own register's** open shift — even when another register's shift is open
 at the same time, it never lands on the other drawer. On a shop with more
