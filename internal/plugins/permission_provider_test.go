@@ -252,11 +252,11 @@ func TestProviderPermissions_NotAPlainManifestPermission(t *testing.T) {
 	if isKnownPermission(provRow(ftProvider, ftSandbox)) {
 		t.Fatal("provider:... accepted inside permissions[]")
 	}
-	if !isProviderPermissionRow(provRow(ftProvider, ftSandbox)) {
+	if _, ok := ProviderPermissionEnv(provRow(ftProvider, ftSandbox)); !ok {
 		t.Fatal("well-formed stored row not recognised")
 	}
 	for _, s := range []string{"net:" + ftSandbox, "provider:fiskaltrust", "provider:fiskaltrust:net:*", "provider:fiskaltrust:tcp:x:1"} {
-		if isProviderPermissionRow(s) {
+		if _, ok := ProviderPermissionEnv(s); ok {
 			t.Errorf("%q recognised as a provider row", s)
 		}
 	}
