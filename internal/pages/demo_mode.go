@@ -982,6 +982,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /refund/{receipt}":                                 true,
 	"POST /api/invoices/issue":                              true,
 	"POST /api/refund":                                      true,
+	"POST /api/refund/by-hand":                              true,
 	"POST /api/refund/preview":                              true,
 	"POST /api/reports/archive/export":                      true,
 	"POST /api/reports/eod/range":                           true,

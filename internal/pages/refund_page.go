@@ -640,6 +640,7 @@ func refundAttemptIDFromForm(form url.Values) string {
 func registerRefund(mux *http.ServeMux, d *common.Deps) {
 	repo := data.NewPOSRepo(d.Db)
 	authOff := auth.Disabled(os.Getenv("UT_AUTH"))
+	registerRefundByHand(mux, d)
 
 	mux.HandleFunc("GET /refund/{receipt}", func(w http.ResponseWriter, r *http.Request) {
 		receipt := r.PathValue("receipt")
@@ -775,6 +776,10 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// asked) although the sale was paid through one; the screen says so
 			// when one is picked.
 			"RecordOnly": refundRecordOnlyMethods(r.Context(), d, detail),
+			// ut-docs#8978: this sale's payments through a connected card terminal
+			// can have been paid back there by hand.
+			"ByHand":       offerRefundByHand(r.Context(), d, repo, detail, len(openRows) > 0),
+			"HandDecimals": saleCurrencyDecimals(detail.Currency), "HandCurrency": currencyLabel(detail.Currency),
 			// ut-docs#7846: exact-match whitelist; any other value is ignored.
 			"Notice":  refundNoticeFromQuery(r),
 			"Methods": methods,
@@ -898,7 +903,16 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// completes, to write the same AllowedWithOverride audit marker
 		// completeTender writes for a sale.
 		gate, err := enforceFiscalGate(r.Context(), d)
-		if err != nil {
+		hand, herr := handRefundOf(r.Context(), repo, confirmed)
+		if herr != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", herr)
+			return
+		}
+		// ADR-0136 9.10: a refund already made by hand on the terminal is recorded
+		// although the signing device fails, and marked as not signed. A till that was
+		// never set up for signing still refuses it.
+		handUnsigned := hand != nil && errors.As(err, new(*fiscalTSEFailingError))
+		if err != nil && !handUnsigned {
 			// Only the two gate sentinels are a 409 "the till refuses this
 			// refund" — enforceFiscalGate also surfaces a settings-store
 			// READ failure from EvaluateGate, which is an internal fault,
@@ -1625,6 +1639,12 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			if confirmed != nil {
 				saleInput.LegReason = data.LegReasonManagerRefunded
 			}
+			if hand != nil {
+				saleInput.ReturnAudit = handReturnAudit(hand, confirmed, handUnsigned)
+				if len(saleInput.Payments) == 1 {
+					saleInput.Payments[0].ReceiptText = fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "refund.by_hand.receipt_note"), hand.SlipNo)
+				}
+			}
 		}
 
 		// fiscal.sign.ask (ADR-0044 Decision 1, ut-docs#999/#1405): a refund
@@ -1665,11 +1685,39 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// after this request succeeds, so a refusal re-collects nothing. A
 		// refund a provider already sent back keeps proceed-and-declare
 		// below (ADR-0146 Decision 3, ut-docs#3556).
-		if signRes.Outcome == fiscalSignCannotSign && !refundDelivered {
+		// A refund made by hand is refused too (ADR-0136 9.10): the claim keeps the sale
+		// closed, and the manager records it once the data is corrected.
+		if signRes.Outcome == fiscalSignCannotSign && (!refundDelivered || hand != nil) {
 			closeFiscalSignJournal(context.WithoutCancel(recordCtx), d, saleInput.SaleID) // nothing signed (ut-docs#7021)
+			if hand != nil {
+				confirmed.cannotSign = true
+			}
 			common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_cannot_sign", "refund",
 				errors.New("fiscal signer answered cannot-sign for a refund with no money moved yet (ADR-0146)"))
 			return
+		}
+
+		if hand != nil {
+			// Signing was set up and nothing here can sign any more: refused like a
+			// till that was never set up (ADR-0136 9.10). A device reported as
+			// failing is the case the manager's override is for.
+			gone := signRes.Outcome == fiscalSignNoSigner || signRes.Outcome == fiscalSignNoOpinion
+			if gone && !handUnsigned {
+				must, err := saleMustBeSigned(recordCtx, d)
+				if err != nil {
+					common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
+					return
+				}
+				if must {
+					closeFiscalSignJournal(context.WithoutCancel(recordCtx), d, saleInput.SaleID)
+					confirmed.noSigner = true
+					common.LogAndLocalizedError(w, r, http.StatusConflict, "refund.error.fiscal_never_configured", "refund",
+						fmt.Errorf("return of a refund made by hand refused: %w", errHandNoSigner))
+					return
+				}
+			}
+			saleInput.ReturnAudit.Payload["recorded_unsigned"] = signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline ||
+				(handUnsigned && signRes.Outcome != fiscalSignApproved)
 		}
 
 		// ut-docs#7021: the till could not journal the ask, so nothing was
@@ -1741,6 +1789,11 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			}, time.Now().UTC().Format(time.RFC3339), ""); auditErr != nil {
 				log.Printf("fiscal gate: unsigned_override audit marker for refund %s failed: %v", saleID, auditErr)
 			}
+		}
+		// The device was failing and no signer said anything else: say so, as for any
+		// other gap (receipt, journal, list of unsigned sales). ADR-0136 9.10.
+		if handUnsigned && signRes.Outcome != fiscalSignApproved && !signRes.Outcome.isFailure() && signRes.Outcome != fiscalSignSkippedOffline {
+			signRes = fiscalSignResult{Outcome: fiscalSignFailedEntry, Reason: "signing device reported as failing; refund made by hand on the card terminal"}
 		}
 		// fiscal.sign.ask proceed-and-declare (ADR-0044/ADR-0041 Decision E,
 		// ut-docs#999/#1405): the refund is already committed — a failed (or
