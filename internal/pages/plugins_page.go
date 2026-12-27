@@ -234,6 +234,8 @@ func registerPluginsPage(mux *http.ServeMux, d *common.Deps) {
 			"changeNotice": changeNoticeBanner(d, r, ""),
 			// ADR-0287: urgent payment plugin fixes, waiting and installed.
 			"urgentNotice": urgentNotice(d, r, time.Now()),
+			// The takeaway rates the tax plugin's first install took.
+			"takeawayTaken": takeawayTakenNotice(d, r),
 		})(w, r)
 	})
 }

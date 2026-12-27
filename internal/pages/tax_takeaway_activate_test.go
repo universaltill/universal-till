@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/ui"
@@ -257,7 +259,8 @@ func TestTakeawayOverride_ImportFromFileReconciles(t *testing.T) {
 	manifest, pubHex := signManifestWithTestKey(t, plugins.Manifest{
 		ID: taxDePluginID, Name: "Tax DE (sideloaded)", Version: "1.0.0",
 		Runtime: "none", CanonicalType: "theme", DeviceArch: "any",
-		Hooks: []plugins.ManifestHook{{Event: taxRateAskEvent, Action: "answer"}},
+		Hooks:    []plugins.ManifestHook{{Event: taxRateAskEvent, Action: "answer"}},
+		Settings: []plugins.ManifestSetting{{Key: takeawayOverrides, DefaultValue: map[string]any{}, Scope: "global"}},
 	})
 	cfg := basePluginCfg()
 	cfg.Marketplace.PublicKey = pubHex
@@ -291,7 +294,9 @@ func TestTakeawayOverride_ImportFromFileReconciles(t *testing.T) {
 // it, then installed through the real handler.
 func TestTakeawayOverride_StoreInstallReconciles(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
-	m, pubHex := signedAssetOnlyManifest(t, taxDePluginID, "Tax DE (store)", plugins.ManifestHook{Event: taxRateAskEvent, Action: "answer"})
+	m, pubHex := signedAssetOnlyManifestWithSettings(t, taxDePluginID, "Tax DE (store)",
+		[]plugins.ManifestSetting{{Key: takeawayOverrides, DefaultValue: map[string]any{}, Scope: "global"}},
+		plugins.ManifestHook{Event: taxRateAskEvent, Action: "answer"})
 	// Never dialled: port 1 on loopback is refused at once (ut-docs#5080; port 0 is not dialable).
 	mux, d := newStoreAPIMux(t, config.MarketplaceConfig{
 		EndpointURL: "http://127.0.0.1:1",
@@ -350,21 +355,14 @@ func TestTakeawayOverride_RealChain_ReenableNeverClobbersMerchantOverride(t *tes
 		t.Fatalf("editor save did not land: got %v, want {%q: 500}", got, fx.taxID)
 	}
 
-	// A second pinned tax code that arrived while the plugin was configured
-	// but was never reconciled (e.g. a later import). Its presence makes
-	// this test load-bearing in BOTH directions: the re-enable must ADD
-	// this one (proving the enable path really ran the reconcile — without
-	// it the "kept 500" assertion below would pass trivially) while
-	// KEEPING the merchant's 500 on the first.
+	// A second code whose saved takeaway rate was never charged. Switching
+	// the plugin on again must not start charging it.
 	pastryBP := 700
 	pastryID, err := data.NewCatalogRepo(dp.Db).CreateTaxCode(t.Context(), "Pastry 19% (takeaway 7%)", 1900, &pastryBP)
 	if err != nil {
 		t.Fatalf("create second tax code: %v", err)
 	}
 
-	// Disable, then re-enable — the re-enable is an activation and runs the
-	// reconcile, which now sees a tax code pinned at 700 for a key that
-	// already holds the merchant's 500, plus a brand-new pinned one.
 	setTaxDeActiveViaHTTP(t, fx.dp, "disable")
 	setTaxDeActiveViaHTTP(t, fx.dp, "enable")
 
@@ -372,11 +370,8 @@ func TestTakeawayOverride_RealChain_ReenableNeverClobbersMerchantOverride(t *tes
 	if got[fx.taxID] != 500 {
 		t.Fatalf("re-enable clobbered the merchant's explicit override: got %v, want %q: 500 (add-only guarantee, ut-docs#1370)", got, fx.taxID)
 	}
-	if got[pastryID] != 700 {
-		t.Fatalf("re-enable did not reconcile the not-yet-configured tax code: got %v, want %q: 700 — the enable path did not run the reconcile", got, pastryID)
-	}
-	if len(got) != 2 {
-		t.Fatalf("stored overrides = %v, want exactly the two entries", got)
+	if len(got) != 1 {
+		t.Fatalf("stored overrides = %v: the re-enable started to charge %q", got, pastryID)
 	}
 
 	// And the till charges the merchant's 5%, not the catalog's 7%:
@@ -396,90 +391,55 @@ func TestTakeawayOverride_RealChain_ReenableNeverClobbersMerchantOverride(t *tes
 	}
 }
 
-// TestReconcileTaxDeTakeawayOverridesOnActivate_Unit exercises the helper
-// directly (no HTTP, no wasm) for the edge cases the real-chain tests can't
-// isolate cheaply: a catalog with nothing to reconcile must be a clean no-op
-// (no row written, no generation bump — the bump is what forces every
-// cached tax answer to be re-asked, so a spurious one is not free), a
-// dine-in-only tax code (nil TakeawayRateBP) is skipped, and a pinned one is
-// written exactly once — a second call is idempotent.
-func TestReconcileTaxDeTakeawayOverridesOnActivate_Unit(t *testing.T) {
-	isolatePluginsDir(t)
+// The first install of the rate switch takes the saved takeaway rates once: a
+// code without one is skipped, a deactivated code is included (its items still
+// sell at its rate), and a second call changes nothing.
+func TestTakeSavedRatesOnFirstInstall(t *testing.T) {
 	db := openRealSchemaPagesDB(t)
 	ctx := t.Context()
-	// The plugin row the setting hangs off (FK), seeded through the real
-	// PersistManifest — the same code path a real install goes through.
 	seedInstalledPlugin(t, db, taxDePluginID, "1.0.0")
 	seedRateAskHook(t, db, taxDePluginID)
-	pluginRepo := data.NewPluginRepo(db)
-	catRepo := data.NewCatalogRepo(db)
-	bus := plugins.SharedBus(db)
-
-	assertNoRow := func(stage string) {
-		t.Helper()
-		if _, found, err := pluginRepo.GetPluginSetting(ctx, taxDePluginID, "takeaway_rate_overrides"); err != nil || found {
-			t.Fatalf("%s: expected no takeaway_rate_overrides row (found=%v err=%v)", stage, found, err)
+	d := &common.Deps{Db: db}
+	repo, bus := data.NewCatalogRepo(db), plugins.SharedBus(db)
+	mk := func(name string, takeaway *int, active bool) string {
+		id, err := repo.CreateTaxCode(ctx, name, 1900, takeaway)
+		if err == nil && !active {
+			err = repo.UpdateTaxCode(ctx, id, name, 1900, takeaway, false)
 		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
 	}
+	seven, zero, same := 700, 0, 1900
+	mk("Standard", nil, true)
+	mk("Zero", &zero, true)
+	mk("Same", &same, true)
+	want := map[string]int{mk("Milk", &seven, true): 700, mk("Old milk", &seven, false): 700}
 
-	// Empty catalog: no-op, no write, no bump.
+	stored := func() map[string]int {
+		m, err := data.NewPluginRepo(db).JSONMapSettingTx(ctx, nil, taxDePluginID, takeawayOverrides)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
 	gen := bus.Generation()
-	if added, failed := reconcileTaxDeTakeawayOverridesOnActivate(ctx, db); added != 0 || failed {
-		t.Fatalf("empty catalog: added=%d failed=%v, want 0/false", added, failed)
+	takeSavedRatesOnFirstInstall(ctx, d, "com.example.other")
+	if len(stored()) != 0 || bus.Generation() != gen {
+		t.Fatal("another plugin's install took the rates")
 	}
-	assertNoRow("empty catalog")
-	if bus.Generation() != gen {
-		t.Fatalf("empty catalog: generation bumped %d → %d on a no-op", gen, bus.Generation())
-	}
-
-	// A dine-in-only tax code (no pinned takeaway rate) is not an override
-	// candidate: still a no-op.
-	if _, err := catRepo.CreateTaxCode(ctx, "Standard 19%", 1900, nil); err != nil {
-		t.Fatalf("create dine-in-only tax code: %v", err)
-	}
-	gen = bus.Generation()
-	if added, failed := reconcileTaxDeTakeawayOverridesOnActivate(ctx, db); added != 0 || failed {
-		t.Fatalf("dine-in-only tax code: added=%d failed=%v, want 0/false", added, failed)
-	}
-	assertNoRow("dine-in-only tax code")
-	if bus.Generation() != gen {
-		t.Fatalf("dine-in-only tax code: generation bumped on a no-op")
-	}
-
-	// A pinned tax code is reconciled — exactly that one entry — and the
-	// generation is bumped so pluginTaxRateAsker's per-generation cache
-	// re-asks (ut-docs#1351).
-	takeawayBP := 700
-	taxID, err := catRepo.CreateTaxCode(ctx, "Imported 19% (takeaway 7%)", 1900, &takeawayBP)
-	if err != nil {
-		t.Fatalf("create pinned tax code: %v", err)
-	}
-	gen = bus.Generation()
-	if added, failed := reconcileTaxDeTakeawayOverridesOnActivate(ctx, db); added != 1 || failed {
-		t.Fatalf("pinned tax code: added=%d failed=%v, want 1/false", added, failed)
+	takeSavedRatesOnFirstInstall(ctx, d, taxDePluginID)
+	if got := stored(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("overrides = %v, want %v", got, want)
 	}
 	if bus.Generation() == gen {
-		t.Fatalf("pinned tax code: generation not bumped after a write — cached tax answers would go stale")
+		t.Fatal("cached tax answers stay: the generation did not move")
 	}
-	raw, found, err := pluginRepo.GetPluginSetting(ctx, taxDePluginID, "takeaway_rate_overrides")
-	if err != nil || !found {
-		t.Fatalf("row missing after reconcile (found=%v err=%v)", found, err)
-	}
-	var got map[string]int
-	if err := json.Unmarshal([]byte(unwrapSettingValue(raw)), &got); err != nil {
-		t.Fatalf("stored value not a JSON map: %q (%v)", raw, err)
-	}
-	if len(got) != 1 || got[taxID] != 700 {
-		t.Fatalf("stored overrides = %v, want exactly {%q: 700}", got, taxID)
-	}
-
-	// Idempotent: a second activation with nothing new adds nothing and
-	// does not bump.
 	gen = bus.Generation()
-	if added, failed := reconcileTaxDeTakeawayOverridesOnActivate(ctx, db); added != 0 || failed {
-		t.Fatalf("second activation: added=%d failed=%v, want 0/false", added, failed)
-	}
-	if bus.Generation() != gen {
-		t.Fatalf("second activation: generation bumped with nothing added")
+	mk("Later", &seven, true)
+	takeSavedRatesOnFirstInstall(ctx, d, taxDePluginID)
+	if got := stored(); !reflect.DeepEqual(got, want) || bus.Generation() != gen {
+		t.Fatalf("a second call took more: %v", got)
 	}
 }

@@ -1730,6 +1730,7 @@ var renderFiles = []string{
 	// and a plugin's settings page).
 	"ui/partials/plugin_change_notice.html",
 	"ui/partials/plugin_urgent_notice.html",
+	"ui/partials/takeaway_taken_notice.html",
 	// ut-docs#6332 S7: the shop-type tile group (setup step 5 + Settings pick
 	// step) and the Settings/Menu undo banner are included by file name.
 	"ui/partials/shop_type_tiles.html",

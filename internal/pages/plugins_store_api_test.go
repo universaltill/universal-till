@@ -364,6 +364,11 @@ func validStorePublicKey(t *testing.T) string {
 // public key that verifies it.
 func signedAssetOnlyManifest(t *testing.T, id, name string, hooks ...plugins.ManifestHook) (plugins.Manifest, string) {
 	t.Helper()
+	return signedAssetOnlyManifestWithSettings(t, id, name, nil, hooks...)
+}
+
+func signedAssetOnlyManifestWithSettings(t *testing.T, id, name string, settings []plugins.ManifestSetting, hooks ...plugins.ManifestHook) (plugins.Manifest, string) {
+	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
@@ -376,6 +381,7 @@ func signedAssetOnlyManifest(t *testing.T, id, name string, hooks ...plugins.Man
 		CanonicalType: "theme",
 		DeviceArch:    "any",
 		Hooks:         hooks,
+		Settings:      settings,
 	}
 	signPluginManifest(t, &m, priv, nil) // writePluginBundle packs manifest.json only
 	return m, hex.EncodeToString(pub)
