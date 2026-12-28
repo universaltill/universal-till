@@ -320,12 +320,12 @@ func TestTender_ClientDisconnectSaleFailureStillReversesCapturedLeg(t *testing.T
 	mux, dp := newFiscalSignDeps(t)
 	logging.ResetRecent()
 	refunds, authIDs := seedCardPluginWithAnswerFunc(t, dp, nil, func(int) string { return approvedAnswer })
-	if _, err := dp.Db.Exec(`ALTER TABLE payments RENAME COLUMN voucher_id TO voucher_id_disabled`); err != nil {
-		t.Fatalf("rename payments.voucher_id: %v", err)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	subscribeFiscalSignHandler(t, dp, "com.test.fiscal-sign-6805-rev", func(_ context.Context, _ plugins.Event) (json.RawMessage, error) {
+		if _, err := dp.Db.Exec(`ALTER TABLE payments RENAME COLUMN voucher_id TO voucher_id_disabled`); err != nil {
+			t.Errorf("rename payments.voucher_id: %v", err)
+		}
 		cancel()
 		return json.RawMessage(`{"status":"approved"}`), nil
 	})

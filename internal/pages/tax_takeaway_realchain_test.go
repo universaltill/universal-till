@@ -12,6 +12,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/ui"
@@ -91,6 +92,7 @@ func (m *fakeMarketplace) publishWasmTaxVersionWithSettings(t *testing.T, listin
 // the 7% override saved through the real settings-editor handler.
 type takeawayRealChainFixture struct {
 	dp     *syncPluginsPrimary
+	mkt    *fakeMarketplace
 	engine *pos.Service
 	posMux *http.ServeMux
 	taxID  string
@@ -119,6 +121,7 @@ func newTakeawayRealChainFixture(t *testing.T, saveOverrideViaEditor bool) *take
 			Scope:        "global",
 		}})
 	primary.install(t, "listing-taxov")
+	usePaths(t, primary.dataDir) // the installed manifest is read from here
 	ctx := t.Context()
 	dp := primary.dp
 
@@ -183,7 +186,7 @@ func newTakeawayRealChainFixture(t *testing.T, saveOverrideViaEditor bool) *take
 
 	posMux := http.NewServeMux()
 	registerPOSAPI(posMux, dp)
-	return &takeawayRealChainFixture{dp: primary, engine: engine, posMux: posMux, taxID: taxID}
+	return &takeawayRealChainFixture{dp: primary, mkt: mkt, engine: engine, posMux: posMux, taxID: taxID}
 }
 
 // TestTakeawayOverride_RealChain_FreshAddUsesOverriddenRate is the issue's
@@ -319,4 +322,13 @@ func TestTakeawayOverride_RealChain_ImportSeededOverrideInvalidatesAskCache(t *t
 	if b.Tax.Minor() != 25 {
 		t.Fatalf("VAT over-collection (ut-docs#1351): tax = %d minor units, want 25 — the import's override write did not invalidate the tax-ask cache, so the stale pre-override answer (19%%) is still being served", b.Tax.Minor())
 	}
+}
+
+// usePaths keeps the data dir at dir for the rest of the test (withPaths is
+// for one call).
+func usePaths(t *testing.T, dir string) {
+	t.Helper()
+	prev := paths.DataDir()
+	paths.Init(dir)
+	t.Cleanup(func() { paths.Init(prev) })
 }

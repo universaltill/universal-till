@@ -2527,6 +2527,11 @@ type EODReport struct {
 	Gross       int64  `json:"gross"`
 	RefundCount int    `json:"refund_count"`
 	RefundTotal int64  `json:"refund_total"`
+	// HandRefundCount/HandRefundTotal (ut-docs#8978, ADR-0136 9.10): returns whose
+	// money went back by hand on the card terminal, confirmed by a manager and not
+	// by the terminal. Already inside RefundCount/RefundTotal: never add them.
+	HandRefundCount int   `json:"hand_refund_count,omitempty"`
+	HandRefundTotal int64 `json:"hand_refund_total,omitempty"`
 	// CancelCount/CancelTotal (ut-docs#1012) are sales VOIDED (status =
 	// 'voided') in this window — a completed sale later cancelled/
 	// reversed (a "Storno" of a receipt), distinct from RefundCount/
@@ -2905,6 +2910,9 @@ WHERE status = 'completed' AND local_date BETWEEN date(?) AND date(?)`,
 		return rep, fmt.Errorf("eod totals: %w", err)
 	}
 	rep.Net = rep.Gross - rep.RefundTotal
+	if err := r.handRefundTotals(ctx, &rep, `s.local_date BETWEEN date(?) AND date(?)`, from, to); err != nil {
+		return rep, err
+	}
 
 	// Cancellations (ut-docs#1012) — a completed sale later voided/
 	// reversed (a "Storno"), a separate scan from the totals query above
@@ -3200,6 +3208,10 @@ WHERE status = 'completed' AND `+win, args...).
 		return rep, fmt.Errorf("eod instant totals: %w", err)
 	}
 	rep.Net = rep.Gross - rep.RefundTotal
+	handWin, handArgs := instantWindow(saleArrivalCol("s"), from, to)
+	if err := r.handRefundTotals(ctx, &rep, handWin, handArgs...); err != nil {
+		return rep, err
+	}
 
 	// Cancellations (ut-docs#1012) — same separate 'voided' scan as
 	// dateRangeSummary (see its inline comment and CancelCount's doc
@@ -4226,6 +4238,20 @@ WHERE s.status = 'completed' AND s.till_id = ''
 		return 0, fmt.Errorf("count unpushed local sales: %w", err)
 	}
 	return n, nil
+}
+
+// HasUnpushedLocalHistory also counts a sale that was voided before the main
+// till had it: it is never pushed, but its amounts exist on this till.
+func (r *POSRepo) HasUnpushedLocalHistory(ctx context.Context) (bool, error) {
+	var has bool
+	err := r.db.QueryRowContext(ctx, `
+SELECT EXISTS(SELECT 1 FROM sales s
+WHERE s.status IN ('completed', 'voided') AND s.till_id = ''
+  AND NOT EXISTS (SELECT 1 FROM sales_pushed p WHERE p.sale_id = s.id))`).Scan(&has)
+	if err != nil {
+		return false, fmt.Errorf("unpushed local history: %w", err)
+	}
+	return has, nil
 }
 
 // MarkSalesPushed records that the main till accepted these sales
@@ -8354,6 +8380,11 @@ type SaleDetailPayment struct {
 	// exactly the behaviour that peer had.
 	VoucherID string `json:"voucher_id,omitempty"`
 	PaidAt    string `json:"paid_at"`
+	// ByHand (ut-docs#8985): a manager entered this card payment by hand. Read
+	// from the sale's audit row, never from the payment's free text. On the
+	// journal wire so the main till can write its own row; omitempty keeps the
+	// wire additive.
+	ByHand bool `json:"by_hand,omitempty"`
 }
 
 // GetSaleDetailByID is GetSaleDetail keyed on the sale id (invoices store
@@ -8488,8 +8519,9 @@ ORDER BY sl.line_no, slm.rowid`, d.ID)
 	payRows, err := r.db.QueryContext(ctx, `
 SELECT id, method_id, amount, change_given, tip_amount, COALESCE(tip_recipient, 'employee'), COALESCE(reference, ''),
        COALESCE(masked_pan, ''), COALESCE(auth_code, ''), COALESCE(terminal_id, ''), COALESCE(trace_id, ''), COALESCE(receipt_text, ''),
-       COALESCE(voucher_id, ''), paid_at
-FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
+       COALESCE(voucher_id, ''), paid_at,
+       method_id = ? AND EXISTS (SELECT 1 FROM audit_log WHERE entity_type = 'sale' AND entity_id = ? AND action = ?)
+FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, PaymentMethodCard, d.ReceiptNo, AuditCardByHand, d.ID)
 	if err != nil {
 		return SaleDetail{}, false, fmt.Errorf("get sale payments: %w", err)
 	}
@@ -8497,7 +8529,7 @@ FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
 	for payRows.Next() {
 		var p SaleDetailPayment
 		if err := payRows.Scan(&p.ID, &p.Method, &p.Amount, &p.ChangeGiven, &p.TipAmount, &p.TipRecipient, &p.Reference,
-			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.ReceiptText, &p.VoucherID, &p.PaidAt); err != nil {
+			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.ReceiptText, &p.VoucherID, &p.PaidAt, &p.ByHand); err != nil {
 			return SaleDetail{}, false, fmt.Errorf("scan sale payment: %w", err)
 		}
 		d.Payments = append(d.Payments, p)

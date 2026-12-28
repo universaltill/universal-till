@@ -201,24 +201,24 @@ func TestProviderPermissions_ManifestValidation(t *testing.T) {
 	ok := []string{
 		`{"fiskaltrust":["net:possystem-api-sandbox.fiskaltrust.eu"]}`,
 		`{"fiskaltrust":["net:POSSYSTEM-API-SANDBOX.fiskaltrust.eu."]}`,
+		`{"fiskaltrust":["net:possystem-api.fiskaltrust.eu"]}`, // ADR-0226 amendment 2026-12-26 (ut-docs#8920)
+		`{"fiskaltrust":["net:possystem-api-sandbox.fiskaltrust.eu","net:possystem-api.fiskaltrust.eu"]}`,
 		`{}`,
 	}
 	bad := map[string]string{
-		"production host":   `{"fiskaltrust":["net:possystem-api.fiskaltrust.eu"]}`,
-		"other host":        `{"fiskaltrust":["net:api.example.com"]}`,
-		"wildcard":          `{"fiskaltrust":["net:*"]}`,
-		"tcp":               `{"fiskaltrust":["tcp:possystem-api-sandbox.fiskaltrust.eu:443"]}`,
-		"ip literal":        `{"fiskaltrust":["net:93.184.216.34"]}`,
-		"setting-bound":     `{"fiskaltrust":["net:@setting:url"]}`,
-		"account":           `{"fiskaltrust":["net:{account}"]}`,
-		"validation":        `{"fiskaltrust":["net:validation:possystem-api-sandbox.fiskaltrust.eu"]}`,
-		"host with port":    `{"fiskaltrust":["net:possystem-api-sandbox.fiskaltrust.eu:8443"]}`,
-		"empty host":        `{"fiskaltrust":["net:"]}`,
-		"not a net grant":   `{"fiskaltrust":["storage"]}`,
-		"unknown provider":  `{"bogus":["net:possystem-api-sandbox.fiskaltrust.eu"]}`,
-		"empty provider":    `{"":["net:possystem-api-sandbox.fiskaltrust.eu"]}`,
-		"nested provider:":  `{"fiskaltrust":["provider:fiskaltrust:net:possystem-api-sandbox.fiskaltrust.eu"]}`,
-		"production + good": `{"fiskaltrust":["net:possystem-api-sandbox.fiskaltrust.eu","net:possystem-api.fiskaltrust.eu"]}`,
+		"other host":       `{"fiskaltrust":["net:api.example.com"]}`,
+		"wildcard":         `{"fiskaltrust":["net:*"]}`,
+		"tcp":              `{"fiskaltrust":["tcp:possystem-api-sandbox.fiskaltrust.eu:443"]}`,
+		"ip literal":       `{"fiskaltrust":["net:93.184.216.34"]}`,
+		"setting-bound":    `{"fiskaltrust":["net:@setting:url"]}`,
+		"account":          `{"fiskaltrust":["net:{account}"]}`,
+		"validation":       `{"fiskaltrust":["net:validation:possystem-api-sandbox.fiskaltrust.eu"]}`,
+		"host with port":   `{"fiskaltrust":["net:possystem-api-sandbox.fiskaltrust.eu:8443"]}`,
+		"empty host":       `{"fiskaltrust":["net:"]}`,
+		"not a net grant":  `{"fiskaltrust":["storage"]}`,
+		"unknown provider": `{"bogus":["net:possystem-api-sandbox.fiskaltrust.eu"]}`,
+		"empty provider":   `{"":["net:possystem-api-sandbox.fiskaltrust.eu"]}`,
+		"nested provider:": `{"fiskaltrust":["provider:fiskaltrust:net:possystem-api-sandbox.fiskaltrust.eu"]}`,
 	}
 	mv := structuralOnlyVerifier()
 	write := func(body string) string {
@@ -252,11 +252,11 @@ func TestProviderPermissions_NotAPlainManifestPermission(t *testing.T) {
 	if isKnownPermission(provRow(ftProvider, ftSandbox)) {
 		t.Fatal("provider:... accepted inside permissions[]")
 	}
-	if !isProviderPermissionRow(provRow(ftProvider, ftSandbox)) {
+	if _, ok := ProviderPermissionEnv(provRow(ftProvider, ftSandbox)); !ok {
 		t.Fatal("well-formed stored row not recognised")
 	}
-	for _, s := range []string{"net:" + ftSandbox, "provider:fiskaltrust", "provider:fiskaltrust:net:*", "provider:fiskaltrust:tcp:x:1", provRow(ftProvider, ftProdHost)} {
-		if isProviderPermissionRow(s) {
+	for _, s := range []string{"net:" + ftSandbox, "provider:fiskaltrust", "provider:fiskaltrust:net:*", "provider:fiskaltrust:tcp:x:1"} {
+		if _, ok := ProviderPermissionEnv(s); ok {
 			t.Errorf("%q recognised as a provider row", s)
 		}
 	}
@@ -459,5 +459,88 @@ func TestProviderPermissions_HostAlsoOnPlainListRefused(t *testing.T) {
 	// Another plain host next to the provider grant stays fine.
 	if _, err := ParseManifest(strings.NewReader(head + `["net:api.example.com"]}`)); err != nil {
 		t.Errorf("unrelated plain host refused: %v", err)
+	}
+}
+
+// ut-docs#8920 (ADR-0226 amendment 2026-12-26): the production host counts only
+// for fiskaltrust, in environment production, with the shop's switch on, and
+// for a shop known not to be a test shop. Each host belongs to one
+// environment: never both at once.
+func TestProviderGrant_ProductionHost(t *testing.T) {
+	for name, c := range map[string]struct {
+		country, provider, env, sw, test string
+		prod, sandbox                    bool
+	}{
+		"live shop":                  {"DE", ftProvider, "production", "true", "false", true, false},
+		"sandbox, switch on":         {"DE", ftProvider, "sandbox", "true", "false", false, true},
+		"sandbox, switch off":        {"DE", ftProvider, "sandbox", "false", "true", false, true},
+		"switch off":                 {"DE", ftProvider, "production", "false", "false", false, false},
+		"switch never received":      {"DE", ftProvider, "production", "", "false", false, false},
+		"test shop":                  {"DE", ftProvider, "production", "true", "true", false, false},
+		"test shop is unknown":       {"DE", ftProvider, "production", "true", "", false, false},
+		"no environment":             {"DE", ftProvider, "", "true", "false", false, false},
+		"other environment":          {"DE", ftProvider, "Production", "true", "false", false, false},
+		"no provider":                {"DE", fiscal.ProviderNone, "production", "true", "false", false, false},
+		"card":                       {"DE", fiscal.ProviderHardware, "production", "true", "false", false, false},
+		"country without the switch": {"TR", ftProvider, "production", "true", "false", false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := hostfnTestDB(t)
+			const id = "com.test.prov"
+			seedPlugin(t, d, id)
+			grantPerm(t, d, id, provRow(ftProvider, ftSandbox))
+			grantPerm(t, d, id, provRow(ftProvider, ftProdHost))
+			setShopSetting(t, d, data.StoreCountrySettingsKey, c.country)
+			for k, v := range map[string]string{
+				fiscal.SigningProviderKey(c.country): c.provider, fiscal.SigningProviderEnvKey(c.country): c.env,
+				"entitlement.de_fiscal_production": c.sw, "entitlement.test_shop": c.test,
+			} {
+				if v != "" {
+					setShopSetting(t, d, k, v)
+				}
+			}
+			if got := provExact(t, d, id, ftProdHost); got != c.prod {
+				t.Errorf("production host %v, want %v", got, c.prod)
+			}
+			if got := provExact(t, d, id, ftSandbox); got != c.sandbox {
+				t.Errorf("sandbox host %v, want %v", got, c.sandbox)
+			}
+		})
+	}
+}
+
+// The switch works at the next call, without a restart.
+func TestProviderGrant_ProductionHostClosesAtOnce(t *testing.T) {
+	d := hostfnTestDB(t)
+	const id = "com.test.prov"
+	seedPlugin(t, d, id)
+	grantPerm(t, d, id, provRow(ftProvider, ftProdHost))
+	setProviderState(t, d, ftProvider, "production")
+	setShopSetting(t, d, "entitlement.de_fiscal_production", "true")
+	setShopSetting(t, d, "entitlement.test_shop", "false")
+	if !provExact(t, d, id, ftProdHost) {
+		t.Fatal("closed for a live shop")
+	}
+	setShopSetting(t, d, "entitlement.de_fiscal_production", "false")
+	if provExact(t, d, id, ftProdHost) {
+		t.Fatal("still open after the switch went off")
+	}
+}
+
+// A manifest may name the production host for fiskaltrust only, and never as a
+// plain permission.
+func TestProviderPermissions_ProductionHostInAManifest(t *testing.T) {
+	m := &Manifest{ProviderPermissions: map[string][]string{ftProvider: {"net:" + ftSandbox, "net:" + ftProdHost}}}
+	if err := validateProviderPermissions(m); err != nil {
+		t.Errorf("both hosts: %v", err)
+	}
+	m.Permissions = []string{"net:" + ftProdHost}
+	if validateProviderPermissions(m) == nil {
+		t.Error("the production host as a plain permission was accepted")
+	}
+	for key, host := range map[string]string{"bogus": ftProdHost, ftProvider: "possystem-api.example.eu"} {
+		if validateProviderPermissions(&Manifest{ProviderPermissions: map[string][]string{key: {"net:" + host}}}) == nil {
+			t.Errorf("%s %s accepted", key, host)
+		}
 	}
 }

@@ -24,12 +24,12 @@ func TestFormatMoney(t *testing.T) {
 		{"GBP", "en-US", -50, "-£0.50"},
 		{"GBP", "en-GB", -4250, "-£42.50"},
 		{"GBP", "en-US", -1234567, "-£12,345.67"},
-		{"EUR", "de-DE", -4250, "-€42,50"},
-		{"EUR", "de-DE", -123456, "-€1.234,56"},
+		{"EUR", "de-DE", -4250, "-42,50\u00a0€"},
+		{"EUR", "de-DE", -123456, "-1.234,56\u00a0€"},
 		{"TRY", "tr-TR", -4250, "-₺42,50"},
 		{"JPY", "en-US", -300, "-¥300"},
 		{"JPY", "fa", -300, "-¥۳۰۰"},
-		{"JPY", "ar", -300, "-¥٣٠٠"},
+		{"JPY", "ar", -300, "-٣٠٠\u00a0¥"},
 		{"KWD", "fa", -50, "-KWD ۰٫۰۵۰"},
 		{"IRR", "fa", -12345, "-۱۲٬۳۴۵ ریال"},
 		{"XYZ", "en-US", -199, "-XYZ 1.99"},
@@ -60,7 +60,8 @@ func TestFormatMoney(t *testing.T) {
 // the paragraph's RTL direction and "¥-۳۰۰" displayed as "۳۰۰-¥" while
 // "KWD -۰٫۰۵" kept its order. A suffix amount ("-۱۲٬۳۴۵ ریال") already
 // reads sign-first right to left with the word where a positive amount has
-// it, so it is never wrapped; nor is an LTR locale or a positive amount.
+// it, so it is never wrapped; nor is an LTR locale. A symbol after the number
+// (Arabic) is one right-to-left isolate (ut-docs#8976).
 // FormatMoney itself stays free of bidi controls: it also feeds the ESC/POS
 // invoice raster, which has no bidi handling.
 func TestFormatMoneyDisplay(t *testing.T) {
@@ -74,13 +75,13 @@ func TestFormatMoneyDisplay(t *testing.T) {
 		want         string
 	}{
 		{"JPY", "fa", -300, lri + "-¥۳۰۰" + pdi},
-		{"JPY", "ar", -300, lri + "-¥٣٠٠" + pdi},
+		{"JPY", "ar", -300, "\u2067-٣٠٠\u00a0¥\u2069"},
 		{"KWD", "fa", -50, lri + "-KWD ۰٫۰۵۰" + pdi},
 		{"GBP", "fa-IR", -4250, lri + "-£۴۲٫۵۰" + pdi},
 		{"IRR", "fa", -12345, "-۱۲٬۳۴۵ ریال"},
 		{"JPY", "fa", 300, "¥۳۰۰"},
 		{"GBP", "en-GB", -4250, "-£42.50"},
-		{"EUR", "de-DE", -4250, "-€42,50"},
+		{"EUR", "de-DE", -4250, "-42,50\u00a0€"},
 	}
 	for _, c := range cases {
 		InitCurrency(c.code)
@@ -317,17 +318,17 @@ func TestLocalizeDigits(t *testing.T) {
 func TestFormatMoney_LocaleGrouping(t *testing.T) {
 	InitCurrency("EUR")
 	cases := []struct{ locale, want string }{
-		{"de-DE", "€1.234,56"},
-		{"de", "€1.234,56"}, // bare language tag, no region — same family
-		{"es-ES", "€1.234,56"},
-		{"it-IT", "€1.234,56"},
-		{"nl-NL", "€1.234,56"},
+		{"de-DE", "1.234,56\u00a0€"},
+		{"de", "1.234,56\u00a0€"}, // bare language tag, no region — same family
+		{"es-ES", "1.234,56\u00a0€"},
+		{"it-IT", "1.234,56\u00a0€"},
+		{"nl-NL", "€\u00a01.234,56"},
 		{"tr", "€1.234,56"}, // bundled UI locale — must NOT keep the default
-		{"fr-FR", "€1 234,56"},
+		{"fr-FR", "1 234,56\u00a0€"},
 		// ut-docs#2964: pt-PT follows CLDR's space-grouped, comma-decimal
 		// convention, the same family as fr.
-		{"pt-PT", "€1 234,56"},
-		{"pt", "€1 234,56"},
+		{"pt-PT", "1 234,56\u00a0€"},
+		{"pt", "1 234,56\u00a0€"},
 		{"en-GB", "€1,234.56"},
 		{"en-US", "€1,234.56"},
 		{"en", "€1,234.56"}, // unlisted locale keeps the international default
@@ -348,7 +349,7 @@ func TestFormatMoneyPrint_LatinDigitsAndGrouping(t *testing.T) {
 	InitCurrencyDisplay("symbol")
 	defer InitCurrencyDisplay("")
 	InitCurrency("EUR")
-	if got := FormatMoneyPrint(123456, "de-DE", "utf8"); got != "€1.234,56" {
+	if got := FormatMoneyPrint(123456, "de-DE", "utf8"); got != "1.234,56 €" {
 		t.Errorf("FormatMoneyPrint de-DE = %q", got)
 	}
 	// fa would digit-substitute under FormatMoney; the print variant must not.

@@ -126,6 +126,7 @@ func TestSettingsWriteThrough_StoreSaveImpliedKeysOneBatch(t *testing.T) {
 	}
 	t.Cleanup(func() { httpx.InitCurrency("GBP"); httpx.SetDefaultLocale("en") })
 
+	everyTillIdle(t, main.dp)
 	rec := postForm(mux, "/api/settings/save", url.Values{"currency": {"EUR"}, "locale": {"tr"}}, &mgrUser)
 	if rec.Code >= 300 {
 		t.Fatalf("replica settings/save = %d %q", rec.Code, rec.Body.String())

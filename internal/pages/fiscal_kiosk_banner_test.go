@@ -23,6 +23,7 @@ func TestFiscalGate_KioskCheckoutBlocked(t *testing.T) {
 
 	ctx := context.Background()
 	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	allowRealSigning(t, dp)
 	if err := dp.Settings.Set(ctx, fiscal.KeySystemOfRecord, "true"); err != nil {
 		t.Fatal(err)
 	}

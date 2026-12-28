@@ -153,6 +153,7 @@ func TestFiscalDevicePage_ShowsPluginSettingsAndLastReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = d.Settings.Set(t.Context(), fiscal.SigningDeviceConfiguredKey("TR"), "true")
+	allowRealSigning(t, d)
 	_ = d.Settings.Set(t.Context(), fiscal.KeySystemOfRecord, "true")
 
 	rec := httptest.NewRecorder()

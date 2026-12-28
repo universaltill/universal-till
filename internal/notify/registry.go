@@ -38,6 +38,9 @@ const (
 	// KindTermsNotice: a new version of the Merchant Terms or of the Data
 	// Processing Agreement waits to be read by a manager (ADR-0289).
 	KindTermsNotice = "terms.notice"
+	// KindOptionTaxOldTill: an option has its own tax code and an additional
+	// till is too old to know it (ADR-0294).
+	KindOptionTaxOldTill = "tax.option_code_old_till"
 )
 
 // ViewPermission is the action every role that may open the centre holds.
@@ -77,6 +80,16 @@ var (
 			TitleKey:   "notifications.kind.terms_notice.title",
 			BodyKey:    "notifications.kind.terms_notice.body",
 			Targets:    []string{"terms.notice"},
+			Permission: "settings", CountsInBadge: true,
+		},
+		// Not dismissible: the shop charges too little tax on that till until
+		// it is updated or removed.
+		KindOptionTaxOldTill: {
+			Name: KindOptionTaxOldTill, Source: SourceSystem,
+			Severity: SevImportant, MaxSeverity: SevImportant,
+			TitleKey:   "notifications.kind.option_tax_old_till.title",
+			BodyKey:    "notifications.kind.option_tax_old_till.body",
+			Targets:    []string{"tills"},
 			Permission: "settings", CountsInBadge: true,
 		},
 	}

@@ -10,9 +10,12 @@ package pages
 
 import (
 	"context"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/notify"
@@ -102,6 +105,33 @@ func reconcileAllNotifications(ctx context.Context, d *common.Deps) {
 	reconcileUpdateNotification(ctx, d.Notify, st, latest, buildinfo.Version)
 	reconcileReleaseNotesNotification(ctx, d.Notify, releasenotes.NoticeVersion())
 	publishTermsNotices(ctx, d) // ADR-0289
+	reconcileOptionTaxTills(ctx, d)
+}
+
+// reconcileOptionTaxTills keeps the row that says which additional tills are too
+// old for the tax codes set on options (ADR-0294). It goes by itself once they are
+// updated, removed or confirmed as unused.
+func reconcileOptionTaxTills(ctx context.Context, d *common.Deps) {
+	if !notify.CenterOn() || d == nil || d.Notify == nil || d.Db == nil || d.SyncPrimaryURL(ctx) != "" {
+		return
+	}
+	names, err := data.NewTillsRepo(d.Db).TillsWithoutOptionTax(ctx, time.Now())
+	if err != nil {
+		logging.L().Warnf("notifications: tills without option tax codes: %v", err)
+		return
+	}
+	if len(names) == 0 {
+		err = d.Notify.Resolve(ctx, notify.KindOptionTaxOldTill, "")
+	} else {
+		if len(names) > 5 {
+			names = append(names[:5:5], "…")
+		}
+		_, err = d.Notify.Raise(ctx, notify.Item{Kind: notify.KindOptionTaxOldTill, Key: "tills",
+			Params: map[string]string{"tills": strings.Join(names, ", ")}})
+	}
+	if err != nil {
+		logging.L().Warnf("notifications: option tax tills row: %v", err)
+	}
 }
 
 var (

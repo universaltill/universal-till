@@ -89,6 +89,9 @@ func powerUpdateOffer(ctx context.Context, d *common.Deps) powerOffer {
 			return powerOffer{}
 		}
 		target := normVersion(in.Target)
+		if staged != target && fileNotReady(target) {
+			return powerOffer{}
+		}
 		return powerOffer{Version: target, Staged: staged == target, Auto: in.AutoEnabled != "false", Replica: true}
 	}
 	enabled, _ := autoUpdateSchedule(get)

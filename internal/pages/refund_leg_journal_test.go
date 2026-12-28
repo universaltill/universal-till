@@ -348,4 +348,7 @@ func TestRefund_ProviderRefundedSignedSaleFails_KeepsSignedNoSale(t *testing.T) 
 	if err != nil || !ok || e.State != data.FiscalSignSignedNoSale || e.SaleType != "return" {
 		t.Fatalf("row = %+v ok=%v err=%v, want signed_no_sale/return", e, ok, err)
 	}
+	if e.AskJSON != "" {
+		t.Error("a refund that was paid out may be cancelled at the signer")
+	}
 }

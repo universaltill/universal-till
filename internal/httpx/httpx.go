@@ -1470,6 +1470,18 @@ func FuncsFor(locale string) template.FuncMap {
 		}
 		return ""
 	}
+	// {{ currencyafter }} / {{ currencygap }}: where this page's language
+	// writes the currency sign and the space it leaves (moneyPlacement), so
+	// window.utCurrency (web/public/app.js) needs no rule of its own
+	// (ut-docs#8976).
+	funcs["currencyafter"] = func() bool {
+		after, _ := moneyPlacement(ActiveCurrency(), locale)
+		return after
+	}
+	funcs["currencygap"] = func() string {
+		_, gap := moneyPlacement(ActiveCurrency(), locale)
+		return gap
+	}
 	funcs["currency"] = ActiveCurrency // {{ currency.Code }} etc.
 	funcs["currencies"] = Currencies   // every offered currency
 	// The currency picker's two groups (web/ui/partials/currency_picker.html).
@@ -1730,6 +1742,7 @@ var renderFiles = []string{
 	// and a plugin's settings page).
 	"ui/partials/plugin_change_notice.html",
 	"ui/partials/plugin_urgent_notice.html",
+	"ui/partials/takeaway_taken_notice.html",
 	// ut-docs#6332 S7: the shop-type tile group (setup step 5 + Settings pick
 	// step) and the Settings/Menu undo banner are included by file name.
 	"ui/partials/shop_type_tiles.html",

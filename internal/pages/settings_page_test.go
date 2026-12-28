@@ -3459,6 +3459,7 @@ func TestSettingsShowsFiscalSignerMissingBanner(t *testing.T) {
 	}
 
 	// DE + system_of_record, no signer plugin: shown, and never dismissable.
+	allowRealSigning(t, d)
 	if err := d.Settings.Set(ctx, fiscal.KeySystemOfRecord, "true"); err != nil {
 		t.Fatal(err)
 	}

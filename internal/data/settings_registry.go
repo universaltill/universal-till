@@ -1,5 +1,7 @@
 package data
 
+import "regexp"
+
 // The typed till settings registry (ut-docs#5349, ADR-0175 amendment 13).
 // It is the AgentSettings catalogue (agent_settings.go) extended with
 // everything a remote caller needs to know about a key: its type and bounds,
@@ -52,6 +54,12 @@ const (
 // cut with another bump, change this constant and regenerate the artefact.
 const RegistryMinTillVersion = "0.36.6"
 
+// MoreRemoteMinTillVersion is the first till release that accepts the settings
+// my. gained in ut-docs#8963 (owner 2026-12-26: a shop manages everything from
+// my.) and that reports the applied default of an unset one. An older till
+// refuses them, so the cloud never sends one to it.
+const MoreRemoteMinTillVersion = "0.47.0"
+
 // ValidSettingTier reports whether t is one of the four tiers.
 func ValidSettingTier(t string) bool {
 	switch t {
@@ -76,3 +84,12 @@ func RemoteWritableKeysOf(entries []AgentSetting) map[string]bool {
 
 // RemoteWritableKeys is RemoteWritableKeysOf the till's own registry.
 func RemoteWritableKeys() map[string]bool { return RemoteWritableKeysOf(AgentSettings) }
+
+// MatchesPattern reports whether a text value has the entry's form; an entry
+// without a Pattern takes any text.
+func (s AgentSetting) MatchesPattern(v string) (bool, error) {
+	if s.Pattern == "" {
+		return true, nil
+	}
+	return regexp.MatchString(s.Pattern, v)
+}

@@ -79,10 +79,9 @@ func TestDemoSeedCafeLatte_RealChain_DineInVsTakeawayTax(t *testing.T) {
 	}
 }
 
-// No German tax plugin installed: the post-seed reconcile is a silent no-op
-// (a later install's activation reconcile picks the café code up), never an
-// orphan settings row for a plugin that isn't there.
-func TestReconcileTaxDeTakeawayOverridesIfActive_NoPluginIsNoop(t *testing.T) {
+// No tax plugin installed: nothing is written (a first install takes the café
+// code's saved rate), never an orphan settings row.
+func TestChargeNewTaxCodes_NoPluginIsNoop(t *testing.T) {
 	conn, err := db.Open(filepath.Join(t.TempDir(), "noplugin.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +91,7 @@ func TestReconcileTaxDeTakeawayOverridesIfActive_NoPluginIsNoop(t *testing.T) {
 	if err := data.NewDemoSeedRepo(conn.DB).SeedDemoCatalogue(ctx); err != nil {
 		t.Fatal(err)
 	}
-	reconcileTaxDeTakeawayOverridesIfActive(ctx, conn.DB)
+	chargeNewTaxCodes(ctx, conn.DB, nil)
 	var n int
 	if err := conn.DB.QueryRow(`SELECT COUNT(*) FROM plugin_settings WHERE plugin_id = ?`, taxDePluginID).Scan(&n); err != nil {
 		t.Fatal(err)

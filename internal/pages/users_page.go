@@ -136,6 +136,13 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			// ShownName is what the row displays: the seeded 'kiosk' service
 			// user's stored display_name is English, so it is translated.
 			ShownName string
+			// CashierNo is what a signer knows this user by; 0 before the first signed sale.
+			CashierNo int64
+		}
+		numbers, err := posRepo.FiscalCashierNumbers(r.Context())
+		if err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "common.error.server", err)
+			return
 		}
 		rows := make([]row, 0, len(users))
 		for _, u := range users {
@@ -143,7 +150,7 @@ func registerUsers(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 				continue // service identity / payout-only worker, not an operator
 			}
 			rows = append(rows, row{UserRow: u, HasPIN: u.PinHash != "", CanEdit: canManage(actor, u),
-				RoleLabel: userRoleLabel(locale, u.Role, customRoles), ShownName: userShownName(locale, u)})
+				RoleLabel: userRoleLabel(locale, u.Role, customRoles), ShownName: userShownName(locale, u), CashierNo: numbers[u.ID]})
 		}
 		httpx.Render("ui/pages/users.html", map[string]any{
 			"title":       httpx.T(locale, "page.title.users"),

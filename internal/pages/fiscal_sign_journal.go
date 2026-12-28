@@ -3,26 +3,40 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pos"
 )
 
 // ut-docs#7021 (ADR-0044 D1 amendment): a sent fiscal.sign.ask is journaled
 // before it is sent. If CompleteSale then fails the signer's answer is kept as
 // "signed, no sale" with an audit row and a keyed Problems item. The
-// transaction is never re-signed or voided by core (ADR-0056).
+// transaction is never signed again (ADR-0056); fiscal_sign_cancel.go cancels it.
 
 // fiscalSignedNoSaleProblemPrefix + sale id is the Problems-ring key.
 const fiscalSignedNoSaleProblemPrefix = "fiscal.signed_no_sale."
 
 // beginFiscalSignJournal writes the asked row. Amount is the payload's total
-// (int64 minor units, the DTO boundary).
-func beginFiscalSignJournal(ctx context.Context, d *common.Deps, in *pos.SaleInput, p fiscalSignAskPayload, actorID string) error {
+// (int64 minor units, the DTO boundary). cancellable is false for a refund that
+// was paid out already: what was signed for it is never cancelled, so it is not
+// kept.
+func beginFiscalSignJournal(ctx context.Context, d *common.Deps, in *pos.SaleInput, p fiscalSignAskPayload, actorID string, cancellable bool) error {
+	var ask []byte
+	if cancellable {
+		var err error
+		if ask, err = json.Marshal(p); err != nil {
+			return err
+		}
+	}
 	return data.NewFiscalSignJournalRepo(d.Db).Begin(ctx, data.FiscalSignEntry{
+		AskJSON:     string(ask),
 		SaleID:      in.SaleID,
 		SaleType:    defaultedSaleType(in.SaleType),
 		AmountMinor: p.Total,
@@ -30,6 +44,16 @@ func beginFiscalSignJournal(ctx context.Context, d *common.Deps, in *pos.SaleInp
 		ActorID:     actorID,
 		AskedAt:     time.Now().UTC(),
 	})
+}
+
+// checkBeforeSigning reports why the till could not store in, before a signer is
+// asked: a signature cannot be taken back (ut-docs#8926). Without a signer
+// CompleteSale itself is the check.
+func checkBeforeSigning(ctx context.Context, d *common.Deps, in pos.SaleInput) error {
+	if !plugins.SharedBus(d.Db).HasSubscribers(fiscalSignAskEvent) {
+		return nil
+	}
+	return pos.CheckSale(ctx, d.Db, in)
 }
 
 // fiscalOutcomeName is the journal's outcome column value.
@@ -124,8 +148,8 @@ func raiseFiscalSignedNoSale(e data.FiscalSignEntry) {
 		signed = "may have been signed by the TSE"
 	}
 	logging.L().WarnProblemf(fiscalSignedNoSaleProblemPrefix+e.SaleID,
-		"fiscal signing: %s %s (%d %s) %s but the till could not save it (%s); no sale, no receipt; the till did not sign it again; keep this record for your tax adviser (ADR-0044 D1, ut-docs#7021)",
-		e.SaleType, e.SaleID, e.AmountMinor, e.Currency, signed, fiscalSignJournalReasonText(e))
+		"fiscal signing: %s %s (%s) %s but the till could not save it (%s); no sale, no receipt; the till did not sign it again; keep this record for your tax adviser (ADR-0044 D1, ut-docs#7021)",
+		e.SaleType, e.SaleID, httpx.FormatMoneyIn(money.FromMinor(e.AmountMinor).Minor(), strings.ToUpper(e.Currency), "en"), signed, fiscalSignJournalReasonText(e))
 }
 
 func fiscalSignJournalReasonText(e data.FiscalSignEntry) string {

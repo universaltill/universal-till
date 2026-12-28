@@ -137,6 +137,36 @@ func TestApplyStarterTaxCodes_NoKnownReducedRateDeactivates(t *testing.T) {
 	}
 }
 
+// A starter code that only a modifier option uses is in use as well: it is
+// named, not switched off.
+func TestApplyStarterTaxCodes_CodeOnlyAnOptionUsesStaysOn(t *testing.T) {
+	db := openStarterTaxDB(t)
+	repo, ctx, want := NewCatalogRepo(db), context.Background(), StarterTaxRates{StandardBP: 2000}
+	for _, q := range []string{
+		`UPDATE items SET tax_code_id = NULL WHERE tax_code_id = 'tax_red'`,
+		`INSERT INTO item_modifier_groups (id, name) VALUES ('g-starter', 'Milk')`,
+		`INSERT INTO item_modifier_options (id, group_id, name, tax_code_id) VALUES ('o-starter', 'g-starter', 'Cow', 'tax_red')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	review, err := repo.StarterTaxCodeNeedsReview(ctx, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := false
+	for _, r := range review {
+		named = named || r.ID == "tax_red" && r.InUse
+	}
+	if _, err := repo.ApplyStarterTaxCodes(ctx, want, StarterTaxApply{OnlyIfNoSales: true}); err != nil {
+		t.Fatal(err)
+	}
+	if r := readTaxRow(t, db, "tax_red"); !named || !r.active {
+		t.Errorf("tax_red = %+v, named as in use: %v; want active and named", r, named)
+	}
+}
+
 // A code the shop has edited, or one the cloud catalogue owns, is never
 // touched.
 func TestApplyStarterTaxCodes_SkipsEditedAndCloudLinked(t *testing.T) {

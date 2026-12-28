@@ -496,6 +496,11 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// Inactive codes too: an option can still carry one.
+		taxCodes, err := repo.ListAllTaxCodes(ctx)
+		if err != nil {
+			return nil, err
+		}
 		cards := make([]modifierCard, 0, len(groups))
 		// unassigned counts a group toward ut-docs#2406's bulk-delete
 		// action using the SAME test modifiers.html already renders per
@@ -522,11 +527,19 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			}
 			cards = append(cards, card)
 		}
+		optionTaxOn := entitlement.OptionTaxCodes(ctx, data.NewSettingsRepo(d.Db))
+		optionTaxTills, optionTaxOld, err := optionTaxPageData(ctx, d, optionTaxOn)
+		if err != nil {
+			return nil, err
+		}
 		return map[string]any{
+			"OptionTaxTills": optionTaxTills, "OptionTaxOldTills": optionTaxOld, "OptionTaxMinVersion": data.OptionTaxMinTillVersion,
 			"Groups":          cards,
 			"ItemsJSON":       modifierItemPickerJSON(ctx),
 			"UnassignedCount": unassigned,
 			"AllergensOn":     entitlement.CatalogAllergens(ctx, data.NewSettingsRepo(d.Db)),
+			"OptionTaxOn":     optionTaxOn,
+			"TaxCodes":        taxCodes,
 		}, nil
 	}
 
@@ -1851,7 +1864,25 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 
 		modRepo := data.NewModifierRepo(d.Db)
 		optionID := strings.TrimSpace(r.Form.Get("id"))
-		if optionID == "" {
+		// Present only when the form showed the field: an older additional
+		// till sends the option without it, and the code stays.
+		if _, sent := r.Form["taxCodeId"]; sent {
+			opt := data.ModifierOption{ID: optionID, GroupID: groupID, Name: name, PriceDeltaMinor: priceDeltaMinor, SortOrder: sortOrder, IsActive: active}
+			if err := saveOptionTaxCode(r, d, modRepo, opt, strings.TrimSpace(r.Form.Get("taxCodeId"))); err != nil {
+				var tills errOptionTaxTills
+				if errors.As(err, &tills) {
+					renderModifierMutationResult(w, r, itemID, http.StatusConflict,
+						fmt.Sprintf(httpx.T(httpx.ResolveLocale(w, r), "catalog.modifiers.tax_code_tills_refused"), data.OptionTaxMinTillVersion, tills.names()))
+					return
+				}
+				if key := optionTaxErrorKey(err); key != "" {
+					renderModifierMutationResult(w, r, itemID, http.StatusBadRequest, httpx.T(httpx.ResolveLocale(w, r), key))
+					return
+				}
+				common.LogAndLocalizedError(w, r, http.StatusBadRequest, "catalog.error.invalid_request", "catalog", err)
+				return
+			}
+		} else if optionID == "" {
 			if _, err := modRepo.CreateOption(r.Context(), uuid.NewString(), groupID, name, priceDeltaMinor, sortOrder); err != nil {
 				if errors.Is(err, data.ErrNameInvalidCharacters) {
 					renderModifierMutationResult(w, r, itemID, http.StatusBadRequest, httpx.T(httpx.ResolveLocale(w, r), "common.error.name_invalid_characters"))
@@ -1871,6 +1902,37 @@ func Register(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		renderModifierMutationResult(w, r, itemID, http.StatusOK, "")
+	})
+
+	mux.HandleFunc("GET /api/catalog/option-tax-example", func(w http.ResponseWriter, r *http.Request) {
+		if requireCatalogManagement(w, r) {
+			optionTaxExample(w, r, d)
+		}
+	})
+
+	// A person says a till that has been silent for long is no longer used, so
+	// it does not stand in the way of a tax code on an option (ADR-0294).
+	mux.HandleFunc("POST /api/catalog/option-tax-unused-till", func(w http.ResponseWriter, r *http.Request) {
+		if !requireCatalogManagement(w, r) {
+			return
+		}
+		ctx, id, now := r.Context(), strings.TrimSpace(r.FormValue("tillId")), time.Now()
+		ok := false
+		if d.SyncPrimaryURL(ctx) == "" { // only the main till knows the others
+			var err error
+			if ok, err = data.NewTillsRepo(d.Db).ConfirmTillUnused(ctx, id, now); err != nil {
+				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "modifiers.error.server", "catalog", err)
+				return
+			}
+		}
+		if !ok {
+			renderModifierMutationResult(w, r, "", http.StatusConflict, httpx.T(httpx.ResolveLocale(w, r), "catalog.modifiers.tax_code_unused_refused"))
+			return
+		}
+		if err := data.NewPOSRepo(d.Db).InsertAudit(ctx, nil, auth.UserID(r), "till", id, "till_unused_confirmed", nil, now.UTC().Format(time.RFC3339), ""); err != nil {
+			logging.L().Warnf("catalog: audit till unused: %v", err)
+		}
+		renderModifierMutationResult(w, r, "", http.StatusOK, "")
 	})
 
 	// Attach an existing modifier group to another item (ut-docs#2046 /

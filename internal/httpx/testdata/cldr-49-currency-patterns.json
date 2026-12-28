@@ -1,0 +1,3292 @@
+{
+ "license": "Unicode-3.0",
+ "locales": {
+  "ady": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ady-JO": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ady-TR": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "af": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "af-NA": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "agq": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "ak": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "am": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ar": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4;\u200f-#,##0.00\u00a0\u00a4"
+  },
+  "ar-AE": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4;\u200f-#,##0.00\u00a0\u00a4"
+  },
+  "ar-BH": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-DJ": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-DZ": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4;\u200f-#,##0.00\u00a0\u00a4"
+  },
+  "ar-EG": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-EH": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4;\u200f-#,##0.00\u00a0\u00a4"
+  },
+  "ar-ER": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-IL": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-IQ": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-JO": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-KM": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-KW": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-LB": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-LY": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4;\u200f-#,##0.00\u00a0\u00a4"
+  },
+  "ar-MA": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4;\u200f-#,##0.00\u00a0\u00a4"
+  },
+  "ar-MR": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-OM": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-PS": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-QA": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-SA": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-SD": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-SO": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-SS": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-SY": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-TD": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "ar-TN": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4;\u200f-#,##0.00\u00a0\u00a4"
+  },
+  "ar-YE": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200f#,##0.00\u00a0\u00a4"
+  },
+  "as": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##,##0.00"
+  },
+  "asa": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ast": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "az": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "az-Cyrl": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "az-Latn": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ba": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "bal-Latn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "bas": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "be": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "be-tarask": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "bem": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "bez": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "bg": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "bgc": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "bho": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "blo": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0-#,##0.00"
+  },
+  "bm": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "bn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##,##0.00\u00a4"
+  },
+  "bn-IN": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "bo": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "bo-IN": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "br": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "brx": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##,##0.00"
+  },
+  "bs": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "bs-Cyrl": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "bs-Latn": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "bua": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ca": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ca-AD": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ca-ES-valencia": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ca-FR": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ca-IT": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ccp": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##,##0.00\u00a4"
+  },
+  "ccp-IN": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##,##0.00\u00a4"
+  },
+  "ce": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ceb": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "cgg": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "chr": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ckb": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ckb-IR": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "cop": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "cs": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "csw": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "cv": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "cy": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "da": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "da-GL": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "dav": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "de": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "de-AT": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "de-BE": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "de-CH": {
+   "decimal": ".",
+   "group": "'",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4-#,##0.00"
+  },
+  "de-IT": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "de-LI": {
+   "decimal": ".",
+   "group": "'",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "de-LU": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "dje": {
+   "decimal": ".",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "doi": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "dsb": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "dua": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "dyo": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "dz": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "ebu": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ee": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ee-TG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "el": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "el-CY": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "el-polyton": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-001": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-150": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-AE": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-AG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-AI": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-AS": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-AT": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "en-AU": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-BB": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-BE": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-BI": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-BM": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-BS": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-BW": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-BZ": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-CA": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-CC": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-CH": {
+   "decimal": ".",
+   "group": "'",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4-#,##0.00"
+  },
+  "en-CK": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-CM": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-CX": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-CY": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-CZ": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-DE": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-DG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-DK": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-DM": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-EE": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-ER": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-ES": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-FI": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-FJ": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-FK": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-FM": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-FR": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-GB": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-GD": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-GE": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-GG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-GH": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-GI": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-GM": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-GS": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-GU": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-GY": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-HK": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-HU": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-ID": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-IE": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-IL": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-IM": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-IN": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "en-IO": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-IT": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-JE": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-JM": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-JP": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-KE": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-KI": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-KN": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-KY": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-LC": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-LR": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-LS": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-LT": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-LV": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-MG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-MH": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-MO": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-MP": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-MS": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-MT": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-MU": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-MV": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "en-MW": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-MY": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-NA": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-NF": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-NG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-NL": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0-#,##0.00"
+  },
+  "en-NO": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-NR": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-NU": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-NZ": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-PG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-PH": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-PK": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-PL": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-PN": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-PR": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-PT": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-PW": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-RO": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-RW": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-SB": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-SC": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-SD": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-SE": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-SG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-SH": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-SI": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-SK": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-SL": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-SS": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-SX": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-SZ": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-TC": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-TK": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-TO": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-TT": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-TV": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-TZ": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-UA": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "en-UG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-UM": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-VC": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-VG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-VI": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-VU": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-WS": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-ZA": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-ZM": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "en-ZW": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "eo": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u202f\u00a4"
+  },
+  "es": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "es-419": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-AR": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "es-BO": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-BR": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-BZ": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-CL": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00;\u00a4-#,##0.00"
+  },
+  "es-CO": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "es-CR": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-CU": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-DO": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-EA": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "es-EC": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00;\u00a4-#,##0.00"
+  },
+  "es-GQ": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-GT": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-HN": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-IC": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "es-MX": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-NI": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-PA": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-PE": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "es-PH": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "es-PR": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-PY": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0-#,##0.00"
+  },
+  "es-SV": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-US": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "es-UY": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "es-VE": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00;\u00a4-#,##0.00"
+  },
+  "et": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "eu": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ewo": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fa": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u200e\u00a4#,##0.00"
+  },
+  "fa-AF": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Adlm": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Adlm-BF": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Adlm-CM": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Adlm-GH": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Adlm-GM": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Adlm-GW": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Adlm-LR": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Adlm-MR": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Adlm-NE": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Adlm-NG": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Adlm-SL": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Adlm-SN": {
+   "decimal": ".",
+   "group": "\u2e41",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ff-Latn": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Latn-BF": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Latn-CM": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Latn-GH": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Latn-GM": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Latn-GN": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Latn-GW": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Latn-LR": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Latn-MR": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Latn-NE": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Latn-NG": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ff-Latn-SL": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fi": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fil": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "fo": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fo-DK": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-BE": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-BF": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-BI": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-BJ": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-BL": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-CA": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-CD": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-CF": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-CG": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-CH": {
+   "decimal": ".",
+   "group": "'",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-CI": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-CM": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-DJ": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-DZ": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-GA": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-GF": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-GN": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-GP": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-GQ": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-HT": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-KM": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-LU": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-MA": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-MC": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-MF": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-MG": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-ML": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-MQ": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-MR": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-MU": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-NC": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-NE": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-PF": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-PM": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-RE": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-RW": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-SC": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-SN": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-SY": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-TD": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-TG": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-TN": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-VU": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-WF": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fr-YT": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "fur": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "fy": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0#,##0.00-"
+  },
+  "ga": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ga-GB": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "gaa": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "gd": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "gl": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "gsw": {
+   "decimal": ".",
+   "group": "'",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "gsw-FR": {
+   "decimal": ".",
+   "group": "'",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "gsw-LI": {
+   "decimal": ".",
+   "group": "'",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "gu": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "guz": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "gv": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ha": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ha-GH": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ha-NE": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "haw": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "he": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u200f#,##0.00\u00a0\u200f\u00a4;\u200f-#,##0.00\u00a0\u200f\u00a4"
+  },
+  "hi": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "hi-Latn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "hr": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "hr-BA": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "hsb": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "hu": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "hy": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ia": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "id": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ie": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0-#,##0.00"
+  },
+  "ig": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ii": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "is": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "it": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "it-CH": {
+   "decimal": ".",
+   "group": "'",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4-#,##0.00"
+  },
+  "it-SM": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "it-VA": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ja": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "jgo": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "jmc": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "jv": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ka": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "kab": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "kam": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "kbd": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "kbd-TR": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "kde": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "kea": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "kek": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "kgp": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "khq": {
+   "decimal": ".",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "ki": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "kk": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "kk-Arab": {
+   "decimal": ".",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "kk-Cyrl": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "kk-KZ": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "kkj": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "kl": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00;\u00a4-#,##0.00"
+  },
+  "kln": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "km": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "kn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ko": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ko-CN": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ko-KP": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "kok": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "kok-Deva": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "kok-Latn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "ks": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ks-Arab": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ks-Deva": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ksb": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "ksf": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ksh": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ku": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ku-Latn": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ku-Latn-IQ": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ku-Latn-SY": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ku-TR": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "kw": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "kxv": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "kxv-Deva": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "kxv-Latn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "kxv-Orya": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "kxv-Telu": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "ky": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "lag": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "lb": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "lg": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "lij": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "lkt": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "lld": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "lmo": {
+   "decimal": ",",
+   "group": "'",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ln": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ln-AO": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ln-CF": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ln-CG": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "lo": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00;\u00a4-#,##0.00"
+  },
+  "lrc": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "lrc-IQ": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "lt": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "lu": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "luo": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "luy": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00;\u00a4-\u00a0#,##0.00"
+  },
+  "lv": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "mai": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "mas": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "mas-TZ": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "mer": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "mfe": {
+   "decimal": ".",
+   "group": "\u00a0",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "mg": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "mgh": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "mgo": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "mi": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "mk": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ml": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "mn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "mni": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "mni-Beng": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "mr": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ms": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ms-BN": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ms-ID": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ms-SG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "mt": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "mua": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "my": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "mzn": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "naq": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "nb": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "nb-SJ": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "nd": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "nds": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "nds-NL": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ne": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##,##0.00"
+  },
+  "ne-IN": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##,##0.00"
+  },
+  "nl": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0-#,##0.00"
+  },
+  "nl-AW": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0-#,##0.00"
+  },
+  "nl-BE": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0-#,##0.00"
+  },
+  "nl-BQ": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0-#,##0.00"
+  },
+  "nl-CW": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0-#,##0.00"
+  },
+  "nl-SR": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0-#,##0.00"
+  },
+  "nl-SX": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00;\u00a4\u00a0-#,##0.00"
+  },
+  "nmg": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "nn": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "nnh": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "no": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "nqo": {
+   "decimal": ".",
+   "group": "\u060c",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "nso": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "nus": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "nyn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "oc": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "oc-ES": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "om": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "om-KE": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "or": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "os": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "os-RU": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "pa": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "pa-Arab": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "pa-Guru": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "pcm": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "pl": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "pms": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "prg": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ps": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ps-PK": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "pt": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "pt-AO": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "pt-CH": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "pt-CV": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "pt-GQ": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "pt-GW": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "pt-LU": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "pt-MO": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "pt-MZ": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "pt-PT": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "pt-ST": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "pt-TL": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "qu": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "qu-BO": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "qu-EC": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "quc": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "raj": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "rm": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "rn": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "ro": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ro-MD": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "rof": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ru": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ru-BY": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ru-KG": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ru-KZ": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ru-MD": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ru-UA": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "rw": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "rwk": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "sa": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "sah": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "saq": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "sat": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "sat-Olck": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "sbp": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "sc": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "scn": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "sd": {
+   "decimal": ".",
+   "group": "\u066c",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sd-Arab": {
+   "decimal": ".",
+   "group": "\u066c",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sd-Deva": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "se": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "se-FI": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "se-SE": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "seh": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "ses": {
+   "decimal": ".",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "sg": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00;\u00a4-#,##0.00"
+  },
+  "shi": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "shi-Latn": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "shi-Tfng": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "shn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "shn-TH": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "si": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "sk": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sl": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "smn": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "so": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "so-DJ": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "so-ET": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "so-KE": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "sq": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sq-MK": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sq-XK": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sr": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sr-Cyrl": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sr-Cyrl-BA": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sr-Cyrl-ME": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sr-Cyrl-XK": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sr-Latn": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sr-Latn-BA": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sr-Latn-ME": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sr-Latn-XK": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "st": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "st-LS": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "su": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "su-Latn": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "suz-Sunu": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "sv": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sv-AX": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sv-FI": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "sw": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "sw-CD": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "sw-KE": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "sw-UG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "syr": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "syr-SY": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "szl": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ta": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ta-LK": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ta-MY": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ta-SG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "te": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "teo": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "teo-KE": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "tg": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "th": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ti": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ti-ER": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "tk": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "tn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "tn-BW": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "to": {
+   "decimal": ".",
+   "group": "\u00a0",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "tok": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "\u00a4#,#0.00"
+  },
+  "tr": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "tr-CY": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "tt": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "twq": {
+   "decimal": ".",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "tyv": {
+   "decimal": ".",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "tzm": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "ug": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "uk": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "und": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "ur": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "ur-IN": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "uz": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "uz-Arab": {
+   "decimal": "\u066b",
+   "group": "\u066c",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "uz-Cyrl": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "uz-Latn": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "vai": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "vai-Latn": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "vai-Vaii": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "vec": {
+   "decimal": ",",
+   "group": "\u202f",
+   "pattern": "#,##0.00\u202f\u00a4"
+  },
+  "vi": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "vmw": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "vun": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "wae": {
+   "decimal": ",",
+   "group": "'",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "wo": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "xh": {
+   "decimal": ".",
+   "group": "\u00a0",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "xnr": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##,##0.00"
+  },
+  "xog": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "yav": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a0\u00a4"
+  },
+  "yi": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "yo": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "yo-BJ": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "yrl": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "yrl-CO": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "yrl-VE": {
+   "decimal": ",",
+   "group": ".",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "yue": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "yue-Hans": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "yue-Hant": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "yue-Hant-CN": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "yue-Hant-MO": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "za": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4\u00a0#,##0.00"
+  },
+  "zgh": {
+   "decimal": ",",
+   "group": "\u00a0",
+   "pattern": "#,##0.00\u00a4"
+  },
+  "zh": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "zh-Hans": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "zh-Hans-HK": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "zh-Hans-MO": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "zh-Hans-MY": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "zh-Hans-SG": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "zh-Hant": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "zh-Hant-HK": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "zh-Hant-MO": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "zh-Hant-MY": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  },
+  "zu": {
+   "decimal": ".",
+   "group": ",",
+   "pattern": "\u00a4#,##0.00"
+  }
+ },
+ "sha256_of_package": "c2452ab706e6d0c6dca024732d94fbf66ac04d2109e8c2aa0baf1bc1eab5c3ae",
+ "source": "Unicode CLDR 49.1.0, npm package cldr-numbers-full 49.1.0, main/<locale>/numbers.json, currencyFormats (standard) and symbols of the default numbering system"
+}

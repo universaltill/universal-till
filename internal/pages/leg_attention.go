@@ -136,6 +136,7 @@ type legRow struct {
 	// A refund row (ut-docs#8587) is closed only by saying what happened.
 	Undecided     bool   // an older till version marked it as handled: nobody said
 	Recordable    bool   // the till still knows the return, so "Refunded" can record it
+	ByHand        bool   // a manager noted it as made by hand on the terminal (ut-docs#8978)
 	Confirmed     bool   // the provider approved it: "Not refunded" is not offered
 	Partial       bool   // the provider made only a part of it: neither is that
 	Unbookable    bool   // recording failed just now: offer "Refunded, not recorded"
@@ -302,7 +303,7 @@ func legRows(ctx context.Context, d *common.Deps, locale string, entries []data.
 			Currency: currencyLabel(e.Currency), Decimals: saleCurrencyDecimals(e.Currency),
 			Held:   refundDecisionOf(e) == refundDecisionNotRefunded && e.SaleID != "" && pic.Uncounted() != "",
 			Refund: isRefund, RefundNoReturn: isRefundNoReturnLeg(e), OriginalReceipt: receipt,
-			Undecided: data.IsUndecidedRefund(e), Recordable: isRefund && refundRecordable(ctx, d, e), Confirmed: facts.Confirmed, Decided: refundDecisionOf(e),
+			Undecided: data.IsUndecidedRefund(e), Recordable: isRefund && refundRecordable(ctx, d, e), Confirmed: facts.Confirmed, ByHand: facts.ByHand, Decided: refundDecisionOf(e),
 			N: i + 1, RequestID: e.RequestID, Amount: legAmount(e, locale), Method: method, Reason: reason,
 			RefTail: legRefTail(e.TransactionRef), State: e.State, At: e.At, Retryable: e.State == data.LegReverseFailed,
 			Tap: open[e.RequestID], ChargedNoSale: isChargedNoSaleLeg(e), ApprovedNoSale: e.State == data.LegWarned && e.Reason == data.LegReasonTapApprovedNoSale,
@@ -570,11 +571,11 @@ func registerLegAttention(mux *http.ServeMux, d *common.Deps) {
 		switch {
 		case sendErr != nil:
 			outcome, reason = data.LegReverseFailed, data.LegReasonReversalFailed
-			logging.L().Warnf("manager retry of a failed reversal FAILED again — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s, attempt %d: %v — check the payment provider and refund manually if the capture stands (ut-docs#6653)", leg.MethodID, leg.Amount.Minor(), leg.Currency, id, maskTxnRef(leg.TransactionRef), n, sendErr)
+			logging.L().Warnf("manager retry of a failed reversal FAILED again — method %q, amount %s, authorize_request_id %s, transaction_ref %s, attempt %d: %v — check the payment provider and refund manually if the capture stands (ut-docs#6653)", leg.MethodID, httpx.FormatMoneyCode(leg.Amount.Minor(), leg.Currency), id, maskTxnRef(leg.TransactionRef), n, sendErr)
 		case !dispatched:
 			// No plugin heard the refund: that is not a refund.
 			outcome, reason = data.LegReverseFailed, data.LegReasonNoRefundPlugin
-			logging.L().Warnf("manager retry of a failed reversal reached no payment plugin — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s, attempt %d (ut-docs#6653)", leg.MethodID, leg.Amount.Minor(), leg.Currency, id, maskTxnRef(leg.TransactionRef), n)
+			logging.L().Warnf("manager retry of a failed reversal reached no payment plugin — method %q, amount %s, authorize_request_id %s, transaction_ref %s, attempt %d (ut-docs#6653)", leg.MethodID, httpx.FormatMoneyCode(leg.Amount.Minor(), leg.Currency), id, maskTxnRef(leg.TransactionRef), n)
 		}
 		journalReversal(ctx, d, leg, outcome, reason)
 		settingsAudit(r.WithContext(ctx), data.NewPOSRepo(d.Db), elev, "payment_leg", id, "payment_leg_retry", map[string]any{

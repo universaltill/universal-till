@@ -110,18 +110,82 @@ for (const vp of [
   });
 }
 
-test('O1: the reader button and the generic card button read differently', async () => {
+// ut-docs#8985: beside a connected reader the plain Card button is called
+// "Card (other device)"; the shop can hide it (payments.plain_card_button).
+async function keepPlainCard(on: '0' | '1'): Promise<void> {
+  const res = await page.request.post('/api/settings/payments-plain-card', { form: { on } });
+  expect(await res.text()).toContain('✓'); // a refusal is also a 200
+}
+
+test('O1: beside a connected reader the plain card button reads differently; the shop can hide it', async () => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await page.locator('.scan-row input[name=code]').fill('5000000000012');
   await page.locator('.scan-row button[type=submit]').click();
   await expect(page.locator('#basket')).toContainText('Coca-Cola');
   await page.getByTestId('payment-open').click();
-  const generic = page.locator('#panel-pay .pay-grid [data-method=card]');
-  await expect(generic).toHaveCount(1);
-  await expect(generic).toHaveText('Card');
+  const plain = page.locator('#panel-pay .pay-grid [data-method=card]');
+  await expect(plain).toHaveText('Card (other device)');
+  await expect(page.locator('#split-tender-method option[value=card]')).toHaveText('Card (other device)');
   await expect(page.getByTestId('pay-card-readers')).toContainText('Card reader');
+
+  await keepPlainCard('0');
+  try {
+    await page.goto('/');
+    await expect(page.locator('#basket')).toContainText('Coca-Cola');
+    await page.getByTestId('payment-open').click();
+    await expect(page.getByTestId('pay-card-readers')).toBeVisible();
+    await expect(plain).toHaveCount(0);
+  } finally {
+    await keepPlainCard('1');
+  }
 });
+
+// The longer name fits its button: whole words, inside the button, no sideways
+// scroll. The second text stands for a language with long words.
+for (const vp of [
+  { name: 'touch 1280x800', width: 1280, height: 800 },
+  { name: 'tablet 800x1280', width: 800, height: 1280 },
+  { name: 'kiosk 1024x600', width: 1024, height: 600 },
+  { name: 'phone 360x740', width: 360, height: 740 },
+]) {
+  test(`the name of the plain card button fits at ${vp.name}`, async () => {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await page.goto('/');
+    await openPhoneSheet(page);
+    await page.locator('.scan-row input[name=code]').fill('5000000000012');
+    await page.locator('.scan-row button[type=submit]').click();
+    await expect(page.locator('#basket')).toContainText('Coca-Cola');
+    await page.getByTestId('payment-open').click();
+    const plain = page.locator('#panel-pay .pay-grid [data-method=card]');
+    await expect(plain).toBeVisible();
+    for (const text of ['Card (other device)', 'Karte (anderes Kartenlesegerät)']) {
+      const m = await plain.evaluate((b, label) => {
+        const node = b.firstChild as Text;
+        node.data = label;
+        const box = b.getBoundingClientRect();
+        const word = (from: number, to: number) => {
+          const r = document.createRange();
+          r.setStart(node, from);
+          r.setEnd(node, to);
+          return r;
+        };
+        const words = [...label.matchAll(/\S+/g)].map((w) => word(w.index!, w.index! + w[0].length));
+        const all = word(0, label.length).getBoundingClientRect();
+        return {
+          split: words.filter((w) => w.getClientRects().length > 1).length,
+          inside: all.left >= box.left && all.right <= box.right && all.top >= box.top && all.bottom <= box.bottom,
+          docOver: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      }, text);
+      expect(m.split, `${text}: words broken over two lines`).toBe(0);
+      expect(m.inside, `${text}: inside the button`).toBe(true);
+      expect(m.docOver, `${text}: page scrolls sideways`).toBeLessThanOrEqual(0);
+    }
+    await plain.evaluate((b) => { (b.firstChild as Text).data = 'Card (other device)'; });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/pay-${vp.width}x${vp.height}.png` });
+  });
+}
 
 test('O2: Back brings the tender footer back', async () => {
   await page.setViewportSize({ width: 1280, height: 800 });

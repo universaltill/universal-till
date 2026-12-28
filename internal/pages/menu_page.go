@@ -571,6 +571,8 @@ func registerMenu(mux *http.ServeMux, d *common.Deps) {
 			"templateTucked": menuTemplateTucked(d, r),
 			// ut-docs#7941: bottle-deposit payouts have no place in a barber / salon / service shop.
 			"showPfand": menuShowsPfand(d, r),
+			// ut-docs#8927: empty unless a signer needs the VAT rate of a deposit.
+			"depositRates": depositRates(r.Context(), d),
 			// S7: the 7 day "shop type changed" undo strip (manager, main till).
 			"shopTypeBanner": shopTypeUndoBannerFor(d, r, locale),
 			"backToSaleURL":  saleScreenReturnURL(mode),

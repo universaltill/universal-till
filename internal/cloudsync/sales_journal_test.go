@@ -324,7 +324,7 @@ func TestJournalSaleClassifiesEverySaleDetailField(t *testing.T) {
 			[]string{"ID", "PluginRef", "PluginRefBy", "StaffID", "StaffName"}},
 		{reflect.TypeOf(data.SaleDetailPayment{}),
 			[]string{"Method", "Amount", "ChangeGiven", "TipAmount", "ReceiptText"},
-			[]string{"ID", "Reference", "MaskedPAN", "AuthCode", "TerminalID", "TraceID", "VoucherID", "PaidAt", "TipRecipient"}},
+			[]string{"ID", "Reference", "MaskedPAN", "AuthCode", "TerminalID", "TraceID", "VoucherID", "PaidAt", "TipRecipient", "ByHand"}},
 	} {
 		seen := map[string]bool{}
 		for i := range tc.typ.NumField() {

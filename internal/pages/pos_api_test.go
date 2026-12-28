@@ -1183,6 +1183,7 @@ func setTRSystemOfRecordConfigured(t *testing.T, dp *common.Deps) {
 	if err := dp.Settings.Set(ctx, common.KeyCountry, "TR"); err != nil {
 		t.Fatal(err)
 	}
+	allowRealSigning(t, dp)
 	if err := dp.Settings.Set(ctx, fiscal.KeySystemOfRecord, "true"); err != nil {
 		t.Fatal(err)
 	}
@@ -1586,6 +1587,7 @@ func TestTenderHandler_DESystemOfRecordCashOnly_NotBlocked(t *testing.T) {
 	if err := dp.Settings.Set(ctx, common.KeyCountry, "DE"); err != nil {
 		t.Fatal(err)
 	}
+	allowRealSigning(t, dp)
 	if err := dp.Settings.Set(ctx, fiscal.KeySystemOfRecord, "true"); err != nil {
 		t.Fatal(err)
 	}

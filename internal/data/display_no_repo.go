@@ -191,11 +191,18 @@ func displayNoHeldBlock(ctx context.Context, exec dbExecutor, lo, hi int64, sinc
 			}
 		}
 	}
-	collect(`SELECT display_no, MAX(created_at) FROM sales WHERE display_no IN (`+plain.String()+`) AND created_at >= ? AND `+openOrderPredicate+`
-GROUP BY display_no`, []any{since}, "")
+	collect(heldBySaleSQL(plain.String()), []any{since}, "")
 	collect(`SELECT display_no, MAX(created_at) FROM kiosk_counter_orders WHERE status = ? AND display_no IN (`+counter.String()+`)
 GROUP BY display_no`, []any{KioskCounterOrderStatusHeld}, counterOrderDisplayNoPrefix)
 	return held
+}
+
+// heldBySaleSQL asks which of the order numbers in list open sales hold. The
+// "+" keeps SQLite off the index on status, which holds every completed sale.
+func heldBySaleSQL(list string) string {
+	return `SELECT display_no, MAX(created_at) FROM sales WHERE display_no IN (` + list + `) AND created_at >= ? AND ` +
+		strings.Replace(openOrderPredicate, " AND status =", " AND +status =", 1) + `
+GROUP BY display_no`
 }
 
 // legacyPrefixedDisplayNo is the pre-#6663 count, kept only for a restored

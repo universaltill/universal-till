@@ -13,7 +13,13 @@ This page explains the German route that signs sales through a **fiskaltrust clo
 
 ## Test mode until production mode is on
 
-Germany is in **shadow / test** mode. Signatures made now are for testing and are not relied on as your real signing. A shop moves to **production mode** only when it is switched on for that shop (it is off by default, set by Universal Till staff, and recorded), after your own provider set-up has been tested against the production environment. Until then, German fiscal screens show a test label. Do not take real sales in Germany on this till while it is in test mode. Only Universal Till staff can switch production on or off.
+Germany is in **shadow / test** mode. Signatures made now are for testing and are not relied on as your real signing. A shop moves to **production mode** only when it is switched on for that shop (it is off by default, set by Universal Till staff, and recorded), after your own provider set-up has been tested against the production environment. Until then, German fiscal screens show a test label. Only Universal Till staff can switch production on or off. The till must have been online once after that. Without it, real sales cannot be turned on, and a till that has them on refuses sales and says why. A restored till also needs to be online once.
+
+Real sales also need the full business name and address (**Settings**, **Invoices**): the till prints both on every receipt.
+
+While real sales are off, sales on this till are not signed with a real signature. Turning real sales off again needs the owner's PIN, and the till records who did it.
+
+The first real sale with a new CashBox must be one real purchase, paid in **cash**, at the main till. The till records it only when it comes back signed. If it does not, give the cash back, check the connection and take the sale again. After that all payment types are open. The same happens again after you connect another CashBox or replace the main till.
 
 ## What you bring
 
@@ -37,7 +43,7 @@ Enter the CashBox id and the access token **at the main till only**, on the conn
 - If fiskaltrust cannot be reached, answers too slowly or is in a failed state, the sale is **still completed**, and its receipt carries a notice that it was not signed.
 - That sale is marked **not signed** in the till's journal and in the data the till hands to export add-ons. It is never shown as signed on the receipt.
 - The till never asks again for a signature for that sale, and does not retry in the background.
-- Sales made while the till has no internet are kept in the till only. They are not in your fiskaltrust records or in an export you get from fiskaltrust. The till does not yet offer a ready-made list of unsigned sales; ask your tax adviser how you must keep that record. The cloud route needs a working internet connection at the till.
+- Sales made while the till has no internet are kept in the till only. They are not in your fiskaltrust records or in an export you get from fiskaltrust. **Menu > Administration > Unsigned sales** lists them, and lists the times when fiskaltrust could not be used; you can download both. Ask your tax adviser how you must keep that record. The cloud route needs a working internet connection at the till.
 - From the first sale that could not be signed, a banner on the sell screen of the main till tells staff to fix the connection; once fiskaltrust works again an owner uses **Send recovery receipt** (the Recover action) (see [Connect a cloud signing service](/help/cloud-signing-connect)). That sends fiskaltrust's zero receipt, which ends failed mode at fiskaltrust. It does not sign, change or re-date any earlier sale, and it reports nothing to the tax office. The till never sends it by itself. Who pressed it and the answer are recorded.
 
 Keep your own record: when each outage began and ended and its cause, and any outage record fiskaltrust gives you.

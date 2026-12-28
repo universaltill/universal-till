@@ -7,6 +7,14 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **An update is offered only when its file for this till is there (ut-docs#8981).**
+  A new version comes out before its Mac file is ready. A Mac till offered it
+  anyway, failed to install it and did not say why. Every till (Mac, Windows,
+  Linux, Raspberry Pi, Android) now looks for its own file first. While it is
+  missing, the till says that the version is not ready for this computer yet
+  and looks again every hour. An additional till waits in the same way and no
+  longer needs a restart to try again. On a kind of computer that no version is
+  made for, such as an Intel Mac, the till says that instead.
 - **A backup restored in the phone app keeps its own decimals (ut-docs#8878).**
   Older versions wrote some currencies with two decimals that now have none
   (such as the Rwandan franc) or three (such as the Kuwaiti dinar). The phone app
@@ -40,6 +48,13 @@ Release notes for the till. Versions come from the release tag
 
 ### Added
 
+- **The floor plan in my. (ut-docs#3386).** The main till now reports its tables and
+  where they stand, so Manage shop can show the plan. The code printed for a
+  table and its open orders are not part of it.
+- **Edit the floor plan from my. (ut-docs#3386).** The main till takes a table
+  added, moved, changed, deactivated or activated in Manage shop. If the same
+  table was changed on the till in the meantime, the till keeps its own version
+  and says so in my. No edit changes a table's QR code.
 - **End of day and updates on the Power panel (ut-docs#8701, ADR-0290).** The
   panel always shows **End of day** and one line about updates. **Update and
   close** / **Update and turn off** (manager PIN) downloads the new version

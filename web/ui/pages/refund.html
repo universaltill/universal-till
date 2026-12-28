@@ -82,7 +82,9 @@
             {{/* ut-docs#1181 (ADR-0073): a mixed sale can hold the same product
                  twice at the same price with different modes/tax rates -- the
                  marker is what tells the two rows apart. */}}
-            {{ if eq $.Sale.OrderType "mixed" }}<span class="muted line-mode" data-testid="refund-line-mode-{{ .Index }}">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</span>{{ end }}</td>
+            {{ if eq $.Sale.OrderType "mixed" }}<span class="muted line-mode" data-testid="refund-line-mode-{{ .Index }}">{{ if eq .OrderType "takeaway" }}🥡 {{ T "basket.order_type.takeaway" }}{{ else }}🍽️ {{ T "basket.order_type.dine_in" }}{{ end }}</span>{{ end }}
+            {{/* ADR-0294: the option can change the tax of the line. */}}
+            {{ if .Modifiers }}<ul class="line-modifiers">{{ range .Modifiers }}<li class="muted">+ {{ . }}</li>{{ end }}</ul>{{ end }}</td>
           <td>{{ .Sold }}</td>
           <td>{{ .Remaining }}</td>
           <td>{{ money .UnitPrice }}</td>
@@ -165,6 +167,27 @@
     <div id="refund-msg" class="muted" aria-live="polite" style="min-height:1.3rem; margin-top:.4rem"></div>
     <button id="refund-card-instead" class="btn secondary" type="button" hidden style="margin-top:.4rem">{{ T "refund.card_instead.button" }}</button>
   </form>
+  {{/* ut-docs#8978 (ADR-0136 9.10): the money went back by hand on the terminal. Closed by default; takes goods, method and payment from the form above. */}}
+  {{ if .ByHand }}
+  <details class="refund-by-hand" data-testid="refund-by-hand" style="margin-top:1rem">
+    <summary class="btn-touch">{{ T "refund.by_hand.open" }}</summary>
+    <p>{{ T "refund.by_hand.help" }}</p>
+    <p><strong><span aria-hidden="true">⚠</span> {{ T "refund.by_hand.check_first" }}</strong></p>
+    <form id="refund-hand-form" autocomplete="off" data-own-error hx-post="/api/refund/by-hand" hx-include="#refund-form" hx-target="#refund-msg" hx-swap="innerHTML" hx-disabled-elt="#refund-hand-submit">
+      <fieldset>
+        <legend>{{ T "refund.by_hand.kind" }}</legend>
+        <label class="refund-leg"><input type="radio" name="hand_kind" value="void" required> <span>{{ T "refund.by_hand.kind.void" }}</span></label>
+        <label class="refund-leg"><input type="radio" name="hand_kind" value="refund" required> <span>{{ T "refund.by_hand.kind.refund" }}</span></label>
+      </fieldset>
+      <div class="field-pair" style="margin-top:.6rem">
+        <label>{{ T "refund.by_hand.slip" }} <input type="text" name="hand_slip" required maxlength="11" pattern="[0-9A-Za-z\-]+" autocomplete="off"></label>
+        <label>{{ T "refund.by_hand.total" }} ({{ .HandCurrency }}) <input type="text" name="hand_total" required inputmode="decimal" autocomplete="off" {{ moneypatternlocal .HandDecimals false }}></label>
+      </div>
+      <label>{{ T "refund.by_hand.reason" }} <input type="text" name="hand_reason" required maxlength="200" autocomplete="off"></label>
+      <button id="refund-hand-submit" class="btn btn-touch secondary" type="submit" style="margin-top:.6rem">{{ T "refund.by_hand.submit" }}</button>
+    </form>
+  </details>
+  {{ end }}
 </div>
 
 <script>

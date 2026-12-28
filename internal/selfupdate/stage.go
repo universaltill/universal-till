@@ -75,8 +75,7 @@ func StageSupported() bool {
 }
 
 func stagedArchive(version string) string {
-	name := fmt.Sprintf("unitill-pos_%s_%s_%s.tar.gz", version, runtime.GOOS, runtime.GOARCH)
-	return filepath.Join(stageDirFn(), version, name)
+	return filepath.Join(stageDirFn(), version, archiveFileName(version, runtime.GOOS, runtime.GOARCH))
 }
 
 // StagedVersion is the release waiting to be installed, if it is complete and
@@ -181,7 +180,7 @@ func stage(ctx context.Context, tag string) (string, error) {
 		}
 	}
 	if url == "" {
-		return "", fmt.Errorf("no release archive for %s/%s (%s)", runtime.GOOS, runtime.GOARCH, name)
+		return "", fmt.Errorf("no release archive for %s/%s (%s): %w", runtime.GOOS, runtime.GOARCH, name, ErrFileMissing)
 	}
 	if err := rel.requireTrustedRelease(url); err != nil {
 		return "", err
