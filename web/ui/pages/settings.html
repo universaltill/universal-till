@@ -1211,7 +1211,7 @@
     <p id="card-wait-help" class="muted">{{ T "settings.payments.card_wait_help" }}</p>
   </form>
   </fieldset>
-  <!-- ut-docs#8985: keep the plain Card button beside a connected card terminal. -->
+  <!-- ut-docs#8985: show or hide the plain Card button beside a connected card terminal. -->
   <fieldset class="set-lock" data-lock-region="settings-payments-plain-card"{{ if index $.lockedRegions "settings-payments-plain-card" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-payments-plain-card" }}{{ template "set-lock-note" }}{{ end }}
   <form id="settings-payments-plain-card" hx-post="/api/settings/payments-plain-card" hx-target="#pay-plain-card-msg" hx-swap="innerHTML" data-testid="settings-payments-plain-card">

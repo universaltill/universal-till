@@ -76,7 +76,7 @@ Press **Test connection**. The result shows under **Result**; see the list furth
 
 ## After connecting
 
-The token is never shown again. To change only the CashBox id, leave the token field empty: the stored token is kept. **Remove token** (owner PIN, then a question) makes this till forget it; signing then stops until you enter a token again, and sales are still finished. In a shop that already takes real sales with the live account, removing the token, or saving another CashBox id or environment, also stops real sales until both steps below are done again. In Germany, do not take real sales on this till while no token is stored.
+The token is never shown again. To change only the CashBox id, leave the token field empty: the stored token is kept. **Remove token** (owner PIN, then a question) makes this till forget it; signing then stops until you enter a token again, and sales are still finished. In a shop that already takes real sales with the live account, removing the token, or saving another CashBox id or environment, also stops real sales until both steps below are done again.
 
 A satellite till holds no token and shows no account details: it shows only a note that the signing service is set up at the main till. Only the owner can change or test the connection, and only on the main till.
 

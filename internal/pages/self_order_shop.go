@@ -1613,7 +1613,7 @@ func kioskCheckoutMethods(ctx context.Context, d *common.Deps, repo *data.POSRep
 	if hidden {
 		methods = withoutPlainCard(methods)
 	}
-	return kioskAuthorizedMethods(ctx, d, methods), nil
+	return namePlainCard(kioskAuthorizedMethods(ctx, d, methods), plainCardChoiceName(ctx, d)), nil
 }
 
 // renderKioskPaymentPickerBlocked renders the picker with errKey and no

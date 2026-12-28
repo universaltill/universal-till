@@ -649,7 +649,8 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			scale = 1
 		}
 		payMethods, _ := data.NewPOSRepo(d.Db).ListActivePaymentMethods(r.Context())
-		payMethods = withoutExternalCardMethod(payMethods) // ut-docs#6755: no grid button, so no default/fee rule
+		payMethods = withoutExternalCardMethod(payMethods)                          // ut-docs#6755: no grid button, so no default/fee rule
+		payMethods = namePlainCard(payMethods, plainCardChoiceName(r.Context(), d)) // named as its button is
 		payDefault, _, _ := d.Settings.Get(r.Context(), "payments.default_method")
 		tipPresetsValue := pos.FormatTipPresets(common.TipPresetBPs(r.Context(), d.Settings))
 		cardWaitRaw, _, _ := d.Settings.Get(r.Context(), data.CardWaitMinutesKey)
@@ -1304,7 +1305,7 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "plugins.settings.saved"))
 	})
 
-	// Keep the plain Card button beside a connected card terminal (ut-docs#8985).
+	// Show or hide the plain Card button beside a connected card terminal (ut-docs#8985).
 	mux.HandleFunc("POST /api/settings/payments-plain-card", func(w http.ResponseWriter, r *http.Request) {
 		locale := httpx.ResolveLocale(w, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

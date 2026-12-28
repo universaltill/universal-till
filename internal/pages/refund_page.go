@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -788,7 +789,7 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			"Methods": methods,
 			// The method list names each method as the tender screen does
 			// (plugin test 2026-12-20: raw "cash"/"zvt").
-			"MethodLabels":         methodLabels,
+			"MethodLabels":         refundChoiceLabels(r.Context(), d, methodLabels, locale),
 			"LegGroups":            legGroups,
 			"AuthOff":              authOff,
 			"fiscalOverrideActive": fiscalOverrideActive,
@@ -2350,6 +2351,19 @@ func refundCashWarnMethods(detail data.SaleDetail, locale string, labels map[str
 		names[i] = httpx.MethodLabel(locale, labels, id)
 	}
 	return strings.Join(names, ", ")
+}
+
+// refundChoiceLabels are the names in the refund's method list: the tender
+// screen's, so the plain Card is named for another card machine beside a
+// connected terminal. Returns a copy; the sale's own texts keep labels.
+func refundChoiceLabels(ctx context.Context, d *common.Deps, labels map[string]string, locale string) map[string]string {
+	key := plainCardChoiceName(ctx, d)
+	if key != plainCardOtherDeviceName {
+		return labels
+	}
+	out := maps.Clone(labels)
+	out[data.PaymentMethodCard] = httpx.T(locale, key)
+	return out
 }
 
 // refundRecordOnlyMethods lists the sale's non-cash methods whose refund asks

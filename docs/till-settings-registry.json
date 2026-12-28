@@ -452,8 +452,8 @@
       "group_label": "",
       "unit": "",
       "pattern": "",
-      "label": "Keep the plain Card button beside a connected card terminal",
-      "help": "The plain Card button records a sale as paid and asks no terminal. If a card terminal is connected to the till, remove the tick to hide the button, so that nobody taps it by mistake. A shop without a connected terminal always sees it.",
+      "label": "Show the button Card (other device) beside a connected card terminal",
+      "help": "When a card terminal is connected to this till, the plain Card button is called Card (other device). It is for a card machine that is not connected to the till: it records the sale as paid and asks no terminal. Remove the tick to hide it. On a till without a connected terminal the button is called Card and always shows.",
       "option_label_keys": null,
       "option_labels": null,
       "option_hints": null

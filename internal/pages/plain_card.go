@@ -12,6 +12,7 @@ import (
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -20,8 +21,8 @@ import (
 
 // ut-docs#8985: the built-in Card method records a card payment and asks no
 // terminal. On a till with a connected card terminal one wrong tap books a sale
-// as paid that nobody paid, so the shop can hide it there; it is then refused
-// too. While it is hidden and the terminal is broken, a manager enters one card
+// as paid that nobody paid, so there it is named for another card machine, and
+// the shop can hide it; it is then refused too. While it is hidden and the terminal is broken, a manager enters one card
 // payment by hand with a PIN.
 
 // errPlainCardHidden: a plain card leg on a till with a connected terminal.
@@ -112,6 +113,37 @@ func withoutPlainCard(ms []data.PaymentMethod) []data.PaymentMethod {
 	for _, m := range ms {
 		if m.ID != data.PaymentMethodCard {
 			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// plainCardOtherDeviceName names the plain Card button on a till with a connected
+// card terminal: it is for a card machine that is not connected. Only a tender
+// choice uses it; receipts, reports and the journal keep tender.card.
+const plainCardOtherDeviceName = "tender.card_other_device"
+
+// plainCardChoiceName is the name of the plain Card method in a tender choice. An
+// unreadable state keeps the plain name: a label never blocks a sale.
+func plainCardChoiceName(ctx context.Context, d *common.Deps) string {
+	if !buildinfo.OnReaderApp() {
+		connected, err := connectedCardTerminal(ctx, d)
+		if err != nil {
+			logging.L().Warnf("plain card button name: %v", err)
+		} else if connected {
+			return plainCardOtherDeviceName
+		}
+	}
+	return "tender.card"
+}
+
+// namePlainCard gives the plain Card method its name in this tender choice.
+// Returns a copy.
+func namePlainCard(ms []data.PaymentMethod, key string) []data.PaymentMethod {
+	out := append([]data.PaymentMethod(nil), ms...)
+	for i := range out {
+		if key == plainCardOtherDeviceName && out[i].ID == data.PaymentMethodCard {
+			out[i].Name = key
 		}
 	}
 	return out

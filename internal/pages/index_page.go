@@ -133,7 +133,8 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			readerCardUnavailable = !cardReaders.Show && !readerOffersTapMethod(r.Context(), d, gridMethods)
 			readerCanOpenSettings = canPerform(d, r, "settings")
 		}
-		// ut-docs#8985: no plain Card beside a connected card terminal. AFTER
+		// ut-docs#8985: beside a connected card terminal the plain Card has
+		// another name, or is gone when the shop hides it. AFTER
 		// cardReaderGrid, so the reader button keeps its own name. An unreadable
 		// state leaves the list; the tender itself then refuses.
 		cardHidden, err := plainCardHidden(r.Context(), d)
@@ -143,6 +144,8 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 		if cardHidden {
 			gridMethods, methods = withoutPlainCard(gridMethods), withoutPlainCard(methods)
 		}
+		plainCardName := plainCardChoiceName(r.Context(), d)
+		gridMethods, methods = namePlainCard(gridMethods, plainCardName), namePlainCard(methods, plainCardName)
 		// Per-provider fee rules (B4 cost-rules): manager-entered percent
 		// (basis points) + fixed (minor units); the tender UI shows a live
 		// "≈ fee" hint so the cashier picks the cheaper provider (ADR-0016
@@ -167,7 +170,7 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 		if len(methods) == 0 {
 			methods = []data.PaymentMethod{
 				{ID: "cash", Name: "tender.cash"},
-				{ID: "card", Name: "tender.card"},
+				{ID: "card", Name: plainCardName},
 			}
 			if buildinfo.OnReaderApp() || cardHidden {
 				methods = methods[:1] // ut-docs#7093: no record-only Card on the reader
@@ -277,6 +280,7 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			"tipPresets":           tipPresets,
 			"cardReaders":          cardReaders,
 			"plainCardHidden":      cardHidden,
+			"plainCardName":        plainCardName,
 			// ut-docs#8075: per-surface button text / manager button name for
 			// plugin entries declaring config.button (nil entry = T .Name).
 			"payLabels": payButtonLabels(r.Context(), d, methods, runtime.GOOS),

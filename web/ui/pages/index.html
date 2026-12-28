@@ -711,7 +711,7 @@
             <button class="btn pay-btn pay-default" data-testid="pay-default" data-method="cash" hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"cash"}' hx-include="#offline-flag, #tip-bp, #tip-minor" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
                     data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.cash" }}</button>{{ $cashGiven = "cash" }}{{ if not (or onreader .plainCardHidden) }}
             <button class="btn pay-btn" hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"card"}' hx-include="#offline-flag, #tip-bp, #tip-minor" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
-                    data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.card" }}</button>{{ end }}
+                    data-after-request="ok no-error-toast close:payment-overlay">{{ T .plainCardName }}</button>{{ end }}
             {{ end }}
             {{ end }}
             {{ if and .cardReaders.Show (not .cardReaders.First) }}

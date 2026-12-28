@@ -59,11 +59,13 @@ The till waits as long as the card machine is still busy with the customer (a ti
 
 A card machine whose plugin cannot be stopped from the till shows **This card machine cannot be stopped from the till**; cancel on the card machine itself.
 
-## The plain Card button beside a connected card terminal
+## The button Card (other device)
 
-The plain **Card** button records a sale as paid. It does not ask any terminal. When a card terminal is connected to the till, a wrong tap on it would mean that the goods leave the shop and nobody has paid. So you can hide the button on a till with a connected card terminal. A shop without a connected terminal always sees it.
+The plain **Card** button records a sale as paid. It does not ask any terminal. When a card terminal is connected to the till, this button is called **Card (other device)**: it is for a card machine that is not connected to the till. You see this name in **Pay**, in **Split**, in the method list of a refund, on the self-order kiosk and in **Settings → Payments**. Receipts, reports and the journal still say **Card**. On a till without a connected terminal the button is called **Card** and always shows.
 
-To hide it, a manager opens **Settings → Payments** and removes the tick from **Keep the plain Card button beside a connected card terminal**.
+Type the amount into the other card machine and let the customer pay there, then tap **Card (other device)**. For the connected terminal use its own button: a wrong tap on **Card (other device)** means that the goods leave the shop and nobody has paid.
+
+If you do not need the button, a manager can hide it: open **Settings → Payments** and remove the tick from **Show the button Card (other device) beside a connected card terminal**.
 
 If the button is hidden and the connected terminal is broken:
 
