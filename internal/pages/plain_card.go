@@ -158,7 +158,7 @@ func withCardByHand(ctx context.Context) context.Context {
 
 // plainCardGate is the server side: a stale page, a Split leg or a kiosk request
 // cannot record a plain card payment where the button is hidden.
-func plainCardGate(ctx context.Context, d *common.Deps, methods []string) error {
+func plainCardGate(ctx context.Context, d *common.Deps, methods []string, customer bool) error {
 	if approved, _ := ctx.Value(cardByHandKey{}).(bool); approved {
 		return nil
 	}
@@ -166,7 +166,15 @@ func plainCardGate(ctx context.Context, d *common.Deps, methods []string) error 
 		if m != data.PaymentMethodCard {
 			continue
 		}
-		hidden, err := plainCardHidden(ctx, d)
+		var hidden bool
+		var err error
+		if customer {
+			// An unattended customer must never be able to mark a plain Card
+			// payment as complete while this till has a connected terminal.
+			hidden, err = connectedCardTerminal(ctx, d)
+		} else {
+			hidden, err = plainCardHidden(ctx, d)
+		}
 		if err != nil {
 			return fmt.Errorf("plain card check: %w", err)
 		}

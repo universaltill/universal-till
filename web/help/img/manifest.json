@@ -907,7 +907,7 @@
       "sha256": "fbd08b5572042772aaf6e2c38ef676e178fdfa8099ff55cb06eae87878f8fd0f"
     },
     "internal/pages/plain_card.go": {
-      "sha256": "56dd6ebeb1423c27323faf6d477879608433dda568290e2edd0dc66a9e8c837a"
+      "sha256": "b6e5e26ea0153c42f4adfb1a0591eaf17fd74a29c2a7375b85a8a254abc932ea"
     },
     "internal/pages/plan_purchase.go": {
       "sha256": "7df74c5a17301ad3e5f3d9d2bc7c73877962f5004fb46fa1184d054444d4615a"

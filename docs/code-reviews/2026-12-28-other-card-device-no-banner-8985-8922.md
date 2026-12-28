@@ -13,6 +13,10 @@ Two owner decisions of 2026-12-28. They replace the matching points of the recor
 - The texts about real signing state the fact and what to do; they no longer say not to sell. They name the setting `fiscal.system_of_record`, the only name the till shows for it (Settings, All Settings).
 - No gate, refusal, signing or journal code changed. A sale that was refused is still refused.
 
+## Customer kiosk safety follow-up
+
+The plain Card method is not offered or accepted on the self-order kiosk whenever a connected card terminal is detected, regardless of `payments.plain_card_button`. Kiosk terminal-state read errors fail closed. The staff-facing setting and tender behavior are unchanged. The kiosk uses the existing plain-card refusal message for a forged or stale request. No customer phone or table-order payment surface offers this till's local tender list; table QR orders remain pay-at-counter.
+
 ## Tests
 
 Seen failing first: `TestPlainCard_NamedForAnotherDeviceBesideATerminal`, `TestRealSales_NoBannerWhileOff`, `TestRealSales_TextsStateFactsOnly`. The browser test `card-reader-picker-6566.spec.ts` also measures that the name, and a longer German one, fits its button at four screen sizes.

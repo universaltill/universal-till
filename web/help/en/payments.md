@@ -61,7 +61,7 @@ A card machine whose plugin cannot be stopped from the till shows **This card ma
 
 ## The button Card (other device)
 
-The plain **Card** button records a sale as paid. It does not ask any terminal. When a card terminal is connected to the till, this button is called **Card (other device)**: it is for a card machine that is not connected to the till. You see this name in **Pay**, in **Split**, in the method list of a refund, on the self-order kiosk and in **Settings → Payments**. Receipts, reports and the journal still say **Card**. On a till without a connected terminal the button is called **Card** and always shows.
+The plain **Card** button records a sale as paid. It does not ask any terminal. When a card terminal is connected to the till, this button is called **Card (other device)** on staff payment screens and in **Settings → Payments**: it is for a card machine that is not connected to the till. Customers cannot choose it on the self-order kiosk while a terminal is connected. Receipts, reports and the journal still say **Card**. On a till without a connected terminal the button is called **Card** and always shows.
 
 Type the amount into the other card machine and let the customer pay there, then tap **Card (other device)**. For the connected terminal use its own button: a wrong tap on **Card (other device)** means that the goods leave the shop and nobody has paid.
 

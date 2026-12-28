@@ -708,7 +708,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		return "", err
 	}
 	// ut-docs#8985: no plain card leg beside a connected card terminal.
-	if err := plainCardGate(ctx, d, payMethodIDs); err != nil {
+	if err := plainCardGate(ctx, d, payMethodIDs, actorID == "kiosk"); err != nil {
 		return "", err
 	}
 	if err := tapOfferGate(ctx, d, readerSource, saleInput.Offline, payMethodIDs); err != nil {

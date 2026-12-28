@@ -160,8 +160,8 @@ func (c *plainCardRig) get(mux *http.ServeMux, path string) string {
 	return rec.Body.String()
 }
 
-// Beside a connected terminal every tender choice says that the plain button is
-// for another card machine. Only the choice changes: the sale is stored as card,
+// Beside a connected terminal every staff tender choice says that the plain button
+// is for another card machine; the self-order kiosk does not offer it. Only the choice changes: the sale is stored as card,
 // and the receipt, the journal and the report to my. still say Card.
 func TestPlainCard_NamedForAnotherDeviceBesideATerminal(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -186,7 +186,11 @@ func TestPlainCard_NamedForAnotherDeviceBesideATerminal(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			renderKioskPaymentPicker(rec, httptest.NewRequest(http.MethodGet, "/self-order/shop", nil), c.dp.Engine, methods, "")
-			c.wantLabel("self-order kiosk", rec.Body.String(), kioskCardLabel, tc.want)
+			if !tc.terminal {
+				c.wantLabel("self-order kiosk", rec.Body.String(), kioskCardLabel, tc.want)
+			} else if m := kioskCardLabel.FindStringSubmatch(rec.Body.String()); m != nil {
+				t.Errorf("self-order kiosk offers plain Card beside a terminal: %q", m[1])
+			}
 
 			settings := http.NewServeMux()
 			registerSettings(settings, c.dp)
