@@ -209,7 +209,7 @@ check_heavy
 
 # Nothing dropped: every package build's plain Test step filters out of
 # `go list ./...` is named by another `go test` command in ci.yml.
-re="$(sed -nE "s/^[[:space:]]*run: go test \\\$\(go list \.\/\.\.\. \| grep -vE '([^']+)'\)\$/\1/p" "$WF")"
+re="$(sed -nE "s/^[[:space:]]*run: go test (-timeout [0-9]+m )?\\\$\(go list \.\/\.\.\. \| grep -vE '([^']+)'\)\$/\2/p" "$WF")"
 if [ -z "$re" ]; then
   fail "could not find build's plain Test step (run: go test \$(go list ./... | grep -vE '...')) in ${WF}"
 else
