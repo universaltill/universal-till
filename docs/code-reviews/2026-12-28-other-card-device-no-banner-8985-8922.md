@@ -17,6 +17,10 @@ Two owner decisions of 2026-12-28. They replace the matching points of the recor
 
 Seen failing first: `TestPlainCard_NamedForAnotherDeviceBesideATerminal`, `TestRealSales_NoBannerWhileOff`, `TestRealSales_TextsStateFactsOnly`. The browser test `card-reader-picker-6566.spec.ts` also measures that the name, and a longer German one, fits its button at four screen sizes.
 
+## Help pictures
+
+All 284 taken once in the Linux container; the four `self-order-checkout` pictures show the new button and were replaced. The others show nothing new and stay.
+
 ## Not done
 
 - No real card terminal was used.
