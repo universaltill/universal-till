@@ -782,31 +782,38 @@ func TestRealSales_OffNeedsTheOwnersPIN(t *testing.T) {
 	})
 }
 
-// ADR-0241 point 6: a German till that takes no real sales says so above every
-// page, for everybody, and it cannot be closed.
-func TestRealSales_LastingNoticeWhileOff(t *testing.T) {
-	notice := func(e *pfEnv) string {
-		registerOnce(e)
-		return e.do(t, http.MethodGet, "/ui/test-shop-chip", nil).Body.String()
-	}
+// Owner 2026-12-28: a German till without real sales carries no lasting banner.
+// The TEST banner of a test shop stays.
+func TestRealSales_NoBannerWhileOff(t *testing.T) {
 	e := newPFEnv(t)
-	if b := notice(e); !strings.Contains(b, "Not ready for real sales") {
-		t.Fatalf("no notice: %q", b)
+	registerOnce(e)
+	banner := func() string { return e.do(t, http.MethodGet, "/ui/test-shop-chip", nil).Body.String() }
+	for _, signing := range []string{"true", "false"} {
+		e.set(t, "entitlement.de_fiscal_production", signing)
+		if b := banner(); strings.TrimSpace(b) != "" {
+			t.Errorf("real signing %s: banner %q", signing, b)
+		}
 	}
-	e.goLive(t)
-	e.set(t, fiscal.KeySystemOfRecord, "true")
-	if b := notice(e); strings.TrimSpace(b) != "" {
-		t.Errorf("a live shop shows %q", b)
-	}
-	e.set(t, fiscal.KeySystemOfRecord, "false")
-	e.dp.UpdateState(func(s *common.RuntimeState) { s.Country = "GB" })
-	if b := notice(e); strings.TrimSpace(b) != "" {
-		t.Errorf("a market without a signing duty shows %q", b)
-	}
-	e.dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
 	e.set(t, "entitlement.test_shop", "true")
-	if b := notice(e); !strings.Contains(b, "TEST shop") || strings.Contains(b, "Not ready") {
+	if b := banner(); !strings.Contains(b, "TEST shop") {
 		t.Errorf("a test shop shows %q", b)
+	}
+}
+
+// The texts about real signing state the fact and what to do. They give no order
+// not to sell, and name the setting as All Settings shows it.
+func TestRealSales_TextsStateFactsOnly(t *testing.T) {
+	for _, key := range []string{"elevation.summary.real_sales_off", "pos.toast.fiscal_real_signing_off",
+		"refund.error.fiscal_real_signing_off", "fiscaldevice.error.real_signing_off"} {
+		text := enText(t, key)
+		for _, bad := range []string{"Do not", "practi", "every page"} {
+			if strings.Contains(text, bad) {
+				t.Errorf("%s still says %q: %s", key, bad, text)
+			}
+		}
+		if key != "fiscaldevice.error.real_signing_off" && !strings.Contains(text, fiscal.KeySystemOfRecord) {
+			t.Errorf("%s does not name the setting: %s", key, text)
+		}
 	}
 }
 
@@ -876,15 +883,6 @@ func TestRealSigningOff_SaysWhy(t *testing.T) {
 			text := e.tenderText(t, `{"payments":[{"method":"cash","amount":120}]}`)
 			if countSales(t, e.dp) != before || !strings.Contains(text, "Real signing is not switched on for this shop") {
 				t.Errorf("%d sales, %s", countSales(t, e.dp)-before, text)
-			}
-			registerOnce(e)
-			e.set(t, fiscal.KeySystemOfRecord, "false")
-			if b := e.do(t, http.MethodGet, "/ui/test-shop-chip", nil).Body.String(); !strings.Contains(b, "Not ready for real sales") || !strings.Contains(b, "Universal Till has not switched on real signing") {
-				t.Errorf("notice %q", b)
-			}
-			e.set(t, "entitlement.de_fiscal_production", "true")
-			if b := e.do(t, http.MethodGet, "/ui/test-shop-chip", nil).Body.String(); strings.Contains(b, "Universal Till has not") {
-				t.Errorf("switch on, notice %q", b)
 			}
 		})
 	}

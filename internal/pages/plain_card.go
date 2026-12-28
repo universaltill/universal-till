@@ -12,6 +12,7 @@ import (
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -20,8 +21,8 @@ import (
 
 // ut-docs#8985: the built-in Card method records a card payment and asks no
 // terminal. On a till with a connected card terminal one wrong tap books a sale
-// as paid that nobody paid, so it is hidden and refused there. The shop can
-// switch it back on; if the terminal is broken, a manager enters one card
+// as paid that nobody paid, so there it is named for another card machine, and
+// the shop can hide it; it is then refused too. While it is hidden and the terminal is broken, a manager enters one card
 // payment by hand with a PIN.
 
 // errPlainCardHidden: a plain card leg on a till with a connected terminal.
@@ -100,7 +101,7 @@ func plainCardHidden(ctx context.Context, d *common.Deps) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if on == "1" {
+	if on != "0" {
 		return false, nil
 	}
 	return connectedCardTerminal(ctx, d)
@@ -117,6 +118,37 @@ func withoutPlainCard(ms []data.PaymentMethod) []data.PaymentMethod {
 	return out
 }
 
+// plainCardOtherDeviceName names the plain Card button on a till with a connected
+// card terminal: it is for a card machine that is not connected. Only a tender
+// choice uses it; receipts, reports and the journal keep tender.card.
+const plainCardOtherDeviceName = "tender.card_other_device"
+
+// plainCardChoiceName is the name of the plain Card method in a tender choice. An
+// unreadable state keeps the plain name: a label never blocks a sale.
+func plainCardChoiceName(ctx context.Context, d *common.Deps) string {
+	if !buildinfo.OnReaderApp() {
+		connected, err := connectedCardTerminal(ctx, d)
+		if err != nil {
+			logging.L().Warnf("plain card button name: %v", err)
+		} else if connected {
+			return plainCardOtherDeviceName
+		}
+	}
+	return "tender.card"
+}
+
+// namePlainCard gives the plain Card method its name in this tender choice.
+// Returns a copy.
+func namePlainCard(ms []data.PaymentMethod, key string) []data.PaymentMethod {
+	out := append([]data.PaymentMethod(nil), ms...)
+	for i := range out {
+		if key == plainCardOtherDeviceName && out[i].ID == data.PaymentMethodCard {
+			out[i].Name = key
+		}
+	}
+	return out
+}
+
 type cardByHandKey struct{}
 
 // withCardByHand marks the one tender a manager approved by PIN.
@@ -126,7 +158,7 @@ func withCardByHand(ctx context.Context) context.Context {
 
 // plainCardGate is the server side: a stale page, a Split leg or a kiosk request
 // cannot record a plain card payment where the button is hidden.
-func plainCardGate(ctx context.Context, d *common.Deps, methods []string) error {
+func plainCardGate(ctx context.Context, d *common.Deps, methods []string, customer bool) error {
 	if approved, _ := ctx.Value(cardByHandKey{}).(bool); approved {
 		return nil
 	}
@@ -134,7 +166,15 @@ func plainCardGate(ctx context.Context, d *common.Deps, methods []string) error 
 		if m != data.PaymentMethodCard {
 			continue
 		}
-		hidden, err := plainCardHidden(ctx, d)
+		var hidden bool
+		var err error
+		if customer {
+			// An unattended customer must never be able to mark a plain Card
+			// payment as complete while this till has a connected terminal.
+			hidden, err = connectedCardTerminal(ctx, d)
+		} else {
+			hidden, err = plainCardHidden(ctx, d)
+		}
 		if err != nil {
 			return fmt.Errorf("plain card check: %w", err)
 		}

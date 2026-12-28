@@ -793,8 +793,8 @@ jobs:
         # ut-docs#3021, ut-docs#3410, ut-docs#3014). Every package excluded
         # here must run somewhere else: ci-heavy-tests_test.sh checks it
         # (ut-docs#4581).
-        # -timeout 20m (ut-docs#9010), as in release.yml: internal/db takes 350-640 s
-        # beside ~70 other packages, and went over the default 600 s on main.
+        # -timeout: internal/db alone needs 557 s here and hit the default 600 s on
+        # a slower machine (2026-12-28); release.yml runs the same tests with 20m.
         run: go test -timeout 20m $(go list ./... | grep -vE '/internal/plugins$|/internal/plugins/marketplace$|/internal/pages$|/internal/(enroll|logging|netreach|app|server)$')
       - name: Test (internal/plugins/marketplace — ut-docs#1630)
         # Same gap #1626 fixed for internal/plugins itself: the main Test

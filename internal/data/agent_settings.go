@@ -184,10 +184,10 @@ var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 		Type: SettingTypeInt, Tier: SettingTierNormal, RemoteWritable: true,
 		Min: CardWaitMinutesMin, Max: CardWaitMinutesMax, Unit: "minutes", Default: "4",
 		MinTillVersion: "0.45.1"},
-	// ut-docs#8985: keeps the plain Card button beside a connected card terminal.
+	// ut-docs#8985: shows the plain Card button ("Card (other device)") beside a connected card terminal.
 	{Key: PlainCardButtonKey, Region: "settings-payments-plain-card",
 		LabelKey: "settings.payments.plain_card", HintKey: "settings.payments.plain_card_help", Kind: AgentSettingBool, ReadValue: true,
-		On: "1", Off: "0", Default: "0",
+		On: "1", Off: "0", Default: "1",
 		Type: SettingTypeBool, Tier: SettingTierNormal, RemoteWritable: true, MinTillVersion: "0.47.0"},
 	{Key: SaleDisplayNoSchemeKey, Region: "settings-order-no",
 		LabelKey: "settings.order_no.title", HintKey: "settings.order_no.help", Kind: AgentSettingText, ReadValue: true,

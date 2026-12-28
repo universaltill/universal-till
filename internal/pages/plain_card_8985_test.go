@@ -29,6 +29,10 @@ func newPlainCardRig(t *testing.T) *plainCardRig {
 	registerIndex(mux, dp)
 	dp.AuthSvc = auth.NewService(dp.Db)
 	seedOperatorWithPIN(t, dp.AuthSvc)
+	// These tests are about a shop that hides the button; the default shows it.
+	if err := dp.Settings.Set(t.Context(), data.PlainCardButtonKey, "0"); err != nil {
+		t.Fatal(err)
+	}
 	return &plainCardRig{t, mux, dp}
 }
 
@@ -114,6 +118,112 @@ func TestPlainCard_ShopWithoutATerminalSeesNoChange(t *testing.T) {
 	}
 	seedReaderPlugin(t, c.dp, "com.example.a", "alpha", true)
 	c.wantShown("plugin installed, no terminal set up", true)
+}
+
+// Until a shop hides it, the button stays beside a connected terminal.
+func TestPlainCard_ShownBesideATerminalUntilTheShopHidesIt(t *testing.T) {
+	c := newPlainCardRig(t)
+	if _, err := c.dp.Db.Exec(`DELETE FROM settings WHERE key = ?`, data.PlainCardButtonKey); err != nil {
+		t.Fatal(err)
+	}
+	c.terminal("com.example.a", "alpha")
+	c.wantShown("never chosen", true)
+	scan(t, c.dp)
+	if c.tap(); c.sales() != 1 {
+		t.Error("the button is shown, but its payment was refused")
+	}
+}
+
+const otherDevice = "Card (other device)"
+
+var (
+	plainCardLabel = regexp.MustCompile(`(?s)data-method="card".*?>([^<]*)<span class="fee-hint"`)
+	splitCardLabel = regexp.MustCompile(`<option value="card"[^>]*>([^<]*)</option>`)
+	kioskCardLabel = regexp.MustCompile(`(?s)value="card" class="btn primary payment-picker-method">\s*(.*?)\s*</button>`)
+)
+
+func (c *plainCardRig) wantLabel(where, page string, re *regexp.Regexp, want string) {
+	c.t.Helper()
+	m := re.FindStringSubmatch(page)
+	if m == nil || m[1] != want {
+		c.t.Errorf("%s: plain Card reads %q, want %q", where, m, want)
+	}
+}
+
+func (c *plainCardRig) get(mux *http.ServeMux, path string) string {
+	c.t.Helper()
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	if rec.Code != http.StatusOK {
+		c.t.Fatalf("GET %s = %d", path, rec.Code)
+	}
+	return rec.Body.String()
+}
+
+// Beside a connected terminal every staff tender choice says that the plain button
+// is for another card machine; the self-order kiosk does not offer it. Only the choice changes: the sale is stored as card,
+// and the receipt, the journal and the report to my. still say Card.
+func TestPlainCard_NamedForAnotherDeviceBesideATerminal(t *testing.T) {
+	for name, tc := range map[string]struct {
+		terminal bool
+		want     string
+	}{"no terminal": {false, "Card"}, "terminal": {true, otherDevice}} {
+		t.Run(name, func(t *testing.T) {
+			c := newPlainCardRig(t)
+			if _, err := c.dp.Db.Exec(`DELETE FROM settings WHERE key = ?`, data.PlainCardButtonKey); err != nil {
+				t.Fatal(err)
+			}
+			if tc.terminal {
+				c.terminal("com.example.a", "alpha")
+			}
+			page := c.screen()
+			c.wantLabel("pay screen", page, plainCardLabel, tc.want)
+			c.wantLabel("split", page, splitCardLabel, tc.want)
+
+			methods, err := kioskCheckoutMethods(t.Context(), c.dp, data.NewPOSRepo(c.dp.Db))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			renderKioskPaymentPicker(rec, httptest.NewRequest(http.MethodGet, "/self-order/shop", nil), c.dp.Engine, methods, "")
+			if !tc.terminal {
+				c.wantLabel("self-order kiosk", rec.Body.String(), kioskCardLabel, tc.want)
+			} else if m := kioskCardLabel.FindStringSubmatch(rec.Body.String()); m != nil {
+				t.Errorf("self-order kiosk offers plain Card beside a terminal: %q", m[1])
+			}
+
+			settings := http.NewServeMux()
+			registerSettings(settings, c.dp)
+			c.wantLabel("preferred method", c.get(settings, "/settings"), splitCardLabel, tc.want)
+
+			scan(t, c.dp)
+			if receipt := bodyText(c.tap()); c.sales() != 1 || strings.Contains(receipt, "other device") {
+				t.Errorf("sales %d, receipt: %s", c.sales(), receipt)
+			}
+			var method, stored, no string
+			if err := c.dp.Db.QueryRow(`SELECT p.method_id, m.name, s.receipt_no FROM payments p JOIN payment_methods m ON m.id = p.method_id
+				JOIN sales s ON s.id = p.sale_id`).Scan(&method, &stored, &no); err != nil {
+				t.Fatal(err)
+			}
+			if method != "card" || stored != "Card" {
+				t.Errorf("stored as %q (%q)", method, stored)
+			}
+			history := http.NewServeMux()
+			registerJournal(history, c.dp)
+			registerRefund(history, c.dp)
+			if b := c.get(history, "/journal/"+no); strings.Contains(b, "other device") || !strings.Contains(b, "<strong>Card</strong>") {
+				t.Error("the journal does not say Card")
+			}
+			c.wantLabel("refund", c.get(history, "/refund/"+no), splitCardLabel, tc.want)
+			if got := receiptMethodLabel("en", "card"); got != "Card" {
+				t.Errorf("printed receipt and reports say %q", got)
+			}
+			report, err := json.Marshal(remotePaymentSettingsReport(t.Context(), c.dp))
+			if err != nil || !strings.Contains(string(report), `"name":"Card"`) || strings.Contains(string(report), "other device") {
+				t.Errorf("report to my.: %s %v", report, err)
+			}
+		})
+	}
 }
 
 func TestPlainCard_HiddenAndRefusedBesideATerminalOfAnyPlugin(t *testing.T) {
@@ -271,7 +381,7 @@ func TestPlainCard_ByHandOnlyWhereTheButtonIsHidden(t *testing.T) {
 
 func TestPlainCard_SettingIsInTheRegistryForTheCloud(t *testing.T) {
 	s, ok := data.LookupAgentSetting(data.PlainCardButtonKey)
-	if !ok || !s.RemoteWritable || s.Default != "0" || s.On != "1" || s.Off != "0" || s.MinTillVersion != "0.47.0" {
+	if !ok || !s.RemoteWritable || s.Default != "1" || s.On != "1" || s.Off != "0" || s.MinTillVersion != "0.47.0" {
 		t.Fatalf("%s = %+v, %v", data.PlainCardButtonKey, s, ok)
 	}
 	if shopWideLockRegions[s.Region] != data.PlainCardButtonKey {
