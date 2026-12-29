@@ -105,7 +105,7 @@
     function reopen(text, kind) {
       c.removeAttribute('aria-busy');
       buttons.forEach(function (x) { x.disabled = false; });
-      pinEl.disabled = false;
+      if (pinEl) pinEl.disabled = false;
       say(text, kind || 'error');
     }
     function poll() {
@@ -187,9 +187,9 @@
       wrongpin: c.getAttribute('data-t-android-wrongpin'),
       permission: c.getAttribute('data-t-android-permission')
     };
-    if (!pinEl || pinEl.value.trim() === '') {
+    if (pinEl && pinEl.value.trim() === '') {
       say(T.pin, 'error');
-      if (pinEl) pinEl.focus();
+      pinEl.focus();
       return;
     }
     say('', '');
@@ -200,7 +200,7 @@
       if (ok !== true) return;
       var old = c.querySelector('[data-power-old-error]');
       if (old) old.hidden = true; // the last try's reason: this try has its own answer (ut-docs#8849)
-      var pin = pinEl.value;
+      var pin = pinEl ? pinEl.value : '';
       var buttons = c.querySelectorAll('[data-power-action]');
       buttons.forEach(function (x) { x.disabled = true; });
       if (action === 'android-update') {
@@ -211,12 +211,11 @@
           androidRunning = false;
           androidPanelRunning = false;
           buttons.forEach(function (x) { x.disabled = false; });
-          pinEl.disabled = false;
+          if (pinEl) pinEl.disabled = false;
           say(text, 'error');
-          if (focusPin) pinEl.focus();
+          if (focusPin && pinEl) pinEl.focus();
         };
-        pinEl.value = '';
-        pinEl.disabled = true;
+        if (pinEl) { pinEl.value = ''; pinEl.disabled = true; }
         if (!window.utAndroidUpdater || typeof window.utAndroidUpdater.install !== 'function') {
           finishAndroid(T.android.nobridge);
           return;
@@ -247,7 +246,7 @@
         if (res.gone) return;
         var d = res.ok && res.j && res.j.data;
         if (d) {
-          pinEl.value = ''; pinEl.disabled = true;
+          if (pinEl) { pinEl.value = ''; pinEl.disabled = true; }
           c.setAttribute('aria-busy', 'true');
           if (d.updating === true) {
             say(d.downloads === true ? T.updatingDownload : T.updating, 'status');
@@ -261,12 +260,12 @@
         }
         buttons.forEach(function (x) { x.disabled = false; });
         var e = res.j && res.j.error;
-        pinEl.value = ''; // never leave a manager PIN in the field
+        if (pinEl) pinEl.value = ''; // never leave a manager PIN in the field
         say((e && e.message) || T.err, 'error');
-        if (e && (e.code === 'pin_required' || e.code === 'pin_invalid')) pinEl.focus();
+        if (pinEl && e && (e.code === 'pin_required' || e.code === 'pin_invalid')) pinEl.focus();
       }).catch(function () {
         buttons.forEach(function (x) { x.disabled = false; });
-        pinEl.value = '';
+        if (pinEl) pinEl.value = '';
         say(T.err, 'error');
       });
     });

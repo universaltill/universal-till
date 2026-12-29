@@ -66,6 +66,17 @@ func TestAndroidInstallRefusesCashierSessionWithoutPIN(t *testing.T) {
 	}
 }
 
+func TestAndroidInstallUsesPowerPINSettingForSignedInStaff(t *testing.T) {
+	api, d := androidInstallMux(t)
+	if err := d.Settings.Set(t.Context(), "shop.type", "cafe"); err != nil {
+		t.Fatal(err)
+	}
+	rec := postForm(api, "/api/update/android-install", url.Values{}, &cashUser)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cafe staff session without PIN = %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
 // THE ONE THAT MATTERS. In self-order mode the app really is pinned, and the
 // kiosk browser can still be carrying a live manager session (ut-docs#1253) —
 // so a customer standing at the machine could tap the update chip and walk the
@@ -119,6 +130,18 @@ func TestAndroidUpdateSessionAuthorizesFailsClosed(t *testing.T) {
 	bare := &common.Deps{Db: d.Db, AuthSvc: d.AuthSvc}
 	if androidUpdateSessionAuthorizes(bare, mgrReq()) {
 		t.Error("with no settings store the mode is unknowable — that must mean 'assume pinned', not 'assume free'")
+	}
+	// Explicitly disabled power PIN allows a signed-in staff session, while
+	// the separate self-order kiosk mode guard below continues to take priority.
+	_ = d.Settings.Set(t.Context(), "shop.type", "retail")
+	_ = d.Settings.Set(t.Context(), "security.power_pin", "off")
+	_ = d.Settings.Set(t.Context(), "display.mode", "")
+	if !androidUpdateSessionAuthorizes(d, cashReq) {
+		t.Error("staff session with power PIN explicitly off should authorize")
+	}
+	setSelfOrderMode(t, d)
+	if androidUpdateSessionAuthorizes(d, mgrReq()) {
+		t.Error("self-order must still require PIN")
 	}
 }
 

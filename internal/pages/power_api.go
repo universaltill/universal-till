@@ -1,8 +1,10 @@
 package pages
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -60,6 +62,7 @@ var powerMessageKey = map[string]string{
 	"restart_in_progress": "power.error.in_progress",
 	"pin_required":        "power.error.pin_required",
 	"pin_invalid":         "power.error.pin_invalid",
+	"pin_not_authorized":  "power.error.pin_not_authorized",
 	"locked_out":          "auth.error.locked",
 	"sale_open":           "power.refused.sale_open",
 	"kiosk_order_open":    "power.refused.kiosk_order_open",
@@ -75,6 +78,23 @@ var powerMessageKey = map[string]string{
 func writePowerRefusal(w http.ResponseWriter, r *http.Request, status int, code string) {
 	msg := httpx.T(httpx.ResolveLocale(w, r), powerMessageKey[code])
 	writeTillRestartJSON(w, status, nil, map[string]string{"code": code, "message": msg})
+}
+
+// powerPINRequired resolves the per-till override at request time. The owner
+// default is no PIN for every shop type, including unknown types.
+func powerPINRequired(ctx context.Context, d *common.Deps) bool {
+	if d == nil || d.Settings == nil {
+		return false
+	}
+	if v, _, err := d.Settings.Get(ctx, "security.power_pin"); err == nil {
+		switch strings.TrimSpace(v) {
+		case "on":
+			return true
+		case "off":
+			return false
+		}
+	}
+	return false
 }
 
 // powerSupported answers "does this device do this action" server-side; the
@@ -121,6 +141,7 @@ func registerPower(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 			"canOff":          canOff,
 			"offNotEnabled":   powerOffNotEnabled(),
 			"android":         runtime.GOOS == "android",
+			"pinRequired":     powerPINRequired(r.Context(), d),
 		})(w, r)
 	})
 
@@ -172,19 +193,40 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 		}
 		// Body only (PostForm): a PIN in the query string would land in
 		// logs, history and Referer headers, so it is ignored.
-		pin := strings.TrimSpace(r.PostForm.Get("manager_pin"))
-		if pin == "" { // never reaches AuthorizeManager: no lockout burn
-			writePowerRefusal(w, r, http.StatusForbidden, "pin_required")
-			return
-		}
-		approver, err := d.AuthSvc.AuthorizeManager(r.Context(), pin)
-		if err != nil {
-			if errors.Is(err, auth.ErrLockedOut) {
-				writePowerRefusal(w, r, http.StatusTooManyRequests, "locked_out")
+		var approver auth.User
+		pinAsked := powerPINRequired(r.Context(), d)
+		if pinAsked {
+			pin := strings.TrimSpace(r.PostForm.Get("manager_pin"))
+			if pin == "" { // never reaches AuthorizeManager: no lockout burn
+				writePowerRefusal(w, r, http.StatusForbidden, "pin_required")
 				return
 			}
-			writePowerRefusal(w, r, http.StatusForbidden, "pin_invalid")
-			return
+			var err error
+			approver, err = d.AuthSvc.AuthorizeManager(r.Context(), pin)
+			if err != nil {
+				if errors.Is(err, auth.ErrLockedOut) {
+					writePowerRefusal(w, r, http.StatusTooManyRequests, "locked_out")
+					return
+				}
+				if errors.Is(err, auth.ErrPINNotAuthorized) {
+					writePowerRefusal(w, r, http.StatusForbidden, "pin_not_authorized")
+					return
+				}
+				writePowerRefusal(w, r, http.StatusForbidden, "pin_invalid")
+				return
+			}
+		} else {
+			user, ok := auth.FromContext(r.Context())
+			mode, _, modeErr := d.Settings.Get(r.Context(), "display.mode")
+			if modeErr != nil || mode == "self_order" || (!ok && !auth.Disabled(os.Getenv("UT_AUTH"))) || (ok && (user.ID == "" || user.Role == "kiosk" || user.Role == "board")) {
+				writePowerRefusal(w, r, http.StatusForbidden, "pin_required")
+				return
+			}
+			if ok {
+				approver = user
+			} else {
+				approver = auth.User{ID: settingsActorID(r)}
+			}
 		}
 		powerAfterAuth()
 		if !beginTillRestart() {
@@ -204,7 +246,7 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 			if a != powerUpdate {
 				then = powerctl.AfterAction(a)
 			}
-			started, code := powerStartUpdate(r, d, posRepo, approver.ID, offer, then)
+			started, code := powerStartUpdate(r, d, posRepo, approver.ID, offer, then, pinAsked)
 			if started {
 				// The till sells while the update downloads; the install
 				// claims the flag again when its file is ready (powerInstallIdle).
@@ -226,6 +268,9 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 		}
 		powerUpdateStop(errPowerOtherAction) // one that still downloads
 		detail := map[string]any{"platform": runtime.GOOS}
+		if !pinAsked {
+			detail["pin"] = false
+		}
 		action := "till_restart"
 		switch a {
 		case powerRestart:
@@ -283,7 +328,7 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 // the update. It reports whether the update is under way; when it is not,
 // nothing is left behind (no note) and code names the refusal. The caller
 // holds the going-down flag and releases it itself on a refusal.
-func powerStartUpdate(r *http.Request, d *common.Deps, posRepo *data.POSRepo, approverID string, offer powerOffer, then powerctl.AfterAction) (started bool, code string) {
+func powerStartUpdate(r *http.Request, d *common.Deps, posRepo *data.POSRepo, approverID string, offer powerOffer, then powerctl.AfterAction, pinAsked bool) (started bool, code string) {
 	if !powerUpdateBegin(offer.Version, then) {
 		return false, "restart_in_progress"
 	}
@@ -301,8 +346,12 @@ func powerStartUpdate(r *http.Request, d *common.Deps, posRepo *data.POSRepo, ap
 		Action: then, Version: offer.Version, By: approverID, At: time.Now()}); err != nil {
 		return fail(err)
 	}
+	detail := map[string]any{"platform": runtime.GOOS, "version": offer.Version, "then": string(then), "downloaded": offer.Staged}
+	if !pinAsked {
+		detail["pin"] = false
+	}
 	if err := posRepo.InsertAudit(r.Context(), nil, approverID, "settings", "-", "till_update",
-		map[string]any{"platform": runtime.GOOS, "version": offer.Version, "then": string(then), "downloaded": offer.Staged},
+		detail,
 		time.Now().UTC().Format(time.RFC3339), ""); err != nil {
 		logging.L().Errorf("power update audit: %v", err)
 	}

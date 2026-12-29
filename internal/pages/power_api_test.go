@@ -71,6 +71,114 @@ func (h *powerHarness) effects() int32 { return h.restarts.Load() + h.closes.Loa
 
 var powerActions = []string{"restart", "close", "off"}
 
+func TestPowerPINDefaultIsOffForEveryShopType(t *testing.T) {
+	for _, tc := range []struct {
+		shopType string
+	}{
+		{"cafe"}, {"service"}, {"retail"}, {"hospitality"},
+		{"market_stall"}, {"other"}, {"unknown"}, {""},
+	} {
+		t.Run(tc.shopType, func(t *testing.T) {
+			h := newPowerHarness(t)
+			if tc.shopType != "" {
+				_ = h.d.Settings.Set(t.Context(), "shop.type", tc.shopType)
+			}
+			if got := powerPINRequired(t.Context(), h.d); got {
+				t.Fatal("unset setting should not require a PIN")
+			}
+		})
+	}
+}
+
+func TestPowerPINExplicitSettingWins(t *testing.T) {
+	h := newPowerHarness(t)
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{{"on", true}, {"off", false}} {
+		if err := h.d.Settings.Set(t.Context(), "security.power_pin", tc.value); err != nil {
+			t.Fatal(err)
+		}
+		if got := powerPINRequired(t.Context(), h.d); got != tc.want {
+			t.Fatalf("%s: required=%v, want %v", tc.value, got, tc.want)
+		}
+	}
+}
+
+func TestPowerWithoutPINRequiresStaffSessionAndAuditsActor(t *testing.T) {
+	for _, a := range powerActions {
+		t.Run(a, func(t *testing.T) {
+			h := newPowerHarness(t)
+			rec := h.act(a, "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("signed-in no-PIN action = %d: %s", rec.Code, rec.Body.String())
+			}
+			if !powerAuditHas(t, h, a, mgrUser.ID, false) {
+				t.Fatal("audit missing actor or pin:false")
+			}
+		})
+	}
+}
+
+func TestPowerNoSessionRefusedWhenPINDisabled(t *testing.T) {
+	h := newPowerHarness(t)
+	req := httptest.NewRequest(http.MethodPost, "/api/power/restart", nil)
+	req.Header.Set("Origin", "http://example.com")
+	rec := httptest.NewRecorder()
+	h.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
+		t.Fatalf("anonymous = %d", rec.Code)
+	}
+}
+
+func TestPowerNoPINRefusesKioskAndBoardSessions(t *testing.T) {
+	for _, role := range []string{"kiosk", "board"} {
+		t.Run(role, func(t *testing.T) {
+			h := newPowerHarness(t)
+			_ = h.d.Settings.Set(t.Context(), "shop.type", "cafe")
+			u := mgrUser
+			u.ID = "customer"
+			u.Role = role
+			req := httptest.NewRequest(http.MethodPost, "/api/power/restart", nil)
+			req = auth.WithUser(req, u)
+			rec := httptest.NewRecorder()
+			h.mux.ServeHTTP(rec, req)
+			if rec.Code == http.StatusOK {
+				t.Fatal("non-staff context started power action")
+			}
+		})
+	}
+}
+
+func TestPowerNoPINStillHonorsBusyBlocker(t *testing.T) {
+	h := newPowerHarness(t)
+	scan(t, h.d)
+	rec := h.act("restart", "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("open sale = %d: %s", rec.Code, rec.Body.String())
+	}
+	if code, _ := envErr(t, rec); code != "sale_open" {
+		t.Fatalf("code=%q", code)
+	}
+	if h.effects() != 0 {
+		t.Fatal("power action ran with a live sale")
+	}
+}
+
+func powerAuditHas(t *testing.T, h *powerHarness, action string, actor string, pin bool) bool {
+	t.Helper()
+	var gotActor, detail string
+	err := h.d.Db.QueryRowContext(t.Context(), `SELECT actor_id, data_json FROM audit_log WHERE action=? ORDER BY created_at DESC LIMIT 1`, map[string]string{"restart": "till_restart", "close": "till_close", "off": "till_poweroff"}[action]).Scan(&gotActor, &detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"pin":false`
+	if pin {
+		want = `"pin":true`
+	}
+	return gotActor == actor && strings.Contains(detail, want)
+}
+
 func TestPower_PINRequired_AllActions_NoLockoutBurn(t *testing.T) {
 	for _, a := range powerActions {
 		t.Run(a, func(t *testing.T) {
@@ -377,6 +485,21 @@ func TestPowerPanel_RendersOnlyWhatTheDeviceCanDo(t *testing.T) {
 			t.Fatal("expected no buttons and the none note")
 		}
 	})
+}
+
+func TestPowerPanelHidesPINWhenResolvedOff(t *testing.T) {
+	h := newPowerHarness(t)
+	rec := h.do(http.MethodGet, "/ui/power-panel", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("panel=%d", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, `data-testid="power-pin"`) {
+		t.Fatal("PIN field rendered when PIN setting is unset")
+	}
+	if !strings.Contains(body, `data-confirm-q=`) {
+		t.Fatal("named confirmation missing")
+	}
 }
 
 func TestSessionChip_PowerButtonNextToLock(t *testing.T) {

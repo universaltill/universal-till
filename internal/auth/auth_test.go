@@ -161,11 +161,23 @@ func TestAuthorizeManager(t *testing.T) {
 		t.Fatalf("super_admin pin: u=%+v err=%v", u, err)
 	}
 	// A cashier's PIN does not authorize a manager action (and counts as a failure).
-	if _, err := svc.AuthorizeManager(ctx, "1122"); err != ErrInvalidPIN {
-		t.Fatalf("cashier pin: err = %v, want ErrInvalidPIN", err)
+	if _, err := svc.AuthorizeManager(ctx, "1122"); err != ErrPINNotAuthorized {
+		t.Fatalf("cashier pin: err = %v, want ErrPINNotAuthorized", err)
 	}
 	if _, err := svc.AuthorizeManager(ctx, "0000"); err != ErrInvalidPIN {
 		t.Fatalf("wrong pin: err = %v, want ErrInvalidPIN", err)
+	}
+}
+
+func TestAuthorizeManagerAcceptsDuplicatePINWhenAnyActiveHolderIsManager(t *testing.T) {
+	db := openAuthTestDB(t)
+	seedOperator(t, db, "cashier-first", "cashier", "2468")
+	seedOperator(t, db, "manager-second", "manager", "2468")
+	svc := NewService(db)
+
+	u, err := svc.AuthorizeManager(context.Background(), "2468")
+	if err != nil || u.ID != "manager-second" {
+		t.Fatalf("AuthorizeManager duplicate PIN = %+v, %v; want manager-second", u, err)
 	}
 }
 
