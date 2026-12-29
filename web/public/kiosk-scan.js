@@ -42,7 +42,7 @@
   function options(d) {
     var m = document.getElementById('selforder-modal');
     htmx.ajax('GET', '/api/self-order/modifiers?item=' + encodeURIComponent(d.item) + '&code=' + encodeURIComponent(d.code), { source: '#selforder-grid', target: '#selforder-modal', swap: 'innerHTML' })
-      .then(function () { if (m.children.length && !m.open) m.showModal(); });
+      .then(function () { if (m.children.length && !m.open) m.showModal(); }); // showmodal:allow self-order kiosk dialog (customer screen, no status bar or Lock)
   }
   document.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;

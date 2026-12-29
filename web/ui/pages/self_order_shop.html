@@ -236,7 +236,11 @@
         function reset() {
           clearTimeout(timer);
           if (paying || !secs || secs <= 0) return;
-          timer = setTimeout(function () { window.location.href = resetURL; }, secs * 1000);
+          timer = setTimeout(function () {
+            // The finished order counts down by itself, in view.
+            if (document.querySelector('.order-confirmation')) return;
+            window.location.href = resetURL;
+          }, secs * 1000);
         }
         ['pointerdown', 'keydown', 'touchstart'].forEach(function (evt) {
           document.addEventListener(evt, reset, { passive: true });

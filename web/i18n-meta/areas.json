@@ -188,6 +188,7 @@
     "common": {
       "description": "Shared words and messages used across many screens.",
       "namespaces": [
+        "hint",
         "common",
         "power",
         "test_mode",

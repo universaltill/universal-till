@@ -2088,7 +2088,6 @@ selforder.checkout.tax_unavailable
 selforder.checkout.title
 selforder.confirm.counter_hint
 selforder.confirm.counter_pay_first_hint
-selforder.confirm.done
 selforder.confirm.hint
 selforder.confirm.qr_caption
 selforder.confirm.receipt
