@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -43,7 +44,7 @@ const (
 
 var (
 	ErrInvalidPIN       = errors.New("invalid pin")
-	ErrPINNotAuthorized = errors.New("pin belongs to a person who cannot authorize managers")
+	ErrPINNotAuthorized = fmt.Errorf("pin belongs to a person who cannot authorize managers: %w", ErrInvalidPIN)
 	ErrLockedOut        = errors.New("too many failed attempts")
 	ErrPINTaken         = errors.New("pin already in use")
 )

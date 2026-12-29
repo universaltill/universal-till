@@ -976,6 +976,8 @@ var PerTillSettingPrefixes = []string{
 	"fiscal.day_close.",
 	// ut-docs#9002: the cash movements THIS till still has to ask about.
 	"fiscal.cash_movement.",
+	// Each till's owner makes this local Power panel PIN choice independently.
+	"security.power_pin",
 	"sync.", "printer.", "display.", "reports.eod_", FiscalPendingSignRetriesSettingsKey, AutoUpdateLastAttemptSettingsKey,
 	// ut-docs#2738: this replica's follow bookkeeping (full keys, like the
 	// one above). sync.main_version, the main till's pinged version, is

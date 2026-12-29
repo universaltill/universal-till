@@ -231,11 +231,10 @@ var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 	{Key: "notices.enabled", Region: "settings-notices",
 		LabelKey: "settings.notices.enable", HintKey: "settings.notices.help", Kind: AgentSettingBool, On: "true", Off: "false",
 		Type: SettingTypeBool, Tier: SettingTierSensitive, NeedsAccountLinkOut: true},
-	// Power actions can omit a second factor only by explicit per-till choice;
-	// unset is resolved from shop.type by the power handler at read time.
+	// Power actions ask for a second factor only when this per-till setting is on.
 	{Key: "security.power_pin", Region: "settings-idle-lock",
 		LabelKey: "settings.security.power_pin", HintKey: "settings.security.power_pin_help", Kind: AgentSettingText,
-		Type: SettingTypeEnum, Tier: SettingTierSensitive, Options: []string{"on", "off"}},
+		Type: SettingTypeEnum, Tier: SettingTierSensitive, Default: "off", Options: []string{"on", "off"}},
 	// ut-docs#2758 (ADR-0115 §3 amendment): off by default. On, the main till
 	// nudges linked tills after a user, PIN or role change and an additional
 	// till signs a changed user out on the pull. A security behaviour: a

@@ -186,6 +186,8 @@
       updated: c.getAttribute('data-t-updated'),
       notClosed: c.getAttribute('data-t-not-closed'),
       gone: c.getAttribute('data-t-gone'),
+      closeStillOpen: c.getAttribute('data-t-close-still-open'),
+      closeTryAgain: c.getAttribute('data-t-close-try-again'),
       updateSlow: c.getAttribute('data-t-update-slow')
     };
     T.android = {
@@ -267,7 +269,24 @@
             watchUpdate(T, d.then, d.version, buttons, pinEl, c);
           }
           else if (d.restarting === true) { say(T.restarting, 'status'); waitForTill(T.slow); }
-          else if (d.closing === true) { say(d.mechanism === 'native' ? T.closingNative : T.closing, 'status'); }
+          else if (d.closing === true) {
+            say(d.mechanism === 'native' ? T.closingNative : T.closing, 'status');
+            if (action === 'close') setTimeout(function () {
+              fetch('/healthz', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+                if (!r.ok || !c.isConnected) return;
+                c.removeAttribute('aria-busy');
+                buttons.forEach(function (x) {
+                  var closeButton = x.getAttribute('data-power-action') === 'close';
+                  x.disabled = !closeButton;
+                  if (closeButton) {
+                    var label = x.querySelector('[data-power-label]');
+                    if (label) label.textContent = T.closeTryAgain;
+                  }
+                });
+                say(T.closeStillOpen, 'error');
+              }).catch(function () {});
+            }, 15_000);
+          }
           else if (d.powering_off === true) { say(T.off, 'status'); }
           var m = msgEl(); if (m) m.focus();
           return;
@@ -276,7 +295,7 @@
         var e = res.j && res.j.error;
         if (pinEl) pinEl.value = ''; // never leave a manager PIN in the field
         say((e && e.message) || T.err, 'error');
-        if (pinEl && e && (e.code === 'pin_required' || e.code === 'pin_invalid')) pinEl.focus();
+        if (pinEl && e && (e.code === 'pin_required' || e.code === 'pin_invalid' || e.code === 'pin_not_authorized')) pinEl.focus();
       }).catch(function () {
         buttons.forEach(function (x) { x.disabled = false; });
         if (pinEl) pinEl.value = '';
@@ -322,5 +341,16 @@
   document.addEventListener('click', function (e) {
     var b = e.target && e.target.closest && e.target.closest('[data-power-action]');
     if (b && !b.disabled) run(b);
+  });
+
+  // Tablet keyboards often expose this as Enter, Go, or a tick key. Follow
+  // the same close button path, including the till confirmation.
+  document.addEventListener('keydown', function (e) {
+    var pin = e.target && e.target.closest && e.target.closest('#power-pin');
+    if (!pin || (e.key !== 'Enter' && e.key !== 'Go')) return;
+    var close = document.querySelector('[data-power-action="close"]');
+    if (!close || close.disabled) return;
+    e.preventDefault();
+    run(close);
   });
 })();

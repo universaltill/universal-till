@@ -19,11 +19,12 @@ import (
 )
 
 // The Power panel (left rail, next to Lock; ut-docs#8118 follow-up): Restart
-// app, Close app and, where the OS allows it, Turn off the device. Every
-// action is manager-PIN gated, refused while a sale, payment, shift close or
-// fiscal check is open, and shares the restart's "going down" flag so no
-// basket edit slips in after one is accepted. Restart is the same
-// procrestart path as Settings > Display; nothing here deletes data.
+// app, Close app and, where the OS allows it, Turn off the device. The
+// per-till manager-PIN setting defaults off for every shop type. Every action
+// is refused while a sale, payment, shift close or fiscal check is open, and
+// shares the restart's "going down" flag so no basket edit slips in after one
+// is accepted. Restart is the same procrestart path as Settings > Display;
+// nothing here deletes data.
 
 // Test seams (the real ones are in procrestart / powerctl).
 var (
@@ -124,27 +125,24 @@ func registerPower(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 		httpx.RenderPartial("ui/partials/power_panel.html", map[string]any{
 			// ADR-0290: End of day first, the "not closed yet" note, and
 			// where the update stands, always.
-			"dayOpen":       dayOpen(r.Context(), d, posRepo),
-			"canCloseDay":   canPerform(d, r, "reports"), // the page the link opens
-			"updateLine":    string(line),
-			"updateAndroid": line == lineAndroid,
-			"updateLineKey": powerLineKey[line],
-			// Nothing to do here: the version only, the sentence behind "?".
-			"updateLineCalm":    powerLineCalm[line],
-			"updateLineCurrent": line == lineCurrent || line == lineMainCurrent,
-			"updateVersion":     version,
-			"runningVersion":    powerRunningVersion(),
-			"updateReady":       line == lineReady,
-			"updateFailed":      powerUpdateFailure(locale),
-			"updateOnClose":     line == lineReady && powerInstallsOnClose(offer) && (canClose || canOff),
-			"updateDownloads":   !offer.Staged,
-			"canRestart":        powerSupported(powerRestart),
-			"canClose":          canClose,
-			"closeNative":       powerCloseKind() == powerctl.CloseNative,
-			"canOff":            canOff,
-			"offNotEnabled":     powerOffNotEnabled(),
-			"android":           runtime.GOOS == "android",
-			"pinRequired":       powerPINRequired(r.Context(), d),
+			"dayOpen":         dayOpen(r.Context(), d, posRepo),
+			"canCloseDay":     canPerform(d, r, "reports"), // the page the link opens
+			"updateLine":      string(line),
+			"updateAndroid":   line == lineAndroid,
+			"updateLineKey":   powerLineKey[line],
+			"updateVersion":   version,
+			"runningVersion":  powerRunningVersion(),
+			"updateReady":     line == lineReady,
+			"updateFailed":    powerUpdateFailure(locale),
+			"updateOnClose":   line == lineReady && powerInstallsOnClose(offer) && (canClose || canOff),
+			"updateDownloads": !offer.Staged,
+			"canRestart":      powerSupported(powerRestart),
+			"canClose":        canClose,
+			"closeNative":     powerCloseKind() == powerctl.CloseNative,
+			"canOff":          canOff,
+			"offNotEnabled":   powerOffNotEnabled(),
+			"android":         runtime.GOOS == "android",
+			"pinRequired":     powerPINRequired(r.Context(), d),
 		})(w, r)
 	})
 

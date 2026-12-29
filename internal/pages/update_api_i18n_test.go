@@ -98,7 +98,10 @@ func TestRespondUpdateApplyError_LocalizedNoRawText(t *testing.T) {
 }
 
 func TestAndroidInstallResponsesAreLocalized(t *testing.T) {
-	api, _ := androidInstallMux(t)
+	api, d := androidInstallMux(t)
+	if err := d.Settings.Set(t.Context(), "security.power_pin", "on"); err != nil {
+		t.Fatal(err)
+	}
 	orig := androidInstallCheckNow
 	androidInstallCheckNow = func(context.Context) updates.Status { return updates.Status{Available: true} }
 	t.Cleanup(func() { androidInstallCheckNow = orig })

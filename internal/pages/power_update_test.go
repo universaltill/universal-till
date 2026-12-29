@@ -360,7 +360,7 @@ func TestPowerPanel_AndroidUpdateButtonHasPINAndVersion(t *testing.T) {
 func TestPowerUpdateWithoutPINUsesStaffSessionAndAudits(t *testing.T) {
 	h := newPowerUpdateHarness(t)
 	h.offer = powerOffer{Version: "1.1.0", Staged: true}
-	if err := h.d.Settings.Set(t.Context(), "shop.type", "service"); err != nil {
+	if err := h.d.Settings.Set(t.Context(), "security.power_pin", ""); err != nil {
 		t.Fatal(err)
 	}
 	rec := h.act("update", "")

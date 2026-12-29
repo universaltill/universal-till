@@ -58,7 +58,10 @@ func TestAndroidInstallAuthorizesFromManagerSession(t *testing.T) {
 // A cashier cannot self-authorise — same as desktop, where POST
 // /api/update/apply refuses them. They fall back to the PIN form.
 func TestAndroidInstallRefusesCashierSessionWithoutPIN(t *testing.T) {
-	api, _ := androidInstallMux(t)
+	api, d := androidInstallMux(t)
+	if err := d.Settings.Set(t.Context(), "security.power_pin", "on"); err != nil {
+		t.Fatal(err)
+	}
 
 	rec := postForm(api, "/api/update/android-install", url.Values{}, &cashUser)
 	if rec.Code != http.StatusForbidden {
@@ -152,7 +155,9 @@ func TestAndroidUpdateSessionAuthorizesFailsClosed(t *testing.T) {
 // check that keeps every till current.
 func TestAndroidInstallRefusesCashierBeforeAnyNetworkCall(t *testing.T) {
 	api, d := androidInstallMux(t)
-	_ = d
+	if err := d.Settings.Set(t.Context(), "security.power_pin", "on"); err != nil {
+		t.Fatal(err)
+	}
 
 	called := 0
 	orig := androidInstallCheckNow

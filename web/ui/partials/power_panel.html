@@ -33,6 +33,7 @@
      data-t-android-locked="{{ T "auth.error.locked" }}"
      data-t-android-wrongpin="{{ T "settings.display.exit_to_os_error" }}"
      data-t-android-permission="{{ T "power.update.android.permission" }}">
+  <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
   {{/* ADR-0290: End of day first. It only opens Reports, Day-end, which
        keeps its own permission checks, so it sits above the PIN field. */}}
   <div class="power-eod hint-row">

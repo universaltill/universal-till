@@ -30,6 +30,9 @@ type powerHarness struct {
 func newPowerHarness(t *testing.T) *powerHarness {
 	t.Helper()
 	h := &powerHarness{tillRestartHarness: newTillRestartHarness(t), closeKind: powerctl.CloseProcess, offOK: true}
+	if err := h.d.Settings.Set(t.Context(), "security.power_pin", "on"); err != nil {
+		t.Fatal(err)
+	}
 	oldRS, oldRI, oldRF := powerRestartSupported, powerRestartInProcess, powerRestartFn
 	oldCK, oldCF, oldOS, oldOF, oldAA, oldD, oldSl := powerCloseKind, powerCloseFn, powerOffSupported, powerOffFn, powerAfterAuth, powerDelay, powerSleep
 	oldNE := powerOffNotEnabled
@@ -80,6 +83,7 @@ func TestPowerPINDefaultIsOffForEveryShopType(t *testing.T) {
 	} {
 		t.Run(tc.shopType, func(t *testing.T) {
 			h := newPowerHarness(t)
+			_ = h.d.Settings.Set(t.Context(), "security.power_pin", "")
 			if tc.shopType != "" {
 				_ = h.d.Settings.Set(t.Context(), "shop.type", tc.shopType)
 			}
@@ -109,6 +113,7 @@ func TestPowerWithoutPINRequiresStaffSessionAndAuditsActor(t *testing.T) {
 	for _, a := range powerActions {
 		t.Run(a, func(t *testing.T) {
 			h := newPowerHarness(t)
+			_ = h.d.Settings.Set(t.Context(), "security.power_pin", "")
 			rec := h.act(a, "")
 			if rec.Code != http.StatusOK {
 				t.Fatalf("signed-in no-PIN action = %d: %s", rec.Code, rec.Body.String())
@@ -122,6 +127,7 @@ func TestPowerWithoutPINRequiresStaffSessionAndAuditsActor(t *testing.T) {
 
 func TestPowerNoSessionRefusedWhenPINDisabled(t *testing.T) {
 	h := newPowerHarness(t)
+	_ = h.d.Settings.Set(t.Context(), "security.power_pin", "")
 	req := httptest.NewRequest(http.MethodPost, "/api/power/restart", nil)
 	req.Header.Set("Origin", "http://example.com")
 	rec := httptest.NewRecorder()
@@ -135,7 +141,7 @@ func TestPowerNoPINRefusesKioskAndBoardSessions(t *testing.T) {
 	for _, role := range []string{"kiosk", "board"} {
 		t.Run(role, func(t *testing.T) {
 			h := newPowerHarness(t)
-			_ = h.d.Settings.Set(t.Context(), "shop.type", "cafe")
+			_ = h.d.Settings.Set(t.Context(), "security.power_pin", "")
 			u := mgrUser
 			u.ID = "customer"
 			u.Role = role
@@ -152,6 +158,7 @@ func TestPowerNoPINRefusesKioskAndBoardSessions(t *testing.T) {
 
 func TestPowerNoPINStillHonorsBusyBlocker(t *testing.T) {
 	h := newPowerHarness(t)
+	_ = h.d.Settings.Set(t.Context(), "security.power_pin", "")
 	scan(t, h.d)
 	rec := h.act("restart", "")
 	if rec.Code != http.StatusConflict {
@@ -222,6 +229,35 @@ func TestPower_WrongPINAndLockout(t *testing.T) {
 				t.Fatal("action ran on a wrong PIN or a lockout")
 			}
 		})
+	}
+}
+
+func TestPowerCashierPINHasPowerSpecificRefusalAndCountsTowardLockout(t *testing.T) {
+	h := newPowerHarness(t)
+	if err := h.d.Settings.Set(t.Context(), "security.power_pin", "on"); err != nil {
+		t.Fatal(err)
+	}
+	cashPin := "314159"
+	hash, err := auth.HashPIN(cashPin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.d.Db.ExecContext(t.Context(), `INSERT INTO users(id,username,display_name,pin_hash,role,is_active) VALUES('cash','cash','Cashier',?,'cashier',1)`, hash); err != nil {
+		t.Fatal(err)
+	}
+	rec := h.act("close", cashPin)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cashier PIN=%d: %s", rec.Code, rec.Body.String())
+	}
+	if code, msg := envErr(t, rec); code != "pin_not_authorized" || msg != "This PIN is right, but this person may not close the till. Use a manager's PIN." {
+		t.Fatalf("code=%q message=%q", code, msg)
+	}
+	for i := 0; i < 4; i++ {
+		_, _ = h.d.AuthSvc.AuthorizeManager(t.Context(), "000000")
+	}
+	rec = h.act("close", cashPin)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("fifth failure did not lock out: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -489,6 +525,7 @@ func TestPowerPanel_RendersOnlyWhatTheDeviceCanDo(t *testing.T) {
 
 func TestPowerPanelHidesPINWhenResolvedOff(t *testing.T) {
 	h := newPowerHarness(t)
+	_ = h.d.Settings.Set(t.Context(), "security.power_pin", "off")
 	rec := h.do(http.MethodGet, "/ui/power-panel", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("panel=%d", rec.Code)
