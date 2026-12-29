@@ -45,6 +45,7 @@ func TestAgentSettingsCatalogue_CoversEverySettingsRegion_4129(t *testing.T) {
 		"printer.receipt_policy": true, "receipt.header1": true, "receipt.header2": true, "receipt.header3": true,
 		"receipt.footer": true, "notices.enabled": true, "sync.user_change_nudge": true, "invoice.seller_address": true, "invoice.seller_vat_no": true, "registration.stopped": true,
 		"registration.stopped_at":   true, // ut-docs#7740: stamp written with registration.stopped, tier never
+		"security.power_pin":        true, // local security choice, shown in Settings > Staff & security
 		"locations.address_enabled": true, // ut-docs#7639: second key of the stock-tracking card; common.KeyAllowNegativeInventory is its lock key, tier never
 		"payments.tip_presets":      true, // the second key of the payments-tips card; payments.tips_enabled is its lock key
 		// ADR-0238 (ut-docs#7720): the Shop details card's lock key is store.city;

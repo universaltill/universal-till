@@ -2709,6 +2709,22 @@
     <span id="idle-lock-msg" aria-live="polite"></span>
   </form>
   </fieldset>
+  <div class="tills-group" id="settings-power-pin">
+    <h3>{{ T "settings.security.title" }}</h3>
+    <p class="muted">{{ T "settings.security.power_pin_help" }}</p>
+    <fieldset class="set-lock" data-lock-region="settings-idle-lock"{{ if index $.lockedRegions "settings-idle-lock" }} disabled{{ end }}>
+    {{ if index $.lockedRegions "settings-idle-lock" }}{{ template "set-lock-note" }}{{ end }}
+    <form hx-post="/api/settings/power-pin" hx-swap="none" data-after-request="ok not-html reload:settings-idle-lock; fail save-error:settings-save-error">
+      <label class="set-row" for="settings-power-pin-value">{{ T "settings.security.power_pin" }}
+        <select id="settings-power-pin-value" name="value" data-testid="settings-power-pin-value">
+          <option value="on" {{ if eq (index .settingsMap "security.power_pin") "on" }}selected{{ end }}>{{ T "settings.security.on" }}</option>
+          <option value="off" {{ if not (eq (index .settingsMap "security.power_pin") "on") }}selected{{ end }}>{{ T "settings.security.off" }}</option>
+        </select>
+      </label>
+      <button class="btn" type="submit">{{ T "settings.idle_lock.apply" }}</button>
+    </form>
+    </fieldset>
+  </div>
 </div>
 {{/* ut-docs#3208: Users (PINs) and Permissions live on their own pages; this card links them from Staff & security. Each link follows its page's own gate; the card renders only when at least one does (filterSettingsNavForRender drops the sidebar row the same way). */}}
 {{ if or .canManageUsers .canEditPermissions }}

@@ -1927,6 +1927,25 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		_, _ = w.Write([]byte(b.String()))
 	})
 
+	mux.HandleFunc("POST /api/settings/power-pin", func(w http.ResponseWriter, r *http.Request) {
+		if !canPerform(d, r, "settings") {
+			http.Error(w, "manager only", http.StatusForbidden)
+			return
+		}
+		_ = r.ParseForm()
+		value := strings.TrimSpace(r.Form.Get("value"))
+		if value != "" && value != "on" && value != "off" {
+			http.Error(w, "value must be empty, on or off", http.StatusBadRequest)
+			return
+		}
+		if err := d.Settings.Set(r.Context(), "security.power_pin", value); err != nil {
+			http.Error(w, "could not save", http.StatusInternalServerError)
+			return
+		}
+		settingsAudit(r, posRepo, elevationCheck{Outcome: allowed, ActorID: settingsActorID(r)}, "settings", "security.power_pin", "power_pin_setting_changed", map[string]any{"value": value})
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	// Idle auto-lock window (docs: pos-auth.md). Manager/admin only — an
 	// unattended till's security posture is not a cashier decision.
 	// ut-docs#865: checkOrElevate/InsertAuditElevated (#557/#796) — range

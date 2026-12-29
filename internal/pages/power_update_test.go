@@ -357,6 +357,25 @@ func TestPowerPanel_AndroidUpdateButtonHasPINAndVersion(t *testing.T) {
 	}
 }
 
+func TestPowerUpdateWithoutPINUsesStaffSessionAndAudits(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	h.offer = powerOffer{Version: "1.1.0", Staged: true}
+	if err := h.d.Settings.Set(t.Context(), "security.power_pin", ""); err != nil {
+		t.Fatal(err)
+	}
+	rec := h.act("update", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update without PIN = %d: %s", rec.Code, rec.Body.String())
+	}
+	var actor, detail string
+	if err := h.d.Db.QueryRowContext(t.Context(), `SELECT actor_id, data_json FROM audit_log WHERE action='till_update' ORDER BY created_at DESC LIMIT 1`).Scan(&actor, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if actor != mgrUser.ID || !strings.Contains(detail, `"pin":false`) {
+		t.Fatalf("audit actor=%q detail=%s", actor, detail)
+	}
+}
+
 // The last try failed: the panel says why, and the till can be used and closed.
 func TestPowerPanel_SaysThatTheLastTryFailed(t *testing.T) {
 	h := newPowerUpdateHarness(t)

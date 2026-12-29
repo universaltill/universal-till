@@ -89,6 +89,23 @@ func TestPaymentsSettingsEndpoints(t *testing.T) {
 	}
 }
 
+func TestPowerPINSettingIsManagerOnlyAndPerTill(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	rec := postForm(mux, "/api/settings/power-pin", url.Values{"value": {"off"}}, &mgrUser)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("manager save=%d %s", rec.Code, rec.Body.String())
+	}
+	if got, _, err := d.Settings.Get(t.Context(), "security.power_pin"); err != nil || got != "off" {
+		t.Fatalf("stored=%q err=%v", got, err)
+	}
+	if rec := postForm(mux, "/api/settings/power-pin", url.Values{"value": {"on"}}, &cashUser); rec.Code != http.StatusForbidden {
+		t.Fatalf("cashier save=%d, want 403", rec.Code)
+	}
+	if rec := postForm(mux, "/api/settings/power-pin", url.Values{"value": {"true"}}, &mgrUser); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid value=%d, want 400", rec.Code)
+	}
+}
+
 // ut-docs#1400: POST /api/settings/payments-fee hardcoded `* 100` for the
 // fixed-fee minor-unit conversion regardless of the active currency's
 // decimals -- an operator entering "500" for a ¥500 fixed fee on a

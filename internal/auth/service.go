@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,9 +43,10 @@ const (
 )
 
 var (
-	ErrInvalidPIN = errors.New("invalid pin")
-	ErrLockedOut  = errors.New("too many failed attempts")
-	ErrPINTaken   = errors.New("pin already in use")
+	ErrInvalidPIN       = errors.New("invalid pin")
+	ErrPINNotAuthorized = fmt.Errorf("pin belongs to a person who cannot authorize managers: %w", ErrInvalidPIN)
+	ErrLockedOut        = errors.New("too many failed attempts")
+	ErrPINTaken         = errors.New("pin already in use")
 )
 
 // User is the authenticated operator attached to a request.
@@ -299,15 +301,34 @@ func (s *Service) Login(ctx context.Context, pin string) (User, string, error) {
 // session is created). Shares the login lockout; a wrong PIN of any role
 // counts as a failure.
 func (s *Service) AuthorizeManager(ctx context.Context, pin string) (User, error) {
-	u, err := s.checkPIN(ctx, pin)
-	if err != nil {
-		return User{}, err
+	if !s.beginAttempt() {
+		return User{}, ErrLockedOut
 	}
-	if u.Role != "manager" && u.Role != "admin" && u.Role != "super_admin" {
-		s.recordFailure()
+	if err := ValidatePINFormat(pin); err != nil {
+		s.endAttempt(false)
 		return User{}, ErrInvalidPIN
 	}
-	return User{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role}, nil
+	users, err := s.repo.ListActiveUsersWithPIN(ctx)
+	if err != nil {
+		s.endAttempt(false)
+		return User{}, err
+	}
+	var found bool
+	for _, u := range users {
+		if !VerifyPIN(pin, u.PinHash) {
+			continue
+		}
+		found = true
+		if u.Role == "manager" || u.Role == "admin" || u.Role == "super_admin" {
+			s.endAttempt(true)
+			return User{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role}, nil
+		}
+	}
+	s.endAttempt(false)
+	if found {
+		return User{}, ErrPINNotAuthorized
+	}
+	return User{}, ErrInvalidPIN
 }
 
 // CreateSession issues a fresh session token for a user (login, first-boot setup).

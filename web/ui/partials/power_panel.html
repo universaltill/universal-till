@@ -10,6 +10,8 @@
      data-t-restarting="{{ T "power.status.restarting" }}"
      data-t-closing="{{ T "power.status.closing" }}"
      data-t-closing-native="{{ T "power.status.closing_android" }}"
+     data-t-close-still-open="{{ T "power.close.still_open" }}"
+     data-t-close-try-again="{{ T "power.close.try_again" }}"
      data-t-powering-off="{{ T "power.status.powering_off" }}"
      data-t-slow="{{ T "settings.display.till_restart_slow" }}"
      data-t-updating="{{ T "power.update.status.installing" }}"
@@ -31,6 +33,7 @@
      data-t-android-locked="{{ T "auth.error.locked" }}"
      data-t-android-wrongpin="{{ T "settings.display.exit_to_os_error" }}"
      data-t-android-permission="{{ T "power.update.android.permission" }}">
+  <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
   {{/* ADR-0290: End of day first. It only opens Reports, Day-end, which
        keeps its own permission checks, so it sits above the PIN field. */}}
   <div class="power-eod">
@@ -51,13 +54,11 @@
   </div>
   {{ if or .canRestart .canClose .canOff .updateReady .updateAndroid }}
   <p class="muted">{{ T "power.help" }}</p>
-  <label class="set-row" for="power-pin">{{ T "power.pin_label" }}
+  {{ if .pinRequired }}<label class="set-row" for="power-pin">{{ T "power.pin_label" }}
     <input type="password" id="power-pin" name="manager_pin" inputmode="numeric" autocomplete="off"
            data-testid="power-pin">
-  </label>
-  {{/* Beside the PIN, not at the panel's end: down there an answer was cut off
-       or out of sight on a short screen. */}}
-  <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
+  </label>{{ end }}
+  {{ if .canClose }}<p class="muted power-hint" data-testid="power-enter-hint">{{ T "power.close.enter_hint" }}</p>{{ end }}
   <div class="power-actions">
     {{ if .updateAndroid }}
     <button type="button" class="btn primary power-action" data-power-action="android-update" data-testid="power-update-android"
@@ -92,7 +93,7 @@
     {{ if .canClose }}
     <button type="button" class="btn secondary power-action" data-power-action="close" data-testid="power-close"
             data-confirm-q="{{ T "power.close.confirm" }}" data-confirm-ok="{{ T "power.close.confirm_ok" }}">
-      <span class="btn-ico" aria-hidden="true">{{ icon "x" }}</span> {{ T "power.close.btn" }}</button>
+      <span class="btn-ico" aria-hidden="true">{{ icon "x" }}</span> <span data-power-label>{{ T "power.close.btn" }}</span></button>
     <p class="muted power-hint">{{ if .closeNative }}{{ T "power.close.hint_android" }}{{ else }}{{ T "power.close.hint" }}{{ end }}</p>
     {{ end }}
     {{ if .canOff }}

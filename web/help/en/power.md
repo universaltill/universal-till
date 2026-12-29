@@ -4,7 +4,7 @@ title: Power panel (end of day, update, restart, close, turn off)
 section: Setting up your shop
 order: 141
 public: true
-summary: The Power button on the left rail, under Lock, opens End of day, says whether the till is up to date, installs a waiting update before closing, and restarts or closes the app or, on a Raspberry Pi till set up for it, turns the device off, each with a manager PIN.
+summary: The Power button on the left rail, under Lock, opens End of day, says whether the till is up to date, installs a waiting update before closing, and restarts or closes the app or, on a Raspberry Pi till set up for it, turns the device off.
 keywords: [power, up to date, which version, restart, shutdown, turn off, close, quit, end of day, close the day, z report, update and close, update and turn off, automatic update, standby, lock, tablet]
 ---
 
@@ -17,8 +17,8 @@ The **Power** button sits on the left rail directly under **Lock**, on every scr
 ## How to use it
 
 1. Tap **Power**.
-2. Type a manager PIN. A cashier can open the panel, but only a manager's PIN lets an action go ahead.
-3. Tap what you need and confirm:
+2. By default, the panel does not ask for a PIN. A manager can switch on a manager PIN in Settings → Staff & security → Power actions. When switched on, enter a manager's PIN to continue.
+3. Tap what you need and confirm the named action:
    - **Restart app** closes Universal Till and opens it again; the screen comes back by itself. It restarts the app, not your data: nothing is deleted, settings stay and sales waiting to sync are kept. Settings → Display → **Restart the till** does the same.
    - **Close app** saves, stops the app cleanly and leaves it closed. On a computer, open it again from the desktop or start menu. On an Android tablet it returns to the tablet's home screen; the tablet itself stays on, so **to turn the tablet off, hold its own power button**.
    - **Turn off the device** saves, then switches the whole device off. It only appears on a Linux till, such as a Raspberry Pi, that has been set up to allow it. This is off by default: until it is switched on for the device, the panel says so and you turn the device off with its own power switch. Press the device's power button to start it again.
@@ -59,7 +59,7 @@ If the last try to install an update failed, the panel says why, until the next 
 
 ![A new version is ready: Update and close](img/power-update.png)
 
-When a newer version of Universal Till is ready for this till, the panel shows **Update and close**, and on a till that can turn its device off also **Update and turn off**. A till that can do neither shows **Update and restart**. Type the manager PIN, tap one and confirm.
+When a newer version of Universal Till is ready for this till, the panel shows **Update and close**, and on a till that can turn its device off also **Update and turn off**. A till that can do neither shows **Update and restart**. Enter a manager PIN if the panel asks, then tap the named action and confirm.
 
 What happens: the till installs the update, starts once on the new version, and then closes the app or turns the device off by itself. Leave the device on until it has finished; the panel says where it is ("Installing the update…", "The update is installed. Closing the app…").
 
