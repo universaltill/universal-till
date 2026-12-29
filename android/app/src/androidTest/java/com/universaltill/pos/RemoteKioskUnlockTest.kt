@@ -71,11 +71,13 @@ class RemoteKioskUnlockTest {
 
             assertFalse("pin released", pinned(scenario))
             assertTrue("release window open", windowOpen(scenario))
+            assertFalse("remote unlock login keeps system bars visible", shouldHideBars(scenario, KioskPinLogic.Page.MANAGER))
             awaitPath(scenario, "/login")
 
             // Inside the window a self-order load does not re-pin.
             loadAndWait(scenario, "http://$host/self-order")
             assertFalse("self-order re-pinned inside the release window", pinned(scenario))
+            assertTrue("self-order stays immersive during remote unlock", shouldHideBars(scenario, KioskPinLogic.Page.SELF_ORDER))
 
             // A page outside /login, /settings*, /self-order* closes the
             // window; the next self-order load pins again (self-heal).
@@ -95,6 +97,12 @@ class RemoteKioskUnlockTest {
     private fun windowOpen(s: ActivityScenario<MainActivity>): Boolean {
         val out = AtomicReference(false)
         s.onActivity { out.set(it.remoteUnlockWindowOpenForTest()) }
+        return out.get()
+    }
+
+    private fun shouldHideBars(s: ActivityScenario<MainActivity>, page: KioskPinLogic.Page): Boolean {
+        val out = AtomicReference(false)
+        s.onActivity { out.set(it.shouldHideSystemBarsForTest(page)) }
         return out.get()
     }
 

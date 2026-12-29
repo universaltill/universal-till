@@ -64,8 +64,10 @@ package mobile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -629,6 +631,36 @@ func IsRunning() bool {
 	default:
 		return true
 	}
+}
+
+// WindowMode returns the current persisted display.window_mode through the
+// local server's loopback-only shell endpoint. Empty means unavailable and
+// callers must keep system bars visible.
+func WindowMode() string {
+	mu.Lock()
+	cur := inst
+	mu.Unlock()
+	if cur == nil || cur.addr == "" {
+		return ""
+	}
+	client := http.Client{Timeout: 800 * time.Millisecond}
+	resp, err := client.Get("http://" + cur.addr + "/api/window-mode?control=android")
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	var body struct {
+		Data struct {
+			WindowMode string `json:"window_mode"`
+		} `json:"data"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) != nil {
+		return ""
+	}
+	return body.Data.WindowMode
 }
 
 // BluetoothBridge is the gomobile-bind-visible mirror of
