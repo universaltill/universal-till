@@ -1,5 +1,6 @@
 <div class="payment-picker">
   <h3>{{ if .Blocked }}{{ T "selforder.counter.title" }}{{ else }}{{ T "selforder.checkout.title" }}{{ end }}</h3>
+  {{ if not .Blocked }}{{ template "self_order_type_toggle.html" . }}{{ end }}
   {{ if not .Gone }}<p class="payment-picker-total">{{ T "basket.total" }}: {{ money .Total }}</p>{{ end }}
   {{ if .Blocked }}
   {{/* ut-docs#3396: nothing is payable here, so the reason is the picker's
@@ -7,7 +8,7 @@
        title and Cancel. */}}
   <div class="pos-notice error payment-picker-blocked" role="alert"><span class="notice-text">{{ T .ErrKey }}</span></div>
   {{ else }}
-  {{ if .ErrKey }}<div class="toast toast-error" data-pay-choice>{{ T .ErrKey }}</div>{{ end }}
+  {{ if .ErrKey }}<div class="pos-notice error" role="alert" data-persist data-pay-choice>{{ T .ErrKey }}</div>{{ end }}
   {{ if .Methods }}
   <!-- hx-include carries the shop page's hidden offline flag (driven by
        navigator.onLine) into the checkout POST, same signal shape as the

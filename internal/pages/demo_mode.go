@@ -511,6 +511,8 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /ui/tills/pending-pairings":               true,
 	"GET /ui/tills/reader-requests":                true, // ut-docs#6538: card reader pairing is a manager tool
 	"GET /ui/tills/readers":                        true,
+	"GET /ui/tills/add-android-lan-access":         true, // opens this till to the network: a manager tool
+	"POST /api/settings/power-pin":                 true, // a visitor must not change who may switch the till off
 	"GET /ui/tills/reader-settings":                true, // ut-docs#6538 phase 2: the phone card readers switch and the till id
 	"POST /ui/tills/reader-settings/phone-pairing": true,
 	"POST /ui/tills/readers/{id}/rename":           true,
@@ -608,9 +610,14 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /self-order":                          true,
 	"GET /self-order/language":                 true, // ut-docs#4200: kiosk language picker
 	"GET /self-order/shop":                     true,
+	"GET /self-order/type":                     true,
+	"POST /self-order/type":                    true,
+	"POST /api/self-order/barcode":             true,
 	"POST /api/self-order/checkout":            true,
 	"POST /api/self-order/line":                true,
 	"POST /api/self-order/order-type":          true,
+	"GET /api/self-order/receipt/{ticket}":     true,
+	"POST /api/self-order/receipt/{ticket}":    true,
 	"POST /api/self-order/remove":              true,
 	"POST /api/self-order/scan":                true,
 	"POST /api/self-order/scan-with-modifiers": true,

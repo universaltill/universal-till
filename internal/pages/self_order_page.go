@@ -163,6 +163,29 @@ func registerSelfOrder(mux *http.ServeMux, d *common.Deps) {
 		} else {
 			httpx.WriteSelfOrderLocale(w, code)
 		}
+		http.Redirect(w, r, "/self-order/type", http.StatusSeeOther)
+	})
+
+	// The customer's first question: dine in or takeaway (owner 2026-12-29).
+	// Skipped where there is nothing to ask. The shop opens with the answer;
+	// the payment window shows it again.
+	mux.HandleFunc("GET /self-order/type", func(w http.ResponseWriter, r *http.Request) {
+		if d.KioskEngine == nil || httpx.OrderTypeOff() {
+			http.Redirect(w, r, "/self-order/shop", http.StatusSeeOther)
+			return
+		}
+		httpx.RenderPartial("ui/pages/self_order_type.html", map[string]any{
+			"title":         httpx.T(httpx.RequestLocale(r), "selforder.order_type.question"),
+			"idleResetSecs": d.CurrentState().KioskIdleResetSeconds,
+		})(w, r)
+	})
+	mux.HandleFunc("POST /self-order/type", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		// A basket being paid keeps its answer.
+		if eng := d.KioskEngine; eng != nil && eng.BeginBasketEdit() {
+			setKioskOrderType(eng, r.PostForm.Get("order_type"))
+			eng.EndBasketEdit()
+		}
 		http.Redirect(w, r, "/self-order/shop", http.StatusSeeOther)
 	})
 }

@@ -180,6 +180,11 @@ func TestPlainCard_NamedForAnotherDeviceBesideATerminal(t *testing.T) {
 			c.wantLabel("pay screen", page, plainCardLabel, tc.want)
 			c.wantLabel("split", page, splitCardLabel, tc.want)
 
+			// Only a shop that switched the kiosk's card machine rule off can
+			// see plain Card there at all.
+			if err := data.NewSettingsRepo(c.dp.Db).Set(t.Context(), kioskRequirePaymentPluginKey, "false"); err != nil {
+				t.Fatal(err)
+			}
 			methods, err := kioskCheckoutMethods(t.Context(), c.dp, data.NewPOSRepo(c.dp.Db))
 			if err != nil {
 				t.Fatal(err)

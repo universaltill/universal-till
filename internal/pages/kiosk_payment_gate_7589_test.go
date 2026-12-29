@@ -21,7 +21,11 @@ func kioskGateSetup(t *testing.T, flag string) (*common.Deps, *http.ServeMux) {
 	dp, d := setupSelfOrderShopDeps(t)
 	seedShopItem(t, d, "itm-coffee", "COFFEE", "5000001", "Flat White", 320)
 	seedStock(t, d, "itm-coffee", 10)
-	if flag != "" {
+	if flag == "" {
+		if _, err := d.Exec(`DELETE FROM settings WHERE key = ?`, kioskRequirePaymentPluginKey); err != nil {
+			t.Fatal(err)
+		}
+	} else {
 		if err := data.NewSettingsRepo(d.DB).Set(context.Background(), kioskRequirePaymentPluginKey, flag); err != nil {
 			t.Fatal(err)
 		}
@@ -33,7 +37,15 @@ func kioskGateSetup(t *testing.T, flag string) (*common.Deps, *http.ServeMux) {
 }
 
 func TestKioskCheckout_FlagOn_NoAuthorizeHookRefusesCardGiftVoucher(t *testing.T) {
-	dp, mux := kioskGateSetup(t, "true")
+	for _, flag := range []string{"", "true"} {
+		t.Run("flag="+flag, func(t *testing.T) { testKioskWithoutCardMachine(t, flag) })
+	}
+}
+
+// No card machine: the kiosk takes no money, it offers to place the order and
+// pay at the counter.
+func testKioskWithoutCardMachine(t *testing.T, flag string) {
+	dp, mux := kioskGateSetup(t, flag)
 
 	rec := kioskGet(mux, "/api/self-order/checkout")
 	if rec.Code != http.StatusOK {
@@ -44,8 +56,8 @@ func TestKioskCheckout_FlagOn_NoAuthorizeHookRefusesCardGiftVoucher(t *testing.T
 			t.Fatalf("picker must not list %q with no authorize hook: %s", m, rec.Body.String())
 		}
 	}
-	if !strings.Contains(rec.Body.String(), "No payment methods are available") {
-		t.Fatalf("picker must say no method is available (selforder.checkout.no_methods): %s", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), enText(t, "selforder.counter.place_order")) {
+		t.Fatalf("kiosk must offer to pay at the counter: %s", rec.Body.String())
 	}
 	for _, m := range []string{"card", "gift", "voucher"} {
 		rec := kioskPost(mux, "/api/self-order/checkout", "method="+m)
@@ -65,7 +77,7 @@ func TestKioskCheckout_FlagOn_NoAuthorizeHookRefusesCardGiftVoucher(t *testing.T
 }
 
 func TestKioskCheckout_FlagOff_Unchanged(t *testing.T) {
-	for _, flag := range []string{"", "1", "TRUE", "on"} {
+	for _, flag := range []string{"false"} {
 		dp, mux := kioskGateSetup(t, flag)
 		rec := kioskPost(mux, "/api/self-order/checkout", "method=card")
 		if rec.Code != http.StatusOK {
@@ -79,8 +91,8 @@ func TestKioskCheckout_FlagOff_Unchanged(t *testing.T) {
 }
 
 func TestKioskCheckout_ConnectedTerminalNeverOffersOrAcceptsPlainCard(t *testing.T) {
-	for _, flag := range []string{"", "0", "1"} {
-		t.Run("plain_card_button="+flag, func(t *testing.T) {
+	for _, flag := range []string{"false"} {
+		t.Run("gate="+flag, func(t *testing.T) {
 			dp, mux := kioskGateSetup(t, flag)
 			rp := seedReaderPlugin(t, dp, "com.example.kiosk", "kioskcard", true)
 			addReader(t, dp, rp, "Front", "ref_kiosk")

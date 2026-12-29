@@ -211,20 +211,23 @@ func kioskItemCode(sku string, barcodes, enabledIDs []string) string {
 // resolveAndValidateModifiers (pos_modifiers_api.go) — that logic has no
 // cashier-only baggage and duplicating it would only risk the two copies
 // drifting apart.
-// kioskRequirePaymentPluginKey is the shop-wide dark flag (ut-docs#7589):
-// exactly "true" makes the kiosk offer only plugin methods that declare a
-// payment.<key>.authorize hook. Read like reports.cloud_staff_breakdown.
+// kioskRequirePaymentPluginKey is the shop-wide switch of ut-docs#7589: the
+// kiosk offers only plugin methods that declare a payment.<key>.authorize
+// hook. On unless the shop's value is exactly "false" (owner 2026-12-29: the
+// kiosk takes real card payments; before, a customer tapping plain Card with
+// no card machine got a paid order for nothing).
 const kioskRequirePaymentPluginKey = "kiosk.require_payment_plugin"
 
-// kioskAuthorizedMethods is the ut-docs#7589 gate. With the shop-wide
-// kiosk.require_payment_plugin setting exactly "true" (missing, other or an
-// unreadable value = off) it keeps only methods owned by a payment plugin
-// entry that declares payment.<key>.authorize -- the same rule as
-// blockingPaymentEventDispatch -- and never a voucher, because the built-in
-// card/gift methods have no authorize step and would complete an unattended
-// sale without taking money. A lookup error leaves no method (fail closed).
+// kioskAuthorizedMethods is the ut-docs#7589 gate. Unless
+// kiosk.require_payment_plugin is exactly "false" it keeps only methods owned
+// by a payment plugin entry that declares payment.<key>.authorize -- the same
+// rule as blockingPaymentEventDispatch -- whose card reader this kiosk can use,
+// and never a voucher: the built-in card/gift methods have no authorize step
+// and would complete an unattended sale without taking money. A lookup error
+// leaves no method (fail closed); the kiosk then takes the order for payment
+// at the counter (selfOrderForcesCounterCheckout).
 func kioskAuthorizedMethods(ctx context.Context, d *common.Deps, methods []data.PaymentMethod) []data.PaymentMethod {
-	if !shopFlagOn(ctx, d, kioskRequirePaymentPluginKey) {
+	if v, ok, err := data.NewSettingsRepo(d.Db).Get(ctx, kioskRequirePaymentPluginKey); err == nil && ok && strings.TrimSpace(v) == "false" {
 		return methods
 	}
 	repo := data.NewPluginRepo(d.Db)
@@ -245,10 +248,51 @@ func kioskAuthorizedMethods(ctx context.Context, d *common.Deps, methods []data.
 			if err != nil {
 				return nil
 			}
-			if ok {
+			if ok && kioskReaderReady(ctx, d, m.ID) {
 				out = append(out, m)
 				break
 			}
+		}
+	}
+	return out
+}
+
+// kioskReaderReady reports whether a kiosk payment by method would find its
+// card reader: the choice resolveReaderLegs makes (the only usable reader, or
+// the one ticked for the kiosk). A method that manages its own terminal is
+// always ready.
+func kioskReaderReady(ctx context.Context, d *common.Deps, method string) bool {
+	rows, managed, err := managedReaders(ctx, d, data.NewCardReaderRepo(d.Db), method)
+	if err != nil {
+		return false
+	}
+	if !managed {
+		return true
+	}
+	source := effectiveReaderSource(ctx, d, readerSourceKiosk)
+	usable, ticked := 0, false
+	for _, c := range rows {
+		if readerEligible(c, source) {
+			usable++
+			ticked = ticked || c.UnattendedDefault
+		}
+	}
+	return usable == 1 || ticked
+}
+
+// kioskCategory is one category button of the kiosk, with the picture the
+// sale screen shows for it ("" = none).
+type kioskCategory struct{ ID, Name, Thumb string }
+
+func kioskCategories(ctx context.Context, d *common.Deps) []kioskCategory {
+	nodes, err := data.NewCatalogRepo(d.Db).ListActiveCategories(ctx)
+	if err != nil {
+		logging.L().Warnf("self-order: categories: %v", err)
+	}
+	out := make([]kioskCategory, 0, len(nodes))
+	for _, c := range nodes {
+		if !c.SellScreenHidden {
+			out = append(out, kioskCategory{ID: c.ID, Name: c.Name, Thumb: ui.CategoryThumb(c.ImagePath, c.Icon)})
 		}
 	}
 	return out
@@ -259,7 +303,7 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 		// ut-docs#8740: the page carries the till's time for its checkout
 		// deadlines; a cached copy would carry an old one.
 		w.Header().Set("Cache-Control", "no-store")
-		cats, _ := data.NewCatalogRepo(d.Db).ReadLookup(r.Context(), "categories")
+		cats := kioskCategories(r.Context(), d)
 		// idleResetURL (ut-docs#815 review finding, BLOCKER 2): the idle
 		// timer sends this page back to /self-order, which Reset()s the
 		// walk-up basket -- and used to drop the table a QR session bound
@@ -488,45 +532,6 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	// Reuses Service.SetOrderType, so the same tax re-derivation
 	// (EffectiveLineTaxRateBP) and the checkout handler's existing
 	// SaleInput.OrderType wiring both pick this up with no further changes.
-	mux.HandleFunc("POST /api/self-order/order-type", func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
-		eng := selfOrderEngine(d, r)
-		if !kioskBasketEdit(w, r, d, eng) {
-			return
-		}
-		defer eng.EndBasketEdit()
-		orderType := ""
-		if r.Form.Get("order_type") == pos.OrderTypeTakeaway {
-			orderType = pos.OrderTypeTakeaway
-		}
-		// ut-docs#815 (review finding, BLOCKER 1): a table-bound session
-		// (/self-order?table=<id> on a guest's own phone) stays dine-in.
-		// SetOrderType -> applyTablePolicyLocked clears the basket's table
-		// the moment no dine-in line remains (ADR-0073 Decision 5,
-		// ut-docs#1355), and selfOrderForcesCounterCheckout reads exactly
-		// that table to decide the checkout path -- so one tap on the cart's
-		// Takeaway button silently unbound the table AND dropped the guest
-		// back onto the card/contactless payment picker, on a phone with no
-		// card terminal attached (reproduced: it completed a real sale).
-		// Clamped here rather than by re-applying the table after the switch:
-		// re-applying would leave an all-takeaway basket holding a table,
-		// exactly the state ADR-0073 D5 forbids. The cart hides the toggle
-		// for a table-bound session too (self_order_cart.html), same
-		// UI-soft-gate + server-enforcement pairing ut-docs#1355 established
-		// for the cashier's own table picker -- this surface is anonymous and
-		// auth-exempt, so the UI alone can never be the enforcement point.
-		if orderType == pos.OrderTypeTakeaway && eng.TableID() != "" {
-			orderType = ""
-		}
-		// ut-docs#3632: a shop with the order type switched off (no eat-in)
-		// has no takeaway either -- same clamp, same reason: the cart hides
-		// the toggle under Off, but this anonymous surface can't trust that.
-		if httpx.OrderTypeOff() {
-			orderType = ""
-		}
-		eng.SetOrderType(orderType)
-		renderKioskCart(w, r, d, eng)
-	})
 
 	mux.HandleFunc("POST /api/self-order/remove", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
@@ -556,13 +561,13 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	// loading/offering payment methods at all. Checked FIRST, before the
 	// ListActiveNonCashPaymentMethods call below, so a counter-mode kiosk
 	// never even queries payment methods it will never show.
-	mux.HandleFunc("GET /api/self-order/checkout", func(w http.ResponseWriter, r *http.Request) {
+	checkoutWindow := func(w http.ResponseWriter, r *http.Request) {
 		eng := selfOrderEngine(d, r)
 		if len(eng.Lines()) == 0 {
 			// The page still lists items the till no longer has: usually an
 			// order that was paid while its answer was lost (ut-docs#8740).
 			key := "selforder.checkout.outcome_unknown"
-			if _, err := r.Cookie(selfOrderSessionCookie); err == nil || selfOrderForcesCounterCheckout(d, eng) {
+			if _, err := r.Cookie(selfOrderSessionCookie); err == nil || selfOrderForcesCounterCheckout(r.Context(), d, eng) {
 				// Pay at the counter: no card payment to speak of. The
 				// cookie outlives a table guest's completed session.
 				key = "selforder.counter.order_unknown"
@@ -570,7 +575,7 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			renderKioskOrderGone(w, r, http.StatusBadRequest, key)
 			return
 		}
-		if selfOrderForcesCounterCheckout(d, eng) {
+		if selfOrderForcesCounterCheckout(r.Context(), d, eng) {
 			renderKioskCounterConfirmPicker(w, r, eng, "")
 			return
 		}
@@ -588,6 +593,24 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		renderKioskPaymentPicker(w, r, eng, methods, "")
+	}
+	mux.HandleFunc("GET /api/self-order/checkout", checkoutWindow)
+
+	mux.HandleFunc("POST /api/self-order/order-type", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		eng := selfOrderEngine(d, r)
+		if !kioskBasketEdit(w, r, d, eng) {
+			return
+		}
+		defer eng.EndBasketEdit()
+		setKioskOrderType(eng, r.Form.Get("order_type"))
+		if r.Form.Get("at") == "payment" {
+			// The basket behind the payment window shows the old tax.
+			w.Header().Set("HX-Trigger", "ut-kiosk-cart")
+			checkoutWindow(w, r)
+			return
+		}
+		renderKioskCart(w, r, d, eng)
 	})
 
 	// Spam guard for checkout (ut-docs#2714). This route is anonymous and
@@ -603,6 +626,9 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 	// other limiter here.
 	checkoutLimiter := newPairRateLimiter(time.Minute, 20)
 	checkoutAnswers := newKioskAnswers()
+	receipts := newKioskReceipts()
+	registerSelfOrderReceipt(mux, d, receipts)
+	registerSelfOrderBarcode(mux, d)
 	mux.HandleFunc("POST /api/self-order/checkout", func(w http.ResponseWriter, r *http.Request) {
 		// ut-docs#8740: a copy the browser resent by itself never pays. It is
 		// looked up before the limiter: after a 429 the page offers the
@@ -666,7 +692,7 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		defer eng.EndTender()
-		counter := selfOrderForcesCounterCheckout(d, eng)
+		counter := selfOrderForcesCounterCheckout(r.Context(), d, eng)
 		// refuseStart: the checkout did not start and will not. Nothing was
 		// charged or placed; a copy the browser resent gets this answer too.
 		refuseStart := func() bool {
@@ -698,6 +724,13 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			return true
 		}
 		if len(eng.Lines()) != 0 && refuseStart() {
+			return
+		}
+		if counter && r.Form.Get("method") != "" && eng.TableID() == "" && d.CurrentState().KioskPaymentMode != common.KioskPaymentModeCounter && len(eng.Lines()) != 0 {
+			// The customer tapped a payment method, but the card machine is
+			// gone since: they confirm paying at the counter themselves.
+			w.WriteHeader(http.StatusBadRequest)
+			renderKioskCounterConfirmPicker(w, r, eng, "")
 			return
 		}
 		// ut-docs#582/#815: counter-order checkout is a COMPLETELY separate
@@ -978,6 +1011,9 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			"TrackingQR":  trackingQR,
 			"TrackingURL": trackingURL,
 			"CounterMode": false,
+			"Receipt":     offerKioskReceipt(r.Context(), d, receipts, receiptNo, pick),
+			"Total":       total,
+			"PaidAt":      time.Now().Format("2006-01-02 15:04"),
 		})(w, r)
 	})
 }
@@ -995,18 +1031,66 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 // session ALWAYS forces the counter path -- a deliberate Architect
 // decision (ut-docs#815 brief), not a bug: the till's kiosk.payment_mode
 // setting only ever governs a checkout with no table bound.
-func selfOrderForcesCounterCheckout(d *common.Deps, eng *pos.Service) bool {
-	return d.CurrentState().KioskPaymentMode == common.KioskPaymentModeCounter || eng.TableID() != ""
+//
+// Also true when the kiosk has no way to take money itself (no card machine it
+// can use): the order is placed and paid at the counter. A failed read is not
+// that case; the checkout reports it.
+func selfOrderForcesCounterCheckout(ctx context.Context, d *common.Deps, eng *pos.Service) bool {
+	if d.CurrentState().KioskPaymentMode == common.KioskPaymentModeCounter || eng.TableID() != "" {
+		return true
+	}
+	methods, err := kioskCheckoutMethods(ctx, d, data.NewPOSRepo(d.Db))
+	return err == nil && len(methods) == 0
 }
+
+// setKioskOrderType sets the kiosk basket's dine-in/takeaway answer from
+// anonymous input: anything but "takeaway" is dine-in.
+func setKioskOrderType(eng *pos.Service, v string) {
+	orderType := ""
+	if v == pos.OrderTypeTakeaway {
+		orderType = pos.OrderTypeTakeaway
+	}
+	// ut-docs#815 (review finding, BLOCKER 1): a table-bound session
+	// (/self-order?table=<id> on a guest's own phone) stays dine-in.
+	// SetOrderType -> applyTablePolicyLocked clears the basket's table
+	// the moment no dine-in line remains (ADR-0073 Decision 5,
+	// ut-docs#1355), and selfOrderForcesCounterCheckout reads exactly
+	// that table to decide the checkout path -- so one tap on the cart's
+	// Takeaway button silently unbound the table AND dropped the guest
+	// back onto the card/contactless payment picker, on a phone with no
+	// card terminal attached (reproduced: it completed a real sale).
+	// Clamped here rather than by re-applying the table after the switch:
+	// re-applying would leave an all-takeaway basket holding a table,
+	// exactly the state ADR-0073 D5 forbids. The cart hides the toggle
+	// for a table-bound session too (self_order_cart.html), same
+	// UI-soft-gate + server-enforcement pairing ut-docs#1355 established
+	// for the cashier's own table picker -- this surface is anonymous and
+	// auth-exempt, so the UI alone can never be the enforcement point.
+	if orderType == pos.OrderTypeTakeaway && eng.TableID() != "" {
+		orderType = ""
+	}
+	// ut-docs#3632: a shop with the order type switched off (no eat-in) has no
+	// takeaway either; the page hides the choice, this enforces it.
+	if httpx.OrderTypeOff() {
+		orderType = ""
+	}
+	eng.SetOrderType(orderType)
+}
+
+// asksOrderType reports whether the payment window shows the choice: not for
+// a table's own order (always dine-in) nor in a shop without the order type.
+func asksOrderType(eng *pos.Service) bool { return eng.TableID() == "" && !httpx.OrderTypeOff() }
 
 // renderKioskCounterConfirmPicker renders the "pay at counter" confirm
 // screen (ut-docs#582) — the counter-mode twin of renderKioskPaymentPicker
 // above: no payment methods to choose, just one big "place order" button.
 func renderKioskCounterConfirmPicker(w http.ResponseWriter, r *http.Request, eng *pos.Service, errKey string) {
 	httpx.RenderPartial("ui/partials/self_order_counter_confirm.html", map[string]any{
-		"ErrKey": errKey,
-		"Total":  eng.Basket().Total,
-		"Basket": kioskBasketToken(eng),
+		"ErrKey":       errKey,
+		"Total":        eng.Basket().Total,
+		"Basket":       kioskBasketToken(eng),
+		"AskOrderType": asksOrderType(eng),
+		"OrderType":    eng.OrderType(),
 	})(w, r)
 }
 
@@ -1577,6 +1661,19 @@ func renderKioskCart(w http.ResponseWriter, r *http.Request, d *common.Deps, eng
 	renderKioskCartWithMessage(w, r, d, eng, "")
 }
 
+// kioskItemCount is the number on the basket bar: pieces, a weighed line as one.
+func kioskItemCount(lines []pos.BasketLine) int {
+	n := 0
+	for _, l := range lines {
+		if q := int(l.Qty); q > 0 && float64(q) == l.Qty {
+			n += q
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
 func renderKioskCartWithMessage(w http.ResponseWriter, r *http.Request, d *common.Deps, eng *pos.Service, message string) {
 	b := eng.Basket()
 	if message != "" {
@@ -1584,6 +1681,7 @@ func renderKioskCartWithMessage(w http.ResponseWriter, r *http.Request, d *commo
 	}
 	httpx.RenderPartial("ui/partials/self_order_cart.html", map[string]any{
 		"Basket": b,
+		"Count":  kioskItemCount(b.Lines),
 		// CounterMode re-labels the cart's own call-to-action (review
 		// finding, ut-docs#582): "selforder.checkout" reads as a neutral
 		// "Checkout" in English, but its ar/fa/tr translations literally
@@ -1597,7 +1695,7 @@ func renderKioskCartWithMessage(w http.ResponseWriter, r *http.Request, d *commo
 		// the till's payment mode alone — a table-bound session never takes
 		// payment on the phone either, so its cart button must not promise
 		// one (in ar/fa/tr "selforder.checkout" literally reads "Pay").
-		"CounterMode": selfOrderForcesCounterCheckout(d, eng),
+		"CounterMode": selfOrderForcesCounterCheckout(r.Context(), d, eng),
 	})(w, r)
 }
 
@@ -1606,10 +1704,12 @@ func renderKioskCartWithMessage(w http.ResponseWriter, r *http.Request, d *commo
 // shown as an inline error above the method list.
 func renderKioskPaymentPicker(w http.ResponseWriter, r *http.Request, eng *pos.Service, methods []data.PaymentMethod, errKey string) {
 	httpx.RenderPartial("ui/partials/self_order_payment_picker.html", map[string]any{
-		"Methods": methods,
-		"Total":   eng.Basket().Total,
-		"ErrKey":  errKey,
-		"Basket":  kioskBasketToken(eng),
+		"Methods":      methods,
+		"Total":        eng.Basket().Total,
+		"ErrKey":       errKey,
+		"Basket":       kioskBasketToken(eng),
+		"AskOrderType": asksOrderType(eng),
+		"OrderType":    eng.OrderType(),
 	})(w, r)
 }
 

@@ -37,9 +37,12 @@
     <p class="muted order-confirmation-tracking-url" style="overflow-wrap: anywhere;">{{ .TrackingURL }}</p>
   </div>
   {{ end }}
-  <button type="button" class="btn primary" data-action="go:/self-order">
-    {{ T "selforder.confirm.done" }}
+  {{ if .Total }}<p class="order-confirmation-paid"><strong>{{ T "basket.total" }}: {{ money .Total }}</strong><br><span class="muted" dir="ltr">{{ .PaidAt }}</span></p>{{ end }}
+  {{ if .Receipt }}<div id="kiosk-receipt" class="kiosk-receipt" hx-get="/api/self-order/receipt/{{ .Receipt }}" hx-trigger="load" hx-swap="outerHTML"></div>{{ end }}
+  <button type="button" class="btn primary kiosk-next" data-action="go:/self-order">
+    {{ T "selforder.confirm.next" }}
   </button>
+  <p class="muted kiosk-return" aria-hidden="true" data-text="{{ T "selforder.confirm.closing" }}" data-testid="kiosk-return"></p>
   <!-- A native <dialog> in its open state makes everything OUTSIDE it
        inert, so the page-level exit control (self_order_shop.html) is
        unreachable here — this is its own copy (ut-docs#208 review
@@ -51,7 +54,21 @@
     // to edit once the sale is complete (ADR-0020 idle-reset pattern).
     // 20s, up from 6s (ut-docs#527, deliberate): 6s was fine for reading an
     // order number but is nowhere near enough to notice the tracking QR,
-    // get a phone out and scan it. "Done" still returns immediately.
-    setTimeout(function () { window.location.href = '/self-order'; }, 20000);
+    // get a phone out and scan it. "Next customer" returns immediately.
+    // Without a receipt to take away the customer gets longer to
+    // remember the number or take a photo (kioskReturnIn from the receipt part).
+    window.kioskReturnIn = function (seconds) {
+      clearInterval(window.kioskReturnTimer);
+      var end = Date.now() + seconds * 1000;
+      function tick() {
+        var left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+        var p = document.querySelector('.kiosk-return');
+        if (p) p.textContent = p.dataset.text.replace('%d', left);
+        if (!left) { clearInterval(window.kioskReturnTimer); window.location.href = '/self-order'; }
+      }
+      window.kioskReturnTimer = setInterval(tick, 250);
+      tick();
+    };
+    kioskReturnIn(20);
   </script>
 </div>

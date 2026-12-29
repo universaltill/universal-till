@@ -2000,8 +2000,10 @@ func RenderPartial(tplPath string, data any) http.HandlerFunc {
 // {{ template }}: RenderPartial parses only the one file otherwise.
 // ut-docs#7173: the live roster's Revoke uses the inline PIN panel.
 var partialDeps = map[string][]string{
-	"ui/partials/tills_roster.html":    {"ui/partials/tills_pin_panel.html"},
-	"ui/partials/shop_type_panel.html": {"ui/partials/shop_type_undo_slot.html"},
+	"ui/partials/tills_roster.html":               {"ui/partials/tills_pin_panel.html"},
+	"ui/partials/self_order_payment_picker.html":  {"ui/partials/self_order_type_toggle.html"},
+	"ui/partials/self_order_counter_confirm.html": {"ui/partials/self_order_type_toggle.html"},
+	"ui/partials/shop_type_panel.html":            {"ui/partials/shop_type_undo_slot.html"},
 	// ut-docs#7486: the kitchen display's rows include delivery orders.
 	"ui/partials/orders_list.html": {"ui/partials/delivery_card.html"},
 	// ut-docs#7101: the gallery viewer includes its slide template.

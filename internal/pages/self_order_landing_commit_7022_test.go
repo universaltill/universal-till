@@ -18,7 +18,7 @@ import (
 // operation (ut-docs#6923): skipped while a tender holds the commit point,
 // still the #6602 escape hatch while a tender authorizes.
 
-const startScreenMarker = `href="/self-order/shop"`
+const startScreenMarker = `href="/self-order/type"`
 
 func kioskPost(mux http.Handler, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="{{ locale }}" dir="{{ dir }}" class="fx-{{ fxlevel }}" style="--ui-scale: {{ uiscale }}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ T "selforder.title" }}</title>
+    <link rel="icon" type="image/x-icon" href="/public/assets/logo/ut-logo.ico">
+    <link rel="stylesheet" href="/public/app.css?v={{ assetv "public/app.css" }}" />
+    <link rel="stylesheet" href="/plugin-fonts/bundle-fonts.css" />
+    <style>
+      .selforder-screen { display:flex; flex-direction:column; align-items:center; justify-content:center;
+        min-height:100vh; text-align:center; padding:2rem; }
+      .selforder-type h1 { margin-block-end:2rem; }
+      .selforder-type form { display:flex; flex-wrap:wrap; justify-content:center; gap:1.5rem; }
+      .selforder-type-choice { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1rem;
+        inline-size:min(18rem, 80vw); min-block-size:14rem; padding:1.5rem; border:2px solid var(--border, #d1d5db); border-radius:20px;
+        background:var(--surface, #fff); color:var(--text, inherit); font:inherit; font-size:1.5rem; font-weight:700; cursor:pointer; }
+      .selforder-type-choice svg { color:var(--accent, #2563eb); }
+      .selforder-type-choice:active, .selforder-type-choice:focus-visible { border-color:var(--accent, #2563eb); }
+      .selforder-type-back { display:inline-flex; margin-block-start:2rem; min-block-size:52px; }
+      @media (max-height: 520px) { .selforder-type-choice { min-block-size:9rem; } .selforder-type h1 { margin-block-end:1rem; } }
+    </style>
+    <script defer src="/public/cursor.js?v={{ assetv "public/cursor.js" }}"></script>
+    <script defer src="/public/autofill.js?v={{ assetv "public/autofill.js" }}"></script>
+    <script defer src="/public/inline-actions.js?v={{ assetv "public/inline-actions.js" }}"></script>
+    <script defer src="/public/kiosk-scan.js?v={{ assetv "public/kiosk-scan.js" }}"></script>
+  </head>
+  <body class="selforder-screen{{ if kiosk }} kiosk{{ end }}" data-kiosk-idle-reset="{{ .idleResetSecs }}">
+    <a class="selforder-exit" href="/login?next=kiosk" aria-label="{{ T "selforder.exit" }}"><span aria-hidden="true">🔒</span></a>
+    <main class="selforder-type">
+      <h1>{{ T "selforder.order_type.question" }}</h1>
+      <form method="post" action="/self-order/type">
+        <button type="submit" class="selforder-type-choice" name="order_type" value=""><svg viewBox="0 0 24 24" width="72" height="72" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>{{ T "selforder.order_type.dine_in" }}</button>
+        <button type="submit" class="selforder-type-choice" name="order_type" value="takeaway"><svg viewBox="0 0 24 24" width="72" height="72" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>{{ T "selforder.order_type.takeaway" }}</button>
+      </form>
+      <a class="btn secondary selforder-type-back" href="/self-order">{{ T "selforder.back" }}</a>
+    </main>
+    <script>
+      // Nobody answers: back to the start screen (ADR-0020).
+      (function () {
+        var secs = parseInt(document.body.getAttribute('data-kiosk-idle-reset'), 10);
+        if (secs > 0) setTimeout(function () { window.location.href = '/self-order'; }, secs * 1000);
+      })();
+    </script>
+  </body>
+</html>

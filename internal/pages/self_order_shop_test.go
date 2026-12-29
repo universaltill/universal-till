@@ -81,6 +81,11 @@ func setupSelfOrderShopDeps(t *testing.T) (*common.Deps, *db.DB) {
 	// started (ut-docs#425) finishes before Close/TempDir-removal can
 	// race its still-in-flight Settings/Db access.
 	t.Cleanup(dp.WaitForAsyncWork)
+	// These tests pay with the built-in methods; a real kiosk asks for a card
+	// machine first (kioskRequirePaymentPluginKey, on by default).
+	if err := data.NewSettingsRepo(d.DB).Set(t.Context(), kioskRequirePaymentPluginKey, "false"); err != nil {
+		t.Fatal(err)
+	}
 	return dp, d
 }
 
@@ -345,8 +350,8 @@ func TestSelfOrderShop_GridItemWithNoThumbnailHasNoGuessedPath(t *testing.T) {
 	if strings.Contains(body, "/public/assets/items/itm-tea/thumb.png") {
 		t.Fatal("an item with no item_images row must not get a guessed upload path that will 404")
 	}
-	if !strings.Contains(body, `src="" alt=""`) {
-		t.Fatalf("expected an empty image src for an item with no thumbnail, got: %s", body)
+	if strings.Contains(body, "<img") || !strings.Contains(body, `class="selforder-tile-initials"`) {
+		t.Fatalf("expected the initials, not a picture, for an item with no thumbnail, got: %s", body)
 	}
 }
 
@@ -896,7 +901,7 @@ func pressedState(t *testing.T, body string) (dineInPressed, takeawayPressed boo
 // checkout handler's SaleInput.OrderType wiring already existed for it (this
 // endpoint is the missing piece, not new tax logic).
 func TestSelfOrderShop_OrderTypeToggleSetsTakeaway(t *testing.T) {
-	dp, _ := setupSelfOrderShopDeps(t)
+	dp, d := setupSelfOrderShopDeps(t)
 
 	mux := http.NewServeMux()
 	registerSelfOrderShop(mux, dp)
@@ -909,7 +914,12 @@ func TestSelfOrderShop_OrderTypeToggleSetsTakeaway(t *testing.T) {
 		return rec
 	}
 
-	rec := post("/api/self-order/order-type", "order_type=takeaway")
+	seedShopItem(t, d, "itm-tea", "TEA", "5000009", "Tea", 200)
+	post("/api/self-order/scan", "code=5000009")
+	if cart := post("/api/self-order/scan", "code=5000009"); strings.Contains(cart.Body.String(), "order-type") {
+		t.Fatalf("the basket shows the choice: %s", cart.Body.String())
+	}
+	rec := post("/api/self-order/order-type", "order_type=takeaway&at=payment")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST order-type: want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -923,7 +933,7 @@ func TestSelfOrderShop_OrderTypeToggleSetsTakeaway(t *testing.T) {
 	// Any other value than the exact takeaway sentinel — including an
 	// explicit "" to switch back — must clamp to dine-in/standard, exactly
 	// like the cashier's /api/pos/order-type (pos_api.go).
-	rec2 := post("/api/self-order/order-type", "order_type=")
+	rec2 := post("/api/self-order/order-type", "order_type=&at=payment")
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("POST order-type (reset): want 200, got %d: %s", rec2.Code, rec2.Body.String())
 	}
