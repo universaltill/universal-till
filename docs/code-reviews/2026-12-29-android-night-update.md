@@ -17,3 +17,14 @@ Not covered: additional Android tills still do not install by themselves; an ope
 
 - `android/app/golden/{arm64,armv7,universal}Debug-manifest.txt` change on purpose: the sideload builds gain the two receivers and the permissions `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (night install) and `SYSTEM_ALERT_WINDOW` (reopen after it, granted by a person). The Play build's list is unchanged.
 - The first-boot setup page on Android now has an install button. It uses the native installer without a PIN, because no manager exists yet; tried on a real tablet (test build 0.47.3 to 0.47.4). This addendum's code still needs its independent review.
+
+## Independent review of the whole change (2026-12-29)
+One finding, fixed: the night tick could install an APK fetched earlier although the fresh check already knew a newer release,
+and spend the day's slot on it. The till now tells Android the newest version; an older downloaded APK is not installed, the slot stays free
+and the newer one is fetched. A version that cannot be read behaves as before.
+Tests: `TestAndroidNightInstallTick_FreshNewerReleaseLeavesSlotFree`, `readyVersionMustBeAtLeastRequestedRelease`.
+
+## On a real tablet with nobody touching it
+Google Play Protect may show its own window during an install. In the unattended test (screen off, app locked) it opened, closed by itself
+after one second, and the app was installed and open again 80 seconds later. Of three unattended tests one took an hour and
+one failed at Android's own verification and left the old version working.

@@ -75,6 +75,17 @@ object UpdateLogic {
     fun canNightInstall(sdkInt: Int, canRequestInstalls: Boolean, canReopen: Boolean): Boolean =
         sdkInt >= 31 && canRequestInstalls && canReopen
 
+    /** Compare an APK versionCode with a release version; unknown formats preserve today's permissive behavior. */
+    fun readyIsAtLeast(readyVersionCode: Long, version: String): Boolean {
+        val parts = version.removePrefix("v").split('.')
+        if (parts.size != 3 || parts.any { it.isEmpty() || it.any { ch -> !ch.isDigit() } }) return true
+        val major = parts[0].toLongOrNull() ?: return true
+        val minor = parts[1].toLongOrNull() ?: return true
+        val patch = parts[2].toLongOrNull() ?: return true
+        val base = major * 1_000_000L + minor * 1_000L + patch
+        return readyVersionCode / 10L >= base
+    }
+
     /** STATUS_PENDING_USER_ACTION is deliberately never a silent success. */
     fun shouldAbandonInstallStatus(status: Int, pendingUserAction: Int, success: Int): Boolean =
         status == pendingUserAction || status != success

@@ -7,6 +7,16 @@ import org.junit.Test
 
 class NightlyInstallLogicTest {
     @Test
+    fun readyVersionMustBeAtLeastRequestedRelease() {
+        assertFalse(UpdateLogic.readyIsAtLeast(490_000L, "0.50.0"))
+        assertTrue(UpdateLogic.readyIsAtLeast(500_000L, "0.50.0"))
+        assertTrue(UpdateLogic.readyIsAtLeast(510_000L, "0.50.0"))
+        assertTrue(UpdateLogic.readyIsAtLeast(500_000L, "v0.50.0"))
+        assertTrue(UpdateLogic.readyIsAtLeast(1L, "0.50.0-rc1"))
+        assertTrue(UpdateLogic.readyIsAtLeast(1L, ""))
+    }
+
+    @Test
     fun nightUpdateStateRequiresSideloadAndroid12AndBothPermissions() {
         assertEquals("unsupported", UpdateLogic.nightUpdateState(30, false, true, true))
         assertEquals("unsupported", UpdateLogic.nightUpdateState(35, true, true, true))

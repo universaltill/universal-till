@@ -18,7 +18,8 @@ func androidNightInstallTick(ctx context.Context, d *common.Deps, now time.Time,
 	if autoUpdateBuildVersion() == "dev" {
 		return
 	}
-	if !autoUpdateCurrent().Available {
+	current := autoUpdateCurrent()
+	if !current.Available {
 		return
 	}
 	if !buildinfo.CurrentChannel().InAppUpdateAllowed() {
@@ -31,10 +32,14 @@ func androidNightInstallTick(ctx context.Context, d *common.Deps, now time.Time,
 	if tillRestartBlocker(d) != "" {
 		return
 	}
-	if !bridge.PrepareNightInstall() {
+	if !bridge.PrepareNightInstall(current.Latest) {
 		return
 	}
-	if !autoUpdateCheckNow(ctx).Available {
+	fresh := autoUpdateCheckNow(ctx)
+	if !fresh.Available {
+		return
+	}
+	if fresh.Latest != current.Latest {
 		return
 	}
 	if !autoUpdateIdle(d)() {

@@ -117,6 +117,31 @@ func TestAndroidNightInstallTick_PrepareThenCommitAndCommitErrorUsesSlot(t *test
 	}
 }
 
+func TestAndroidNightInstallTick_FreshNewerReleaseLeavesSlotFree(t *testing.T) {
+	current := updates.Status{Available: true, Latest: "0.49.0"}
+	fresh := updates.Status{Available: true, Latest: "0.50.0"}
+	bridge := &fakePrefetcher{prepared: true}
+	d, when := nightTestSetup(t, current, fresh, bridge)
+	autoUpdateCurrent = func() updates.Status { return current }
+	androidNightInstallTick(t.Context(), d, when, true, tickHHMM, 0, "")
+	if bridge.commitCalls != 0 || slotOf(t, d) != "" {
+		t.Fatalf("after fresh newer release: commits=%d slot=%q, want no commit and free slot", bridge.commitCalls, slotOf(t, d))
+	}
+	if len(bridge.prepareVersions) != 1 || bridge.prepareVersions[0] != "0.49.0" {
+		t.Fatalf("prepare versions=%v, want initial latest 0.49.0", bridge.prepareVersions)
+	}
+
+	current = fresh
+	bridge.prepared = true
+	androidNightInstallTick(t.Context(), d, when.Add(time.Second), true, tickHHMM, 0, "")
+	if bridge.commitCalls != 1 || slotOf(t, d) != when.Format("2006-01-02") {
+		t.Fatalf("next tick: commits=%d slot=%q, want commit and spent slot", bridge.commitCalls, slotOf(t, d))
+	}
+	if len(bridge.prepareVersions) != 2 || bridge.prepareVersions[1] != "0.50.0" {
+		t.Fatalf("prepare versions=%v, want next latest 0.50.0", bridge.prepareVersions)
+	}
+}
+
 func TestAndroidNightInstallTick_SlotWriteFailureSkipsCommit(t *testing.T) {
 	bridge := &fakePrefetcher{prepared: true}
 	d, when := nightTestSetup(t, updates.Status{Available: true}, updates.Status{Available: true}, bridge)

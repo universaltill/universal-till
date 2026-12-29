@@ -63,7 +63,7 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
     /** ut-docs#6551: the Go -> native half of the nightly prefetch (mobile.UpdateBridge). */
     private inner class GoUpdateBridge : mobile.UpdateBridge {
         override fun prefetchUpdate() { selfUpdatePrefetch() }
-        override fun prepareNightInstall(): Boolean = NightInstaller(applicationContext).prepareNightInstall()
+        override fun prepareNightInstall(version: String): Boolean = NightInstaller(applicationContext).prepareNightInstall(version)
         override fun commitNightInstall() = NightInstaller(applicationContext).commitNightInstall()
     }
 

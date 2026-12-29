@@ -24,20 +24,21 @@ class NightInstaller(context: Context) {
         return UpdateLogic.canNightInstall(Build.VERSION.SDK_INT, app.packageManager.canRequestPackageInstalls(), canReopen(app))
     }
 
-    fun prepareNightInstall(): Boolean {
+    fun prepareNightInstall(newestVersion: String): Boolean {
         if (!canNightInstall() || !selfUpdateReady()) return false
         synchronized(lock) {
             val file = apk
-            val version = prefs.getLong(READY_VC, -1L)
+            val readyVersionCode = prefs.getLong(READY_VC, -1L)
             val length = prefs.getLong(READY_LEN, -1L)
+            if (!UpdateLogic.readyIsAtLeast(readyVersionCode, newestVersion)) return false
             val savedSessionId = prefs.getInt(SESSION_ID, -1)
-            if (prefs.getLong(SESSION_VC, -1L) == version && prefs.getLong(SESSION_LEN, -1L) == length &&
+            if (prefs.getLong(SESSION_VC, -1L) == readyVersionCode && prefs.getLong(SESSION_LEN, -1L) == length &&
                 savedSessionId >= 0 && app.packageManager.packageInstaller.getSessionInfo(savedSessionId) != null) return true
             if (workerRunning) return false
             prefs.edit().remove(SESSION_ID).remove(SESSION_VC).remove(SESSION_LEN).apply()
             workerRunning = true
             Thread({
-                try { prepareSession(file, version, length) }
+                try { prepareSession(file, readyVersionCode, length) }
                 finally { synchronized(lock) { workerRunning = false } }
             }, "night-install-prepare").apply { isDaemon = true }.start()
         }
