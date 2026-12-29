@@ -160,7 +160,8 @@ func shiftSlipRowSuffix(id string) string {
 func buildShiftSlipDoc(s data.ShiftCloseSlip, storeName, charset string, reprint bool) print.Doc {
 	_, T, amt, stamp := xDocHelpers(charset)
 	x := s.X
-	doc := print.Doc{StoreName: storeName, Charset: charset, Meta: []string{
+	// TextOnly: padded report columns are not drawn yet (ut-docs#8892 A2).
+	doc := print.Doc{StoreName: storeName, Charset: charset, TextOnly: true, Meta: []string{
 		T("shifts.close_slip.paper.title"),
 		footerRow(T("shifts.register"), x.RegisterName),
 		footerRow(T("shifts.cashier"), x.CashierName),

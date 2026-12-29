@@ -87,7 +87,7 @@
       "tr": "99af83ca3e7a1522a4080fca3d6c93d84caf43eaf78360d43494b8df3db5c0df"
     },
     "designer": {
-      "en": "b64d4e082de3b9993f00ca6c536dda1195b89ac5afed8fe3d9ecd5fdba42bd8f",
+      "en": "4ee79207032aef00fcade137dc103686aa6bc62c249fbe7be84e32a08c7f1de4",
       "fa": "4f511f0c74ff56502019b90cc6ce4a7e23d72a7f701c8f364e3f40dcc2179150",
       "ar": "51fe7f8aa86f7f1663875134f2e66ab120144a58fbef67d20367cee384c978a1",
       "tr": "bd2ae6cd8ae4f71393c4ddd47ae361c0a1f835f38edb14ce37d93ba42a959979"
@@ -502,7 +502,7 @@
       "sha256": "80f515e736dcf27a8d58ebc66374eea8349ac25c9c7be3e4f340e05d9911a36b"
     },
     "internal/pages/cloudsync_print_report.go": {
-      "sha256": "9e9608d0e988641752c5d9fbd9f91a621c59b537538902873e255659e97f80c7"
+      "sha256": "e8f45aa56548931b16f307066301c0365753a6c507e30da8e8ddbd4ca3ddbd42"
     },
     "internal/pages/cloudsync_printer_setup.go": {
       "sha256": "c8b98c0f30fc45e52ad54ef7b1536344d4a3a2c13ee8ab023fd3bad4332dbf02"
@@ -793,7 +793,7 @@
       "sha256": "437d427ce295bffa1fe5c1b13a372431f59b9c2b2a7c71645b8ef9a9a1b6a37c"
     },
     "internal/pages/invoice_page.go": {
-      "sha256": "1a160d941977107b9a26ade0bbde5915409145023f1fa72c865dab3ac0aa9475"
+      "sha256": "e0c837c899c0a9f01de4e230db8962677869205f7d87fa2fc768a3d6b8881fb0"
     },
     "internal/pages/issue_report_page.go": {
       "sha256": "00cc88ce2d772162fe8c3fc988b3054dc21e6926c2640065e86659c806b63b21"
@@ -868,7 +868,7 @@
       "sha256": "ee5bb9a97f6270c10e8ddb24277a6a4860a4c66f63e483093541f3f9e28a1c9c"
     },
     "internal/pages/offsite_backup_api.go": {
-      "sha256": "dfed7ea1b9098a8c831641727233550baa5ed4880bb6ef2ed5ad2691b8a86db5"
+      "sha256": "9971780fbc58dd3bc1688286a9fb97c496c55bb531214aa7366d89fbdcb503be"
     },
     "internal/pages/online_orders.go": {
       "sha256": "ea424ce6c6803d400373352512a86b2d63510eadcff74fcc2373c1ba11aafcbc"
@@ -1003,7 +1003,7 @@
       "sha256": "2a6264b71eecd9c30f1916303a4552564d29eb59d515a7718c4af53fb79aac22"
     },
     "internal/pages/receipt_designer.go": {
-      "sha256": "1a246ead793b36995106747f9e16a54ca25030364f60892797497f01b7c08928"
+      "sha256": "fd9f930b9c8eb97bf46aedfde3bee007dc3693110ad7bbe1164a9769f5c11a28"
     },
     "internal/pages/receipt_paper.go": {
       "sha256": "e81530e5dc1e724d87ab583133266d98520c944e5471977bd5a826e5e62bb504"
@@ -1024,7 +1024,7 @@
       "sha256": "c8937d34bbe71a7fdda973c09851c24d49055bc78a2521d0f7601b2dfc8c756e"
     },
     "internal/pages/refund_failed_slip.go": {
-      "sha256": "9a40772103053b0075b7cf65c70b7458337ade211b1a28bb7f70cf27db00b40d"
+      "sha256": "bb8d53b7e80c48a73f08004303c684c8c53a12cf125cdb9f57cf7b3ecac72ee8"
     },
     "internal/pages/refund_lock.go": {
       "sha256": "ee5db569a5059c38608c608ad95d3d6b6b508c038169715650088a6e0e70505d"
@@ -2008,7 +2008,7 @@
       "sha256": "57407a00df51976dcc278dfb99ee924a1f2941b9438991f91100134ca9892004"
     },
     "web/public/licenses.txt": {
-      "sha256": "9354e6aa92f6bd1f14e7494363f14b80764502ca940d4c9233ff3e8c9305460e"
+      "sha256": "7e9f2e6fdc9074033b906faf5407157a5e4e94823920991b0956050a2e45278b"
     },
     "web/public/list-reorder.js": {
       "sha256": "92a74d1d9a1d51a70698bfb9506d7def4f031c386a29dc3351c8de85fe9d58c3"

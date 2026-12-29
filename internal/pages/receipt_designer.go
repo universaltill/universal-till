@@ -72,6 +72,7 @@ func sampleReceiptDoc(storeName string, rd receiptDesign, locale string) print.D
 	doc := print.Doc{
 		StoreName: storeName,
 		Header:    rd.Header,
+		RTL:       httpx.IsRTL(locale),
 		// clock.Now (not time.Now) so this sample ticket's date is byte-stable
 		// under `make docs-shots` (ut-docs#930); real wall-clock everywhere else.
 		Meta: []string{fmt.Sprintf(httpx.T(locale, "receipt.paper.receipt_no"), "000000123"), httpx.FormatDateTimeLatin(clock.Now(), httpx.DefaultLocale())},

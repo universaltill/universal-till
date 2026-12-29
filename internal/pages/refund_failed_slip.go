@@ -78,5 +78,6 @@ func failedRefundDoc(ctx context.Context, d *common.Deps, f failedRefund, cfg pr
 		Payments:    []print.KV{{Label: f.Method, Amount: httpx.FormatMoneyPrint(f.Amount.Minor(), locale, cfg.Charset)}},
 		PaymentSlip: strings.Split(f.Slip, "\n"),
 		Charset:     cfg.Charset,
+		RTL:         httpx.IsRTL(locale),
 	}
 }

@@ -7,6 +7,7 @@ import (
 	// registers jpeg/png (ut-docs#1417).
 
 	"github.com/universaltill/universal-till/internal/imaging"
+	"github.com/universaltill/universal-till/internal/print/textraster"
 )
 
 // rasterFormats is RasterLogo's own decode allowlist — wider than
@@ -84,4 +85,42 @@ func RasterLogo(imgBytes []byte) []byte {
 		byte(h & 0xff), byte(h >> 8)})
 	out.Write(data)
 	return out.Bytes()
+}
+
+// bandRows is the tallest GS v 0 block a drawn job sends: 8,640 bytes of data
+// at 576 dots, half of what a logo may already send, for small printer
+// buffers (ADR-0294).
+const bandRows = 120
+
+// rasterBands writes a drawn canvas as consecutive GS v 0 blocks of at most
+// bandRows rows, with nothing between them. A block ends on an all-white row
+// whenever one is within the limit, so a printer that pauses between blocks
+// does not do it through a letter.
+func rasterBands(b *bytes.Buffer, c *textraster.Canvas) {
+	stride, pix := c.Stride(), c.Bytes()
+	white := func(y int) bool {
+		for _, v := range pix[y*stride : (y+1)*stride] {
+			if v != 0 {
+				return false
+			}
+		}
+		return true
+	}
+	for y, h := 0, c.Height(); y < h; {
+		end := min(y+bandRows, h)
+		if end < h {
+			for e := end; e > y; e-- {
+				if white(e - 1) {
+					end = e
+					break
+				}
+			}
+		}
+		rows := end - y
+		b.Write([]byte{0x1d, 0x76, 0x30, 0x00,
+			byte(stride), byte(stride >> 8),
+			byte(rows), byte(rows >> 8)})
+		b.Write(pix[y*stride : end*stride])
+		y = end
+	}
 }

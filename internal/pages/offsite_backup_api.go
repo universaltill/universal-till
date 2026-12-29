@@ -387,6 +387,7 @@ func registerOffsiteBackup(mux *http.ServeMux, d *common.Deps) {
 			Lines:     keyPrintLines(str),
 			Footer:    []string{httpx.T(locale, "backup.cloud.key.print_hint")},
 			Charset:   cfg.Charset,
+			RTL:       httpx.IsRTL(locale),
 		}
 		if err := print.PrintDoc(ctx, cfg, doc); err != nil {
 			fmt.Fprintf(w, `<span class="muted">✗ %s</span>`, template.HTMLEscapeString(httpx.T(locale, "backup.cloud.key.print_failed")))

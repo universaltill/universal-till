@@ -83,7 +83,8 @@ func buildReportLibReceiptDoc(v reportLibView, storeName, printedBy, charset str
 		}
 		return iso
 	}
-	doc := print.Doc{StoreName: storeName, Charset: charset, Meta: []string{print.Clip(v.Title, print.Width)}}
+	// TextOnly: padded report columns are not drawn yet (ut-docs#8892 A2).
+	doc := print.Doc{StoreName: storeName, Charset: charset, TextOnly: true, Meta: []string{print.Clip(v.Title, print.Width)}}
 	if v.Windowed {
 		doc.Meta = append(doc.Meta, fmt.Sprintf(T("reports.library.window"), date(v.From), date(v.To)))
 	} else {

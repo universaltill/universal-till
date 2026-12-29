@@ -44,7 +44,7 @@ func PrintDocWithSlips(ctx context.Context, c Config, doc Doc, slips []VoucherSl
 		if tr == nil {
 			return nil
 		}
-		job := Render(doc)
+		job := RenderJob(doc) // drawn when the text needs it (ADR-0294)
 		for _, s := range slips {
 			job = append(job, RenderVoucherSlip(s)...)
 		}

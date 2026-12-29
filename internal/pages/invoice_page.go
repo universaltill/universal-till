@@ -225,6 +225,7 @@ func buildInvoiceDoc(ctx context.Context, d *common.Deps, inv data.InvoiceRow, s
 		Meta:      meta,
 		Barcode:   inv.DisplayNo,
 		Charset:   printerConfig(ctx, d).Charset,
+		RTL:       httpx.IsRTL(locale),
 	}
 	for _, l := range sale.Lines {
 		doc.Lines = append(doc.Lines, print.Line{
