@@ -12,3 +12,8 @@ Review finding: after a failed try the till waits for the next night. Kept on pu
 Driven on an Android 16 emulator with a test signer and a local download server: allowed with the screen off (installed, open again one second later); not allowed (nothing installed); allowed later the same night (installed).
 
 Not covered: additional Android tills still do not install by themselves; an open sale at that moment is covered by Go tests only.
+
+## Addendum: shipped manifests and the setup page
+
+- `android/app/golden/{arm64,armv7,universal}Debug-manifest.txt` change on purpose: the sideload builds gain the two receivers and the permissions `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (night install) and `SYSTEM_ALERT_WINDOW` (reopen after it, granted by a person). The Play build's list is unchanged.
+- The first-boot setup page on Android now has an install button. It uses the native installer without a PIN, because no manager exists yet; tried on a real tablet (test build 0.47.3 to 0.47.4). This addendum's code still needs its independent review.
