@@ -53,7 +53,7 @@
       function waitForTill() {
         if (polling) { return; }
         polling = true;
-        msg.hidden = false;
+        msg.hidden = false; if (window.UT && UT.working) UT.working(T.restarting);
         msg.textContent = T.restarting;
         // The server re-execs ~1.5s after answering (internal/procrestart's
         // reexecDelay), so the first probe waits past that: polling straight
@@ -68,7 +68,7 @@
         setTimeout(function () {
           var iv = setInterval(function () {
             tries++;
-            if (tries === 56) { msg.textContent = T.restarting_slow; }
+            if (tries === 56) { msg.textContent = T.restarting_slow; if (window.UT && UT.working) UT.working(T.restarting_slow); }
             fetch('/healthz', { cache: 'no-store' }).then(function (r) {
               // ANY answer — 200 or not — means a process is listening
               // again: 200 is the new image (go to /login), anything else

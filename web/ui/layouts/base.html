@@ -776,6 +776,7 @@
     <script defer src="/public/till-confirm.js?v={{ assetv "public/till-confirm.js" }}"></script>
     <script defer src="/public/item-gallery.js?v={{ assetv "public/item-gallery.js" }}"></script>
     <script defer src="/public/update-progress.js?v={{ assetv "public/update-progress.js" }}"></script>
+    <script defer src="/public/working.js?v={{ assetv "public/working.js" }}"></script>
     <script defer src="/public/power-panel.js?v={{ assetv "public/power-panel.js" }}"></script>
     <script defer src="/public/pairing-stream.js?v={{ assetv "public/pairing-stream.js" }}"></script>
     {{/* Keyboard language layouts (data only) — must load before osk.js. */}}
@@ -2173,6 +2174,12 @@
         <button type="button" class="btn secondary" data-update-hide data-testid="update-progress-hide">{{ T "status.update_keep_selling" }}</button>
         <button type="button" class="btn primary" data-update-close data-testid="update-progress-close" hidden>{{ T "common.close" }}</button>
       </div>
+    </dialog>
+    {{/* The one "in progress" window (working.js): data-working on a button or
+         form, or UT.working(). .show(), never showModal(). */}}
+    <dialog id="ut-working" class="modifier-modal" aria-labelledby="ut-working-text" data-t-wait="{{ T "common.please_wait" }}" data-testid="ut-working">
+      <p id="ut-working-text" class="working-text" role="status" tabindex="-1" data-working-text></p>
+      <div class="modifier-actions"><button type="button" class="btn secondary" data-working-close hidden>{{ T "common.close" }}</button></div>
     </dialog>
     <dialog id="elevation-modal" class="modifier-modal" data-ut-focus-trap data-ut-escape-close></dialog>
     <!-- ut-docs#2781: the PIN-less confirm dialog (confirm_prompt.go's

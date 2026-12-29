@@ -112,7 +112,7 @@
        resolves relative to the FORM, so hx-disabled-elt does NOT reach a
        button outside it: that repeated button gets its own
        hx-disabled-elt="this" (see import_page.go, where it's rendered). -->
-  <form id="import-form" hx-post="/api/import" hx-target="#import-result" hx-swap="innerHTML" enctype="multipart/form-data"
+  <form id="import-form" hx-post="/api/import" data-working="{{ T "import.busy" }}" hx-target="#import-result" hx-swap="innerHTML" enctype="multipart/form-data"
         hx-indicator="#import-busy" hx-disabled-elt="find button[type=submit]">
     <input type="hidden" name="commit" id="import-commit" value="0">
     <!-- ut-docs#2112: the POST handler has no other way to tell "this
@@ -199,11 +199,11 @@ document.getElementById('import-result').addEventListener('change', function (e)
       <div class="import-system-actions">
         {{ if $.canManagePlugins }}<a class="btn secondary" href="/plugins/{{ $e.PluginID }}/settings">{{ T "import.system.settings_link" }}</a>{{ end }}
         <button type="button" class="btn"
-                hx-post="/api/import/from-system" hx-vals='{{ jsonVals "plugin_id" $e.PluginID "entry_key" $e.Key "mode" "preview" }}'
+                hx-post="/api/import/from-system" data-working="{{ T "import.system.busy" }}" hx-vals='{{ jsonVals "plugin_id" $e.PluginID "entry_key" $e.Key "mode" "preview" }}'
                 hx-target="next .import-system-result" hx-swap="innerHTML"
                 hx-indicator="closest .import-system-entry" hx-disabled-elt="closest fieldset">{{ T "import.system.preview" }}</button>
         <button type="button" class="btn primary"
-                hx-post="/api/import/from-system" hx-vals='{{ jsonVals "plugin_id" $e.PluginID "entry_key" $e.Key "mode" "commit" }}'
+                hx-post="/api/import/from-system" data-working="{{ T "import.system.busy" }}" hx-vals='{{ jsonVals "plugin_id" $e.PluginID "entry_key" $e.Key "mode" "commit" }}'
                 hx-target="next .import-system-result" hx-swap="innerHTML"
                 hx-indicator="closest .import-system-entry" hx-disabled-elt="closest fieldset">{{ T "import.import" }}</button>
       </div>
@@ -239,7 +239,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
   {{ if .photosOnReplica }}
   <p data-photo-import-replica="1">{{ T "photoimport.error.main_till_only" }}</p>
   {{ else }}
-  <form id="photo-import-form" hx-post="/api/import/photos" hx-encoding="multipart/form-data"
+  <form id="photo-import-form" hx-post="/api/import/photos" data-working="{{ T "import.busy" }}" hx-encoding="multipart/form-data"
         hx-target="#photo-import-result" hx-swap="innerHTML" hx-disabled-elt="find button">
     <label>{{ T "photoimport.csv" }} <input type="file" name="file" accept=".csv,text/csv,text/comma-separated-values"></label>
     <label>{{ T "photoimport.zip" }} <input type="file" name="zip" accept=".zip,application/zip"></label>
@@ -281,7 +281,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
   {{ else }}
   {{ hint (T "import.sample.help") }}
   <div id="sample-data-msg" aria-live="polite">
-    <button type="button" class="btn primary" hx-post="/api/import/sample-data" hx-target="#sample-data-msg" hx-swap="innerHTML"
+    <button type="button" class="btn primary" hx-post="/api/import/sample-data" data-working hx-target="#sample-data-msg" hx-swap="innerHTML"
             hx-disabled-elt="this" data-testid="sample-data-load">{{ T "import.sample.load_btn" }}</button>
   </div>
   {{ end }}
@@ -290,7 +290,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
 
 <div class="card" style="margin-top:1rem">
   <h3>{{ T "import.export_title" }} {{ hint (T "import.export_help") }}</h3>
-  <button class="btn" hx-post="/api/catalog/export-save" hx-target="#export-msg" hx-swap="innerHTML">{{ T "import.export_btn" }}</button>
+  <button class="btn" hx-post="/api/catalog/export-save" data-working="{{ T "common.preparing_file" }}" hx-target="#export-msg" hx-swap="innerHTML">{{ T "import.export_btn" }}</button>
   <div id="export-msg" class="muted" aria-live="polite" style="min-height:1.2rem;margin-top:.4rem"></div>
 </div>
 {{ end }}

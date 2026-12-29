@@ -340,7 +340,7 @@
       say(T.scanning);
       scanOut.setAttribute('aria-busy', 'true');
       scanOut.innerHTML = '';
-      fetch('/api/bluetooth-devices/scan', { method: 'POST' })
+      UT.during(T.scanning, fetch('/api/bluetooth-devices/scan', { method: 'POST' }))
         .then(function (r) {
           // ut-docs#2157: same session-expiry shape as post() above.
           if (r.status === 401) { window.location.href = '/login'; return null; }

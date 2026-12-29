@@ -267,7 +267,7 @@
     btn.disabled = true;
     msg.textContent = T.searching;
     out.innerHTML = '';
-    fetch('/api/kitchen-stations/discover-printers', { method: 'POST' })
+    UT.during(T.searching, fetch('/api/kitchen-stations/discover-printers', { method: 'POST' }))
       // A non-2xx (403 for a non-manager, 500 from the scan itself) still
       // parses as JSON, and its body has no data.printers — so without this
       // the .then() below reported a real failure as the reassuring "no

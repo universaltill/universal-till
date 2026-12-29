@@ -16,7 +16,7 @@
   </ul>
   <p>{{ T "settings.backup.upload.replaces" }}</p>
   {{ if .hasLiveSales }}<p><span class="row-warn-icon" aria-hidden="true">⚠</span>{{ T "settings.backup.upload.live_sales" }}</p>{{ end }}
-  <form hx-post="/api/backup/restore" hx-target="#restore-msg" hx-swap="innerHTML">
+  <form hx-post="/api/backup/restore" data-working="{{ T "settings.backup.working_restore" }}" hx-target="#restore-msg" hx-swap="innerHTML">
     <input type="hidden" name="name" value="{{ .name }}">
     <button class="btn primary" type="submit" data-testid="backup-upload-restore">{{ T "settings.backup.upload.restore" }}</button>
   </form>

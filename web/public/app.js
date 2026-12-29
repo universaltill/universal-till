@@ -4434,12 +4434,14 @@ window.utPostWithElevation = function (url, params, onDone, onCancel) {
       throw n;
     }
     if (ctl && !window.utIsUnboundedPath(url)) timer = setTimeout(function () { timer = null; timedOut = true; ctl.abort(); }, window.utPromptTimeoutMs());
-    return fetch(url, {
+    var sent = fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
       signal: ctl ? ctl.signal : undefined
-    }).catch(function (e) {
+    });
+    if (window.UT && UT.during) UT.during('', sent); // the shared "in progress" window (working.js)
+    return sent.catch(function (e) {
       // ut-docs#5298: only fetch()'s own rejection is a network failure
       // (an abort from the #5335 timer included).
       tagNet(e);

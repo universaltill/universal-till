@@ -3703,10 +3703,16 @@ body.osk-padded #power-panel { inset-block-end: var(--osk-reserved-height, 17rem
 /* Closing, restarting, updating: one large spinner and what is happening. */
 #power-panel-content.is-working > :not(#power-msg, .update-bar), #power-panel:has(.is-working) #power-panel-title .help-hint { display: none; }
 #power-panel-content.is-working .power-msg { padding-block: 1.2rem; text-align: center; font-size: 1.1rem; font-weight: 600; outline: none; }
-#power-panel-content.is-working .power-msg::before, .is-working-row::before { content: ""; display: block; inline-size: 3.2rem; block-size: 3.2rem; margin: 0 auto 1rem;
+#power-panel-content.is-working .power-msg::before, .working-text::before { content: ""; display: block; inline-size: 3.2rem; block-size: 3.2rem; margin: 0 auto 1rem;
   border: .35rem solid var(--border); border-block-start-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite !important; }
-.is-working-row:not(:empty) { display: flex; align-items: center; gap: .6rem; font-weight: 600; }
-.is-working-row::before { inline-size: 1.5rem; block-size: 1.5rem; margin: 0; border-width: .2rem; }
+#ut-working {
+  position: fixed; inset: 0; margin: auto; block-size: fit-content; z-index: 560;
+  max-inline-size: 22rem; inline-size: calc(100vw - 1.5rem); padding: 1.5rem 1.25rem;
+  background: var(--surface, #fff); color: var(--text, inherit);
+}
+.working-text { margin: 0; text-align: center; font-size: 1.1rem; font-weight: 600; outline: none; overflow-wrap: anywhere; }
+#ut-working .modifier-actions { justify-content: center; }
+#ut-working .modifier-actions:has([hidden]) { display: none; }
 .power-msg.error { color: var(--danger, #b00020); font-weight: 600; }
 /* ADR-0290: End of day above the PIN field, the "not closed yet" note and the
    "installs the update first" note. Text plus weight carry the meaning, the
@@ -5892,7 +5898,7 @@ details.release-note[open] { padding-block-end: .8rem; }
 .colour-pick { display: grid; gap: .6rem; max-inline-size: 22rem; margin-block-start: .6rem; }
 .colour-pick-field { position: relative; block-size: 10rem; border-radius: 8px; border: 1px solid var(--border); cursor: crosshair; touch-action: none;
   background: linear-gradient(to top, #000, transparent), linear-gradient(90deg, #fff, var(--hue, red)); }
-.colour-pick-dot { position: absolute; left: var(--x, 0); top: var(--y, 0); inline-size: 1.4rem; block-size: 1.4rem; /* rtl-ok: a point on a picture, not text */
+.colour-pick-dot { position: absolute; left: var(--x, 0); top: var(--y, 0); inline-size: 1.4rem; block-size: 1.4rem; /* rtl:allow a point on a picture, not text */
   transform: translate(-50%, -50%); border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(15, 23, 42, .6); background: var(--pick); pointer-events: none; }
 .colour-pick-hue { appearance: none; -webkit-appearance: none; inline-size: 100%; block-size: 1.5rem; margin: 0; border-radius: 99px; padding: 0; direction: ltr; border: 1px solid var(--border);
   background: linear-gradient(90deg, red, #ff0, #0f0, #0ff, #00f, #f0f, red); }

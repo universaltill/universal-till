@@ -192,7 +192,7 @@
   {{/* ut-docs#7173: device ID and key fingerprint moved to This till > Technical details. */}}
   {{ if .reconnectPanel }}
   <div class="set-gap-s reconnect-actions" id="reconnect-actions">
-    <button type="button" class="btn btn-touch" hx-post="/api/enrol/reconnect" hx-target="#reconnect-msg" hx-swap="innerHTML"
+    <button type="button" class="btn btn-touch" hx-post="/api/enrol/reconnect" data-working="{{ T "settings.till_registration.reconnecting" }}" hx-target="#reconnect-msg" hx-swap="innerHTML"
             hx-sync="this:drop" hx-disabled-elt="#reconnect-actions button" hx-indicator="#reconnect-busy">{{ T "settings.till_registration.reconnect_btn" }}</button>
     <span id="reconnect-busy" class="htmx-indicator muted" role="status">{{ T "settings.till_registration.reconnecting" }}</span>
     <div id="reconnect-msg" aria-live="polite" class="set-gap-s"></div>
@@ -307,7 +307,7 @@
          greys the button while the call runs, and the indicator is the loading
          state (ux-guidelines: every action has one). Same trio as
          partials/pending_pairings.html. -->
-    <form class="set-row" hx-post="/api/enrol/pair" hx-target="#pair-msg" hx-swap="innerHTML"
+    <form class="set-row" hx-post="/api/enrol/pair" data-working="{{ T "settings.enrol.pair_busy" }}" hx-target="#pair-msg" hx-swap="innerHTML"
           hx-sync="this:drop" hx-disabled-elt="find button[type=submit]" hx-indicator="#pair-busy">
       <label class="visually-hidden" for="pair-code">{{ T "settings.enrol.pair_title" }}</label>
       <input type="text" id="pair-code" name="code" placeholder="{{ T "settings.enrol.pair_placeholder" }}" autocapitalize="characters" autocomplete="off" spellcheck="false" required>
@@ -682,7 +682,7 @@
   {{ end }}
   {{ if .isManager }}
   <div class="set-row">
-    <button class="btn btn-touch" hx-post="/api/update/check" hx-target="#update-check-msg" hx-swap="innerHTML"
+    <button class="btn btn-touch" hx-post="/api/update/check" data-working="{{ T "status.update_checking" }}" hx-target="#update-check-msg" hx-swap="innerHTML"
             hx-indicator="#update-check-msg">{{ T "settings.update.check_btn" }}</button>
     <span id="update-check-msg" aria-live="polite"></span>
   </div>
@@ -1130,7 +1130,7 @@
     var tries = 0;
     function poll() {
       tries++;
-      if (tries === 57) msg.textContent = T.slow; // plain status: no dismiss, no auto-hide
+      if (tries === 57) { UT.working(T.slow); msg.textContent = T.slow; } // plain status: no dismiss, no auto-hide
       fetch('/api/settings/till-restart/status', { cache: 'no-store', credentials: 'same-origin' })
         .then(function (r) {
           if (!r.ok) { location.href = '/'; return null; }
@@ -1167,9 +1167,8 @@
         if (res.ok && res.j && res.j.data && res.j.data.restarting === true) {
           pinEl.value = ''; pinEl.blur(); pinEl.disabled = true;
           form.setAttribute('aria-busy', 'true');
-          msg.classList.add('is-working-row');
+          UT.working(T.restarting); // until the page comes back
           msg.textContent = T.restarting; // plain status: a dismissed or auto-hidden notice would leave a disabled form unexplained
-          msg.focus();
           waitForTill();
           return;
         }
@@ -1586,7 +1585,7 @@
   <div id="settings-backup-region" data-ut-refresh="#settings-backup-region">
   <div class="set-row">
     <span class="set-name">{{ T "settings.backup.now_name" }}</span>
-    <button class="btn" hx-post="/api/backup/now" hx-target="#backup-msg" hx-swap="innerHTML" data-after-request="ut-ok refresh-region">{{ T "settings.backup.now" }}</button>
+    <button class="btn" data-working="{{ T "settings.backup.working_now" }}" hx-post="/api/backup/now" hx-target="#backup-msg" hx-swap="innerHTML" data-after-request="ut-ok refresh-region">{{ T "settings.backup.now" }}</button>
     <span id="backup-msg" aria-live="polite"></span>
   </div>
   {{ if .isManager }}
@@ -1608,13 +1607,13 @@
         <td><strong>{{ .Date }}</strong>{{ if .Newest }} <span class="muted" data-testid="backup-newest-{{ .Name }}">· {{ T "settings.backup.newest_kept" }}</span>{{ end }}<br><small class="muted backup-file" dir="ltr">{{ .Name }}</small></td>
         <td>{{ .Size }}</td>
         <td><div class="backup-actions">
-          <button class="btn secondary" data-backup-save="{{ .Name }}"{{ if $.backupNativePicker }} data-backup-native="1"{{ end }} hx-post="/api/backup/save-copy/{{ .Name }}" hx-target="#backup-dl-msg" hx-swap="innerHTML">{{ T "settings.backup.download" }}</button>
+          <button class="btn secondary" data-backup-save="{{ .Name }}"{{ if $.backupNativePicker }} data-backup-native="1"{{ end }} hx-post="/api/backup/save-copy/{{ .Name }}" data-working="{{ T "common.preparing_file" }}" hx-target="#backup-dl-msg" hx-swap="innerHTML">{{ T "settings.backup.download" }}</button>
           <!-- ut-docs#1860 (ADR-0087): step-up re-authentication replaces
                the old typed RESTORE word — the elevation dialog's own OOB
                swap (elevation_prompt.html) handles the rest via this same
                hx-post form, exactly like data_api.go's checkStepUp sites
                (data-reset-btn etc.) need no special JS wiring beyond htmx. -->
-          <form hx-post="/api/backup/restore" hx-target="#restore-msg" hx-swap="innerHTML"
+          <form hx-post="/api/backup/restore" data-working="{{ T "settings.backup.working_restore" }}" hx-target="#restore-msg" hx-swap="innerHTML"
                 hx-confirm="{{ T "settings.backup.restore_note" }}" data-confirm-ok="{{ T "settings.backup.restore" }}">
             <input type="hidden" name="name" value="{{ .Name }}">
             <button class="btn secondary" type="submit">{{ T "settings.backup.restore" }}</button>
@@ -1650,7 +1649,7 @@
        files behind an unknown type; the server checks the file. */}}
   <div class="backup-upload" id="settings-backup-upload" data-testid="backup-upload">
     <h3>{{ T "settings.backup.upload.title" }} {{ hint (T "settings.backup.upload.help") }}</h3>
-    <form class="set-row backup-upload-form" hx-post="/api/backup/upload" hx-encoding="multipart/form-data"
+    <form class="set-row backup-upload-form" hx-post="/api/backup/upload" data-working="{{ T "settings.backup.upload.checking" }}" hx-encoding="multipart/form-data"
           hx-target="#backup-upload-msg" hx-swap="innerHTML" hx-disabled-elt="find button" hx-indicator="#backup-upload-busy">
       <label class="set-name" for="backup-upload-file">{{ T "settings.backup.upload.label" }}</label>
       <input id="backup-upload-file" type="file" name="file" required>
@@ -2151,6 +2150,7 @@
     btn.disabled = true; msg.textContent = '…'; // not renderNotice — persists past the 2.5s auto-expire (ut-docs#918 review finding 2)
     var body = { from: from.value, to: to.value };
     if (entryKey && entryKey.value) { body.entry_key = entryKey.value; }
+    var end = UT.working('{{ T "common.preparing_file" }}');
     fetch('/api/data/export', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -2169,6 +2169,7 @@
         // ut-docs#7446: UT.saveFile starts the download, or hands the file to
         // the iOS share sheet; the button stays busy until it resolves.
         return r.blob().then(function (blob) {
+          end();
           return UT.saveFile(blob, filename).then(function (res) {
             btn.disabled = false;
             if (res === 'saved') renderNotice(msg, 'success', T.downloaded + ' ' + filename);
@@ -2178,10 +2179,11 @@
         });
       }
       return r.json().catch(function () { return {}; }).then(function (j) {
+        end();
         btn.disabled = false;
         renderNotice(msg, r.ok ? 'success' : 'error', (r.ok ? (j.data && j.data.message) : j.error) || ('HTTP ' + r.status));
       });
-    }).catch(function (e) { btn.disabled = false; renderNotice(msg, 'error', e); });
+    }).catch(function (e) { end(); btn.disabled = false; renderNotice(msg, 'error', e); });
   });
 })();
 </script>
@@ -2480,7 +2482,7 @@
            to app.js's generic server-error banner, misreporting a
            permission denial as a server fault. Kept manager-only. -->
       {{ if .isManager }}
-      <button class="btn secondary" type="button" hx-post="/api/print/test" hx-target="#print-test-msg" hx-swap="innerHTML">{{ T "settings.printer.test" }}</button>
+      <button class="btn secondary" type="button" hx-post="/api/print/test" data-working hx-target="#print-test-msg" hx-swap="innerHTML">{{ T "settings.printer.test" }}</button>
       <a class="btn secondary" href="/receipt-designer">{{ T "designer.receipt.title" }}</a>
       <span id="print-test-msg" aria-live="polite"></span>
       {{ end }}
@@ -2544,7 +2546,7 @@
     btn.disabled = true;
     msg.textContent = i18n.searching;
     out.innerHTML = '';
-    fetch('/api/kitchen-stations/discover-printers', { method: 'POST' })
+    UT.during(i18n.searching, fetch('/api/kitchen-stations/discover-printers', { method: 'POST' }))
       // A non-2xx (403 for a non-manager, 500 from the scan itself) still
       // parses as JSON, and its body has no data.printers — so without this
       // the .then() below reported a real failure as the reassuring "no

@@ -71,15 +71,17 @@
     btn.addEventListener('click', function () {
       var action = btn.getAttribute('data-perm-action');
       var name = btn.getAttribute('data-perm-name');
-      permMsg.textContent = '⏳ …';
+      permMsg.textContent = '';
+      var end = UT.working();
       var body = new URLSearchParams({ plugin_id: "{{ .PluginID }}", permission: name });
       fetch('/api/plugins/permissions/' + action, { method: 'POST', body: body }).then(function (res) {
         if (res.status === 401) { window.location.href = '/login'; return; }
         return res.text().then(function (t) {
           if (res.ok) { UT.reload('plugin-permissions:' + action); return; }
+          end();
           permMsg.textContent = '✗ ' + t;
         });
-      }).catch(function (e) { permMsg.textContent = '✗ ' + e; });
+      }).catch(function (e) { end(); permMsg.textContent = '✗ ' + e; });
     });
   });
 })();
@@ -823,7 +825,7 @@
     send.disabled = true;
     setStatus('');
     var body = new URLSearchParams({ code: raw });
-    fetch('/api/plugins/' + encodeURIComponent(id) + '/secret-code/redeem', { method: 'POST', body: body, credentials: 'same-origin' })
+    UT.during('', fetch('/api/plugins/' + encodeURIComponent(id) + '/secret-code/redeem', { method: 'POST', body: body, credentials: 'same-origin' }))
       .then(function (r) {
         if (r.status === 401) { window.location.href = '/login'; return null; }
         return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; });

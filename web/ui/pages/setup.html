@@ -819,7 +819,7 @@
                  explicit reportValidity() guard the discover button already
                  needs for the same reason (ut-docs#1540) — was previously the
                  one till-name field in this wizard that was NOT required. -->
-            <form x-show="role !== 'main'" hx-post="/api/setup/join" hx-include="#setup-pairing-till-name, #setup-pairing-join-role, #pairing-replace-local" hx-target="#setup-join-msg" hx-swap="innerHTML"
+            <form x-show="role !== 'main'" hx-post="/api/setup/join" data-working="{{ T "tills.join_busy" }}" hx-include="#setup-pairing-till-name, #setup-pairing-join-role, #pairing-replace-local" hx-target="#setup-join-msg" hx-swap="innerHTML"
                   hx-indicator="#setup-join-msg" hx-disabled-elt="find button[type=submit]"
                   data-before-request="trim-validate:setup-pairing-till-name validate:pairing-replace-local">
               <!-- ut-docs#1179: was a raw '{"token":"…","url":"http://…"}' placeholder — the
@@ -878,7 +878,7 @@
                  Replace button of the confirm panel (swapped into
                  #setup-cloud-msg) must be disabled during its request too,
                  or a double tap sends two confirmations. */}}
-            <form id="setup-cloud-form" x-show="role === 'main'" x-cloak hx-post="/api/setup/cloud-pair" hx-include="#setup-pairing-till-name" hx-target="#setup-cloud-msg" hx-swap="innerHTML"
+            <form id="setup-cloud-form" x-show="role === 'main'" x-cloak hx-post="/api/setup/cloud-pair" data-working="{{ T "settings.enrol.pair_busy" }}" hx-include="#setup-pairing-till-name" hx-target="#setup-cloud-msg" hx-swap="innerHTML"
                   hx-headers='{"X-UT-Setup-Nonce": "{{ .setupNonce }}"}'
                   hx-indicator="#setup-cloud-msg" hx-disabled-elt="#setup-cloud-form button"
                   data-before-request="trim-validate:setup-pairing-till-name">
