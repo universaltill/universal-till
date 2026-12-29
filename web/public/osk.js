@@ -585,7 +585,7 @@
     else rows = (shift && Array.isArray(L.shift) ? L.shift : L.letters).concat([bottomRow('?123', L)]);
     rows.forEach(function (row) {
       var r = document.createElement('div');
-      r.className = 'osk-row';
+      r.className = 'osk-row' + (numPad ? ' osk-num' : '');
       row.forEach(function (k) {
         if (numPad && k === '.') k = dec;
         var b = document.createElement('button');

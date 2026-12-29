@@ -1191,6 +1191,13 @@ body.osk-padded { padding-block-end: var(--osk-reserved-height, 17rem); }
 .osk-key:active { background: var(--accent); color: var(--accent-contrast); }
 .osk-fn { max-inline-size: 6rem; font-size: .95rem; background: var(--surface-2); }
 .osk-space { flex: 5 1 0; max-inline-size: 22rem; }
+/* Number pad: three equal columns, so every key sits exactly under the one
+   above it, delete included; Enter fills what is left of the last row. */
+.osk-num { display: grid; grid-template-columns: repeat(3, minmax(0, 4.2rem)); }
+.osk-num .osk-key { max-inline-size: none; }
+.osk-num .osk-key[data-k="↵"] { grid-column-end: -1; }
+.osk-num .osk-key[data-k="↵"]:first-child { grid-column-start: 1; }
+.osk-num .osk-key[data-k="-"] + .osk-key[data-k="↵"] { grid-column-start: 2; }
 .osk-on { background: var(--accent); color: var(--accent-contrast); }
 /* ut-docs#1835: caps latched (double-tap Shift) needs to read as visibly
    different from the one-shot .osk-on above — an operator glancing at the
