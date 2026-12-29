@@ -481,6 +481,28 @@ func androidUpdateSessionAuthorizes(d *common.Deps, r *http.Request) bool {
 	return mode != "self_order"
 }
 
+// setupAndroidInstallHTML is the wizard's "update before continuing?" prompt
+// on Android: button, progress line, and the one-time permission guidance
+// Settings shows (same texts), driven by web/public/android-update.js.
+func setupAndroidInstallHTML(locale, latest string) string {
+	t := func(key string) string { return html.EscapeString(httpx.T(locale, key)) }
+	return fmt.Sprintf(`<div class="setup-update-banner" data-android-setup-update data-downloading="%s" data-progress="%s" data-installing="%s" data-retry="%s" data-again="%s" data-downloaded="%s" data-allowdenied="%s" data-nobridge="%s"><p>%s (v%s)</p><button type="button" class="btn primary" data-android-setup-install>%s</button><p data-android-setup-msg role="status" aria-live="polite"></p><div class="notice-block-warn" data-android-setup-allow hidden><strong>%s</strong><p>%s</p><button type="button" class="btn" data-android-setup-open>%s</button></div></div>`,
+		t("settings.update.android.downloading"),
+		t("settings.update.android.progress"),
+		t("settings.update.android.installing"),
+		t("settings.update.android.retry"),
+		t("settings.update.android.install_again"),
+		html.EscapeString(fmt.Sprintf(httpx.T(locale, "settings.update.android.downloaded"), latest)),
+		t("settings.update.android.allow_still_denied"),
+		t("settings.update.android.no_bridge"),
+		t("setup.update.prompt"),
+		html.EscapeString(latest),
+		t("status.update_now"),
+		t("settings.update.android.allow_title"),
+		t("settings.update.android.allow_body"),
+		t("settings.update.android.allow_open"))
+}
+
 // setupUnavailableHTML is updateUnavailableHTML for the FIRST-BOOT WIZARD,
 // where /settings does not yet exist as a destination: there is no manager
 // account to authorise with, and internal/auth/middleware.go bounces the
@@ -489,16 +511,14 @@ func androidUpdateSessionAuthorizes(d *common.Deps, r *http.Request) bool {
 // Android link absolute: as a bare "#android-update" fragment it had been an
 // inert no-op here, so the harm was invisible).
 //
-// Android therefore gets the plain statement of fact and no link at all on
-// this screen. The update is real and the operator will be able to install it
-// from Settings the moment setup finishes; sending them there mid-wizard just
-// loses their progress. Every other platform is unchanged — a website link on
-// Windows/macOS is as actionable at first boot as anywhere else.
+// Android therefore installs from this very button, never through /settings:
+// web/public/android-update.js runs the native installer (which takes no URL
+// and which Android itself asks to confirm). No manager exists yet, so there
+// is no PIN to ask for, the same first-boot rule as POST
+// /api/setup/update-apply. Every other platform is unchanged.
 func setupUnavailableHTML(locale, latest, goos string) string {
 	if selfupdate.InstallBridgeAvailable(goos) {
-		return fmt.Sprintf(`<span>⬆ %s v%s</span>`,
-			html.EscapeString(httpx.T(locale, "status.update_available")),
-			html.EscapeString(latest))
+		return setupAndroidInstallHTML(locale, latest)
 	}
 	return updateUnavailableHTML(locale, latest, goos)
 }

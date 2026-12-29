@@ -95,6 +95,6 @@ The Android app can install updates by itself overnight on Android 12 or newer w
 
 You are asked for a manager PIN in two cases: you are signed in as a cashier, or the till is in self-order mode. In self-order mode installing would also unlock the kiosk, so the PIN is required there even for a manager.
 
-During first-time setup the till will tell you an update exists but will not offer to install it — finish setting the till up, then update from Settings.
+During first-time setup, the first page offers the update too: tap **Update now**, and confirm when Android asks. No PIN is needed, because there is no manager yet. If you'd rather go on, continue setup and update later from Settings.
 
 <!-- /plan-purchase -->

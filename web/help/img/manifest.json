@@ -1318,7 +1318,7 @@
       "sha256": "cd709bd474c9f4c9043bf112bbfe7b4556a970c12baebcb6f68bb36c7f1d2f6e"
     },
     "web/public/android-update.js": {
-      "sha256": "7e1408016415485e7eec35810d9144eb10bc988ea0094000f8dfbb1ca5a0d002"
+      "sha256": "e80400a8f914f39f2cf4a602638c8398621a4b2d5ff707a8280fa1cbd1e903a7"
     },
     "web/public/app.css": {
       "sha256": "dd1dbec3647951bf45e197a7233d428b4e0de006381d6476cf6815b11ca6090a"
@@ -2380,7 +2380,7 @@
       "sha256": "6c1e4790f0b1e83bd26e47b9f0654175ad40edb90ebaaefbf7cb94dea658debe"
     },
     "web/ui/pages/setup.html": {
-      "sha256": "fd4cf9c312251dc02af77377acba28127d51fc38df2c4577b2475e8438f76d2d"
+      "sha256": "defbb3a645033ac8628dfcc22a5ee9f93e4a320d1b6eab6543702b4b49d85b30"
     },
     "web/ui/pages/shifts.html": {
       "sha256": "e03c506e9fba96ccaa93b988f37a12690b1f6b37fa05bebf6e86e58e740e612d"
