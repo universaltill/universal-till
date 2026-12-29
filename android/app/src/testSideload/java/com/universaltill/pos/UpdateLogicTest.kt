@@ -12,6 +12,27 @@ import org.junit.Test
  * testArm64DebugUnitTest`) without a device.
  */
 class UpdateLogicTest {
+    @Test
+    fun downloaderPolicyCoversResumeRetryStuckErrorsAndSingleFlight() {
+        assertTrue(UpdateLogic.shouldResume(512, supportsRanges = true, validatorMatches = true))
+        assertFalse(UpdateLogic.shouldResume(512, supportsRanges = false, validatorMatches = true))
+        assertFalse(UpdateLogic.shouldResume(512, supportsRanges = true, validatorMatches = false))
+        assertEquals(listOf(2L, 5L, 10L, 20L), UpdateLogic.RETRY_WAIT_SECONDS)
+        assertTrue(UpdateLogic.isStuck(nowMs = 20_000, lastProgressMs = 5_000))
+        assertFalse(UpdateLogic.isStuck(nowMs = 19_999, lastProgressMs = 5_000))
+        assertTrue(UpdateLogic.shouldRestartOnPress(running = true, nowMs = 20_000, lastProgressMs = 5_000))
+        assertFalse(UpdateLogic.shouldRestartOnPress(running = false, nowMs = 20_000, lastProgressMs = 5_000))
+        assertEquals("offline", UpdateLogic.errorCodeFor("java.net.UnknownHostException"))
+        assertEquals("no_space", UpdateLogic.errorCodeFor("java.io.IOException: no space left on device"))
+        assertEquals("server", UpdateLogic.errorCodeFor("HTTP 503"))
+        assertEquals("refused", UpdateLogic.errorCodeFor("signature refused"))
+        assertEquals("installer", UpdateLogic.errorCodeFor("installer unavailable"))
+        assertTrue(UpdateLogic.tryAcquireDownload())
+        assertFalse(UpdateLogic.tryAcquireDownload())
+        UpdateLogic.releaseDownload()
+        assertTrue(UpdateLogic.tryAcquireDownload())
+        UpdateLogic.releaseDownload()
+    }
     private val table =
         mapOf(
             UpdateLogic.ABI_ARM64 to "https://example.test/arm64-latest.apk",
