@@ -17,8 +17,7 @@
 
   {{ if not .Rows }}
   <div class="card-reader-empty" data-testid="card-reader-empty">
-    <strong class="card-reader-empty-title">{{ T "card_reader.settings.empty_title" }}</strong>
-    <p class="muted">{{ T "card_reader.settings.empty" }}</p>
+    <strong class="card-reader-empty-title">{{ T "card_reader.settings.empty_title" }} {{ hint (T "card_reader.settings.empty") }}</strong>
   </div>
   {{ end }}
 

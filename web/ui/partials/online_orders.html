@@ -128,8 +128,7 @@
 {{/* Outside the board, so its poll never clears what somebody is typing. */}}
 {{ define "online_orders_find" }}
 <section class="card" aria-labelledby="online-find-h" data-testid="online-orders-find">
-  <h2 id="online-find-h" class="delivery-ended-title">{{ T "online_orders.sold_out.find" }}</h2>
-  <p class="muted">{{ T "online_orders.sold_out.help" }}</p>
+  <h2 id="online-find-h" class="delivery-ended-title">{{ T "online_orders.sold_out.find" }} {{ hint (T "online_orders.sold_out.help") }}</h2>
   <form role="search" hx-get="/ui/online-orders/items" hx-trigger="submit, input changed delay:400ms from:#online-find-q, delivery-changed from:body" hx-target="#online-orders-found" hx-swap="innerHTML">
     <label for="online-find-q">{{ T "online_orders.sold_out.search" }}</label>
     <input type="search" id="online-find-q" name="q" autocomplete="off">

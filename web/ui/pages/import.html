@@ -33,8 +33,7 @@
 <section class="card" data-testid="join-syncing" role="status" aria-live="polite"
          hx-get="/ui/join-sync" hx-trigger="every 3s" hx-swap="none">
   <p class="muted" data-testid="cloud-syncing-chip">{{ T "setup.cloud.syncing" }}</p>
-  <h2>{{ T "setup.cloud.syncing_title" }}</h2>
-  <p class="muted">{{ T "setup.cloud.syncing_body" }}</p>
+  <h2>{{ T "setup.cloud.syncing_title" }} {{ hint (T "setup.cloud.syncing_body") }}</h2>
   <a class="btn secondary" href="/">{{ T "import.sample.start_selling" }}</a>
 </section>
 {{ else }}
@@ -239,8 +238,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
      Folder paths are read on this computer inside the chosen folder only.
      Main till only: a joined till is told to use the main till. -->
 <div class="card" id="photo-import-card" data-testid="photo-import-card" style="margin-block-start:1rem">
-  <h3>{{ T "photoimport.title" }} {{ helpLink "catalog" }}</h3>
-  <p class="muted">{{ T "photoimport.help" }}</p>
+  <h3>{{ T "photoimport.title" }} {{ helpLink "catalog" }} {{ hint (T "photoimport.help") }}</h3>
   {{ if .photosOnReplica }}
   <p data-photo-import-replica="1">{{ T "photoimport.error.main_till_only" }}</p>
   {{ else }}
@@ -294,8 +292,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
 {{ end }}
 
 <div class="card" style="margin-top:1rem">
-  <h3>{{ T "import.export_title" }}</h3>
-  <p class="muted">{{ T "import.export_help" }}</p>
+  <h3>{{ T "import.export_title" }} {{ hint (T "import.export_help") }}</h3>
   <button class="btn" hx-post="/api/catalog/export-save" hx-target="#export-msg" hx-swap="innerHTML">{{ T "import.export_btn" }}</button>
   <div id="export-msg" class="muted" aria-live="polite" style="min-height:1.2rem;margin-top:.4rem"></div>
 </div>

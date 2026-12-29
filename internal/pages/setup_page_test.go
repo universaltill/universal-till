@@ -141,7 +141,7 @@ func TestSetupWizardHappyPath(t *testing.T) {
 func TestSetupJoinDiscoveryIncludesAndroidSettingsHint(t *testing.T) {
 	mux, _, _ := newFullAuthDeps(t)
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/setup", nil))
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/setup?lang=en", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /setup = %d: %s", rec.Code, rec.Body.String())
 	}

@@ -34,8 +34,7 @@
       {{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
 
       {{ if .firstBoot }}
-      <h1>{{ T "auth.setup.title" }}</h1>
-      <p class="muted">{{ T "auth.setup.hint" }}</p>
+      <h1>{{ T "auth.setup.title" }} {{ hint (T "auth.setup.hint") }}</h1>
       <form method="post" action="/api/auth/setup" class="login-setup">
         <label>{{ T "setup.store.title" }}
           <input type="text" name="store_name" maxlength="{{ maxStoreNameRunes }}" placeholder="{{ T "setup.store.placeholder" }}" value="{{ .storeName }}" required autofocus />

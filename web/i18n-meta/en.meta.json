@@ -312,6 +312,8 @@
   "settings.display.till_restart_in_progress": {"description": "Inline message beside Restart the till when a restart was already accepted a moment ago.", "review": "standard", "max_length": 50},
   "pos.basket.till_restarting": {"description": "Error (JSON, or the sale screen's toast on a scan) when the cashier changes the basket in the few seconds between an accepted till restart and the restart itself; nothing was changed.", "review": "standard", "max_length": 80},
   "power.open": {"description": "Rail button next to Lock that opens the Power panel (restart or close the app, turn the device off).", "review": "standard", "max_length": 12},
+  "hint.show": {"description": "Name, read out by screen readers, of the small ? button that opens a short explanation next to a label.", "review": "standard", "max_length": 30},
+  "power.update.line.version": {"description": "Power panel: the version this till runs. The placeholder is the version number.", "review": "standard", "max_length": 30, "placeholders": ["version number"]},
   "power.title": {"description": "Heading of the Power panel.", "review": "standard", "max_length": 20},
   "power.help": {"description": "Help line at the top of the Power panel.", "review": "standard", "max_length": 140},
   "power.pin_label": {"description": "Label of the PIN field in the Power panel.", "review": "standard", "max_length": 30},

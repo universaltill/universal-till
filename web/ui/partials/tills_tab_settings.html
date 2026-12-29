@@ -20,8 +20,7 @@
   {{ end }}
   {{ if .SyncPrimary }}
   <div class="card">
-    <h3>{{ T "tills.promote_title" }}</h3>
-    <p class="muted">{{ T "tills.promote_help" }}</p>
+    <h3>{{ T "tills.promote_title" }} {{ hint (T "tills.promote_help") }}</h3>
     <form hx-post="/api/sync/promote" hx-target="#promote-msg" hx-swap="innerHTML"
           hx-confirm="{{ T "tills.promote_confirm" }}" data-confirm-ok="{{ T "tills.promote_btn" }}">
       <label>{{ T "tills.promote_confirm_label" }}

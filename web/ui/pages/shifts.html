@@ -38,8 +38,7 @@
       {{ end }}
       {{ if .HasX }}
       <section id="x-report" class="x-report" aria-labelledby="x-report-title">
-        <h3 id="x-report-title">{{ T "shifts.x_report.title" }}</h3>
-        <p class="muted">{{ T "shifts.x_report.not_a_close" }}</p>
+        <h3 id="x-report-title">{{ T "shifts.x_report.title" }} {{ hint (T "shifts.x_report.not_a_close") }}</h3>
         <form id="x-report-form" hx-post="/shifts/x-report" hx-target="#x-report-body"
               hx-swap="innerHTML show:#x-report:top" hx-disabled-elt="find button[type=submit]">
           {{ if .XShowPicker }}
@@ -190,8 +189,7 @@
     </div>
       {{ if .HasClosedHistory }}
       <section id="shift-count" class="x-report" aria-labelledby="shift-count-title">
-        <h3 id="shift-count-title" tabindex="-1">{{ T "shifts.count_detail.title" }}</h3>
-        <p class="muted">{{ T "shifts.count_detail.hint" }}</p>
+        <h3 id="shift-count-title" tabindex="-1">{{ T "shifts.count_detail.title" }} {{ hint (T "shifts.count_detail.hint") }}</h3>
         <div id="shift-count-body"></div>
       </section>
       {{ end }}

@@ -84,8 +84,7 @@
 {{ define "pluginview_confirm" }}
 {{- if . }}
 <div class="card agent-confirm" id="agent-confirm-{{ .ID }}">
-  <h3 class="plugin-view-heading">{{ .Title }}</h3>
-  <p class="muted">{{ T "agent.confirm.intro" }}</p>
+  <h3 class="plugin-view-heading">{{ .Title }} {{ hint (T "agent.confirm.intro") }}</h3>
   <div class="plugin-view-table-wrap">
   <table class="table plugin-view-table">
     <thead><tr><th scope="col">{{ T "agent.confirm.col_item" }}</th><th scope="col">{{ T "agent.confirm.col_field" }}</th><th scope="col">{{ T "agent.confirm.col_before" }}</th><th scope="col">{{ T "agent.confirm.col_after" }}</th></tr></thead>

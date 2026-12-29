@@ -301,8 +301,7 @@
        #pair-code / #pair-msg / #pair-busy; the id #pair-details stays so every
        old link lands here. */}}
   <div class="tills-action" id="pair-details" role="group" aria-labelledby="pair-details-h">
-    <h3 id="pair-details-h">{{ T "settings.enrol.reconnect_title" }}</h3>
-    <p class="muted">{{ T "settings.enrol.pair_help_2" }}</p>
+    <h3 id="pair-details-h">{{ T "settings.enrol.reconnect_title" }} {{ hint (T "settings.enrol.pair_help_2") }}</h3>
     <!-- Pair is destructive and not idempotent: it clears this till's cloud
          identity before the (single-use) code reaches the cloud, so a second
          submit of the same code — a double-tap on the touchscreen, which htmx
@@ -424,8 +423,7 @@
 {{ end }}
 {{ if .canReportIssue }}
 <div class="card" id="settings-issuereport">
-  <h2>{{ T "issuereport.title" }}</h2>
-  <p class="muted">{{ T "issuereport.intro" }}</p>
+  <h2>{{ T "issuereport.title" }} {{ hint (T "issuereport.intro") }}</h2>
   <a class="btn" href="/report-issue">{{ T "issuereport.title" }}</a>
 </div>
 {{ end }}
@@ -447,8 +445,7 @@
 {{ end }}
 {{ if .isManager }}
 <div class="card" id="settings-menulayout">
-  <h2>{{ T "menulayout.title" }} {{ helpLink "menu" }}</h2>
-  <p class="muted">{{ T "menulayout.settings_intro" }}</p>
+  <h2>{{ T "menulayout.title" }} {{ helpLink "menu" }} {{ hint (T "menulayout.settings_intro") }}</h2>
   <a class="btn" href="/settings/menu">{{ T "menulayout.title" }}</a>
   <a class="btn secondary" href="/settings/recent-changes">{{ T "settings.recent_changes.title" }}</a>
 </div>
@@ -810,8 +807,7 @@
   </form>
 </div>
 <div class="card" id="settings-display">
-  <h2>{{ T "settings.display.title" }}</h2>
-  <p class="muted">{{ T "settings.display.help" }}</p>
+  <h2>{{ T "settings.display.title" }} {{ hint (T "settings.display.help") }}</h2>
   <form hx-post="/api/settings/ui-scale" hx-swap="none" data-after-request="ok reload:settings-ui-scale; fail save-error:settings-save-error">
     {{ $scale := .uiScale }}
     <select name="scale">
@@ -993,8 +989,7 @@
 
     {{ if .isManager }}
     <div class="set-gap">
-      <h3 style="margin:0 0 .3rem">{{ T "settings.display.exit_to_os_title" }}</h3>
-      <p class="muted">{{ T "settings.display.exit_to_os_help" }}</p>
+      <h3 style="margin:0 0 .3rem">{{ T "settings.display.exit_to_os_title" }} {{ hint (T "settings.display.exit_to_os_help") }}</h3>
       <form id="exit-to-os-form" class="set-row">
         <label>{{ T "settings.display.exit_to_os_pin_label" }}
           <input type="password" name="manager_pin" inputmode="numeric" autocomplete="off">
@@ -1335,8 +1330,7 @@
      Same unconditional/elevation-gated/audited shape as #settings-order-no
      just above (no "no data yet" state either). -->
 <div class="card" id="settings-order-type-prompt">
-  <h2>{{ T "settings.order_type_prompt.title" }} {{ helpLink "sell" }}</h2>
-  <p class="muted">{{ T "settings.order_type_prompt.help" }}</p>
+  <h2>{{ T "settings.order_type_prompt.title" }} {{ helpLink "sell" }} {{ hint (T "settings.order_type_prompt.help") }}</h2>
   <fieldset class="set-lock" data-lock-region="settings-order-type-prompt"{{ if index $.lockedRegions "settings-order-type-prompt" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-order-type-prompt" }}{{ template "set-lock-note" }}{{ end }}
   <form hx-post="/api/settings/order-type-prompt" hx-target="#order-type-prompt-msg" hx-swap="innerHTML">
@@ -1595,8 +1589,7 @@
 })();
 </script>
 <div class="card settings-wide" id="settings-backup">
-  <h2>{{ T "settings.backup.title" }} {{ helpLink "backups" }}</h2>
-  <p class="muted">{{ T "settings.backup.help" }}</p>
+  <h2>{{ T "settings.backup.title" }} {{ helpLink "backups" }} {{ hint (T "settings.backup.help") }}</h2>
   <!-- ut-docs#867: the Backup-now button is elevation-wired, so it renders for
        every session; the backup file list below (names/dates, save-copy —
        flat-denied endpoints, real content) stays manager-only. Restore
@@ -1676,8 +1669,7 @@
        its Restore button answers into #restore-msg like the list's. No accept= filter: Android's picker hides .db
        files behind an unknown type; the server checks the file. */}}
   <div class="backup-upload" id="settings-backup-upload" data-testid="backup-upload">
-    <h3>{{ T "settings.backup.upload.title" }}</h3>
-    <p class="muted">{{ T "settings.backup.upload.help" }}</p>
+    <h3>{{ T "settings.backup.upload.title" }} {{ hint (T "settings.backup.upload.help") }}</h3>
     <form class="set-row set-below backup-upload-form" hx-post="/api/backup/upload" hx-encoding="multipart/form-data"
           hx-target="#backup-upload-msg" hx-swap="innerHTML" hx-disabled-elt="find button" hx-indicator="#backup-upload-busy">
       <label for="backup-upload-file">{{ T "settings.backup.upload.label" }}</label>
@@ -1729,8 +1721,7 @@
   </div>
 
   <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.data.archives_title" }}</h3>
-  <p class="muted">{{ T "settings.data.archives_help" }}</p>
+  <h3 style="margin:0 0 .3rem">{{ T "settings.data.archives_title" }} {{ hint (T "settings.data.archives_help") }}</h3>
   <div id="reset-archives">
     {{ if .resetBatches }}
     <table class="table">
@@ -1763,8 +1754,7 @@
   <div id="archives-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
 
   <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.data.gdpr_title" }}</h3>
-  <p class="muted">{{ T "settings.data.gdpr_help" }}</p>
+  <h3 style="margin:0 0 .3rem">{{ T "settings.data.gdpr_title" }} {{ hint (T "settings.data.gdpr_help") }}</h3>
   <p class="muted">{{ T "settings.data.gdpr_invoices_kept" }}</p>
   <div style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap">
     <input type="text" id="cust-q" placeholder="{{ T "settings.data.customer_search_ph" }}" style="width:14rem">
@@ -1890,8 +1880,7 @@
 
   {{ if .isManager }}
   <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.data.export.title" }}</h3>
-  <p class="muted">{{ T "settings.data.export.help" }}</p>
+  <h3 style="margin:0 0 .3rem">{{ T "settings.data.export.title" }} {{ hint (T "settings.data.export.help") }}</h3>
   {{ if .exportEntries }}
   <div style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap">
     <label>{{ T "settings.data.export.from_label" }}
@@ -2223,8 +2212,7 @@
 </script>
 {{ end }}
 <div class="card" id="settings-retention">
-  <h2>{{ T "settings.retention.title" }} {{ helpLink "reports" }}</h2>
-  <p class="muted">{{ T "settings.retention.help" }}</p>
+  <h2>{{ T "settings.retention.title" }} {{ helpLink "reports" }} {{ hint (T "settings.retention.help") }}</h2>
   <!-- ut-docs#867: the mode form is elevation-wired and renders for every
        session; the coverage summary and the export block below stay
        manager-only because they're real report content (archive coverage
@@ -2397,8 +2385,7 @@
 <!-- ut-docs#866: printer settings are elevation-wired — the card renders for
      every session (server-side checkOrElevate is the real gate). -->
 <div class="card" id="settings-printer">
-  <h2>{{ T "settings.printer.title" }} {{ helpLink "printing" }}</h2>
-  <p class="muted">{{ T "settings.printer.help" }}</p>
+  <h2>{{ T "settings.printer.title" }} {{ helpLink "printing" }} {{ hint (T "settings.printer.help") }}</h2>
   <!-- ut-docs#794 review finding: the elevation prompt is itself a 2xx
        (200 + dialog HTML), so plain event.detail.successful can't tell
        "saved" apart from "needs a manager's PIN" — Content-Type
@@ -2646,16 +2633,14 @@
      names, barcode) listed under Receipts & printers; manager-only like the
      link it replaces in the printer card. -->
 <div class="card" id="settings-receipt-designer">
-  <h2>{{ T "settings.receipt_designer.title" }}</h2>
-  <p class="muted">{{ T "settings.receipt_designer.help" }}</p>
+  <h2>{{ T "settings.receipt_designer.title" }} {{ hint (T "settings.receipt_designer.help") }}</h2>
   {{ if .isManager }}<p class="set-row"><a class="btn" href="/receipt-designer" data-testid="receipt-designer-link">{{ T "settings.receipt_designer.open" }}</a></p>{{ else }}<p class="muted">{{ T "settings.receipt_designer.manager_only" }}</p>{{ end }}
 </div>
 <!-- ut-docs#866: invoice seller identity is elevation-wired — the card
      renders for every session (server-side checkOrElevate is the real
      gate). -->
 <div class="card" id="settings-invoice">
-  <h2>{{ T "settings.invoice.title" }}</h2>
-  <p class="muted">{{ T "settings.invoice.help" }}</p>
+  <h2>{{ T "settings.invoice.title" }} {{ hint (T "settings.invoice.help") }}</h2>
   <!-- ut-docs#794 review finding: same Content-Type reload guard as the
        report-retention form above — the elevation prompt is itself a 2xx
        (200 + dialog HTML). -->
@@ -2683,8 +2668,7 @@
 <!-- ut-docs#867: idle-lock, kiosk-idle-reset and telemetry below are all
      elevation-wired — their cards render for every session. -->
 <div class="card" id="settings-idle-lock">
-  <h2>{{ T "settings.idle_lock.title" }} {{ helpLink "users" }}</h2>
-  <p class="muted">{{ T "settings.idle_lock.help" }}</p>
+  <h2>{{ T "settings.idle_lock.title" }} {{ helpLink "users" }} {{ hint (T "settings.idle_lock.help") }}</h2>
   <!-- ut-docs#865: same Content-Type reload guard as till-name/save
        (#796) — a 200 elevation prompt (text/html) must not trigger the
        success reload, which would destroy the just-opened dialog; the
@@ -2710,8 +2694,7 @@
   </form>
   </fieldset>
   <div class="tills-group" id="settings-power-pin">
-    <h3>{{ T "settings.security.title" }}</h3>
-    <p class="muted">{{ T "settings.security.power_pin_help" }}</p>
+    <h3>{{ T "settings.security.title" }} {{ hint (T "settings.security.power_pin_help") }}</h3>
     <fieldset class="set-lock" data-lock-region="settings-idle-lock"{{ if index $.lockedRegions "settings-idle-lock" }} disabled{{ end }}>
     {{ if index $.lockedRegions "settings-idle-lock" }}{{ template "set-lock-note" }}{{ end }}
     <form hx-post="/api/settings/power-pin" hx-swap="none" data-after-request="ok not-html reload:settings-idle-lock; fail save-error:settings-save-error">
@@ -2729,8 +2712,7 @@
 {{/* ut-docs#3208: Users (PINs) and Permissions live on their own pages; this card links them from Staff & security. Each link follows its page's own gate; the card renders only when at least one does (filterSettingsNavForRender drops the sidebar row the same way). */}}
 {{ if or .canManageUsers .canEditPermissions }}
 <div class="card" id="settings-staff-links">
-  <h2>{{ T "settings.staff_links.title" }} {{ helpLink "users" }}</h2>
-  <p class="muted">{{ T "settings.staff_links.help" }}</p>
+  <h2>{{ T "settings.staff_links.title" }} {{ helpLink "users" }} {{ hint (T "settings.staff_links.help") }}</h2>
   <div class="set-row set-gap-s">
     {{ if .canManageUsers }}<a class="btn secondary" href="/users">{{ T "users.title" }}</a>{{ end }}
     {{ if .canEditPermissions }}<a class="btn secondary" href="/users/permissions">{{ T "permissions.title" }}</a>{{ end }}
@@ -2742,8 +2724,7 @@
      Off by default; a missed message never loses the change (the next pull
      applies it). -->
 <div class="card" id="settings-user-sync">
-  <h2>{{ T "settings.user_sync.title" }} {{ helpLink "users" }}</h2>
-  <p class="muted">{{ T "settings.user_sync.help" }}</p>
+  <h2>{{ T "settings.user_sync.title" }} {{ helpLink "users" }} {{ hint (T "settings.user_sync.help") }}</h2>
   <form hx-post="/api/settings/user-change-nudge" hx-swap="none" data-after-request="ok reload:settings-user-sync; fail save-error:settings-save-error">
     <label><input type="checkbox" name="enabled" data-testid="user-change-nudge-enabled" {{ if eq (index .settingsMap "sync.user_change_nudge") "true" }}checked{{ end }}> {{ T "settings.user_sync.enable" }}</label>
     <div class="set-gap-s">
@@ -2756,11 +2737,9 @@
      form, endpoint, lock region and message span. ut-docs#867: both are
      elevation-wired, so the card renders for every session. */}}
 <div class="card" id="settings-kiosk">
-  <h2>{{ T "settings.tills_tree.kiosk" }} {{ helpLink "self-order" }}</h2>
-  <p class="muted">{{ T "settings.kiosk.shopwide" }}</p>
+  <h2>{{ T "settings.tills_tree.kiosk" }} {{ helpLink "self-order" }} {{ hint (T "settings.kiosk.shopwide") }}</h2>
   <div class="tills-group" id="settings-kiosk-idle-reset">
-    <h3>{{ T "settings.kiosk_idle_reset.title" }}</h3>
-    <p class="muted">{{ T "settings.kiosk_idle_reset.help" }}</p>
+    <h3>{{ T "settings.kiosk_idle_reset.title" }} {{ hint (T "settings.kiosk_idle_reset.help") }}</h3>
   <fieldset class="set-lock" data-lock-region="settings-kiosk-idle-reset"{{ if index $.lockedRegions "settings-kiosk-idle-reset" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-kiosk-idle-reset" }}{{ template "set-lock-note" }}{{ end }}
   <form hx-post="/api/settings/kiosk-idle-reset" hx-swap="none" data-after-request="fail save-error:settings-save-error">
@@ -2794,8 +2773,7 @@
   </div>
 </div>
 <div class="card" id="settings-telemetry">
-  <h2>{{ T "settings.telemetry.title" }} {{ helpLink "telemetry" }}</h2>
-  <p class="muted">{{ T "settings.telemetry.help" }}</p>
+  <h2>{{ T "settings.telemetry.title" }} {{ helpLink "telemetry" }} {{ hint (T "settings.telemetry.help") }}</h2>
   <!-- ut-docs#865: same Content-Type reload guard as idle-lock above — the
        unconditional reload previously here would destroy an elevation
        prompt the instant it appeared. -->
@@ -2968,8 +2946,7 @@
 <!-- ut-docs#867: currency and shop-type post to elevation-wired endpoints —
      both cards render for every session. -->
 <div class="card" id="settings-currency">
-  <h2>{{ T "settings.currency.title" }}</h2>
-  <p class="muted">{{ T "settings.currency.help" }}</p>
+  <h2>{{ T "settings.currency.title" }} {{ hint (T "settings.currency.help") }}</h2>
   <!-- ut-docs#796: Content-Type reload guard, same as the report-retention
        form — see the till-name form's comment. -->
   <fieldset class="set-lock" data-lock-region="settings-currency"{{ if index $.lockedRegions "settings-currency" }} disabled{{ end }}>
@@ -3064,8 +3041,7 @@
      the shop, not just this one — so a manager can fix a till from their
      own device, and there is one control and it wins. -->
 <div class="card" id="settings-language">
-  <h2>{{ T "settings.language.title" }}</h2>
-  <p class="muted">{{ T "settings.language.help" }}</p>
+  <h2>{{ T "settings.language.title" }} {{ hint (T "settings.language.help") }}</h2>
   <fieldset class="set-lock" data-lock-region="settings-language"{{ if index $.lockedRegions "settings-language" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-language" }}{{ template "set-lock-note" }}{{ end }}
   <form hx-post="/api/settings/save" hx-swap="none" data-after-request="ok not-html reload:settings-save; fail save-error:settings-save-error">
@@ -3110,8 +3086,7 @@
      server refuses a list without it. -->
 <script src="/public/staff-languages.js?v={{ assetv "public/staff-languages.js" }}" defer></script>
 <div class="card" id="settings-staff-languages">
-  <h2>{{ T "settings.staff_languages.title" }}</h2>
-  <p class="muted">{{ T "settings.staff_languages.help" }}</p>
+  <h2>{{ T "settings.staff_languages.title" }} {{ hint (T "settings.staff_languages.help") }}</h2>
   <fieldset class="set-lock" data-lock-region="settings-staff-languages"{{ if index $.lockedRegions "settings-staff-languages" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-staff-languages" }}{{ template "set-lock-note" }}{{ end }}
   <form data-slang-form data-q-download="{{ T "settings.staff_languages.q_download" }}" data-q-unpublished="{{ T "settings.staff_languages.q_unpublished" }}" data-q-offline="{{ T "settings.staff_languages.q_offline" }}" data-t-ok="{{ T "settings.staff_languages.ok" }}" data-t-cancel="{{ T "common.cancel" }}" data-t-default-on="{{ T "settings.staff_languages.default_on" }}" data-t-failed="{{ T "settings.staff_languages.download_failed" }}"
@@ -3154,8 +3129,7 @@
   </fieldset>
 </div>
 <div class="card" id="settings-shop-type">
-  <h2>{{ T "settings.shop_type.title" }}</h2>
-  <p class="muted">{{ T "settings.shop_type.help" }}</p>
+  <h2>{{ T "settings.shop_type.title" }} {{ hint (T "settings.shop_type.help") }}</h2>
   {{/* ut-docs#6332 S7: Change shop type = pick, then a preview that writes
        nothing, then a PIN-confirmed change with a 7 day undo
        (shop_type_change.go). The panel body is swapped in place. */}}

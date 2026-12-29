@@ -58,6 +58,13 @@ var powerLineKey = map[powerLineState]string{
 	lineOffline:        "power.update.line.offline",
 }
 
+// powerLineCalm: states nobody has to act on. The panel shows only the version
+// and keeps the sentence behind "?".
+var powerLineCalm = map[powerLineState]bool{
+	lineCurrent: true, lineMainCurrent: true, lineMainUnknown: true, lineStore: true, lineNotReady: true,
+	lineNoFile: true, lineTestBuild: true, lineChecksOff: true, lineNotChecked: true, lineOffline: true,
+}
+
 // Test seams.
 var (
 	powerLastCheck = updates.LastCheck

@@ -42,10 +42,10 @@ const (
 )
 
 var (
-	ErrInvalidPIN = errors.New("invalid pin")
+	ErrInvalidPIN       = errors.New("invalid pin")
 	ErrPINNotAuthorized = errors.New("pin belongs to a person who cannot authorize managers")
-	ErrLockedOut  = errors.New("too many failed attempts")
-	ErrPINTaken   = errors.New("pin already in use")
+	ErrLockedOut        = errors.New("too many failed attempts")
+	ErrPINTaken         = errors.New("pin already in use")
 )
 
 // User is the authenticated operator attached to a request.

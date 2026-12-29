@@ -673,8 +673,7 @@
     {{ template "plugin_settings_choice" . }}
     {{ else if .Typed }}
     <fieldset class="ps-takeaway-fieldset" style="margin-block-end:.75rem">
-      <legend>{{ T "plugins.settings.takeaway.title" }}{{ if .PerTill }} <span class="muted">({{ T "plugins.settings.per_till" }})</span>{{ end }}</legend>
-      <p class="muted">{{ T "plugins.settings.takeaway.help" }}</p>
+      <legend>{{ T "plugins.settings.takeaway.title" }}{{ if .PerTill }} <span class="muted">({{ T "plugins.settings.per_till" }})</span>{{ end }} {{ hint (T "plugins.settings.takeaway.help") }}</legend>
       <input type="hidden" name="setting_takeaway_typed" value="1">
       <div style="overflow-x:auto">
       <table>

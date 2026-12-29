@@ -3669,15 +3669,15 @@ body.osk-padded #power-panel { inset-block-end: var(--osk-reserved-height, 17rem
 .power-panel-head h3 { margin: 0; }
 .power-panel-body { overflow-y: auto; min-block-size: 0; flex: 1 1 auto; overscroll-behavior: contain; padding-block-start: .5rem; }
 .power-actions { display: flex; flex-direction: column; gap: .35rem; margin-block-start: .5rem; }
-.power-actions .btn { inline-size: 100%; justify-content: flex-start; text-align: start; }
+.power-actions .btn { inline-size: 100%; min-inline-size: 0; justify-content: flex-start; text-align: start; }
 .power-hint { margin-block: 0 .4rem; font-size: .85em; }
 .power-msg:not(:empty) { margin-block-start: .4rem; }
 .power-msg.error { color: var(--danger, #b00020); font-weight: 600; }
 /* ADR-0290: End of day above the PIN field, the "not closed yet" note and the
    "installs the update first" note. Text plus weight carry the meaning, the
    border is decoration only. */
-.power-eod { display: flex; flex-direction: column; gap: .35rem; padding-block-end: .5rem; margin-block-end: .5rem; border-block-end: 1px solid var(--border, #ddd); }
-.power-eod .btn { inline-size: 100%; justify-content: flex-start; text-align: start; }
+.power-eod { padding-block-end: .5rem; margin-block-end: .5rem; border-block-end: 1px solid var(--border, #ddd); }
+.power-eod .btn { justify-content: flex-start; text-align: start; }
 .power-day-open { margin: 0; font-weight: 600; padding-inline-start: .5rem; border-inline-start: 3px solid var(--accent, #0a66c2); }
 .power-update-line { padding-block-end: .5rem; margin-block-end: .5rem; border-block-end: 1px solid var(--border, #ddd); }
 .power-update-line p { margin: 0; }
@@ -6054,6 +6054,22 @@ html[dir="rtl"] .items-more:not([open]) > .items-more-summary::before { content:
              inline-size: 1.6rem; block-size: 1.6rem; margin-inline-start: .4rem;
              border: 1px solid var(--border); border-radius: 50%; text-decoration: none;
              color: var(--muted); font-size: .95rem; line-height: 1; vertical-align: middle; }
+/* hint (httpx.hintHTML): the explanation stays behind a small "?". The round
+   mark is small, the touch area is 44px. Opened, the text takes its own line. */
+.hint-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+            inline-size: 44px; block-size: 44px; margin-block: -.7rem; padding: 0; border: 0; background: none;
+            color: var(--muted, inherit); font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer; vertical-align: middle; }
+.hint-btn::before { content: ""; position: absolute; inset: 0; margin: auto; inline-size: 1.5rem; block-size: 1.5rem;
+                    box-sizing: border-box; border: 1px solid var(--border); border-radius: 50%; }
+.hint-btn:hover::before, .hint-btn[aria-expanded="true"]::before { border-color: var(--accent); }
+.hint-btn[aria-expanded="true"] { color: var(--accent); }
+.hint-text { display: block; flex: 1 0 100%; font-size: .85rem; font-weight: 400; color: var(--muted, inherit); white-space: normal; }
+.hint-text[hidden] { display: none; }
+.hint-row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.hint-row > .btn { flex: 1 1 0; }
+.hint-row > .btn.power-eod-link { inline-size: auto; min-inline-size: 0; }
+.hint-row > p { flex: 1 0 100%; margin: 0; }
+.hint-row > .hint-btn { margin-block: 0; }
 .help-hint:hover, .help-hint:focus { color: inherit; border-color: var(--focus-border, #2b6cb0); }
 
 /* Translation editor (/translations) */

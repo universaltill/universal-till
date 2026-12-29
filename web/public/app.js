@@ -5972,3 +5972,14 @@ document.addEventListener("htmx:afterSettle", function () {
     window.UT.saveAllergens(root).then(function (ok) { if (ok) d.issueRequest(true); });
   });
 })();
+
+/* The small "?" (httpx.hintHTML): opens and closes the explanation after it. */
+document.addEventListener('click', function (e) {
+  var b = e.target && e.target.closest && e.target.closest('[data-hint]');
+  if (!b) return;
+  e.preventDefault(); // inside a label or a summary, "?" must not tick or fold it
+  var t = b.nextElementSibling;
+  if (!t || !t.classList.contains('hint-text')) return;
+  t.hidden = !t.hidden;
+  b.setAttribute('aria-expanded', String(!t.hidden));
+});

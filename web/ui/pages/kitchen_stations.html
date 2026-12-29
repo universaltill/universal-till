@@ -86,8 +86,7 @@
      row-scoped form element via the standard `form` attribute (a <form>
      may not span <td> boundaries). */}}
 <div class="card" style="margin-block-start:1rem">
-  <h3>{{ T "kitchenstations.categories.title" }}</h3>
-  <p class="muted">{{ T "kitchenstations.categories.help" }}</p>
+  <h3>{{ T "kitchenstations.categories.title" }} {{ hint (T "kitchenstations.categories.help") }}</h3>
   {{ if .categories }}
   {{ range .categories }}
   <form id="cat-routes-{{ .ID }}" method="post" action="/api/kitchen-stations/routes/categories/{{ .ID }}"></form>
@@ -119,8 +118,7 @@
 </div>
 
 <div class="card" style="margin-block-start:1rem">
-  <h3>{{ T "kitchenstations.items.title" }}</h3>
-  <p class="muted">{{ T "kitchenstations.items.help" }}</p>
+  <h3>{{ T "kitchenstations.items.title" }} {{ hint (T "kitchenstations.items.help") }}</h3>
 
   {{ if not .overrides }}
   <p class="muted">{{ T "kitchenstations.items.none" }}</p>

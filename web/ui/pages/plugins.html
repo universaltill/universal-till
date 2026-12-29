@@ -161,8 +161,7 @@
 </div>
 
 <div class="card plugin-file-import" style="margin-top:1.5rem">
-  <h2>{{ T "plugins.manage.import_title" }}</h2>
-  <p class="muted">{{ T "plugins.manage.import_help" }}</p>
+  <h2>{{ T "plugins.manage.import_title" }} {{ hint (T "plugins.manage.import_help") }}</h2>
   <form id="import-form" enctype="multipart/form-data" style="display:flex; gap:.5rem; align-items:center; flex-wrap:wrap">
     <input type="file" name="plugin_file" accept=".tar.gz,.zip" required>
     <button class="btn" type="submit">{{ T "plugins.manage.import_btn" }}</button>

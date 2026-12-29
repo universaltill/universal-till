@@ -22,8 +22,7 @@
      only; the fresh copy's load trigger re-fetches the list. ut-docs#7057: a
      request is never hidden, and one whose name is already enrolled says so. */}}
 <div class="card" id="tills-pairing-card" data-ut-refresh="#tills-pairing-card" data-ut-refresh-url="/ui/tills/section/add?need={{ .Need }}" data-testid="tills-waiting">
-  <h3>{{ T "tills.add.waiting_title" }}</h3>
-  <p class="muted">{{ T "tills.pairing.help" }}</p>
+  <h3>{{ T "tills.add.waiting_title" }} {{ hint (T "tills.pairing.help") }}</h3>
   <div hx-get="/ui/tills/pending-pairings" hx-trigger="load" hx-swap="outerHTML"></div>
 </div>
 {{ end }}
@@ -177,8 +176,7 @@
 
 {{ if eq .Need "replace" }}
 <div class="card" data-testid="tills-add-replace">
-  <h3>{{ T "tills.add.replace.title" }}</h3>
-  <p class="muted">{{ T "tills.add.replace.help" }}</p>
+  <h3>{{ T "tills.add.replace.title" }} {{ hint (T "tills.add.replace.help") }}</h3>
   <a class="btn secondary" href="#settings-tills-others">{{ T "tills.add.replace.go" }}</a>
   <p class="small muted">{{ T "tills.add.replace.main" }}</p>
 </div>

@@ -51,8 +51,7 @@
   {{ end }}
 
   <section class="translate-panel-section" aria-labelledby="translate-panel-override-h">
-    <h4 id="translate-panel-override-h">{{ T "translations.mode.override_title" }}</h4>
-    <p class="muted">{{ T "translations.mode.override_help" }}</p>
+    <h4 id="translate-panel-override-h">{{ T "translations.mode.override_title" }} {{ hint (T "translations.mode.override_help") }}</h4>
     <form hx-post="/api/translate-mode/override" hx-target="#translate-panel-body" hx-swap="innerHTML" class="translate-panel-override">
       <input type="hidden" name="key" value="{{ .key }}">
       <input type="hidden" name="keys" value="{{ .keysParam }}">
@@ -71,8 +70,7 @@
   </section>
 
   <section class="translate-panel-section" aria-labelledby="translate-panel-areas-h">
-    <h4 id="translate-panel-areas-h">{{ T "translations.mode.page_areas" }}</h4>
-    <p class="muted">{{ T "translations.mode.page_areas_help" }}</p>
+    <h4 id="translate-panel-areas-h">{{ T "translations.mode.page_areas" }} {{ hint (T "translations.mode.page_areas_help") }}</h4>
     <ul class="translate-panel-areas">
       {{ range .pageAreas }}<li data-testid="translate-panel-area-{{ . }}"><code>{{ . }}</code></li>{{ end }}
     </ul>
