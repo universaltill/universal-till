@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"strconv"
@@ -125,6 +126,14 @@ func registerWindowState(mux *http.ServeMux, d *common.Deps) {
 
 	mux.HandleFunc("GET /api/window-mode", func(w http.ResponseWriter, r *http.Request) {
 		st := d.CurrentState()
+		// The setup wizard must always have OS chrome so the operator can
+		// move or close the window. Fail closed if the first-boot state is
+		// unavailable; the persisted preference remains untouched.
+		setupWindow := true
+		if d.AuthSvc != nil {
+			firstBoot, err := d.AuthSvc.NeedsFirstBoot(r.Context())
+			setupWindow = err != nil || firstBoot
+		}
 		q := r.URL.Query()
 		live := q.Get("control") == "live" && isLoopbackAddr(r.RemoteAddr)
 
@@ -135,10 +144,16 @@ func registerWindowState(mux *http.ServeMux, d *common.Deps) {
 			// Bare-Deps tests only — pages.Init always wires Shell. Serve
 			// the persisted preference with the same fail-closed downgrade.
 			mode, rev = common.ClampWindowMode(st.WindowMode), 1
+			if setupWindow {
+				mode = common.DefaultWindowMode
+			}
 			if !live && common.IsChromeHiding(mode) {
 				mode = common.DefaultWindowMode
 			}
 		case live && sh.IsExitPath():
+			if setupWindow {
+				sh.SetMode(common.DefaultWindowMode)
+			}
 			// Adoption first (one-shot per boot, see the doc comment),
 			// then heartbeat + acknowledgement, so the exit-to-os
 			// handler's WaitApplied sees the ack even while this request
@@ -165,6 +180,9 @@ func registerWindowState(mux *http.ServeMux, d *common.Deps) {
 			}
 		default:
 			mode, rev = sh.Snapshot()
+			if setupWindow {
+				mode = common.DefaultWindowMode
+			}
 			if common.IsChromeHiding(mode) {
 				// The fail-closed downgrade — see the doc comment above.
 				// Reached by plain clients AND by a control=live client
@@ -259,4 +277,42 @@ func registerWindowState(mux *http.ServeMux, d *common.Deps) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+const desktopWindowDefaultsProvisionedKey = "install.desktop_kiosk_overlay_provisioned"
+
+// migrateProvisionedDesktopWindowModeAfterSetup changes only the old
+// install-time kiosk seed. The provisioning marker proves this setting came
+// from the installer, and the value check preserves any owner choice made
+// before first boot finished.
+func migrateProvisionedDesktopWindowModeAfterSetup(ctx context.Context, d *common.Deps) {
+	if d == nil || d.Settings == nil {
+		return
+	}
+	if _, provisioned, err := d.Settings.Get(ctx, desktopWindowDefaultsProvisionedKey); err != nil || !provisioned {
+		return
+	}
+	mode, ok, err := d.Settings.Get(ctx, common.KeyWindowMode)
+	if err != nil || !ok || mode != "kiosk" {
+		return
+	}
+	if err := d.Settings.Set(ctx, common.KeyWindowMode, "maximized"); err != nil {
+		logging.L().Warnf("setup: migrate provisioned desktop window mode: %v", err)
+	}
+}
+
+// finishSetupWindowMode restores the saved preference on the live desktop
+// channel after either setup path has completed. The one-time migration is
+// limited to installer-seeded kiosk mode; the revision broadcast wakes any
+// shell parked in ADR-0064's long poll.
+func finishSetupWindowMode(ctx context.Context, d *common.Deps) {
+	migrateProvisionedDesktopWindowModeAfterSetup(ctx, d)
+	if d == nil || d.Shell == nil || d.Settings == nil {
+		return
+	}
+	mode, ok, err := d.Settings.Get(ctx, common.KeyWindowMode)
+	if err != nil || !ok {
+		mode = common.DefaultWindowMode
+	}
+	d.Shell.SetMode(common.ClampWindowMode(mode))
 }

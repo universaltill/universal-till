@@ -912,6 +912,7 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			failSetup("set pin", err)
 			return
 		}
+		finishSetupWindowMode(r.Context(), d)
 		token, err := svc.CreateSession(r.Context(), adminID)
 		if err != nil {
 			failSetup("create session", err)

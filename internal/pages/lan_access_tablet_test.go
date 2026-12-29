@@ -130,6 +130,38 @@ func TestLANAndroid_AutoModeRefusedWith400(t *testing.T) {
 	}
 }
 
+func TestLANAndroid_AddTillShortcutUsesSettingsSwitchConfirmAndEndpoint(t *testing.T) {
+	env := newTabletEnv(t, false)
+	env.register(t)
+	rec := httptest.NewRecorder()
+	env.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui/tills/add-android-lan-access", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET add-till switch = %d: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`data-testid="lan-access-android-switch"`,
+		`hx-get="/ui/settings/lan-access?confirm=on"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("add-till switch missing %q: %s", want, body)
+		}
+	}
+	confirm := httptest.NewRecorder()
+	env.mux.ServeHTTP(confirm, httptest.NewRequest(http.MethodGet, "/ui/settings/lan-access?confirm=on", nil))
+	if !strings.Contains(confirm.Body.String(), `hx-post="/api/settings/lan-access"`) {
+		t.Fatal("add-till switch confirmation does not reuse the existing save endpoint")
+	}
+	if rec := env.post("on"); rec.Code != http.StatusOK || env.restarts != 1 {
+		t.Fatalf("existing switch endpoint: status=%d restarts=%d", rec.Code, env.restarts)
+	}
+	rec = httptest.NewRecorder()
+	env.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui/tills/add-android-lan-access", nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("enabled add-till shortcut = %d, want empty 204", rec.Code)
+	}
+}
+
 func TestLANAndroid_FlipOnWritesBothAndRestarts(t *testing.T) {
 	env := newTabletEnv(t, false)
 	env.register(t)

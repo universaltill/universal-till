@@ -220,6 +220,21 @@ func registerLANAccessTablet(mux *http.ServeMux, d *common.Deps, repo *data.Till
 	lanandroid.SetDBValue(func() string { return lanAndroidMode(context.Background(), d) })
 	lanAndroidStartup(context.Background(), d, repo)
 
+	// The Android main till's Add a till section includes this same switch
+	// when it is off. Its confirm and save actions remain the Settings
+	// fragment and endpoint below.
+	mux.HandleFunc("GET /ui/tills/add-android-lan-access", func(w http.ResponseWriter, r *http.Request) {
+		if !canPerform(d, r, "sync_management") {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if lanAndroidMode(r.Context(), d) == lanandroid.ModeOn {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeLANAccessAndroidFragment(w, r, d, androidFragmentOpts{})
+	})
+
 	mux.HandleFunc("GET /ui/settings/lan-access", func(w http.ResponseWriter, r *http.Request) {
 		if !canPerform(d, r, "sync_management") {
 			writeLANAccessAndroidFragment(w, r, d, androidFragmentOpts{ReadOnly: true})

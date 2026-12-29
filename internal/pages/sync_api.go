@@ -1433,6 +1433,7 @@ func registerSyncAPI(mux *http.ServeMux, d *common.Deps) *enrolTokens {
 			fmt.Fprintf(w, `<span class="muted">✗ %s</span>`, html.EscapeString(friendlyJoinError(locale, err)))
 			return
 		}
+		finishSetupWindowMode(r.Context(), d)
 		// ut-docs#1615: same fix as /api/sync/join above, but auto-fires on
 		// render — a first-boot Pi kiosk has no shell to press a button
 		// from (same reasoning as pairing_wait.html's autoRestart).

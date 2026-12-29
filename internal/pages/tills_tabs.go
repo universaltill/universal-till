@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"runtime"
 	"sync"
 	"time"
 
@@ -367,6 +368,7 @@ func tillsNeedFromQuery(r *http.Request) string {
 // tillsAddData: which chooser option is selected. ?need=another|join|replace;
 // the default is "another" on a main till and "join" on one that has no shop.
 func tillsAddData(r *http.Request, m map[string]any) {
+	m["IsAndroid"] = runtime.GOOS == "android"
 	need := r.URL.Query().Get("need")
 	switch need {
 	case "another", "join", "replace":

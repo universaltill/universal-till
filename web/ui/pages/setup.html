@@ -995,6 +995,7 @@
         var i18n = {
           searching: "{{ T "tills.discovery.searching" }}",
           noneFound: "{{ T "tills.discovery.none_found" }}",
+          androidHint: "{{ printf (T "tills.discovery.android_hint") (T "nav.settings") (T "settings.cat.devices.label") (T "settings.tills_tree.shop") (T "tills.settings.network") (T "settings.lan.android.title") }}",
           resultName: "{{ T "tills.discovery.result_name" }}",
           resultAddress: "{{ T "tills.discovery.result_address" }}",
           error: "{{ T "tills.discovery.error" }}",
@@ -1029,7 +1030,7 @@
               // ut-docs#3218: iOS refused the Local Network permission.
               if (j.error && j.error.code === 'local_network_denied') { msg.textContent = i18n.denied; return; }
               var list = (j.data && j.data.primaries) || [];
-              if (!list.length) { msg.textContent = i18n.noneFound; return; }
+              if (!list.length) { msg.textContent = i18n.noneFound + ' ' + i18n.androidHint; return; }
               msg.textContent = '';
               out.innerHTML = '<ul style="list-style:none; padding-inline-start:0; margin:.4rem 0">' + list.map(function (p) {
                 var vals = JSON.stringify({ base_url: p.base_url, till_id: p.till_id });

@@ -1,10 +1,10 @@
 package packaging
 
-// Regression guards for the desktop-OS kiosk-overlay install branch
+// Regression guards for the desktop-OS window-default install branch
 // (ut-docs#1040): a fresh .deb install on a Pi running a DESKTOP OS — the
 // exact case is_pi_appliance deliberately bails on — must stage the till as
-// a fullscreen kiosk ON TOP of that desktop (seed WindowMode=kiosk +
-// LaunchOnStartup=true via `unitill-pos provision-desktop-kiosk-defaults`,
+// maximized with a title bar on that desktop (seed WindowMode=maximized +
+// LaunchOnStartup=true via `unitill-pos provision-desktop-window-defaults`,
 // stage the login user's XDG autostart entry via `unitill-desktop
 // --install-autostart`), while the headless-appliance branch stays exactly
 // as it was and the two can never both fire for one install.
@@ -134,6 +134,29 @@ func TestDesktopOverlayBranchGates(t *testing.T) {
 	}
 }
 
+func TestDesktopInstallSeedsMaximizedWindowMode(t *testing.T) {
+	installer := readScript(t, "packaging/windows/installer.nsi")
+	if !strings.Contains(installer, "window_mode=maximized + launch_on_startup=true") {
+		t.Error("Windows installer comment does not describe the maximized default")
+	}
+	if !strings.Contains(installer, "Setting up maximized window and start-at-login defaults") {
+		t.Error("Windows installer still describes fullscreen as the default")
+	}
+	post := readScript(t, "packaging/scripts/postinstall.sh")
+	if !strings.Contains(post, "display.window_mode=maximized + display.launch_on_startup=true") {
+		t.Error("desktop .deb branch does not document the maximized default")
+	}
+	if !strings.Contains(post, "the till will open maximized with a title bar at login") {
+		t.Error("desktop .deb install text does not describe the windowed default")
+	}
+	if !strings.Contains(shellFunction(t, post, "is_desktop_kiosk_overlay"), "is_fresh_install_pi_debian") {
+		t.Error("the desktop .deb defaults (start at login) must stay limited to a fresh Raspberry Pi install")
+	}
+	if !strings.Contains(post, "fullscreen kiosk will be set up on next boot") {
+		t.Error("headless Raspberry Pi appliance kiosk path changed")
+	}
+}
+
 // overlayBranchBlock extracts the `if is_desktop_kiosk_overlay ...; then`
 // block's body (up to its matching top-level fi), comments stripped.
 func overlayBranchBlock(t *testing.T, script string) []string {
@@ -184,7 +207,7 @@ func overlayBranchBlock(t *testing.T, script string) []string {
 // unitill-desktop's own Go code (--install-autostart, run as the detected
 // login user — never a bash heredoc duplicating the entry format), the two
 // window settings are seeded through the repository layer (`unitill-pos
-// provision-desktop-kiosk-defaults`, run as the pos service user against
+// provision-desktop-window-defaults`, run as the pos service user against
 // the service's own data dir — never raw SQL from bash), and the decision
 // is echoed to the install log with the opt-out documented, mirroring the
 // headless branch's UX.
@@ -204,10 +227,10 @@ func TestDesktopOverlayBranchStagesAutostartAndSeedsDefaults(t *testing.T) {
 	if !anyLineContains(block, "runuser", "/opt/unitill/bin/unitill-desktop", "--install-autostart") {
 		t.Error("overlay branch no longer stages the XDG autostart entry via `unitill-desktop --install-autostart` as the login user")
 	}
-	if !anyLineContains(block, "runuser", "-u pos", "/opt/unitill/bin/unitill-pos", "provision-desktop-kiosk-defaults") {
-		t.Error("overlay branch no longer seeds the window defaults via `unitill-pos provision-desktop-kiosk-defaults` as the pos user")
+	if !anyLineContains(block, "runuser", "-u pos", "/opt/unitill/bin/unitill-pos", "provision-desktop-window-defaults") {
+		t.Error("overlay branch no longer seeds the window defaults via `unitill-pos provision-desktop-window-defaults` as the pos user")
 	}
-	if !anyLineContains(block, "provision-desktop-kiosk-defaults", "--trigger=") {
+	if !anyLineContains(block, "provision-desktop-window-defaults", "--trigger=") {
 		t.Error("overlay branch no longer records what triggered provisioning (--trigger= is gone)")
 	}
 	if !anyLineContains(block, "UT_DATA_DIR=/opt/unitill/data") {
@@ -228,7 +251,7 @@ func TestDesktopOverlayBranchStagesAutostartAndSeedsDefaults(t *testing.T) {
 	// provisioning call, not before it.
 	seedIdx, restartIdx := -1, -1
 	for i, l := range block {
-		if strings.Contains(l, "provision-desktop-kiosk-defaults") {
+		if strings.Contains(l, "provision-desktop-window-defaults") {
 			seedIdx = i
 		}
 		if strings.Contains(l, "systemctl") && strings.Contains(l, "restart") && strings.Contains(l, "unitill-pos.service") {

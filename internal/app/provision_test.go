@@ -2,12 +2,12 @@ package app
 
 // Tests for the ut-docs#1040 install-time provisioner: on a fresh .deb
 // install on a Pi running a DESKTOP OS, postinstall.sh runs
-// `unitill-pos provision-desktop-kiosk-defaults` (as the pos service user,
-// against the real service DB) to seed WindowMode=kiosk +
+// `unitill-pos provision-desktop-window-defaults` (as the pos service user,
+// against the real service DB) to seed WindowMode=maximized +
 // LaunchOnStartup=true and record a system-actor audit entry, so the
 // decision is visible to the owner on /audit — not just in installer
 // stdout. TDD-first per the pipeline's standing convention: these were
-// written (and watched fail: "undefined: provisionDesktopKioskDefaults")
+// written (and watched fail: "undefined: provisionDesktopWindowDefaults")
 // before provision.go existed.
 
 import (
@@ -57,30 +57,30 @@ func auditRows(t *testing.T, database *db.DB, action string) []string {
 	return payloads
 }
 
-func TestProvisionDesktopKioskDefaults_SeedsSettingsAndAudits(t *testing.T) {
+func TestProvisionDesktopWindowDefaults_SeedsSettingsAndAudits(t *testing.T) {
 	database := openProvisionTestDB(t)
 	ctx := context.Background()
 
-	did, err := provisionDesktopKioskDefaults(ctx, database.DB, "deb-postinstall", true)
+	did, err := provisionDesktopWindowDefaults(ctx, database.DB, "deb-postinstall", true)
 	if err != nil {
-		t.Fatalf("provisionDesktopKioskDefaults: %v", err)
+		t.Fatalf("provisionDesktopWindowDefaults: %v", err)
 	}
 	if !did {
 		t.Fatal("first run reported nothing to do on a fresh DB")
 	}
 
 	settingsRepo := data.NewSettingsRepo(database.DB)
-	if v, ok, _ := settingsRepo.Get(ctx, common.KeyWindowMode); !ok || v != "kiosk" {
-		t.Errorf("%s = %q (present=%v), want %q", common.KeyWindowMode, v, ok, "kiosk")
+	if v, ok, _ := settingsRepo.Get(ctx, common.KeyWindowMode); !ok || v != "maximized" {
+		t.Errorf("%s = %q (present=%v), want %q", common.KeyWindowMode, v, ok, "maximized")
 	}
 	if v, ok, _ := settingsRepo.Get(ctx, common.KeyLaunchOnStartup); !ok || v != "true" {
 		t.Errorf("%s = %q (present=%v), want %q", common.KeyLaunchOnStartup, v, ok, "true")
 	}
-	if _, ok, _ := settingsRepo.Get(ctx, keyDesktopKioskOverlayProvisioned); !ok {
-		t.Errorf("completion marker %s not written", keyDesktopKioskOverlayProvisioned)
+	if _, ok, _ := settingsRepo.Get(ctx, desktopWindowDefaultsProvisionedKey); !ok {
+		t.Errorf("completion marker %s not written", desktopWindowDefaultsProvisionedKey)
 	}
 
-	payloads := auditRows(t, database, auditActionDesktopKioskOverlayProvisioned)
+	payloads := auditRows(t, database, auditActionDesktopWindowDefaultsProvisioned)
 	if len(payloads) != 1 {
 		t.Fatalf("audit rows = %d, want exactly 1", len(payloads))
 	}
@@ -94,16 +94,16 @@ func TestProvisionDesktopKioskDefaults_SeedsSettingsAndAudits(t *testing.T) {
 	if payload["autostart_staged"] != true {
 		t.Errorf("audit payload autostart_staged = %v, want true", payload["autostart_staged"])
 	}
-	if payload["window_mode"] != "kiosk" {
-		t.Errorf("audit payload window_mode = %v, want %q", payload["window_mode"], "kiosk")
+	if payload["window_mode"] != "maximized" {
+		t.Errorf("audit payload window_mode = %v, want %q", payload["window_mode"], "maximized")
 	}
 }
 
-func TestProvisionDesktopKioskDefaults_IsIdempotent(t *testing.T) {
+func TestProvisionDesktopWindowDefaults_IsIdempotent(t *testing.T) {
 	database := openProvisionTestDB(t)
 	ctx := context.Background()
 
-	if _, err := provisionDesktopKioskDefaults(ctx, database.DB, "deb-postinstall", true); err != nil {
+	if _, err := provisionDesktopWindowDefaults(ctx, database.DB, "deb-postinstall", true); err != nil {
 		t.Fatalf("first run: %v", err)
 	}
 
@@ -116,7 +116,7 @@ func TestProvisionDesktopKioskDefaults_IsIdempotent(t *testing.T) {
 	// …and a re-run (postinstall is idempotent by contract, same as the
 	// headless path's --auto) must neither clobber that choice nor write a
 	// second audit row.
-	did, err := provisionDesktopKioskDefaults(ctx, database.DB, "deb-postinstall", true)
+	did, err := provisionDesktopWindowDefaults(ctx, database.DB, "deb-postinstall", true)
 	if err != nil {
 		t.Fatalf("second run: %v", err)
 	}
@@ -126,20 +126,20 @@ func TestProvisionDesktopKioskDefaults_IsIdempotent(t *testing.T) {
 	if v, _, _ := settingsRepo.Get(ctx, common.KeyWindowMode); v != "normal" {
 		t.Errorf("re-run clobbered the owner's window mode: got %q, want %q", v, "normal")
 	}
-	if n := len(auditRows(t, database, auditActionDesktopKioskOverlayProvisioned)); n != 1 {
+	if n := len(auditRows(t, database, auditActionDesktopWindowDefaultsProvisioned)); n != 1 {
 		t.Errorf("audit rows after re-run = %d, want exactly 1", n)
 	}
 }
 
-func TestProvisionDesktopKioskDefaults_RecordsAutostartNotStaged(t *testing.T) {
+func TestProvisionDesktopWindowDefaults_RecordsAutostartNotStaged(t *testing.T) {
 	// postinstall can fail to stage the autostart entry (e.g. the desktop
 	// shell binary can't exec because the WebKit libs were skipped with
 	// --no-install-recommends) — the audit entry must say so honestly.
 	database := openProvisionTestDB(t)
-	if _, err := provisionDesktopKioskDefaults(context.Background(), database.DB, "deb-postinstall", false); err != nil {
-		t.Fatalf("provisionDesktopKioskDefaults: %v", err)
+	if _, err := provisionDesktopWindowDefaults(context.Background(), database.DB, "deb-postinstall", false); err != nil {
+		t.Fatalf("provisionDesktopWindowDefaults: %v", err)
 	}
-	payloads := auditRows(t, database, auditActionDesktopKioskOverlayProvisioned)
+	payloads := auditRows(t, database, auditActionDesktopWindowDefaultsProvisioned)
 	if len(payloads) != 1 {
 		t.Fatalf("audit rows = %d, want 1", len(payloads))
 	}

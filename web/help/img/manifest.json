@@ -1150,7 +1150,7 @@
       "sha256": "c51814cd20d1762d1ee20defff533c80ddf4f45bae418a53c79344d3f03845b1"
     },
     "internal/pages/sync_api.go": {
-      "sha256": "70d9987ebee36bcf380cbaade6919558435792b989200e7e5c30aa46226a93a7"
+      "sha256": "800ad53497b0f6b8c4fb950b700226f65dbeb1193ebac07ea5258dfa058cf81e"
     },
     "internal/pages/sync_assets_prune.go": {
       "sha256": "49f7de83ca376d15ff1a59cb8d9d2b166de7e7c3cac5e93f3879021c7dee7b28"
@@ -2380,7 +2380,7 @@
       "sha256": "b0082906bf443aac8eec5cda3ad4a8cd230bd9c59b007c1e10149239c3efb6f3"
     },
     "web/ui/pages/setup.html": {
-      "sha256": "defbb3a645033ac8628dfcc22a5ee9f93e4a320d1b6eab6543702b4b49d85b30"
+      "sha256": "0a6072f1e4809ede2ecafe126fd7ed2862e121ac13a3231b49603d5c1dba3d6e"
     },
     "web/ui/pages/shifts.html": {
       "sha256": "e03c506e9fba96ccaa93b988f37a12690b1f6b37fa05bebf6e86e58e740e612d"
@@ -2935,7 +2935,7 @@
       "sha256": "aa226d61d59bee35139a942e8618297438772f3a3b5a778afb69e1c309c71a11"
     },
     "web/ui/partials/tills_tab_add.html": {
-      "sha256": "ae6bc0cb3d7db3e84bf1b6d3004a45f914d298acaaadc27692ddad7362380a56"
+      "sha256": "ba69bc13bf6bd790213838719eecccabfbb0f8d82864737be8fc2f3dc83e3771"
     },
     "web/ui/partials/tills_tab_readers.html": {
       "sha256": "2a96309241e6740d9f1779e512c8cd9a9af90159cdc7bc1a9bd10eccd5f97934"
