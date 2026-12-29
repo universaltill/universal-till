@@ -47,7 +47,6 @@
     {{ end }}
   </div>
   {{/* Always there, whatever the state (powerUpdateLine). */}}
-  <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
   <div class="power-update-line">
     {{ $line := "" }}{{ if .updateReady }}{{ $line = printf (T .updateLineKey) .updateVersion .runningVersion }}{{ else }}{{ $line = printf (T .updateLineKey) .updateVersion }}{{ end }}
     <p data-testid="power-update-line" data-update-state="{{ .updateLine }}">{{ if .updateLineCalm }}{{ printf (T "power.update.line.version") .runningVersion }}{{ if .updateLineCurrent }} <span class="power-ok" aria-hidden="true">✓</span>{{ end }} {{ hint $line }}{{ else }}{{ $line }}{{ end }}</p>
