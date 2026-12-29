@@ -2239,7 +2239,7 @@
       "sha256": "61b757da36d5bf64a9032cccf5ec9252e94efe7f412fe298e505dd302382588c"
     },
     "web/ui/pages/import.html": {
-      "sha256": "ad939f476bd4d2bde3e355840543c7f71ff4227ec931d02ba28f1376e197b68a"
+      "sha256": "6da426be7d0e8325455f48b3da9c0524ed538b2a599ee26891801578b6c19142"
     },
     "web/ui/pages/index.html": {
       "sha256": "cba638b23f8bffc15505ea5a39a873d9f0963b342c21f4bfa1a1c5d90966b6bd"
@@ -2413,7 +2413,7 @@
       "sha256": "573fb9b08d272307a6be553814f22976fcec1a0bc7bdb1374716a3a65fd702e0"
     },
     "web/ui/pages/vouchers.html": {
-      "sha256": "e5bc5b0fca4fbab1881541a0d9bb1ebcfa16113948cc29d68b3561284161abbe"
+      "sha256": "91fc1212978881dda2a7df84a751f64422fac5272e7393b7174d2ea0a9432b12"
     },
     "web/ui/partials/address_form.html": {
       "sha256": "b200fec3deeee744f78ef57b97e79d73105b0ec2858b8804ed389f96b01d6f16"

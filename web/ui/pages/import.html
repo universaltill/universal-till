@@ -140,7 +140,7 @@
          nor its real MIME type (application/vnd.openxmlformats-
          officedocument.spreadsheetml.sheet) was in this list at all, so he
          couldn't even select the file to reach a parse error. -->
-    <label>{{ T "import.file" }} <input type="file" name="file" accept=".csv,text/csv,.bkp,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip,application/octet-stream" required></label>
+    <label>{{ T "import.file" }} <input type="file" name="file" accept=".csv,text/csv,text/comma-separated-values,.bkp,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip,application/octet-stream" required></label>
     <div style="display:flex; gap:.4rem; margin-top:.5rem">
       <button class="btn" type="submit" data-action="set-value:import-commit,0">{{ T "import.preview" }}</button>
       <button class="btn primary" type="submit" data-action="set-value:import-commit,1">{{ T "import.import" }}</button>
@@ -246,7 +246,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
   {{ else }}
   <form id="photo-import-form" hx-post="/api/import/photos" hx-encoding="multipart/form-data"
         hx-target="#photo-import-result" hx-swap="innerHTML" hx-disabled-elt="find button">
-    <label>{{ T "photoimport.csv" }} <input type="file" name="file" accept=".csv,text/csv"></label>
+    <label>{{ T "photoimport.csv" }} <input type="file" name="file" accept=".csv,text/csv,text/comma-separated-values"></label>
     <label>{{ T "photoimport.zip" }} <input type="file" name="zip" accept=".zip,application/zip"></label>
     <label>{{ T "photoimport.folder" }} <input type="text" name="folder" autocomplete="off" spellcheck="false"></label>
     <p class="muted">{{ T "photoimport.folder_hint" }}</p>
