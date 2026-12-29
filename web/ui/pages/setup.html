@@ -238,13 +238,13 @@
             <button type="button" class="btn" data-lang-apply x-show="pick" x-cloak @click="document.getElementById('lang-install-' + pick).requestSubmit()">{{ T "settings.language.apply" }}</button>
           </div>
           {{ if .installableLangs }}
-            <p class="muted">{{ T "setup.language.downloads_on_select" }}</p>
+            <div class="hint-row">{{ hint (T "setup.language.downloads_on_select") }}</div>
           {{ end }}
           <!-- Catalog unreachable and nothing cached: bundled-only, with the
                same quiet-note styling as the detected_coming_soon case above
                — never an error, never a blocker (offline-first). -->
           {{ if .langCatalogUnavailable }}
-            <p class="muted" data-lang-catalog-unavailable>{{ T "setup.language.more_when_connected" }}</p>
+            <div class="hint-row">{{ hint (T "setup.language.more_when_connected") }}</div>
           {{ end }}
           <div class="setup-secondary-row">
             <button type="button" class="btn secondary" @click="step = 99">{{ T "setup.join.title" }}</button>
@@ -507,7 +507,7 @@
         {{ if not (and .cloudShop .cloudShop.ShopType) }}
         <section x-show="step === 5" x-cloak data-step="5" x-data="{ shopType: '' }">
           <h1 id="shop-type-title">{{ T "setup.shop_type.title" }}</h1>
-          <p class="muted">{{ T "setup.shop_type.hint" }}</p>
+          <div class="hint-row">{{ hint (T "setup.shop_type.hint") }}</div>
           <input type="hidden" name="shop_type" :value="shopType">
           {{/* ut-docs#6332 S7: the same tile group the Settings pick step uses
                (shop_type_tiles.html, pre-rendered: this page has no shared partial set). */}}
@@ -524,7 +524,7 @@
               <input type="checkbox" name="suggest_plugin" value="{{ .ListingID }}" :disabled="shopType !== '{{ .ShopType }}'">
               {{ T "setup.shop_type.suggest.install" }}
             </label>
-            <p class="muted">{{ T "setup.shop_type.suggest.hint" }}</p>
+            <div class="hint-row">{{ hint (T "setup.shop_type.suggest.hint") }}</div>
           </div>
           {{ end }}
           <div class="setup-nav shop-type-bar">
@@ -532,7 +532,7 @@
             <button type="button" class="btn secondary" @click="shopType = ''; step = nxt(5)">{{ T "setup.shop_type.skip" }}</button>
             <button type="button" class="btn primary" :disabled="!shopType" :aria-disabled="!shopType ? 'true' : 'false'" data-next @click="step = nxt(5)">{{ T "setup.next" }}</button>
           </div>
-          <p class="muted">{{ T "setup.shop_type.skip_hint" }}</p>
+          <div class="hint-row">{{ hint (T "setup.shop_type.skip_hint") }}</div>
         </section>
         {{ end }}
 
@@ -596,10 +596,10 @@
                        autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }}{{ if .NoSpellcheck }} spellcheck="false"{{ end }}{{ if .Inputmode }} inputmode="{{ .Inputmode }}"{{ end }}
                        enterkeyhint="{{ .EnterKey }}" @input="clearErr()" data-testid="setup-details-{{ .Name }}"
                        :aria-invalid="(errStep === 9 && errField === 'details_{{ .Name }}' && errMsg){{ if and $.errKey (eq $.errStep 9) (eq $.detailsErrField .Name) }} || srvOn(9){{ end }} ? 'true' : 'false'">
-                {{ if eq .Name "contact_name" }}<span class="muted">{{ T "setup.details.contact_name_hint" }}</span>{{ end }}
                 <template x-if="errMsg && errStep === 9 && errField === 'details_{{ .Name }}'"><span class="field-error-msg" role="alert" tabindex="-1" id="setup-err-9" x-text="errMsg"></span></template>
                 {{ if and $.errKey (eq $.errStep 9) (eq $.detailsErrField .Name) }}<span class="field-error-msg" role="alert" tabindex="-1" data-server-error x-show="srvErrStep === step">{{ T $.errKey }}</span>{{ end }}
               </label>
+              {{ if eq .Name "contact_name" }}<div class="hint-row">{{ hint (T "setup.details.contact_name_hint") }}</div>{{ end }}
               {{ if eq .Name "postcode" }}
               <div class="setup-place" x-show="city.trim() !== ''">
                 <span>{{ T "setup.details.place" }}</span>
@@ -691,7 +691,7 @@
           {{ if .cloudShop.HasCountry }}<p>{{ T "setup.cloud.shop_country" }}: <strong data-cloud-field="country">{{ T .cloudShop.CountryNameKey }}</strong></p>{{ end }}
           {{ if .cloudShop.Currency }}<p>{{ T "setup.cloud.shop_currency" }}: <strong data-cloud-field="currency">{{ .cloudShop.Currency }}</strong></p>{{ end }}
           {{ if .cloudShop.ShopType }}<p>{{ T "setup.cloud.shop_type" }}: <strong data-cloud-field="shop_type">{{ T (printf "setup.shop_type.%s" .cloudShop.ShopType) }}</strong></p>{{ end }}
-          <p class="muted">{{ T "setup.cloud.hint" }}</p>
+          <div class="hint-row">{{ hint (T "setup.cloud.hint") }}</div>
           {{/* ut-docs#5058: after a confirmed replace the old till is already
                gone, so "This is not my shop" is not offered (ADR-0166 §4
                amendment); the step names the till this one replaced. */}}
@@ -787,14 +787,14 @@
                manager can still change it on the approval card or later on Tills. */}}
           <fieldset class="join-role" id="setup-pairing-join-role">
             <legend>{{ T "tills.join_role.label" }}</legend>
-            <label><input type="radio" name="role" value="additional" x-model="role" checked> {{ T "tills.role.replica" }}
-              <small class="muted">{{ T "tills.join_role.additional_help" }}</small></label>
+            <label><input type="radio" name="role" value="additional" x-model="role" checked> {{ T "tills.role.replica" }}</label>
+            <div class="hint-row">{{ hint (T "tills.join_role.additional_help") }}</div>
             {{/* ADR-0235 5a: the on-reader app joins as an additional till only. */}}
-            {{ if not onreader }}<label><input type="radio" name="role" value="satellite" x-model="role"> {{ T "tills.role.satellite" }}
-              <small class="muted">{{ T "tills.join_role.satellite_help" }}</small></label>
+            {{ if not onreader }}<label><input type="radio" name="role" value="satellite" x-model="role"> {{ T "tills.role.satellite" }}</label>
+            <div class="hint-row">{{ hint (T "tills.join_role.satellite_help") }}</div>
             {{/* ADR-0166 / ut-docs#4610: the first till of a shop already set up on my.universaltill.com. Pairs with the cloud instead of a LAN main till. */}}
-            <label><input type="radio" name="role" value="main" x-model="role"> {{ T "setup.join.role_main" }}
-              <small class="muted">{{ T "setup.join.main_help" }}</small></label>
+            <label><input type="radio" name="role" value="main" x-model="role"> {{ T "setup.join.role_main" }}</label>
+            <div class="hint-row">{{ hint (T "setup.join.main_help") }}</div>
             {{ end }}
           </fieldset>
           <!-- ut-docs#289: LAN discovery + approve-to-pair, first-boot flavour.
@@ -807,7 +807,7 @@
                6-digit code. The paste-a-code tab stays as the documented
                fallback. -->
           <div class="tab-panel" id="setup-panel-discover" role="tabpanel" aria-labelledby="setup-tab-discover" x-show="tab === 'discover' && role !== 'main'">
-            <p class="muted">{{ T "setup.join.discover_help" }}</p>
+            <div class="hint-row">{{ hint (T "setup.join.discover_help") }}</div>
             <button id="setup-discover-btn" class="btn secondary" type="button">{{ T "tills.discovery.find_button" }}</button>
             <div id="setup-discover-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
             <div id="setup-discover-results"></div>
@@ -888,7 +888,7 @@
                   hx-headers='{"X-UT-Setup-Nonce": "{{ .setupNonce }}"}'
                   hx-indicator="#setup-cloud-msg" hx-disabled-elt="#setup-cloud-form button"
                   data-before-request="trim-validate:setup-pairing-till-name">
-              <p class="muted">{{ T "setup.cloud.code_help" }}</p>
+              <div class="hint-row">{{ hint (T "setup.cloud.code_help") }}</div>
               <label>{{ T "tills.join_code" }}
                 <input type="text" name="code" id="setup-cloud-code" dir="ltr" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="64" required>
               </label>

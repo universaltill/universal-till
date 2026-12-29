@@ -7,7 +7,7 @@
 {{ define "card_reader_settings_body.html" }}
 <div id="card-reader-settings-body" data-testid="card-reader-settings"
      hx-post="/settings/card-readers/refresh" hx-trigger="ut-card-readers-changed from:body" hx-swap="outerHTML">
-  <p class="muted">{{ T "card_reader.settings.help" }}</p>
+  {{ hint (T "card_reader.settings.help") }}
   <p id="card-reader-count" class="muted" data-testid="card-reader-count">{{ printf (T "card_reader.settings.count") .Count .Max }}</p>
   <p id="card-reader-msg" class="card-reader-msg{{ if eq .MsgKind "error" }} error{{ end }}" aria-live="polite" role="status" data-testid="card-reader-msg">{{ if .Msg }}{{ if eq .Msg "card_reader.settings.limit_reached" }}{{ printf (T .Msg) .Max }}{{ else }}{{ T .Msg }}{{ end }}{{ end }}</p>
 
@@ -17,7 +17,7 @@
 
   {{ if not .Rows }}
   <div class="card-reader-empty" data-testid="card-reader-empty">
-    <strong class="card-reader-empty-title">{{ T "card_reader.settings.empty_title" }} {{ hint (T "card_reader.settings.empty") }}</strong>
+    <strong class="card-reader-empty-title">{{ T "card_reader.settings.empty_title" }} {{ T "card_reader.settings.empty" }}</strong>
   </div>
   {{ end }}
 
@@ -114,7 +114,7 @@
   {{ if .Providers }}
   <details class="card-reader-typed" data-testid="card-reader-typed"{{ if and (eq .MsgKind "error") (not .Found) }} open{{ end }}>
     <summary>{{ T "card_reader.settings.typed_toggle" }}</summary>
-    <p class="muted">{{ T "card_reader.settings.typed_help" }}</p>
+    {{ hint (T "card_reader.settings.typed_help") }}
   <form id="card-reader-add-form" class="card-reader-add-form" data-testid="card-reader-add-form" hx-post="/settings/card-readers"
         hx-target="#card-reader-settings-body" hx-swap="outerHTML">
     <fieldset{{ if .AtLimit }} disabled{{ end }} style="border:0;padding:0;margin:0;display:grid;gap:.6rem">
@@ -132,8 +132,9 @@
         <input type="text" id="card-reader-ref" name="reader_ref" maxlength="128" required pattern="[A-Za-z0-9_.:\-]{1,128}"
                autocomplete="off" spellcheck="false" class="card-reader-id" dir="ltr" aria-describedby="card-reader-ref-help"
                {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}>
-        <span id="card-reader-ref-help" class="muted">{{ T "card_reader.settings.reader_id_help" }}</span>
+        <span id="card-reader-ref-help" class="visually-hidden">{{ T "card_reader.settings.reader_id_help" }}</span>
       </label>
+      {{ hint (T "card_reader.settings.reader_id_help") }}
       <button class="btn" type="submit" data-testid="card-reader-add">{{ T "card_reader.settings.add" }}</button>
     </fieldset>
     {{ if .AtLimit }}<p class="error" data-testid="card-reader-limit">{{ printf (T "card_reader.settings.limit_reached") .Max }}</p>{{ end }}
@@ -148,7 +149,7 @@
         hx-target="#card-reader-settings-body" hx-swap="outerHTML">
     <input type="hidden" name="kind" value="external">
     <fieldset{{ if .AtLimit }} disabled{{ end }} style="border:0;padding:0;margin:0;display:grid;gap:.6rem">
-      <p class="muted">{{ T "card_reader.settings.external_help" }}</p>
+      {{ hint (T "card_reader.settings.external_help") }}
       <label>{{ T "card_reader.settings.name" }}
         <input type="text" name="name" maxlength="40" required autocomplete="off"
                {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}>

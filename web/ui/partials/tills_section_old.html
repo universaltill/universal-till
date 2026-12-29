@@ -25,13 +25,13 @@
     <strong>{{ T "tills.tree.old.nothing_title" }}</strong> {{ T "tills.tree.old.nothing_body" }}
   </div>
 {{ else }}
-  <p class="lead">{{ T "tills.tree.old.intro" }}</p>
-  {{ if $.SyncPrimary }}<p class="muted">{{ T "tills.list.ask_manager" }}</p>{{ end }}
+  <div class="hint-row">{{ hint (T "tills.tree.old.intro") }}</div>
+  {{ if $.SyncPrimary }}<div class="hint-row">{{ hint (T "tills.list.ask_manager") }}</div>{{ end }}
   <ul class="tills-rows" data-testid="tills-old-list">
     {{ range $.Old }}
     <li class="tills-row" id="till-row-{{ .ID }}" data-till-id="{{ .ID }}" data-kind="{{ .Kind }}" data-testid="till-old-entry">
       <div class="tills-row-head"><strong>{{ .Name }}</strong> <span class="tag warn">{{ T "tills.tree.old.tag" }}</span></div>
-      <p>{{ if eq .Kind "cloud" }}{{ T "tills.tree.old.desc" }}{{ else }}{{ T "tills.tree.old.desc_local" }}{{ end }}</p>
+      <div class="hint-row">{{ if eq .Kind "cloud" }}{{ hint (T "tills.tree.old.desc") }}{{ else }}{{ hint (T "tills.tree.old.desc_local") }}{{ end }}</div>
       {{ if .LastSeen }}<p class="muted">{{ printf (T "tills.tree.last_seen") (datetime .LastSeen) }}</p>{{ end }}
       {{ if $.SyncPrimary }}
       {{ else if .Removable }}

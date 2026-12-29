@@ -11,7 +11,7 @@
   <a class="btn secondary" href="/items"{{ if .InItemsShell }} hx-get="/catalog" hx-target="#items-panel" hx-push-url="true"{{ end }}><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.catalog" }}</a>
 </div>
 
-<p class="muted">{{ T "catalog.option_sets.subtitle" }}</p>
+{{ hint (T "catalog.option_sets.subtitle") }}
 
 {{ template "option_sets_list" . }}
 {{ end }}

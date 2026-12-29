@@ -19,9 +19,9 @@
     <dt>{{ T "about.terms_link" }}</dt><dd><bdi dir="ltr">{{ .termsURL }}</bdi></dd>
     {{ if .deleteURL }}<dt>{{ T "about.delete_account_link" }}</dt><dd><bdi dir="ltr">{{ .deleteURL }}</bdi></dd>{{ end }}
   </dl>
-  <p class="muted">{{ T "about.addresses_help" }}</p>
+  <div class="hint-row">{{ hint (T "about.addresses_help") }}</div>
   {{ end }}
-  {{ if .deleteURL }}<p class="muted">{{ T "about.delete_account_howto" }}</p>{{ end }}
+  {{ if .deleteURL }}<div class="hint-row">{{ hint (T "about.delete_account_howto") }}</div>{{ end }}
   <h2 class="about-credits-title">{{ T "about.credits_title" }}</h2>
   <ul class="about-credits" data-testid="about-credits">
     <li>{{ T "about.credit_places" }}:

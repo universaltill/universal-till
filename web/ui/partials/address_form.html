@@ -11,7 +11,7 @@
   {{ if not .NoSearch }}
   <div class="sd-field sd-wide">
     <input type="search" id="{{ $ID }}search" data-addr-search autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" placeholder="{{ T "address.search_placeholder" }}" aria-label="{{ T "address.search_placeholder" }}" data-testid="{{ .TID }}-search">
-    <p class="muted sd-small" data-testid="{{ .TID }}-send-note">{{ T "address.send_note" }}</p>
+    <p class="muted">{{ T "address.send_note" }}</p>
   </div>
   <div class="sd-listbox" role="listbox" data-addr-list hidden aria-label="{{ T "address.search_placeholder" }}"></div>
   <p class="muted sd-small" data-addr-attr hidden></p>

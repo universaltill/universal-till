@@ -17,7 +17,7 @@
 {{ if eq .status "waiting" }}
   <p>{{ T "tills.pairing.waiting_title" }}</p>
   <p class="pairing-code" style="font-size:1.5rem; letter-spacing:.2em; font-weight:bold">{{ .code }}</p>
-  <p class="muted">{{ T "tills.pairing.waiting_help" }}</p>
+  <div class="hint-row">{{ hint (T "tills.pairing.waiting_help") }}</div>
 {{ else if eq .status "joined" }}
   <p>✓ {{ T "tills.joined" }}{{ with .shopName }}: {{ . }}{{ end }}</p>
   {{ if .restartSupported }}

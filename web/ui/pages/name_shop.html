@@ -10,7 +10,7 @@
   <a class="btn secondary btn-touch" href="{{ backtosaleurl }}" data-testid="name-shop-back"><span class="back-arrow" aria-hidden="true">←</span> {{ T "menu.back_to_sale" }}</a>
 </div>
 <div class="card name-shop-card" data-testid="name-shop">
-  <p class="muted">{{ T "name_shop.intro" }}</p>
+  {{ hint (T "name_shop.intro") }}
   <form class="name-shop-form" method="post" action="/name-shop" hx-boost="false" novalidate>
     <input type="hidden" name="next" value="{{ .view.Next }}">
     {{ if .view.AskShop }}
@@ -27,7 +27,7 @@
     {{ end }}
     {{ if .view.AskTill }}
     <label>{{ T "settings.tills.name_label" }}
-      <span class="muted" id="name-shop-till-help">{{ T "name_shop.till_name_help" }}</span>
+      <span class="visually-hidden" id="name-shop-till-help">{{ T "name_shop.till_name_help" }}</span>
       <input type="text" name="till_name" value="{{ .view.TillValue }}" maxlength="60"
              dir="auto" autocomplete="off" autocapitalize="words" spellcheck="false"
              aria-required="true"
@@ -35,6 +35,7 @@
              {{ if .view.TillErr }}class="field-invalid" aria-invalid="true"{{ end }}
              data-testid="name-shop-till">
     </label>
+    {{ hint (T "name_shop.till_name_help") }}
     {{ if .view.TillErr }}<p class="field-error-msg" id="name-shop-till-error" data-testid="name-shop-till-error">{{ T .view.TillErr }}</p>{{ end }}
     {{ end }}
     {{/* ADR-0238 d1 (ut-docs#7717): a till set up before the city step is

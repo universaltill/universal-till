@@ -9,7 +9,7 @@
     </ul>
   </div>
   {{ if .viaMainTill }}
-  <p class="muted">{{ T "cloud.connect.via_main" }}</p>
+  <div class="hint-row">{{ hint (T "cloud.connect.via_main") }}</div>
   {{ else }}
   <form class="cloud-email" hx-post="/api/enrol/claim-email" hx-target="#cloud-email-msg" hx-swap="innerHTML"
         hx-sync="this:drop" hx-disabled-elt="find button[type=submit]" hx-indicator="#cloud-email-busy">
@@ -30,7 +30,7 @@
     <button class="btn btn-touch cloud-go" type="submit">{{ if .trial }}{{ T "cloud.connect.start_trial" }}{{ else }}{{ T "cloud.connect.start_connect" }}{{ end }}</button>
     <span id="cloud-email-busy" class="htmx-indicator muted" role="status">{{ T "cloud.connect.email_busy" }}</span>
     <div id="cloud-email-msg" aria-live="polite"></div>
-    <p class="muted">{{ T "cloud.connect.email_help" }}</p>
+    <div class="hint-row">{{ hint (T "cloud.connect.email_help") }}</div>
     <p class="muted"><a href="/settings#settings-tills-shop">{{ T "cloud.connect.have_code" }}</a></p>
   </form>
   {{ end }}

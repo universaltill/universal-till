@@ -34,7 +34,7 @@
   <h2 class="backoffice-problems-head">{{ T "backoffice.problems" }}
     <span class="tag {{ .TagClass }}" data-testid="problems-status">{{ T .WorstKey }}</span></h2>
   {{ if .Groups }}
-  <p class="muted">{{ T "backoffice.problems_intro" }}</p>
+  <div class="hint-row">{{ hint (T "backoffice.problems_intro") }}</div>
   {{ range .Groups }}
   <section data-testid="problem-group-{{ .Area }}">
     <h3>{{ T .TitleKey }}</h3>

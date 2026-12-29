@@ -128,7 +128,7 @@
        direct link (see handlers.go's optToggle). */}}
   <div class="catalog-detail-modifiers catalog-detail-inherited">
     <div class="muted catalog-detail-label">{{ T "catalog.modifiers.inherited_title" }}</div>
-    <p class="muted catalog-inherited-help">{{ T "catalog.modifiers.inherited_help" }}</p>
+    <div class="hint-row">{{ hint (T "catalog.modifiers.inherited_help") }}</div>
     {{ if not .InheritedGroups }}<p class="muted">{{ T "catalog.modifiers.inherited_none" }}</p>{{ end }}
     {{ range .InheritedGroups }}
     <div class="modifier-admin-group modifier-admin-inherited{{ if .OptedOut }} vg-inactive{{ end }}" data-inherited-group="{{ .ID }}">

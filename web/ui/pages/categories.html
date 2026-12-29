@@ -52,7 +52,7 @@
        (aria-describedby) — never each row's button, which would make a
        screen reader repeat two sentences per row; each row's button only
        names its Alt+ArrowUp/Down keys (aria-keyshortcuts). */}}
-  <p class="muted list-reorder-hint" id="categories-reorder-hint">{{ T "categories.reorder_hint" }}</p>
+  <p class="muted list-reorder-hint visually-hidden" id="categories-reorder-hint">{{ T "categories.reorder_hint" }}</p><div class="hint-row">{{ hint (T "categories.reorder_hint") }}</div>
   <div id="categories-reorder-live" class="visually-hidden" role="status" aria-live="polite"></div>
   {{/* ut-docs#6056: one page-level description for every row-tap name button (never per row). */}}
   <span id="categories-row-edit-hint" class="visually-hidden" hidden>{{ T "common.edit" }}</span>
@@ -550,7 +550,7 @@
   <div class="category-dialog-section">
     <input type="hidden" name="show_on_sale_screen_field" value="1">
     <label class="field-check"><input type="checkbox" name="show_on_sale_screen" value="1" checked> {{ T "categories.show_on_sale_screen" }}</label>
-    <p class="muted category-dialog-help">{{ T "categories.show_on_sale_screen.help" }}</p>
+    <div class="hint-row category-dialog-help">{{ hint (T "categories.show_on_sale_screen.help") }}</div>
   </div>
 
   {{/* ut-docs#2284 (a): the category's tab/tile colour — the SAME fixed
@@ -591,7 +591,7 @@
        serialises the form as text and cannot see a File) notices a pick. */}}
   <div class="category-dialog-section">
     <div class="category-dialog-label">{{ T "categories.image.title" }}</div>
-    <p class="muted category-dialog-help">{{ T "categories.image.help" }}</p>
+    <div class="hint-row category-dialog-help">{{ hint (T "categories.image.help") }}</div>
     <div id="category-image-current" class="category-image-current" hidden>
       <img id="category-image-preview" src="" alt="" width="40" height="40">
       <span class="muted">{{ T "catalog.builtin_icon.custom_active" }}</span>
@@ -638,7 +638,7 @@
        group in the shop, replace-all on save (SetCategoryModifierGroups). */}}
   <div class="category-dialog-section">
     <div class="category-dialog-label">{{ T "catalog.modifiers.title" }}</div>
-    <p class="muted category-dialog-help">{{ T "categories.modifiers.help" }}</p>
+    <div class="hint-row category-dialog-help">{{ hint (T "categories.modifiers.help") }}</div>
     {{ if .root.groups }}
     <div class="field-checks category-dialog-checks" role="group" aria-label="{{ T "catalog.modifiers.title" }}">
       {{ range .root.groups }}
@@ -659,7 +659,7 @@
        the route on the next save. */}}
   <div class="category-dialog-section">
     <div class="category-dialog-label">{{ T "categories.routing.title" }}</div>
-    <p class="muted category-dialog-help">{{ T "categories.routing.help" }}</p>
+    <div class="hint-row category-dialog-help">{{ hint (T "categories.routing.help") }}</div>
     {{ if .root.stations }}
     <div class="field-checks category-dialog-checks" role="group" aria-label="{{ T "categories.routing.title" }}">
       {{ range .root.stations }}

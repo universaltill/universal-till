@@ -6,9 +6,9 @@
 <div class="card" data-testid="tills-add-chooser">
   <h3>{{ T "tills.add.chooser.title" }}</h3>
   <div class="choices">
-    <a class="choice" data-testid="tills-choice-another" href="/settings?need=another#settings-tills-add" hx-get="/ui/tills/section/add?need=another" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "another" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.another" }}</strong><span class="muted">{{ T "tills.add.chooser.another_help" }}</span></a>
-    <a class="choice" data-testid="tills-choice-join" href="/settings?need=join#settings-tills-add" hx-get="/ui/tills/section/add?need=join" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "join" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.join" }}</strong><span class="muted">{{ T "tills.add.chooser.join_help" }}</span></a>
-    <a class="choice" data-testid="tills-choice-replace" href="/settings?need=replace#settings-tills-add" hx-get="/ui/tills/section/add?need=replace" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "replace" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.replace" }}</strong><span class="muted">{{ T "tills.add.chooser.replace_help" }}</span></a>
+    <a class="choice" data-testid="tills-choice-another" href="/settings?need=another#settings-tills-add" hx-get="/ui/tills/section/add?need=another" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "another" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.another" }}</strong>{{ hint (T "tills.add.chooser.another_help") }}</a>
+    <a class="choice" data-testid="tills-choice-join" href="/settings?need=join#settings-tills-add" hx-get="/ui/tills/section/add?need=join" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "join" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.join" }}</strong>{{ hint (T "tills.add.chooser.join_help") }}</a>
+    <a class="choice" data-testid="tills-choice-replace" href="/settings?need=replace#settings-tills-add" hx-get="/ui/tills/section/add?need=replace" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "replace" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.replace" }}</strong>{{ hint (T "tills.add.chooser.replace_help") }}</a>
   </div>
 </div>
 
@@ -38,7 +38,7 @@
     <p>{{ printf (T "tills.add.another.only_main") .PrimaryTillName }}</p>
   {{ else }}
     {{ if .IsAndroid }}<div id="add-till-android-lan-access" hx-get="/ui/tills/add-android-lan-access" hx-trigger="load" hx-swap="innerHTML"></div>{{ end }}
-    <p class="muted">{{ T "tills.add.another.help" }}</p>
+    {{ hint (T "tills.add.another.help") }}
     <button class="btn primary" hx-post="/api/sync/enroll-token" hx-target="#till-qr" hx-swap="innerHTML">{{ T "tills.add.another.get_code" }}</button>
     <div id="till-qr" style="margin-top:.6rem"></div>
   {{ end }}
@@ -62,7 +62,7 @@
       next.click(); next.focus();
     }
   }">
-    <p class="muted">{{ T "tills.add.join.intro" }}</p>
+    {{ hint (T "tills.add.join.intro") }}
     {{/* ut-docs#1548: was two stacked cards (paste-a-code, then LAN
          discovery below it), each with its own till-name field — now two
          tabs sharing ONE. Same .tab-bar/.tab/.tab-panel pattern and
@@ -112,12 +112,12 @@
     <fieldset class="join-role" id="pairing-join-role">
       <legend>{{ T "tills.join_role.label" }}</legend>
       <label><input type="radio" name="role" value="additional" checked> {{ T "tills.role.replica" }}
-        <small class="muted">{{ T "tills.join_role.additional_help" }}</small></label>
+        </label> {{ hint (T "tills.join_role.additional_help") }}
       {{ if not onreader }}<label><input type="radio" name="role" value="satellite"> {{ T "tills.role.satellite" }}
-        <small class="muted">{{ T "tills.join_role.satellite_help" }}</small></label>{{ end }}
+        </label> {{ hint (T "tills.join_role.satellite_help") }}{{ end }}
     </fieldset>
     <div class="tab-panel" id="tills-panel-discover" role="tabpanel" aria-labelledby="tills-tab-discover" x-show="tab === 'discover'">
-      <p class="muted">{{ T "tills.discovery.help" }}</p>
+      {{ hint (T "tills.discovery.help") }}
       <button id="discover-btn" class="btn secondary" type="button">{{ T "tills.discovery.find_button" }}</button>
       <div id="discover-msg" class="muted" aria-live="polite" style="min-height:1.2rem; margin-inline-start:0"></div>
       <div id="discover-results"></div>
@@ -178,7 +178,7 @@
 <div class="card" data-testid="tills-add-replace">
   <h3>{{ T "tills.add.replace.title" }} {{ hint (T "tills.add.replace.help") }}</h3>
   <a class="btn secondary" href="#settings-tills-others">{{ T "tills.add.replace.go" }}</a>
-  <p class="small muted">{{ T "tills.add.replace.main" }}</p>
+  {{ hint (T "tills.add.replace.main") }}
 </div>
 {{ end }}
 

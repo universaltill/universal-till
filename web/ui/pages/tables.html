@@ -62,7 +62,7 @@
       <span data-when="edit" hidden>{{ T "tables.edit.done" }}</span>
     </button>
   </div>
-  <p class="muted" id="tables-edit-hint" hidden>{{ T "tables.edit.hint" }}</p>
+  <p class="muted visually-hidden" id="tables-edit-hint" hidden>{{ T "tables.edit.hint" }}</p><div class="hint-row">{{ hint (T "tables.edit.hint") }}</div>
   <p class="login-error" role="alert" id="tables-status" hidden></p>
 
   {{ if .tables }}
@@ -491,8 +491,8 @@
       <option value="round">{{ T "tables.shape.round" }}</option>
     </select>
   </label>
-  <p class="muted" id="table-help-new" hidden>{{ T "tables.new.help" }}</p>
-  <p class="muted" id="table-help-placed" hidden>{{ T "tables.new.help_placed" }}</p>
+  <p class="muted visually-hidden" id="table-help-new" hidden>{{ T "tables.new.help" }}</p><div class="hint-row">{{ hint (T "tables.new.help") }}</div>
+  <p class="muted visually-hidden" id="table-help-placed" hidden>{{ T "tables.new.help_placed" }}</p><div class="hint-row">{{ hint (T "tables.new.help_placed") }}</div>
 </form>
 {{ end }}
 
