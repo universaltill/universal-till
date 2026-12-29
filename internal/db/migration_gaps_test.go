@@ -17,9 +17,7 @@ var neverUsedMigrations = []int{125, 126, 127, 128, 129}
 
 // waitingMigrations are still on another branch. No release while one is
 // missing. When it is in, this test asks to delete its entry.
-var waitingMigrations = map[int]string{
-	184: "PR 3189, ut-docs#8894",
-}
+var waitingMigrations = map[int]string{}
 
 func migrationGapProblems(have, neverUsed []int, waiting map[int]string, release bool) []string {
 	var problems []string

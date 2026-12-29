@@ -15,6 +15,7 @@ import (
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/uislot"
 )
@@ -149,7 +150,9 @@ func (m *Manager) syncLocales() {
 				log.Printf("plugin %s: bad locale file %s: %v", id, e.Name(), err)
 				continue
 			}
-			locale := strings.TrimSuffix(e.Name(), ".json")
+			// one language however the file name spells it (ut-docs#8880), so a
+			// collision between two plugins is seen and settled by id order
+			locale := localetag.Normalize(strings.TrimSuffix(e.Name(), ".json"))
 			if layer[locale] == nil {
 				layer[locale] = map[string]string{}
 				source[name][locale] = map[string]string{}

@@ -3,8 +3,6 @@ package httpx
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/universaltill/universal-till/internal/countries"
-	"github.com/universaltill/universal-till/internal/refdata"
 	"html/template"
 	"io/fs"
 	"maps"
@@ -17,6 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"github.com/universaltill/universal-till/internal/countries"
+	"github.com/universaltill/universal-till/internal/localetag"
+	"github.com/universaltill/universal-till/internal/refdata"
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
@@ -761,7 +763,10 @@ func IsRTL(locale string) bool {
 
 // NativeLanguageName renders a locale code in its own language ("de" →
 // "Deutsch", "fa" → "فارسی") via x/text's CLDR self-names — fully offline, no
-// lookup service. Falls back to the raw code when the tag is unknown.
+// lookup service. Falls back to the raw code when the tag is unknown. When
+// the tag names a region or script that the self-name drops, it is added in
+// the same language ("ar-qa" → "العربية (قطر)", ut-docs#8880), so two
+// installed variants never read the same.
 // ut-docs#1125: the one native-name source for this codebase, shared by the
 // core-locale picker (setup/settings/menu, this file's "nativelocalename"
 // template func) and the plugin-catalog install tiles
@@ -772,10 +777,30 @@ func NativeLanguageName(code string) string {
 	if err != nil {
 		return code
 	}
-	if n := display.Self.Name(tag); n != "" {
-		return n
+	name := display.Self.Name(tag)
+	if name == "" {
+		return code
 	}
-	return code
+	base, script, region := tag.Raw()
+	plain, err := language.Compose(base)
+	if err != nil || name != display.Self.Name(plain) {
+		return name // no region or script, or the name already says it
+	}
+	var extra []string
+	if script.String() != "Zzzz" {
+		if n := display.Scripts(tag); n != nil && n.Name(script) != "" {
+			extra = append(extra, n.Name(script))
+		}
+	}
+	if region.String() != "ZZ" {
+		if n := display.Regions(tag); n != nil && n.Name(region) != "" {
+			extra = append(extra, n.Name(region))
+		}
+	}
+	if len(extra) == 0 {
+		return name
+	}
+	return name + " (" + strings.Join(extra, ", ") + ")"
 }
 
 // translator returns the wired i18n, or nil. The typed assertion matters:
@@ -1544,21 +1569,27 @@ func FuncsFor(locale string) template.FuncMap {
 	// this specific request's resolved locale (?lang=/ut_lang cookie). A
 	// manager's own browser can be on a different language than the shop's
 	// configured default without the picker showing the wrong selection.
-	// Normalized to the bare language prefix (same rule IsRTL already
-	// applies) rather than returning DefaultLocale() raw: a till that has
-	// never had its language explicitly changed carries the env-derived
-	// UT_DEFAULT_LOCALE default, which is a full BCP-47 tag like "en-US" —
-	// the picker's own options (AvailableLocales()) are always the bare
-	// shipped-locale codes ("en", "ar", ...), so an unnormalized comparison
-	// would show NO option selected on a till nobody has ever touched this
-	// setting on. httpx.DefaultLocale() itself is left raw for callers that
-	// need the real tag (e.g. alerts.go's notification push).
+	// Mapped onto the picker's own options (AvailableLocales()): the
+	// installed regional pack ("ar-QA" → "ar-qa", ut-docs#8880), else the
+	// base language (an untouched till carries "en-US"), so an option is
+	// always selected. httpx.DefaultLocale() itself is left raw for callers
+	// that need the real tag (e.g. alerts.go's notification push).
 	funcs["defaultlocale"] = func() string {
-		lang := strings.ToLower(DefaultLocale())
-		if i := strings.IndexAny(lang, "-_"); i > 0 {
-			lang = lang[:i]
+		tag := DefaultLocale()
+		if m := MatchLocale(tag, AvailableLocales()); m != "" {
+			return m
 		}
+		lang, _, _ := strings.Cut(localetag.Normalize(tag), "-")
 		return lang
+	}
+	// pickedlocale is "locale" as one of the picker's options, for marking
+	// the current one (the setup wizard, the staff menu); unchanged when
+	// that language is not installed.
+	funcs["pickedlocale"] = func() string {
+		if m := MatchLocale(locale, AvailableLocales()); m != "" {
+			return m
+		}
+		return locale
 	}
 	// shellsig gates boosted navigation (ADR-0098) — see ShellSignature.
 	// `any`, not string: RenderError and other minimal renders pass no

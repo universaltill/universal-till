@@ -1,4 +1,4 @@
--- 185_day_record_uploads.sql: ut-docs#8977 (ADR-0296). Which package of till
+-- 184_day_record_uploads.sql: ut-docs#8977 (ADR-0296). Which package of till
 -- and signature records (one per sales day) the cloud archive has accepted
 -- from THIS till, so an unchanged day is never sent twice.
 --

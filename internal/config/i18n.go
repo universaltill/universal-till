@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/msgfmt"
 )
 
@@ -72,7 +73,7 @@ func NewI18n(localesDir string, fallback string) (*I18n, error) {
 // NewI18nFS loads base locale files from any fs.FS (an embed.FS in
 // production, os.DirFS(dir) for tests/back-compat).
 func NewI18nFS(fsys fs.FS, fallback string) (*I18n, error) {
-	i := &I18n{messages: make(map[string]map[string]string), fresh: map[string]map[string]string{}, stale: map[string]map[string]string{}, overlays: make(map[string]map[string]string), shop: make(map[string]map[string]string), fallback: fallback}
+	i := &I18n{messages: make(map[string]map[string]string), fresh: map[string]map[string]string{}, stale: map[string]map[string]string{}, overlays: make(map[string]map[string]string), shop: make(map[string]map[string]string), fallback: localetag.Normalize(fallback)}
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		return nil, err
@@ -93,8 +94,9 @@ func NewI18nFS(fsys fs.FS, fallback string) (*I18n, error) {
 		}
 		i.messages[locale] = m
 	}
-	if _, ok := i.messages[fallback]; !ok {
-		i.messages[fallback] = map[string]string{}
+	i.messages = normalizeLocaleKeys(i.messages)
+	if _, ok := i.messages[i.fallback]; !ok {
+		i.messages[i.fallback] = map[string]string{}
 	}
 	return i, nil
 }
@@ -115,6 +117,9 @@ func NewI18nFS(fsys fs.FS, fallback string) (*I18n, error) {
 //  5. third-party plugin overlay — it adds locales and fills gaps, but never
 //     overrides a core string (ADR-0010).
 //
+// locale may be spelled any way (ut-docs#8880): every entry point normalises
+// it (localetag.Normalize), as every layer's keys are.
+//
 // The trailing "en" matters when i.fallback is itself non-English — e.g. a
 // shop's configured store.locale (ut-docs#861) — and a key is missing from
 // that fallback's own translation source (shipped locales can't drift,
@@ -123,6 +128,7 @@ func NewI18nFS(fsys fs.FS, fallback string) (*I18n, error) {
 // §4). Without this, resolution has nothing left to try and the raw key
 // renders instead of English text (ut-docs#995).
 func (i *I18n) T(locale, key string) string {
+	locale = localetag.Normalize(locale)
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	if v, _, ok := i.resolveLocked([]string{locale, baseLang(locale), i.fallback, baseLang(i.fallback), baseLocale}, key); ok {
@@ -151,6 +157,7 @@ func (i *I18n) SetKeyAliases(newToOld map[string]string) {
 // default or English and no key echo — ok is false when that language has no
 // value. For matching against a language's own words (ut-docs#2654).
 func (i *I18n) Lookup(locale, key string) (string, bool) {
+	locale = localetag.Normalize(locale)
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	v, _, ok := i.resolveLocked([]string{locale, baseLang(locale)}, key)
@@ -163,6 +170,9 @@ func (i *I18n) Lookup(locale, key string) (string, bool) {
 func (i *I18n) resolveLocked(locales []string, key string) (string, string, bool) {
 	old, aliased := i.aliases[key]
 	for _, loc := range locales {
+		if v, base, ok := i.shopBaseWordingLocked(loc, key); ok {
+			return v, base, true
+		}
 		if aliased {
 			// A shop's own wording saved under the old key still wins over
 			// every built-in or bundle text for the new key (ut-docs#7663).
@@ -180,6 +190,31 @@ func (i *I18n) resolveLocked(locales []string, key string) (string, string, bool
 			if v, _, ok := i.layerLookupLocked(loc, old); ok {
 				return v, loc, true
 			}
+		}
+	}
+	return "", "", false
+}
+
+// shopBaseWordingLocked is the shop's own wording for the base language of
+// a regional loc, when it saved none for the region itself: it beats a
+// regional pack's text, so a pack arriving does not undo it (ut-docs#8880).
+func (i *I18n) shopBaseWordingLocked(loc, key string) (string, string, bool) {
+	base := baseLang(loc)
+	if base == loc {
+		return "", "", false
+	}
+	keys := []string{key}
+	if old, aliased := i.aliases[key]; aliased {
+		keys = append(keys, old)
+	}
+	for _, k := range keys {
+		if _, own := i.shop[loc][k]; own {
+			return "", "", false
+		}
+	}
+	for _, k := range keys {
+		if v, ok := i.shop[base][k]; ok {
+			return v, base, true
 		}
 	}
 	return "", "", false
@@ -216,6 +251,7 @@ func (i *I18n) layerLookupLocked(loc, key string) (string, string, bool) {
 // argument) falls back to the English value; if English fails too, its
 // raw text renders. An unknown key renders as the key, like T.
 func (i *I18n) TM(locale, key string, args map[string]any, opts msgfmt.Options) string {
+	locale = localetag.Normalize(locale)
 	i.mu.RLock()
 	v, src, ok := i.resolveLocked([]string{locale, baseLang(locale), i.fallback, baseLang(i.fallback), baseLocale}, key)
 	en, _, enOK := i.resolveLocked([]string{baseLocale}, key)
@@ -263,10 +299,7 @@ func (i *I18n) Has(key string) bool {
 func (i *I18n) SetShopOverrides(shop map[string]map[string]string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if shop == nil {
-		shop = map[string]map[string]string{}
-	}
-	i.shop = shop
+	i.shop = normalizeLocaleKeys(shop)
 	i.gen++
 }
 
@@ -294,6 +327,7 @@ type TranslationEntry struct {
 // (guard-i18n.sh), but a language bundle legitimately can: it may lag English
 // (ADR-0160 section 2), so a locale may miss keys en.json has.
 func (i *I18n) Entries(locale string) []TranslationEntry {
+	locale = localetag.Normalize(locale)
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	keys := map[string]bool{}
@@ -330,6 +364,9 @@ func (i *I18n) lookupLocked(locale, key string) string {
 // lookupWithSourceLocked mirrors T's precedence for ONE locale (no fallback
 // chain — the editor shows what this locale itself defines).
 func (i *I18n) lookupWithSourceLocked(locale, key string) (string, string) {
+	if v, _, ok := i.shopBaseWordingLocked(locale, key); ok {
+		return v, "shop"
+	}
 	for _, loc := range []string{locale, baseLang(locale)} {
 		if v, src, ok := i.layerLookupLocked(loc, key); ok {
 			return v, src
@@ -361,6 +398,11 @@ func (i *I18n) SetPluginLocales(pl PluginLocales) {
 	// Built-in files never change after NewI18nFS, so the check runs on a
 	// snapshot outside the write lock: T() isn't blocked while every plugin
 	// string goes through the placeholder regex on each reload.
+	pl = PluginLocales{
+		FirstPartyFresh: normalizeLocaleKeys(pl.FirstPartyFresh),
+		FirstPartyStale: normalizeLocaleKeys(pl.FirstPartyStale),
+		ThirdParty:      normalizeLocaleKeys(pl.ThirdParty),
+	}
 	i.mu.RLock()
 	coreEN := i.messages[baseLocale]
 	i.mu.RUnlock()

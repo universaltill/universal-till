@@ -612,7 +612,7 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			langs, _ := setupInstallableLanguages(r.Context(), d)
 			catalogHasCode := false
 			for _, l := range langs {
-				if l.Locale == code {
+				if baseLang(l.Locale) == code {
 					catalogHasCode = true
 					break
 				}

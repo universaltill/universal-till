@@ -12,6 +12,7 @@ import (
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins/marketplace"
@@ -183,7 +184,8 @@ func setupLanguageCatalogEntries(ctx context.Context, d *common.Deps) (entries [
 }
 
 // installableLanguage is one catalog-only language tile on the wizard's
-// step 1: the base-language subtag the install POST re-resolves through,
+// step 1: the normalised locale tag ("de", "ar-qa") the install POST
+// re-resolves through,
 // its native display name (what the tile shows — a German speaker looks for
 // "Deutsch", not "German"), and the backing listing id (display/debug; the
 // POST only needs the locale, which the handler re-resolves via the same
@@ -195,13 +197,13 @@ type installableLanguage struct {
 }
 
 // installableSetupLanguages maps catalog entries to the wizard's tile list:
-// language listings only, one tile per base-language subtag, skipping any
-// locale already covered by the bundled/installed set (no redundant tile for
-// a language the till already speaks).
+// language listings only, one tile per locale tag, skipping any tag already
+// bundled or installed. A regional pack is its own tile next to the base
+// language (ut-docs#8880).
 func installableSetupLanguages(entries []marketplace.PluginSummary, available []string) []installableLanguage {
 	covered := make(map[string]bool, len(available))
 	for _, a := range available {
-		if b := baseLang(strings.TrimSpace(a)); b != "" {
+		if b := localetag.Normalize(strings.TrimSpace(a)); b != "" {
 			covered[b] = true
 		}
 	}
@@ -216,7 +218,7 @@ func installableSetupLanguages(entries []marketplace.PluginSummary, available []
 			listingID = e.ID
 		}
 		for _, loc := range e.AvailableLocales {
-			b := baseLang(strings.TrimSpace(loc))
+			b := localetag.Normalize(strings.TrimSpace(loc))
 			if b == "" || !isPlausibleLocale(b) || covered[b] {
 				continue
 			}
@@ -269,7 +271,7 @@ func setupLanguageInstallHandler(d *common.Deps, svc *auth.Service) http.Handler
 			return
 		}
 		_ = r.ParseForm()
-		locale := baseLang(strings.TrimSpace(r.PostFormValue("locale")))
+		locale := localetag.Normalize(strings.TrimSpace(r.PostFormValue("locale")))
 
 		// Only a locale the current cached catalog actually offers may be
 		// installed — the form body never gets to pick an arbitrary listing.
@@ -328,21 +330,10 @@ func setupLanguageInstallHandler(d *common.Deps, svc *auth.Service) http.Handler
 		// Continue the wizard in the language it's already showing (cookie or
 		// default — never the not-yet-installed pick), with install_pending
 		// driving the "still installing in the background" note.
-		current := baseLang(httpx.ResolveLocale(w, r))
-		if !localeAvailable(current) {
+		current := httpx.MatchLocale(httpx.ResolveLocale(w, r), httpx.AvailableLocales())
+		if current == "" {
 			current = "en"
 		}
 		http.Redirect(w, r, "/setup?lang="+url.QueryEscape(current)+"&install_pending="+url.QueryEscape(locale), http.StatusSeeOther)
 	}
-}
-
-// localeAvailable reports whether the till ships (or has installed) locale —
-// exact match against httpx.AvailableLocales' bare codes.
-func localeAvailable(locale string) bool {
-	for _, a := range httpx.AvailableLocales() {
-		if a == locale {
-			return true
-		}
-	}
-	return false
 }

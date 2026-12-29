@@ -10,6 +10,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/langstats"
+	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/netaccess"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
@@ -94,6 +95,18 @@ func buildStaffLanguageRows(stats []langstats.Lang, available []string, offered 
 	if len(chosen) == 0 {
 		chosen["en"] = true // the unset default (StaffLocalesFor)
 	}
+	// Installed rows are ticked by the exact language the stored list means:
+	// "ar-qa" does not tick "ar" (ut-docs#8880).
+	picked := httpx.ParseStaffLocales(stored)
+	if len(picked) == 0 {
+		picked = []string{"en"}
+	}
+	ticked := map[string]bool{}
+	for _, c := range picked {
+		if !offered[localetag.Normalize(c)] { // still downloading: not its base language
+			ticked[httpx.MatchLocale(c, available)] = true
+		}
+	}
 	type best struct {
 		name    string
 		percent float64
@@ -102,7 +115,8 @@ func buildStaffLanguageRows(stats []langstats.Lang, available []string, offered 
 	var variants []langstats.Lang
 	for _, s := range stats {
 		code := strings.ReplaceAll(s.Code, "_", "-")
-		if strings.Contains(code, "-") && hasBase(stats, baseLang(code)) {
+		own := localetag.Normalize(code)
+		if strings.Contains(code, "-") && (hasBase(stats, baseLang(code)) || offered[own] || slices.Contains(available, own)) {
 			variants = append(variants, s) // en_GB next to en: its own visible row
 			continue
 		}
@@ -123,16 +137,33 @@ func buildStaffLanguageRows(stats []langstats.Lang, available []string, offered 
 		if inst != "" {
 			row.Locale = inst
 			row.Default = inst == def
-			row.Checked = chosen[baseLang(inst)] || row.Default
+			row.Checked = ticked[inst] || row.Default
 		} else {
 			row.Checked = chosen[b] && row.Offered
 		}
-		seen[baseLang(row.Locale)] = true
+		seen[row.Locale] = true
 		rows = append(rows, row)
 	}
 	for _, v := range variants {
 		code := strings.ReplaceAll(v.Code, "_", "-")
 		b := baseLang(code)
+		// a variant with its own installed pack is a language like any other
+		if own := localetag.Normalize(code); slices.Contains(available, own) {
+			seen[own] = true
+			rows = append(rows, staffLangRow{
+				Locale: own, Name: httpx.NativeLanguageName(own), Percent: v.Percent, HasPercent: true, Installed: true,
+				Low: v.Percent < publishBarPercent, Checked: ticked[own] || own == def, Default: own == def,
+			})
+			continue
+		}
+		if own := localetag.Normalize(code); offered[own] {
+			seen[own] = true
+			rows = append(rows, staffLangRow{
+				Locale: own, Name: httpx.NativeLanguageName(own), Percent: v.Percent, HasPercent: true, Offered: true,
+				Low: v.Percent < publishBarPercent, Checked: slices.ContainsFunc(picked, func(c string) bool { return localetag.Normalize(c) == own }),
+			})
+			continue
+		}
 		baseInstalled := httpx.MatchLocale(b, available) != ""
 		rows = append(rows, staffLangRow{
 			Locale: code, Name: v.Name, Percent: v.Percent, HasPercent: true, Variant: true,
@@ -141,10 +172,10 @@ func buildStaffLanguageRows(stats []langstats.Lang, available []string, offered 
 		})
 	}
 	for _, a := range available { // installed here but not in the project: no percentage
-		if seen[baseLang(a)] {
+		if seen[a] {
 			continue
 		}
-		rows = append(rows, staffLangRow{Locale: a, Name: httpx.NativeLanguageName(a), Installed: true, Checked: chosen[baseLang(a)] || a == def, Default: a == def})
+		rows = append(rows, staffLangRow{Locale: a, Name: httpx.NativeLanguageName(a), Installed: true, Checked: ticked[a] || a == def, Default: a == def})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Locale < rows[j].Locale })
 	return rows
@@ -170,15 +201,18 @@ type staffLanguageDownloadView struct {
 // is queued, else unavailable (the pack left the queue without arriving: no
 // listing for it right now).
 func staffLanguageDownloadState(ctx context.Context, d *common.Deps, locale string) staffLanguageDownloadView {
-	locale = baseLang(strings.TrimSpace(locale))
+	locale = localetag.Normalize(strings.TrimSpace(locale))
 	v := staffLanguageDownloadView{NativeName: httpx.NativeLanguageName(locale)}
-	if installedLocaleFor(locale) != "" {
+	if httpx.InstalledLocale(locale) {
 		v.State = "ready"
 		return v
 	}
-	pending, err := loadPendingBasePlugins(ctx, d)
-	if err != nil || slices.Contains(pending, basePluginSpec{CanonicalType: "language", Locale: locale}) {
+	if queued, err := languagePackQueued(ctx, d, locale); err != nil || queued {
 		v.State = "installing" // unknown: keep waiting rather than give up
+		return v
+	}
+	if installedLocaleFor(locale) != "" {
+		v.State = "ready"
 		return v
 	}
 	v.State = "unavailable"
@@ -200,16 +234,18 @@ func registerStaffLanguageDownload(mux *http.ServeMux, d *common.Deps) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		locale := baseLang(strings.TrimSpace(r.PostFormValue("locale")))
+		locale := localetag.Normalize(strings.TrimSpace(r.PostFormValue("locale")))
 		v := staffLanguageDownloadView{NativeName: httpx.NativeLanguageName(locale)}
 		switch {
 		case locale == "" || len(locale) > 12:
 			w.WriteHeader(http.StatusBadRequest)
 			return
-		case installedLocaleFor(locale) != "":
+		case httpx.InstalledLocale(locale):
 			v.State = "ready"
 		case queueLanguageDownload(r.Context(), d, locale):
 			v.State = "installing"
+		case installedLocaleFor(locale) != "":
+			v.State = "ready"
 		default:
 			v.State = "unavailable"
 		}
@@ -220,7 +256,7 @@ func registerStaffLanguageDownload(mux *http.ServeMux, d *common.Deps) {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		locale := baseLang(strings.TrimSpace(r.URL.Query().Get("locale")))
+		locale := localetag.Normalize(strings.TrimSpace(r.URL.Query().Get("locale")))
 		if locale == "" || len(locale) > 12 {
 			w.WriteHeader(http.StatusBadRequest)
 			return

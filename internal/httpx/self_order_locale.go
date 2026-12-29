@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/universaltill/universal-till/internal/localetag"
 )
 
 // SelfOrderLocaleCookie carries a self-order kiosk customer's language pick
@@ -45,7 +47,7 @@ func ClearSelfOrderLocale(w http.ResponseWriter) {
 // (AvailableLocales). The self-order routes are auth-exempt and the cookie
 // is client-controlled, so nothing else is trusted as a locale.
 func InstalledLocale(locale string) bool {
-	return locale != "" && slices.Contains(AvailableLocales(), locale)
+	return locale != "" && slices.Contains(AvailableLocales(), localetag.Normalize(locale))
 }
 
 // isSelfOrderPath matches the routes registerSelfOrder and the self-order

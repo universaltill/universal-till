@@ -24,7 +24,7 @@ Self-order fits counter-service cafés, bakeries and quick-service shops, where 
 2. Open Settings → **Tills & devices** → **Kiosk** and, under **Kiosk payment mode**, choose **Card / contactless (kiosk)** (the default) or **Pay at counter**. It needs a manager. On a joined till this is a shop-wide setting.
 3. In the same **Kiosk** section, under **Kiosk idle reset**, pick **Off**, 30, **60** (the default), 120 or 180 **seconds**. On a joined till this is a shop-wide setting.
 4. Set the screen size (the 70% to 130% picker at the top of the card) and **Window mode** in Settings → **Look & feel** → **Display**. The window mode **Kiosk** (a locked full-screen window) is a different thing from the **Self-order kiosk** device profile: the profile decides what the till shows, the window mode decides how the window behaves. See [Languages & display](/help/display).
-5. To offer more languages, install a language pack under Settings → **Language**. Picking a downloaded language there also makes it the till's own language, so set the till's language back afterwards. Every installed language appears on the start screen.
+5. To offer more languages, install a language pack under Settings → **Language**. Picking a downloaded language there also makes it the till's own language, so set the till's language back afterwards. Installed languages appear on the start screen. Where the shop's own language has a regional version installed, only the shop's one is shown for that language.
 6. Card payments need a payment method and a terminal; see [Payments](/help/payments). For receipts see [Printing](/help/printing).
 
 ## What the customer sees

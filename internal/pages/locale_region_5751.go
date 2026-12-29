@@ -6,6 +6,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
@@ -100,6 +101,24 @@ func shopLocaleForPick(picked, current, countryDefault string, confirmed bool) s
 	return picked
 }
 
+// shopLocaleForPickInstalled is shopLocaleForPick with regional language
+// packs in mind (ut-docs#8880). A pick of the tag already stored or derived,
+// spelled differently, keeps that spelling; and a region is never kept if it
+// would show another installed language than the one picked (plain "ar" on an
+// "ar-QA" shop with the ar-qa pack stores "ar").
+func shopLocaleForPickInstalled(picked, current, countryDefault string, confirmed bool, available []string) string {
+	for _, tag := range []string{current, countryDefault} {
+		if tag != "" && localetag.Normalize(tag) == localetag.Normalize(picked) {
+			return tag
+		}
+	}
+	stored := shopLocaleForPick(picked, current, countryDefault, confirmed)
+	if httpx.MatchLocale(stored, available) != httpx.MatchLocale(picked, available) {
+		return picked
+	}
+	return stored
+}
+
 // resolveShopLocalePick gathers shopLocaleForPick's inputs. Read failures
 // degrade to "store the pick as given".
 func resolveShopLocalePick(ctx context.Context, d *common.Deps, picked, country string) string {
@@ -117,5 +136,5 @@ func resolveShopLocalePick(ctx context.Context, d *common.Deps, picked, country 
 			countryDefault = strings.TrimSpace(cs.DefaultLocale)
 		}
 	}
-	return shopLocaleForPick(picked, strings.TrimSpace(d.CurrentState().Locale), countryDefault, confirmed)
+	return shopLocaleForPickInstalled(picked, strings.TrimSpace(d.CurrentState().Locale), countryDefault, confirmed, httpx.AvailableLocales())
 }
