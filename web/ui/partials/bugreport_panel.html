@@ -76,7 +76,7 @@
   <!-- Screen recording (voice notes were removed, ut-docs#7817): a full-width
        row like the screenshot row below, not a half-empty two-column grid. -->
   <div class="set-gap">
-    <p><strong>{{ T "issuereport.screen_label" }}</strong></p>
+    <p><strong>{{ T "issuereport.screen_label" }}</strong> {{ hint (T "issuereport.recording_across_pages") }}</p>
     <button type="button" class="btn secondary" id="ir-screen-btn">{{ T "issuereport.screen_record" }}</button>
     <video id="ir-screen-preview" controls style="display:none; margin-top:.5rem; width:100%; max-height:240px"></video>
   </div>
@@ -100,16 +100,17 @@
        outside #ut-page, ADR-0098) and a FULL load keeps what was captured
        up to that point (timeslice chunks persisted as they land, see
        bugreport-draft.js) — say that instead, next to the recorders. -->
-  <p class="set-gap muted bugreport-nav-note">{{ T "issuereport.recording_across_pages" }}</p>
-  <p class="muted">{{ T "issuereport.logs_note" }}</p>
-  <label class="bugreport-activity"><input type="checkbox" id="ir-include-activity" checked> <span>{{ T "issuereport.include_activity" }}</span></label>
-  <p class="muted">{{ T "issuereport.include_activity_hint" }}</p>
+  <div class="bugreport-activity"><label class="bugreport-activity"><input type="checkbox" id="ir-include-activity" checked> <span>{{ T "issuereport.include_activity" }}</span></label> {{ hint (T "issuereport.include_activity_hint") }}</div>
+  <p class="muted">{{ T "issuereport.logs_title" }} {{ hint (T "issuereport.logs_note") }}</p>
   <!-- "My reports" (ut-docs#348): where sent reports and their statuses
        live. A plain link, not htmx — it's a full page; the draft (and what a
        running recording has captured so far) survives it (ut-docs#2342).
        ut-docs#3120: only for who can open it — /my-reports lists every
        report this till sent and is gated on "reports" (a cashier got 403). -->
   {{ if allowed "reports" }}<p><a href="/my-reports">{{ T "issuereport.view_my_reports" }}</a></p>{{ end }}
+  {{/* Owner 2026-12-29: the window's size is the person's own. Drag, or arrow keys. */}}
+  <button type="button" class="bugreport-grip" id="bugreport-grip" data-testid="bugreport-grip"
+          title="{{ T "issuereport.resize" }}" aria-label="{{ T "issuereport.resize" }}"></button>
 </section>
 
 <script>
@@ -158,7 +159,7 @@
     function contactErrEl() { return document.getElementById('ir-contact-error'); }
     function clearContactError() {
       var ce = contactEl(), er = contactErrEl();
-      if (ce) { ce.removeAttribute('aria-invalid'); ce.setAttribute('aria-describedby', 'ir-contact-hint'); }
+      if (ce) { ce.removeAttribute('aria-invalid'); ce.removeAttribute('aria-describedby'); }
       if (er) { er.hidden = true; er.textContent = ''; }
     }
     function showContactError(msg) {
@@ -167,7 +168,7 @@
       er.textContent = msg || T.contactCheck;
       er.hidden = false;
       ce.setAttribute('aria-invalid', 'true');
-      ce.setAttribute('aria-describedby', 'ir-contact-hint ir-contact-error');
+      ce.setAttribute('aria-describedby', 'ir-contact-error');
       ce.focus();
       // The panel is short and scrolls: bring the message itself into view
       // (focus() only scrolls the input), nearest so nothing jumps if visible.
@@ -1048,6 +1049,75 @@
     head.addEventListener('lostpointercapture', endDrag, { once: true });
 
     armResizeGuard();
+  });
+
+  // The size: two custom properties app.css uses, so the phone sheet ignores
+  // them. Kept on this till, not in the draft. A pointer or the arrow keys.
+  var SIZE_KEY = 'ut-bugreport-size', MIN_W = 280, MIN_H = 200;
+  var grip = document.getElementById('bugreport-grip');
+  function applySize(w, h) {
+    panel.style.setProperty('--bugreport-w', clamp(w, MIN_W, window.innerWidth) + 'px');
+    panel.style.setProperty('--bugreport-h', clamp(h, MIN_H, window.innerHeight) + 'px');
+  }
+  // side: -1 moves the left edge, 1 the right one, 0 neither; down: the bottom.
+  function resizeFrom(box, side, down, dx, dy) {
+    var w = side < 0 ? clamp(box.width - dx, MIN_W, box.right) : side > 0 ? clamp(box.width + dx, MIN_W, window.innerWidth - box.left) : box.width;
+    applySize(w, down ? clamp(box.height + dy, MIN_H, window.innerHeight - box.top) : box.height);
+    moveTo(side < 0 ? box.right - w : box.left, box.top, false);
+  }
+  // Which edge a point is on. The strip counts as the bottom edge, its ends
+  // (a finger wide) as the corners; elsewhere the edge is EDGE px, for a mouse.
+  var EDGE = 7, CORNER = 48;
+  function edgeAt(e) {
+    var b = panel.getBoundingClientRect(), strip = e.target === grip, near = strip ? CORNER : EDGE;
+    var side = e.clientX - b.left < near ? -1 : b.right - e.clientX < near ? 1 : 0;
+    var down = strip || b.bottom - e.clientY < EDGE;
+    return side || down ? { side: side, down: down } : null;
+  }
+  function edgeCursor(at) { return !at ? '' : !at.side ? 'ns-resize' : !at.down ? 'ew-resize' : at.side < 0 ? 'nesw-resize' : 'nwse-resize'; }
+  function keepSize() {
+    var r = panel.getBoundingClientRect();
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify([Math.round(r.width), Math.round(r.height)])); } catch (e) { /* this visit only */ }
+    armResizeGuard();
+    reclampIfDragged();
+  }
+  try {
+    var size = JSON.parse(localStorage.getItem(SIZE_KEY) || 'null');
+    if (size && size[0] > 0 && size[1] > 0) applySize(size[0], size[1]);
+  } catch (e) { /* the standard size */ }
+  var resizing = false;
+  panel.addEventListener('pointermove', function (e) {
+    if (resizing || e.pointerType === 'touch' || phoneTier()) return;
+    var c = edgeCursor(edgeAt(e));
+    panel.style.cursor = c; grip.style.cursor = c;
+  });
+  // Capture phase: an edge beside the head resizes, it does not start a move.
+  panel.addEventListener('pointerdown', function (e) {
+    if (resizing || phoneTier() || e.button !== 0 || (e.pointerType === 'touch' && e.target !== grip)) return;
+    var at = edgeAt(e);
+    if (!at) return;
+    e.preventDefault(); e.stopPropagation();
+    var id = e.pointerId, x = e.clientX, y = e.clientY, box = panel.getBoundingClientRect();
+    resizing = true;
+    grip.setPointerCapture(id);
+    grip.style.cursor = edgeCursor(at);
+    function move(m) { if (m.pointerId === id) resizeFrom(box, at.side, at.down, m.clientX - x, m.clientY - y); }
+    function done(m) {
+      if (m.pointerId !== id) return;
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('lostpointercapture', done);
+      resizing = false;
+      keepSize();
+    }
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('lostpointercapture', done); // follows every end: release, cancel, taken away
+  }, true);
+  grip.addEventListener('keydown', function (e) {
+    var step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key];
+    if (!step || phoneTier()) return;
+    e.preventDefault();
+    resizeFrom(panel.getBoundingClientRect(), step[0] ? -1 : 0, !!step[1], step[0], step[1]);
+    keepSize();
   });
 
   // /report-issue renders the panel already open (server-side class, so it

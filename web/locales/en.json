@@ -1429,6 +1429,8 @@
   "issuereport.partner_confirm_v1": "I have read this.",
   "issuereport.partner_notice_v1": "Universal Till and your shop's support partner, now or later, can read all of this report, including your email address.",
   "issuereport.panel_close": "Close",
+  "issuereport.resize": "Change the size of this window",
+  "issuereport.logs_title": "What we send with it",
   "issuereport.panel_title": "Report an issue",
   "issuereport.route_note": "You can open the report panel from any screen with the 🐞 button in the top bar.",
   "issuereport.save": "Save report",

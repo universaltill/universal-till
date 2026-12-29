@@ -4555,7 +4555,8 @@ body[data-ut-tender-check="checking"] #split-tender-submit { opacity: .55; }
 /* ^ "unknown" in ink, not --danger (3.8-4.1:1 on its tint); the red stays in
    the tint and border, like .receipt-recovered-notice. */
 #payment-check.error, #tender-check-bar.error { color: var(--text); }
-#pos-alert { margin-block-end: .6rem; }
+/* Stays in view on a scrolled page: a press at the bottom must not fail unseen. */
+#pos-alert { margin-block-end: .6rem; position: sticky; inset-block-start: .5rem; z-index: 80; }
 /* ut-docs#6962: the overlay body already has a flex gap. */
 #payment-notice { margin-block-end: 0; }
 /* ut-docs#6154: the printerless-kiosk notice wraps so its link drops under the text at 360px / long locales. */
@@ -7312,7 +7313,8 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
      needs the clearance. */
   inset-block-start: 1rem;
   inset-inline-end: 1rem;
-  inline-size: min(26rem, calc(100vw - 2rem));
+  inline-size: min(var(--bugreport-w, 26rem), calc(100vw - 2rem));
+  block-size: var(--bugreport-h, auto);
   /* The sale screen's tender panel is content-sized and bottom-anchored in
      the end column (~25-30rem tall at 1x scale on short viewports), so a
      plain "under 100vh" cap still landed the panel on top of the barcode
@@ -7321,7 +7323,7 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
      viewport bottom instead: on short screens the panel shrinks (its own
      overflow-y takes over), on tall ones 55vh wins. The 12rem floor keeps
      it usable on extreme viewports at the cost of some overlap there. */
-  max-block-size: max(12rem, min(55vh, calc(100vh - 33rem)));
+  max-block-size: var(--bugreport-h, max(12rem, min(55vh, calc(100vh - 33rem))));
   overflow-y: auto;
   z-index: 90;
   background: var(--surface, #fff);
@@ -7331,7 +7333,6 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
   padding: .85rem;
   text-align: start;
 }
-.bugreport-panel.open { display: block; }
 /* ut-docs#395: draggable so the operator can shift the panel off whatever
    it's covering. touch-action: none stops the kiosk touchscreen's own
    scroll/pan gesture from competing with the drag; user-select: none stops
@@ -7348,7 +7349,20 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
   color: var(--muted, #64748b); padding: .25rem .5rem; border-radius: .4rem;
   touch-action: auto; user-select: auto; }
 .bugreport-close:hover, .bugreport-close:focus-visible { background: var(--surface-2, #f8fafc); color: inherit; }
-.bugreport-nav-note { font-weight: 600; }
+/* The strip that resizes the window, always in view: its two corners, and with
+   a mouse also the window's other edges (bugreport_panel.html). */
+.bugreport-grip { position: sticky; inset-block-end: -.85rem; display: block; inline-size: calc(100% + 1.7rem); block-size: 1.9rem;
+  margin: .25rem -.85rem -.85rem; padding: 0; border: 0; border-block-start: 1px solid var(--border, #e2e8f0); border-radius: 0;
+  background: var(--surface, #fff); cursor: ns-resize; touch-action: none; }
+.bugreport-grip::before, .bugreport-grip::after { content: ""; position: absolute; inset-block-end: .5rem; inline-size: .8rem; block-size: .8rem;
+  border-block-end: 3px solid var(--muted, #64748b); }
+.bugreport-grip::before { inset-inline-start: .5rem; border-inline-start: 3px solid var(--muted, #64748b); border-end-start-radius: .3rem; }
+.bugreport-grip::after { inset-inline-end: .5rem; border-inline-end: 3px solid var(--muted, #64748b); border-end-end-radius: .3rem; }
+/* A window made taller than its content keeps the strip at its bottom edge. */
+.bugreport-panel.open { display: flex; flex-direction: column; align-items: stretch; }
+.bugreport-panel > * { flex: none; }
+.bugreport-panel > .bugreport-grip { margin-block-start: auto; }
+@media (max-width: 480px) { .bugreport-grip { display: none; } }
 /* For the one moment the page checks that nothing lies over the text. */
 html.ir-cover-check *, html.ir-cover-check *::before, html.ir-cover-check *::after { pointer-events: auto !important; }
 /* ut-docs#8757/#8773: who can read the report, and the tick that confirms it,
@@ -7415,7 +7429,7 @@ html.ir-cover-check *, html.ir-cover-check *::before, html.ir-cover-check *::aft
   .bugreport-panel {
     inset-block: var(--phone-top-h, 56px) 0 !important;
     inset-inline: 0 !important;
-    inline-size: auto; max-block-size: none;
+    inline-size: auto; block-size: auto; max-block-size: none;
     z-index: 59;
     border: 0; border-radius: 0; box-shadow: none;
     padding: 0 1rem calc(1rem + var(--phone-sb-h, 0px) + env(safe-area-inset-bottom));

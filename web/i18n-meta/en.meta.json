@@ -335,6 +335,8 @@
   "settings.backup.working_now": {"description": "Shown beside a spinner while the till makes a backup.", "review": "standard", "max_length": 60},
   "settings.backup.working_restore": {"description": "Shown beside a spinner while the till prepares a backup for restore.", "review": "standard", "max_length": 60},
   "tills.join_busy": {"description": "Shown beside a spinner while a new till joins the shop and copies its data.", "review": "standard", "max_length": 80},
+  "issuereport.resize": {"description": "Name of the corner that resizes the issue report window.", "review": "standard", "max_length": 50},
+  "issuereport.logs_title": {"description": "Label before a ? that explains which technical logs go with an issue report.", "review": "standard", "max_length": 40},
   "power.close.btn": {"description": "Button in the Power panel that stops the till app.", "review": "standard", "max_length": 30},
   "power.close.try_again": {"description": "Power panel action label after an accepted close did not stop the app.", "review": "standard", "max_length": 30},
   "power.close.still_open": {"description": "Shown after the app remains open for 15 seconds after accepting Close app.", "review": "standard", "max_length": 90},
