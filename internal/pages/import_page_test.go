@@ -657,7 +657,7 @@ func TestImport_FilePickerAcceptsCloudStorageOctetStream(t *testing.T) {
 		t.Fatalf("GET /import: code %d body %s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, `accept=".csv,text/csv,.bkp,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip,application/octet-stream"`) {
+	if !strings.Contains(body, `accept=".csv,text/csv,text/comma-separated-values,.bkp,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip,application/octet-stream"`) {
 		t.Fatalf("file input accept must widen to include application/octet-stream "+
 			"(cloud-storage-reported MIME for an unrecognised binary like .bkp) and "+
 			".xlsx/its real MIME type (ut-docs#1837) "+
