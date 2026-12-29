@@ -59,7 +59,7 @@
         enctype="multipart/form-data" hx-indicator="#vouchers-import-busy" hx-disabled-elt="find button[type=submit]">
     <input type="hidden" name="commit" value="0">
     <p>
-      <input type="file" name="file" accept=".csv,text/csv" required>
+      <input type="file" name="file" accept=".csv,text/csv,text/comma-separated-values" required>
     </p>
     <button class="btn primary" type="submit">{{ T "vouchers_import.preview_btn" }}</button>
   </form>

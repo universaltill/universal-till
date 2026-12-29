@@ -26,6 +26,7 @@
           <td class="stocktake-num">
             <input type="text" class="stocktake-input" inputmode="decimal" autocomplete="off" aria-label="{{ T "inventory.stocktake.col_counted" }}: {{ .Name }}{{ if .VariantName }} — {{ .VariantName }}{{ end }}">
             <div class="stocktake-err muted" hidden>{{ T "inventory.stocktake.bad_number" }}</div>
+            <div class="stocktake-read-as" role="status" hidden></div>
           </td>
         </tr>
         {{ end }}

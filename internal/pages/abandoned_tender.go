@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -50,7 +51,7 @@ func abandonedTenderHandler(d *common.Deps) pos.AbandonedTenderHandler {
 // a refund: it could pay out money that was never taken.
 func warnUnknownLegs(legs []pos.UnknownLeg, what string) {
 	for _, l := range legs {
-		logging.L().Warnf("%s with a payment of UNKNOWN outcome — method %q, amount %d %s, authorize_request_id %s: not reversed; check the payment provider and refund it there if it was charged (ut-docs#6602)", what, l.MethodID, l.Amount.Minor(), l.Currency, l.RequestID)
+		logging.L().Warnf("%s with a payment of UNKNOWN outcome — method %q, amount %s, authorize_request_id %s: not reversed; check the payment provider and refund it there if it was charged (ut-docs#6602)", what, l.MethodID, httpx.FormatMoneyCode(l.Amount.Minor(), l.Currency), l.RequestID)
 	}
 }
 

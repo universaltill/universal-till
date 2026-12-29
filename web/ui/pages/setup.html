@@ -21,6 +21,7 @@
     <script defer src="/public/vendor/htmx.min.js?v={{ assetv "public/vendor/htmx.min.js" }}"></script>
     <script defer src="/public/vendor/alpine.min.js?v={{ assetv "public/vendor/alpine.min.js" }}"></script>
     <script defer src="/public/cursor.js?v={{ assetv "public/cursor.js" }}"></script>
+    <script defer src="/public/android-update.js?v={{ assetv "public/android-update.js" }}"></script>
     <!-- ut-docs#400: see web/public/autofill.js's own comment for why this
          can't be app.js. -->
     <script defer src="/public/autofill.js?v={{ assetv "public/autofill.js" }}"></script>
@@ -208,7 +209,7 @@
             <p class="muted" data-install-pending="{{ .installPendingLang }}">{{ printf (T "setup.language.install_pending") .installPendingLang (locale) }}</p>
           {{ end }}
           <div class="setup-langs" x-data="{ pick: '' }">
-            {{ $current := locale }}
+            {{ $current := pickedlocale }}
             <!-- ut-docs#4731: one drop-down, the till's current locale (the
                  system language on a first run) preselected. No name=, so
                  the wizard's own POST never carries it. Bundled locales

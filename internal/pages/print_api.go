@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"os"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 	"github.com/universaltill/universal-till/internal/catalogtypes"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
@@ -476,7 +478,14 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// VAT invoice needs. No VAT number configured = no change at all.
 	seller, _ := sellerConfig(ctx, d)
 	vatRegistered := seller.VATNo != ""
-	if vatRegistered {
+	// Where sales are signed the receipt always names the seller, its address
+	// and the VAT rates, with or without a VAT number (KassenSichV section 6
+	// numbers 1 and 5).
+	sellerAndRates := vatRegistered || fiscal.SupportsSigningProviderChoice(d.CurrentState().Country)
+	if sellerAndRates {
+		if fiscal.SupportsSigningProviderChoice(d.CurrentState().Country) && seller.Name != "" && !strings.EqualFold(seller.Name, strings.TrimSpace(doc.StoreName)) && !headerHasLine(rd.Header, seller.Name) {
+			doc.Meta = append(doc.Meta, seller.Name)
+		}
 		if seller.Address != "" && !headerHasLine(rd.Header, seller.Address) {
 			doc.Meta = append(doc.Meta, seller.Address)
 		}
@@ -486,7 +495,7 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		// header line is free text, e.g. "VAT No: GB123456789" or
 		// "VAT GB123456789", never byte-identical to this Meta line the way
 		// the address check above can be).
-		if !headerContains(rd.Header, seller.VATNo) {
+		if vatRegistered && !headerContains(rd.Header, seller.VATNo) {
 			doc.Meta = append(doc.Meta, Tf("receipt.paper.vat_no", seller.VATNo))
 		}
 	}
@@ -561,7 +570,7 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 	// a VAT-registered seller's receipt needs. Deliberately NOT gated by
 	// rd.ShowTax — that toggle keeps hiding only the lump Subtotal/Tax rows
 	// above. Same vatBreakdown the issued invoice uses, so the two agree.
-	if vatRegistered {
+	if sellerAndRates {
 		for _, b := range vatBreakdown(detail) {
 			doc.Totals = append(doc.Totals, print.KV{
 				Label:  T("receipt.total_incl_vat") + " " + httpx.FormatPercentBP(int64(b.RateBP), printLocale),
@@ -1129,28 +1138,16 @@ func registerPrintAPI(mux *http.ServeMux, d *common.Deps) {
 			common.LocalizedError(w, r, http.StatusForbidden, "common.error.manager_or_admin_required")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
-		cfg := printerConfig(ctx, d)
-		var err error
-		if !cfg.Enabled() {
-			err = fmt.Errorf("printer is off — pick a printer type first")
-		}
+		err := printTestPage(r.Context(), d)
 		locale := httpx.ResolveLocale(w, r)
-		if err == nil {
-			doc := print.Doc{
-				StoreName: shopNameOrEmpty(ctx, d),
-				Meta:      []string{"TEST PRINT", httpx.FormatDateTimeLatin(time.Now(), httpx.DefaultLocale())},
-				Totals:    []print.KV{{Label: "Printer", Amount: "OK", Strong: true}},
-				Footer:    []string{"Universal Till"},
-				Charset:   cfg.Charset,
-			}
-			err = print.PrintDoc(ctx, cfg, doc)
-		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err != nil {
+			msg := httpx.T(locale, "settings.printer.test_failed") + ": " + err.Error()
+			if errors.Is(err, errPrinterOff) {
+				msg = httpx.T(locale, "settings.printer.test_off")
+			}
 			w.WriteHeader(http.StatusBadGateway)
-			fmt.Fprintf(w, `<span class="muted">✗ %s</span>`, httpx.T(locale, "settings.printer.test_failed")+": "+err.Error())
+			fmt.Fprintf(w, `<span class="muted">✗ %s</span>`, html.EscapeString(msg))
 			return
 		}
 		fmt.Fprintf(w, `<span>✓ %s</span>`, httpx.T(locale, "settings.printer.test_ok"))

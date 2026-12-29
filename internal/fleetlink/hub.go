@@ -247,6 +247,7 @@ func (h *Hub) serveConn(tillID string, conn Conn, secure bool) {
 	p := newPeer(h, h.cfg, "m", tillID, conn)
 	p.secure = secure
 	h.peers[tillID] = p
+	delete(h.reports, tillID) // the till may have changed while it was off (ut-docs#3387)
 	h.wg.Add(1)
 	h.mu.Unlock()
 	defer h.wg.Done()

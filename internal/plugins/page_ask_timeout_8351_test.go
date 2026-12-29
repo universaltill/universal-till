@@ -63,7 +63,7 @@ func TestPageAsk_OtherEventsKeepTheirDeadline_8351(t *testing.T) {
 		{"charge.policy.ask", base, net},
 		{"receipt.policy.ask", base, net},
 		{FiscalSignStartEvent, base, net},
-		{FiscalSignAskEvent, base, net},
+		{FiscalSignAskEvent, base, FiscalSignTimeout}, // ut-docs#9002; the till itself stops after 10 s outside a day closing
 		{FiscalOrderStartEvent, base, net},
 		{"sale.completed", base, net},
 		{"ui.settings.options.ask", base, net},

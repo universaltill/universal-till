@@ -293,7 +293,7 @@ func TestFiscalSignAsk_CannotSignReversalFailureStillRefusesAndWarns(t *testing.
 	ids := authIDs()
 	found := false
 	for _, p := range logging.Recent() {
-		if strings.Contains(p.Msg, "demopay") && strings.Contains(p.Msg, ids[0]) && strings.Contains(p.Msg, "120") {
+		if strings.Contains(p.Msg, "demopay") && strings.Contains(p.Msg, ids[0]) && strings.Contains(p.Msg, "GBP 1.20") {
 			found = true
 		}
 	}

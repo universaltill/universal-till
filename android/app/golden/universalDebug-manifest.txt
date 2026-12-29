@@ -7,6 +7,8 @@ provider androidx.core.content.FileProvider exported=false authorities=com.unive
 provider androidx.startup.InitializationProvider exported=false authorities=com.universaltill.pos.sbs.androidx-startup
 provider com.universaltill.pos.CaptureFileProvider exported=false authorities=com.universaltill.pos.sbs.captures
 receiver androidx.profileinstaller.ProfileInstallReceiver exported=true enabled=true permission=android.permission.DUMP [action:androidx.profileinstaller.action.BENCHMARK_OPERATION] [action:androidx.profileinstaller.action.INSTALL_PROFILE] [action:androidx.profileinstaller.action.SAVE_PROFILE] [action:androidx.profileinstaller.action.SKIP_FILE]
+receiver com.universaltill.pos.AppUpdatedReceiver exported=false [action:android.intent.action.MY_PACKAGE_REPLACED]
+receiver com.universaltill.pos.NightInstallReceiver exported=false
 receiver com.universaltill.pos.TillDeviceAdminReceiver exported=true permission=android.permission.BIND_DEVICE_ADMIN [action:android.app.action.DEVICE_ADMIN_ENABLED]
 service androidx.appcompat.app.AppLocalesMetadataHolderService exported=false enabled=false
 service com.universaltill.pos.TillService exported=false
@@ -35,6 +37,8 @@ uses-permission android.permission.POST_NOTIFICATIONS
 uses-permission android.permission.RECORD_AUDIO
 uses-permission android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 uses-permission android.permission.REQUEST_INSTALL_PACKAGES
+uses-permission android.permission.SYSTEM_ALERT_WINDOW
+uses-permission android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION
 uses-permission android.permission.WAKE_LOCK
 uses-permission com.universaltill.pos.sbs.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 uses-sdk minSdkVersion=24 targetSdkVersion=36

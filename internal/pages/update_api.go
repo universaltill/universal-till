@@ -230,10 +230,8 @@ func autoUpdateDue(now time.Time, enabled bool, hhmm string, offset time.Duratio
 // itself refuses a second concurrent caller (selfupdate.applyMu), so this
 // never races the manual button.
 //
-// Android (ut-docs#6551) cannot self-swap (Supported() is false by design),
-// so it never reaches the window below: androidPrefetchTick asks the shell to
-// download and verify the APK at any time (ut-docs#8493 slice 4), and a
-// manager installs it with one tap.
+// Android prefetches the APK at any time, then commits a prepared install
+// session in the nightly window after the same no-open-work gate.
 func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	get := func(key string) string {
 		v, _, _ := d.Settings.Get(ctx, key)
@@ -250,22 +248,25 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	lastAttempt := get(keyAutoUpdateLastAttempt)
 	offset := autoUpdateJitter(ctx, d)
 	publishStagedChip(enabled, hhmm, offset, lastAttempt, now)
-	// Android has no install window (a manager taps to install), so it asks
-	// the shell for the APK at any time instead (ut-docs#8493 slice 4).
+	// Android asks the shell for the APK at any time, then tries its prepared
+	// install session in the nightly window (ut-docs#8493 slice 4).
 	if selfupdate.InstallBridgeAvailable(autoUpdateGOOS) {
 		androidPrefetchTick(ctx, enabled, now)
+		androidNightInstallTick(ctx, d, now, enabled, hhmm, offset, lastAttempt)
 		return
 	}
 	// ut-docs#8493: download at any time, also mid-sale; install only below.
 	staging := autoUpdateStageTick(ctx, enabled, now)
 	staged := ""
-	if enabled {
+	asked := updateAsked.Load() // "Update now" from my. (ut-docs#8963): any hour, updates off too
+	if enabled || asked {
 		staged = autoUpdateStagedVersion()
 	}
-	if !autoUpdateDue(now, enabled, hhmm, offset, lastAttempt) {
+	due := autoUpdateDue(now, enabled, hhmm, offset, lastAttempt)
+	if !due && !asked {
 		return
 	}
-	if !autoUpdateCurrent().Available && staged == "" {
+	if !asked && !autoUpdateCurrent().Available && staged == "" {
 		return
 	}
 	if !autoUpdateSupported() {
@@ -295,8 +296,11 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	// Mark the attempt BEFORE calling Apply so a failure (or a stale-cache
 	// miss below) never retries twice in one day — repeated large downloads
 	// on failure would be wasteful/aggressive.
-	_, slotDate := autoUpdateSlot(now, hhmm, offset)
-	_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
+	updateAsked.Store(false)
+	if due {
+		_, slotDate := autoUpdateSlot(now, hhmm, offset)
+		_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
+	}
 	if staged != "" {
 		installStagedRelease(ctx, staged, autoUpdateIdle(d))
 		return
@@ -477,6 +481,28 @@ func androidUpdateSessionAuthorizes(d *common.Deps, r *http.Request) bool {
 	return mode != "self_order"
 }
 
+// setupAndroidInstallHTML is the wizard's "update before continuing?" prompt
+// on Android: button, progress line, and the one-time permission guidance
+// Settings shows (same texts), driven by web/public/android-update.js.
+func setupAndroidInstallHTML(locale, latest string) string {
+	t := func(key string) string { return html.EscapeString(httpx.T(locale, key)) }
+	return fmt.Sprintf(`<div class="setup-update-banner" data-android-setup-update data-downloading="%s" data-progress="%s" data-installing="%s" data-retry="%s" data-again="%s" data-downloaded="%s" data-allowdenied="%s" data-nobridge="%s"><p>%s (v%s)</p><button type="button" class="btn primary" data-android-setup-install>%s</button><p data-android-setup-msg role="status" aria-live="polite"></p><div class="notice-block-warn" data-android-setup-allow hidden><strong>%s</strong><p>%s</p><button type="button" class="btn" data-android-setup-open>%s</button></div></div>`,
+		t("settings.update.android.downloading"),
+		t("settings.update.android.progress"),
+		t("settings.update.android.installing"),
+		t("settings.update.android.retry"),
+		t("settings.update.android.install_again"),
+		html.EscapeString(fmt.Sprintf(httpx.T(locale, "settings.update.android.downloaded"), latest)),
+		t("settings.update.android.allow_still_denied"),
+		t("settings.update.android.no_bridge"),
+		t("setup.update.prompt"),
+		html.EscapeString(latest),
+		t("status.update_now"),
+		t("settings.update.android.allow_title"),
+		t("settings.update.android.allow_body"),
+		t("settings.update.android.allow_open"))
+}
+
 // setupUnavailableHTML is updateUnavailableHTML for the FIRST-BOOT WIZARD,
 // where /settings does not yet exist as a destination: there is no manager
 // account to authorise with, and internal/auth/middleware.go bounces the
@@ -485,16 +511,14 @@ func androidUpdateSessionAuthorizes(d *common.Deps, r *http.Request) bool {
 // Android link absolute: as a bare "#android-update" fragment it had been an
 // inert no-op here, so the harm was invisible).
 //
-// Android therefore gets the plain statement of fact and no link at all on
-// this screen. The update is real and the operator will be able to install it
-// from Settings the moment setup finishes; sending them there mid-wizard just
-// loses their progress. Every other platform is unchanged — a website link on
-// Windows/macOS is as actionable at first boot as anywhere else.
+// Android therefore installs from this very button, never through /settings:
+// web/public/android-update.js runs the native installer (which takes no URL
+// and which Android itself asks to confirm). No manager exists yet, so there
+// is no PIN to ask for, the same first-boot rule as POST
+// /api/setup/update-apply. Every other platform is unchanged.
 func setupUnavailableHTML(locale, latest, goos string) string {
 	if selfupdate.InstallBridgeAvailable(goos) {
-		return fmt.Sprintf(`<span>⬆ %s v%s</span>`,
-			html.EscapeString(httpx.T(locale, "status.update_available")),
-			html.EscapeString(latest))
+		return setupAndroidInstallHTML(locale, latest)
 	}
 	return updateUnavailableHTML(locale, latest, goos)
 }
@@ -585,6 +609,8 @@ func updateApplyErrorKey(err error) string {
 		return "settings.update.error.verify_failed"
 	case "newer_data":
 		return "settings.update.error.newer_data"
+	case "no_archive":
+		return "settings.update.error.not_ready"
 	}
 	return "settings.update.error.failed"
 }
@@ -640,9 +666,10 @@ func updateApplyErrorText(locale string, err error, hint updateRetryHint) string
 // updateApplyErrorStatus is the HTTP status for a failed apply: 409 when
 // another update is already being applied (a double press, logged at Info),
 // or the release was refused as possibly older than the till's data
-// (ut-docs#6958), otherwise 502 — the release source or the install failed.
+// (ut-docs#6958) or has no file for this till yet (ut-docs#8981), otherwise
+// 502 — the release source or the install failed.
 func updateApplyErrorStatus(err error) int {
-	if c := followErrorCode(err); c == "busy" || c == "newer_data" {
+	if c := followErrorCode(err); c == "busy" || c == "newer_data" || c == "no_archive" {
 		return http.StatusConflict
 	}
 	return http.StatusBadGateway
@@ -690,6 +717,25 @@ func updateHeldBackHTML(locale string) string {
 		html.EscapeString(buildinfo.Version))
 }
 
+// updateNotReadyHTML is the check result for a release without a file for this
+// till's system, for now or for good (ut-docs#8981).
+func updateNotReadyHTML(locale string, st updates.Status) string {
+	key := "settings.update.not_ready"
+	if st.NoFile {
+		key = "settings.update.no_file"
+	}
+	return fmt.Sprintf(`<span>ℹ %s</span>`,
+		html.EscapeString(fmt.Sprintf(httpx.T(locale, key), st.Latest)))
+}
+
+// updateNotReadyErrorKey is the same as the answer to an install request.
+func updateNotReadyErrorKey(st updates.Status) string {
+	if st.NoFile {
+		return "settings.update.error.no_file"
+	}
+	return "settings.update.error.not_ready"
+}
+
 func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("POST /api/update/apply", func(w http.ResponseWriter, r *http.Request) {
 		if refuseInAppUpdate(w, r) { // ADR-0194 §2.3: store builds are updated by the store
@@ -727,6 +773,10 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		st := updateApplyCheckNow(r.Context())
 		if !st.Available && st.HeldBack { // ut-docs#6958: refusal, not "up to date"
 			respondUpdateApplyError(w, r, http.StatusConflict, "settings.update.error.newer_data", "update_apply", nil)
+			return
+		}
+		if st.NotReady || st.NoFile { // ut-docs#8981: not "up to date" either
+			respondUpdateApplyError(w, r, http.StatusConflict, updateNotReadyErrorKey(st), "update_apply", nil)
 			return
 		}
 		if !st.Available {
@@ -863,6 +913,9 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		if st := androidInstallCheckNow(r.Context()); !st.Available && st.HeldBack {
 			respondUpdateApplyError(w, r, http.StatusConflict, "settings.update.error.newer_data", "update_android_install", nil)
 			return
+		} else if st.NotReady || st.NoFile { // ut-docs#8981
+			respondUpdateApplyError(w, r, http.StatusConflict, updateNotReadyErrorKey(st), "update_android_install", nil)
+			return
 		} else if !st.Available {
 			respondUpdateApplyCurrent(w, httpx.ResolveLocale(w, r))
 			return
@@ -985,6 +1038,8 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			fmt.Fprintf(w, `<span>✗ %s</span>`, html.EscapeString(httpx.T(locale, "settings.update.check_failed")))
 		case st.HeldBack: // ut-docs#6958: a release exists but is not offered
 			fmt.Fprint(w, updateHeldBackHTML(locale))
+		case st.NotReady || st.NoFile:
+			fmt.Fprint(w, updateNotReadyHTML(locale, st))
 		case !st.Available:
 			fmt.Fprintf(w, `<span>✓ %s (v%s)</span>`,
 				html.EscapeString(httpx.T(locale, "settings.update.up_to_date")),

@@ -35,6 +35,8 @@ type FiscalSignEntry struct {
 	Currency, ActorID                 string
 	EvidenceJSON, ReceiptJSON, Reason string
 	AskedAt, UpdatedAt                time.Time
+	// AskJSON is the fiscal.sign.ask request that was sent.
+	AskJSON string
 }
 
 // FiscalSignJournalRepo owns all SQL for fiscal_sign_journal.
@@ -44,7 +46,7 @@ func NewFiscalSignJournalRepo(db *sql.DB) *FiscalSignJournalRepo {
 	return &FiscalSignJournalRepo{db: db}
 }
 
-const fsjCols = `sale_id, sale_type, state, outcome, amount_minor, currency, actor_id, evidence_json, receipt_json, reason, asked_at, updated_at`
+const fsjCols = `sale_id, sale_type, state, outcome, amount_minor, currency, actor_id, evidence_json, receipt_json, reason, asked_at, updated_at, ask_json`
 
 // Begin inserts the row in state asked.
 func (r *FiscalSignJournalRepo) Begin(ctx context.Context, e FiscalSignEntry) error {
@@ -59,8 +61,8 @@ func (r *FiscalSignJournalRepo) Begin(ctx context.Context, e FiscalSignEntry) er
 	case !errors.Is(err, sql.ErrNoRows):
 		return fmt.Errorf("fiscal sign journal: check %s: %w", e.SaleID, err)
 	}
-	if _, err := r.db.ExecContext(ctx, `INSERT INTO fiscal_sign_journal (`+fsjCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		e.SaleID, e.SaleType, FiscalSignAsked, "", e.AmountMinor, e.Currency, e.ActorID, "", "", "", legTS(e.AskedAt), legTS(now)); err != nil {
+	if _, err := r.db.ExecContext(ctx, `INSERT INTO fiscal_sign_journal (`+fsjCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.SaleID, e.SaleType, FiscalSignAsked, "", e.AmountMinor, e.Currency, e.ActorID, "", "", "", legTS(e.AskedAt), legTS(now), e.AskJSON); err != nil {
 		return fmt.Errorf("fiscal sign journal: begin %s: %w", e.SaleID, err)
 	}
 	return nil
@@ -92,8 +94,8 @@ func (r *FiscalSignJournalRepo) MarkSignedNoSale(ctx context.Context, e FiscalSi
 	if e.AskedAt.IsZero() {
 		e.AskedAt = now
 	}
-	if _, err := r.db.ExecContext(ctx, `INSERT INTO fiscal_sign_journal (`+fsjCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		e.SaleID, e.SaleType, FiscalSignSignedNoSale, e.Outcome, e.AmountMinor, e.Currency, e.ActorID, e.EvidenceJSON, e.ReceiptJSON, e.Reason, legTS(e.AskedAt), legTS(now)); err != nil {
+	if _, err := r.db.ExecContext(ctx, `INSERT INTO fiscal_sign_journal (`+fsjCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.SaleID, e.SaleType, FiscalSignSignedNoSale, e.Outcome, e.AmountMinor, e.Currency, e.ActorID, e.EvidenceJSON, e.ReceiptJSON, e.Reason, legTS(e.AskedAt), legTS(now), e.AskJSON); err != nil {
 		return fmt.Errorf("fiscal sign journal: insert signed_no_sale %s: %w", e.SaleID, err)
 	}
 	return nil
@@ -144,6 +146,12 @@ func (r *FiscalSignJournalRepo) ListOpen(ctx context.Context, limit int) ([]Fisc
 	return r.list(ctx, `state IN (?, ?)`, limit, FiscalSignSignedNoSale, FiscalSignWarned)
 }
 
+// ListCancellable returns the signed_no_sale rows asked after since whose signed
+// content is known, oldest first.
+func (r *FiscalSignJournalRepo) ListCancellable(ctx context.Context, since time.Time, limit int) ([]FiscalSignEntry, error) {
+	return r.list(ctx, `state = ? AND outcome = 'approved' AND ask_json <> '' AND asked_at >= ?`, limit, FiscalSignSignedNoSale, legTS(since))
+}
+
 // MarkHandled closes an open (signed_no_sale / warned) row for a manager. It
 // reports false when the row is not open (already handled or never listed).
 func (r *FiscalSignJournalRepo) MarkHandled(ctx context.Context, saleID string) (bool, error) {
@@ -181,7 +189,7 @@ func (r *FiscalSignJournalRepo) SaleExists(ctx context.Context, saleID string) (
 func scanFiscalSign(rows *sql.Rows) (FiscalSignEntry, error) {
 	var e FiscalSignEntry
 	var asked, updated string
-	if err := rows.Scan(&e.SaleID, &e.SaleType, &e.State, &e.Outcome, &e.AmountMinor, &e.Currency, &e.ActorID, &e.EvidenceJSON, &e.ReceiptJSON, &e.Reason, &asked, &updated); err != nil {
+	if err := rows.Scan(&e.SaleID, &e.SaleType, &e.State, &e.Outcome, &e.AmountMinor, &e.Currency, &e.ActorID, &e.EvidenceJSON, &e.ReceiptJSON, &e.Reason, &asked, &updated, &e.AskJSON); err != nil {
 		return e, fmt.Errorf("fiscal sign journal: scan: %w", err)
 	}
 	e.AskedAt, _ = time.Parse(time.RFC3339Nano, asked)

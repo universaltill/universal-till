@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"mime"
 	"net/http"
 	"net/url"
@@ -566,6 +567,8 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 				// NoSaleCount/NoSaleOperators (ut-docs#5753): same archived-
 				// report, same-gate, nil-when-absent as Operators.
 				NoSaleCount     int
+				HandRefundCount int   // refunds made by hand on the card terminal (ut-docs#8978)
+				HandRefundTotal int64 // part of the refunds, never added
 				NoSaleOperators []data.NoSaleOperator
 				// LateNote (ut-docs#5776): same archived-report, same-gate
 				// (CanRunEOD), nil-when-absent as NoSaleCount.
@@ -616,6 +619,7 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 							row.Operators = rep.Operators
 							row.Staff = rep.Staff
 							row.NoSaleCount = rep.NoSaleCount
+							row.HandRefundCount, row.HandRefundTotal = rep.HandRefundCount, rep.HandRefundTotal
 							row.NoSaleOperators = rep.NoSaleOperators
 							row.LateNote = eodLateNoteView(rep.LateEntries)
 							row.OrderTypes = eodOrderTypesForDisplay(rep.OrderTypes) // ut-docs#3632
@@ -663,6 +667,7 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 				"EODRows":          eodRows,
 				"EODEnabled":       eodEnabled == "true",
 				"EODTime":          eodTime,
+				"FiscalClosing":    template.HTML(openClosingLine(r.Context(), d, httpx.ResolveLocale(w, r))),
 				"BusinessDayStart": bizDayStart,
 				"ArticlePrintMode": articlePrintMode,
 				"ArticlePrintCap":  articlePrintCap,

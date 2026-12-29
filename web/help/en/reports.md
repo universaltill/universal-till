@@ -118,6 +118,9 @@ just after midnight can show under a pre-midnight hour label (e.g. 22:00)
 rather than its real clock time, consistent with Day/Week/Month/Year
 already counting that sale as part of the previous business day.
 
+Changing the start never changes a sale: reports only group the same sales
+by the new start, past days too.
+
 ## First day of the week
 
 **Week starts on** (in the Day-end tab, next to **Business day starts at**)
@@ -138,6 +141,41 @@ when you look at them. Day totals, day-end reports, months and years do not
 change.
 
 Reports on my. (the online account) still use Monday weeks.
+
+## End of day on a till that signs its sales
+
+A till that signs its sales through a signing service also tells the service that the day is closed. This takes a few seconds and goes on after the report is printed. The line next to **Run end-of-day report** shows how it stands:
+
+- **The signing service has not confirmed this day closing yet. Leave the till switched on. It asks again by itself.** After an outage the till asks every 15 minutes. If the till was switched off, it goes on with the closing when it is on again. A cash movement that was not sent by then is lost for the service, so do not switch the till off yet.
+- **The signing service has confirmed this day closing.** The day is closed there too.
+
+After Run end-of-day report, wait for the line **The signing service has confirmed this day closing** before you put cash in or take cash out. Cash that you move earlier can count for the next day at the signing service.
+
+When the service gives no answer to a cash movement, the till asks for the answer later. It does not send the movement a second time. A movement that never reached the service stays in the till's own records only.
+
+### Selling while the day is closed
+
+The signing service does one thing at a time. A payment, a refund or a cash movement that you start during the closing waits until the closing is done. The till shows why: **The signing service is still closing the day.** This can take up to 30 seconds. Do not press again.
+
+The automatic end of day waits for this reason until no sale is open: at most 30 minutes, never past the end of your business day (setting **Business day starts at**), and never past midnight. After that it closes the day even if a basket is still open.
+
+If the service gives no answer in this time, the sale is complete and the receipt says that it is not signed. The service may have signed the sale a little later. Then the sale is in the service's records, and only the receipt lacks the signature.
+
+- Do not ring the sale up again. Else it counts twice.
+- Give the customer the receipt as it is.
+- Keep the list of unsigned sales together with the export of that day.
+- The sale screen then shows a red line. It stays until an owner uses **Send recovery receipt** in Settings, also when later sales are signed again.
+
+## Changing the end of day from Manage shop
+
+The owner or a manager can also set the business day start, the automatic
+end-of-day time and what the printed list shows in Manage shop
+(my.universaltill.com), under **Till settings**. The till applies the
+change the next time it is online and shows the new value here.
+
+- Set the time before you switch the automatic close on. Without a time the till refuses the switch.
+- If the new time has already passed today and today is not closed yet, the till closes today at the old time and uses the new time from tomorrow. No day is closed twice. If the automatic close was off and its time has already passed today, the first automatic close is tomorrow.
+- The end-of-day time belongs to one till. In Manage shop, choose the till, or tick the box to set it on every till.
 
 ## Gift vouchers on the day-end (Z) report
 
@@ -517,7 +555,13 @@ and the reason; a manager types their PIN there, and that approval counts only
 for exactly what the prompt shows. If you change the amount, the reason or the
 shift before approving, the till asks again. The same goes for a skim to the
 safe when closing a shift. Adding cash (a positive amount, e.g. a float
-top-up) never needs either. A bottle-deposit (Pfandrückgabe) payout follows the
+top-up) never needs either. Choose **Cash put in (change money)** when you put
+change into the drawer, and **Skim to safe** when you take cash to the safe or
+the bank; **Adjustment** is for a correction only. A till that signs its
+receipts tells the signing service about the first two, about payouts, about
+change added when a shift opens and about a difference found when you count.
+It cannot tell it what an **Adjustment** was, so that one is marked as not
+recorded. A bottle-deposit (Pfandrückgabe) payout follows the
 same permission: a role with **Cash adjustments** (a manager by default)
 records it with no PIN, and any other role sees the same prompt.
 Enter the amount removed as a negative number (e.g. "-50" for a 50-unit
@@ -530,6 +574,11 @@ or a refund does, so it is refused while no TSE is set up or the TSE is
 failing. See **Selling** → "German shops: TSE and real sales" for what that
 message means and how an owner can grant a temporary override. Adding cash
 is never affected.
+
+In a German shop with a signing service and more than one VAT rate, the
+deposit window also asks for the VAT rate of the returned goods. Your usual
+rate is already chosen. Once such a till sells for real it refuses a deposit
+refund and pays nothing out, because the signing service cannot record one yet.
 
 A bottle-deposit (Pfandrückgabe) payout is recorded against **this till's
 own register's** open shift — even when another register's shift is open

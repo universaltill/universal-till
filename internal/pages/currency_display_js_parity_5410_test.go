@@ -13,7 +13,7 @@ import (
 
 // ut-docs#5410: the client formatter (window.utCurrency.format in app.js)
 // must write the same amount as Go for every registry currency in every
-// display mode. The sell screen, tender and cash-count fields use the JS
+// display mode and in every language the till ships (ut-docs#8976). The sell screen, tender and cash-count fields use the JS
 // twin; a code prefix ("AED 12.50") is where the two could drift.
 func TestUtCurrencyFormat_MatchesGoForEveryCurrencyAndMode(t *testing.T) {
 	node, err := exec.LookPath("node")
@@ -43,28 +43,43 @@ func TestUtCurrencyFormat_MatchesGoForEveryCurrencyAndMode(t *testing.T) {
 		Code, Mode, Locale string
 		Display            string
 		Suffix             bool
+		Gap                string
 		Decimals           int
-		Digits, Want       string
+		Minor              int64
+		Thousands, Decimal string
+		Digits, Grouping   string
+		Want               string
 		Dir                string
 	}
 	defer httpx.SnapshotStateForTests()()
 	var cases []tc
+	add := func(c httpx.CurrencyInfo, mode, locale string, minor int64) {
+		// What base.html puts on <body> for this page's language.
+		funcs := httpx.FuncsFor(locale)
+		attr := func(name string) string { return funcs[name].(func() string)() }
+		dir := "ltr"
+		if httpx.IsRTL(locale) {
+			dir = "rtl"
+		}
+		a := httpx.ActiveCurrency()
+		cases = append(cases, tc{Code: c.Code, Mode: mode, Locale: locale, Dir: dir, Minor: minor,
+			Display: a.Display, Suffix: funcs["currencyafter"].(func() bool)(), Gap: attr("currencygap"), Decimals: a.Decimals,
+			Thousands: attr("thousandssep"), Decimal: attr("decimalsep"), Digits: attr("digitset"), Grouping: attr("numbergrouping"),
+			Want: httpx.FormatMoneyDisplay(minor, locale)})
+	}
 	for _, c := range httpx.Currencies() {
-		for _, mode := range []string{"auto", "symbol", "code"} {
+		for _, mode := range []string{"auto", "symbol", "code", "own-before", "own-after"} {
 			httpx.InitCurrency(c.Code)
+			httpx.InitCurrencyOwnSymbol("")
 			httpx.InitCurrencyDisplay(mode)
-			a := httpx.ActiveCurrency()
-			cases = append(cases, tc{Code: c.Code, Mode: mode, Locale: "en", Dir: "ltr",
-				Display: a.Display, Suffix: a.Suffix, Decimals: a.Decimals,
-				Want: httpx.FormatMoney(1250, "en")})
-			// RTL page: a positive prefix word/code is one LTR isolate (the
-			// twin of FormatMoneyDisplay); a bare symbol or suffix is not.
-			want := httpx.FormatMoney(1250, "en")
-			if !a.Suffix && len([]rune(strings.TrimSpace(a.Display))) > 1 {
-				want = "\u2066" + want + "\u2069"
+			if place, own := strings.CutPrefix(mode, "own-"); own {
+				httpx.InitCurrencyDisplay("auto")
+				httpx.InitCurrencyOwnSymbol(c.Code + ":" + place + ":€")
 			}
-			cases = append(cases, tc{Code: c.Code, Mode: mode + "/rtl", Locale: "en", Dir: "rtl",
-				Display: a.Display, Suffix: a.Suffix, Decimals: a.Decimals, Want: want})
+			for _, locale := range []string{"en", "de-DE", "fr-FR", "es-ES", "it-IT", "pt-PT", "nl-NL", "el-GR", "tr-TR", "ar-SA", "fa-IR", "ur-PK", "en-IN", "zh-Hans", "ar-qa", "de-at", "pt-br", "es-mx", "de-ch", "fr-ch", "ar-ma", "sv"} {
+				add(c, mode, locale, 1234567)
+				add(c, mode, locale, -1250)
+			}
 		}
 	}
 	in, _ := json.Marshal(cases)
@@ -73,9 +88,9 @@ const cases = ` + string(in) + `;
 const out = [];
 for (const c of cases) {
   const window = {};
-  const document = { body: { dataset: { currencyDecimals: String(c.Decimals), currencyDisplay: c.Display, currencySuffix: c.Suffix ? '1' : '' } }, documentElement: { dir: c.Dir } };
+  const document = { body: { dataset: { currencyDecimals: String(c.Decimals), currencyDisplay: c.Display, currencySuffix: c.Suffix ? '1' : '', currencyGap: c.Gap, numberThousands: c.Thousands, numberDecimal: c.Decimal, numberDigits: c.Digits, numberGrouping: c.Grouping } }, documentElement: { dir: c.Dir } };
   new Function('window', 'document', ` + "`" + `"use strict";` + "`" + ` + ` + "`" + `\n` + "`" + ` + ` + string(mustJSON(iife)) + `)(window, document);
-  out.push(window.utCurrency.format(1250));
+  out.push(window.utCurrency.format(c.Minor));
 }
 console.log(JSON.stringify(out));
 `
@@ -96,7 +111,7 @@ console.log(JSON.stringify(out));
 	}
 	for i, c := range cases {
 		if got[i] != c.Want {
-			t.Errorf("%s/%s: JS %q, Go %q", c.Code, c.Mode, got[i], c.Want)
+			t.Errorf("%s/%s/%s: JS %q, Go %q", c.Code, c.Mode, c.Locale, got[i], c.Want)
 		}
 	}
 }

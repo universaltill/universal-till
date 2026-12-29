@@ -1212,7 +1212,9 @@ var (
 
 type stubUpdateBridge struct{ calls int }
 
-func (s *stubUpdateBridge) PrefetchUpdate() error { s.calls++; return nil }
+func (s *stubUpdateBridge) PrefetchUpdate() error           { s.calls++; return nil }
+func (s *stubUpdateBridge) PrepareNightInstall(string) bool { return false }
+func (s *stubUpdateBridge) CommitNightInstall() error       { return nil }
 
 // ut-docs#6551: SelfUpdateActivity registers its prefetch bridge in onResume
 // and clears it (null) in onPause.

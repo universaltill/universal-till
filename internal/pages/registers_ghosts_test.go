@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/tills"
 )
@@ -110,6 +111,7 @@ func TestRegistersPageNoRetireOnLastActive(t *testing.T) {
 // after Retire on both: 2 active + 2 retired, sales untouched.
 func TestFourRowCase(t *testing.T) {
 	mux, d, m := ghostShop(t)
+	stubLinkedPeers(t, fleetlink.PeerInfo{TillID: "tB", HasReport: true, Report: fleetlink.Report{Registers: "r-live"}})
 	var active int
 	_ = d.Db.QueryRow(`SELECT COUNT(*) FROM registers WHERE is_active = 1`).Scan(&active)
 	if active != 4 {
@@ -137,6 +139,7 @@ func TestFourRowCase(t *testing.T) {
 // Test 20: the HTTP path uses the repo's guards.
 func TestRetirePostUsesGuards(t *testing.T) {
 	mux, d, m := ghostShop(t)
+	stubLinkedPeers(t, fleetlink.PeerInfo{TillID: "tB", HasReport: true, Report: fleetlink.Report{Registers: "r-live"}})
 	row := url.Values{"active": {"0"}, "reason": {"manual"}}
 	if rec := postForm(mux, "/api/registers/reg-default/active", row, &m); rec.Header().Get("Location") != "/registers?err=registers.error.retire_self" {
 		t.Fatalf("self: %d %q", rec.Code, rec.Header().Get("Location"))
@@ -222,6 +225,7 @@ func TestAutoRetireDefaultOff(t *testing.T) {
 // second call within 24 h all keep everything.
 func TestAutoRetireOn30Days(t *testing.T) {
 	_, d, _ := ghostShop(t)
+	stubLinkedPeers(t, fleetlink.PeerInfo{TillID: "tB", HasReport: true, Report: fleetlink.Report{Registers: "r-live"}})
 	ctx := t.Context()
 	set := func(k, v string) {
 		t.Helper()

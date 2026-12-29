@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
+	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -119,9 +120,13 @@ func permissionDescKey(name string) string {
 		return "plugins.permissions.desc.net_validation"
 	}
 	// provider:<key>:net:<host> (ut-docs#7838): counts only while that signing
-	// provider is selected and in sandbox; it says so in words.
-	if plugins.IsProviderPermission(name) {
+	// provider is selected and in the environment of that host; it says so in
+	// words. A live host has a text of its own (ut-docs#8920).
+	switch env, ok := plugins.ProviderPermissionEnv(name); {
+	case ok && env == fiscal.CloudEnvSandbox:
 		return "plugins.permissions.desc.provider_sandbox"
+	case ok:
+		return "plugins.permissions.desc.provider_live"
 	}
 	// The remaining shapes carry their parameter in the raw name shown next
 	// to the line. Only a well-formed grant earns one; a setting-bound grant

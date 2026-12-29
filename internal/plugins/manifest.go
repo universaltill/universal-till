@@ -66,9 +66,9 @@ type Manifest struct {
 	Permissions []string `json:"permissions,omitempty"`
 
 	// ProviderPermissions (ut-docs#7838, ADR-0226 amendment 2026-12-03):
-	// {"<provider key>": ["net:<sandbox host>"]}, counting only while the
-	// shop's selected signing provider equals the key and its environment is
-	// sandbox (permission_provider.go). omitempty, so a manifest without it
+	// {"<provider key>": ["net:<host>"]}, counting only while the shop's
+	// selected signing provider equals the key and its environment is the one
+	// the host belongs to (permission_provider.go). omitempty, so a manifest without it
 	// marshals byte-identically and old signatures verify; ut-cloud's
 	// signing.CanonicalManifest must mirror it right after permissions.
 	ProviderPermissions map[string][]string `json:"provider_permissions,omitempty"`
@@ -1330,6 +1330,18 @@ const FiscalOrderCancelEvent = "fiscal.order.cancel"
 // the answer out of the response log.
 const FiscalProviderStatusAskEvent = "fiscal.provider.status.ask"
 
+// FiscalRecordAskEvent hands the active signer an event that is not a sale: a
+// closed day or a cash movement (contract fiscal-sign-ask.md section
+// fiscal.record.ask, ut-docs#8927). Blocking, after the fact: its answer never
+// undoes what happened at the till.
+const FiscalRecordAskEvent = "fiscal.record.ask"
+
+// FiscalExportAskEvent asks the active signer how to download an export of its
+// own (contract fiscal-sign-ask.md section fiscal.export.ask, ut-docs#8977).
+// The signer only describes the request; the till makes it (FetchFor). Never
+// part of a sale.
+const FiscalExportAskEvent = "fiscal.export.ask"
+
 // FiscalSignExclusiveEvents is the ONE exclusivity group ADR-0077 D3 fixes
 // for the fiscal signing extension points: fiscal.sign.ask (the tender-time
 // "finish"), fiscal.sign.start (D1) and fiscal.sign.reconcile.ask (D3) —
@@ -1349,7 +1361,7 @@ const FiscalProviderStatusAskEvent = "fiscal.provider.status.ask"
 // (the gap ADR-0077 D3 records as found on independent review). Exported so
 // the enable-time check and this package share one definition; a test pins
 // the exact membership.
-var FiscalSignExclusiveEvents = []string{FiscalSignAskEvent, FiscalSignStartEvent, FiscalSignReconcileAskEvent, FiscalOrderStartEvent, FiscalOrderCancelEvent, FiscalProviderStatusAskEvent}
+var FiscalSignExclusiveEvents = []string{FiscalSignAskEvent, FiscalSignStartEvent, FiscalSignReconcileAskEvent, FiscalOrderStartEvent, FiscalOrderCancelEvent, FiscalProviderStatusAskEvent, FiscalRecordAskEvent, FiscalExportAskEvent}
 
 // DeclaredFiscalSignExclusiveEvent reports the first FiscalSignExclusiveEvents
 // member among hooks (group order), or ("", false) when the manifest declares

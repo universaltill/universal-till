@@ -52,6 +52,9 @@ var catalogImageClient = netaccess.NewClientWithTransport(0, netaccess.BaseTrans
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+// ValidImageSHA256 reports whether sum can name a picture of the cloud.
+func ValidImageSHA256(sum string) bool { return sha256Hex.MatchString(sum) }
+
 // errImageFetchUnreachable marks a transport-level fetch failure (connect
 // error, timeout, a body cut off mid-read) as opposed to an answer from the
 // cloud (non-200, oversize, checksum). tick leaves such a directive — and
@@ -265,9 +268,9 @@ func fetchCatalogImage(ctx context.Context, cfg *config.Config, sum string) ([]b
 
 // servedImageRoots are the uploaded-photo trees under /public/assets/ whose
 // files the till serves from its stable data dir (paths.Data): an item's
-// or category's thumb.png. Any other image path (a built-in icon, a
+// or category's thumb.png, and the receipt logo. Any other image path (a built-in icon, a
 // library tile) is not a photo and reports "".
-var servedImageRoots = []string{"items", "categories"}
+var servedImageRoots = []string{"items", "categories", "logo"}
 
 type servedImageEntry struct {
 	size int64

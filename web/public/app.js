@@ -46,8 +46,9 @@
 
 // Currency metadata comes from <body data-currency-*> (set by base.html from
 // the configured currency). Decimals drive the major<->minor conversion:
-// GBP=2 (pence), IRR/IRT=0 (no subunit). Suffix currencies (rial/toman)
-// render the word after the number. data-number-thousands/-decimal (same
+// GBP=2 (pence), IRR/IRT=0 (no subunit). data-currency-suffix="1" puts the
+// sign after the number and data-currency-gap is the space between them; the
+// server decides both from the currency and the page's language. data-number-thousands/-decimal (same
 // convention as server-side httpx.FormatMoney, ut-docs#1130) keep this
 // client-rendered money agreeing with server-rendered money on the same
 // screen (e.g. the payment overlay's pills next to the server-rendered
@@ -70,6 +71,9 @@ window.utCurrency = (function(){
   var factor = Math.pow(10, decimals);
   var display = d.currencyDisplay || '£';
   var suffix = d.currencySuffix === '1';
+  // ut-docs#8976: the server says what stands between sign and number for
+  // this page's language ("4,32\u00a0€"); no attribute means nothing.
+  var gap = d.currencyGap || '';
   var thousandsSep = d.numberThousands || ',';
   var decimalSep = d.numberDecimal || '.';
   // ut-docs#2679: exactly 10 code points or no shaping at all.
@@ -101,20 +105,26 @@ window.utCurrency = (function(){
     var num = groupDigits(major.toString());
     if (decimals > 0) num += decimalSep + String(units % factor).padStart(decimals, '0');
     num = shapeDigits(num);
-    // ut-docs#5410: a word or code ("AED", "XYZ ") leads with one space,
-    // the twin of Go's formatMoneyCurrency; a one-rune symbol hugs the digits.
+    // The twin of Go's formatMoneyCurrency; the place of the sign and the gap
+    // come from the server (moneyPlacement).
     var word = display.trim();
-    var out = suffix ? num + ' ' + display : (Array.from(word).length > 1 ? word + ' ' + num : display + num);
+    var out = suffix ? num + gap + word : word + gap + num;
     var rtl = document.documentElement && document.documentElement.dir === 'rtl';
     // ut-docs#5410: a positive word/code prefix ("AED 12.50") is isolated in
     // RTL too, twin of Go's FormatMoneyDisplay; one-rune symbols stay bare.
-    if (!neg) return (rtl && !suffix && Array.from(word).length > 1) ? '\u2066' + out + '\u2069' : out;
+    // ut-docs#8976: a sign after the number is one right-to-left isolate, twin
+    // of Go's rtlIsolate; a word in Arabic script stays bare.
+    if (rtl && suffix) {
+      if (neg) out = '-' + out;
+      return /[\u0600-\u077F\uFB50-\uFEFF]/.test(word) ? out : '\u2067' + out + '\u2069';
+    }
+    if (!neg) return (rtl && Array.from(word).length > 1) ? '\u2066' + out + '\u2069' : out;
     // ut-docs#3880, the twin of Go's formatMoney/FormatMoneyDisplay: the
     // sign leads the whole amount ("-£42.50", never "£-42.50"), and on an
     // RTL page a prefix-symbol negative is one left-to-right isolate so
     // the sign stays left of the symbol.
     out = '-' + out;
-    return rtl && !suffix ? '\u2066' + out + '\u2069' : out;
+    return rtl ? '\u2066' + out + '\u2069' : out;
   }
   // ut-docs#2819: strict grammar, the client twin of Go's
   // httpx.ParseMoneyMajor (plus an optional leading minus for the payout/
@@ -2042,6 +2052,7 @@ document.addEventListener('htmx:beforeSwap', function (ev) {
   function begin() {
     cur = { id: mintId(), lines: linesNow() };
     if (document.body.dataset.utTenderCheck && !chk) report(''); // a final verdict ends here
+    document.body.dispatchEvent(new CustomEvent('ut:tender-begin')); // ut-docs#9002
     return cur.id;
   }
   window.utTenderBegin = begin;
@@ -2712,6 +2723,8 @@ document.addEventListener('click', function(e){
   var UT_UNBOUNDED_PATHS = ['/api/backup/', '/api/import', '/api/catalog/export-save',
                             '/api/update/apply', '/api/setup/update-apply',
                             '/api/pos/tender', '/api/refund', '/api/self-order/checkout',
+                            // ut-docs#9002: cash movements wait behind a day closing
+                            '/api/shifts/open', '/api/shifts/close', '/api/shifts/adjustment', '/api/shifts/pfandrueckgabe',
                             '/api/sync/join', '/api/setup/join',
                             '/api/pay/legs/resolve', '/api/pay/legs/check',
                             '/api/fiscal/device/export',

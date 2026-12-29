@@ -19,7 +19,18 @@
      data-t-updated="{{ T "power.update.status.updated" }}"
      data-t-not-closed="{{ T "power.update.status.not_closed" }}"
      data-t-gone="{{ T "power.update.status.gone" }}"
-     data-t-update-slow="{{ T "power.update.status.slow" }}">
+     data-t-update-slow="{{ T "power.update.status.slow" }}"
+     data-t-android-progress="{{ T "settings.update.android.progress" }}"
+     data-t-android-downloading="{{ T "settings.update.android.downloading" }}"
+     data-t-android-installing="{{ T "settings.update.android.installing" }}"
+     data-t-android-retry="{{ T "settings.update.android.retry" }}"
+     data-t-android-again="{{ T "settings.update.android.install_again" }}"
+     data-t-android-busy="{{ T "settings.update.android.busy" }}"
+     data-t-android-uptodate="{{ T "settings.update.up_to_date" }}"
+     data-t-android-nobridge="{{ T "settings.update.android.no_bridge" }}"
+     data-t-android-locked="{{ T "auth.error.locked" }}"
+     data-t-android-wrongpin="{{ T "settings.display.exit_to_os_error" }}"
+     data-t-android-permission="{{ T "power.update.android.permission" }}">
   {{/* ADR-0290: End of day first. It only opens Reports, Day-end, which
        keeps its own permission checks, so it sits above the PIN field. */}}
   <div class="power-eod">
@@ -38,7 +49,7 @@
     {{ if .updateFailed }}<p class="power-msg error" data-power-old-error data-testid="power-update-failed">{{ .updateFailed }}</p>{{ end }}
     {{ if .updateOnClose }}<p class="muted power-hint" data-testid="power-auto-update-note">{{ printf (T "power.update.on_close_note") .updateVersion }}</p>{{ end }}
   </div>
-  {{ if or .canRestart .canClose .canOff .updateReady }}
+  {{ if or .canRestart .canClose .canOff .updateReady .updateAndroid }}
   <p class="muted">{{ T "power.help" }}</p>
   <label class="set-row" for="power-pin">{{ T "power.pin_label" }}
     <input type="password" id="power-pin" name="manager_pin" inputmode="numeric" autocomplete="off"
@@ -48,6 +59,12 @@
        or out of sight on a short screen. */}}
   <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
   <div class="power-actions">
+    {{ if .updateAndroid }}
+    <button type="button" class="btn primary power-action" data-power-action="android-update" data-testid="power-update-android"
+            data-confirm-q="{{ printf (T "power.update.android.confirm") .updateVersion }}" data-confirm-ok="{{ T "power.update.confirm_ok" }}">
+      <span class="btn-ico" aria-hidden="true">{{ icon "download" }}</span> {{ T "power.update.close.btn" }}</button>
+    <p class="muted power-hint">{{ T "power.update.android.hint" }}</p>
+    {{ end }}
     {{ if .updateReady }}
     {{ if .canClose }}
     <button type="button" class="btn primary power-action" data-power-action="update" data-power-then="close" data-testid="power-update-close"

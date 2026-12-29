@@ -67,6 +67,7 @@ func makeGermanSystemOfRecord(t *testing.T, dp *common.Deps) {
 	t.Helper()
 	ctx := context.Background()
 	dp.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	allowRealSigning(t, dp)
 	if err := dp.Settings.Set(ctx, fiscal.KeySystemOfRecord, "true"); err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +151,8 @@ func TestFiscalGate_NonGermanShopUnaffected(t *testing.T) {
 	// seeded: neither may reach a non-gated shop's tender (ADR-0083).
 	for k, v := range map[string]string{
 		fiscal.KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production":        "true",
+		"entitlement.test_shop":                   "false",
 		fiscal.SigningDeviceConfiguredKey("GB"):   "false",
 		fiscal.SigningDeviceFailingSinceKey("GB"): "2026-08-14T09:00:00Z",
 		fiscal.SigningDeviceConfiguredKey("DE"):   "false",
@@ -560,6 +563,7 @@ func TestFiscalSettings_UpsertGuards(t *testing.T) {
 
 	t.Run("admin flip is stored and audited", func(t *testing.T) {
 		mux, dp := dp2mux(t)
+		allowRealSigning(t, dp)
 		rec := post(mux, admin, fiscal.KeySystemOfRecord, "true")
 		if rec.Code != http.StatusNoContent {
 			t.Fatalf("expected 204, got %d: %s", rec.Code, rec.Body.String())
@@ -822,6 +826,7 @@ func TestFiscalSettings_SaveHandlerCannotRoundTripCountryPastAConfirmedDevice(t 
 	// The shop is still TR, so the German scenario never materialises — which
 	// is the point. Confirm the posture is intact for the market it was
 	// actually proven in, i.e. the refusal did not half-apply.
+	allowRealSigning(t, dp)
 	if err := dp.Settings.Set(ctx, fiscal.KeySystemOfRecord, "true"); err != nil {
 		t.Fatal(err)
 	}

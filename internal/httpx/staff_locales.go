@@ -1,6 +1,10 @@
 package httpx
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/universaltill/universal-till/internal/localetag"
+)
 
 // Staff languages (ut-docs#3086): the languages the ☰ Menu's language row
 // offers. A shop sets them once in Settings; nothing else is filtered — the
@@ -8,25 +12,24 @@ import "strings"
 // locale, and a ?lang= link to an unlisted locale still works for the
 // browser that follows it.
 
-// MatchLocale maps a locale tag onto an available locale code: the exact
-// code if installed, else its base language ("de-DE" → "de"), else "".
+// MatchLocale maps a locale tag onto an available locale code: the same tag
+// if installed (any letter case, "-" or "_"), else its base language
+// ("de-DE" → "de"), else "".
 func MatchLocale(tag string, available []string) string {
-	tag = strings.TrimSpace(tag)
+	tag = localetag.Normalize(strings.TrimSpace(tag))
 	if tag == "" {
 		return ""
 	}
 	for _, a := range available {
-		if strings.EqualFold(a, tag) {
+		if localetag.Normalize(a) == tag {
 			return a
 		}
 	}
-	base := tag
-	if i := strings.IndexAny(base, "-_"); i > 0 {
-		base = base[:i]
-	}
-	for _, a := range available {
-		if strings.EqualFold(a, base) {
-			return a
+	if i := strings.IndexByte(tag, '-'); i > 0 {
+		for _, a := range available {
+			if localetag.Normalize(a) == tag[:i] {
+				return a
+			}
 		}
 	}
 	return ""

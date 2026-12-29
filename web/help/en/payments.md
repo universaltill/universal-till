@@ -59,6 +59,22 @@ The till waits as long as the card machine is still busy with the customer (a ti
 
 A card machine whose plugin cannot be stopped from the till shows **This card machine cannot be stopped from the till**; cancel on the card machine itself.
 
+## The button Card (other device)
+
+The plain **Card** button records a sale as paid. It does not ask any terminal. When a card terminal is connected to the till, this button is called **Card (other device)** on staff payment screens and in **Settings → Payments**: it is for a card machine that is not connected to the till. Customers cannot choose it on the self-order kiosk while a terminal is connected. Receipts, reports and the journal still say **Card**. On a till without a connected terminal the button is called **Card** and always shows.
+
+Type the amount into the other card machine and let the customer pay there, then tap **Card (other device)**. For the connected terminal use its own button: a wrong tap on **Card (other device)** means that the goods leave the shop and nobody has paid.
+
+If you do not need the button, a manager can hide it: open **Settings → Payments** and remove the tick from **Show the button Card (other device) beside a connected card terminal**.
+
+If the button is hidden and the connected terminal is broken:
+
+1. Type the amount yourself into a terminal that works, and let the customer pay there.
+2. On the till, tap **Pay**, then **Card by hand**.
+3. The till asks: **Has the customer paid … on the terminal?** If the terminal's receipt shows that the payment went through, a manager enters their PIN and taps **Confirm**. If not, tap **Cancel**: nothing is recorded.
+
+This counts for one sale. In the journal the payment is marked **Card payment entered by hand, confirmed by a manager**. If an earlier card payment for the same sale is not clear yet, settle that one first.
+
 ## How long the card machine waits
 
 A manager chooses how long the customer has to pay on the card machine: **Settings → Payments → Wait for the customer on the card machine**, then **2 minutes**, **3 minutes** or **4 minutes**, then **Apply**. Until you choose, it is 4 minutes.
@@ -129,6 +145,8 @@ Once at least one payment method exists on the till (cash, card, gift card and v
 What can go wrong: a percent outside 0–100, or a negative fixed amount, is refused before it's saved — fix the number and try again.
 
 Changing either setting needs a manager's or admin's role — the same [manager-approval prompt](/help/elevation) as other settings changes.
+
+The owner can also change the preferred method, the tips and the fees in my.universaltill.com, under **Till settings → Payments at the till**, after signing in again. The main till applies the whole change or none of it the next time it is online.
 
 ## Choosing a card reader
 

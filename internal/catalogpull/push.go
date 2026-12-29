@@ -576,11 +576,7 @@ func (r *runner) applyAnswers(ctx context.Context, batch []data.OutboxMark, answ
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("catalogpull: answers: commit: %w", err)
 	}
-	if r.opt.ItemPhotoReplaced != nil {
-		for _, ph := range r.photos {
-			r.opt.ItemPhotoReplaced(ph.itemID, ph.path)
-		}
-	}
+	r.committed()
 	return progress, nil
 }
 

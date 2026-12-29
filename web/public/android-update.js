@@ -218,6 +218,38 @@
     });
   });
 
+  // The first-boot wizard's button (setupAndroidInstallHTML): no manager and so
+  // no PIN exists yet, and /settings is not reachable, so it runs the native
+  // installer directly and shows its progress in place.
+  document.addEventListener('click', function (e) {
+    var near = function (sel) { return e.target && e.target.closest && e.target.closest(sel); };
+    if (near('[data-android-setup-open]')) { openPermissionSettings(); return; }
+    var b = near('[data-android-setup-install]');
+    if (!b || busy()) return;
+    var box = b.closest('[data-android-setup-update]');
+    var msg = box.querySelector('[data-android-setup-msg]');
+    if (!window.AndroidKiosk || !window.AndroidKiosk.installUpdate) {
+      msg.textContent = box.getAttribute('data-nobridge') || '';
+      return;
+    }
+    b.disabled = true;
+    box.querySelector('[data-android-setup-allow]').hidden = true;
+    msg.textContent = box.getAttribute('data-downloading') || '';
+    window.AndroidKiosk.installUpdate();
+  });
+
+  document.addEventListener('ut:android-update', function (e) {
+    var box = document.querySelector('[data-android-setup-update]');
+    var s = e.detail || {};
+    if (!box) return;
+    var b = box.querySelector('[data-android-setup-install]');
+    var allow = box.querySelector('[data-android-setup-allow]');
+    allow.hidden = s.state !== 'needs_permission';
+    if (s.state === 'permission_granted') { b.disabled = false; b.click(); return; }
+    b.disabled = s.state === 'downloading' || s.state === 'ready' || s.state === 'installing';
+    box.querySelector('[data-android-setup-msg]').textContent = text(box, s);
+  });
+
   document.addEventListener('ut:android-update', function (e) {
     var s = e.detail;
     var buttons = document.querySelectorAll('[data-android-update-install]');

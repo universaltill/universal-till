@@ -47,9 +47,9 @@ Under End of day the panel always says where the update stands:
 | **Version … is being installed** | Wait. The till restarts by itself. |
 | **Version … is installed. Press Restart app** | Press **Restart app** when no sale is open. |
 | **It always takes the main till's version** | This is an additional till. Update the main till; this one follows. |
-| **On Android a manager installs it with one tap** | A manager opens Settings → Software update. |
 | **The device's app store updates it** | Nothing here. Google Play or the App Store does it. |
 | **This till cannot install it by itself** | Get the new version from the download page and install it by hand. |
+| **It is not ready for this computer yet** | Nothing. The till looks again every hour and offers it when it is there. |
 | **It could not look for a newer one** | Check the internet connection, then open the panel again. The till keeps selling. |
 | **Test build**, or **looking for new versions is switched off** | Whoever set this till up chose that. |
 
@@ -73,7 +73,7 @@ Not everywhere:
 
 - An **additional till** is only offered the version its main till already runs. Update the main till first; the additional tills follow.
 - A **Windows computer** or a **Mac with the installed app** downloads the update when you press **Update and close**, so it needs the internet at that moment; closing with a plain **Close app** does not update it.
-- An **Android tablet** and a till installed from an app store have no update button here; the update line says who installs it.
+- A till installed from an app store has no update button here; the update line says who installs it.
 
 ## When it says no
 

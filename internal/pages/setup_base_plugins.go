@@ -15,6 +15,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -32,7 +33,11 @@ import (
 // prompted.
 type basePluginSpec struct {
 	CanonicalType string // ADR-0002 canonical plugin type
-	Locale        string // catalog locale filter, e.g. "de" (language specs; legacy tax specs)
+	Locale        string // catalog locale filter, e.g. "de", or "ar-qa" for a picked regional pack (language specs; legacy tax specs)
+	// Prefer is the shop's regional tag ("ar-qa"): a language listing that
+	// carries it beats one that does not, whatever the versions
+	// (ut-docs#8880). Not persisted.
+	Prefer string `json:"-"`
 	// Market is the shop's country (ISO 3166-1 alpha-2) a tax spec is for;
 	// the listing is found by its `markets`, never by locale (ADR-0172 §3).
 	Market string `json:",omitempty"`
@@ -367,16 +372,7 @@ func resolveAndInstallBasePluginWith(ctx context.Context, d *common.Deps, spec b
 		pageToken = resp.NextPageToken
 	}
 
-	var best *marketplace.PluginSummary
-	for i := range all {
-		p := &all[i]
-		if p.CanonicalType != spec.CanonicalType || !localeInList(p.AvailableLocales, spec.Locale) || (accept != nil && !accept(p)) {
-			continue
-		}
-		if best == nil || updates.Newer(p.Version, best.Version) {
-			best = p
-		}
-	}
+	best := pickBaseListing(all, spec, accept)
 	if best == nil {
 		if spec.CanonicalType == "tax" {
 			// ut-docs#3210: a tax spec is only ever queued with the
@@ -433,6 +429,43 @@ func resolveAndInstallBasePluginWith(ctx context.Context, d *common.Deps, spec b
 		applyDerivedLocaleIfLanguagePackNowAvailable(ctx, d, spec.Locale)
 	}
 	return nil
+}
+
+// pickBaseListing is the listing resolveAndInstallBasePlugin installs: of
+// those matching spec (and accept, nil = any), one carrying the wanted tag
+// first (spec.Prefer, else spec.Locale: a plain "pt" takes pt before pt-br),
+// then the highest version. A regional spec.Locale ("ar-qa", a pack someone
+// picked) takes only a listing of that exact tag. nil = none matches.
+func pickBaseListing(all []marketplace.PluginSummary, spec basePluginSpec, accept func(*marketplace.PluginSummary) bool) *marketplace.PluginSummary {
+	var best *marketplace.PluginSummary
+	bestPreferred := false
+	want := spec.Prefer
+	if want == "" {
+		want = spec.Locale
+	}
+	exactOnly := strings.Contains(localetag.Normalize(spec.Locale), "-")
+	for i := range all {
+		p := &all[i]
+		if p.CanonicalType != spec.CanonicalType || !localeInList(p.AvailableLocales, spec.Locale) || (accept != nil && !accept(p)) {
+			continue
+		}
+		if exactOnly && !listsExactLocale(p.AvailableLocales, spec.Locale) {
+			continue
+		}
+		preferred := want != "" && listsExactLocale(p.AvailableLocales, want)
+		if best == nil || (preferred && !bestPreferred) || (preferred == bestPreferred && updates.Newer(p.Version, best.Version)) {
+			best, bestPreferred = p, preferred
+		}
+	}
+	return best
+}
+
+// listsExactLocale reports whether tag itself, not only its base language, is
+// among locales.
+func listsExactLocale(locales []string, tag string) bool {
+	return slices.ContainsFunc(locales, func(l string) bool {
+		return localetag.Normalize(strings.TrimSpace(l)) == localetag.Normalize(tag)
+	})
 }
 
 // applyDerivedLocaleIfLanguagePackNowAvailable is ut-docs#1074's catch-up

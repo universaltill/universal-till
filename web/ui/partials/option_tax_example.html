@@ -1,0 +1,5 @@
+{{- if .NoItem }}<p class="muted">{{ T "catalog.modifiers.tax_example_none" }}</p>
+{{- else if .Blocked }}<p class="muted">{{ T "catalog.modifiers.tax_example_blocked" }}</p>
+{{- else if .Head }}<p>{{ .Head }}</p>
+<ul>{{ range .Rows }}<li>{{ . }}</li>{{ end }}</ul>
+{{- end }}

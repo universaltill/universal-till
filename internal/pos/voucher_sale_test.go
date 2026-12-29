@@ -21,7 +21,7 @@ import (
 // itself. Every sale goes through the real pos.CompleteSale, never
 // hand-inserted fixture rows (the sibling ut-docs#1003 card's review
 // requirement).
-func setupVoucherDB(t *testing.T) *sql.DB {
+func setupVoucherDB(t testing.TB) *sql.DB {
 	t.Helper()
 	d, err := db.Open(testsupport.MigratedDBFile(t, "voucher.db"))
 	if err != nil {

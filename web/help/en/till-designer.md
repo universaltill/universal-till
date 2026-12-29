@@ -34,3 +34,7 @@ Arrange the quick-sale buttons, product grid and categories shown on the sale sc
 - While two tiles share a SKU or barcode, the till refuses any reorder that moves them or any tile after them, with a message that names the shared code, and the grid reloads unchanged. Give each item its own SKU or barcode (in the catalog) and try again.
 - This is not the same page as the **Receipt designer** (Settings → Receipt printer → Receipt designer), which customises what prints on receipts — see [Receipt designer](/help/designer).
 - Cashiers can rearrange, hide, unhide or remove tiles on the sale screen itself in the same way, without opening this page (see **Selling & checkout → Rearranging the quick buttons**) — each asks for a manager's PIN on the spot before it actually saves, the same [manager-approval prompt](/help/elevation) used elsewhere; only Hide and unhide skip the extra confirmation step, since they're easy to undo. Categories can only be managed here (or under Items → Categories); the picture or icon is set in the category's dialog, reached from **Change picture or icon** on each row.
+
+## From my.
+
+In my.universaltill.com, **Quick buttons** can add an item, hide a button for now, take it off, and change its colour and its tab. **Generate missing SKUs** gives every item without an SKU one; an SKU that is there never changes. The main till applies each change the next time it is online, and the additional tills follow.

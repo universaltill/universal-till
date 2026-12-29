@@ -266,12 +266,9 @@ func TestRefund_BackstopAttemptCommitted_KeepsSignedNoSale(t *testing.T) {
 		var p fiscalSignAskPayload
 		_ = json.Unmarshal(ev.Payload, &p)
 		saleID = p.SaleID
+		rig.exec(t, fmt.Sprintf(`INSERT INTO refund_attempts (original_sale_id, refund_attempt_id, return_sale_id) VALUES ('%s', 'att-race-fs', 'other-return')`, origID))
 		return json.RawMessage(signedAnswer), nil
 	})
-	refundBeforeFiscalSignHook = func() {
-		rig.exec(t, fmt.Sprintf(`INSERT INTO refund_attempts (original_sale_id, refund_attempt_id, return_sale_id) VALUES ('%s', 'att-race-fs', 'other-return')`, origID))
-	}
-	t.Cleanup(func() { refundBeforeFiscalSignHook = nil })
 	assertAlreadyRefunded(t, rig.postRefundForm(t, receipt, "att-race-fs", 1, "", "cash"))
 	if saleID == "" {
 		t.Fatal("signer never asked")

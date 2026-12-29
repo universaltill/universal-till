@@ -143,6 +143,13 @@ func TestSettingsShowsTaxRateSwitcherMissingBanner(t *testing.T) {
 	if _, err := d.Db.ExecContext(ctx, `INSERT INTO plugin_hooks (id, plugin_id, event, action, is_active) VALUES ('hook-tax-de','tax-de','tax.rate.ask','tax.rate',1)`); err != nil {
 		t.Fatal(err)
 	}
+	// Without events:receive the bus never asks it, so it applies no rate.
+	if !strings.Contains(getSettings(), `data-testid="tax-rate-switcher-missing"`) {
+		t.Fatal("banner cleared by a plugin that may not be asked")
+	}
+	if _, err := d.Db.ExecContext(ctx, `INSERT INTO plugin_permissions (id, plugin_id, permission, granted) VALUES ('perm-tax-de','tax-de','events:receive',1)`); err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(getSettings(), `data-testid="tax-rate-switcher-missing"`) {
 		t.Fatal("banner still shown once a tax.rate.ask plugin is active")
 	}

@@ -4,7 +4,9 @@ import "testing"
 
 type stubPrefetcher struct{ calls int }
 
-func (s *stubPrefetcher) PrefetchUpdate() error { s.calls++; return nil }
+func (s *stubPrefetcher) PrefetchUpdate() error           { s.calls++; return nil }
+func (s *stubPrefetcher) PrepareNightInstall(string) bool { return false }
+func (s *stubPrefetcher) CommitNightInstall() error       { return nil }
 
 // setPrefetcher stores p the way mobile.SetUpdateBridge does.
 func setPrefetcher(p Prefetcher) {

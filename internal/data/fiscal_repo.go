@@ -70,6 +70,34 @@ WHERE sale_id = ?
 	return &sig, true, nil
 }
 
+// OriginalSaleFacts is what a signer needs to know about the sale a return
+// gives back (ut-docs#8925).
+type OriginalSaleFacts struct {
+	Found    bool
+	Total    int64
+	SignedAt string // when its signature was stored here (UTC, time.DateTime); "" = none
+	Returned bool   // an earlier completed return gave back a part of it
+}
+
+// OriginalSaleFacts reads them; an unknown sale is not an error.
+func (r *POSRepo) OriginalSaleFacts(ctx context.Context, saleID string) (OriginalSaleFacts, error) {
+	f := OriginalSaleFacts{Found: true}
+	err := r.db.QueryRowContext(ctx, `
+SELECT s.total,
+       COALESCE((SELECT strftime('%Y-%m-%d %H:%M:%S', f.created_at) FROM fiscal_tse_signatures f WHERE f.sale_id = s.id), ''),
+       EXISTS (SELECT 1 FROM sale_links k JOIN sales b ON b.id = k.sale_id AND b.sale_type = 'return' AND b.status = 'completed'
+               WHERE k.original_sale_id = s.id)
+FROM sales s
+WHERE s.id = ?`, saleID).Scan(&f.Total, &f.SignedAt, &f.Returned)
+	if err == sql.ErrNoRows {
+		return OriginalSaleFacts{}, nil
+	}
+	if err != nil {
+		return OriginalSaleFacts{}, fmt.Errorf("original sale facts: %w", err)
+	}
+	return f, nil
+}
+
 // FiscalReceiptEvidence is the generic, country-neutral `receipt` object a
 // fiscal.sign.ask signer may return alongside "approved" (contract
 // fiscal-sign-ask.md 1.10.0, ut-docs#2880), stored verbatim in

@@ -3,6 +3,9 @@ package plugins
 import (
 	"context"
 	"testing"
+	"time"
+
+	"github.com/universaltill/universal-till/internal/fiscal"
 )
 
 // permitted is a permission check that could be read and said yes.
@@ -75,5 +78,43 @@ func TestSync_AFailedPermissionReadKeepsTheNetworkTime(t *testing.T) {
 	w.Sync(t.Context(), d)
 	if !w.NetworkTime(id) {
 		t.Fatal("a failed read took the network time away")
+	}
+}
+
+// ut-docs#8922, seen in the sandbox: the shop chose its signing service after
+// the add-on was loaded, so every call to it was stopped after 2 seconds.
+func TestCallDeadline_SignerChosenAfterTheAddOnWasLoaded(t *testing.T) {
+	d := hostfnTestDB(t)
+	const id = "com.test.prov"
+	seedPlugin(t, d, id)
+	grantPerm(t, d, id, provRow(ftProvider, ftSandbox))
+	setProviderState(t, d, fiscal.ProviderNone, "")
+	w := NewWasmRuntime(t.TempDir())
+	w.db = d
+	w.RefreshNetworkTime(t.Context(), d, id)
+	at := func(event string) time.Duration {
+		got, _ := w.callDeadline(id, Event{Type: event})
+		return got
+	}
+	if got := at(FiscalSignAskEvent); got != w.timeout {
+		t.Fatalf("without the provider: %v", got)
+	}
+	setProviderState(t, d, ftProvider, "sandbox")
+	// A sale behind a day closing waits up to 30 seconds. The till itself stops
+	// after 10 at every other time (ut-docs#9002).
+	if got := at(FiscalSignAskEvent); got != 30*time.Second {
+		t.Errorf("sign: %v", got)
+	}
+	// A day closing takes the provider 9 seconds and more (ut-docs#9002).
+	if got := at(FiscalRecordAskEvent); got != 45*time.Second {
+		t.Errorf("record: %v", got)
+	}
+	// A test may send a health check and then the start receipt.
+	if got := at(FiscalProviderStatusAskEvent); got != 30*time.Second {
+		t.Errorf("status: %v", got)
+	}
+	setProviderState(t, d, fiscal.ProviderNone, "")
+	if got := at(FiscalProviderStatusAskEvent); got != w.timeout {
+		t.Errorf("after another choice: %v", got)
 	}
 }

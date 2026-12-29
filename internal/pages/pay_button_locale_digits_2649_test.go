@@ -28,7 +28,7 @@ import (
 // JS.
 //
 // These tests pin the SERVER half of that fix: basket.html's .total element
-// carries a data-label matching httpx.FormatMoney(total, locale) with the
+// carries a data-label matching httpx.FormatMoneyDisplay(total, locale) with the
 // locale's own digit shapes, and the payment-open button (already correct
 // at page load, per the bug's own root-cause analysis) keeps showing that
 // same formatted amount. The bridge actually being READ after a swap is a
@@ -122,6 +122,23 @@ func posGet(t *testing.T, mux *http.ServeMux, path string) string {
 	return rec.Body.String()
 }
 
+// checkMoneyIsolate pins which locale's amount carries a direction isolate
+// (ut-docs#8976), on purpose and exactly once. ar writes the pound sign AFTER
+// the number, so without the U+2067/U+2069 pair the sign would jump to the
+// wrong side in a right-to-left line; fa writes the sign first, where a
+// one-character sign needs no marks. index.html's script puts data-label into
+// the button's textContent as it is: a second pair or a stray mark here would
+// be on the button too.
+func checkMoneyIsolate(t *testing.T, where, text, locale string) {
+	t.Helper()
+	want := map[string]int{"ar": 1, "fa": 0}[locale]
+	starts := strings.Count(text, "\u2067")
+	ends := strings.Count(text, "\u2069")
+	if starts != want || ends != want || strings.Contains(text, "\u2066") {
+		t.Errorf("%s: %s = %q has %d isolate starts and %d ends, want %d pair(s) of U+2067/U+2069", locale, where, text, starts, ends, want)
+	}
+}
+
 func TestBasketTotal_DataLabelCarriesLocaleFormattedAmount(t *testing.T) {
 	mux, dp := newPayButtonLocaleDigitsTestDeps(t)
 
@@ -151,10 +168,12 @@ func TestBasketTotal_DataLabelCarriesLocaleFormattedAmount(t *testing.T) {
 				t.Fatalf("%s: .total element with data-minor+data-label not found in rendered basket:\n%s", tc.locale, body)
 			}
 			gotLabel := m[2]
-			want := httpx.FormatMoney(total.Minor(), tc.locale)
+			// The display form: data-label is the text of the "money" func.
+			want := httpx.FormatMoneyDisplay(total.Minor(), tc.locale)
 			if gotLabel != want {
-				t.Errorf("%s: .total data-label = %q, want %q (httpx.FormatMoney)", tc.locale, gotLabel, want)
+				t.Errorf("%s: .total data-label = %q, want %q (httpx.FormatMoneyDisplay)", tc.locale, gotLabel, want)
 			}
+			checkMoneyIsolate(t, ".total data-label", gotLabel, tc.locale)
 			if !strings.Contains(gotLabel, tc.wantDigit) {
 				t.Errorf("%s: .total data-label = %q does not contain expected locale digit %q -- still Latin digits?", tc.locale, gotLabel, tc.wantDigit)
 			}
@@ -187,10 +206,11 @@ func TestPaymentOpenButton_ServerRenderUsesLocaleFormattedAmount(t *testing.T) {
 				t.Fatalf("%s: payment-open button not found in rendered index page", locale)
 			}
 			text := m[1]
-			want := httpx.FormatMoney(total.Minor(), locale)
+			want := httpx.FormatMoneyDisplay(total.Minor(), locale)
 			if !strings.Contains(text, want) {
 				t.Errorf("%s: payment-open button text = %q, want it to contain %q", locale, text, want)
 			}
+			checkMoneyIsolate(t, "payment-open button text", text, locale)
 			for _, d := range "0123456789" {
 				if strings.ContainsRune(text, d) {
 					t.Errorf("%s: payment-open button text = %q contains ASCII digit %q", locale, text, d)

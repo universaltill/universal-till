@@ -417,6 +417,8 @@ var backgroundPollPaths = map[string]bool{
 	"/ui/tax-autoinstall-chip":        true, // import.html + Settings: the automatic tax plugin install chip, every 5 s (ADR-0172 §5)
 	"/ui/sync-chip":                   true,
 	"/ui/fiscal-chip":                 true,
+	"/ui/fiscal/closing-wait":         true, // "the closing is still running" line, every 1 s while it shows (ut-docs#9002)
+	"/api/reports/eod/closing":        true, // the line beside the end-of-day report until the closing is confirmed (ut-docs#9002)
 	"/ui/diagnostics-chip":            true,
 	"/ui/pairing-notice":              true,
 	"/ui/join-notice":                 true, // ambient join-discovery notice (ut-docs#2721)

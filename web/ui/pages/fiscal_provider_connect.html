@@ -5,7 +5,7 @@
 </div>
 <p><a class="btn secondary" href="/ui/settings/fiscal-provider">{{ T "settings.fiscal_provider.title" }}</a></p>
 <p class="muted">{{ T "settings.fiscal_connect.intro" }}</p>
-<p class="muted">{{ T "settings.fiscal_provider.shadow_notice" }}</p>
+{{ if .notReady }}<p class="muted">{{ T "settings.fiscal_provider.shadow_notice" }}</p>{{ end }}
 {{ if .satellite }}<p class="muted" role="status">{{ T "settings.fiscal_connect.satellite_readonly" }}</p>
 {{ else if not .ownerOK }}<p class="muted" role="status">{{ T "settings.fiscal_connect.owner_required" }}</p>{{ end }}
 {{ if .msgKey }}<p class="login-ok" role="status">{{ T .msgKey }}</p>{{ end }}
@@ -79,6 +79,11 @@
   {{ else }}
     <p class="muted">{{ T "settings.fiscal_connect.test.never" }}</p>
   {{ end }}
+  {{ if .proofStarted }}
+  <p>&#10003; {{ T "settings.fiscal_connect.proof.start_receipt" }}</p>
+  <p>{{ if .proofDone }}&#10003; {{ T "settings.fiscal_connect.proof.self_test" }}{{ else }}{{ T "settings.fiscal_connect.proof.self_test_missing" }}{{ end }}</p>
+  {{ if .proofSandbox }}<p class="muted">{{ T "settings.fiscal_connect.proof.sandbox" }}</p>{{ end }}
+  {{ end }}
   {{/* The recovery result stands on its own: it may be the first record ever
        written (no test pressed), so it is not tied to a test result. */}}
   {{ if eq .recover "ok" }}<p class="login-ok">&#10003; {{ T "settings.fiscal_connect.recover.ok" }}</p>
@@ -86,6 +91,26 @@
   {{ if .recoverStepKey }}<p>{{ T .recoverStepKey }}</p>{{ end }}{{ end }}
 </div>
 
+{{ if and .canStart (not .readOnly) (not .unavailable) }}
+<form method="post" action="/api/settings/fiscal-provider/connect/start" class="card" id="connect-start-form">
+  <h3>{{ T "settings.fiscal_connect.start" }}</h3>
+  <p>{{ T "settings.fiscal_connect.start.intro" }}</p>
+  {{ if .startStepKey }}<p class="error" role="alert">&#9888; {{ T "settings.fiscal_connect.start.failed" }} {{ T .startStepKey }}</p>{{ end }}
+  <p>{{ T "settings.fiscal_connect.start.details" }}</p>
+  <ul>
+    <li>{{ T "settings.invoice.seller_name" }}: {{ if .sellerName }}<bdi>{{ .sellerName }}</bdi>{{ else }}{{ T "settings.fiscal_connect.start.not_entered" }}{{ end }}</li>
+    <li>{{ T "settings.invoice.seller_address" }}: {{ if .sellerAddress }}<bdi>{{ .sellerAddress }}</bdi>{{ else }}{{ T "settings.fiscal_connect.start.not_entered" }}{{ end }}</li>
+    <li>{{ T "setup.tse.tax_number" }}: {{ if .shopTaxNo }}<bdi>{{ .shopTaxNo }}</bdi>{{ else }}{{ T "settings.fiscal_connect.start.not_entered" }}{{ end }}</li>
+    <li>{{ T "settings.invoice.seller_vat_no" }}: {{ if .sellerVATNo }}<bdi>{{ .sellerVATNo }}</bdi>{{ else }}{{ T "settings.fiscal_connect.start.not_entered" }}{{ end }}</li>
+  </ul>
+  <label><input type="checkbox" name="details_checked" value="yes" required{{ if eq .errField "details_checked" }} aria-invalid="true" aria-describedby="connect-error"{{ end }}> {{ T "settings.fiscal_connect.start.details_check" }}</label>
+  <label for="connect-start-pin">{{ T "settings.fiscal_provider.confirm.pin" }}</label>
+  <input id="connect-start-pin" type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required>
+  <div class="connect-actions">
+    <button type="submit" class="btn primary" id="connect-start">{{ T "settings.fiscal_connect.start" }}</button>
+  </div>
+</form>
+{{ end }}
 {{ if and .failedMode (not .readOnly) (not .unavailable) }}
 <form method="post" action="/api/settings/fiscal-provider/connect/recover" class="card" id="connect-recover-form">
   <h3>{{ T "settings.fiscal_connect.recover" }}</h3>
@@ -104,9 +129,11 @@
 (function () {
   var T = {
     running: "{{ T "settings.fiscal_connect.test.running" }}",
-    removeBody: "{{ T "settings.fiscal_connect.remove.confirm_body" }}",
+    removeBody: "{{ if .removeStopsSales }}{{ T "settings.fiscal_connect.remove.confirm_body_live" }}{{ else }}{{ T "settings.fiscal_connect.remove.confirm_body" }}{{ end }}",
     removeOk: "{{ T "settings.fiscal_connect.remove.confirm_ok" }}",
     removeDismiss: "{{ T "settings.fiscal_connect.remove.confirm_dismiss" }}",
+    startBody: "{{ T "settings.fiscal_connect.start.confirm_body" }}",
+    startOk: "{{ T "settings.fiscal_connect.start.confirm_ok" }}",
     recoverBody: "{{ T "settings.fiscal_connect.recover.confirm_body" }}",
     recoverOk: "{{ T "settings.fiscal_connect.recover.confirm_ok" }}",
     recoverDismiss: "{{ T "settings.fiscal_connect.recover.confirm_dismiss" }}"
@@ -128,6 +155,7 @@
     btn.addEventListener('click', function (e) {
       e.preventDefault();
       if (!pinInput.value) { pinInput.focus(); pinInput.reportValidity(); return; }
+      if (!btn.formNoValidate && !btn.form.reportValidity()) return;
       if (!window.UT || typeof window.UT.confirm !== 'function') return;
       window.UT.confirm(body, { opener: btn, ok: ok, dismiss: dismiss }).then(function (yes) {
         if (yes === true) btn.form.requestSubmit(btn);
@@ -135,6 +163,7 @@
     });
   }
   askThenSubmit(document.getElementById('connect-remove'), T.removeBody, T.removeOk, T.removeDismiss, document.getElementById('connect-pin'));
+  askThenSubmit(document.getElementById('connect-start'), T.startBody, T.startOk, T.recoverDismiss, document.getElementById('connect-start-pin'));
   askThenSubmit(document.getElementById('connect-recover'), T.recoverBody, T.recoverOk, T.recoverDismiss, document.getElementById('connect-recover-pin'));
   // Test: busy while it runs, a second press is ignored.
   var testForm = document.getElementById('connect-test-form');

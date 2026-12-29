@@ -2527,6 +2527,11 @@ type EODReport struct {
 	Gross       int64  `json:"gross"`
 	RefundCount int    `json:"refund_count"`
 	RefundTotal int64  `json:"refund_total"`
+	// HandRefundCount/HandRefundTotal (ut-docs#8978, ADR-0136 9.10): returns whose
+	// money went back by hand on the card terminal, confirmed by a manager and not
+	// by the terminal. Already inside RefundCount/RefundTotal: never add them.
+	HandRefundCount int   `json:"hand_refund_count,omitempty"`
+	HandRefundTotal int64 `json:"hand_refund_total,omitempty"`
 	// CancelCount/CancelTotal (ut-docs#1012) are sales VOIDED (status =
 	// 'voided') in this window — a completed sale later cancelled/
 	// reversed (a "Storno" of a receipt), distinct from RefundCount/
@@ -2905,6 +2910,9 @@ WHERE status = 'completed' AND local_date BETWEEN date(?) AND date(?)`,
 		return rep, fmt.Errorf("eod totals: %w", err)
 	}
 	rep.Net = rep.Gross - rep.RefundTotal
+	if err := r.handRefundTotals(ctx, &rep, `s.local_date BETWEEN date(?) AND date(?)`, from, to); err != nil {
+		return rep, err
+	}
 
 	// Cancellations (ut-docs#1012) — a completed sale later voided/
 	// reversed (a "Storno"), a separate scan from the totals query above
@@ -3200,6 +3208,10 @@ WHERE status = 'completed' AND `+win, args...).
 		return rep, fmt.Errorf("eod instant totals: %w", err)
 	}
 	rep.Net = rep.Gross - rep.RefundTotal
+	handWin, handArgs := instantWindow(saleArrivalCol("s"), from, to)
+	if err := r.handRefundTotals(ctx, &rep, handWin, handArgs...); err != nil {
+		return rep, err
+	}
 
 	// Cancellations (ut-docs#1012) — same separate 'voided' scan as
 	// dateRangeSummary (see its inline comment and CancelCount's doc
@@ -4228,6 +4240,20 @@ WHERE s.status = 'completed' AND s.till_id = ''
 	return n, nil
 }
 
+// HasUnpushedLocalHistory also counts a sale that was voided before the main
+// till had it: it is never pushed, but its amounts exist on this till.
+func (r *POSRepo) HasUnpushedLocalHistory(ctx context.Context) (bool, error) {
+	var has bool
+	err := r.db.QueryRowContext(ctx, `
+SELECT EXISTS(SELECT 1 FROM sales s
+WHERE s.status IN ('completed', 'voided') AND s.till_id = ''
+  AND NOT EXISTS (SELECT 1 FROM sales_pushed p WHERE p.sale_id = s.id))`).Scan(&has)
+	if err != nil {
+		return false, fmt.Errorf("unpushed local history: %w", err)
+	}
+	return has, nil
+}
+
 // MarkSalesPushed records that the main till accepted these sales
 // (INSERT OR IGNORE, one transaction; at stored as RFC3339 UTC). Empty ids:
 // no-op.
@@ -4776,11 +4802,36 @@ func (r *POSRepo) CreateRegister(ctx context.Context, name string, locationID *s
 
 func (r *POSRepo) createRegister(ctx context.Context, name string, locationID *string) (string, error) {
 	id := uuid.NewString()
-	if _, err := r.db.ExecContext(ctx,
-		`INSERT INTO registers (id, name, location_id, is_active) VALUES (?, ?, ?, 1)`, id, name, locationID); err != nil {
-		return "", fmt.Errorf("create register: %w", err)
+	if err := r.insertRegister(ctx, id, name, locationID); err != nil {
+		return "", err
 	}
 	return id, nil
+}
+
+func (r *POSRepo) insertRegister(ctx context.Context, id, name string, locationID *string) error {
+	if _, err := r.db.ExecContext(ctx,
+		`INSERT INTO registers (id, name, location_id, is_active) VALUES (?, ?, ?, 1)`, id, name, locationID); err != nil {
+		return fmt.Errorf("create register: %w", err)
+	}
+	return nil
+}
+
+// ErrRegisterNameUsed: another register, active or not, has this name.
+var ErrRegisterNameUsed = errors.New("register name already used")
+
+// CreateRegisterWithID adds an active register under an id the caller chose
+// (my. chose it, so the same message twice adds one, ut-docs#3387). Without a
+// location, like the /registers page's default.
+func (r *POSRepo) CreateRegisterWithID(ctx context.Context, id, name string) error {
+	name, err := CheckSingleLineName(name)
+	if err != nil {
+		return err
+	}
+	err = r.insertRegister(ctx, id, name, nil)
+	if isUniqueViolation(err) && strings.Contains(err.Error(), "registers.name") {
+		return ErrRegisterNameUsed
+	}
+	return err
 }
 
 // CreateRegisterForEnrolment auto-provisions a register for a joining till
@@ -4830,15 +4881,35 @@ func (r *POSRepo) CreateRegisterForEnrolment(ctx context.Context, baseName strin
 // RenameRegister changes a register's display name; the id (and every
 // shift/sale row keyed by it) is unaffected.
 func (r *POSRepo) RenameRegister(ctx context.Context, id, newName string) error {
+	return r.renameRegister(ctx, id, nil, newName)
+}
+
+// ErrRegisterChanged: the register no longer has the name the caller saw.
+var ErrRegisterChanged = errors.New("register was changed since")
+
+// RenameRegisterFrom is RenameRegister for a caller that saw the name earlier
+// (my., ut-docs#3387). The name is compared in the write itself, so a rename at
+// the till in between is never overwritten: ErrRegisterChanged.
+func (r *POSRepo) RenameRegisterFrom(ctx context.Context, id, seen, newName string) error {
+	return r.renameRegister(ctx, id, &seen, newName)
+}
+
+func (r *POSRepo) renameRegister(ctx context.Context, id string, seen *string, newName string) error {
 	newName, err := CheckSingleLineName(newName)
 	if err != nil {
 		return err
 	}
-	res, err := r.db.ExecContext(ctx, `UPDATE registers SET name = ? WHERE id = ?`, newName, id)
+	res, err := r.db.ExecContext(ctx, `UPDATE registers SET name = ?1 WHERE id = ?2 AND (?3 IS NULL OR name = ?3)`, newName, id, seen)
+	if isUniqueViolation(err) {
+		return ErrRegisterNameUsed
+	}
 	if err != nil {
 		return fmt.Errorf("rename register: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		if seen != nil {
+			return ErrRegisterChanged
+		}
 		return fmt.Errorf("rename register: %s not found", id)
 	}
 	return nil
@@ -8354,6 +8425,11 @@ type SaleDetailPayment struct {
 	// exactly the behaviour that peer had.
 	VoucherID string `json:"voucher_id,omitempty"`
 	PaidAt    string `json:"paid_at"`
+	// ByHand (ut-docs#8985): a manager entered this card payment by hand. Read
+	// from the sale's audit row, never from the payment's free text. On the
+	// journal wire so the main till can write its own row; omitempty keeps the
+	// wire additive.
+	ByHand bool `json:"by_hand,omitempty"`
 }
 
 // GetSaleDetailByID is GetSaleDetail keyed on the sale id (invoices store
@@ -8488,8 +8564,9 @@ ORDER BY sl.line_no, slm.rowid`, d.ID)
 	payRows, err := r.db.QueryContext(ctx, `
 SELECT id, method_id, amount, change_given, tip_amount, COALESCE(tip_recipient, 'employee'), COALESCE(reference, ''),
        COALESCE(masked_pan, ''), COALESCE(auth_code, ''), COALESCE(terminal_id, ''), COALESCE(trace_id, ''), COALESCE(receipt_text, ''),
-       COALESCE(voucher_id, ''), paid_at
-FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
+       COALESCE(voucher_id, ''), paid_at,
+       method_id = ? AND EXISTS (SELECT 1 FROM audit_log WHERE entity_type = 'sale' AND entity_id = ? AND action = ?)
+FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, PaymentMethodCard, d.ReceiptNo, AuditCardByHand, d.ID)
 	if err != nil {
 		return SaleDetail{}, false, fmt.Errorf("get sale payments: %w", err)
 	}
@@ -8497,7 +8574,7 @@ FROM payments WHERE sale_id = ? ORDER BY paid_at, rowid`, d.ID)
 	for payRows.Next() {
 		var p SaleDetailPayment
 		if err := payRows.Scan(&p.ID, &p.Method, &p.Amount, &p.ChangeGiven, &p.TipAmount, &p.TipRecipient, &p.Reference,
-			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.ReceiptText, &p.VoucherID, &p.PaidAt); err != nil {
+			&p.MaskedPAN, &p.AuthCode, &p.TerminalID, &p.TraceID, &p.ReceiptText, &p.VoucherID, &p.PaidAt, &p.ByHand); err != nil {
 			return SaleDetail{}, false, fmt.Errorf("scan sale payment: %w", err)
 		}
 		d.Payments = append(d.Payments, p)

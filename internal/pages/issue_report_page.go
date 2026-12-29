@@ -27,15 +27,7 @@ const issueReportMaxBytes = 32 << 20
 // unwired translator (e.g. a test that never called httpx.InitI18n) makes
 // everything unavailable rather than trusting an unchecked value through.
 func isAvailableLocale(locale string) bool {
-	if locale == "" {
-		return false
-	}
-	for _, l := range httpx.AvailableLocales() {
-		if l == locale {
-			return true
-		}
-	}
-	return false
+	return httpx.InstalledLocale(locale)
 }
 
 // readCappedOrReject reads at most limit bytes and errors if the source had

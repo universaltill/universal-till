@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
@@ -69,11 +70,15 @@ func saleJSON(w http.ResponseWriter, status int, payload any, errCode string) {
 // cashierQuickAddOn reads the switch; unset means "on only for a service shop"
 // (the template seeds it, so an unset value is a shop that never had one).
 func cashierQuickAddOn(d *common.Deps, r *http.Request) bool {
-	v, ok, _ := d.Settings.Get(r.Context(), data.KeyCashierQuickAdd)
+	return cashierQuickAdd(r.Context(), d)
+}
+
+func cashierQuickAdd(ctx context.Context, d *common.Deps) bool {
+	v, ok, _ := d.Settings.Get(ctx, data.KeyCashierQuickAdd)
 	if ok {
 		return strings.EqualFold(strings.TrimSpace(v), "true")
 	}
-	t, _, _ := d.Settings.Get(r.Context(), common.KeyShopType)
+	t, _, _ := d.Settings.Get(ctx, common.KeyShopType)
 	return t == typeService
 }
 

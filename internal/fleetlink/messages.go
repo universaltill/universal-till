@@ -210,11 +210,22 @@ type Report struct {
 	Name string `json:"name,omitempty"`
 	// NextPin is the main till's next pin this peer holds (key rotation,
 	// ut-docs#4409): its confirmation that a switch won't cut it off.
-	NextPin    string    `json:"next_pin,omitempty"`
+	NextPin string `json:"next_pin,omitempty"`
+	// Registers are the registers this peer sells on (ut-docs#3387): its own
+	// one and any with a shift open there, sorted, with a space between;
+	// NoRegister when it has none. "" is an older replica: not known.
+	Registers  string    `json:"registers,omitempty"`
 	ReceivedAt time.Time `json:"-"`
 }
 
+// NoRegister is Report.Registers of a peer that sells on no register.
+const NoRegister = "-"
+
 const maxReportField = 64
+
+// maxReportRegisters bounds a report's registers. A longer list is dropped
+// whole (= not known): cut, it would hide a register in use.
+const maxReportRegisters = 1024
 
 // maxReportNameBytes bounds a report's name. A valid till name is up to 60
 // runes (pages.maxTillNameRunes), up to 240 bytes in UTF-8, so it is never
@@ -232,6 +243,9 @@ func decodeReport(raw json.RawMessage) (Report, bool) {
 	r.NextPin = clip(r.NextPin, maxReportField)
 	if len(r.Name) > maxReportNameBytes {
 		r.Name = ""
+	}
+	if len(r.Registers) > maxReportRegisters {
+		r.Registers = ""
 	}
 	if r.PushQueueDepth < 0 {
 		r.PushQueueDepth = 0

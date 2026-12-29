@@ -1,8 +1,6 @@
 package pos
 
 import (
-	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/data"
@@ -307,40 +305,14 @@ func TestOrderTypeTaxSwitching(t *testing.T) {
 }
 
 // TestOrderTypeTaxSwitching_ModifierInheritsParentRate is ut-docs#1013's
-// modifier acceptance criterion: a modifier must never introduce a tax rate
-// distinct from its parent line's. Our basket model makes this true BY
-// CONSTRUCTION -- data.SelectedModifier carries no rate field of its own
-// (see AddLineWithModifiers), a modifier's PriceDeltaMinor is folded
-// straight into the single BasketLine's PriceCents, and every rate
-// decision (effectiveTaxRateBP, and the TaxRateAsker it consults) is made
-// exactly once for that whole line, keyed on the LINE's own TaxCodeID.
-// There is no code path where a modifier article's own rate could leak in.
+// modifier acceptance criterion, as the option tax code narrows it: an option
+// WITHOUT a tax code never introduces a rate of its own. Its price is part of
+// the one line and taxed at the line's rate. (An option WITH a code changes
+// the rate of the whole line, never of its own share: option_tax_code_test.go.)
 //
-// This test pins that invariant two ways, so it stays true on purpose:
-//
-//  1. A structural guard over data.SelectedModifier's own field set --
-//     asserted FIRST, so a future field addition fails loudly here rather
-//     than leaving the assertions below silently checking nothing.
-//  2. A PRICED modifier (not 0.00): the ticket's own real trading data
-//     shows a zero-price oat-milk modifier carrying a DIFFERENT rate (19%)
-//     than its parent cappuccino (7% takeaway) 27 times in one day --
-//     "harmless there only because the modifier was priced at 0.00...
-//     wrong the moment a modifier is priced." A zero-price case alone
-//     can't distinguish "inherits the parent's rate" from "the modifier
-//     contributed nothing taxable at all," since a 0.00 delta changes
-//     nothing about the line's tax either way -- it passes as easily with
-//     AddLineWithModifiers stubbed out to ignore mods entirely. Pricing
-//     the modifier at a non-zero amount that would visibly change the tax
-//     under a (wrong) modifier-level-rate model is what actually exercises
-//     the invariant.
+// The option is priced on purpose: a 0.00 one changes nothing about the tax
+// either way and would pass with the option ignored.
 func TestOrderTypeTaxSwitching_ModifierInheritsParentRate(t *testing.T) {
-	modType := reflect.TypeOf(data.SelectedModifier{})
-	for i := 0; i < modType.NumField(); i++ {
-		if name := modType.Field(i).Name; strings.Contains(strings.ToLower(name), "rate") || strings.Contains(strings.ToLower(name), "tax") {
-			t.Fatalf("data.SelectedModifier gained a rate/tax-shaped field %q -- the modifier-inherits-parent-rate invariant this test pins no longer holds by construction and needs re-deriving, not just re-passing", name)
-		}
-	}
-
 	resolver := mapResolver{
 		"CAPPUCCINO": {SKU: "CAPPUCCINO", ItemID: "item-cappuccino", TaxCodeID: "tax-milk-drink", Name: "Cappuccino", Qty: 1, PriceCents: 1000, TaxRateBP: 1900},
 	}
@@ -354,9 +326,7 @@ func TestOrderTypeTaxSwitching_ModifierInheritsParentRate(t *testing.T) {
 	// PriceDeltaMinor: 100 (not 0) -- chosen, with PriceCents: 1000 above,
 	// so the merged line total (1100) divides evenly at both 19% and 7%,
 	// keeping this test's arithmetic exact rather than exercising rounding
-	// as well. If oat milk carried its own 19% rate (it doesn't -- that's
-	// the point), the takeaway tax below would be wrong by exactly the
-	// modifier's share.
+	// as well.
 	s.AddLineWithModifiers(base, 1, []data.SelectedModifier{
 		{GroupID: "milk", OptionID: "oat", GroupName: "Milk", OptionName: "Oat milk", PriceDeltaMinor: 100},
 	})

@@ -12,6 +12,7 @@ import (
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
@@ -236,6 +237,10 @@ func registerTranslations(mux *http.ServeMux, d *common.Deps, i18n *config.I18n)
 		editLocale := strings.TrimSpace(r.URL.Query().Get("edit_locale"))
 		if editLocale == "" {
 			editLocale = httpx.ResolveLocale(w, r)
+		}
+		// the drop-down's own spelling, so it shows what the table edits
+		if httpx.InstalledLocale(editLocale) {
+			editLocale = localetag.Normalize(editLocale)
 		}
 		translationsData := map[string]any{
 			"title":      httpx.T(httpx.RequestLocale(r), "page.title.translations"),

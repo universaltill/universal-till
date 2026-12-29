@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -225,7 +226,7 @@ func warnLeg(ctx context.Context, repo *data.PaymentLegJournalRepo, row data.Leg
 		return
 	}
 	res.Warned++
-	logging.L().Warnf("payment leg left %s by the last run — method %q, amount %d %s, authorize_request_id %s: the till restarted before it was settled; not refunded here (money may never have moved, or may already have been paid out); check the payment provider and refund it there if it was charged (ADR-0136 Decision 9, ut-docs#6653)", was, row.MethodID, row.AmountMinor, row.Currency, row.RequestID)
+	logging.L().Warnf("payment leg left %s by the last run — method %q, amount %s, authorize_request_id %s: the till restarted before it was settled; not refunded here (money may never have moved, or may already have been paid out); check the payment provider and refund it there if it was charged (ADR-0136 Decision 9, ut-docs#6653)", was, row.MethodID, httpx.FormatMoneyCode(row.AmountMinor, row.Currency), row.RequestID)
 }
 
 func reconcileCaptured(ctx context.Context, d *common.Deps, row data.LegEntry, res *LegReconcileResult) {
@@ -264,7 +265,7 @@ func reconcileCaptured(ctx context.Context, d *common.Deps, row data.LegEntry, r
 		return
 	case attErr != nil || plugErr != nil:
 		res.TapLeftToManager++
-		logging.L().Warnf("card payment captured and never became a sale — method %q, amount %d %s, authorize_request_id %s: the till could not tell whether it is a tap payment, so it is left as it is and not refunded; the next start decides again (ADR-0136 Decision 9, ut-docs#7028)", row.MethodID, row.AmountMinor, row.Currency, row.RequestID)
+		logging.L().Warnf("card payment captured and never became a sale — method %q, amount %s, authorize_request_id %s: the till could not tell whether it is a tap payment, so it is left as it is and not refunded; the next start decides again (ADR-0136 Decision 9, ut-docs#7028)", row.MethodID, httpx.FormatMoneyCode(row.AmountMinor, row.Currency), row.RequestID)
 		return
 	}
 	release() // a guard never spans the provider call
@@ -327,5 +328,5 @@ func warnChargedTap(ctx context.Context, d *common.Deps, row data.LegEntry, reas
 		return
 	}
 	res.TapChargedNoSale++
-	logging.L().Warnf("tap payment charged and never became a sale (left %s, reason %s) — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s: the customer WAS charged but there is no sale; listed under Payments needing attention; check the payment provider and refund it there unless already refunded (ADR-0136 Decision 9, ut-docs#7028, ut-docs#7391)", row.State, reason, row.MethodID, row.AmountMinor, row.Currency, row.RequestID, maskedLegRef(row.TransactionRef))
+	logging.L().Warnf("tap payment charged and never became a sale (left %s, reason %s) — method %q, amount %s, authorize_request_id %s, transaction_ref %s: the customer WAS charged but there is no sale; listed under Payments needing attention; check the payment provider and refund it there unless already refunded (ADR-0136 Decision 9, ut-docs#7028, ut-docs#7391)", row.State, reason, row.MethodID, httpx.FormatMoneyCode(row.AmountMinor, row.Currency), row.RequestID, maskedLegRef(row.TransactionRef))
 }
