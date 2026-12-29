@@ -1,0 +1,51 @@
+package pages
+
+import (
+	"context"
+	"time"
+
+	"github.com/universaltill/universal-till/internal/buildinfo"
+	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/pages/common"
+)
+
+// androidNightInstallTick commits a verified APK in the scheduled window,
+// after all restart blockers and the fresh update check have passed.
+func androidNightInstallTick(ctx context.Context, d *common.Deps, now time.Time, enabled bool, hhmm string, offset time.Duration, lastAttempt string) {
+	if !autoUpdateDue(now, enabled, hhmm, offset, lastAttempt) {
+		return
+	}
+	if autoUpdateBuildVersion() == "dev" {
+		return
+	}
+	if !autoUpdateCurrent().Available {
+		return
+	}
+	if !buildinfo.CurrentChannel().InAppUpdateAllowed() {
+		return
+	}
+	bridge := autoUpdatePrefetcher()
+	if bridge == nil {
+		return
+	}
+	if tillRestartBlocker(d) != "" {
+		return
+	}
+	if !bridge.PrepareNightInstall() {
+		return
+	}
+	if !autoUpdateCheckNow(ctx).Available {
+		return
+	}
+	if !autoUpdateIdle(d)() {
+		return
+	}
+	_, slotDate := autoUpdateSlot(now, hhmm, offset)
+	if err := d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate); err != nil {
+		logging.L().Errorf("auto-update: android night install: record attempt: %v", err)
+		return
+	}
+	if err := bridge.CommitNightInstall(); err != nil {
+		logging.L().Errorf("auto-update: android night install: %v", err)
+	}
+}

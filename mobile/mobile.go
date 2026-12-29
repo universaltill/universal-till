@@ -813,6 +813,10 @@ type UpdateBridge interface {
 	// PrefetchUpdate downloads and verifies the update APK without
 	// launching the installer; it returns once the work is handed over.
 	PrefetchUpdate() error
+	// PrepareNightInstall is true when a verified newer APK is copied into an install session and only the commit is missing. Starts that work in the background when it is not there yet, and answers false until then. Always false when the device cannot install without a tap or cannot open the app again by itself.
+	PrepareNightInstall() bool
+	// CommitNightInstall commits the prepared session; Android then replaces the app and ends this process.
+	CommitNightInstall() error
 }
 
 // SetUpdateBridge registers SelfUpdateActivity's prefetch bridge (sideload

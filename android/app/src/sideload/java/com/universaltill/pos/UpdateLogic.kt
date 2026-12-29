@@ -57,6 +57,14 @@ object UpdateLogic {
     const val STATE_PERMISSION_GRANTED = "permission_granted"
     const val ERROR_STILL_DENIED = "still_denied"
 
+    /** Pure gates for a user-authorized nightly install. */
+    fun canNightInstall(sdkInt: Int, canRequestInstalls: Boolean, canReopen: Boolean): Boolean =
+        sdkInt >= 31 && canRequestInstalls && canReopen
+
+    /** STATUS_PENDING_USER_ACTION is deliberately never a silent success. */
+    fun shouldAbandonInstallStatus(status: Int, pendingUserAction: Int, success: Int): Boolean =
+        status == pendingUserAction || status != success
+
     /** ut-docs#6551: the nightly download finished and passed the check; nothing is installing. */
     const val STATE_DOWNLOADED = "downloaded"
 

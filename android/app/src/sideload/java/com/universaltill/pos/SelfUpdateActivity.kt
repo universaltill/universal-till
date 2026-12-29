@@ -62,9 +62,9 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
 
     /** ut-docs#6551: the Go -> native half of the nightly prefetch (mobile.UpdateBridge). */
     private inner class GoUpdateBridge : mobile.UpdateBridge {
-        override fun prefetchUpdate() {
-            selfUpdatePrefetch()
-        }
+        override fun prefetchUpdate() { selfUpdatePrefetch() }
+        override fun prepareNightInstall(): Boolean = NightInstaller(applicationContext).prepareNightInstall()
+        override fun commitNightInstall() = NightInstaller(applicationContext).commitNightInstall()
     }
 
     private val goUpdateBridge = GoUpdateBridge()
@@ -75,16 +75,20 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
 
     fun selfUpdateOpenPermission() = runOnUiThread { openInstallPermissionScreen() }
 
-    protected fun selfUpdateOnCreate() = pruneStaleUpdateCopy()
+    protected fun selfUpdateOnCreate() {
+        pruneStaleUpdateCopy()
+        androidx.core.app.NotificationManagerCompat.from(this).cancel(AppUpdatedReceiver.NOTIFICATION_ID)
+        synchronized(bridgeLock) {
+            registeredBridge = goUpdateBridge
+            runCatching { Mobile.setUpdateBridge(goUpdateBridge) }
+        }
+    }
 
     protected fun selfUpdateOnPause() {
-        // Only the foreground Activity answers the nightly prefetch; Go keeps
-        // the day's slot unspent while none is registered.
-        runCatching { Mobile.setUpdateBridge(null) }
+        // DownloadManager owns prefetch progress and needs no visible Activity.
     }
 
     protected fun selfUpdateOnResume() {
-        runCatching { Mobile.setUpdateBridge(goUpdateBridge) }
         resumeUpdateWatch()
         // ut-docs#6551: back from the "install unknown apps" screen. Never
         // continues the install on its own: the page shows the install
@@ -112,7 +116,17 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
         }
     }
 
-    protected fun selfUpdateOnDestroy() = stopUpdatePoll()
+    protected fun selfUpdateOnDestroy() {
+        stopUpdatePoll()
+        runCatching {
+            synchronized(bridgeLock) {
+                if (registeredBridge === goUpdateBridge) {
+                    registeredBridge = null
+                    Mobile.setUpdateBridge(null)
+                }
+            }
+        }
+    }
 
     // ut-docs#4312: the in-app update's state (see downloadAndInstallUpdate).
     private val updateHandler = Handler(Looper.getMainLooper())
@@ -587,16 +601,9 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
                 try {
                     apk.delete()
                     downloaded.copyTo(apk, overwrite = true)
+                    val checked = UpdateApkVerifier.check(this, apk, installedVersionCode(), pins)
                     facts = inspectArchive(apk, true)
-                    UpdateLogic.checkUpdateApk(
-                        facts?.packageName,
-                        packageName,
-                        facts?.versionCode,
-                        installedVersionCode(),
-                        facts?.signerDigests,
-                        pins,
-                        facts?.signerHistory,
-                    )
+                    checked.verdict
                 } catch (e: Exception) {
                     ApkCheck.Refuse(RefuseClass.CHECK_ERROR, "signer check failed: ${e.message}")
                 }
@@ -750,6 +757,8 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
     }
 
     companion object {
+        @Volatile private var registeredBridge: mobile.UpdateBridge? = null
+        private val bridgeLock = Any()
         private const val TAG = "MainActivity"
 
         // ut-docs#1246/#1541: the release APK's STABLE url is

@@ -230,10 +230,8 @@ func autoUpdateDue(now time.Time, enabled bool, hhmm string, offset time.Duratio
 // itself refuses a second concurrent caller (selfupdate.applyMu), so this
 // never races the manual button.
 //
-// Android (ut-docs#6551) cannot self-swap (Supported() is false by design),
-// so it never reaches the window below: androidPrefetchTick asks the shell to
-// download and verify the APK at any time (ut-docs#8493 slice 4), and a
-// manager installs it with one tap.
+// Android prefetches the APK at any time, then commits a prepared install
+// session in the nightly window after the same no-open-work gate.
 func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	get := func(key string) string {
 		v, _, _ := d.Settings.Get(ctx, key)
@@ -250,10 +248,11 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	lastAttempt := get(keyAutoUpdateLastAttempt)
 	offset := autoUpdateJitter(ctx, d)
 	publishStagedChip(enabled, hhmm, offset, lastAttempt, now)
-	// Android has no install window (a manager taps to install), so it asks
-	// the shell for the APK at any time instead (ut-docs#8493 slice 4).
+	// Android asks the shell for the APK at any time, then tries its prepared
+	// install session in the nightly window (ut-docs#8493 slice 4).
 	if selfupdate.InstallBridgeAvailable(autoUpdateGOOS) {
 		androidPrefetchTick(ctx, enabled, now)
+		androidNightInstallTick(ctx, d, now, enabled, hhmm, offset, lastAttempt)
 		return
 	}
 	// ut-docs#8493: download at any time, also mid-sale; install only below.

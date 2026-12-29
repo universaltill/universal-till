@@ -38,6 +38,15 @@
     "review": "standard",
     "max_length": 40
   },
+  "update_installed_channel": {
+    "description": "High-importance notification channel used after an app update, so staff can reopen the till.",
+    "review": "standard",
+    "max_length": 40
+  },
+  "update_installed_message": {
+    "description": "Notification shown after the app is replaced; tells staff that the update installed and the notification opens the till.",
+    "review": "standard"
+  },
   "notification_running": {
     "description": "Text of the persistent notification Android requires while the till runs in the background. Says the till is running without showing the internal local address.",
     "review": "standard"

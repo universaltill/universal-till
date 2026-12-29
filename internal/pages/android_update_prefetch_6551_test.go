@@ -21,11 +21,17 @@ import (
 // refuses while a basket is open.
 
 type fakePrefetcher struct {
-	calls int
-	err   error
+	calls        int
+	err          error
+	prepareCalls int
+	commitCalls  int
+	prepared     bool
+	commitErr    error
 }
 
-func (f *fakePrefetcher) PrefetchUpdate() error { f.calls++; return f.err }
+func (f *fakePrefetcher) PrefetchUpdate() error     { f.calls++; return f.err }
+func (f *fakePrefetcher) PrepareNightInstall() bool { f.prepareCalls++; return f.prepared }
+func (f *fakePrefetcher) CommitNightInstall() error { f.commitCalls++; return f.commitErr }
 
 // stubAndroidTick pins the seams for an Android till and returns the fake
 // shell (nil shell when withShell is false) and the Apply counter.
