@@ -1267,7 +1267,7 @@
       "sha256": "69d91f01385d7cb7f11db9784bc327d95d4be73aef069a065c18edda7b2ffef6"
     },
     "internal/pages/update_android_night.go": {
-      "sha256": "7938a1a0d825990eea6ec6fd81c4dc35d7389cff5a800c80e94edccfd246a008"
+      "sha256": "93cc2c6d42007b3f4b4e9ce71a3150df4e911ffdc2e9281e484543e83c81b78e"
     },
     "internal/pages/update_android_prefetch.go": {
       "sha256": "2dbb6728673100fa761e7a3f8ce94537d2c76c02cc2cc9fe3cf01c77da8e58aa"
