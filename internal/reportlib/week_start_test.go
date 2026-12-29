@@ -87,7 +87,7 @@ func TestLibraryRun_WeekPresetsFollowShop(t *testing.T) {
 			}
 			// A Monday shop gets exactly the window the engine gave before.
 			if c.name == "GB" {
-				old, err := reportspec.Resolve(p.preset, "", "", r.lib.Now(), time.UTC, false)
+				old, err := reportspec.ResolveWeek(p.preset, "", "", r.lib.Now(), time.UTC, false, 0)
 				if err != nil || res.Window != old {
 					t.Errorf("GB %s window %+v, want %+v (%v)", p.preset, res.Window, old, err)
 				}

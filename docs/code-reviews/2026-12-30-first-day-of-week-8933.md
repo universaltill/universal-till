@@ -44,3 +44,7 @@ Pre-flight: help topic `web/help/en/reports.md` updated; screenshots updated (ma
 ## Verdict
 
 Merge with the fix above, once CI is green and the ut-cloud mirror PR is linked.
+
+## After the verdict: CI finding (2026-12-30)
+
+`desktop-shell` failed on the dead-code baseline: `reportspec.Resolve` had become a wrapper with no caller outside tests, in the till and in ut-cloud (which pins reportspec v0.4.0 and never called it). The baseline may not grow in a feature PR, so the wrapper is removed from the module and kept as a test helper (`reportspec/resolve_monday_test.go`); the tests that pin Monday weeks are unchanged. `ResolveWeek` is the one entry point from 0.5.0. Not seen by the reviewer; `reportspec` and `internal/reportlib` tests pass, `go build ./...` is clean.

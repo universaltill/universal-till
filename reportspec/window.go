@@ -38,16 +38,11 @@ type Window struct {
 	WeekStart WeekStart
 }
 
-// Resolve turns a preset or a custom from/to into a Window. now is an
+// ResolveWeek turns a preset or a custom from/to into a Window. now is an
 // instant; loc is the shop's zone, so "today" is the shop's today, never the
-// server's or the caller's. Weeks start on Monday. A custom range needs both
-// dates, from <= to, no further than a day past today, at most MaxWindowDays.
-func Resolve(preset, from, to string, now time.Time, loc *time.Location, assumed bool) (Window, error) {
-	return ResolveWeek(preset, from, to, now, loc, assumed, 0)
-}
-
-// ResolveWeek is Resolve for a shop whose week starts on ws: the week presets
-// follow it, and the Window carries it to Run.
+// server's or the caller's. A custom range needs both dates, from <= to, no
+// further than a day past today, at most MaxWindowDays. The week presets
+// start on ws (zero value Monday), and the Window carries it to Run.
 func ResolveWeek(preset, from, to string, now time.Time, loc *time.Location, assumed bool, ws WeekStart) (Window, error) {
 	if loc == nil {
 		loc, assumed = time.UTC, true
