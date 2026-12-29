@@ -934,7 +934,7 @@
           <option value="kiosk"      {{ if eq $windowMode "kiosk" }}selected{{ end }}>{{ T "settings.display.window_mode_kiosk" }}</option>
         </select>
         <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
-      </label> {{ if .piKioskAppliance }}{{ hint (T "settings.display.window_mode_kiosk_help_appliance") }}{{ else }}{{ hint (T "settings.display.window_mode_kiosk_help") }}{{ end }}</div>
+      </label>
       <!-- ut-docs#1060: was a render-time-only conditional block here
            (still the exact same three mutually-exclusive notes, same
            strings, same comments) — moved into its own partial, same
@@ -943,9 +943,8 @@
            going stale the moment a desktop shell attaches or detaches
            while this page stays open. See
            web/ui/partials/window_mode_status.html. -->
-      {{ template "window_mode_status.html" . }}
-      <p class="muted">{{ T "settings.display.window_mode_pending_note" }}</p>
-      <div id="window-mode-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
+      {{ template "window_mode_status.html" . }}</div>
+      <div id="window-mode-msg" aria-live="polite" class="muted"></div>
     </form>
 
     <div class="set-gap">
@@ -967,7 +966,7 @@
              the old fetch()-based handler did both; the first htmx
              conversion only showed the error banner, leaving the checkbox
              showing an unsaved state until a manual reload. -->
-      <label class="set-row">
+      <div class="set-line"><label class="set-row">
         <input type="checkbox" id="launch-on-startup-cb" name="enabled"
                hx-post="/api/settings/launch-on-startup" hx-trigger="change" hx-swap="none"
                hx-vals="js:{enabled: document.getElementById('launch-on-startup-cb').checked}"
@@ -975,16 +974,15 @@
                data-after-request="fail toggle-checked save-error:settings-save-error"
                {{ if .launchOnStartup }}checked{{ end }}>
         {{ T "settings.display.launch_on_startup_label" }}
-      </label>
-      <p class="muted">{{ T "settings.display.launch_on_startup_pending_note" }}</p>
-      <div id="launch-on-startup-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
+      </label> {{ hint (T "settings.display.launch_on_startup_pending_note") }}</div>
+      <div id="launch-on-startup-msg" aria-live="polite" class="muted"></div>
     </div>
 
     {{ if .isManager }}
     <div class="set-gap">
       <h3 style="margin:0 0 .3rem">{{ T "settings.display.exit_to_os_title" }} {{ hint (T "settings.display.exit_to_os_help") }}</h3>
       <form id="exit-to-os-form" class="set-row">
-        <label>{{ T "settings.display.exit_to_os_pin_label" }}
+        <label class="set-row"><span class="set-name">{{ T "settings.display.exit_to_os_pin_label" }}</span>
           <input type="password" name="manager_pin" inputmode="numeric" autocomplete="off">
         </label>
         <button class="btn secondary" type="submit" id="exit-to-os-btn">{{ T "settings.display.exit_to_os_btn" }}</button>
@@ -996,7 +994,7 @@
       <h3 style="margin:0 0 .3rem">{{ T "settings.display.till_restart_title" }} {{ hint (T "settings.display.till_restart_help") }}</h3>
       {{ if .tillRestartSupported }}
       <form id="till-restart-form" class="set-row">
-        <label>{{ T "settings.display.till_restart_pin_label" }}
+        <label class="set-row"><span class="set-name">{{ T "settings.display.till_restart_pin_label" }}</span>
           <input type="password" name="manager_pin" id="till-restart-pin" inputmode="numeric" autocomplete="off">
         </label>
         <button class="btn secondary" type="submit" id="till-restart-btn">{{ T "settings.display.till_restart_btn" }}</button>
@@ -1212,9 +1210,9 @@
     <div class="set-line"><label class="set-row"><input type="checkbox" name="enabled" value="on" {{ if .tipsEnabled }}checked{{ end }}> {{ T "settings.payments.tips_enabled" }}</label> {{ hint (T "settings.payments.tips_help") }}</div>
     <div class="set-line"><label class="set-row"><span class="set-name">{{ T "settings.payments.tip_presets" }}</span>
       <input type="text" name="presets" value="{{ .tipPresetsValue }}" inputmode="decimal" maxlength="40" aria-describedby="tip-presets-help" autocomplete="off">
+      <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
     </label> {{ hint (T "settings.payments.tip_presets_help") }}</div>
     <p id="tip-presets-help" class="visually-hidden">{{ T "settings.payments.tip_presets_help" }}</p>
-    <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
     <span id="pay-tips-msg" aria-live="polite"></span>
   </form>
   </fieldset>
@@ -1241,8 +1239,7 @@
   <fieldset class="set-lock" data-lock-region="settings-payments-plain-card"{{ if index $.lockedRegions "settings-payments-plain-card" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-payments-plain-card" }}{{ template "set-lock-note" }}{{ end }}
   <form id="settings-payments-plain-card" hx-post="/api/settings/payments-plain-card" hx-target="#pay-plain-card-msg" hx-swap="innerHTML" data-testid="settings-payments-plain-card">
-    <div class="set-line"><label class="set-row"><input type="checkbox" name="on" value="1" aria-describedby="plain-card-help"{{ if .plainCardOn }} checked{{ end }}> {{ T "settings.payments.plain_card" }}</label> {{ hint (T "settings.payments.plain_card_help") }}</div>
-    <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
+    <div class="set-line"><label class="set-row"><input type="checkbox" name="on" value="1" aria-describedby="plain-card-help"{{ if .plainCardOn }} checked{{ end }}> {{ T "settings.payments.plain_card" }}</label> <button class="btn" type="submit">{{ T "settings.display.apply" }}</button> {{ hint (T "settings.payments.plain_card_help") }}</div>
     <span id="pay-plain-card-msg" aria-live="polite"></span>
     <p id="plain-card-help" class="visually-hidden">{{ T "settings.payments.plain_card_help" }}</p>
   </form>
@@ -1490,7 +1487,7 @@
         <option value="strip_overflow"   {{ if eq $bm "strip_overflow" }}selected{{ end }}>{{ T "settings.sell_screen.browsing_mode_strip_overflow" }}</option>
       </select>
       <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
-    </label> {{ hint (printf "%s %s %s" (T "settings.sell_screen.browsing_mode_category_tabs_hint") (T "settings.sell_screen.browsing_mode_all_filter_chips_hint") (T "settings.sell_screen.browsing_mode_strip_overflow_hint")) }}</div>
+    </label> <span data-browsing-mode-hint="category_tabs"{{ if ne $bm "category_tabs" }} hidden{{ end }}>{{ hint (T "settings.sell_screen.browsing_mode_category_tabs_hint") }}</span><span data-browsing-mode-hint="all_filter_chips"{{ if ne $bm "all_filter_chips" }} hidden{{ end }}>{{ hint (T "settings.sell_screen.browsing_mode_all_filter_chips_hint") }}</span><span data-browsing-mode-hint="strip_overflow"{{ if ne $bm "strip_overflow" }} hidden{{ end }}>{{ hint (T "settings.sell_screen.browsing_mode_strip_overflow_hint") }}</span></div>
     <div id="browsing-mode-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
   </form>
   </fieldset>
@@ -2451,10 +2448,10 @@
       </select>
     </label>
     {{ if .receiptPolicyShadowNote }}
-    <p class="muted">{{ T "shadow_documents.banner" }}</p>
+    <p class="muted" data-testid="receipt-policy-shadow-note" style="margin:.2rem 0 0">{{ T "shadow_documents.banner" }}</p>
     {{ end }}
     {{ if .receiptPolicyAdvisoryDE }}
-    <p class="muted">{{ T "settings.printer.receipt_policy.advisory_de" }}</p>
+    <p class="muted receipt-policy-advisory-de" style="margin:.2rem 0 0">{{ T "settings.printer.receipt_policy.advisory_de" }}</p>
     {{ end }}
     <!-- ut-docs#4247: optional stand-alone slip per gift voucher a sale issued,
          printed after the receipt in the same job. Default off. -->
@@ -2935,7 +2932,8 @@
       <input type="search" id="settings-currency-search" data-currency-search="settings-currency-select" autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" data-testid="currency-search">
     </label>
     <p class="muted" id="settings-currency-none" data-currency-none hidden role="status">{{ T "settings.currency.search_none" }}</p>
-    <select name="currency" id="settings-currency-select" class="btn-touch" aria-label="{{ T "settings.currency.title" }}" data-testid="currency-select">
+    <label class="set-row"><span class="set-name">{{ T "settings.currency.title" }}</span>
+    <select name="currency" id="settings-currency-select" aria-label="{{ T "settings.currency.title" }}" data-testid="currency-select">
       <optgroup label="{{ T "settings.currency.group_common" }}">
       {{ range currenciesCommon }}
       <option value="{{ .Code }}" data-countries="{{ .Countries }}" {{ if eq .Code $cur.Code }}selected{{ end }}>{{ .Name }}</option>
@@ -2947,8 +2945,9 @@
       {{ end }}
       </optgroup>
     </select>
-    <script src="/public/currency-picker.js?v={{ assetv "public/currency-picker.js" }}" defer></script>
     <button class="btn" type="submit">{{ T "settings.currency.apply" }}</button>
+    </label>
+    <script src="/public/currency-picker.js?v={{ assetv "public/currency-picker.js" }}" defer></script>
     <span id="settings-save-msg" aria-live="polite"></span>
   </form>
   </fieldset>
@@ -2965,10 +2964,10 @@
         <option value="{{ .Value }}" data-example="{{ .Example }}"{{ if .Selected }} selected{{ end }}>{{ .Label }}</option>
         {{ end }}
       </select>
+      <button class="btn" type="submit" id="currency-display-apply" aria-labelledby="currency-display-apply currency-display-title">{{ T "settings.currency.apply" }}</button>
     </label> {{ hint (T "settings.currency_display.help") }}</div>
     <p id="currency-display-help" class="visually-hidden">{{ T "settings.currency_display.help" }}</p>
-    <p class="muted" id="currency-display-example" data-testid="currency-display-example"><bdi>{{ range .currencyDisplayOptions }}{{ if .Selected }}{{ .Example }}{{ end }}{{ end }}</bdi></p>
-    <button class="btn btn-touch" type="submit" id="currency-display-apply" aria-labelledby="currency-display-apply currency-display-title">{{ T "settings.currency.apply" }}</button>
+    <p class="visually-hidden" id="currency-display-example" data-testid="currency-display-example"><bdi>{{ range .currencyDisplayOptions }}{{ if .Selected }}{{ .Example }}{{ end }}{{ end }}</bdi></p>
   </form>
   <!-- The shop's own symbol or word for its currency, before or after the
        number (store.currency_own_symbol). currency_symbol_set tells the
@@ -2978,14 +2977,14 @@
     <div class="set-line"><label class="set-row" for="currency-own-symbol"><span class="set-name" id="currency-own-symbol-title">{{ T "settings.currency_symbol.title" }}</span>
       <input id="currency-own-symbol" name="currency_symbol" type="text" class="input" dir="auto" maxlength="8" autocomplete="off" autocapitalize="off" spellcheck="false" value="{{ .currencyOwnSymbol.Text }}" aria-describedby="currency-own-symbol-help">
     </label> {{ hint (T "settings.currency_symbol.help") }}</div>
-    <label class="set-row" for="currency-own-symbol-position"><span>{{ T "settings.currency_symbol.position.title" }}</span>
+    <label class="set-row" for="currency-own-symbol-position"><span class="set-name">{{ T "settings.currency_symbol.position.title" }}</span>
       <select id="currency-own-symbol-position" name="currency_symbol_position">
         <option value="before"{{ if not .currencyOwnSymbol.After }} selected{{ end }}>{{ T "settings.currency_symbol.position.before" }}</option>
         <option value="after"{{ if .currencyOwnSymbol.After }} selected{{ end }}>{{ T "settings.currency_symbol.position.after" }}</option>
       </select>
+      <button class="btn" type="submit" id="currency-own-symbol-apply" aria-labelledby="currency-own-symbol-apply currency-own-symbol-title">{{ T "settings.currency.apply" }}</button>
     </label>
     <p id="currency-own-symbol-help" class="visually-hidden">{{ T "settings.currency_symbol.help" }}</p>
-    <button class="btn btn-touch" type="submit" id="currency-own-symbol-apply" aria-labelledby="currency-own-symbol-apply currency-own-symbol-title">{{ T "settings.currency.apply" }}</button>
   </form>
   </fieldset>
   </div>

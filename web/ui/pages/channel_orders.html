@@ -9,7 +9,7 @@
      The board (view=delivery) is floor work: every signed-in role may open
      it; "All orders" stays with the people who may see Reports. */}}
 <div class="page-head">
-  <h1>{{ if eq .View "delivery" }}{{ T "delivery.board.title" }}{{ else if eq .View "website" }}{{ T "online_orders.title" }}{{ else }}{{ T "channel_orders.title" }}{{ end }} {{ helpLink "channel-orders" }}</h1>
+  <h1>{{ if eq .View "delivery" }}{{ T "delivery.board.title" }}{{ else if eq .View "website" }}{{ T "online_orders.title" }}{{ else }}{{ T "channel_orders.title" }}{{ end }} {{ helpLink "channel-orders" }} <span class="channel-orders-intro">{{ hint (T "channel_orders.intro_actions") }}</span></h1>
 </div>
 {{ if .ShowSwitch }}
 <nav class="delivery-switch" aria-label="{{ T "channel_orders.title" }}">
@@ -24,7 +24,6 @@
 {{ template "online_orders_board" .Website }}
 {{ if .Website.CanManage }}{{ template "online_orders_find" . }}{{ end }}
 {{ else }}
-<div class="hint-row">{{ hint (T "channel_orders.intro_actions") }}</div>
 {{ if .CanSetAlert }}
 <div class="online-order-alert-switch">
   <button type="button" class="btn delivery-btn-text" data-testid="online-order-alert-switch" aria-pressed="{{ if .AlertOn }}true{{ else }}false{{ end }}" aria-describedby="online-order-alert-help"

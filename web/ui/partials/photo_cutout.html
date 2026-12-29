@@ -57,7 +57,13 @@
     <div class="photo-cutout-bg-choices">
       <button type="button" class="picker-tile photo-cutout-bg-tile" data-cutout-bg-choice="tile" role="radio" aria-checked="true" tabindex="0"><span class="photo-cutout-swatch photo-cutout-swatch-tile" aria-hidden="true"></span>{{ T "catalog.image.bg_tile_colour" }}</button>
       <button type="button" class="picker-tile photo-cutout-bg-tile" data-cutout-bg-choice="white" role="radio" aria-checked="false" tabindex="-1"><span class="photo-cutout-swatch photo-cutout-swatch-white" aria-hidden="true"></span>{{ T "catalog.image.bg_white" }}</button>
+      <button type="button" class="picker-tile photo-cutout-bg-tile" data-cutout-bg-choice="custom" role="radio" aria-checked="false" tabindex="-1"><span class="photo-cutout-swatch photo-cutout-swatch-custom" aria-hidden="true"></span>{{ T "catalog.image.bg_custom" }}</button>
       <button type="button" class="picker-tile photo-cutout-bg-tile" data-cutout-bg-choice="transparent" role="radio" aria-checked="false" tabindex="-1"><span class="photo-cutout-swatch photo-cutout-swatch-none" aria-hidden="true"></span>{{ T "catalog.image.bg_transparent" }}</button>
+    </div>
+    <div class="colour-pick" data-colour-pick hidden>
+      <div class="colour-pick-field" data-colour-field tabindex="0" role="slider" aria-label="{{ T "catalog.image.colour_shade" }}" aria-valuemin="0" aria-valuemax="100"><span class="colour-pick-dot" aria-hidden="true"></span></div>
+      <input type="range" class="colour-pick-hue" min="0" max="359" step="1" value="0" data-colour-hue aria-label="{{ T "catalog.image.colour_hue" }}">
+      <label class="colour-pick-code">{{ T "catalog.image.colour_code" }} <input type="text" data-colour-code maxlength="7" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
     </div>
   </div>
   <div class="photo-cutout-status" role="status" aria-live="polite" data-cutout-status></div>

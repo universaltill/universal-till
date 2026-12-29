@@ -1,6 +1,6 @@
 {{ define "content" }}
 <div class="page-head">
-  <h1>{{ T "nav.customers" }} {{ helpLink "customers" }}</h1>
+  <h1>{{ T "nav.customers" }} {{ helpLink "customers" }} <span id="customers-intro">{{ hint (T "customers.intro") }}</span></h1>
   {{ if not .SyncPrimary }}
   <span style="display:flex; flex-wrap:wrap; gap:.5rem">
     <a class="btn primary" href="/customers/new">{{ T "customers.add" }}</a>
@@ -35,7 +35,6 @@
 {{ end }}
 
 <div class="card">
-  {{ hint (T "customers.intro") }}
   {{/* type="search" gets the on-screen keyboard (osk.js); Enter submits.
        No "change" trigger (ut-docs#4257: it swapped the tapped link away). */}}
   {{ if or .q (not .list.none) }}

@@ -14,7 +14,7 @@
      keep the item editor's own base in step after a panel save. */}}
 <div class="catalog-detail" id="catalog-variants"{{ if .ItemID }} data-item-id="{{ .ItemID }}" data-item-updated-at="{{ .ItemUpdatedAt }}"{{ end }}>
   {{ if not .ItemID }}
-  <div class="hint-row">{{ hint (T "catalog.variants.pick_hint") }}</div>
+  <p class="muted" style="margin:0">{{ T "catalog.variants.pick_hint" }}</p>
   {{ else }}
   {{/* ut-docs#3605: each region of this panel that saves the item sits
        in a fieldset[data-main-till-lock] — disabled while this additional

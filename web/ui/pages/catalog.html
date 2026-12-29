@@ -512,7 +512,7 @@
            here changes nothing about how it refreshes itself. openCatalogRow
            (below) loads the clicked item into it. -->
       <div class="tab-panel" id="item-form-panel-variants" role="tabpanel" aria-labelledby="item-form-tab-variants" x-show="tab === 'variants'" x-cloak>
-        <div class="item-form-needs-save hint-row">{{ hint (T "catalog.variants.pick_hint") }}</div>
+        <p class="muted item-form-needs-save">{{ T "catalog.variants.pick_hint" }}</p>
         <div class="item-form-needs-item">
           {{ template "catalog_variants" . }}
         </div>
@@ -537,14 +537,14 @@
            changes what is inherited, and re-fetching on select keeps that
            honest without cross-panel wiring. -->
       <div class="tab-panel" id="item-form-panel-modifiers" role="tabpanel" aria-labelledby="item-form-tab-modifiers" x-show="tab === 'modifiers'" x-cloak>
-        <div class="item-form-needs-save hint-row">{{ hint (T "catalog.save_first_hint") }}</div>
+        <p class="muted item-form-needs-save">{{ T "catalog.save_first_hint" }}</p>
         <div class="item-form-needs-item" id="item-modifiers-host">
           <div id="item-modifiers-list"></div>
         </div>
       </div>
 
       <div class="tab-panel" id="item-form-panel-image" role="tabpanel" aria-labelledby="item-form-tab-image" x-show="tab === 'image'" x-cloak>
-        <div class="item-form-needs-save hint-row">{{ hint (T "catalog.save_first_hint") }}</div>
+        <p class="muted item-form-needs-save">{{ T "catalog.save_first_hint" }}</p>
         <div class="item-form-needs-item">
           <form id="image-form" enctype="multipart/form-data">
             <label>{{ T "basket.col.item" }} <input type="text" class="pick-item" id="image-item-label" readonly placeholder="{{ T "catalog.pick_row" }}"></label>
@@ -668,7 +668,7 @@
       </div>
 
       <div class="tab-panel" id="item-form-panel-labels" role="tabpanel" aria-labelledby="item-form-tab-labels" x-show="tab === 'labels'" x-cloak>
-        <div class="item-form-needs-save hint-row">{{ hint (T "catalog.save_first_hint") }}</div>
+        <p class="muted item-form-needs-save">{{ T "catalog.save_first_hint" }}</p>
         <div class="item-form-needs-item">
           <form hx-post="/api/print/labels" hx-target="#labels-msg" hx-swap="innerHTML">
             <label>{{ T "basket.col.item" }} <input type="text" class="pick-item" id="labels-item-label" readonly placeholder="{{ T "catalog.pick_row" }}"></label>
@@ -684,7 +684,7 @@
       </div>
 
       <div class="tab-panel" id="item-form-panel-keypad" role="tabpanel" aria-labelledby="item-form-tab-keypad" x-show="tab === 'keypad'" x-cloak>
-        <div class="item-form-needs-save hint-row">{{ hint (T "catalog.save_first_hint") }}</div>
+        <p class="muted item-form-needs-save">{{ T "catalog.save_first_hint" }}</p>
         <div class="item-form-needs-item">
           {{ hint (T "catalog.keypad.hint") }}
           <label>{{ T "basket.col.item" }} <input type="text" class="pick-item" id="keypad-item-label" readonly placeholder="{{ T "catalog.pick_row" }}"></label>

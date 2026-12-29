@@ -78,7 +78,7 @@
     <div id="card-reader-waiting" class="tap-panel card-reader-waiting" data-testid="card-reader-waiting" role="status" aria-live="assertive" hidden>
       <h3 class="card-reader-waiting-title">{{ T "card_reader.waiting.title" }}</h3>
       <p class="tap-amount card-reader-waiting-amount" data-testid="card-reader-waiting-amount" id="card-reader-waiting-amount">{{ money .Total }}</p>
-      <div class="hint-row">{{ hint (T "card_reader.waiting.hint") }}</div>
+      <p class="card-reader-waiting-hint">{{ T "card_reader.waiting.hint" }}</p>
       {{/* Where the payment is, when the plugin can say (payment.<key>.status,
            GET /api/pay/card/progress). Display only. */}}
       <p id="card-reader-waiting-progress" class="card-reader-waiting-progress" data-testid="card-reader-waiting-progress" hidden

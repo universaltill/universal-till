@@ -28,7 +28,7 @@
   <!-- Pi kiosk appliance: kiosk is real and systemd-driven; no desktop
        app will ever run here, and the way out of kiosk is this very
        selector — the note must say that, not demand a desktop app. -->
-  <div class="hint-row">{{ hint (T "settings.display.window_mode_kiosk_appliance") }}</div>
+  {{ hint (printf "%s %s %s" (T "settings.display.window_mode_kiosk_help_appliance") (T "settings.display.window_mode_kiosk_appliance") (T "settings.display.window_mode_pending_note")) }}
   {{ else if .shellAttached }}
   <!-- A desktop shell is holding a live control poll: chrome-hiding
        modes are served for real and exit-to-os really works. ut-docs#1040
@@ -42,12 +42,12 @@
        where chrome-hiding stays off. Folded into this branch's own
        string instead of a separate always-on block, so the three
        mutually-exclusive truths stay three, not four. -->
-  <div class="hint-row">{{ hint (T "settings.display.window_mode_shell_attached") }}</div>
+  {{ hint (printf "%s %s %s" (T "settings.display.window_mode_kiosk_help") (T "settings.display.window_mode_shell_attached") (T "settings.display.window_mode_pending_note")) }}
   {{ else }}
   <!-- No shell attached: the server serves "normal" to every client
        (the fail-closed downgrade) and a chrome-hiding choice stays
        saved-but-off. Say so, honestly, instead of letting the operator
        think the till is about to lock down. -->
-  <div class="hint-row">{{ hint (T "settings.display.window_mode_no_shell") }}</div>
+  {{ hint (printf "%s %s %s" (T "settings.display.window_mode_kiosk_help") (T "settings.display.window_mode_no_shell") (T "settings.display.window_mode_pending_note")) }}
   {{ end }}
 </div>

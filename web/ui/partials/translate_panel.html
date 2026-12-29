@@ -47,7 +47,7 @@
     <p class="muted translate-panel-qr-hint">{{ T "translations.mode.qr_hint" }}</p>
   </section>
   {{ else }}
-  <div class="hint-row">{{ hint (T "translations.mode.plugin_key") }}</div>
+  <p class="muted" data-testid="translate-panel-plugin-key">{{ T "translations.mode.plugin_key" }}</p>
   {{ end }}
 
   <section class="translate-panel-section" aria-labelledby="translate-panel-override-h">

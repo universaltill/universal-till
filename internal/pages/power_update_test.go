@@ -161,8 +161,8 @@ func TestPowerPanel_DayNotClosedNote(t *testing.T) {
 	}
 }
 
-// Close and turn off are both offered, whichever this device can do, and
-// "Update and restart" only where it can do neither.
+// Restart, close and turn off are each offered wherever this device can do it
+// (owner 2026-12-29: both "Update and restart" and "Update and close").
 func TestPowerPanel_UpdateButtonsOnlyWhenAnUpdateIsReady(t *testing.T) {
 	h := newPowerUpdateHarness(t)
 	thens := func(body string) (out []string) {
@@ -177,11 +177,11 @@ func TestPowerPanel_UpdateButtonsOnlyWhenAnUpdateIsReady(t *testing.T) {
 		t.Fatalf("no update ready: buttons %v", got)
 	}
 	h.offer = powerOffer{Version: "1.1.0"}
-	if body := h.panel(t); !slices.Equal(thens(body), []string{"close", "off"}) || !strings.Contains(body, "1.1.0") {
+	if body := h.panel(t); !slices.Equal(thens(body), []string{"close", "off", "restart"}) || !strings.Contains(body, "1.1.0") {
 		t.Fatalf("update ready: want Update and close and Update and turn off, with the version:\n%s", body)
 	}
 	h.offOK = false
-	if got := thens(h.panel(t)); !slices.Equal(got, []string{"close"}) {
+	if got := thens(h.panel(t)); !slices.Equal(got, []string{"close", "restart"}) {
 		t.Fatalf("no power-off here: %v", got)
 	}
 	h.closeKind = powerctl.CloseNone

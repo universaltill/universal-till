@@ -5849,6 +5849,16 @@ body.login-screen {
   display: inline-block; flex: none; inline-size: 1.1rem; block-size: 1.1rem; border-radius: 4px;
   border: 1px solid rgba(15, 23, 42, .25); background: var(--swatch, #fff);
 }
+.colour-pick { display: grid; gap: .6rem; max-inline-size: 22rem; margin-block-start: .6rem; }
+.colour-pick-field { position: relative; block-size: 10rem; border-radius: 8px; border: 1px solid var(--border); cursor: crosshair; touch-action: none;
+  background: linear-gradient(to top, #000, transparent), linear-gradient(90deg, #fff, var(--hue, red)); }
+.colour-pick-dot { position: absolute; left: var(--x, 0); top: var(--y, 0); inline-size: 1.4rem; block-size: 1.4rem; /* rtl-ok: a point on a picture, not text */
+  transform: translate(-50%, -50%); border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(15, 23, 42, .6); background: var(--pick); pointer-events: none; }
+.colour-pick-hue { appearance: none; -webkit-appearance: none; inline-size: 100%; block-size: 1.5rem; margin: 0; border-radius: 99px; padding: 0; direction: ltr; border: 1px solid var(--border);
+  background: linear-gradient(90deg, red, #ff0, #0f0, #0ff, #00f, #f0f, red); }
+.colour-pick-hue::-webkit-slider-thumb { -webkit-appearance: none; inline-size: 2rem; block-size: 2rem; border-radius: 50%; border: 3px solid #fff; background: var(--hue, red); box-shadow: 0 0 0 1px rgba(15, 23, 42, .6); }
+.colour-pick-code { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
+.colour-pick-code input { inline-size: 8rem; min-block-size: 44px; }
 .photo-cutout-swatch-white { background: #fff; }
 .photo-cutout-swatch-none {
   background-color: #fff;
@@ -7094,15 +7104,20 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
    An opened explanation takes the line below. */
 .set-line { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem; margin-block: .5rem; }
 .set-line > .set-row { flex: 0 1 auto; margin: 0; }
-.set-line > .hint-btn { margin-block: 0; }
+.set-line .hint-btn { margin-block: 0; }
+#window-mode-status { display: contents; }
 .set-name { flex: 0 0 11rem; }
 .settings-panel :is(select, input:where(:not([type=checkbox], [type=radio], [type=range], [type=color], [type=hidden], [type=file]))),
 .settings-panel .btn { min-block-size: 2.875rem; }
 .settings-panel .btn { padding-block: .4rem; }
 .set-row > :is(select, input:where(:not([type=checkbox], [type=radio]))) { flex: 0 1 18rem; inline-size: 18rem; }
-.set-row > .btn { min-inline-size: 6.5rem; }
+.set-row > .btn, .set-under { min-inline-size: 6.5rem; }
+.set-row { margin-block: .5rem; }
+/* A button that belongs to more than one row stands under the fields. */
+.set-under { margin-inline-start: 11.5rem; }
 @media (max-width: 600px) {
   .set-name { flex-basis: 100%; }
+  .set-under { margin-inline-start: 0; }
   .set-row > :is(select, input:where(:not([type=checkbox], [type=radio]))) { flex: 1 1 10rem; }
 }
 /* ut-docs#2859: a select sized to a long option (the effects level's
