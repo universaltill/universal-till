@@ -336,6 +336,27 @@ func TestPowerPanel_AlwaysSaysWhereTheUpdateStands(t *testing.T) {
 	}
 }
 
+func TestPowerPanel_AndroidUpdateButtonHasPINAndVersion(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	oldGOOS := autoUpdateGOOS
+	autoUpdateGOOS = "android"
+	t.Cleanup(func() { autoUpdateGOOS = oldGOOS })
+	powerStatusNow(updates.Status{Latest: "1.1.0", Available: true}, time.Now(), true)
+	body := h.panel(t)
+	for _, want := range []string{`data-testid="power-update-android"`, `data-testid="power-pin"`, "1.1.0"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("Android panel missing %q:\n%s", want, body)
+		}
+	}
+
+	// A non-Android panel must not expose the Android installer action.
+	autoUpdateGOOS = "linux"
+	body = h.panel(t)
+	if strings.Contains(body, `data-testid="power-update-android"`) {
+		t.Fatalf("non-Android panel has Android update button:\n%s", body)
+	}
+}
+
 // The last try failed: the panel says why, and the till can be used and closed.
 func TestPowerPanel_SaysThatTheLastTryFailed(t *testing.T) {
 	h := newPowerUpdateHarness(t)
@@ -347,7 +368,7 @@ func TestPowerPanel_SaysThatTheLastTryFailed(t *testing.T) {
 	}
 }
 
-// The daily look can be a day old: opening the panel looks again, briefly,
+// The hourly look can be an hour old: opening the panel looks again, briefly,
 // and not on every opening.
 func TestPowerPanel_LooksForANewVersionWhenOpened(t *testing.T) {
 	h := newPowerUpdateHarness(t)
