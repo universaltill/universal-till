@@ -445,7 +445,7 @@
 {{ end }}
 {{ if .isManager }}
 <div class="card" id="settings-menulayout">
-  <h2>{{ T "menulayout.title" }} {{ helpLink "menu" }} {{ hint (T "menulayout.settings_intro") }}</h2>
+  <h2>{{ T "menulayout.title" }} {{ helpHint "menu" (T "menulayout.settings_intro") }}</h2>
   <a class="btn" href="/settings/menu">{{ T "menulayout.title" }}</a>
   <a class="btn secondary" href="/settings/recent-changes">{{ T "settings.recent_changes.title" }}</a>
 </div>
@@ -1330,7 +1330,7 @@
      Same unconditional/elevation-gated/audited shape as #settings-order-no
      just above (no "no data yet" state either). -->
 <div class="card" id="settings-order-type-prompt">
-  <h2>{{ T "settings.order_type_prompt.title" }} {{ helpLink "sell" }} {{ hint (T "settings.order_type_prompt.help") }}</h2>
+  <h2>{{ T "settings.order_type_prompt.title" }} {{ helpHint "sell" (T "settings.order_type_prompt.help") }}</h2>
   <fieldset class="set-lock" data-lock-region="settings-order-type-prompt"{{ if index $.lockedRegions "settings-order-type-prompt" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-order-type-prompt" }}{{ template "set-lock-note" }}{{ end }}
   <form hx-post="/api/settings/order-type-prompt" hx-target="#order-type-prompt-msg" hx-swap="innerHTML">
@@ -1589,7 +1589,7 @@
 })();
 </script>
 <div class="card settings-wide" id="settings-backup">
-  <h2>{{ T "settings.backup.title" }} {{ helpLink "backups" }} {{ hint (T "settings.backup.help") }}</h2>
+  <h2>{{ T "settings.backup.title" }} {{ helpHint "backups" (T "settings.backup.help") }}</h2>
   <!-- ut-docs#867: the Backup-now button is elevation-wired, so it renders for
        every session; the backup file list below (names/dates, save-copy —
        flat-denied endpoints, real content) stays manager-only. Restore
@@ -2212,7 +2212,7 @@
 </script>
 {{ end }}
 <div class="card" id="settings-retention">
-  <h2>{{ T "settings.retention.title" }} {{ helpLink "reports" }} {{ hint (T "settings.retention.help") }}</h2>
+  <h2>{{ T "settings.retention.title" }} {{ helpHint "reports" (T "settings.retention.help") }}</h2>
   <!-- ut-docs#867: the mode form is elevation-wired and renders for every
        session; the coverage summary and the export block below stay
        manager-only because they're real report content (archive coverage
@@ -2385,7 +2385,7 @@
 <!-- ut-docs#866: printer settings are elevation-wired — the card renders for
      every session (server-side checkOrElevate is the real gate). -->
 <div class="card" id="settings-printer">
-  <h2>{{ T "settings.printer.title" }} {{ helpLink "printing" }} {{ hint (T "settings.printer.help") }}</h2>
+  <h2>{{ T "settings.printer.title" }} {{ helpHint "printing" (T "settings.printer.help") }}</h2>
   <!-- ut-docs#794 review finding: the elevation prompt is itself a 2xx
        (200 + dialog HTML), so plain event.detail.successful can't tell
        "saved" apart from "needs a manager's PIN" — Content-Type
@@ -2668,7 +2668,7 @@
 <!-- ut-docs#867: idle-lock, kiosk-idle-reset and telemetry below are all
      elevation-wired — their cards render for every session. -->
 <div class="card" id="settings-idle-lock">
-  <h2>{{ T "settings.idle_lock.title" }} {{ helpLink "users" }} {{ hint (T "settings.idle_lock.help") }}</h2>
+  <h2>{{ T "settings.idle_lock.title" }} {{ helpHint "users" (T "settings.idle_lock.help") }}</h2>
   <!-- ut-docs#865: same Content-Type reload guard as till-name/save
        (#796) — a 200 elevation prompt (text/html) must not trigger the
        success reload, which would destroy the just-opened dialog; the
@@ -2712,7 +2712,7 @@
 {{/* ut-docs#3208: Users (PINs) and Permissions live on their own pages; this card links them from Staff & security. Each link follows its page's own gate; the card renders only when at least one does (filterSettingsNavForRender drops the sidebar row the same way). */}}
 {{ if or .canManageUsers .canEditPermissions }}
 <div class="card" id="settings-staff-links">
-  <h2>{{ T "settings.staff_links.title" }} {{ helpLink "users" }} {{ hint (T "settings.staff_links.help") }}</h2>
+  <h2>{{ T "settings.staff_links.title" }} {{ helpHint "users" (T "settings.staff_links.help") }}</h2>
   <div class="set-row set-gap-s">
     {{ if .canManageUsers }}<a class="btn secondary" href="/users">{{ T "users.title" }}</a>{{ end }}
     {{ if .canEditPermissions }}<a class="btn secondary" href="/users/permissions">{{ T "permissions.title" }}</a>{{ end }}
@@ -2724,7 +2724,7 @@
      Off by default; a missed message never loses the change (the next pull
      applies it). -->
 <div class="card" id="settings-user-sync">
-  <h2>{{ T "settings.user_sync.title" }} {{ helpLink "users" }} {{ hint (T "settings.user_sync.help") }}</h2>
+  <h2>{{ T "settings.user_sync.title" }} {{ helpHint "users" (T "settings.user_sync.help") }}</h2>
   <form hx-post="/api/settings/user-change-nudge" hx-swap="none" data-after-request="ok reload:settings-user-sync; fail save-error:settings-save-error">
     <label><input type="checkbox" name="enabled" data-testid="user-change-nudge-enabled" {{ if eq (index .settingsMap "sync.user_change_nudge") "true" }}checked{{ end }}> {{ T "settings.user_sync.enable" }}</label>
     <div class="set-gap-s">
@@ -2737,7 +2737,7 @@
      form, endpoint, lock region and message span. ut-docs#867: both are
      elevation-wired, so the card renders for every session. */}}
 <div class="card" id="settings-kiosk">
-  <h2>{{ T "settings.tills_tree.kiosk" }} {{ helpLink "self-order" }} {{ hint (T "settings.kiosk.shopwide") }}</h2>
+  <h2>{{ T "settings.tills_tree.kiosk" }} {{ helpHint "self-order" (T "settings.kiosk.shopwide") }}</h2>
   <div class="tills-group" id="settings-kiosk-idle-reset">
     <h3>{{ T "settings.kiosk_idle_reset.title" }} {{ hint (T "settings.kiosk_idle_reset.help") }}</h3>
   <fieldset class="set-lock" data-lock-region="settings-kiosk-idle-reset"{{ if index $.lockedRegions "settings-kiosk-idle-reset" }} disabled{{ end }}>
@@ -2773,7 +2773,7 @@
   </div>
 </div>
 <div class="card" id="settings-telemetry">
-  <h2>{{ T "settings.telemetry.title" }} {{ helpLink "telemetry" }} {{ hint (T "settings.telemetry.help") }}</h2>
+  <h2>{{ T "settings.telemetry.title" }} {{ helpHint "telemetry" (T "settings.telemetry.help") }}</h2>
   <!-- ut-docs#865: same Content-Type reload guard as idle-lock above — the
        unconditional reload previously here would destroy an elevation
        prompt the instant it appeared. -->

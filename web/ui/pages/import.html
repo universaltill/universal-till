@@ -238,7 +238,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
      Folder paths are read on this computer inside the chosen folder only.
      Main till only: a joined till is told to use the main till. -->
 <div class="card" id="photo-import-card" data-testid="photo-import-card" style="margin-block-start:1rem">
-  <h3>{{ T "photoimport.title" }} {{ helpLink "catalog" }} {{ hint (T "photoimport.help") }}</h3>
+  <h3>{{ T "photoimport.title" }} {{ helpHint "catalog" (T "photoimport.help") }}</h3>
   {{ if .photosOnReplica }}
   <p data-photo-import-replica="1">{{ T "photoimport.error.main_till_only" }}</p>
   {{ else }}

@@ -242,6 +242,7 @@ var baseFuncs = template.FuncMap{
 	// the same reason as helpHref above; FuncsFor overrides it locale-bound.
 	"helpLink": func(id string) template.HTML { return helpLinkHTML(id, DefaultLocale()) },
 	"hint":     func(text string) template.HTML { return hintHTML(text, DefaultLocale()) },
+	"helpHint": func(id, text string) template.HTML { return helpHintHTML(id, text, DefaultLocale()) },
 	// {{ range railEntries }} — the nav rail's primary links, resolved from
 	// uislot.CoreRail + the active `layout` plugins' rail-slot amendments
 	// (ADR-0088, ut-docs#1912; rail.go). Locale-less fallback for the same
@@ -337,14 +338,28 @@ func helpLinkHTML(id, locale string) template.HTML {
 // 2026-12-29: short pages; whoever wants the explanation opens it). The text
 // stays in the page, hidden, right after its button; app.js toggles it.
 // Never put an error, a refusal or a warning about money or lost data in it.
-func hintHTML(text, locale string) template.HTML {
+func hintHTML(text, locale string) template.HTML { return hintWithHTML(text, "", locale) }
+
+// helpHintHTML is one "?" for a heading that has both an explanation and a
+// help page: the opened text ends with the link to the help page.
+func helpHintHTML(id, text, locale string) template.HTML {
+	if strings.TrimSpace(text) == "" {
+		return helpLinkHTML(id, locale)
+	}
+	link := strings.Replace(strings.Replace(string(helpLinkHTML(id, locale)), `class="help-hint"`, `class="hint-more"`, 1),
+		">?</a>", ">"+template.HTMLEscapeString(T(locale, "help.open"))+"</a>", 1)
+	return hintWithHTML(text, " "+link, locale)
+}
+
+// hintWithHTML: more is trusted markup made by this file.
+func hintWithHTML(text, more, locale string) template.HTML {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return ""
 	}
 	return template.HTML(fmt.Sprintf( //nolint:gosec // both values are escaped
-		`<button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="%s">?</button><span class="hint-text" role="note" hidden>%s</span>`,
-		template.HTMLEscapeString(T(locale, "hint.show")), template.HTMLEscapeString(text)))
+		`<button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="%s">?</button><span class="hint-text" role="note" hidden>%s%s</span>`,
+		template.HTMLEscapeString(T(locale, "hint.show")), template.HTMLEscapeString(text), more))
 }
 
 // NewRenderer renders a layout + page (and optional partial) with funcs.
@@ -1651,6 +1666,7 @@ func FuncsFor(locale string) template.FuncMap {
 	// translates with the page it sits on.
 	funcs["helpLink"] = func(id string) template.HTML { return helpLinkHTML(id, locale) }
 	funcs["hint"] = func(text string) template.HTML { return hintHTML(text, locale) }
+	funcs["helpHint"] = func(id, text string) template.HTML { return helpHintHTML(id, text, locale) }
 	// Locale-bound override of the baseFuncs fallback: a `layout` plugin's
 	// re-label falls back to the core label per THIS request's locale
 	// (ADR-0088 Decision G). The rail is the one per-request value

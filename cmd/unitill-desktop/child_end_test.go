@@ -21,7 +21,7 @@ func endWith(err error, expected bool) []string {
 	rec.attachTo(win)
 	exited := make(chan error, 1)
 	exited <- err
-	watchChildEnd(exited, func() bool { return expected }, win)
+	watchChildEnd(exited, func() bool { return expected }, win, nil)
 	return rec.did
 }
 
@@ -101,5 +101,38 @@ func TestTillStoppedPage(t *testing.T) {
 	}
 	if strings.Contains(page, "could not start") || strings.Contains(page, "desktop.stopped") {
 		t.Errorf("wrong or missing text:\n%s", page)
+	}
+}
+
+type exitCodeErr int
+
+func (e exitCodeErr) Error() string { return "exit status" }
+func (e exitCodeErr) ExitCode() int { return int(e) }
+
+// ut-docs#1614: the till asks for a restart by its exit code. The window stays
+// and the till is started again; too many in a short time end on the stopped
+// page instead of a loop.
+func TestWatchChildEnd_RestartsOnRequest(t *testing.T) {
+	win, rec := &shellWindow{stoppedPage: func(string) string { return "stopped" }}, &recWindow{}
+	rec.attachTo(win)
+	ends := []error{exitCodeErr(75), exitCodeErr(75), nil}
+	next := func() <-chan error { c := make(chan error, 1); c <- ends[0]; ends = ends[1:]; return c }
+	starts := 0
+	watchChildEnd(next(), func() bool { return false }, win, func() (<-chan error, error) { starts++; return next(), nil })
+	if starts != 2 || !slices.Equal(rec.did, []string{"close"}) {
+		t.Fatalf("starts=%d window=%q, want 2 restarts and then a normal close", starts, rec.did)
+	}
+
+	rec.did, starts = nil, 0
+	loop := func() <-chan error { c := make(chan error, 1); c <- exitCodeErr(75); return c }
+	watchChildEnd(loop(), func() bool { return false }, win, func() (<-chan error, error) { starts++; return loop(), nil })
+	if starts != maxQuickRestarts || len(rec.did) != 1 || rec.did[0] != "page stopped" {
+		t.Fatalf("starts=%d window=%q, want %d and the stopped page", starts, rec.did, maxQuickRestarts)
+	}
+
+	rec.did = nil
+	watchChildEnd(loop(), func() bool { return false }, win, func() (<-chan error, error) { return nil, errors.New("no file") })
+	if len(rec.did) != 1 || rec.did[0] != "page stopped" {
+		t.Fatalf("window=%q, want the stopped page when the start fails", rec.did)
 	}
 }

@@ -1,19 +1,17 @@
 {{ define "content" }}
 <div class="page-head">
-  <h1>{{ T "staffroster.title" }} {{ helpLink "staff" }}</h1>
+  <h1>{{ T "staffroster.title" }} {{ helpHint "staff" (T "staffroster.intro") }}</h1>
   <a class="btn secondary" href="/menu"><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.menu" }}</a>
 </div>
 
 {{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
 
-<p class="muted">{{ T "staffroster.intro" }}</p>
 
 <section class="card" id="staff-ask">
   <form method="post" action="/settings/staff/ask" class="staff-ask-form">
     <input type="hidden" name="enabled" value="{{ if .asks }}false{{ else }}true{{ end }}" />
     <p><strong>{{ T "staffroster.ask.title" }}</strong>
-      <span class="chip {{ if .asks }}chip-ok{{ end }}">{{ if .asks }}{{ T "staffroster.ask.on" }}{{ else }}{{ T "staffroster.ask.off" }}{{ end }}</span></p>
-    <p class="muted">{{ T "staffroster.ask.help" }}</p>
+      <span class="chip {{ if .asks }}chip-ok{{ end }}">{{ if .asks }}{{ T "staffroster.ask.on" }}{{ else }}{{ T "staffroster.ask.off" }}{{ end }}</span> {{ hint (T "staffroster.ask.help") }}</p>
     <button type="submit" class="btn secondary">{{ if .asks }}{{ T "staffroster.ask.turn_off" }}{{ else }}{{ T "staffroster.ask.turn_on" }}{{ end }}</button>
   </form>
 </section>

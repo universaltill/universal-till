@@ -29,12 +29,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/procjob"
+	"github.com/universaltill/universal-till/internal/procrestart"
 	"github.com/universaltill/universal-till/web/locales"
 
 	"github.com/universaltill/universal-till/internal/recovery"
@@ -180,8 +182,6 @@ func main() {
 		fmt.Fprintln(logging.Stderr(), "control channel unavailable:", ctlErr)
 	}
 
-	cmd := exec.Command(posBin)
-	cmd.Dir = workDir // so web/ resolves; data/ defaults to the per-user dir
 	// We supply the window ourselves, so tell the server not to also pop a
 	// browser. Strip any inherited control env first (ut-docs#882 review
 	// n2) — os.Environ() reflects THIS process's own environment, which on
@@ -190,46 +190,67 @@ func main() {
 	// a fresh pair on top only shadows the stale one when ctl != nil; if
 	// the bind just failed, the child must inherit neither, not a value
 	// pointing at some other process's now-unrelated listener.
-	env := filterEnv(os.Environ(), envDesktopControlAddr, envDesktopControlToken)
+	env := filterEnv(os.Environ(), envDesktopControlAddr, envDesktopControlToken, procrestart.EnvShellRestart)
 	env = append(env, "UT_OPEN_BROWSER=0", "UT_LISTEN_ADDR="+listenAddr, "UT_LAN_GATE=1")
 	if ctl != nil {
 		env = append(env, envDesktopControlAddr+"="+ctl.Addr(), envDesktopControlToken+"="+ctl.Token())
 	}
-	cmd.Env = env
-	logging.L().Infof("starting till server %s (workdir %q) on %s", posBin, workDir, addr)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	configureChild(cmd) // Windows: keep the server's console window hidden
-	if err := cmd.Start(); err != nil {
+	// Windows cannot exec in place: there this shell starts the till again
+	// when it asks for a restart (ut-docs#1614).
+	restarts := runtime.GOOS == "windows"
+	if restarts {
+		env = append(env, procrestart.EnvShellRestart+"=1")
+	}
+
+	// The server that runs now; a restart replaces it.
+	var child atomic.Pointer[os.Process]
+	startServer := func() (<-chan error, error) {
+		cmd := exec.Command(posBin)
+		cmd.Dir = workDir // so web/ resolves; data/ defaults to the per-user dir
+		cmd.Env = env
+		logging.L().Infof("starting till server %s (workdir %q) on %s", posBin, workDir, addr)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		configureChild(cmd) // Windows: keep the server's console window hidden
+		if err := cmd.Start(); err != nil {
+			return nil, err
+		}
+		child.Store(cmd.Process)
+		if serverStopExpected.Load() { // the window closed while it started
+			_ = cmd.Process.Kill()
+		}
+		// ut-docs#2760: the deferred Kill below never runs when this process
+		// crashes or is killed, which orphaned unitill-pos.exe on Windows (it
+		// then held the data directory and blocked the installer). A
+		// kill-on-close job makes the OS stop the server whenever this process
+		// ends. A failure is logged and the till opens anyway.
+		if err := procjob.KillWithParent(cmd.Process); err != nil {
+			logging.L().Warnf("till server %d is not tied to the shell's lifetime (it may outlive a crash): %v", cmd.Process.Pid, err)
+		}
+		// macOS close handler SIGTERMs the server by PID (webkit_darwin.go), so the
+		// PID is handed over at spawn time and cleared by markChildReaped the
+		// moment the child is reaped — a reaped PID can be reused by an
+		// unrelated process. No-op on other platforms.
+		setChildPid(cmd.Process.Pid)
+		// Reap the child on every platform to notice an early exit (a macOS
+		// kernel SIGKILL for an invalid code signature used to look like a plain
+		// 10s timeout and a blank window — ut-docs#5021).
+		ended := make(chan error, 1)
+		go func() {
+			defer logging.RecoverAndLog("desktop.childReap")
+			// On a panic ended is never signalled: waitForChild then sees only
+			// ready or timeout, so an early child exit is reported as a timeout.
+			err := cmd.Wait()
+			markChildReaped() // before ended is signalled, so the PID is cleared first
+			ended <- err
+		}()
+		return ended, nil
+	}
+	exited, err := startServer()
+	if err != nil {
 		fmt.Fprintln(logging.Stderr(), "failed to start the till:", err)
 		os.Exit(1)
 	}
-	defer stopServerWithShell(cmd.Process.Kill)
-
-	// ut-docs#2760: the deferred Kill above never runs when this process
-	// crashes or is killed, which orphaned unitill-pos.exe on Windows (it
-	// then held the data directory and blocked the installer). A
-	// kill-on-close job makes the OS stop the server whenever this process
-	// ends. A failure is logged and the till opens anyway.
-	if err := procjob.KillWithParent(cmd.Process); err != nil {
-		logging.L().Warnf("till server %d is not tied to the shell's lifetime (it may outlive a crash): %v", cmd.Process.Pid, err)
-	}
-	// macOS close handler SIGTERMs the server by PID (webkit_darwin.go), so the
-	// PID is handed over at spawn time and cleared by markChildReaped the
-	// moment the child is reaped — a reaped PID can be reused by an
-	// unrelated process. No-op on other platforms.
-	setChildPid(cmd.Process.Pid)
-	// Reap the child on every platform to notice an early exit (a macOS
-	// kernel SIGKILL for an invalid code signature used to look like a plain
-	// 10s timeout and a blank window — ut-docs#5021).
-	exited := make(chan error, 1)
-	go func() {
-		defer logging.RecoverAndLog("desktop.childReap")
-		// On a panic exited is never signalled: waitForChild then sees only
-		// ready or timeout, so an early child exit is reported as a timeout.
-		err := cmd.Wait()
-		markChildReaped() // before exited is signalled, so the PID is cleared first
-		exited <- err
-	}()
+	defer stopServerWithShell(func() error { return child.Load().Kill() })
 
 	// Wait (up to ~10s) for the server to accept connections, stopping early
 	// if it exits first (ut-docs#2760) so desktop.log says why.
@@ -261,13 +282,17 @@ func main() {
 	win := &shellWindow{stoppedPage: func(reason string) string { return renderFailure(tillStoppedPage, reason) }}
 	go func() {
 		defer logging.RecoverAndLog("desktop.watchChildEnd")
-		watchChildEnd(exited, serverStopExpected.Load, win)
+		restart := startServer
+		if !restarts {
+			restart = nil
+		}
+		watchChildEnd(exited, serverStopExpected.Load, win, restart)
 	}()
 
 	// Blocks until the window closes. On macOS closing the window terminates the
 	// process (skipping the deferred Kill), so the window's close handler
 	// SIGTERMs the server PID set by setChildPid above.
-	showWindow("http://"+addr, "Universal Till", cmd.Process.Pid, ctl, win)
+	showWindow("http://"+addr, "Universal Till", child.Load().Pid, ctl, win)
 }
 
 // renderFailure fills one of the shell's own pages with this machine's

@@ -10268,3 +10268,6 @@ a.mg-day:hover { background: var(--surface-2); }
 .card-reader-typed[open] > summary::before { content: "\25BE"; }
 html[dir="rtl"] .card-reader-typed:not([open]) > summary::before { content: "\25C2"; }
 .card-reader-typed > summary::-webkit-details-marker { display: none; }
+.hint-more { color: var(--accent); text-decoration: underline; white-space: nowrap; }
+/* An opened explanation under a title reads as text, not as a title. */
+:is(h1, h2, h3, h4) > .hint-text { text-transform: none; letter-spacing: normal; margin-block-start: .25rem; }

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"errors"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/procrestart"
 )
 
 // What the shell does when the till server it started ends while the window is
@@ -81,11 +84,28 @@ func (w *shellWindow) do(f func()) {
 // (Close app, a termination signal): the window closes and the shell ends. Any
 // other end is a crash: the window stays and says so. A restart or an update
 // of the binary keeps the server's process on macOS and Linux, so it never
-// gets here; Windows has no such restart (procrestart and selfupdate return
-// ErrUnsupported). The installed Mac and Windows apps are stopped by their
-// updater, shell included.
-func watchChildEnd(exited <-chan error, expected func() bool, win *shellWindow) {
+// gets here. On Windows the server ends with ShellRestartExitCode instead and
+// restart starts it again in the same window (ut-docs#1614). The installed
+// Mac and Windows apps are stopped by their updater, shell included.
+func watchChildEnd(exited <-chan error, expected func() bool, win *shellWindow, restart func() (<-chan error, error)) {
 	err := <-exited
+	quick, last := 0, time.Now()
+	for restart != nil && !expected() && wantsRestart(err) {
+		if time.Since(last) > quickRestartWindow {
+			quick = 0
+		}
+		if quick++; quick > maxQuickRestarts {
+			break
+		}
+		last = time.Now()
+		logging.L().Infof("the till server asked for a restart; starting it again")
+		next, startErr := restart()
+		if startErr != nil {
+			err = startErr
+			break
+		}
+		err = <-next
+	}
 	switch {
 	case expected():
 	case err == nil:
@@ -95,4 +115,16 @@ func watchChildEnd(exited <-chan error, expected func() bool, win *shellWindow) 
 		logging.L().Errorf("the till server stopped unexpectedly (%v); see till.log in the data folder", err)
 		win.showStopped(err.Error())
 	}
+}
+
+// A till that asks for a restart again and again never becomes usable: after
+// this many in quick succession the window says that it has stopped.
+const (
+	maxQuickRestarts   = 5
+	quickRestartWindow = time.Minute
+)
+
+func wantsRestart(err error) bool {
+	var coded interface{ ExitCode() int }
+	return errors.As(err, &coded) && coded.ExitCode() == procrestart.ShellRestartExitCode
 }
