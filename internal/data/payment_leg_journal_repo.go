@@ -78,6 +78,10 @@ const (
 	// LegReasonManagerSame is only read: an earlier build wrote it for a refund
 	// that is the return named by the row's sale_id. It means not refunded.
 	LegReasonManagerSame = "manager_same_refund"
+	// LegReasonManagerByHand: a manager says the money went back by hand on the card
+	// terminal (ADR-0136 9.10, ut-docs#8978). On the asked and warned rows that close
+	// the sale for other refunds.
+	LegReasonManagerByHand = "manager_by_hand"
 	// LegReasonRefundPartial is on an unknown refund leg of which a part was sent.
 	// Later rows do not repeat it: see RefundFacts.
 	LegReasonRefundPartial = "refund_partial"
@@ -147,15 +151,21 @@ func RefundLegKey(saleID, method, requestID string) string {
 	return LegRefundKeyPrefix + saleID + ":" + method + ":" + requestID
 }
 
+// RefundVoidSuffix ends the request id of a refund sent as a cancellation of the
+// card payment (ut-docs#8965). The refund to the card of the same form has the id
+// without it, so the two are never the same request.
+const RefundVoidSuffix = ":void"
+
 // RefundLegAttemptID is the refund_attempt_id inside a refund leg key built by
-// POST /api/refund: refund:<sale>:<method>:<attempt id>:<16-hex digest>. false for a
+// POST /api/refund: refund:<sale>:<method>:<attempt id>:<16-hex digest>, with
+// RefundVoidSuffix behind it for a cancellation of the card payment. false for a
 // key minted without an attempt id (no digest) or another sale/method.
 func RefundLegAttemptID(key, saleID, method string) (string, bool) {
 	tail, ok := strings.CutPrefix(key, RefundLegKey(saleID, method, ""))
 	if !ok {
 		return "", false
 	}
-	id, dig, ok := strings.Cut(tail, ":")
+	id, dig, ok := strings.Cut(strings.TrimSuffix(tail, RefundVoidSuffix), ":")
 	if !ok || id == "" || strings.Contains(dig, ":") || len(dig) != 16 {
 		return "", false
 	}
@@ -202,6 +212,7 @@ type LegEntry struct {
 // whatever its newest row says.
 type RefundFacts struct {
 	Confirmed bool // it was made
+	ByHand    bool // a manager said so, not the provider (ClaimHandRefund); then Confirmed too
 	Partial   bool // only a part of it was made
 }
 
@@ -293,6 +304,10 @@ func appendTx(ctx context.Context, tx *sql.Tx, cur, e LegEntry, now time.Time) (
 	// ...and tap_approved_no_sale is for unknown/asked -> warned only (ut-docs#7391).
 	if e.Reason == LegReasonTapApprovedNoSale && !((cur.State == LegUnknown || cur.State == LegAsked) && e.State == LegWarned) {
 		return cur, fmt.Errorf("%w: reason %q is only for %q|%q -> %q (not %q -> %q)", ErrLegJournalTransition, e.Reason, LegUnknown, LegAsked, LegWarned, cur.State, e.State)
+	}
+	// ...and manager_by_hand only on a refund leg, where ClaimHandRefund writes it.
+	if e.Reason == LegReasonManagerByHand && (!strings.HasPrefix(e.RequestID, LegRefundKeyPrefix) || (e.State != LegAsked && e.State != LegWarned)) {
+		return cur, fmt.Errorf("%w: reason %q on %q -> %q", ErrLegJournalTransition, e.Reason, cur.State, e.State)
 	}
 	// attempt_settled closes a leg boot already warned, and only that move (ut-docs#7027).
 	if e.Reason == LegReasonAttemptSettled && !(cur.State == LegWarned && e.State == LegResolved) {
@@ -869,9 +884,11 @@ func (r *PaymentLegJournalRepo) RefundFacts(ctx context.Context, requestID strin
 	var f RefundFacts
 	if err := r.db.QueryRowContext(ctx, `
 SELECT EXISTS (SELECT 1 FROM payment_leg_journal WHERE request_id = ? AND state = ?),
-       EXISTS (SELECT 1 FROM payment_leg_journal WHERE request_id = ? AND reason = ?)`, requestID, LegCaptured, requestID, LegReasonRefundPartial).Scan(&f.Confirmed, &f.Partial); err != nil {
+       EXISTS (SELECT 1 FROM payment_leg_journal WHERE request_id = ? AND reason = ?),
+       EXISTS (SELECT 1 FROM payment_leg_journal WHERE request_id = ? AND reason = ?)`, requestID, LegCaptured, requestID, LegReasonRefundPartial, requestID, LegReasonManagerByHand).Scan(&f.Confirmed, &f.Partial, &f.ByHand); err != nil {
 		return RefundFacts{}, fmt.Errorf("read payment leg journal: %w", err)
 	}
+	f.Confirmed = f.Confirmed || f.ByHand
 	f.Partial = f.Partial && !f.Confirmed // a repeat finished it
 	return f, nil
 }
@@ -1069,4 +1086,45 @@ func (r *PaymentLegJournalRepo) ListBefore(ctx context.Context, cutoff time.Time
 		}
 	}
 	return out, nil
+}
+
+// ClaimHandRefund writes down that the money of e went back by hand on the card
+// terminal, before its return is recorded: from here on every other refund of the
+// sale is refused (OpenRefundLegs). choices is what the return will contain. inTx
+// runs in the same transaction (the audit row): all is written or nothing.
+func (r *PaymentLegJournalRepo) ClaimHandRefund(ctx context.Context, e LegEntry, choices RefundLegChoices, inTx func(*sql.Tx) error) error {
+	if e.MethodID == "" || e.AmountMinor <= 0 || !strings.HasPrefix(e.RequestID, LegRefundKeyPrefix) {
+		return ErrLegJournalInvalid
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("%w: begin: %v", ErrJournalWrite, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	cur, err := latestLeg(ctx, tx, e.RequestID)
+	if err != nil {
+		return fmt.Errorf("%w: read: %v", ErrJournalWrite, err)
+	}
+	if cur.State != "" { // a claim is always a new leg
+		return fmt.Errorf("%w: %q exists", ErrLegJournalTransition, cur.State)
+	}
+	now := time.Now()
+	e.Reason = LegReasonManagerByHand
+	for _, state := range []string{LegAsked, LegWarned} {
+		e.State = state
+		if cur, err = appendTx(ctx, tx, cur, e, now); err != nil {
+			return err
+		}
+	}
+	choices.RequestID = e.RequestID
+	if err := saveRefundLegChoices(ctx, tx, choices); err != nil {
+		return fmt.Errorf("%w: %v", ErrJournalWrite, err)
+	}
+	if err := inTx(tx); err != nil {
+		return fmt.Errorf("%w: %v", ErrJournalWrite, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("%w: commit: %v", ErrJournalWrite, err)
+	}
+	return nil
 }

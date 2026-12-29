@@ -271,7 +271,7 @@ func TestPersistManifest_FiscalSignGroupFailsClosedOnDBError(t *testing.T) {
 // (ut-docs#3582).
 func TestFiscalSignExclusiveEvents_IsExactlyTheADR0077And0137Group(t *testing.T) {
 	got := strings.Join(FiscalSignExclusiveEvents, ",")
-	want := strings.Join(fiscalSignGroupEvents, ",")
+	want := strings.Join(append(append([]string{}, fiscalSignGroupEvents...), FiscalRecordAskEvent), ",") // ut-docs#8927
 	if got != want {
 		t.Fatalf("FiscalSignExclusiveEvents = %q, want %q", got, want)
 	}

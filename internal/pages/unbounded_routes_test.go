@@ -45,6 +45,7 @@ var unboundedRoutes = []struct{ pattern, why string }{
 	{"POST /api/pay/attempts/attention/resolve", "same broker ask as the tap resolve (status, cancel, status, native release) before it settles (ut-docs#7029)"},
 	{"/api/pos/tender", "payment gate waits on a card terminal; plugins.paymentGateTimeout is 30 s (wasm_runtime.go)"},
 	{"POST /api/refund", "payment gate waits on a card terminal / fiscal device"},
+	{"POST /api/refund/by-hand", "records the return, which waits on the fiscal device (ut-docs#8978)"},
 	{"POST /api/self-order/checkout", "payment gate waits on a card terminal / fiscal device"},
 	{"POST /api/sync/join", "backs up and replaces this till's data behind a 60 s LAN client"},
 	{"POST /api/setup/join", "same as /api/sync/join, from the setup wizard"},

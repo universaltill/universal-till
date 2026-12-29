@@ -104,6 +104,8 @@ func userToSyncRow(u data.UserRow) syncUserRow {
 type syncUserError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Till names the till the refusal is about, when it is about one.
+	Till string `json:"till,omitempty"`
 }
 
 func writeSyncUserError(w http.ResponseWriter, status int, code, message string) {

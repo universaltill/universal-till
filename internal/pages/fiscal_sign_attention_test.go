@@ -120,3 +120,22 @@ func TestRecordFiscalSignedNoSale_CannotSignClosesAskedRow(t *testing.T) {
 		t.Fatal("cannot-sign must not raise a signed-no-sale problem")
 	}
 }
+
+// The amount is money, not a count of cents (ut-docs#7021).
+func TestFiscalSignedNoSale_ProblemShowsMoney(t *testing.T) {
+	for want, e := range map[string]data.FiscalSignEntry{
+		"€1.20": {SaleID: "s-eur", SaleType: "sale", Outcome: "approved", AmountMinor: 120, Currency: "EUR"},
+		"¥120":  {SaleID: "s-jpy", SaleType: "sale", Outcome: "approved", AmountMinor: 120, Currency: "JPY"},
+	} {
+		raiseFiscalSignedNoSale(e)
+		var text string
+		for _, p := range logging.OpenProblems(time.Now(), time.Hour) {
+			if strings.Contains(p.Msg, e.SaleID) {
+				text = p.Msg
+			}
+		}
+		if !strings.Contains(text, want) {
+			t.Errorf("want %s in %q", want, text)
+		}
+	}
+}

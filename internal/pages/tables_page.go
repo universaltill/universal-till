@@ -222,29 +222,13 @@ func registerTables(mux *http.ServeMux, d *common.Deps) {
 		})(w, r)
 	})
 
-	// tableFieldMaxLen bounds label/area_zone (2026-08-19 code review,
-	// ut-docs#814): both render into an SVG <text> with no wrap or overflow
-	// container (web/ui/partials/tables_state.html), so an unbounded paste
-	// would draw one unclipped line across the whole floor plan.
-	const tableFieldMaxLen = 64
-	// tableMaxSeats is a generous real-world ceiling (no venue reviewed in
-	// #814's competitive scan has anywhere near this many seats at one
-	// table) that still catches a fat-fingered or malicious huge value.
-	const tableMaxSeats = 999
-
 	parseTableForm := func(r *http.Request) (label, zone, shape string, seats int, errKey string) {
 		_ = r.ParseForm()
 		label = strings.TrimSpace(r.PostFormValue("label"))
 		zone = strings.TrimSpace(r.PostFormValue("area_zone"))
 		shape = strings.TrimSpace(r.PostFormValue("shape"))
-		if label == "" {
-			return "", "", "", 0, "tables.error.required"
-		}
-		if len(label) > tableFieldMaxLen || len(zone) > tableFieldMaxLen {
-			return "", "", "", 0, "tables.error.too_long"
-		}
-		if shape != "rect" && shape != "round" {
-			return "", "", "", 0, "tables.error.shape"
+		if key := tableDetailsErrKey(label, zone, shape, 0); key != "" {
+			return "", "", "", 0, key
 		}
 		if s := strings.TrimSpace(r.PostFormValue("seat_count")); s != "" {
 			n, err := strconv.Atoi(s)
@@ -549,4 +533,31 @@ func guestTableBase(endpoint string) (string, bool) {
 		return "", false
 	}
 	return b, true
+}
+
+// tableFieldMaxLen bounds label/area_zone (2026-08-19 code review,
+// ut-docs#814): both render into an SVG <text> with no wrap or overflow
+// container (web/ui/partials/tables_state.html), so an unbounded paste
+// would draw one unclipped line across the whole floor plan.
+const tableFieldMaxLen = 64
+
+// tableMaxSeats is a generous real-world ceiling (no venue reviewed in
+// #814's competitive scan has anywhere near this many seats at one
+// table) that still catches a fat-fingered or malicious huge value.
+const tableMaxSeats = 999
+
+// tableDetailsErrKey is the text key of what is wrong with a table's fields,
+// "" when nothing is: one rule for this page and an edit from my.
+func tableDetailsErrKey(label, zone, shape string, seats int) string {
+	switch {
+	case label == "":
+		return "tables.error.required"
+	case len(label) > tableFieldMaxLen || len(zone) > tableFieldMaxLen:
+		return "tables.error.too_long"
+	case shape != "rect" && shape != "round":
+		return "tables.error.shape"
+	case seats < 0 || seats > tableMaxSeats:
+		return "tables.error.seats"
+	}
+	return ""
 }

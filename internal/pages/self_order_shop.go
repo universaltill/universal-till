@@ -744,6 +744,21 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		if !methodValid {
+			if method == data.PaymentMethodCard {
+				connected, checkErr := connectedCardTerminal(r.Context(), d)
+				if checkErr != nil {
+					// A failed terminal-state read must not turn this request into
+					// permission to mark an order paid.
+					w.WriteHeader(http.StatusConflict)
+					renderKioskPaymentPicker(w, r, eng, methods, "pos.toast.plain_card_hidden")
+					return
+				}
+				if connected {
+					w.WriteHeader(http.StatusBadRequest)
+					renderKioskPaymentPicker(w, r, eng, methods, "pos.toast.plain_card_hidden")
+					return
+				}
+			}
 			// Never fall back to EnsurePaymentMethod here (as the cashier
 			// tender handler does for its free-text quick-tender buttons):
 			// that would silently create a new placeholder payment_methods
@@ -880,6 +895,8 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			status := http.StatusBadRequest
 			msgKey := "selforder.checkout.failed"
 			switch {
+			case errors.Is(err, errPlainCardHidden):
+				msgKey = "pos.toast.plain_card_hidden"
 			case errors.As(err, &readerErr):
 				// ut-docs#6566: no unattended reader is set up (or it is busy):
 				// nothing was charged; generic text, never a reader name.
@@ -1606,7 +1623,16 @@ func kioskCheckoutMethods(ctx context.Context, d *common.Deps, repo *data.POSRep
 	}
 	methods = withoutTapEntries(ctx, d, methods)
 	methods = withoutExternalCardMethod(methods)
-	return kioskAuthorizedMethods(ctx, d, methods), nil
+	// Customer checkout cannot record a plain Card payment beside a terminal,
+	// whatever the staff-facing button setting says.
+	hidden, err := connectedCardTerminal(ctx, d) // ut-docs#8985
+	if err != nil {
+		return nil, err
+	}
+	if hidden {
+		methods = withoutPlainCard(methods)
+	}
+	return namePlainCard(kioskAuthorizedMethods(ctx, d, methods), plainCardChoiceName(ctx, d)), nil
 }
 
 // renderKioskPaymentPickerBlocked renders the picker with errKey and no

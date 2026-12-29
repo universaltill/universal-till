@@ -23,14 +23,14 @@ func TestTender_SignedThenCompleteSaleFails_RecordsSignedNoSale(t *testing.T) {
 	mux, dp := newFiscalSignDeps(t)
 	logging.ResetRecent()
 	refunds, authIDs := seedCardPluginWithAnswerFunc(t, dp, nil, func(int) string { return approvedAnswer })
-	if _, err := dp.Db.Exec(`ALTER TABLE payments RENAME COLUMN voucher_id TO voucher_id_disabled`); err != nil {
-		t.Fatalf("rename payments.voucher_id: %v", err)
-	}
 	var saleID string
 	subscribeFiscalSignHandler(t, dp, "com.test.fiscal-sign-7021", func(_ context.Context, ev plugins.Event) (json.RawMessage, error) {
 		var p fiscalSignAskPayload
 		_ = json.Unmarshal(ev.Payload, &p)
 		saleID = p.SaleID
+		if _, err := dp.Db.Exec(`ALTER TABLE payments RENAME COLUMN voucher_id TO voucher_id_disabled`); err != nil {
+			t.Errorf("rename payments.voucher_id: %v", err)
+		}
 		return json.RawMessage(signedAnswer), nil
 	})
 	if _, err := dp.Engine.Scan("ABC"); err != nil {
@@ -80,12 +80,12 @@ func TestRefund_SignedThenCompleteSaleFails_RecordsSignedNoSale(t *testing.T) {
 		var p fiscalSignAskPayload
 		_ = json.Unmarshal(ev.Payload, &p)
 		saleID = p.SaleID
+		if _, err := dp.Db.Exec(`DROP TABLE stock_movements`); err != nil {
+			t.Error(err)
+		}
 		return json.RawMessage(signedAnswer), nil
 	})
 	_, receiptNo := seedCompletedSaleForRefund(t, dp)
-	if _, err := dp.Db.Exec(`DROP TABLE stock_movements`); err != nil {
-		t.Fatal(err)
-	}
 	req := httptest.NewRequest(http.MethodPost, "/api/refund", strings.NewReader("receipt="+receiptNo+"&qty_0=2"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()

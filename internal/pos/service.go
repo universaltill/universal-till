@@ -316,7 +316,25 @@ func (s *Service) effectiveTaxRateBP(l BasketLine) (int, bool) {
 // *Service state, so recomputeTotals can call it on a snapshot with s.mu
 // released (ut-docs#1317) — the asker's wasm call can take ~100ms on a cache
 // miss and must not serialize unrelated requests behind the service lock.
+//
+// A line with an option that carries a tax code is charged the highest rate
+// among the item's code and its options' (option_tax_code.go), and is blocked
+// when any of them is.
 func effectiveTaxRateBPFor(l BasketLine, taxAsker TaxRateAsker, orderType string, defaultRateBP int) (int, bool) {
+	choices := taxChoices(l, l.Modifiers)
+	if len(choices) < 2 {
+		return singleCodeTaxRateBP(l, taxAsker, orderType, defaultRateBP)
+	}
+	highest, blocked := 0, false
+	for _, c := range choices {
+		bp, b := codeTaxRateBP(l, c, taxAsker, orderType, defaultRateBP)
+		highest, blocked = max(highest, bp), blocked || b
+	}
+	return highest, blocked
+}
+
+// singleCodeTaxRateBP is effectiveTaxRateBPFor for the line's own tax code.
+func singleCodeTaxRateBP(l BasketLine, taxAsker TaxRateAsker, orderType string, defaultRateBP int) (int, bool) {
 	blocked := false
 	if taxAsker != nil {
 		bp, ok, askerBlocked := taxAsker.AskTaxRateBP(l, orderType)
@@ -392,7 +410,11 @@ type BasketLine struct {
 	// if the item has none and it's using the shop's global default rate) —
 	// passed to TaxRateAsker so a tax plugin can distinguish item categories
 	// without core needing to know what any of them mean.
-	TaxCodeID string                  `json:"-"`
+	TaxCodeID string `json:"-"`
+	// ItemTax is the item's own tax code when an option's is the dearer one
+	// (option_tax_code.go), else nil: the item's is asked again when the
+	// order type changes. SnapshotLine carries it through hold/resume.
+	ItemTax   *TaxChoice              `json:"-"`
 	IsWeighed bool                    `json:"-"`
 	Modifiers []data.SelectedModifier `json:"modifiers,omitempty"` // ADR-0020: chosen customizations, already folded into PriceCents
 	// QtyFromCode (ADR-0059 §3, ut-docs#934): the scanned code itself fixed
@@ -1003,6 +1025,7 @@ func (s *Service) AddLineWithModifiers(base BasketLine, qty float64, mods []data
 // picked staff member (ut-docs#7941): the new line carries the staff and only
 // merges into a line with the same one. The zero LineStaff means nobody.
 func (s *Service) AddLineWithModifiersStaff(base BasketLine, qty float64, mods []data.SelectedModifier, st LineStaff) *Basket {
+	base = s.withOptionTaxCode(base, mods)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if base.IsGiftVoucherItem() {
@@ -1151,6 +1174,7 @@ func (s *Service) mergeResolved(line BasketLine) {
 			// tax code, so a merged line keeping a stale code was asked about
 			// the wrong code even though its base rate was current.
 			s.lines[i].TaxCodeID = line.TaxCodeID
+			s.lines[i].ItemTax = line.ItemTax
 			s.lines[i].ItemID = line.ItemID
 			s.lines[i].VariantID = line.VariantID
 			s.lines[i].IsWeighed = line.IsWeighed

@@ -709,9 +709,9 @@
             {{ else }}
             {{ if not .cardReaders.Show }}
             <button class="btn pay-btn pay-default" data-testid="pay-default" data-method="cash" hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"cash"}' hx-include="#offline-flag, #tip-bp, #tip-minor" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
-                    data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.cash" }}</button>{{ $cashGiven = "cash" }}{{ if not onreader }}
+                    data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.cash" }}</button>{{ $cashGiven = "cash" }}{{ if not (or onreader .plainCardHidden) }}
             <button class="btn pay-btn" hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"card"}' hx-include="#offline-flag, #tip-bp, #tip-minor" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
-                    data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.card" }}</button>{{ end }}
+                    data-after-request="ok no-error-toast close:payment-overlay">{{ T (or .plainCardName "tender.card") }}</button>{{ end }}
             {{ end }}
             {{ end }}
             {{ if and .cardReaders.Show (not .cardReaders.First) }}
@@ -719,6 +719,10 @@
                     hx-get="/api/pos/card-readers?source=pos" hx-target="#card-reader-mount" hx-swap="innerHTML" hx-sync="this:replace"
                     data-checking="{{ T "card_reader.pick.checking" }}" data-back="{{ T "card_reader.pick.back" }}"
                     aria-controls="card-reader-mount">{{ if .cardReaders.LegacyCard }}{{ T "tender.card_reader" }}{{ else if onreader }}{{ T "tender.card_reader_builtin" }}{{ else }}{{ T "tender.card" }}{{ end }}{{ if .cardReaders.DefaultName }}<span class="pay-btn-sub muted" data-testid="pay-card-reader-default">{{ if .cardReaders.DefaultBuiltIn }}{{ T "card_reader.kind.builtin" }}{{ else }}{{ .cardReaders.DefaultName }}{{ end }}</span>{{ end }}</button>
+            {{ end }}{{ if .plainCardHidden }}
+            <!-- ut-docs#8985: the connected card terminal is broken: a manager enters one card payment by hand (PIN). -->
+            <button class="btn secondary pay-btn" type="button" data-testid="pay-card-by-hand" hx-post="/api/pos/tender" hx-vals='{"amount":0,"method":"card","by_hand":"1"}' hx-include="#offline-flag, #tip-bp, #tip-minor" hx-target="#basket" hx-swap="outerHTML" hx-sync="#basket:replace"
+                    data-after-request="ok no-error-toast close:payment-overlay">{{ T "tender.card_by_hand" }}<span class="pay-btn-sub muted">{{ T "tender.card_by_hand.sub" }}</span></button>
             {{ end }}{{ if .readerCardUnavailable }}
             <button type="button" class="btn pay-btn" id="pay-card-unavailable" data-testid="pay-card-unavailable" disabled aria-describedby="reader-card-unavailable-reason">{{ T "tender.card_reader_builtin" }}<span class="pay-btn-sub muted">{{ T "tap.settings.state.unavailable" }}</span></button>{{ end }}
             <!-- Pay with the scanned Gutschein (ut-docs#1833): this button is

@@ -16,7 +16,8 @@ type currencyOwnSymbolForm struct {
 func currencyOwnSymbolView(st common.RuntimeState) currencyOwnSymbolForm {
 	code, text, after, ok := httpx.ParseCurrencyOwnSymbol(st.CurrencyOwnSymbol)
 	if !ok || code != st.Currency {
-		return currencyOwnSymbolForm{}
+		// Nothing chosen yet: offer the place the shop's language uses.
+		return currencyOwnSymbolForm{After: httpx.MoneySignFollows(httpx.DefaultLocale())}
 	}
 	return currencyOwnSymbolForm{Text: text, After: after}
 }

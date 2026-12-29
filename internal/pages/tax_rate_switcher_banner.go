@@ -25,15 +25,18 @@ func missingTaxRateSwitcher(ctx context.Context, d *common.Deps, country string)
 		return false, nil
 	}
 	repo := data.NewPluginRepo(d.Db)
-	_, _, found, err := repo.ActiveHookOwner(ctx, nil, taxRateAskEvent, "")
+	// HookHoldersTx, not ActiveHookOwner: a plugin without events:receive is
+	// never asked, so it applies no rate either.
+	holders, err := repo.HookHoldersTx(ctx, nil, taxRateAskEvent)
 	if err != nil {
 		return false, err
 	}
+	found := len(holders) > 0 && holders[0].Active
 	// Same ut-docs#368 shape as missingFiscalSigner / tax_hook.go's own
 	// taxAuthorityBroken: an installed plugin can be is_active=1 on
 	// itself and its hook row yet have a broken wasm module
 	// (install_state='broken', left untouched by WasmRuntime.Sync) — a
-	// plugin that ActiveHookOwner alone would read as "found" but that
+	// plugin that the holder list alone would read as "found" but that
 	// cannot actually answer.
 	//
 	// Known, accepted gap (review finding, ut-docs#1191): unlike

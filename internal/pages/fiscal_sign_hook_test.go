@@ -409,6 +409,7 @@ func TestFiscalSignAsk_RepeatedFailuresNeverTripADR0048Gate(t *testing.T) {
 	mux, dp := newFiscalSignDeps(t)
 	ctx := context.Background()
 	dp.UpdateState(func(st *common.RuntimeState) { st.Country = "DE" })
+	allowRealSigning(t, dp)
 	if err := dp.Settings.Set(ctx, fiscal.KeySystemOfRecord, "true"); err != nil {
 		t.Fatal(err)
 	}
@@ -994,6 +995,7 @@ func TestFiscalSignAsk_ReturnDispatchCarriesSaleType(t *testing.T) {
 	// tells the two apart (tendered_at is wall-clock, so it is excluded).
 	for _, w := range wires {
 		delete(w, "sale_type")
+		delete(w, "original_sale") // only on a return (contract 1.21.0)
 		delete(w, "tendered_at")
 	}
 	if !reflect.DeepEqual(wires[0], wires[1]) {

@@ -155,13 +155,7 @@ func resolveAndValidateModifiers(ctx context.Context, d *common.Deps, engine *po
 			if match == nil {
 				return pos.BasketLine{}, nil, "Invalid customization selected", errors.New("unknown option id")
 			}
-			selected = append(selected, data.SelectedModifier{
-				GroupID:         g.ID,
-				OptionID:        match.ID,
-				GroupName:       g.Name,
-				OptionName:      match.Name,
-				PriceDeltaMinor: match.PriceDeltaMinor,
-			})
+			selected = append(selected, g.Selected(*match))
 		}
 	}
 	return base, selected, "", nil

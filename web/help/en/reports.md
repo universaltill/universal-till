@@ -117,6 +117,20 @@ just after midnight can show under a pre-midnight hour label (e.g. 22:00)
 rather than its real clock time, consistent with Day/Week/Month/Year
 already counting that sale as part of the previous business day.
 
+Changing the start never changes a sale: reports only group the same sales
+by the new start, past days too.
+
+## Changing the end of day from Manage shop
+
+The owner or a manager can also set the business day start, the automatic
+end-of-day time and what the printed list shows in Manage shop
+(my.universaltill.com), under **Till settings**. The till applies the
+change the next time it is online and shows the new value here.
+
+- Set the time before you switch the automatic close on. Without a time the till refuses the switch.
+- If the new time has already passed today and today is not closed yet, the till closes today at the old time and uses the new time from tomorrow. No day is closed twice. If the automatic close was off and its time has already passed today, the first automatic close is tomorrow.
+- The end-of-day time belongs to one till. In Manage shop, choose the till, or tick the box to set it on every till.
+
 ## Gift vouchers on the day-end (Z) report
 
 When your shop sells or accepts multi-purpose gift vouchers, the printed
@@ -495,7 +509,13 @@ and the reason; a manager types their PIN there, and that approval counts only
 for exactly what the prompt shows. If you change the amount, the reason or the
 shift before approving, the till asks again. The same goes for a skim to the
 safe when closing a shift. Adding cash (a positive amount, e.g. a float
-top-up) never needs either. A bottle-deposit (Pfandrückgabe) payout follows the
+top-up) never needs either. Choose **Cash put in (change money)** when you put
+change into the drawer, and **Skim to safe** when you take cash to the safe or
+the bank; **Adjustment** is for a correction only. A till that signs its
+receipts tells the signing service about the first two, about payouts, about
+change added when a shift opens and about a difference found when you count.
+It cannot tell it what an **Adjustment** was, so that one is marked as not
+recorded. A bottle-deposit (Pfandrückgabe) payout follows the
 same permission: a role with **Cash adjustments** (a manager by default)
 records it with no PIN, and any other role sees the same prompt.
 Enter the amount removed as a negative number (e.g. "-50" for a 50-unit
@@ -508,6 +528,11 @@ or a refund does, so it is refused while no TSE is set up or the TSE is
 failing. See **Selling** → "German shops: TSE and real sales" for what that
 message means and how an owner can grant a temporary override. Adding cash
 is never affected.
+
+In a German shop with a signing service and more than one VAT rate, the
+deposit window also asks for the VAT rate of the returned goods. Your usual
+rate is already chosen. Once such a till sells for real it refuses a deposit
+refund and pays nothing out, because the signing service cannot record one yet.
 
 A bottle-deposit (Pfandrückgabe) payout is recorded against **this till's
 own register's** open shift — even when another register's shift is open

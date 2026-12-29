@@ -391,8 +391,11 @@ func RecordCashAdjustment(ctx context.Context, sqlDB *sql.DB, in CashAdjustmentI
 	if in.ShiftID == "" {
 		return "", errors.New("shift_id required")
 	}
-	if in.Type != "payout" && in.Type != "adjustment" && in.Type != "skim" {
-		return "", errors.New("type must be 'payout', 'adjustment' or 'skim'")
+	if in.Type != "payout" && in.Type != "adjustment" && in.Type != "skim" && in.Type != "float" {
+		return "", errors.New("type must be 'payout', 'adjustment', 'skim' or 'float'")
+	}
+	if in.Type == "float" && in.Amount < 0 {
+		return "", errors.New("cash put in must be a positive amount")
 	}
 	if in.Amount == 0 {
 		return "", errors.New("amount must be non-zero")

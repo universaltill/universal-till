@@ -277,6 +277,16 @@ func TestPowerPanel_AlwaysSaysWhereTheUpdateStands(t *testing.T) {
 		{"a build ahead of the release", "test_build", "1.0.0", func(h *powerUpdateHarness) {
 			powerStatusNow(updates.Status{Latest: "1.1.0", HeldBack: true}, checked, true)
 		}},
+		{"file for this till not there yet", "not_ready", "1.1.0", func(h *powerUpdateHarness) {
+			powerStatusNow(updates.Status{Latest: "1.1.0", NotReady: true}, checked, true)
+		}},
+		{"no file for this system", "no_file", "1.1.0", func(h *powerUpdateHarness) {
+			powerStatusNow(updates.Status{Latest: "1.1.0", NoFile: true}, checked, true)
+		}},
+		{"additional till, file not there yet", "not_ready", "1.1.0", func(h *powerUpdateHarness) {
+			h.replica("1.1.0")
+			powerStatusNow(updates.Status{Latest: "1.1.0", NotReady: true}, checked, true)
+		}},
 		{"store build", "store", "1.0.0", func(h *powerUpdateHarness) {
 			h.t.Cleanup(buildinfo.OverrideChannelForTest(buildinfo.ChannelPlay))
 		}},

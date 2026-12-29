@@ -341,6 +341,10 @@ func buildEODDoc(rep data.EODReport, storeName, charset string, articleMode stri
 		{Label: T("reports.zpaper.tax_net"), Amount: money(rep.TaxNet)},
 		{Label: T("reports.zpaper.net"), Amount: money(rep.DisplayNet().Minor()), Strong: true},
 	}
+	if rep.HandRefundCount > 0 { // part of the refunds above, never added (ut-docs#8978)
+		doc.Footer = append(doc.Footer, eodRow(fmt.Sprintf(T("reports.zpaper.hand_refunds"), rep.HandRefundCount), "-"+money(rep.HandRefundTotal)))
+		doc.Footer = append(doc.Footer, print.WrapWords(T("reports.zpaper.hand_refunds_note"), print.Width)...)
+	}
 	for _, m := range rep.Methods {
 		doc.Payments = append(doc.Payments, print.KV{Label: method(m.Method), Amount: money(m.In - m.Out)})
 	}
@@ -992,6 +996,8 @@ func generateEOD(ctx context.Context, d *common.Deps, actor, blockedActorID, ann
 	if err != nil || !created {
 		return rep, created, err
 	}
+	// Noted before the print, which can take 15 seconds; sent after it.
+	closing, tell := saveFiscalDayClose(ctx, d, period, to)
 	if rep.RestoredFromBackup != nil {
 		if cerr := repo.ClearRestoreMarker(ctx); cerr != nil {
 			logging.L().Errorf("eod: clear restore marker: %v", cerr)
@@ -1013,6 +1019,9 @@ func generateEOD(ctx context.Context, d *common.Deps, actor, blockedActorID, ann
 		if perr := print.PrintDoc(pctx, cfg, doc); perr != nil {
 			logging.L().Errorf("eod print: %v", perr)
 		}
+	}
+	if tell {
+		askDayClose(ctx, d, closing)
 	}
 	return rep, true, nil
 }
@@ -1160,7 +1169,8 @@ func eodSchedulerTick(ctx context.Context, d *common.Deps, repo *data.POSRepo) {
 		return
 	}
 	done := eodDoneToday(latest, now)
-	if !eodDue(now, enabled, hhmm, done) {
+	// A schedule change made from my. today may keep or skip today's close.
+	if !eodDue(now, enabled, eodTimeToday(now, hhmm, get(keyEODCarry)), done) {
 		return
 	}
 	if _, created, err := generateEOD(ctx, d, "system", "", ""); err != nil {
@@ -1189,6 +1199,8 @@ func StartEODScheduler(ctx context.Context, d *common.Deps, wg *sync.WaitGroup) 
 				return
 			case <-ticker.C:
 				eodSchedulerTick(ctx, d, repo)
+				cancelSignedNoSales(ctx, d, time.Now())
+				retryFiscalDayClose(ctx, d, time.Now())
 				pruneReportArchive(ctx, d, repo, time.Now(), &lastPruneDay)
 			}
 		}
@@ -1553,6 +1565,7 @@ func registerEODAPI(mux *http.ServeMux, d *common.Deps) {
 			keyReportsBusinessDayStart: bizDayStart,
 			keyEODArticlePrintMode:     articlePrintMode,
 			keyEODArticlePrintCap:      articlePrintCapRaw,
+			keyEODCarry:                "", // a local save applies as entered (eod_carry.go)
 		}); err != nil {
 			if respondSettingsSyncError(w, r, err) {
 				return

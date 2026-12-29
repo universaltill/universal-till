@@ -790,3 +790,13 @@ func TestRelayedOrderTrackingPageFollowsTheMainTill(t *testing.T) {
 		t.Fatal("a main till that stops vouching must switch the page off")
 	}
 }
+
+// ut-docs#8924: the replica stores the main till's switch and test-shop value.
+func TestApplyRelayedEntitlement_RealSigning(t *testing.T) {
+	kv := newFakeKV()
+	on, no := true, false
+	applyRelayedEntitlement(context.Background(), kv, &entitlement.Cached{Plan: "local", SubscriptionStatus: "none", LastConfirmedAt: "2025-01-01T08:00:00Z", DEFiscalProduction: &on, TestShop: &no})
+	if kv.get(entitlement.KeyDEFiscalProduction) != "true" || kv.get(entitlement.KeyTestShop) != "false" {
+		t.Fatalf("stored %q / %q", kv.get(entitlement.KeyDEFiscalProduction), kv.get(entitlement.KeyTestShop))
+	}
+}

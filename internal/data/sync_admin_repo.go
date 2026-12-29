@@ -551,6 +551,8 @@ var nonAdminTables = map[string]string{
 	"fiscal_order_starts":                  "in-flight German TSE order-capture (Bestellung-V1) state from fiscal.order.start (ADR-0138 D3), keyed 1:1 on the order's own id — per-order, per-till, same reasoning as fiscal_sign_starts above; an order captured on one till and tendered on another simply omits order_id (the honest degraded case)",
 	"fiscal_tse_signatures":                "completed TSE signatures, keyed 1:1 on sale_id — per-sale, per-till",
 	"fiscal_tse_reconciled_signatures":     "TSE signatures a fiscal.sign.reconcile.ask sweep confirmed after the fact for a sale that completed unsigned (ADR-0077 D3), keyed 1:1 on sale_id — per-sale, per-till, same reasoning as fiscal_tse_signatures above; kept as its own table so no receipt render path ever reads it (D4)",
+	"fiscal_cashier_numbers":               "the number this till's signer knows each cashier by (ut-docs#8926), given at the first signed sale; it belongs to the till that signs, never synced",
+	"fiscal_other_receipts":                "signatures of this till's signed receipts that are not a sale (ut-docs#8927) — it belongs to the till that signs, never synced",
 	"fiscal_signing_outages":               "when this till's signing was skipped (breaker open or owner switch off) and how many sales were unsigned in it (owner decision 2026-12-11, migration 148) — per-till bookkeeping, never synced",
 	"unsigned_sales_dispatch":              "which unsigned sales this till exported or sent, and the send retry state (owner decision 2026-12-11, migration 148) — per-sale, per-till, never synced",
 	"shop_type_default":                    "this till's cache of the shop-type defaults (ADR-0254): seeded from the code templates, refreshed from the cloud by each till itself — never part of the LAN admin bundle",
@@ -968,6 +970,8 @@ var PerTillSettingPrefixes = []string{
 	// Owner decision 2026-12-11: the unsigned-sales send mode, destination and
 	// the host the manager confirmed belong to THIS till (its own outbox).
 	"fiscal.unsigned_send.",
+	// ut-docs#8927: the closed day THIS till's signer has not taken yet.
+	"fiscal.day_close.",
 	"sync.", "printer.", "display.", "reports.eod_", FiscalPendingSignRetriesSettingsKey, AutoUpdateLastAttemptSettingsKey,
 	// ut-docs#2738: this replica's follow bookkeeping (full keys, like the
 	// one above). sync.main_version, the main till's pinged version, is

@@ -37,6 +37,8 @@ var definiteRefundRefusals = map[string]bool{
 	"registration_failed": true, declineCodeNoReader: true, declineCodeNoReaderChosen: true, declineCodeReaderNotBound: true,
 	declineCodeInvalidReader: true, declineCodeReaderModeMismatch: true, declineCodeReaderOffline: true, declineCodeReaderBusy: true,
 	"terminal_busy": true, "terminal_unreachable": true,
+	// The card payment was not cancelled (ut-docs#8965).
+	declineCodeVoidNotPossible: true,
 }
 
 // alreadyRefundedOrDisputed: this call moved no money, but the customer has it
@@ -68,6 +70,8 @@ func refundDeclineKey(err error, delivered, wasUnknown bool) string {
 		return "refund.error.outcome_unknown"
 	case alreadyRefundedOrDisputed[code] && !errors.Is(err, plugins.ErrHandlerKilled):
 		return "refund.error.provider_already_refunded"
+	case delivered && code == declineCodeVoidNotPossible && !errors.Is(err, plugins.ErrHandlerKilled):
+		return refundVoidNotPossibleText
 	case delivered && code == "refund_not_sent" && !errors.Is(err, plugins.ErrHandlerKilled):
 		// The plugin or its provider may know of an earlier refund the till does
 		// not (another till, the provider's dashboard): never point to cash.

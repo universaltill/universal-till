@@ -168,6 +168,9 @@ func TestFiscalSigningKeysSplit_GateDecisionSurvivesUpgrade(t *testing.T) {
 				d, path := openAtPreSplitSchema(t)
 				upsertSetting(t, d, fiscal.KeySystemOfRecord, "true")
 				upsertSetting(t, d, "store.country", tc.country)
+				// Germany also needs the cloud's word for this shop (ADR-0241).
+				upsertSetting(t, d, fiscal.KeyCloudRealSigning, "true")
+				upsertSetting(t, d, fiscal.KeyCloudTestShop, "false")
 				for k, v := range c.flatRows {
 					upsertSetting(t, d, k, v)
 				}
@@ -319,6 +322,8 @@ func TestFiscalSigningKeysSplit_MultiTillSkewDoesNotBlockBoot(t *testing.T) {
 	// ...alongside what the upgraded primary synced: configured and healthy.
 	upsertSetting(t, d, fiscal.SigningDeviceConfiguredKey("DE"), "true")
 	upsertSetting(t, d, fiscal.SigningDeviceFailingSinceKey("DE"), "")
+	upsertSetting(t, d, fiscal.KeyCloudRealSigning, "true") // ADR-0241
+	upsertSetting(t, d, fiscal.KeyCloudTestShop, "false")
 	if err := d.Close(); err != nil {
 		t.Fatalf("close pre-migration DB: %v", err)
 	}

@@ -1211,6 +1211,16 @@
     <p id="card-wait-help" class="muted">{{ T "settings.payments.card_wait_help" }}</p>
   </form>
   </fieldset>
+  <!-- ut-docs#8985: show or hide the plain Card button beside a connected card terminal. -->
+  <fieldset class="set-lock" data-lock-region="settings-payments-plain-card"{{ if index $.lockedRegions "settings-payments-plain-card" }} disabled{{ end }}>
+  {{ if index $.lockedRegions "settings-payments-plain-card" }}{{ template "set-lock-note" }}{{ end }}
+  <form id="settings-payments-plain-card" hx-post="/api/settings/payments-plain-card" hx-target="#pay-plain-card-msg" hx-swap="innerHTML" data-testid="settings-payments-plain-card">
+    <label class="set-row"><input type="checkbox" name="on" value="1" aria-describedby="plain-card-help"{{ if .plainCardOn }} checked{{ end }}> {{ T "settings.payments.plain_card" }}</label>
+    <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
+    <span id="pay-plain-card-msg" aria-live="polite"></span>
+    <p id="plain-card-help" class="muted">{{ T "settings.payments.plain_card_help" }}</p>
+  </form>
+  </fieldset>
   <!-- ut-docs#6566: the per-till card reader list (manager page; the route
        answers a cashier with 403, this link is not the gate). -->
   <p id="settings-card-readers" class="set-row"><a class="btn secondary" data-testid="card-readers-link" href="/settings/card-readers">{{ T "card_reader.settings.title" }}</a></p>

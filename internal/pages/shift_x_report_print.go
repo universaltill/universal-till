@@ -218,6 +218,8 @@ func appendXFigures(doc *print.Doc, rep data.XReport, charset string) {
 			label = T("shifts.payout")
 		case "skim":
 			label = T("shifts.skim")
+		case "float":
+			label = T("shifts.float_in")
 		}
 		if a.Reason != "" {
 			label += ": " + a.Reason

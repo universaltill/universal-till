@@ -209,8 +209,10 @@ test.describe('>=481px: beside the rail, above the status bar, Lock in the title
       await page.locator('#stock-form input[name="quantity"]').tap();
       await expect(page.locator('#osk.osk-open')).toBeVisible();
       // Submit sits at the end of the scrolling body: it must be reachable above the OSK.
-      await page.locator('#stock-form button[type=submit]').scrollIntoViewIfNeeded();
+      // Scroll on every try: 60 ms after the OSK opens the till scrolls the typed
+      // field back into view (osk.js), which may undo a single scroll (ut-docs#8972).
       await expect.poll(async () => {
+        await page.locator('#stock-form button[type=submit]').scrollIntoViewIfNeeded();
         const o = await box(page, '#osk');
         const s = await box(page, '#stock-form button[type=submit]');
         const dlg = await box(page, '#stock-dialog');

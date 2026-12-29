@@ -111,6 +111,9 @@ func newHTTPTransport() *http.Transport {
 // short human message for the cloud's result column. A nil hook marks the
 // directive type unsupported on this till.
 type Hooks struct {
+	// ShopSetup holds the handlers of the shop setup directives
+	// (shop_setup_directives.go), by directive type.
+	ShopSetup  map[string]ShopSetupHook
 	SetSetting func(ctx context.Context, key, value string) (string, error)
 	// SetTillSetting handles the "set_till_setting" directive (ut-docs#2289;
 	// Decision 1 of the shared portal-till configuration design in
@@ -305,6 +308,9 @@ type Hooks struct {
 	DeleteCategory      func(ctx context.Context, id, moveItemsTo string) (string, error)
 	SaveModifierGroup   func(ctx context.Context, p data.ModifierGroupSave) (string, error)
 	DeleteModifierGroup func(ctx context.Context, id string) (string, error)
+	// ModifierGroupUnused refuses a group an item or category still offers;
+	// asked first when delete_modifier_group carries only_unused (ut-docs#3318).
+	ModifierGroupUnused func(ctx context.Context, id string) error
 	// DeleteItem handles "delete_item" {id} (ut-docs#3317): the owner
 	// deleted an item in my., which offers Delete only while the cloud's
 	// copy says the item was never sold. That flag is advisory: the hook
@@ -453,9 +459,13 @@ type Hooks struct {
 	// tombstoned one is then deactivated, never deleted), the shop
 	// country's tax-rate rule, and removing an upload a pulled icon
 	// replaced. Nil = none / no restriction / keep the file.
-	CatalogItemInLiveBasket  func(ctx context.Context, itemID string) (bool, error)
-	CatalogTaxRateRefused    func(rateBP int, takeawayBP *int) bool
-	CatalogItemPhotoReplaced func(itemID, clearedPath string)
+	CatalogItemInLiveBasket func(ctx context.Context, itemID string) (bool, error)
+	CatalogTaxRateRefused   func(rateBP int, takeawayBP *int) bool
+	// CatalogTakeawayRateMoved and CatalogTakeawayChargeChanged keep the
+	// charged takeaway rate in step with a pulled tax code (catalogpull.Options).
+	CatalogTakeawayRateMoved     func(ctx context.Context, tx *sql.Tx, taxCodeID string, from, to data.TaxRates) (bool, error)
+	CatalogTakeawayChargeChanged func()
+	CatalogItemPhotoReplaced     func(itemID, clearedPath string)
 	// DeviceExtra contributes extra fields to the device report (e.g. the
 	// current theme + the themes this till can switch to, so the cloud can
 	// render a real design picker instead of a raw key/value form). Keys must
@@ -1113,7 +1123,6 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 				return "failed", "ver and base_ver must be whole numbers of at least 1, base_origin cloud or till, tier a string"
 			}
 			msg, err = hooks.SetTillSettingCond(ctx, key, str("value"), expect, cond)
-			noteReason(ctx, err)
 			break
 		}
 		msg, err = hooks.SetTillSetting(ctx, key, str("value"), expect)
@@ -1126,7 +1135,6 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return "failed", "missing listing_id"
 		}
 		msg, err = hooks.InstallPlugin(ctx, id)
-		noteReason(ctx, err)
 	case "remove_plugin":
 		if hooks.RemovePlugin == nil {
 			return "failed", "remove_plugin is not supported on this till"
@@ -1303,7 +1311,6 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return "failed", "base_rev must be a whole number"
 		}
 		msg, err = hooks.SaveShopDetails(ctx, int64(baseRev), values)
-		noteReason(ctx, err)
 	case "print_report":
 		if hooks.PrintReport == nil {
 			return "failed", "print_report is not supported on this till"
@@ -1667,7 +1674,15 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 		if id == "" {
 			return "failed", "missing id"
 		}
-		msg, err = hooks.DeleteModifierGroup(ctx, id)
+		if only, _ := d.Payload["only_unused"].(bool); only {
+			if hooks.ModifierGroupUnused == nil {
+				return "failed", "only_unused is not supported on this till"
+			}
+			err = hooks.ModifierGroupUnused(ctx, id)
+		}
+		if err == nil {
+			msg, err = hooks.DeleteModifierGroup(ctx, id)
+		}
 	case "save_option_set":
 		if hooks.SaveOptionSet == nil {
 			return "failed", "save_option_set is not supported on this till"
@@ -1805,9 +1820,14 @@ func apply(ctx context.Context, d directive, hooks Hooks) (status, msg string) {
 			return statusRetry, err.Error()
 		}
 	default:
+		if shopSetupTypes[d.Type] {
+			return applyShopSetup(ctx, d, hooks)
+		}
 		return "failed", "unknown directive type " + d.Type
 	}
 	if err != nil {
+		// Every kind of change: the key of the refusal rides the result (ut-docs#8918).
+		noteReason(ctx, err)
 		return "failed", err.Error()
 	}
 	if msg == "" {
@@ -2650,8 +2670,11 @@ type snapshotItemRow struct {
 	// ItemType (ut-docs#4214): "standard" or "gift_voucher" — my. shows it,
 	// and the cloud's customer-facing surfaces (online shop, digital menu)
 	// leave gift voucher items out; save_item's item_type sets it.
-	ItemType string   `json:"item_type"`
-	Qty      *float64 `json:"qty,omitempty"`
+	ItemType string `json:"item_type"`
+	// TaxCodeID (ut-docs#2646): "" = none, the shop's default rate. Always
+	// sent, so the cloud can tell none from an older till.
+	TaxCodeID string   `json:"tax_code_id"`
+	Qty       *float64 `json:"qty,omitempty"`
 	// Barcode is the legacy primary barcode, kept for a schema-1 reader.
 	Barcode                   string   `json:"barcode"`
 	Barcodes                  []string `json:"barcodes"`
@@ -2871,6 +2894,7 @@ func pushSnapshot(ctx context.Context, cfg *config.Config, db *sql.DB, tilePosit
 			SellScreen:   it.SellScreen,
 
 			UnavailableUntil:  it.UnavailableUntil,
+			TaxCodeID:         it.TaxCodeID,
 			snapshotAllergens: wireAllergens(itemAllergens[it.ID]),
 		}
 		if len(it.Barcodes) > 0 {
