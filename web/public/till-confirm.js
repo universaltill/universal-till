@@ -147,6 +147,16 @@
     });
   });
 
+  // A question belongs to the page that asked it. The status bar and the rail
+  // stay usable while it is open, so the page can change under it: then the
+  // question is cancelled, never left standing over the next page. The swap is
+  // checked as well, for a page load that began before the question.
+  function isPage(t) { return !!t && (t === document.body || t.id === 'ut-page'); }
+  document.addEventListener('htmx:beforeSwap', function (e) {
+    if (pending && isPage(e.detail && e.detail.target)) settle(false);
+  });
+  window.addEventListener('popstate', function () { settle(false); });
+
   // While a question is open, a region refresh whose swap target contains the
   // opener (the Tills roster polls every 10 s) would detach the very button
   // being confirmed. Hold such a request; a poll retries on its next tick.
@@ -154,6 +164,7 @@
     var p = pending;
     if (!p || !p.opener) return;
     var t = e.detail && e.detail.target;
-    if (t && t !== document.body && t.contains && t.contains(p.opener)) e.preventDefault();
+    if (isPage(t)) { settle(false); return; } // leaving the page cancels its question
+    if (t && t.contains && t.contains(p.opener)) e.preventDefault();
   });
 })();

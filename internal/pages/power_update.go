@@ -442,6 +442,11 @@ func registerPowerUpdate(mux *http.ServeMux, d *common.Deps) {
 			out["state"], out["version"], out["then"] = "finishing", u.afterStart.Version, string(u.afterStart.Action)
 		case u.running:
 			out["state"], out["version"], out["then"] = "updating", u.version, string(u.then)
+			p := updateProgressFn()
+			if p.Step != selfupdate.PhaseIdle && p.Step != selfupdate.PhaseFailed {
+				out["step"], out["bytes_done"], out["bytes_total"] = string(p.Step), p.BytesDone, p.BytesTotal
+				out["attempt"], out["retrying"] = p.Attempt, p.Retrying
+			}
 		case u.failedErr != nil:
 			out["state"], out["version"] = "failed", u.version
 			out["message"] = powerFailureText(locale, u.failedErr) + " " + httpx.T(locale, "power.update.failed_stays")

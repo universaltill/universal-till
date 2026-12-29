@@ -101,8 +101,21 @@
   // stays open), and once the new version has acted and no longer answers,
   // says the till is closed. It never reloads into a sign-in page mid-update.
   function watchUpdate(T, then, version, buttons, pinEl, c) {
+    // The same bar as the update box, under the panel's own message.
+    function progress(d) {
+      var el = c.querySelector('.update-bar');
+      if (!d) { if (el) el.remove(); return; }
+      if (!window.UT || !UT.updateBar) return;
+      if (!el) {
+        el = document.createElement('div'); el.className = 'update-bar';
+        var msg = document.getElementById('power-msg');
+        if (msg) msg.after(el); else c.append(el);
+      }
+      UT.updateBar(el, d);
+    }
     var sawFinishing = false, misses = 0, signedOut = 0, tries = 0;
     function reopen(text, kind) {
+      progress(null);
       c.removeAttribute('aria-busy');
       buttons.forEach(function (x) { x.disabled = false; });
       if (pinEl) pinEl.disabled = false;
@@ -140,10 +153,11 @@
             buttons.forEach(function (x) { if (x.getAttribute('data-power-action') === 'update') x.disabled = true; });
             return;
           }
+          progress(d && d.state === 'updating' && d.step ? d : null);
           setTimeout(poll, 1000);
         })
         .catch(function () {
-          misses++;
+          misses++; progress(null);
           // Down for good after the new version said it is closing: done.
           if (sawFinishing && misses >= 8) { say(T.gone, 'status'); return; }
           setTimeout(poll, 1000);

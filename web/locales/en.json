@@ -4514,6 +4514,7 @@
   "status.update_downloading_progress": "Downloading update… %s",
   "status.update_installed_reload": "Update installed — click to reload",
   "status.update_installing": "Installing…",
+  "status.update_keep_selling": "Keep selling",
   "status.update_megabytes": "%s MB",
   "status.update_not_finished": "Update not finished — tap to retry",
   "status.update_now": "Update now",
