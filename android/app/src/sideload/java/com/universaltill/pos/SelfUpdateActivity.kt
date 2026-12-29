@@ -75,6 +75,15 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
 
     fun selfUpdateOpenPermission() = runOnUiThread { openInstallPermissionScreen() }
 
+    fun selfUpdateNightUpdateState(): String = UpdateLogic.nightUpdateState(
+        Build.VERSION.SDK_INT,
+        false,
+        NightInstaller.canReopen(this),
+        selfUpdateCanInstall(),
+    )
+
+    fun selfUpdateOpenReopenSettings() = runOnUiThread { openReopenPermissionScreen() }
+
     protected fun selfUpdateOnCreate() {
         pruneStaleUpdateCopy()
         androidx.core.app.NotificationManagerCompat.from(this).cancel(AppUpdatedReceiver.NOTIFICATION_ID)
@@ -708,6 +717,24 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
         } catch (e: Exception) {
             updateAwaitingPermission = false
             failUpdate("permission screen: ${e.message ?: "could not open"}")
+        }
+    }
+
+    /** Opens the overlay permission needed for Android to reopen after a night install. */
+    internal fun openReopenPermissionScreen() {
+        try {
+            releaseKioskLock()
+            clearImmersiveMode()
+            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                startActivity(intent)
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "update: could not open overlay permission settings", e)
         }
     }
 

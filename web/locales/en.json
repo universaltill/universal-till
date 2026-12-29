@@ -3873,7 +3873,7 @@
   "settings.update.android.allow_open": "Open Android settings",
   "settings.update.android.allow_later": "Not now",
   "settings.update.android.allow_granted": "Permission granted. Tap 'Download' to continue.",
-  "settings.update.android.download_window": "Each night between %s and %s this till downloads the update — keep the app open on screen then. It doesn't install by itself: a manager taps to install it when no sale or order is open.",
+  "settings.update.android.night_window": "Each night between %s and %s this till installs a waiting update, if no sale or order is open. Keep the app running then; the screen may be off.",
   "settings.update.android.allow_still_denied": "Still not allowed. Switch on 'Allow from this source', then come back.",
   "settings.update.apply_confirm": "Download and install the update now? The till restarts when done.",
   "settings.update.auto_blocked": "Automatic updates are on, but this till can't install them by itself: its install folder isn't writable by the till. If it was installed from the .deb package, reinstall the latest one — that fixes the folder; otherwise give the till's user write access to that folder. Then check again.",
@@ -7656,5 +7656,9 @@
   "catalog.modifiers.tax_code_old_tills": "Too old for tax codes on options: %s. An older till charges the item's tax code, which can be too little tax. Update it, or remove it on the Tills page.",
   "notifications.kind.option_tax_old_till.title": "A till may charge too little tax",
   "notifications.kind.option_tax_old_till.body": "Too old for tax codes on options: %s. Update or remove it on the Tills page.",
-  "notifications.action.open_tills": "Open Tills"
+  "notifications.action.open_tills": "Open Tills",
+  "settings.update.android.night_ready": "Night updates are on. The till installs a new version by itself and opens again.",
+  "settings.update.android.night_needs_reopen": "Allow the till to open again after a night update. Until then it does not install updates by itself.",
+  "settings.update.android.night_unsupported": "This Android version cannot install updates by itself. A manager installs them with one tap.",
+  "settings.update.android.night_reopen_help": "Switch on Display over other apps (some tablets call it Appear on top) for Universal Till, then press Back."
 }

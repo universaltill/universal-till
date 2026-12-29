@@ -21,9 +21,7 @@ class NightInstaller(context: Context) {
 
     fun canNightInstall(): Boolean {
         if (Build.VERSION.SDK_INT < 31) return false
-        val canReopen = Settings.canDrawOverlays(app) ||
-            (app.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager).isDeviceOwnerApp(app.packageName)
-        return UpdateLogic.canNightInstall(Build.VERSION.SDK_INT, app.packageManager.canRequestPackageInstalls(), canReopen)
+        return UpdateLogic.canNightInstall(Build.VERSION.SDK_INT, app.packageManager.canRequestPackageInstalls(), canReopen(app))
     }
 
     fun prepareNightInstall(): Boolean {
@@ -141,6 +139,12 @@ class NightInstaller(context: Context) {
     }.getOrDefault(Long.MAX_VALUE)
 
     companion object {
+        /** Whether Android lets the app open its own screen again after it was replaced. */
+        fun canReopen(context: Context): Boolean =
+            Settings.canDrawOverlays(context) ||
+                (context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager)
+                    ?.isDeviceOwnerApp(context.packageName) == true
+
         internal const val TAG = "MainActivity"
         private const val PREFS = "in_app_update"
         private const val APK_NAME = "unitill-pos-update.apk"

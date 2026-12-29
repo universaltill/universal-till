@@ -57,6 +57,20 @@ object UpdateLogic {
     const val STATE_PERMISSION_GRANTED = "permission_granted"
     const val ERROR_STILL_DENIED = "still_denied"
 
+    const val NIGHT_UNSUPPORTED = "unsupported"
+    const val NIGHT_NEEDS_REOPEN = "needs_reopen"
+    const val NIGHT_NEEDS_INSTALL = "needs_install"
+    const val NIGHT_READY = "ready"
+
+    /** Status displayed for the native nightly installer. */
+    fun nightUpdateState(sdkInt: Int, playBuild: Boolean, canReopen: Boolean, canInstall: Boolean): String =
+        when {
+            playBuild || sdkInt < 31 -> NIGHT_UNSUPPORTED
+            !canReopen -> NIGHT_NEEDS_REOPEN
+            !canInstall -> NIGHT_NEEDS_INSTALL
+            else -> NIGHT_READY
+        }
+
     /** Pure gates for a user-authorized nightly install. */
     fun canNightInstall(sdkInt: Int, canRequestInstalls: Boolean, canReopen: Boolean): Boolean =
         sdkInt >= 31 && canRequestInstalls && canReopen

@@ -989,6 +989,14 @@ class MainActivity : SelfUpdateActivity() {
             selfUpdateOpenPermission()
         }
 
+        @JavascriptInterface
+        fun nightUpdateState(): String = selfUpdateNightUpdateState()
+
+        @JavascriptInterface
+        fun openReopenSettings() {
+            selfUpdateOpenReopenSettings()
+        }
+
         /**
          * ut-docs#6551: whether the nightly pre-download finished, passed the
          * ADR-0179 check and is still that complete, newer file. No argument
