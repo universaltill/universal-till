@@ -69,8 +69,8 @@ func TestCheckNow_NoFileForThisSystem(t *testing.T) {
 		if !got.NoFile || got.Available || got.NotReady || got.Latest != "0.2.0" {
 			t.Errorf("assets %s: CheckNow = %+v, want only NoFile", assets, got)
 		}
-		if next := nextCheckIn(got); next != 24*time.Hour {
-			t.Errorf("next check in %s, want 24h: nothing is about to arrive", next)
+		if next := nextCheckIn(); next != time.Hour {
+			t.Errorf("next check in %s, want 1h", next)
 		}
 	}
 }
@@ -101,10 +101,10 @@ func TestCheckNow_NotReadyOnlyForAnOfferableRelease(t *testing.T) {
 
 // The file usually follows within the hour: do not wait a day to see it.
 func TestNextCheckIn(t *testing.T) {
-	if got := nextCheckIn(Status{Latest: "0.2.0", NotReady: true}); got != time.Hour {
+	if got := nextCheckIn(); got != time.Hour {
 		t.Errorf("file not ready: next check in %s, want 1h", got)
 	}
-	if got := nextCheckIn(Status{Latest: "0.2.0", Available: true}); got != 24*time.Hour {
-		t.Errorf("offered: next check in %s, want 24h", got)
+	if got := nextCheckIn(); got != time.Hour {
+		t.Errorf("offered: next check in %s, want 1h", got)
 	}
 }

@@ -710,9 +710,9 @@
       <input type="checkbox" name="enabled" {{ if .autoUpdateEnabled }}checked{{ end }}> {{ T "settings.update.auto_enable" }}
     </label>
     <input type="time" name="time" value="{{ .autoUpdateTime }}"{{ if and updateinstallbridge .autoUpdateEnabled .autoUpdateWindowFrom }} aria-describedby="update-android-window"{{ end }}>
-    {{/* ut-docs#6551: on a sideload Android till the nightly time is when the till downloads the update (time + this till's own offset, app open on screen); a manager installs it with a tap. */}}
+    {{/* ut-docs#6551: on a sideload Android till the nightly time is when the till installs a downloaded update (time + this till's own offset). */}}
     {{ if and updateinstallbridge .autoUpdateEnabled .autoUpdateWindowFrom }}
-    <p class="muted" id="update-android-window" data-testid="update-android-window">{{ printf (T "settings.update.android.download_window") .autoUpdateWindowFrom .autoUpdateWindowTo }}</p>
+    <p class="muted" id="update-android-window" data-testid="update-android-window">{{ printf (T "settings.update.android.night_window") .autoUpdateWindowFrom .autoUpdateWindowTo }}</p>
     {{ end }}
     {{/* ut-docs#2739 (ADR-0114 §5): when additional tills install this till's version. */}}
     <label class="set-row" for="update-fleet-follow">{{ T "settings.update.fleet_follow_label" }}</label>
@@ -724,6 +724,47 @@
     <button class="btn secondary" type="submit">{{ T "common.save" }}</button>
   </form>
   </fieldset>
+  {{ if .autoUpdateEnabled }}
+  <div class="notice-block android-night-update" data-testid="android-night-update" hidden
+       data-ready="{{ T "settings.update.android.night_ready" }}"
+       data-reopen="{{ T "settings.update.android.night_needs_reopen" }}"
+       data-install="{{ T "settings.update.android.allow_body" }}"
+       data-unsupported="{{ T "settings.update.android.night_unsupported" }}"
+       data-reopen-help="{{ T "settings.update.android.night_reopen_help" }}">
+    <p data-night-message role="status"></p>
+    <p data-night-help class="muted" hidden></p>
+    <button type="button" class="btn secondary btn-touch" data-night-open hidden>{{ T "settings.update.android.allow_open" }}</button>
+  </div>
+  <script>
+  (function () {
+    var panel = document.querySelector('[data-testid="android-night-update"]');
+    var bridge = window.AndroidKiosk;
+    if (!panel || !bridge || typeof bridge.nightUpdateState !== 'function') return;
+    var message = panel.querySelector('[data-night-message]');
+    var help = panel.querySelector('[data-night-help]');
+    var open = panel.querySelector('[data-night-open]');
+    function refresh() {
+      var state;
+      try { state = bridge.nightUpdateState(); } catch (_) { return; }
+      if (!state) return; // the app store updates this build
+      panel.hidden = false;
+      message.textContent = panel.getAttribute({ ready: 'data-ready', needs_reopen: 'data-reopen', needs_install: 'data-install', unsupported: 'data-unsupported' }[state] || 'data-unsupported');
+      var reopen = state === 'needs_reopen';
+      help.hidden = !reopen;
+      help.textContent = reopen ? panel.getAttribute('data-reopen-help') : '';
+      open.hidden = !(reopen || state === 'needs_install');
+    }
+    open.addEventListener('click', function () {
+      if (message.textContent === panel.getAttribute('data-reopen')) {
+        if (bridge.openReopenSettings) bridge.openReopenSettings();
+      } else if (bridge.openInstallPermissionSettings) bridge.openInstallPermissionSettings();
+    });
+    refresh();
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+    window.addEventListener('pageshow', refresh);
+  })();
+  </script>
+  {{ end }}
   {{ end }}
   {{ end }}
   {{ else }}

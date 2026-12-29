@@ -23,6 +23,10 @@
          REQUEST_INSTALL_PACKAGES and does its own updating, so a Play-targeted
          variant should drop this permission and the bridge behind it. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
+    <!-- So the till can open itself again after a night update: an app with this access may start its screen from the background (developer.android.com/guide/components/activities/background-starts). The till draws no overlay; a person allows it once in Android settings, and without it no night install runs. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- ADR-0228 Decision 4 (ut-docs#7327): sideload / iMin pilot devices only.
          Lets the guidance card fire the one-tap system prompt that exempts the
@@ -31,6 +35,16 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application>
+        <receiver
+            android:name=".AppUpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".NightInstallReceiver"
+            android:exported="false" />
         <!-- ut-docs#1246: grants the system installer read access to the
              downloaded APK. A file:// URI is rejected outright from API 24
              (FileUriExposedException) — this app's own minSdk — so the

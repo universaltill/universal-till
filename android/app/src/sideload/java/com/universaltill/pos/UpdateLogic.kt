@@ -57,6 +57,39 @@ object UpdateLogic {
     const val STATE_PERMISSION_GRANTED = "permission_granted"
     const val ERROR_STILL_DENIED = "still_denied"
 
+    const val NIGHT_UNSUPPORTED = "unsupported"
+    const val NIGHT_NEEDS_REOPEN = "needs_reopen"
+    const val NIGHT_NEEDS_INSTALL = "needs_install"
+    const val NIGHT_READY = "ready"
+
+    /** Status displayed for the native nightly installer. */
+    fun nightUpdateState(sdkInt: Int, playBuild: Boolean, canReopen: Boolean, canInstall: Boolean): String =
+        when {
+            playBuild || sdkInt < 31 -> NIGHT_UNSUPPORTED
+            !canReopen -> NIGHT_NEEDS_REOPEN
+            !canInstall -> NIGHT_NEEDS_INSTALL
+            else -> NIGHT_READY
+        }
+
+    /** Pure gates for a user-authorized nightly install. */
+    fun canNightInstall(sdkInt: Int, canRequestInstalls: Boolean, canReopen: Boolean): Boolean =
+        sdkInt >= 31 && canRequestInstalls && canReopen
+
+    /** Compare an APK versionCode with a release version; unknown formats preserve today's permissive behavior. */
+    fun readyIsAtLeast(readyVersionCode: Long, version: String): Boolean {
+        val parts = version.removePrefix("v").split('.')
+        if (parts.size != 3 || parts.any { it.isEmpty() || it.any { ch -> !ch.isDigit() } }) return true
+        val major = parts[0].toLongOrNull() ?: return true
+        val minor = parts[1].toLongOrNull() ?: return true
+        val patch = parts[2].toLongOrNull() ?: return true
+        val base = major * 1_000_000L + minor * 1_000L + patch
+        return readyVersionCode / 10L >= base
+    }
+
+    /** STATUS_PENDING_USER_ACTION is deliberately never a silent success. */
+    fun shouldAbandonInstallStatus(status: Int, pendingUserAction: Int, success: Int): Boolean =
+        status == pendingUserAction || status != success
+
     /** ut-docs#6551: the nightly download finished and passed the check; nothing is installing. */
     const val STATE_DOWNLOADED = "downloaded"
 

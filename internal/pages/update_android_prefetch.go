@@ -1,9 +1,8 @@
 package pages
 
-// Android downloads early too (ut-docs#8493 slice 4). Android cannot install
-// by itself, so there is no install window to wait for: the till asks the
+// Android downloads early too (ut-docs#8493 slice 4). The till asks the
 // shell to download and verify the APK as soon as a newer release is known,
-// and a manager taps once to install. The shell is idempotent (a repeat
+// then commits a prepared session in its nightly window. The shell is idempotent (a repeat
 // request while a download runs, or after the APK is verified, changes
 // nothing), so the only thing to decide here is how often to ask.
 
@@ -44,7 +43,8 @@ func androidPrefetchDue(version string, now time.Time) bool {
 
 // androidPrefetchTick asks the Android shell for the update APK at any time
 // of day, also during a sale: the download runs in the system's download
-// manager and touches neither the basket nor the screen. Nothing is installed.
+// manager and touches neither the basket nor the screen. Installation is
+// handled separately by androidNightInstallTick.
 //
 // The same gates as the install path apply: auto-update on, not a replica
 // (the caller handles that), not a "dev" build (ut-docs#369), not a store

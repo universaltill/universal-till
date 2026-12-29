@@ -80,10 +80,10 @@ After an update, the till tells you what changed — in plain words, in the till
 
 ## On an Android till
 
-The Android app cannot replace itself the way the desktop versions do, so it hands the new version to Android's own installer instead. The steps are slightly different:
+The Android app can install updates by itself overnight on Android 12 or newer when both Android permissions are allowed, automatic updates are on, the app is running, and nothing is open. The screen may be off. It tries once each night. Additional tills follow the main till and are not installed by themselves on Android. Otherwise, a manager installs an update with one tap.
 
 1. Tap the green update chip at the bottom of the screen. It changes to "Tap again to install" with the new version number; tap it again within a few seconds to confirm. That is the whole thing — signed in as a manager you are not asked for a PIN, exactly as on Windows and Mac. If the till already downloaded the update, the chip says “Update v… ready — tap to install” and a single tap opens Android’s installer.
-2. On a main or single till, overnight the till only downloads the update — it never installs it by itself. The download happens in a half-hour window that starts at the time set under Settings → Software update → Update automatically (03:00 unless you changed it), moved by up to 30 minutes on each till so that tills don't all download at once. Settings shows this till's exact window under the time. Keep the Universal Till app open on screen during that window. If the app is closed or the screen is off, or a sale or order is open, the till tries again later in the window or the next night. Installing is always a manager's tap, at any time no sale or order is open. Additional tills follow the main till and never download overnight.
+2. On a main or single till with Android 12 or newer, the till can install the update by itself overnight when both permissions are allowed, automatic updates are on, the app is running, and no sale or order is open. The screen may be off. It makes one try each night. If either permission is missing, Settings → Software update explains which one to allow. Additional tills follow the main till and are not installed by themselves on Android.
 3. Android downloads the new app — around 40 MB on most tablets, because each device downloads only the package made for it — and then shows its own "Do you want to install this update?" screen. Confirm there. While it downloads, the chip shows how far it has got as a percentage. Tapping it again during the download does not start it over.
 4. The first time you do this, Android may ask you to allow Universal Till to install apps. Allow it, then tap the chip again. The app it already downloaded is installed straight away, not downloaded a second time. Android’s Play Protect may also say it hasn’t seen this app before. That is usual for an app installed from outside the Play Store: tap Scan app, then install.
 5. If the download fails, or gets no further for three minutes, the chip says "Update failed — tap to retry". Check the connection and tap it to try again. If Android’s installer closes without installing, or does not appear at all, the chip says "Didn’t see Android’s installer? Tap to open it again". Tap it and the update it already downloaded opens in the installer again.
@@ -95,6 +95,6 @@ The Android app cannot replace itself the way the desktop versions do, so it han
 
 You are asked for a manager PIN in two cases: you are signed in as a cashier, or the till is in self-order mode. In self-order mode installing would also unlock the kiosk, so the PIN is required there even for a manager.
 
-During first-time setup the till will tell you an update exists but will not offer to install it — finish setting the till up, then update from Settings.
+During first-time setup, the first page offers the update too: tap **Update now**, and confirm when Android asks. No PIN is needed, because there is no manager yet. If you'd rather go on, continue setup and update later from Settings.
 
 <!-- /plan-purchase -->

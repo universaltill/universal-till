@@ -140,7 +140,7 @@ type statusHook struct {
 
 // SetStatusHook registers (or replaces) the named subscriber. fn runs on the
 // checker goroutine; a panic in it is recovered so a producer can never stop
-// the daily check. A nil fn removes the hook.
+// the background check. A nil fn removes the hook.
 func SetStatusHook(name string, fn func(Status)) {
 	hooksMu.Lock()
 	defer hooksMu.Unlock()
@@ -246,8 +246,7 @@ func TryCheckNow(ctx context.Context) (Status, bool) {
 	return Current(), ok
 }
 
-// Start launches the background checker: once ~30s after boot, then daily, or
-// hourly while the newest release lacks this till's file (NotReady).
+// Start launches the background checker: once ~30s after boot, then hourly.
 // Set UT_UPDATE_CHECK=0 to disable (e.g. air-gapped tills). wg is marked Done
 // once the checker goroutine has fully exited (ctx cancelled) — callers use
 // it to wait out shutdown instead of returning while the goroutine still runs.
@@ -272,7 +271,7 @@ func Start(ctx context.Context, wg *sync.WaitGroup) {
 		}
 		for {
 			checkOnce(ctx)
-			t := time.NewTimer(nextCheckIn(Current()))
+			t := time.NewTimer(nextCheckIn())
 			select {
 			case <-t.C:
 			case <-ctx.Done():
@@ -284,11 +283,8 @@ func Start(ctx context.Context, wg *sync.WaitGroup) {
 }
 
 // nextCheckIn is the wait before the next background check.
-func nextCheckIn(st Status) time.Duration {
-	if st.NotReady {
-		return time.Hour // the missing file usually follows soon (ut-docs#8981)
-	}
-	return 24 * time.Hour
+func nextCheckIn() time.Duration {
+	return time.Hour
 }
 
 // Enabled reports whether an air-gapped/opted-out install has explicitly
@@ -325,7 +321,7 @@ func checkOnce(ctx context.Context) bool {
 
 func checkRelease(ctx context.Context) bool {
 	// ADR-0194 §2.3: a store channel never asks GitHub about a newer build
-	// (the store updates the app), whoever calls: the daily loop, the
+	// (the store updates the app), whoever calls: the hourly loop, the
 	// Settings button or the wizard. Status stays zero, so no update UI shows.
 	if !buildinfo.CurrentChannel().InAppUpdateAllowed() {
 		return false
