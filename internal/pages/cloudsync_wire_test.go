@@ -22,6 +22,7 @@ import (
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/notify"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/paths"
 	"github.com/universaltill/universal-till/internal/plugins"
@@ -825,6 +826,8 @@ func TestRejectRemoteFiscalPostureWrite(t *testing.T) {
 // till as well as on the portal, so a stale or compromised portal can't push
 // a printer address, a TSE credential, a PIN or a network setting through.
 func TestCloudSetTillSetting_WhitelistedKeysWrite(t *testing.T) {
+	centre := notify.CenterOn()
+	t.Cleanup(func() { notify.SetCenterOn(centre) })
 	dp := newCloudSyncTestDeps(t)
 	ctx := t.Context()
 

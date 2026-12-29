@@ -41,6 +41,7 @@ var networkServices = []string{
 	"main-till link client",
 	"held-order table-claim re-affirm",
 	"cloud sync",
+	"fiscal export files",
 	"cloud link",
 	"card access token prefetch",
 	"stock upload",
