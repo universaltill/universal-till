@@ -37,3 +37,8 @@ the last run (CI covers it); its locale tests pass. Not run: a real till, e2e.
 
 Pre-flight: help topics `display` and `self-order` updated; no new keys;
 screenshots unchanged (checked by the reviewer from the code).
+
+2026-12-29: joined with main at till 0.47.0. One code conflict (`cloudsync_wire.go`: main's refusal with a
+reason code, this branch's `InstalledLocale`), both kept. Pictures of the display and self-order topics
+retaken in the Linux container. `TestReleaseNotesChip_ManagerOnlyIncludingOnSelfOrderTill` fails on main too
+when only certain other tests run before it; not touched here.
