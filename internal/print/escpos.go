@@ -91,6 +91,14 @@ type Doc struct {
 	// derived from this receipt (receipt.voucher_slip_text, ut-docs#6179),
 	// one entry per line. Render/RenderText ignore it.
 	VoucherSlipText []string
+	// RTL lays a DRAWN job out right to left (ADR-0294): the caller sets it
+	// from the language its labels are already in. Only RenderJob reads it;
+	// Render, RenderText and RenderPaper ignore it.
+	RTL bool
+	// TextOnly keeps the job on the text path whatever it says. It is set by
+	// the report builders, whose rows are pre-padded columns the drawn layout
+	// cannot place yet (ut-docs#8892 slice A2 removes it).
+	TextOnly bool
 }
 
 // VoucherBlock is one issued voucher, every field already formatted and

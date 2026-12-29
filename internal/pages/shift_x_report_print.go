@@ -177,7 +177,8 @@ func xDocHelpers(charset string) (loc string, T func(string) string, amt func(mo
 // Z number, no series, no Barcode, no Logo, no TSEQR, KickDrawer false.
 func buildXReportDoc(rep data.XReport, storeName, charset string) print.Doc {
 	_, T, _, stamp := xDocHelpers(charset)
-	doc := print.Doc{StoreName: storeName, Charset: charset, Meta: []string{
+	// TextOnly: padded report columns are not drawn yet (ut-docs#8892 A2).
+	doc := print.Doc{StoreName: storeName, Charset: charset, TextOnly: true, Meta: []string{
 		T("shifts.x_report.paper.title"),
 		T("shifts.x_report.paper.not_a_close"),
 		footerRow(T("shifts.register"), rep.RegisterName),

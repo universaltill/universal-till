@@ -446,6 +446,7 @@ func buildReceiptDocIn(ctx context.Context, d *common.Deps, receiptNo, printLoca
 		},
 		Charset:   cfg.Charset,
 		DrawerPin: cfg.DrawerPin,
+		RTL:       httpx.IsRTL(printLocale), // ADR-0294: a drawn job's direction
 	}
 	// ADR-0204 (ut-docs#8080): a test shop's receipt says so, top and bottom.
 	doc.TestLine = testLineFor(ctx, d, detail.TestMode, printLocale)

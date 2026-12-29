@@ -73,6 +73,14 @@ var OtherComponents = []Component{
 		LicenceFiles: []string{vendorDir + "/bg-removal/LICENSE.u2net"},
 	},
 	{
+		Name: "Vazirmatn font, Regular and Bold (receipt printing)", Version: "33.003", Source: "https://github.com/rastikerdar/vazirmatn", Licence: "OFL-1.1",
+		LicenceFiles: []string{"internal/print/textraster/fonts/OFL.txt"},
+	},
+	{
+		Name: "golang.org/x/text bidi core (copied source)", Version: "0.45.0", Source: "https://go.googlesource.com/text, see internal/print/textraster/bidilevel", Licence: "BSD-3-Clause",
+		LicenceFiles: []string{"internal/print/textraster/bidilevel/LICENSE"},
+	},
+	{
 		Name: "Lucide icons (category icons)", Version: "see internal/catimport/iconsrc/lucide", Source: "https://lucide.dev", Licence: "ISC",
 		LicenceFiles: []string{"internal/catimport/iconsrc/lucide/LICENSE"},
 	},

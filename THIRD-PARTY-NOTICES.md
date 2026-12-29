@@ -48,3 +48,32 @@ SOFTWARE.
 The cryptovision Terms of Use for the TSE and the documentation's own terms
 have not been legally reviewed for redistribution (ADR-0229 O-5); nothing
 ships until that review is recorded.
+
+## Vazirmatn font (version 33.003, Regular and Bold)
+
+Used by: `internal/print/textraster` (receipts and invoices with Arabic
+script, ADR-0294). Embedded in the binary, unmodified.
+<https://github.com/rastikerdar/vazirmatn>
+
+Copyright 2015 The Vazirmatn Project Authors
+(https://github.com/rastikerdar/vazirmatn). Licensed under the SIL Open Font
+License, Version 1.1; the licence text is
+`internal/print/textraster/fonts/OFL.txt` and is included in
+`web/public/licenses.txt`.
+
+## go-text/typesetting (version 0.3.5)
+
+Used by: `internal/print/textraster` (letter shaping).
+<https://github.com/go-text/typesetting>. Offered under "Unlicense OR
+BSD-3-Clause"; used here under BSD-3-Clause. The licence text is included in
+`web/public/licenses.txt`.
+
+## golang.org/x/text bidirectional algorithm (version 0.45.0, copied source)
+
+Used by: `internal/print/textraster/bidilevel` (`core.go`, `bracket.go`; the
+package clause is changed and three unused functions are left out). Copyright 2015 The Go Authors. BSD-3-Clause; the
+licence text is `internal/print/textraster/bidilevel/LICENSE`.
+
+The test file `internal/print/textraster/bidilevel/testdata/BidiCharacterTest.txt`
+is a trimmed copy of Unicode's (Copyright Unicode, Inc., Unicode License v3);
+it is not part of the binary.

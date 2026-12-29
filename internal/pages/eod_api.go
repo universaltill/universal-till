@@ -333,7 +333,8 @@ func buildEODDoc(rep data.EODReport, storeName, charset string, articleMode stri
 			eodPeriodMeta(rep, printLocale),
 			generated,
 		},
-		Charset: charset,
+		Charset:  charset,
+		TextOnly: true, // padded report columns are not drawn yet (ut-docs#8892 A2)
 	}
 	doc.Totals = []print.KV{
 		{Label: fmt.Sprintf(T("reports.zpaper.sales"), rep.SalesCount), Amount: money(rep.Gross)},

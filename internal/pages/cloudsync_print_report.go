@@ -88,6 +88,7 @@ func buildPrintReportDoc(r cloudsync.PrintReport, storeName, charset string) pri
 	now := time.Now()
 	doc := print.Doc{
 		StoreName: storeName,
+		TextOnly:  true, // TextOnly: padded report columns are not drawn yet (ut-docs#8892 A2).
 		Meta: []string{
 			title,
 			r.PeriodLabel,
