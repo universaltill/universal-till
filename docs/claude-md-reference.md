@@ -1,6 +1,6 @@
 # Full text of the rules before 2026-12-29
 
-Reference only. `CLAUDE.md` is the short, binding version.
+`CLAUDE.md` is the short version that is loaded every time. The rules below still apply where the short version says nothing; where the two differ, `CLAUDE.md` wins.
 
 # universal-till — rules for working in this repo
 
