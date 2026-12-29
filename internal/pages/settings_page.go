@@ -3539,6 +3539,9 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "could not save", http.StatusInternalServerError)
 			return
 		}
+		if d.LinkClient != nil {
+			d.LinkClient.Redial() // tell the main till now, not at the next check
+		}
 		settingsAudit(r, posRepo, elev, "settings", pos.SettingsKeyTillRegisterID, "till_register_changed",
 			map[string]any{"register_id": id, "register_name": regName})
 		settingsRespondSaved(w, r, elev)

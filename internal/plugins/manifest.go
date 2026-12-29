@@ -1336,6 +1336,12 @@ const FiscalProviderStatusAskEvent = "fiscal.provider.status.ask"
 // undoes what happened at the till.
 const FiscalRecordAskEvent = "fiscal.record.ask"
 
+// FiscalExportAskEvent asks the active signer how to download an export of its
+// own (contract fiscal-sign-ask.md section fiscal.export.ask, ut-docs#8977).
+// The signer only describes the request; the till makes it (FetchFor). Never
+// part of a sale.
+const FiscalExportAskEvent = "fiscal.export.ask"
+
 // FiscalSignExclusiveEvents is the ONE exclusivity group ADR-0077 D3 fixes
 // for the fiscal signing extension points: fiscal.sign.ask (the tender-time
 // "finish"), fiscal.sign.start (D1) and fiscal.sign.reconcile.ask (D3) —
@@ -1355,7 +1361,7 @@ const FiscalRecordAskEvent = "fiscal.record.ask"
 // (the gap ADR-0077 D3 records as found on independent review). Exported so
 // the enable-time check and this package share one definition; a test pins
 // the exact membership.
-var FiscalSignExclusiveEvents = []string{FiscalSignAskEvent, FiscalSignStartEvent, FiscalSignReconcileAskEvent, FiscalOrderStartEvent, FiscalOrderCancelEvent, FiscalProviderStatusAskEvent, FiscalRecordAskEvent}
+var FiscalSignExclusiveEvents = []string{FiscalSignAskEvent, FiscalSignStartEvent, FiscalSignReconcileAskEvent, FiscalOrderStartEvent, FiscalOrderCancelEvent, FiscalProviderStatusAskEvent, FiscalRecordAskEvent, FiscalExportAskEvent}
 
 // DeclaredFiscalSignExclusiveEvent reports the first FiscalSignExclusiveEvents
 // member among hooks (group order), or ("", false) when the manifest declares

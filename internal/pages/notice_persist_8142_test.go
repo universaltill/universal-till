@@ -161,6 +161,7 @@ func TestPageStateNotices_CarryDataPersist_8142(t *testing.T) {
 		"web/ui/partials/fiscal_register_reminder.html#fiscal-register-reminder": true, // register-without-entry reminder (ut-docs#8212)
 		"web/ui/partials/self_order_payment_picker.html#kiosk-busy":              true, // kiosk: another screen is checking out (ut-docs#8740)
 		"web/ui/partials/self_order_counter_confirm.html#kiosk-busy":             true,
+		"web/ui/partials/fiscal_closing_wait.html#fiscal-closing-wait":           true, // a payment waits behind a day closing (ut-docs#9002)
 	}
 	// Toasts: one-shot feedback for an action; auto-dismiss is intended.
 	toast := map[string]bool{

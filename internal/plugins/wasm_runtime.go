@@ -248,6 +248,12 @@ func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Dura
 	if netPermitted && eventType == FiscalProviderStatusAskEvent && timeout < FiscalStatusTimeout {
 		timeout = FiscalStatusTimeout
 	}
+	if netPermitted && eventType == FiscalRecordAskEvent && timeout < FiscalRecordTimeout {
+		timeout = FiscalRecordTimeout
+	}
+	if netPermitted && eventType == FiscalSignAskEvent && timeout < FiscalSignTimeout {
+		timeout = FiscalSignTimeout
+	}
 	if isExportClassEvent(eventType) && timeout < exportTimeout {
 		timeout = exportTimeout
 	}
@@ -266,6 +272,17 @@ func (w *WasmRuntime) timeoutWithWait(pluginID, eventType string, wait time.Dura
 // needed more than 3 seconds for one (seen 2026-12-11). The provider names no
 // answer time.
 const FiscalStatusTimeout = 30 * time.Second
+
+// FiscalRecordTimeout is the longest a signer may take for a record that is not
+// a sale (fiscal.record.ask). A day closing took 8.5 to more than 10 seconds
+// in the sandbox (ut-docs#9002). The till gives a cash movement less.
+const FiscalRecordTimeout = 45 * time.Second
+
+// FiscalSignTimeout is the longest a signer may take for one sale
+// (fiscal.sign.ask). It is that long only for a sale behind a day closing
+// (ut-docs#9002): the till stops waiting after 10 seconds at every other time,
+// and its own limit ends this call too.
+const FiscalSignTimeout = 30 * time.Second
 
 // TapGateTimeout is the deadline of a payment.<key>.authorize/.refund
 // dispatch of an entry declaring tap: true (ADR-0125 §3d, ut-docs#6455): a
@@ -1458,7 +1475,13 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 // signer-controlled tx_id string, persisted and later echoed into every
 // fiscal.sign.ask request for the sale) bypass the redaction/size
 // discipline every other value-returning hook gets.
+//
+// fiscal.export.ask answers with the headers of a request, the account's access
+// token among them (ut-docs#8977): only the size is logged.
 func wasmResultLogLine(pluginID, eventType, out string) string {
+	if eventType == FiscalExportAskEvent {
+		return fmt.Sprintf("[wasm:%s] result (%s, %d bytes)", pluginID, eventType, len(out))
+	}
 	if !strings.HasSuffix(eventType, ".ask") && !strings.HasSuffix(eventType, ".authorize") && !strings.HasSuffix(eventType, ".refund") &&
 		eventType != FiscalSignStartEvent && !isPaymentSeamEvent(eventType) {
 		return fmt.Sprintf("[wasm:%s] result: %s", pluginID, out)

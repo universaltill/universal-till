@@ -317,7 +317,7 @@ func registerRegisters(mux *http.ServeMux, d *common.Deps) {
 		if activate {
 			// ut-docs#7098: also clears the retired history, so the link table
 			// never calls an active register retired.
-			if err := posRepo.ReactivateRegister(r.Context(), id, actor.ID); err != nil {
+			if err := posRepo.ReactivateRegister(r.Context(), id, ""); err != nil {
 				renderRegistersDialogError(w, r, "registers.error.update")
 				return
 			}
@@ -327,7 +327,8 @@ func registerRegisters(mux *http.ServeMux, d *common.Deps) {
 		}
 		// Retire: the one guarded path (ut-docs#7098). A register with shift/sale
 		// history is still retired (history stays); the repo refuses the shop's
-		// own register, the last active one, an open shift and unsent sales.
+		// own register, the last active one, an open shift, unsent sales and,
+		// here, a register whose till is still in use (ut-docs#3387).
 		// The row's Retire button posts reason=manual and gets its errors on
 		// the page (/registers?err=); the edit dialog's Deactivate keeps its
 		// in-dialog message.
@@ -339,7 +340,7 @@ func registerRegisters(mux *http.ServeMux, d *common.Deps) {
 			}
 			renderRegistersDialogError(w, r, key)
 		}
-		if _, err := posRepo.RetireRegister(r.Context(), id, data.RetiredManual, "", data.RetireOpts{ActorID: actor.ID}); err != nil {
+		if _, err := posRepo.RetireRegister(r.Context(), id, data.RetiredManual, "", retireOpts(r.Context(), d, actor.ID, "")); err != nil {
 			switch {
 			case errors.Is(err, data.ErrRetireSelf):
 				fail("registers.error.retire_self")
@@ -351,6 +352,10 @@ func registerRegisters(mux *http.ServeMux, d *common.Deps) {
 				}
 			case errors.Is(err, data.ErrRetireOpenShift):
 				fail("registers.error.retire_open_shift")
+			case errors.Is(err, data.ErrRetireInUse):
+				fail("registers.error.retire_in_use")
+			case errors.Is(err, data.ErrRetireTillUnknown):
+				fail("registers.error.retire_tills_unknown")
 			case errors.Is(err, data.ErrRetireUnsent):
 				fail("registers.error.retire_unsent")
 			default:

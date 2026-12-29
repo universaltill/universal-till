@@ -102,6 +102,9 @@ func newSyncLinkClient(d *common.Deps, opts fleetlink.ClientOptions) *fleetlink.
 			// Tills page follows a rename made here or from the cloud
 			// (ut-docs#3294). A change is sent at the next on-change check.
 			Name: enroll.DeviceName(ctx, d.Settings),
+			// Where this till sells, so the main till does not retire that
+			// register (ut-docs#3387).
+			Registers: linkRegisters(ctx, d),
 		}
 	}
 	opts.OnHello = func(ctx context.Context, main fleetlink.Hello, verifiedPin string) {

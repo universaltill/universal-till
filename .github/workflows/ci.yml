@@ -768,7 +768,9 @@ jobs:
   # exclusions still run somewhere), plus the marketplace package with -v.
   test-rest:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Above the sum of the go test limits below (20m, then the default 10m), so
+    # a limit fires, and names the running test, before GitHub ends the job.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

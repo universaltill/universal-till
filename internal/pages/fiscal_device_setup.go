@@ -225,7 +225,8 @@ func registerFiscalDeviceHardware(mux *http.ServeMux, d *common.Deps) {
 			exportDays = int(time.Since(t).Hours() / 24)
 		}
 		httpx.Render("ui/pages/fiscal_hw_device.html", sdPage(d, r, "fiscal.device.title", map[string]any{
-			"active": hardwareProviderActive(ctx, d),
+			"active":   hardwareProviderActive(ctx, d),
+			"notReady": fiscalNotReady(ctx, d),
 			// The link to the provider page shows only where that page answers.
 			"providerPage": signingProviderAvailable(ctx, d),
 			"owner":        owner,

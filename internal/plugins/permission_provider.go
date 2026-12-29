@@ -48,8 +48,8 @@ const providerPermPrefix = "provider:"
 // the same list.
 var providerHosts = map[string]map[string][]string{
 	fiscal.ProviderFiskaltrust: { // core-neutral:allow ADR-0226 hosts, provider-scoped (#7838, #8920)
-		fiscal.CloudEnvSandbox:    {"possystem-api-sandbox.fiskaltrust.eu"}, // core-neutral:allow ADR-0226 sandbox host (#7838)
-		fiscal.CloudEnvProduction: {"possystem-api.fiskaltrust.eu"},         // core-neutral:allow ADR-0226 production host (#8920)
+		fiscal.CloudEnvSandbox:    {"possystem-api-sandbox.fiskaltrust.eu", "cloudcashbox-sandbox.fiskaltrust.de"}, // core-neutral:allow ADR-0226 sandbox hosts (#7838; export files #8977)
+		fiscal.CloudEnvProduction: {"possystem-api.fiskaltrust.eu", "cloudcashbox.fiskaltrust.de"},                 // core-neutral:allow ADR-0226 production hosts (#8920; export files #8977)
 	},
 }
 

@@ -19,3 +19,8 @@ de|kassenkr(aft|äfte)|Kassierer
 # (nav.journal); an English "(Journal)" next to it is noise (ut-docs#5651).
 ar|\(\s*journal\s*\)|سجل المبيعات
 fa|\(\s*journal\s*\)|دفتر فروش
+
+# The till's German UI calls the station a shift is opened on "Kassenplatz" and
+# its page "Kassenplätze" (registers.title), never "Register". A word after a
+# comma is let through: that is the search word in a topic's keywords.
+de|([^,[:space:]][[:space:]]|[*„(]|^)registers?n?([^[:alnum:]]|$)|Kassenplatz

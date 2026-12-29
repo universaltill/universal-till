@@ -14,7 +14,7 @@ var shopSetupWant = []string{
 	"save_tax_code", "set_items_tax_code", "set_option_tax_codes",
 	"set_receipt_logo",
 	"save_table", "set_table_enabled", "set_floor_plan",
-	"save_register", "retire_register",
+	"save_register", "retire_register", "activate_register",
 	"test_print",
 	"set_payment_settings",
 	"set_sell_screen", "generate_missing_skus", "start_update",

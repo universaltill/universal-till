@@ -1765,8 +1765,8 @@ func TestPostRefund_ProviderRefundDeclinedShowsLocalizedMessageNotRawError(t *te
 	if strings.Contains(rec.Body.String(), "refund window expired") || strings.Contains(rec.Body.String(), "provider refund failed") {
 		t.Fatalf("raw plugin-originated error text leaked into the operator-facing response: %s", rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "The payment provider declined this refund") {
-		t.Fatalf("expected the localized refund.error.provider_declined copy, got: %s", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), "No money went back with this try") {
+		t.Fatalf("expected the localized refund.error.refused_check_then_cash copy, got: %s", rec.Body.String())
 	}
 }
 

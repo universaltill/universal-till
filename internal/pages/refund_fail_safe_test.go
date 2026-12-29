@@ -79,6 +79,8 @@ func TestRefund_DefiniteReasonsDoNotLockTheSale(t *testing.T) {
 			want = refundNotSentText
 		} else if code == declineCodeVoidNotPossible {
 			want = refundVoidNotPossibleText
+		} else if code == "refund_denied" {
+			want = refundRefusedText
 		}
 		t.Run(code, func(t *testing.T) {
 			rig := newRefCardRig(t, func(int) string { return `"pi_1"` }, "")
@@ -354,14 +356,14 @@ func TestRefund_RefusalAfterAnUnconfirmedRefundWarnsBeforeCash(t *testing.T) {
 	for _, code := range []string{"currency_unsupported", "refund_not_sent", "refund_denied"} {
 		rig.setRefundError(refundCode(code))
 		rec := rig.postRefund(t, receipt, "att-"+code)
-		if rec.Code != http.StatusPaymentRequired || strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) ||
+		if rec.Code != http.StatusPaymentRequired || strings.Contains(bodyText(rec), enText(t, refundRefusedText)) || strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) ||
 			!strings.Contains(bodyText(rec), enText(t, "refund.error.declined_earlier_unconfirmed")) {
 			t.Errorf("%s = %d %s", code, rec.Code, bodyText(rec))
 		}
 	}
 	// Another sale is not affected.
 	rig.sell(t, `[{"method":"demopay","amount":120}]`)
-	if rec := rig.postRefund(t, rig.receiptNo(t, 2), "att-9"); !strings.Contains(bodyText(rec), enText(t, "refund.error.provider_declined")) {
+	if rec := rig.postRefund(t, rig.receiptNo(t, 2), "att-9"); !strings.Contains(bodyText(rec), enText(t, refundRefusedText)) {
 		t.Errorf("another sale = %s", bodyText(rec))
 	}
 }

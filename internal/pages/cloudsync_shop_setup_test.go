@@ -16,7 +16,7 @@ func TestShopSetupHooksAreWired(t *testing.T) {
 	d := newCloudSyncTestDeps(t)
 	hooks := buildCloudHooks(d, func(context.Context) {})
 	want := []string{
-		cloudsync.TypeRetireRegister, cloudsync.TypeSaveRegister, cloudsync.TypeSaveTable, cloudsync.TypeSaveTaxCode,
+		cloudsync.TypeActivateRegister, cloudsync.TypeRetireRegister, cloudsync.TypeSaveRegister, cloudsync.TypeSaveTable, cloudsync.TypeSaveTaxCode,
 		cloudsync.TypeSetFloorPlan, cloudsync.TypeSetItemsTaxCode, cloudsync.TypeSetOptionTaxCodes,
 		cloudsync.TypeSetReceiptLogo, cloudsync.TypeSetTableEnabled, cloudsync.TypeTestPrint,
 		// ut-docs#8963
@@ -36,16 +36,6 @@ func TestShopSetupHooksAreWired(t *testing.T) {
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("handlers = %v, want %v", got, want)
-	}
-}
-
-// A handler that is not built yet refuses with the wording the cloud reads as
-// "this till is too old"; it never answers as applied.
-func TestShopSetupEmptyHandlersRefuse(t *testing.T) {
-	typ := cloudsync.TypeSetReceiptLogo
-	msg, err := shopSetupNotBuilt(typ)(context.Background(), nil)
-	if msg != "" || err == nil || err.Error() != typ+" is not supported on this till" {
-		t.Fatalf("msg=%q err=%v", msg, err)
 	}
 }
 

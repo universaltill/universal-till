@@ -333,7 +333,8 @@ func (c *Client) Link() *Peer {
 func (c *Client) LinkChanged() <-chan struct{} { return c.linkChanged }
 
 // Redial asks the client to re-read its Target now: after re-discovery
-// switched sync.primary_url, or a re-pairing. Non-blocking.
+// switched sync.primary_url, or a re-pairing. On a live link to the same main
+// till it sends a changed report at once. Non-blocking.
 func (c *Client) Redial() { poke(c.redial) }
 
 func poke(ch chan struct{}) {
@@ -684,6 +685,7 @@ func (c *Client) runLink(ctx context.Context, t Target, conn Conn) (end linkEnd,
 			if retarget() {
 				return endRetarget, established
 			}
+			sendReport(false)
 		}
 	}
 }
