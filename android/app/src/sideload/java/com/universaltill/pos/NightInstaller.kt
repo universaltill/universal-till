@@ -5,7 +5,6 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Environment
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.pm.PackageInfoCompat
@@ -17,7 +16,7 @@ import java.security.MessageDigest
 class NightInstaller(context: Context) {
     private val app = context.applicationContext
     private val prefs get() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val apk get() = File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), APK_NAME)
+    private val apk get() = File(app.filesDir, APK_NAME)
 
     fun canNightInstall(): Boolean {
         if (Build.VERSION.SDK_INT < 31) return false
@@ -53,6 +52,52 @@ class NightInstaller(context: Context) {
         val callback = PendingIntent.getBroadcast(app, sessionId, intent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         app.packageManager.packageInstaller.openSession(sessionId).use { it.commit(callback.intentSender) }
         Log.i(TAG, "night install: committed session $sessionId")
+    }
+
+    /** Manual Android 12+ handoff through the same PackageInstaller session path as night install. */
+    fun installManual(file: File): Boolean {
+        if (!canNightInstall() || !file.isFile) return false
+        var id = -1
+        try {
+            val checked = UpdateApkVerifier.check(app, file, installedVersionCode(), UpdateLogic.parsePinSet(BuildConfig.APK_SIGNER_SHA256S))
+            if (checked.verdict is ApkCheck.Refuse) {
+                runCatching { Mobile.reportAndroidUpdateRefused(checked.verdict.cls.wire) }
+                return false
+            }
+            if (checked.length != file.length()) return false
+            val installer = app.packageManager.packageInstaller
+            val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(app.packageName)
+                setSize(file.length())
+                setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+            id = installer.createSession(params)
+            installer.openSession(id).use { session ->
+                file.inputStream().buffered().use { input ->
+                    session.openWrite(APK_NAME, 0, file.length()).use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            output.write(buffer, 0, n)
+                        }
+                        session.fsync(output)
+                    }
+                }
+                val callbackIntent = Intent(app, NightInstallReceiver::class.java).setPackage(app.packageName)
+                    .putExtra(EXTRA_MANUAL_SESSION, id)
+                val callback = PendingIntent.getBroadcast(app, id, callbackIntent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                prefs.edit().putInt(MANUAL_SESSION, id).apply()
+                session.commit(callback.intentSender)
+            }
+            Log.i(TAG, "manual update: committed PackageInstaller session $id")
+            return true
+        } catch (e: Exception) {
+            if (id >= 0) runCatching { app.packageManager.packageInstaller.abandonSession(id) }
+            prefs.edit().remove(MANUAL_SESSION).apply()
+            Log.e(TAG, "manual update: could not commit PackageInstaller session", e)
+            return false
+        }
     }
 
     private fun selfUpdateReady(): Boolean {
@@ -119,10 +164,6 @@ class NightInstaller(context: Context) {
 
     private fun cleanupRefusal(file: File, verdict: ApkCheck.Refuse) {
         Log.w(TAG, "update: refused: ${verdict.reason}")
-        runCatching {
-            val id = prefs.getLong(DOWNLOAD_ID, -1L)
-            if (id >= 0) (app.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager).remove(id)
-        }
         file.delete()
         File(File(app.filesDir, "updates"), APK_NAME).delete()
         clearUpdateState()
@@ -155,6 +196,8 @@ class NightInstaller(context: Context) {
         private const val SESSION_ID = "night_session_id"
         private const val SESSION_VC = "night_session_version_code"
         private const val SESSION_LEN = "night_session_length"
+        internal const val MANUAL_SESSION = "manual_session_id"
+        internal const val EXTRA_MANUAL_SESSION = "manual_session_id"
         private val lock = Any()
         private var workerRunning = false
     }
