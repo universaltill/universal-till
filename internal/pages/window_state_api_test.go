@@ -18,9 +18,9 @@ import (
 // is both the desktop shell's pre-login read of the display preferences AND
 // the shell's live control poll. It must work unauthenticated (mirrors
 // /healthz), and it must be fail-closed: chrome-hiding modes (kiosk,
-// fullscreen) are served ONLY to a client advertising control=live — i.e.
-// one that will really apply them and can also leave them — everything
-// else gets "normal". The shell, not this handler, applies either
+// fullscreen) are served only to the desktop shell's control=live poll or
+// the loopback-only Android native shell. Other clients get "normal". The
+// shell, not this handler, applies either
 // preference (see settings_page.go's launch-on-startup handler comment).
 
 // liveShellRequest builds a control-poll request the way the real shell
@@ -91,6 +91,19 @@ func TestWindowStateAPI_FailClosedDowngradesChromeHidingForPlainClients(t *testi
 	}
 	if rev == 0 {
 		t.Fatal("control=live rev = 0, want the channel's revision")
+	}
+
+	// Android's native shell reads the preference from loopback regardless
+	// of the attached desktop shell, while LAN callers still fail closed.
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, liveShellRequest("/api/window-mode?control=android"))
+	if mode, _, _ = decodeWindowModeBody(t, rec); mode != "kiosk" {
+		t.Fatalf("loopback control=android window_mode = %q, want kiosk", mode)
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/window-mode?control=android", nil))
+	if mode, _, _ = decodeWindowModeBody(t, rec); mode != "normal" {
+		t.Fatalf("LAN control=android window_mode = %q, want normal", mode)
 	}
 
 	// Only the exact value "live" counts as the capability claim.

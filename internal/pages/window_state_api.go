@@ -66,6 +66,8 @@ func isLoopbackAddr(remoteAddr string) bool {
 //	  counts, and only from a loopback address — the shell is always
 //	  same-host, so a non-loopback control=live is treated as a plain
 //	  client (served the downgraded mode, immediately).
+//	- control=android returns the stored mode to the native Android shell,
+//	  only from loopback. Other callers remain on the fail-closed path.
 //	- since is the last revision the client saw; with wait > 0 the request
 //	  holds until the revision moves, the wait elapses, or the client
 //	  disconnects. since=0 (or any stale value) returns immediately, so a
@@ -126,11 +128,17 @@ func registerWindowState(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /api/window-mode", func(w http.ResponseWriter, r *http.Request) {
 		st := d.CurrentState()
 		q := r.URL.Query()
-		live := q.Get("control") == "live" && isLoopbackAddr(r.RemoteAddr)
+		loopback := isLoopbackAddr(r.RemoteAddr)
+		live := q.Get("control") == "live" && loopback
+		android := q.Get("control") == "android" && loopback
 
 		var mode string
 		var rev uint64
 		switch sh := d.Shell; {
+		case android:
+			// Android's native shell owns system bars rather than a desktop
+			// window. It reads the stored preference locally before login too.
+			mode, rev = common.ClampWindowMode(st.WindowMode), 1
 		case sh == nil:
 			// Bare-Deps tests only — pages.Init always wires Shell. Serve
 			// the persisted preference with the same fail-closed downgrade.
