@@ -7089,6 +7089,22 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
    — and `align-items: center` then centres the label and its select on separate
    lines, turning each one-line Settings row into a 134px centred stack. */
 .set-row { display: flex; flex-direction: row; gap: .5rem; align-items: center; flex-wrap: wrap; }
+/* One look for every row in Settings (owner 2026-12-29): the name in its own
+   column, fields of one width, buttons as tall as the fields, then the "?".
+   An opened explanation takes the line below. */
+.set-line { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem; margin-block: .5rem; }
+.set-line > .set-row { flex: 0 1 auto; margin: 0; }
+.set-line > .hint-btn { margin-block: 0; }
+.set-name { flex: 0 0 11rem; }
+.settings-panel :is(select, input:where(:not([type=checkbox], [type=radio], [type=range], [type=color], [type=hidden], [type=file]))),
+.settings-panel .btn { min-block-size: 2.875rem; }
+.settings-panel .btn { padding-block: .4rem; }
+.set-row > :is(select, input:where(:not([type=checkbox], [type=radio]))) { flex: 0 1 18rem; inline-size: 18rem; }
+.set-row > .btn { min-inline-size: 6.5rem; }
+@media (max-width: 600px) {
+  .set-name { flex-basis: 100%; }
+  .set-row > :is(select, input:where(:not([type=checkbox], [type=radio]))) { flex: 1 1 10rem; }
+}
 /* ut-docs#2859: a select sized to a long option (the effects level's
    "Light: no animations, flat look (fastest)") must never outgrow its card
    at 360px — it shrinks and the native control truncates the label. */

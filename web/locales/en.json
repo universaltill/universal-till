@@ -3512,6 +3512,7 @@
   "settings.display.osk_on": "Always on",
   "settings.display.small": "small touch panels",
   "settings.display.tiny": "very small screens",
+  "settings.display.scale": "Size",
   "settings.display.title": "Display",
   "settings.display.window_mode_fullscreen": "Fullscreen",
   "settings.display.window_mode_kiosk": "Kiosk",

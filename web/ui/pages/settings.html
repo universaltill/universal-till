@@ -198,9 +198,8 @@
     <span id="reconnect-busy" class="htmx-indicator muted" role="status">{{ T "settings.till_registration.reconnecting" }}</span>
     <div id="reconnect-msg" aria-live="polite" class="set-gap-s"></div>
     <div class="set-divider reconnect-newshop">
-      <div class="hint-row">{{ hint (T "settings.till_registration.new_shop_hint") }}</div>
-      <button type="button" class="btn btn-touch secondary" hx-post="/api/enrol/new-shop" hx-target="#new-shop-msg" hx-swap="innerHTML"
-              hx-sync="this:drop" hx-disabled-elt="#reconnect-actions button">{{ T "settings.till_registration.new_shop_btn" }}</button>
+      <div class="set-line"><button type="button" class="btn btn-touch secondary" hx-post="/api/enrol/new-shop" hx-target="#new-shop-msg" hx-swap="innerHTML"
+              hx-sync="this:drop" hx-disabled-elt="#reconnect-actions button">{{ T "settings.till_registration.new_shop_btn" }}</button> {{ hint (T "settings.till_registration.new_shop_hint") }}</div>
       <div id="new-shop-msg" aria-live="polite" class="set-gap-s"></div>
     </div>
   </div>
@@ -217,7 +216,7 @@
     {{ else if .terms.accepted }}
     <div id="terms-block" class="set-gap-s">
       <p class="muted" data-testid="terms-accepted">{{ .terms.line }}</p>
-      <div class="hint-row">{{ hint (T "settings.enrol.terms.unsent") }}</div>
+      <p class="muted">{{ T "settings.enrol.terms.unsent" }}</p>
       <button class="btn btn-touch" hx-post="/api/enrol/terms" hx-target="#terms-msg" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="this">{{ T "settings.enrol.terms.send_btn" }}</button>
     </div>
     <span id="terms-msg" aria-live="polite"></span>
@@ -257,8 +256,7 @@
     <!-- ut-docs#867: unconditional — the POST is elevation-wired (checkOrElevate),
          so a denied session gets the in-place PIN dialog, not a hidden form. -->
     <div class="set-divider">
-      <div class="hint-row">{{ if accountlinkoutallowed }}{{ hint (T "settings.enrol.claim_help") }}{{ else }}{{ hint (T "settings.enrol.claim_help_store") }}{{ end }}</div>
-      <button class="btn btn-touch" hx-post="/api/enrol/claim-code" hx-target="#claim-code-msg" hx-swap="innerHTML">{{ T "settings.enrol.claim_btn" }}</button>
+      <div class="set-line"><button class="btn btn-touch" hx-post="/api/enrol/claim-code" hx-target="#claim-code-msg" hx-swap="innerHTML">{{ T "settings.enrol.claim_btn" }}</button> {{ if accountlinkoutallowed }}{{ hint (T "settings.enrol.claim_help") }}{{ else }}{{ hint (T "settings.enrol.claim_help_store") }}{{ end }}</div>
       <div id="claim-code-msg" aria-live="polite" class="set-gap-s"></div>
     </div>
     {{ end }}
@@ -542,7 +540,7 @@
          the manager's own tap, so the text is read first. */}}
     <div class="notice-block-warn android-allow-panel" data-testid="android-allow-panel" role="status" hidden>
       <strong>{{ T "settings.update.android.allow_title" }}</strong>
-      <div class="hint-row">{{ hint (T "settings.update.android.allow_body") }}</div>
+      <p class="muted">{{ T "settings.update.android.allow_body" }}</p>
       <p class="android-allow-note" data-android-allow-note hidden></p>
       <div class="android-allow-actions">
         <button type="button" class="btn" data-android-allow-open>{{ T "settings.update.android.allow_open" }}</button>
@@ -717,8 +715,7 @@
       <option value="next_idle"{{ if ne .autoUpdateFleetFollow "nightly" }} selected{{ end }}>{{ T "settings.update.fleet_follow_next_idle" }}</option>
       <option value="nightly"{{ if eq .autoUpdateFleetFollow "nightly" }} selected{{ end }}>{{ T "settings.update.fleet_follow_nightly" }}</option>
     </select>
-    <div class="hint-row">{{ hint (T "settings.update.fleet_follow_hint") }}</div>
-    <button class="btn secondary" type="submit">{{ T "common.save" }}</button>
+    <div class="set-line"><button class="btn secondary" type="submit">{{ T "common.save" }}</button> {{ hint (T "settings.update.fleet_follow_hint") }}</div>
   </form>
   </fieldset>
   {{ if .autoUpdateEnabled }}
@@ -768,7 +765,7 @@
   {{ if eq storechannel "play" }}
   <p class="muted" data-testid="update-managed-by-store">{{ T "settings.update.managed_by_store" }}</p>
   {{ else }}
-  <div class="hint-row">{{ hint (T "settings.update.managed_by_app_store") }}</div>
+  <p class="muted">{{ T "settings.update.managed_by_app_store" }}</p>
   {{ end }}
   {{ end }}
 </div>
@@ -793,9 +790,8 @@
   {{ end }}
 </div>
 <div class="card" id="settings-theme">
-  <h2>{{ T "settings.theme.title" }}</h2>
+  <h2>{{ T "settings.theme.title" }} {{ hint (T "settings.theme.help_per_till") }}</h2>
   {{/* ut-docs#2783: per station, never synced between tills. */}}
-  <div class="hint-row">{{ hint (T "settings.theme.help_per_till") }}</div>
   <form hx-post="/api/settings/theme" hx-swap="none" data-after-request="ok reload:settings-theme; fail save-error:settings-save-error">
     <select name="theme">
       {{ $current := .tillTheme }}
@@ -810,6 +806,7 @@
   <h2>{{ T "settings.display.title" }} {{ hint (T "settings.display.help") }}</h2>
   <form hx-post="/api/settings/ui-scale" hx-swap="none" data-after-request="ok reload:settings-ui-scale; fail save-error:settings-save-error">
     {{ $scale := .uiScale }}
+    <label class="set-row"><span class="set-name">{{ T "settings.display.scale" }}</span>
     <select name="scale">
       <option value="0.7"  {{ if eq $scale "0.7" }}selected{{ end }}>70% — {{ T "settings.display.tiny" }}</option>
       <option value="0.8"  {{ if eq $scale "0.8" }}selected{{ end }}>80% — {{ T "settings.display.small" }}</option>
@@ -822,6 +819,7 @@
       <option value="2"    {{ if eq $scale "2" }}selected{{ end }}>200%</option>
     </select>
     <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
+    </label>
   </form>
   <!-- ADR-0119 (ut-docs#2859): this till's visual effects level, per
        station and never synced. Same form/reload shape and role as the
@@ -832,7 +830,7 @@
        would use. -->
   <form hx-post="/api/settings/effects-level" hx-swap="none" data-after-request="ok reload:settings-effects-level; fail save-error:settings-save-error" class="set-gap" id="settings-effects-level">
     {{ $fx := .fxView }}
-    <label class="set-row">{{ T "settings.display.effects" }}
+    <div class="set-line"><label class="set-row"><span class="set-name">{{ T "settings.display.effects" }}</span>
       <select name="level" data-testid="effects-level-select">
         <option value="auto"     {{ if eq $fx.Level "auto" }}selected{{ end }}>{{ T "settings.display.effects_auto" }}</option>
         <option value="full"     {{ if eq $fx.Level "full" }}selected{{ end }}>{{ T "settings.display.effects_full" }}</option>
@@ -840,15 +838,14 @@
         <option value="light"    {{ if eq $fx.Level "light" }}selected{{ end }}>{{ T "settings.display.effects_light" }}</option>
       </select>
       <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
-    </label>
-    <div class="hint-row">{{ hint (T "settings.display.effects_help") }}</div>
+    </label> {{ hint (T "settings.display.effects_help") }}</div>
     {{ if $fx.Detected }}
     <p class="muted" data-testid="effects-detected">{{ T "settings.display.effects_detected" }} {{ T (printf "settings.display.effects_name_%s" $fx.Detected) }}{{ if $fx.ReasonParts }} ({{ range $i, $p := $fx.ReasonParts }}{{ if $i }}{{ T "settings.display.effects_reason_sep" }}{{ end }}{{ if $p.Arg }}{{ printf (T $p.Key) $p.Arg }}{{ else }}{{ T $p.Key }}{{ end }}{{ end }}){{ end }}</p>
     {{ end }}
   </form>
   <form hx-post="/api/settings/osk" hx-swap="none" data-after-request="ok reload:settings-osk; fail save-error:settings-save-error" class="set-gap">
     {{ $osk := oskmode }}
-    <label class="set-row">{{ T "settings.display.osk" }}
+    <label class="set-row"><span class="set-name">{{ T "settings.display.osk" }}</span>
       <select name="mode">
         <option value="auto" {{ if eq $osk "auto" }}selected{{ end }}>{{ T "settings.display.osk_auto" }}</option>
         <option value="on"   {{ if eq $osk "on" }}selected{{ end }}>{{ T "settings.display.osk_on" }}</option>
@@ -863,7 +860,7 @@
        desktop); the choice is per device and lives in the app, not the shop
        settings. -->
   <form id="screen-awake-form" class="set-gap" hidden data-testid="screen-awake">
-    <label class="set-row">{{ T "settings.display.awake" }}
+    <div class="set-line"><label class="set-row"><span class="set-name">{{ T "settings.display.awake" }}</span>
       <select id="screen-awake-select" name="minutes">
         <option value="0">{{ T "settings.display.awake_never" }}</option>
         <option value="15">{{ printf (T "settings.display.awake_minutes") 15 }}</option>
@@ -873,8 +870,7 @@
         <option value="240">{{ printf (T "settings.display.awake_hours") 4 }}</option>
         <option value="480">{{ printf (T "settings.display.awake_hours") 8 }}</option>
       </select>
-    </label>
-    <div class="hint-row">{{ hint (T "settings.display.awake_help") }}</div>
+    </label> {{ hint (T "settings.display.awake_help") }}</div>
     <span id="screen-awake-msg" aria-live="polite" class="muted"></span>
   </form>
   <script src="/public/screen-awake.js?v={{ assetv "public/screen-awake.js" }}" defer></script>
@@ -890,9 +886,7 @@
   <div id="settings-basket-width-region" data-ut-refresh="#settings-basket-width-region" data-ut-saved-msg="#basket-panel-msg">
   <form hx-post="/api/settings/basket-panel-width" hx-swap="none" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" class="set-gap">
     <input type="hidden" name="width_rem" value="0">
-    <div class="hint-row">{{ hint (T "settings.display.basket_panel_help") }}</div>
-    <button class="btn secondary" type="submit" data-testid="basket-panel-reset">{{ T "settings.display.basket_panel_reset_btn" }}</button>
-    <span id="basket-panel-msg" aria-live="polite"></span>
+    <div class="set-line"><button class="btn secondary" type="submit" data-testid="basket-panel-reset">{{ T "settings.display.basket_panel_reset_btn" }}</button> {{ hint (T "settings.display.basket_panel_help") }}</div><span id="basket-panel-msg" aria-live="polite"></span>
   </form>
   </div>
   <!-- ut-docs#867: the display-mode/window-mode/launch-on-startup forms below
@@ -912,7 +906,7 @@
        dialog first (text/html, so not-html keeps the page here). -->
   <form hx-post="/api/settings/display-mode" hx-swap="none" data-after-request="ok not-html note-nav:settings-display-mode go:/; fail status:400 text-response:display-mode-msg; fail not-status:400 save-error:settings-save-error" class="set-gap">
     {{ $dmode := index .settingsMap "display.mode" }}
-    <label class="set-row">{{ T "settings.display.mode" }}
+    <label class="set-row"><span class="set-name">{{ T "settings.display.mode" }}</span>
       <select name="mode">
         <option value="register"   {{ if and (ne $dmode "backoffice") (ne $dmode "self_order") }}selected{{ end }}>{{ T "settings.display.mode_register" }}</option>
         <option value="backoffice" {{ if eq $dmode "backoffice" }}selected{{ end }}>{{ T "settings.display.mode_backoffice" }}</option>
@@ -932,7 +926,7 @@
          implementations — see the pending-note copy below. -->
     <form id="window-mode-form" hx-post="/api/settings/window-mode" hx-swap="none" data-after-request="fail save-error:settings-save-error" class="set-gap">
       {{ $windowMode := .windowMode }}
-      <label class="set-row">{{ T "settings.display.window_mode_label" }}
+      <div class="set-line"><label class="set-row"><span class="set-name">{{ T "settings.display.window_mode_label" }}</span>
         <select name="mode">
           <option value="normal"     {{ if eq $windowMode "normal" }}selected{{ end }}>{{ T "settings.display.window_mode_normal" }}</option>
           <option value="maximized"  {{ if eq $windowMode "maximized" }}selected{{ end }}>{{ T "settings.display.window_mode_maximized" }}</option>
@@ -940,8 +934,7 @@
           <option value="kiosk"      {{ if eq $windowMode "kiosk" }}selected{{ end }}>{{ T "settings.display.window_mode_kiosk" }}</option>
         </select>
         <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
-      </label>
-      <div class="hint-row">{{ if .piKioskAppliance }}{{ hint (T "settings.display.window_mode_kiosk_help_appliance") }}{{ else }}{{ hint (T "settings.display.window_mode_kiosk_help") }}{{ end }}</div>
+      </label> {{ if .piKioskAppliance }}{{ hint (T "settings.display.window_mode_kiosk_help_appliance") }}{{ else }}{{ hint (T "settings.display.window_mode_kiosk_help") }}{{ end }}</div>
       <!-- ut-docs#1060: was a render-time-only conditional block here
            (still the exact same three mutually-exclusive notes, same
            strings, same comments) — moved into its own partial, same
@@ -1000,9 +993,8 @@
     </div>
 
     <div class="set-gap" id="till-restart-block">
-      <h3 style="margin:0 0 .3rem">{{ T "settings.display.till_restart_title" }}</h3>
+      <h3 style="margin:0 0 .3rem">{{ T "settings.display.till_restart_title" }} {{ hint (T "settings.display.till_restart_help") }}</h3>
       {{ if .tillRestartSupported }}
-      <div class="hint-row">{{ hint (T "settings.display.till_restart_help") }}</div>
       <form id="till-restart-form" class="set-row">
         <label>{{ T "settings.display.till_restart_pin_label" }}
           <input type="password" name="manager_pin" id="till-restart-pin" inputmode="numeric" autocomplete="off">
@@ -1011,7 +1003,7 @@
         <div id="till-restart-msg" aria-live="polite" class="muted" tabindex="-1" style="min-height:1.2rem"></div>
       </form>
       {{ else }}
-      <div class="hint-row">{{ hint (T "settings.display.till_restart_unsupported") }}</div>
+      <p class="muted">{{ T "settings.display.till_restart_unsupported" }}</p>
       {{ end }}
     </div>
     {{ end }}
@@ -1201,9 +1193,8 @@
   <h2>{{ T "settings.payments.title" }} {{ helpLink "payments" }}</h2>
   <fieldset class="set-lock" data-lock-region="settings-payments"{{ if index $.lockedRegions "settings-payments" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-payments" }}{{ template "set-lock-note" }}{{ end }}
-  <div class="hint-row">{{ hint (T "settings.payments.default_help") }}</div>
   <form hx-post="/api/settings/payments-default" hx-target="#pay-default-msg" hx-swap="innerHTML">
-    <label class="set-row">{{ T "settings.payments.default" }}
+    <div class="set-line"><label class="set-row"><span class="set-name">{{ T "settings.payments.default" }}</span>
       <select name="method">
         <option value="">—</option>
         {{ $def := .payDefault }}
@@ -1213,18 +1204,16 @@
       </select>
       <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
       <span id="pay-default-msg" aria-live="polite"></span>
-    </label>
+    </label> {{ hint (T "settings.payments.default_help") }}</div>
   </form>
   <fieldset class="set-lock" data-lock-region="settings-payments-tips"{{ if index $.lockedRegions "settings-payments-tips" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-payments-tips" }}{{ template "set-lock-note" }}{{ end }}
   <form id="settings-payments-tips" hx-post="/api/settings/payments-tips" hx-target="#pay-tips-msg" hx-swap="innerHTML" data-testid="settings-payments-tips">
-    <div class="hint-row">{{ hint (T "settings.payments.tips_help") }}</div>
-    <label class="set-row"><input type="checkbox" name="enabled" value="on" {{ if .tipsEnabled }}checked{{ end }}> {{ T "settings.payments.tips_enabled" }}</label>
-    <label class="set-row">{{ T "settings.payments.tip_presets" }}
+    <div class="set-line"><label class="set-row"><input type="checkbox" name="enabled" value="on" {{ if .tipsEnabled }}checked{{ end }}> {{ T "settings.payments.tips_enabled" }}</label> {{ hint (T "settings.payments.tips_help") }}</div>
+    <div class="set-line"><label class="set-row"><span class="set-name">{{ T "settings.payments.tip_presets" }}</span>
       <input type="text" name="presets" value="{{ .tipPresetsValue }}" inputmode="decimal" maxlength="40" aria-describedby="tip-presets-help" autocomplete="off">
-    </label>
+    </label> {{ hint (T "settings.payments.tip_presets_help") }}</div>
     <p id="tip-presets-help" class="visually-hidden">{{ T "settings.payments.tip_presets_help" }}</p>
-    <div class="hint-row">{{ hint (T "settings.payments.tip_presets_help") }}</div>
     <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
     <span id="pay-tips-msg" aria-live="polite"></span>
   </form>
@@ -1235,7 +1224,7 @@
   <fieldset class="set-lock" data-lock-region="settings-payments-card-wait"{{ if index $.lockedRegions "settings-payments-card-wait" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-payments-card-wait" }}{{ template "set-lock-note" }}{{ end }}
   <form id="settings-payments-card-wait" hx-post="/api/settings/payments-card-wait" hx-target="#pay-card-wait-msg" hx-swap="innerHTML" data-testid="settings-payments-card-wait">
-    <label class="set-row">{{ T "settings.payments.card_wait" }}
+    <div class="set-line"><label class="set-row"><span class="set-name">{{ T "settings.payments.card_wait" }}</span>
       {{ $cardWait := .cardWaitMinutes }}
       <select name="minutes" aria-describedby="card-wait-help">
         <option value="2" {{ if eq $cardWait 2 }}selected{{ end }}>{{ T "settings.payments.card_wait_2" }}</option>
@@ -1244,20 +1233,18 @@
       </select>
       <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
       <span id="pay-card-wait-msg" aria-live="polite"></span>
-    </label>
+    </label> {{ hint (T "settings.payments.card_wait_help") }}</div>
     <p id="card-wait-help" class="visually-hidden">{{ T "settings.payments.card_wait_help" }}</p>
-    <div class="hint-row">{{ hint (T "settings.payments.card_wait_help") }}</div>
   </form>
   </fieldset>
   <!-- ut-docs#8985: show or hide the plain Card button beside a connected card terminal. -->
   <fieldset class="set-lock" data-lock-region="settings-payments-plain-card"{{ if index $.lockedRegions "settings-payments-plain-card" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-payments-plain-card" }}{{ template "set-lock-note" }}{{ end }}
   <form id="settings-payments-plain-card" hx-post="/api/settings/payments-plain-card" hx-target="#pay-plain-card-msg" hx-swap="innerHTML" data-testid="settings-payments-plain-card">
-    <label class="set-row"><input type="checkbox" name="on" value="1" aria-describedby="plain-card-help"{{ if .plainCardOn }} checked{{ end }}> {{ T "settings.payments.plain_card" }}</label>
+    <div class="set-line"><label class="set-row"><input type="checkbox" name="on" value="1" aria-describedby="plain-card-help"{{ if .plainCardOn }} checked{{ end }}> {{ T "settings.payments.plain_card" }}</label> {{ hint (T "settings.payments.plain_card_help") }}</div>
     <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
     <span id="pay-plain-card-msg" aria-live="polite"></span>
     <p id="plain-card-help" class="visually-hidden">{{ T "settings.payments.plain_card_help" }}</p>
-    <div class="hint-row">{{ hint (T "settings.payments.plain_card_help") }}</div>
   </form>
   </fieldset>
   <!-- ut-docs#6566: the per-till card reader list (manager page; the route
@@ -1310,13 +1297,13 @@
      applies). Elevation-gated + audited, same convention as every other
      settings write on this page (see payments-default just above). -->
 <div class="card" id="settings-order-no">
-  <h2>{{ T "settings.order_no.title" }} {{ helpLink "order-status" }}</h2>
-  <div class="hint-row">{{ hint (T "settings.order_no.help") }}</div>
+  <h2>{{ T "settings.order_no.title" }} {{ helpHint "order-status" (T "settings.order_no.help") }}</h2>
+  
   <fieldset class="set-lock" data-lock-region="settings-order-no"{{ if index $.lockedRegions "settings-order-no" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-order-no" }}{{ template "set-lock-note" }}{{ end }}
   <form hx-post="/api/settings/order-no-scheme" hx-target="#order-no-scheme-msg" hx-swap="innerHTML">
     {{ $orderNoScheme := index .settingsMap "sale.display_no_scheme" }}
-    <label class="set-row">{{ T "settings.order_no.scheme" }}
+    <label class="set-row"><span class="set-name">{{ T "settings.order_no.scheme" }}</span>
       <select name="scheme">
         <option value="trading_period_reset" {{ if ne $orderNoScheme "lifetime_no_reset" }}selected{{ end }}>{{ T "settings.order_no.scheme_trading_period_reset" }}</option>
         <option value="lifetime_no_reset" {{ if eq $orderNoScheme "lifetime_no_reset" }}selected{{ end }}>{{ T "settings.order_no.scheme_lifetime_no_reset" }}</option>
@@ -1338,7 +1325,7 @@
   {{ if index $.lockedRegions "settings-order-type-prompt" }}{{ template "set-lock-note" }}{{ end }}
   <form hx-post="/api/settings/order-type-prompt" hx-target="#order-type-prompt-msg" hx-swap="innerHTML">
     {{ $orderTypePromptMode := index .settingsMap "sale.order_type_prompt" }}
-    <label class="set-row">{{ T "settings.order_type_prompt.label" }}
+    <label class="set-row"><span class="set-name">{{ T "settings.order_type_prompt.label" }}</span>
       <select name="mode">
         <option value="top" {{ if or (eq $orderTypePromptMode "") (eq $orderTypePromptMode "top") }}selected{{ end }}>{{ T "settings.order_type_prompt.mode_top" }}</option>
         <option value="before_item" {{ if eq $orderTypePromptMode "before_item" }}selected{{ end }}>{{ T "settings.order_type_prompt.mode_before_item" }}</option>
@@ -1356,10 +1343,9 @@
        checklist. One checkbox per internal/barcode registry entry, saved
        immediately on change (same per-checkbox hx-post/revert-on-failure
        pattern as launch-on-startup above) — no separate Save button. -->
-  <h2>{{ T "settings.barcode.symbologies_title" }} {{ helpLink "catalog" }}</h2>
+  <h2>{{ T "settings.barcode.symbologies_title" }} {{ helpHint "catalog" (T "settings.barcode.symbologies_help") }}</h2>
   <fieldset class="set-lock" data-lock-region="settings-barcode"{{ if index $.lockedRegions "settings-barcode" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-barcode" }}{{ template "set-lock-note" }}{{ end }}
-  <div class="hint-row">{{ hint (T "settings.barcode.symbologies_help") }}</div>
   {{ range .barcodeSymbologies }}
   <!-- ut-docs#935 review: NOT class="set-row" (a flex row) — a couple of
        these labels are long enough to wrap onto a second line (e.g. the
@@ -1423,7 +1409,7 @@
   <h2>{{ T "settings.catalog_import_barcode_default.title" }} {{ helpLink "catalog" }}</h2>
   <fieldset class="set-lock" data-lock-region="settings-catalog-import-barcode-default"{{ if index $.lockedRegions "settings-catalog-import-barcode-default" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-catalog-import-barcode-default" }}{{ template "set-lock-note" }}{{ end }}
-  <label class="set-block">
+  <div class="set-line"><label class="set-block">
     <input type="checkbox" id="catalog-import-barcode-default-cb" name="enabled"
            hx-post="/api/settings/catalog-import-barcode-default" hx-trigger="change" hx-swap="none"
            hx-vals="js:{enabled: document.getElementById('catalog-import-barcode-default-cb').checked}"
@@ -1431,8 +1417,7 @@
            data-after-request="fail toggle-checked save-error:settings-save-error"
            {{ if eq (index .settingsMap "catalog_import_barcode_from_sku_default") "1" }}checked{{ end }}>
     {{ T "settings.catalog_import_barcode_default.label" }}
-  </label>
-  <div class="hint-row">{{ hint (T "settings.catalog_import_barcode_default.hint") }}</div>
+  </label> {{ hint (T "settings.catalog_import_barcode_default.hint") }}</div>
   <div id="catalog-import-barcode-default-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
   </fieldset>
 </div>
@@ -1458,7 +1443,7 @@
   <h2>{{ T "settings.catalog_pre_pack_unit_price.title" }} {{ helpLink "catalog" }}</h2>
   <fieldset class="set-lock" data-lock-region="settings-catalog-pre-pack-unit-price"{{ if index $.lockedRegions "settings-catalog-pre-pack-unit-price" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-catalog-pre-pack-unit-price" }}{{ template "set-lock-note" }}{{ end }}
-  <label class="set-block">
+  <div class="set-line"><label class="set-block">
     <input type="checkbox" id="catalog-pre-pack-unit-price-cb" name="enabled"
            hx-post="/api/settings/catalog-pre-pack-unit-price" hx-trigger="change" hx-swap="none"
            hx-vals="js:{enabled: document.getElementById('catalog-pre-pack-unit-price-cb').checked}"
@@ -1466,8 +1451,7 @@
            data-after-request="fail toggle-checked save-error:settings-save-error"
            {{ if eq (index .settingsMap "catalog_pre_pack_unit_price_enabled") "1" }}checked{{ end }}>
     {{ T "settings.catalog_pre_pack_unit_price.label" }}
-  </label>
-  <div class="hint-row">{{ hint (T "settings.catalog_pre_pack_unit_price.hint") }}</div>
+  </label> {{ hint (T "settings.catalog_pre_pack_unit_price.hint") }}</div>
   <div id="catalog-pre-pack-unit-price-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
   </fieldset>
 </div>
@@ -1499,17 +1483,14 @@
   {{ if index $.lockedRegions "settings-sell-screen" }}{{ template "set-lock-note" }}{{ end }}
   <form id="browsing-mode-form" hx-post="/api/settings/browsing-mode" hx-swap="none" data-after-request="fail save-error:settings-save-error" class="set-gap">
     {{ $bm := .browsingMode }}
-    <label class="set-row">{{ T "settings.sell_screen.browsing_mode_label" }}
+    <div class="set-line"><label class="set-row"><span class="set-name">{{ T "settings.sell_screen.browsing_mode_label" }}</span>
       <select name="mode" id="browsing-mode-select">
         <option value="category_tabs"    {{ if eq $bm "category_tabs" }}selected{{ end }}>{{ T "settings.sell_screen.browsing_mode_category_tabs" }}</option>
         <option value="all_filter_chips" {{ if eq $bm "all_filter_chips" }}selected{{ end }}>{{ T "settings.sell_screen.browsing_mode_all_filter_chips" }}</option>
         <option value="strip_overflow"   {{ if eq $bm "strip_overflow" }}selected{{ end }}>{{ T "settings.sell_screen.browsing_mode_strip_overflow" }}</option>
       </select>
       <button class="btn" type="submit">{{ T "settings.display.apply" }}</button>
-    </label>
-    <div class="hint-row">{{ hint (T "settings.sell_screen.browsing_mode_category_tabs_hint") }}</div>
-    <div class="hint-row">{{ hint (T "settings.sell_screen.browsing_mode_all_filter_chips_hint") }}</div>
-    <div class="hint-row">{{ hint (T "settings.sell_screen.browsing_mode_strip_overflow_hint") }}</div>
+    </label> {{ hint (printf "%s %s %s" (T "settings.sell_screen.browsing_mode_category_tabs_hint") (T "settings.sell_screen.browsing_mode_all_filter_chips_hint") (T "settings.sell_screen.browsing_mode_strip_overflow_hint")) }}</div>
     <div id="browsing-mode-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
   </form>
   </fieldset>
@@ -1551,7 +1532,7 @@
   <h2>{{ T "settings.stock_tracking.title" }} {{ helpLink "inventory" }}</h2>
   <fieldset class="set-lock" data-lock-region="settings-stock-tracking"{{ if index $.lockedRegions "settings-stock-tracking" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-stock-tracking" }}{{ template "set-lock-note" }}{{ end }}
-  <label class="set-block">
+  <div class="set-line"><label class="set-block">
     <input type="checkbox" id="allow-negative-inventory-cb" name="enabled"
            hx-post="/api/settings/allow-negative-inventory" hx-trigger="change" hx-swap="none"
            hx-vals="js:{enabled: document.getElementById('allow-negative-inventory-cb').checked}"
@@ -1559,12 +1540,11 @@
            data-after-request="fail toggle-checked save-error:settings-save-error"
            {{ if .settings.AllowNegativeInventory }}checked{{ end }}>
     {{ T "settings.stock_tracking.label" }}
-  </label>
-  <div class="hint-row">{{ hint (T "settings.stock_tracking.hint") }}</div>
+  </label> {{ hint (T "settings.stock_tracking.hint") }}</div>
   <div id="allow-negative-inventory-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
   {{/* ut-docs#7639: locations.address_enabled is shop-wide too, so the one
        fieldset lock above (KeyAllowNegativeInventory) covers both. */}}
-  <label class="set-block">
+  <div class="set-line"><label class="set-block">
     <input type="checkbox" id="locations-address-cb" name="enabled"
            hx-post="/api/settings/locations-address" hx-trigger="change" hx-swap="none"
            hx-vals="js:{enabled: document.getElementById('locations-address-cb').checked}"
@@ -1572,8 +1552,7 @@
            data-after-request="fail toggle-checked save-error:settings-save-error"
            {{ if eq (index .settingsMap "locations.address_enabled") "true" }}checked{{ end }}>
     {{ T "settings.locations_address.label" }}
-  </label>
-  <div class="hint-row">{{ hint (T "settings.locations_address.hint") }}</div>
+  </label> {{ hint (T "settings.locations_address.hint") }}</div>
   <div id="locations-address-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
   </fieldset>
 </div>
@@ -1767,12 +1746,10 @@
   <div id="cust-results" class="set-gap-s"></div>
 
   <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.data.catalog_title" }}</h3>
-  <div class="hint-row">{{ hint (T "settings.data.catalog_help") }}</div>
+  <h3 style="margin:0 0 .3rem">{{ T "settings.data.catalog_title" }} {{ hint (T "settings.data.catalog_help") }}</h3>
   <div style="display:flex; align-items:center; gap:.4rem; flex-wrap:wrap">
-    <label><input type="checkbox" id="cat-include-active"> {{ T "settings.data.catalog_include_active" }}</label>
+    <div class="set-line"><label><input type="checkbox" id="cat-include-active"> {{ T "settings.data.catalog_include_active" }}</label> {{ hint (T "settings.data.catalog_include_active_help") }}</div>
   </div>
-  <div class="hint-row">{{ hint (T "settings.data.catalog_include_active_help") }}</div>
   <div style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap">
     <button class="btn secondary" id="cat-preview-btn">{{ T "settings.data.catalog_preview_btn" }}</button>
     <button class="btn secondary" id="cat-cleanup-btn" data-testid="data-cleanup" disabled>{{ T "settings.data.catalog_cleanup_btn" }}</button>
@@ -2270,7 +2247,7 @@
   {{ end }}
   {{ end }}
   </div>
-  <div class="hint-row">{{ hint (T "settings.retention.capacity_advisory") }}</div>
+  <p class="muted">{{ T "settings.retention.capacity_advisory" }}</p>
   {{ if .isManager }}
   <p>
     {{ if eq .reportArchiveCoverage.Count 0 }}
@@ -2367,15 +2344,14 @@
      touch-row rule (ut-docs#5738) applies. -->
 {{ if .isManager }}
 <div class="card" id="settings-cloud-staff">
-  <h2>{{ T "settings.cloud_staff.title" }} {{ helpLink "reports" }}</h2>
-  <div class="hint-row">{{ hint (T "settings.cloud_staff.help") }}</div>
+  <h2>{{ T "settings.cloud_staff.title" }} {{ helpHint "reports" (T "settings.cloud_staff.help") }}</h2>
+  
   <div id="settings-cloud-staff-region" data-ut-refresh="#settings-cloud-staff-region" data-ut-saved-msg="#cloud-staff-msg">
   <fieldset class="set-lock" data-lock-region="settings-cloud-staff"{{ if index $.lockedRegions "settings-cloud-staff" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-cloud-staff" }}{{ template "set-lock-note" }}{{ end }}
   <form hx-post="/api/settings/cloud-staff-breakdown" hx-swap="none" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error">
     <label><input type="checkbox" name="enabled" data-testid="cloud-staff-enabled" {{ if eq (index .settingsMap "reports.cloud_staff_breakdown") "true" }}checked{{ end }}> {{ T "settings.cloud_staff.enable" }}</label>
-    <div class="hint-row">{{ hint (T "settings.cloud_staff.window_note") }}</div>
-    <div class="hint-row">{{ hint (T "settings.cloud_staff.works_council") }}</div>
+    <p class="muted">{{ T "settings.cloud_staff.window_note" }} {{ T "settings.cloud_staff.works_council" }}</p>
     <div class="set-gap-s">
       <button class="btn" type="submit">{{ T "common.save" }}</button>
       <span id="cloud-staff-msg" aria-live="polite"></span>
@@ -2441,8 +2417,7 @@
     {{ if .isManager }}
     <div class="field-pair" style="align-items:flex-start">
       <div>
-        <button id="printer-discover-btn" type="button" class="btn secondary">{{ T "settings.printer.discover.find_button" }}</button>
-        <div class="hint-row">{{ hint (T "settings.printer.discover.help") }}</div>
+        <div class="set-line"><button id="printer-discover-btn" type="button" class="btn secondary">{{ T "settings.printer.discover.find_button" }}</button> {{ hint (T "settings.printer.discover.help") }}</div>
       </div>
       <div>
         <div id="printer-discover-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
@@ -2458,8 +2433,7 @@
         <option value="2" {{ if ne $p.DrawerPin 5 }}selected{{ end }}>{{ T "settings.printer.drawer_pin_2" }}</option>
         <option value="5" {{ if eq $p.DrawerPin 5 }}selected{{ end }}>{{ T "settings.printer.drawer_pin_5" }}</option>
       </select>
-    </label>
-    <div class="hint-row">{{ hint (T "settings.printer.system_hint") }}</div>
+    </label> {{ hint (T "settings.printer.system_hint") }}
     <!-- ADR-0089 (ut-docs#1907), addendum 2026-09-16 (ut-docs#2286): the old
          "print automatically" checkbox is a three-way receipt policy —
          always / ask the customer / never. $p.ReceiptPolicy is the RESOLVED
@@ -2477,15 +2451,14 @@
       </select>
     </label>
     {{ if .receiptPolicyShadowNote }}
-    <div class="hint-row">{{ hint (T "shadow_documents.banner") }}</div>
+    <p class="muted">{{ T "shadow_documents.banner" }}</p>
     {{ end }}
     {{ if .receiptPolicyAdvisoryDE }}
-    <div class="hint-row">{{ hint (T "settings.printer.receipt_policy.advisory_de") }}</div>
+    <p class="muted">{{ T "settings.printer.receipt_policy.advisory_de" }}</p>
     {{ end }}
     <!-- ut-docs#4247: optional stand-alone slip per gift voucher a sale issued,
          printed after the receipt in the same job. Default off. -->
-    <label><input type="checkbox" name="voucherSlip" value="true" data-testid="printer-voucher-slip" {{ if $p.VoucherSlip }}checked{{ end }}> {{ T "settings.printer.voucher_slip" }}</label>
-    <div class="hint-row">{{ hint (T "settings.printer.voucher_slip_hint") }}</div>
+    <div class="set-line"><label><input type="checkbox" name="voucherSlip" value="true" data-testid="printer-voucher-slip" {{ if $p.VoucherSlip }}checked{{ end }}> {{ T "settings.printer.voucher_slip" }}</label> {{ hint (T "settings.printer.voucher_slip_hint") }}</div>
     <!-- ut-docs#2168: kitchen printer moved into its own fieldset/legend,
          after every receipt-printer control (mode/charset/address/device/
          discovery/drawer pin/system hint/receipt policy — all under this
@@ -2701,7 +2674,7 @@
     <fieldset class="set-lock" data-lock-region="settings-idle-lock"{{ if index $.lockedRegions "settings-idle-lock" }} disabled{{ end }}>
     {{ if index $.lockedRegions "settings-idle-lock" }}{{ template "set-lock-note" }}{{ end }}
     <form hx-post="/api/settings/power-pin" hx-swap="none" data-after-request="ok not-html reload:settings-idle-lock; fail save-error:settings-save-error">
-      <label class="set-row" for="settings-power-pin-value">{{ T "settings.security.power_pin" }}
+      <label class="set-row" for="settings-power-pin-value"><span class="set-name">{{ T "settings.security.power_pin" }}</span>
         <select id="settings-power-pin-value" name="value" data-testid="settings-power-pin-value">
           <option value="on" {{ if eq (index .settingsMap "security.power_pin") "on" }}selected{{ end }}>{{ T "settings.security.on" }}</option>
           <option value="off" {{ if not (eq (index .settingsMap "security.power_pin") "on") }}selected{{ end }}>{{ T "settings.security.off" }}</option>
@@ -2842,8 +2815,8 @@
      checkin-notice-v3 (legal #7716 H3) and a save marks it shown. */}}
 {{ with .shopDetails }}
 <div class="card" id="settings-shop-details">
-  <h2>{{ T "settings.shop_details.title" }} {{ helpLink "shop-details" }}</h2>
-  <div class="hint-row">{{ hint (T "settings.shop_details.help") }}</div>
+  <h2>{{ T "settings.shop_details.title" }} {{ helpHint "shop-details" (T "settings.shop_details.help") }}</h2>
+  
   <div id="settings-shop-details-region" data-ut-refresh="#settings-shop-details-region" data-ut-saved-msg="#shop-details-msg">
   <fieldset class="set-lock" data-lock-region="settings-shop-details"{{ if index $.lockedRegions "settings-shop-details" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-shop-details" }}{{ template "set-lock-note" }}{{ end }}
@@ -2855,7 +2828,7 @@
     {{ if .conflicts }}
     <fieldset class="sd-conflicts" data-testid="shop-details-conflicts">
       <legend>{{ T "settings.shop_details.conflict_title" }}</legend>
-      <div class="hint-row">{{ hint (T "settings.shop_details.conflict_help") }}</div>
+      <p class="muted">{{ T "settings.shop_details.conflict_help" }}</p>
       {{ range .conflicts }}
       <div class="sd-conflict" data-field="{{ .Field }}">
         <span class="sd-label">{{ if eq .Field "city" }}{{ T "setup.country.city_label" }}{{ else }}{{ T (printf "setup.details.%s" .Field) }}{{ end }}</span>
@@ -2910,7 +2883,7 @@
       <p class="sd-paid-statement" data-testid="shop-details-paid-statement">{{ T "settings.shop_details.paid_statement" }}</p>
       <div class="sd-clamp" id="shop-details-notice-text" data-sd-clamp>
         <p class="muted">{{ T "settings.shop_details.paid_notice" }}</p>
-        <div class="hint-row">{{ hint (T "setup.details.share_more") }}</div>
+        <p class="muted">{{ T "setup.details.share_more" }}</p>
       </div>
       <button class="btn sd-more" type="button" hidden data-sd-more aria-expanded="false" aria-controls="shop-details-notice-text" data-more="{{ T "settings.shop_details.more" }}" data-less="{{ T "settings.shop_details.less" }}">{{ T "settings.shop_details.more" }}</button>
     </div>
@@ -2925,7 +2898,7 @@
         <p class="muted">{{ T "setup.details.share_notice" }}</p>
         <p id="shop-details-stop" class="muted">{{ T "setup.details.share_stop" }}</p>
         <p class="muted">{{ T "settings.shop_details.unshare_confirm" }}</p>
-        <div class="hint-row">{{ hint (T "setup.details.share_more") }}</div>
+        <p class="muted">{{ T "setup.details.share_more" }}</p>
       </div>
       <button class="btn sd-more" type="button" hidden data-sd-more aria-expanded="false" aria-controls="shop-details-notice-text" data-more="{{ T "settings.shop_details.more" }}" data-less="{{ T "settings.shop_details.less" }}">{{ T "settings.shop_details.more" }}</button>
     </div>
@@ -2958,7 +2931,7 @@
     {{ $cur := currency }}
     <!-- Every ISO 4217 currency with 0 or 2 decimals (about 150): the search
          field narrows the list, and the common ones stay in a first group. -->
-    <label class="set-row" for="settings-currency-search">{{ T "settings.currency.search" }}
+    <label class="set-row" for="settings-currency-search"><span class="set-name">{{ T "settings.currency.search" }}</span>
       <input type="search" id="settings-currency-search" data-currency-search="settings-currency-select" autocomplete="off" spellcheck="false" dir="auto" enterkeyhint="search" data-testid="currency-search">
     </label>
     <p class="muted" id="settings-currency-none" data-currency-none hidden role="status">{{ T "settings.currency.search_none" }}</p>
@@ -2986,15 +2959,14 @@
   <fieldset class="set-lock" data-lock-region="settings-currency-display"{{ if index $.lockedRegions "settings-currency-display" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-currency-display" }}{{ template "set-lock-note" }}{{ end }}
   <form hx-post="/api/settings/save" hx-swap="none" data-after-request="ok not-html reload:settings-save; fail save-error:settings-save-error">
-    <label class="set-row" for="currency-display"><span id="currency-display-title">{{ T "settings.currency_display.title" }}</span>
+    <div class="set-line"><label class="set-row" for="currency-display"><span class="set-name" id="currency-display-title">{{ T "settings.currency_display.title" }}</span>
       <select id="currency-display" name="currency_display" class="currency-display-select" aria-describedby="currency-display-help currency-display-example">
         {{ range .currencyDisplayOptions }}
         <option value="{{ .Value }}" data-example="{{ .Example }}"{{ if .Selected }} selected{{ end }}>{{ .Label }}</option>
         {{ end }}
       </select>
-    </label>
+    </label> {{ hint (T "settings.currency_display.help") }}</div>
     <p id="currency-display-help" class="visually-hidden">{{ T "settings.currency_display.help" }}</p>
-    <div class="hint-row">{{ hint (T "settings.currency_display.help") }}</div>
     <p class="muted" id="currency-display-example" data-testid="currency-display-example"><bdi>{{ range .currencyDisplayOptions }}{{ if .Selected }}{{ .Example }}{{ end }}{{ end }}</bdi></p>
     <button class="btn btn-touch" type="submit" id="currency-display-apply" aria-labelledby="currency-display-apply currency-display-title">{{ T "settings.currency.apply" }}</button>
   </form>
@@ -3003,9 +2975,9 @@
        save that an empty text means "use the till's own". -->
   <form hx-post="/api/settings/save" hx-swap="none" data-after-request="ok not-html reload:settings-save; fail save-error:settings-save-error">
     <input type="hidden" name="currency_symbol_set" value="1">
-    <label class="set-row" for="currency-own-symbol"><span id="currency-own-symbol-title">{{ T "settings.currency_symbol.title" }}</span>
+    <div class="set-line"><label class="set-row" for="currency-own-symbol"><span class="set-name" id="currency-own-symbol-title">{{ T "settings.currency_symbol.title" }}</span>
       <input id="currency-own-symbol" name="currency_symbol" type="text" class="input" dir="auto" maxlength="8" autocomplete="off" autocapitalize="off" spellcheck="false" value="{{ .currencyOwnSymbol.Text }}" aria-describedby="currency-own-symbol-help">
-    </label>
+    </label> {{ hint (T "settings.currency_symbol.help") }}</div>
     <label class="set-row" for="currency-own-symbol-position"><span>{{ T "settings.currency_symbol.position.title" }}</span>
       <select id="currency-own-symbol-position" name="currency_symbol_position">
         <option value="before"{{ if not .currencyOwnSymbol.After }} selected{{ end }}>{{ T "settings.currency_symbol.position.before" }}</option>
@@ -3013,7 +2985,6 @@
       </select>
     </label>
     <p id="currency-own-symbol-help" class="visually-hidden">{{ T "settings.currency_symbol.help" }}</p>
-    <div class="hint-row">{{ hint (T "settings.currency_symbol.help") }}</div>
     <button class="btn btn-touch" type="submit" id="currency-own-symbol-apply" aria-labelledby="currency-own-symbol-apply currency-own-symbol-title">{{ T "settings.currency.apply" }}</button>
   </form>
   </fieldset>

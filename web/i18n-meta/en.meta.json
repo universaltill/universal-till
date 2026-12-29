@@ -480,6 +480,7 @@
   "status.update_install_now": {"description": "Status-bar button that installs the already downloaded update at once; the till restarts. Managers only. Short, one line.", "review": "standard", "max_length": 16},
   "status.update_skip_window": {"description": "Status-bar button that skips tonight's update time only; the downloaded update installs at the next update time. Managers only. Short, one line.", "review": "standard", "max_length": 20},
   "status.update_keep_selling": {"description": "Button in the box that shows an update downloading. Hides the box so the shop can go on selling; the update goes on and restarts the till once no sale is open.", "review": "standard", "max_length": 30},
+  "settings.display.scale": {"description": "Name of the selector for how large the till draws its screens, from 70% to 200%.", "review": "standard", "max_length": 20},
   "status.update_verifying": {"description": "Status-bar update button while the downloaded update file is checked for damage. Short, one line: the chip does not wrap and clips beyond about 34 characters at phone width.", "review": "standard", "max_length": 30},
   "promotions.customer.clear": {"description": "Aria-label and tooltip of the x button beside the promotion's customer field; after Save any customer can use the code.", "review": "standard"},
   "promotions.customer.deleted": {"description": "Promotions list and dialog: the promotion is bound to a customer who no longer exists on this till (erased elsewhere). Shown instead of an id.", "review": "standard"},
