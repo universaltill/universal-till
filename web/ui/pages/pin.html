@@ -4,7 +4,7 @@
 </div>
 
 <div class="card" style="max-width:24rem">
-  <p class="muted">{{ T "auth.change_pin.help" }}</p>
+  {{ hint (T "auth.change_pin.help") }}
   <form class="stacked-form" method="post" action="/api/pin/change">
     <label>{{ T "auth.change_pin.current" }}
       <input type="password" name="current_pin" inputmode="numeric" autocomplete="current-password" required autofocus>

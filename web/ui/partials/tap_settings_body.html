@@ -29,7 +29,7 @@
 {{ if .Connect.Show }}
 <div class="tap-connect" data-testid="tap-connect">
   <a class="btn primary tap-btn" data-testid="tap-connect-open" href="{{ .Connect.URL }}" target="_blank" rel="noopener" hx-boost="false">{{ if .Connect.Continue }}{{ T "tap.settings.connect.continue" }}{{ else }}{{ T "tap.settings.connect.open" }}{{ end }}</a>
-  <p class="muted" id="tap-connect-hint">{{ T "tap.settings.connect.hint" }}</p>
+  {{ hint (T "tap.settings.connect.hint") }}
   <button type="button" class="btn secondary tap-btn" data-testid="tap-connect-check"
           hx-get="/settings/tap-to-pay/status?check=1" hx-target="#tap-settings" hx-swap="outerHTML" hx-disabled-elt="this">{{ T "tap.settings.connect.check" }}</button>
 </div>

@@ -176,7 +176,7 @@
       {{ end }}
     </select>
   </label>
-  <p class="muted">{{ T "users.new.hint" }}</p>
+  <div class="hint-row">{{ hint (T "users.new.hint") }}</div>
 </form>
 </div>
 <div data-user-section="edit" hidden>
@@ -218,7 +218,7 @@
     <form data-user-op="promote" hx-target="#user-dialog-msg" hx-swap="innerHTML"
           data-after-request="ut-ok refresh-region"
           hx-confirm="{{ T "users.promote_confirm" }}" data-confirm-ok="{{ T "users.promote_super_admin" }}">
-      <p class="muted">{{ T "users.promote_hint" }}</p>
+      <div class="hint-row">{{ hint (T "users.promote_hint") }}</div>
       <button type="submit" class="btn secondary">{{ T "users.promote_super_admin" }}</button>
     </form>
   </div>

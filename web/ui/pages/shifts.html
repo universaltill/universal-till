@@ -90,7 +90,7 @@
       {{ if currency.Denominations }}
       <details class="catalog-extra">
         <summary>{{ T "shifts.count_protocol" }}</summary>
-        <p class="muted" style="font-size:.82rem">{{ T "shifts.count_protocol_hint" }}</p>
+        <div class="hint-row">{{ hint (T "shifts.count_protocol_hint") }}</div>
         <input type="hidden" name="count_protocol" id="count-protocol">
         <div id="denom-grid" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:.4rem">
           {{ range currency.Denominations }}
@@ -149,8 +149,8 @@
 
     <details class="catalog-extra">
       <summary>{{ T "shifts.formula_title" }}</summary>
-      <p class="muted" style="font-size:.82rem">{{ T "shifts.formula" }}</p>
-      <p class="muted" style="font-size:.82rem">{{ T "shifts.skim_formula" }}</p>
+      <div class="hint-row">{{ hint (T "shifts.formula") }}</div>
+      <div class="hint-row">{{ hint (T "shifts.skim_formula") }}</div>
     </details>
   </div>
 

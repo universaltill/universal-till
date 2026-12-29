@@ -9,7 +9,7 @@
 <div id="stocktake-root" data-started-at="{{ .StartedAt }}" data-location="{{ .LocationID }}" data-max-lines="{{ .MaxLines }}">
   {{ if .Rows }}
   <div id="stocktake-count">
-    <p class="muted stocktake-hint">{{ T "inventory.stocktake.blank_hint" }}</p>
+    <div class="hint-row">{{ hint (T "inventory.stocktake.blank_hint") }}</div>
     <table class="table stocktake-table" id="stocktake-table">
       <thead><tr>
         <th>{{ T "basket.col.item" }}</th>

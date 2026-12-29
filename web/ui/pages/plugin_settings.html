@@ -11,7 +11,7 @@
   {{ if .Settings }}
   {{ template "plugin_settings_form" . }}
   {{ else }}
-  <p class="muted">{{ T "plugins.settings.none" }}</p>
+  {{ hint (T "plugins.settings.none") }}
   {{ end }}
 </div>
 
@@ -33,7 +33,7 @@
       {{ range .Permissions }}
       <tr>
         {{ if .SettingKeys }}
-        <td title="{{ T "plugins.permissions.setting_bound_hint" }}">{{ T "plugins.permissions.setting_bound" }} <code>{{ .SettingKeys }}</code><br>{{ T "plugins.permissions.setting_bound_now" }} <strong data-bound-target="{{ .Target }}">{{ if .Target }}{{ .Target }}{{ else }}{{ T "plugins.permissions.setting_bound_not_set" }}{{ end }}</strong><br><small class="muted" style="font-family:monospace">{{ .Name }}</small></td>
+        <td>{{ T "plugins.permissions.setting_bound" }} {{ hint (T "plugins.permissions.setting_bound_hint") }} <code>{{ .SettingKeys }}</code><br>{{ T "plugins.permissions.setting_bound_now" }} <strong data-bound-target="{{ .Target }}">{{ if .Target }}{{ .Target }}{{ else }}{{ T "plugins.permissions.setting_bound_not_set" }}{{ end }}</strong><br><small class="muted" style="font-family:monospace">{{ .Name }}</small></td>
         {{ else }}
         {{ if .DescKey }}
         <td><code dir="ltr">{{ .Name }}</code><span class="perm-desc muted">{{ T .DescKey }}</span></td>
@@ -59,7 +59,7 @@
   </table>
   <span id="perm-msg" aria-live="polite"></span>
   {{ else }}
-  <p class="muted">{{ T "plugins.settings.permissions.none" }}</p>
+  {{ hint (T "plugins.settings.permissions.none") }}
   {{ end }}
 </div>
 
@@ -654,7 +654,7 @@
       <div class="ps-guide" id="{{ $gid }}" popover="auto" role="group" aria-label="{{ .Label }}">
         {{ if .Guide }}<p class="ps-guide-text" dir="auto">{{ .Guide }}</p>{{ end }}
         {{ if .GuideURL }}<div class="ps-guide-url">
-          <p class="muted">{{ T "plugins.settings.guide.scan" }}</p>
+          {{ hint (T "plugins.settings.guide.scan") }}
           <img src="{{ .GuideQR }}" alt="{{ T "plugin.view.qr_alt" }}" width="192" height="192">
           {{ if .GuideLink }}<p dir="ltr"><a href="{{ .GuideURL }}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{ .GuideHost }}</a></p>{{ else }}<p dir="ltr"><strong>{{ .GuideHost }}</strong></p>{{ end }}
         </div>{{ end }}

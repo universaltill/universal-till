@@ -22,7 +22,7 @@
      "newLabelKey"    "kitchenstations.new.title"
      "dialogID"       "kitchen-station-dialog"
      "newDisabled"    .SyncPrimary) }}
-{{ if .SyncPrimary }}<p class="muted" id="kitchen-stations-joined-hint" role="note">{{ T "kitchenstations.joined.hint" }}</p>{{ end }}
+{{ if .SyncPrimary }}<p class="muted visually-hidden" id="kitchen-stations-joined-hint" role="note">{{ T "kitchenstations.joined.hint" }}</p><div class="hint-row">{{ hint (T "kitchenstations.joined.hint") }}</div>{{ end }}
 
 <div class="card list-card">
   {{ if not .stations }}
@@ -319,7 +319,7 @@
 {{ define "record_dialog_fields" }}
 <form id="kitchen-station-form" method="post" action="/api/kitchen-stations" autocomplete="off"
       {{ if .root.SyncPrimary }}data-joined="1" {{ end }}hx-boost="true" hx-target="#kitchen-station-dialog-msg" hx-swap="innerHTML">
-  {{ if .root.SyncPrimary }}<p class="muted" id="kitchen-station-joined-note" role="note">{{ T "kitchenstations.joined.dialog_hint" }}</p>{{ end }}
+  {{ if .root.SyncPrimary }}<p class="muted visually-hidden" id="kitchen-station-joined-note" role="note">{{ T "kitchenstations.joined.dialog_hint" }}</p><div class="hint-row">{{ hint (T "kitchenstations.joined.dialog_hint") }}</div>{{ end }}
   <label>{{ T "kitchenstations.col.name" }} <input type="text" id="kitchen-station-name" name="name" required dir="auto"{{ if .root.SyncPrimary }} aria-describedby="kitchen-station-joined-note"{{ end }} /></label>
   {{/* Destination (ut-docs#544): printer (a ticket), display (a kitchen
        screen — no address needed), or both. The address rule is enforced
@@ -331,7 +331,7 @@
       <option value="both">{{ T "kitchenstations.destination.both" }}</option>
     </select>
   </label>
-  <p class="muted">{{ T "kitchenstations.destination_help" }}</p>
+  <div class="hint-row">{{ hint (T "kitchenstations.destination_help") }}</div>
   <label>{{ T "kitchenstations.col.address" }} <input type="text" id="kitchen-station-address" name="printer_address" dir="ltr" /></label>
   <p class="muted">{{ T "kitchenstations.address_help" }}</p>
   {{/* Discover printers (ut-docs#140): offers LAN candidates to fill the
@@ -340,7 +340,7 @@
        submitting it. Works in create and edit mode inside the dialog. See
        the script block above. */}}
   <button id="discover-printers-btn" type="button" class="btn secondary kitchen-discover-btn">{{ T "kitchenstations.discover.find_button" }}</button>
-  <p class="muted">{{ T "kitchenstations.discover.help" }}</p>
+  <div class="hint-row">{{ hint (T "kitchenstations.discover.help") }}</div>
   <div id="discover-printers-msg" class="muted kitchen-discover-msg" aria-live="polite"></div>
   <div id="discover-printers-results"></div>
 </form>

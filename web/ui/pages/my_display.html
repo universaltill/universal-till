@@ -12,7 +12,7 @@
 <p id="my-display-save-error" class="login-error" role="alert" hidden>{{ T "settings.error.save_failed" }}</p>
 
 <div class="card" id="my-display-intro">
-  <p class="muted">{{ T "settings.my_display.intro" }}</p>
+  {{ hint (T "settings.my_display.intro") }}
   {{ if .followsMain }}<p class="muted" role="status">{{ T "settings.my_display.replica_notice" }}</p>{{ end }}
   {{ if .noOperator }}<p class="muted" role="status">{{ T "settings.my_display.no_operator" }}</p>{{ end }}
 </div>
@@ -49,9 +49,9 @@
         </select>
       </label>
       {{ $hm := .hintMode }}
-      <p class="muted" data-browsing-mode-hint="category_tabs"{{ if ne $hm "category_tabs" }} hidden{{ end }}>{{ T "settings.sell_screen.browsing_mode_category_tabs_hint" }}</p>
-      <p class="muted" data-browsing-mode-hint="all_filter_chips"{{ if ne $hm "all_filter_chips" }} hidden{{ end }}>{{ T "settings.sell_screen.browsing_mode_all_filter_chips_hint" }}</p>
-      <p class="muted" data-browsing-mode-hint="strip_overflow"{{ if ne $hm "strip_overflow" }} hidden{{ end }}>{{ T "settings.sell_screen.browsing_mode_strip_overflow_hint" }}</p>
+      <div class="hint-row" data-browsing-mode-hint="category_tabs"{{ if ne $hm "category_tabs" }} hidden{{ end }}>{{ hint (T "settings.sell_screen.browsing_mode_category_tabs_hint") }}</div>
+      <div class="hint-row" data-browsing-mode-hint="all_filter_chips"{{ if ne $hm "all_filter_chips" }} hidden{{ end }}>{{ hint (T "settings.sell_screen.browsing_mode_all_filter_chips_hint") }}</div>
+      <div class="hint-row" data-browsing-mode-hint="strip_overflow"{{ if ne $hm "strip_overflow" }} hidden{{ end }}>{{ hint (T "settings.sell_screen.browsing_mode_strip_overflow_hint") }}</div>
       <button class="btn" type="submit">{{ T "common.save" }}</button>
     </fieldset>
   </form>

@@ -4,8 +4,7 @@
      behind each additional till is. On an additional till: the state of this
      till's copy. In place, no dialog; words first, never colour alone. */}}
 <div class="card" id="tills-sales-mirror" data-testid="tills-sales-mirror">
-  <h3>{{ T "tills.sales_mirror.title" }} {{ helpLink "multitill" }}</h3>
-  <p class="muted">{{ T "tills.sales_mirror.help" }}</p>
+  <h3>{{ T "tills.sales_mirror.title" }} {{ helpLink "multitill" }} {{ hint (T "tills.sales_mirror.help") }}</h3>
   {{ if .IsMain }}
     <p data-testid="sales-mirror-state"><strong>{{ if .Killed }}{{ T "tills.sales_mirror.state.off_here" }}{{ else if .On }}{{ T "tills.sales_mirror.status_on" }}{{ else }}{{ T "tills.sales_mirror.status_off" }}{{ end }}</strong>{{ if and .On (not .Killed) }} — {{ printf (T "tills.sales_mirror.window") .WindowDays }}{{ end }}</p>
     {{ if and .On .Tills }}

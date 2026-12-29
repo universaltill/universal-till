@@ -12,8 +12,8 @@
   <div id="tills-sales-mirror" hx-get="/ui/tills/sales-mirror" hx-trigger="load" hx-swap="outerHTML"></div>
   {{ if .ShowQuarantine }}
   <div class="card" data-testid="tills-quarantine">
-    <h4>{{ T "tills.settings.quarantine" }}</h4>
-    <p class="muted">{{ T "sync.quarantine_settings_help" }}
+    <h4>{{ T "tills.settings.quarantine" }} {{ hint (T "sync.quarantine_settings_help") }}</h4>
+    <p class="muted">
       {{ if gt .QuarantineCount 0 }}<strong>{{ .QuarantineCount }} {{ if eq .QuarantineCount 1 }}{{ T "sync.chip_quarantined_one" }}{{ else }}{{ T "sync.chip_quarantined_other" }}{{ end }}</strong>{{ end }}</p>
     <a class="btn secondary" href="/sync-quarantine">{{ T "sync.quarantine_open" }}</a>
   </div>

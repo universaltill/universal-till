@@ -24,7 +24,7 @@
 </div>
 <div class="card">
   <h2>{{ T "reports.dead_stock" }}</h2>
-  <p class="muted" style="margin-block-start:0">{{ T "reports.dead_stock_hint" }}</p>
+  <div class="hint-row">{{ hint (T "reports.dead_stock_hint") }}</div>
   <table class="table">
     <tbody>
       {{ range .DeadStock }}
@@ -37,7 +37,7 @@
 </div>
 <div class="card">
   <h2>{{ T "reports.margins" }}</h2>
-  <p class="muted" style="margin-block-start:0">{{ T "reports.margins_hint" }}</p>
+  <div class="hint-row">{{ hint (T "reports.margins_hint") }}</div>
   <table class="table">
     <tbody>
       {{ range .Margins }}

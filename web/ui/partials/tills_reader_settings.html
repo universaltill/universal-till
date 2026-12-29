@@ -17,9 +17,9 @@
       <input type="password" name="manager_pin" id="phonepair-pin" inputmode="numeric" autocomplete="off"></label>
     <button class="btn {{ if .On }}secondary{{ else }}primary{{ end }}" type="submit">{{ if .On }}{{ T "tap.reader.phone_pairing.turn_off" }}{{ else }}{{ T "tap.reader.phone_pairing.turn_on" }}{{ end }}</button>
   </form>
-  <p class="muted">{{ T "tap.reader.till_id.auto" }}</p>
+  {{ hint (T "tap.reader.till_id.auto") }}
   <details class="reader-id-details"><summary>{{ T "tap.reader.till_id.details" }}</summary>
     <p>{{ T "tap.reader.till_id.label" }}: <strong dir="ltr" class="till-id">{{ .TillID }}</strong></p>
-    <p class="muted">{{ T "tap.reader.till_id.manual" }}</p>
+    {{ hint (T "tap.reader.till_id.manual") }}
   </details>
 </div>

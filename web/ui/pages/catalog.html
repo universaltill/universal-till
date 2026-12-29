@@ -344,7 +344,7 @@
             <button class="btn secondary" type="button" id="autofill-btn" style="align-self:end">{{ T "catalog.autofill" }}</button>
           </div>
           <label class="field-checks"><input type="checkbox" name="forcePlainBarcode" value="1"> {{ T "catalog.barcode.force_plain" }}</label>
-          <div class="muted" style="margin-block-start:.15rem">{{ T "catalog.barcode.force_plain_hint" }}</div>
+          {{ hint (T "catalog.barcode.force_plain_hint") }}
           <div id="autofill-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
           <label>{{ T "catalog.col.name" }} <input type="text" name="name" id="item-name" required></label>
           {{/* ut-docs#4214: the item's type. A gift voucher asks for its value
@@ -356,7 +356,8 @@
             <option value="standard">{{ T "catalog.item_type.standard" }}</option>
             <option value="gift_voucher">{{ T "catalog.item_type.gift_voucher" }}</option>
           </select></label>
-          <div id="item-type-hint" class="muted" style="font-size:.82rem; margin:-.3rem 0 .55rem" hidden>{{ T "catalog.item_type_hint" }} {{ helpLink "vouchers" }}</div>
+          <span id="item-type-hint" class="visually-hidden" hidden>{{ T "catalog.item_type_hint" }}</span>
+          <span id="item-type-hint-control" hidden>{{ hint (T "catalog.item_type_hint") }} {{ helpLink "vouchers" }}</span>
           <div class="field-pair">
             <!-- ut-docs#1284: type="number" corrupts a decimal typed via the
                  kiosk OSK (see index.html's split-tender amount field for the
@@ -511,7 +512,7 @@
            here changes nothing about how it refreshes itself. openCatalogRow
            (below) loads the clicked item into it. -->
       <div class="tab-panel" id="item-form-panel-variants" role="tabpanel" aria-labelledby="item-form-tab-variants" x-show="tab === 'variants'" x-cloak>
-        <p class="muted item-form-needs-save">{{ T "catalog.variants.pick_hint" }}</p>
+        <div class="item-form-needs-save hint-row">{{ hint (T "catalog.variants.pick_hint") }}</div>
         <div class="item-form-needs-item">
           {{ template "catalog_variants" . }}
         </div>
@@ -536,14 +537,14 @@
            changes what is inherited, and re-fetching on select keeps that
            honest without cross-panel wiring. -->
       <div class="tab-panel" id="item-form-panel-modifiers" role="tabpanel" aria-labelledby="item-form-tab-modifiers" x-show="tab === 'modifiers'" x-cloak>
-        <p class="muted item-form-needs-save">{{ T "catalog.save_first_hint" }}</p>
+        <div class="item-form-needs-save hint-row">{{ hint (T "catalog.save_first_hint") }}</div>
         <div class="item-form-needs-item" id="item-modifiers-host">
           <div id="item-modifiers-list"></div>
         </div>
       </div>
 
       <div class="tab-panel" id="item-form-panel-image" role="tabpanel" aria-labelledby="item-form-tab-image" x-show="tab === 'image'" x-cloak>
-        <p class="muted item-form-needs-save">{{ T "catalog.save_first_hint" }}</p>
+        <div class="item-form-needs-save hint-row">{{ hint (T "catalog.save_first_hint") }}</div>
         <div class="item-form-needs-item">
           <form id="image-form" enctype="multipart/form-data">
             <label>{{ T "basket.col.item" }} <input type="text" class="pick-item" id="image-item-label" readonly placeholder="{{ T "catalog.pick_row" }}"></label>
@@ -667,7 +668,7 @@
       </div>
 
       <div class="tab-panel" id="item-form-panel-labels" role="tabpanel" aria-labelledby="item-form-tab-labels" x-show="tab === 'labels'" x-cloak>
-        <p class="muted item-form-needs-save">{{ T "catalog.save_first_hint" }}</p>
+        <div class="item-form-needs-save hint-row">{{ hint (T "catalog.save_first_hint") }}</div>
         <div class="item-form-needs-item">
           <form hx-post="/api/print/labels" hx-target="#labels-msg" hx-swap="innerHTML">
             <label>{{ T "basket.col.item" }} <input type="text" class="pick-item" id="labels-item-label" readonly placeholder="{{ T "catalog.pick_row" }}"></label>
@@ -683,9 +684,9 @@
       </div>
 
       <div class="tab-panel" id="item-form-panel-keypad" role="tabpanel" aria-labelledby="item-form-tab-keypad" x-show="tab === 'keypad'" x-cloak>
-        <p class="muted item-form-needs-save">{{ T "catalog.save_first_hint" }}</p>
+        <div class="item-form-needs-save hint-row">{{ hint (T "catalog.save_first_hint") }}</div>
         <div class="item-form-needs-item">
-          <p class="muted">{{ T "catalog.keypad.hint" }}</p>
+          {{ hint (T "catalog.keypad.hint") }}
           <label>{{ T "basket.col.item" }} <input type="text" class="pick-item" id="keypad-item-label" readonly placeholder="{{ T "catalog.pick_row" }}"></label>
           <input type="hidden" id="keypad-item-id">
           {{/* ut-docs#3605: a mapped key posts /api/catalog/barcode (script below). */}}
@@ -1163,6 +1164,7 @@
     var gv = document.getElementById('item-type').value === 'gift_voucher';
     document.getElementById('item-price').required = !gv;
     document.getElementById('item-type-hint').hidden = !gv;
+    document.getElementById('item-type-hint-control').hidden = !gv;
     document.querySelectorAll('#item-form .item-standard-only').forEach(function (el) { el.hidden = gv; });
   }
   document.getElementById('item-type').addEventListener('change', syncItemType);

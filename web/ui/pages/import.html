@@ -48,7 +48,7 @@
   <h2 id="import-welcome-title">{{ T "import.welcome.title" }}</h2>
   {{/* ADR-0172 §5: the automatic tax plugin install, if the till is doing one. */}}
   {{ if .taxAutoInstall }}{{ template "tax_autoinstall_chip.html" .taxAutoInstall }}{{ end }}
-  <p class="muted">{{ T "import.welcome.intro" }}</p>
+  {{ hint (T "import.welcome.intro") }}
   <div class="import-welcome-grid">
     <div class="import-welcome-option" data-welcome-option="file">
       <h3>{{ T "import.welcome.file.title" }}</h3>
@@ -98,7 +98,7 @@
 {{ end }}
 
 <div class="card" id="import-card">
-  <p class="muted">{{ T "import.help" }}</p>
+  {{ hint (T "import.help") }}
   <!-- ut-docs#1510: hx-indicator + hx-disabled-elt — a real pilot import
        (217 items/22 categories, plus thousands of receipt PDFs to parse
        past in a .bkp) can leave the screen looking inert for a real
@@ -187,7 +187,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
      installed → a link to the plugin store's Import category. -->
 <div class="card" id="import-system-card" data-testid="import-system-card" style="margin-block-start:1rem">
   <h3>{{ T "import.system.title" }}</h3>
-  <p class="muted">{{ T "import.system.help" }}</p>
+  {{ hint (T "import.system.help") }}
   {{ range $i, $e := .systemImporters }}
   <section class="import-system-entry" data-import-system-entry="{{ $e.PluginID }}" aria-labelledby="import-system-name-{{ $i }}">
     <h4 id="import-system-name-{{ $i }}">{{ $e.Name }}</h4>
@@ -210,7 +210,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
                 hx-target="next .import-system-result" hx-swap="innerHTML"
                 hx-indicator="closest .import-system-entry" hx-disabled-elt="closest fieldset">{{ T "import.import" }}</button>
       </div>
-      {{ if not $.canManagePlugins }}<p class="muted">{{ T "import.system.ask_manager" }}</p>{{ end }}
+      {{ if not $.canManagePlugins }}{{ hint (T "import.system.ask_manager") }}{{ end }}
       <div class="htmx-indicator import-system-busy"><span class="animate-spin" aria-hidden="true">⏳</span> {{ T "import.system.busy" }}</div>
       <div class="import-system-result" aria-live="polite"></div>
     </fieldset>
@@ -222,7 +222,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
     <a class="btn primary" href="/plugins/store?type=import">{{ T "import.system.get_importer" }}</a>
   </div>
   {{ else }}
-  <p class="muted">{{ T "import.system.ask_manager" }}</p>
+  {{ hint (T "import.system.ask_manager") }}
   {{ end }}
   {{ end }}
 </div>
@@ -279,10 +279,10 @@ document.getElementById('import-result').addEventListener('change', function (e)
     <a class="btn secondary" href="/settings#settings-data">{{ T "import.sample.settings_link" }}</a>
   </div>
   {{ else if .sampleOnReplica }}
-  <p class="muted">{{ T "import.sample.help" }}</p>
+  {{ hint (T "import.sample.help") }}
   <div class="pos-notice info" role="status" data-persist data-testid="import-replica-notice" data-sample-replica="1"><span class="notice-text">{{ T "import.error.replica_use_primary" }}</span></div>
   {{ else }}
-  <p class="muted">{{ T "import.sample.help" }}</p>
+  {{ hint (T "import.sample.help") }}
   <div id="sample-data-msg" aria-live="polite">
     <button type="button" class="btn primary" hx-post="/api/import/sample-data" hx-target="#sample-data-msg" hx-swap="innerHTML"
             hx-disabled-elt="this" data-testid="sample-data-load">{{ T "import.sample.load_btn" }}</button>

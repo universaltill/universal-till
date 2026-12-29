@@ -16,7 +16,7 @@
 {{ end }}
 
 <div class="card">
-  <p class="muted">{{ T "vouchers.intro" }}</p>
+  <div class="hint-row">{{ hint (T "vouchers.intro") }}</div>
   {{/* The search box is type="search": osk.js gives it the on-screen
        keyboard on a touch till like every other admin search field, and
        Enter submits this form (the htmx request below).
@@ -54,7 +54,7 @@
      form only ever previews. */}}
 <div class="card" id="vouchers-import" style="margin-block-start:1rem">
   <h2>{{ T "vouchers_import.title" }} {{ helpLink "voucher-import" }}</h2>
-  <p class="muted">{{ T "vouchers_import.help" }}</p>
+  <div class="hint-row">{{ hint (T "vouchers_import.help") }}</div>
   <form id="vouchers-import-form" hx-post="/api/vouchers/import" hx-target="#vouchers-import-result" hx-swap="innerHTML"
         enctype="multipart/form-data" hx-indicator="#vouchers-import-busy" hx-disabled-elt="find button[type=submit]">
     <input type="hidden" name="commit" value="0">
@@ -75,9 +75,9 @@
 <div id="vouchers-list" aria-live="polite"
      hx-get="/ui/vouchers/list" hx-trigger="vouchers-imported from:body" hx-include="#vouchers-filter" hx-swap="outerHTML">
   {{ if $l.vouchers }}
-  <div style="display:flex; flex-wrap:wrap; gap:.35rem .8rem; align-items:center; margin-block:.6rem">
+  <div class="hint-row" style="display:flex; flex-wrap:wrap; gap:.35rem .8rem; align-items:center; margin-block:.6rem">
     <a class="btn secondary" href="{{ $l.exportHref }}" hx-boost="false" download>{{ T "audit.export_btn" }}</a>
-    <span class="muted">{{ T "vouchers.export_help" }}</span>
+    {{ hint (T "vouchers.export_help") }}
   </div>
   {{ if $l.truncated }}<p class="muted">{{ printf (T "vouchers.limit_note") $l.limit }}</p>{{ end }}
   <div style="overflow-x:auto">

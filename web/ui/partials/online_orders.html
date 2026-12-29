@@ -29,12 +29,12 @@
     <details class="delivery-panel" data-panel="online-pause">
       <summary class="btn delivery-btn-text" data-testid="online-orders-pause">{{ T "online_orders.pause" }}</summary>
       <div class="delivery-panel-body" role="group" aria-label="{{ T "online_orders.pause" }}">
-        <p class="muted">{{ T "online_orders.pause_help" }}</p>
+        {{ hint (T "online_orders.pause_help") }}
         <div class="delivery-chips">
           {{ range .PausePresets }}<button type="button" class="btn delivery-btn" hx-post="/ui/online-orders/service" hx-vals='{{ jsonVals "state" "paused" "minutes" . }}' hx-target="#online-orders-msg" hx-swap="innerHTML">{{ TM "delivery.action.minutes" "minutes" . }}</button>{{ end }}
           <button type="button" class="btn delivery-btn" hx-post="/ui/online-orders/service" hx-vals='{{ jsonVals "state" "paused" }}' hx-target="#online-orders-msg" hx-swap="innerHTML">{{ T "online_orders.pause_open_end" }}</button>
         </div>
-        <p class="muted">{{ T "online_orders.pause_website_help" }}</p>
+        {{ hint (T "online_orders.pause_website_help") }}
         <div class="delivery-chips" data-testid="online-orders-pause-website">
           {{ range .PausePresets }}<button type="button" class="btn delivery-btn" hx-post="/ui/online-orders/service" hx-vals='{{ jsonVals "state" "paused" "scope" "website" "minutes" . }}' hx-target="#online-orders-msg" hx-swap="innerHTML">{{ TM "delivery.action.minutes" "minutes" . }}</button>{{ end }}
           <button type="button" class="btn delivery-btn" hx-post="/ui/online-orders/service" hx-vals='{{ jsonVals "state" "paused" "scope" "website" }}' hx-target="#online-orders-msg" hx-swap="innerHTML">{{ T "online_orders.pause_open_end" }}</button>

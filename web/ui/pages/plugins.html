@@ -31,7 +31,7 @@
            covers the group. */}}
       <div x-show="p.bundled && (i === 0 || !items[i - 1].bundled)" style="grid-column:1 / -1" data-testid="plugins-built-in-heading">
         <h2 style="margin:.2rem 0">{{ T "plugins.manage.group.built_in" }}</h2>
-        <p class="muted" style="margin:.2rem 0">{{ T "plugins.manage.built_in_hint" }}</p>
+        {{ hint (T "plugins.manage.built_in_hint") }}
       </div>
       <div class="card" x-data="{ vOpen: false, versions: null, vLoading: false, vError: null }">
         <div style="display:flex; justify-content:space-between; align-items:baseline">
@@ -140,7 +140,7 @@
                 <span class="tag">{{ T "plugins.manage.currently_installed" }}</span>
               </div>
               <template x-if="(versions || []).filter(function (v) { return v.version !== p.version; }).length === 0">
-                <p class="muted">{{ T "plugins.manage.no_versions" }}</p>
+                {{ hint (T "plugins.manage.no_versions") }}
               </template>
               <ul style="list-style:none; padding:0; margin:0">
                 <template x-for="v in (versions || []).filter(function (v) { return v.version !== p.version; })" :key="v.version">
