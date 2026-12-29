@@ -30,7 +30,7 @@ func TestBuiltinBundleSpec(t *testing.T) {
 
 func TestHasFirstPartyBundle(t *testing.T) {
 	ids := []string{"com.universaltill.language-tr", "com.universaltill.language-pt-br", "com.vendor.language-fa", "com.universaltill.tax-gb"}
-	for lang, want := range map[string]bool{"tr": true, "pt": true, "fa": false, "ar": false} {
+	for lang, want := range map[string]bool{"tr": true, "pt": false, "pt-br": true, "fa": false, "ar": false} {
 		if got := hasFirstPartyBundle(ids, lang); got != want {
 			t.Errorf("hasFirstPartyBundle(%q) = %v, want %v", lang, got, want)
 		}
@@ -38,8 +38,8 @@ func TestHasFirstPartyBundle(t *testing.T) {
 	if !hasFirstPartyBundle([]string{"com.universaltill.language-pt-br"}, "pt-br") {
 		t.Error("a regional bundle id must match its own tag")
 	}
-	if !hasFirstPartyBundle([]string{"com.universaltill.language-PT-BR"}, "pt") {
-		t.Error("a regional bundle satisfies its base language")
+	if hasFirstPartyBundle([]string{"com.universaltill.language-PT-BR"}, "pt") {
+		t.Error("a regional bundle is not the base language's")
 	}
 	if hasFirstPartyBundle([]string{"com.universaltill.language-tr-glossary"}, "tr") {
 		t.Error("a longer first-party id is not the tr bundle")
@@ -58,7 +58,7 @@ func TestInstallBuiltinLocaleBundle(t *testing.T) {
 	orig := builtinBundleInstallFn
 	builtinBundleInstallFn = func(_ context.Context, _ *common.Deps, spec basePluginSpec, accept func(*marketplace.PluginSummary) bool) error {
 		calls = append(calls, spec)
-		official = accept(&marketplace.PluginSummary{TrustTier: "official"}) && !accept(&marketplace.PluginSummary{TrustTier: "community"})
+		official = accept(&marketplace.PluginSummary{TrustTier: "official", AvailableLocales: []string{"tr"}}) && !accept(&marketplace.PluginSummary{TrustTier: "community", AvailableLocales: []string{"tr"}})
 		return failWith
 	}
 	t.Cleanup(func() { builtinBundleInstallFn = orig })
@@ -103,6 +103,7 @@ func TestInstallBuiltinLocaleBundle(t *testing.T) {
 
 	// Installed: marked done, never reinstalled even if later removed.
 	seedInstalledPluginManifest(t, db, "com.universaltill.language-tr", "Turkish", "universaltill", "2.20261104.1", "language")
+	setLocale("tr") // a region would keep looking for its own bundle (ut-docs#8880)
 	installBuiltinLocaleBundle(ctx, d, now.Add(72*time.Hour))
 	installBuiltinLocaleBundle(ctx, d, now.Add(200*time.Hour))
 	if len(calls) != 4 {

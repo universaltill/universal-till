@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netreach"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -90,7 +91,7 @@ func settingsInstallableLanguagesCached(ctx context.Context, d *common.Deps) []i
 // the current catalog list offers is accepted, so a form can never name an
 // arbitrary listing (same rule as POST /api/setup/language).
 func queueSettingsLanguageInstall(ctx context.Context, d *common.Deps, locale string) bool {
-	locale = baseLang(strings.TrimSpace(locale))
+	locale = localetag.Normalize(strings.TrimSpace(locale))
 	if !slices.ContainsFunc(settingsInstallableLanguages(ctx, d), func(l installableLanguage) bool { return l.Locale == locale }) {
 		return false
 	}
@@ -111,7 +112,7 @@ func queueSettingsLanguageInstall(ctx context.Context, d *common.Deps, locale st
 // only wants staff to be able to pick it). Only a locale the current catalog
 // list offers is accepted, like queueSettingsLanguageInstall.
 func queueLanguageDownload(ctx context.Context, d *common.Deps, locale string) bool {
-	locale = baseLang(strings.TrimSpace(locale))
+	locale = localetag.Normalize(strings.TrimSpace(locale))
 	if !slices.ContainsFunc(settingsInstallableLanguages(ctx, d), func(l installableLanguage) bool { return l.Locale == locale }) {
 		return false
 	}
@@ -134,9 +135,11 @@ func clearLanguageSwitchPending(ctx context.Context, d *common.Deps) {
 	}
 }
 
-// installedLocaleFor returns the installed locale to apply for a picked base
-// language: the exact code when installed, else the first installed locale
-// with the same base language (a pack may ship de-DE rather than de).
+// installedLocaleFor returns the installed locale to apply for a picked
+// language: the exact code when installed, else, for a base language, the
+// first installed locale of it (a pack may ship de-DE rather than de). While
+// the pick is still queued only the exact code counts (languagePackQueued):
+// an installed pt-br does not answer a pick of pt.
 func installedLocaleFor(locale string) string {
 	avail := httpx.AvailableLocales()
 	if slices.Contains(avail, locale) {
@@ -148,6 +151,16 @@ func installedLocaleFor(locale string) string {
 		}
 	}
 	return ""
+}
+
+// languagePackQueued reports whether locale's pack is still on the pending
+// list.
+func languagePackQueued(ctx context.Context, d *common.Deps, locale string) (bool, error) {
+	pending, err := loadPendingBasePlugins(ctx, d)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(pending, basePluginSpec{CanonicalType: "language", Locale: locale}), nil
 }
 
 // languageSwitchView is the Language card chip's state.
@@ -188,7 +201,8 @@ func pendingLanguageSwitch(ctx context.Context, d *common.Deps) *languageSwitchV
 		return nil
 	}
 	v := &languageSwitchView{Locale: locale, NativeName: httpx.NativeLanguageName(locale)}
-	if apply := installedLocaleFor(locale); apply != "" {
+	queued, err := languagePackQueued(ctx, d, locale)
+	if apply := installedLocaleFor(locale); apply != "" && (!queued || localetag.Normalize(apply) == localetag.Normalize(locale)) {
 		if time.Since(pickedAt) > languageSwitchApplyWindow {
 			clearLanguageSwitchPending(ctx, d)
 			return nil
@@ -196,13 +210,12 @@ func pendingLanguageSwitch(ctx context.Context, d *common.Deps) *languageSwitchV
 		v.State, v.ApplyLocale = "ready", apply
 		return v
 	}
-	pending, err := loadPendingBasePlugins(ctx, d)
 	if err != nil {
 		logging.L().Warnf("settings: read pending base plugins: %v", err)
 		v.State = "installing" // unknown: keep waiting rather than give up
 		return v
 	}
-	if slices.Contains(pending, basePluginSpec{CanonicalType: "language", Locale: locale}) {
+	if queued {
 		v.State = "installing"
 		return v
 	}
