@@ -201,7 +201,7 @@
       "tr": "e85e0675be46edacdb834fb4334382bf08a9367b7bc0e9788134ccaf28a0be71"
     },
     "reports": {
-      "en": "4e4983c5cfe148f091a050bb3b1fa259d674420db518bf19f17947e4c85c4938",
+      "en": "50c312cbb5301cb4e63cd5ed8e6230e44b999cfccf45ff03ae4851469fc6ef75",
       "fa": "9128e43e14c01bf5ee59d6deaf89dbd9dfd3b550ac4d340083edf1585b09ba4f",
       "ar": "f7e7a0a568ccdd6f2e48538d6123e72a77ce86cc3c8d4a248fb1734f86a7fa15",
       "tr": "2f45fcedbfbaecd1b5c0aa6a167be76c1a24c3dece11a42519f7ff1f9c17d7e9"
@@ -1063,7 +1063,7 @@
       "sha256": "10b55aa44c7b0a7a12f2465ed964cb9232a36cb2f3f492c28479a6d59841512f"
     },
     "internal/pages/reports_page.go": {
-      "sha256": "55d84daab555aa66e23bfb57f5f85014fdec2016ff173261b333c0b394a465fe"
+      "sha256": "9514ce96d92222ade563d59722fdcbe62a8ceaab9233142d0e835b8b2809370a"
     },
     "internal/pages/reports_tab_online_channels.go": {
       "sha256": "aa9f2ac586ad40ce444b85aac4a1403cf9edbae3201673afc076daa8821145f1"
@@ -2731,7 +2731,7 @@
       "sha256": "c8a6ad2106874c86a1a31a5c0f908a5eafc049008fe0f4ebb6792ba17afa659b"
     },
     "web/ui/partials/reports_tab_eod.html": {
-      "sha256": "0a66f9d95a3f314fa40e4657292b80e911ccf949ee9895763025e3772777e6e4"
+      "sha256": "846db10d2dc8c99529e923b353b403213cacc6b720b24e1d7fd9825a78c968de"
     },
     "web/ui/partials/reports_tab_forecast.html": {
       "sha256": "b12de270dc0aecee9cd58a191a26438df389c637c98c7bb6c8c14b3cb79f9d46"

@@ -258,3 +258,34 @@ func TestPostSettingsEOD_WeekStart_SavedAfterApproverPIN(t *testing.T) {
 		}
 	}
 }
+
+// Review (ut-docs#8933): the clocks may skip midnight on the day a week starts
+// (the Azores, in Portugal, whose weeks start on Sunday: 2026-03-29). time.Date
+// then answers 23:00 on Saturday, which moved the whole week a day back.
+func TestCalendarWindow_MidnightSkippedByClockChange(t *testing.T) {
+	for _, zone := range []string{"Atlantic/Azores", "Asia/Beirut", "Europe/Lisbon", "America/New_York"} {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var prevTo time.Time
+		first := time.Date(2025, 12, 28, 0, 0, 0, 0, time.UTC) // fixed-date:ok a Sunday, injected anchor
+		for i := 0; i < 371; i++ {
+			anchor := first.AddDate(0, 0, i)
+			sunday := anchor.AddDate(0, 0, -int(anchor.Weekday()))
+			from, to := calendarWindow("week", anchor, 0, 0, time.Sunday, loc)
+			if from.Format("2006-01-02") != sunday.Format("2006-01-02") || to.Format("2006-01-02") != sunday.AddDate(0, 0, 7).Format("2006-01-02") {
+				t.Fatalf("%s, anchor %s: %v..%v, want the week of Sunday %s", zone, anchor.Format("2006-01-02"), from, to, sunday.Format("2006-01-02"))
+			}
+			// Weeks meet: no sale is in two weeks or in none.
+			if i > 0 && i%7 == 0 && !from.Equal(prevTo) {
+				t.Fatalf("%s: week of %s starts %v, the one before ended %v", zone, sunday.Format("2006-01-02"), from, prevTo)
+			}
+			prevTo = to
+			noon := time.Date(anchor.Year(), anchor.Month(), anchor.Day(), 12, 0, 0, 0, loc)
+			if got := businessDateFor(noon, 0, 0).Format("2006-01-02"); got != anchor.Format("2006-01-02") {
+				t.Fatalf("%s: business date of %v = %s", zone, noon, got)
+			}
+		}
+	}
+}

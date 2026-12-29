@@ -98,7 +98,42 @@ func businessDateFor(t time.Time, hh, mm int) time.Time {
 	if t.Before(boundary) {
 		d = t.AddDate(0, 0, -1)
 	}
-	return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, loc)
+	return wallClock(d.Year(), d.Month(), d.Day(), 0, 0, loc)
+}
+
+// wallClock is time.Date, except that a clock time skipped by a clock change
+// becomes the first one after it. time.Date may answer with an hour before the
+// change: midnight of 2026-03-29 in the Azores is then 23:00 on the 28th, a day
+// (and so a week) too early.
+func wallClock(y int, m time.Month, d, hh, mm int, loc *time.Location) time.Time {
+	t := time.Date(y, m, d, hh, mm, 0, 0, loc)
+	want := time.Date(y, m, d, hh, mm, 0, 0, time.UTC)
+	got := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, time.UTC)
+	if skipped := want.Sub(got); skipped > 0 {
+		t = t.Add(skipped)
+	}
+	return t
+}
+
+// calendarWindow is the [from, to) of the day, week, month or year that holds
+// anchor's calendar date, each end at hh:mm in loc. The dates are counted in
+// UTC, which has no clock changes, and each end is placed in loc on its own.
+func calendarWindow(period string, anchor time.Time, hh, mm int, weekStart time.Weekday, loc *time.Location) (from, to time.Time) {
+	y, m, d := anchor.Date()
+	at := func(y int, m time.Month, d int) time.Time { return wallClock(y, m, d, hh, mm, loc) }
+	switch period {
+	case "day":
+		return at(y, m, d), at(y, m, d+1)
+	case "week":
+		// The shop's week: its first day through (exclusive) the next one.
+		wd := time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Weekday()
+		d -= (int(wd) - int(weekStart) + 7) % 7
+		return at(y, m, d), at(y, m, d+7)
+	case "month":
+		return at(y, m, 1), at(y, m+1, 1)
+	default: // year
+		return at(y, time.January, 1), at(y+1, time.January, 1)
+	}
 }
 
 // weekdaySlotKeys are the day names indexed by time.Weekday (SQLite's %w).
@@ -117,7 +152,8 @@ func parseReportWindow(r *http.Request, businessDayStart string, weekStart time.
 	hh, mm := parseBusinessDayStart(businessDayStart)
 	anchorDate := businessDateFor(reportNow(), hh, mm)
 	if a := r.URL.Query().Get("anchor"); a != "" {
-		if parsed, err := time.ParseInLocation("2006-01-02", a, time.Local); err == nil {
+		// Only the date is used; in UTC every date has a midnight.
+		if parsed, err := time.Parse("2006-01-02", a); err == nil {
 			anchorDate = parsed
 		}
 	}
@@ -131,28 +167,7 @@ func parseReportWindow(r *http.Request, businessDayStart string, weekStart time.
 		return reportWindow{From: from, To: to, Anchor: anchorStr, Hour: hh, Minute: mm}
 	}
 
-	at := func(y int, m time.Month, d int) time.Time {
-		return time.Date(y, m, d, hh, mm, 0, 0, time.Local)
-	}
-
-	var from, to time.Time
-	switch period {
-	case "day":
-		from = at(anchorDate.Year(), anchorDate.Month(), anchorDate.Day())
-		to = from.AddDate(0, 0, 1)
-	case "week":
-		// The shop's week: its first day through (exclusive) the next one.
-		first := anchorDate.AddDate(0, 0, -((int(anchorDate.Weekday()) - int(weekStart) + 7) % 7))
-		from = at(first.Year(), first.Month(), first.Day())
-		to = from.AddDate(0, 0, 7)
-	case "month":
-		from = at(anchorDate.Year(), anchorDate.Month(), 1)
-		to = from.AddDate(0, 1, 0)
-	case "year":
-		from = at(anchorDate.Year(), time.January, 1)
-		to = from.AddDate(1, 0, 0)
-	}
-
+	from, to := calendarWindow(period, anchorDate, hh, mm, weekStart, time.Local)
 	return reportWindow{From: from, To: to, Label: label, Anchor: anchorStr, Hour: hh, Minute: mm}
 }
 
@@ -195,8 +210,8 @@ type reportPreset struct {
 func reportPresets(r *http.Request, current reportWindow, businessDayStart string, weekStart time.Weekday) []reportPreset {
 	hh, mm := parseBusinessDayStart(businessDayStart)
 	today := businessDateFor(reportNow(), hh, mm)
-	if _, err := time.ParseInLocation("2006-01-02", r.URL.Query().Get("anchor"), time.Local); err != nil {
-		if a, err := time.ParseInLocation("2006-01-02", current.Anchor, time.Local); err == nil {
+	if _, err := time.Parse("2006-01-02", r.URL.Query().Get("anchor")); err != nil {
+		if a, err := time.Parse("2006-01-02", current.Anchor); err == nil {
 			today = a
 		}
 	}

@@ -364,7 +364,7 @@ var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 	// key, which would override the country.
 	{Key: ReportsWeekStartKey, Region: "settings-reports-business-day", Page: "/reports",
 		LabelKey: "reports.week_start.label", HintKey: "reports.week_start.help", Kind: AgentSettingText, ReadValue: true,
-		Type: SettingTypeEnum, Tier: SettingTierNormal, Options: WeekdayValues, MinTillVersion: "0.48.0"},
+		Type: SettingTypeEnum, Tier: SettingTierNormal, Options: WeekdayValues, MinTillVersion: "0.48.1"},
 	{Key: "theme", Region: "settings-theme", LabelKey: "settings.theme.title", HintKey: "settings.theme.help_per_till", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierNormal, Default: "monarch", Pattern: `^[a-z0-9][a-z0-9_-]{0,39}$`},
 	{Key: "notifications.enabled", Region: "settings-notices", LabelKey: "settings.notifications.enable", HintKey: "settings.notifications.help", Kind: AgentSettingBool, ReadValue: true,

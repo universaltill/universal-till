@@ -2085,7 +2085,7 @@
       "label_key": "reports.week_start.label",
       "description_key": "reports.week_start.help",
       "region": "settings-reports-business-day",
-      "min_till_version": "0.48.0",
+      "min_till_version": "0.48.1",
       "audit": "",
       "writable_by_till_agent": false,
       "remote_writable": false,
