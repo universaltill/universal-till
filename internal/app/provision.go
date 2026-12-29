@@ -267,3 +267,27 @@ func provisionDesktopWindowDefaults(ctx context.Context, sqlDB *sql.DB, trigger 
 	}
 	return true, nil
 }
+
+// releaseSeededKiosk opens a till whose full screen nobody asked for in a
+// normal maximized window (owner 2026-12-29: no full screen by default).
+// Installers before 0.49 switched kiosk mode on by themselves. A person's own
+// choice is in the audit trail and stays.
+func releaseSeededKiosk(ctx context.Context, sqlDB *sql.DB) error {
+	settingsRepo := data.NewSettingsRepo(sqlDB)
+	if _, seeded, err := settingsRepo.Get(ctx, desktopWindowDefaultsProvisionedKey); err != nil || !seeded {
+		return err
+	}
+	if mode, ok, err := settingsRepo.Get(ctx, common.KeyWindowMode); err != nil || !ok || mode != "kiosk" {
+		return err
+	}
+	posRepo := data.NewPOSRepo(sqlDB)
+	chosen, err := posRepo.HasAuditEntry(ctx, "settings", common.KeyWindowMode, "window_mode_changed")
+	if err != nil || chosen {
+		return err
+	}
+	if err := settingsRepo.Set(ctx, common.KeyWindowMode, "maximized"); err != nil {
+		return err
+	}
+	return posRepo.InsertAudit(ctx, nil, "system", "settings", common.KeyWindowMode, "seeded_kiosk_released",
+		map[string]any{"mode": "maximized"}, time.Now().UTC().Format(time.RFC3339), "")
+}

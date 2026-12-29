@@ -70,6 +70,8 @@
     if (!m) return;
     m.textContent = text;
     m.className = 'power-msg ' + (kind || '');
+    var c = root(); // while something is under way: only a spinner and what is happening
+    if (c) c.classList.toggle('is-working', kind === 'status' && c.getAttribute('aria-busy') === 'true');
     if (kind === 'error') m.setAttribute('role', 'alert'); else m.removeAttribute('role');
     if (text) m.scrollIntoView({ block: 'nearest' }); // a scrolled panel must not hide the answer
   }
@@ -159,7 +161,7 @@
         .catch(function () {
           misses++; progress(null);
           // Down for good after the new version said it is closing: done.
-          if (sawFinishing && misses >= 8) { say(T.gone, 'status'); return; }
+          if (sawFinishing && misses >= 8) { c.removeAttribute('aria-busy'); say(T.gone, 'status'); return; }
           setTimeout(poll, 1000);
         });
     }
@@ -219,6 +221,8 @@
       var pin = pinEl ? pinEl.value : '';
       var buttons = c.querySelectorAll('[data-power-action]');
       buttons.forEach(function (x) { x.disabled = true; });
+      // Shown at the press, before the till has answered.
+      if (action !== 'android-update') { c.setAttribute('aria-busy', 'true'); say(c.getAttribute('data-t-working'), 'status'); }
       if (action === 'android-update') {
         var androidRunning = true;
         androidPanelRunning = true;
@@ -226,6 +230,7 @@
           if (!androidRunning) return;
           androidRunning = false;
           androidPanelRunning = false;
+          c.removeAttribute('aria-busy');
           buttons.forEach(function (x) { x.disabled = false; });
           if (pinEl) pinEl.disabled = false;
           say(text, 'error');
@@ -236,6 +241,7 @@
           finishAndroid(T.android.nobridge);
           return;
         }
+        c.setAttribute('aria-busy', 'true');
         say(T.android.downloading, 'status');
         window.utAndroidUpdater.install(pin).then(function (outcome) {
           if (outcome === 'started') return;
@@ -291,12 +297,14 @@
           var m = msgEl(); if (m) m.focus();
           return;
         }
+        c.removeAttribute('aria-busy');
         buttons.forEach(function (x) { x.disabled = false; });
         var e = res.j && res.j.error;
         if (pinEl) pinEl.value = ''; // never leave a manager PIN in the field
         say((e && e.message) || T.err, 'error');
         if (pinEl && e && (e.code === 'pin_required' || e.code === 'pin_invalid' || e.code === 'pin_not_authorized')) pinEl.focus();
       }).catch(function () {
+        c.removeAttribute('aria-busy');
         buttons.forEach(function (x) { x.disabled = false; });
         if (pinEl) pinEl.value = '';
         say(T.err, 'error');
@@ -323,6 +331,7 @@
       say(T.installing, 'status');
     } else if (s.state === 'closed') {
       androidPanelRunning = false;
+      c.removeAttribute('aria-busy');
       var buttons = c.querySelectorAll('[data-power-action]');
       buttons.forEach(function (x) { x.disabled = false; });
       var pin = document.getElementById('power-pin');
@@ -330,6 +339,7 @@
       say(T.again, 'status');
     } else if (s.state === 'failed' || s.state === 'needs_permission') {
       androidPanelRunning = false;
+      c.removeAttribute('aria-busy');
       var buttonsAgain = c.querySelectorAll('[data-power-action]');
       buttonsAgain.forEach(function (x) { x.disabled = false; });
       var pinAgain = document.getElementById('power-pin');

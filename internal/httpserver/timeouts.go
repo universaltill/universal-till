@@ -4,7 +4,10 @@
 package httpserver
 
 import (
+	"context"
+	"net"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -83,10 +86,40 @@ func New(h http.Handler) *http.Server {
 
 // newWith lets tests shorten the timeouts; production uses New.
 func newWith(h http.Handler, l limits) *http.Server {
-	return &http.Server{
+	closing := make(chan struct{})
+	srv := &http.Server{
+		BaseContext: func(net.Listener) context.Context {
+			return context.WithValue(context.Background(), closingKey{}, closing)
+		},
 		Handler:           boundWrites(boundBodies(h, l.bodyGrace, l.bodyRate), l.writeGrace, l.writeRate, l.writeChunk),
 		ReadHeaderTimeout: l.hdr,
 		IdleTimeout:       l.idle,
 		MaxHeaderBytes:    MaxHeaderBytes,
 	}
+	var once sync.Once
+	srv.RegisterOnShutdown(func() { once.Do(func() { close(closing) }) })
+	return srv
+}
+
+type closingKey struct{}
+
+// StreamContext is a request's context for a handler that keeps its answer
+// open: an event stream or a long poll. It also ends when the server begins to
+// shut down. Shutdown waits for every open request and ends none itself, so
+// one open stream made every "Close app" take the full five seconds. Ordinary
+// requests keep r.Context() and are allowed to finish.
+func StreamContext(r *http.Request) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(r.Context())
+	closing, _ := r.Context().Value(closingKey{}).(chan struct{})
+	if closing == nil {
+		return ctx, cancel
+	}
+	go func() {
+		select {
+		case <-closing:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
 }

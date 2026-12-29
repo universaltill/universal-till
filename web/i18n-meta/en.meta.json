@@ -326,6 +326,7 @@
   "power.restart.hint": {"description": "Hint under Restart app in the Power panel.", "review": "standard", "max_length": 90},
   "power.restart.confirm": {"description": "Question in the confirm dialog after pressing Restart app.", "review": "standard", "max_length": 120},
   "power.restart.confirm_ok": {"description": "Confirm button of the restart question; the verb that commits it.", "review": "standard", "max_length": 24},
+  "power.status.working": {"description": "Shown beside a spinner in the Power panel right after the press, before the till has answered.", "review": "standard", "max_length": 40},
   "power.close.btn": {"description": "Button in the Power panel that stops the till app.", "review": "standard", "max_length": 30},
   "power.close.try_again": {"description": "Power panel action label after an accepted close did not stop the app.", "review": "standard", "max_length": 30},
   "power.close.still_open": {"description": "Shown after the app remains open for 15 seconds after accepting Close app.", "review": "standard", "max_length": 90},

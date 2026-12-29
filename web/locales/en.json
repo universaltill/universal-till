@@ -3434,6 +3434,7 @@
   "power.none": "This device offers no power controls here.",
   "power.android_note": "This tablet cannot be turned off from the app. Use its own power button.",
   "power.status.restarting": "Restarting the app… this screen comes back by itself.",
+  "power.status.working": "Please wait…",
   "power.status.closing": "Closing the app…",
   "power.status.closing_android": "Closing the app… the tablet's home screen comes next.",
   "power.status.powering_off": "Turning the device off…",

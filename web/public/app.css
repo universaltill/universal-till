@@ -3700,6 +3700,13 @@ body.osk-padded #power-panel { inset-block-end: var(--osk-reserved-height, 17rem
 .power-actions .btn { inline-size: 100%; min-inline-size: 0; justify-content: flex-start; text-align: start; }
 .power-hint { margin-block: 0 .4rem; font-size: .85em; }
 .power-msg:not(:empty) { margin-block-start: .4rem; }
+/* Closing, restarting, updating: one large spinner and what is happening. */
+#power-panel-content.is-working > :not(#power-msg, .update-bar), #power-panel:has(.is-working) #power-panel-title .help-hint { display: none; }
+#power-panel-content.is-working .power-msg { padding-block: 1.2rem; text-align: center; font-size: 1.1rem; font-weight: 600; outline: none; }
+#power-panel-content.is-working .power-msg::before, .is-working-row::before { content: ""; display: block; inline-size: 3.2rem; block-size: 3.2rem; margin: 0 auto 1rem;
+  border: .35rem solid var(--border); border-block-start-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite !important; }
+.is-working-row:not(:empty) { display: flex; align-items: center; gap: .6rem; font-weight: 600; }
+.is-working-row::before { inline-size: 1.5rem; block-size: 1.5rem; margin: 0; border-width: .2rem; }
 .power-msg.error { color: var(--danger, #b00020); font-weight: 600; }
 /* ADR-0290: End of day above the PIN field, the "not closed yet" note and the
    "installs the update first" note. Text plus weight carry the meaning, the
@@ -5890,7 +5897,7 @@ details.release-note[open] { padding-block-end: .8rem; }
 .colour-pick-hue { appearance: none; -webkit-appearance: none; inline-size: 100%; block-size: 1.5rem; margin: 0; border-radius: 99px; padding: 0; direction: ltr; border: 1px solid var(--border);
   background: linear-gradient(90deg, red, #ff0, #0f0, #0ff, #00f, #f0f, red); }
 .colour-pick-hue::-webkit-slider-thumb { -webkit-appearance: none; inline-size: 2rem; block-size: 2rem; border-radius: 50%; border: 3px solid #fff; background: var(--hue, red); box-shadow: 0 0 0 1px rgba(15, 23, 42, .6); }
-.colour-pick-code { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
+label.colour-pick-code { display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: .5rem; font-size: .9rem; }
 .colour-pick-code input { inline-size: 8rem; min-block-size: 44px; }
 .photo-cutout-swatch-white { background: #fff; }
 .photo-cutout-swatch-none {
@@ -7135,10 +7142,19 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 /* One look for every row in Settings (owner 2026-12-29): the name in its own
    column, fields of one width, buttons as tall as the fields, then the "?".
    An opened explanation takes the line below. */
-.set-line { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem; margin-block: .5rem; }
+.set-line { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; margin-block: .5rem; }
 .set-line > .set-row { flex: 0 1 auto; margin: 0; }
 .set-line .hint-btn { margin-block: 0; }
 #window-mode-status { display: contents; }
+/* An empty message place takes no room, so it cannot push the "?" aside. */
+.set-row > span[aria-live]:empty { margin-inline-start: -.5rem; }
+/* Payments: name 11rem, field 18rem, button 6.5rem, "?" in every row. */
+#settings-payments .set-row > .btn[type="submit"], #settings-payments .set-line > .btn { flex: 0 0 6.5rem; padding-inline: .4rem; }
+#settings-payments label.set-row:has(> input[type="checkbox"]) { flex: 0 1 36.5rem; flex-wrap: nowrap; }
+#settings-payments label.set-row:has(> input[type="checkbox"]):has(+ .btn) { flex-basis: 29.5rem; }
+#settings-payments .fee-row { max-inline-size: 36.5rem; gap: .5rem; grid-template-columns: 11rem minmax(0, 1fr) auto minmax(0, 1fr) 6.5rem; }
+#settings-payments .fee-row :is(input, .btn) { inline-size: 100%; min-inline-size: 0; }
+@media (max-width: 600px) { #settings-payments .fee-row { grid-template-columns: minmax(4rem, 1fr) 4.5rem auto 4.5rem auto; } }
 /* A field's name with its "?" beside it, the field below. */
 .field-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-block-start: .5rem; }
 .field-head .hint-btn { margin-block: 0; }

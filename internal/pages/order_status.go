@@ -14,6 +14,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/diagnostics"
 	"github.com/universaltill/universal-till/internal/fleetlink"
+	"github.com/universaltill/universal-till/internal/httpserver"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/lantls"
 	"github.com/universaltill/universal-till/internal/logging"
@@ -513,11 +514,13 @@ func streamOrderStatus(w http.ResponseWriter, r *http.Request, d *common.Deps) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
+	stream, endStream := httpserver.StreamContext(r)
+	defer endStream()
 	heartbeat := time.NewTicker(orderStreamHeartbeat)
 	defer heartbeat.Stop()
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-stream.Done():
 			return
 		case ev, ok := <-ch:
 			if !ok {

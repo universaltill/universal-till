@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/httpserver"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
@@ -177,7 +178,9 @@ func registerWindowState(mux *http.ServeMux, d *common.Deps) {
 					// r.Context() so a client disconnect releases the
 					// handler goroutine immediately instead of leaking it
 					// for the wait.
-					mode, rev = sh.Wait(r.Context(), since, wait)
+					ctx, cancel := httpserver.StreamContext(r)
+					mode, rev = sh.Wait(ctx, since, wait)
+					cancel()
 					<-parkSlots
 				default:
 					// Park capacity exhausted — answer immediately.
