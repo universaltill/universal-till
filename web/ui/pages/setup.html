@@ -244,7 +244,7 @@
                same quiet-note styling as the detected_coming_soon case above
                — never an error, never a blocker (offline-first). -->
           {{ if .langCatalogUnavailable }}
-            <div class="hint-row">{{ hint (T "setup.language.more_when_connected") }}</div>
+            <p class="muted">{{ T "setup.language.more_when_connected" }}</p>
           {{ end }}
           <div class="setup-secondary-row">
             <button type="button" class="btn secondary" @click="step = 99">{{ T "setup.join.title" }}</button>
@@ -506,8 +506,7 @@
              pairing's value regardless). */}}
         {{ if not (and .cloudShop .cloudShop.ShopType) }}
         <section x-show="step === 5" x-cloak data-step="5" x-data="{ shopType: '' }">
-          <h1 id="shop-type-title">{{ T "setup.shop_type.title" }}</h1>
-          <div class="hint-row">{{ hint (T "setup.shop_type.hint") }}</div>
+          <h1 id="shop-type-title">{{ T "setup.shop_type.title" }} {{ hint (T "setup.shop_type.hint") }}</h1>
           <input type="hidden" name="shop_type" :value="shopType">
           {{/* ut-docs#6332 S7: the same tile group the Settings pick step uses
                (shop_type_tiles.html, pre-rendered: this page has no shared partial set). */}}
@@ -520,11 +519,10 @@
             <h2>{{ T "setup.shop_type.suggest.title" }}</h2>
             <p><strong>{{ .Name }}</strong></p>
             {{ if .Description }}<p class="muted">{{ .Description }}</p>{{ end }}
-            <label class="setup-shop-type-suggest-opt">
+            <div class="set-line"><label class="setup-shop-type-suggest-opt">
               <input type="checkbox" name="suggest_plugin" value="{{ .ListingID }}" :disabled="shopType !== '{{ .ShopType }}'">
               {{ T "setup.shop_type.suggest.install" }}
-            </label>
-            <div class="hint-row">{{ hint (T "setup.shop_type.suggest.hint") }}</div>
+            </label> {{ hint (T "setup.shop_type.suggest.hint") }}</div>
           </div>
           {{ end }}
           <div class="setup-nav shop-type-bar">
@@ -532,7 +530,7 @@
             <button type="button" class="btn secondary" @click="shopType = ''; step = nxt(5)">{{ T "setup.shop_type.skip" }}</button>
             <button type="button" class="btn primary" :disabled="!shopType" :aria-disabled="!shopType ? 'true' : 'false'" data-next @click="step = nxt(5)">{{ T "setup.next" }}</button>
           </div>
-          <div class="hint-row">{{ hint (T "setup.shop_type.skip_hint") }}</div>
+          <p class="muted">{{ T "setup.shop_type.skip_hint" }}</p>
         </section>
         {{ end }}
 
@@ -787,14 +785,11 @@
                manager can still change it on the approval card or later on Tills. */}}
           <fieldset class="join-role" id="setup-pairing-join-role">
             <legend>{{ T "tills.join_role.label" }}</legend>
-            <label><input type="radio" name="role" value="additional" x-model="role" checked> {{ T "tills.role.replica" }}</label>
-            <div class="hint-row">{{ hint (T "tills.join_role.additional_help") }}</div>
+            <div class="set-line"><label><input type="radio" name="role" value="additional" x-model="role" checked> {{ T "tills.role.replica" }}</label> {{ hint (T "tills.join_role.additional_help") }}</div>
             {{/* ADR-0235 5a: the on-reader app joins as an additional till only. */}}
-            {{ if not onreader }}<label><input type="radio" name="role" value="satellite" x-model="role"> {{ T "tills.role.satellite" }}</label>
-            <div class="hint-row">{{ hint (T "tills.join_role.satellite_help") }}</div>
+            {{ if not onreader }}<div class="set-line"><label><input type="radio" name="role" value="satellite" x-model="role"> {{ T "tills.role.satellite" }}</label> {{ hint (T "tills.join_role.satellite_help") }}</div>
             {{/* ADR-0166 / ut-docs#4610: the first till of a shop already set up on my.universaltill.com. Pairs with the cloud instead of a LAN main till. */}}
-            <label><input type="radio" name="role" value="main" x-model="role"> {{ T "setup.join.role_main" }}</label>
-            <div class="hint-row">{{ hint (T "setup.join.main_help") }}</div>
+            <div class="set-line"><label><input type="radio" name="role" value="main" x-model="role"> {{ T "setup.join.role_main" }}</label> {{ hint (T "setup.join.main_help") }}</div>
             {{ end }}
           </fieldset>
           <!-- ut-docs#289: LAN discovery + approve-to-pair, first-boot flavour.
@@ -807,8 +802,7 @@
                6-digit code. The paste-a-code tab stays as the documented
                fallback. -->
           <div class="tab-panel" id="setup-panel-discover" role="tabpanel" aria-labelledby="setup-tab-discover" x-show="tab === 'discover' && role !== 'main'">
-            <div class="hint-row">{{ hint (T "setup.join.discover_help") }}</div>
-            <button id="setup-discover-btn" class="btn secondary" type="button">{{ T "tills.discovery.find_button" }}</button>
+            <div class="set-line"><button id="setup-discover-btn" class="btn secondary" type="button">{{ T "tills.discovery.find_button" }}</button> {{ hint (T "setup.join.discover_help") }}</div>
             <div id="setup-discover-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
             <div id="setup-discover-results"></div>
             <div id="setup-pairing-status-host" aria-live="polite"></div>

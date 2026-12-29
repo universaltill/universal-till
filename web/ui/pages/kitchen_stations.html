@@ -324,14 +324,13 @@
   {{/* Destination (ut-docs#544): printer (a ticket), display (a kitchen
        screen — no address needed), or both. The address rule is enforced
        server-side per type. Prefill sets the selection on edit. */}}
-  <label>{{ T "kitchenstations.col.destination" }}
+  <div class="set-line"><label>{{ T "kitchenstations.col.destination" }}
     <select id="kitchen-station-destination" name="destination_type"{{ if .root.SyncPrimary }} aria-describedby="kitchen-station-joined-note"{{ end }}>
       <option value="printer">{{ T "kitchenstations.destination.printer" }}</option>
       <option value="display">{{ T "kitchenstations.destination.display" }}</option>
       <option value="both">{{ T "kitchenstations.destination.both" }}</option>
     </select>
-  </label>
-  <div class="hint-row">{{ hint (T "kitchenstations.destination_help") }}</div>
+  </label> {{ hint (T "kitchenstations.destination_help") }}</div>
   <label>{{ T "kitchenstations.col.address" }} <input type="text" id="kitchen-station-address" name="printer_address" dir="ltr" /></label>
   <p class="muted">{{ T "kitchenstations.address_help" }}</p>
   {{/* Discover printers (ut-docs#140): offers LAN candidates to fill the
@@ -339,8 +338,7 @@
        primary path. type="button" so it can sit inside this form without
        submitting it. Works in create and edit mode inside the dialog. See
        the script block above. */}}
-  <button id="discover-printers-btn" type="button" class="btn secondary kitchen-discover-btn">{{ T "kitchenstations.discover.find_button" }}</button>
-  <div class="hint-row">{{ hint (T "kitchenstations.discover.help") }}</div>
+  <div class="set-line"><button id="discover-printers-btn" type="button" class="btn secondary kitchen-discover-btn">{{ T "kitchenstations.discover.find_button" }}</button> {{ hint (T "kitchenstations.discover.help") }}</div>
   <div id="discover-printers-msg" class="muted kitchen-discover-msg" aria-live="polite"></div>
   <div id="discover-printers-results"></div>
 </form>

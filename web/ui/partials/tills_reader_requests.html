@@ -14,8 +14,7 @@
   <div class="reader-request" data-reader-request="{{ .ID }}">
     <h5 tabindex="-1">{{ .DeviceName }}</h5>
     <p>{{ T "tap.pair.role_words" }}</p>
-    <p>{{ T "tills.pairing.code_label" }}: <strong dir="ltr" class="pairing-code">{{ .VerificationCode }}</strong></p>
-    <div class="hint-row">{{ hint (T "tap.pair.verify") }}</div>
+    <p>{{ T "tills.pairing.code_label" }}: <strong dir="ltr" class="pairing-code">{{ .VerificationCode }}</strong> {{ hint (T "tap.pair.verify") }}</p>
     <label class="reader-field" for="rpin-{{ .ID }}">{{ T "tills.pairing.manager_pin" }}
       <input type="password" name="manager_pin" id="rpin-{{ .ID }}" inputmode="numeric" autocomplete="off"></label>
     <div class="reader-actions">

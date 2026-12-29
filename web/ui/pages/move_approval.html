@@ -21,8 +21,7 @@
     <dt>{{ T "settings.move.into" }}</dt><dd><strong><bdi>{{ .Into }}</bdi></strong></dd>
     <dt>{{ T "settings.move.expires" }}</dt><dd><bdi>{{ .Expires }}</bdi></dd>
   </dl>
-  <p class="move-warning" role="note"><strong>{{ T "settings.move.warning" }}</strong></p>
-  <div class="hint-row">{{ hint (T "settings.move.who") }}</div>
+  <p class="move-warning" role="note"><strong>{{ T "settings.move.warning" }}</strong> {{ hint (T "settings.move.who") }}</p>
 
   {{ if $.Offline }}<p class="error" role="status">{{ T "settings.move.offline" }}</p>{{ end }}
 

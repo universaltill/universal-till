@@ -56,8 +56,7 @@
   </div>
   {{ if .settingsTmpl.Footer }}
   <div class="settings-home-footer" data-testid="settings-footer">
-    <p class="settings-footer-line"><span>{{ .settingsTmpl.Footer }}</span> {{ if .shopTypePanel.Satellite }}<span class="muted">{{ .shopTypePanel.SatelliteText }}</span>{{ else }}<a class="settings-footer-change" href="#settings-shop-type" hx-get="/api/settings/shop-type/pick" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">{{ T "settings.template.footer_change" }}</a>{{ end }}</p>
-    <div class="hint-row">{{ hint (T "settings.template.footer_search_hint") }}</div>
+    <p class="settings-footer-line"><span>{{ .settingsTmpl.Footer }}</span> {{ if .shopTypePanel.Satellite }}<span class="muted">{{ .shopTypePanel.SatelliteText }}</span>{{ else }}<a class="settings-footer-change" href="#settings-shop-type" hx-get="/api/settings/shop-type/pick" hx-target="#shop-type-panel" hx-swap="innerHTML show:#settings-shop-type:top">{{ T "settings.template.footer_change" }}</a>{{ end }} {{ hint (T "settings.template.footer_search_hint") }}</p>
   </div>
   {{ end }}
 </nav>
@@ -275,8 +274,7 @@
          till registers itself in the background once it is set up, and the
          Privacy card below says where it stands. The cloud terms are
          accepted at claim, on a paid feature and at a plugin download. */}}
-    <p>⚠️ {{ T "settings.enrol.not_registered" }}</p>
-    <div class="hint-row">{{ hint (T "settings.enrol.benefits") }}</div>
+    <p>⚠️ {{ T "settings.enrol.not_registered" }} {{ hint (T "settings.enrol.benefits") }}</p>
   {{ end }}
 </div>
   {{/* ut-docs#2569 (ADR-0060 §6): plan, status and the paused-features banner
@@ -370,7 +368,7 @@
   <h2>{{ T "settings.privacy.title" }} {{ helpLink "claim" }}</h2>
   {{ with .registrationCard }}
   <div data-testid="cloud-record">
-    <h3 style="margin:0 0 .3rem">{{ T "settings.registration.title" }}</h3>
+    <h3>{{ T "settings.registration.title" }}</h3>
     <p data-testid="cloud-record-status">
       {{ if eq .state "registered" }}✅ {{ T "settings.registration.status.registered" }}
       {{ else if eq .state "paused" }}⏸ {{ T "settings.registration.status.paused" }}
@@ -780,11 +778,11 @@
   {{ with .about.FirstRunAt }}<p class="muted">{{ T "settings.about.first_run" }} <bdi>{{ datetime . }}</bdi></p>{{ end }}
   <h3>{{ T "settings.about.whats_new" }}</h3>
   {{ range .about.Notes }}
-  <section class="release-note" data-testid="release-note" data-version="{{ .Version }}"{{ if not .Translated }} lang="en" dir="ltr"{{ end }}>
-    <h4><bdi dir="ltr">{{ .Version }}</bdi> <span class="muted">&middot; {{ .DateText }}</span></h4>
+  <details class="release-note" name="release-notes" data-testid="release-note" data-version="{{ .Version }}"{{ if not .Translated }} lang="en" dir="ltr"{{ end }}>
+    <summary><strong><bdi dir="ltr">{{ .Version }}</bdi></strong> <span class="muted">{{ .DateText }}</span></summary>
     {{ if not .Translated }}<p class="muted release-note-fallback" dir="auto">{{ T "settings.about.english_only" }}</p>{{ end }}
     {{ .HTML }}
-  </section>
+  </details>
   {{ else }}
   <p class="muted">{{ T "settings.about.no_notes" }}</p>
   {{ end }}
@@ -792,8 +790,9 @@
 <div class="card" id="settings-theme">
   <h2>{{ T "settings.theme.title" }} {{ hint (T "settings.theme.help_per_till") }}</h2>
   {{/* ut-docs#2783: per station, never synced between tills. */}}
-  <form hx-post="/api/settings/theme" hx-swap="none" data-after-request="ok reload:settings-theme; fail save-error:settings-save-error">
-    <select name="theme">
+  <form hx-post="/api/settings/theme" hx-swap="none" data-after-request="ok reload:settings-theme; fail save-error:settings-save-error" class="set-row">
+    <label class="set-name" for="settings-theme-select">{{ T "settings.theme.title" }}</label>
+    <select name="theme" id="settings-theme-select">
       {{ $current := .tillTheme }}
       {{ range .themes }}
       <option value="{{ .Key }}" {{ if eq .Key $current }}selected{{ end }}>{{ T .Label }}{{ if ne .Source "built-in" }} ({{ .Source }}){{ end }}</option>
@@ -980,7 +979,7 @@
 
     {{ if .isManager }}
     <div class="set-gap">
-      <h3 style="margin:0 0 .3rem">{{ T "settings.display.exit_to_os_title" }} {{ hint (T "settings.display.exit_to_os_help") }}</h3>
+      <h3>{{ T "settings.display.exit_to_os_title" }} {{ hint (T "settings.display.exit_to_os_help") }}</h3>
       <form id="exit-to-os-form" class="set-row">
         <label class="set-row"><span class="set-name">{{ T "settings.display.exit_to_os_pin_label" }}</span>
           <input type="password" name="manager_pin" inputmode="numeric" autocomplete="off">
@@ -991,7 +990,7 @@
     </div>
 
     <div class="set-gap" id="till-restart-block">
-      <h3 style="margin:0 0 .3rem">{{ T "settings.display.till_restart_title" }} {{ hint (T "settings.display.till_restart_help") }}</h3>
+      <h3>{{ T "settings.display.till_restart_title" }} {{ hint (T "settings.display.till_restart_help") }}</h3>
       {{ if .tillRestartSupported }}
       <form id="till-restart-form" class="set-row">
         <label class="set-row"><span class="set-name">{{ T "settings.display.till_restart_pin_label" }}</span>
@@ -1248,7 +1247,7 @@
        answers a cashier with 403, this link is not the gate). -->
   <p id="settings-card-readers" class="set-row"><a class="btn secondary" data-testid="card-readers-link" href="/settings/card-readers">{{ T "card_reader.settings.title" }}</a></p>
   {{ if .tapSettingsAvailable }}<p id="settings-tap-to-pay" class="set-row"><a class="btn secondary" data-testid="tap-settings-link" href="/settings/tap-to-pay">{{ T "tap.settings.title" }}</a></p>{{ end }}
-  <div class="hint-row">{{ hint (T "settings.payments.fees_help") }}</div>
+  <h3>{{ T "settings.payments.fees_title" }} {{ hint (T "settings.payments.fees_help") }}</h3>
   {{ range .payFees }}
   <form hx-post="/api/settings/payments-fee" hx-target="#fee-msg-{{ .ID }}" hx-swap="innerHTML"
         class="fee-row">
@@ -1584,28 +1583,38 @@
        Restart button with an inline script, which a region swap never
        re-runs. */}}
   <div id="settings-backup-region" data-ut-refresh="#settings-backup-region">
-  <div class="set-row set-below">
+  <div class="set-row">
+    <span class="set-name">{{ T "settings.backup.now_name" }}</span>
     <button class="btn" hx-post="/api/backup/now" hx-target="#backup-msg" hx-swap="innerHTML" data-after-request="ut-ok refresh-region">{{ T "settings.backup.now" }}</button>
     <span id="backup-msg" aria-live="polite"></span>
   </div>
   {{ if .isManager }}
+  {{/* ut-docs#3092: how long backups are kept (per till). */}}
+  <form class="set-row set-below" id="backup-retention-form" hx-post="/api/backup/retention" hx-target="#backup-retention-msg" hx-swap="innerHTML">
+    <label class="set-name" for="backup-retention-days">{{ T "settings.backup.retention_days" }}</label>
+    <input id="backup-retention-days" type="number" name="days" min="1" max="365" step="1" inputmode="numeric" value="{{ .backupRetentionDays }}" required>
+    <button class="btn secondary" type="submit">{{ T "settings.backup.retention_save" }}</button>
+    {{ hint (T "settings.backup.retention_hint") }}
+    <span id="backup-retention-msg" aria-live="polite"></span>
+  </form>
+  <h3 class="backup-head">{{ T "settings.backup.list_title" }}</h3>
   {{ if .backups }}
-  <table class="table">
-    <thead><tr><th>{{ T "settings.backup.col_file" }}</th><th>{{ T "settings.backup.col_date" }}</th><th>{{ T "settings.backup.col_size" }}</th><th></th></tr></thead>
+  <table class="table backup-table">
+    <thead class="visually-hidden"><tr><th>{{ T "settings.backup.col_date" }}</th><th>{{ T "settings.backup.col_size" }}</th><th></th></tr></thead>
     <tbody>
       {{ range .backups }}
       <tr>
-        <td style="font-family:monospace">{{ .Name }}{{ if .Newest }} <span class="muted" style="font-family:inherit" data-testid="backup-newest-{{ .Name }}">· {{ T "settings.backup.newest_kept" }}</span>{{ end }}</td>
-        <td>{{ .Date }}</td>
+        <td><strong>{{ .Date }}</strong>{{ if .Newest }} <span class="muted" data-testid="backup-newest-{{ .Name }}">· {{ T "settings.backup.newest_kept" }}</span>{{ end }}<br><small class="muted backup-file" dir="ltr">{{ .Name }}</small></td>
         <td>{{ .Size }}</td>
-        <td style="display:flex; gap:.3rem; flex-wrap:wrap">
+        <td><div class="backup-actions">
           <button class="btn secondary" data-backup-save="{{ .Name }}"{{ if $.backupNativePicker }} data-backup-native="1"{{ end }} hx-post="/api/backup/save-copy/{{ .Name }}" hx-target="#backup-dl-msg" hx-swap="innerHTML">{{ T "settings.backup.download" }}</button>
           <!-- ut-docs#1860 (ADR-0087): step-up re-authentication replaces
                the old typed RESTORE word — the elevation dialog's own OOB
                swap (elevation_prompt.html) handles the rest via this same
                hx-post form, exactly like data_api.go's checkStepUp sites
                (data-reset-btn etc.) need no special JS wiring beyond htmx. -->
-          <form hx-post="/api/backup/restore" hx-target="#restore-msg" hx-swap="innerHTML" style="display:flex; gap:.3rem">
+          <form hx-post="/api/backup/restore" hx-target="#restore-msg" hx-swap="innerHTML"
+                hx-confirm="{{ T "settings.backup.restore_note" }}" data-confirm-ok="{{ T "settings.backup.restore" }}">
             <input type="hidden" name="name" value="{{ .Name }}">
             <button class="btn secondary" type="submit">{{ T "settings.backup.restore" }}</button>
           </form>
@@ -1617,24 +1626,15 @@
                   hx-post="/api/backup/delete" hx-vals='{{ jsonVals "name" .Name }}' hx-target="#backup-dl-msg" hx-swap="innerHTML"
                   hx-confirm="{{ T "settings.backup.delete_confirm" }}" data-confirm-ok="{{ T "settings.backup.delete" }}" data-after-request="ut-ok refresh-region">{{ T "settings.backup.delete" }}</button>
           {{ end }}
-        </td>
+        </div></td>
       </tr>
       {{ end }}
     </tbody>
   </table>
   <div id="backup-dl-msg" class="muted" aria-live="polite" data-picker-saved="{{ T "settings.backup.picker_saved" }}" data-picker-cancelled="{{ T "settings.backup.picker_cancelled" }}" data-picker-failed="{{ T "settings.backup.picker_failed" }}" data-picker-no-space="{{ T "settings.backup.picker_no_space" }}" data-picker-unavailable="{{ T "settings.backup.save_failed_picker_unavailable" }}" style="min-height:1.2rem"></div>
-  <p class="muted">{{ T "settings.backup.restore_note" }}</p>
   {{ else }}
   <p class="muted">{{ T "settings.backup.none_yet" }}</p>
   {{ end }}
-  {{/* ut-docs#3092: how long backups are kept (per till). */}}
-  <form class="set-row set-below" id="backup-retention-form" hx-post="/api/backup/retention" hx-target="#backup-retention-msg" hx-swap="innerHTML">
-    <label for="backup-retention-days">{{ T "settings.backup.retention_days" }}</label>
-    <input id="backup-retention-days" type="number" name="days" min="1" max="365" step="1" inputmode="numeric" value="{{ .backupRetentionDays }}" required>
-    <button class="btn secondary" type="submit">{{ T "settings.backup.retention_save" }}</button>
-    <span id="backup-retention-msg" aria-live="polite"></span>
-  </form>
-  <div class="hint-row">{{ hint (T "settings.backup.retention_hint") }}</div>
   <div id="backup-cloud-slot" hx-get="/ui/backup-cloud-card" hx-trigger="load" hx-swap="innerHTML"></div>{{/* ut-docs#5066: Cloud backups card */}}
   {{ end }}
   </div>
@@ -1649,9 +1649,9 @@
        files behind an unknown type; the server checks the file. */}}
   <div class="backup-upload" id="settings-backup-upload" data-testid="backup-upload">
     <h3>{{ T "settings.backup.upload.title" }} {{ hint (T "settings.backup.upload.help") }}</h3>
-    <form class="set-row set-below backup-upload-form" hx-post="/api/backup/upload" hx-encoding="multipart/form-data"
+    <form class="set-row backup-upload-form" hx-post="/api/backup/upload" hx-encoding="multipart/form-data"
           hx-target="#backup-upload-msg" hx-swap="innerHTML" hx-disabled-elt="find button" hx-indicator="#backup-upload-busy">
-      <label for="backup-upload-file">{{ T "settings.backup.upload.label" }}</label>
+      <label class="set-name" for="backup-upload-file">{{ T "settings.backup.upload.label" }}</label>
       <input id="backup-upload-file" type="file" name="file" required>
       <button class="btn secondary" type="submit">{{ T "settings.backup.upload.action" }}</button>
       <span id="backup-upload-busy" class="htmx-indicator muted" aria-live="polite">{{ T "settings.backup.upload.checking" }}</span>
@@ -1678,7 +1678,7 @@
      elevation-wired sub-features actually has something to show". -->
 {{ if or .isManager (gt .sampleCount 0) .pendingBasePlugins }}
 <div class="card" id="settings-data">
-  <h2>{{ T "settings.data.title" }} {{ helpLink "data-management" }}</h2>
+  <h2>{{ T "settings.data.title" }} {{ helpHint "data-management" (T "settings.data.help") }}</h2>
   <!-- ut-docs#867: the elevation-wired actions in this card
        (remove-demo-catalogue, dismiss-pending-base-plugin) render
        unconditionally, each behind its
@@ -1692,15 +1692,15 @@
        the same treatment in place of its typed RESTORE word. Only export
        stays manager-only raw fetch() with no elevation path. -->
   {{ if .isManager }}
-  <div class="hint-row">{{ hint (T "settings.data.help") }}</div>
-  <p class="muted" style="color:#b45309">{{ T "settings.data.warn" }}</p>
-  <div style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap">
+  <h3>{{ T "settings.data.reset_btn" }} {{ hint (T "settings.data.warn") }}</h3>
+  <p class="set-warn">{{ T "settings.data.warn_short" }}</p>
+  <div class="set-row">
     <button class="btn secondary" id="data-reset-btn" data-testid="data-reset">{{ T "settings.data.reset_btn" }}</button>
-    <div id="data-reset-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
+    <div id="data-reset-msg" class="muted" aria-live="polite"></div>
   </div>
 
-  <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.data.archives_title" }} {{ hint (T "settings.data.archives_help") }}</h3>
+  <hr class="set-hr">
+  <h3>{{ T "settings.data.archives_title" }} {{ hint (T "settings.data.archives_help") }}</h3>
   <div id="reset-archives">
     {{ if .resetBatches }}
     <table class="table">
@@ -1730,35 +1730,32 @@
     <p class="muted">{{ T "settings.data.archives_empty" }}</p>
     {{ end }}
   </div>
-  <div id="archives-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
+  <div id="archives-msg" class="muted" aria-live="polite"></div>
 
-  <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.data.gdpr_title" }} {{ hint (T "settings.data.gdpr_help") }}</h3>
-  <p class="muted">{{ T "settings.data.gdpr_invoices_kept" }}</p>
-  <div style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap">
-    <input type="text" id="cust-q" placeholder="{{ T "settings.data.customer_search_ph" }}" style="width:14rem">
+  <hr class="set-hr">
+  <h3>{{ T "settings.data.gdpr_title" }} {{ hint (printf "%s %s" (T "settings.data.gdpr_help") (T "settings.data.gdpr_invoices_kept")) }}</h3>
+  <div class="set-row">
+    <input type="text" id="cust-q" placeholder="{{ T "settings.data.customer_search_ph" }}" aria-label="{{ T "settings.data.customer_search_ph" }}">
     <button class="btn secondary" id="cust-search-btn">{{ T "settings.data.search_btn" }}</button>
-    <div id="cust-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
+    <div id="cust-msg" class="muted" aria-live="polite"></div>
   </div>
   <div id="cust-results" class="set-gap-s"></div>
 
-  <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.data.catalog_title" }} {{ hint (T "settings.data.catalog_help") }}</h3>
-  <div style="display:flex; align-items:center; gap:.4rem; flex-wrap:wrap">
-    <div class="set-line"><label><input type="checkbox" id="cat-include-active"> {{ T "settings.data.catalog_include_active" }}</label> {{ hint (T "settings.data.catalog_include_active_help") }}</div>
-  </div>
-  <div style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap">
+  <hr class="set-hr">
+  <h3>{{ T "settings.data.catalog_title" }} {{ hint (T "settings.data.catalog_help") }}</h3>
+  <div class="set-line"><label><input type="checkbox" id="cat-include-active"> {{ T "settings.data.catalog_include_active" }}</label> {{ hint (T "settings.data.catalog_include_active_help") }}</div>
+  <div class="set-row">
     <button class="btn secondary" id="cat-preview-btn">{{ T "settings.data.catalog_preview_btn" }}</button>
     <button class="btn secondary" id="cat-cleanup-btn" data-testid="data-cleanup" disabled>{{ T "settings.data.catalog_cleanup_btn" }}</button>
-    <div id="cat-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
+    <div id="cat-msg" class="muted" aria-live="polite"></div>
   </div>
   <div id="cat-results" class="set-gap-s"></div>
 
   {{ end }}
 
   {{ if .pendingBasePlugins }}
-  <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "setup.base_plugins.title" }}</h3>
+  <hr class="set-hr">
+  <h3>{{ T "setup.base_plugins.title" }}</h3>
   {{ range .pendingBasePlugins }}
   <!-- id is the elevation dialog's own retry target (ut-docs#865): a stable
        per-chip selector the Go handler builds as
@@ -1795,8 +1792,8 @@
   {{ end }}
 
   {{ if .tseProvisioning }}
-  <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.tse.title" }}</h3>
+  <hr class="set-hr">
+  <h3>{{ T "settings.tse.title" }}</h3>
   {{/* ut-docs#2569, ADR-0060 §7: managed TSE set-ups and renewals pause
        with the subscription; a TSE already set up keeps signing. */}}
   {{ template "subscription_paused_banner.html" (dict "sub" .subscription "only" "managed_tse" "tse" true) }}
@@ -1808,8 +1805,8 @@
   {{ end }}
 
   {{ if .missingFiscalSigner }}
-  <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.fiscal_signer.missing.title" }} {{ helpLink "sell" }}</h3>
+  <hr class="set-hr">
+  <h3>{{ T "settings.fiscal_signer.missing.title" }} {{ helpLink "sell" }}</h3>
   <!-- Not `.chip` (deliberately, Tester finding on this card): .chip is
        `white-space: nowrap` — right for the short pill-style badges it's
        used for elsewhere on this page (barcode symbologies, pending-base-
@@ -1827,8 +1824,8 @@
   {{ end }}
 
   {{ if .missingTaxRateSwitcher }}
-  <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.tax_rate_switcher.missing.title" }} {{ helpLink "sell" }}</h3>
+  <hr class="set-hr">
+  <h3>{{ T "settings.tax_rate_switcher.missing.title" }} {{ helpLink "sell" }}</h3>
   <!-- Same component and reasoning as the missingFiscalSigner block
        above (ADR-0068): .notice-block-warn wraps a sentence-length
        message, unlike .chip which clips it. -->
@@ -1837,10 +1834,10 @@
   {{ end }}
 
   {{ if gt .sampleCount 0 }}
-  <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.data.demo_title" }}</h3>
+  <hr class="set-hr">
+  <h3>{{ T "settings.data.demo_title" }}</h3>
   <p class="muted">{{ printf (T "settings.data.demo_present") .sampleCount }}</p>
-  <div style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap">
+  <div class="set-row">
     <button class="btn secondary" data-testid="demo-remove"
             hx-post="/api/settings/remove-demo-catalogue"
             hx-confirm="{{ T "settings.data.demo_confirm" }}" data-confirm-ok="{{ T "confirm.remove" }}"
@@ -1852,14 +1849,14 @@
        internal/pages/settings_page.go), block content a <span> can't
        legally contain. A <div> keeps the same hx-target id/hx-swap
        contract every other bit of this handler already relies on. -->
-  <div id="demo-remove-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
+  <div id="demo-remove-msg" class="muted" aria-live="polite"></div>
   {{ end }}
 
   {{ if .isManager }}
-  <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.data.export.title" }} {{ hint (T "settings.data.export.help") }}</h3>
+  <hr class="set-hr">
+  <h3>{{ T "settings.data.export.title" }} {{ hint (T "settings.data.export.help") }}</h3>
   {{ if .exportEntries }}
-  <div style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap">
+  <div class="set-row set-fields">
     <label>{{ T "settings.data.export.from_label" }}
       <input type="date" id="export-from">
     </label>
@@ -1879,7 +1876,7 @@
     <input type="hidden" id="export-entry-key" value="{{ (index .exportEntries 0).Key }}">
     {{ end }}
     <button class="btn secondary" id="export-run-btn" data-testid="data-export">{{ T "settings.data.export.run_btn" }}</button>
-    <div id="export-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
+    <div id="export-msg" class="muted" aria-live="polite"></div>
   </div>
   {{ else }}
   <p class="muted">{{ T "settings.data.export.none_installed" }}</p>
@@ -2189,7 +2186,7 @@
 </script>
 {{ end }}
 <div class="card" id="settings-retention">
-  <h2>{{ T "settings.retention.title" }} {{ helpHint "reports" (T "settings.retention.help") }}</h2>
+  <h2>{{ T "settings.retention.title" }} {{ helpHint "reports" (printf "%s %s" (T "settings.retention.help") (T "settings.retention.capacity_advisory")) }}</h2>
   <!-- ut-docs#867: the mode form is elevation-wired and renders for every
        session; the coverage summary and the export block below stay
        manager-only because they're real report content (archive coverage
@@ -2217,14 +2214,14 @@
   <form hx-post="/api/settings/report-retention" hx-swap="none" data-after-request="ok not-html refresh-region; status:409 text-response:retention-msg; fail not-status:409 save-error:settings-save-error">
     {{ $mode := .reportRetentionMode }}
     {{ $cloudOK := .reportArchiveCloud.CloudAllowed }}
-    <label>{{ T "settings.retention.mode_label" }}
+    <label class="set-row"><span class="set-name">{{ T "settings.retention.mode_label" }}</span>
       <select name="mode">
         <option value="till"  {{ if eq $mode "till" }}selected{{ end }}>{{ T "settings.retention.mode_till" }}</option>
         <option value="cloud" {{ if and (not $cloudOK) (ne $mode "cloud") }}disabled {{ end }}{{ if eq $mode "cloud" }}selected{{ end }}>{{ T "settings.retention.mode_cloud" }}{{ if not $cloudOK }} ({{ T "settings.retention.mode_needs_subscription" }}){{ end }}</option>
         <option value="both" {{ if and (not $cloudOK) (ne $mode "both") }}disabled {{ end }}{{ if eq $mode "both" }}selected{{ end }}>{{ T "settings.retention.mode_both" }}{{ if not $cloudOK }} ({{ T "settings.retention.mode_needs_subscription" }}){{ end }}</option>
       </select>
+      <button class="btn secondary" type="submit">{{ T "common.save" }}</button>
     </label>
-    <button class="btn secondary" type="submit">{{ T "common.save" }}</button>
     <!-- ut-docs#794: hx-swap="none" above means this form's own response
          is never swapped anywhere (its region refreshes on success) — but
          checkOrElevate's dialog retry (elevation_prompt.html) still needs a
@@ -2244,7 +2241,6 @@
   {{ end }}
   {{ end }}
   </div>
-  <p class="muted">{{ T "settings.retention.capacity_advisory" }}</p>
   {{ if .isManager }}
   <p>
     {{ if eq .reportArchiveCoverage.Count 0 }}
@@ -2257,9 +2253,9 @@
     {{ end }}
   </p>
 
-  <hr style="margin:1.2rem 0; border:0; border-top:1px solid var(--border)">
-  <h3 style="margin:0 0 .3rem">{{ T "settings.retention.export_title" }}</h3>
-  <div style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap">
+  <hr class="set-hr">
+  <h3>{{ T "settings.retention.export_title" }}</h3>
+  <div class="set-row set-fields">
     <label>{{ T "settings.retention.export_from_label" }}
       <input type="date" id="retention-export-from">
     </label>
@@ -2273,7 +2269,7 @@
       </select>
     </label>
     <button class="btn secondary" id="retention-export-run-btn" data-testid="retention-export">{{ T "settings.retention.export_run_btn" }}</button>
-    <div id="retention-export-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
+    <div id="retention-export-msg" class="muted" aria-live="polite"></div>
   </div>
   {{ end }}
 </div>
@@ -2425,12 +2421,11 @@
     <!-- ut-docs#1136: most cash drawers are wired to pin 2 (default); a
          pin-5 drawer silently never opens with no error, so this needs to
          be a setting, not a fixed byte. -->
-    <label>{{ T "settings.printer.drawer_pin" }}
-      <select name="drawerPin">
+    <div class="field-head"><label for="printer-drawer-pin">{{ T "settings.printer.drawer_pin" }}</label> {{ hint (T "settings.printer.system_hint") }}</div>
+      <select name="drawerPin" id="printer-drawer-pin">
         <option value="2" {{ if ne $p.DrawerPin 5 }}selected{{ end }}>{{ T "settings.printer.drawer_pin_2" }}</option>
         <option value="5" {{ if eq $p.DrawerPin 5 }}selected{{ end }}>{{ T "settings.printer.drawer_pin_5" }}</option>
       </select>
-    </label> {{ hint (T "settings.printer.system_hint") }}
     <!-- ADR-0089 (ut-docs#1907), addendum 2026-09-16 (ut-docs#2286): the old
          "print automatically" checkbox is a three-way receipt policy —
          always / ask the customer / never. $p.ReceiptPolicy is the RESOLVED
@@ -2470,10 +2465,8 @@
          (review finding, ut-docs#2168). -->
     <fieldset style="margin-block-start:1rem">
       <legend>{{ T "settings.printer.kitchen_group.title" }}</legend>
-      <label>{{ T "settings.printer.address" }}
-        <input type="text" name="kitchenAddr" id="printer-kitchen-addr-input" value="{{ $p.KitchenAddress }}" placeholder="192.168.1.60:9100" dir="ltr">
-        <span class="hint-row">{{ hint (T "settings.printer.kitchen_help") }}</span>
-      </label>
+      <div class="field-head"><label for="printer-kitchen-addr-input">{{ T "settings.printer.address" }}</label> {{ hint (T "settings.printer.kitchen_help") }}</div>
+      <input type="text" name="kitchenAddr" id="printer-kitchen-addr-input" value="{{ $p.KitchenAddress }}" placeholder="192.168.1.60:9100" dir="ltr">
     </fieldset>
     <div style="display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; margin-top:.5rem">
       <button class="btn" type="submit">{{ T "settings.printer.apply" }}</button>
@@ -2648,9 +2641,10 @@
        real success is a bare 204 with no Content-Type. -->
   <fieldset class="set-lock" data-lock-region="settings-idle-lock"{{ if index $.lockedRegions "settings-idle-lock" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-idle-lock" }}{{ template "set-lock-note" }}{{ end }}
-  <form hx-post="/api/settings/idle-lock" hx-swap="none" data-after-request="ok not-html reload:settings-idle-lock; fail save-error:settings-save-error">
+  <form hx-post="/api/settings/idle-lock" hx-swap="none" data-after-request="ok not-html reload:settings-idle-lock; fail save-error:settings-save-error" class="set-row">
     {{ $idle := .settings.IdleLockMinutes }}
-    <select name="minutes">
+    <label class="set-name" for="settings-idle-lock-minutes">{{ T "settings.idle_lock.title" }}</label>
+    <select name="minutes" id="settings-idle-lock-minutes">
       <option value="0"  {{ if eq $idle 0 }}selected{{ end }}>{{ T "settings.idle_lock.off" }}</option>
       <option value="2"  {{ if eq $idle 2 }}selected{{ end }}>2 {{ T "settings.idle_lock.minutes" }}</option>
       <option value="5"  {{ if eq $idle 5 }}selected{{ end }}>5 {{ T "settings.idle_lock.minutes" }}</option>
@@ -2665,22 +2659,18 @@
          discards it on the direct-allowed path. -->
     <span id="idle-lock-msg" aria-live="polite"></span>
   </form>
-  </fieldset>
-  <div class="tills-group" id="settings-power-pin">
-    <h3>{{ T "settings.security.title" }} {{ hint (T "settings.security.power_pin_help") }}</h3>
-    <fieldset class="set-lock" data-lock-region="settings-idle-lock"{{ if index $.lockedRegions "settings-idle-lock" }} disabled{{ end }}>
-    {{ if index $.lockedRegions "settings-idle-lock" }}{{ template "set-lock-note" }}{{ end }}
+  <div id="settings-power-pin">
     <form hx-post="/api/settings/power-pin" hx-swap="none" data-after-request="ok not-html reload:settings-idle-lock; fail save-error:settings-save-error">
-      <label class="set-row" for="settings-power-pin-value"><span class="set-name">{{ T "settings.security.power_pin" }}</span>
+      <div class="set-line"><label class="set-row" for="settings-power-pin-value"><span class="set-name">{{ T "settings.security.power_pin" }}</span>
         <select id="settings-power-pin-value" name="value" data-testid="settings-power-pin-value">
           <option value="on" {{ if eq (index .settingsMap "security.power_pin") "on" }}selected{{ end }}>{{ T "settings.security.on" }}</option>
           <option value="off" {{ if not (eq (index .settingsMap "security.power_pin") "on") }}selected{{ end }}>{{ T "settings.security.off" }}</option>
         </select>
-      </label>
-      <button class="btn" type="submit">{{ T "settings.idle_lock.apply" }}</button>
+        <button class="btn" type="submit">{{ T "settings.idle_lock.apply" }}</button>
+      </label> {{ hint (T "settings.security.power_pin_help") }}</div>
     </form>
-    </fieldset>
   </div>
+  </fieldset>
 </div>
 {{/* ut-docs#3208: Users (PINs) and Permissions live on their own pages; this card links them from Staff & security. Each link follows its page's own gate; the card renders only when at least one does (filterSettingsNavForRender drops the sidebar row the same way). */}}
 {{ if or .canManageUsers .canEditPermissions }}
@@ -2711,31 +2701,31 @@
      elevation-wired, so the card renders for every session. */}}
 <div class="card" id="settings-kiosk">
   <h2>{{ T "settings.tills_tree.kiosk" }} {{ helpHint "self-order" (T "settings.kiosk.shopwide") }}</h2>
-  <div class="tills-group" id="settings-kiosk-idle-reset">
-    <h3>{{ T "settings.kiosk_idle_reset.title" }} {{ hint (T "settings.kiosk_idle_reset.help") }}</h3>
+  <div id="settings-kiosk-idle-reset">
   <fieldset class="set-lock" data-lock-region="settings-kiosk-idle-reset"{{ if index $.lockedRegions "settings-kiosk-idle-reset" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-kiosk-idle-reset" }}{{ template "set-lock-note" }}{{ end }}
-  <form hx-post="/api/settings/kiosk-idle-reset" hx-swap="none" data-after-request="fail save-error:settings-save-error">
+  <form hx-post="/api/settings/kiosk-idle-reset" hx-swap="none" data-after-request="fail save-error:settings-save-error" class="set-row">
+    <h3 class="set-name">{{ T "settings.kiosk_idle_reset.title" }}</h3>
     {{ $kioskIdle := .settings.KioskIdleResetSeconds }}
-    <select name="seconds">
+    <select name="seconds" aria-label="{{ T "settings.kiosk_idle_reset.title" }}">
       <option value="0"   {{ if eq $kioskIdle 0 }}selected{{ end }}>{{ T "settings.kiosk_idle_reset.off" }}</option>
       <option value="30"  {{ if eq $kioskIdle 30 }}selected{{ end }}>30 {{ T "settings.kiosk_idle_reset.seconds" }}</option>
       <option value="60"  {{ if eq $kioskIdle 60 }}selected{{ end }}>60 {{ T "settings.kiosk_idle_reset.seconds" }}</option>
       <option value="120" {{ if eq $kioskIdle 120 }}selected{{ end }}>120 {{ T "settings.kiosk_idle_reset.seconds" }}</option>
       <option value="180" {{ if eq $kioskIdle 180 }}selected{{ end }}>180 {{ T "settings.kiosk_idle_reset.seconds" }}</option>
     </select>
-    <button class="btn" type="submit">{{ T "settings.kiosk_idle_reset.apply" }}</button>
+    <button class="btn" type="submit">{{ T "settings.kiosk_idle_reset.apply" }}</button> {{ hint (T "settings.kiosk_idle_reset.help") }}
     <span id="kiosk-idle-reset-msg" aria-live="polite"></span>
   </form>
   </fieldset>
   </div>
-  <div class="tills-group" id="settings-kiosk-payment-mode">
-    <h3>{{ T "settings.kiosk.payment_mode" }}</h3>
+  <div id="settings-kiosk-payment-mode">
   <fieldset class="set-lock" data-lock-region="settings-kiosk-payment-mode"{{ if index $.lockedRegions "settings-kiosk-payment-mode" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-kiosk-payment-mode" }}{{ template "set-lock-note" }}{{ end }}
-  <form hx-post="/api/settings/kiosk-payment-mode" hx-swap="none" data-after-request="fail save-error:settings-save-error">
+  <form hx-post="/api/settings/kiosk-payment-mode" hx-swap="none" data-after-request="fail save-error:settings-save-error" class="set-row">
+    <h3 class="set-name">{{ T "settings.kiosk.payment_mode" }}</h3>
     {{ $kioskPaymentMode := .settings.KioskPaymentMode }}
-    <select name="mode">
+    <select name="mode" aria-label="{{ T "settings.kiosk.payment_mode" }}">
       <option value="kiosk"   {{ if eq $kioskPaymentMode "kiosk" }}selected{{ end }}>{{ T "settings.kiosk.payment_mode.kiosk" }}</option>
       <option value="counter" {{ if eq $kioskPaymentMode "counter" }}selected{{ end }}>{{ T "settings.kiosk.payment_mode.counter" }}</option>
     </select>
@@ -2767,8 +2757,7 @@
      per-till switch, off by default; off means no bell, no inbox and no extra
      cloud request, and the held notices are erased. -->
 {{ if accountlinkoutallowed }}<div class="card" id="settings-notices">
-  <h2>{{ T "settings.notices.title" }}</h2>
-  <p class="muted">{{ T "settings.notices.help" }}</p>
+  <h2>{{ T "settings.notices.title" }} {{ hint (T "settings.notices.help") }}</h2>
   <form hx-post="/api/settings/notices" hx-swap="none" data-after-request="ok reload:settings-notices; fail save-error:settings-save-error">
     <label><input type="checkbox" name="enabled" data-testid="notices-enabled" {{ if eq (index .settingsMap "notices.enabled") "true" }}checked{{ end }}> {{ T "settings.notices.enable" }}</label>
     <div class="set-gap-s">
@@ -2788,8 +2777,7 @@
      unreachable from an additional till) is save-error's: a marked reason
      right under the form, else the page-wide banner (ut-docs#2982). -->
 <div class="card" id="settings-store-name">
-  <h2>{{ T "settings.store_name.title" }}</h2>
-  <p class="muted">{{ T "settings.store_name.help" }}</p>
+  <h2>{{ T "settings.store_name.title" }} {{ hint (T "settings.store_name.help") }}</h2>
   <div id="settings-store-name-region" data-ut-refresh="#settings-store-name-region" data-ut-saved-msg="#store-name-msg">
   <fieldset class="set-lock" data-lock-region="settings-store-name"{{ if index $.lockedRegions "settings-store-name" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-store-name" }}{{ template "set-lock-note" }}{{ end }}
@@ -2854,9 +2842,8 @@
       </div>
       {{ range .contactFields }}
       <div class="sd-field">
-        <label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>
+        <div class="field-head sd-head"><label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>{{ if eq .Name "contact_name" }} {{ hint (T "setup.details.contact_name_hint") }}{{ end }}</div>
         <input type="{{ .Type }}" id="sd-{{ .Name }}" name="details_{{ .Name }}" value="{{ index $.shopDetails.details .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}" autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }}{{ if .NoSpellcheck }} spellcheck="false"{{ end }}{{ if .Inputmode }} inputmode="{{ .Inputmode }}"{{ end }}{{ if ne .Name "website" }} aria-required="true" data-required{{ end }} data-kind="{{ .Name }}" data-testid="shop-details-{{ .Name }}">
-        {{ if eq .Name "contact_name" }}<div class="hint-row">{{ hint (T "setup.details.contact_name_hint") }}</div>{{ end }}
         <p class="field-error-msg" role="alert" hidden data-sd-error></p>
       </div>
       {{ end }}

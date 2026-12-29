@@ -140,8 +140,8 @@ func writeLANAccessFragment(w http.ResponseWriter, r *http.Request, d *common.De
 	loc := httpx.ResolveLocale(w, r)
 	cur := lanMode(r.Context(), d)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, `<div class="set-gap-s" data-testid="lan-access"><h3>%s</h3><p class="muted">%s</p>`,
-		html.EscapeString(httpx.T(loc, "settings.lan.title")), html.EscapeString(httpx.T(loc, "settings.lan.help")))
+	fmt.Fprintf(w, `<div class="set-gap-s" data-testid="lan-access"><h3>%s %s</h3>`,
+		html.EscapeString(httpx.T(loc, "settings.lan.title")), httpx.HintHTML(httpx.T(loc, "settings.lan.help"), loc))
 	for _, m := range []string{lanModeAuto, lanModeOn, lanModeOff} {
 		cls := "btn btn-touch secondary"
 		if m == cur {

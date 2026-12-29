@@ -121,8 +121,7 @@
         </form>
         <form hx-post="/api/catalog/item/generate-variants" hx-target="#catalog-variants" hx-swap="outerHTML" class="option-set-pick-row">
           <input type="hidden" name="panelItem" value="{{ .ItemID }}">
-          <button class="btn" type="submit">{{ T "catalog.variants.generate" }}</button>
-          <span class="hint-row">{{ hint (T "catalog.variants.generate_hint") }}</span>
+          <div class="set-line"><button class="btn" type="submit">{{ T "catalog.variants.generate" }}</button> {{ hint (T "catalog.variants.generate_hint") }}</div>
         </form>
         {{ end }}
         {{ if .GenerateNoSets }}<p class="option-set-pick-msg" role="status">{{ T "catalog.variants.generate_none_applied" }}</p>{{ end }}

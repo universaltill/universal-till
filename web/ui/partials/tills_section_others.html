@@ -24,8 +24,7 @@
   {{ if not $.ShopConnected }}
   <div class="card" data-testid="tills-not-paired" role="status">
     <p>{{ T "tills.list.not_paired" }}</p>
-    <a class="btn" href="/settings#settings-tills-shop" data-testid="tills-pair-action">{{ T "tills.list.pair_action" }}</a>
-    <span class="hint-row">{{ hint (T "tills.list.pair_where") }}</span>
+    <div class="set-line"><a class="btn" href="/settings#settings-tills-shop" data-testid="tills-pair-action">{{ T "tills.list.pair_action" }}</a> {{ hint (T "tills.list.pair_where") }}</div>
   </div>
   {{ else }}
   <div class="notice-block-warn" role="alert" data-testid="tills-account-unavailable">

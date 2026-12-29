@@ -340,6 +340,9 @@ func helpLinkHTML(id, locale string) template.HTML {
 // Never put an error, a refusal or a warning about money or lost data in it.
 func hintHTML(text, locale string) template.HTML { return hintWithHTML(text, "", locale) }
 
+// HintHTML is hintHTML for the few fragments that are written in Go.
+func HintHTML(text, locale string) string { return string(hintHTML(text, locale)) }
+
 // helpHintHTML is one "?" for a heading that has both an explanation and a
 // help page: the opened text ends with the link to the help page.
 func helpHintHTML(id, text, locale string) template.HTML {

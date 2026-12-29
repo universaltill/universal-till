@@ -1,7 +1,7 @@
 {{ define "content" }}
 <div class="page-head">
   {{ if .InItemsShell }}{{ template "dialog_status_inline" }}{{ end }}
-  <h1{{ if .InItemsShell }} tabindex="-1" data-ut-focus-home autofocus{{ end }}>{{ T "import.title" }}</h1>
+  <h1{{ if .InItemsShell }} tabindex="-1" data-ut-focus-home autofocus{{ end }}>{{ T "import.title" }} {{ hint (T "import.welcome.intro") }} {{ hint (T "import.help") }}</h1>
   <!-- ut-docs#2095: Import is NOT an /items rail section, so unlike
        modifiers.html/option_sets.html this must NEVER hx-get="/catalog"
        hx-target="#items-panel" — that would swap the shell's panel, which
@@ -48,7 +48,6 @@
   <h2 id="import-welcome-title">{{ T "import.welcome.title" }}</h2>
   {{/* ADR-0172 §5: the automatic tax plugin install, if the till is doing one. */}}
   {{ if .taxAutoInstall }}{{ template "tax_autoinstall_chip.html" .taxAutoInstall }}{{ end }}
-  {{ hint (T "import.welcome.intro") }}
   <div class="import-welcome-grid">
     <div class="import-welcome-option" data-welcome-option="file">
       <h3>{{ T "import.welcome.file.title" }}</h3>
@@ -98,7 +97,6 @@
 {{ end }}
 
 <div class="card" id="import-card">
-  {{ hint (T "import.help") }}
   <!-- ut-docs#1510: hx-indicator + hx-disabled-elt — a real pilot import
        (217 items/22 categories, plus thousands of receipt PDFs to parse
        past in a .bkp) can leave the screen looking inert for a real
@@ -186,8 +184,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
      the entry, including the ones the result fragment adds. No importer
      installed → a link to the plugin store's Import category. -->
 <div class="card" id="import-system-card" data-testid="import-system-card" style="margin-block-start:1rem">
-  <h3>{{ T "import.system.title" }}</h3>
-  {{ hint (T "import.system.help") }}
+  <h3>{{ T "import.system.title" }} {{ hint (T "import.system.help") }}</h3>
   {{ range $i, $e := .systemImporters }}
   <section class="import-system-entry" data-import-system-entry="{{ $e.PluginID }}" aria-labelledby="import-system-name-{{ $i }}">
     <h4 id="import-system-name-{{ $i }}">{{ $e.Name }}</h4>
@@ -210,7 +207,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
                 hx-target="next .import-system-result" hx-swap="innerHTML"
                 hx-indicator="closest .import-system-entry" hx-disabled-elt="closest fieldset">{{ T "import.import" }}</button>
       </div>
-      {{ if not $.canManagePlugins }}{{ hint (T "import.system.ask_manager") }}{{ end }}
+      {{ if not $.canManagePlugins }}<p class="muted">{{ T "import.system.ask_manager" }}</p>{{ end }}
       <div class="htmx-indicator import-system-busy"><span class="animate-spin" aria-hidden="true">⏳</span> {{ T "import.system.busy" }}</div>
       <div class="import-system-result" aria-live="polite"></div>
     </fieldset>
@@ -222,7 +219,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
     <a class="btn primary" href="/plugins/store?type=import">{{ T "import.system.get_importer" }}</a>
   </div>
   {{ else }}
-  {{ hint (T "import.system.ask_manager") }}
+  <p class="muted">{{ T "import.system.ask_manager" }}</p>
   {{ end }}
   {{ end }}
 </div>

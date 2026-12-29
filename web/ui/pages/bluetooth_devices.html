@@ -446,8 +446,7 @@
        pairing mode, which scan_help says. Disabled outright when the notice
        on the page says there is no Bluetooth to scan with. */}}
   <div id="bt-pair-section">
-    <div class="hint-row">{{ hint (T "bluetoothdevices.scan_help") }}</div>
-    <button id="bt-scan-btn" type="button" class="btn primary" style="width:100%" {{ if or .root.unavailable .root.accessDenied .root.unsupported .root.adapterOff .root.permissionRequired }}disabled{{ end }}>{{ T "bluetoothdevices.scan_button" }}</button>
+    <div class="set-line"><button id="bt-scan-btn" type="button" class="btn primary" style="width:100%" {{ if or .root.unavailable .root.accessDenied .root.unsupported .root.adapterOff .root.permissionRequired }}disabled{{ end }}>{{ T "bluetoothdevices.scan_button" }}</button> {{ hint (T "bluetoothdevices.scan_help") }}</div>
     <div id="bt-scan-results" style="margin-block-start:.5rem"></div>
     <div class="hint-row">{{ hint (T "bluetoothdevices.candidates_help") }}</div>
   </div>

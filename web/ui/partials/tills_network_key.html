@@ -4,8 +4,8 @@
 {{ with .NetworkKey }}{{ if .Show }}
 <div class="card" id="tills-network-key-region" data-ut-refresh="#tills-network-key-region" data-ut-refresh-url="/ui/tills/section/sync">
 <div class="tills-network-key" data-testid="tills-network-key" data-rotation="{{ if .Pending }}pending{{ else }}idle{{ end }}">
-  <p><strong>{{ T "tills.network_key.title" }}</strong><br>
-    <small class="muted">{{ if .Pending }}{{ T "tills.network_key.pending" }}{{ else }}{{ T "tills.network_key.idle" }}{{ end }}</small></p>
+  <h3>{{ T "tills.network_key.title" }}{{ if not .Pending }} {{ hint (T "tills.network_key.idle") }}{{ end }}</h3>
+  {{ if .Pending }}<p class="muted">{{ T "tills.network_key.pending" }}</p>{{ end }}
   {{ if not .Pending }}
   <form hx-post="/api/tills/rotate-tls-key" hx-swap="none"
         hx-confirm="{{ T "tills.network_key.confirm" }}" data-confirm-ok="{{ T "tills.network_key.btn" }}" data-confirm-tone="neutral"

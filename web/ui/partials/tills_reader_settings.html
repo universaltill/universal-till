@@ -19,7 +19,6 @@
   </form>
   {{ hint (T "tap.reader.till_id.auto") }}
   <details class="reader-id-details"><summary>{{ T "tap.reader.till_id.details" }}</summary>
-    <p>{{ T "tap.reader.till_id.label" }}: <strong dir="ltr" class="till-id">{{ .TillID }}</strong></p>
-    {{ hint (T "tap.reader.till_id.manual") }}
+    <p>{{ T "tap.reader.till_id.label" }}: <strong dir="ltr" class="till-id">{{ .TillID }}</strong> {{ hint (T "tap.reader.till_id.manual") }}</p>
   </details>
 </div>

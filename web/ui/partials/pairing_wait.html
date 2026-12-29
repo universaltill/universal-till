@@ -16,8 +16,7 @@
      {{ if .polling }}hx-get="{{ .statusURL }}" hx-trigger="every {{ .pollEvery }}"{{ if .have }} hx-vals='{{ jsonVals "have" .have }}'{{ end }} hx-target="this" hx-swap="outerHTML"{{ end }}>
 {{ if eq .status "waiting" }}
   <p>{{ T "tills.pairing.waiting_title" }}</p>
-  <p class="pairing-code" style="font-size:1.5rem; letter-spacing:.2em; font-weight:bold">{{ .code }}</p>
-  <div class="hint-row">{{ hint (T "tills.pairing.waiting_help") }}</div>
+  <p class="pairing-code" style="font-size:1.5rem; letter-spacing:.2em; font-weight:bold">{{ .code }} {{ hint (T "tills.pairing.waiting_help") }}</p>
 {{ else if eq .status "joined" }}
   <p>✓ {{ T "tills.joined" }}{{ with .shopName }}: {{ . }}{{ end }}</p>
   {{ if .restartSupported }}

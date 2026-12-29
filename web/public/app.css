@@ -2550,6 +2550,21 @@ input:focus, select:focus, textarea:focus {
   outline: 2px solid var(--focus-border); outline-offset: 1px; border-color: var(--focus-border);
 }
 .form-row input { padding: .55rem; }
+/* Our own check boxes and radio buttons, big enough for a finger (owner
+   2026-12-29). They weigh as little as a plain "input" rule, so a place with its own
+   size or switch look still wins. */
+input:where([type="checkbox"], [type="radio"]) {
+  appearance: none; -webkit-appearance: none; box-sizing: border-box; flex: none; vertical-align: middle;
+  inline-size: 1.6rem; block-size: 1.6rem; margin: 0; margin-inline-end: .4rem; cursor: pointer;
+  border: 2px solid var(--muted); border-radius: .4rem; background: var(--surface) center / 100% no-repeat;
+}
+input:where([type="radio"]) { border-radius: 50%; }
+input:where([type="checkbox"], [type="radio"]):where(:checked) { border-color: var(--accent); background-color: var(--accent); }
+input:where([type="checkbox"]):where(:checked) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+input:where([type="radio"]):where(:checked) { background-image: radial-gradient(circle, #fff 0 32%, transparent 36%); }
+input:where([type="checkbox"], [type="radio"]):where(:disabled) { opacity: .5; cursor: default; }
+input:where([type="checkbox"], [type="radio"]):where(:focus-visible) { outline: 3px solid var(--focus-border); outline-offset: 2px; }
+@media (forced-colors: active) { input:is([type="checkbox"], [type="radio"]) { appearance: auto; -webkit-appearance: auto; } }
 label { font-size: .85rem; color: var(--text); }
 /* ut-docs#300: a <label> that wraps its own control stacks -- the control sits
    on its own line below the label text, at full width. This used to be opt-in
@@ -5849,6 +5864,24 @@ body.login-screen {
   display: inline-block; flex: none; inline-size: 1.1rem; block-size: 1.1rem; border-radius: 4px;
   border: 1px solid rgba(15, 23, 42, .25); background: var(--swatch, #fff);
 }
+/* Backups: date and size on one line, the row's buttons side by side. */
+.backup-table { inline-size: 100%; }
+.backup-table td { vertical-align: middle; padding-block: .7rem; }
+.backup-table td:nth-child(2) { white-space: nowrap; color: var(--muted); }
+.backup-file { font-size: .8rem; overflow-wrap: anywhere; }
+.backup-head { margin-block: 1.4rem .4rem; }
+.backup-actions { display: flex; gap: .5rem; justify-content: flex-end; }
+.backup-actions .btn { white-space: nowrap; min-inline-size: 6.5rem; }
+.backup-actions form { margin: 0; }
+@media (max-width: 900px) { .backup-actions { flex-wrap: wrap; } }
+/* The file picker's own button, in the look of our secondary button. */
+.settings-panel input[type="file"] { padding: .35rem; font-size: .9rem; }
+input[type="file"]::file-selector-button { font: inherit; font-weight: 600; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: .4rem .8rem; margin-inline-end: .7rem; cursor: pointer; }
+/* What's new: one line per version; opening one closes the others. */
+details.release-note { border-block-end: 1px solid var(--border); margin: 0; padding: 0; }
+details.release-note > summary { min-block-size: 2.75rem; padding-block: .6rem; cursor: pointer; }
+details.release-note > summary .muted { margin-inline-start: .5rem; }
+details.release-note[open] { padding-block-end: .8rem; }
 .colour-pick { display: grid; gap: .6rem; max-inline-size: 22rem; margin-block-start: .6rem; }
 .colour-pick-field { position: relative; block-size: 10rem; border-radius: 8px; border: 1px solid var(--border); cursor: crosshair; touch-action: none;
   background: linear-gradient(to top, #000, transparent), linear-gradient(90deg, #fff, var(--hue, red)); }
@@ -7106,7 +7139,24 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 .set-line > .set-row { flex: 0 1 auto; margin: 0; }
 .set-line .hint-btn { margin-block: 0; }
 #window-mode-status { display: contents; }
+/* A field's name with its "?" beside it, the field below. */
+.field-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-block-start: .5rem; }
+.field-head .hint-btn { margin-block: 0; }
+.field-head + :is(select, input) { inline-size: 100%; }
+.field-head.sd-head { margin-block-start: 0; min-block-size: 1.6rem; }
+.settings-panel label:has(> input:is([type="checkbox"], [type="radio"])) { min-block-size: 2.75rem; align-content: center; }
+/* The heading gets the focus when a page opens (for screen readers); it is
+   not something to press, so no frame. */
+:is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
+.set-hr { margin: 1.3rem 0; border: 0; border-block-start: 1px solid var(--border); }
+.settings-panel h3 { margin-block: .2rem .4rem; }
+.set-warn { margin-block: .3rem .6rem; color: var(--warning-text, #b45309); }
+/* Fields with their names on top, side by side, the button on their line. */
+.set-fields { align-items: flex-end; gap: .8rem; }
+.set-fields > label { flex: 0 1 11rem; }
+.set-fields > label > :is(input, select) { inline-size: 100%; }
 .set-name { flex: 0 0 11rem; }
+h3.set-name { margin: 0; font-size: 1rem; font-weight: 400; }
 .settings-panel :is(select, input:where(:not([type=checkbox], [type=radio], [type=range], [type=color], [type=hidden], [type=file]))),
 .settings-panel .btn { min-block-size: 2.875rem; }
 .settings-panel .btn { padding-block: .4rem; }
@@ -9314,6 +9364,9 @@ html[dir="rtl"] .reader-id-details:not([open]) summary::before { content: "\25C2
 .tills-sentence .dot.warn { background: var(--warning); }
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .75rem; }
 .choice { display: flex; flex-direction: column; gap: .25rem; min-block-size: 44px; padding: .8rem 1rem; border: 2px solid var(--border); border-radius: .5rem; background: var(--surface); color: var(--text); text-decoration: none; }
+/* The "?" stands beside the choice, never inside the link. */
+.choice-cell { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.choice-cell > .choice { flex: 1 1 0; align-self: stretch; justify-content: center; }
 .choice[aria-current="true"] { border-color: var(--accent); background: var(--accent-tint, var(--surface)); }
 .tills-roster .btn { min-block-size: 44px; }
 /* Old entries is drawn one step in under Other tills; the count tag is the only emphasis. */

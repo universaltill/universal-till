@@ -1,7 +1,6 @@
 {{ if .Seasonal }}
 <div class="card">
-  <h2>{{ T "reports.seasonal" }}</h2>
-  <div class="hint-row">{{ hint (T "reports.seasonal_hint") }}</div>
+  <h2>{{ T "reports.seasonal" }} {{ hint (T "reports.seasonal_hint") }}</h2>
   <table class="table">
     <thead><tr><th>{{ T "basket.col.item" }}</th><th style="text-align:end">{{ T "reports.seasonal_expected" }}</th><th style="text-align:end">{{ T "basket.col.qty" }}</th><th style="text-align:end">{{ T "reports.seasonal_suggest" }}</th></tr></thead>
     <tbody>
@@ -30,8 +29,7 @@
 </div>
 {{ else }}
 <div class="card">
-  <h2>{{ T "reports.seasonal" }}</h2>
-  <div class="hint-row">{{ hint (T "reports.seasonal_hint") }}</div>
+  <h2>{{ T "reports.seasonal" }} {{ hint (T "reports.seasonal_hint") }}</h2>
   <table class="table">
     <tbody><tr><td class="empty">{{ T "reports.none" }}</td></tr></tbody>
   </table>

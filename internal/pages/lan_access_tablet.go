@@ -340,8 +340,8 @@ func writeLANAccessAndroidFragment(w http.ResponseWriter, r *http.Request, d *co
 		// Poll until the restarted server answers; htmx keeps polling while it is down.
 		attrs = ` hx-get="/ui/settings/lan-access" hx-trigger="every 3s" hx-swap="outerHTML" aria-busy="true"`
 	}
-	fmt.Fprintf(w, `<div class="set-gap-s" data-testid="lan-access-android"%s><h3>%s</h3><p class="muted">%s</p>`,
-		attrs, t("title"), t("help"))
+	fmt.Fprintf(w, `<div class="set-gap-s" data-testid="lan-access-android"%s><h3>%s %s</h3>`,
+		attrs, t("title"), httpx.HintHTML(httpx.T(loc, "settings.lan.android.help"), loc))
 
 	if !o.ReadOnly {
 		if n, _, _ := d.Settings.Get(r.Context(), keyLANNotice); n != "" {
@@ -402,7 +402,7 @@ func writeKeepAwakeCard(w http.ResponseWriter, r *http.Request, d *common.Deps, 
 	}
 	loc := httpx.ResolveLocale(w, r)
 	t := func(k string) string { return html.EscapeString(httpx.T(loc, "settings.lan.android.keep_awake."+k)) }
-	fmt.Fprintf(w, `<div class="set-gap-s" data-testid="lan-access-android-keepawake"><h4>%s</h4><p class="muted">%s</p>`, t("title"), t("intro"))
+	fmt.Fprintf(w, `<div class="set-gap-s" data-testid="lan-access-android-keepawake"><h4>%s %s</h4>`, t("title"), httpx.HintHTML(httpx.T(loc, "settings.lan.android.keep_awake.intro"), loc))
 	switch st.Status {
 	case lanandroid.ProtectionProtected:
 		fmt.Fprintf(w, `<p role="status" data-testid="keepawake-status-protected">%s</p>`, t("status_ok"))

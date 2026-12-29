@@ -1,10 +1,9 @@
 {{ define "content" }}
 <div class="page-head">
-  <h1>{{ T "permissions.title" }} {{ helpLink "users" }}</h1>
+  <h1>{{ T "permissions.title" }} {{ helpLink "users" }} {{ hint (T "permissions.intro") }}</h1>
 </div>
 
 <div class="card perm-card">
-  <div class="hint-row">{{ hint (T "permissions.intro") }}</div>
   <div class="perm-scroll">
     {{/* data-cards-collapse="off" (ut-docs#3359): on a phone each action is
          a card of "ROLE ☐" lines; every role's checkbox is the point of

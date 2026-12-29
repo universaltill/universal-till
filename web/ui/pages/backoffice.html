@@ -32,9 +32,8 @@
 <div class="card" style="margin-top:1rem" data-testid="backoffice-problems">
   {{ with .ProblemsView }}
   <h2 class="backoffice-problems-head">{{ T "backoffice.problems" }}
-    <span class="tag {{ .TagClass }}" data-testid="problems-status">{{ T .WorstKey }}</span></h2>
+    <span class="tag {{ .TagClass }}" data-testid="problems-status">{{ T .WorstKey }}</span> {{ hint (T "backoffice.problems_intro") }}</h2>
   {{ if .Groups }}
-  <div class="hint-row">{{ hint (T "backoffice.problems_intro") }}</div>
   {{ range .Groups }}
   <section data-testid="problem-group-{{ .Area }}">
     <h3>{{ T .TitleKey }}</h3>

@@ -1,7 +1,6 @@
 <div id="pending-pairings{{ .S }}" hx-get="/ui/tills/pending-pairings{{ if .S }}?scope=others{{ end }}" hx-trigger="every 30s [!utPairingBusy() && !document.querySelector('.settings-section-hidden #pending-pairings{{ .S }}')], tills-changed[!utPairingBusy()] from:body" hx-target="this" hx-swap="outerHTML">
 {{ if .Pending }}
-{{ if .S }}<div class="card" data-testid="tills-waiting-others"><h3>{{ T "tills.add.waiting_title" }}</h3>
-<div class="hint-row">{{ hint (T "tills.pairing.help") }}</div>{{ end }}
+{{ if .S }}<div class="card" data-testid="tills-waiting-others"><h3>{{ T "tills.add.waiting_title" }} {{ hint (T "tills.pairing.help") }}</h3>{{ end }}
 {{/* One stacked card per waiting till (owner 2026-12-14): the old table inside
      a narrow card scrolled sideways and clipped both edges. No table, no
      overflow-x; every control wraps. Element ids carry .S so the copy at the

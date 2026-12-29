@@ -113,8 +113,7 @@
        so the manager sees the form they just filled. */}}
   {{ if .Providers }}
   <details class="card-reader-typed" data-testid="card-reader-typed"{{ if and (eq .MsgKind "error") (not .Found) }} open{{ end }}>
-    <summary>{{ T "card_reader.settings.typed_toggle" }}</summary>
-    {{ hint (T "card_reader.settings.typed_help") }}
+    <summary>{{ T "card_reader.settings.typed_toggle" }} {{ hint (T "card_reader.settings.typed_help") }}</summary>
   <form id="card-reader-add-form" class="card-reader-add-form" data-testid="card-reader-add-form" hx-post="/settings/card-readers"
         hx-target="#card-reader-settings-body" hx-swap="outerHTML">
     <fieldset{{ if .AtLimit }} disabled{{ end }} style="border:0;padding:0;margin:0;display:grid;gap:.6rem">
@@ -128,13 +127,12 @@
           {{ range .Providers }}<option value="{{ .Key }}">{{ T .Name }}</option>{{ end }}
         </select>
       </label>
-      <label>{{ T "card_reader.settings.reader_id" }}
+      <div class="set-line"><label>{{ T "card_reader.settings.reader_id" }}
         <input type="text" id="card-reader-ref" name="reader_ref" maxlength="128" required pattern="[A-Za-z0-9_.:\-]{1,128}"
                autocomplete="off" spellcheck="false" class="card-reader-id" dir="ltr" aria-describedby="card-reader-ref-help"
                {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}>
         <span id="card-reader-ref-help" class="visually-hidden">{{ T "card_reader.settings.reader_id_help" }}</span>
-      </label>
-      {{ hint (T "card_reader.settings.reader_id_help") }}
+      </label> {{ hint (T "card_reader.settings.reader_id_help") }}</div>
       <button class="btn" type="submit" data-testid="card-reader-add">{{ T "card_reader.settings.add" }}</button>
     </fieldset>
     {{ if .AtLimit }}<p class="error" data-testid="card-reader-limit">{{ printf (T "card_reader.settings.limit_reached") .Max }}</p>{{ end }}

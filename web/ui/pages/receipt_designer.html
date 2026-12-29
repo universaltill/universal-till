@@ -1,12 +1,11 @@
 {{ define "content" }}
 <div class="page-head">
-  <h1>{{ T "designer.receipt.title" }}</h1>
+  <h1>{{ T "designer.receipt.title" }} {{ hint (T "designer.receipt.help") }}</h1>
   <a class="btn secondary" href="/settings#cat-receipts"><span class="back-arrow" aria-hidden="true">←</span> {{ T "settings.cat.receipts.label" }}</a>
 </div>
 
 <div class="catalog-layout">
   <div class="card">
-    <div class="hint-row">{{ hint (T "designer.receipt.help") }}</div>
     <form id="rd-form"
           hx-post="/api/receipt-designer/preview" hx-target="#rd-preview" hx-swap="innerHTML"
           hx-trigger="input delay:300ms from:closest form, change from:closest form">
@@ -44,8 +43,7 @@
       </div>
     </form>
     <hr style="margin:.8rem 0; border:none; border-top:1px dashed #d1d5db">
-    <h3>{{ T "designer.receipt.logo_title" }}</h3>
-    <div class="hint-row">{{ hint (T "designer.receipt.logo_help") }}</div>
+    <h3>{{ T "designer.receipt.logo_title" }} {{ hint (T "designer.receipt.logo_help") }}</h3>
     {{ if .HasLogo }}<p><img src="/public/assets/logo/receipt-logo.png?v={{ .LogoV }}" alt="logo" style="max-width:12rem; max-height:5rem; background:#fff; border:1px dashed #d1d5db; padding:.3rem"></p>{{ end }}
     <form hx-post="/api/receipt-designer/logo" hx-target="#logo-msg" hx-swap="innerHTML" enctype="multipart/form-data"
           style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap">

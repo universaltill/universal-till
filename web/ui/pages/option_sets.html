@@ -1,6 +1,6 @@
 {{ define "content" }}
 <div class="page-head">
-  <h1>{{ T "catalog.option_sets.title" }}</h1>
+  <h1>{{ T "catalog.option_sets.title" }} {{ hint (T "catalog.option_sets.subtitle") }}</h1>
   <!-- ut-docs#2090: same /items-not-bare-/catalog back-link fix as
        modifiers.html — see that file's comment for the full reasoning.
        Review finding: also added the "←" every other back-link on this
@@ -10,8 +10,6 @@
        this diff already touches. -->
   <a class="btn secondary" href="/items"{{ if .InItemsShell }} hx-get="/catalog" hx-target="#items-panel" hx-push-url="true"{{ end }}><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.catalog" }}</a>
 </div>
-
-{{ hint (T "catalog.option_sets.subtitle") }}
 
 {{ template "option_sets_list" . }}
 {{ end }}

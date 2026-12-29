@@ -6,11 +6,10 @@
      statuses shown are the last ones cloudsync pulled down.
      Logical CSS properties only (RTL locales mirror for free). -->
 <div class="page-head">
-  <h1>{{ T "issuereport.my_reports.title" }}</h1>
+  <h1>{{ T "issuereport.my_reports.title" }} {{ hint (T "issuereport.my_reports.intro") }}</h1>
 </div>
 
 <div class="card">
-  {{ hint (T "issuereport.my_reports.intro") }}
   {{ if .MoreNotShownText }}<p class="muted">{{ .MoreNotShownText }}</p>{{ end }}
   <table class="table">
     <thead>

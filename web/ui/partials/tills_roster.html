@@ -130,7 +130,7 @@
     {{ end }}
   </tbody>
 </table>
-{{ if .LinkInfo }}<p class="muted"><small>{{ T "tills.link_help" }}</small></p>{{ end }}
+{{ if .LinkInfo }}{{ hint (T "tills.link_help") }}{{ end }}
 {{ else }}
 <p class="muted">{{ T "tills.none" }}</p>
 {{ end }}

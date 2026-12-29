@@ -78,8 +78,7 @@
            login), not a session — see internal/auth/middleware.go's
            exemption note. -->
       <details class="login-exit-os" style="margin-block-start:1rem; text-align:start">
-        <summary class="muted">{{ T "auth.exit_to_os.summary" }}</summary>
-        {{ hint (T "auth.exit_to_os.help") }}
+        <summary class="muted">{{ T "auth.exit_to_os.summary" }} {{ hint (T "auth.exit_to_os.help") }}</summary>
         <form id="login-exit-os-form" class="login-setup">
           <label>{{ T "auth.exit_to_os.pin_label" }}
             <input type="password" name="manager_pin" inputmode="numeric" autocomplete="off" />

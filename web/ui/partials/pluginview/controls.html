@@ -123,8 +123,7 @@
       {{- end }}
       <p class="muted cust-field-sub" data-cust-matches-title hidden>{{ T "customers.pickfield.matches" }}</p>
       <ul class="customer-picker-results" data-cust-matches></ul>
-      <div class="hint-row">{{ hint (T "customers.pickfield.new_hint") }}</div>
-      <button type="button" class="btn secondary" data-cust-back>{{ T "customers.pickfield.new_cancel" }}</button>
+      <div class="set-line"><button type="button" class="btn secondary" data-cust-back>{{ T "customers.pickfield.new_cancel" }}</button> {{ hint (T "customers.pickfield.new_hint") }}</div>
     </div>
     {{- end }}
   </fieldset>

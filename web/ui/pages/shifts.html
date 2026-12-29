@@ -89,8 +89,7 @@
            counted total above is the whole count; no per-note grid. */}}
       {{ if currency.Denominations }}
       <details class="catalog-extra">
-        <summary>{{ T "shifts.count_protocol" }}</summary>
-        <div class="hint-row">{{ hint (T "shifts.count_protocol_hint") }}</div>
+        <summary>{{ T "shifts.count_protocol" }} {{ hint (T "shifts.count_protocol_hint") }}</summary>
         <input type="hidden" name="count_protocol" id="count-protocol">
         <div id="denom-grid" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:.4rem">
           {{ range currency.Denominations }}
@@ -148,8 +147,7 @@
     <div id="shift-result" class="muted" aria-live="polite"></div>
 
     <details class="catalog-extra">
-      <summary>{{ T "shifts.formula_title" }}</summary>
-      <div class="hint-row">{{ hint (T "shifts.formula") }}</div>
+      <summary>{{ T "shifts.formula_title" }} {{ hint (T "shifts.formula") }}</summary>
       <div class="hint-row">{{ hint (T "shifts.skim_formula") }}</div>
     </details>
   </div>

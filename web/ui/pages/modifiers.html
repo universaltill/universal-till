@@ -1,6 +1,6 @@
 {{ define "content" }}
 <div class="page-head">
-  <h1>{{ T "modifiers.title" }}</h1>
+  <h1>{{ T "modifiers.title" }} {{ hint (T "modifiers.subtitle") }}</h1>
   <!-- ut-docs#2009: /modifiers was the one catalog sub-page (of Import,
        Tax codes, Option sets, Modifiers) whose only way back to /catalog
        lived inside the empty-state card below, shown only when the shop
@@ -19,8 +19,6 @@
        reload, same as pressing the rail's own Catalog row. -->
   <a class="btn secondary" href="/items"{{ if .InItemsShell }} hx-get="/catalog" hx-target="#items-panel" hx-push-url="true"{{ end }}><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.catalog" }}</a>
 </div>
-
-{{ hint (T "modifiers.subtitle") }}
 
 {{ template "modifiers_list" . }}
 {{ end }}

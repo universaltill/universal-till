@@ -11,7 +11,7 @@
   {{ if .Settings }}
   {{ template "plugin_settings_form" . }}
   {{ else }}
-  {{ hint (T "plugins.settings.none") }}
+  <p class="muted">{{ T "plugins.settings.none" }}</p>
   {{ end }}
 </div>
 
@@ -59,7 +59,7 @@
   </table>
   <span id="perm-msg" aria-live="polite"></span>
   {{ else }}
-  {{ hint (T "plugins.settings.permissions.none") }}
+  <p class="muted">{{ T "plugins.settings.permissions.none" }}</p>
   {{ end }}
 </div>
 
@@ -654,7 +654,7 @@
       <div class="ps-guide" id="{{ $gid }}" popover="auto" role="group" aria-label="{{ .Label }}">
         {{ if .Guide }}<p class="ps-guide-text" dir="auto">{{ .Guide }}</p>{{ end }}
         {{ if .GuideURL }}<div class="ps-guide-url">
-          {{ hint (T "plugins.settings.guide.scan") }}
+          <p class="muted">{{ T "plugins.settings.guide.scan" }}</p>
           <img src="{{ .GuideQR }}" alt="{{ T "plugin.view.qr_alt" }}" width="192" height="192">
           {{ if .GuideLink }}<p dir="ltr"><a href="{{ .GuideURL }}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{ .GuideHost }}</a></p>{{ else }}<p dir="ltr"><strong>{{ .GuideHost }}</strong></p>{{ end }}
         </div>{{ end }}

@@ -1,6 +1,6 @@
 {{ define "content" }}
 <div class="page-head">
-  <h1>{{ T "vouchers.title" }} {{ helpLink "vouchers" }}</h1>
+  <h1>{{ T "vouchers.title" }} {{ helpLink "vouchers" }} {{ hint (T "vouchers.intro") }}</h1>
 </div>
 
 {{ if .SyncPrimary }}
@@ -16,7 +16,6 @@
 {{ end }}
 
 <div class="card">
-  <div class="hint-row">{{ hint (T "vouchers.intro") }}</div>
   {{/* The search box is type="search": osk.js gives it the on-screen
        keyboard on a touch till like every other admin search field, and
        Enter submits this form (the htmx request below).
@@ -53,8 +52,7 @@
      the exact uploaded bytes back as a hidden base64 field, so this outer
      form only ever previews. */}}
 <div class="card" id="vouchers-import" style="margin-block-start:1rem">
-  <h2>{{ T "vouchers_import.title" }} {{ helpLink "voucher-import" }}</h2>
-  <div class="hint-row">{{ hint (T "vouchers_import.help") }}</div>
+  <h2>{{ T "vouchers_import.title" }} {{ helpLink "voucher-import" }} {{ hint (T "vouchers_import.help") }}</h2>
   <form id="vouchers-import-form" hx-post="/api/vouchers/import" hx-target="#vouchers-import-result" hx-swap="innerHTML"
         enctype="multipart/form-data" hx-indicator="#vouchers-import-busy" hx-disabled-elt="find button[type=submit]">
     <input type="hidden" name="commit" value="0">
@@ -76,8 +74,7 @@
      hx-get="/ui/vouchers/list" hx-trigger="vouchers-imported from:body" hx-include="#vouchers-filter" hx-swap="outerHTML">
   {{ if $l.vouchers }}
   <div class="hint-row" style="display:flex; flex-wrap:wrap; gap:.35rem .8rem; align-items:center; margin-block:.6rem">
-    <a class="btn secondary" href="{{ $l.exportHref }}" hx-boost="false" download>{{ T "audit.export_btn" }}</a>
-    {{ hint (T "vouchers.export_help") }}
+    <div class="set-line"><a class="btn secondary" href="{{ $l.exportHref }}" hx-boost="false" download>{{ T "audit.export_btn" }}</a> {{ hint (T "vouchers.export_help") }}</div>
   </div>
   {{ if $l.truncated }}<p class="muted">{{ printf (T "vouchers.limit_note") $l.limit }}</p>{{ end }}
   <div style="overflow-x:auto">

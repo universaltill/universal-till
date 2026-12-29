@@ -4,10 +4,9 @@
      via openBugReportPanel. The route itself stays: it's the /menu tile's
      target, and a linkable way to land with the panel expanded. -->
 <div class="page-head">
-  <h1>{{ T "issuereport.title" }}</h1>
+  <h1>{{ T "issuereport.title" }} {{ hint (T "issuereport.route_note") }}</h1>
 </div>
 
 <div class="card">
-  <div class="hint-row">{{ hint (T "issuereport.route_note") }}</div>
 </div>
 {{ end }}

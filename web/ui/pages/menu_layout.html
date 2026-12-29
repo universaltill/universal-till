@@ -6,8 +6,7 @@
 
 {{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
 
-<h2>{{ T "menulayout.tiles.title" }}</h2>
-<div class="hint-row">{{ hint (T "menulayout.tiles.intro") }}</div>
+<h2>{{ T "menulayout.tiles.title" }} {{ hint (T "menulayout.tiles.intro") }}</h2>
 <div class="card users-list menulayout-all-section" data-testid="menu-all-tiles">
   <table class="table">
     <thead><tr><th>{{ T "menulayout.col.destination" }}</th><th>{{ T "menulayout.col.state" }}</th><th></th></tr></thead>

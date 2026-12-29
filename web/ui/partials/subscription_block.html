@@ -15,10 +15,10 @@
     {{- if eq .State "active" }} · {{ T "subscription.status.active" }}
     {{- else if eq .State "lapsed" }} · {{ T (printf "subscription.status.%s" .Status) }}
     {{- else if eq .State "stale" }} · {{ T "subscription.chip.stale" }}{{ end }}
+    {{ if eq .State "free" }}<span data-testid="subscription-free-note">{{ hint (T "subscription.free_note") }}</span>{{ end }}
   </p>
   {{ if .Renews }}<p data-testid="subscription-renews">{{ printf (T "subscription.renews") .Renews }}</p>{{ end }}
   {{ if .LastConfirmed }}<p class="muted" data-testid="subscription-last-confirmed">{{ printf (T "subscription.last_confirmed") .LastConfirmed }}</p>{{ end }}
-  {{ if eq .State "free" }}<p class="muted" data-testid="subscription-free-note">{{ T "subscription.free_note" }}</p>{{ end }}
   {{ template "subscription_check_now" . }}
   {{/* ut-docs#4286: any plan — renew a lapsed one, or change (upgrade) an
        active one. */}}

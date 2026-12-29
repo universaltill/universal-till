@@ -168,3 +168,11 @@
     if (t && t.contains && t.contains(p.opener)) e.preventDefault();
   });
 })();
+
+// What's new (Settings > About): one version open at a time. The page asks
+// for it with <details name>, which older WebViews do not know yet.
+document.addEventListener('toggle', function (ev) {
+  var d = ev.target;
+  if (!d || !d.open || !d.matches || !d.matches('details.release-note')) return;
+  document.querySelectorAll('details.release-note[open]').forEach(function (o) { if (o !== d) o.open = false; });
+}, true);

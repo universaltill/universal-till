@@ -549,8 +549,7 @@
        data-field-show_on_sale_screen prefills it on edit. */}}
   <div class="category-dialog-section">
     <input type="hidden" name="show_on_sale_screen_field" value="1">
-    <label class="field-check"><input type="checkbox" name="show_on_sale_screen" value="1" checked> {{ T "categories.show_on_sale_screen" }}</label>
-    <div class="hint-row category-dialog-help">{{ hint (T "categories.show_on_sale_screen.help") }}</div>
+    <div class="set-line"><label class="field-check"><input type="checkbox" name="show_on_sale_screen" value="1" checked> {{ T "categories.show_on_sale_screen" }}</label> {{ hint (T "categories.show_on_sale_screen.help") }}</div>
   </div>
 
   {{/* ut-docs#2284 (a): the category's tab/tile colour — the SAME fixed
@@ -590,8 +589,7 @@
        picked file's name so record-dialog.js's discard guard (which
        serialises the form as text and cannot see a File) notices a pick. */}}
   <div class="category-dialog-section">
-    <div class="category-dialog-label">{{ T "categories.image.title" }}</div>
-    <div class="hint-row category-dialog-help">{{ hint (T "categories.image.help") }}</div>
+    <div class="category-dialog-label">{{ T "categories.image.title" }} {{ hint (T "categories.image.help") }}</div>
     <div id="category-image-current" class="category-image-current" hidden>
       <img id="category-image-preview" src="" alt="" width="40" height="40">
       <span class="muted">{{ T "catalog.builtin_icon.custom_active" }}</span>
@@ -637,8 +635,7 @@
        unless the item opts out from its own editor; one checkbox per ACTIVE
        group in the shop, replace-all on save (SetCategoryModifierGroups). */}}
   <div class="category-dialog-section">
-    <div class="category-dialog-label">{{ T "catalog.modifiers.title" }}</div>
-    <div class="hint-row category-dialog-help">{{ hint (T "categories.modifiers.help") }}</div>
+    <div class="category-dialog-label">{{ T "catalog.modifiers.title" }} {{ hint (T "categories.modifiers.help") }}</div>
     {{ if .root.groups }}
     <div class="field-checks category-dialog-checks" role="group" aria-label="{{ T "catalog.modifiers.title" }}">
       {{ range .root.groups }}
@@ -658,8 +655,7 @@
        a since-disabled station keeps its tick rather than silently losing
        the route on the next save. */}}
   <div class="category-dialog-section">
-    <div class="category-dialog-label">{{ T "categories.routing.title" }}</div>
-    <div class="hint-row category-dialog-help">{{ hint (T "categories.routing.help") }}</div>
+    <div class="category-dialog-label">{{ T "categories.routing.title" }} {{ hint (T "categories.routing.help") }}</div>
     {{ if .root.stations }}
     <div class="field-checks category-dialog-checks" role="group" aria-label="{{ T "categories.routing.title" }}">
       {{ range .root.stations }}

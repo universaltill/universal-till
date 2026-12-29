@@ -163,7 +163,7 @@
   <label>{{ T "users.new.display" }}
     <input type="text" name="display_name" required />
   </label>
-  <label>{{ T "users.col.role" }}
+  <div class="set-line"><label>{{ T "users.col.role" }}
     <select name="role" class="users-role-pick">
       <option value="cashier">{{ T "users.role.cashier" }}</option>
       {{ if .root.isAdmin }}
@@ -175,8 +175,7 @@
       <option value="super_admin">{{ T "users.role.super_admin" }}</option>
       {{ end }}
     </select>
-  </label>
-  <div class="hint-row">{{ hint (T "users.new.hint") }}</div>
+  </label> {{ hint (T "users.new.hint") }}</div>
 </form>
 </div>
 <div data-user-section="edit" hidden>
@@ -218,8 +217,7 @@
     <form data-user-op="promote" hx-target="#user-dialog-msg" hx-swap="innerHTML"
           data-after-request="ut-ok refresh-region"
           hx-confirm="{{ T "users.promote_confirm" }}" data-confirm-ok="{{ T "users.promote_super_admin" }}">
-      <div class="hint-row">{{ hint (T "users.promote_hint") }}</div>
-      <button type="submit" class="btn secondary">{{ T "users.promote_super_admin" }}</button>
+      <div class="set-line"><button type="submit" class="btn secondary">{{ T "users.promote_super_admin" }}</button> {{ hint (T "users.promote_hint") }}</div>
     </form>
   </div>
   {{ end }}
