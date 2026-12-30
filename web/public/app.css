@@ -7083,7 +7083,9 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 /* ut-docs#6332: shop-type template labels (text, never colour alone). */
 .settings-card-tag { margin: 0 0 .25rem; font-size: .8rem; color: var(--muted); }
 .settings-card-tag-recommended { font-weight: 600; }
-.settings-more-intro, .settings-more-hint { padding-inline: .6rem; font-size: .9rem; line-height: 1.35; }
+.settings-cat-head { display: flex; align-items: center; gap: .2rem; margin-block-end: .5rem; }
+.settings-cat-head .settings-cat-title { margin-block: 0; padding-inline-end: 0; }
+.settings-more-hint { padding-inline: .6rem; font-size: .9rem; line-height: 1.35; }
 .settings-more-hint[hidden], .settings-more-intro[hidden] { display: none; }
 .settings-more-hint-link { display: inline-flex; align-items: center; min-block-size: 44px; }
 .settings-hit-chip { display: inline-block; margin-block-start: .2rem; padding: .05rem .5rem;

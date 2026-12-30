@@ -17,7 +17,7 @@
 {{ $ld := $o.LineDiscountTotal }}
 <div class="page-head">
   <h1>{{ T "channel_orders.detail.title" }} {{ $o.OrderNumber }} {{ helpLink "channel-orders" }}</h1>
-  <a class="btn secondary" href="/channel-orders">{{ T "channel_orders.detail.back" }}</a>
+  <a class="btn secondary" href="/channel-orders"><span class="back-arrow" aria-hidden="true">←</span> {{ T "channel_orders.title" }}</a>
 </div>
 <div class="card">
   <dl class="channel-order-facts">

@@ -88,9 +88,8 @@
   })();
   </script>
   <aside class="settings-nav" id="settings-nav" aria-label="{{ T "settings.nav.label" }}">
-    <a class="settings-home-link" id="settings-home-link" href="#" hidden>{{ T "settings.home.back" }}</a>
-    <h2 class="settings-cat-title" id="settings-cat-title" tabindex="-1" hidden></h2>
-    {{ if .settingsTmpl.Active }}<p class="settings-more-intro muted" id="settings-more-intro" data-testid="settings-more-intro" hidden>{{ .settingsTmpl.TagIntro }}</p>{{ end }}
+    <a class="settings-home-link" id="settings-home-link" href="#" hidden>{{ T "nav.settings" }}</a>
+    <div class="settings-cat-head"><h2 class="settings-cat-title" id="settings-cat-title" tabindex="-1" hidden></h2>{{ if .settingsTmpl.Active }}<span class="settings-more-intro" id="settings-more-intro" data-testid="settings-more-intro" hidden>{{ hint .settingsTmpl.TagIntro }}</span>{{ end }}</div>
     <form class="settings-search" role="search" data-submit="prevent">
       <label class="visually-hidden" for="settings-q">{{ T "settings.search.label" }}</label>
       <input id="settings-q" type="search" autocomplete="off" placeholder="{{ T "settings.search.placeholder" }}">
@@ -120,7 +119,7 @@
     {{ end }}
   </aside>
   <div class="settings-panel" id="settings-panel">
-    <button type="button" class="btn secondary settings-back" id="settings-back"><span class="back-arrow" aria-hidden="true">←</span> {{ T "settings.nav.back" }}</button>
+    <button type="button" class="btn secondary settings-back" id="settings-back"><span class="back-arrow" aria-hidden="true">←</span> <span id="settings-back-label">{{ T "nav.settings" }}</span></button>
 <div class="settings-grid" id="settings-grid">
 {{/* ut-docs#4285: a renewal confirmed by Check now re-renders the
      registration card (cloud sync is back on), after a pause so the result
@@ -3456,6 +3455,10 @@
       catTitle.hidden = m === null;
       catTitle.textContent = m === null ? '' : (catLabels[m] || catLabels[ADVANCED] || '');
     }
+    // A back link is named after the page it opens: from one section, that is
+    // the open category's list.
+    var backLabel = document.getElementById('settings-back-label');
+    if (backLabel && m !== null) backLabel.textContent = catLabels[m] || catLabels[ADVANCED] || backLabel.textContent;
     applyFilter();
   }
 

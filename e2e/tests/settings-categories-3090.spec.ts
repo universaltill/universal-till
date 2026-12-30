@@ -58,7 +58,7 @@ test.describe('settings categories (ut-docs#3090)', () => {
     await page.locator('#settings-tree a[data-section="settings-theme"]').click();
     await expect(page.locator('#settings-theme')).toBeVisible();
 
-    await expect(page.locator('#settings-home-link')).toHaveText('Back to categories');
+    await expect(page.locator('#settings-home-link')).toHaveText('Settings');
     await page.locator('#settings-home-link').click();
     await expect(page.locator('#settings-home')).toBeVisible();
     await expect(page.locator('#settings-shell')).toBeHidden();
