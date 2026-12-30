@@ -153,15 +153,6 @@ func (s *Service) clock() time.Time {
 	return time.Now()
 }
 
-// recordFailure counts a wrong PIN. The 5th in a row locks the device for
-// lockoutDuration<<lockouts, capped at maxLockoutDuration (ut-docs#5141).
-func (s *Service) recordFailure() {
-	sliding := s.SlidingLockoutEnabled() // read before s.mu: the check may touch the DB
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.failLocked(sliding)
-}
-
 // beginAttempt checks the lockout and reserves a slot for this guess in one
 // step, before the (slow) PIN comparison: guesses still being verified
 // count against maxFailedAttempts, so concurrent guesses can't all pass the
@@ -215,7 +206,9 @@ func (s *Service) pruneFailTimesLocked(now time.Time) {
 	s.failTimes = kept
 }
 
-// failLocked is recordFailure's body; s.mu must be held. sliding selects the
+// failLocked counts a wrong PIN; the 5th in a row locks the device for
+// lockoutDuration<<lockouts, capped at maxLockoutDuration (ut-docs#5141).
+// s.mu must be held. sliding selects the
 // ut-docs#7601 window counting (failTimes) over the consecutive counter.
 func (s *Service) failLocked(sliding bool) {
 	now := s.clock()
