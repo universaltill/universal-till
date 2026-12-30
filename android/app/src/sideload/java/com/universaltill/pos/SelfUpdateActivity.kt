@@ -74,7 +74,9 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
         selfUpdateCanInstall(),
     )
 
-    fun selfUpdateOpenReopenSettings() = runOnUiThread { openReopenPermissionScreen() }
+    fun selfUpdateOpenReopenSettings() = runOnUiThread { openSystemScreen(UpdateLogic.reopenScreens(packageName)) }
+
+    fun selfUpdateOpenAppInfo() = runOnUiThread { openSystemScreen(UpdateLogic.appInfoScreens(packageName)) }
 
     protected fun selfUpdateOnCreate() {
         pruneStaleUpdateCopy()
@@ -484,21 +486,19 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
         }
     }
 
-    /** Opens the overlay permission needed for Android to reopen after a night install. */
-    internal fun openReopenPermissionScreen() {
-        try {
-            releaseKioskLock()
-            clearImmersiveMode()
-            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+    /** Opens the first of [screens] this device has; the switch itself is a person's to flip. */
+    private fun openSystemScreen(screens: List<Pair<String, String?>>) {
+        releaseKioskLock() // a pinned app cannot start another app's activity
+        clearImmersiveMode()
+        for ((action, uri) in screens) {
+            val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (uri != null) intent.data = Uri.parse(uri)
             try {
                 startActivity(intent)
-            } catch (_: Exception) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "update: could not open $action", e)
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "update: could not open overlay permission settings", e)
         }
     }
 

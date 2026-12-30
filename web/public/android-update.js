@@ -304,4 +304,76 @@
     if (document.visibilityState !== 'visible' || !last) return;
     if (last.state === 'installing' || last.state === 'ready') closed();
   });
+
+  // ut-docs#9054: what a night update still needs from Android. Every
+  // [data-night-update] block (first setup, the one-time notice, Settings) is
+  // filled from the shell's nightUpdateState(): needs_reopen, needs_install,
+  // ready, unsupported, or "" in a store build. Nothing here on other platforms.
+  function nightState() {
+    try { return window.AndroidKiosk.nightUpdateState() || ''; } catch (e) { return ''; }
+  }
+
+  function nightPaint(box, state) {
+    var needs = state === 'needs_reopen' || state === 'needs_install';
+    var was = box.getAttribute('data-night-state');
+    if (was === state) return;
+    box.setAttribute('data-night-state', state);
+    // The one-time notice opens only while something is missing; Settings always says how it stands.
+    if (!box.hasAttribute('data-step')) box.hidden = !state || (box.id === 'night-update-notice' && !needs && !was);
+    var msg = box.querySelector('[data-night-message]');
+    msg.textContent = msg.getAttribute('data-' + state) || '';
+    box.querySelector('[data-night-open]').hidden = !needs;
+    var grey = box.querySelector('[data-night-grey]');
+    grey.hidden = state !== 'needs_reopen' || !window.AndroidKiosk.openAppInfo;
+    var later = box.querySelector('[data-night-later]');
+    if (later) {
+      later.textContent = later.getAttribute(needs ? 'data-later' : 'data-done');
+      later.classList.toggle('primary', !needs);
+      later.classList.toggle('secondary', needs);
+    }
+  }
+
+  function nightRefresh() {
+    var state = nightState();
+    if (!state) return;
+    document.querySelectorAll('[data-night-update]').forEach(function (box) { nightPaint(box, state); });
+    var mount = document.getElementById('night-update-mount');
+    if (!mount || mount.hasAttribute('data-asked') || !/^needs_/.test(state) || !window.htmx || location.pathname === '/') return;
+    mount.setAttribute('data-asked', '');
+    window.htmx.ajax('GET', '/ui/night-update-notice', { target: mount, swap: 'innerHTML' });
+  }
+
+  var nightOpened = false;
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('[data-night-open], [data-night-info]');
+    if (!b) return;
+    var k = window.AndroidKiosk || {};
+    if (b.hasAttribute('data-night-info')) {
+      if (k.openAppInfo) k.openAppInfo();
+    } else if (nightState() === 'needs_reopen') {
+      nightOpened = true;
+      if (k.openReopenSettings) k.openReopenSettings();
+    } else if (k.openInstallPermissionSettings) {
+      k.openInstallPermissionSettings();
+    }
+  });
+
+  if (window.AndroidKiosk && typeof window.AndroidKiosk.nightUpdateState === 'function') {
+    if (document.readyState === 'complete') nightRefresh();
+    else window.addEventListener('load', nightRefresh);
+    window.addEventListener('pageshow', nightRefresh);
+    document.addEventListener('htmx:afterSettle', nightRefresh);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      nightRefresh();
+      // Back from Android and still off: most likely the switch was grey.
+      if (nightOpened && nightState() === 'needs_reopen') {
+        document.querySelectorAll('[data-night-grey]').forEach(function (d) { d.open = true; });
+      }
+      nightOpened = false;
+    });
+    // Beside another app (split screen) the page never goes hidden, and Android
+    // can answer a moment late after the switch.
+    setInterval(function () { if (!document.hidden && document.querySelector('[data-night-update]')) nightRefresh(); }, 2000);
+  }
 })();

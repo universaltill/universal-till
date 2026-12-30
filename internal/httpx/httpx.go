@@ -1812,6 +1812,7 @@ var renderFiles = []string{
 	// ADR-0214 D3: the important-plugin-setting-changed notice (Plugins page
 	// and a plugin's settings page).
 	"ui/partials/plugin_change_notice.html",
+	"ui/partials/night_update_guide.html", // ut-docs#9054: settings.html
 	"ui/partials/plugin_urgent_notice.html",
 	"ui/partials/takeaway_taken_notice.html",
 	// ut-docs#6332 S7: the shop-type tile group (setup step 5 + Settings pick
@@ -2005,6 +2006,8 @@ func RenderPartial(tplPath string, data any) http.HandlerFunc {
 // {{ template }}: RenderPartial parses only the one file otherwise.
 // ut-docs#7173: the live roster's Revoke uses the inline PIN panel.
 var partialDeps = map[string][]string{
+	"ui/pages/setup.html":                         {"ui/partials/night_update_guide.html"}, // ut-docs#9054
+	"ui/partials/night_update_notice.html":        {"ui/partials/night_update_guide.html"},
 	"ui/partials/tills_roster.html":               {"ui/partials/tills_pin_panel.html"},
 	"ui/partials/self_order_payment_picker.html":  {"ui/partials/self_order_type_toggle.html"},
 	"ui/partials/self_order_counter_confirm.html": {"ui/partials/self_order_type_toggle.html"},

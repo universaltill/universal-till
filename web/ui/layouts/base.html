@@ -998,6 +998,7 @@
          (GET /ui/shop-details-notice; empty unless every condition of
          shopDetailsReminderDue holds, never next to a tier-1 nudge). */}}
     {{/* ut-docs#7716: reminder between notice-read prompts (GET /ui/notice-read-banner; empty unless noticeReadBannerDue; beats the shop-details reminder, loses to the name-shop banner). */}}<div id="notice-read-banner-mount" hx-get="/ui/notice-read-banner" hx-trigger="load, every 300s" hx-preserve></div>
+    {{/* ut-docs#9054: Android only; web/public/android-update.js asks the shell and fills it. No hx-preserve: never carried onto the sale screen. */}}<div id="night-update-mount"></div>
     <div id="shop-details-notice-mount" hx-get="/ui/shop-details-notice" hx-trigger="load, every 300s" hx-preserve></div>
     <!-- ut-docs#5058: "Replaced by <name>: sales here are not reported" —
          GET /ui/replaced-banner (replaced_till.go, replaced_banner.html),

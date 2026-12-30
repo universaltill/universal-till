@@ -885,6 +885,9 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if err := d.Settings.Set(r.Context(), keySetupCompletedAt, time.Now().UTC().Format(time.RFC3339)); err != nil {
 			logging.L().Warnf("setup wizard: remember when setup finished: %v", err)
 		}
+		if r.PostFormValue("night_update_asked") == "1" {
+			markNightUpdateAsked(r.Context(), d) // ut-docs#9054: the wizard's step 10 asked
+		}
 		// ADR-0238 d4 (legal #7716 H1): the last screen showed notice v3 and
 		// this is its Finish, so record it before anything below (the
 		// base-plugin install's lazy register) can contact the cloud.

@@ -4439,7 +4439,16 @@
   "notifications.kind.option_tax_old_till.body": {"description": "Body of the notification about additional tills that are too old for tax codes on options.", "review": "standard", "placeholders": ["the names of the tills"]},
   "notifications.action.open_tills": {"description": "Button of a notification; opens the Tills page.", "review": "standard"},
   "settings.update.android.night_ready": {"description": "Settings → Software update on a sideload Android 12+ till with automatic updates on and both permissions allowed: nightly installation is available and the till reopens after it.", "review": "standard"},
-  "settings.update.android.night_needs_reopen": {"description": "Settings → Software update on a sideload Android till: asks for Display over other apps permission so the app can reopen after a night update.", "review": "standard"},
+  "settings.update.android.night_needs_reopen": {"description": "First setup, one-time notice and Settings on a sideload Android till: what to do on Android's Display over other apps page. The quoted names are Android's own wording; use the wording Android shows in your language.", "review": "standard"},
   "settings.update.android.night_unsupported": {"description": "Settings → Software update on Android versions that cannot install updates by themselves, or in the Play build.", "review": "standard"},
-  "settings.update.android.night_reopen_help": {"description": "Small instructions below the night update permission message in Settings → Software update.", "review": "standard"}
+  "settings.update.android.night_needs_install": {"description": "Same block as night_needs_reopen, when Android's \"Install unknown apps\" permission is missing. The quoted name is Android's own switch.", "review": "standard"},
+  "settings.update.android.night_title": {"description": "Title of the first-setup step, the one-time notice and the Settings block that ask for the Android permissions a night update needs.", "review": "standard", "max_length": 50},
+  "settings.update.android.night_why": {"description": "One sentence under night_title: why to allow it.", "review": "standard"},
+  "settings.update.android.night_later": {"description": "Button: go on without the Android permission; the shop can do it later in Settings.", "review": "standard", "max_length": 20},
+  "settings.update.android.night_grey": {"description": "Opens the numbered steps for when Android shows the permission switch greyed out.", "review": "standard", "max_length": 40},
+  "settings.update.android.night_grey_1": {"description": "Step 1 of 4 for a greyed-out switch. The quoted text is Android's own message.", "review": "standard"},
+  "settings.update.android.night_grey_2": {"description": "Step 2 of 4. \"Open App info\" is the button night_open_info.", "review": "standard"},
+  "settings.update.android.night_grey_3": {"description": "Step 3 of 4, on Android's App info page. The quoted text is Android's own menu entry.", "review": "standard"},
+  "settings.update.android.night_grey_4": {"description": "Step 4 of 4. \"Open Android settings\" is the button allow_open.", "review": "standard"},
+  "settings.update.android.night_open_info": {"description": "Button that opens Android's App info page of this app.", "review": "standard", "max_length": 30}
 }

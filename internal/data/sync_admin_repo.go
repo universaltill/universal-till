@@ -777,6 +777,11 @@ const FiscalPendingSignRetriesSettingsKey = "fiscal.pending_sign_retries"
 // same literal instead of re-typing it.
 const AutoUpdateLastAttemptSettingsKey = "update.auto_last_attempt"
 
+// NightUpdateAskedSettingsKey ("true") records that THIS till asked for the
+// Android permissions a night update needs (ut-docs#9054). Per-till: each
+// device has its own permissions.
+const NightUpdateAskedSettingsKey = "update.night_asked"
+
 // UpdateFollowAttemptedSettingsKey / UpdateFollowErrorSettingsKey are THIS
 // replica's own record of following its main till's version (ut-docs#2738,
 // pages.followTick): the target it last tried, and how that try ended ("" =
@@ -983,6 +988,7 @@ var PerTillSettingPrefixes = []string{
 	// one above). sync.main_version, the main till's pinged version, is
 	// already covered by "sync.".
 	UpdateFollowAttemptedSettingsKey, UpdateFollowErrorSettingsKey,
+	NightUpdateAskedSettingsKey, // ut-docs#9054
 	// ut-docs#2783: this till's own theme. A full key used as a prefix, like
 	// the two above; no other settings key starts with "theme".
 	ThemeSettingsKey,

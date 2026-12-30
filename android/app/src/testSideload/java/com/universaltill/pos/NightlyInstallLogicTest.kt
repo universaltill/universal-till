@@ -40,4 +40,27 @@ class NightlyInstallLogicTest {
         assertFalse(UpdateLogic.shouldAbandonInstallStatus(0, 1, 0))
         assertTrue(UpdateLogic.shouldAbandonInstallStatus(-2, 1, 0))
     }
+
+    /** ut-docs#9054: "Allow restricted settings" lives in App info; the exact page first, the app list if a device lacks it. */
+    @Test
+    fun appInfoOpensThisAppFirstThenTheAppList() {
+        assertEquals(
+            listOf(
+                "android.settings.APPLICATION_DETAILS_SETTINGS" to "package:com.example.till",
+                "android.settings.APPLICATION_SETTINGS" to null,
+            ),
+            UpdateLogic.appInfoScreens("com.example.till"),
+        )
+    }
+
+    @Test
+    fun reopenPermissionOpensThisAppFirstThenTheList() {
+        assertEquals(
+            listOf(
+                "android.settings.action.MANAGE_OVERLAY_PERMISSION" to "package:com.example.till",
+                "android.settings.action.MANAGE_OVERLAY_PERMISSION" to null,
+            ),
+            UpdateLogic.reopenScreens("com.example.till"),
+        )
+    }
 }

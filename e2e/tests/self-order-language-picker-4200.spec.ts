@@ -19,6 +19,29 @@ for (const vp of [
     await expect(picker.first()).toBeVisible();
     // With many languages the likely ones are big buttons and the rest sit
     // behind "More languages": open it so every language is on screen.
+    // Everything stacked on the page keeps clear of its neighbour, also of the
+    // ring around the current language ("More languages" once sat on it).
+    const gaps = await page.evaluate(() => {
+      // This till has too few languages for the button: stand it where the
+      // template puts it, only while measuring.
+      let extra: HTMLElement | null = null;
+      if (!document.querySelector('.selforder-more-btn')) {
+        extra = document.createElement('button');
+        extra.className = 'btn secondary selforder-more-btn';
+        extra.textContent = 'More';
+        document.querySelector('nav.selforder-langs')!.after(extra);
+      }
+      const all = [...document.querySelectorAll('main > h1, main > .btn, main .selforder-langs a')] as HTMLElement[];
+      const r = all.filter((e) => e.offsetParent).map((e) => ({ n: e.textContent!.trim(), b: e.getBoundingClientRect() }));
+      const bad: string[] = [];
+      for (const x of r) for (const y of r) {
+        const side = x.b.left < y.b.right && y.b.left < x.b.right;
+        if (side && y.b.top > x.b.top && y.b.top - x.b.bottom < 10) bad.push(`${x.n} / ${y.n}: ${y.b.top - x.b.bottom}px`);
+      }
+      extra?.remove();
+      return bad;
+    });
+    expect(gaps).toEqual([]);
     const more = page.locator('.selforder-more-btn');
     if (await more.count()) await more.click();
     const buttons = page.locator('a.selforder-lang:visible');

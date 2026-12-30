@@ -74,13 +74,13 @@ func TestSettingsHasHiddenAndroidNightUpdateBlock(t *testing.T) {
 	if !strings.Contains(body, `data-testid="android-night-update"`) || !strings.Contains(body, `data-ready="Night updates are on.`) {
 		t.Fatal("night update status block or ready text missing")
 	}
-	if !strings.Contains(body, `data-reopen="Allow the till to open again`) || !strings.Contains(body, `data-install="Android needs your OK`) {
+	if !strings.Contains(body, `data-needs_reopen="Choose Universal Till, then switch on “Display over other apps”`) || !strings.Contains(body, `data-needs_install="Switch on “Allow from this source”`) {
 		t.Fatal("night update permission messages missing")
 	}
-	if !strings.Contains(body, `data-reopen-help="Switch on Display over other apps`) || !strings.Contains(body, `openReopenSettings`) {
-		t.Fatal("reopen permission guidance or bridge action missing")
+	if !strings.Contains(body, `Allow restricted settings`) || !strings.Contains(body, `data-night-info`) {
+		t.Fatal("steps for a grey switch missing")
 	}
-	if !strings.Contains(body, `class="btn secondary btn-touch" data-night-open`) {
+	if !strings.Contains(body, `class="btn primary btn-touch" data-night-open`) {
 		t.Fatal("night permission button must use touch-sized button styling")
 	}
 	_ = d.Settings.Set(t.Context(), keyAutoUpdateEnabled, "false")

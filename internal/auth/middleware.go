@@ -589,6 +589,7 @@ var shellGetPaths = map[string]bool{
 	"/ui/join-notice":          true, // ut-docs#2721
 	"/ui/shop-name-notice":     true, // "Name your shop" banner, every 60 s (ut-docs#3114)
 	"/ui/shop-details-notice":  true, // ut-docs#7720
+	"/ui/night-update-notice":  true, // ut-docs#9054
 	"/ui/notice-read-banner":   true, // ut-docs#7716
 	"/ui/theme-sync":           true,
 	"/ui/session-chip":         true,

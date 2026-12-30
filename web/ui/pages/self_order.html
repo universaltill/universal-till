@@ -10,16 +10,19 @@
     <style>
       .selforder-screen { display:flex; flex-direction:column; align-items:center; justify-content:center;
         min-height:100vh; text-align:center; padding:2rem; gap:1.5rem; }
+      /* The page's one column: this gap is what keeps the buttons apart. */
+      .selforder-screen > main { display:flex; flex-direction:column; align-items:center; gap:1.25rem; }
+      .selforder-screen > main > h1 { margin:0; }
       .selforder-logo { width:96px; height:96px; }
       .selforder-shop { font-size:1.4rem; font-weight:700; margin:0; }
       .selforder-hint { color:var(--muted, #6b7280); max-width:32rem; }
       .selforder-start { min-height:64px; padding-inline:2.5rem; font-size:1.15rem; }
       .selforder-langs { display:flex; flex-wrap:wrap; justify-content:center; gap:.75rem;
-        margin-block-start:2rem; max-width:40rem; }
+        margin-block-start:.75rem; max-width:40rem; }
       .selforder-lang { min-height:56px; min-inline-size:8rem; padding-inline:1.25rem; font-size:1.05rem; }
       .selforder-langs-primary .selforder-lang { min-height:72px; min-inline-size:11rem; font-size:1.25rem; }
       .selforder-more-btn { min-height:56px; }
-      .selforder-more { display:flex; flex-wrap:wrap; justify-content:center; gap:.75rem; margin-block-start:1rem; max-inline-size:44rem; }
+      .selforder-more { display:flex; flex-wrap:wrap; justify-content:center; gap:.75rem; max-inline-size:44rem; }
       .selforder-more[hidden] { display:none; }
       @media (max-width: 480px) { .selforder-lang, .selforder-langs-primary .selforder-lang { flex:1 1 100%; min-inline-size:0; } }
       .selforder-lang[aria-current="true"] { outline:3px solid var(--accent, #4f46e5); outline-offset:2px; }
