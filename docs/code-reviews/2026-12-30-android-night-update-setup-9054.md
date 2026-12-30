@@ -15,9 +15,9 @@ Independent review; the reviewer did not write the code. No blocker found in the
 - The help said to tap "The switch is grey?" after coming back. The steps are already open then, and the tap closed them.
 - Added a browser test at 360 px, left to right and right to left, with words as long as German ones.
 - The new setup browser test was missing from the exemption list of `guard-e2e-fixtures-import.sh`, so the CI `build` job would have failed. It drives the till that is never set up, like the keyboard test already on the list.
+- The manual picture `self-order.png` (ar, en, fa, tr) was taken again in a Linux container: the kiosk start page has new spacing. No other picture changed, and the same run on main gave exactly the committed pictures.
 
 ## Open
 
-- The manual picture `self-order.png` (ar, en, fa, tr) shows the kiosk start page, and its spacing changed. It must be taken again with `make docs-shots`. Until then `guard-docs-shots.sh` fails, on purpose: the hashes were not refreshed by hand.
 - The words Android shows ("App was denied access", "Allow restricted settings") come from the card's trial on an Android 16 tablet. This review did not use a tablet.
 - The night install from 0.49.0 to 0.49.1 with no tap still has to be proven on a tablet.
