@@ -78,3 +78,34 @@ for (const [name, state] of [['no Android shell', null], ['a store build', ''], 
     await expect(page.locator('input[name=night_update_asked]')).toHaveValue('0');
   });
 }
+
+for (const lang of ['en', 'ar']) {
+  test(`the step fits 360 px with long words (${lang})`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await androidShell(page, 'needs_reopen');
+    await page.goto(`/setup?lang=${lang}`);
+    await next(page, 1).click();
+    const step = page.locator('[data-step="10"]');
+    await expect(step).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+    // The translations come later: stand in words as long as German makes them.
+    await step.evaluate((el) => {
+      el.querySelector('h1')!.textContent = 'Automatische Nachtaktualisierung dieser Kasse erlauben';
+      el.querySelector('[data-night-message]')!.textContent = 'Universal Till auswählen und „Über anderen Apps einblenden“ einschalten (auf manchen Tablets „Im Vordergrund anzeigen“).';
+      el.querySelector('[data-night-open]')!.textContent = 'Android-Berechtigungseinstellungen öffnen';
+      el.querySelector('[data-night-info]')!.textContent = 'Anwendungsinformationen öffnen';
+      el.querySelector('details')!.open = true;
+      el.querySelectorAll('li').forEach((li) => { li.textContent = '„Eingeschränkte Einstellungen zulassen“ in den Anwendungsinformationen antippen.'; });
+    });
+    const out = await step.evaluate((el) => {
+      const w = document.documentElement.clientWidth;
+      const bad = [...el.querySelectorAll('*')].filter((e) => {
+        const b = e.getBoundingClientRect();
+        return b.width > 0 && (b.left < -0.5 || b.right > w + 0.5 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline');
+      }).map((e) => `${e.tagName} ${e.textContent!.trim().slice(0, 30)}`);
+      return { bad, page: document.documentElement.scrollWidth - w };
+    });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/setup-360-${lang}.png`, fullPage: true });
+    expect(out).toEqual({ bad: [], page: 0 });
+  });
+}
