@@ -107,7 +107,7 @@ func TestSelfOrder_NothingStartsWhileTheTillRestarts(t *testing.T) {
 	}
 	t.Cleanup(endTillRestart)
 	rec := post("/api/self-order/scan", "code=5000001")
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "being updated") || len(dp.KioskEngine.Lines()) != 0 {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "is restarting") || len(dp.KioskEngine.Lines()) != 0 {
 		t.Fatalf("scan: %d, %d lines: %s", rec.Code, len(dp.KioskEngine.Lines()), rec.Body.String())
 	}
 	if rec := post("/api/self-order/checkout", ""); rec.Code != http.StatusConflict || rec.Header().Get("X-UT-Kiosk-Busy") != "1" {

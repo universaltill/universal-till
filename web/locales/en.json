@@ -3114,7 +3114,7 @@
   "selforder.all_categories": "All",
   "selforder.back": "Back",
   "selforder.barcode.unknown": "We don't know this barcode. Please choose the item on the screen or ask our staff.",
-  "selforder.till_restarting": "This till is being updated. Please try again in a few minutes.",
+  "selforder.till_restarting": "This till is restarting. Please try again in a few minutes.",
   "selforder.basket_locked_checkout": "Your order is being placed. Wait for it to finish, then add more.",
   "selforder.cart_empty": "Your cart is empty — tap an item to add it.",
   "selforder.checkout": "Checkout",

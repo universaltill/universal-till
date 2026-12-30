@@ -16,10 +16,10 @@ class NightInstallReceiver : BroadcastReceiver() {
         val manualSession = context.getSharedPreferences("in_app_update", Context.MODE_PRIVATE)
             .getInt(NightInstaller.MANUAL_SESSION, -1)
         val isManual = id >= 0 && id == manualSession
-        // Android asks a person first: the claim stays while its dialog is open. Not replaced: the till sells again.
+        // Android asks a person first: its dialog closes on a yes while the install still runs, so only
+        // the final answer that comes here gives the claim back. Not replaced: the till sells again.
         val asking = isManual && status == PackageInstaller.STATUS_PENDING_USER_ACTION
-        if (asking) SelfUpdateActivity.installDialogOpen = true
-        else if (status != PackageInstaller.STATUS_SUCCESS) SelfUpdateActivity.releaseInstallClaim()
+        if (!asking && status != PackageInstaller.STATUS_SUCCESS) SelfUpdateActivity.releaseInstallClaim()
         when {
             UpdateLogic.shouldAbandonInstallStatus(status, PackageInstaller.STATUS_PENDING_USER_ACTION, PackageInstaller.STATUS_SUCCESS) &&
                 status == PackageInstaller.STATUS_PENDING_USER_ACTION -> {
