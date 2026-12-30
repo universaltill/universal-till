@@ -36,14 +36,14 @@ var ErrTooManyGroups = bad("too many groups; choose a shorter period, a coarser 
 var weekdayNames = []string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
 var weekdayOrder = map[string]int{"monday": 1, "tuesday": 2, "wednesday": 3, "thursday": 4, "friday": 5, "saturday": 6, "sunday": 7}
 
-func derive(kind, day string) (string, bool) {
+func derive(kind, day string, ws WeekStart) (string, bool) {
 	t, err := time.Parse(dateLayout, day)
 	if err != nil {
 		return "", false
 	}
 	switch kind {
 	case "week":
-		return t.AddDate(0, 0, -((int(t.Weekday()) + 6) % 7)).Format(dateLayout), true
+		return t.AddDate(0, 0, -ws.back(t.Weekday())).Format(dateLayout), true
 	case "month":
 		return t.Format("2006-01"), true
 	case "weekday":
@@ -52,9 +52,9 @@ func derive(kind, day string) (string, bool) {
 	return "", false
 }
 
-func dimValue(ds *Dataset, d *Dim, f Fact) (string, bool) {
+func dimValue(ds *Dataset, d *Dim, f Fact, ws WeekStart) (string, bool) {
 	if d.Derive != "" {
-		return derive(d.Derive, f.Dims["day"])
+		return derive(d.Derive, f.Dims["day"], ws)
 	}
 	v, ok := f.Dims[d.Name]
 	return v, ok
@@ -93,6 +93,10 @@ func run(s Spec, groupBy []string, facts []Fact, w *Window, limit int) (Result, 
 		sums map[string]int64
 	}
 	groups := map[string]*acc{}
+	var ws WeekStart // Monday without a window
+	if w != nil {
+		ws = w.WeekStart
+	}
 	var order []string
 	need := map[string]bool{} // base measures to sum
 	for _, mn := range s.Measures {
@@ -114,7 +118,7 @@ facts:
 	for _, f := range facts {
 		for _, fl := range s.Filters {
 			d := ds.dim(fl.Dim)
-			v, ok := dimValue(ds, d, f)
+			v, ok := dimValue(ds, d, f, ws)
 			if !ok || !contains(fl.Values, v) {
 				continue facts
 			}
@@ -123,7 +127,7 @@ facts:
 		dims := make(map[string]string, len(gb)*2)
 		for _, g := range gb {
 			d := ds.dim(g)
-			v, ok := dimValue(ds, d, f)
+			v, ok := dimValue(ds, d, f, ws)
 			if !ok {
 				continue facts
 			}
@@ -225,7 +229,9 @@ facts:
 					return (mv > rows[j].Measures[by]) == desc
 				}
 			} else if by == "weekday" {
-				a, b := weekdayOrder[rows[i].Dims[by]], weekdayOrder[rows[j].Dims[by]]
+				// Days after the shop's first day of the week.
+				after := func(day string) int { return (weekdayOrder[day] - 1 - int(ws%7) + 7) % 7 }
+				a, b := after(rows[i].Dims[by]), after(rows[j].Dims[by])
 				if a != b {
 					return (a > b) == desc
 				}

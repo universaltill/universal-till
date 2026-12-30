@@ -318,7 +318,7 @@ type Result struct {
 }
 
 // Window resolves a run's period against the report's own preset.
-func (l *Library) window(d reportspec.Definition, a RunArgs) (reportspec.Window, error) {
+func (l *Library) window(ctx context.Context, d reportspec.Definition, a RunArgs) (reportspec.Window, error) {
 	if ds := reportspec.DatasetByID(d.Spec.Dataset); ds != nil && !ds.Windowed() {
 		return reportspec.Window{}, nil // stock is "now": no period
 	}
@@ -328,7 +328,16 @@ func (l *Library) window(d reportspec.Definition, a RunArgs) (reportspec.Window,
 	} else if preset == "" {
 		preset = d.Spec.Window.Preset
 	}
-	return reportspec.Resolve(preset, a.From, a.To, l.now(), l.loc(), false)
+	return reportspec.ResolveWeek(preset, a.From, a.To, l.now(), l.loc(), false, l.weekStart(ctx))
+}
+
+// weekStart is the shop's first day of the week (ut-docs#8933); Monday when
+// there are no settings to read.
+func (l *Library) weekStart(ctx context.Context) reportspec.WeekStart {
+	if l.Settings == nil {
+		return 0
+	}
+	return reportspec.WeekStartOn(data.ShopWeekStart(ctx, l.Settings))
 }
 
 func (l *Library) runnable(ctx context.Context, key string) (Entry, error) {
@@ -371,7 +380,7 @@ func (l *Library) Run(ctx context.Context, key string, a RunArgs) (Result, error
 			spec.Sort = reportspec.Sort{By: a.GroupBy}
 		}
 	}
-	w, err := l.window(d, a)
+	w, err := l.window(ctx, d, a)
 	if err != nil {
 		return Result{Entry: e}, err
 	}
@@ -459,7 +468,7 @@ func (l *Library) StaffLines(ctx context.Context, staffID string, a RunArgs) ([]
 	if a.From != "" || a.To != "" {
 		preset = ""
 	}
-	w, err := reportspec.Resolve(preset, a.From, a.To, l.now(), l.loc(), false)
+	w, err := reportspec.ResolveWeek(preset, a.From, a.To, l.now(), l.loc(), false, l.weekStart(ctx))
 	if err != nil {
 		return nil, w, err
 	}

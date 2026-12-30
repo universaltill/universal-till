@@ -205,9 +205,10 @@ func TestReportedReadOnlyTillSettingKeys_Pinned_5349(t *testing.T) {
 		"payments.default_method", common.KeyReportRetentionMode,
 		"marketplace.telemetry_opt_in", common.KeyStoreName, common.KeyCurrency, common.KeyShopType,
 		// ut-docs#8963 (owner 2026-12-26: a shop manages everything from my.)
-		// made the other reported keys writable. These two stay: the logo has its
-		// own message, the theme goes with set_setting.
-		"receipt.logo_align", "theme",
+		// made the other reported keys writable. These stay: the logo has its
+		// own message, the theme goes with set_setting, and the first day of the
+		// week (ut-docs#8933) is report only until my. groups weeks by it.
+		"receipt.logo_align", "reports.week_start", "theme",
 	}
 	got := append([]string(nil), reportedReadOnlyTillSettingKeys...)
 	slices.Sort(got)

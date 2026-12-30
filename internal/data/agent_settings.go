@@ -359,6 +359,12 @@ var AgentSettings = withTemplateDefaults(withNoticeRead([]AgentSetting{
 		LabelKey: "reports.business_day_start.label", HintKey: "reports.business_day_start.help", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierNormal, RemoteWritable: true, MinTillVersion: MoreRemoteMinTillVersion, Default: "00:00",
 		Pattern: `^([01][0-9]|2[0-3]):[0-5][0-9]$`},
+	// ut-docs#8933: the first day of the week. No Default: unset follows the
+	// country (CountryWeekStart), not one fixed day. Not a shop-type template
+	// key, which would override the country.
+	{Key: ReportsWeekStartKey, Region: "settings-reports-business-day", Page: "/reports",
+		LabelKey: "reports.week_start.label", HintKey: "reports.week_start.help", Kind: AgentSettingText, ReadValue: true,
+		Type: SettingTypeEnum, Tier: SettingTierNormal, Options: WeekdayValues, MinTillVersion: "0.48.1"},
 	{Key: "theme", Region: "settings-theme", LabelKey: "settings.theme.title", HintKey: "settings.theme.help_per_till", Kind: AgentSettingText, ReadValue: true,
 		Type: SettingTypeText, Tier: SettingTierNormal, Default: "monarch", Pattern: `^[a-z0-9][a-z0-9_-]{0,39}$`},
 	{Key: "notifications.enabled", Region: "settings-notices", LabelKey: "settings.notifications.enable", HintKey: "settings.notifications.help", Kind: AgentSettingBool, ReadValue: true,

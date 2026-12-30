@@ -21,6 +21,13 @@
         {{ T "reports.business_day_start.label" }}
         <input type="time" name="business_day_start" value="{{ .BusinessDayStart }}">
       </label>
+      <label style="display:flex; gap:.3rem; align-items:center; flex-wrap:wrap" title="{{ T "reports.week_start.help" }}">
+        {{ T "reports.week_start.label" }}
+        <select name="week_start" style="min-inline-size:0; max-inline-size:100%">
+          <option value="" {{ if not .WeekStart }}selected{{ end }}>{{ printf (T "reports.week_start.country_default") (T .CountryWeekStartKey) }}</option>
+          {{ range .WeekStartOptions }}<option value="{{ .Value }}" {{ if eq $.WeekStart .Value }}selected{{ end }}>{{ T .LabelKey }}</option>{{ end }}
+        </select>
+      </label>
       <!-- ut-docs#1650: controls ONLY the printed Z-report's "BY ARTICLE"
            footer section -- the on-screen per-article table above (in the
            <details> below) always lists every article regardless of this
