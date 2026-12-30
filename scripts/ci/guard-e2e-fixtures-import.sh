@@ -92,7 +92,8 @@ fi
 
 # osk-first-run-system-keyboard.spec.ts (owner 2026-12-16) drives the
 # firstrun-osk project's never-set-up till, exempt for login.spec.ts's reason.
-EXEMPT_FILES=('login.spec.ts' 'nav-rail-lock-reachable-1346.spec.ts' 'nav-rail-svg-icons-lock-1423.spec.ts' 'session-expiry-redirect-2144.spec.ts' 'session-expiry-redirect-admin-2157.spec.ts' 'session-idle-lock-loop-3005.spec.ts' 'session-display-board-idle-2935.spec.ts' 'osk-first-run-system-keyboard.spec.ts' 'power-panel-8118.spec.ts')
+# android-night-update-setup-9054.spec.ts (ut-docs#9054) drives the same till.
+EXEMPT_FILES=('login.spec.ts' 'nav-rail-lock-reachable-1346.spec.ts' 'nav-rail-svg-icons-lock-1423.spec.ts' 'session-expiry-redirect-2144.spec.ts' 'session-expiry-redirect-admin-2157.spec.ts' 'session-idle-lock-loop-3005.spec.ts' 'session-display-board-idle-2935.spec.ts' 'osk-first-run-system-keyboard.spec.ts' 'android-night-update-setup-9054.spec.ts' 'power-panel-8118.spec.ts')
 
 is_exempt() {
   local base="$1" f
