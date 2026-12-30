@@ -12,6 +12,7 @@
     "reports.eod_article_print_mode",
     "reports.eod_enabled",
     "reports.eod_time",
+    "reports.week_start",
     "shop.details.changed_at",
     "shop.details.notice_version",
     "shop.details.reminder_dismissed_at",

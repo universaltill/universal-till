@@ -95,8 +95,8 @@ var reportLibWeekdayKeys = map[string]string{
 
 // reportLibDimValue is how a row shows a dimension's value: a weekday in the
 // reader's language, a VAT rate as a percentage, a day (and a week, which is
-// its Monday) in the shop's date format, a month as month/year in the same
-// order; anything else as it is.
+// its first day in the shop) in the shop's date format, a month as month/year
+// in the same order; anything else as it is.
 func reportLibDimValue(loc, dim, v string) string {
 	switch dim {
 	case "day", "week":

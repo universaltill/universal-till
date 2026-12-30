@@ -62,7 +62,7 @@ func TestBusinessDateFor_LateBoundaryKeepsPastMidnightSalesOnPreviousDay(t *test
 
 func TestParseReportWindow_MissingOrInvalidPeriodFallsBackToRollingDays(t *testing.T) {
 	// No ?period at all: today's exact rolling-days behavior, unchanged.
-	w := parseReportWindow(reqWithQuery(t, ""), "")
+	w := parseReportWindow(reqWithQuery(t, ""), "", time.Monday)
 	gotDays := w.To.Sub(w.From).Hours() / 24
 	if gotDays < 13.9 || gotDays > 14.1 {
 		t.Fatalf("no period: window span = %.2f days, want ~14 (the default)", gotDays)
@@ -72,7 +72,7 @@ func TestParseReportWindow_MissingOrInvalidPeriodFallsBackToRollingDays(t *testi
 	}
 
 	// An invalid ?period value falls back the same way, honoring ?days=.
-	w = parseReportWindow(reqWithQuery(t, "?period=fortnight&days=30"), "")
+	w = parseReportWindow(reqWithQuery(t, "?period=fortnight&days=30"), "", time.Monday)
 	gotDays = w.To.Sub(w.From).Hours() / 24
 	if gotDays < 29.9 || gotDays > 30.1 {
 		t.Fatalf("invalid period: window span = %.2f days, want ~30 (?days=30)", gotDays)
@@ -81,7 +81,7 @@ func TestParseReportWindow_MissingOrInvalidPeriodFallsBackToRollingDays(t *testi
 
 func TestParseReportWindow_DayWeekMonthYear_AnchoredAtMidnightByDefault(t *testing.T) {
 	// anchor=2026-07-15 is a Wednesday.
-	day := parseReportWindow(reqWithQuery(t, "?period=day&anchor=2026-07-15"), "")
+	day := parseReportWindow(reqWithQuery(t, "?period=day&anchor=2026-07-15"), "", time.Monday)
 	wantFrom := time.Date(2026, 7, 15, 0, 0, 0, 0, time.Local)
 	wantTo := time.Date(2026, 7, 16, 0, 0, 0, 0, time.Local)
 	if !day.From.Equal(wantFrom) || !day.To.Equal(wantTo) {
@@ -92,7 +92,7 @@ func TestParseReportWindow_DayWeekMonthYear_AnchoredAtMidnightByDefault(t *testi
 	}
 
 	// ISO week: Monday 2026-07-13 through (exclusive) Monday 2026-07-20.
-	week := parseReportWindow(reqWithQuery(t, "?period=week&anchor=2026-07-15"), "")
+	week := parseReportWindow(reqWithQuery(t, "?period=week&anchor=2026-07-15"), "", time.Monday)
 	wantFrom = time.Date(2026, 7, 13, 0, 0, 0, 0, time.Local)
 	wantTo = time.Date(2026, 7, 20, 0, 0, 0, 0, time.Local)
 	if !week.From.Equal(wantFrom) || !week.To.Equal(wantTo) {
@@ -100,7 +100,7 @@ func TestParseReportWindow_DayWeekMonthYear_AnchoredAtMidnightByDefault(t *testi
 	}
 
 	// Calendar month: July 2026, regardless of which day in July was anchored.
-	month := parseReportWindow(reqWithQuery(t, "?period=month&anchor=2026-07-15"), "")
+	month := parseReportWindow(reqWithQuery(t, "?period=month&anchor=2026-07-15"), "", time.Monday)
 	wantFrom = time.Date(2026, 7, 1, 0, 0, 0, 0, time.Local)
 	wantTo = time.Date(2026, 8, 1, 0, 0, 0, 0, time.Local)
 	if !month.From.Equal(wantFrom) || !month.To.Equal(wantTo) {
@@ -108,7 +108,7 @@ func TestParseReportWindow_DayWeekMonthYear_AnchoredAtMidnightByDefault(t *testi
 	}
 
 	// Calendar year: 2026.
-	year := parseReportWindow(reqWithQuery(t, "?period=year&anchor=2026-07-15"), "")
+	year := parseReportWindow(reqWithQuery(t, "?period=year&anchor=2026-07-15"), "", time.Monday)
 	wantFrom = time.Date(2026, 1, 1, 0, 0, 0, 0, time.Local)
 	wantTo = time.Date(2027, 1, 1, 0, 0, 0, 0, time.Local)
 	if !year.From.Equal(wantFrom) || !year.To.Equal(wantTo) {
@@ -119,7 +119,7 @@ func TestParseReportWindow_DayWeekMonthYear_AnchoredAtMidnightByDefault(t *testi
 func TestParseReportWindow_BusinessDayStartShiftsAllPeriodBoundaries(t *testing.T) {
 	// A 06:00 boundary: "day" for anchor=2026-07-15 spans 06:00 that day
 	// through 06:00 the next day, not midnight to midnight.
-	day := parseReportWindow(reqWithQuery(t, "?period=day&anchor=2026-07-15"), "06:00")
+	day := parseReportWindow(reqWithQuery(t, "?period=day&anchor=2026-07-15"), "06:00", time.Monday)
 	wantFrom := time.Date(2026, 7, 15, 6, 0, 0, 0, time.Local)
 	wantTo := time.Date(2026, 7, 16, 6, 0, 0, 0, time.Local)
 	if !day.From.Equal(wantFrom) || !day.To.Equal(wantTo) {
@@ -127,7 +127,7 @@ func TestParseReportWindow_BusinessDayStartShiftsAllPeriodBoundaries(t *testing.
 	}
 
 	// "month" also crosses over at 06:00, not midnight.
-	month := parseReportWindow(reqWithQuery(t, "?period=month&anchor=2026-07-15"), "06:00")
+	month := parseReportWindow(reqWithQuery(t, "?period=month&anchor=2026-07-15"), "06:00", time.Monday)
 	wantFrom = time.Date(2026, 7, 1, 6, 0, 0, 0, time.Local)
 	wantTo = time.Date(2026, 8, 1, 6, 0, 0, 0, time.Local)
 	if !month.From.Equal(wantFrom) || !month.To.Equal(wantTo) {
@@ -136,7 +136,7 @@ func TestParseReportWindow_BusinessDayStartShiftsAllPeriodBoundaries(t *testing.
 
 	// An invalid business_day_start setting (e.g. corrupted/never-migrated
 	// value) degrades to the safe midnight default rather than erroring.
-	day2 := parseReportWindow(reqWithQuery(t, "?period=day&anchor=2026-07-15"), "garbage")
+	day2 := parseReportWindow(reqWithQuery(t, "?period=day&anchor=2026-07-15"), "garbage", time.Monday)
 	wantFrom = time.Date(2026, 7, 15, 0, 0, 0, 0, time.Local)
 	if !day2.From.Equal(wantFrom) {
 		t.Fatalf("invalid business_day_start should default to midnight, got %v", day2.From)
@@ -146,7 +146,7 @@ func TestParseReportWindow_BusinessDayStartShiftsAllPeriodBoundaries(t *testing.
 func TestParseReportWindow_InvalidAnchorFallsBackToNow(t *testing.T) {
 	// A malformed anchor must not error or panic — it degrades to "now" the
 	// same way an absent anchor does.
-	w := parseReportWindow(reqWithQuery(t, "?period=day&anchor=not-a-date"), "")
+	w := parseReportWindow(reqWithQuery(t, "?period=day&anchor=not-a-date"), "", time.Monday)
 	now := time.Now()
 	if w.To.Sub(now) > 25*time.Hour || now.Sub(w.From) > 25*time.Hour {
 		t.Fatalf("malformed anchor should resolve to today's window, got [%v, %v) vs now=%v", w.From, w.To, now)
@@ -156,7 +156,7 @@ func TestParseReportWindow_InvalidAnchorFallsBackToNow(t *testing.T) {
 func TestParseReportWindow_NoAnchorUsesBusinessDayForNow(t *testing.T) {
 	// With no anchor at all, period=day must resolve to a window that
 	// actually contains "now".
-	w := parseReportWindow(reqWithQuery(t, "?period=day"), "00:00")
+	w := parseReportWindow(reqWithQuery(t, "?period=day"), "00:00", time.Monday)
 	now := time.Now()
 	if now.Before(w.From) || !now.Before(w.To) {
 		t.Fatalf("period=day with no anchor must contain now=%v, got window [%v, %v)", now, w.From, w.To)

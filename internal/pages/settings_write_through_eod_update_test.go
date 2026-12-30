@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
@@ -28,6 +29,7 @@ func newEODUpdateWriteThroughReplica(t *testing.T, mainURL string) (*http.ServeM
 var eodSettingsForm = url.Values{
 	"enabled": {"on"}, "time": {"23:30"}, "business_day_start": {"04:00"},
 	"article_print_mode": {eodArticlePrintCapped}, "article_print_cap": {"12"},
+	"week_start": {"sunday"},
 }
 
 var eodPerTillWant = map[string]string{
@@ -53,6 +55,13 @@ func TestSettingsWriteThrough_EODBusinessDayOnMainPerTillLocal(t *testing.T) {
 		t.Fatalf("replica %s = %q, want the mirrored 04:00", keyReportsBusinessDayStart, got)
 	}
 	assertSettingSyncAudit(t, main.dp, "m1", keyReportsBusinessDayStart, "04:00", "Till 2")
+	// ut-docs#8933: the first day of the week is shop-wide like it.
+	if got := mustSetting(t, main.dp, data.ReportsWeekStartKey); got != "sunday" {
+		t.Fatalf("main till %s = %q, want sunday", data.ReportsWeekStartKey, got)
+	}
+	if got := mustSetting(t, dp, data.ReportsWeekStartKey); got != "sunday" {
+		t.Fatalf("replica %s = %q, want the mirrored sunday", data.ReportsWeekStartKey, got)
+	}
 	for k, want := range eodPerTillWant {
 		if got := mustSetting(t, dp, k); got != want {
 			t.Errorf("replica %s = %q, want %q", k, got, want)
@@ -214,7 +223,7 @@ func TestSettingsWriteThrough_EODUpdateOnMainTillStayLocal(t *testing.T) {
 		t.Fatalf("update-schedule = %d %q", rec.Code, rec.Body.String())
 	}
 	for k, want := range map[string]string{
-		keyReportsBusinessDayStart: "04:00", keyEODTime: "23:30",
+		keyReportsBusinessDayStart: "04:00", keyEODTime: "23:30", data.ReportsWeekStartKey: "sunday",
 		common.KeyReportRetentionMode: common.ReportRetentionModeTill,
 		keyAutoUpdateEnabled:          "", keyAutoUpdateTime: "02:30",
 	} {

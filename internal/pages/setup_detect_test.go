@@ -145,6 +145,10 @@ func TestDetectCountry(t *testing.T) {
 		// prefill the mainland rate.
 		{"Azores detects nothing", "pt_PT.UTF-8", "Atlantic/Azores", ""},
 		{"Madeira detects nothing", "pt_PT.UTF-8", "Atlantic/Madeira", ""},
+		// A non-QA locale, so only the timezone map can produce QA (ut-docs#8894).
+		{"Qatar by timezone", "en_US.UTF-8", "Asia/Qatar", "QA"},
+		// Bahrain is another country: never guessed as Qatar.
+		{"Bahrain detects nothing", "ar_BH.UTF-8", "Asia/Bahrain", ""},
 		{"unmapped timezone falls back to locale region", "de_AT.UTF-8", "Europe/Vienna", ""},
 		{"locale region backs a country when timezone is ambiguous", "en_US.UTF-8", "America/New_York", "US"},
 		{"nothing detectable at all", "ja_JP.UTF-8", "Asia/Tokyo", ""},
