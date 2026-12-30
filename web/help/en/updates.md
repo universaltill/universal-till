@@ -105,7 +105,7 @@ On Android 12 or newer, the first setup asks for this right after the language. 
 **The switch is grey?** Android does this for apps that don't come from a store.
 
 1. Tap the grey switch once. Android says "App was denied access". Close that message.
-2. Go back to the till, tap **The switch is grey?**, then **Open App info**.
+2. Go back to the till. The steps for a grey switch are open now; if not, tap **The switch is grey?**. Tap **Open App info**.
 3. Tap the three dots at the top, then "Allow restricted settings".
 4. Go back to the till, tap **Open Android settings** and switch it on.
 
