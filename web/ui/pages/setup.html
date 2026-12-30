@@ -68,6 +68,10 @@
          path's "Your shop": a till paired with its my.universaltill.com shop
          opens on it, and nxt()/prv() skip the steps the cloud already
          answered (country, shop name, shop type - ADR-0171) and the Germany-only one. -->
+    <!-- Step 10 (ut-docs#9054): what Android needs for updates at night, right
+         after the language because Android may restart the app when a
+         permission changes and the wizard keeps no draft. The flag is read once: only the
+         Android shell answers needs_*, and the step stays when it turns ready. -->
     <main class="setup-card" :class="{ 'is-wide': step === 9 }" x-data="{ step: {{ .startStep }},
                                        country: '{{ .detectedCountry }}', currency: '{{ .detectedCurrency }}',
                                        tax: '{{ .detectedTaxRate }}', taxinc: '{{ if .detectedTaxInclusive }}on{{ else }}off{{ end }}',
@@ -80,11 +84,12 @@
                                        city: '', share: true, detailsSkipped: false,
                                        srvErrStep: {{ if .errKey }}{{ .errStep }}{{ else }}0{{ end }},
                                        srvErrField: '{{ if eq .errKey "auth.error.pin_format" }}pin{{ else if eq .errKey "auth.error.pin_mismatch" }}pin_confirm{{ end }}',
-                                       seq: [2, 3, 4, 5, 6, 9, 7],
+                                       seq: [10, 2, 3, 4, 5, 6, 9, 7],
+                                       night: (() => { try { return window.AndroidKiosk.nightUpdateState().startsWith('needs_'); } catch (e) { return false; } })(),
                                        stepCountries: [{{ range .taxStepCountries }}'{{ . }}',{{ end }}],
                                        tileCountries: [{{ range .installableTaxPlugins }}'{{ .Country }}',{{ end }}],
                                        tseCountry: '{{ .tseCountry }}',
-                                       skip(s) { return (s === 2 && this.cloud && this.cloudCountry) || (s === 3 && !this.stepCountries.includes(this.country)) || (s === 4 && this.cloud && this.cloudName) || (s === 5 && this.cloud && this.cloudShopType); },
+                                       skip(s) { return (s === 10 && !this.night) || (s === 2 && this.cloud && this.cloudCountry) || (s === 3 && !this.stepCountries.includes(this.country)) || (s === 4 && this.cloud && this.cloudName) || (s === 5 && this.cloud && this.cloudShopType); },
                                        nxt(f) { let i = this.seq.indexOf(f); for (i++; i < this.seq.length; i++) { if (!this.skip(this.seq[i])) return this.seq[i]; } return 7; },
                                        prv(f) { let i = this.seq.indexOf(f); for (i--; i >= 0; i--) { if (!this.skip(this.seq[i])) return this.seq[i]; } return this.cloud ? 8 : 1; },
                                        frm() { return document.getElementById('setup-form'); },
@@ -250,7 +255,18 @@
             <button type="button" class="btn secondary" @click="step = 99">{{ T "setup.join.title" }}</button>
           </div>
           <div class="setup-nav">
-            <button type="button" class="btn primary" data-next @click="step = 2">{{ T "setup.next" }}</button>
+            <button type="button" class="btn primary" data-next @click="step = nxt(1)">{{ T "setup.next" }}</button>
+          </div>
+        </section>
+
+        <section x-show="step === 10" x-cloak data-step="10" data-night-update class="night-ask">
+          <h1>{{ T "settings.update.android.night_title" }}</h1>
+          <p>{{ T "settings.update.android.night_why" }}</p>
+          {{ template "night_update_guide.html" . }}
+          <input type="hidden" name="night_update_asked" value="0" :value="night ? '1' : '0'">
+          <div class="setup-nav">
+            <button type="button" class="btn secondary" @click="step = prv(10)">{{ T "setup.back" }}</button>
+            <button type="button" class="btn secondary" data-next data-night-later data-later="{{ T "settings.update.android.night_later" }}" data-done="{{ T "setup.next" }}" @click="step = nxt(10)">{{ T "settings.update.android.night_later" }}</button>
           </div>
         </section>
 

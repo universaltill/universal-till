@@ -175,7 +175,7 @@ export const DELIVERY_ONLY_SPECS = /delivery-board-geometry-6988\.spec\.ts$/;
 // tablet): the first-run keyboard spec walks the setup wizard of a till that
 // must stay at first boot (run-till-firstrun.sh). The `auth` till does not:
 // login.spec.ts completes its wizard. Port overridable for local runs.
-export const FIRSTRUN_OSK_ONLY_SPECS = /osk-first-run-system-keyboard\.spec\.ts$/;
+export const FIRSTRUN_OSK_ONLY_SPECS = /(osk-first-run-system-keyboard|android-night-update-setup-9054)\.spec\.ts$/;
 export const FIRSTRUN_OSK_PORT = Number(process.env.UT_E2E_FIRSTRUN_PORT) || 8112;
 
 // ut-docs#8757: the support partner notice of the report panel is compiled off

@@ -102,6 +102,23 @@ object UpdateLogic {
             else -> NIGHT_READY
         }
 
+    /**
+     * The Android pages for "Display over other apps", in the order to try:
+     * (action, package URI or null). A device without the per-app page gets the list.
+     */
+    fun reopenScreens(packageName: String): List<Pair<String, String?>> =
+        listOf(
+            "android.settings.action.MANAGE_OVERLAY_PERMISSION" to "package:$packageName",
+            "android.settings.action.MANAGE_OVERLAY_PERMISSION" to null,
+        )
+
+    /** ut-docs#9054: App info, where "Allow restricted settings" is, else the app list. */
+    fun appInfoScreens(packageName: String): List<Pair<String, String?>> =
+        listOf(
+            "android.settings.APPLICATION_DETAILS_SETTINGS" to "package:$packageName",
+            "android.settings.APPLICATION_SETTINGS" to null,
+        )
+
     /** Pure gates for a user-authorized nightly install. */
     fun canNightInstall(sdkInt: Int, canRequestInstalls: Boolean, canReopen: Boolean): Boolean =
         sdkInt >= 31 && canRequestInstalls && canReopen

@@ -31,6 +31,8 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
 
     fun selfUpdateOpenReopenSettings() = Unit
 
+    fun selfUpdateOpenAppInfo() = Unit
+
     protected fun selfUpdateOnCreate() = Unit
 
     protected fun selfUpdateOnResume() = Unit

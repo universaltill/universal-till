@@ -1,0 +1,20 @@
+{{/* ut-docs#9054: what Android still needs before this till can update itself at
+     night: one line, one button, and the steps for a grey switch. Used by the
+     first setup, the one-time notice and Settings; web/public/android-update.js
+     fills it from the shell's nightUpdateState() inside a [data-night-update]. */}}
+<p class="night-ask-message" data-night-message role="status"
+   data-ready="{{ T "settings.update.android.night_ready" }}"
+   data-needs_reopen="{{ T "settings.update.android.night_needs_reopen" }}"
+   data-needs_install="{{ T "settings.update.android.night_needs_install" }}"
+   data-unsupported="{{ T "settings.update.android.night_unsupported" }}"></p>
+<button type="button" class="btn primary btn-touch" data-night-open hidden>{{ T "settings.update.android.allow_open" }}</button>
+<details class="night-ask-grey" data-night-grey hidden>
+  <summary>{{ T "settings.update.android.night_grey" }}</summary>
+  <ol>
+    <li>{{ T "settings.update.android.night_grey_1" }}</li>
+    <li>{{ T "settings.update.android.night_grey_2" }}</li>
+    <li>{{ T "settings.update.android.night_grey_3" }}</li>
+    <li>{{ T "settings.update.android.night_grey_4" }}</li>
+  </ol>
+  <button type="button" class="btn secondary btn-touch" data-night-info>{{ T "settings.update.android.night_open_info" }}</button>
+</details>

@@ -1027,6 +1027,12 @@ class MainActivity : SelfUpdateActivity() {
             selfUpdateOpenReopenSettings()
         }
 
+        /** ut-docs#9054: this app's App info page, for "Allow restricted settings". No argument: the shell owns the package. */
+        @JavascriptInterface
+        fun openAppInfo() {
+            selfUpdateOpenAppInfo()
+        }
+
         /**
          * ut-docs#6551: whether the nightly pre-download finished, passed the
          * ADR-0179 check and is still that complete, newer file. No argument

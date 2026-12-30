@@ -1,0 +1,11 @@
+{{/* ut-docs#9054: a till that was set up before the setup asked shows the same
+     step once (GET /ui/night-update-notice, night_update_ask.go). In the page
+     flow, never a modal; "Later" is remembered on this till. */}}
+<section id="night-update-notice" class="night-ask night-ask-notice" data-night-update hidden data-testid="night-update-notice" aria-labelledby="night-update-notice-title">
+  <h2 id="night-update-notice-title">{{ T "settings.update.android.night_title" }}</h2>
+  <p>{{ T "settings.update.android.night_why" }}</p>
+  {{ template "night_update_guide.html" . }}
+  <button type="button" class="btn secondary btn-touch" data-night-later data-later="{{ T "settings.update.android.night_later" }}" data-done="{{ T "common.close" }}"
+          hx-post="/api/settings/night-update/dismiss" hx-swap="none"
+          data-after-request="hide:night-update-notice">{{ T "settings.update.android.night_later" }}</button>
+</section>

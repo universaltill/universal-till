@@ -197,6 +197,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /ui/customers/address-lookup":                true, // a customer's postcode would leave a demo till
 	"POST /api/settings/shop-details/lookup":           true, // a postcode would leave a demo till
 	"POST /api/settings/shop-details/dismiss-reminder": true,
+	"POST /api/settings/night-update/dismiss":          true, // ut-docs#9054
 	// ut-docs#2758: a staff sign-out policy switch, not part of the try-it demo.
 	"POST /api/settings/user-change-nudge": true,
 	// ut-docs#7452: clears the till-local catalogue-conflict tally; a demo till
@@ -859,6 +860,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /ui/pairing-notice":                   true,
 	"GET /ui/shop-name-notice":                 true, // ut-docs#3114
 	"GET /ui/shop-details-notice":              true, // ut-docs#7720
+	"GET /ui/night-update-notice":              true, // ut-docs#9054: answers empty in the demo (never asks)
 	"GET /ui/notice-read-banner":               true, // ut-docs#7716: answers empty in the demo (never asks)
 	"GET /ui/replaced-banner":                  true, // ut-docs#5058: read-only banner, empty unless replaced
 	"GET /ui/payment-attention-line":           true, // ut-docs#8841: read-only line, empty on a demo till

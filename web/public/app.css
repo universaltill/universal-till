@@ -5492,6 +5492,17 @@ body.login-screen {
 .android-update-banner .android-update-banner-text { flex: 1 1 16rem; }
 .android-update-banner p { margin: .25rem 0 0; }
 .android-update-banner .btn { flex: 0 0 auto; min-inline-size: 8rem; text-align: center; text-decoration: none; }
+/* ut-docs#9054: what a night update needs from Android (first setup, one-time notice, Settings). */
+.night-ask-message { font-weight: 600; }
+.night-ask-grey { margin-block: .6rem; text-align: start; }
+.night-ask-grey > summary { min-block-size: 44px; align-content: center; cursor: pointer; font-weight: 600; }
+.night-ask-grey > summary:focus-visible { outline: 2px solid var(--focus-border); outline-offset: 2px; }
+.night-ask-grey ol { margin: 0 0 .75rem; padding-inline-start: 1.4rem; }
+.night-ask-grey li { margin-block-end: .4rem; }
+.night-ask-notice { margin: .75rem 1rem; padding: .75rem 1rem; max-inline-size: 44rem; background: var(--surface);
+  border: 1px solid var(--notice-info-bd); border-radius: var(--radius); }
+.night-ask-notice h2 { font-size: 1.05rem; margin: 0; }
+.night-ask-notice p { margin-block: .35rem .6rem; }
 .android-allow-panel { margin-block: .75rem; padding: .6rem .9rem; border-radius: var(--radius); }
 .android-allow-panel p { margin: .35rem 0; }
 .android-allow-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-block-start: .5rem; }

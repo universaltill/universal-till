@@ -367,7 +367,8 @@ func TestEveryPollerIsClassified(t *testing.T) {
 	// delivery.js (ut-docs#7486): its 1 s setInterval only re-paints the
 	// countdowns from data-accept-by-ms and never talks to the server; the
 	// strip and board poll through hx-trigger, classified above.
-	jsTimers := map[string]bool{"delivery.js": true, "app.js": true, "sell-screen-watch.js": true, "tour.js": true, "card-reader-picker.js": true, "tills-tree.js": true}
+	// android-update.js: asks the Android shell only, never the server (ut-docs#9054).
+	jsTimers := map[string]bool{"android-update.js": true, "delivery.js": true, "app.js": true, "sell-screen-watch.js": true, "tour.js": true, "card-reader-picker.js": true, "tills-tree.js": true}
 	entries, err := os.ReadDir(filepath.Join(root, "web", "public"))
 	if err != nil {
 		t.Fatalf("read web/public: %v", err)

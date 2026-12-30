@@ -224,6 +224,11 @@ GitHub Releases API mechanism the other platforms already use).
   download fails on a 3-minute stall or a 60-minute cap; state goes to the
   page as `window.utAndroidUpdate({state, percent, error})` and to logcat as
   `update: …` lines (`adb logcat -s MainActivity`).
+- **What a night install needs (ut-docs#9054).** `AndroidKiosk.nightUpdateState()`
+  says `needs_reopen`, `needs_install`, `ready` or `unsupported` ("" in the Play
+  build). The first setup, a one-time notice and Settings show it and open the
+  right Android page (`openReopenSettings`, `openInstallPermissionSettings`,
+  `openAppInfo` for "Allow restricted settings"). Only a person can flip the switch.
 - **Nightly pre-download (ut-docs#6551).** `SelfUpdateActivity` registers
   `Mobile.setUpdateBridge` in `onResume` and clears it in `onPause` (sideload
   only; the Play flavour has inert stubs). Go's nightly scheduler calls it

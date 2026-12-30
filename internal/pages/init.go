@@ -583,6 +583,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerJoinNoticeUI(mux, dp)                     // ADR-0033 amendment: standalone till offers to join a found main till (ut-docs#2721)
 	registerShopNameNoticeUI(mux, dp)                 // ut-docs#3114: "Name your shop" banner while store.name is a placeholder
 	registerNameShop(mux, dp)                         // ut-docs#4391: ask a manager on an unnamed main till for the shop/till name
+	registerNightUpdateAsk(mux, dp)                   // ut-docs#9054: Android asks once for what a night update needs
 	registerNoticeRead(mux, dp)                       // ut-docs#7716: the "notice read" screen, its tick and reminder banner
 	registerTermsNotice(mux, dp)                      // ADR-0289: the terms change notice page and its two buttons
 	registerReplacedBanner(mux, dp)                   // ut-docs#5058: "Replaced by <name>" banner on a replaced main till

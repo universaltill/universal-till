@@ -212,7 +212,7 @@ func TestSetupWizardRendersDetailsStep(t *testing.T) {
 	mux, _, _ := newFullAuthDeps(t)
 	body := getSetup(mux, "?lang=en", "").Body.String()
 	for _, want := range []string{
-		"seq: [2, 3, 4, 5, 6, 9, 7]",
+		"seq: [10, 2, 3, 4, 5, 6, 9, 7]",
 		`data-step="9"`,
 		`name="share_details" value="on"`,
 		`name="share_details_shown" value="1"`,

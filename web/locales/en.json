@@ -7716,7 +7716,16 @@
   "notifications.kind.option_tax_old_till.body": "Too old for tax codes on options: %s. Update or remove it on the Tills page.",
   "notifications.action.open_tills": "Open Tills",
   "settings.update.android.night_ready": "Night updates are on. The till installs a new version by itself and opens again.",
-  "settings.update.android.night_needs_reopen": "Allow the till to open again after a night update. Until then it does not install updates by itself.",
+  "settings.update.android.night_needs_reopen": "Choose Universal Till, then switch on “Display over other apps” (on some tablets “Appear on top”).",
   "settings.update.android.night_unsupported": "This Android version cannot install updates by itself. A manager installs them with one tap.",
-  "settings.update.android.night_reopen_help": "Switch on Display over other apps (some tablets call it Appear on top) for Universal Till, then press Back."
+  "settings.update.android.night_needs_install": "Switch on “Allow from this source” for Universal Till.",
+  "settings.update.android.night_title": "Let this till update itself at night",
+  "settings.update.android.night_why": "New versions then install while the shop is closed, and the till opens again by itself.",
+  "settings.update.android.night_later": "Later",
+  "settings.update.android.night_grey": "The switch is grey?",
+  "settings.update.android.night_grey_1": "Tap the grey switch once. Android says “App was denied access”. Close that message.",
+  "settings.update.android.night_grey_2": "Come back here and tap Open App info.",
+  "settings.update.android.night_grey_3": "Tap the three dots at the top, then “Allow restricted settings”.",
+  "settings.update.android.night_grey_4": "Come back here, tap Open Android settings and switch it on.",
+  "settings.update.android.night_open_info": "Open App info"
 }

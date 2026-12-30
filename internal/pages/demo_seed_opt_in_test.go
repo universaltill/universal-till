@@ -261,7 +261,7 @@ func TestSetupWizardRendersShopTypeStep(t *testing.T) {
 		t.Fatalf("GET /setup: %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{`name="shop_type"`, `data-value="cafe"`, `data-value="retail"`, `data-value="service"`, `data-value="hospitality"`, `data-value="market_stall"`, `data-value="other"`, `seq: [2, 3, 4, 5, 6, 9, 7]`, `data-step="6"`, `data-step="9"`, `data-step="7"`} {
+	for _, want := range []string{`name="shop_type"`, `data-value="cafe"`, `data-value="retail"`, `data-value="service"`, `data-value="hospitality"`, `data-value="market_stall"`, `data-value="other"`, `seq: [10, 2, 3, 4, 5, 6, 9, 7]`, `data-step="6"`, `data-step="9"`, `data-step="7"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("setup wizard page missing %s", want)
 		}

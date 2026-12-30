@@ -716,45 +716,11 @@
   </form>
   </fieldset>
   {{ if .autoUpdateEnabled }}
-  <div class="notice-block android-night-update" data-testid="android-night-update" hidden
-       data-ready="{{ T "settings.update.android.night_ready" }}"
-       data-reopen="{{ T "settings.update.android.night_needs_reopen" }}"
-       data-install="{{ T "settings.update.android.allow_body" }}"
-       data-unsupported="{{ T "settings.update.android.night_unsupported" }}"
-       data-reopen-help="{{ T "settings.update.android.night_reopen_help" }}">
-    <p data-night-message role="status"></p>
-    <p data-night-help class="muted" hidden></p>
-    <button type="button" class="btn secondary btn-touch" data-night-open hidden>{{ T "settings.update.android.allow_open" }}</button>
+  {{/* ut-docs#9054: the same step the first setup shows; filled by web/public/android-update.js. */}}
+  <div class="notice-block night-ask" data-testid="android-night-update" data-night-update hidden>
+    <strong>{{ T "settings.update.android.night_title" }}</strong>
+    {{ template "night_update_guide.html" . }}
   </div>
-  <script>
-  (function () {
-    var panel = document.querySelector('[data-testid="android-night-update"]');
-    var bridge = window.AndroidKiosk;
-    if (!panel || !bridge || typeof bridge.nightUpdateState !== 'function') return;
-    var message = panel.querySelector('[data-night-message]');
-    var help = panel.querySelector('[data-night-help]');
-    var open = panel.querySelector('[data-night-open]');
-    function refresh() {
-      var state;
-      try { state = bridge.nightUpdateState(); } catch (_) { return; }
-      if (!state) return; // the app store updates this build
-      panel.hidden = false;
-      message.textContent = panel.getAttribute({ ready: 'data-ready', needs_reopen: 'data-reopen', needs_install: 'data-install', unsupported: 'data-unsupported' }[state] || 'data-unsupported');
-      var reopen = state === 'needs_reopen';
-      help.hidden = !reopen;
-      help.textContent = reopen ? panel.getAttribute('data-reopen-help') : '';
-      open.hidden = !(reopen || state === 'needs_install');
-    }
-    open.addEventListener('click', function () {
-      if (message.textContent === panel.getAttribute('data-reopen')) {
-        if (bridge.openReopenSettings) bridge.openReopenSettings();
-      } else if (bridge.openInstallPermissionSettings) bridge.openInstallPermissionSettings();
-    });
-    refresh();
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
-    window.addEventListener('pageshow', refresh);
-  })();
-  </script>
   {{ end }}
   {{ end }}
   {{ end }}
