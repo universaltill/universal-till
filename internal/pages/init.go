@@ -426,6 +426,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	// `allowed` status-bar links are evaluated per request against the same
 	// menuPredicates the /menu grid uses — so a cashier sees neither.
 	httpx.InitRailVisibility(menuPredicateChecker(dp))
+	httpx.InitOfficeNav(func(r *http.Request) *httpx.OfficeNav { return officeNav(dp, r) })
 	// ut-docs#3180 6a: settingNoticeKey (no ctx) asks "is this the AI provider?" through this DB.
 	setAIProviderDB(dp.Db)
 	// ut-docs#4370: translate mode (ADR-0160 §7) — the T helper tags

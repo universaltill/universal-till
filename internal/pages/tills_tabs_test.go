@@ -43,6 +43,22 @@ func tabsGet(mux *http.ServeMux, path string) *httptest.ResponseRecorder {
 	return rec
 }
 
+func TestTillsJoinSearchEmptyResultIncludesAndroidSettingsHint(t *testing.T) {
+	mux, _ := tillsTabsMux(t, nil, errors.New("offline"))
+	body := tabsGet(mux, "/ui/tills/section/add?need=join").Body.String()
+	for _, want := range []string{
+		"Is the main till an Android tablet?", "Settings", "Tills", "devices",
+		"Allow other tills on this network",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("join section missing %q", want)
+		}
+	}
+	if !strings.Contains(body, "i18n.noneFound + ' ' + i18n.androidHint") {
+		t.Fatal("empty discovery result does not append the Android hint")
+	}
+}
+
 // ut-docs#7173: the old five-tab page is gone. Every old URL answers a 303
 // into the Settings tree (the table lives in tillsRedirectTarget), and every
 // section is a lazy fragment.

@@ -11,9 +11,8 @@
   {{ with .diagnostics }}
   {{ if .Active }}
   <p data-testid="diagnostics-on">
-    <strong>{{ printf (T "settings.diagnostics.on_since") .Since }}</strong>
+    <strong>{{ printf (T "settings.diagnostics.on_since") .Since }}</strong> {{ hint (T "settings.diagnostics.on_explain") }}
   </p>
-  <p class="muted">{{ T "settings.diagnostics.on_explain" }}</p>
   <p class="muted" data-testid="diagnostics-session-id">{{ T "settings.diagnostics.session_id" }} <code>{{ .SessionID }}</code></p>
   {{ if .Activated }}
   <p class="notice-block-success" data-testid="diagnostics-activated-notice">{{ T "settings.diagnostics.activated" }}</p>
@@ -44,8 +43,7 @@
   </form>
   {{ end }}
   {{ else }}
-  <p data-testid="diagnostics-off"><strong>{{ T "settings.diagnostics.off" }}</strong></p>
-  <p class="muted">{{ T "settings.diagnostics.intro" }}</p>
+  <p data-testid="diagnostics-off"><strong>{{ T "settings.diagnostics.off" }}</strong> {{ hint (T "settings.diagnostics.intro") }}</p>
   {{ if .Stopped }}
   <p class="notice-block-success" data-testid="diagnostics-stopped-notice">{{ printf (T "settings.diagnostics.stopped") .StoppedBatches .StoppedEvents }}</p>
   {{ else if eq .EndedReason "revoked" }}
@@ -56,12 +54,14 @@
   {{ if .ErrKey }}
   <p class="notice-block-warn" role="alert" data-testid="diagnostics-error"><span class="row-warn-icon" aria-hidden="true">⚠</span>{{ T .ErrKey }}</p>
   {{ end }}
-  <form hx-post="/api/settings/diagnostics/activate" hx-target="#diagnostics-block" hx-swap="outerHTML" hx-disabled-elt="find button" class="set-gap">
-    <label for="diagnostics-code">{{ T "settings.diagnostics.code_label" }}
+  <details{{ if .ErrKey }} open{{ end }} data-testid="diagnostics-have-code">
+  <summary>{{ T "settings.diagnostics.have_code" }} {{ hint (T "settings.diagnostics.code_from") }}</summary>
+  <form hx-post="/api/settings/diagnostics/activate" hx-target="#diagnostics-block" hx-swap="outerHTML" hx-disabled-elt="find button" class="set-row">
+    <label class="set-name" for="diagnostics-code">{{ T "settings.diagnostics.code_label" }}</label>
       <input id="diagnostics-code" name="code" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" required data-testid="diagnostics-code">
-    </label>
     <button class="btn" type="submit" data-testid="diagnostics-activate">{{ T "settings.diagnostics.activate_btn" }}</button>
   </form>
+  </details>
   {{ end }}
   {{/* ut-docs#7101 (ADR-0218): the extra-pictures cache, visible to a manager
        whether or not a diagnostic session is on: downloading on or paused (and
@@ -69,8 +69,7 @@
        status-bar chip (the gallery pill of catalog_sync_chip.html) links here. */}}
   {{ with .Gallery }}
   <div class="set-gap" id="settings-gallery" data-testid="diagnostics-gallery">
-    <h3>{{ T "settings.diagnostics.gallery_heading" }}</h3>
-    <p class="muted">{{ T "settings.diagnostics.gallery_intro" }}</p>
+    <h3>{{ T "settings.diagnostics.gallery_heading" }} {{ hint (T "settings.diagnostics.gallery_intro") }}</h3>
     <ul class="muted">
       <li data-testid="diagnostics-gallery-state">{{ if .On }}{{ T "settings.diagnostics.gallery_state_on" }}{{ else if eq .Reason "low_disk" }}{{ T "settings.diagnostics.gallery_state_paused_disk" }}{{ else }}{{ T "settings.diagnostics.gallery_state_paused_memory" }}{{ end }}</li>
       <li data-testid="diagnostics-gallery-files">{{ TM "settings.diagnostics.gallery_files" "files" .Files "megabytes" .MB }}</li>
@@ -85,16 +84,15 @@
        startup summary support asks for first. Copy buttons are wired by
        app.js's [data-copy-target] handler; the path is also selectable. -->
   <div class="set-gap" data-testid="diagnostics-log">
-    <h3>{{ T "settings.diagnostics.log_heading" }}</h3>
+    <h3>{{ T "settings.diagnostics.log_heading" }}{{ if .LogFolder }} {{ hint (T "settings.diagnostics.log_intro") }}{{ end }}</h3>
     {{ if .LogFolder }}
-    <p class="muted">{{ T "settings.diagnostics.log_intro" }}</p>
     <div class="set-row">
       <code id="diagnostics-log-folder" data-testid="diagnostics-log-folder">{{ .LogFolder }}</code>
       <button class="btn secondary" type="button" data-copy-target="#diagnostics-log-folder" data-copied-label="{{ T "settings.diagnostics.copied" }}" data-testid="diagnostics-copy-log-folder">{{ T "settings.diagnostics.copy_path" }}</button>
     </div>
     {{ else }}
     <p class="muted" data-testid="diagnostics-log-off">{{ T "settings.diagnostics.log_off" }}</p>
-    <h4>{{ T "settings.diagnostics.ring_heading" }}</h4>
+    <h4>{{ T "settings.diagnostics.ring_heading" }} {{ hint (T "settings.diagnostics.ring_note") }}</h4>
     {{ if .RecentEvents }}
     <details open>
       <summary>{{ T "settings.diagnostics.ring_heading" }}</summary>
@@ -104,7 +102,6 @@
     {{ else }}
     <p class="muted" data-testid="diagnostics-ring-empty">{{ T "settings.diagnostics.ring_empty" }}</p>
     {{ end }}
-    <p class="muted">{{ T "settings.diagnostics.ring_note" }}</p>
     {{ end }}
     {{ if .Summary }}
     <details>

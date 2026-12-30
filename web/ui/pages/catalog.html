@@ -343,8 +343,7 @@
             <label>{{ T "catalog.barcode" }} <input type="text" name="barcode" id="item-barcode" inputmode="numeric" placeholder="{{ T "catalog.autofill_placeholder" }}" autofocus></label>
             <button class="btn secondary" type="button" id="autofill-btn" style="align-self:end">{{ T "catalog.autofill" }}</button>
           </div>
-          <label class="field-checks"><input type="checkbox" name="forcePlainBarcode" value="1"> {{ T "catalog.barcode.force_plain" }}</label>
-          <div class="muted" style="margin-block-start:.15rem">{{ T "catalog.barcode.force_plain_hint" }}</div>
+          <div class="set-line"><label class="field-checks"><input type="checkbox" name="forcePlainBarcode" value="1"> {{ T "catalog.barcode.force_plain" }}</label> {{ hint (T "catalog.barcode.force_plain_hint") }}</div>
           <div id="autofill-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
           <label>{{ T "catalog.col.name" }} <input type="text" name="name" id="item-name" required></label>
           {{/* ut-docs#4214: the item's type. A gift voucher asks for its value
@@ -356,7 +355,8 @@
             <option value="standard">{{ T "catalog.item_type.standard" }}</option>
             <option value="gift_voucher">{{ T "catalog.item_type.gift_voucher" }}</option>
           </select></label>
-          <div id="item-type-hint" class="muted" style="font-size:.82rem; margin:-.3rem 0 .55rem" hidden>{{ T "catalog.item_type_hint" }} {{ helpLink "vouchers" }}</div>
+          <span id="item-type-hint" class="visually-hidden" hidden>{{ T "catalog.item_type_hint" }}</span>
+          <span id="item-type-hint-control" hidden>{{ hint (T "catalog.item_type_hint") }} {{ helpLink "vouchers" }}</span>
           <div class="field-pair">
             <!-- ut-docs#1284: type="number" corrupts a decimal typed via the
                  kiosk OSK (see index.html's split-tender amount field for the
@@ -685,7 +685,7 @@
       <div class="tab-panel" id="item-form-panel-keypad" role="tabpanel" aria-labelledby="item-form-tab-keypad" x-show="tab === 'keypad'" x-cloak>
         <p class="muted item-form-needs-save">{{ T "catalog.save_first_hint" }}</p>
         <div class="item-form-needs-item">
-          <p class="muted">{{ T "catalog.keypad.hint" }}</p>
+          {{ hint (T "catalog.keypad.hint") }}
           <label>{{ T "basket.col.item" }} <input type="text" class="pick-item" id="keypad-item-label" readonly placeholder="{{ T "catalog.pick_row" }}"></label>
           <input type="hidden" id="keypad-item-id">
           {{/* ut-docs#3605: a mapped key posts /api/catalog/barcode (script below). */}}
@@ -1163,6 +1163,7 @@
     var gv = document.getElementById('item-type').value === 'gift_voucher';
     document.getElementById('item-price').required = !gv;
     document.getElementById('item-type-hint').hidden = !gv;
+    document.getElementById('item-type-hint-control').hidden = !gv;
     document.querySelectorAll('#item-form .item-standard-only').forEach(function (el) { el.hidden = gv; });
   }
   document.getElementById('item-type').addEventListener('change', syncItemType);

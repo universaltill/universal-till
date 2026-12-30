@@ -245,7 +245,101 @@
     if (swatch) swatch.style.setProperty('--swatch', tileColor(panel) || '#ffffff');
   }
 
+  // The own-colour picker: a field of shades (strength across, brightness
+  // down), a hue bar and the code. Drawn here because the browser's own
+  // colour input is missing or different in some of the shells we run in.
+  // The colour lasts as long as the page, so the next photo starts with it.
+  var picks = new WeakMap(); // panel -> {h, s, v}
+  function pickOf(panel) {
+    if (!picks.has(panel)) picks.set(panel, { h: 40, s: .35, v: 1 });
+    return picks.get(panel);
+  }
+  function hexOf(c) {
+    function f(n) {
+      var k = (n + c.h / 60) % 6;
+      return ('0' + Math.round((c.v - c.v * c.s * Math.max(0, Math.min(k, 4 - k, 1))) * 255).toString(16)).slice(-2);
+    }
+    return '#' + f(5) + f(3) + f(1);
+  }
+  function pickFromHex(text) {
+    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(text).trim());
+    if (!m) return null;
+    var r = parseInt(m[1], 16) / 255, g = parseInt(m[2], 16) / 255, b = parseInt(m[3], 16) / 255;
+    var max = Math.max(r, g, b), d = max - Math.min(r, g, b), h = 0;
+    if (d) h = max === r ? (g - b) / d : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { h: (h * 60 + 360) % 360, s: max ? d / max : 0, v: max };
+  }
+  function paintPick(panel) {
+    var box = q(panel, '[data-colour-pick]');
+    if (!box) return;
+    var c = pickOf(panel), hex = hexOf(c), field = q(box, '[data-colour-field]'), code = q(box, '[data-colour-code]');
+    box.style.setProperty('--hue', 'hsl(' + Math.round(c.h) + ' 100% 50%)');
+    box.style.setProperty('--pick', hex);
+    box.style.setProperty('--x', c.s * 100 + '%');
+    box.style.setProperty('--y', (1 - c.v) * 100 + '%');
+    field.setAttribute('aria-valuenow', Math.round(c.v * 100));
+    field.setAttribute('aria-valuetext', hex);
+    q(box, '[data-colour-hue]').value = Math.round(c.h) % 360;
+    if (document.activeElement !== code) code.value = hex;
+    q(panel, '.photo-cutout-swatch-custom').style.setProperty('--swatch', hex);
+  }
+  // Repaints the photo shortly after the last move, not on every step.
+  function picked(panel, wait) {
+    paintPick(panel);
+    var st = states.get(panel);
+    if (!st) return;
+    clearTimeout(st.pickTimer);
+    st.pickTimer = setTimeout(function () {
+      if (states.get(panel) !== st || !st.current || st.choice !== 'custom') return;
+      if (panel.getAttribute('aria-busy') === 'true') { picked(panel, 200); return; }
+      run(panel, 'custom');
+    }, wait);
+  }
+  function pickEvent(ev, sel) {
+    var el = ev.target && ev.target.closest ? ev.target.closest('.photo-cutout ' + sel) : null;
+    return el ? { el: el, panel: el.closest('.photo-cutout') } : null;
+  }
+  function pickAt(hit, ev) {
+    var r = hit.el.getBoundingClientRect(), c = pickOf(hit.panel);
+    c.s = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+    c.v = 1 - Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
+    picked(hit.panel, 250);
+  }
+  document.addEventListener('pointerdown', function (ev) {
+    var hit = pickEvent(ev, '[data-colour-field]');
+    if (!hit) return;
+    try { hit.el.setPointerCapture(ev.pointerId); } catch (e) { /* drag inside the field still works */ }
+    pickAt(hit, ev);
+  });
+  document.addEventListener('pointermove', function (ev) {
+    var hit = ev.buttons ? pickEvent(ev, '[data-colour-field]') : null;
+    if (hit) pickAt(hit, ev);
+  });
+  document.addEventListener('keydown', function (ev) {
+    var hit = pickEvent(ev, '[data-colour-field]');
+    var step = { ArrowLeft: [-.05, 0], ArrowRight: [.05, 0], ArrowUp: [0, .05], ArrowDown: [0, -.05] }[ev.key];
+    if (!hit || !step) return;
+    ev.preventDefault();
+    var c = pickOf(hit.panel);
+    c.s = Math.max(0, Math.min(1, c.s + step[0])); c.v = Math.max(0, Math.min(1, c.v + step[1]));
+    picked(hit.panel, 400);
+  });
+  document.addEventListener('input', function (ev) {
+    var hue = pickEvent(ev, '[data-colour-hue]'), code = pickEvent(ev, '[data-colour-code]');
+    if (hue) {
+      var c = pickOf(hue.panel);
+      c.h = Number(hue.el.value);
+      if (!c.s) c.s = .5; // a grey has no hue to show
+      picked(hue.panel, 250);
+    } else if (code) {
+      var next = pickFromHex(code.el.value);
+      if (next) { picks.set(code.panel, next); picked(code.panel, 250); }
+    }
+  });
+
   function paintChoice(panel, choice) {
+    var box = q(panel, '[data-colour-pick]');
+    if (box) { box.hidden = choice !== 'custom'; paintPick(panel); }
     panel.querySelectorAll('[data-cutout-bg-choice]').forEach(function (b) {
       var on = b.getAttribute('data-cutout-bg-choice') === choice;
       b.setAttribute('aria-checked', on ? 'true' : 'false');
@@ -384,7 +478,7 @@
   }
 
   function request(panel, st, choice) {
-    var color = choice === 'tile' ? tileColor(panel) : '';
+    var color = choice === 'tile' ? tileColor(panel) : choice === 'custom' ? hexOf(pickOf(panel)) : '';
     var key = choice + '|' + color;
     var seq = st.seq;
     if (st.results[key]) return Promise.resolve(st.results[key]);

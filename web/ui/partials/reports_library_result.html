@@ -65,7 +65,7 @@
     {{ printf (T "reports.library.nobody_line") (qty .NobodyLines) (money .NobodyNet) }}
   </p>
   {{ end }}
-  <p class="muted">{{ T "reports.library.note.staff" }}</p>
+  <div class="hint-row">{{ hint (T "reports.library.note.staff") }}</div>
   {{ end }}
 </div>
 <div id="report-lib-lines"></div>

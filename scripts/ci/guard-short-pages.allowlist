@@ -1,0 +1,168 @@
+# Long muted texts that stay visible on purpose: path|key|reason (scripts/ci/guard-short-pages.sh)
+web/ui/pages/about.html|about.addresses_help|says what to do next on this screen
+web/ui/pages/catalog.html|catalog.save_first_hint|says what to do next on this screen
+web/ui/pages/catalog.html|catalog.variants.pick_hint|says what to do next on this screen
+web/ui/pages/categories.html|categories.routing.none|Empty routing state must remain visible.
+web/ui/pages/channel_order_detail.html|channel_orders.cancel.warning|Irreversible cancellation warning.
+web/ui/pages/channel_order_detail.html|channel_orders.detail.no_actions_note|Action access refusal.
+web/ui/pages/channel_order_detail.html|channel_orders.detail.offline_note|Offline action status.
+web/ui/pages/channel_order_detail.html|channel_orders.pending.hint|Pending order status.
+web/ui/pages/channel_orders.html|channel_orders.empty|Empty order state must remain visible.
+web/ui/pages/cloud_connect.html|cloud.connect.via_main|current status
+web/ui/pages/cloud_restore.html|backup.cloud.restore.replaces|Restore replaces till data; keep the warning visible.
+web/ui/pages/country_settings.html|countrysettings.delete_help|Country deletion and restore warning.
+web/ui/pages/country_settings.html|countrysettings.intro|Includes tax settings.
+web/ui/pages/country_settings.html|countrysettings.retention_help|Archive retention guidance.
+web/ui/pages/country_settings.html|countrysettings.unknown_country|Country configuration warning.
+web/ui/pages/customer_detail.html|customers.visits.empty|Empty state.
+web/ui/pages/customer_form.html|customers.consent.help|Consent text stays visible
+web/ui/pages/customers.html|customers.empty_hand|Empty state.
+web/ui/pages/customers.html|customers.quickadd.help|Customer access and privacy guidance.
+web/ui/pages/import.html|import.system.ask_manager|says what to do next on this screen
+web/ui/pages/import.html|photoimport.folder_hint|File access and download disclosure.
+web/ui/pages/import.html|setup.cloud.pair_incomplete|Pairing failure.
+web/ui/pages/invoices.html|invoice.sum_note|legal or accounting information
+web/ui/pages/kitchen_stations.html|kitchenstations.empty|Empty station state must remain visible.
+web/ui/pages/modifiers.html|catalog.modifiers.tax_code_hint|Tax calculation guidance.
+web/ui/pages/modifiers.html|modifiers.unassigned|Checkout availability status.
+web/ui/pages/my_display.html|settings.my_display.replica_notice|Replica status.
+web/ui/pages/open_orders.html|open_orders.counter.empty|empty state
+web/ui/pages/open_orders.html|open_orders.empty|empty state
+web/ui/pages/option_sets.html|catalog.option_sets.none|Empty state.
+web/ui/pages/option_sets.html|catalog.option_sets.used_by_hint|Deletion warning.
+web/ui/pages/plugin_settings.html|plugins.settings.guide.scan|says what to do next on this screen
+web/ui/pages/plugin_settings.html|plugins.settings.permissions.help|Permission and revocation status.
+web/ui/pages/plugin_settings.html|plugins.settings.secret_unreadable|Saved-value recovery error.
+web/ui/pages/registers.html|registers.auto_retire.hint|Retirement warning stays visible
+web/ui/pages/registers.html|registers.strand_warning|Warning stays visible
+web/ui/pages/report_print.html|reports.library.note.staff|Keep report calculation details visible with results.
+web/ui/pages/report_print.html|reports.library.truncated|Report result limitation must remain visible.
+web/ui/pages/settings.html|notice.read.effect|Notice and data effect stay visible
+web/ui/pages/settings.html|notice.read.receipt|Notice receipt details stay visible
+web/ui/pages/settings.html|settings.backup.none_yet|Empty backup state stays visible
+web/ui/pages/settings.html|settings.backup.picker_failed|Backup failure stays visible
+web/ui/pages/settings.html|settings.backup.picker_no_space|Backup failure stays visible
+web/ui/pages/settings.html|settings.backup.restore_refused|Restore refusal stays visible
+web/ui/pages/settings.html|settings.backup.save_failed_picker_unavailable|Backup failure stays visible
+web/ui/pages/settings.html|settings.cloud_staff.window_note|legal or accounting information
+web/ui/pages/settings.html|settings.cloud_staff.works_council|legal or accounting information
+web/ui/pages/settings.html|settings.currency.warning|Currency warning stays visible
+web/ui/pages/settings.html|settings.display.till_restart_unsupported|current status
+web/ui/pages/settings.html|settings.enrol.cloud_sync_off_store|Sync status stays visible
+web/ui/pages/settings.html|settings.enrol.cloud_sync_off|Sync status stays visible
+web/ui/pages/settings.html|settings.enrol.terms.unsent|legal or accounting information
+web/ui/pages/settings.html|settings.printer.receipt_policy.advisory_de|legal or accounting information
+web/ui/pages/settings.html|settings.registration.stop_help|Registration and data handling details stay visible
+web/ui/pages/settings.html|settings.search.none|Empty search result stays visible
+web/ui/pages/settings.html|settings.shop_details.conflict_help|says what to do next on this screen
+web/ui/pages/settings.html|settings.shop_details.from_cloud_prefilled|says what to do next on this screen
+web/ui/pages/settings.html|settings.shop_details.locate_explain|Location privacy details stay visible
+web/ui/pages/settings.html|settings.shop_details.paid_notice|Sharing details stay visible
+web/ui/pages/settings.html|settings.shop_details.remove_hint|Removal warning stays visible
+web/ui/pages/settings.html|settings.shop_details.unshare_confirm|Unsharing details stay visible
+web/ui/pages/settings.html|settings.till_registration.key_refused|Refusal stays visible
+web/ui/pages/settings.html|settings.till_registration.lockout_help|Reconnect warning stays visible
+web/ui/pages/settings.html|settings.update.android.allow_body|says what to do next on this screen
+web/ui/pages/settings.html|settings.update.follows_main_checks_off|Update status stays visible
+web/ui/pages/settings.html|settings.update.follows_main_off|Update status stays visible
+web/ui/pages/settings.html|settings.update.follows_main_unknown|Update status stays visible
+web/ui/pages/settings.html|setup.details.share_notice|Consent and sharing details stay visible
+web/ui/pages/settings.html|setup.details.share_stop|Consent and sharing details stay visible
+web/ui/pages/settings.html|shadow_documents.banner|current status
+web/ui/pages/setup.html|notice.read.effect|Legal notice must remain visible.
+web/ui/pages/setup.html|notice.read.lead|Legal notice must remain visible.
+web/ui/pages/setup.html|notice.read.never|Legal notice must remain visible.
+web/ui/pages/setup.html|notice.read.receipt_setup|Legal notice must remain visible.
+web/ui/pages/setup.html|notice.read.sent_wizard|Legal notice must remain visible.
+web/ui/pages/setup.html|notice.read.stop_wizard_v2|Legal notice must remain visible.
+web/ui/pages/setup.html|notice.read.why|Legal notice must remain visible.
+web/ui/pages/setup.html|registration.notice.v3.availability|Registration disclosure must remain visible.
+web/ui/pages/setup.html|registration.notice.v3.body|Registration disclosure must remain visible.
+web/ui/pages/setup.html|registration.notice.v3.controller|Registration disclosure must remain visible.
+web/ui/pages/setup.html|registration.notice.v3.fields|Registration disclosure must remain visible.
+web/ui/pages/setup.html|registration.notice.v3.purpose|Registration disclosure must remain visible.
+web/ui/pages/setup.html|registration.notice.v3.required|Registration disclosure must remain visible.
+web/ui/pages/setup.html|registration.notice.v3.retention|Registration disclosure must remain visible.
+web/ui/pages/setup.html|registration.notice.v4.receipt|Registration disclosure must remain visible.
+web/ui/pages/setup.html|registration.notice.v4.stop_hint|Registration disclosure must remain visible.
+web/ui/pages/setup.html|setup.cloud.restore_hint|Restore recovery information must remain visible.
+web/ui/pages/setup.html|setup.details.share_notice|Privacy disclosure must remain visible.
+web/ui/pages/setup.html|setup.details.share_stop|Privacy opt-out disclosure must remain visible.
+web/ui/pages/setup.html|setup.shop_type.skip_hint|says what to do next on this screen
+web/ui/pages/setup.html|setup.tax_plugin.not_published|Tax plugin status must remain visible.
+web/ui/pages/setup.html|setup.tax_plugin.offline_note|Offline status must remain visible.
+web/ui/pages/setup.html|setup.tax_plugin.queued_offline|Offline status must remain visible.
+web/ui/pages/setup.html|setup.tse.custody_note|Signing credential custody disclosure must remain visible.
+web/ui/pages/setup.html|setup.tse.hint|Tax and signing disclosure must remain visible.
+web/ui/pages/sync_quarantine.html|sync.quarantine_intro|Possible lost-sale warning stays visible
+web/ui/pages/sync_quarantine.html|sync.quarantine_truncated|Result warning stays visible
+web/ui/pages/tables.html|tables.none_tap_plus|Empty table state must remain visible.
+web/ui/pages/voucher_detail.html|vouchers.adjust.intro|Financial adjustment disclosure.
+web/ui/pages/voucher_detail.html|vouchers.adjust.not_single|Tax-related refusal.
+web/ui/pages/voucher_detail.html|vouchers.print_slip.balance_unknown_note|Balance warning before handover.
+web/ui/pages/voucher_detail.html|vouchers.print_slip.browser_hint|Print method status.
+web/ui/pages/voucher_detail.html|vouchers.top_up.intro|Payment flow disclosure.
+web/ui/pages/voucher_detail.html|vouchers.top_up.not_single|Tax-related refusal.
+web/ui/pages/vouchers.html|vouchers.empty|Empty voucher state must remain visible.
+web/ui/partials/address_form.html|address.send_note|Address privacy details stay visible
+web/ui/partials/allergen_panel.html|allergens.intro|Allergen guidance.
+web/ui/partials/allergen_panel.html|allergens.list_unverified|Legal allergen guidance.
+web/ui/partials/allergen_panel.html|allergens.variant_hint|Allergen declaration guidance.
+web/ui/partials/backup_cloud_card.html|backup.cloud.key.blocked_uploads|Key status stays visible
+web/ui/partials/backup_cloud_card.html|backup.cloud.key.blocked|Key status stays visible
+web/ui/partials/backup_cloud_card.html|backup.cloud.key.status_off_held|Key status stays visible
+web/ui/partials/backup_cloud_card.html|backup.cloud.key.status_off|Key status stays visible
+web/ui/partials/backup_cloud_card.html|backup.cloud.key.status_on_pending|Key status stays visible
+web/ui/partials/backup_cloud_card.html|backup.cloud.privacy_copy_lapsed|Backup privacy details stay visible
+web/ui/partials/backup_cloud_card.html|backup.cloud.privacy_copy|Backup privacy details stay visible
+web/ui/partials/backup_cloud_card.html|backup.cloud.privacy_key_here|Backup privacy details stay visible
+web/ui/partials/backup_cloud_card.html|backup.cloud.privacy_restore|Backup privacy details stay visible
+web/ui/partials/card_reader_picker.html|card_reader.waiting.cannot_cancel|Payment error state stays visible
+web/ui/partials/catalog_barcode_backfill.html|catalog.barcode_backfill.empty|Empty result.
+web/ui/partials/catalog_variants.html|catalog.variants.pick_hint|says what to do next on this screen
+web/ui/partials/customer_card.html|customers.error.replica_use_primary|Error guidance must remain visible.
+web/ui/partials/customer_card.html|customers.visits.empty|Empty visit state must remain visible.
+web/ui/partials/delivery_board.html|delivery.board.empty|Empty delivery state must remain visible.
+web/ui/partials/diagnostics_block.html|settings.diagnostics.log_off|Diagnostic status and support guidance must remain visible.
+web/ui/partials/join_replace_slot.html|tills.join.needs_confirm|Sales-preservation warning before joining must remain visible.
+web/ui/partials/journal.html|journal.truncated|Result truncation notice.
+web/ui/partials/option_tax_example.html|catalog.modifiers.tax_example_blocked|Tax result status.
+web/ui/partials/option_tax_example.html|catalog.modifiers.tax_example_none|Tax example empty state.
+web/ui/partials/pairing_wait.html|tills.pairing.no_response|Pairing error state stays visible
+web/ui/partials/parked_orders.html|open_orders.counter.empty|empty state
+web/ui/partials/parked_orders.html|open_orders.empty|empty state
+web/ui/partials/payment_connect_allow.html|card_reader.allow.help|Permission and security details stay visible
+web/ui/partials/pending_pairings.html|tills.pending.same_phone_hint|Sales and settings preservation guidance must remain visible.
+web/ui/partials/pluginview/controls.html|customers.consent.help|Consent disclosure must remain visible.
+web/ui/partials/power_panel.html|power.eod.manager_only|says what to do next on this screen
+web/ui/partials/reports_library_result.html|reports.library.truncated|Report result warning stays visible
+web/ui/partials/reports_tab_eod.html|reports.eod.fiscal_device.z_multiple|current status
+web/ui/partials/reports_tab_eod.html|reports.eod.late_note|current status
+web/ui/partials/reports_tab_library.html|reports.library.replica_note|Report scope status.
+web/ui/partials/reports_tab_online_channels.html|reports.online_channels.notice|Sales and fiscal reporting disclosure.
+web/ui/partials/reports_tab_online_channels.html|reports.online_channels.refunds_note|Refund reporting details.
+web/ui/partials/reports_tab_shrinkage.html|reports.shrinkage_summary_hint|Keep result definitions visible with the report.
+web/ui/partials/reports_tab_tips.html|reports.tips.payee_retired_note|Payee status stays visible
+web/ui/partials/reports_tab_yuzde_usulu.html|reports.yuzde_usulu.collected_hint|Financial reporting note must remain visible.
+web/ui/partials/restored_secrets_banner.html|plugins.restored_secrets.my_hint|Secret recovery details stay visible
+web/ui/partials/sale_recorded.html|shadow_documents.banner|current status
+web/ui/partials/self_order_confirmation.html|selforder.confirm.counter_hint|customer-facing instruction
+web/ui/partials/self_order_confirmation.html|selforder.confirm.counter_pay_first_hint|customer-facing instruction
+web/ui/partials/self_order_counter_confirm.html|selforder.counter.hint|customer-facing instruction
+web/ui/partials/self_order_payment_picker.html|selforder.checkout.no_methods|customer-facing instruction
+web/ui/partials/shop_type_preview.html|settings.template.preview.never_changed_line|Keep preview result summary visible.
+web/ui/partials/table_qr.html|tables.qr.reprint_hint|Old table code warning must remain visible.
+web/ui/partials/tap_settings_body.html|tap.settings.fee|Payment fee disclosure.
+web/ui/partials/tap_settings_body.html|tap.settings.note.additional|Payment and refund guidance.
+web/ui/partials/template_offer.html|settings.template.offer.body_review|says what to do next on this screen
+web/ui/partials/template_offer.html|settings.template.offer.body|says what to do next on this screen
+web/ui/partials/tile_sheet.html|designer.error.replica_use_primary|Error guidance must remain visible.
+web/ui/partials/tills_card_readers.html|tap.reader.list_empty|Empty reader state must remain visible.
+web/ui/partials/tills_network_key.html|tills.network_key.pending|current status
+web/ui/partials/tills_reader_requests.html|tap.pair.none|Empty request state must remain visible.
+web/ui/partials/tills_reader_settings.html|tap.reader.phone_pairing.hint|Card payment availability and charge disclosure.
+web/ui/partials/tills_roster.html|tills.list.state.removed_online.hint|Removed-till warning must remain visible.
+web/ui/partials/tills_tab_add.html|tills.add.join.blocked|Join refusal.
+web/ui/partials/tills_tab_add.html|tills.join.outcome.additional|Join outcome status.
+web/ui/partials/translate_panel.html|translations.mode.plugin_key|current status
+web/ui/partials/tse_provisioning_block.html|settings.tse.dismiss_blocked|Fiscal setup refusal.

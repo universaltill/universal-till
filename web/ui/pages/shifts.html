@@ -38,8 +38,7 @@
       {{ end }}
       {{ if .HasX }}
       <section id="x-report" class="x-report" aria-labelledby="x-report-title">
-        <h3 id="x-report-title">{{ T "shifts.x_report.title" }}</h3>
-        <p class="muted">{{ T "shifts.x_report.not_a_close" }}</p>
+        <h3 id="x-report-title">{{ T "shifts.x_report.title" }} {{ hint (T "shifts.x_report.not_a_close") }}</h3>
         <form id="x-report-form" hx-post="/shifts/x-report" hx-target="#x-report-body"
               hx-swap="innerHTML show:#x-report:top" hx-disabled-elt="find button[type=submit]">
           {{ if .XShowPicker }}
@@ -90,8 +89,7 @@
            counted total above is the whole count; no per-note grid. */}}
       {{ if currency.Denominations }}
       <details class="catalog-extra">
-        <summary>{{ T "shifts.count_protocol" }}</summary>
-        <p class="muted" style="font-size:.82rem">{{ T "shifts.count_protocol_hint" }}</p>
+        <summary>{{ T "shifts.count_protocol" }} {{ hint (T "shifts.count_protocol_hint") }}</summary>
         <input type="hidden" name="count_protocol" id="count-protocol">
         <div id="denom-grid" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:.4rem">
           {{ range currency.Denominations }}
@@ -149,9 +147,8 @@
     <div id="shift-result" class="muted" aria-live="polite"></div>
 
     <details class="catalog-extra">
-      <summary>{{ T "shifts.formula_title" }}</summary>
-      <p class="muted" style="font-size:.82rem">{{ T "shifts.formula" }}</p>
-      <p class="muted" style="font-size:.82rem">{{ T "shifts.skim_formula" }}</p>
+      <summary>{{ T "shifts.formula_title" }} {{ hint (T "shifts.formula") }}</summary>
+      <div class="hint-row">{{ hint (T "shifts.skim_formula") }}</div>
     </details>
   </div>
 
@@ -190,8 +187,7 @@
     </div>
       {{ if .HasClosedHistory }}
       <section id="shift-count" class="x-report" aria-labelledby="shift-count-title">
-        <h3 id="shift-count-title" tabindex="-1">{{ T "shifts.count_detail.title" }}</h3>
-        <p class="muted">{{ T "shifts.count_detail.hint" }}</p>
+        <h3 id="shift-count-title" tabindex="-1">{{ T "shifts.count_detail.title" }} {{ hint (T "shifts.count_detail.hint") }}</h3>
         <div id="shift-count-body"></div>
       </section>
       {{ end }}

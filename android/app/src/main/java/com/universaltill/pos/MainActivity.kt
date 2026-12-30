@@ -155,6 +155,24 @@ class MainActivity : SelfUpdateActivity() {
     // not run again until the next resume and TillService keeps the process
     // alive so onDestroy may never come at all.
     private var activityResumed = false
+    private var windowModeSnapshot: String? = null
+    private var systemBarsHidden = false
+    private var contentInsets: WindowInsetsCompat? = null
+    private val windowModeHandler = Handler(Looper.getMainLooper())
+    private val windowModePoll = object : Runnable {
+        override fun run() {
+            if (!activityResumed) return
+            Thread {
+                val mode = runCatching { Mobile.windowMode() }.getOrNull()
+                runOnUiThread {
+                    if (!activityResumed) return@runOnUiThread
+                    windowModeSnapshot = mode
+                    applySystemBars(pinLogic.lastPage)
+                    windowModeHandler.postDelayed(this, WINDOW_MODE_POLL_MS)
+                }
+            }.start()
+        }
+    }
 
     // ut-docs#1639: true once the OS has actually REPORTED this app in
     // lock-task mode for the current pin intent. Separates two states that
@@ -816,6 +834,18 @@ class MainActivity : SelfUpdateActivity() {
     /** Test-only view of [remoteUnlockWindowOpen]. */
     @VisibleForTesting
     internal fun remoteUnlockWindowOpenForTest(): Boolean = remoteUnlockWindowOpen()
+
+    @VisibleForTesting
+    internal fun shouldHideSystemBarsForTest(page: KioskPinLogic.Page): Boolean =
+        AndroidBarsPolicy.hideSystemBars(
+            page,
+            when (windowModeSnapshot) {
+                "fullscreen", "kiosk" -> true
+                "normal", "maximized" -> false
+                else -> null
+            },
+            remoteUnlockWindowOpen(),
+        )
 
     /**
      * UI thread only. The remote unlock itself (ADR-0142 D3): the same
@@ -1508,15 +1538,15 @@ class MainActivity : SelfUpdateActivity() {
     }
 
     /**
-     * Hides the status and navigation bars (immersive full-screen). Purely
-     * cosmetic defense-in-depth on top of [engageKioskLock] — Lock Task is
-     * what actually prevents leaving the app; this just keeps the OS chrome
-     * (clock, notification shade handle, nav buttons) out of a shop
-     * customer's reach-by-glance. BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+     * Hides system bars for self-order or an explicitly selected full-screen
+     * till. Lock Task remains the separate customer kiosk exit restriction.
+     * BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
      * means a swipe reveals the bars briefly and they auto-hide again,
      * which is the standard kiosk-friendly behavior.
      */
     private fun applyImmersiveMode() {
+        systemBarsHidden = true
+        applyContentInsets()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
@@ -1526,9 +1556,39 @@ class MainActivity : SelfUpdateActivity() {
 
     /** The inverse of [applyImmersiveMode], for the unlocked-via-exitLockdown state. */
     override fun clearImmersiveMode() {
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        systemBarsHidden = false
+        // Keep edge-to-edge layout under our control on Android 15/16, where
+        // decor fitting is no longer a reliable opt-out.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView)
             .show(WindowInsetsCompat.Type.systemBars())
+        applyContentInsets()
+    }
+
+    private fun applyContentInsets() {
+        val insets = contentInsets ?: return
+        val bars = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        val safe = if (systemBarsHidden) androidx.core.graphics.Insets.of(0, 0, 0, 0) else insets.getInsets(bars)
+        val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+        findViewById<View>(android.R.id.content).setPadding(
+            safe.left,
+            safe.top,
+            safe.right,
+            maxOf(safe.bottom, imeBottom),
+        )
+    }
+
+    private fun applySystemBars(page: KioskPinLogic.Page) {
+        val enabled: Boolean? = when (windowModeSnapshot) {
+            "fullscreen", "kiosk" -> true
+            "normal", "maximized" -> false
+            else -> null // Missing or unreadable setting means bars stay visible.
+        }
+        if (AndroidBarsPolicy.hideSystemBars(page, enabled, remoteUnlockWindowOpen())) {
+            applyImmersiveMode()
+        } else {
+            clearImmersiveMode()
+        }
     }
 
     /**
@@ -1932,6 +1992,11 @@ class MainActivity : SelfUpdateActivity() {
             Log.i(TAG, "reload: activity recreated (savedInstanceState present)")
         }
         setContentView(R.layout.activity_main)
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { _, insets ->
+            contentInsets = insets
+            applyContentInsets()
+            insets
+        }
         // #3048: must be created here (it registers an activity-result launcher).
         tapShell = TapToPayShell.create(this)
         if (BuildConfig.ON_READER_APP) onReaderShell = OnReaderShell(this)
@@ -2144,7 +2209,7 @@ class MainActivity : SelfUpdateActivity() {
                     //    on arrival, same as before.
                     //  - anything else (the sale screen, the setup wizard,
                     //    any other operator page) — ordinary till use. The
-                    //    OS bar stays hidden (applyImmersiveMode), but the
+                    //    system-bar policy follows Settings, but the
                     //    pin is released unconditionally, without requiring
                     //    exitLockdown(): a manager coming back from
                     //    /self-order, or a wizard page that just rendered a
@@ -2168,7 +2233,7 @@ class MainActivity : SelfUpdateActivity() {
                             KioskPinLogic.Action.ENGAGE -> {
                                 remoteUnlockWindowUntil = 0L
                                 engageKioskLock()
-                                applyImmersiveMode()
+                                applySystemBars(page)
                             }
                             KioskPinLogic.Action.RELEASE -> {
                                 if (page == KioskPinLogic.Page.SELF_ORDER) {
@@ -2177,17 +2242,21 @@ class MainActivity : SelfUpdateActivity() {
                                     remoteUnlockWindowUntil = 0L
                                 }
                                 releaseKioskLock()
-                                applyImmersiveMode()
+                                applySystemBars(page)
                             }
                             KioskPinLogic.Action.NONE -> when (page) {
-                                KioskPinLogic.Page.MANAGER -> { /* lock state unchanged; exitLockdown() owns it */ }
+                                KioskPinLogic.Page.MANAGER -> {
+                                    // Lock state is unchanged; exitLockdown()
+                                    // owns it. Bars still follow page policy.
+                                    applySystemBars(page)
+                                }
                                 else -> {
                                     if (remoteUnlockWindowOpen()) {
                                         Log.i(TAG, "self-order page left unpinned: remote unlock release window open")
                                     } else {
                                         remoteUnlockWindowUntil = 0L
                                     }
-                                    applyImmersiveMode()
+                                    applySystemBars(page)
                                 }
                             }
                         }
@@ -2528,6 +2597,7 @@ class MainActivity : SelfUpdateActivity() {
     override fun onPause() {
         super.onPause()
         activityResumed = false
+        windowModeHandler.removeCallbacks(windowModePoll)
         stopKeepAwake()
         cancelPendingPinCheck()
         escapeHandler.removeCallbacks(escapeRunnable)
@@ -2556,15 +2626,8 @@ class MainActivity : SelfUpdateActivity() {
             Mobile.setKioskBridge(remoteUnlockBridge)
             Mobile.setPowerBridge(powerCloseBridge) // Power panel: Close app
         }
-        // ut-docs#1254/#1508: re-assert the OS-bar-hidden state on every
-        // resume unconditionally — the FIRST call on a cold launch and
-        // every later one, even if exitLockdown() granted an unlock
-        // earlier: resuming after a real background (Home/Recents/another
-        // app) is exactly the point the chrome must default back to
-        // hidden, not trust that whatever the manager was doing out there
-        // is still what's wanted.
-        //
-        // The PIN is different: this only RE-ASSERTS whatever pin state the
+        // Re-read the saved window mode on resume and keep the self-order
+        // pin policy separate. The PIN only RE-ASSERTS whatever pin state the
         // app is already in ([kioskPinned]) — it never decides one. Only
         // onPageFinished (landing on / leaving a self-order page) and the
         // PIN-gated [KioskBridge.exitLockdown] ever change it, so a resume
@@ -2582,7 +2645,8 @@ class MainActivity : SelfUpdateActivity() {
         // 303-redirects to /self-order (internal/pages/init.go's
         // SetAnonymousRootRedirect), and onPageFinished pins on that
         // landing. Both calls are idempotent when already applied.
-        applyImmersiveMode()
+        windowModePoll.run()
+        applySystemBars(pinLogic.lastPage)
         // ut-docs#8000: re-assert only a CONFIRMED pin (no dialog); an
         // unanswered or declined request is never re-prompted, the banner
         // (tap to retry) covers it.
@@ -2802,5 +2866,6 @@ class MainActivity : SelfUpdateActivity() {
         // UI-thread release. The release is a few synchronous calls; 5s is
         // "the main thread is wedged", not a tuning knob.
         private const val REMOTE_UNLOCK_UI_TIMEOUT_SECONDS = 5L
+        private const val WINDOW_MODE_POLL_MS = 1000L
     }
 }

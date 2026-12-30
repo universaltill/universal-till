@@ -22,7 +22,7 @@
      "newLabelKey"    "kitchenstations.new.title"
      "dialogID"       "kitchen-station-dialog"
      "newDisabled"    .SyncPrimary) }}
-{{ if .SyncPrimary }}<p class="muted" id="kitchen-stations-joined-hint" role="note">{{ T "kitchenstations.joined.hint" }}</p>{{ end }}
+{{ if .SyncPrimary }}<p class="muted visually-hidden" id="kitchen-stations-joined-hint" role="note">{{ T "kitchenstations.joined.hint" }}</p><div class="hint-row">{{ hint (T "kitchenstations.joined.hint") }}</div>{{ end }}
 
 <div class="card list-card">
   {{ if not .stations }}
@@ -86,8 +86,7 @@
      row-scoped form element via the standard `form` attribute (a <form>
      may not span <td> boundaries). */}}
 <div class="card" style="margin-block-start:1rem">
-  <h3>{{ T "kitchenstations.categories.title" }}</h3>
-  <p class="muted">{{ T "kitchenstations.categories.help" }}</p>
+  <h3>{{ T "kitchenstations.categories.title" }} {{ hint (T "kitchenstations.categories.help") }}</h3>
   {{ if .categories }}
   {{ range .categories }}
   <form id="cat-routes-{{ .ID }}" method="post" action="/api/kitchen-stations/routes/categories/{{ .ID }}"></form>
@@ -119,8 +118,7 @@
 </div>
 
 <div class="card" style="margin-block-start:1rem">
-  <h3>{{ T "kitchenstations.items.title" }}</h3>
-  <p class="muted">{{ T "kitchenstations.items.help" }}</p>
+  <h3>{{ T "kitchenstations.items.title" }} {{ hint (T "kitchenstations.items.help") }}</h3>
 
   {{ if not .overrides }}
   <p class="muted">{{ T "kitchenstations.items.none" }}</p>
@@ -269,7 +267,7 @@
     btn.disabled = true;
     msg.textContent = T.searching;
     out.innerHTML = '';
-    fetch('/api/kitchen-stations/discover-printers', { method: 'POST' })
+    UT.during(T.searching, fetch('/api/kitchen-stations/discover-printers', { method: 'POST' }))
       // A non-2xx (403 for a non-manager, 500 from the scan itself) still
       // parses as JSON, and its body has no data.printers — so without this
       // the .then() below reported a real failure as the reassuring "no
@@ -321,19 +319,18 @@
 {{ define "record_dialog_fields" }}
 <form id="kitchen-station-form" method="post" action="/api/kitchen-stations" autocomplete="off"
       {{ if .root.SyncPrimary }}data-joined="1" {{ end }}hx-boost="true" hx-target="#kitchen-station-dialog-msg" hx-swap="innerHTML">
-  {{ if .root.SyncPrimary }}<p class="muted" id="kitchen-station-joined-note" role="note">{{ T "kitchenstations.joined.dialog_hint" }}</p>{{ end }}
+  {{ if .root.SyncPrimary }}<p class="muted visually-hidden" id="kitchen-station-joined-note" role="note">{{ T "kitchenstations.joined.dialog_hint" }}</p><div class="hint-row">{{ hint (T "kitchenstations.joined.dialog_hint") }}</div>{{ end }}
   <label>{{ T "kitchenstations.col.name" }} <input type="text" id="kitchen-station-name" name="name" required dir="auto"{{ if .root.SyncPrimary }} aria-describedby="kitchen-station-joined-note"{{ end }} /></label>
   {{/* Destination (ut-docs#544): printer (a ticket), display (a kitchen
        screen — no address needed), or both. The address rule is enforced
        server-side per type. Prefill sets the selection on edit. */}}
-  <label>{{ T "kitchenstations.col.destination" }}
+  <div class="set-line"><label>{{ T "kitchenstations.col.destination" }}
     <select id="kitchen-station-destination" name="destination_type"{{ if .root.SyncPrimary }} aria-describedby="kitchen-station-joined-note"{{ end }}>
       <option value="printer">{{ T "kitchenstations.destination.printer" }}</option>
       <option value="display">{{ T "kitchenstations.destination.display" }}</option>
       <option value="both">{{ T "kitchenstations.destination.both" }}</option>
     </select>
-  </label>
-  <p class="muted">{{ T "kitchenstations.destination_help" }}</p>
+  </label> {{ hint (T "kitchenstations.destination_help") }}</div>
   <label>{{ T "kitchenstations.col.address" }} <input type="text" id="kitchen-station-address" name="printer_address" dir="ltr" /></label>
   <p class="muted">{{ T "kitchenstations.address_help" }}</p>
   {{/* Discover printers (ut-docs#140): offers LAN candidates to fill the
@@ -341,8 +338,7 @@
        primary path. type="button" so it can sit inside this form without
        submitting it. Works in create and edit mode inside the dialog. See
        the script block above. */}}
-  <button id="discover-printers-btn" type="button" class="btn secondary kitchen-discover-btn">{{ T "kitchenstations.discover.find_button" }}</button>
-  <p class="muted">{{ T "kitchenstations.discover.help" }}</p>
+  <div class="set-line"><button id="discover-printers-btn" type="button" class="btn secondary kitchen-discover-btn">{{ T "kitchenstations.discover.find_button" }}</button> {{ hint (T "kitchenstations.discover.help") }}</div>
   <div id="discover-printers-msg" class="muted kitchen-discover-msg" aria-live="polite"></div>
   <div id="discover-printers-results"></div>
 </form>

@@ -6,7 +6,7 @@ Owner request 2026-12-20 (ut-docs#8118 follow-up): "restart or turning off the t
 
 A **Power** button in the session chip (`web/ui/partials/session_chip.html`), directly under Lock. It opens `#power-panel` (base.html), a compact non-modal dialog (`.show()` over `#ut-scrim`, never `showModal()`). Because the button lives in the session chip it is hidden wherever Lock is: self-order customer pages do not use `base.html` at all, a staff session keeps both (#4324). Admin pages share the same layout, so it is reachable everywhere Lock is.
 
-The panel body is a server-rendered fragment (`GET /ui/power-panel`) listing only what this device can really do. One manager PIN field (an ordinary input, so the on-screen keyboard attaches like every other field) serves all actions; each action is confirmed in `UT.confirm` and posts `POST /api/power/{restart,close,off}`.
+The panel body is a server-rendered fragment (`GET /ui/power-panel`) listing only what this device can really do. The per-till `security.power_pin` setting is off by default for every shop type; only a manager who switches it on gets a manager PIN field. Each action is confirmed in `UT.confirm` and posts `POST /api/power/{restart,close,off}`. Enter/Go in the PIN field starts Close app when offered, through that same confirmation.
 
 ## Actions and capability checks (server-side, `internal/powerctl`)
 
@@ -24,11 +24,11 @@ The till runs as the unprivileged `pos` user. **The poweroff grant ships OFF** (
 
 ## Gates (all three actions, same order as the existing restart)
 
-1. capability, then "already going down" (shared flag with restart), then the busy blocker (sale, self-order/table order, payment, card reader, shift close, fiscal check, auto-update) before the PIN, so a refusal never spends an attempt;
-2. a blank PIN is refused without calling `AuthorizeManager` (no lockout burn); wrong PIN 403; locked out 429;
+1. capability, then "already going down" (shared flag with restart), then the busy blocker (sale, self-order/table order, payment, card reader, shift close, fiscal check, auto-update) before any PIN check, so a refusal never spends an attempt;
+2. when the setting is on, a blank PIN is refused without calling `AuthorizeManager` (no lockout burn); wrong PIN 403; locked out 429. A correct PIN belonging only to a non-manager has its own Power refusal and counts as one failed attempt. When the setting is off, the existing signed-in staff-session rules apply;
 3. after the PIN the going-down flag is set and the blocker is re-checked, which also makes basket edits refuse (`tillRestartRefusesEdit`);
 4. an audit row (`till_restart`, `till_close`, `till_poweroff`) is written before the action;
-5. Close responds first and stops 1.5 s later; Turn off runs the OS call synchronously so a refusal reaches the operator, and clears the flag on failure. After an accepted poweroff the flag stays set (the OS is about to stop the process); if the OS never follows through, the flag's 3-minute TTL (`tillRestartingTTL`) clears it.
+5. Close responds first and stops 1.5 s later; after 15 seconds, a still-answering app is reported and Close app becomes Try again. Turn off runs the OS call synchronously so a refusal reaches the operator, and clears the flag on failure. After an accepted poweroff the flag stays set (the OS is about to stop the process); if the OS never follows through, the flag's 3-minute TTL (`tillRestartingTTL`) clears it.
 
 ## Drain
 

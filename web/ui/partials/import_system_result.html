@@ -18,7 +18,7 @@
   {{ if and .PluginName (not .Err) }}<p>{{ printf (T "import.file_plugin.detected") .PluginName }}</p>{{ end }}
   <div class="import-system-actions">
     <button type="button" class="btn secondary" data-import-use-standard="1"
-            hx-post="/api/import" hx-include="#import-form" hx-vals='{{ jsonVals "importer" "core" }}' hx-encoding="multipart/form-data"
+            hx-post="/api/import" data-working="{{ T "import.busy" }}" hx-include="#import-form" hx-vals='{{ jsonVals "importer" "core" }}' hx-encoding="multipart/form-data"
             hx-target="#import-result" hx-swap="innerHTML" hx-disabled-elt="this">{{ T "import.file_plugin.use_standard" }}</button>
   </div>
 </div>
@@ -30,7 +30,7 @@
   {{ if .Retry }}
   <div class="import-system-actions">
     <button type="button" class="btn primary" data-import-system-retry="1"
-            hx-post="/api/import/from-system" hx-vals='{{ jsonVals "plugin_id" .PluginID "entry_key" .EntryKey "mode" "commit" }}'
+            hx-post="/api/import/from-system" data-working="{{ T "import.system.busy" }}" hx-vals='{{ jsonVals "plugin_id" .PluginID "entry_key" .EntryKey "mode" "commit" }}'
             hx-target="closest .import-system-result" hx-swap="innerHTML"
             hx-indicator="closest .import-system-entry" hx-disabled-elt="closest fieldset">{{ T "import.system.run_again" }}</button>
   </div>
@@ -81,11 +81,11 @@
 <div class="import-system-actions">
   {{ if .File }}
   <button type="button" class="btn primary" data-import-system-commit="1"
-          hx-post="/api/import/from-file" hx-vals='{{ jsonVals "staged_id" .StagedID "plugin_id" .PluginID "entry_key" .EntryKey "file_name" .FileName }}'
+          hx-post="/api/import/from-file" data-working="{{ T "import.busy" }}" hx-vals='{{ jsonVals "staged_id" .StagedID "plugin_id" .PluginID "entry_key" .EntryKey "file_name" .FileName }}'
           hx-target="closest .import-system-result" hx-swap="innerHTML" hx-disabled-elt="this">{{ T "import.import" }}</button>
   {{ else }}
   <button type="button" class="btn primary" data-import-system-commit="1"
-          hx-post="/api/import/from-system" hx-vals='{{ jsonVals "plugin_id" .PluginID "entry_key" .EntryKey "mode" "commit" }}'
+          hx-post="/api/import/from-system" data-working="{{ T "import.system.busy" }}" hx-vals='{{ jsonVals "plugin_id" .PluginID "entry_key" .EntryKey "mode" "commit" }}'
           hx-target="closest .import-system-result" hx-swap="innerHTML"
           hx-indicator="closest .import-system-entry" hx-disabled-elt="closest fieldset">{{ T "import.import" }}</button>
   {{ end }}

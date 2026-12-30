@@ -775,6 +775,8 @@
     <script defer src="/public/card-reader-picker.js?v={{ assetv "public/card-reader-picker.js" }}"></script>
     <script defer src="/public/till-confirm.js?v={{ assetv "public/till-confirm.js" }}"></script>
     <script defer src="/public/item-gallery.js?v={{ assetv "public/item-gallery.js" }}"></script>
+    <script defer src="/public/update-progress.js?v={{ assetv "public/update-progress.js" }}"></script>
+    <script defer src="/public/working.js?v={{ assetv "public/working.js" }}"></script>
     <script defer src="/public/power-panel.js?v={{ assetv "public/power-panel.js" }}"></script>
     <script defer src="/public/pairing-stream.js?v={{ assetv "public/pairing-stream.js" }}"></script>
     {{/* Keyboard language layouts (data only) — must load before osk.js. */}}
@@ -799,6 +801,9 @@
          attribute-driven and a no-op on any page without that markup — see
          web/public/record-dialog.js's own header. -->
     <script defer src="/public/record-dialog.js?v={{ assetv "public/record-dialog.js" }}"></script>
+    <!-- The back office tree (nav.html "office-tree"): filter box, remembered
+         open branches, current settings section. No-op without the tree. -->
+    <script defer src="/public/office-nav.js?v={{ assetv "public/office-nav.js" }}"></script>
     <!-- ut-docs#2699: long-press drag / Alt+Arrow reorder for admin lists
          ([data-reorder-list]: /categories, the Designer's categories) —
          attribute-driven and a no-op on any page without that markup, same
@@ -876,8 +881,8 @@
          scripts/ci/guard-no-inline-handlers.sh). -->
     <script defer src="/public/inline-actions.js?v={{ assetv "public/inline-actions.js" }}"></script>
   </head>
-  <body class="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}{{ if onreader }} on-reader{{ end }}"
-        data-shell-classes="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}{{ if onreader }} on-reader{{ end }}"
+  <body class="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}{{ if onreader }} on-reader{{ end }}{{ with officenav }}{{ if not .Selling }} office{{ end }}{{ end }}"
+        data-shell-classes="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}{{ if onreader }} on-reader{{ end }}{{ with officenav }}{{ if not .Selling }} office{{ end }}{{ end }}"
         data-ut-operator="{{ operatormarker }}"
         data-currency="{{ currency.Code }}" data-currency-decimals="{{ currency.Decimals }}"
         data-currency-display="{{ currency.Display }}" data-currency-suffix="{{ if currencyafter }}1{{ end }}"{{ with currencygap }} data-currency-gap="{{ . }}"{{ end }}
@@ -1733,6 +1738,8 @@
           // ut-docs#5274: the server already translated the reason (never raw
           // error text); show it in the shared, non-modal #pos-alert banner.
           // textContent only.
+          var box = document.getElementById('update-progress');
+          if (box && box.open) return; // the update box says it already
           var pa = document.getElementById('pos-alert');
           if (!pa) return;
           pa.hidden = false;
@@ -1899,6 +1906,7 @@
               if (data && data.started) {
                 target = data.version || latest;
                 wasActive = true;
+                if (window.UT && UT.updateBox) UT.updateBox.started(target);
                 startPoll();
                 return;
               }
@@ -2152,6 +2160,29 @@
                 data-action="close:power-panel" data-testid="power-panel-close"><span aria-hidden="true">✕</span></button>
       </div>
       <div id="power-panel-body" class="power-panel-body"></div>
+    </dialog>
+    {{/* A person pressed "Update now": step and bar over #ut-scrim until the
+         new version answers (update-progress.js). .show(), never showModal(). */}}
+    <dialog id="update-progress" class="modifier-modal update-progress" aria-labelledby="update-progress-title"
+            data-ut-focus-trap data-testid="update-progress"
+            data-t-checking="{{ T "status.update_checking" }}" data-t-downloading="{{ T "status.update_downloading" }}"
+            data-t-verifying="{{ T "status.update_verifying" }}" data-t-installing="{{ T "status.update_installing" }}"
+            data-t-restarting="{{ T "status.update_restarting" }}" data-t-retrying="{{ T "status.update_retrying" }}"
+            data-t-megabytes="{{ T "status.update_megabytes" }}" data-t-uptodate="{{ T "status.update_uptodate" }}"
+            data-t-pending="{{ T "status.update_restart_pending" }}" data-t-failed="{{ T "settings.update.error.failed" }}">
+      <h3 id="update-progress-title">{{ T "settings.update.title" }}</h3>
+      <div data-update-bar class="update-bar"></div>
+      <p data-update-error class="update-error" role="alert"></p>
+      <div class="modifier-actions">
+        <button type="button" class="btn secondary" data-update-hide data-testid="update-progress-hide">{{ T "status.update_keep_selling" }}</button>
+        <button type="button" class="btn primary" data-update-close data-testid="update-progress-close" hidden>{{ T "common.close" }}</button>
+      </div>
+    </dialog>
+    {{/* The one "in progress" window (working.js): data-working on a button or
+         form, or UT.working(). .show(), never showModal(). */}}
+    <dialog id="ut-working" class="modifier-modal" aria-labelledby="ut-working-text" data-t-wait="{{ T "common.please_wait" }}" data-testid="ut-working">
+      <p id="ut-working-text" class="working-text" role="status" tabindex="-1" data-working-text></p>
+      <div class="modifier-actions"><button type="button" class="btn secondary" data-working-close hidden>{{ T "common.close" }}</button></div>
     </dialog>
     <dialog id="elevation-modal" class="modifier-modal" data-ut-focus-trap data-ut-escape-close></dialog>
     <!-- ut-docs#2781: the PIN-less confirm dialog (confirm_prompt.go's

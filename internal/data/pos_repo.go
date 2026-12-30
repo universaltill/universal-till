@@ -3010,27 +3010,11 @@ GROUP BY p.method_id ORDER BY 2 DESC`, from, to)
 		return rep, err
 	}
 
-	// Tips by payment method (ut-docs#1007), held OUT of revenue: a
-	// separate query on the same join/date-range shape as the EODMethod
-	// query above, but summing payments.tip_amount instead of the
-	// tendered `amount` column — tip_amount is a distinct payments column
-	// (migration 019_payment_tip_amount.sql; tip_recipient, not summed
-	// here, came later in migration 061 per ADR-0061), never folded into
-	// a sale's total (sale.total/tax_total come from sale_lines, not
-	// payments), so this can only ever ADD a Tips entry, never change
-	// Gross/Net/TaxNet — note it does NOT mean tips are absent from
-	// EODMethod.In, which is the full tendered amount and already
-	// includes any tip (see the EODTip doc comment above). p.tip_amount
-	// > 0 keeps a method with no tipped payments this period out of the
-	// slice entirely, matching the EODMethod query's own "one row per
-	// method actually seen" convention. No sale_type restriction: today
-	// every tipped payment is a completeTender 'sale' row (the refund
-	// path never sets TipAmount), so this is equivalent to EODMethod's
-	// own split in practice; if a returned sale ever carries its own
-	// tipped payment, this query would add it rather than net it the way
-	// EODMethod.Out does — revisit then, not speculatively now.
+	// Tips by payment method (ut-docs#1007), held OUT of revenue. Return
+	// payments store positive amounts, so sign their tips negative to net
+	// refunds while leaving sale and return goods totals untouched.
 	tipRows, err := r.db.QueryContext(ctx, `
-SELECT p.method_id, COUNT(*), COALESCE(SUM(p.tip_amount), 0)
+SELECT p.method_id, COUNT(*), COALESCE(SUM(CASE WHEN s.sale_type = 'return' THEN -p.tip_amount ELSE p.tip_amount END), 0)
 FROM payments p
 JOIN sales s ON s.id = p.sale_id
 WHERE p.tip_amount > 0 AND s.status = 'completed' AND s.local_date BETWEEN date(?) AND date(?)
@@ -3292,7 +3276,7 @@ GROUP BY p.method_id ORDER BY 2 DESC`, margs...)
 	// query shape and conventions as dateRangeSummary's tips query (see its
 	// inline comment), instant-windowed.
 	tipRows, err := r.db.QueryContext(ctx, `
-SELECT p.method_id, COUNT(*), COALESCE(SUM(p.tip_amount), 0)
+SELECT p.method_id, COUNT(*), COALESCE(SUM(CASE WHEN s.sale_type = 'return' THEN -p.tip_amount ELSE p.tip_amount END), 0)
 FROM payments p
 JOIN sales s ON s.id = p.sale_id
 WHERE p.tip_amount > 0 AND s.status = 'completed' AND `+mwin+`
@@ -7518,8 +7502,8 @@ func (r *POSRepo) SumCashPaymentsForShiftTx(ctx context.Context, tx *sql.Tx, reg
 	return cashPayments, nil
 }
 
-// SumCashTipsForShift sums tip_amount on cash payments in the shift window
-// for a register: same joins, filter and window as SumCashPaymentsForShift.
+// SumCashTipsForShift nets tip_amount on cash payments in the shift window
+// for a register; tips on return sales subtract from the amount held out.
 func (r *POSRepo) SumCashTipsForShift(ctx context.Context, registerID string, openedAt, closedAt sql.NullString) (int64, error) {
 	return r.SumCashTipsForShiftTx(ctx, nil, registerID, openedAt, closedAt)
 }
@@ -7528,7 +7512,7 @@ func (r *POSRepo) SumCashTipsForShift(ctx context.Context, registerID string, op
 func (r *POSRepo) SumCashTipsForShiftTx(ctx context.Context, tx *sql.Tx, registerID string, openedAt, closedAt sql.NullString) (int64, error) {
 	from, args := shiftCashWindow(registerID, openedAt, closedAt)
 	var tips int64
-	if err := r.exec(tx).QueryRowContext(ctx, `SELECT COALESCE(SUM(p.tip_amount), 0)`+from, args...).Scan(&tips); err != nil {
+	if err := r.exec(tx).QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN s.sale_type = 'return' THEN -p.tip_amount ELSE p.tip_amount END), 0)`+from, args...).Scan(&tips); err != nil {
 		return 0, fmt.Errorf("sum cash tips: %w", err)
 	}
 	return tips, nil

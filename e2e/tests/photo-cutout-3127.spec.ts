@@ -210,7 +210,7 @@ test('background choice is a radiogroup: roving tabindex, arrows select and keep
   const choice = (c: string) => page.locator(`${P} [data-cutout-bg-choice="${c}"]`);
   await expect(choice('tile')).toHaveAttribute('aria-checked', 'true');
   await expect(choice('tile')).toHaveAttribute('tabindex', '0');
-  await expect(bg.locator('[tabindex="0"]')).toHaveCount(1);
+  await expect(bg.locator('[data-cutout-bg-choice][tabindex="0"]')).toHaveCount(1);
   const calls0 = (await fakeLast()).calls;
 
   await choice('tile').focus();
@@ -220,13 +220,13 @@ test('background choice is a radiogroup: roving tabindex, arrows select and keep
   await expect(choice('white')).toBeFocused();
   await expect(choice('white')).toHaveAttribute('tabindex', '0');
   await expect(choice('tile')).toHaveAttribute('tabindex', '-1');
-  await expect(bg.locator('[tabindex="0"]')).toHaveCount(1);
+  await expect(bg.locator('[data-cutout-bg-choice][tabindex="0"]')).toHaveCount(1);
   await page.keyboard.press('End');
   await expect(choice('transparent')).toHaveAttribute('aria-checked', 'true');
   await expect(choice('transparent')).toBeFocused();
   await expect(choice('transparent')).toHaveAttribute('tabindex', '0');
   await expect(choice('white')).toHaveAttribute('tabindex', '-1');
-  await expect(bg.locator('[tabindex="0"]')).toHaveCount(1);
+  await expect(bg.locator('[data-cutout-bg-choice][tabindex="0"]')).toHaveCount(1);
   expect((await fakeLast()).calls).toBe(calls0 + 2);
   assertClean();
 });

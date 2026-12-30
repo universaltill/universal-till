@@ -75,8 +75,7 @@
 
 {{ if or .ManagedPayees .PayeesLoadFailed }}
 <div class="card" style="margin-top:1rem" id="tips-payee-manage" data-refresh="/ui/reports/tab/tips?{{ $qs }}{{ if .CashierFilter }}&amp;cashier={{ .CashierFilter }}{{ end }}">
-  <h2>{{ T "reports.tips.payee_manage_title" }}</h2>
-  <p class="muted">{{ T "reports.tips.payee_manage_hint" }}</p>
+  <h2>{{ T "reports.tips.payee_manage_title" }} {{ hint (T "reports.tips.payee_manage_hint") }}</h2>
   <p class="field-error-msg payee-manage-error" role="alert" data-payee-manage-error data-failed="{{ T "reports.tips.payee_manage_failed" }}"{{ if not .PayeesLoadFailed }} hidden{{ end }}>{{ if .PayeesLoadFailed }}{{ T "reports.tips.payee_manage_load_failed" }}{{ end }}</p>
   {{ if .ManagedPayees }}<ul class="payee-manage-list">
     {{ range .ManagedPayees }}

@@ -81,6 +81,5 @@
 <p class="cust-card-actions">
   <a class="btn secondary" href="/journal?customer={{ .IDPath }}">{{ T "customers.visits.in_journal" }}</a>
   {{ if .Manager }}<a class="btn secondary" href="/customers/{{ .IDPath }}#visits">{{ T "customers.card.open_page" }}</a>{{ end }}
-</p>
-<p class="muted">{{ T "customers.card.basket_kept" }}</p>
+ {{ hint (T "customers.card.basket_kept") }}</p>
 {{ end }}

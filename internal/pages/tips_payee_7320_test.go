@@ -104,7 +104,7 @@ func TestTipsPayeeCard_PrefillAndLabels(t *testing.T) {
 	if !strings.Contains(card, `value="O&#39;Brien &lt;b&gt;"`) {
 		t.Errorf("prefill not HTML-escaped:\n%s", card)
 	}
-	labels := regexp.MustCompile(`aria-label="([^"]*)"`).FindAllStringSubmatch(card[:strings.Index(card, "</ul>")], -1)
+	labels := regexp.MustCompile(`aria-label="([^"]*)"`).FindAllStringSubmatch(card[strings.Index(card, "<ul"):strings.Index(card, "</ul>")], -1)
 	seen := map[string]bool{}
 	for _, m := range labels {
 		if seen[m[1]] {

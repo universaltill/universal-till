@@ -25,6 +25,7 @@
       .selforder-lang[aria-current="true"] { outline:3px solid var(--accent, #4f46e5); outline-offset:2px; }
     </style>
     <script defer src="/public/cursor.js?v={{ assetv "public/cursor.js" }}"></script>
+    <script defer src="/public/kiosk-scan.js?v={{ assetv "public/kiosk-scan.js" }}"></script>
     <!-- ut-docs#400: see web/public/autofill.js's own comment for why this
          can't be app.js. No text inputs on this screen today, but a future
          one is covered without needing to remember this file. -->
@@ -38,7 +39,7 @@
       <img class="selforder-logo" src="/public/assets/logo/unitill-logo.svg" alt="" />
       {{ if .shopName }}<p class="selforder-shop">{{ .shopName }}</p>{{ end }}
       <h1>{{ T "selforder.welcome" }}</h1>
-      <a class="btn primary selforder-start" href="/self-order/shop">
+      <a class="btn primary selforder-start" href="/self-order/type">
         {{ T "selforder.tap_to_start" }}
       </a>
       {{ if .langGroups }}

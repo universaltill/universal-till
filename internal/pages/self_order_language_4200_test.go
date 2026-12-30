@@ -51,8 +51,8 @@ func TestSelfOrder_LanguagePicker_StartsOrderInPickedLanguage(t *testing.T) {
 	}
 
 	pick := g.get("/self-order/language?code=fa")
-	if pick.Code != http.StatusSeeOther || pick.Header().Get("Location") != "/self-order/shop" {
-		t.Fatalf("pick = %d → %q, want 303 → /self-order/shop", pick.Code, pick.Header().Get("Location"))
+	if pick.Code != http.StatusSeeOther || pick.Header().Get("Location") != "/self-order/type" {
+		t.Fatalf("pick = %d → %q, want 303 → /self-order/type", pick.Code, pick.Header().Get("Location"))
 	}
 	if got := g.selfOrderLang(); got != "fa" {
 		t.Fatalf("pick cookie = %q, want fa", got)
@@ -67,9 +67,9 @@ func TestSelfOrder_LanguagePicker_StartsOrderInPickedLanguage(t *testing.T) {
 	}
 	// The basket API (a different path prefix) follows the pick too.
 	cart := g.get("/api/self-order/cart")
-	want := httpx.T("fa", "selforder.order_type.takeaway")
-	if want == httpx.T("en", "selforder.order_type.takeaway") {
-		t.Fatalf("fixture: fa.json must translate selforder.order_type.takeaway")
+	want := httpx.T("fa", "selforder.cart_empty")
+	if want == httpx.T("en", "selforder.cart_empty") {
+		t.Fatalf("fixture: fa.json must translate selforder.cart_empty")
 	}
 	if cart.Code != http.StatusOK || !strings.Contains(cart.Body.String(), want) {
 		t.Fatalf("cart partial not in fa (want %q): %d %s", want, cart.Code, cart.Body.String())
@@ -175,8 +175,8 @@ func TestSelfOrder_LanguagePicker_ShopLanguageClearsPick(t *testing.T) {
 
 	g.get("/self-order/language?code=fa")
 	rec := g.get("/self-order/language?code=en")
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/self-order/shop" {
-		t.Fatalf("pick = %d → %q, want 303 → /self-order/shop", rec.Code, rec.Header().Get("Location"))
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/self-order/type" {
+		t.Fatalf("pick = %d → %q, want 303 → /self-order/type", rec.Code, rec.Header().Get("Location"))
 	}
 	if got := g.selfOrderLang(); got != "" {
 		t.Fatalf("shop language stored as a pick: %q", got)

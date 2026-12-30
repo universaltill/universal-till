@@ -90,6 +90,7 @@ func (h *powerUpdateHarness) replica(mainVersion string) {
 
 func (h *powerUpdateHarness) doAs(method, path string, form url.Values, u auth.User) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	req.RemoteAddr = "127.0.0.1:50000" // the till's own screen
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	h.mux.ServeHTTP(rec, auth.WithUser(req, u))
@@ -161,8 +162,8 @@ func TestPowerPanel_DayNotClosedNote(t *testing.T) {
 	}
 }
 
-// Close and turn off are both offered, whichever this device can do, and
-// "Update and restart" only where it can do neither.
+// Restart, close and turn off are each offered wherever this device can do it
+// (owner 2026-12-29: both "Update and restart" and "Update and close").
 func TestPowerPanel_UpdateButtonsOnlyWhenAnUpdateIsReady(t *testing.T) {
 	h := newPowerUpdateHarness(t)
 	thens := func(body string) (out []string) {
@@ -177,11 +178,11 @@ func TestPowerPanel_UpdateButtonsOnlyWhenAnUpdateIsReady(t *testing.T) {
 		t.Fatalf("no update ready: buttons %v", got)
 	}
 	h.offer = powerOffer{Version: "1.1.0"}
-	if body := h.panel(t); !slices.Equal(thens(body), []string{"close", "off"}) || !strings.Contains(body, "1.1.0") {
+	if body := h.panel(t); !slices.Equal(thens(body), []string{"close", "off", "restart"}) || !strings.Contains(body, "1.1.0") {
 		t.Fatalf("update ready: want Update and close and Update and turn off, with the version:\n%s", body)
 	}
 	h.offOK = false
-	if got := thens(h.panel(t)); !slices.Equal(got, []string{"close"}) {
+	if got := thens(h.panel(t)); !slices.Equal(got, []string{"close", "restart"}) {
 		t.Fatalf("no power-off here: %v", got)
 	}
 	h.closeKind = powerctl.CloseNone
@@ -354,6 +355,25 @@ func TestPowerPanel_AndroidUpdateButtonHasPINAndVersion(t *testing.T) {
 	body = h.panel(t)
 	if strings.Contains(body, `data-testid="power-update-android"`) {
 		t.Fatalf("non-Android panel has Android update button:\n%s", body)
+	}
+}
+
+func TestPowerUpdateWithoutPINUsesStaffSessionAndAudits(t *testing.T) {
+	h := newPowerUpdateHarness(t)
+	h.offer = powerOffer{Version: "1.1.0", Staged: true}
+	if err := h.d.Settings.Set(t.Context(), "security.power_pin", ""); err != nil {
+		t.Fatal(err)
+	}
+	rec := h.act("update", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update without PIN = %d: %s", rec.Code, rec.Body.String())
+	}
+	var actor, detail string
+	if err := h.d.Db.QueryRowContext(t.Context(), `SELECT actor_id, data_json FROM audit_log WHERE action='till_update' ORDER BY created_at DESC LIMIT 1`).Scan(&actor, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if actor != mgrUser.ID || !strings.Contains(detail, `"pin":false`) {
+		t.Fatalf("audit actor=%q detail=%s", actor, detail)
 	}
 }
 

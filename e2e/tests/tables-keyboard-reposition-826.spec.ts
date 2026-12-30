@@ -64,6 +64,10 @@ test.describe('Tables floor plan: keyboard reposition (ut-docs#826)', () => {
 
     // Real keyboard traversal, not node.focus() -- only a genuine keyboard
     // focus is guaranteed to satisfy :focus-visible's heuristic.
+    // The Edit control is followed by its new explanatory ? button before
+    // the SVG's table nodes join the tab order.
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Explain' })).toBeFocused();
     await page.keyboard.press('Tab');
     const isNodeFocused = await node.evaluate((el) => el === document.activeElement);
     expect(isNodeFocused, 'Tab from the edit toggle must land on the table tile').toBe(true);
@@ -122,7 +126,8 @@ test.describe('Tables floor plan: keyboard reposition (ut-docs#826)', () => {
     const startX = Number(await node.getAttribute('data-x'));
 
     await page.locator('#tables-edit-toggle').click();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab'); // explanatory ? button
+    await page.keyboard.press('Tab'); // first editable table node
     await page.keyboard.press('ArrowRight');
 
     // Leave edit mode IMMEDIATELY -- well inside the ~400ms debounce window
@@ -164,6 +169,7 @@ test.describe('Tables floor plan: keyboard reposition (ut-docs#826)', () => {
     });
 
     await page.locator('#tables-edit-toggle').click();
+    await page.keyboard.press('Tab'); // explanatory ? button
     await page.keyboard.press('Tab'); // -> table A
     await page.keyboard.press('ArrowRight'); // schedules A's save
     await page.keyboard.press('Tab'); // -> table B, well inside A's debounce window

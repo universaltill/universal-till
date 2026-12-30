@@ -30,7 +30,7 @@ async function submitIdleLock(page: Page, status: number) {
   const card = page.locator('#settings-idle-lock');
   await Promise.all([
     page.waitForResponse((r) => r.url().includes('/api/settings/idle-lock') && r.status() === status),
-    card.locator('button[type=submit]').click(),
+    card.locator('form[hx-post="/api/settings/idle-lock"] button[type=submit]').click(),
   ]);
   return card;
 }

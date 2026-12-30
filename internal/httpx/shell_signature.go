@@ -31,6 +31,7 @@ var HeadAssets = []string{
 	"public/input-heartbeat.js",
 	"public/window-toggle.js",
 	"public/record-dialog.js",
+	"public/office-nav.js",
 	"public/list-reorder.js", // ut-docs#2699: long-press drag reorder for admin lists
 	"public/table-cards.js",  // ut-docs#3359: tables become card lists at the phone tier
 	"public/category-filter.js",
@@ -51,6 +52,8 @@ var HeadAssets = []string{
 	"public/pairing-stream.js",     // ut-docs#2743: pairing-queue push (one EventSource, opened by a server-rendered marker)
 	"public/item-gallery.js",       // ut-docs#7101: the item/variant picture viewer
 	"public/delivery.js",           // ut-docs#7486: delivery strip/board countdown, chime and panels
+	"public/update-progress.js",    // owner 2026-12-29: the update box (step and bar over the blocked page)
+	"public/working.js",            // owner 2026-12-29: the shared "in progress" window
 	"public/power-panel.js",        // ut-docs#8118: the rail's Power panel (restart/close/turn off)
 }
 

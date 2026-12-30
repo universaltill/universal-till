@@ -32,6 +32,16 @@ func TestParentOf(t *testing.T) {
 		{"/settings/printers", "/settings"},
 		{"/catalog/42/edit", "/catalog"},
 		{"/reports/z/2026-10-01", "/reports"},
+		// A page opened from inside another page returns to that page.
+		{"/about/licences", "/about"},
+		{"/backups/cloud-restore", "/settings#settings-backup"},
+		{"/catalog/tax-codes", "/items"},
+		{"/import", "/items"},
+		{"/receipt-designer", "/settings#cat-receipts"},
+		{"/refund/R-1", "/journal/R-1"},
+		{"/invoice/INV-1", "/invoices"},
+		{"/invoices", "/journal"},
+		{"/sync-quarantine", "/settings#settings-tills-shop"},
 		// Anything else (a plugin page, an unknown route) returns to the Menu.
 		{"/p/some-plugin/page", "/menu"},
 		{"/unknown", "/menu"},

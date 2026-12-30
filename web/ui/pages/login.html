@@ -34,8 +34,7 @@
       {{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
 
       {{ if .firstBoot }}
-      <h1>{{ T "auth.setup.title" }}</h1>
-      <p class="muted">{{ T "auth.setup.hint" }}</p>
+      <h1>{{ T "auth.setup.title" }} {{ hint (T "auth.setup.hint") }}</h1>
       <form method="post" action="/api/auth/setup" class="login-setup">
         <label>{{ T "setup.store.title" }}
           <input type="text" name="store_name" maxlength="{{ maxStoreNameRunes }}" placeholder="{{ T "setup.store.placeholder" }}" value="{{ .storeName }}" required autofocus />
@@ -79,8 +78,7 @@
            login), not a session — see internal/auth/middleware.go's
            exemption note. -->
       <details class="login-exit-os" style="margin-block-start:1rem; text-align:start">
-        <summary class="muted">{{ T "auth.exit_to_os.summary" }}</summary>
-        <p class="muted">{{ T "auth.exit_to_os.help" }}</p>
+        <summary class="muted">{{ T "auth.exit_to_os.summary" }} {{ hint (T "auth.exit_to_os.help") }}</summary>
         <form id="login-exit-os-form" class="login-setup">
           <label>{{ T "auth.exit_to_os.pin_label" }}
             <input type="password" name="manager_pin" inputmode="numeric" autocomplete="off" />

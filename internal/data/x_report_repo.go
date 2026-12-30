@@ -144,7 +144,7 @@ WHERE register_id = ? AND ` + win, append([]any{reg}, wargs...)
 func xMethodsQuery(reg string, o, c sql.NullString) (string, []any) {
 	win, wargs := shiftWindow("s.completed_at", o, c)
 	return `
-SELECT pm.id, pm.name, pm.type, ` + tenderInSQL + `, ` + tenderOutSQL + `, COALESCE(SUM(p.tip_amount), 0)
+SELECT pm.id, pm.name, pm.type, ` + tenderInSQL + `, ` + tenderOutSQL + `, COALESCE(SUM(CASE WHEN s.sale_type = 'return' THEN -p.tip_amount ELSE p.tip_amount END), 0)
 FROM payments p
 JOIN sales s ON s.id = p.sale_id
 JOIN payment_methods pm ON pm.id = p.method_id

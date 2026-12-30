@@ -33,7 +33,7 @@
       {{ range .Permissions }}
       <tr>
         {{ if .SettingKeys }}
-        <td title="{{ T "plugins.permissions.setting_bound_hint" }}">{{ T "plugins.permissions.setting_bound" }} <code>{{ .SettingKeys }}</code><br>{{ T "plugins.permissions.setting_bound_now" }} <strong data-bound-target="{{ .Target }}">{{ if .Target }}{{ .Target }}{{ else }}{{ T "plugins.permissions.setting_bound_not_set" }}{{ end }}</strong><br><small class="muted" style="font-family:monospace">{{ .Name }}</small></td>
+        <td>{{ T "plugins.permissions.setting_bound" }} {{ hint (T "plugins.permissions.setting_bound_hint") }} <code>{{ .SettingKeys }}</code><br>{{ T "plugins.permissions.setting_bound_now" }} <strong data-bound-target="{{ .Target }}">{{ if .Target }}{{ .Target }}{{ else }}{{ T "plugins.permissions.setting_bound_not_set" }}{{ end }}</strong><br><small class="muted" style="font-family:monospace">{{ .Name }}</small></td>
         {{ else }}
         {{ if .DescKey }}
         <td><code dir="ltr">{{ .Name }}</code><span class="perm-desc muted">{{ T .DescKey }}</span></td>
@@ -71,15 +71,17 @@
     btn.addEventListener('click', function () {
       var action = btn.getAttribute('data-perm-action');
       var name = btn.getAttribute('data-perm-name');
-      permMsg.textContent = '⏳ …';
+      permMsg.textContent = '';
+      var end = UT.working();
       var body = new URLSearchParams({ plugin_id: "{{ .PluginID }}", permission: name });
       fetch('/api/plugins/permissions/' + action, { method: 'POST', body: body }).then(function (res) {
         if (res.status === 401) { window.location.href = '/login'; return; }
         return res.text().then(function (t) {
           if (res.ok) { UT.reload('plugin-permissions:' + action); return; }
+          end();
           permMsg.textContent = '✗ ' + t;
         });
-      }).catch(function (e) { permMsg.textContent = '✗ ' + e; });
+      }).catch(function (e) { end(); permMsg.textContent = '✗ ' + e; });
     });
   });
 })();
@@ -673,8 +675,7 @@
     {{ template "plugin_settings_choice" . }}
     {{ else if .Typed }}
     <fieldset class="ps-takeaway-fieldset" style="margin-block-end:.75rem">
-      <legend>{{ T "plugins.settings.takeaway.title" }}{{ if .PerTill }} <span class="muted">({{ T "plugins.settings.per_till" }})</span>{{ end }}</legend>
-      <p class="muted">{{ T "plugins.settings.takeaway.help" }}</p>
+      <legend>{{ T "plugins.settings.takeaway.title" }}{{ if .PerTill }} <span class="muted">({{ T "plugins.settings.per_till" }})</span>{{ end }} {{ hint (T "plugins.settings.takeaway.help") }}</legend>
       <input type="hidden" name="setting_takeaway_typed" value="1">
       <div style="overflow-x:auto">
       <table>
@@ -824,7 +825,7 @@
     send.disabled = true;
     setStatus('');
     var body = new URLSearchParams({ code: raw });
-    fetch('/api/plugins/' + encodeURIComponent(id) + '/secret-code/redeem', { method: 'POST', body: body, credentials: 'same-origin' })
+    UT.during('', fetch('/api/plugins/' + encodeURIComponent(id) + '/secret-code/redeem', { method: 'POST', body: body, credentials: 'same-origin' }))
       .then(function (r) {
         if (r.status === 401) { window.location.href = '/login'; return null; }
         return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; });

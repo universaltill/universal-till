@@ -660,6 +660,8 @@
     <script defer src="/public/card-reader-picker.js?v=X"></script>
     <script defer src="/public/till-confirm.js?v=X"></script>
     <script defer src="/public/item-gallery.js?v=X"></script>
+    <script defer src="/public/update-progress.js?v=X"></script>
+    <script defer src="/public/working.js?v=X"></script>
     <script defer src="/public/power-panel.js?v=X"></script>
     <script defer src="/public/pairing-stream.js?v=X"></script>
     
@@ -674,6 +676,8 @@
     <script defer src="/public/window-toggle.js?v=X"></script>
     
     <script defer src="/public/record-dialog.js?v=X"></script>
+    
+    <script defer src="/public/office-nav.js?v=X"></script>
     
     <script defer src="/public/list-reorder.js?v=X"></script>
     
@@ -1194,8 +1198,7 @@
             <label>Barcode <input type="text" name="barcode" id="item-barcode" inputmode="numeric" placeholder="Scan or type a barcode" autofocus></label>
             <button class="btn secondary" type="button" id="autofill-btn" style="align-self:end">Auto-fill</button>
           </div>
-          <label class="field-checks"><input type="checkbox" name="forcePlainBarcode" value="1"> Plain code (ignore weight/price)</label>
-          <div class="muted" style="margin-block-start:.15rem">Treat this code as a plain product barcode, even if weight/price-embedded barcodes are enabled for this shop.</div>
+          <div class="set-line"><label class="field-checks"><input type="checkbox" name="forcePlainBarcode" value="1"> Plain code (ignore weight/price)</label> <button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="Explain">?</button><span class="hint-text" role="note" hidden>Treat this code as a plain product barcode, even if weight/price-embedded barcodes are enabled for this shop.</span></div>
           <div id="autofill-msg" class="muted" aria-live="polite" style="min-height:1.2rem"></div>
           <label>Name <input type="text" name="name" id="item-name" required></label>
           
@@ -1203,7 +1206,8 @@
             <option value="standard">Standard item</option>
             <option value="gift_voucher">Gift voucher</option>
           </select></label>
-          <div id="item-type-hint" class="muted" style="font-size:.82rem; margin:-.3rem 0 .55rem" hidden>A gift voucher asks for its value and card number when it is sold. It has no stock and gets no discounts. <a class="help-hint" href="/help/vouchers" title="Help for this page" aria-label="Help for this page" data-testid="help-hint">?</a></div>
+          <span id="item-type-hint" class="visually-hidden" hidden>A gift voucher asks for its value and card number when it is sold. It has no stock and gets no discounts.</span>
+          <span id="item-type-hint-control" hidden><button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="Explain">?</button><span class="hint-text" role="note" hidden>A gift voucher asks for its value and card number when it is sold. It has no stock and gets no discounts.</span> <a class="help-hint" href="/help/vouchers" title="Help for this page" aria-label="Help for this page" data-testid="help-hint">?</a></span>
           <div class="field-pair">
             
             <label>Price (£) <input type="text" inputmode="decimal" id="item-price" pattern="[0-9]+([.,][0-9]{1,2})?" data-money-local placeholder="0.00" required></label>
@@ -2104,7 +2108,7 @@
       <div class="tab-panel" id="item-form-panel-keypad" role="tabpanel" aria-labelledby="item-form-tab-keypad" x-show="tab === 'keypad'" x-cloak>
         <p class="muted item-form-needs-save">Save this item first — this section becomes available once the item exists.</p>
         <div class="item-form-needs-item">
-          <p class="muted">Click an item row, then press the physical key you want mapped to it. Works with any USB keypad programmed to type a code &#43; Enter.</p>
+          <button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="Explain">?</button><span class="hint-text" role="note" hidden>Click an item row, then press the physical key you want mapped to it. Works with any USB keypad programmed to type a code + Enter.</span>
           <label>Item <input type="text" class="pick-item" id="keypad-item-label" readonly placeholder="click a row to pick"></label>
           <input type="hidden" id="keypad-item-id">
           
@@ -2579,6 +2583,7 @@
     var gv = document.getElementById('item-type').value === 'gift_voucher';
     document.getElementById('item-price').required = !gv;
     document.getElementById('item-type-hint').hidden = !gv;
+    document.getElementById('item-type-hint-control').hidden = !gv;
     document.querySelectorAll('#item-form .item-standard-only').forEach(function (el) { el.hidden = gv; });
   }
   document.getElementById('item-type').addEventListener('change', syncItemType);
@@ -4405,6 +4410,8 @@
           
           
           
+          var box = document.getElementById('update-progress');
+          if (box && box.open) return; 
           var pa = document.getElementById('pos-alert');
           if (!pa) return;
           pa.hidden = false;
@@ -4571,6 +4578,7 @@
               if (data && data.started) {
                 target = data.version || latest;
                 wasActive = true;
+                if (window.UT && UT.updateBox) UT.updateBox.started(target);
                 startPoll();
                 return;
               }
@@ -4634,7 +4642,7 @@
 
   
   <div class="set-gap">
-    <p><strong>Screen recording (optional)</strong></p>
+    <p><strong>Screen recording (optional)</strong> <button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="Explain">?</button><span class="hint-text" role="note" hidden>Recording keeps running while you move between pages. If the page fully reloads, what was captured so far is kept.</span></p>
     <button type="button" class="btn secondary" id="ir-screen-btn">● Record screen</button>
     <video id="ir-screen-preview" controls style="display:none; margin-top:.5rem; width:100%; max-height:240px"></video>
   </div>
@@ -4649,12 +4657,13 @@
   </div>
 
   
-  <p class="set-gap muted bugreport-nav-note">Recording keeps running while you move between pages. If the page fully reloads, what was captured so far is kept.</p>
-  <p class="muted">The till&#39;s recent warning/error logs are attached automatically.</p>
-  <label class="bugreport-activity"><input type="checkbox" id="ir-include-activity" checked> <span>Attach recent steps on this till</span></label>
-  <p class="muted">The last 50 pages and buttons used on this till (by anyone), with their results. Never typed text, card or customer details.</p>
+  <div class="bugreport-activity"><label class="bugreport-activity"><input type="checkbox" id="ir-include-activity" checked> <span>Attach recent steps on this till</span></label> <button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="Explain">?</button><span class="hint-text" role="note" hidden>The last 50 pages and buttons used on this till (by anyone), with their results. Never typed text, card or customer details.</span></div>
+  <p class="muted">What we send with it <button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="Explain">?</button><span class="hint-text" role="note" hidden>The till&#39;s recent warning/error logs are attached automatically.</span></p>
   
   <p><a href="/my-reports">View my reports</a></p>
+  
+  <button type="button" class="bugreport-grip" id="bugreport-grip" data-testid="bugreport-grip"
+          title="Change the size of this window" aria-label="Change the size of this window"></button>
 </section>
 
 <script>
@@ -4703,7 +4712,7 @@
     function contactErrEl() { return document.getElementById('ir-contact-error'); }
     function clearContactError() {
       var ce = contactEl(), er = contactErrEl();
-      if (ce) { ce.removeAttribute('aria-invalid'); ce.setAttribute('aria-describedby', 'ir-contact-hint'); }
+      if (ce) { ce.removeAttribute('aria-invalid'); ce.removeAttribute('aria-describedby'); }
       if (er) { er.hidden = true; er.textContent = ''; }
     }
     function showContactError(msg) {
@@ -4712,7 +4721,7 @@
       er.textContent = msg || T.contactCheck;
       er.hidden = false;
       ce.setAttribute('aria-invalid', 'true');
-      ce.setAttribute('aria-describedby', 'ir-contact-hint ir-contact-error');
+      ce.setAttribute('aria-describedby', 'ir-contact-error');
       ce.focus();
       
       
@@ -5407,6 +5416,75 @@
 
   
   
+  var SIZE_KEY = 'ut-bugreport-size', MIN_W = 280, MIN_H = 200;
+  var grip = document.getElementById('bugreport-grip');
+  function applySize(w, h) {
+    panel.style.setProperty('--bugreport-w', clamp(w, MIN_W, window.innerWidth) + 'px');
+    panel.style.setProperty('--bugreport-h', clamp(h, MIN_H, window.innerHeight) + 'px');
+  }
+  
+  function resizeFrom(box, side, down, dx, dy) {
+    var w = side < 0 ? clamp(box.width - dx, MIN_W, box.right) : side > 0 ? clamp(box.width + dx, MIN_W, window.innerWidth - box.left) : box.width;
+    applySize(w, down ? clamp(box.height + dy, MIN_H, window.innerHeight - box.top) : box.height);
+    moveTo(side < 0 ? box.right - w : box.left, box.top, false);
+  }
+  
+  
+  var EDGE = 7, CORNER = 48;
+  function edgeAt(e) {
+    var b = panel.getBoundingClientRect(), strip = e.target === grip, near = strip ? CORNER : EDGE;
+    var side = e.clientX - b.left < near ? -1 : b.right - e.clientX < near ? 1 : 0;
+    var down = strip || b.bottom - e.clientY < EDGE;
+    return side || down ? { side: side, down: down } : null;
+  }
+  function edgeCursor(at) { return !at ? '' : !at.side ? 'ns-resize' : !at.down ? 'ew-resize' : at.side < 0 ? 'nesw-resize' : 'nwse-resize'; }
+  function keepSize() {
+    var r = panel.getBoundingClientRect();
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify([Math.round(r.width), Math.round(r.height)])); } catch (e) {   }
+    armResizeGuard();
+    reclampIfDragged();
+  }
+  try {
+    var size = JSON.parse(localStorage.getItem(SIZE_KEY) || 'null');
+    if (size && size[0] > 0 && size[1] > 0) applySize(size[0], size[1]);
+  } catch (e) {   }
+  var resizing = false;
+  panel.addEventListener('pointermove', function (e) {
+    if (resizing || e.pointerType === 'touch' || phoneTier()) return;
+    var c = edgeCursor(edgeAt(e));
+    panel.style.cursor = c; grip.style.cursor = c;
+  });
+  
+  panel.addEventListener('pointerdown', function (e) {
+    if (resizing || phoneTier() || e.button !== 0 || (e.pointerType === 'touch' && e.target !== grip)) return;
+    var at = edgeAt(e);
+    if (!at) return;
+    e.preventDefault(); e.stopPropagation();
+    var id = e.pointerId, x = e.clientX, y = e.clientY, box = panel.getBoundingClientRect();
+    resizing = true;
+    grip.setPointerCapture(id);
+    grip.style.cursor = edgeCursor(at);
+    function move(m) { if (m.pointerId === id) resizeFrom(box, at.side, at.down, m.clientX - x, m.clientY - y); }
+    function done(m) {
+      if (m.pointerId !== id) return;
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('lostpointercapture', done);
+      resizing = false;
+      keepSize();
+    }
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('lostpointercapture', done); 
+  }, true);
+  grip.addEventListener('keydown', function (e) {
+    var step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key];
+    if (!step || phoneTier()) return;
+    e.preventDefault();
+    resizeFrom(panel.getBoundingClientRect(), step[0] ? -1 : 0, !!step[1], step[0], step[1]);
+    keepSize();
+  });
+
+  
+  
   
   
   
@@ -5632,6 +5710,27 @@
                 data-action="close:power-panel" data-testid="power-panel-close"><span aria-hidden="true">✕</span></button>
       </div>
       <div id="power-panel-body" class="power-panel-body"></div>
+    </dialog>
+    
+    <dialog id="update-progress" class="modifier-modal update-progress" aria-labelledby="update-progress-title"
+            data-ut-focus-trap data-testid="update-progress"
+            data-t-checking="Checking for the update…" data-t-downloading="Downloading update…"
+            data-t-verifying="Checking the download…" data-t-installing="Installing…"
+            data-t-restarting="Restarting…" data-t-retrying="Retrying (try %s)…"
+            data-t-megabytes="%s MB" data-t-uptodate="Already up to date"
+            data-t-pending="Update installed — restart pending. Restart the till to finish" data-t-failed="The update could not be installed. Try again later.">
+      <h3 id="update-progress-title">Software update</h3>
+      <div data-update-bar class="update-bar"></div>
+      <p data-update-error class="update-error" role="alert"></p>
+      <div class="modifier-actions">
+        <button type="button" class="btn secondary" data-update-hide data-testid="update-progress-hide">Keep selling</button>
+        <button type="button" class="btn primary" data-update-close data-testid="update-progress-close" hidden>Close</button>
+      </div>
+    </dialog>
+    
+    <dialog id="ut-working" class="modifier-modal" aria-labelledby="ut-working-text" data-t-wait="Please wait…" data-testid="ut-working">
+      <p id="ut-working-text" class="working-text" role="status" tabindex="-1" data-working-text></p>
+      <div class="modifier-actions"><button type="button" class="btn secondary" data-working-close hidden>Close</button></div>
     </dialog>
     <dialog id="elevation-modal" class="modifier-modal" data-ut-focus-trap data-ut-escape-close></dialog>
     

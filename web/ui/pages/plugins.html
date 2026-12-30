@@ -30,8 +30,7 @@
            sit first under their own heading; the list is sorted so one heading
            covers the group. */}}
       <div x-show="p.bundled && (i === 0 || !items[i - 1].bundled)" style="grid-column:1 / -1" data-testid="plugins-built-in-heading">
-        <h2 style="margin:.2rem 0">{{ T "plugins.manage.group.built_in" }}</h2>
-        <p class="muted" style="margin:.2rem 0">{{ T "plugins.manage.built_in_hint" }}</p>
+        <h2 style="margin:.2rem 0">{{ T "plugins.manage.group.built_in" }} {{ hint (T "plugins.manage.built_in_hint") }}</h2>
       </div>
       <div class="card" x-data="{ vOpen: false, versions: null, vLoading: false, vError: null }">
         <div style="display:flex; justify-content:space-between; align-items:baseline">
@@ -99,7 +98,7 @@
           <button :class="p.revoked ? 'btn secondary' : 'btn'" x-show="!p.enabled && !p.mainControlled"
                   @click="act('/api/plugins/' + p.id + '/enable', 'POST')">{{ T "plugins.manage.action.enable" }}</button>
           <button class="btn" x-show="p.hasUpdate"
-                  @click="act('/api/plugins/' + p.id + '/update', 'POST')">{{ T "plugins.manage.action.update" }}</button>
+                  @click="act('/api/plugins/' + p.id + '/update', 'POST', undefined, pluginWorking('updating', p.name))">{{ T "plugins.manage.action.update" }}</button>
           <a class="btn secondary" hx-boost="false"
              :href="'/api/plugins/' + encodeURIComponent(p.id) + '/export?version=' + encodeURIComponent(p.version)"
              :download="p.id + '-' + p.version + '.tar.gz'">{{ T "plugins.manage.action.export" }}</a>
@@ -147,7 +146,7 @@
                   <li style="display:flex; justify-content:space-between; align-items:center; gap:.5rem; flex-wrap:wrap; padding:.3rem 0">
                     <span x-text="v.version"></span>
                     <button class="btn secondary"
-                            @click="actAfterConfirm('{{ T "plugins.manage.confirm_rollback" }} ' + p.name + ' ' + v.version + '?', $event.currentTarget, '/api/plugins/' + p.id + '/rollback', 'POST', { version: v.version }, '{{ T "plugins.manage.confirm_rollback" }}')">{{ T "plugins.manage.action.rollback_to" }}</button>
+                            @click="actAfterConfirm('{{ T "plugins.manage.confirm_rollback" }} ' + p.name + ' ' + v.version + '?', $event.currentTarget, '/api/plugins/' + p.id + '/rollback', 'POST', { version: v.version }, '{{ T "plugins.manage.confirm_rollback" }}', pluginWorking('updating', p.name))">{{ T "plugins.manage.action.rollback_to" }}</button>
                   </li>
                 </template>
               </ul>
@@ -161,8 +160,7 @@
 </div>
 
 <div class="card plugin-file-import" style="margin-top:1.5rem">
-  <h2>{{ T "plugins.manage.import_title" }}</h2>
-  <p class="muted">{{ T "plugins.manage.import_help" }}</p>
+  <h2>{{ T "plugins.manage.import_title" }} {{ hint (T "plugins.manage.import_help") }}</h2>
   <form id="import-form" enctype="multipart/form-data" style="display:flex; gap:.5rem; align-items:center; flex-wrap:wrap">
     <input type="file" name="plugin_file" accept=".tar.gz,.zip" required>
     <button class="btn" type="submit">{{ T "plugins.manage.import_btn" }}</button>
@@ -220,11 +218,18 @@
   } catch (_) {}
   // Uninstall / roll back ask first, in the till's own dialog (ut-docs#6116).
   // act() runs only on an explicit Confirm.
-  window.actAfterConfirm = function (question, opener, url, method, body, okLabel) {
+  var WORKING = {
+    updating: '{{ T "plugins.working.updating" }}',
+    installing: '{{ T "plugins.working.installing" }}',
+    removing: '{{ T "plugins.working.removing" }}'
+  };
+  // What the "in progress" window says for this plugin (working.js).
+  window.pluginWorking = function (what, name) { return WORKING[what].replace('%s', function () { return name; }); };
+  window.actAfterConfirm = function (question, opener, url, method, body, okLabel, working) {
     var ask = (window.UT && typeof window.UT.confirm === 'function')
       ? window.UT.confirm(question, { opener: opener, ok: okLabel })
       : Promise.resolve(window.confirm(question)); // native-confirm:allow till-confirm.js not loaded: still ask, never act unconfirmed
-    ask.then(function (ok) { if (ok === true) window.act(url, method, body); });
+    ask.then(function (ok) { if (ok === true) window.act(url, method, body, working); });
   };
   // #70: the uninstall dialog. Uninstall first; when the shop ticked "delete
   // its saved data now", then POST /api/plugins/{id}/data/delete. A retained
@@ -261,10 +266,12 @@
     if (!p) return;
     var wantDelete = p.hasData && !p.retained && part('delete').checked;
     part('ok').disabled = true;
+    var end = UT.working(pluginWorking('removing', p.name));
     fetch('/api/plugins/' + encodeURIComponent(p.id) + '/uninstall', { method: 'POST' }).then(function (res) {
       if (res.status === 401) { window.location.href = '/login'; return; }
       return res.json().catch(function () { return {}; }).then(function (j) {
         if (!res.ok || j.error) {
+          end();
           part('ok').disabled = false;
           part('error').textContent = '✗ ' + (T[j.error] || j.error || ('HTTP ' + res.status));
           part('error').hidden = false;
@@ -293,13 +300,16 @@
         });
       });
     }).catch(function (e) {
+      end();
       part('ok').disabled = false;
       part('error').textContent = '✗ ' + e;
       part('error').hidden = false;
     });
   });
-  window.act = function (url, method, body) {
-    msg.textContent = '⏳ …';
+  window.act = function (url, method, body, working) {
+    msg.textContent = '';
+    // Stays open on success: the page reloads. Every other way out ends it.
+    var end = UT.working(working);
     var opts = { method: method };
     if (body !== undefined) {
       opts.headers = { 'Content-Type': 'application/json' };
@@ -314,6 +324,7 @@
       if (res.status === 401) { window.location.href = '/login'; return; }
       return res.json().catch(function () { return {}; }).then(function (j) {
         if (res.ok && !j.error) { UT.reload('plugin-action:' + String(url).split('?')[0]); return; }
+        end();
         // ut-docs#8631: an update that asks for new permissions waits for a
         // manager to see them. Only an explicit Confirm sends them back.
         if (res.status === 409 && j.data && j.data.needs_permission_approval && Array.isArray(j.data.permissions)) {
@@ -322,30 +333,33 @@
             ? window.UT.confirm(j.data.question, { ok: j.data.approve_label })
             : Promise.resolve(window.confirm(j.data.question)); // native-confirm:allow till-confirm.js not loaded: still ask, never approve unasked
           msg.textContent = '';
-          ask.then(function (ok) { if (ok === true) window.act(url, method, { approve_permissions: names }); });
+          ask.then(function (ok) { if (ok === true) window.act(url, method, { approve_permissions: names }, working); });
           return;
         }
         msg.textContent = '✗ ' + (T[j.error] || j.error || ('HTTP ' + res.status));
       });
-    }).catch(function (e) { msg.textContent = '✗ ' + e; });
+    }).catch(function (e) { end(); msg.textContent = '✗ ' + e; });
   };
 
   document.getElementById('import-form').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var fd = new FormData(ev.target);
-    msg.textContent = '⏳ import…';
+    msg.textContent = '';
+    var file = ev.target.elements.plugin_file.files[0];
+    var end = UT.working(pluginWorking('installing', file ? file.name : ''));
     fetch('/api/plugins/import-from-file', { method: 'POST', body: fd }).then(function (res) {
       // ut-docs#2157: same session-expiry shape as window.act above.
       if (res.status === 401) { window.location.href = '/login'; return; }
       return res.text().then(function (t) {
         if (res.ok) { UT.reload('plugin-import'); return; }
+        end();
         // The replica guard answers with the JSON envelope; legacy error
         // paths still answer plain text — show whichever arrived.
         var m = t;
         try { var j = JSON.parse(t); if (j && j.error) { m = T[j.error] || j.error; } } catch (_) {}
         msg.textContent = '✗ ' + m;
       });
-    }).catch(function (e) { msg.textContent = '✗ ' + e; });
+    }).catch(function (e) { end(); msg.textContent = '✗ ' + e; });
   });
 })();
 </script>

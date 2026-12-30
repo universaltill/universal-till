@@ -83,7 +83,7 @@ test.describe('shifts + tips: money fields entered via the on-screen keyboard', 
     // type="adjustment" + a positive amount — the negative/payout direction
     // (which needs osk.js's '-' key, ut-docs#1276) has its own dedicated
     // coverage in osk-signed-minus-key-1276.spec.ts.
-    await page.locator('details.catalog-extra summary', { hasText: /adjustment/i }).click();
+    await page.locator('details:has(#adjustment-form) > summary').click();
     await page.locator('#adjustment-form select[name="type"]').selectOption('adjustment');
     await typeViaOsk(page, '#adjust-pounds', '12.34');
     await expect(page.locator('#adjust-minor')).toHaveValue('1234');

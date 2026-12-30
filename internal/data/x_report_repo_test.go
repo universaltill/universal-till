@@ -64,7 +64,7 @@ func xrFixtureF(t *testing.T) *xrFx {
 	xrPay(t, f, "ps3a", "s3", "cash", 1150, 0, 150)
 	xrPay(t, f, "ps3b", "s3", "card", 2000, 0, 0)
 	xrSale(t, f, "r1", "A-0005", "completed", "return", "reg-a", 500, 50, at(20*time.Minute), "")
-	xrPay(t, f, "pr1", "r1", "cash", 500, 0, 0)
+	xrPay(t, f, "pr1", "r1", "cash", 550, 0, 50)
 	xrSale(t, f, "v1", "A-V1", "voided", "sale", "reg-a", 700, 0, "", at(25*time.Minute))
 	xrSale(t, f, "pend", "A-PEND", "pending", "sale", "reg-a", 123, 0, at(12*time.Minute), "")
 	mustExec(t, f.d, `INSERT INTO cleared_baskets(id, created_at, local_date, register_id, total_minor) VALUES('cb1',?,'',?,400)`, at(26*time.Minute), "reg-a")
@@ -129,15 +129,15 @@ func TestShiftXReport_FixtureF(t *testing.T) {
 		t.Fatalf("receipts = %q..%q", r.FirstReceipt, r.LastReceipt)
 	}
 	cash, card := xrMethod(r, "cash"), xrMethod(r, "card")
-	if cash.In.Minor() != 2150 || cash.Refunded.Minor() != 500 || cash.Net.Minor() != 1650 || cash.Tips.Minor() != 150 {
+	if cash.In.Minor() != 2150 || cash.Refunded.Minor() != 550 || cash.Net.Minor() != 1600 || cash.Tips.Minor() != 100 {
 		t.Fatalf("cash line = %+v", cash)
 	}
 	if card.In.Minor() != 4700 || card.Refunded.Minor() != 0 || card.Net.Minor() != 4700 || card.Tips.Minor() != 200 {
 		t.Fatalf("card line = %+v", card)
 	}
 	c := r.Cash
-	if c.Opening.Minor() != 10000 || c.CashSales.Minor() != 1500 || c.TipsHeldOut.Minor() != 150 ||
-		c.AdjustmentsTotal.Minor() != -100 || c.Expected.Minor() != 11550 {
+	if c.Opening.Minor() != 10000 || c.CashSales.Minor() != 1500 || c.TipsHeldOut.Minor() != 100 ||
+		c.AdjustmentsTotal.Minor() != -100 || c.Expected.Minor() != 11500 {
 		t.Fatalf("cash = %+v", c)
 	}
 	if len(c.Adjustments) != 2 || c.Adjustments[0].Type != "payout" || c.Adjustments[0].Amount.Minor() != -300 || c.Adjustments[0].Reason != "Milk" ||

@@ -24,8 +24,7 @@
   {{ if not $.ShopConnected }}
   <div class="card" data-testid="tills-not-paired" role="status">
     <p>{{ T "tills.list.not_paired" }}</p>
-    <a class="btn" href="/settings#settings-tills-shop" data-testid="tills-pair-action">{{ T "tills.list.pair_action" }}</a>
-    <small class="muted">{{ T "tills.list.pair_where" }}</small>
+    <div class="set-line"><a class="btn" href="/settings#settings-tills-shop" data-testid="tills-pair-action">{{ T "tills.list.pair_action" }}</a> {{ hint (T "tills.list.pair_where") }}</div>
   </div>
   {{ else }}
   <div class="notice-block-warn" role="alert" data-testid="tills-account-unavailable">
@@ -40,7 +39,7 @@
     <strong><span class="row-warn-icon" aria-hidden="true">⚠</span>{{ T "tills.tree.banner.title" }}</strong>
     <p>{{ if eq .Removable 1 }}{{ if .Phone }}{{ printf (T "tills.tree.banner.body_one") .Names .Phone }}{{ else }}{{ printf (T "tills.tree.banner.body_one_plain") .Names }}{{ end }}{{ else }}{{ if .Phone }}{{ printf (T "tills.tree.banner.body_other") .Removable .Names .Phone }}{{ else }}{{ printf (T "tills.tree.banner.body_other_plain") .Removable .Names }}{{ end }}{{ end }}</p>
     {{ if $.SyncPrimary }}
-    <p class="muted">{{ T "tills.list.ask_manager" }}</p>
+    <div class="hint-row">{{ hint (T "tills.list.ask_manager") }}</div>
     {{ else }}
       <button type="button" class="btn" data-pin-open aria-expanded="false" aria-controls="pin-all-banner" data-testid="tills-banner-remove">{{ if eq .Removable 1 }}{{ T "tills.tree.banner.fix_one" }}{{ else }}{{ printf (T "tills.tree.banner.fix_other") .Removable }}{{ end }}</button>
       {{ $q := "" }}{{ $ok := "" }}

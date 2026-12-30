@@ -33,6 +33,7 @@ func nightTestSetup(t *testing.T, current, fresh updates.Status, bridge *fakePre
 		autoUpdateGOOS, autoUpdateBuildVersion, autoUpdateCurrent, autoUpdateCheckNow, autoUpdatePrefetcher, autoUpdateJitter = prevGOOS, prevBuild, prevCurrent, prevFresh, prevBridge, prevJitter
 	})
 	t.Cleanup(buildinfo.OverrideChannelForTest(buildinfo.ChannelSideload))
+	t.Cleanup(endTillRestart)
 	return d, when
 }
 
@@ -87,6 +88,9 @@ func TestAndroidNightInstallTick_CommitsOncePerSlot(t *testing.T) {
 	if bridge.commitCalls != 1 {
 		t.Fatalf("commits=%d, want exactly 1", bridge.commitCalls)
 	}
+	if !tillRestarting() {
+		t.Fatal("a sale can start while Android installs")
+	}
 	if got := slotOf(t, d); got != when.Format("2006-01-02") {
 		t.Fatalf("slot=%q", got)
 	}
@@ -114,6 +118,9 @@ func TestAndroidNightInstallTick_PrepareThenCommitAndCommitErrorUsesSlot(t *test
 	androidNightInstallTick(t.Context(), d, when.Add(2*time.Second), true, tickHHMM, 0, slotOf(t, d))
 	if bridge.commitCalls != 1 {
 		t.Fatalf("commit calls=%d, want 1 after error", bridge.commitCalls)
+	}
+	if tillRestarting() {
+		t.Fatal("a failed install must let the till sell again")
 	}
 }
 

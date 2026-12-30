@@ -176,6 +176,9 @@ func TestAndroidInstallFormAbsentWithoutTheBridge(t *testing.T) {
 // is server-side and asserted below.
 func TestAndroidInstallFormReachableByCashierButPINGated(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
+	if err := d.Settings.Set(t.Context(), "security.power_pin", "on"); err != nil {
+		t.Fatal(err)
+	}
 
 	// Pin the freshness pre-check to "an update is available" (ut-docs#1680):
 	// without this override the handler falls through to the real

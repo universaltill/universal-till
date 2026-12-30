@@ -116,7 +116,7 @@ test('confirm card content and geometry (ut-docs#5466)', async () => {
       const C = CORE[lang];
       await expect(page.locator('html')).toHaveAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
       const card = page.locator('.agent-confirm');
-      await expect(card.locator('p.muted')).toHaveText(C['agent.confirm.intro']);
+      await expect(card.locator('h3 .hint-text')).toContainText(C['agent.confirm.intro']); // behind the "?"
       await expect(card.locator('thead th')).toHaveText([
         C['agent.confirm.col_item'],
         C['agent.confirm.col_field'],

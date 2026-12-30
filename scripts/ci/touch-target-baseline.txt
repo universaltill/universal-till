@@ -37,8 +37,6 @@
 /fiscal-device	till	#ut-page > a.help-hint[data-testid=help-hint]	27x27
 /fiscal-register	phone	#ut-page > a.help-hint[data-testid=help-hint]	27x27
 /fiscal-register	till	#ut-page > a.help-hint[data-testid=help-hint]	27x27
-/import	phone	#import-form > input[type=file][name=file]	365x43
-/import	till	#import-form > input[type=file][name=file]	872x41
 /journal	phone	#journal > a	99x20
 /journal	till	#journal > a	82x18
 /kitchen-stations	phone	#ut-page > a.help-hint[data-testid=help-hint]	27x27

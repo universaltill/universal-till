@@ -58,11 +58,28 @@ func TestAndroidInstallAuthorizesFromManagerSession(t *testing.T) {
 // A cashier cannot self-authorise — same as desktop, where POST
 // /api/update/apply refuses them. They fall back to the PIN form.
 func TestAndroidInstallRefusesCashierSessionWithoutPIN(t *testing.T) {
-	api, _ := androidInstallMux(t)
+	api, d := androidInstallMux(t)
+	if err := d.Settings.Set(t.Context(), "security.power_pin", "on"); err != nil {
+		t.Fatal(err)
+	}
 
 	rec := postForm(api, "/api/update/android-install", url.Values{}, &cashUser)
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("cashier session with no PIN = %d, want 403", rec.Code)
+	}
+}
+
+func TestAndroidInstallUsesPowerPINSettingForSignedInStaff(t *testing.T) {
+	api, d := androidInstallMux(t)
+	if err := d.Settings.Set(t.Context(), "shop.type", "cafe"); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/update/android-install", nil)
+	req.RemoteAddr = "127.0.0.1:50000"
+	rec := httptest.NewRecorder()
+	api.ServeHTTP(rec, auth.WithUser(req, cashUser))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cafe staff session without PIN = %d: %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -110,6 +127,7 @@ func TestAndroidUpdateSessionAuthorizesFailsClosed(t *testing.T) {
 
 	// A cashier never authorises from the session, in either mode.
 	cashReq := auth.WithUser(httptest.NewRequest(http.MethodPost, "/api/update/android-install", nil), cashUser)
+	cashReq.RemoteAddr = "127.0.0.1:50000"
 	if androidUpdateSessionAuthorizes(d, cashReq) {
 		t.Error("a cashier must never authorise an install from their session")
 	}
@@ -120,6 +138,18 @@ func TestAndroidUpdateSessionAuthorizesFailsClosed(t *testing.T) {
 	if androidUpdateSessionAuthorizes(bare, mgrReq()) {
 		t.Error("with no settings store the mode is unknowable — that must mean 'assume pinned', not 'assume free'")
 	}
+	// Explicitly disabled power PIN allows a signed-in staff session, while
+	// the separate self-order kiosk mode guard below continues to take priority.
+	_ = d.Settings.Set(t.Context(), "shop.type", "retail")
+	_ = d.Settings.Set(t.Context(), "security.power_pin", "off")
+	_ = d.Settings.Set(t.Context(), "display.mode", "")
+	if !androidUpdateSessionAuthorizes(d, cashReq) {
+		t.Error("staff session with power PIN explicitly off should authorize")
+	}
+	setSelfOrderMode(t, d)
+	if androidUpdateSessionAuthorizes(d, mgrReq()) {
+		t.Error("self-order must still require PIN")
+	}
 }
 
 // ut-docs#1545 review (second concurrent cycle sweeping this PR), finding 6:
@@ -129,7 +159,9 @@ func TestAndroidUpdateSessionAuthorizesFailsClosed(t *testing.T) {
 // check that keeps every till current.
 func TestAndroidInstallRefusesCashierBeforeAnyNetworkCall(t *testing.T) {
 	api, d := androidInstallMux(t)
-	_ = d
+	if err := d.Settings.Set(t.Context(), "security.power_pin", "on"); err != nil {
+		t.Fatal(err)
+	}
 
 	called := 0
 	orig := androidInstallCheckNow

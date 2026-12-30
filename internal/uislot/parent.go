@@ -6,6 +6,19 @@ import "strings"
 // the Administration tile (/admin) instead of on the Menu itself.
 const adminGroup = "menu.group.administration"
 
+// openedFrom lists the pages that no slot table declares and that the URL
+// alone would send to the Menu: each is opened from a link inside one page.
+var openedFrom = map[string]string{
+	"/about/licences":        "/about",
+	"/backups/cloud-key":     "/settings#settings-backup",
+	"/backups/cloud-restore": "/settings#settings-backup",
+	"/catalog/tax-codes":     "/items",
+	"/import":                "/items",
+	"/receipt-designer":      "/settings#cat-receipts",
+	"/invoices":              "/journal",
+	"/sync-quarantine":       "/settings#settings-tills-shop",
+}
+
 // ParentOf is the page the shell's Back returns to when there is no in-app
 // page to go back to (a cold start, a reload of the first page, a deep
 // link) — ADR-0137, ut-docs#3352. It is read from the slot tables above,
@@ -14,6 +27,8 @@ const adminGroup = "menu.group.administration"
 //
 //   - "/" (Sell) is the root: "" — no Back at all.
 //   - "/menu" returns to Sell.
+//   - a page opened from inside another page returns to that page
+//     (openedFrom: the slot tables do not list these);
 //   - an Items section (CoreItems) returns to /items;
 //   - an Administration destination (adminGroup) returns to /admin;
 //   - any other Menu tile returns to /menu;
@@ -34,6 +49,13 @@ func ParentOf(path string) string {
 	if p, ok := declaredParent(path); ok {
 		return p
 	}
+	// A refund belongs to one receipt; an invoice is one of the invoices.
+	if receipt, ok := strings.CutPrefix(path, "/refund/"); ok && receipt != "" && !strings.Contains(receipt, "/") {
+		return "/journal/" + receipt
+	}
+	if strings.HasPrefix(path, "/invoice/") {
+		return "/invoices"
+	}
 	// Walk up to the nearest declared page above this one.
 	for p := path; ; {
 		i := strings.LastIndexByte(p, '/')
@@ -51,6 +73,9 @@ func ParentOf(path string) string {
 // declaredParent is the parent of a page the slot tables declare, and
 // whether they declare it at all.
 func declaredParent(path string) (string, bool) {
+	if p, ok := openedFrom[path]; ok {
+		return p, true
+	}
 	if _, ok := coreItemsIndex[path]; ok {
 		return "/items", true
 	}

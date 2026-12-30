@@ -16,8 +16,7 @@
      {{ if .polling }}hx-get="{{ .statusURL }}" hx-trigger="every {{ .pollEvery }}"{{ if .have }} hx-vals='{{ jsonVals "have" .have }}'{{ end }} hx-target="this" hx-swap="outerHTML"{{ end }}>
 {{ if eq .status "waiting" }}
   <p>{{ T "tills.pairing.waiting_title" }}</p>
-  <p class="pairing-code" style="font-size:1.5rem; letter-spacing:.2em; font-weight:bold">{{ .code }}</p>
-  <p class="muted">{{ T "tills.pairing.waiting_help" }}</p>
+  <p class="pairing-code" style="font-size:1.5rem; letter-spacing:.2em; font-weight:bold">{{ .code }} {{ hint (T "tills.pairing.waiting_help") }}</p>
 {{ else if eq .status "joined" }}
   <p>✓ {{ T "tills.joined" }}{{ with .shopName }}: {{ . }}{{ end }}</p>
   {{ if .restartSupported }}
@@ -54,7 +53,7 @@
       function waitForTill() {
         if (polling) { return; }
         polling = true;
-        msg.hidden = false;
+        msg.hidden = false; if (window.UT && UT.working) UT.working(T.restarting);
         msg.textContent = T.restarting;
         // The server re-execs ~1.5s after answering (internal/procrestart's
         // reexecDelay), so the first probe waits past that: polling straight
@@ -69,7 +68,7 @@
         setTimeout(function () {
           var iv = setInterval(function () {
             tries++;
-            if (tries === 56) { msg.textContent = T.restarting_slow; }
+            if (tries === 56) { msg.textContent = T.restarting_slow; if (window.UT && UT.working) UT.working(T.restarting_slow); }
             fetch('/healthz', { cache: 'no-store' }).then(function (r) {
               // ANY answer — 200 or not — means a process is listening
               // again: 200 is the new image (go to /login), anything else

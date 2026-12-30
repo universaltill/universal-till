@@ -1,0 +1,15 @@
+{{ if .AskOrderType }}
+{{/* The customer's answer from the start, still changeable (owner
+     2026-12-29). The server answers with this same window: tax and total can
+     change with it. */}}
+<div class="order-type-toggle selforder-order-type" data-pay-choice role="group" aria-label="{{ T "selforder.order_type.label" }}">
+  <button type="button" class="btn btn-touch{{ if eq .OrderType "takeaway" }} secondary{{ end }}"
+          aria-pressed="{{ if ne .OrderType "takeaway" }}true{{ else }}false{{ end }}"
+          hx-post="/api/self-order/order-type" hx-vals='{"order_type":"","at":"payment"}' hx-target="#selforder-modal" hx-swap="innerHTML">
+    {{ if ne .OrderType "takeaway" }}✓ {{ end }}{{ T "selforder.order_type.dine_in" }}</button>
+  <button type="button" class="btn btn-touch{{ if ne .OrderType "takeaway" }} secondary{{ end }}"
+          aria-pressed="{{ if eq .OrderType "takeaway" }}true{{ else }}false{{ end }}"
+          hx-post="/api/self-order/order-type" hx-vals='{"order_type":"takeaway","at":"payment"}' hx-target="#selforder-modal" hx-swap="innerHTML">
+    {{ if eq .OrderType "takeaway" }}✓ {{ end }}{{ T "selforder.order_type.takeaway" }}</button>
+</div>
+{{ end }}

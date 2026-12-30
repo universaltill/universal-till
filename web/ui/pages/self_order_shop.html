@@ -21,7 +21,22 @@
       body.selforder-shop { padding: 1rem; }
       .selforder-shop-header { display:flex; align-items:center; gap:1rem; margin-block-end:.75rem; }
       .selforder-cats { display:flex; flex-wrap:wrap; gap:.5rem; margin-block-end:1rem; }
-      .selforder-shop-main { display:grid; grid-template-columns:1fr 22rem; gap:1.25rem; align-items:start; }
+      .selforder-cats .cat-chip { min-block-size:48px; padding-inline:1.1rem; border:1px solid var(--border, #d1d5db); border-radius:999px;
+        background:var(--surface, #fff); color:var(--text, inherit); font:inherit; font-weight:600; cursor:pointer; }
+      .selforder-cats .cat-chip { display:inline-flex; align-items:center; gap:.6rem; }
+      .cat-chip-img { inline-size:36px; block-size:36px; object-fit:contain; border-radius:8px; background:#fff; }
+      .selforder-cats .cat-chip.active { background:var(--accent, #2563eb); border-color:var(--accent, #2563eb); color:var(--accent-contrast, #fff); }
+      .payment-picker .selforder-order-type { margin-block:.75rem; }
+      .kiosk-receipt { margin-block:1rem; }
+      .kiosk-next { min-block-size:56px; min-inline-size:14rem; font-size:1.1rem; }
+      .kiosk-return { margin-block:.75rem 0; font-variant-numeric:tabular-nums; }
+      .kiosk-receipt-print { min-block-size:52px; font-size:1.05rem; }
+      .kiosk-receipt-busy, .kiosk-receipt-print:disabled .kiosk-receipt-idle { display:none; }
+      .kiosk-receipt-print:disabled .kiosk-receipt-busy { display:inline; }
+      .selforder-tile-initials { display:grid; place-items:center; block-size:72px; border-radius:8px; background:var(--surface-2, #eef2f7);
+        color:var(--muted, #475569); font-size:1.5rem; font-weight:700; }
+      .selforder-shop-main { display:grid; grid-template-columns:1fr; }
+      body.selforder-shop { padding-block-end:8rem; }
       .selforder-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr));
         gap:1rem; }
       .selforder-tile { display:flex; flex-direction:column; align-items:stretch; gap:.4rem;
@@ -43,8 +58,22 @@
       .selforder-tile-img { width:100%; height:72px; object-fit:contain; border-radius:8px; }
       .selforder-tile-name { font-weight:700; font-size:1rem; }
       .selforder-tile-price { color:var(--accent, #4f46e5); font-weight:700; }
-      .selforder-cart { border:1px solid var(--border, #d1d5db); border-radius:12px;
-        padding:1rem; position:sticky; top:1rem; }
+      .selforder-cart { position:fixed; inset-inline:0; inset-block-end:0; z-index:40; background:var(--surface, #fff);
+        border-block-start:1px solid var(--border, #d1d5db); box-shadow:0 -6px 24px rgba(15,23,42,.14);
+        padding:.75rem max(1rem, env(safe-area-inset-left)) calc(.75rem + env(safe-area-inset-bottom)); }
+      .selforder-cart.is-empty { border:0; box-shadow:none; background:none; pointer-events:none; }
+      .selforder-cart-bar { display:flex; align-items:center; gap:1rem; max-inline-size:72rem; margin-inline:auto; }
+      .selforder-cart-open { display:inline-flex; align-items:center; gap:.9rem; min-block-size:60px; padding-inline:.75rem 1rem; border:0; border-radius:14px;
+        background:none; color:inherit; font:inherit; font-size:1.1rem; font-weight:700; white-space:nowrap; cursor:pointer; }
+      .selforder-cart-icon { position:relative; display:inline-flex; }
+      .selforder-cart-count { position:absolute; inset-block-start:-.7rem; inset-inline-end:-.8rem; min-inline-size:1.5rem; padding-inline:.35rem; border-radius:999px;
+        background:var(--accent, #2563eb); color:var(--accent-contrast, #fff); font-size:.9rem; line-height:1.5rem; text-align:center; }
+      .selforder-cart-chevron { transition:transform .2s; }
+      .basket-open .selforder-cart-chevron { transform:rotate(180deg); }
+      .selforder-cart-sum { margin-inline-start:auto; font-size:1.5rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
+      .selforder-cart-bar .selforder-checkout { inline-size:auto; margin:0; flex:none; min-inline-size:14rem; min-block-size:60px; padding-inline:2.5rem; font-size:1.15rem; }
+      .selforder-cart-sheet { display:none; max-inline-size:72rem; margin-inline:auto; max-block-size:55vh; overflow-y:auto; padding:.25rem .75rem .75rem; }
+      .basket-open .selforder-cart-sheet { display:block; }
       .selforder-cart-lines { list-style:none; margin:0 0 .75rem; padding:0; }
       /* ut-docs#4959: each line is two rows beside the item photo — the
          name (and modifiers) on the full width, then qty, total, remove.
@@ -77,11 +106,14 @@
       [data-pay-state="unknown"] .payment-picker-unknown { display:flex; }
       [data-pay-state] > h3, [data-pay-state] [data-pay-choice], [data-pay-state="waiting"] [data-pay-leave] { display:none; }
       @media (max-width: 720px) {
-        .selforder-shop-main { grid-template-columns:1fr; }
-        .selforder-cart { position:static; }
+        .selforder-cart-bar { gap:.5rem; }
+        .selforder-cart-open { padding-inline:.75rem .5rem; }
+        .selforder-cart-open > span:not(.selforder-cart-icon) { display:none; }
+        .selforder-cart-bar .selforder-checkout { padding-inline:1.25rem; min-inline-size:0; }
       }
     </style>
     <script defer src="/public/cursor.js?v={{ assetv "public/cursor.js" }}"></script>
+    <script defer src="/public/kiosk-scan.js?v={{ assetv "public/kiosk-scan.js" }}"></script>
     <!-- ut-docs#3325: data-action / data-* hooks (see base.html). -->
     <script defer src="/public/inline-actions.js?v={{ assetv "public/inline-actions.js" }}"></script>
   </head>
@@ -93,9 +125,9 @@
 
     {{ if .Categories }}
     <div class="selforder-cats" role="group" aria-label="{{ T "products.title" }}">
-      <button type="button" class="cat-chip active" data-cat="">{{ T "selforder.all_categories" }}</button>
+      <button type="button" class="cat-chip active" aria-pressed="true" data-cat="">{{ T "selforder.all_categories" }}</button>
       {{ range .Categories }}
-      <button type="button" class="cat-chip" data-cat="{{ .ID }}">{{ .Name }}</button>
+      <button type="button" class="cat-chip" aria-pressed="false" data-cat="{{ .ID }}">{{ if .Thumb }}<img class="cat-chip-img" src="{{ imgv .Thumb }}" alt="" width="36" height="36" data-fallback="none">{{ end }}{{ .Name }}</button>
       {{ end }}
     </div>
     {{ end }}
@@ -105,6 +137,7 @@
       <div id="selforder-cart" class="selforder-cart" hx-get="/api/self-order/cart" hx-trigger="load" hx-swap="outerHTML"></div>
     </main>
 
+    <span hidden hx-get="/api/self-order/cart" hx-trigger="ut-kiosk-cart from:body" hx-target="#selforder-cart" hx-swap="outerHTML"></span>
     <dialog id="selforder-modal" class="modifier-modal" data-ut-clear-on-close></dialog>
 
     <!-- The kiosk's declared-offline signal (ut-docs#675 review, B1): the
@@ -134,6 +167,23 @@
         }
       });
 
+      // The basket bar: a tap on it opens the item list, a tap elsewhere
+      // closes it. Kept across the bar's own re-renders.
+      (function () {
+        var b = document.body;
+        function set(open) {
+          b.classList.toggle('basket-open', open);
+          var t = document.querySelector('.selforder-cart-open');
+          if (t) t.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        document.addEventListener('click', function (e) {
+          if (e.target.closest('.selforder-cart-open')) set(!b.classList.contains('basket-open'));
+          else if (b.classList.contains('basket-open') && !e.target.closest('#selforder-cart, dialog')) set(false);
+        });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') set(false); });
+        b.addEventListener('htmx:afterSettle', function () { set(b.classList.contains('basket-open') && !!document.querySelector('.selforder-cart-open')); });
+      })();
+
       // Category chip filter: client-side show/hide over the loaded grid.
       // This is the kiosk's sole find mechanism (ut-docs#419 removed the
       // text search box) — no round trip needed, the full catalog is
@@ -142,8 +192,9 @@
         document.addEventListener('click', function (e) {
           var chip = e.target.closest('.cat-chip');
           if (!chip) return;
-          document.querySelectorAll('.cat-chip').forEach(function (c) { c.classList.remove('active'); });
+          document.querySelectorAll('.cat-chip').forEach(function (c) { c.classList.remove('active'); c.setAttribute('aria-pressed', 'false'); });
           chip.classList.add('active');
+          chip.setAttribute('aria-pressed', 'true');
           var cat = chip.getAttribute('data-cat');
           document.querySelectorAll('#selforder-grid .selforder-tile').forEach(function (tile) {
             var show = !cat || tile.getAttribute('data-cat') === cat;
@@ -185,7 +236,11 @@
         function reset() {
           clearTimeout(timer);
           if (paying || !secs || secs <= 0) return;
-          timer = setTimeout(function () { window.location.href = resetURL; }, secs * 1000);
+          timer = setTimeout(function () {
+            // The finished order counts down by itself, in view.
+            if (document.querySelector('.order-confirmation')) return;
+            window.location.href = resetURL;
+          }, secs * 1000);
         }
         ['pointerdown', 'keydown', 'touchstart'].forEach(function (evt) {
           document.addEventListener(evt, reset, { passive: true });

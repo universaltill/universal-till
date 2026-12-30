@@ -84,7 +84,7 @@ VALUES ('m1', 's1-l1', 'opt-large', 'Size', 'Large', 0)`)
 	// r1 15:00 u1: refund of item-2, 535 cash out.
 	saSale(t, d, "r1", today.Add(3*time.Hour), "completed", "return", "", "reg-A", "u1", 500, 0, 35, 535)
 	b8Line(t, d, "r1", 1, "item-2", "", "Item 2", 1, 700, 35, 500, 535)
-	saPay(t, d, "pr1", "r1", "cash", 535, 0, 0)
+	saPay(t, d, "pr1", "r1", "cash", 585, 0, 50)
 	// v1 16:00 u2: voided sale (a Storno) — no revenue, counted as a void.
 	saSale(t, d, "v1", today.Add(4*time.Hour), "voided", "sale", "", "reg-A", "u2", 300, 0, 0, 300)
 
@@ -154,7 +154,7 @@ func TestSalesAggregateForTill_Buckets(t *testing.T) {
 		// card: 585 (535 + 50 tip) + 1071; tips 50; no expected cash.
 		{Method: "card", Amount: money.FromMinor(1656), Tips: money.FromMinor(50), ExpectedCash: 0},
 		// cash: 2000 − 810 change − 535 refunded = 655, all of it expected in the drawer.
-		{Method: "cash", Amount: money.FromMinor(655), Tips: 0, ExpectedCash: money.FromMinor(655)},
+		{Method: "cash", Amount: money.FromMinor(605), Tips: money.FromMinor(-50), ExpectedCash: money.FromMinor(655)},
 	}
 	if !reflect.DeepEqual(agg.Payments, wantPay) {
 		t.Fatalf("payments = %+v\nwant %+v", agg.Payments, wantPay)

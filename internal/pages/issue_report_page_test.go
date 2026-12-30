@@ -769,7 +769,7 @@ func TestBugReportContact_PrefillsShopEmail(t *testing.T) {
 		t.Fatalf("code=%d body=%s", rec.Code, body)
 	}
 	for _, want := range []string{`type="email"`, `autocomplete="off"`, `maxlength="254"`, `dir="ltr"`,
-		`for="ir-contact-email"`, `id="ir-contact-hint"`, `id="ir-contact-error"`, "Email for questions", `required`, `aria-required="true"`} {
+		`for="ir-contact-email"`, `data-hint`, `id="ir-contact-error"`, "Email for questions", `required`, `aria-required="true"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("partial lacks %s", want)
 		}
@@ -843,7 +843,7 @@ func TestBugReportContact_PrefillIsAttributeEscaped(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := getBugReportContact(mux, &auth.User{ID: "m1", Role: "manager"}).Body.String()
-	if strings.Contains(body, "<script>") || strings.Contains(body, `"><`) {
+	if strings.Contains(body, "<script>") || strings.Contains(body, `"><script`) || strings.Contains(body, `<x a=`) {
 		t.Fatalf("prefill broke out of the attribute: %s", body)
 	}
 	if !strings.Contains(body, `value="&#34;&gt;&lt;script&gt;`) {

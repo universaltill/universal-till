@@ -231,7 +231,11 @@ func registerRefundByHand(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		goods := computeRefundTotal(lines, money.FromMinor(discount), charges, inclusive).Minor()
-
+		tipAmount, _, err := refundTipForWholeSale(r.Context(), d, detail, guard, lines, method)
+		if err != nil {
+			broken(err)
+			return
+		}
 		legs, err := handRefundLegs(r.Context(), repo, detail, method)
 		if err != nil {
 			broken(err)
@@ -250,6 +254,12 @@ func registerRefundByHand(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		leg := legs[at]
+		locale := httpx.ResolveLocale(w, r)
+		total, totalErr := httpx.ParseMoneyMajorIn(r.Form.Get("hand_total"), saleCurrencyDecimals(detail.Currency), locale)
+		// The terminal's own total says whether the tip went back with the goods.
+		if kind == handKindVoid || totalErr != nil || leg.Booked == nil || total != *leg.Booked+goods {
+			goods += tipAmount
+		}
 		amount, fits := goods, true
 		if kind == handKindVoid { // the terminal gives the whole payment back
 			amount = leg.Amount
@@ -263,9 +273,7 @@ func registerRefundByHand(mux *http.ServeMux, d *common.Deps) {
 			fail(http.StatusConflict, "refund.error.payment_exhausted", fmt.Errorf("%d by hand, %d left on the payment", amount, leg.Remaining))
 			return
 		}
-		locale := httpx.ResolveLocale(w, r)
-		total, err := httpx.ParseMoneyMajorIn(r.Form.Get("hand_total"), saleCurrencyDecimals(detail.Currency), locale)
-		if err != nil || leg.Booked == nil || total != *leg.Booked+amount {
+		if totalErr != nil || leg.Booked == nil || total != *leg.Booked+amount {
 			refuse(http.StatusConflict, "total")
 			return
 		}

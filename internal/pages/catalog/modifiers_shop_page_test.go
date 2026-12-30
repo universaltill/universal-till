@@ -197,7 +197,7 @@ func TestModifiersPage_HeadingMatchesRailLabel(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "<h1>Modifiers</h1>") {
+	if !strings.Contains(rec.Body.String(), "<h1>Modifiers <") {
 		t.Errorf("expected the page heading to say \"Modifiers\" (matching the rail label), got: %s", rec.Body.String())
 	}
 	if strings.Contains(rec.Body.String(), "Customization options") {
@@ -306,7 +306,7 @@ func TestModifiersPage_HasPersistentBackToCatalogLink(t *testing.T) {
 	if end := strings.Index(head, "</div>"); end != -1 {
 		head = head[:end]
 	}
-	backLink := `<a class="btn secondary" href="/items"><span class="back-arrow" aria-hidden="true">←</span> ` + httpx.T("en", "nav.catalog") + `</a>`
+	backLink := `<a class="btn secondary" href="/items"><span class="back-arrow" aria-hidden="true">←</span> ` + httpx.T("en", "nav.items") + `</a>`
 	if !strings.Contains(head, backLink) {
 		t.Errorf("expected page-head to contain a persistent back-to-catalog link %q, got head region: %s", backLink, head)
 	}

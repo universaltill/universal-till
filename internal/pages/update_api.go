@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/androidupdate/apkprefetch"
+	"github.com/universaltill/universal-till/internal/androidupdate/installgate"
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/data"
@@ -468,6 +469,10 @@ func updateUnavailableHTML(locale, latest, goos string) string {
 // Fails closed on every uncertainty: no settings store, an unreadable
 // display.mode, self-order mode, or a caller without plugin_management.
 func androidUpdateSessionAuthorizes(d *common.Deps, r *http.Request) bool {
+	if !powerPINRequired(r, d) {
+		user, ok := auth.FromContext(r.Context())
+		return (ok && user.ID != "" && user.Role != "kiosk" && user.Role != "board") || (!ok && auth.Disabled(os.Getenv("UT_AUTH")))
+	}
 	if !canPerform(d, r, "plugin_management") {
 		return false
 	}
@@ -737,6 +742,7 @@ func updateNotReadyErrorKey(st updates.Status) string {
 }
 
 func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
+	installgate.Current.Store(androidInstallGate(d))
 	mux.HandleFunc("POST /api/update/apply", func(w http.ResponseWriter, r *http.Request) {
 		if refuseInAppUpdate(w, r) { // ADR-0194 §2.3: store builds are updated by the store
 			return
@@ -1048,7 +1054,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			setAutoUpdateStuck(false) // ut-docs#2733: fixed since the last tick
 			// The status-bar update button also appears on the next page
 			// load; this inline one applies immediately.
-			fmt.Fprintf(w, `<span>⬆ v%s — </span><button class="btn primary" hx-post="/api/update/apply" hx-swap="none" hx-confirm="%s" data-confirm-ok="%s" data-confirm-tone="neutral">%s</button>`,
+			fmt.Fprintf(w, `<span>⬆ v%s — </span><button class="btn primary" data-own-error hx-post="/api/update/apply" hx-swap="none" hx-confirm="%s" data-confirm-ok="%s" data-confirm-tone="neutral">%s</button>`,
 				html.EscapeString(st.Latest),
 				html.EscapeString(httpx.T(locale, "settings.update.apply_confirm")),
 				html.EscapeString(httpx.T(locale, "status.update_now")),

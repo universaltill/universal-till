@@ -145,7 +145,10 @@ window.utTrustOk = {{ T "plugins.trust.confirm_ok" }};
   // unverified publisher, an explicit Confirm on the trust question.
   function send(action, listing, card, termsBox) {
     card.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
-    msg.textContent = '⏳ ' + action + '…';
+    msg.textContent = '';
+    var words = { install: '{{ T "plugins.working.installing" }}', download: '{{ T "plugins.working.downloading" }}' }[action] || '';
+    var title = document.querySelector('.store-detail-title h1');
+    var end = UT.working(words.replace('%s', function () { return title ? title.textContent.trim() : ''; }));
 
     var body = { listing_id: listing };
     if (action === 'download' && termsBox && termsBox.checked) body.accept_terms = 'on';
@@ -155,9 +158,11 @@ window.utTrustOk = {{ T "plugins.trust.confirm_ok" }};
       body: new URLSearchParams(body).toString()
     }).then(function (res) { return res.json().catch(function () { return {}; }).then(function (j) {
       if (res.ok) { UT.reload('plugin-store:' + action); return; }
+      end();
       msg.textContent = '✗ ' + (T[j.error] || j.error || ('HTTP ' + res.status));
       card.querySelectorAll('button').forEach(function (b) { b.disabled = false; });
     }); }).catch(function (e) {
+      end();
       msg.textContent = '✗ ' + e;
       card.querySelectorAll('button').forEach(function (b) { b.disabled = false; });
     });

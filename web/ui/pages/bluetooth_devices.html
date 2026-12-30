@@ -4,7 +4,7 @@
 </div>
 
 {{/* The intro promises in-app pairing, which iOS cannot do (#3261). */}}
-{{ if not .ios }}<p class="muted">{{ T "bluetoothdevices.intro" }}</p>{{ end }}
+{{ if not .ios }}<div class="hint-row">{{ hint (T "bluetoothdevices.intro") }}</div>{{ end }}
 
 {{/* Degraded states (ADR-0078 consequences): a box with no Bluetooth
      (most non-Pi targets) or one whose D-Bus policy grant is missing gets
@@ -340,7 +340,7 @@
       say(T.scanning);
       scanOut.setAttribute('aria-busy', 'true');
       scanOut.innerHTML = '';
-      fetch('/api/bluetooth-devices/scan', { method: 'POST' })
+      UT.during(T.scanning, fetch('/api/bluetooth-devices/scan', { method: 'POST' }))
         .then(function (r) {
           // ut-docs#2157: same session-expiry shape as post() above.
           if (r.status === 401) { window.location.href = '/login'; return null; }
@@ -446,10 +446,9 @@
        pairing mode, which scan_help says. Disabled outright when the notice
        on the page says there is no Bluetooth to scan with. */}}
   <div id="bt-pair-section">
-    <p class="muted">{{ T "bluetoothdevices.scan_help" }}</p>
-    <button id="bt-scan-btn" type="button" class="btn primary" style="width:100%" {{ if or .root.unavailable .root.accessDenied .root.unsupported .root.adapterOff .root.permissionRequired }}disabled{{ end }}>{{ T "bluetoothdevices.scan_button" }}</button>
+    <div class="set-line"><button id="bt-scan-btn" type="button" class="btn primary" style="width:100%" {{ if or .root.unavailable .root.accessDenied .root.unsupported .root.adapterOff .root.permissionRequired }}disabled{{ end }}>{{ T "bluetoothdevices.scan_button" }}</button> {{ hint (T "bluetoothdevices.scan_help") }}</div>
     <div id="bt-scan-results" style="margin-block-start:.5rem"></div>
-    <p class="muted" style="margin-block-start:.5rem">{{ T "bluetoothdevices.candidates_help" }}</p>
+    <div class="hint-row">{{ hint (T "bluetoothdevices.candidates_help") }}</div>
   </div>
   {{/* Edit mode: the device, read-only (prefilled from the row's data-field-*;
        <output> is a form element, so record-dialog.js's setField fills it). */}}

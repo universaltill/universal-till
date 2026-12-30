@@ -1,12 +1,11 @@
 {{ define "content" }}
 <div class="page-head">
-  <h1>{{ T "designer.receipt.title" }}</h1>
+  <h1>{{ T "designer.receipt.title" }} {{ hint (T "designer.receipt.help") }}</h1>
   <a class="btn secondary" href="/settings#cat-receipts"><span class="back-arrow" aria-hidden="true">←</span> {{ T "settings.cat.receipts.label" }}</a>
 </div>
 
 <div class="catalog-layout">
   <div class="card">
-    <p class="muted">{{ T "designer.receipt.help" }}</p>
     <form id="rd-form"
           hx-post="/api/receipt-designer/preview" hx-target="#rd-preview" hx-swap="innerHTML"
           hx-trigger="input delay:300ms from:closest form, change from:closest form">
@@ -33,7 +32,7 @@
             <option value="right"{{ if eq .D.LogoAlign "right" }} selected{{ end }}>{{ T "designer.receipt.logo_right" }}</option>
           </select></label>
         <label><input type="checkbox" name="show_tracking_qr" {{ if .D.ShowTrackingQR }}checked{{ end }}{{ if not .TrackingAvailable }} disabled aria-describedby="rd-tracking-note"{{ end }}> {{ T "designer.receipt.show_tracking_qr" }}</label>
-        {{ if not .TrackingAvailable }}<small id="rd-tracking-note" class="muted">{{ if eq .TrackingNote "designer.receipt.tracking_qr_main_till_required" }}{{ T "designer.receipt.tracking_qr_main_till_required" }}{{ else }}{{ T "designer.receipt.tracking_qr_needs_plan" }}{{ end }}</small>{{ end }}
+        {{ if not .TrackingAvailable }}<small id="rd-tracking-note" class="visually-hidden">{{ if eq .TrackingNote "designer.receipt.tracking_qr_main_till_required" }}{{ T "designer.receipt.tracking_qr_main_till_required" }}{{ else }}{{ T "designer.receipt.tracking_qr_needs_plan" }}{{ end }}</small><span class="hint-row">{{ if eq .TrackingNote "designer.receipt.tracking_qr_main_till_required" }}{{ hint (T "designer.receipt.tracking_qr_main_till_required") }}{{ else }}{{ hint (T "designer.receipt.tracking_qr_needs_plan") }}{{ end }}</span>{{ end }}
       </div>
       <div class="rd-actions">
         <button class="btn primary" type="button"
@@ -44,8 +43,7 @@
       </div>
     </form>
     <hr style="margin:.8rem 0; border:none; border-top:1px dashed #d1d5db">
-    <h3>{{ T "designer.receipt.logo_title" }}</h3>
-    <p class="muted">{{ T "designer.receipt.logo_help" }}</p>
+    <h3>{{ T "designer.receipt.logo_title" }} {{ hint (T "designer.receipt.logo_help") }}</h3>
     {{ if .HasLogo }}<p><img src="/public/assets/logo/receipt-logo.png?v={{ .LogoV }}" alt="logo" style="max-width:12rem; max-height:5rem; background:#fff; border:1px dashed #d1d5db; padding:.3rem"></p>{{ end }}
     <form hx-post="/api/receipt-designer/logo" hx-target="#logo-msg" hx-swap="innerHTML" enctype="multipart/form-data"
           style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap">

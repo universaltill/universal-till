@@ -1,7 +1,7 @@
 {{ define "content" }}
 {{ $c := .customer }}
 <div class="cust-head">
-  <a class="btn secondary" href="/customers" aria-label="{{ T "customers.detail.back" }}">&larr;</a>
+  <a class="btn secondary" href="/customers"><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.customers" }}</a>
   <h1 style="overflow-wrap:anywhere; min-inline-size:0">{{ $c.Name }} {{ helpLink "customers" }}</h1>
   {{ if .canWrite }}
   <button class="btn danger" type="button" data-customer-remove="{{ $c.ID }}" data-after="page"

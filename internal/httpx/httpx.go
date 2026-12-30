@@ -241,12 +241,18 @@ var baseFuncs = template.FuncMap{
 	// claimed by another topic (the settings cards). Locale-less fallback for
 	// the same reason as helpHref above; FuncsFor overrides it locale-bound.
 	"helpLink": func(id string) template.HTML { return helpLinkHTML(id, DefaultLocale()) },
+	"hint":     func(text string) template.HTML { return hintHTML(text, DefaultLocale()) },
+	"helpHint": func(id, text string) template.HTML { return helpHintHTML(id, text, DefaultLocale()) },
 	// {{ range railEntries }} — the nav rail's primary links, resolved from
 	// uislot.CoreRail + the active `layout` plugins' rail-slot amendments
 	// (ADR-0088, ut-docs#1912; rail.go). Locale-less fallback for the same
 	// reason as helpHref/helpLink above (fragment renderers parse nav.html
 	// with baseFuncs only); FuncsFor overrides it locale-bound.
 	"railEntries": func() []RailEntry { return railEntriesFor(DefaultLocale(), requestVisibility(nil)) },
+	// {{ with officenav }} — the back office tree (office.go); nil without a
+	// request to build it for.
+	"officenav":   func() *OfficeNav { return nil },
+	"displaymode": DisplayMode,
 	// {{ if allowed "settings" }} — does THIS request pass a core VisibleIf
 	// predicate (ut-docs#3079: base.html's status-bar links to /settings and
 	// /plugins). Request-less fallback: fails closed once pages.Init has
@@ -330,6 +336,37 @@ func helpLinkHTML(id, locale string) template.HTML {
 	return template.HTML(fmt.Sprintf( //nolint:gosec // id is a repo topic slug (validated against the embedded manual above), label is escaped
 		`<a class="help-hint" href="%s" title="%s" aria-label="%s" data-testid="help-hint">?</a>`,
 		href, label, label))
+}
+
+// hintHTML is the small "?" that keeps explanations off the page (owner,
+// 2026-12-29: short pages; whoever wants the explanation opens it). The text
+// stays in the page, hidden, right after its button; app.js toggles it.
+// Never put an error, a refusal or a warning about money or lost data in it.
+func hintHTML(text, locale string) template.HTML { return hintWithHTML(text, "", locale) }
+
+// HintHTML is hintHTML for the few fragments that are written in Go.
+func HintHTML(text, locale string) string { return string(hintHTML(text, locale)) }
+
+// helpHintHTML is one "?" for a heading that has both an explanation and a
+// help page: the opened text ends with the link to the help page.
+func helpHintHTML(id, text, locale string) template.HTML {
+	if strings.TrimSpace(text) == "" {
+		return helpLinkHTML(id, locale)
+	}
+	link := strings.Replace(strings.Replace(string(helpLinkHTML(id, locale)), `class="help-hint"`, `class="hint-more"`, 1),
+		">?</a>", ">"+template.HTMLEscapeString(T(locale, "help.open"))+"</a>", 1)
+	return hintWithHTML(text, " "+link, locale)
+}
+
+// hintWithHTML: more is trusted markup made by this file.
+func hintWithHTML(text, more, locale string) template.HTML {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	return template.HTML(fmt.Sprintf( //nolint:gosec // both values are escaped
+		`<button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="%s">?</button><span class="hint-text" role="note" hidden>%s%s</span>`,
+		template.HTMLEscapeString(T(locale, "hint.show")), template.HTMLEscapeString(text), more))
 }
 
 // NewRenderer renders a layout + page (and optional partial) with funcs.
@@ -421,6 +458,7 @@ func withHelpHref(funcs template.FuncMap, r *http.Request) template.FuncMap {
 	visible := requestVisibility(r)
 	out["railEntries"] = func() []RailEntry { return railEntriesFor(locale, visible) }
 	out["allowed"] = allowedFunc(visible)
+	out["officenav"] = officeNavFor(r)
 	// ut-docs#3735: base.html's <body data-window-toggle> (F11 live window
 	// toggle), decided per request by pages.windowToggleOffered.
 	windowToggle := WindowToggleOn(r)
@@ -1635,6 +1673,8 @@ func FuncsFor(locale string) template.FuncMap {
 	// Locale-bound override of the baseFuncs fallback: the section "?" label
 	// translates with the page it sits on.
 	funcs["helpLink"] = func(id string) template.HTML { return helpLinkHTML(id, locale) }
+	funcs["hint"] = func(text string) template.HTML { return hintHTML(text, locale) }
+	funcs["helpHint"] = func(id, text string) template.HTML { return helpHintHTML(id, text, locale) }
 	// Locale-bound override of the baseFuncs fallback: a `layout` plugin's
 	// re-label falls back to the core label per THIS request's locale
 	// (ADR-0088 Decision G). The rail is the one per-request value
@@ -1965,8 +2005,10 @@ func RenderPartial(tplPath string, data any) http.HandlerFunc {
 // {{ template }}: RenderPartial parses only the one file otherwise.
 // ut-docs#7173: the live roster's Revoke uses the inline PIN panel.
 var partialDeps = map[string][]string{
-	"ui/partials/tills_roster.html":    {"ui/partials/tills_pin_panel.html"},
-	"ui/partials/shop_type_panel.html": {"ui/partials/shop_type_undo_slot.html"},
+	"ui/partials/tills_roster.html":               {"ui/partials/tills_pin_panel.html"},
+	"ui/partials/self_order_payment_picker.html":  {"ui/partials/self_order_type_toggle.html"},
+	"ui/partials/self_order_counter_confirm.html": {"ui/partials/self_order_type_toggle.html"},
+	"ui/partials/shop_type_panel.html":            {"ui/partials/shop_type_undo_slot.html"},
 	// ut-docs#7486: the kitchen display's rows include delivery orders.
 	"ui/partials/orders_list.html": {"ui/partials/delivery_card.html"},
 	// ut-docs#7101: the gallery viewer includes its slide template.

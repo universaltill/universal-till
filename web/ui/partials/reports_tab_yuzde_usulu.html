@@ -78,8 +78,7 @@
 </div>
 
 <div class="card" style="margin-top:1rem">
-  <h2>{{ T "reports.yuzde_usulu.record_collection_title" }}</h2>
-  <p class="muted">{{ T "reports.yuzde_usulu.record_collection_hint" }}</p>
+  <h2>{{ T "reports.yuzde_usulu.record_collection_title" }} {{ hint (T "reports.yuzde_usulu.record_collection_hint") }}</h2>
   <form id="yuzde-collection-form" hx-post="/api/reports/worker-allocations/pool-collections" hx-target="#report-tab-panel" hx-swap="innerHTML">
     {{ if .Period }}
     <input type="hidden" name="period" value="{{ .Period }}">
@@ -137,8 +136,7 @@
 </div>
 
 <div class="card" style="margin-top:1rem">
-  <h2>{{ T "reports.yuzde_usulu.record_distribution_title" }}</h2>
-  <p class="muted">{{ T "reports.yuzde_usulu.record_distribution_hint" }}</p>
+  <h2>{{ T "reports.yuzde_usulu.record_distribution_title" }} {{ hint (T "reports.yuzde_usulu.record_distribution_hint") }}</h2>
   {{/* Posts to the EXISTING worker-allocations endpoint with
        source_type=yuzde_usulu_pool — one ledger, two filtered views
        (ADR-0063 Decision 2), not a second write path. */}}

@@ -21,7 +21,7 @@
   <details class="allergen-record"{{ if .Open }} open{{ end }}>
     <summary><strong>{{ .Name }}</strong>: {{ .StateText }}</summary>
     {{ if eq .Kind "variant" }}<p class="muted">{{ T "allergens.variant_hint" }}</p>{{ end }}
-    {{ if eq .Kind "option" }}<p class="muted">{{ T "allergens.option_hint" }}</p>{{ end }}
+    {{ if eq .Kind "option" }}{{ hint (T "allergens.option_hint") }}{{ end }}
     <form data-allergen-form hx-post="/api/catalog/allergens" hx-target="#{{ $p.Target }}" hx-swap="outerHTML">
       <input type="hidden" name="kind" value="{{ .Kind }}">
       <input type="hidden" name="id" value="{{ .ID }}">

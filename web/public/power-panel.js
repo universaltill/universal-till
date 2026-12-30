@@ -70,6 +70,8 @@
     if (!m) return;
     m.textContent = text;
     m.className = 'power-msg ' + (kind || '');
+    var c = root(); // while something is under way: only a spinner and what is happening
+    if (c) c.classList.toggle('is-working', kind === 'status' && c.getAttribute('aria-busy') === 'true');
     if (kind === 'error') m.setAttribute('role', 'alert'); else m.removeAttribute('role');
     if (text) m.scrollIntoView({ block: 'nearest' }); // a scrolled panel must not hide the answer
   }
@@ -101,11 +103,24 @@
   // stays open), and once the new version has acted and no longer answers,
   // says the till is closed. It never reloads into a sign-in page mid-update.
   function watchUpdate(T, then, version, buttons, pinEl, c) {
+    // The same bar as the update box, under the panel's own message.
+    function progress(d) {
+      var el = c.querySelector('.update-bar');
+      if (!d) { if (el) el.remove(); return; }
+      if (!window.UT || !UT.updateBar) return;
+      if (!el) {
+        el = document.createElement('div'); el.className = 'update-bar';
+        var msg = document.getElementById('power-msg');
+        if (msg) msg.after(el); else c.append(el);
+      }
+      UT.updateBar(el, d);
+    }
     var sawFinishing = false, misses = 0, signedOut = 0, tries = 0;
     function reopen(text, kind) {
+      progress(null);
       c.removeAttribute('aria-busy');
       buttons.forEach(function (x) { x.disabled = false; });
-      pinEl.disabled = false;
+      if (pinEl) pinEl.disabled = false;
       say(text, kind || 'error');
     }
     function poll() {
@@ -140,12 +155,13 @@
             buttons.forEach(function (x) { if (x.getAttribute('data-power-action') === 'update') x.disabled = true; });
             return;
           }
+          progress(d && d.state === 'updating' && d.step ? d : null);
           setTimeout(poll, 1000);
         })
         .catch(function () {
-          misses++;
+          misses++; progress(null);
           // Down for good after the new version said it is closing: done.
-          if (sawFinishing && misses >= 8) { say(T.gone, 'status'); return; }
+          if (sawFinishing && misses >= 8) { c.removeAttribute('aria-busy'); say(T.gone, 'status'); return; }
           setTimeout(poll, 1000);
         });
     }
@@ -172,6 +188,8 @@
       updated: c.getAttribute('data-t-updated'),
       notClosed: c.getAttribute('data-t-not-closed'),
       gone: c.getAttribute('data-t-gone'),
+      closeStillOpen: c.getAttribute('data-t-close-still-open'),
+      closeTryAgain: c.getAttribute('data-t-close-try-again'),
       updateSlow: c.getAttribute('data-t-update-slow')
     };
     T.android = {
@@ -187,9 +205,9 @@
       wrongpin: c.getAttribute('data-t-android-wrongpin'),
       permission: c.getAttribute('data-t-android-permission')
     };
-    if (!pinEl || pinEl.value.trim() === '') {
+    if (pinEl && pinEl.value.trim() === '') {
       say(T.pin, 'error');
-      if (pinEl) pinEl.focus();
+      pinEl.focus();
       return;
     }
     say('', '');
@@ -200,9 +218,11 @@
       if (ok !== true) return;
       var old = c.querySelector('[data-power-old-error]');
       if (old) old.hidden = true; // the last try's reason: this try has its own answer (ut-docs#8849)
-      var pin = pinEl.value;
+      var pin = pinEl ? pinEl.value : '';
       var buttons = c.querySelectorAll('[data-power-action]');
       buttons.forEach(function (x) { x.disabled = true; });
+      // Shown at the press, before the till has answered.
+      if (action !== 'android-update') { c.setAttribute('aria-busy', 'true'); say(c.getAttribute('data-t-working'), 'status'); }
       if (action === 'android-update') {
         var androidRunning = true;
         androidPanelRunning = true;
@@ -210,17 +230,18 @@
           if (!androidRunning) return;
           androidRunning = false;
           androidPanelRunning = false;
+          c.removeAttribute('aria-busy');
           buttons.forEach(function (x) { x.disabled = false; });
-          pinEl.disabled = false;
+          if (pinEl) pinEl.disabled = false;
           say(text, 'error');
-          if (focusPin) pinEl.focus();
+          if (focusPin && pinEl) pinEl.focus();
         };
-        pinEl.value = '';
-        pinEl.disabled = true;
+        if (pinEl) { pinEl.value = ''; pinEl.disabled = true; }
         if (!window.utAndroidUpdater || typeof window.utAndroidUpdater.install !== 'function') {
           finishAndroid(T.android.nobridge);
           return;
         }
+        c.setAttribute('aria-busy', 'true');
         say(T.android.downloading, 'status');
         window.utAndroidUpdater.install(pin).then(function (outcome) {
           if (outcome === 'started') return;
@@ -247,26 +268,45 @@
         if (res.gone) return;
         var d = res.ok && res.j && res.j.data;
         if (d) {
-          pinEl.value = ''; pinEl.disabled = true;
+          if (pinEl) { pinEl.value = ''; pinEl.disabled = true; }
           c.setAttribute('aria-busy', 'true');
           if (d.updating === true) {
             say(d.downloads === true ? T.updatingDownload : T.updating, 'status');
             watchUpdate(T, d.then, d.version, buttons, pinEl, c);
           }
           else if (d.restarting === true) { say(T.restarting, 'status'); waitForTill(T.slow); }
-          else if (d.closing === true) { say(d.mechanism === 'native' ? T.closingNative : T.closing, 'status'); }
+          else if (d.closing === true) {
+            say(d.mechanism === 'native' ? T.closingNative : T.closing, 'status');
+            if (action === 'close') setTimeout(function () {
+              fetch('/healthz', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+                if (!r.ok || !c.isConnected) return;
+                c.removeAttribute('aria-busy');
+                buttons.forEach(function (x) {
+                  var closeButton = x.getAttribute('data-power-action') === 'close';
+                  x.disabled = !closeButton;
+                  if (closeButton) {
+                    var label = x.querySelector('[data-power-label]');
+                    if (label) label.textContent = T.closeTryAgain;
+                  }
+                });
+                say(T.closeStillOpen, 'error');
+              }).catch(function () {});
+            }, 15_000);
+          }
           else if (d.powering_off === true) { say(T.off, 'status'); }
           var m = msgEl(); if (m) m.focus();
           return;
         }
+        c.removeAttribute('aria-busy');
         buttons.forEach(function (x) { x.disabled = false; });
         var e = res.j && res.j.error;
-        pinEl.value = ''; // never leave a manager PIN in the field
+        if (pinEl) pinEl.value = ''; // never leave a manager PIN in the field
         say((e && e.message) || T.err, 'error');
-        if (e && (e.code === 'pin_required' || e.code === 'pin_invalid')) pinEl.focus();
+        if (pinEl && e && (e.code === 'pin_required' || e.code === 'pin_invalid' || e.code === 'pin_not_authorized')) pinEl.focus();
       }).catch(function () {
+        c.removeAttribute('aria-busy');
         buttons.forEach(function (x) { x.disabled = false; });
-        pinEl.value = '';
+        if (pinEl) pinEl.value = '';
         say(T.err, 'error');
       });
     });
@@ -282,6 +322,7 @@
       installing: c.getAttribute('data-t-android-installing'),
       retry: c.getAttribute('data-t-android-retry'),
       again: c.getAttribute('data-t-android-again'),
+      busy: c.getAttribute('data-t-android-busy'),
       permission: c.getAttribute('data-t-android-permission')
     };
     if (s.state === 'downloading') {
@@ -289,15 +330,17 @@
       say(text, 'status');
     } else if (s.state === 'ready' || s.state === 'installing') {
       say(T.installing, 'status');
-    } else if (s.state === 'closed') {
+    } else if (s.state === 'closed' || (s.state === 'downloaded' && s.error === 'busy')) {
       androidPanelRunning = false;
+      c.removeAttribute('aria-busy');
       var buttons = c.querySelectorAll('[data-power-action]');
       buttons.forEach(function (x) { x.disabled = false; });
       var pin = document.getElementById('power-pin');
       if (pin) pin.disabled = false;
-      say(T.again, 'status');
+      say(s.state === 'closed' ? T.again : T.busy, 'status');
     } else if (s.state === 'failed' || s.state === 'needs_permission') {
       androidPanelRunning = false;
+      c.removeAttribute('aria-busy');
       var buttonsAgain = c.querySelectorAll('[data-power-action]');
       buttonsAgain.forEach(function (x) { x.disabled = false; });
       var pinAgain = document.getElementById('power-pin');
@@ -309,5 +352,16 @@
   document.addEventListener('click', function (e) {
     var b = e.target && e.target.closest && e.target.closest('[data-power-action]');
     if (b && !b.disabled) run(b);
+  });
+
+  // Tablet keyboards often expose this as Enter, Go, or a tick key. Follow
+  // the same close button path, including the till confirmation.
+  document.addEventListener('keydown', function (e) {
+    var pin = e.target && e.target.closest && e.target.closest('#power-pin');
+    if (!pin || (e.key !== 'Enter' && e.key !== 'Go')) return;
+    var close = document.querySelector('[data-power-action="close"]');
+    if (!close || close.disabled) return;
+    e.preventDefault();
+    run(close);
   });
 })();

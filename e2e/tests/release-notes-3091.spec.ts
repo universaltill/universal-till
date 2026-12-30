@@ -54,6 +54,7 @@ test('after an update the chip shows until opened, and Settings → About shows 
   // The running version's own note is first, with real embedded content.
   const first = about.getByTestId('release-note').first();
   await expect(first).toHaveAttribute('data-version', running);
+  await first.locator('summary').click();
   await expect(first.locator('h5').first()).toBeVisible();
   await expect(first.locator('li').first()).not.toBeEmpty();
 

@@ -107,7 +107,7 @@ func TestSelfOrderShop_NoTable_TakeawayToggleStillSwitches(t *testing.T) {
 		return rec
 	}
 	post("/api/self-order/scan", "code=5000001")
-	cart := post("/api/self-order/order-type", "order_type=takeaway")
+	cart := post("/api/self-order/order-type", "order_type=takeaway&at=payment")
 	if !strings.Contains(cart.Body.String(), `"order_type":"takeaway"`) {
 		t.Fatalf("a plain kiosk cart must still offer the takeaway toggle: %s", cart.Body.String())
 	}

@@ -135,6 +135,7 @@ test.describe.serial('diagnostic mode indicator (ut-docs#2169, ADR-0092 §7)', (
     await expect(chip(page)).toHaveCount(0);
 
     // A wrong code is refused with a message and nothing turns on.
+    await page.getByTestId('diagnostics-have-code').locator('summary').click({ position: { x: 5, y: 10 } });
     await page.getByTestId('diagnostics-code').fill('not-the-code');
     await page.getByTestId('diagnostics-activate').click();
     await expect(page.getByTestId('diagnostics-error')).toBeVisible();

@@ -173,14 +173,17 @@ WHERE source_type = ? AND local_date BETWEEN date(?) AND date(?)`
 		// shortfall against Allocated. See the type's own doc comment for
 		// why cashierID scopes via the sale's cashier, not the allocation's.
 		receivedQuery := `
-SELECT COALESCE(SUM(p.tip_amount), 0) FROM payments p
+SELECT COALESCE(SUM(CASE WHEN s.sale_type = 'return' THEN -p.tip_amount ELSE p.tip_amount END), 0) FROM payments p
 JOIN sales s ON s.id = p.sale_id
 WHERE p.local_date BETWEEN date(?) AND date(?)
   AND s.status = 'completed'
   AND COALESCE(p.tip_recipient, 'employee') = 'employee'`
 		receivedArgs := []any{from, to}
 		if cashierID != "" {
-			receivedQuery += ` AND s.cashier_id = ?`
+			// A returned tip comes off whoever took it, not whoever made the refund.
+			receivedQuery += ` AND CASE WHEN s.sale_type = 'return' THEN
+    COALESCE((SELECT o.cashier_id FROM sale_links k JOIN sales o ON o.id = k.original_sale_id WHERE k.sale_id = s.id LIMIT 1), s.cashier_id)
+    ELSE s.cashier_id END = ?`
 			receivedArgs = append(receivedArgs, cashierID)
 		}
 		if err := r.db.QueryRowContext(ctx, receivedQuery, receivedArgs...).Scan(&out.ReceivedMinor); err != nil {

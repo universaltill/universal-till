@@ -49,6 +49,37 @@ enum class PermissionResume { GRANTED, STILL_DENIED }
  * device facts, and these run as plain JVM unit tests (src/test).
  */
 object UpdateLogic {
+    const val DOWNLOAD_STUCK_MS = 15_000L
+    val RETRY_WAIT_SECONDS = listOf(2L, 5L, 10L, 20L)
+    private val downloadGate = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun shouldResume(partLength: Long, supportsRanges: Boolean, validatorMatches: Boolean): Boolean =
+        partLength > 0 && supportsRanges && validatorMatches
+
+    fun retryWaitSeconds(retryIndex: Int): Long? = RETRY_WAIT_SECONDS.getOrNull(retryIndex)
+
+    fun isStuck(nowMs: Long, lastProgressMs: Long): Boolean = nowMs - lastProgressMs >= DOWNLOAD_STUCK_MS
+
+    fun shouldRestartOnPress(running: Boolean, nowMs: Long, lastProgressMs: Long): Boolean =
+        running && isStuck(nowMs, lastProgressMs)
+
+    fun tryAcquireDownload(): Boolean = downloadGate.compareAndSet(false, true)
+
+    fun releaseDownload() { downloadGate.set(false) }
+
+    fun errorCodeFor(reason: String): String {
+        val value = reason.lowercase()
+        return when {
+            value in setOf("offline", "no_space", "server", "refused", "installer") -> value
+            "unknownhost" in value || "offline" in value || "network is unreachable" in value ||
+                "connectexception" in value || "sockettimeout" in value || "connection refused" in value -> "offline"
+            "installer" in value || "packageinstaller" in value -> "installer"
+            "no space" in value || "no_space" in value || "enospc" in value -> "no_space"
+            "refus" in value || "signature" in value || "package" in value -> "refused"
+            else -> "server"
+        }
+    }
+
     const val ABI_ARM64 = "arm64-v8a"
     const val ABI_ARMV7 = "armeabi-v7a"
 
@@ -92,6 +123,9 @@ object UpdateLogic {
 
     /** ut-docs#6551: the nightly download finished and passed the check; nothing is installing. */
     const val STATE_DOWNLOADED = "downloaded"
+
+    /** With [STATE_DOWNLOADED]: not installed because a sale, order or payment is open. */
+    const val ERROR_BUSY = "busy"
 
     /** ut-docs#6551: what to do once [checkUpdateApk] answered. A prefetch never installs. */
     fun afterCheck(

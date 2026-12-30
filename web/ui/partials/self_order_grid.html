@@ -6,7 +6,7 @@
             hx-get="/api/self-order/modifiers?item={{ .ItemID }}&code={{ .Code }}"
             hx-target="#selforder-modal" hx-swap="innerHTML"
             data-after-request="show-modal:selforder-modal">
-      <img class="selforder-tile-img" src="{{ imgv .ImageURL }}" alt="" loading="lazy" data-fallback="none">
+      {{ if .ImageURL }}<img class="selforder-tile-img" src="{{ imgv .ImageURL }}" alt="" loading="lazy" data-fallback="none">{{ else }}<span class="selforder-tile-initials" aria-hidden="true">{{ initials .Name }}</span>{{ end }}
       <span class="selforder-tile-name">{{ .Name }}</span>
       <span class="selforder-tile-price">{{ money .PriceMinor }}</span>
     </button>
@@ -14,7 +14,7 @@
     <button type="button" class="selforder-tile" data-cat="{{ .CategoryID }}"
             hx-post="/api/self-order/scan" hx-vals='{{ jsonVals "code" .Code }}'
             hx-target="#selforder-cart" hx-swap="outerHTML">
-      <img class="selforder-tile-img" src="{{ imgv .ImageURL }}" alt="" loading="lazy" data-fallback="none">
+      {{ if .ImageURL }}<img class="selforder-tile-img" src="{{ imgv .ImageURL }}" alt="" loading="lazy" data-fallback="none">{{ else }}<span class="selforder-tile-initials" aria-hidden="true">{{ initials .Name }}</span>{{ end }}
       <span class="selforder-tile-name">{{ .Name }}</span>
       <span class="selforder-tile-price">{{ money .PriceMinor }}</span>
     </button>

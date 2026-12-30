@@ -222,7 +222,8 @@ func readCutoutPhoto(r *http.Request) ([]byte, string, error) {
 // cutoutBackground maps the form's background choice to the tile fill
 // (design §5): "tile" (the default) fills with tileColor, which must be a
 // palette colour (catalogtypes.ValidItemColor — never a free value) or
-// empty for white; "white"; "transparent" (nil, no fill).
+// empty for white; "custom" fills with any "#rrggbb" (the picture's own
+// background, never the tile's colour); "white"; "transparent" (nil, no fill).
 func cutoutBackground(choice, tileColor string) (color.Color, bool) {
 	switch strings.TrimSpace(choice) {
 	case "", "tile":
@@ -238,6 +239,12 @@ func cutoutBackground(choice, tileColor string) (color.Color, bool) {
 			return nil, false
 		}
 		return c, true
+	case "custom": // the operator's own colour from the picker, exactly "#rrggbb"
+		c, err := hexColor(strings.TrimSpace(tileColor))
+		if err != nil {
+			return nil, false
+		}
+		return c, true
 	case "white":
 		return color.White, true
 	case "transparent":
@@ -246,9 +253,8 @@ func cutoutBackground(choice, tileColor string) (color.Color, bool) {
 	return nil, false
 }
 
-// hexColor parses a "#rrggbb" palette value. Callers pass only values
-// catalogtypes.ValidItemColor accepted; anything else is an error, never a
-// silent black tile.
+// hexColor parses "#rrggbb"; anything else is an error, never a silent black
+// tile.
 func hexColor(s string) (color.Color, error) {
 	b, err := hex.DecodeString(strings.TrimPrefix(s, "#"))
 	if err != nil || len(b) != 3 || !strings.HasPrefix(s, "#") {

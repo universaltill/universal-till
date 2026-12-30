@@ -6,8 +6,7 @@
 
 {{ if .errKey }}<p class="login-error" role="alert">{{ T .errKey }}</p>{{ end }}
 
-<h2>{{ T "menulayout.tiles.title" }}</h2>
-<p class="muted">{{ T "menulayout.tiles.intro" }}</p>
+<h2>{{ T "menulayout.tiles.title" }} {{ hint (T "menulayout.tiles.intro") }}</h2>
 <div class="card users-list menulayout-all-section" data-testid="menu-all-tiles">
   <table class="table">
     <thead><tr><th>{{ T "menulayout.col.destination" }}</th><th>{{ T "menulayout.col.state" }}</th><th></th></tr></thead>
@@ -31,8 +30,7 @@
   </table>
 </div>
 
-<h2>{{ T "menulayout.hidden.title" }}</h2>
-<p class="muted">{{ T "menulayout.intro" }}</p>
+<h2>{{ T "menulayout.hidden.title" }} {{ hint (T "menulayout.intro") }}</h2>
 
 {{ if and (not .rows) (not .amended) }}
 <p class="muted">{{ T "menulayout.none" }}</p>
@@ -99,8 +97,7 @@
      "restore" button; a merchant who wants the core default back
      uninstalls or reconfigures the plugin, same as for any other plugin
      behaviour. */}}
-<h2>{{ T "menulayout.amended.title" }}</h2>
-<p class="muted">{{ T "menulayout.amended.intro" }}</p>
+<h2>{{ T "menulayout.amended.title" }} {{ hint (T "menulayout.amended.intro") }}</h2>
 <div class="card users-list menulayout-amended-section">
   <table class="table">
     <thead>

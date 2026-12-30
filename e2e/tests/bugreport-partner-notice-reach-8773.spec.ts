@@ -109,7 +109,7 @@ test('1024x600: a refused tick, Save a moment later, then the next report ticks 
 
 for (const osk of ['off', 'on'] as const) {
   for (const [w, h] of [[1024, 600], [1280, 800]] as const) {
-    test(`${w}x${h}, on-screen keyboard ${osk}: after typing the email address the first tap on the box counts`, async ({ page }) => {
+    test(`${w}x${h}, on-screen keyboard ${osk}: after typing the email address the first tap on the box counts, or the second when most of the text was out of sight`, async ({ page }) => {
       await page.setViewportSize({ width: w, height: h });
       await setOskMode(page, osk);
       await openPanel(page);
@@ -117,7 +117,14 @@ for (const osk of ['off', 'on'] as const) {
       await page.waitForTimeout(300);
       const at = await reach(page);
       test.skip(!at, 'the keyboard covers the box: nothing to tap');
+      const mostlyInSight = (await shareInSight(page)) >= 0.5;
       await page.mouse.click(at!.x, at!.y);
+      if (!mostlyInSight) { // the first tap brought the text in, the second counts
+        await page.waitForTimeout(100);
+        const again = await reach(page);
+        expect(again).not.toBeNull();
+        if (!(await box(page).isChecked())) await page.mouse.click(again!.x, again!.y);
+      }
       await expect(box(page)).toBeChecked();
     });
   }

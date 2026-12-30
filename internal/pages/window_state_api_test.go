@@ -6,11 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
@@ -18,9 +20,9 @@ import (
 // is both the desktop shell's pre-login read of the display preferences AND
 // the shell's live control poll. It must work unauthenticated (mirrors
 // /healthz), and it must be fail-closed: chrome-hiding modes (kiosk,
-// fullscreen) are served ONLY to a client advertising control=live — i.e.
-// one that will really apply them and can also leave them — everything
-// else gets "normal". The shell, not this handler, applies either
+// fullscreen) are served only to the desktop shell's control=live poll or
+// the loopback-only Android native shell. Other clients get "normal". The
+// shell, not this handler, applies either
 // preference (see settings_page.go's launch-on-startup handler comment).
 
 // liveShellRequest builds a control-poll request the way the real shell
@@ -52,6 +54,49 @@ func decodeWindowModeBody(t *testing.T, rec *httptest.ResponseRecorder) (mode st
 	return body.Data.WindowMode, body.Data.LaunchOnStartup, body.Data.Rev
 }
 
+func completedWindowStateDeps(t *testing.T) (*http.ServeMux, *common.Deps) {
+	t.Helper()
+	mux, svc, d := newFullAuthDeps(t)
+	hash, err := auth.HashPIN("2468")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Repo().SetUserPIN(t.Context(), mgrUser.ID, hash); err != nil {
+		t.Fatal(err)
+	}
+	return mux, d
+}
+
+func TestFinishSetupWindowModeMigratesOnlyProvisionedKiosk(t *testing.T) {
+	tests := []struct {
+		name, initial, marker string
+		want                  string
+	}{
+		{"provisioned kiosk becomes maximized", "kiosk", "2026-12-29T12:00:00Z", "maximized"},
+		{"owner choice stays unchanged", "fullscreen", "2026-12-29T12:00:00Z", "fullscreen"},
+		{"unprovisioned kiosk stays unchanged", "kiosk", "", "kiosk"},
+		{"already migrated stays unchanged", "maximized", "2026-12-29T12:00:00Z", "maximized"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, d := completedWindowStateDeps(t)
+			if err := d.Settings.Set(t.Context(), common.KeyWindowMode, tt.initial); err != nil {
+				t.Fatal(err)
+			}
+			if tt.marker != "" {
+				if err := d.Settings.Set(t.Context(), desktopWindowDefaultsProvisionedKey, tt.marker); err != nil {
+					t.Fatal(err)
+				}
+			}
+			finishSetupWindowMode(t.Context(), d)
+			got, ok, err := d.Settings.Get(t.Context(), common.KeyWindowMode)
+			if err != nil || !ok || got != tt.want {
+				t.Errorf("window mode = %q (present=%v, err=%v), want %q", got, ok, err, tt.want)
+			}
+		})
+	}
+}
+
 // TestWindowStateAPI_FailClosedDowngradesChromeHidingForPlainClients is
 // the load-bearing test of ADR-0064 Decision 3: with kiosk live, a plain
 // request (old shell, browser, curl, any other local process — anything
@@ -60,7 +105,14 @@ func decodeWindowModeBody(t *testing.T, rec *httptest.ResponseRecorder) (mode st
 // served kiosk to everyone, which is exactly how a .deb install ended up
 // fullscreen-undecorated with an exit button wired to a no-op.
 func TestWindowStateAPI_FailClosedDowngradesChromeHidingForPlainClients(t *testing.T) {
-	mux, _, d := newFullAuthDeps(t)
+	mux, svc, d := newFullAuthDeps(t)
+	hash, err := auth.HashPIN("2468")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Repo().SetUserPIN(t.Context(), mgrUser.ID, hash); err != nil {
+		t.Fatal(err)
+	}
 
 	d.Shell.SetMode("kiosk")
 	st := d.CurrentState()
@@ -93,6 +145,19 @@ func TestWindowStateAPI_FailClosedDowngradesChromeHidingForPlainClients(t *testi
 		t.Fatal("control=live rev = 0, want the channel's revision")
 	}
 
+	// Android's native shell reads the preference from loopback regardless
+	// of the attached desktop shell, while LAN callers still fail closed.
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, liveShellRequest("/api/window-mode?control=android"))
+	if mode, _, _ = decodeWindowModeBody(t, rec); mode != "kiosk" {
+		t.Fatalf("loopback control=android window_mode = %q, want kiosk", mode)
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/window-mode?control=android", nil))
+	if mode, _, _ = decodeWindowModeBody(t, rec); mode != "normal" {
+		t.Fatalf("LAN control=android window_mode = %q, want normal", mode)
+	}
+
 	// Only the exact value "live" counts as the capability claim.
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, liveShellRequest("/api/window-mode?control=yes-really"))
@@ -101,8 +166,70 @@ func TestWindowStateAPI_FailClosedDowngradesChromeHidingForPlainClients(t *testi
 	}
 }
 
-func TestWindowStateAPI_NonChromeHidingModeServedToEveryone(t *testing.T) {
+func TestWindowStateAPI_FirstBootIsFramedAndCompletionReleasesShellPoll(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
+	d.Shell.SetMode("kiosk")
+	if err := d.Settings.Set(t.Context(), common.KeyWindowMode, "kiosk"); err != nil {
+		t.Fatal(err)
+	}
+	st := d.CurrentState()
+	st.WindowMode = "kiosk"
+	d.SetState(st)
+
+	for _, target := range []string{"/api/window-mode", "/api/window-mode?control=live&applied="} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.RemoteAddr = "127.0.0.1:54321"
+		mux.ServeHTTP(rec, req)
+		mode, _, _ := decodeWindowModeBody(t, rec)
+		if mode != "normal" {
+			t.Errorf("first-boot %s mode = %q, want normal", target, mode)
+		}
+	}
+	if stored, _, _ := d.Settings.Get(t.Context(), common.KeyWindowMode); stored != "kiosk" {
+		t.Fatalf("first-boot changed stored mode to %q, want kiosk", stored)
+	}
+
+	_, rev := d.Shell.Snapshot()
+	result := make(chan struct{})
+	go func() {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, liveShellRequest("/api/window-mode?control=live&wait=20&since="+strconv.FormatUint(rev, 10)+"&applied=normal"))
+		close(result)
+	}()
+
+	// Finish the same first-boot flow that GateOnFirstBoot's checker observes.
+	if rec := postForm(mux, "/api/setup", url.Values{
+		"pin": {"2468"}, "pin_confirm": {"2468"}, "country": {"GB"}, "currency": {"GBP"},
+		"tax_rate_pct": {"20"}, "store_name": {"Corner Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
+	}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("complete first boot: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	select {
+	case <-result:
+	case <-time.After(time.Second):
+		t.Fatal("shell long poll was not released when first boot completed")
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, liveShellRequest("/api/window-mode?control=live&applied=normal"))
+	if mode, _, gotRev := decodeWindowModeBody(t, rec); mode != "kiosk" || gotRev <= rev {
+		t.Fatalf("after setup mode/rev = %q/%d, want kiosk and revision > %d", mode, gotRev, rev)
+	}
+}
+
+func TestWindowStateAPI_UnreadableFirstBootStateIsFramed(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	d.AuthSvc = nil
+	d.Shell.SetMode("kiosk")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, liveShellRequest("/api/window-mode?control=live&applied="))
+	if mode, _, _ := decodeWindowModeBody(t, rec); mode != "normal" {
+		t.Fatalf("unreadable first-boot mode = %q, want normal", mode)
+	}
+}
+
+func TestWindowStateAPI_NonChromeHidingModeServedToEveryone(t *testing.T) {
+	mux, d := completedWindowStateDeps(t)
 	d.Shell.SetMode("maximized")
 
 	rec := httptest.NewRecorder()
@@ -113,7 +240,7 @@ func TestWindowStateAPI_NonChromeHidingModeServedToEveryone(t *testing.T) {
 }
 
 func TestWindowStateAPI_DefaultsToNormalAndStartupOff(t *testing.T) {
-	mux, _, _ := newFullAuthDeps(t)
+	mux, _ := completedWindowStateDeps(t)
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/window-mode", nil))
@@ -130,7 +257,7 @@ func TestWindowStateAPI_DefaultsToNormalAndStartupOff(t *testing.T) {
 // wait= parked on the current revision must return promptly — with the new
 // mode — when another goroutine changes it (the exit-to-os path).
 func TestWindowStateAPI_LongPollReleasedBySetMode(t *testing.T) {
-	mux, _, d := newFullAuthDeps(t)
+	mux, d := completedWindowStateDeps(t)
 	d.Shell.SetMode("kiosk")
 	_, rev := d.Shell.Snapshot()
 
@@ -173,7 +300,7 @@ func TestWindowStateAPI_LongPollReleasedBySetMode(t *testing.T) {
 // with or without clamping — review of ut-docs#1039, finding 10). The
 // clamp itself is pinned numerically by TestClampShellPollWait below.
 func TestWindowStateAPI_StaleSinceReturnsImmediatelyEvenWithHugeWait(t *testing.T) {
-	mux, _, d := newFullAuthDeps(t)
+	mux, d := completedWindowStateDeps(t)
 	d.Shell.SetMode("kiosk") // rev now 2; since=1 is stale
 
 	start := time.Now()
@@ -190,7 +317,7 @@ func TestWindowStateAPI_StaleSinceReturnsImmediatelyEvenWithHugeWait(t *testing.
 // TestWindowStateAPI_AppliedParamUpdatesAttached: carrying applied= on a
 // control=live poll is the shell's heartbeat AND its acknowledgement.
 func TestWindowStateAPI_AppliedParamUpdatesAttached(t *testing.T) {
-	mux, _, d := newFullAuthDeps(t)
+	mux, d := completedWindowStateDeps(t)
 
 	if d.Shell.Attached(common.ShellAttachedWindow) {
 		t.Fatal("Attached = true before any poll, want false")
@@ -209,7 +336,7 @@ func TestWindowStateAPI_AppliedParamUpdatesAttached(t *testing.T) {
 	}
 	// A plain (non-live) request is NOT a heartbeat — no capability claim,
 	// no attach. Verified via a fresh deps so the previous poll can't mask it.
-	mux2, _, d2 := newFullAuthDeps(t)
+	mux2, d2 := completedWindowStateDeps(t)
 	rec = httptest.NewRecorder()
 	mux2.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/window-mode?applied=normal", nil))
 	if d2.Shell.Attached(common.ShellAttachedWindow) {
@@ -221,7 +348,7 @@ func TestWindowStateAPI_AppliedParamUpdatesAttached(t *testing.T) {
 // request context (the client hung up) must release a parked long poll
 // immediately, not leak the goroutine until the wait elapses.
 func TestWindowStateAPI_ClientDisconnectReleasesHandler(t *testing.T) {
-	mux, _, d := newFullAuthDeps(t)
+	mux, d := completedWindowStateDeps(t)
 	_, rev := d.Shell.Snapshot()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -259,7 +386,15 @@ func TestWindowStateAPI_LiveClientDowngradedUnlessShellChannelIsExitPath(t *test
 	// persisted preference (exactly what pages.Init does), never marked as
 	// the exit path because the kiosk controller, not
 	// ShellPollWindowController, owns the window there.
-	d := &common.Deps{Shell: common.NewShellChannel("kiosk")}
+	_, svc, _ := newFullAuthDeps(t)
+	hash, err := auth.HashPIN("2468")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Repo().SetUserPIN(t.Context(), mgrUser.ID, hash); err != nil {
+		t.Fatal(err)
+	}
+	d := &common.Deps{Shell: common.NewShellChannel("kiosk"), AuthSvc: svc}
 	mux := http.NewServeMux()
 	registerWindowState(mux, d)
 
@@ -271,7 +406,7 @@ func TestWindowStateAPI_LiveClientDowngradedUnlessShellChannelIsExitPath(t *test
 
 	// Half 2: same request, but the channel IS consumed by the polled
 	// controller (the desktop-shell topology) — the real mode is served.
-	d2 := &common.Deps{Shell: common.NewShellChannel("kiosk")}
+	d2 := &common.Deps{Shell: common.NewShellChannel("kiosk"), AuthSvc: svc}
 	d2.WindowCtl = common.NewShellPollWindowController(d2.Shell, nil)
 	mux2 := http.NewServeMux()
 	registerWindowState(mux2, d2)
@@ -290,7 +425,7 @@ func TestWindowStateAPI_LiveClientDowngradedUnlessShellChannelIsExitPath(t *test
 // poll, keep Attached() true on a shell-less till, nor spoof an applied=
 // acknowledgement into WaitApplied.
 func TestWindowStateAPI_ControlLiveFromLANTreatedAsPlainClient(t *testing.T) {
-	mux, _, d := newFullAuthDeps(t)
+	mux, d := completedWindowStateDeps(t)
 	d.Shell.SetMode("kiosk")
 
 	start := time.Now()
@@ -318,7 +453,7 @@ func TestWindowStateAPI_ControlLiveFromLANTreatedAsPlainClient(t *testing.T) {
 // handler answers immediately with the current state instead of pinning
 // another goroutine+connection for up to ShellPollMaxWait.
 func TestWindowStateAPI_ParkedPollsCapped(t *testing.T) {
-	mux, _, d := newFullAuthDeps(t)
+	mux, d := completedWindowStateDeps(t)
 	_, rev := d.Shell.Snapshot()
 
 	var wg sync.WaitGroup
@@ -404,7 +539,8 @@ func TestWindowStateAPI_AdoptionNeverEscalatesToChromeHiding(t *testing.T) {
 // included: an operator who re-applies kiosk right after a server start
 // means it.
 func TestWindowStateAPI_NoAdoptionAfterExplicitSetMode(t *testing.T) {
-	d := &common.Deps{Shell: common.NewShellChannel("kiosk")}
+	_, base := completedWindowStateDeps(t)
+	d := &common.Deps{Shell: common.NewShellChannel("kiosk"), AuthSvc: base.AuthSvc}
 	d.WindowCtl = common.NewShellPollWindowController(d.Shell, nil)
 	d.Shell.SetMode("kiosk") // explicit (a no-op change, still an instruction)
 	mux := http.NewServeMux()
@@ -438,7 +574,7 @@ func (r *recordingHeartbeatController) RecordInputHeartbeat() error {
 // and answers 204, mirroring how the analogous exit-to-os/apply-mode
 // handler tests prove theirs do.
 func TestInputHeartbeatEndpoint_CallsThroughToWindowCtl(t *testing.T) {
-	mux, _, d := newFullAuthDeps(t)
+	mux, d := completedWindowStateDeps(t)
 	wc := &recordingHeartbeatController{}
 	d.WindowCtl = wc
 
@@ -462,7 +598,7 @@ func TestInputHeartbeatEndpoint_CallsThroughToWindowCtl(t *testing.T) {
 // helper's mux (newFullAuthDeps) never wires auth.Middleware itself, so it
 // cannot stand in for that proof.
 func TestInputHeartbeatEndpoint_NoInlinePINOrElevationGate(t *testing.T) {
-	mux, _, d := newFullAuthDeps(t)
+	mux, d := completedWindowStateDeps(t)
 	d.WindowCtl = &recordingHeartbeatController{}
 
 	rec := httptest.NewRecorder()
@@ -492,7 +628,7 @@ func TestInputHeartbeatEndpoint_ForwardErrorStillAnswersNoContent(t *testing.T) 
 // bare-Deps case (d.WindowCtl unset) other handlers in this package
 // already fall back to common.NoopWindowController for.
 func TestInputHeartbeatEndpoint_NilWindowCtlFallsBackToNoop(t *testing.T) {
-	mux, _, _ := newFullAuthDeps(t)
+	mux, _ := completedWindowStateDeps(t)
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/window/input-heartbeat", nil))

@@ -138,6 +138,27 @@ func TestSetupWizardHappyPath(t *testing.T) {
 	}
 }
 
+func TestSetupJoinDiscoveryIncludesAndroidSettingsHint(t *testing.T) {
+	mux, _, _ := newFullAuthDeps(t)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/setup?lang=en", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /setup = %d: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"Is the main till an Android tablet?", "Settings", "Tills", "devices",
+		"Allow other tills on this network",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("setup join page missing %q", want)
+		}
+	}
+	if !strings.Contains(body, "i18n.noneFound + ' ' + i18n.androidHint") {
+		t.Fatal("setup discovery empty result does not append the Android hint")
+	}
+}
+
 // TestSetupWizardDrivesDisplayedSymbolFromCurrencyCodeAlone is the regression
 // test for ut-docs#1172: a live German till's DB showed a wizard-committed
 // "store.currency"="EUR" alongside a stale "store.currency_symbol"="£" left

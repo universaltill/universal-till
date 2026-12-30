@@ -1,0 +1,11 @@
+<div class="kiosk-receipt" id="kiosk-receipt" data-state="{{ .State }}">
+  {{ if eq .State "offer" }}
+  <button type="button" class="btn secondary kiosk-receipt-print" hx-post="/api/self-order/receipt/{{ .Ticket }}" hx-target="#kiosk-receipt" hx-swap="outerHTML" hx-disabled-elt="this" data-testid="kiosk-receipt-print">
+    <span class="kiosk-receipt-idle">{{ T "selforder.receipt.print" }}</span><span class="kiosk-receipt-busy">{{ T "selforder.receipt.printing" }}</span>
+  </button>
+  {{ else if eq .State "printing" }}<p role="status">{{ T "selforder.receipt.printing" }}</p>
+  {{ else if eq .State "printed" }}<p role="status">{{ T "selforder.receipt.take" }}</p>
+  {{ else }}<div class="pos-notice error" role="alert" data-persist data-testid="kiosk-receipt-none"><span class="notice-text">{{ if eq .State "no_paper" }}{{ T "selforder.receipt.no_paper" }}{{ else }}{{ T "selforder.receipt.failed" }}{{ end }}</span></div>
+  {{ end }}
+  <script>if (window.kioskReturnIn) kioskReturnIn({{ if or (eq .State "no_paper") (eq .State "failed") }}90{{ else }}20{{ end }});</script>
+</div>

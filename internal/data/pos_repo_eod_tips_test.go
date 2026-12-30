@@ -59,14 +59,17 @@ func TestEndOfDay_TipsByMethod(t *testing.T) {
 		b8Line(t, d, saleID, 1, "tip-coffee", "", "Name tip-coffee", 1, 0, 0, amt, amt)
 	}
 
+	b8Sale(t, d, "eod-tip-return", b8At(today), "completed", "return", 0, 0)
+
 	if _, err := d.DB.ExecContext(ctx, `INSERT INTO payments
 (id, sale_id, method_id, amount, currency, change_given, tip_amount, tip_recipient, paid_at) VALUES
 ('pay-tip-cash','eod-tip-cash','cash',500,'GBP',0,0,'employee',?),
 ('pay-tip-card1','eod-tip-card1','card',20050,'GBP',0,50,'employee',?),
 ('pay-tip-card2','eod-tip-card2','card',20510,'GBP',0,80,'employee',?),
 ('pay-tip-card3','eod-tip-card3','card',20600,'GBP',0,100,'employee',?),
-('pay-tip-card4','eod-tip-card4','card',20590,'GBP',0,90,'employee',?)`,
-		b8At(today), b8At(today), b8At(today), b8At(today), b8At(today)); err != nil {
+('pay-tip-card4','eod-tip-card4','card',20590,'GBP',0,90,'employee',?),
+('pay-tip-return','eod-tip-return','card',120,'GBP',0,120,'employee',?)`,
+		b8At(today), b8At(today), b8At(today), b8At(today), b8At(today), b8At(today)); err != nil {
 		t.Fatalf("seed payments: %v", err)
 	}
 
@@ -142,8 +145,8 @@ func TestEndOfDay_TipsByMethod(t *testing.T) {
 			tipCount = tip.Count
 		}
 	}
-	if tipCount != 4 || tipTotal != 320 {
-		t.Fatalf("want CARD tips {Count:4 Amount:320}, got {Count:%d Amount:%d}", tipCount, tipTotal)
+	if tipCount != 5 || tipTotal != 200 {
+		t.Fatalf("want CARD tips {Count:5 Amount:200}, got {Count:%d Amount:%d}", tipCount, tipTotal)
 	}
 	if sawCash {
 		t.Fatalf("want no CASH entry in Tips (its payment carries tip_amount 0), got %+v", rep.Tips)
@@ -155,7 +158,7 @@ func TestEndOfDay_TipsByMethod(t *testing.T) {
 	// terminal's own cut proves the split (814.30 sales + 3.20 tips =
 	// 817.50 terminal total) — this exact addition must appear as an
 	// assertion, not just be true incidentally.
-	if cardSalesOnly+tipTotal != 81750 {
-		t.Fatalf("terminal total check: want 81430+320=81750, got %d", cardSalesOnly+tipTotal)
+	if cardSalesOnly+tipTotal != 81630 {
+		t.Fatalf("terminal total check: want 81430+200=81630, got %d", cardSalesOnly+tipTotal)
 	}
 }

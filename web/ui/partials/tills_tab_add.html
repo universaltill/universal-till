@@ -6,9 +6,9 @@
 <div class="card" data-testid="tills-add-chooser">
   <h3>{{ T "tills.add.chooser.title" }}</h3>
   <div class="choices">
-    <a class="choice" data-testid="tills-choice-another" href="/settings?need=another#settings-tills-add" hx-get="/ui/tills/section/add?need=another" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "another" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.another" }}</strong><span class="muted">{{ T "tills.add.chooser.another_help" }}</span></a>
-    <a class="choice" data-testid="tills-choice-join" href="/settings?need=join#settings-tills-add" hx-get="/ui/tills/section/add?need=join" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "join" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.join" }}</strong><span class="muted">{{ T "tills.add.chooser.join_help" }}</span></a>
-    <a class="choice" data-testid="tills-choice-replace" href="/settings?need=replace#settings-tills-add" hx-get="/ui/tills/section/add?need=replace" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "replace" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.replace" }}</strong><span class="muted">{{ T "tills.add.chooser.replace_help" }}</span></a>
+    <div class="choice-cell"><a class="choice" data-testid="tills-choice-another" href="/settings?need=another#settings-tills-add" hx-get="/ui/tills/section/add?need=another" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "another" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.another" }}</strong></a> {{ hint (T "tills.add.chooser.another_help") }}</div>
+    <div class="choice-cell"><a class="choice" data-testid="tills-choice-join" href="/settings?need=join#settings-tills-add" hx-get="/ui/tills/section/add?need=join" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "join" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.join" }}</strong></a> {{ hint (T "tills.add.chooser.join_help") }}</div>
+    <div class="choice-cell"><a class="choice" data-testid="tills-choice-replace" href="/settings?need=replace#settings-tills-add" hx-get="/ui/tills/section/add?need=replace" hx-target="#tills-add-body" hx-swap="innerHTML"{{ if eq .Need "replace" }} aria-current="true"{{ end }}><strong>{{ T "tills.add.chooser.replace" }}</strong></a> {{ hint (T "tills.add.chooser.replace_help") }}</div>
   </div>
 </div>
 
@@ -22,8 +22,7 @@
      only; the fresh copy's load trigger re-fetches the list. ut-docs#7057: a
      request is never hidden, and one whose name is already enrolled says so. */}}
 <div class="card" id="tills-pairing-card" data-ut-refresh="#tills-pairing-card" data-ut-refresh-url="/ui/tills/section/add?need={{ .Need }}" data-testid="tills-waiting">
-  <h3>{{ T "tills.add.waiting_title" }}</h3>
-  <p class="muted">{{ T "tills.pairing.help" }}</p>
+  <h3>{{ T "tills.add.waiting_title" }} {{ hint (T "tills.pairing.help") }}</h3>
   <div hx-get="/ui/tills/pending-pairings" hx-trigger="load" hx-swap="outerHTML"></div>
 </div>
 {{ end }}
@@ -38,8 +37,8 @@
          not the real main till's, so it is not offered there. */}}
     <p>{{ printf (T "tills.add.another.only_main") .PrimaryTillName }}</p>
   {{ else }}
-    <p class="muted">{{ T "tills.add.another.help" }}</p>
-    <button class="btn primary" hx-post="/api/sync/enroll-token" hx-target="#till-qr" hx-swap="innerHTML">{{ T "tills.add.another.get_code" }}</button>
+    {{ if .IsAndroid }}<div id="add-till-android-lan-access" hx-get="/ui/tills/add-android-lan-access" hx-trigger="load" hx-swap="innerHTML"></div>{{ end }}
+    <div class="set-line"><button class="btn primary" hx-post="/api/sync/enroll-token" hx-target="#till-qr" hx-swap="innerHTML">{{ T "tills.add.another.get_code" }}</button> {{ hint (T "tills.add.another.help") }}</div>
     <div id="till-qr" style="margin-top:.6rem"></div>
   {{ end }}
 </div>
@@ -47,7 +46,7 @@
 
 {{ if eq .Need "join" }}
 <div class="card" data-testid="tills-add-join">
-  <h3>{{ T "tills.add.join.title" }}</h3>
+  <h3>{{ T "tills.add.join.title" }}{{ if or .SyncPrimary (not .Tills) }} {{ hint (T "tills.add.join.intro") }}{{ end }}</h3>
   {{/* ut-docs#1548: an ESTABLISHED main till (other tills enrolled to it)
        does not offer "join a different shop": joining would abandon them. A
        joined till keeps it (re-pairing at another main till is supported). */}}
@@ -62,7 +61,6 @@
       next.click(); next.focus();
     }
   }">
-    <p class="muted">{{ T "tills.add.join.intro" }}</p>
     {{/* ut-docs#1548: was two stacked cards (paste-a-code, then LAN
          discovery below it), each with its own till-name field — now two
          tabs sharing ONE. Same .tab-bar/.tab/.tab-panel pattern and
@@ -111,14 +109,11 @@
          manager can still change it on the approval card or later on Tills. */}}
     <fieldset class="join-role" id="pairing-join-role">
       <legend>{{ T "tills.join_role.label" }}</legend>
-      <label><input type="radio" name="role" value="additional" checked> {{ T "tills.role.replica" }}
-        <small class="muted">{{ T "tills.join_role.additional_help" }}</small></label>
-      {{ if not onreader }}<label><input type="radio" name="role" value="satellite"> {{ T "tills.role.satellite" }}
-        <small class="muted">{{ T "tills.join_role.satellite_help" }}</small></label>{{ end }}
+      <div class="set-line"><label><input type="radio" name="role" value="additional" checked> {{ T "tills.role.replica" }}</label> {{ hint (T "tills.join_role.additional_help") }}</div>
+      {{ if not onreader }}<div class="set-line"><label><input type="radio" name="role" value="satellite"> {{ T "tills.role.satellite" }}</label> {{ hint (T "tills.join_role.satellite_help") }}</div>{{ end }}
     </fieldset>
     <div class="tab-panel" id="tills-panel-discover" role="tabpanel" aria-labelledby="tills-tab-discover" x-show="tab === 'discover'">
-      <p class="muted">{{ T "tills.discovery.help" }}</p>
-      <button id="discover-btn" class="btn secondary" type="button">{{ T "tills.discovery.find_button" }}</button>
+      <div class="set-line"><button id="discover-btn" class="btn secondary" type="button">{{ T "tills.discovery.find_button" }}</button> {{ hint (T "tills.discovery.help") }}</div>
       <div id="discover-msg" class="muted" aria-live="polite" style="min-height:1.2rem; margin-inline-start:0"></div>
       <div id="discover-results"></div>
       <div id="pairing-status-host"></div>
@@ -129,7 +124,7 @@
            longer natively checked on submit — same explicit
            reportValidity() guard the discover button already needs for
            the same reason (ut-docs#1540). -->
-      <form hx-post="/api/sync/join" hx-include="#pairing-till-name, #pairing-join-role, #pairing-replace-local" hx-target="#join-msg" hx-swap="innerHTML"
+      <form hx-post="/api/sync/join" data-working="{{ T "tills.join_busy" }}" hx-include="#pairing-till-name, #pairing-join-role, #pairing-replace-local" hx-target="#join-msg" hx-swap="innerHTML"
             data-before-request="trim-validate:pairing-till-name validate:pairing-replace-local">
         {{/* ut-docs#3219: the main till shows a short XXX-XXX code plus its
              address; both are typed here. The address is ignored when the
@@ -176,10 +171,8 @@
 
 {{ if eq .Need "replace" }}
 <div class="card" data-testid="tills-add-replace">
-  <h3>{{ T "tills.add.replace.title" }}</h3>
-  <p class="muted">{{ T "tills.add.replace.help" }}</p>
-  <a class="btn secondary" href="#settings-tills-others">{{ T "tills.add.replace.go" }}</a>
-  <p class="small muted">{{ T "tills.add.replace.main" }}</p>
+  <h3>{{ T "tills.add.replace.title" }} {{ hint (T "tills.add.replace.help") }}</h3>
+  <div class="set-line"><a class="btn secondary" href="#settings-tills-others">{{ T "tills.add.replace.go" }}</a> {{ hint (T "tills.add.replace.main") }}</div>
 </div>
 {{ end }}
 
@@ -200,6 +193,7 @@
   var i18n = {
     searching: "{{ T "tills.discovery.searching" }}",
     noneFound: "{{ T "tills.discovery.none_found" }}",
+    androidHint: "{{ printf (T "tills.discovery.android_hint") (T "nav.settings") (T "settings.cat.devices.label") (T "settings.tills_tree.shop") (T "tills.settings.network") (T "settings.lan.android.title") }}",
     resultName: "{{ T "tills.discovery.result_name" }}",
     resultAddress: "{{ T "tills.discovery.result_address" }}",
     error: "{{ T "tills.discovery.error" }}",
@@ -244,7 +238,7 @@
         // and how to fix it, instead of the generic "could not search".
         if (j.error && j.error.code === 'local_network_denied') { msg.textContent = i18n.denied; return; }
         var list = (j.data && j.data.primaries) || [];
-        if (!list.length) { msg.textContent = i18n.noneFound; return; }
+        if (!list.length) { msg.textContent = i18n.noneFound + ' ' + i18n.androidHint; return; }
         msg.textContent = '';
         out.innerHTML = '<ul style="list-style:none; padding-inline-start:0; margin:.4rem 0">' + list.map(function (p) {
           var vals = JSON.stringify({ base_url: p.base_url, till_id: p.till_id });

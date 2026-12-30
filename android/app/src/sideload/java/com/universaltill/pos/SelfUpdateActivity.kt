@@ -1,20 +1,12 @@
 package com.universaltill.pos
 
-import android.app.Activity
-import android.app.DownloadManager
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
-import android.webkit.WebView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -50,7 +42,7 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
      * thread: preference reads and one file stat only, no parsing.
      */
     fun selfUpdateReady(): Boolean {
-        val dest = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), UPDATE_APK_NAME)
+        val dest = File(filesDir, UPDATE_APK_NAME)
         val prefs = updatePrefs()
         return UpdateLogic.prefetchReady(
             prefs.getLong(UPDATE_PREF_READY_VC, -1L).takeIf { it >= 0 },
@@ -86,6 +78,12 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
 
     protected fun selfUpdateOnCreate() {
         pruneStaleUpdateCopy()
+        removeLegacyDownloadOnce()
+        UpdateDownloader.addListener(updateDownloadListener)
+        val download = UpdateDownloader.snapshot()
+        if (download.running || (download.finished != null && updatePrefs().getString(UPDATE_PREF_MODE, null) == UPDATE_MODE_PREFETCH)) {
+            updateDownloadListener(download)
+        }
         androidx.core.app.NotificationManagerCompat.from(this).cancel(AppUpdatedReceiver.NOTIFICATION_ID)
         synchronized(bridgeLock) {
             registeredBridge = goUpdateBridge
@@ -94,7 +92,7 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
     }
 
     protected fun selfUpdateOnPause() {
-        // DownloadManager owns prefetch progress and needs no visible Activity.
+        // The process-wide downloader continues while the Activity is paused.
     }
 
     protected fun selfUpdateOnResume() {
@@ -117,6 +115,7 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
                 }
             }
         }
+        if (installDialogOpen) releaseInstallClaim() // back from Android's question: nothing was replaced
         // ut-docs#4495: back from Android's installer without an install.
         if (updateInstallerLaunched) {
             updateInstallerLaunched = false
@@ -127,6 +126,7 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
 
     protected fun selfUpdateOnDestroy() {
         stopUpdatePoll()
+        UpdateDownloader.removeListener(updateDownloadListener)
         runCatching {
             synchronized(bridgeLock) {
                 if (registeredBridge === goUpdateBridge) {
@@ -138,9 +138,6 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
     }
 
     // ut-docs#4312: the in-app update's state (see downloadAndInstallUpdate).
-    private val updateHandler = Handler(Looper.getMainLooper())
-    private var updatePollRunnable: Runnable? = null
-    private var updateCheckingReuse = false
 
     // ut-docs#5436: set while [verifyThenInstall] reads the APK's signer off
     // the UI thread (v2 verification reads the whole file).
@@ -152,8 +149,22 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
      * keeping the file ready. UI thread only; reset by each fresh attempt.
      */
     private var updateTapUpgradedPrefetch = false
-    private var updateLoggedPercent = -1
     private var lastUpdateState: String? = null
+
+    private val updateDownloadListener: (UpdateDownloader.Snapshot) -> Unit = { snapshot ->
+        runOnUiThread {
+            if (snapshot.running) {
+                reportUpdate("downloading", UpdateLogic.percent(snapshot.bytes, snapshot.total ?: -1) ?: 0, null)
+            } else if (snapshot.finished != null) {
+                val isPrefetch = updatePrefs().getString(UPDATE_PREF_MODE, null) == UPDATE_MODE_PREFETCH
+                reportUpdate("ready", 100, null)
+                verifyThenInstall(snapshot.finished, isPrefetch)
+            } else if (snapshot.error != null) {
+                clearUpdateId()
+                failUpdate(snapshot.error)
+            }
+        }
+    }
 
     // ut-docs#4495: set when [launchPackageInstaller] hands the APK over.
     // Android's installer is a see-through dialog activity, so the page
@@ -165,102 +176,47 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
     /**
      * The in-app update (ut-docs#1246, made reliable by ut-docs#4312).
      *
-     * One download at a time, reported to the page as it goes:
-     * - a repeat [KioskBridge.installUpdate] while a download runs does
-     *   nothing but re-report its state (the chip and the Settings form used
-     *   to restart a 150 MB download on every tap);
-     * - the download id survives this Activity ([UPDATE_PREFS]), so a
-     *   recreated Activity, or a later tap, picks the same download up;
-     * - a complete APK already on disk is installed instead of downloaded
-     *   again, but only when it is provably the current release
-     *   ([UpdateLogic.canReuseDownloadedApk]: same length as the server's
-     *   Content-Length — or, when HEAD fails, as the finished saved
-     *   download's total ([UpdateLogic.expectedApkLength]) — parses, newer
-     *   than the running build);
-     * - it fails on a stall (no bytes for [UPDATE_STALL_MS]) or after
-     *   [UPDATE_HARD_CAP_MS], never on a fixed clock;
-     * - every transition is a `Log.i(TAG, "update: …")` line and a
-     *   `window.utAndroidUpdate({state, percent, error})` call
-     *   (web/public/android-update.js), so the chip shows a % and a failure.
-     *
-     * Downloads into the app's own external files dir: no storage permission,
-     * and a half-written APK never appears in the operator's Files app. That
-     * dir is readable by other apps on API 29 and below, so the installer is
-     * never given this file: [verifyThenInstall] copies it into app-private
-     * storage first and installs the verified copy (ut-docs#5436). Never
-     * crashes the till — a failure leaves the operator able to retry.
+     * The process-wide downloader keeps one worker across Activity recreation,
+     * reports progress to the page, resumes validated partial files, and
+     * writes under [filesDir]. Before an installer handoff,
+     * [verifyThenInstall] makes the ADR-0179 verified private copy.
      */
     internal fun downloadAndInstallUpdate(prefetch: Boolean = false) {
-        // ut-docs#6551: before spending a ~40 MB download, make sure Android
-        // will let this app hand an APK to the installer. If not, tell the
-        // page (it explains and offers the settings screen) instead of a
-        // silent no-op later.
-        // A prefetch never asks: the manager's tap runs this check (R3) —
-        // also when it upgrades a running prefetch below (review 2026-11-19).
-        if (!prefetch &&
-            UpdateLogic.installPreflight(Build.VERSION.SDK_INT) { packageManager.canRequestPackageInstalls() } == InstallPreflight.NEEDS_PERMISSION
-        ) {
-            Log.i(TAG, "update: install-unknown-apps not allowed for this app, asking the operator")
+        if (!prefetch && UpdateLogic.installPreflight(Build.VERSION.SDK_INT) { packageManager.canRequestPackageInstalls() } == InstallPreflight.NEEDS_PERMISSION) {
             reportUpdate(UpdateLogic.STATE_NEEDS_PERMISSION, null, null)
             return
         }
-        if (updatePollRunnable != null || updateCheckingReuse || updateVerifyingApk) {
-            Log.i(TAG, "update: already in progress")
-            // ut-docs#6551: a manager's tap upgrades a running prefetch to
-            // install-on-finish; a repeat prefetch changes nothing. The flag
-            // covers the size-check and verify phases, whose callbacks
-            // captured `prefetch` before the tap (review 2026-11-19).
+        if (updateVerifyingApk) {
             if (!prefetch) {
                 updateTapUpgradedPrefetch = true
                 updatePrefs().edit().remove(UPDATE_PREF_MODE).apply()
-                lastUpdateState?.let { pushUpdateState(it) }
             }
+            lastUpdateState?.let(::pushUpdateState)
             return
         }
-        updateTapUpgradedPrefetch = false
-        // ut-docs#4495: a new attempt. A launch Android refused silently
-        // never paused this Activity, so its flag must not survive into this
-        // attempt and report "closed" mid-download on the next resume.
-        updateInstallerLaunched = false
-        try {
-            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val dest = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), UPDATE_APK_NAME)
-            val savedId = updatePrefs().getLong(UPDATE_PREF_ID, -1L)
-            if (savedId >= 0 && isDownloadInFlight(manager, savedId)) {
-                Log.i(TAG, "update: download $savedId is still running, watching it")
-                if (!prefetch) updatePrefs().edit().remove(UPDATE_PREF_MODE).apply()
-                watchUpdateDownload(manager, savedId, dest)
-                return
-            }
-            val url = updateApkUrl()
-            updateCheckingReuse = true
-            if (!prefetch) reportUpdate("downloading", null, null)
-            // The size check is a network call (HEAD), so off the UI thread.
-            Thread {
-                val (savedSuccessful, savedTotal) = savedDownloadOutcome(manager, savedId)
-                val expected = UpdateLogic.expectedApkLength(headContentLength(url), savedSuccessful, savedTotal)
-                val fileLength = if (dest.isFile) dest.length() else 0L
-                val archiveVersion =
-                    if (fileLength > 0) inspectArchive(dest, false)?.takeIf { it.packageName == packageName }?.versionCode else null
-                runOnUiThread {
-                    updateCheckingReuse = false
-                    if (isDestroyed) return@runOnUiThread
-                    val stillPrefetch = prefetch && !updateTapUpgradedPrefetch
-                    if (UpdateLogic.canReuseDownloadedApk(fileLength, expected, archiveVersion, installedVersionCode())) {
-                        Log.i(TAG, "update: reusing the complete APK already downloaded ($fileLength bytes, versionCode $archiveVersion)")
-                        verifyThenInstall(dest, savedId, stillPrefetch)
-                    } else {
-                        enqueueUpdateDownload(manager, dest, url, savedId, stillPrefetch)
-                    }
-                }
-            }.apply {
-                name = "update-size-check"
-                isDaemon = true
-            }.start()
-        } catch (e: Exception) {
-            updateCheckingReuse = false
-            failUpdate(e.message ?: "update download failed")
+        if (!prefetch) {
+            updateTapUpgradedPrefetch = true
+            updatePrefs().edit().remove(UPDATE_PREF_MODE).apply()
+        } else {
+            updateTapUpgradedPrefetch = false
+            updatePrefs().edit().putString(UPDATE_PREF_MODE, UPDATE_MODE_PREFETCH).apply()
         }
+        updateInstallerLaunched = false
+        dropOutdatedDownload()
+        val snapshot = UpdateDownloader.start(applicationContext, updateApkUrl())
+        when {
+            snapshot.finished != null -> verifyThenInstall(snapshot.finished, prefetch)
+            snapshot.running -> reportUpdate("downloading", UpdateLogic.percent(snapshot.bytes, snapshot.total ?: -1) ?: 0, null)
+            snapshot.error != null -> failUpdate(snapshot.error)
+        }
+    }
+
+    /** A file downloaded for an earlier release must not be installed when the page offers a newer one. */
+    private fun dropOutdatedDownload() {
+        val file = UpdateDownloader.snapshot().finished ?: return
+        val newest = runCatching { Mobile.newestUpdateVersion() }.getOrDefault("")
+        val downloaded = inspectArchive(file, false)?.versionCode ?: -1L
+        if (newest.isNotEmpty() && !UpdateLogic.readyIsAtLeast(downloaded, newest)) UpdateDownloader.forgetFinished()
     }
 
     /** ut-docs#1541: this build's own package, or — on the universal build — the device ABI's. */
@@ -275,264 +231,43 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
             Build.SUPPORTED_ABIS.toList(),
         )
 
-    private fun enqueueUpdateDownload(
-        manager: DownloadManager,
-        dest: File,
-        url: String,
-        staleId: Long,
-        prefetch: Boolean,
-    ) {
-        try {
-            // Only now is the old file worthless (partial, or an older
-            // release): remove the old record (DownloadManager deletes its
-            // file) and anything else left at the destination, so a
-            // half-written APK is never installed.
-            if (staleId >= 0) manager.remove(staleId)
-            if (dest.exists()) dest.delete()
-            val request =
-                DownloadManager.Request(Uri.parse(url)).apply {
-                    setMimeType(APK_MIME)
-                    setTitle(getString(R.string.app_name))
-                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    setDestinationInExternalFilesDir(
-                        this@SelfUpdateActivity,
-                        Environment.DIRECTORY_DOWNLOADS,
-                        UPDATE_APK_NAME,
-                    )
-                }
-            val id = manager.enqueue(request)
-            // The enqueue time (wall clock) goes with the id, so the hard cap
-            // counts from here in every later Activity (UpdateLogic.detectorStartMs).
-            val editor =
-                updatePrefs()
-                    .edit()
-                    .putLong(UPDATE_PREF_ID, id)
-                    .putLong(UPDATE_PREF_ENQUEUED_AT, System.currentTimeMillis())
-                    // A new download invalidates any earlier ready record.
-                    .remove(UPDATE_PREF_READY_VC)
-                    .remove(UPDATE_PREF_READY_LEN)
-            // ut-docs#6551: persisted so a recreated Activity's resumeUpdateWatch
-            // still knows this download must not install on finish.
-            if (prefetch) editor.putString(UPDATE_PREF_MODE, UPDATE_MODE_PREFETCH) else editor.remove(UPDATE_PREF_MODE)
-            editor.apply()
-            Log.i(TAG, "update: enqueued download $id from $url")
-            watchUpdateDownload(manager, id, dest)
-        } catch (e: Exception) {
-            failUpdate(e.message ?: "update download failed")
-        }
-    }
-
-    /**
-     * Whether download [id] finished (STATUS_SUCCESSFUL) and its
-     * COLUMN_TOTAL_SIZE_BYTES — the reuse check's fallback when HEAD fails.
-     */
-    private fun savedDownloadOutcome(
-        manager: DownloadManager,
-        id: Long,
-    ): Pair<Boolean, Long?> {
-        if (id < 0) return false to null
-        return runCatching {
-            manager.query(DownloadManager.Query().setFilterById(id)).use { c ->
-                if (!c.moveToFirst()) return@use false to null
-                val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                (status == DownloadManager.STATUS_SUCCESSFUL) to total
-            }
-        }.getOrDefault(false to null)
-    }
-
-    private fun isDownloadInFlight(
-        manager: DownloadManager,
-        id: Long,
-    ): Boolean =
-        manager.query(DownloadManager.Query().setFilterById(id)).use { c ->
-            c.moveToFirst() &&
-                c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) in IN_FLIGHT_STATUSES
-        }
-
-    /**
-     * Polls [id] to a terminal state, then hands the file to the installer.
-     *
-     * POLLED, not a completion broadcast: DownloadManager's
-     * ACTION_DOWNLOAD_COMPLETE comes from the system, so a receiver must be
-     * registered RECEIVER_EXPORTED to hear it at all — verified the hard way
-     * on a real tablet, where a RECEIVER_NOT_EXPORTED registration silently
-     * never fired and the 142MB APK just sat on disk. Exporting it would let
-     * any app on the device spoof "your download finished"; polling has no
-     * receiver to leak and explicit terminal states. Bounded by
-     * [UpdateLogic.StallDetector], not by a fixed number of polls.
-     */
-    private fun watchUpdateDownload(
-        manager: DownloadManager,
-        id: Long,
-        dest: File,
-    ) {
-        stopUpdatePoll()
-        val enqueuedAt = updatePrefs().getLong(UPDATE_PREF_ENQUEUED_AT, -1L).takeIf { it > 0 }
-        val start = UpdateLogic.detectorStartMs(SystemClock.elapsedRealtime(), System.currentTimeMillis(), enqueuedAt)
-        val stall = UpdateLogic.StallDetector(UPDATE_STALL_MS, UPDATE_HARD_CAP_MS, start)
-        updateLoggedPercent = -1
-        val poll =
-            object : Runnable {
-                override fun run() {
-                    if (pollUpdateDownload(manager, id, dest, stall)) {
-                        updateHandler.postDelayed(this, UPDATE_POLL_MS)
-                    } else {
-                        updatePollRunnable = null
-                    }
-                }
-            }
-        updatePollRunnable = poll
-        poll.run()
-    }
-
-    /** One poll. Returns true to keep polling. */
-    private fun pollUpdateDownload(
-        manager: DownloadManager,
-        id: Long,
-        dest: File,
-        stall: UpdateLogic.StallDetector,
-    ): Boolean {
-        try {
-            manager.query(DownloadManager.Query().setFilterById(id)).use { c ->
-                if (!c.moveToFirst()) {
-                    // Cancelled from the notification, or cleared by the system.
-                    clearUpdateId()
-                    failUpdate("download cancelled")
-                    return false
-                }
-                val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                val done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                when (status) {
-                    DownloadManager.STATUS_SUCCESSFUL -> {
-                        val localUri = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
-                        val file = localUri?.let { Uri.parse(it) }?.takeIf { it.scheme == "file" }?.path?.let { File(it) } ?: dest
-                        Log.i(TAG, "update: download $id complete ($done bytes)")
-                        // Finished: KEEP the id. A later tap reuses this file
-                        // only through the size + version check, never blindly;
-                        // when HEAD fails, this record's total is the size
-                        // (UpdateLogic.expectedApkLength). The next enqueue
-                        // removes it.
-                        val prefetch = updatePrefs().getString(UPDATE_PREF_MODE, null) == UPDATE_MODE_PREFETCH
-                        if (!prefetch) reportUpdate("ready", 100, null)
-                        verifyThenInstall(file, id, prefetch)
-                        return false
-                    }
-                    DownloadManager.STATUS_FAILED -> {
-                        val reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                        manager.remove(id)
-                        clearUpdateId()
-                        failUpdate("download failed (reason $reason)")
-                        return false
-                    }
-                }
-                val pct = UpdateLogic.percent(done, total)
-                if (pct != null && UpdateLogic.crossedLogStep(updateLoggedPercent, pct)) {
-                    Log.i(TAG, "update: download $id at $pct% ($done/$total bytes)")
-                    updateLoggedPercent = pct
-                }
-                when (stall.observe(done, SystemClock.elapsedRealtime())) {
-                    UpdateLogic.Verdict.OK -> {
-                        // ut-docs#6551: a prefetch reports 0 until the size is known,
-                        // so the page never says "Android will ask you to confirm"
-                        // for a download that will not open the installer.
-                        val prefetching = updatePrefs().getString(UPDATE_PREF_MODE, null) == UPDATE_MODE_PREFETCH
-                        reportUpdate("downloading", if (prefetching) (pct ?: 0) else pct, null)
-                        return true
-                    }
-                    UpdateLogic.Verdict.STALLED -> {
-                        manager.remove(id)
-                        clearUpdateId()
-                        failUpdate("download stalled: no progress for ${UPDATE_STALL_MS / 60_000} minutes at $done bytes (status $status)")
-                        return false
-                    }
-                    UpdateLogic.Verdict.TIMED_OUT -> {
-                        manager.remove(id)
-                        clearUpdateId()
-                        failUpdate("download timed out after ${UPDATE_HARD_CAP_MS / 60_000} minutes at $done/$total bytes")
-                        return false
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            failUpdate(e.message ?: "update download failed")
-            return false
-        }
-    }
-
-    /**
-     * ut-docs#4312: a download started before this Activity was (re)created
-     * keeps reporting to the page. Called from [onResume]; a finished one is
-     * left for the operator's next tap (the reuse check), never installed
-     * unasked.
-     */
     internal fun resumeUpdateWatch() {
-        if (updatePollRunnable != null || updateCheckingReuse || updateVerifyingApk) return
-        val id = updatePrefs().getLong(UPDATE_PREF_ID, -1L)
-        if (id < 0) return
-        runCatching {
-            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            if (isDownloadInFlight(manager, id)) {
-                Log.i(TAG, "update: resuming the watch on download $id")
-                watchUpdateDownload(manager, id, File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), UPDATE_APK_NAME))
-            }
-        }.onFailure { Log.w(TAG, "update: could not resume the download watch", it) }
+        val snapshot = UpdateDownloader.snapshot()
+        if (snapshot.running) reportUpdate("downloading", UpdateLogic.percent(snapshot.bytes, snapshot.total ?: -1) ?: 0, null)
     }
 
-    internal fun stopUpdatePoll() {
-        updatePollRunnable?.let { updateHandler.removeCallbacks(it) }
-        updatePollRunnable = null
-    }
+    internal fun stopUpdatePoll() = Unit
 
     private fun updatePrefs() = getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
 
-    private fun clearUpdateId() =
-        updatePrefs()
-            .edit()
-            .remove(UPDATE_PREF_ID)
-            .remove(UPDATE_PREF_ENQUEUED_AT)
-            .remove(UPDATE_PREF_MODE)
-            .remove(UPDATE_PREF_READY_VC)
-            .remove(UPDATE_PREF_READY_LEN)
-            .apply()
+    private fun clearUpdateId() = updatePrefs().edit()
+        .remove(UPDATE_PREF_ID).remove(UPDATE_PREF_ENQUEUED_AT).remove(UPDATE_PREF_MODE)
+        .remove(UPDATE_PREF_READY_VC).remove(UPDATE_PREF_READY_LEN).apply()
+
+    private fun removeLegacyDownloadOnce() {
+        val prefs = updatePrefs()
+        if (prefs.getBoolean(UPDATE_PREF_LEGACY_CLEANED, false)) return
+        val id = prefs.getLong(UPDATE_PREF_ID, -1L)
+        if (id >= 0) runCatching { (getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager).remove(id) }
+        runCatching { File(getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), UPDATE_APK_NAME).delete() }
+        prefs.edit().putBoolean(UPDATE_PREF_LEGACY_CLEANED, true).remove(UPDATE_PREF_ID).remove(UPDATE_PREF_ENQUEUED_AT).apply()
+    }
 
     private fun failUpdate(error: String) {
         Log.w(TAG, "update: failed: $error")
-        reportUpdate("failed", null, error)
+        reportUpdate("failed", null, UpdateLogic.errorCodeFor(error))
     }
 
     /** Tells the page (web/public/android-update.js) where the update is. */
-    private fun reportUpdate(
-        state: String,
-        percent: Int?,
-        error: String?,
-    ) {
+    private fun reportUpdate(state: String, percent: Int?, error: String?) {
         val json = UpdateLogic.stateJson(state, percent, error)
         lastUpdateState = json
         pushUpdateState(json)
     }
 
     private fun pushUpdateState(json: String) {
-        // json is UpdateLogic.stateJson output: a JSON object literal with
-        // every string escaped, so it is a valid JS expression as it stands.
         evaluatePageScript("window.utAndroidUpdate && window.utAndroidUpdate($json)")
     }
-
-    /** The server's Content-Length for [url] (redirects followed), or null. */
-    private fun headContentLength(url: String): Long? =
-        runCatching {
-            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            try {
-                conn.requestMethod = "HEAD"
-                conn.instanceFollowRedirects = true
-                conn.connectTimeout = 15_000
-                conn.readTimeout = 15_000
-                if (conn.responseCode == java.net.HttpURLConnection.HTTP_OK) conn.contentLengthLong.takeIf { it > 0 } else null
-            } finally {
-                conn.disconnect()
-            }
-        }.onFailure { Log.w(TAG, "update: size check failed: ${it.message}") }.getOrNull()
 
     /** What [inspectArchive] read from an APK file (ut-docs#5436). */
     private data class ArchiveFacts(
@@ -590,15 +325,11 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
      * ut-docs#5436 / ADR-0179: the only way to the installer. Checks off the
      * UI thread that the downloaded [apk] is this app's package, newer, and
      * signed by a pinned certificate ([UpdateLogic.checkUpdateApk]). On a
-     * refusal the file and the download record are removed and the update
+     * refusal the file is removed and the update
      * fails as `failed`; the kiosk lock, immersive mode and installer are
      * never touched ([launchPackageInstaller] is what releases them).
      */
-    private fun verifyThenInstall(
-        downloaded: File,
-        downloadId: Long,
-        prefetch: Boolean,
-    ) {
+    private fun verifyThenInstall(downloaded: File, prefetch: Boolean) {
         updateVerifyingApk = true
         Thread {
             var facts: ArchiveFacts? = null
@@ -613,7 +344,7 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
                     val checked = UpdateApkVerifier.check(this, apk, installedVersionCode(), pins)
                     facts = inspectArchive(apk, true)
                     checked.verdict
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     ApkCheck.Refuse(RefuseClass.CHECK_ERROR, "signer check failed: ${e.message}")
                 }
             runOnUiThread {
@@ -625,9 +356,6 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
                         TAG,
                         "update: refused: ${verdict.reason}; signers ${facts?.signerDigests}, history ${facts?.signerHistory}, pinned $pins, package ${facts?.packageName}",
                     )
-                    runCatching {
-                        if (downloadId >= 0) (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(downloadId)
-                    }
                     apk.delete()
                     downloaded.delete()
                     clearUpdateId()
@@ -649,13 +377,7 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
                     // no kiosk release, no immersive change, no permission
                     // screen: the manager's tap re-copies and re-verifies this
                     // file (ADR-0179) before the installer.
-                    updatePrefs()
-                        .edit()
-                        .putLong(UPDATE_PREF_READY_VC, facts?.versionCode ?: -1L)
-                        .putLong(UPDATE_PREF_READY_LEN, downloaded.length())
-                        .remove(UPDATE_PREF_MODE)
-                        .apply()
-                    apk.delete() // the tap makes its own verified copy
+                    keepReady(apk, downloaded, facts?.versionCode)
                     Log.i(TAG, "update: prefetched and verified versionCode ${facts?.versionCode}, waiting for a manager's tap")
                     if (!isDestroyed) reportUpdate(UpdateLogic.STATE_DOWNLOADED, 100, null)
                     return@runOnUiThread
@@ -664,11 +386,11 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
                 when (verdict) {
                     is ApkCheck.Accept -> {
                         Log.i(TAG, "update: APK signer verified (${verdict.digest.take(12)}...)")
-                        launchPackageInstaller(apk)
+                        launchAcceptedUpdate(apk, downloaded, facts?.versionCode)
                     }
                     ApkCheck.AcceptUnpinned -> {
                         Log.i(TAG, "update: APK signer not pinned (no certificate digest compiled in)")
-                        launchPackageInstaller(apk)
+                        launchAcceptedUpdate(apk, downloaded, facts?.versionCode)
                     }
                     is ApkCheck.Refuse -> Unit // handled above
                 }
@@ -677,6 +399,48 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
             name = "update-signer-check"
             isDaemon = true
         }.start()
+    }
+
+    /**
+     * The till kept selling while the file came down. With a sale, order or
+     * payment open now, the file stays ready for a later tap.
+     */
+    private fun launchAcceptedUpdate(apk: File, downloaded: File, versionCode: Long?) {
+        if (installDialogOpen) releaseInstallClaim() // a new tap: the earlier question is gone
+        if (!runCatching { Mobile.claimUpdateInstall() }.getOrDefault(false)) {
+            Log.i(TAG, "update: the till is busy, keeping the verified file for a later tap")
+            keepReady(apk, downloaded, versionCode)
+            reportUpdate(UpdateLogic.STATE_DOWNLOADED, 100, UpdateLogic.ERROR_BUSY)
+            return
+        }
+        val night = NightInstaller(applicationContext)
+        if (Build.VERSION.SDK_INT >= 31 && night.canNightInstall()) {
+            releaseKioskLock()
+            clearImmersiveMode()
+            // The claim stays until Android replaces the app or NightInstallReceiver hears it did not.
+            if (!night.installManual(apk)) {
+                releaseInstallClaim()
+                failUpdate("installer")
+                return
+            }
+            updateInstallerLaunched = true
+            reportUpdate("installing", 100, null)
+        } else {
+            // The claim stays while Android's question is open, so no order comes in behind it.
+            installDialogOpen = true
+            launchPackageInstaller(apk)
+        }
+    }
+
+    /** Remembers the verified download for a later tap, which makes its own verified copy. */
+    private fun keepReady(copy: File, downloaded: File, versionCode: Long?) {
+        updatePrefs()
+            .edit()
+            .putLong(UPDATE_PREF_READY_VC, versionCode ?: -1L)
+            .putLong(UPDATE_PREF_READY_LEN, downloaded.length())
+            .remove(UPDATE_PREF_MODE)
+            .apply()
+        copy.delete()
     }
 
     /**
@@ -779,11 +543,20 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
             // not yet granted. Surface it — the fallback is a retry or a
             // manual install, which the operator can only choose if they know
             // this failed.
+            releaseInstallClaim()
             failUpdate("installer: ${e.message ?: "install failed"}")
         }
     }
 
     companion object {
+        /** Android's own install question is on screen and the till holds the install claim for it. */
+        @Volatile internal var installDialogOpen = false
+
+        internal fun releaseInstallClaim() {
+            installDialogOpen = false
+            runCatching { Mobile.releaseUpdateInstall() }
+        }
+
         @Volatile private var registeredBridge: mobile.UpdateBridge? = null
         private val bridgeLock = Any()
         private const val TAG = "MainActivity"
@@ -804,13 +577,11 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
         // 150 MB download on ordinary shop Wi-Fi. Now: poll once a second,
         // fail only when no byte has arrived for 3 minutes, and give up after
         // an hour whatever happens.
-        private const val UPDATE_POLL_MS = 1000L
-        private const val UPDATE_STALL_MS = 3L * 60L * 1000L
-        private const val UPDATE_HARD_CAP_MS = 60L * 60L * 1000L
 
         private const val UPDATE_PREFS = "in_app_update"
         private const val UPDATE_PREF_ID = "download_id"
         private const val UPDATE_PREF_ENQUEUED_AT = "download_enqueued_at_wall_ms"
+        private const val UPDATE_PREF_LEGACY_CLEANED = "legacy_downloadmanager_cleaned"
 
         // ut-docs#6551: "prefetch" while a nightly download must not install on
         // finish (survives an Activity recreate); the verified-ready record.
@@ -818,7 +589,5 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
         private const val UPDATE_MODE_PREFETCH = "prefetch"
         private const val UPDATE_PREF_READY_VC = "ready_version_code"
         private const val UPDATE_PREF_READY_LEN = "ready_length"
-        private val IN_FLIGHT_STATUSES =
-            setOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED)
     }
 }

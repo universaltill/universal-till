@@ -627,6 +627,9 @@ func Run(parent context.Context) error {
 	// the db handle, no state) — constructing one here rather than waiting
 	// for pages.Init's own copy is the same "don't block this on Init"
 	// reasoning as the role check above.
+	if err := releaseSeededKiosk(ctx, database.DB); err != nil {
+		logging.L().Warnf("window mode: release the installer's kiosk: %v", err)
+	}
 	discoverySettings := data.NewSettingsRepo(database.DB)
 	discoveryAuth := auth.NewService(database.DB)
 	discoveryRoleCheck := discovery.GateOnFirstBoot(discovery.RoleCheckFromSettings(discoverySettings), discoveryAuth)

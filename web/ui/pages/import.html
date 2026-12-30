@@ -1,7 +1,7 @@
 {{ define "content" }}
 <div class="page-head">
   {{ if .InItemsShell }}{{ template "dialog_status_inline" }}{{ end }}
-  <h1{{ if .InItemsShell }} tabindex="-1" data-ut-focus-home autofocus{{ end }}>{{ T "import.title" }}</h1>
+  <h1{{ if .InItemsShell }} tabindex="-1" data-ut-focus-home autofocus{{ end }}>{{ T "import.title" }} {{ hint (T "import.welcome.intro") }} {{ hint (T "import.help") }}</h1>
   <!-- ut-docs#2095: Import is NOT an /items rail section, so unlike
        modifiers.html/option_sets.html this must NEVER hx-get="/catalog"
        hx-target="#items-panel" — that would swap the shell's panel, which
@@ -21,7 +21,7 @@
          - false (standalone page, e.g. a direct GET /import or another
            page's own back-link, ut-docs#2090's #1950/#1955 landings):
            unchanged plain link to /items. -->
-  <a class="btn secondary" href="/items"{{ if .InItemsShell }} data-action="close-closest"{{ end }}><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.catalog" }}</a>
+  <a class="btn secondary" href="/items"{{ if .InItemsShell }} data-action="close-closest"{{ end }}><span class="back-arrow" aria-hidden="true">←</span> {{ T "nav.items" }}</a>
 </div>
 
 {{ if .joinSyncing }}
@@ -33,8 +33,7 @@
 <section class="card" data-testid="join-syncing" role="status" aria-live="polite"
          hx-get="/ui/join-sync" hx-trigger="every 3s" hx-swap="none">
   <p class="muted" data-testid="cloud-syncing-chip">{{ T "setup.cloud.syncing" }}</p>
-  <h2>{{ T "setup.cloud.syncing_title" }}</h2>
-  <p class="muted">{{ T "setup.cloud.syncing_body" }}</p>
+  <h2>{{ T "setup.cloud.syncing_title" }} {{ hint (T "setup.cloud.syncing_body") }}</h2>
   <a class="btn secondary" href="/">{{ T "import.sample.start_selling" }}</a>
 </section>
 {{ else }}
@@ -49,7 +48,6 @@
   <h2 id="import-welcome-title">{{ T "import.welcome.title" }}</h2>
   {{/* ADR-0172 §5: the automatic tax plugin install, if the till is doing one. */}}
   {{ if .taxAutoInstall }}{{ template "tax_autoinstall_chip.html" .taxAutoInstall }}{{ end }}
-  <p class="muted">{{ T "import.welcome.intro" }}</p>
   <div class="import-welcome-grid">
     <div class="import-welcome-option" data-welcome-option="file">
       <h3>{{ T "import.welcome.file.title" }}</h3>
@@ -99,7 +97,6 @@
 {{ end }}
 
 <div class="card" id="import-card">
-  <p class="muted">{{ T "import.help" }}</p>
   <!-- ut-docs#1510: hx-indicator + hx-disabled-elt — a real pilot import
        (217 items/22 categories, plus thousands of receipt PDFs to parse
        past in a .bkp) can leave the screen looking inert for a real
@@ -115,7 +112,7 @@
        resolves relative to the FORM, so hx-disabled-elt does NOT reach a
        button outside it: that repeated button gets its own
        hx-disabled-elt="this" (see import_page.go, where it's rendered). -->
-  <form id="import-form" hx-post="/api/import" hx-target="#import-result" hx-swap="innerHTML" enctype="multipart/form-data"
+  <form id="import-form" hx-post="/api/import" data-working="{{ T "import.busy" }}" hx-target="#import-result" hx-swap="innerHTML" enctype="multipart/form-data"
         hx-indicator="#import-busy" hx-disabled-elt="find button[type=submit]">
     <input type="hidden" name="commit" id="import-commit" value="0">
     <!-- ut-docs#2112: the POST handler has no other way to tell "this
@@ -187,8 +184,7 @@ document.getElementById('import-result').addEventListener('change', function (e)
      the entry, including the ones the result fragment adds. No importer
      installed → a link to the plugin store's Import category. -->
 <div class="card" id="import-system-card" data-testid="import-system-card" style="margin-block-start:1rem">
-  <h3>{{ T "import.system.title" }}</h3>
-  <p class="muted">{{ T "import.system.help" }}</p>
+  <h3>{{ T "import.system.title" }} {{ hint (T "import.system.help") }}</h3>
   {{ range $i, $e := .systemImporters }}
   <section class="import-system-entry" data-import-system-entry="{{ $e.PluginID }}" aria-labelledby="import-system-name-{{ $i }}">
     <h4 id="import-system-name-{{ $i }}">{{ $e.Name }}</h4>
@@ -203,11 +199,11 @@ document.getElementById('import-result').addEventListener('change', function (e)
       <div class="import-system-actions">
         {{ if $.canManagePlugins }}<a class="btn secondary" href="/plugins/{{ $e.PluginID }}/settings">{{ T "import.system.settings_link" }}</a>{{ end }}
         <button type="button" class="btn"
-                hx-post="/api/import/from-system" hx-vals='{{ jsonVals "plugin_id" $e.PluginID "entry_key" $e.Key "mode" "preview" }}'
+                hx-post="/api/import/from-system" data-working="{{ T "import.system.busy" }}" hx-vals='{{ jsonVals "plugin_id" $e.PluginID "entry_key" $e.Key "mode" "preview" }}'
                 hx-target="next .import-system-result" hx-swap="innerHTML"
                 hx-indicator="closest .import-system-entry" hx-disabled-elt="closest fieldset">{{ T "import.system.preview" }}</button>
         <button type="button" class="btn primary"
-                hx-post="/api/import/from-system" hx-vals='{{ jsonVals "plugin_id" $e.PluginID "entry_key" $e.Key "mode" "commit" }}'
+                hx-post="/api/import/from-system" data-working="{{ T "import.system.busy" }}" hx-vals='{{ jsonVals "plugin_id" $e.PluginID "entry_key" $e.Key "mode" "commit" }}'
                 hx-target="next .import-system-result" hx-swap="innerHTML"
                 hx-indicator="closest .import-system-entry" hx-disabled-elt="closest fieldset">{{ T "import.import" }}</button>
       </div>
@@ -239,12 +235,11 @@ document.getElementById('import-result').addEventListener('change', function (e)
      Folder paths are read on this computer inside the chosen folder only.
      Main till only: a joined till is told to use the main till. -->
 <div class="card" id="photo-import-card" data-testid="photo-import-card" style="margin-block-start:1rem">
-  <h3>{{ T "photoimport.title" }} {{ helpLink "catalog" }}</h3>
-  <p class="muted">{{ T "photoimport.help" }}</p>
+  <h3>{{ T "photoimport.title" }} {{ helpHint "catalog" (T "photoimport.help") }}</h3>
   {{ if .photosOnReplica }}
   <p data-photo-import-replica="1">{{ T "photoimport.error.main_till_only" }}</p>
   {{ else }}
-  <form id="photo-import-form" hx-post="/api/import/photos" hx-encoding="multipart/form-data"
+  <form id="photo-import-form" hx-post="/api/import/photos" data-working="{{ T "import.busy" }}" hx-encoding="multipart/form-data"
         hx-target="#photo-import-result" hx-swap="innerHTML" hx-disabled-elt="find button">
     <label>{{ T "photoimport.csv" }} <input type="file" name="file" accept=".csv,text/csv,text/comma-separated-values"></label>
     <label>{{ T "photoimport.zip" }} <input type="file" name="zip" accept=".zip,application/zip"></label>
@@ -281,12 +276,12 @@ document.getElementById('import-result').addEventListener('change', function (e)
     <a class="btn secondary" href="/settings#settings-data">{{ T "import.sample.settings_link" }}</a>
   </div>
   {{ else if .sampleOnReplica }}
-  <p class="muted">{{ T "import.sample.help" }}</p>
+  {{ hint (T "import.sample.help") }}
   <div class="pos-notice info" role="status" data-persist data-testid="import-replica-notice" data-sample-replica="1"><span class="notice-text">{{ T "import.error.replica_use_primary" }}</span></div>
   {{ else }}
-  <p class="muted">{{ T "import.sample.help" }}</p>
+  {{ hint (T "import.sample.help") }}
   <div id="sample-data-msg" aria-live="polite">
-    <button type="button" class="btn primary" hx-post="/api/import/sample-data" hx-target="#sample-data-msg" hx-swap="innerHTML"
+    <button type="button" class="btn primary" hx-post="/api/import/sample-data" data-working hx-target="#sample-data-msg" hx-swap="innerHTML"
             hx-disabled-elt="this" data-testid="sample-data-load">{{ T "import.sample.load_btn" }}</button>
   </div>
   {{ end }}
@@ -294,9 +289,8 @@ document.getElementById('import-result').addEventListener('change', function (e)
 {{ end }}
 
 <div class="card" style="margin-top:1rem">
-  <h3>{{ T "import.export_title" }}</h3>
-  <p class="muted">{{ T "import.export_help" }}</p>
-  <button class="btn" hx-post="/api/catalog/export-save" hx-target="#export-msg" hx-swap="innerHTML">{{ T "import.export_btn" }}</button>
+  <h3>{{ T "import.export_title" }} {{ hint (T "import.export_help") }}</h3>
+  <button class="btn" hx-post="/api/catalog/export-save" data-working="{{ T "common.preparing_file" }}" hx-target="#export-msg" hx-swap="innerHTML">{{ T "import.export_btn" }}</button>
   <div id="export-msg" class="muted" aria-live="polite" style="min-height:1.2rem;margin-top:.4rem"></div>
 </div>
 {{ end }}

@@ -64,8 +64,10 @@ package mobile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -78,6 +80,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/androidupdate"
 	"github.com/universaltill/universal-till/internal/androidupdate/apkprefetch"
+	"github.com/universaltill/universal-till/internal/androidupdate/installgate"
 	"github.com/universaltill/universal-till/internal/app"
 	"github.com/universaltill/universal-till/internal/bluetooth"
 	"github.com/universaltill/universal-till/internal/buildinfo"
@@ -631,6 +634,36 @@ func IsRunning() bool {
 	}
 }
 
+// WindowMode returns the current persisted display.window_mode through the
+// local server's loopback-only shell endpoint. Empty means unavailable and
+// callers must keep system bars visible.
+func WindowMode() string {
+	mu.Lock()
+	cur := inst
+	mu.Unlock()
+	if cur == nil || cur.addr == "" {
+		return ""
+	}
+	client := http.Client{Timeout: 800 * time.Millisecond}
+	resp, err := client.Get("http://" + cur.addr + "/api/window-mode?control=android")
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	var body struct {
+		Data struct {
+			WindowMode string `json:"window_mode"`
+		} `json:"data"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) != nil {
+		return ""
+	}
+	return body.Data.WindowMode
+}
+
 // BluetoothBridge is the gomobile-bind-visible mirror of
 // bluetooth.AndroidBridge, declared HERE rather than referenced from
 // internal/bluetooth (ADR-0080 amendment, review finding on ut-docs#1721:
@@ -865,6 +898,30 @@ func ReportAndroidUpdateRefused(reasonClass string) {
 // a later update APK passed the signer check.
 func ReportAndroidUpdateAccepted() {
 	androidupdate.ReportAccepted()
+}
+
+// ClaimUpdateInstall asks the till right before an update replaces the app: true
+// when no sale, order or payment is open, and from then on none can start until
+// ReleaseUpdateInstall (or the restart deadline). False while the till is busy.
+func ClaimUpdateInstall() bool {
+	g := installgate.Current.Load()
+	return g != nil && g.Claim()
+}
+
+// ReleaseUpdateInstall: the install did not happen, the till sells again.
+func ReleaseUpdateInstall() {
+	if g := installgate.Current.Load(); g != nil {
+		g.Release()
+	}
+}
+
+// NewestUpdateVersion is the newest version the till knows of, "" when unknown.
+// The shell uses it to drop a downloaded file that has become too old.
+func NewestUpdateVersion() string {
+	if g := installgate.Current.Load(); g != nil {
+		return g.Newest()
+	}
+	return ""
 }
 
 // TapToPayBridge is the gomobile-bind-visible mirror of devicepay.Bridge

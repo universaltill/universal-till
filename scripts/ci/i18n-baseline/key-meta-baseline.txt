@@ -2088,7 +2088,6 @@ selforder.checkout.tax_unavailable
 selforder.checkout.title
 selforder.confirm.counter_hint
 selforder.confirm.counter_pay_first_hint
-selforder.confirm.done
 selforder.confirm.hint
 selforder.confirm.qr_caption
 selforder.confirm.receipt
@@ -2375,7 +2374,6 @@ settings.error.save_failed
 settings.fiscal_signer.missing.install_btn
 settings.fiscal_signer.missing.message
 settings.fiscal_signer.missing.title
-settings.home.back
 settings.home.label
 settings.idle_lock.apply
 settings.idle_lock.help
@@ -2400,7 +2398,6 @@ settings.kiosk_idle_reset.title
 settings.language.apply
 settings.language.help
 settings.language.title
-settings.nav.back
 settings.nav.label
 settings.order_no.scheme
 settings.order_no.scheme_trading_period_reset
@@ -3223,7 +3220,6 @@ vouchers.col.holder
 vouchers.col.original
 vouchers.col.sale
 vouchers.col.status
-vouchers.detail.back
 vouchers.detail.title
 vouchers.empty
 vouchers.empty_filtered

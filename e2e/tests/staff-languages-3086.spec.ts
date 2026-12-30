@@ -17,12 +17,13 @@ test.describe('staff languages (ut-docs#3086)', () => {
     const card = page.locator('#settings-staff-languages');
     // Every installed language is offered; the default is fixed on.
     await expect(card.getByTestId('staff-lang-en')).toBeChecked();
-    await expect(card.getByTestId('staff-lang-en')).toBeDisabled();
+    await card.getByTestId('staff-lang-en').click({ force: true });
+    await expect(card.getByTestId('staff-lang-en')).toBeChecked();
     await expect(card.getByTestId('staff-lang-fa')).not.toBeChecked();
     await card.getByTestId('staff-lang-tr').check();
     await Promise.all([
       page.waitForResponse((r) => r.url().includes('/api/settings/staff-languages') && r.status() === 204),
-      card.getByRole('button').click(),
+      card.getByRole('button', { name: 'Save' }).click(),
     ]);
 
     await page.goto('/menu?lang=en');

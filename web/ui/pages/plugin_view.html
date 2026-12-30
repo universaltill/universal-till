@@ -3,11 +3,13 @@
      document by core's own partials (web/ui/partials/pluginview/).
      #plugin-view-alert (ut-docs#3879) holds an action's failure notice
      above the view, so the view (and the operator's filled-in form) stays. */}}
+<div class="plugin-page">
 <h1 id="plugin-view-title">{{ .title }}</h1>
 {{ if .connectAllow }}{{ template "payment_connect_allow.html" .connectAllow }}{{ end }}
 {{ template "pluginview_alert" .alert }}
 <div id="plugin-view" class="plugin-view">
 {{ template "pluginview_body" .pv }}
+</div>
 </div>
 {{/* Owner 2026-12-16: a customer field's card (web/ui/partials/customer_card.html)
      opens Notes and History in this sheet, as on the sale screen: .show() over

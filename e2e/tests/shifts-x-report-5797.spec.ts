@@ -57,7 +57,7 @@ test('X report: one tap shows figures, Hide removes them from the DOM, GET carri
 
   const section = page.locator('#x-report');
   await expect(section).toBeVisible();
-  await expect(section.locator('h3')).toHaveText('X report');
+  await expect(section.locator('h3')).toContainText('X report');
   const body = page.locator('#x-report-body');
   await expect(body).toBeEmpty();
 

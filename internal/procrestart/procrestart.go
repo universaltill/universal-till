@@ -33,11 +33,11 @@
 // below, so every hardware-plugin process is stopped first. Pre-existing gap
 // in selfupdate too, fixed there the same way.
 //
-// Windows is unsupported (reexec_windows.go): there is no in-place exec
-// there, so callers fall back to telling the operator to close and reopen
-// the app, which re-runs ApplyPendingRestore at the next start through the
-// exact same startup path. A native Windows restart is tracked separately
-// (ut-docs#1614).
+// Windows has no in-place exec (reexec_windows.go). There the desktop app
+// that started the till starts it again: the till ends with
+// ShellRestartExitCode (EnvShellRestart, ut-docs#1614). A till started
+// without the desktop app is unsupported, and callers tell the operator to
+// close and reopen the app.
 //
 // iOS and Android can't re-exec either (reexec_mobile.go): there the till is
 // a gomobile library inside the app process — iOS forbids exec, and on
@@ -55,6 +55,17 @@ import (
 
 	"github.com/universaltill/universal-till/internal/logging"
 )
+
+// EnvShellRestart is set to "1" by the desktop shell for a till it starts
+// again when it ends with ShellRestartExitCode (Windows, ut-docs#1614).
+const (
+	EnvShellRestart      = "UT_SHELL_RESTART"
+	ShellRestartExitCode = 75
+)
+
+func shellRestarts() bool { return os.Getenv(EnvShellRestart) == "1" }
+
+var osExit = os.Exit // test seam
 
 // Test seams. Production code never changes these; tests do, so Restart()
 // can be observed without a real syscall.Exec replacing the test binary
@@ -154,7 +165,7 @@ func waitReady(poll, max time.Duration) bool {
 // branches on it to show either the auto-restart flow or the honest "close
 // and reopen" instruction — never a button that can't work.
 func Supported() bool {
-	return supported || InProcess()
+	return supported || InProcess() || shellRestarts()
 }
 
 // InProcess reports whether Restart uses a registered in-process restarter
@@ -174,6 +185,11 @@ func Restart() {
 	if fn := restarter.Load(); fn != nil {
 		logging.L().Infof("[procrestart] restarting in-process in %v", reexecDelay)
 		scheduleRestart("in-process restart", *fn)
+		return
+	}
+	if shellRestarts() {
+		logging.L().Infof("[procrestart] ending in %v; the desktop app starts the till again", reexecDelay)
+		scheduleRestart("restart by the desktop app", func() error { osExit(ShellRestartExitCode); return nil })
 		return
 	}
 	exe, err := osExecutable()
@@ -209,7 +225,7 @@ func scheduleRestart(what string, restart func() error) {
 		// only a genuinely slow/stuck plugin pushes the re-exec past
 		// reexecDelay, and only by the time it actually needed.
 		//
-		// Skipped entirely when Supported() is false (Windows): Restart is
+		// Skipped entirely when Supported() is false (Windows without the desktop app): Restart is
 		// documented (internal/pages/pairing_join.go) as a safe, logged
 		// no-op on a platform that can't in-place exec — nothing ever
 		// actually restarts there, so stopping hardware plugins here would

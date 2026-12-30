@@ -660,6 +660,8 @@
     <script defer src="/public/card-reader-picker.js?v=X"></script>
     <script defer src="/public/till-confirm.js?v=X"></script>
     <script defer src="/public/item-gallery.js?v=X"></script>
+    <script defer src="/public/update-progress.js?v=X"></script>
+    <script defer src="/public/working.js?v=X"></script>
     <script defer src="/public/power-panel.js?v=X"></script>
     <script defer src="/public/pairing-stream.js?v=X"></script>
     
@@ -674,6 +676,8 @@
     <script defer src="/public/window-toggle.js?v=X"></script>
     
     <script defer src="/public/record-dialog.js?v=X"></script>
+    
+    <script defer src="/public/office-nav.js?v=X"></script>
     
     <script defer src="/public/list-reorder.js?v=X"></script>
     
@@ -1008,6 +1012,27 @@
   
   
 </div>
+
+<div class="menu-mode">
+
+<div class="mode-switch" data-testid="mode-switch">
+  <span class="mode-switch-title">Use this till for <button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="Explain">?</button><span class="hint-text" role="note" hidden>The till opens on this screen from now on. You can change it back at any time.</span></span>
+  <div class="mode-switch-row">
+    <form hx-post="/api/settings/display-mode" hx-swap="none" hx-confirm="Change this till to the sell screen? It opens there from now on." data-confirm-ok="Change" data-after-request="ok not-html go:/; fail text-response:mode-switch-msg">
+      <input type="hidden" name="mode" value="register">
+      <button type="submit" class="mode-btn" aria-pressed="true" disabled><span class="office-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="shopping-cart"><path d="m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18"/><path d="M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25"/><circle cx="18" cy="20" r="2"/><circle cx="8" cy="20" r="2"/></svg></span>Selling</button>
+    </form>
+    <form hx-post="/api/settings/display-mode" hx-swap="none" hx-confirm="Change this till to the back office? It opens there from now on." data-confirm-ok="Change" data-after-request="ok not-html go:/; fail text-response:mode-switch-msg">
+      <input type="hidden" name="mode" value="backoffice">
+      <button type="submit" class="mode-btn"><span class="office-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="chart-column"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg></span>Office</button>
+    </form>
+    <form hx-post="/api/settings/display-mode" hx-swap="none" hx-confirm="Turn this till into a self-order kiosk? You are signed out. Staff can leave the kiosk again with a PIN." data-confirm-ok="Start kiosk" data-after-request="ok not-html go:/; fail text-response:mode-switch-msg">
+      <input type="hidden" name="mode" value="self_order">
+      <button type="submit" class="mode-btn"><span class="office-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-icon="tablet"><rect width="16" height="20" x="4" y="2" rx="2" ry="2"/><line x1="12" x2="12.01" y1="18" y2="18"/></svg></span>Kiosk</button>
+    </form>
+  </div>
+  <p id="mode-switch-msg" class="mode-switch-msg" aria-live="polite"></p>
+</div></div>
 <p class="menu-tucked"><a class="btn secondary btn-touch menu-tucked-link" href="/settings/menu" data-testid="menu-customise">Choose which tiles to show</a></p>
 
 
@@ -1431,6 +1456,8 @@
           
           
           
+          var box = document.getElementById('update-progress');
+          if (box && box.open) return; 
           var pa = document.getElementById('pos-alert');
           if (!pa) return;
           pa.hidden = false;
@@ -1597,6 +1624,7 @@
               if (data && data.started) {
                 target = data.version || latest;
                 wasActive = true;
+                if (window.UT && UT.updateBox) UT.updateBox.started(target);
                 startPoll();
                 return;
               }
@@ -1660,7 +1688,7 @@
 
   
   <div class="set-gap">
-    <p><strong>Screen recording (optional)</strong></p>
+    <p><strong>Screen recording (optional)</strong> <button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="Explain">?</button><span class="hint-text" role="note" hidden>Recording keeps running while you move between pages. If the page fully reloads, what was captured so far is kept.</span></p>
     <button type="button" class="btn secondary" id="ir-screen-btn">● Record screen</button>
     <video id="ir-screen-preview" controls style="display:none; margin-top:.5rem; width:100%; max-height:240px"></video>
   </div>
@@ -1675,12 +1703,13 @@
   </div>
 
   
-  <p class="set-gap muted bugreport-nav-note">Recording keeps running while you move between pages. If the page fully reloads, what was captured so far is kept.</p>
-  <p class="muted">The till&#39;s recent warning/error logs are attached automatically.</p>
-  <label class="bugreport-activity"><input type="checkbox" id="ir-include-activity" checked> <span>Attach recent steps on this till</span></label>
-  <p class="muted">The last 50 pages and buttons used on this till (by anyone), with their results. Never typed text, card or customer details.</p>
+  <div class="bugreport-activity"><label class="bugreport-activity"><input type="checkbox" id="ir-include-activity" checked> <span>Attach recent steps on this till</span></label> <button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="Explain">?</button><span class="hint-text" role="note" hidden>The last 50 pages and buttons used on this till (by anyone), with their results. Never typed text, card or customer details.</span></div>
+  <p class="muted">What we send with it <button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="Explain">?</button><span class="hint-text" role="note" hidden>The till&#39;s recent warning/error logs are attached automatically.</span></p>
   
   <p><a href="/my-reports">View my reports</a></p>
+  
+  <button type="button" class="bugreport-grip" id="bugreport-grip" data-testid="bugreport-grip"
+          title="Change the size of this window" aria-label="Change the size of this window"></button>
 </section>
 
 <script>
@@ -1729,7 +1758,7 @@
     function contactErrEl() { return document.getElementById('ir-contact-error'); }
     function clearContactError() {
       var ce = contactEl(), er = contactErrEl();
-      if (ce) { ce.removeAttribute('aria-invalid'); ce.setAttribute('aria-describedby', 'ir-contact-hint'); }
+      if (ce) { ce.removeAttribute('aria-invalid'); ce.removeAttribute('aria-describedby'); }
       if (er) { er.hidden = true; er.textContent = ''; }
     }
     function showContactError(msg) {
@@ -1738,7 +1767,7 @@
       er.textContent = msg || T.contactCheck;
       er.hidden = false;
       ce.setAttribute('aria-invalid', 'true');
-      ce.setAttribute('aria-describedby', 'ir-contact-hint ir-contact-error');
+      ce.setAttribute('aria-describedby', 'ir-contact-error');
       ce.focus();
       
       
@@ -2433,6 +2462,75 @@
 
   
   
+  var SIZE_KEY = 'ut-bugreport-size', MIN_W = 280, MIN_H = 200;
+  var grip = document.getElementById('bugreport-grip');
+  function applySize(w, h) {
+    panel.style.setProperty('--bugreport-w', clamp(w, MIN_W, window.innerWidth) + 'px');
+    panel.style.setProperty('--bugreport-h', clamp(h, MIN_H, window.innerHeight) + 'px');
+  }
+  
+  function resizeFrom(box, side, down, dx, dy) {
+    var w = side < 0 ? clamp(box.width - dx, MIN_W, box.right) : side > 0 ? clamp(box.width + dx, MIN_W, window.innerWidth - box.left) : box.width;
+    applySize(w, down ? clamp(box.height + dy, MIN_H, window.innerHeight - box.top) : box.height);
+    moveTo(side < 0 ? box.right - w : box.left, box.top, false);
+  }
+  
+  
+  var EDGE = 7, CORNER = 48;
+  function edgeAt(e) {
+    var b = panel.getBoundingClientRect(), strip = e.target === grip, near = strip ? CORNER : EDGE;
+    var side = e.clientX - b.left < near ? -1 : b.right - e.clientX < near ? 1 : 0;
+    var down = strip || b.bottom - e.clientY < EDGE;
+    return side || down ? { side: side, down: down } : null;
+  }
+  function edgeCursor(at) { return !at ? '' : !at.side ? 'ns-resize' : !at.down ? 'ew-resize' : at.side < 0 ? 'nesw-resize' : 'nwse-resize'; }
+  function keepSize() {
+    var r = panel.getBoundingClientRect();
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify([Math.round(r.width), Math.round(r.height)])); } catch (e) {   }
+    armResizeGuard();
+    reclampIfDragged();
+  }
+  try {
+    var size = JSON.parse(localStorage.getItem(SIZE_KEY) || 'null');
+    if (size && size[0] > 0 && size[1] > 0) applySize(size[0], size[1]);
+  } catch (e) {   }
+  var resizing = false;
+  panel.addEventListener('pointermove', function (e) {
+    if (resizing || e.pointerType === 'touch' || phoneTier()) return;
+    var c = edgeCursor(edgeAt(e));
+    panel.style.cursor = c; grip.style.cursor = c;
+  });
+  
+  panel.addEventListener('pointerdown', function (e) {
+    if (resizing || phoneTier() || e.button !== 0 || (e.pointerType === 'touch' && e.target !== grip)) return;
+    var at = edgeAt(e);
+    if (!at) return;
+    e.preventDefault(); e.stopPropagation();
+    var id = e.pointerId, x = e.clientX, y = e.clientY, box = panel.getBoundingClientRect();
+    resizing = true;
+    grip.setPointerCapture(id);
+    grip.style.cursor = edgeCursor(at);
+    function move(m) { if (m.pointerId === id) resizeFrom(box, at.side, at.down, m.clientX - x, m.clientY - y); }
+    function done(m) {
+      if (m.pointerId !== id) return;
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('lostpointercapture', done);
+      resizing = false;
+      keepSize();
+    }
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('lostpointercapture', done); 
+  }, true);
+  grip.addEventListener('keydown', function (e) {
+    var step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key];
+    if (!step || phoneTier()) return;
+    e.preventDefault();
+    resizeFrom(panel.getBoundingClientRect(), step[0] ? -1 : 0, !!step[1], step[0], step[1]);
+    keepSize();
+  });
+
+  
+  
   
   
   
@@ -2658,6 +2756,27 @@
                 data-action="close:power-panel" data-testid="power-panel-close"><span aria-hidden="true">✕</span></button>
       </div>
       <div id="power-panel-body" class="power-panel-body"></div>
+    </dialog>
+    
+    <dialog id="update-progress" class="modifier-modal update-progress" aria-labelledby="update-progress-title"
+            data-ut-focus-trap data-testid="update-progress"
+            data-t-checking="Checking for the update…" data-t-downloading="Downloading update…"
+            data-t-verifying="Checking the download…" data-t-installing="Installing…"
+            data-t-restarting="Restarting…" data-t-retrying="Retrying (try %s)…"
+            data-t-megabytes="%s MB" data-t-uptodate="Already up to date"
+            data-t-pending="Update installed — restart pending. Restart the till to finish" data-t-failed="The update could not be installed. Try again later.">
+      <h3 id="update-progress-title">Software update</h3>
+      <div data-update-bar class="update-bar"></div>
+      <p data-update-error class="update-error" role="alert"></p>
+      <div class="modifier-actions">
+        <button type="button" class="btn secondary" data-update-hide data-testid="update-progress-hide">Keep selling</button>
+        <button type="button" class="btn primary" data-update-close data-testid="update-progress-close" hidden>Close</button>
+      </div>
+    </dialog>
+    
+    <dialog id="ut-working" class="modifier-modal" aria-labelledby="ut-working-text" data-t-wait="Please wait…" data-testid="ut-working">
+      <p id="ut-working-text" class="working-text" role="status" tabindex="-1" data-working-text></p>
+      <div class="modifier-actions"><button type="button" class="btn secondary" data-working-close hidden>Close</button></div>
     </dialog>
     <dialog id="elevation-modal" class="modifier-modal" data-ut-focus-trap data-ut-escape-close></dialog>
     

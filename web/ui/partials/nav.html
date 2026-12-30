@@ -1,5 +1,5 @@
 {{ define "nav" -}}
-<nav class="nav">
+<nav class="nav{{ with officenav }}{{ if not .Selling }} nav-office{{ end }}{{ end }}">
   <!-- 2026-08-30 (product owner, comparing against a competitor POS): the
        app name used to duplicate as its own large <h1> row on the sale
        screen alone (.kiosk-header, index.html) -- redundant with the nav
@@ -36,7 +36,8 @@
        (uislot.ParentOf) — the target when there is no in-app page to return
        to; app.js (utNavBack) turns a tap into history.back() when there is
        one, so Back returns to where the operator came from. */}}
-  {{- with backHref }}
+  {{- $here := backHref }}{{ with officenav }}{{ if .Home }}{{ $here = "" }}{{ end }}{{ end }}
+  {{- with $here }}
   <a href="{{ . }}" class="nav-toggle nav-back" data-testid="nav-back"
      aria-label="{{ T "common.back" }}" title="{{ T "common.back" }}">
     <span class="nav-toggle-ico" aria-hidden="true">{{ icon "arrow-left" }}</span>
@@ -105,11 +106,22 @@
          rail shortcut, same pattern and same phone-width tradeoff as
          Inventory: .nav-rail-only because the Menu tile already covers
          phone width and ut-docs#413 has no spare budget in that wrap. -->
+    {{- $office := officenav }}
+    {{- if and $office (not $office.Selling) }}
+    {{ template "office-tree" $office }}
+    {{- else }}
+    {{- if $office }}
+    <a href="/backoffice" class="nav-toggle" data-testid="nav-backoffice" title="{{ T "backoffice.title" }}">
+      <span class="nav-toggle-ico" aria-hidden="true">{{ icon "network" }}</span>
+      <span class="nav-toggle-label">{{ T "backoffice.title" }}</span>
+    </a>
+    {{- end }}
     {{- range railEntries }}
     <a href="{{ .Href }}" class="nav-toggle{{ if .RailOnly }} nav-rail-only{{ end }}" data-testid="{{ .TestID }}">
       <span class="nav-toggle-ico" aria-hidden="true">{{ icon .Icon }}</span>
       <span class="nav-toggle-label">{{ T .LabelKey }}</span>
     </a>
+    {{- end }}
     {{- end }}
     {{- /* ADR-0235: the exit to the reader's own settings; the page only names the target, the shell opens it after Go confirms a manager (POST /api/reader/open-settings). */ -}}
     {{ if onreader }}<a href="/reader/open/reader_settings" hx-boost="false" class="nav-toggle" data-testid="nav-reader-settings" data-reader-open="reader_settings">
@@ -184,4 +196,57 @@
   </div>
   <div class="nav-drawer-backdrop" aria-hidden="true"></div>
 </nav>
+{{- end }}
+
+{{ define "office-tree" -}}
+{{/* The back office tree: the same frame as my.universaltill.com. Built per
+     request by internal/pages/office_nav.go. Branches are <details>, so they
+     open without script; office-nav.js only remembers them and filters. */}}
+<div class="office-tree" id="office-tree" data-testid="office-tree">
+  <label class="office-filter">
+    <span class="visually-hidden">{{ T "backoffice.nav.filter" }}</span>
+    <span class="office-ico" aria-hidden="true">{{ icon "filter" }}</span>
+    <input type="search" autocomplete="off" data-office-filter placeholder="{{ T "backoffice.nav.filter" }}">
+  </label>
+  <div class="office-branches">
+    {{- range .Groups }}
+    {{- if .Items }}
+    <details class="office-branch" data-office-branch="{{ .Key }}"{{ if .Open }} open data-office-here{{ end }}>
+      <summary class="office-row"><span class="office-chevron" aria-hidden="true">{{ icon "chevron-right" }}</span><span class="office-ico" aria-hidden="true">{{ icon .Icon }}</span><span class="office-label">{{ .Label }}</span></summary>
+      {{- range .Items }}
+      <a class="office-row office-leaf" href="{{ .Href }}"{{ if .Current }} aria-current="page"{{ end }}><span class="office-ico" aria-hidden="true">{{ icon .Icon }}</span><span class="office-label">{{ .Label }}</span></a>
+      {{- end }}
+    </details>
+    {{- else }}
+    <a class="office-row office-top" href="{{ .Href }}"{{ if .Current }} aria-current="page"{{ end }}><span class="office-ico" aria-hidden="true">{{ icon .Icon }}</span><span class="office-label">{{ .Label }}</span></a>
+    {{- end }}
+    {{- end }}
+    <p class="office-none muted" data-office-none hidden>{{ T "backoffice.nav.none" }}</p>
+  </div>
+  {{ template "mode-switch" . }}
+</div>
+{{- end }}
+
+{{ define "mode-switch" -}}
+{{/* Change what this device is for, from the tree and from the Menu page. The
+     server decides (role, PIN), exactly as Settings > This till does. */}}
+{{ $mode := displaymode }}
+<div class="mode-switch" data-testid="mode-switch">
+  <span class="mode-switch-title">{{ T "backoffice.mode.title" }} {{ hint (T "backoffice.mode.hint") }}</span>
+  <div class="mode-switch-row">
+    <form hx-post="/api/settings/display-mode" hx-swap="none" hx-confirm="{{ T "backoffice.mode.sell_confirm" }}" data-confirm-ok="{{ T "backoffice.mode.change_ok" }}" data-after-request="ok not-html go:/; fail text-response:mode-switch-msg">
+      <input type="hidden" name="mode" value="register">
+      <button type="submit" class="mode-btn"{{ if and (ne $mode "backoffice") (ne $mode "self_order") }} aria-pressed="true" disabled{{ end }}><span class="office-ico" aria-hidden="true">{{ icon "shopping-cart" }}</span>{{ T "settings.cat.selling.label" }}</button>
+    </form>
+    <form hx-post="/api/settings/display-mode" hx-swap="none" hx-confirm="{{ T "backoffice.mode.office_confirm" }}" data-confirm-ok="{{ T "backoffice.mode.change_ok" }}" data-after-request="ok not-html go:/; fail text-response:mode-switch-msg">
+      <input type="hidden" name="mode" value="backoffice">
+      <button type="submit" class="mode-btn"{{ if eq $mode "backoffice" }} aria-pressed="true" disabled{{ end }}><span class="office-ico" aria-hidden="true">{{ icon "chart-column" }}</span>{{ T "backoffice.mode.office" }}</button>
+    </form>
+    <form hx-post="/api/settings/display-mode" hx-swap="none" hx-confirm="{{ T "backoffice.mode.kiosk_confirm" }}" data-confirm-ok="{{ T "backoffice.mode.kiosk_ok" }}" data-after-request="ok not-html go:/; fail text-response:mode-switch-msg">
+      <input type="hidden" name="mode" value="self_order">
+      <button type="submit" class="mode-btn"><span class="office-ico" aria-hidden="true">{{ icon "tablet" }}</span>{{ T "backoffice.mode.kiosk" }}</button>
+    </form>
+  </div>
+  <p id="mode-switch-msg" class="mode-switch-msg" aria-live="polite"></p>
+</div>
 {{- end }}

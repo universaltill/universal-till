@@ -97,7 +97,7 @@ test.describe('lost response after commit (ut-docs#6925)', () => {
         const res = await route.fetch();
         const body = await res.text();
         await route.abort('connectionreset');
-        resolve((body.match(/data-receipt-no="(\d+)"/) || [])[1] || '');
+        resolve((body.match(/data-receipt-no="([^"]+)"/) || [])[1] || '');
       });
     });
   }

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,9 +43,10 @@ const (
 )
 
 var (
-	ErrInvalidPIN = errors.New("invalid pin")
-	ErrLockedOut  = errors.New("too many failed attempts")
-	ErrPINTaken   = errors.New("pin already in use")
+	ErrInvalidPIN       = errors.New("invalid pin")
+	ErrPINNotAuthorized = fmt.Errorf("pin belongs to a person who cannot authorize managers: %w", ErrInvalidPIN)
+	ErrLockedOut        = errors.New("too many failed attempts")
+	ErrPINTaken         = errors.New("pin already in use")
 )
 
 // User is the authenticated operator attached to a request.
@@ -151,15 +153,6 @@ func (s *Service) clock() time.Time {
 	return time.Now()
 }
 
-// recordFailure counts a wrong PIN. The 5th in a row locks the device for
-// lockoutDuration<<lockouts, capped at maxLockoutDuration (ut-docs#5141).
-func (s *Service) recordFailure() {
-	sliding := s.SlidingLockoutEnabled() // read before s.mu: the check may touch the DB
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.failLocked(sliding)
-}
-
 // beginAttempt checks the lockout and reserves a slot for this guess in one
 // step, before the (slow) PIN comparison: guesses still being verified
 // count against maxFailedAttempts, so concurrent guesses can't all pass the
@@ -213,7 +206,9 @@ func (s *Service) pruneFailTimesLocked(now time.Time) {
 	s.failTimes = kept
 }
 
-// failLocked is recordFailure's body; s.mu must be held. sliding selects the
+// failLocked counts a wrong PIN; the 5th in a row locks the device for
+// lockoutDuration<<lockouts, capped at maxLockoutDuration (ut-docs#5141).
+// s.mu must be held. sliding selects the
 // ut-docs#7601 window counting (failTimes) over the consecutive counter.
 func (s *Service) failLocked(sliding bool) {
 	now := s.clock()
@@ -299,15 +294,34 @@ func (s *Service) Login(ctx context.Context, pin string) (User, string, error) {
 // session is created). Shares the login lockout; a wrong PIN of any role
 // counts as a failure.
 func (s *Service) AuthorizeManager(ctx context.Context, pin string) (User, error) {
-	u, err := s.checkPIN(ctx, pin)
-	if err != nil {
-		return User{}, err
+	if !s.beginAttempt() {
+		return User{}, ErrLockedOut
 	}
-	if u.Role != "manager" && u.Role != "admin" && u.Role != "super_admin" {
-		s.recordFailure()
+	if err := ValidatePINFormat(pin); err != nil {
+		s.endAttempt(false)
 		return User{}, ErrInvalidPIN
 	}
-	return User{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role}, nil
+	users, err := s.repo.ListActiveUsersWithPIN(ctx)
+	if err != nil {
+		s.endAttempt(false)
+		return User{}, err
+	}
+	var found bool
+	for _, u := range users {
+		if !VerifyPIN(pin, u.PinHash) {
+			continue
+		}
+		found = true
+		if u.Role == "manager" || u.Role == "admin" || u.Role == "super_admin" {
+			s.endAttempt(true)
+			return User{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role}, nil
+		}
+	}
+	s.endAttempt(false)
+	if found {
+		return User{}, ErrPINNotAuthorized
+	}
+	return User{}, ErrInvalidPIN
 }
 
 // CreateSession issues a fresh session token for a user (login, first-boot setup).

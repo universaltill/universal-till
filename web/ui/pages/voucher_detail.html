@@ -2,7 +2,7 @@
 {{ $v := .voucher }}
 <div class="page-head">
   <h1>{{ T "vouchers.detail.title" }} {{ $v.ID }} {{ helpLink "vouchers" }}</h1>
-  <a class="btn secondary" href="/vouchers">{{ T "vouchers.detail.back" }}</a>
+  <a class="btn secondary" href="/vouchers"><span class="back-arrow" aria-hidden="true">←</span> {{ T "vouchers.title" }}</a>
 </div>
 
 <div class="card">

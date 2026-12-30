@@ -18,8 +18,9 @@ test('🐞 opens the panel; closed by default; ✕ closes it again', async ({ pa
 
   await toggle.click();
   await expect(panel).toBeVisible();
-  // Permanently-visible expectation note: recording ends on navigation.
-  await expect(panel.locator('.bugreport-nav-note')).toBeVisible();
+  // The panel keeps a draft across navigation; the explicit discard action
+  // makes that lifecycle available to the operator.
+  await expect(panel.getByTestId('bugreport-discard')).toBeVisible();
 
   await page.getByTestId('bugreport-close').click();
   await expect(panel).toBeHidden();

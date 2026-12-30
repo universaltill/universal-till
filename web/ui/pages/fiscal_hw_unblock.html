@@ -3,7 +3,7 @@
 <div class="page-head"><h1>{{ T "fiscal.device.unblock.title" }}</h1></div>
 {{ if .done }}
 <p class="login-ok" role="status">{{ T "fiscal.device.unblock.done" }}</p>
-<p><a class="btn secondary" href="/ui/fiscal/device">{{ T "fiscal.device.title" }}</a></p>
+<p><a class="btn secondary" href="/ui/fiscal/device"><span class="back-arrow" aria-hidden="true">←</span> {{ T "fiscal.device.title" }}</a></p>
 {{ else }}
 {{ if .errorKey }}<p class="error" role="alert">{{ T .errorKey }}</p>{{ end }}
 <div class="card">

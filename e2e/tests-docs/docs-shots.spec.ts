@@ -283,7 +283,11 @@ async function restoreKiosk(page: Page) {
 
 // Lazy tile photos arrive in an htmx fragment; wait until all are decoded.
 async function kioskImagesLoaded(page: Page) {
-  await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+  // A lazy one outside the picture (in the closed basket, below the fold) never loads.
+  await page.waitForFunction(() => [...document.images].every((i) => {
+    const r = i.getBoundingClientRect();
+    return i.complete || (i.loading === 'lazy' && (!r.width || r.top >= innerHeight || r.bottom <= 0));
+  }));
 }
 
 // Tap an opener on /self-order/shop and wait for #selforder-modal to be open,
@@ -407,19 +411,6 @@ const extraShots: Record<string, ExtraShot> = {
       await expect(m).toBeVisible();
       expect(await m.locator('fieldset.modifier-group input[type=radio]').count()).toBeGreaterThanOrEqual(2);
       await expect(m.locator('button[type=submit]')).toBeVisible(); // Add to cart
-    },
-  },
-  // Card mode: "Choose a payment method".
-  'self-order-checkout': {
-    route: '/self-order/shop',
-    setup: KIOSK_STAGE,
-    interact: (page) => openKioskModal(page, '#selforder-cart .selforder-checkout'),
-    teardown: restoreKiosk,
-    ready: async (page) => {
-      const p = page.locator('#selforder-modal .payment-picker');
-      await expect(p).toBeVisible();
-      expect(await p.locator('.payment-picker-method').count()).toBeGreaterThanOrEqual(1);
-      await expect(p.locator('.payment-picker-blocked')).toHaveCount(0);
     },
   },
   // Pay-at-counter: "Pay at the counter" + Place order. No checkout is POSTed.

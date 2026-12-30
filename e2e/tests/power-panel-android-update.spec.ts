@@ -28,6 +28,7 @@ async function openPanel(page: import('@playwright/test').Page) {
 
 test('Android Power update calls the shared installer and handles refusals', async ({ page }) => {
   await ensureOperator(page);
+  expect((await page.request.post('/api/settings/power-pin', { form: { value: 'on' } })).status()).toBe(204);
   await page.addInitScript(() => {
     (window as any).__installCalls = 0;
     (window as any).AndroidKiosk = { installUpdate: () => { (window as any).__installCalls++; } };

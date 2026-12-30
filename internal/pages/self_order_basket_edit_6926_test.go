@@ -86,3 +86,35 @@ func TestSelfOrder_BasketEditsRefusedWhileCheckoutRuns_6926(t *testing.T) {
 		t.Fatalf("after EndTender want 2 lines, got %d", n)
 	}
 }
+
+// An accepted restart or app update closes the till in moments: an order that
+// starts now would be lost.
+func TestSelfOrder_NothingStartsWhileTheTillRestarts(t *testing.T) {
+	dp, d := setupSelfOrderShopDeps(t)
+	seedShopItem(t, d, "itm-coffee", "COFFEE", "5000001", "Flat White", 320)
+	seedStock(t, d, "itm-coffee", 10)
+	mux := http.NewServeMux()
+	registerSelfOrderShop(mux, dp)
+	post := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	if !beginTillRestart() {
+		t.Fatal("another restart is running")
+	}
+	t.Cleanup(endTillRestart)
+	rec := post("/api/self-order/scan", "code=5000001")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "is restarting") || len(dp.KioskEngine.Lines()) != 0 {
+		t.Fatalf("scan: %d, %d lines: %s", rec.Code, len(dp.KioskEngine.Lines()), rec.Body.String())
+	}
+	if rec := post("/api/self-order/checkout", ""); rec.Code != http.StatusConflict || rec.Header().Get("X-UT-Kiosk-Busy") != "1" {
+		t.Fatalf("checkout: %d %v", rec.Code, rec.Header())
+	}
+	endTillRestart()
+	if rec := post("/api/self-order/scan", "code=5000001"); rec.Code != http.StatusOK || len(dp.KioskEngine.Lines()) != 1 {
+		t.Fatalf("scan after a failed update: %d", rec.Code)
+	}
+}

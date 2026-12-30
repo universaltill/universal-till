@@ -437,6 +437,7 @@ func registerAuth(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		}
 		now := time.Now().UTC().Format(time.RFC3339)
 		_ = posRepo.InsertAudit(r.Context(), nil, adminID, "user", adminID, "first_boot_setup", nil, now, "")
+		finishSetupWindowMode(r.Context(), d)
 		setSessionCookie(w, token, int(auth.SessionTTL.Seconds()))
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
