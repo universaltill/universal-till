@@ -42,7 +42,7 @@ Under End of day the panel always says where the update stands:
 | The panel says | What to do |
 |---|---|
 | **The till is up to date** | Nothing. |
-| **Version … is ready** | Use **Update and close** or **Update and turn off** below it. |
+| **Version … is ready** | Use **Update and close** or **Update and turn off** below it. On an Android till the button is **Update now**. |
 | **Getting version …** | Keep selling. The till is downloading it. Open the panel again in a few minutes. |
 | **Version … is being installed** | Wait. The till restarts by itself. |
 | **Version … is installed. Press Restart app** | Press **Restart app** when no sale is open. |

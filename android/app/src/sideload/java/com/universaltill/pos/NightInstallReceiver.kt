@@ -16,16 +16,22 @@ class NightInstallReceiver : BroadcastReceiver() {
         val manualSession = context.getSharedPreferences("in_app_update", Context.MODE_PRIVATE)
             .getInt(NightInstaller.MANUAL_SESSION, -1)
         val isManual = id >= 0 && id == manualSession
-        // Not replaced, or Android asks a person first: the till may sell again.
-        if (isManual && status != PackageInstaller.STATUS_SUCCESS) runCatching { mobile.Mobile.releaseUpdateInstall() }
+        // Android asks a person first: the claim stays while its dialog is open. Not replaced: the till sells again.
+        val asking = isManual && status == PackageInstaller.STATUS_PENDING_USER_ACTION
+        if (asking) SelfUpdateActivity.installDialogOpen = true
+        else if (status != PackageInstaller.STATUS_SUCCESS) SelfUpdateActivity.releaseInstallClaim()
         when {
             UpdateLogic.shouldAbandonInstallStatus(status, PackageInstaller.STATUS_PENDING_USER_ACTION, PackageInstaller.STATUS_SUCCESS) &&
                 status == PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 if (isManual) {
                     @Suppress("DEPRECATION")
                     val confirmation = intent.getParcelableExtra(Intent.EXTRA_INTENT) as? Intent
-                    if (confirmation != null) runCatching { context.startActivity(confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    else Log.e(NightInstaller.TAG, "manual update: installer confirmation intent was missing")
+                    val shown = confirmation != null &&
+                        runCatching { context.startActivity(confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+                    if (!shown) {
+                        SelfUpdateActivity.releaseInstallClaim()
+                        Log.e(NightInstaller.TAG, "manual update: the installer's question could not be shown")
+                    }
                 } else {
                     if (id >= 0) runCatching { installer.abandonSession(id) }
                     Log.w(NightInstaller.TAG, "night install: installer requested user action; session abandoned, APK kept")

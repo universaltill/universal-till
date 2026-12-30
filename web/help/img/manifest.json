@@ -1269,7 +1269,7 @@
       "sha256": "69d91f01385d7cb7f11db9784bc327d95d4be73aef069a065c18edda7b2ffef6"
     },
     "internal/pages/update_android_night.go": {
-      "sha256": "ba3e824954a22d721dd2c3561ba58dd60c0fd3c1c0ac453309cba0590a62817a"
+      "sha256": "b174556da8b36a960fba5cc47cb722f6880bc0f8bfb85c3f835b10bf6cbbbe22"
     },
     "internal/pages/update_android_prefetch.go": {
       "sha256": "2dbb6728673100fa761e7a3f8ce94537d2c76c02cc2cc9fe3cf01c77da8e58aa"

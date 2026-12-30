@@ -692,6 +692,11 @@ func registerSelfOrderShop(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		defer eng.EndTender()
+		if tillRestarting() { // no payment starts on a till about to close
+			w.Header().Set("X-UT-Kiosk-Busy", "1")
+			refuseKioskCheckout(w, http.StatusConflict)
+			return
+		}
 		counter := selfOrderForcesCounterCheckout(r.Context(), d, eng)
 		// refuseStart: the checkout did not start and will not. Nothing was
 		// charged or placed; a copy the browser resent gets this answer too.
@@ -1647,11 +1652,18 @@ func kioskSaleLinesAndTotal(d *common.Deps, eng *pos.Service, lines []pos.Basket
 // returned. On true the caller must defer eng.EndBasketEdit(). eng is the
 // per-basket engine (selfOrderEngine), never d.Engine (ADR-0020).
 func kioskBasketEdit(w http.ResponseWriter, r *http.Request, d *common.Deps, eng *pos.Service) bool {
+	key := "selforder.basket_locked_checkout"
 	if eng.BeginBasketEdit() {
-		return true
+		// After the claim, like tillRestartRefusesEdit: an order started now
+		// would be lost by the accepted restart or app update.
+		if !tillRestarting() {
+			return true
+		}
+		eng.EndBasketEdit()
+		key = "selforder.till_restarting"
 	}
 	w.WriteHeader(http.StatusConflict)
-	renderKioskCartWithMessage(w, r, d, eng, httpx.T(httpx.ResolveLocale(w, r), "selforder.basket_locked_checkout"))
+	renderKioskCartWithMessage(w, r, d, eng, httpx.T(httpx.ResolveLocale(w, r), key))
 	return false
 }
 

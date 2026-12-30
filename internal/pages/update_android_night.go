@@ -43,16 +43,21 @@ func androidNightInstallTick(ctx context.Context, d *common.Deps, now time.Time,
 	if fresh.Latest != current.Latest {
 		return
 	}
-	if !autoUpdateIdle(d)() {
+	// No sale or order may start between this check and Android closing the app.
+	// NightInstallReceiver releases the claim when nothing was replaced.
+	gate := androidInstallGate(d)
+	if !gate.Claim() {
 		return
 	}
 	_, slotDate := autoUpdateSlot(now, hhmm, offset)
 	if err := d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate); err != nil {
 		logging.L().Errorf("auto-update: android night install: record attempt: %v", err)
+		gate.Release()
 		return
 	}
 	if err := bridge.CommitNightInstall(); err != nil {
 		logging.L().Errorf("auto-update: android night install: %v", err)
+		gate.Release()
 	}
 }
 

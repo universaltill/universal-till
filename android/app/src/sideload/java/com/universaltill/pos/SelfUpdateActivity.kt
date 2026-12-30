@@ -115,6 +115,7 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
                 }
             }
         }
+        if (installDialogOpen) releaseInstallClaim() // back from Android's question: nothing was replaced
         // ut-docs#4495: back from Android's installer without an install.
         if (updateInstallerLaunched) {
             updateInstallerLaunched = false
@@ -405,6 +406,7 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
      * payment open now, the file stays ready for a later tap.
      */
     private fun launchAcceptedUpdate(apk: File, downloaded: File, versionCode: Long?) {
+        if (installDialogOpen) releaseInstallClaim() // a new tap: the earlier question is gone
         if (!runCatching { Mobile.claimUpdateInstall() }.getOrDefault(false)) {
             Log.i(TAG, "update: the till is busy, keeping the verified file for a later tap")
             keepReady(apk, downloaded, versionCode)
@@ -424,8 +426,8 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
             updateInstallerLaunched = true
             reportUpdate("installing", 100, null)
         } else {
-            // Android asks the person in front of the till: nothing is replaced behind their back.
-            releaseInstallClaim()
+            // The claim stays while Android's question is open, so no order comes in behind it.
+            installDialogOpen = true
             launchPackageInstaller(apk)
         }
     }
@@ -439,10 +441,6 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
             .remove(UPDATE_PREF_MODE)
             .apply()
         copy.delete()
-    }
-
-    private fun releaseInstallClaim() {
-        runCatching { Mobile.releaseUpdateInstall() }
     }
 
     /**
@@ -545,11 +543,20 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
             // not yet granted. Surface it — the fallback is a retry or a
             // manual install, which the operator can only choose if they know
             // this failed.
+            releaseInstallClaim()
             failUpdate("installer: ${e.message ?: "install failed"}")
         }
     }
 
     companion object {
+        /** Android's own install question is on screen and the till holds the install claim for it. */
+        @Volatile internal var installDialogOpen = false
+
+        internal fun releaseInstallClaim() {
+            installDialogOpen = false
+            runCatching { Mobile.releaseUpdateInstall() }
+        }
+
         @Volatile private var registeredBridge: mobile.UpdateBridge? = null
         private val bridgeLock = Any()
         private const val TAG = "MainActivity"
