@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/universaltill/universal-till/internal/androidupdate"
 	"github.com/universaltill/universal-till/internal/androidupdate/apkprefetch"
+	"github.com/universaltill/universal-till/internal/androidupdate/installgate"
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/data"
@@ -742,7 +742,7 @@ func updateNotReadyErrorKey(st updates.Status) string {
 }
 
 func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
-	androidupdate.SetInstallGate(androidInstallGate(d))
+	installgate.Current.Store(androidInstallGate(d))
 	mux.HandleFunc("POST /api/update/apply", func(w http.ResponseWriter, r *http.Request) {
 		if refuseInAppUpdate(w, r) { // ADR-0194 §2.3: store builds are updated by the store
 			return

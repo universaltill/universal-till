@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/universaltill/universal-till/internal/androidupdate"
+	"github.com/universaltill/universal-till/internal/androidupdate/installgate"
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -58,9 +58,9 @@ func androidNightInstallTick(ctx context.Context, d *common.Deps, now time.Time,
 
 // androidInstallGate answers the shell right before it replaces the app. Flag
 // first, then the question: the same race closure as a restart.
-func androidInstallGate(d *common.Deps) *androidupdate.InstallGate {
+func androidInstallGate(d *common.Deps) *installgate.Gate {
 	idle := autoUpdateIdle(d)
-	return &androidupdate.InstallGate{
+	return &installgate.Gate{
 		Claim: func() bool {
 			if !beginTillRestart() {
 				return false

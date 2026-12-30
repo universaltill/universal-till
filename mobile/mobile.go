@@ -80,6 +80,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/androidupdate"
 	"github.com/universaltill/universal-till/internal/androidupdate/apkprefetch"
+	"github.com/universaltill/universal-till/internal/androidupdate/installgate"
 	"github.com/universaltill/universal-till/internal/app"
 	"github.com/universaltill/universal-till/internal/bluetooth"
 	"github.com/universaltill/universal-till/internal/buildinfo"
@@ -902,14 +903,26 @@ func ReportAndroidUpdateAccepted() {
 // ClaimUpdateInstall asks the till right before an update replaces the app: true
 // when no sale, order or payment is open, and from then on none can start until
 // ReleaseUpdateInstall (or the restart deadline). False while the till is busy.
-func ClaimUpdateInstall() bool { return androidupdate.ClaimInstall() }
+func ClaimUpdateInstall() bool {
+	g := installgate.Current.Load()
+	return g != nil && g.Claim()
+}
 
 // ReleaseUpdateInstall: the install did not happen, the till sells again.
-func ReleaseUpdateInstall() { androidupdate.ReleaseInstall() }
+func ReleaseUpdateInstall() {
+	if g := installgate.Current.Load(); g != nil {
+		g.Release()
+	}
+}
 
 // NewestUpdateVersion is the newest version the till knows of, "" when unknown.
 // The shell uses it to drop a downloaded file that has become too old.
-func NewestUpdateVersion() string { return androidupdate.NewestVersion() }
+func NewestUpdateVersion() string {
+	if g := installgate.Current.Load(); g != nil {
+		return g.Newest()
+	}
+	return ""
+}
 
 // TapToPayBridge is the gomobile-bind-visible mirror of devicepay.Bridge
 // (ut-docs#3049, ADR-0125 §3): the iOS shell's Tap to Pay on iPhone side,
