@@ -20,6 +20,11 @@ internal object UpdateDownloader {
     fun addListener(listener: (Snapshot) -> Unit) = synchronized(lock) { listeners.add(listener) }
     fun removeListener(listener: (Snapshot) -> Unit) = synchronized(lock) { listeners.remove(listener) }
 
+    /** Forgets a finished file, so the next start downloads the release of today. */
+    fun forgetFinished() = synchronized(lock) {
+        if (worker?.isAlive != true) current = Snapshot(false, 0, null, null, null)
+    }
+
     fun start(context: Context, url: String): Snapshot {
         synchronized(lock) {
             if (worker?.isAlive == true) {
@@ -42,9 +47,8 @@ internal object UpdateDownloader {
             ticker = tickerExecutor.scheduleAtFixedRate({
                     synchronized(lock) {
                         if (worker?.isAlive == true && UpdateLogic.isStuck(android.os.SystemClock.elapsedRealtime(), lastProgressAt)) {
-                            restartRequested = true
+                            // The transfer goes on from what it has, a few times, and then reports the failure.
                             UpdateTransfer.cancelActive()
-                            worker?.interrupt()
                         }
                         if (worker?.isAlive == true) publishLocked()
                     }
@@ -55,7 +59,11 @@ internal object UpdateDownloader {
                 try {
                     while (true) {
                         try {
-                            UpdateTransfer.download(url, part, target, progress = { p ->
+                            UpdateTransfer.download(url, part, target, retryWait = { seconds ->
+                                Thread.sleep(seconds * 1000)
+                                // The wait is not a stall: the next try gets its full time.
+                                synchronized(lock) { lastProgressAt = android.os.SystemClock.elapsedRealtime() }
+                            }, progress = { p ->
                                 synchronized(lock) {
                                     lastProgressAt = android.os.SystemClock.elapsedRealtime()
                                     current = Snapshot(true, p.bytes, p.total, null, null)
@@ -68,8 +76,6 @@ internal object UpdateDownloader {
                             val retryFromPress = synchronized(lock) {
                                 if (restartRequested) {
                                     restartRequested = false
-                                    part.delete()
-                                    File(part.parentFile, part.name + ".etag").delete()
                                     lastProgressAt = android.os.SystemClock.elapsedRealtime()
                                     true
                                 } else false

@@ -59,6 +59,7 @@ func (h *powerHarness) do(method, path, pin string) *httptest.ResponseRecorder {
 		form.Set("manager_pin", pin)
 	}
 	req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	req.RemoteAddr = "127.0.0.1:50000" // the till's own screen
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = auth.WithUser(req, mgrUser)
 	rec := httptest.NewRecorder()
@@ -87,7 +88,7 @@ func TestPowerPINDefaultIsOffForEveryShopType(t *testing.T) {
 			if tc.shopType != "" {
 				_ = h.d.Settings.Set(t.Context(), "shop.type", tc.shopType)
 			}
-			if got := powerPINRequired(t.Context(), h.d); got {
+			if got := powerPINRequired(ownScreen(), h.d); got {
 				t.Fatal("unset setting should not require a PIN")
 			}
 		})
@@ -103,7 +104,7 @@ func TestPowerPINExplicitSettingWins(t *testing.T) {
 		if err := h.d.Settings.Set(t.Context(), "security.power_pin", tc.value); err != nil {
 			t.Fatal(err)
 		}
-		if got := powerPINRequired(t.Context(), h.d); got != tc.want {
+		if got := powerPINRequired(ownScreen(), h.d); got != tc.want {
 			t.Fatalf("%s: required=%v, want %v", tc.value, got, tc.want)
 		}
 	}
@@ -129,6 +130,7 @@ func TestPowerNoSessionRefusedWhenPINDisabled(t *testing.T) {
 	h := newPowerHarness(t)
 	_ = h.d.Settings.Set(t.Context(), "security.power_pin", "")
 	req := httptest.NewRequest(http.MethodPost, "/api/power/restart", nil)
+	req.RemoteAddr = "127.0.0.1:50000" // the till's own screen
 	req.Header.Set("Origin", "http://example.com")
 	rec := httptest.NewRecorder()
 	h.mux.ServeHTTP(rec, req)
@@ -146,6 +148,7 @@ func TestPowerNoPINRefusesKioskAndBoardSessions(t *testing.T) {
 			u.ID = "customer"
 			u.Role = role
 			req := httptest.NewRequest(http.MethodPost, "/api/power/restart", nil)
+			req.RemoteAddr = "127.0.0.1:50000" // the till's own screen
 			req = auth.WithUser(req, u)
 			rec := httptest.NewRecorder()
 			h.mux.ServeHTTP(rec, req)
@@ -563,6 +566,7 @@ func TestPower_CrossOriginRefused(t *testing.T) {
 				h := newPowerHarness(t)
 				form := url.Values{"manager_pin": {tillRestartTestPIN}}
 				req := httptest.NewRequest(http.MethodPost, "/api/power/"+a, strings.NewReader(form.Encode()))
+				req.RemoteAddr = "127.0.0.1:50000" // the till's own screen
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 				for k, v := range hdr {
 					req.Header.Set(k, v)
@@ -585,6 +589,7 @@ func TestPower_CrossOriginRefused(t *testing.T) {
 	h := newPowerHarness(t)
 	form := url.Values{"manager_pin": {tillRestartTestPIN}}
 	req := httptest.NewRequest(http.MethodPost, "/api/power/restart", strings.NewReader(form.Encode()))
+	req.RemoteAddr = "127.0.0.1:50000" // the till's own screen
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", "http://"+req.Host)
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -602,6 +607,7 @@ func TestPower_QueryStringPINIgnored(t *testing.T) {
 		t.Run(a, func(t *testing.T) {
 			h := newPowerHarness(t)
 			req := httptest.NewRequest(http.MethodPost, "/api/power/"+a+"?manager_pin="+tillRestartTestPIN, strings.NewReader(""))
+			req.RemoteAddr = "127.0.0.1:50000" // the till's own screen
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			rec := httptest.NewRecorder()
 			h.mux.ServeHTTP(rec, auth.WithUser(req, mgrUser))
@@ -651,5 +657,55 @@ func TestPowerPanel_FragmentErrorShowsGenericMessage(t *testing.T) {
 		if !strings.Contains(string(js), want) {
 			t.Errorf("power-panel.js does not handle a failed panel load (missing %q)", want)
 		}
+	}
+}
+
+func ownScreen() *http.Request {
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "127.0.0.1:50000"
+	return r
+}
+
+// With the PIN switched off, a kiosk and another device on the network still need
+// one. The panel shows the field exactly when the action asks for it.
+func TestPowerPIN_PanelAndActionAgree(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, remote string
+		pin                bool
+	}{
+		{"till", "", "127.0.0.1:50000", false},
+		{"till over IPv6", "", "[::1]:50000", false},
+		{"kiosk", "self_order", "127.0.0.1:50000", true},
+		{"phone on the network", "", "192.168.1.20:50000", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newPowerHarness(t)
+			for k, v := range map[string]string{"security.power_pin": "off", "display.mode": tc.mode} {
+				if err := h.d.Settings.Set(t.Context(), k, v); err != nil {
+					t.Fatal(err)
+				}
+			}
+			send := func(method, path, pin string) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(method, path, strings.NewReader(url.Values{"manager_pin": {pin}}.Encode()))
+				req.RemoteAddr = tc.remote
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req.Header.Set("Origin", "http://example.com")
+				rec := httptest.NewRecorder()
+				h.mux.ServeHTTP(rec, auth.WithUser(req, mgrUser))
+				return rec
+			}
+			if got := strings.Contains(send(http.MethodGet, "/ui/power-panel", "").Body.String(), `data-testid="power-pin"`); got != tc.pin {
+				t.Fatalf("PIN field shown = %v, want %v", got, tc.pin)
+			}
+			if rec := send(http.MethodPost, "/api/power/restart", ""); (rec.Code == http.StatusForbidden) != tc.pin {
+				t.Fatalf("without a PIN: %d %s", rec.Code, rec.Body.String())
+			}
+			if !tc.pin {
+				return
+			}
+			if rec := send(http.MethodPost, "/api/power/restart", tillRestartTestPIN); rec.Code != http.StatusOK {
+				t.Fatalf("with a manager PIN: %d %s", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }

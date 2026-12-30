@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/androidupdate"
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -52,5 +53,25 @@ func androidNightInstallTick(ctx context.Context, d *common.Deps, now time.Time,
 	}
 	if err := bridge.CommitNightInstall(); err != nil {
 		logging.L().Errorf("auto-update: android night install: %v", err)
+	}
+}
+
+// androidInstallGate answers the shell right before it replaces the app. Flag
+// first, then the question: the same race closure as a restart.
+func androidInstallGate(d *common.Deps) *androidupdate.InstallGate {
+	idle := autoUpdateIdle(d)
+	return &androidupdate.InstallGate{
+		Claim: func() bool {
+			if !beginTillRestart() {
+				return false
+			}
+			if !idle() {
+				endTillRestart()
+				return false
+			}
+			return true
+		},
+		Release: endTillRestart,
+		Newest:  func() string { return autoUpdateCurrent().Latest },
 	}
 }

@@ -42,6 +42,42 @@ class UpdateTransferTest {
         assertEquals(2, requests.get())
     }
 
+    // Shop Wi-Fi that drops again and again but moves on each time.
+    @Test fun aLineThatKeepsMovingGetsThere() = withServer { server ->
+        val chunk = 4
+        val requests = AtomicInteger()
+        server.handle("/apk") { e ->
+            requests.incrementAndGet()
+            val from = e.requestHeaders["Range"]?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+            e.responseHeaders["ETag"] = "v1"
+            if (from > 0) e.responseHeaders["Content-Range"] = "bytes $from-${long.lastIndex}/${long.size}"
+            e.respond(if (from > 0) 206 else 200, long.size - from) { it.write(long, from, minOf(chunk, long.size - from)) }
+        }
+        val (part, target) = files()
+        UpdateTransfer.download(url(server, "/apk"), part, target, allowLoopbackHttpForTest = true, retryWait = { _ -> })
+        assertArrayEquals(long, target.readBytes())
+        assertEquals(long.size / chunk, requests.get())
+    }
+
+    // The line is gone: it ends with a failure, and what is there stays for the next try.
+    @Test fun aDeadLineFailsAndKeepsThePart() = withServer { server ->
+        val waits = mutableListOf<Long>()
+        val requests = AtomicInteger()
+        server.handle("/apk") { e ->
+            requests.incrementAndGet()
+            e.responseHeaders["ETag"] = "v1"
+            e.responseHeaders["Content-Range"] = "bytes 3-${body.lastIndex}/${body.size}"
+            e.respond(206, body.size - 3)
+        }
+        val (part, target) = files()
+        part.writeBytes(body.copyOf(3))
+        File(part.parentFile, part.name + ".etag").writeText("v1")
+        expectFailure { UpdateTransfer.download(url(server, "/apk"), part, target, allowLoopbackHttpForTest = true, retryWait = { waits += it }) }
+        assertEquals(UpdateLogic.RETRY_WAIT_SECONDS, waits)
+        assertEquals(5, requests.get())
+        assertEquals(3L, part.length())
+    }
+
     @Test fun restartsFromZeroWhenServerDoesNotSupportRanges() = withServer { server ->
         val requests = AtomicInteger()
         server.handle("/apk") { e ->
@@ -90,8 +126,10 @@ class UpdateTransferTest {
         assertArrayEquals(body, target.readBytes())
     }
 
+    private val long = ByteArray(40) { it.toByte() }
+
     private fun files(): Pair<File, File> {
-        val dir = createTempDir(prefix = "update-transfer-test")
+        val dir = java.nio.file.Files.createTempDirectory("update-transfer-test").toFile()
         return File(dir, "update.apk.part") to File(dir, "update.apk")
     }
 

@@ -124,6 +124,9 @@ object UpdateLogic {
     /** ut-docs#6551: the nightly download finished and passed the check; nothing is installing. */
     const val STATE_DOWNLOADED = "downloaded"
 
+    /** With [STATE_DOWNLOADED]: not installed because a sale, order or payment is open. */
+    const val ERROR_BUSY = "busy"
+
     /** ut-docs#6551: what to do once [checkUpdateApk] answered. A prefetch never installs. */
     fun afterCheck(
         verdict: ApkCheck,

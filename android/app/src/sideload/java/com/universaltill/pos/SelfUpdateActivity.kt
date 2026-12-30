@@ -201,12 +201,21 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
             updatePrefs().edit().putString(UPDATE_PREF_MODE, UPDATE_MODE_PREFETCH).apply()
         }
         updateInstallerLaunched = false
+        dropOutdatedDownload()
         val snapshot = UpdateDownloader.start(applicationContext, updateApkUrl())
         when {
             snapshot.finished != null -> verifyThenInstall(snapshot.finished, prefetch)
             snapshot.running -> reportUpdate("downloading", UpdateLogic.percent(snapshot.bytes, snapshot.total ?: -1) ?: 0, null)
             snapshot.error != null -> failUpdate(snapshot.error)
         }
+    }
+
+    /** A file downloaded for an earlier release must not be installed when the page offers a newer one. */
+    private fun dropOutdatedDownload() {
+        val file = UpdateDownloader.snapshot().finished ?: return
+        val newest = runCatching { Mobile.newestUpdateVersion() }.getOrDefault("")
+        val downloaded = inspectArchive(file, false)?.versionCode ?: -1L
+        if (newest.isNotEmpty() && !UpdateLogic.readyIsAtLeast(downloaded, newest)) UpdateDownloader.forgetFinished()
     }
 
     /** ut-docs#1541: this build's own package, or — on the universal build — the device ABI's. */
@@ -367,13 +376,7 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
                     // no kiosk release, no immersive change, no permission
                     // screen: the manager's tap re-copies and re-verifies this
                     // file (ADR-0179) before the installer.
-                    updatePrefs()
-                        .edit()
-                        .putLong(UPDATE_PREF_READY_VC, facts?.versionCode ?: -1L)
-                        .putLong(UPDATE_PREF_READY_LEN, downloaded.length())
-                        .remove(UPDATE_PREF_MODE)
-                        .apply()
-                    apk.delete() // the tap makes its own verified copy
+                    keepReady(apk, downloaded, facts?.versionCode)
                     Log.i(TAG, "update: prefetched and verified versionCode ${facts?.versionCode}, waiting for a manager's tap")
                     if (!isDestroyed) reportUpdate(UpdateLogic.STATE_DOWNLOADED, 100, null)
                     return@runOnUiThread
@@ -382,11 +385,11 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
                 when (verdict) {
                     is ApkCheck.Accept -> {
                         Log.i(TAG, "update: APK signer verified (${verdict.digest.take(12)}...)")
-                        launchAcceptedUpdate(apk)
+                        launchAcceptedUpdate(apk, downloaded, facts?.versionCode)
                     }
                     ApkCheck.AcceptUnpinned -> {
                         Log.i(TAG, "update: APK signer not pinned (no certificate digest compiled in)")
-                        launchAcceptedUpdate(apk)
+                        launchAcceptedUpdate(apk, downloaded, facts?.versionCode)
                     }
                     is ApkCheck.Refuse -> Unit // handled above
                 }
@@ -397,20 +400,49 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun launchAcceptedUpdate(apk: File) {
+    /**
+     * The till kept selling while the file came down. With a sale, order or
+     * payment open now, the file stays ready for a later tap.
+     */
+    private fun launchAcceptedUpdate(apk: File, downloaded: File, versionCode: Long?) {
+        if (!runCatching { Mobile.claimUpdateInstall() }.getOrDefault(false)) {
+            Log.i(TAG, "update: the till is busy, keeping the verified file for a later tap")
+            keepReady(apk, downloaded, versionCode)
+            reportUpdate(UpdateLogic.STATE_DOWNLOADED, 100, UpdateLogic.ERROR_BUSY)
+            return
+        }
         val night = NightInstaller(applicationContext)
         if (Build.VERSION.SDK_INT >= 31 && night.canNightInstall()) {
             releaseKioskLock()
             clearImmersiveMode()
+            // The claim stays until Android replaces the app or NightInstallReceiver hears it did not.
             if (!night.installManual(apk)) {
+                releaseInstallClaim()
                 failUpdate("installer")
                 return
             }
             updateInstallerLaunched = true
             reportUpdate("installing", 100, null)
         } else {
+            // Android asks the person in front of the till: nothing is replaced behind their back.
+            releaseInstallClaim()
             launchPackageInstaller(apk)
         }
+    }
+
+    /** Remembers the verified download for a later tap, which makes its own verified copy. */
+    private fun keepReady(copy: File, downloaded: File, versionCode: Long?) {
+        updatePrefs()
+            .edit()
+            .putLong(UPDATE_PREF_READY_VC, versionCode ?: -1L)
+            .putLong(UPDATE_PREF_READY_LEN, downloaded.length())
+            .remove(UPDATE_PREF_MODE)
+            .apply()
+        copy.delete()
+    }
+
+    private fun releaseInstallClaim() {
+        runCatching { Mobile.releaseUpdateInstall() }
     }
 
     /**

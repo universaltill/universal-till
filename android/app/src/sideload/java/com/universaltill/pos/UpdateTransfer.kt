@@ -26,11 +26,14 @@ internal object UpdateTransfer {
         val meta = File(part.parentFile, part.name + ".etag")
         var retries = 0
         while (true) {
+            val before = part.length()
             try {
                 transfer(url, part, target, meta, allowLoopbackHttpForTest, progress)
                 return
             } catch (e: IOException) {
                 if (e is TransferFailure) throw e
+                // A try that brought the file further starts a new count: a slow line that keeps moving gets there.
+                if (part.length() > before) retries = 0
                 val waitSeconds = UpdateLogic.retryWaitSeconds(retries) ?: throw e
                 retries++
                 retryWait(waitSeconds)

@@ -16,6 +16,8 @@ class NightInstallReceiver : BroadcastReceiver() {
         val manualSession = context.getSharedPreferences("in_app_update", Context.MODE_PRIVATE)
             .getInt(NightInstaller.MANUAL_SESSION, -1)
         val isManual = id >= 0 && id == manualSession
+        // Not replaced, or Android asks a person first: the till may sell again.
+        if (isManual && status != PackageInstaller.STATUS_SUCCESS) runCatching { mobile.Mobile.releaseUpdateInstall() }
         when {
             UpdateLogic.shouldAbandonInstallStatus(status, PackageInstaller.STATUS_PENDING_USER_ACTION, PackageInstaller.STATUS_SUCCESS) &&
                 status == PackageInstaller.STATUS_PENDING_USER_ACTION -> {

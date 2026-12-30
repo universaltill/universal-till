@@ -3710,7 +3710,8 @@ body.osk-padded #power-panel { inset-block-end: var(--osk-reserved-height, 17rem
 .power-actions { display: flex; flex-direction: column; gap: .35rem; margin-block-start: .5rem; }
 .power-actions .btn { inline-size: 100%; min-inline-size: 0; justify-content: flex-start; text-align: start; }
 .power-hint { margin-block: 0 .4rem; font-size: .85em; }
-.power-msg:not(:empty) { margin-block-start: .4rem; }
+/* The answer stays in sight while the panel scrolls to the PIN field. */
+.power-msg:not(:empty) { margin-block-start: .4rem; position: sticky; inset-block-start: 0; z-index: 1; padding-block: .3rem; background: var(--surface, #fff); }
 /* Closing, restarting, updating: one large spinner and what is happening. */
 #power-panel-content.is-working > :not(#power-msg, .update-bar), #power-panel:has(.is-working) #power-panel-title .help-hint { display: none; }
 #power-panel-content.is-working .power-msg { padding-block: 1.2rem; text-align: center; font-size: 1.1rem; font-weight: 600; outline: none; }
@@ -7213,7 +7214,8 @@ h3.set-name { margin: 0; font-size: 1rem; font-weight: 400; }
 @media (max-width: 600px) {
   .set-name { flex-basis: 100%; }
   .set-under { margin-inline-start: 0; }
-  .set-row > :is(select, input:where(:not([type=checkbox], [type=radio]))) { flex: 1 1 10rem; }
+  .set-row > :is(select, input:where(:not([type=checkbox], [type=radio]))) { flex: 1 1 10rem; min-inline-size: 0; max-inline-size: 100%; }
+  :is(.set-line, .set-row) > .set-row { min-inline-size: 0; max-inline-size: 100%; }
 }
 /* ut-docs#2859: a select sized to a long option (the effects level's
    "Light: no animations, flat look (fastest)") must never outgrow its card
@@ -7350,8 +7352,9 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
      viewport bottom instead: on short screens the panel shrinks (its own
      overflow-y takes over), on tall ones 55vh wins. The 12rem floor keeps
      it usable on extreme viewports at the cost of some overlap there. */
-  max-block-size: var(--bugreport-h, max(12rem, min(55vh, calc(100vh - 33rem))));
+  max-block-size: var(--bugreport-h, max(13.9rem, min(55vh, calc(100vh - 31.1rem)))); /* 1.9rem of it is the strip that resizes */
   overflow-y: auto;
+  scroll-padding-block-end: 1.9rem; /* a field in focus stays above the strip */
   z-index: 90;
   background: var(--surface, #fff);
   border: 1px solid var(--border, #e2e8f0);

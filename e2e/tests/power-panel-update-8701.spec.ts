@@ -15,6 +15,7 @@ const line = (page: Page) => byId(page, 'power-update-line');
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await ensureOperator(page); // only a manager changes the setting
   expect((await page.request.post('/api/settings/power-pin', { form: { value: 'on' } })).status()).toBe(204);
 });
 

@@ -105,6 +105,7 @@ async function sweep(page: Page, label: string, root: string, isDialog = false):
       if (!r.width || !r.height) return false;
       if (c.closest('dialog:not([open]), [hidden], #osk')) return false;
       if (!isDialog && c.closest('dialog')) return false;
+      if (c.closest('details:not([open])') && !c.closest('summary')) return false;
       const s = getComputedStyle(c);
       return s.visibility !== 'hidden' && s.display !== 'none';
     };

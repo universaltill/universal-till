@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -81,21 +80,21 @@ func writePowerRefusal(w http.ResponseWriter, r *http.Request, status int, code 
 	writeTillRestartJSON(w, status, nil, map[string]string{"code": code, "message": msg})
 }
 
-// powerPINRequired resolves the per-till override at request time. The owner
-// default is no PIN for every shop type, including unknown types.
-func powerPINRequired(ctx context.Context, d *common.Deps) bool {
+// powerPINRequired is the one rule for the panel (draws the PIN field) and the
+// handlers (demand it). The owner default is no PIN for every shop type, for
+// staff standing at the till. It is always asked at a self-order kiosk, where a
+// left-over staff session proves nothing (ut-docs#1253), and from another device
+// on the network: nobody there sees whether the till is in use.
+func powerPINRequired(r *http.Request, d *common.Deps) bool {
 	if d == nil || d.Settings == nil {
-		return false
+		return true
 	}
-	if v, _, err := d.Settings.Get(ctx, "security.power_pin"); err == nil {
-		switch strings.TrimSpace(v) {
-		case "on":
-			return true
-		case "off":
-			return false
-		}
+	mode, _, err := d.Settings.Get(r.Context(), "display.mode")
+	if err != nil || mode == "self_order" || !isLoopbackAddr(r.RemoteAddr) {
+		return true
 	}
-	return false
+	v, _, err := d.Settings.Get(r.Context(), "security.power_pin")
+	return err == nil && strings.TrimSpace(v) == "on"
 }
 
 // powerSupported answers "does this device do this action" server-side; the
@@ -142,7 +141,7 @@ func registerPower(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 			"canOff":          canOff,
 			"offNotEnabled":   powerOffNotEnabled(),
 			"android":         runtime.GOOS == "android",
-			"pinRequired":     powerPINRequired(r.Context(), d),
+			"pinRequired":     powerPINRequired(r, d),
 		})(w, r)
 	})
 
@@ -195,7 +194,7 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 		// Body only (PostForm): a PIN in the query string would land in
 		// logs, history and Referer headers, so it is ignored.
 		var approver auth.User
-		pinAsked := powerPINRequired(r.Context(), d)
+		pinAsked := powerPINRequired(r, d)
 		if pinAsked {
 			pin := strings.TrimSpace(r.PostForm.Get("manager_pin"))
 			if pin == "" { // never reaches AuthorizeManager: no lockout burn
@@ -218,8 +217,7 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 			}
 		} else {
 			user, ok := auth.FromContext(r.Context())
-			mode, _, modeErr := d.Settings.Get(r.Context(), "display.mode")
-			if modeErr != nil || mode == "self_order" || (!ok && !auth.Disabled(os.Getenv("UT_AUTH"))) || (ok && (user.ID == "" || user.Role == "kiosk" || user.Role == "board")) {
+			if (!ok && !auth.Disabled(os.Getenv("UT_AUTH"))) || (ok && (user.ID == "" || user.Role == "kiosk" || user.Role == "board")) {
 				writePowerRefusal(w, r, http.StatusForbidden, "pin_required")
 				return
 			}

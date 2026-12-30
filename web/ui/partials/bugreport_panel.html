@@ -287,7 +287,10 @@
       var p = noticePanel.getBoundingClientRect(), top = p.top;
       var head = noticePanel.querySelector('.bugreport-head');
       if (head && getComputedStyle(head).position === 'sticky') top = Math.max(top, head.getBoundingClientRect().bottom);
-      return { t: top, b: p.bottom };
+      // The strip that resizes the window stays over the foot of it.
+      var strip = noticePanel.querySelector('.bugreport-grip'), bottom = p.bottom;
+      if (strip && strip.offsetHeight) bottom = Math.min(bottom, strip.getBoundingClientRect().top);
+      return { t: top, b: bottom };
     }
     // How much of the text's lines lies in that area, from 0 to 1.
     function shareInPanel() {

@@ -95,8 +95,8 @@ test('kiosk: no idle reset and no way out while the card machine waits, then it 
 
     expect((await answered).status()).toBe(200);
     await expect(picker(k)).toContainText('Order placed');
-    // The timer runs again: the kiosk returns to the start by itself.
-    await k.waitForURL((u) => u.pathname === '/self-order', { timeout: 10_000 });
+    // The finished order counts down (20 s), then the kiosk returns to the start.
+    await k.waitForURL((u) => u.pathname === '/self-order', { timeout: 30_000 });
   } finally {
     await ctx.close();
   }

@@ -17,7 +17,7 @@ The **Power** button sits on the left rail directly under **Lock**, on every scr
 ## How to use it
 
 1. Tap **Power**.
-2. By default, the panel does not ask for a PIN. A manager can switch on a manager PIN in Settings → Staff & security → Power actions. When switched on, enter a manager's PIN to continue.
+2. By default, the panel does not ask for a PIN. A manager can switch on a manager PIN in Settings → Staff & security → Power actions. When switched on, enter a manager's PIN to continue. A self-order kiosk, and a phone or computer that opens the till over the network, always ask for the PIN.
 3. Tap what you need and confirm the named action:
    - **Restart app** closes Universal Till and opens it again; the screen comes back by itself. It restarts the app, not your data: nothing is deleted, settings stay and sales waiting to sync are kept. Settings → Display → **Restart the till** does the same.
    - **Close app** saves, stops the app cleanly and leaves it closed. On a computer, open it again from the desktop or start menu. On an Android tablet it returns to the tablet's home screen; the tablet itself stays on, so **to turn the tablet off, hold its own power button**.

@@ -141,6 +141,8 @@
     if (s.state === 'needs_permission') return s.error === 'still_denied' ? attr('allowdenied') : '';
     if (s.state === 'failed') return attr('retry');
     if (s.state === 'closed') return attr('again') || attr('retry');
+    // Downloaded, but a sale was open when it wanted to install.
+    if (s.state === 'downloaded' && s.error === 'busy' && attr('busy')) return attr('busy');
     if (s.state === 'downloaded') return attr('downloaded') || attr('again') || attr('retry');
     if (s.state === 'ready' || s.state === 'installing') return attr('installing');
     if (typeof s.percent === 'number' && attr('progress')) {

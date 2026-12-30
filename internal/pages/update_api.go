@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/androidupdate"
 	"github.com/universaltill/universal-till/internal/androidupdate/apkprefetch"
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/buildinfo"
@@ -468,13 +469,9 @@ func updateUnavailableHTML(locale, latest, goos string) string {
 // Fails closed on every uncertainty: no settings store, an unreadable
 // display.mode, self-order mode, or a caller without plugin_management.
 func androidUpdateSessionAuthorizes(d *common.Deps, r *http.Request) bool {
-	if !powerPINRequired(r.Context(), d) {
-		if d.Settings == nil {
-			return false
-		}
-		mode, _, err := d.Settings.Get(r.Context(), "display.mode")
+	if !powerPINRequired(r, d) {
 		user, ok := auth.FromContext(r.Context())
-		return err == nil && mode != "self_order" && ((ok && user.ID != "" && user.Role != "kiosk" && user.Role != "board") || (!ok && auth.Disabled(os.Getenv("UT_AUTH"))))
+		return (ok && user.ID != "" && user.Role != "kiosk" && user.Role != "board") || (!ok && auth.Disabled(os.Getenv("UT_AUTH")))
 	}
 	if !canPerform(d, r, "plugin_management") {
 		return false
@@ -745,6 +742,7 @@ func updateNotReadyErrorKey(st updates.Status) string {
 }
 
 func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
+	androidupdate.SetInstallGate(androidInstallGate(d))
 	mux.HandleFunc("POST /api/update/apply", func(w http.ResponseWriter, r *http.Request) {
 		if refuseInAppUpdate(w, r) { // ADR-0194 §2.3: store builds are updated by the store
 			return

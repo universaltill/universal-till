@@ -74,7 +74,10 @@ func TestAndroidInstallUsesPowerPINSettingForSignedInStaff(t *testing.T) {
 	if err := d.Settings.Set(t.Context(), "shop.type", "cafe"); err != nil {
 		t.Fatal(err)
 	}
-	rec := postForm(api, "/api/update/android-install", url.Values{}, &cashUser)
+	req := httptest.NewRequest(http.MethodPost, "/api/update/android-install", nil)
+	req.RemoteAddr = "127.0.0.1:50000"
+	rec := httptest.NewRecorder()
+	api.ServeHTTP(rec, auth.WithUser(req, cashUser))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("cafe staff session without PIN = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -124,6 +127,7 @@ func TestAndroidUpdateSessionAuthorizesFailsClosed(t *testing.T) {
 
 	// A cashier never authorises from the session, in either mode.
 	cashReq := auth.WithUser(httptest.NewRequest(http.MethodPost, "/api/update/android-install", nil), cashUser)
+	cashReq.RemoteAddr = "127.0.0.1:50000"
 	if androidUpdateSessionAuthorizes(d, cashReq) {
 		t.Error("a cashier must never authorise an install from their session")
 	}

@@ -236,7 +236,7 @@
   <div class="mode-switch-row">
     <form hx-post="/api/settings/display-mode" hx-swap="none" hx-confirm="{{ T "backoffice.mode.sell_confirm" }}" data-confirm-ok="{{ T "backoffice.mode.change_ok" }}" data-after-request="ok not-html go:/; fail text-response:mode-switch-msg">
       <input type="hidden" name="mode" value="register">
-      <button type="submit" class="mode-btn"{{ if and (ne $mode "backoffice") (ne $mode "self_order") }} aria-pressed="true" disabled{{ end }}><span class="office-ico" aria-hidden="true">{{ icon "shopping-cart" }}</span>{{ T "backoffice.mode.sell" }}</button>
+      <button type="submit" class="mode-btn"{{ if and (ne $mode "backoffice") (ne $mode "self_order") }} aria-pressed="true" disabled{{ end }}><span class="office-ico" aria-hidden="true">{{ icon "shopping-cart" }}</span>{{ T "settings.cat.selling.label" }}</button>
     </form>
     <form hx-post="/api/settings/display-mode" hx-swap="none" hx-confirm="{{ T "backoffice.mode.office_confirm" }}" data-confirm-ok="{{ T "backoffice.mode.change_ok" }}" data-after-request="ok not-html go:/; fail text-response:mode-switch-msg">
       <input type="hidden" name="mode" value="backoffice">

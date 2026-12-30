@@ -90,6 +90,7 @@ func (h *powerUpdateHarness) replica(mainVersion string) {
 
 func (h *powerUpdateHarness) doAs(method, path string, form url.Values, u auth.User) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	req.RemoteAddr = "127.0.0.1:50000" // the till's own screen
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	h.mux.ServeHTTP(rec, auth.WithUser(req, u))

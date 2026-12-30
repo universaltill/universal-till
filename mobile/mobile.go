@@ -899,6 +899,18 @@ func ReportAndroidUpdateAccepted() {
 	androidupdate.ReportAccepted()
 }
 
+// ClaimUpdateInstall asks the till right before an update replaces the app: true
+// when no sale, order or payment is open, and from then on none can start until
+// ReleaseUpdateInstall (or the restart deadline). False while the till is busy.
+func ClaimUpdateInstall() bool { return androidupdate.ClaimInstall() }
+
+// ReleaseUpdateInstall: the install did not happen, the till sells again.
+func ReleaseUpdateInstall() { androidupdate.ReleaseInstall() }
+
+// NewestUpdateVersion is the newest version the till knows of, "" when unknown.
+// The shell uses it to drop a downloaded file that has become too old.
+func NewestUpdateVersion() string { return androidupdate.NewestVersion() }
+
 // TapToPayBridge is the gomobile-bind-visible mirror of devicepay.Bridge
 // (ut-docs#3049, ADR-0125 §3): the iOS shell's Tap to Pay on iPhone side,
 // implemented in Swift (ios/UniversalTill/TapToPay/TapToPayBridge.swift).

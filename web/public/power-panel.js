@@ -322,6 +322,7 @@
       installing: c.getAttribute('data-t-android-installing'),
       retry: c.getAttribute('data-t-android-retry'),
       again: c.getAttribute('data-t-android-again'),
+      busy: c.getAttribute('data-t-android-busy'),
       permission: c.getAttribute('data-t-android-permission')
     };
     if (s.state === 'downloading') {
@@ -329,14 +330,14 @@
       say(text, 'status');
     } else if (s.state === 'ready' || s.state === 'installing') {
       say(T.installing, 'status');
-    } else if (s.state === 'closed') {
+    } else if (s.state === 'closed' || (s.state === 'downloaded' && s.error === 'busy')) {
       androidPanelRunning = false;
       c.removeAttribute('aria-busy');
       var buttons = c.querySelectorAll('[data-power-action]');
       buttons.forEach(function (x) { x.disabled = false; });
       var pin = document.getElementById('power-pin');
       if (pin) pin.disabled = false;
-      say(T.again, 'status');
+      say(s.state === 'closed' ? T.again : T.busy, 'status');
     } else if (s.state === 'failed' || s.state === 'needs_permission') {
       androidPanelRunning = false;
       c.removeAttribute('aria-busy');

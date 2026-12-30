@@ -184,6 +184,8 @@ test.describe('self-order kiosk popup zoom (ut-docs#2972, ADR-0122 §5)', () => 
   test('Full: a tile tap grows the modal picker from the tile; the page stays modal and chrome-free', async ({ page, browser, baseURL }) => {
     const { k, tile } = await openKiosk(page, browser, baseURL, 'full');
     const assertClean = watchConsole(k);
+    // In the middle: the order bar lies over the foot of the page.
+    await tile.evaluate((t) => t.scrollIntoView({ block: 'center', behavior: 'instant' }));
     const src = (await tile.boundingBox())!;
     await tapTile(k, tile);
 
