@@ -2523,6 +2523,16 @@ input, select, textarea {
   padding: .5rem .65rem; border-radius: 8px; border: 1px solid var(--control-border);
   background: var(--surface);
 }
+/* A list is as tall as a field in every browser. Safari and the Mac app draw
+   their own small list and ignore its height, so the arrow is ours. The
+   image is !important because many places set "background" for the colour. */
+select:where(:not([multiple]):not([size])) {
+  appearance: none; -webkit-appearance: none; padding-inline-end: 2.2rem; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important; background-size: 1.1rem !important; background-position: calc(100% - .7rem) 50% !important;
+}
+[dir="rtl"] select:where(:not([multiple]):not([size])) { background-position: .7rem 50% !important; }
+@media (forced-colors: active) { select:where(:not([multiple]):not([size])) { appearance: auto; -webkit-appearance: auto; background-image: none !important; } }
 /* ut-docs#3350: iOS WebKit zooms the page in when a field under 16px takes
    focus. At the phone tier (portrait) every typed-into field is at least
    16px. :where() keeps this at element specificity, so a class rule that
@@ -7156,6 +7166,13 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
 .set-line { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; margin-block: .5rem; }
 .set-line > .set-row { flex: 0 1 auto; margin: 0; }
 .set-line .hint-btn { margin-block: 0; }
+/* Name 11rem, field 18rem, button 6.5rem: said here, because WebKit (Safari,
+   the Mac app) guesses the width of a wrapping row too small and drops the
+   button to the next line. The quarter rem is room for rounding. */
+@media (min-width: 601px) {
+  .set-line > .set-row:has(> .set-name):has(> .btn) { flex-basis: 36.75rem; margin-inline-end: -.25rem; }
+  .set-line > .set-row:has(> .set-name):not(:has(> .btn)) { flex-basis: 29.75rem; margin-inline-end: -.25rem; }
+}
 #window-mode-status { display: contents; }
 /* An empty message place takes no room, so it cannot push the "?" aside. */
 .set-row > span[aria-live]:empty { margin-inline-start: -.5rem; }
@@ -9295,6 +9312,12 @@ html[dir="rtl"] .reader-id-details:not([open]) summary::before { content: "\25C2
 .card-reader-add-form { display: grid; gap: .6rem; max-inline-size: 32rem; margin-block-start: 1rem; }
 .card-reader-add-form input, .card-reader-add-form select { min-block-size: 48px; }
 .card-reader-rename-form { display: inline-flex; gap: .4rem; flex-wrap: wrap; }
+/* The card readers page: each reader's buttons stand on one line, its check box below. */
+.card-readers-card .card-reader-settings-row { align-items: flex-start; }
+.card-readers-card .card-reader-settings-actions { flex: 0 1 44rem; }
+.card-readers-card .card-reader-external-title { flex-basis: auto; font-weight: 600; }
+.card-readers-card .card-reader-add-form { max-inline-size: 29.5rem; }
+.card-readers-card .card-reader-add-form .btn { justify-self: start; }
 /* Order numbers (ut-docs#6663): the number a person reads out or waits for.
    Digits only, always left-to-right; the receipt number stays small. */
 .order-no-hero { display: flex; flex-direction: column; align-items: center; margin: .5rem 0; text-align: center; color: var(--text); }

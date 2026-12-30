@@ -7,8 +7,7 @@
 {{ define "card_reader_settings_body.html" }}
 <div id="card-reader-settings-body" data-testid="card-reader-settings"
      hx-post="/settings/card-readers/refresh" hx-trigger="ut-card-readers-changed from:body" hx-swap="outerHTML">
-  {{ hint (T "card_reader.settings.help") }}
-  <p id="card-reader-count" class="muted" data-testid="card-reader-count">{{ printf (T "card_reader.settings.count") .Count .Max }}</p>
+  <div class="set-line card-reader-count-line"><span id="card-reader-count" class="muted" data-testid="card-reader-count">{{ printf (T "card_reader.settings.count") .Count .Max }}</span> {{ hint (T "card_reader.settings.help") }}</div>
   <p id="card-reader-msg" class="card-reader-msg{{ if eq .MsgKind "error" }} error{{ end }}" aria-live="polite" role="status" data-testid="card-reader-msg">{{ if .Msg }}{{ if eq .Msg "card_reader.settings.limit_reached" }}{{ printf (T .Msg) .Max }}{{ else }}{{ T .Msg }}{{ end }}{{ end }}</p>
 
   {{ range .NeedsUpdate }}
@@ -89,6 +88,10 @@
                 hx-post="/settings/card-readers/{{ .ID }}" hx-vals='{{ jsonVals "move" "up" }}' hx-target="#card-reader-settings-body" hx-swap="outerHTML">▲</button>
         <button class="btn secondary" type="button" data-testid="card-reader-down" aria-label="{{ T "card_reader.settings.move_down" }}: {{ .Name }}"
                 hx-post="/settings/card-readers/{{ .ID }}" hx-vals='{{ jsonVals "move" "down" }}' hx-target="#card-reader-settings-body" hx-swap="outerHTML">▼</button>
+        <button class="btn danger" type="button" data-testid="card-reader-remove" aria-label="{{ T "card_reader.settings.remove" }}: {{ .Name }}"
+                hx-post="/settings/card-readers/{{ .ID }}/remove" hx-target="#card-reader-settings-body" hx-swap="outerHTML"
+                hx-confirm="{{ if .LegacyKey }}{{ printf (T "card_reader.settings.remove_confirm_legacy") .Name .PluginName }}{{ else }}{{ printf (T "card_reader.settings.remove_confirm") .Name }}{{ end }}"
+                data-confirm-ok="{{ T "card_reader.settings.remove" }}">{{ T "card_reader.settings.remove" }}</button>
         {{ if and (not .NeedsUpdate) (or .UnattendedAllowed .UnattendedDefault) }}
         <label>
           <input type="checkbox" data-testid="card-reader-unattended" {{ if .UnattendedDefault }}checked{{ end }}
@@ -97,10 +100,6 @@
           {{ T "card_reader.settings.unattended_default" }}
         </label>
         {{ end }}
-        <button class="btn danger" type="button" data-testid="card-reader-remove" aria-label="{{ T "card_reader.settings.remove" }}: {{ .Name }}"
-                hx-post="/settings/card-readers/{{ .ID }}/remove" hx-target="#card-reader-settings-body" hx-swap="outerHTML"
-                hx-confirm="{{ if .LegacyKey }}{{ printf (T "card_reader.settings.remove_confirm_legacy") .Name .PluginName }}{{ else }}{{ printf (T "card_reader.settings.remove_confirm") .Name }}{{ end }}"
-                data-confirm-ok="{{ T "card_reader.settings.remove" }}">{{ T "card_reader.settings.remove" }}</button>
       </div>
     </div>
     {{ end }}
@@ -147,12 +146,12 @@
         hx-target="#card-reader-settings-body" hx-swap="outerHTML">
     <input type="hidden" name="kind" value="external">
     <fieldset{{ if .AtLimit }} disabled{{ end }} style="border:0;padding:0;margin:0;display:grid;gap:.6rem">
-      {{ hint (T "card_reader.settings.external_help") }}
+      <div class="set-line"><h3 class="set-name card-reader-external-title">{{ T "card_reader.settings.add_external" }}</h3> {{ hint (T "card_reader.settings.external_help") }}</div>
       <label>{{ T "card_reader.settings.name" }}
         <input type="text" name="name" maxlength="40" required autocomplete="off"
                {{ if ne (oskmode) "off" }}inputmode="none" {{ end }}>
       </label>
-      <button class="btn secondary" type="submit" data-testid="card-reader-add-external">{{ T "card_reader.settings.add_external" }}</button>
+      <button class="btn secondary" type="submit" data-testid="card-reader-add-external">{{ T "card_reader.settings.add" }}</button>
     </fieldset>
   </form>
 </div>

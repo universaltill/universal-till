@@ -13,7 +13,7 @@
 {{ if .providerCards }}<h2 class="card-reader-section-title" data-testid="card-reader-connect-title">{{ T "card_reader.settings.connect_title" }} {{ hint (T "card_reader.settings.connect_help") }}</h2>{{ end }}
 <div class="plugin-slot-placeholder" hx-get="/ui/slot/payments.providers" hx-trigger="load" hx-swap="outerHTML"></div>
 {{ end }}
-<div class="card" id="card-readers-card">
+<div class="card card-readers-card" id="card-readers-card">
   {{ template "card_reader_settings_body.html" .readers }}
 </div>
 {{ end }}
