@@ -40,9 +40,8 @@
     <ul class="backoffice-problems" role="list">
       {{ range .Lines }}
       <li class="backoffice-problem" data-testid="problem-line">
-        <div><span class="tag {{ .TagClass }}">{{ T .SevKey }}</span> <strong>{{ T .ReasonKey }}</strong></div>
-        <div>{{ T "backoffice.problems.next_label" }} {{ T .NextKey }}</div>
-        <div class="muted backoffice-problem-meta">{{ .LastSeen }}{{ if gt .Count 1 }} · {{ .CountLabel }}{{ end }}</div>
+        <div class="backoffice-problem-line"><span class="tag {{ .TagClass }}">{{ T .SevKey }}</span> <strong>{{ T .ReasonKey }}</strong>
+          <span class="muted backoffice-problem-meta">{{ .LastSeen }}{{ if gt .Count 1 }} · {{ .CountLabel }}{{ end }}</span> {{ hint (printf "%s %s" (T "backoffice.problems.next_label") (T .NextKey)) }}</div>
         <details>
           <summary>{{ T "backoffice.problems.details" }}{{ if .Snippet }}: <span class="backoffice-problem-snippet" dir="auto">{{ .Snippet }}</span>{{ end }}</summary>
           <pre class="backoffice-problem-raw" dir="auto">{{ range .Raw }}{{ . }}
@@ -56,23 +55,24 @@
   {{ else }}
   <p data-testid="problems-ok">{{ T "backoffice.problems_ok" }}</p>
   {{ end }}
-  <div class="set-row">
+  <div class="backoffice-support-row">
     <button class="btn secondary" type="button" data-copy-target="#backoffice-support-text"
             data-copied-label="{{ T "backoffice.problems.copied" }}" data-testid="problems-copy">{{ T "backoffice.problems.copy" }}</button>
-  </div>
   <details class="backoffice-support">
     <summary>{{ T "backoffice.problems.copy_show" }}</summary>
     <pre id="backoffice-support-text" class="backoffice-problem-raw" dir="auto">{{ .SupportText }}</pre>
   </details>
+  </div>
   {{ end }}
 </div>
 
-<div class="card" style="margin-top:1rem">
+{{/* The back office tree already has these three rows. */}}
+{{ if not officenav }}<div class="card" style="margin-top:1rem">
   <h2>{{ T "backoffice.go_deeper" }}</h2>
   <div style="display:flex; gap:.5rem; flex-wrap:wrap">
     <a class="btn" href="/reports">{{ T "nav.reports" }}</a>
     <a class="btn" href="/inventory">{{ T "backoffice.inventory" }}</a>
     <a class="btn" href="/settings">{{ T "backoffice.settings" }}</a>
   </div>
-</div>
+</div>{{ end }}
 {{ end }}

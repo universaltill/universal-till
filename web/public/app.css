@@ -6137,6 +6137,7 @@ html[dir="rtl"] .items-more:not([open]) > .items-more-summary::before { content:
 .hint-text { display: block; flex: 1 0 100%; font-size: .85rem; font-weight: 400; color: var(--muted, inherit); white-space: normal; }
 .hint-text[hidden] { display: none; }
 .hint-row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.hint-row[hidden] { display: none; }
 .hint-row > .btn { flex: 1 1 0; }
 .hint-row > .btn.power-eod-link { inline-size: auto; min-inline-size: 0; }
 .hint-row > p { flex: 1 0 100%; margin: 0; }
@@ -10405,3 +10406,97 @@ html[dir="rtl"] .card-reader-typed:not([open]) > summary::before { content: "\25
 .hint-more { color: var(--accent); text-decoration: underline; white-space: nowrap; }
 /* An opened explanation under a title reads as text, not as a title. */
 :is(h1, h2, h3, h4) > .hint-text { text-transform: none; letter-spacing: normal; margin-block-start: .25rem; }
+
+/* My display: one line per choice, name / box / Save / "?" in columns. */
+.my-display-line { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.my-display-line .set-row { display: grid; grid-template-columns: 12rem minmax(0, 24rem); align-items: center; gap: .75rem; margin: 0; }
+.my-display-line select { inline-size: 100%; min-block-size: 46px; }
+.my-display-line .btn { min-block-size: 46px; }
+.my-display-line .hint-row { flex: 0 1 auto; }
+#my-display-theme, #my-display-mode { margin-block-end: 1rem; }
+@media (max-width: 700px) { .my-display-line .set-row { grid-template-columns: minmax(0, 1fr); inline-size: 100%; } }
+
+/* ============================================================================
+   Back office frame (device profile "Back office"): one dark bar across the
+   top, a named tree on the start side, the page beside it, like
+   my.universaltill.com. nav.html keeps its DOM: above phone width .nav covers
+   the bar and the tree only (an L shape cut by clip-path, so the page under it
+   is neither covered nor blocked). On a phone the tree sits in the ordinary
+   menu drawer. */
+.office-tree { display: flex; flex-direction: column; min-block-size: 0; background: var(--surface-2); color: var(--text); }
+.office-filter { position: relative; display: block; padding: .6rem .6rem .4rem; }
+.office-filter .office-ico { position: absolute; inset-inline-start: 1.25rem; inset-block-start: 50%; transform: translateY(-40%); color: var(--muted); }
+.office-filter input { inline-size: 100%; box-sizing: border-box; min-block-size: 40px; padding-block: .3rem; padding-inline: 2.3rem .6rem;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: .9rem; }
+.office-branches { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; padding: .2rem .4rem .6rem; }
+.office-tree .office-row { color: var(--text); }
+.office-tree .office-row[aria-current="page"] { color: #0f172a; }
+.office-row { display: flex; align-items: center; gap: .55rem; min-block-size: 40px; padding-block: .2rem; padding-inline: .5rem; border-radius: 6px;
+  color: var(--text); text-decoration: none; font-size: .92rem; cursor: pointer; box-sizing: border-box; }
+summary.office-row { list-style: none; font-weight: 600; }
+summary.office-row::-webkit-details-marker { display: none; }
+.office-top { font-weight: 600; padding-inline-start: 1.75rem; }
+.office-leaf { padding-inline-start: 2.6rem; }
+.office-row:hover { background: var(--hover, rgba(100, 116, 139, .12)); }
+.office-row:focus-visible { outline: 2px solid var(--focus-border, #2b6cb0); outline-offset: -2px; }
+.office-row[aria-current="page"] { background: #dbeafe; color: #0f172a; font-weight: 600; }
+.office-label { min-inline-size: 0; overflow-wrap: anywhere; }
+.office-ico, .office-chevron { flex: none; display: inline-flex; inline-size: 1.05rem; block-size: 1.05rem; color: var(--muted); }
+.office-row[aria-current="page"] .office-ico { color: #1d4ed8; }
+.office-ico svg, .office-chevron svg { inline-size: 100%; block-size: 100%; display: block; }
+.office-chevron { inline-size: .7rem; block-size: .7rem; transition: transform .12s ease; }
+.office-branch[open] > summary .office-chevron { transform: rotate(90deg); }
+html[dir="rtl"] .office-branch:not([open]) > summary .office-chevron { transform: scaleX(-1); }
+.office-row[hidden], .office-branch[hidden] { display: none; }
+.office-none { padding-inline: .6rem; }
+.mode-switch { padding: .6rem; border-block-start: 1px solid var(--border); }
+.mode-switch-title { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: .85rem; color: var(--muted); }
+.mode-switch-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .3rem; margin-block-start: .3rem; }
+.mode-switch-row form { margin: 0; }
+.mode-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; inline-size: 100%; min-block-size: 54px; padding: .3rem;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; }
+.mode-btn:hover:not(:disabled) { border-color: var(--focus-border, #2b6cb0); }
+.mode-btn[aria-pressed="true"] { background: #dbeafe; border-color: #2563eb; color: #0f172a; opacity: 1; cursor: default; }
+.mode-btn[aria-pressed="true"] .office-ico { color: #1d4ed8; }
+.mode-switch-msg:empty { display: none; }
+.mode-switch-msg { margin: .4rem 0 0; font-size: .85rem; color: var(--danger); }
+.menu-mode .mode-switch { max-inline-size: 26rem; margin-block-start: 1.2rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+
+@media (min-width: 481px) {
+  body.office { --rail-width: 15.5rem; --office-bar: 3.25rem; padding-block-start: var(--office-bar); box-sizing: border-box; }
+  .nav.nav-office {
+    inline-size: auto; inset: 0; padding: 0; background: none; box-shadow: none; overflow: visible;
+    display: grid; grid-template-columns: var(--rail-width) auto minmax(0, 1fr) auto; grid-template-rows: var(--office-bar) minmax(0, 1fr); gap: 0;
+    clip-path: polygon(0 0, 100% 0, 100% var(--office-bar), var(--rail-width) var(--office-bar), var(--rail-width) 100%, 0 100%);
+  }
+  html[dir="rtl"] .nav.nav-office { clip-path: polygon(0 0, 100% 0, 100% 100%, calc(100% - var(--rail-width)) 100%, calc(100% - var(--rail-width)) var(--office-bar), 0 var(--office-bar)); }
+  .nav-office::before { content: ""; grid-row: 1; grid-column: 1 / -1; background: var(--brand); }
+  .nav-office > .logo { grid-row: 1; grid-column: 1; flex-direction: row; gap: .55rem; padding: 0 .9rem; }
+  .nav-office .logo img { height: 1.5rem; }
+  .nav-office .app-name { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; font-size: .98rem; }
+  .nav-office > .nav-back { grid-row: 1; grid-column: 2; align-self: center; }
+  .nav-office .nav-primary { grid-row: 2; grid-column: 1; min-block-size: 0; display: block; background: var(--surface-2); border-inline-end: 1px solid var(--border); }
+  .nav-office .office-tree { block-size: 100%; }
+  .nav-office .nav-right, .nav-office .nav-alerts { grid-row: 1; flex-direction: row; align-items: center; gap: .35rem; margin: 0; padding: 0; border: 0; }
+  .nav-office .nav-right { grid-column: 4; padding-inline-end: .6rem; }
+  .nav-office .nav-alerts { grid-column: 3; justify-content: flex-end; padding-inline-end: .35rem; }
+  .nav-office .nav-right > span, .nav-office .session-chip { display: inline-flex; flex-direction: row; align-items: center; gap: .35rem; margin: 0; }
+  .nav-office .nav-right > span:empty { display: none; }
+  .nav-office .session-admin-link { display: none; }
+  .nav-office .session-lock { margin: 0; }
+  .nav-office .nav-toggle, .nav.nav-office button.nav-toggle { inline-size: 44px; min-width: 44px; min-height: 44px; block-size: 44px; padding: 0; background: transparent; }
+  .nav-office .nav-toggle:hover { background: rgba(255, 255, 255, .16); }
+  .nav-office .nav-toggle-ico svg { inline-size: 1.3rem; block-size: 1.3rem; }
+  body.office .settings-nav, body.office .items-rail-wrap, body.office .manual-nav { inset-block-start: calc(var(--office-bar) + .5rem); }
+  body.office .settings-nav, body.office .manual-nav { max-block-size: calc(100vh - 8rem); }
+  html:has(body.office) { scroll-padding-block-start: 4rem; }
+  body.office #pos-alert { inset-block-start: calc(var(--office-bar) + .5rem); }
+  body.office .cust-tabs { inset-block-start: var(--office-bar); }
+}
+@media (min-width: 481px) and (max-width: 900px) { body.office { --rail-width: 13rem; } }
+@media (max-width: 480px) { .nav-office .office-tree { border-radius: 8px; } .nav-office .office-branches { overflow: visible; } }
+@media (pointer: coarse) { .office-row, .office-filter input { min-block-size: 44px; } }
+.backoffice-problem-line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.backoffice-problem-line .backoffice-problem-meta { margin-inline-start: auto; }
+.backoffice-support-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; }
+.backoffice-support-row .backoffice-support[open] { flex: 1 0 100%; }

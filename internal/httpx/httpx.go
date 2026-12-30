@@ -249,6 +249,10 @@ var baseFuncs = template.FuncMap{
 	// reason as helpHref/helpLink above (fragment renderers parse nav.html
 	// with baseFuncs only); FuncsFor overrides it locale-bound.
 	"railEntries": func() []RailEntry { return railEntriesFor(DefaultLocale(), requestVisibility(nil)) },
+	// {{ with officenav }} — the back office tree (office.go); nil without a
+	// request to build it for.
+	"officenav":   func() *OfficeNav { return nil },
+	"displaymode": DisplayMode,
 	// {{ if allowed "settings" }} — does THIS request pass a core VisibleIf
 	// predicate (ut-docs#3079: base.html's status-bar links to /settings and
 	// /plugins). Request-less fallback: fails closed once pages.Init has
@@ -454,6 +458,7 @@ func withHelpHref(funcs template.FuncMap, r *http.Request) template.FuncMap {
 	visible := requestVisibility(r)
 	out["railEntries"] = func() []RailEntry { return railEntriesFor(locale, visible) }
 	out["allowed"] = allowedFunc(visible)
+	out["officenav"] = officeNavFor(r)
 	// ut-docs#3735: base.html's <body data-window-toggle> (F11 live window
 	// toggle), decided per request by pages.windowToggleOffered.
 	windowToggle := WindowToggleOn(r)

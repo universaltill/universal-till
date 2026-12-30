@@ -50,6 +50,7 @@
   {{ end }}
 </div>
 
+{{ if .canCustomise }}<div class="menu-mode">{{ template "mode-switch" . }}</div>{{ end }}
 {{- if and .canCustomise (not .templateTucked) }}
 <p class="menu-tucked"><a class="btn secondary btn-touch menu-tucked-link" href="/settings/menu" data-testid="menu-customise">{{ T "menu.customise" }}</a></p>
 {{ end }}

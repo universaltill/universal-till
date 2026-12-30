@@ -801,6 +801,9 @@
          attribute-driven and a no-op on any page without that markup — see
          web/public/record-dialog.js's own header. -->
     <script defer src="/public/record-dialog.js?v={{ assetv "public/record-dialog.js" }}"></script>
+    <!-- The back office tree (nav.html "office-tree"): filter box, remembered
+         open branches, current settings section. No-op without the tree. -->
+    <script defer src="/public/office-nav.js?v={{ assetv "public/office-nav.js" }}"></script>
     <!-- ut-docs#2699: long-press drag / Alt+Arrow reorder for admin lists
          ([data-reorder-list]: /categories, the Designer's categories) —
          attribute-driven and a no-op on any page without that markup, same
@@ -878,8 +881,8 @@
          scripts/ci/guard-no-inline-handlers.sh). -->
     <script defer src="/public/inline-actions.js?v={{ assetv "public/inline-actions.js" }}"></script>
   </head>
-  <body class="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}{{ if onreader }} on-reader{{ end }}"
-        data-shell-classes="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}{{ if onreader }} on-reader{{ end }}"
+  <body class="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}{{ if onreader }} on-reader{{ end }}{{ with officenav }}{{ if not .Selling }} office{{ end }}{{ end }}"
+        data-shell-classes="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}{{ if onreader }} on-reader{{ end }}{{ with officenav }}{{ if not .Selling }} office{{ end }}{{ end }}"
         data-ut-operator="{{ operatormarker }}"
         data-currency="{{ currency.Code }}" data-currency-decimals="{{ currency.Decimals }}"
         data-currency-display="{{ currency.Display }}" data-currency-suffix="{{ if currencyafter }}1{{ end }}"{{ with currencygap }} data-currency-gap="{{ . }}"{{ end }}
