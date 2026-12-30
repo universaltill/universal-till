@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/universaltill/universal-till/internal/logging"
 )
 
 const (
@@ -115,6 +117,7 @@ func StreamContext(r *http.Request) (context.Context, context.CancelFunc) {
 		return ctx, cancel
 	}
 	go func() {
+		defer logging.RecoverAndLog("httpserver.stream_context")
 		select {
 		case <-closing:
 			cancel()

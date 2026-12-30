@@ -1,8 +1,6 @@
 package com.universaltill.pos
 
-import com.sun.net.httpserver.HttpServer
 import java.io.File
-import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -12,11 +10,10 @@ class UpdateTransferTest {
     private val body = ByteArray(128 * 1024) { (it % 251).toByte() }
 
     @Test fun downloadsNormallyAndRenamesOnlyCompleteFile() = withServer { server ->
-        server.createContext("/apk") { exchange ->
-            exchange.responseHeaders.add("ETag", "v1")
-            exchange.responseHeaders.add("Accept-Ranges", "bytes")
-            exchange.sendResponseHeaders(200, body.size.toLong())
-            exchange.responseBody.use { it.write(body) }
+        server.handle("/apk") { e ->
+            e.responseHeaders["ETag"] = "v1"
+            e.responseHeaders["Accept-Ranges"] = "bytes"
+            e.respond(200, body.size) { it.write(body) }
         }
         val (part, target) = files()
         UpdateTransfer.download(url(server, "/apk"), part, target, allowLoopbackHttpForTest = true)
@@ -26,19 +23,17 @@ class UpdateTransferTest {
 
     @Test fun resumesAfterCutHalfwayAndDoesNotDuplicateBytes() = withServer { server ->
         val requests = AtomicInteger()
-        server.createContext("/apk") { e ->
+        server.handle("/apk") { e ->
             val n = requests.incrementAndGet()
-            e.responseHeaders.add("ETag", "v1")
-            e.responseHeaders.add("Accept-Ranges", "bytes")
+            e.responseHeaders["ETag"] = "v1"
+            e.responseHeaders["Accept-Ranges"] = "bytes"
             if (n == 1) {
-                e.sendResponseHeaders(200, body.size.toLong())
-                e.responseBody.use { it.write(body, 0, body.size / 2) }
+                e.respond(200, body.size) { it.write(body, 0, body.size / 2) }
             } else {
-                assertEquals("bytes=${body.size / 2}-", e.requestHeaders.getFirst("Range"))
-                assertEquals("v1", e.requestHeaders.getFirst("If-Range"))
-                e.responseHeaders.add("Content-Range", "bytes ${body.size / 2}-${body.lastIndex}/${body.size}")
-                e.sendResponseHeaders(206, (body.size - body.size / 2).toLong())
-                e.responseBody.use { it.write(body, body.size / 2, body.size - body.size / 2) }
+                assertEquals("bytes=${body.size / 2}-", e.requestHeaders["Range"])
+                assertEquals("v1", e.requestHeaders["If-Range"])
+                e.responseHeaders["Content-Range"] = "bytes ${body.size / 2}-${body.lastIndex}/${body.size}"
+                e.respond(206, (body.size - body.size / 2)) { it.write(body, body.size / 2, body.size - body.size / 2) }
             }
         }
         val (part, target) = files()
@@ -49,11 +44,10 @@ class UpdateTransferTest {
 
     @Test fun restartsFromZeroWhenServerDoesNotSupportRanges() = withServer { server ->
         val requests = AtomicInteger()
-        server.createContext("/apk") { e ->
+        server.handle("/apk") { e ->
             requests.incrementAndGet()
-            assertEquals("bytes=3-", e.requestHeaders.getFirst("Range"))
-            e.sendResponseHeaders(200, body.size.toLong())
-            e.responseBody.use { it.write(body) }
+            assertEquals("bytes=3-", e.requestHeaders["Range"])
+            e.respond(200, body.size) { it.write(body) }
         }
         val (part, target) = files()
         part.writeBytes(byteArrayOf(9, 8, 7))
@@ -64,14 +58,12 @@ class UpdateTransferTest {
     }
 
     @Test fun rejectsWrongLengthAndHttpRedirectTarget() = withServer { server ->
-        server.createContext("/short") { e ->
-            e.sendResponseHeaders(200, (body.size + 2).toLong())
-            e.responseBody.use { it.write(body) }
+        server.handle("/short") { e ->
+            e.respond(200, (body.size + 2)) { it.write(body) }
         }
-        server.createContext("/redirect") { e ->
-            e.responseHeaders.add("Location", "http://example.invalid/apk")
-            e.sendResponseHeaders(302, -1)
-            e.close()
+        server.handle("/redirect") { e ->
+            e.responseHeaders["Location"] = "http://example.invalid/apk"
+            e.respond(302, 0)
         }
         val (part, target) = files()
         expectFailure {
@@ -84,13 +76,12 @@ class UpdateTransferTest {
     }
 
     @Test fun changedValidatorDiscardsOldPart() = withServer { server ->
-        server.createContext("/apk") { e ->
-            assertEquals("bytes=100-", e.requestHeaders.getFirst("Range"))
-            assertEquals("old", e.requestHeaders.getFirst("If-Range"))
-            e.responseHeaders.add("ETag", "new")
-            e.responseHeaders.add("Accept-Ranges", "bytes")
-            e.sendResponseHeaders(200, body.size.toLong())
-            e.responseBody.use { it.write(body) }
+        server.handle("/apk") { e ->
+            assertEquals("bytes=100-", e.requestHeaders["Range"])
+            assertEquals("old", e.requestHeaders["If-Range"])
+            e.responseHeaders["ETag"] = "new"
+            e.responseHeaders["Accept-Ranges"] = "bytes"
+            e.respond(200, body.size) { it.write(body) }
         }
         val (part, target) = files()
         part.writeBytes(ByteArray(100) { 4 })
@@ -104,16 +95,12 @@ class UpdateTransferTest {
         return File(dir, "update.apk.part") to File(dir, "update.apk")
     }
 
-    private fun url(server: HttpServer, path: String) = "http://127.0.0.1:${server.address.port}$path"
+    private fun url(server: LoopbackHttpServer, path: String) = "http://127.0.0.1:${server.port}$path"
 
     private fun expectFailure(block: () -> Unit) {
         try { block() } catch (_: Exception) { return }
         throw AssertionError("expected transfer failure")
     }
 
-    private inline fun withServer(block: (HttpServer) -> Unit) {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.start()
-        try { block(server) } finally { server.stop(0) }
-    }
+    private fun withServer(block: (LoopbackHttpServer) -> Unit) = LoopbackHttpServer().use(block)
 }

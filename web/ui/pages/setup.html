@@ -244,7 +244,7 @@
                same quiet-note styling as the detected_coming_soon case above
                — never an error, never a blocker (offline-first). -->
           {{ if .langCatalogUnavailable }}
-            <p class="muted">{{ T "setup.language.more_when_connected" }}</p>
+            <p class="muted" data-lang-catalog-unavailable>{{ T "setup.language.more_when_connected" }}</p>
           {{ end }}
           <div class="setup-secondary-row">
             <button type="button" class="btn secondary" @click="step = 99">{{ T "setup.join.title" }}</button>

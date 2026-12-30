@@ -187,9 +187,9 @@ test('settings sections carry their own ? hints', async ({ page }) => {
   ];
   for (const [topic, section] of sections) {
     await page.goto(`/settings#${section}`);
-    await expect(
-      page.locator(`#${section} a.help-hint[href="/help/${topic}"]`),
-      `settings section ? for ${topic}`,
-    ).toBeVisible();
+    // Either the "?" is the link itself, or it opens a short text that ends with it.
+    const link = page.locator(`#${section} h2 a[href="/help/${topic}"]`);
+    if (!(await link.isVisible())) await page.locator(`#${section} h2 [data-hint]`).click();
+    await expect(link, `settings section ? for ${topic}`).toBeVisible();
   }
 });

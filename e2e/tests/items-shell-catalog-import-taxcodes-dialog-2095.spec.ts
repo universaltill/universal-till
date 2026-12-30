@@ -24,7 +24,7 @@ test.describe('/items shell: Import and Tax codes open as a dialog, not a rail s
 
     const dialog = page.locator('#import-modal');
     await expect(dialog).toBeVisible();
-    await expect(dialog.locator('h1')).toHaveText('Import catalog');
+    await expect(dialog.locator('h1')).toContainText('Import catalog');
 
     // The rail is still present/visible in the DOM BEHIND the dialog --
     // this is the whole point of the dialog-overlay approach over the
@@ -77,7 +77,7 @@ test.describe('/items shell: Import and Tax codes open as a dialog, not a rail s
     await page.goto('/import');
     await expect(page.locator('#items-rail')).toHaveCount(0);
     await expect(page.locator('.nav')).toBeVisible();
-    await expect(page.locator('h1')).toHaveText('Import catalog');
+    await expect(page.locator('h1')).toContainText('Import catalog');
     const backLink = page.locator('.page-head a', { hasText: '←' });
     await expect(backLink).toHaveAttribute('href', '/items');
     await backLink.click();

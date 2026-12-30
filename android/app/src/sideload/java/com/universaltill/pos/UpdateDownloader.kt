@@ -50,7 +50,8 @@ internal object UpdateDownloader {
                     }
                 }, 1, 1, java.util.concurrent.TimeUnit.SECONDS)
             worker = Thread({
-                var result: Snapshot
+                // Overwritten on success and on a caught failure; an "interrupted" answer otherwise.
+                var result = Snapshot(false, 0, null, null, UpdateLogic.errorCodeFor("interrupted"))
                 try {
                     while (true) {
                         try {

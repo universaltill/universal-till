@@ -28,6 +28,10 @@ import (
 // were refreshed on purpose when the service template gained the Staff tile,
 // "Logins & PINs", no Deposit refund and Printer staying under Receipts &
 // printers. The other surfaces still match the plugin byte for byte.
+//
+// 0.49.0 (owner decision, 2026-12-29): menu.html, admin.html and
+// settings_nav.html were refreshed on purpose for the new back office menu and
+// the shorter settings page.
 
 const salonGoldenDir = "internal/pages/testdata/salon_golden"
 
