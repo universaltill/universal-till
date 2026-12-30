@@ -131,6 +131,24 @@ func (w *followWait) armIfNone(target string, notBefore time.Time) {
 	w.target, w.notBefore = target, notBefore
 }
 
+// rearm sets a new wait for target, also over one that has passed.
+func (w *followWait) rearm(target string, notBefore time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.target, w.notBefore = target, notBefore
+}
+
+// followFileRetry is the wait before a target whose release lacked this
+// till's file is tried again.
+const followFileRetry = time.Hour
+
+// fileNotReady reports whether the last check found version without a file for
+// this till's system, for now or for good (updates.Status, ut-docs#8981).
+func fileNotReady(version string) bool {
+	st := autoUpdateCurrent()
+	return (st.NotReady || st.NoFile) && normVersion(st.Latest) == version
+}
+
 // shiftCloseInFlight counts CloseShift requests being handled right now
 // (cash count, totals, the next float). An unattended restart in the middle
 // would drop the close, so autoUpdateBusy reads it.
@@ -478,6 +496,9 @@ func followTick(ctx context.Context, d *common.Deps, now time.Time) {
 		return
 	}
 	target := normVersion(in.Target)
+	if !in.Forced && fileNotReady(target) {
+		return // no attempt is spent: the hourly check says when the file is there
+	}
 	followRun.set(target)
 	if in.SlotDate != "" {
 		// Same per-till key and BEFORE-apply order as the main till's
@@ -493,6 +514,12 @@ func followTick(ctx context.Context, d *common.Deps, now time.Time) {
 	if err := followInstall(ctx, target, autoUpdateIdle(d)); err != nil {
 		_ = d.Settings.Set(ctx, keyFollowError, "failed:"+followErrorCode(err))
 		logging.L().Errorf("auto-update: following the main till to v%s: %v", target, err)
+		if errors.Is(err, selfupdate.ErrFileMissing) {
+			// The release came out before this till's file (ut-docs#8981):
+			// try this target again in an hour, not only after a restart.
+			followRun.set("")
+			followJitterWait.rearm(target, now.Add(followFileRetry))
+		}
 		return
 	}
 	_ = d.Settings.Set(ctx, keyFollowError, "")
@@ -507,6 +534,9 @@ func followErrorCode(err error) string {
 	if errors.Is(err, updates.ErrNewerData) { // ut-docs#6958
 		return "newer_data"
 	}
+	if errors.Is(err, selfupdate.ErrFileMissing) { // ut-docs#8981
+		return "no_archive"
+	}
 	// Before the substring cases: the text names checksums.txt (ADR-0178).
 	if errors.Is(err, selfupdate.ErrSignature) {
 		return "signature"
@@ -520,8 +550,6 @@ func followErrorCode(err error) string {
 		return "busy"
 	case strings.Contains(msg, "checksum"):
 		return "checksum"
-	case strings.Contains(msg, "no release archive"), strings.Contains(msg, "no macOS .dmg"):
-		return "no_archive"
 	case strings.HasPrefix(msg, "releases API"):
 		return "release"
 	case strings.HasPrefix(msg, "download"):

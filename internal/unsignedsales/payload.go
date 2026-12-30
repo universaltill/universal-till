@@ -14,8 +14,38 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 )
 
-// Version is the payload's version field, shared by the JSON export and the send.
-const Version = "unsigned_sales.v1"
+// Version is the version field of a sent batch. ExportVersion is the one of the
+// JSON download, which also lists the outages (ut-docs#8218); a batch does not.
+const (
+	Version       = "unsigned_sales.v1"
+	ExportVersion = "unsigned_sales.v2"
+)
+
+// WriteOutagesCSV writes the outages as a file of their own: one of them may
+// have no unsigned sale, so the sales file cannot show it.
+func WriteOutagesCSV(w io.Writer, outages []data.SigningOutageExport) error {
+	if _, err := io.WriteString(w, UTF8BOM); err != nil {
+		return err
+	}
+	cw := csv.NewWriter(w)
+	if err := cw.Write([]string{"outage_id", "started_at", "ended_at", "duration_seconds", "reason", "unsigned_count"}); err != nil {
+		return err
+	}
+	for _, o := range outages {
+		end, length := "", ""
+		if o.EndedAt != nil {
+			end = *o.EndedAt
+		}
+		if o.DurationSeconds != nil {
+			length = itoa(*o.DurationSeconds)
+		}
+		if err := cw.Write([]string{CSVSafe(o.ID), o.StartedAt, end, length, CSVSafe(o.Reason), itoa(int64(o.UnsignedCount))}); err != nil {
+			return err
+		}
+	}
+	cw.Flush()
+	return cw.Error()
+}
 
 // Columns are the CSV columns, in order; they are also the JSON keys of a sale.
 var Columns = []string{

@@ -42,7 +42,7 @@ func applyMacApp(ctx context.Context, appPath, version string, idle func() bool)
 		return err
 	}
 	version = strings.TrimPrefix(rel.TagName, "v")
-	dmgName := fmt.Sprintf("unitill-pos-%s-macOS-arm64.dmg", version)
+	dmgName := macDmgName(version)
 	dmgURL := ""
 	for _, a := range rel.Assets {
 		if a.Name == dmgName {
@@ -50,7 +50,7 @@ func applyMacApp(ctx context.Context, appPath, version string, idle func() bool)
 		}
 	}
 	if dmgURL == "" {
-		return fmt.Errorf("no macOS .dmg in release v%s", version)
+		return fmt.Errorf("no macOS .dmg in release v%s: %w", version, ErrFileMissing)
 	}
 	// Trusted release host first (ut-docs#4080), then the integrity root
 	// (ADR-0178): the signed checksums, before any download.

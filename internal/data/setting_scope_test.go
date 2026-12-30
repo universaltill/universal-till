@@ -394,6 +394,7 @@ func TestSettingScope_Classification(t *testing.T) {
 		{"marketplace.store_id", SettingShopWide},
 		{"marketplace.telemetry_opt_in", SettingShopWide},
 		{"sync.bearer", SettingPerTill},
+		{"fiscal.cash_movement.open", SettingPerTill}, // ut-docs#9002
 		{"printer.host", SettingPerTill},
 		{"display.mode", SettingPerTill},
 		{"theme", SettingPerTill},

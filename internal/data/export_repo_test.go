@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -458,5 +459,79 @@ func TestSalesForExport_NotSignedMarker(t *testing.T) {
 	b, _ = json.Marshal(got[0])
 	if strings.Contains(string(b), "not_signed\":true") {
 		t.Errorf("signed sale marked not signed: %s", b)
+	}
+}
+
+// ut-docs#8218: an unsigned sale says why, and names the outage it fell into.
+func TestSalesForExport_ReasonAndOutage(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	seedExportTestItem(t, dbx)
+	mark := func(id, action, at string, facts map[string]any) {
+		t.Helper()
+		if err := dbx.repo.InsertAudit(ctx, nil, "", "sale", id, action, facts, at, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, id := range []string{"ok", "out", "cant", "ovr", "later"} {
+		seedExportSale(t, dbx, id, "N"+strconv.Itoa(i), "sale", fmt.Sprintf("2026-06-15T1%d:00:00Z", i), 1000, 200, 2000, "cash", 1200)
+	}
+	if _, err := dbx.d.DB.Exec(`INSERT INTO fiscal_signing_outages(id,started_at,ended_at,reason,unsigned_count) VALUES
+		('o-1','2026-06-15T10:30:00Z','2026-06-15T11:30:00Z','offline',1), ('o-2','2026-06-15T13:30:00Z',NULL,'signer_unreachable',0)`); err != nil {
+		t.Fatal(err)
+	}
+	mark("out", "unsigned_fiscal_signing", "2026-06-15T11:00:00Z", map[string]any{"outcome": "backend"})
+	mark("cant", "unsigned_fiscal_cannot_sign", "2026-06-15T12:00:00Z", nil)
+	mark("ovr", "unsigned_override", "2026-06-15T13:00:00Z", nil)
+	mark("later", "unsigned_fiscal_signing", "2026-06-15T14:00:00Z", map[string]any{"outcome": "offline"})
+	got, err := dbx.repo.SalesForExport(ctx, "2026-06-15", "2026-06-15")
+	if err != nil || len(got) != 5 {
+		t.Fatalf("%v, %d sales", err, len(got))
+	}
+	want := [][2]string{{"", ""}, {"backend", "o-1"}, {"cannot_sign", ""}, {"override", ""}, {"offline", "o-2"}}
+	for i, w := range want {
+		if g := got[i]; g.NotSigned != (w[0] != "") || g.NotSignedReason != w[0] || g.SigningOutageID != w[1] {
+			t.Errorf("sale %d: %v %q %q, want %q", i, g.NotSigned, g.NotSignedReason, g.SigningOutageID, w)
+		}
+	}
+}
+
+// Every outage that overlaps the days, with or without a sale in it.
+func TestSigningOutagesInDays(t *testing.T) {
+	dbx := newPOSLifecycleTestDB(t)
+	ctx := context.Background()
+	if _, err := dbx.d.DB.Exec(`INSERT INTO fiscal_signing_outages(id,started_at,ended_at,reason,unsigned_count) VALUES
+		('before','2026-06-10T10:00:00Z','2026-06-10T11:00:00Z','offline',2),
+		('over','2026-06-14T12:00:00Z','2026-06-15T12:00:00Z','offline',3),
+		('inside','2026-06-15T13:00:00Z','2026-06-15T13:01:30Z','signer_error',0),
+		('open','2026-06-16T12:00:00Z',NULL,'signer_unreachable',0),
+		('after','2026-06-20T12:00:00Z',NULL,'offline',0)`); err != nil {
+		t.Fatal(err)
+	}
+	ids := func(from, to string) (out string) {
+		t.Helper()
+		got, err := dbx.repo.SigningOutagesInDays(ctx, from, to, false)
+		if err != nil || got == nil {
+			t.Fatalf("%v %v", got, err)
+		}
+		for _, o := range got {
+			out += o.ID + " "
+		}
+		return out
+	}
+	for _, c := range [][3]string{{"2026-06-15", "2026-06-16", "over inside open "}, {"2026-06-17", "2026-06-18", "open "}, {"", "", "before over inside open after "},
+		{"", "2026-06-10", "before "}, {"2026-06-20", "", "open after "}, {"2026-06-01", "2026-06-02", ""}} {
+		if got := ids(c[0], c[1]); got != c[2] {
+			t.Errorf("%s to %s: %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+	got, err := dbx.repo.SigningOutagesInDays(ctx, "2026-06-15", "2026-06-16", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(got[1:])
+	if want := `[{"id":"inside","started_at":"2026-06-15T13:00:00Z","ended_at":"2026-06-15T13:01:30Z","duration_seconds":90,"reason":"signer_error","unsigned_count":0},` +
+		`{"id":"open","started_at":"2026-06-16T12:00:00Z","ended_at":null,"duration_seconds":null,"reason":"signer_unreachable","unsigned_count":0}]`; string(b) != want {
+		t.Errorf("wire form\n got %s\nwant %s", b, want)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/i18nmeta"
+	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	locales "github.com/universaltill/universal-till/web/locales"
@@ -132,13 +133,11 @@ func splitList(v string, limit int) []string {
 // override lands where T reads it and the Weblate link names a language
 // the project has.
 func servedLocale(i18n *config.I18n, locale string) string {
-	for _, a := range i18n.Available() {
-		if strings.EqualFold(a, locale) {
-			return a
-		}
+	if m := httpx.MatchLocale(locale, i18n.Available()); m != "" {
+		return m
 	}
-	base, _, _ := strings.Cut(strings.ReplaceAll(locale, "_", "-"), "-")
-	return strings.ToLower(base)
+	base, _, _ := strings.Cut(localetag.Normalize(locale), "-")
+	return base
 }
 
 func registerTranslateMode(mux *http.ServeMux, d *common.Deps, i18n *config.I18n, repo *data.TranslationRepo, posRepo *data.POSRepo, reload func(*http.Request)) {

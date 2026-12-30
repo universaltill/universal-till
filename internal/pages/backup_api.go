@@ -86,7 +86,12 @@ func saveBackupToDownloads(src, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return copyBackupTo(filepath.Join(home, "Downloads"), src, name)
+	out, done, err := db.ExportCopy(src)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	return copyBackupTo(filepath.Join(home, "Downloads"), out, name)
 }
 
 // hostIsAndroid is a var so tests can drive the Android branch.
@@ -104,7 +109,7 @@ func backupSaveFailureKey(err error) string {
 	switch {
 	case errors.Is(err, errUseNativePicker):
 		return "settings.backup.save_failed_picker_unavailable"
-	case errors.Is(err, syscall.ENOSPC):
+	case diskFull(err):
 		return "settings.backup.save_failed_space"
 	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EROFS):
 		return "settings.backup.save_failed_permission"
@@ -112,6 +117,19 @@ func backupSaveFailureKey(err error) string {
 		return "settings.backup.save_failed_unreachable"
 	}
 	return "settings.backup.save_failed"
+}
+
+// backupDownloadFailureKey is backupSaveFailureKey for the download route.
+func backupDownloadFailureKey(err error) string {
+	if diskFull(err) {
+		return "settings.backup.save_failed_space"
+	}
+	return "settings.backup.download_failed"
+}
+
+// diskFull also knows SQLite's own wording, which carries no OS error.
+func diskFull(err error) bool {
+	return errors.Is(err, syscall.ENOSPC) || strings.Contains(err.Error(), "database or disk is full")
 }
 
 // copyBackupTo copies src into dstDir/name (creating dstDir). Split out so it's
@@ -126,7 +144,7 @@ func copyBackupTo(dstDir, src, name string) (string, error) {
 		return "", err
 	}
 	defer in.Close()
-	out, err := os.Create(dst)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600) // customers and PIN hashes
 	if err != nil {
 		return "", err
 	}
@@ -312,15 +330,24 @@ func registerBackupAPI(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "backup not found", http.StatusNotFound)
 			return
 		}
+		if r.Method == http.MethodHead { // asks only whether it is there: no copy
+			w.Header().Set("Content-Type", "application/octet-stream")
+			return
+		}
+		out, done, err := db.ExportCopy(full)
+		if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, backupDownloadFailureKey(err), "backup_download", err)
+			return
+		}
+		defer done()
 		audit(r, "backup_downloaded", map[string]any{"file": name})
-		// Not a HEAD probe (ut-docs#5071), and not the Android picker's fetch:
-		// that records via /copied only once the write succeeded (ut-docs#5619).
-		if r.Method == http.MethodGet && r.URL.Query().Get("via") != "picker" {
+		// Not the Android picker's fetch: that records via /copied only once the write succeeded (ut-docs#5619).
+		if r.URL.Query().Get("via") != "picker" {
 			recordBackupCopied(r.Context(), d)
 		}
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 		w.Header().Set("Content-Type", "application/octet-stream")
-		http.ServeFile(w, r, full)
+		http.ServeFile(w, r, out)
 	})
 
 	// Save a copy of a backup into the user's Downloads folder. The direct

@@ -242,6 +242,8 @@ static void buildMenu(void) {
 // and returns the web view (nil-safe: always non-nil). Used by both RunWebView
 // (the till) and RunWebViewHTML (the startup-failure page). Must be called
 // inside an @autoreleasepool, before [NSApp run].
+static WKWebView *gWebView = nil; // main thread only; the one window's view
+
 static WKWebView *openWindow(const char *ctitle) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -268,7 +270,22 @@ static WKWebView *openWindow(const char *ctitle) {
     [window setContentView:webview];
     [window center];
     [window makeKeyAndOrderFront:nil];
+    gWebView = webview;
     return webview;
+}
+
+// UTCloseApp ends the app after the till server was closed (ut-docs#8871).
+void UTCloseApp(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+}
+
+// UTShowHTML replaces the page after the till server crashed.
+void UTShowHTML(const char *chtml) {
+    NSString *html = [[NSString alloc] initWithUTF8String:chtml]; // lives for the app
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [gWebView stopLoading];
+        [gWebView loadHTMLString:html baseURL:nil];
+    });
 }
 
 void RunWebView(const char *curl, const char *ctitle) {
@@ -330,7 +347,16 @@ func platformPreferredLang() string {
 // ready" and regress today's actual behavior, which is silent
 // persist-and-apply-at-next-launch (matches NoopWindowController — the same
 // degradation this platform already had before this card).
-func showWindow(url, title string, childPid int, ctl *controlServer) {
+func showWindow(url, title string, childPid int, ctl *controlServer, win *shellWindow) {
+	// Both only queue a block for the main thread, which runs once the app
+	// loop does; the process ends with the window, so there is no detach.
+	win.attach(
+		func() { C.UTCloseApp() },
+		func(html string) {
+			c := C.CString(html)
+			defer C.free(unsafe.Pointer(c)) // UTShowHTML copies it first
+			C.UTShowHTML(c)
+		})
 	if ctl != nil {
 		defer ctl.Close()
 		ctl.SetOps(&windowOps{

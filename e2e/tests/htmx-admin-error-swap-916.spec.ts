@@ -26,7 +26,7 @@ test.describe('admin htmx error fragments are shown, not silently dropped (ut-do
     await expect(msg).toBeEmpty();
     await page.getByRole('button', { name: 'Print test receipt' }).click();
     await expect(msg).not.toBeEmpty();
-    await expect(msg).toContainText('Print failed');
+    await expect(msg).toContainText('No receipt printer is set up');
     assertClean();
   });
 

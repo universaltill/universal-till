@@ -355,6 +355,27 @@ func (r *SettingsRepo) SetMany(ctx context.Context, kv map[string]string) error 
 	return r.setMany(ctx, kv, setManyHooks{})
 }
 
+// ErrSettingChanged: a setting no longer holds the value the caller saw.
+var ErrSettingChanged = errors.New("setting changed since it was read")
+
+// SetManyIfSame is SetMany while every setting in seen still holds that value
+// ("" for no row), compared in the write's own transaction; otherwise
+// ErrSettingChanged and nothing is written.
+func (r *SettingsRepo) SetManyIfSame(ctx context.Context, kv, seen map[string]string) error {
+	return r.setMany(ctx, kv, setManyHooks{before: func(ctx context.Context, tx SyncQuerier) error {
+		for k, want := range seen {
+			var got string
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key = ?), '')`, k).Scan(&got); err != nil {
+				return err
+			}
+			if got != want {
+				return ErrSettingChanged
+			}
+		}
+		return nil
+	}})
+}
+
 // setManyHooks are optional steps run inside setMany's transaction: before
 // runs after BeginTx, ahead of the upserts; after runs once the upserts are
 // written, ahead of Commit. A hook error rolls the whole write back.
@@ -482,7 +503,9 @@ func (r *SettingsRepo) Delete(ctx context.Context, key string) error {
 // promotion entry point is PromoteReplica, which also queues the unsent
 // promoted fields (ut-docs#6240). ADR-0011 D4: every sync.* key
 // goes EXCEPT the receipt prefix — the till keeps stamping T<n>- receipts
-// so its numbering never collides with the old primary's.
+// so its numbering never collides with the old primary's — and the till's own
+// register (sync.till_register_id, ut-docs#3387): it sells on, and nobody is
+// asked again for what the till knows.
 //
 // till.name is shop-wide (ShopWideSettingPrefixes), so on a replica it still
 // holds the OLD main till's name, synced down — not this till's own typed
@@ -604,7 +627,7 @@ ON CONFLICT(key) DO UPDATE SET
 	}
 
 	if _, err = tx.ExecContext(ctx,
-		`DELETE FROM settings WHERE key LIKE 'sync.%' AND key != 'sync.receipt_prefix'`); err != nil {
+		`DELETE FROM settings WHERE key LIKE 'sync.%' AND key NOT IN ('sync.receipt_prefix', 'sync.till_register_id')`); err != nil {
 		return settingsObs.wrapf("clear_replica_identity", "clear replica identity", err)
 	}
 	if inTx != nil {

@@ -50,7 +50,10 @@ func isSalePathEvent(eventType string) bool {
 	// fiscal.provider.status.ask (ut-docs#7296) is the owner-fired Test/Recover
 	// of the connect screen: up to 5 s of network I/O, never part of a sale, so
 	// two presses may not hold the signer's reserved slot a fiscal.sign.ask needs.
-	if eventType == FiscalProviderStatusAskEvent || strings.HasPrefix(eventType, "ui.") || strings.HasPrefix(eventType, "tips.suggest.") || eventType == RecordsReceivedEvent || isExportClassEvent(eventType) || isImportClassEvent(eventType) {
+	// fiscal.record.ask (ut-docs#8927) comes after a closed day or a cash
+	// movement, never inside a sale. fiscal.export.ask (ut-docs#8977) is asked
+	// by the daily fetch of the export files.
+	if eventType == FiscalProviderStatusAskEvent || eventType == FiscalRecordAskEvent || eventType == FiscalExportAskEvent || strings.HasPrefix(eventType, "ui.") || strings.HasPrefix(eventType, "tips.suggest.") || eventType == RecordsReceivedEvent || isExportClassEvent(eventType) || isImportClassEvent(eventType) {
 		return false
 	}
 	return strings.HasSuffix(eventType, ".ask") ||

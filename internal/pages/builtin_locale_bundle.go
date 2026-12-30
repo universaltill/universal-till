@@ -2,11 +2,13 @@ package pages
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/netreach"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -27,8 +29,8 @@ import (
 // auto-update (plugin_update_scheduler.go).
 
 const (
-	// KeyBuiltinBundleChecked is "<lang>@<unix seconds>" of the last time the
-	// bundle for the shop's built-in language was queued, so a language with
+	// KeyBuiltinBundleChecked records the last time the bundle for the shop's
+	// built-in language was looked up (format below), so a language with
 	// no published bundle (or an offline till) costs at most one catalog
 	// look-up a day instead of one per scheduler tick.
 	keyBuiltinBundleChecked     = "i18n.builtin_bundle_checked"
@@ -45,46 +47,55 @@ func builtinBundleSpec(locale string) (basePluginSpec, bool) {
 	if !isLanguageSubtag(lang) || !coreBundlesLanguage(lang) {
 		return basePluginSpec{}, false
 	}
-	return basePluginSpec{CanonicalType: "language", Locale: lang}, true
+	spec := basePluginSpec{CanonicalType: "language", Locale: lang}
+	if tag := localetag.Normalize(strings.TrimSpace(locale)); tag != lang && isPlausibleLocale(tag) {
+		spec.Prefer = tag // "ar-QA": the ar-qa bundle when published, else ar
+	}
+	return spec, true
 }
 
-// hasFirstPartyBundle reports whether a first-party language bundle for lang
-// (id <first-party prefix>language-<lang>[-region]) is installed.
-func hasFirstPartyBundle(installedIDs []string, lang string) bool {
-	want := firstPartyLanguagePfx + lang
-	for _, id := range installedIDs {
-		id = strings.ToLower(id)
-		if id == want {
-			return true
-		}
-		// a regional bundle (…-pt-br, …-zh-hans): a 2-4 letter subtag only
-		if rest, ok := strings.CutPrefix(id, want+"-"); ok && len(rest) >= 2 && len(rest) <= 4 && !strings.Contains(rest, "-") {
-			return true
-		}
-	}
-	return false
+// hasFirstPartyBundle reports whether the first-party language bundle of
+// exactly this tag (id <first-party prefix>language-<tag>) is installed. An
+// installed ar-qa bundle is not the ar one (ut-docs#8880).
+func hasFirstPartyBundle(installedIDs []string, tag string) bool {
+	return slices.ContainsFunc(installedIDs, func(id string) bool { return strings.EqualFold(id, firstPartyLanguagePfx+tag) })
 }
 
 // builtinBundleInstallFn is indirected for tests.
 var builtinBundleInstallFn = resolveAndInstallBasePluginWith
 
-// builtinBundleOfficial accepts only Universal Till's own listings: an
-// unattended install never takes a third-party pack for a built-in language.
-func builtinBundleOfficial(p *marketplace.PluginSummary) bool {
-	return strings.EqualFold(p.TrustTier, "official")
+// builtinBundleAccept takes only Universal Till's own listings (an unattended
+// install never takes a third-party pack for a built-in language) that carry
+// the shop's regional tag or, while wantBase, the plain language. A pack for
+// another region would add a language the shop is not using (ut-docs#8880).
+func builtinBundleAccept(spec basePluginSpec, wantBase bool) func(*marketplace.PluginSummary) bool {
+	return func(p *marketplace.PluginSummary) bool {
+		if !strings.EqualFold(p.TrustTier, "official") {
+			return false
+		}
+		return (spec.Prefer != "" && listsExactLocale(p.AvailableLocales, spec.Prefer)) ||
+			(wantBase && listsExactLocale(p.AvailableLocales, spec.Locale))
+	}
 }
 
-// builtinBundleDone marks a language whose bundle arrived once; after that
-// the till never reinstalls it by itself (a manager who removed it keeps it
-// removed) and only the language-pack auto-update touches it.
-const builtinBundleDone = "done"
+// The marker (keyBuiltinBundleChecked) is "<shop tag>@<state>": "done" once
+// that tag's bundle arrived (after that the till never reinstalls it by
+// itself: a manager who removed it keeps it removed, and only the
+// language-pack auto-update touches it), else the unix seconds of the last
+// look-up, prefixed "base:" when the plain language's bundle has arrived and
+// only the regional one is still being looked for ("base:done": both have).
+const (
+	builtinBundleDone    = "done"
+	builtinBundleHasBase = "base:"
+)
 
 // installBuiltinLocaleBundle installs the first-party bundle for the shop's
-// built-in language when none is installed. Main/standalone till only (a
-// joined till takes the language from its main till, ut-docs#2998), online
-// only, no pending-list entry (so no Settings chip: the language already
-// works), and a definitive "nothing published" answer is asked again only
-// after a day. A failed or offline attempt is retried on the next tick.
+// built-in language (its region's when published, else the plain language's)
+// when none is installed. Main/standalone till only (a joined till takes the
+// language from its main till, ut-docs#2998), online only, no pending-list
+// entry (so no Settings chip: the language already works), and an answer that
+// did not bring the wanted bundle is asked again only after a day. A failed
+// or offline attempt is retried on the next tick.
 func installBuiltinLocaleBundle(ctx context.Context, d *common.Deps, now time.Time) {
 	if d.NetReach != nil && d.NetReach.Status() == netreach.Unreachable {
 		return
@@ -97,39 +108,75 @@ func installBuiltinLocaleBundle(ctx context.Context, d *common.Deps, now time.Ti
 	if !ok {
 		return
 	}
+	target := spec.Locale
+	if spec.Prefer != "" {
+		target = spec.Prefer
+	}
+	hadBase := false
 	if raw, _, err := d.Settings.Get(ctx, keyBuiltinBundleChecked); err == nil {
-		lang, ts, _ := strings.Cut(strings.TrimSpace(raw), "@")
-		if lang == spec.Locale && ts == builtinBundleDone {
-			return
-		}
-		if sec, perr := strconv.ParseInt(ts, 10, 64); perr == nil && lang == spec.Locale &&
-			now.Sub(time.Unix(sec, 0)) < builtinBundleRecheck {
-			return
+		tag, state, _ := strings.Cut(strings.TrimSpace(raw), "@")
+		ts, prefixed := strings.CutPrefix(state, builtinBundleHasBase)
+		hadBase = baseLang(tag) == spec.Locale && (prefixed || (tag == spec.Locale && state == builtinBundleDone))
+		if tag == target {
+			if ts == builtinBundleDone {
+				return
+			}
+			if sec, perr := strconv.ParseInt(ts, 10, 64); perr == nil && now.Sub(time.Unix(sec, 0)) < builtinBundleRecheck {
+				return
+			}
 		}
 	}
-	rows, err := data.NewPluginRepo(d.Db).ListInstalledPlugins(ctx)
-	if err != nil {
+	installed := func() (ids []string, ok bool) {
+		rows, err := data.NewPluginRepo(d.Db).ListInstalledPlugins(ctx)
+		if err != nil {
+			return nil, false
+		}
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		return ids, true
+	}
+	ids, ok := installed()
+	if !ok {
 		return
-	}
-	ids := make([]string, 0, len(rows))
-	for _, r := range rows {
-		ids = append(ids, r.ID)
 	}
 	mark := func(v string) {
 		// settings-write:allow local look-up throttle for this main till only (the scheduler skips a replica); nothing shop-wide to send
-		if err := d.Settings.Set(ctx, keyBuiltinBundleChecked, spec.Locale+"@"+v); err != nil {
+		if err := d.Settings.Set(ctx, keyBuiltinBundleChecked, target+"@"+v); err != nil {
 			logging.L().Warnf("builtin locale bundle: record check: %v", err)
 		}
 	}
-	if hasFirstPartyBundle(ids, spec.Locale) {
-		mark(builtinBundleDone)
+	// done is the marker state once target has arrived; "base:done" keeps
+	// that the plain bundle arrived too, for a later switch to it.
+	done := func(base bool) string {
+		if base && target != spec.Locale {
+			return builtinBundleHasBase + builtinBundleDone
+		}
+		return builtinBundleDone
+	}
+	hadBase = hadBase || hasFirstPartyBundle(ids, spec.Locale)
+	if hasFirstPartyBundle(ids, target) {
+		mark(done(hadBase))
+		return
+	}
+	if hadBase && target == spec.Locale {
+		mark(builtinBundleDone) // it arrived once and was removed: stays removed
 		return
 	}
 	actx, cancel := context.WithTimeout(ctx, builtinBundleAttemptTimeout)
 	defer cancel()
-	if err := builtinBundleInstallFn(actx, d, spec, builtinBundleOfficial); err != nil {
-		logging.L().Warnf("builtin locale bundle: %s: %v (the built-in file stays in use)", spec.Locale, err)
+	if err := builtinBundleInstallFn(actx, d, spec, builtinBundleAccept(spec, !hadBase)); err != nil {
+		logging.L().Warnf("builtin locale bundle: %s: %v (the built-in file stays in use)", target, err)
 		return
 	}
-	mark(strconv.FormatInt(now.Unix(), 10))
+	state := strconv.FormatInt(now.Unix(), 10)
+	if ids, ok := installed(); ok {
+		switch {
+		case hasFirstPartyBundle(ids, target):
+			state = done(hadBase || hasFirstPartyBundle(ids, spec.Locale))
+		case hadBase || hasFirstPartyBundle(ids, spec.Locale):
+			state = builtinBundleHasBase + state
+		}
+	}
+	mark(state)
 }

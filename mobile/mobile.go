@@ -484,7 +484,7 @@ func runOnce(dataDir, port string) (*instance, error) {
 	// phone hardware skews weaker and more variable than desktop/POS
 	// terminal hardware, so mobile gets more headroom than desktop rather
 	// than copying its number.
-	if err := waitUntilReady(localAddr, 30*time.Second, newInst); err != nil {
+	if err := waitUntilReady(localAddr, readyTimeout, newInst); err != nil {
 		cancel()
 		// Wait for the full teardown before reporting failure, but not
 		// forever: a hung start still owes the operator an error to act on.
@@ -813,6 +813,10 @@ type UpdateBridge interface {
 	// PrefetchUpdate downloads and verifies the update APK without
 	// launching the installer; it returns once the work is handed over.
 	PrefetchUpdate() error
+	// PrepareNightInstall is true when a verified APK at least as new as version is copied into an install session and only the commit is missing. Starts that work in the background when it is not there yet, and answers false until then. Always false when the device cannot install without a tap or cannot open the app again by itself. Returns false when the downloaded APK is older than version.
+	PrepareNightInstall(version string) bool
+	// CommitNightInstall commits the prepared session; Android then replaces the app and ends this process.
+	CommitNightInstall() error
 }
 
 // SetUpdateBridge registers SelfUpdateActivity's prefetch bridge (sideload

@@ -342,3 +342,43 @@ func TestReaderChannel_CannotRevokeTapPermissions(t *testing.T) {
 		t.Error("other permissions must not be locked on the reader")
 	}
 }
+
+// ut-docs#8546: the runtime read the network permission at a plugin sync only.
+// A card plugin allowed after that kept the 2 s of a plugin without network:
+// its first payment was cut off and ended as "may have been charged".
+func TestPluginGrant_NetworkTimeFollowsAtOnce(t *testing.T) {
+	for _, perm := range []string{"net:api.example.com", "tcp:192.168.1.50:20007"} {
+		t.Run(perm, func(t *testing.T) {
+			t.Setenv("UT_AUTH", "off")
+			mux, dp := newLegacyMux(t, legacyMarketplaceStub(t, nil, nil).URL)
+			const id = "com.test.card"
+			seedInstalledPlugin(t, dp.Db, id, "1.0.0")
+			for _, q := range []string{
+				`UPDATE plugins SET runtime = 'wasm', is_active = 1 WHERE id = ?1`,
+				`INSERT INTO plugin_permissions(id, plugin_id, permission, granted) VALUES ('net', ?1, '` + perm + `', 0)`,
+			} {
+				if _, err := dp.Db.Exec(q, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dp.Pm = &plugins.Manager{Wasm: plugins.NewWasmRuntime(t.TempDir())}
+			dp.Pm.Wasm.Sync(t.Context(), dp.Db)
+			if dp.Pm.Wasm.NetworkTime(id) {
+				t.Fatal("network time before the permission is granted")
+			}
+			form := url.Values{"plugin_id": {id}, "permission": {perm}}
+			if rec := postForm(mux, "/api/plugins/permissions/grant", form, nil); rec.Code != http.StatusOK {
+				t.Fatalf("grant: %d %s", rec.Code, rec.Body.String())
+			}
+			if !dp.Pm.Wasm.NetworkTime(id) {
+				t.Fatal("no network time after the grant: the first payment is cut off after 2 s")
+			}
+			if rec := postForm(mux, "/api/plugins/permissions/revoke", form, nil); rec.Code != http.StatusOK {
+				t.Fatalf("revoke: %d %s", rec.Code, rec.Body.String())
+			}
+			if dp.Pm.Wasm.NetworkTime(id) {
+				t.Fatal("network time stays after the revoke")
+			}
+		})
+	}
+}

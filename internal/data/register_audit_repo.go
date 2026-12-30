@@ -165,3 +165,21 @@ func AuditTills(ctx context.Context, q AuditQuerier) ([]TillAuditRow, error) {
 	}
 	return out, rows.Err()
 }
+
+// OpenShiftRegisters lists the registers with a shift open on this till.
+func (r *POSRepo) OpenShiftRegisters(ctx context.Context) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT DISTINCT register_id FROM shifts WHERE closed_at IS NULL AND COALESCE(register_id, '') <> '' ORDER BY register_id`)
+	if err != nil {
+		return nil, fmt.Errorf("open shift registers: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan open shift register: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}

@@ -50,9 +50,9 @@ func TestAndroidInstall_NotTimeGated(t *testing.T) {
 
 func windowLine(t *testing.T, from, to string) string {
 	t.Helper()
-	tmpl := httpx.T("en", "settings.update.android.download_window")
-	if tmpl == "settings.update.android.download_window" {
-		t.Fatal("download_window key is missing from en.json")
+	tmpl := httpx.T("en", "settings.update.android.night_window")
+	if tmpl == "settings.update.android.night_window" {
+		t.Fatal("night_window key is missing from en.json")
 	}
 	return html.EscapeString(fmt.Sprintf(tmpl, from, to))
 }

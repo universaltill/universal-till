@@ -1,4 +1,4 @@
--- 180_builtin_country_qa.sql — ut-docs#8894 (Qatar, epic #8880).
+-- 185_builtin_country_qa.sql — ut-docs#8894 (Qatar, epic #8880).
 -- Adds QA to the builtin country_settings rows: QAR, 0 % tax,
 -- tax-inclusive pricing and the ar-QA locale, at ADR-0040's global archive
 -- floor. Mirrors data.builtinCountryDefaults, which

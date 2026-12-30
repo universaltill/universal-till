@@ -11,7 +11,7 @@
   </section>
   <div style="display:flex; gap:.5rem; align-items:center; flex-wrap:wrap">
     <button class="btn primary" hx-post="/api/reports/eod/run" hx-target="#eod-msg" hx-swap="innerHTML">{{ T "reports.eod.run" }}</button>
-    <span id="eod-msg" aria-live="polite"></span>
+    <span id="eod-msg" aria-live="polite">{{ .FiscalClosing }}</span>
     <form hx-post="/api/settings/eod" hx-swap="none" style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; margin-inline-start:auto">
       <label style="display:flex; gap:.3rem; align-items:center">
         <input type="checkbox" name="enabled" {{ if .EODEnabled }}checked{{ end }}> {{ T "reports.eod.auto" }}
@@ -20,6 +20,13 @@
       <label style="display:flex; gap:.3rem; align-items:center" title="{{ T "reports.business_day_start.help" }}">
         {{ T "reports.business_day_start.label" }}
         <input type="time" name="business_day_start" value="{{ .BusinessDayStart }}">
+      </label>
+      <label style="display:flex; gap:.3rem; align-items:center; flex-wrap:wrap" title="{{ T "reports.week_start.help" }}">
+        {{ T "reports.week_start.label" }}
+        <select name="week_start" style="min-inline-size:0; max-inline-size:100%">
+          <option value="" {{ if not .WeekStart }}selected{{ end }}>{{ printf (T "reports.week_start.country_default") (T .CountryWeekStartKey) }}</option>
+          {{ range .WeekStartOptions }}<option value="{{ .Value }}" {{ if eq $.WeekStart .Value }}selected{{ end }}>{{ T .LabelKey }}</option>{{ end }}
+        </select>
       </label>
       <!-- ut-docs#1650: controls ONLY the printed Z-report's "BY ARTICLE"
            footer section -- the on-screen per-article table above (in the
@@ -66,7 +73,7 @@
         {{ if $canRunEOD }}<td>{{ qty .Sales }}</td><td>{{ money .Net }}</td><td>{{ money .Tips }}</td>{{ end }}
         <td><button class="btn secondary" hx-post="/api/reports/eod/print/{{ .Period }}" hx-target="#eod-msg" hx-swap="innerHTML">🖨</button></td>
       </tr>
-      {{ if or .ArticleGroups .Articles .Operators .Staff .OrderTypes .FiscalDevice .NoSaleCount .LateNote }}
+      {{ if or .ArticleGroups .Articles .Operators .Staff .OrderTypes .FiscalDevice .NoSaleCount .LateNote .HandRefundCount }}
       <!-- ut-docs#1010: per-article-group/per-article/per-operator
            breakdowns for THIS archived report, same single-day-only
            breakdowns as the printed Z-report's BY ARTICLE GROUP/BY
@@ -85,6 +92,7 @@
            the previous close), so it never reads as an extra amount. -->
       <tr>
         <td colspan="{{ if $canRunEOD }}5{{ else }}2{{ end }}" style="padding-inline-start:1.5rem">
+          {{ if .HandRefundCount }}<p data-testid="eod-hand-refunds" style="margin:.2rem 0 .8rem"><strong>{{ printf (T "reports.zpaper.hand_refunds") .HandRefundCount }}: -{{ money .HandRefundTotal }}</strong><br><span class="muted">{{ T "reports.zpaper.hand_refunds_note" }}</span></p>{{ end }}
           {{ with .LateNote }}
           <strong>{{ T "reports.eod.late_title" }}</strong>
           <p class="muted" style="margin:.2rem 0">{{ T "reports.eod.late_note" }}</p>

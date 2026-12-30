@@ -453,7 +453,9 @@ func TestHandleEvent_StringEmbeddedNestedAuthorizeTokenRedactedInRealLog(t *test
 	if !strings.Contains(logged, "payment.demopay.authorize") {
 		t.Errorf("expected the event type in the real log line for debuggability, got:\n%s", logged)
 	}
-	if !strings.Contains(logged, "omitted") {
-		t.Errorf("expected a size placeholder in the real log line, got:\n%s", logged)
+	// The log writer's own redactor also reads a key inside an embedded JSON
+	// string, so it replaces the size placeholder, as in the test above.
+	if !strings.Contains(logged, `auth_token\":[REDACTED]`) {
+		t.Errorf("expected the redacted auth_token in the real log line, got:\n%s", logged)
 	}
 }

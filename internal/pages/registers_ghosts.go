@@ -1,14 +1,19 @@
 package pages
 
 import (
+	"cmp"
 	"context"
-	"github.com/universaltill/universal-till/internal/enroll"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/discovery"
+	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/registeraudit"
 	"github.com/universaltill/universal-till/internal/tills"
 )
@@ -80,6 +85,71 @@ func registerVerdicts(ctx context.Context, d *common.Deps, rows []tills.Row, now
 		byID[r.RegisterID] = r
 	}
 	return verdicts, byID, nil
+}
+
+// retireOpts is what a person's retire of the register is checked against
+// (ut-docs#3387). A manager can put a till on another register after it joined,
+// so each till says itself where it sells (linkRegisters). Only a till linked
+// right now counts as known: one that is off may have been moved since. An old
+// entry of the account is on none. Nothing here touches the internet, and
+// removing a lost till, which needs none either, frees its register. A register
+// that looks quiet gets no exception: sales of an additional till arrive here
+// without their register (applyJournal). This till does not ask itself: one
+// that became the main till still has its own row here, and its own register
+// and open shifts have refusals of their own.
+func retireOpts(ctx context.Context, d *common.Deps, actorID, seenName string) data.RetireOpts {
+	rows, _ := mergedTillRows(ctx, d, false)
+	return data.RetireOpts{ActorID: actorID, SeenName: seenName, TillsOn: tillsOnRegisters(ctx, d, rows)}
+}
+
+// tillsOnRegisters is what is known of where each till sells
+// (data.RetireOpts.TillsOn); rows are the merged Tills list, nil when unknown.
+func tillsOnRegisters(ctx context.Context, d *common.Deps, rows []tills.Row) map[string][]string {
+	on := map[string][]string{}
+	if self, err := discovery.ReportedTillID(ctx, d.Settings); err == nil && self != "" {
+		on[self] = nil
+	}
+	for _, p := range linkedPeers(d) {
+		switch {
+		case !p.HasReport || p.Report.Registers == "": // an older till
+		case p.Report.Registers == fleetlink.NoRegister:
+			on[p.TillID] = nil
+		default:
+			on[p.TillID] = strings.Fields(p.Report.Registers)
+		}
+	}
+	for _, r := range rows {
+		if _, linked := on[r.ID]; !linked && r.State == tills.StateOldEntry && !r.IsSelf {
+			on[r.ID] = nil
+		}
+	}
+	return on
+}
+
+// linkedPeers is every till linked to this main till now; a var for tests.
+var linkedPeers = func(d *common.Deps) []fleetlink.PeerInfo {
+	if d.Link == nil {
+		return nil
+	}
+	return d.Link.Peers()
+}
+
+// linkRegisters is this till's fleetlink.Report.Registers: the register it is
+// set to and any with a shift open here; "" when that cannot be read.
+func linkRegisters(ctx context.Context, d *common.Deps) string {
+	own, _, err := d.Settings.Get(ctx, pos.SettingsKeyTillRegisterID)
+	if err != nil {
+		return ""
+	}
+	on, err := data.NewPOSRepo(d.Db).OpenShiftRegisters(ctx)
+	if err != nil {
+		return ""
+	}
+	if own = strings.TrimSpace(own); own != "" {
+		on = append(on, own)
+	}
+	slices.Sort(on)
+	return cmp.Or(strings.Join(slices.Compact(on), " "), fleetlink.NoRegister)
 }
 
 // registerGhostFor turns a verdict into what the row shows.

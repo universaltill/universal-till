@@ -72,6 +72,38 @@ test.describe('till stock-take (ut-docs#5852)', () => {
     assertClean();
   });
 
+  // ut-docs#9008: "1,234" is 1.234 in German. The page says so under the box
+  // and in the review, and saves nothing else than before.
+  test('a count with an ambiguous mark says how it was read', async ({ page }) => {
+    const assertClean = watchConsole(page);
+    await page.goto('/?lang=de'); // kept in this context's cookie
+    for (const vp of [{ width: 1024, height: 600 }, { width: 360, height: 740 }]) {
+      await page.setViewportSize(vp);
+      await startCounting(page);
+      const note = row(page, 'Bananas').locator('.stocktake-read-as');
+      await input(page, 'Bananas').fill('1,5');
+      await expect(note).toBeHidden();
+      await input(page, 'Bananas').fill('1,234');
+      await expect(note).toBeVisible();
+      await expect(note).toContainText('1234');
+      await expect(page.locator('#stocktake-review-btn')).toBeEnabled(); // a note, not a block
+      const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+      expect(await fits()).toBe(true);
+      await page.locator('#stocktake-review-btn').click();
+      const line = page.locator('#stocktake-review .stocktake-line-read-as');
+      await expect(line).toHaveCount(1);
+      await expect(line).toContainText('1234');
+      expect(await fits()).toBe(true);
+      await page.locator('#stocktake-back').click();
+      await expect(note).toBeVisible();
+      await input(page, 'Bananas').fill('1234');
+      await expect(note).toBeHidden();
+      await page.locator('#stocktake-review-btn').click();
+      await expect(line).toHaveCount(0);
+    }
+    assertClean();
+  });
+
   test('cancel with counts asks first; with none leaves at once', async ({ page }) => {
     await startCounting(page);
     await page.locator('#stocktake-cancel').click();

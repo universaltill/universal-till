@@ -759,7 +759,13 @@ func (r *runner) applyTaxCode(ctx context.Context, tx *sql.Tx, local string, f f
 	if s.Active, err = f.boolPtr("active"); err != nil {
 		return data.TaxCodeSaveResult{}, err
 	}
-	return r.cat.SaveTaxCodeTx(ctx, tx, s, r.opt.TaxRateRefused)
+	res, err := r.cat.SaveTaxCodeTx(ctx, tx, s, r.opt.TaxRateRefused)
+	if err != nil || r.opt.TakeawayRateMoved == nil {
+		return res, err
+	}
+	moved, err := r.opt.TakeawayRateMoved(ctx, tx, local, res.PrevRates, res.Rates)
+	r.takeawayMoved = r.takeawayMoved || moved
+	return res, err
 }
 
 // applyCategory maps a category row: name, parent_cloud_id (null = top
@@ -933,7 +939,9 @@ func (r *runner) applyItem(ctx context.Context, tx *sql.Tx, local string, f fiel
 // applyModifierGroup maps a modifier_group row onto data.ModifierGroupSave:
 // name, required, min_select, max_select, sort_order, active, and options
 // — the group's FULL ordered option set (an option left out is deleted),
-// each {id, name, price_delta_minor, active}; an option id must be a UUID
+// each {id, name, price_delta_minor, active, tax_code_cloud_id?}; an option
+// without tax_code_cloud_id keeps its tax code (a cloud that does not know
+// the field), null clears it; an option id must be a UUID
 // (it becomes the local option's primary key) and an absent option active
 // means active. The selection rules, bounds and option rules are
 // SaveGroup's.
@@ -969,15 +977,27 @@ func (r *runner) applyModifierGroup(ctx context.Context, tx *sql.Tx, local strin
 			Name            string `json:"name"`
 			PriceDeltaMinor int64  `json:"price_delta_minor"`
 			Active          *bool  `json:"active"`
+			// *string null and an absent key both read nil, so this stays raw.
+			TaxCode json.RawMessage `json:"tax_code_cloud_id"`
 		}
 		if err := json.Unmarshal(raw, &in); err != nil {
-			return fail(errors.New("options must be a list of {id, name, price_delta_minor, active}"))
+			return fail(errors.New("options must be a list of {id, name, price_delta_minor, active, tax_code_cloud_id}"))
 		}
 		opts := make([]data.ModifierOption, 0, len(in))
 		for _, o := range in {
 			id, err := canonicalID(o.ID)
 			if err != nil {
 				return fail(fmt.Errorf("option %w", err))
+			}
+			if len(o.TaxCode) > 0 {
+				code, err := r.ref(ctx, tx, fields{"tax_code_cloud_id": o.TaxCode}, "tax_code_cloud_id", kindTaxCode)
+				if err != nil {
+					return fail(err)
+				}
+				if p.OptionTaxCodes == nil {
+					p.OptionTaxCodes = map[string]string{}
+				}
+				p.OptionTaxCodes[id] = *code
 			}
 			opts = append(opts, data.ModifierOption{ID: id, Name: o.Name, PriceDeltaMinor: o.PriceDeltaMinor, IsActive: o.Active == nil || *o.Active})
 		}

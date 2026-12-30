@@ -77,6 +77,14 @@ as `CODE128` so internal PLU/keypad codes remain supported.
 - `sale_discounts`
 - `payments`
 - `sale_links`
+- `day_record_uploads` — which sales days' till and signature records the shop's
+  cloud archive already holds (ADR-0296, ut-docs#8977): one row per day with the
+  package's checksum, its number of sales and when it was read. Main till only,
+  never synced between tills.
+- `fiscal_export_uploads` — which export files of the signing service (one of
+  each day closing, one of the signing device's log) the shop's cloud archive
+  already holds (ADR-0296, ut-docs#8977; migration 185). Main till only, never
+  synced between tills.
 - `sales_aggregate_uploads` — which daily per-till sales rollups the cloud
   has accepted (content-hash ledger for the ADR-0111 upload,
   ut-docs#2535; migration 038), plus the source fingerprint each was built

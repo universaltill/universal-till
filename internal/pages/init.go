@@ -753,6 +753,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	StartSalesMirrorMaintenance(bgCtx, dp, wg)                                                                        // ut-docs#5074: prune the sales copy's change log; idle while the copy is off; joined by app.Run's drain
 	dp.SalesMirrorNudgeNow = make(chan struct{}, 1)
 	StartSalesMirrorNudge(bgCtx, dp, wg)                                                                         // ut-docs#5074 M4: nudge linked tills to pull the sales copy within a second; idle with no peer or the copy off; joined by app.Run's drain
+	netaccess.StartService("fiscal export files", func() { StartFiscalExports(bgCtx, dp, wg) })                  // ut-docs#8977: the signing service's export files of each day closing, into the shop's cloud archive; joined by app.Run's drain
 	StartEODScheduler(bgCtx, dp, wg)                                                                             // background Z-report (docs: G30); joined by app.Run's drain
 	netaccess.StartService("auto-update scheduler", func() { StartAutoUpdateScheduler(bgCtx, dp, wg) })          // background unattended update (ut-docs#79); joined by app.Run's drain
 	netaccess.StartService("plugin update scheduler", func() { StartPluginUpdateScheduler(bgCtx, dp, wg) })      // background installed-plugin update check + language-pack auto-apply (ut-docs#1953); joined by app.Run's drain

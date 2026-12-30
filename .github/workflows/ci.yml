@@ -92,6 +92,10 @@ jobs:
         run: bash scripts/ci/guard-release-notes_test.sh
       - name: Cloud-floor guard regression test (ut-docs#7436)
         run: bash scripts/ci/guard-cloud-floors_test.sh
+      - name: Host-function list guard regression test (ut-docs#8865)
+        run: bash scripts/ci/guard-host-functions_test.sh
+      - name: Tests of the plugins' minimum-till check (ut-docs#8865)
+        run: python3 scripts/plugin-ci/check_min_till_test.py
       - name: Latest-stable-tag helper self-test (ut-docs#1807)
         run: bash scripts/ci/latest-stable-tag_test.sh
       - name: Release checksums completeness check regression test (ut-docs#2863)
@@ -646,6 +650,8 @@ jobs:
         # above. Without this, a regression in the retry/backoff logic
         # would go undetected until the next real apt-repo outage.
         run: bash scripts/ci/retry-with-backoff_test.sh
+      - name: Gradle repeats only for a repository that does not answer — fake gradlew + wiring test
+        run: bash scripts/ci/gradle-net-retry_test.sh
       - name: Ubuntu apt sources (ut-docs#8089)
         # ensure-ubuntu-apt-sources.sh repairs a runner image that ships with
         # no Ubuntu archive configured; the guard fails a workflow job that runs
@@ -762,7 +768,9 @@ jobs:
   # exclusions still run somewhere), plus the marketplace package with -v.
   test-rest:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Above the sum of the go test limits below (20m, then the default 10m), so
+    # a limit fires, and names the running test, before GitHub ends the job.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -785,7 +793,9 @@ jobs:
         # ut-docs#3021, ut-docs#3410, ut-docs#3014). Every package excluded
         # here must run somewhere else: ci-heavy-tests_test.sh checks it
         # (ut-docs#4581).
-        run: go test $(go list ./... | grep -vE '/internal/plugins$|/internal/plugins/marketplace$|/internal/pages$|/internal/(enroll|logging|netreach|app|server)$')
+        # -timeout: internal/db alone needs 557 s here and hit the default 600 s on
+        # a slower machine (2026-12-28); release.yml runs the same tests with 20m.
+        run: go test -timeout 20m $(go list ./... | grep -vE '/internal/plugins$|/internal/plugins/marketplace$|/internal/pages$|/internal/(enroll|logging|netreach|app|server)$')
       - name: Test (internal/plugins/marketplace — ut-docs#1630)
         # Same gap #1626 fixed for internal/plugins itself: the main Test
         # step above runs plain (no -v), so a t.Skip in this subpackage
@@ -1323,6 +1333,9 @@ jobs:
         env:
           LIBRARY_PATH: /usr/local/lib
           LD_LIBRARY_PATH: /usr/local/lib
+          # pact-go links with -L/tmp, and Go (since 1.27.5) checks every library
+          # file in such a folder. Go's own build folder must not be in there.
+          GOTMPDIR: ${{ runner.temp }}
         run: go test -tags=contract ./tests/contract
       - name: Publish Pact contracts
         if: ${{ env.PACT_BROKER_BASE_URL != '' && env.PACT_BROKER_TOKEN != '' }}
@@ -1452,6 +1465,9 @@ jobs:
           else
             echo "pin, patch and guard unchanged, skipping the network proof"
           fi
+      # The normal vet and lint skip the files behind this tag.
+      - name: Vet the armv7 smoke
+        run: GOOS=linux GOARCH=arm CGO_ENABLED=0 go vet -tags armv7smoke ./scripts/armv7smoke ./mobile
       - name: armv7 boot stays inside the Android 9 seccomp allow-list
         run: bash scripts/ci/guard-armv7-seccomp.sh "" "${RUNNER_TEMP}/smoke-fork"
       # NEGATIVE proof: with the replace removed (pristine libc) the same guard

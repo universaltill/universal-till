@@ -3,7 +3,6 @@ package pages
 import (
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +30,7 @@ import (
 // (Latin digits, LTR either way), which is what lets DE/FR/ES/IT/NL —
 // ut-docs#1027's own headline case — preset unconditionally.
 func localeSafeToPreset(locale string) bool {
-	return locale != "" && (!httpx.IsRTL(locale) || slices.Contains(httpx.AvailableLocales(), baseLang(locale)))
+	return locale != "" && (!httpx.IsRTL(locale) || httpx.MatchLocale(locale, httpx.AvailableLocales()) != "")
 }
 
 // countryRow is one jurisdiction as the admin page lists it. ArchiveMinDays

@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// builtinCountryQAMigrationVersion is 180_builtin_country_qa.sql
+// builtinCountryQAMigrationVersion is 185_builtin_country_qa.sql
 // (ut-docs#8894, ADR-0100). Migration files are never renumbered once
-// merged; TestMigration180_IsOnDisk pins this constant to that filename.
-const builtinCountryQAMigrationVersion = 180
+// merged; TestMigration185_IsOnDisk pins this constant to that filename.
+const builtinCountryQAMigrationVersion = 185
 
 type qaCountryRow struct {
 	nameKey, currency, symbol, locale, updatedAt string
@@ -36,7 +36,7 @@ func readQACountryRow(t *testing.T, d *DB) (qaCountryRow, int) {
 	return r, n
 }
 
-func replayMigration180(t *testing.T, d *DB) {
+func replayMigration185(t *testing.T, d *DB) {
 	t.Helper()
 	m := loadMigrationVersion(t, builtinCountryQAMigrationVersion)
 	tx, err := d.Begin()
@@ -45,18 +45,18 @@ func replayMigration180(t *testing.T, d *DB) {
 	}
 	if err := execMigrationStatements(tx, m); err != nil {
 		tx.Rollback()
-		t.Fatalf("replay of 180 must not fail: %v", err)
+		t.Fatalf("replay of 185 must not fail: %v", err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// TestMigration180_FreshOpenSeedsQA: a fresh database carries exactly one QA
+// TestMigration185_FreshOpenSeedsQA: a fresh database carries exactly one QA
 // row with the shipped defaults, stamped with the seed's epoch updated_at so
 // it never outranks an operator's own edit in admin sync.
-func TestMigration180_FreshOpenSeedsQA(t *testing.T) {
-	d, err := Open(filepath.Join(t.TempDir(), "m180.db"))
+func TestMigration185_FreshOpenSeedsQA(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "m185.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,12 +76,12 @@ func TestMigration180_FreshOpenSeedsQA(t *testing.T) {
 	}
 }
 
-// TestMigration180_PromotesOperatorCreatedQA: a till whose operator already
+// TestMigration185_PromotesOperatorCreatedQA: a till whose operator already
 // created a custom QA country before this release keeps every value they
 // chose. The row only becomes builtin (what CountrySettingsRepo.Upsert would
 // do on its next save anyway) and a blank name_key gains the locale key.
-func TestMigration180_PromotesOperatorCreatedQA(t *testing.T) {
-	d, err := Open(filepath.Join(t.TempDir(), "m180-custom.db"))
+func TestMigration185_PromotesOperatorCreatedQA(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "m185-custom.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestMigration180_PromotesOperatorCreatedQA(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	replayMigration180(t, d)
+	replayMigration185(t, d)
 
 	got, n := readQACountryRow(t, d)
 	if n != 1 {
@@ -108,14 +108,14 @@ func TestMigration180_PromotesOperatorCreatedQA(t *testing.T) {
 		inclusive: 0, builtin: 1,
 	}
 	if got != want {
-		t.Fatalf("operator QA row after 180 = %+v, want %+v (operator values kept, only promoted to builtin)", got, want)
+		t.Fatalf("operator QA row after 185 = %+v, want %+v (operator values kept, only promoted to builtin)", got, want)
 	}
 }
 
-// TestMigration180_KeepsOperatorNameKey: a custom QA row that already names
+// TestMigration185_KeepsOperatorNameKey: a custom QA row that already names
 // itself keeps that name.
-func TestMigration180_KeepsOperatorNameKey(t *testing.T) {
-	d, err := Open(filepath.Join(t.TempDir(), "m180-name.db"))
+func TestMigration185_KeepsOperatorNameKey(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "m185-name.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestMigration180_KeepsOperatorNameKey(t *testing.T) {
 	if _, err := d.Exec(`UPDATE country_settings SET name_key = 'custom.qa', is_builtin = 0 WHERE code = 'QA'`); err != nil {
 		t.Fatal(err)
 	}
-	replayMigration180(t, d)
+	replayMigration185(t, d)
 
 	got, _ := readQACountryRow(t, d)
 	if got.nameKey != "custom.qa" || got.builtin != 1 {
@@ -132,10 +132,10 @@ func TestMigration180_KeepsOperatorNameKey(t *testing.T) {
 	}
 }
 
-// TestMigration180_ReplayIsNoOp replays 180 against a database that already
+// TestMigration185_ReplayIsNoOp replays 185 against a database that already
 // has the row; nothing may change and nothing may fail.
-func TestMigration180_ReplayIsNoOp(t *testing.T) {
-	d, err := Open(filepath.Join(t.TempDir(), "m180-idem.db"))
+func TestMigration185_ReplayIsNoOp(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "m185-idem.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestMigration180_ReplayIsNoOp(t *testing.T) {
 
 	before, _ := readQACountryRow(t, d)
 	for i := 0; i < 2; i++ {
-		replayMigration180(t, d)
+		replayMigration185(t, d)
 	}
 	after, n := readQACountryRow(t, d)
 	if n != 1 || after != before {
@@ -151,11 +151,11 @@ func TestMigration180_ReplayIsNoOp(t *testing.T) {
 	}
 }
 
-// TestMigration180_IsOnDisk guards the number this file's sibling tests
+// TestMigration185_IsOnDisk guards the number this file's sibling tests
 // hardcode.
-func TestMigration180_IsOnDisk(t *testing.T) {
+func TestMigration185_IsOnDisk(t *testing.T) {
 	m := loadMigrationVersion(t, builtinCountryQAMigrationVersion)
-	if m.Name != "180_builtin_country_qa.sql" {
-		t.Fatalf("migration %d on disk is %q, want 180_builtin_country_qa.sql", builtinCountryQAMigrationVersion, m.Name)
+	if m.Name != "185_builtin_country_qa.sql" {
+		t.Fatalf("migration %d on disk is %q, want 185_builtin_country_qa.sql", builtinCountryQAMigrationVersion, m.Name)
 	}
 }

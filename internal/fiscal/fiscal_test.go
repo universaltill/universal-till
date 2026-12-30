@@ -76,7 +76,9 @@ func TestEvaluateGate_ShadowModeIsAllowed(t *testing.T) {
 
 func TestEvaluateGate_SystemOfRecordWithoutTSEIsHardBlocked(t *testing.T) {
 	g, err := EvaluateGate(context.Background(), fakeSettings{vals: map[string]string{
-		KeySystemOfRecord: "true",
+		KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production": "true",
+		"entitlement.test_shop":            "false",
 	}}, "DE", time.Now())
 	if err != nil {
 		t.Fatalf("EvaluateGate: %v", err)
@@ -92,7 +94,9 @@ func TestEvaluateGate_SystemOfRecordWithoutTSEIsHardBlocked(t *testing.T) {
 // plugin installed" and a silently unsigned sale.
 func TestEvaluateGate_TurkeySystemOfRecordWithoutSignerIsHardBlocked(t *testing.T) {
 	g, err := EvaluateGate(context.Background(), fakeSettings{vals: map[string]string{
-		KeySystemOfRecord: "true",
+		KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production": "true",
+		"entitlement.test_shop":            "false",
 	}}, "TR", time.Now())
 	if err != nil {
 		t.Fatalf("EvaluateGate: %v", err)
@@ -118,6 +122,8 @@ func TestEvaluateGate_PerCountryKeysAreIndependent(t *testing.T) {
 		t.Run(tc.configured+" configured does not unblock "+tc.other, func(t *testing.T) {
 			s := fakeSettings{vals: map[string]string{
 				KeySystemOfRecord:                         "true",
+				"entitlement.de_fiscal_production":        "true",
+				"entitlement.test_shop":                   "false",
 				SigningDeviceConfiguredKey(tc.configured): "true",
 			}}
 			g, err := EvaluateGate(context.Background(), s, tc.configured, now)
@@ -137,6 +143,8 @@ func TestEvaluateGate_PerCountryKeysAreIndependent(t *testing.T) {
 			// other market's configured, healthy device into BlockedTSEFailing.
 			s := fakeSettings{vals: map[string]string{
 				KeySystemOfRecord:                           "true",
+				"entitlement.de_fiscal_production":          "true",
+				"entitlement.test_shop":                     "false",
 				SigningDeviceConfiguredKey(tc.configured):   "true",
 				SigningDeviceFailingSinceKey(tc.configured): "2026-08-14T09:00:00Z",
 				SigningDeviceConfiguredKey(tc.other):        "true",
@@ -176,11 +184,13 @@ func TestSigningDeviceKeys_NormaliseCountry(t *testing.T) {
 // keys before the signing_device_configured check.
 func TestEvaluateGate_NeverConfiguredIgnoresOverrideKeys(t *testing.T) {
 	g, err := EvaluateGate(context.Background(), fakeSettings{vals: map[string]string{
-		KeySystemOfRecord:                "true",
-		SigningDeviceConfiguredKey("DE"): "false",
-		KeyOverrideUntil:                 time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
-		KeyOverrideReason:                "fabricated",
-		KeyOverrideActor:                 "user1",
+		KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production": "true",
+		"entitlement.test_shop":            "false",
+		SigningDeviceConfiguredKey("DE"):   "false",
+		KeyOverrideUntil:                   time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+		KeyOverrideReason:                  "fabricated",
+		KeyOverrideActor:                   "user1",
 	}}, "DE", time.Now())
 	if err != nil {
 		t.Fatalf("EvaluateGate: %v", err)
@@ -192,8 +202,10 @@ func TestEvaluateGate_NeverConfiguredIgnoresOverrideKeys(t *testing.T) {
 
 func TestEvaluateGate_ConfiguredHealthyIsAllowed(t *testing.T) {
 	g, err := EvaluateGate(context.Background(), fakeSettings{vals: map[string]string{
-		KeySystemOfRecord:                "true",
-		SigningDeviceConfiguredKey("DE"): "true",
+		KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production": "true",
+		"entitlement.test_shop":            "false",
+		SigningDeviceConfiguredKey("DE"):   "true",
 	}}, "DE", time.Now())
 	if err != nil || g.Decision != Allowed {
 		t.Fatalf("healthy TSE: got (%v, %v), want (Allowed, nil)", g.Decision, err)
@@ -203,6 +215,8 @@ func TestEvaluateGate_ConfiguredHealthyIsAllowed(t *testing.T) {
 func TestEvaluateGate_FailingTSEWithoutOverrideIsBlocked(t *testing.T) {
 	g, err := EvaluateGate(context.Background(), fakeSettings{vals: map[string]string{
 		KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production": "true",
+		"entitlement.test_shop":            "false",
 		SigningDeviceConfiguredKey("DE"):   "true",
 		SigningDeviceFailingSinceKey("DE"): "2026-08-14T09:00:00Z",
 	}}, "DE", time.Now())
@@ -219,6 +233,8 @@ func TestEvaluateGate_ActiveOverrideAllowsAndCarriesAudit(t *testing.T) {
 	until := now.Add(30 * time.Minute)
 	g, err := EvaluateGate(context.Background(), fakeSettings{vals: map[string]string{
 		KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production": "true",
+		"entitlement.test_shop":            "false",
 		SigningDeviceConfiguredKey("DE"):   "true",
 		SigningDeviceFailingSinceKey("DE"): "2026-08-14T09:00:00Z",
 		KeyOverrideUntil:                   until.Format(time.RFC3339),
@@ -245,6 +261,8 @@ func TestEvaluateGate_ExpiredOverrideBlocksAgain(t *testing.T) {
 	until := time.Date(2026, 8, 14, 12, 0, 0, 0, time.UTC)
 	vals := map[string]string{
 		KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production": "true",
+		"entitlement.test_shop":            "false",
 		SigningDeviceConfiguredKey("DE"):   "true",
 		SigningDeviceFailingSinceKey("DE"): "2026-08-14T09:00:00Z",
 		KeyOverrideUntil:                   until.Format(time.RFC3339),
@@ -267,6 +285,8 @@ func TestEvaluateGate_ExpiredOverrideBlocksAgain(t *testing.T) {
 func TestEvaluateGate_MalformedOverrideUntilFailsClosed(t *testing.T) {
 	g, err := EvaluateGate(context.Background(), fakeSettings{vals: map[string]string{
 		KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production": "true",
+		"entitlement.test_shop":            "false",
 		SigningDeviceConfiguredKey("DE"):   "true",
 		SigningDeviceFailingSinceKey("DE"): "2026-08-14T09:00:00Z",
 		KeyOverrideUntil:                   "not-a-timestamp",

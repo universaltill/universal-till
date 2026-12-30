@@ -158,11 +158,12 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 		switch exitErr.DeclineCode() {
 		case declineCodeNoReader:
 			return "pos.toast.payment_declined_no_reader"
-		case declineCodeReaderOffline:
+		// The names of a card machine on the shop network (ut-docs#8965).
+		case declineCodeReaderOffline, "terminal_unreachable", "no_reply":
 			return "pos.toast.payment_declined_reader_offline"
-		case declineCodeReaderBusy:
+		case declineCodeReaderBusy, "terminal_busy":
 			return "pos.toast.payment_declined_reader_busy"
-		case declineCodeAuthFailed:
+		case declineCodeAuthFailed, "registration_failed", "invalid_password":
 			return "pos.toast.payment_declined_auth_failed"
 		case declineCodeNoSecretKey:
 			return "pos.toast.payment_declined_key_missing"
@@ -188,7 +189,7 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 			return "pos.toast.payment_declined_reader_mode_mismatch"
 		case declineCodeInvalidHostCred:
 			return "pos.toast.payment_declined_connection_refresh"
-		case declineCodeCancelled:
+		case declineCodeCancelled, "cancelled_on_terminal":
 			return "pos.toast.payment_cancelled"
 		case declineCodeCardDeclined, declineCodeInsufficientFunds, declineCodeExpiredCard, declineCodePinRequired:
 			// One text for every refusal of the card itself: the cashier is
@@ -197,9 +198,16 @@ func tenderDeclineKey(exitErr *plugins.HandlerExitError) string {
 		case declineCodeReaderTimeout:
 			return "pos.toast.payment_timed_out"
 		case declineCodePaymentFailed:
+			if exitErr.NotCharged() {
+				return "pos.toast.payment_failed_not_charged"
+			}
 			return "pos.toast.payment_failed_on_reader"
 		case declineCodeCurrencyUnsupported, declineCodeUnsupportedCurrency, declineCodeUnsupportedDecimals:
 			return "pos.toast.payment_declined_currency"
+		}
+		// A provider's own code: say that nothing was charged only with its proof.
+		if exitErr.NotCharged() {
+			return "pos.toast.payment_failed_not_charged"
 		}
 	}
 	return "pos.toast.payment_declined"
@@ -301,7 +309,52 @@ func (e *fiscalCannotSignError) Error() string {
 // fiscal-signing device configured. There is deliberately NO override path
 // for this state — same error shape as paymentDeclinedError so each tender
 // surface maps it at its own call site, with no sale row created.
-type fiscalNeverConfiguredError struct{}
+type fiscalNeverConfiguredError struct {
+	// additionalTill: this till can never sign, its main till can.
+	additionalTill bool
+	// signingOff: the cloud's switch for real signing is not on for this shop
+	// (ut-docs#8924).
+	signingOff bool
+	// first is set while the shop's new account waits for its first signed
+	// sale (firstSale* in fiscal_provider_proof.go).
+	first firstSaleState
+	// waiting: only that first signed sale is missing.
+	waiting bool
+}
+
+// saleKey and refundKey are the texts that say what to do.
+func (e *fiscalNeverConfiguredError) saleKey() string {
+	if e.additionalTill {
+		return "pos.toast.fiscal_additional_till"
+	}
+	if e.signingOff {
+		return "pos.toast.fiscal_real_signing_off"
+	}
+	switch e.first {
+	case firstSaleCashOnly:
+		return "pos.toast.fiscal_first_sale_cash"
+	case firstSaleNotSigned:
+		return "pos.toast.fiscal_first_sale_not_signed"
+	case firstSaleTip:
+		return "pos.toast.fiscal_first_sale_tip"
+	case firstSaleVoucher:
+		return "pos.toast.fiscal_first_sale_voucher"
+	}
+	return "pos.toast.fiscal_never_configured"
+}
+
+func (e *fiscalNeverConfiguredError) refundKey() string {
+	if e.additionalTill {
+		return "refund.error.fiscal_additional_till"
+	}
+	if e.signingOff {
+		return "refund.error.fiscal_real_signing_off"
+	}
+	if e.waiting {
+		return "refund.error.fiscal_first_sale"
+	}
+	return "refund.error.fiscal_never_configured"
+}
 
 func (e *fiscalNeverConfiguredError) Error() string {
 	return "fiscal gate: shop is system of record but no fiscal-signing device is configured"
@@ -382,7 +435,10 @@ func enforceFiscalGate(ctx context.Context, d *common.Deps) (fiscal.Gate, error)
 	case fiscal.BlockedNeverConfigured:
 		// Hard block, unconditionally — no override path exists for this
 		// branch, by design (ADR-0048 Decision 2.2).
-		return gate, &fiscalNeverConfiguredError{}
+		allowed, aerr := fiscal.RealSalesAllowed(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		closed := &fiscalNeverConfiguredError{additionalTill: cloudSignerOnMainTill(ctx, d), signingOff: aerr == nil && !allowed}
+		closed.waiting = !closed.additionalTill && !closed.signingOff && waitsForFirstSale(ctx, d)
+		return gate, closed
 	case fiscal.BlockedTSEFailing:
 		return gate, &fiscalTSEFailingError{}
 	}
@@ -483,8 +539,11 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// enforced right here by re-evaluating against wall-clock time on every
 	// tender — no background job; blocking resumes on the next attempt.
 	gate, err := enforceFiscalGate(ctx, d)
+	proving := false
 	if err != nil {
-		return "", err
+		if proving, err = beginFirstSale(ctx, d, engine, saleInput, payments, actorID, err); err != nil {
+			return "", err
+		}
 	}
 
 	// ut-docs#1768: RequiresHardGate's posture flag proves the shop's
@@ -646,6 +705,10 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// ut-docs#7093 (ux round 2 R2.1): on the reader app no record-only card
 	// leg; a no-op on every other build.
 	if err := readerCardGate(ctx, d, payMethodIDs); err != nil {
+		return "", err
+	}
+	// ut-docs#8985: no plain card leg beside a connected card terminal.
+	if err := plainCardGate(ctx, d, payMethodIDs, actorID == "kiosk"); err != nil {
 		return "", err
 	}
 	if err := tapOfferGate(ctx, d, readerSource, saleInput.Offline, payMethodIDs); err != nil {
@@ -1014,7 +1077,7 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 					Unknown:  []pos.UnknownLeg{{MethodID: p.MethodID, Currency: payCurrency, RequestID: requestID, Amount: amount, ReaderRowID: p.ReaderRowID, Tap: isTapLeg, TapReason: tapPendingReason(tapPending)}},
 				})
 				ownCaptured = false
-				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %d, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, amount.Minor(), requestID)
+				logging.L().Warnf("payment outcome UNKNOWN — method %q, amount %s, authorize_request_id %s: the card may have been charged; the till is locked on this tender until it is retried and settled — check the provider before taking another payment", p.MethodID, httpx.FormatMoneyCode(amount.Minor(), payCurrency), requestID)
 				var noAnswer *statusNoAnswerError
 				return "", &paymentOutcomeUnknownError{Method: p.MethodID, NoAnswer: errors.As(err, &noAnswer)}
 			}
@@ -1313,11 +1376,24 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		why = "tender refused (the client disconnected before fiscal signing)"
 		return "", fmt.Errorf("tender refused: client disconnected before fiscal signing: %w", err)
 	}
+	// ut-docs#6653: the legs' settled rows are written inside the sale's own
+	// transaction (a leg with no journal row is skipped there).
+	saleInput.LegRequestIDs = saleInput.LegRequestIDs[:0:0]
+	for _, id := range legRequestIDs {
+		if id != "" {
+			saleInput.LegRequestIDs = append(saleInput.LegRequestIDs, id)
+		}
+	}
+	if err := checkBeforeSigning(recordCtx, d, saleInput); err != nil {
+		why = "tender refused (the sale cannot be stored, nothing was signed)"
+		return "", err
+	}
 	// No abandonedUnder() / attempt check after the ask, and none may be
 	// added (ut-docs#7019): the commit point is held, so BeginAbandon refuses
 	// and no cashier or kiosk clear/park/resume/landing can rotate the
 	// attempt; a check here would bring back the signed-but-unrecorded tender
 	// this order removes.
+	signingWith, signingKnown := signingAccount(recordCtx, d) // before the ask: a changed account must not inherit this sale (ut-docs#8922)
 	signRes := dispatchFiscalSignAsk(recordCtx, d, &saleInput, actorID, true)
 	if signRes.Asked {
 		recordCtx = detached // a signer may have signed: record it (ADR-0044 D1)
@@ -1356,14 +1432,19 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 		return "", fmt.Errorf("tender refused: fiscal sign journal unavailable: %s", signRes.Reason)
 	}
 
-	// ut-docs#6653: the legs' settled rows are written inside the sale's own
-	// transaction (a leg with no journal row is skipped there).
-	saleInput.LegRequestIDs = saleInput.LegRequestIDs[:0:0]
-	for _, id := range legRequestIDs {
-		if id != "" {
-			saleInput.LegRequestIDs = append(saleInput.LegRequestIDs, id)
+	// ADR-0241 point 5(a): the first sale of a new account exists only when it
+	// came back signed. Cash is handed back, so no leg has to be reversed.
+	if proving && !provesAccount(detached, d, signingWith, signingKnown, signRes) {
+		why = "tender refused (the first sale of a new signing account was not signed)"
+		if signRes.Outcome == fiscalSignNoOpinion {
+			closeFiscalSignJournal(detached, d, saleInput.SaleID) // it said that it signed nothing
+		} else {
+			recordFiscalSignedNoSale(detached, d, saleInput, signRes, actorID, errFirstSaleNotSigned)
 		}
+		engine.RotateTenderAttemptIDIf(attemptID)
+		return "", &fiscalNeverConfiguredError{first: firstSaleNotSigned}
 	}
+
 	saleID, err := pos.CompleteSale(recordCtx, d.Db, saleInput)
 	if err != nil {
 		// ut-docs#6602: no sale row; the deferred reversal sends the
@@ -1445,8 +1526,8 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	// never re-attempted for a completed sale (ADR-0056, ut-docs#839).
 	// Best-effort, log-only on failure, exactly like the unsigned_override
 	// block above.
-	if signRes.Outcome.isFailure() || signRes.Outcome == fiscalSignSkippedOffline {
-		declareUnsignedFiscalSale(ctx, repo, saleID, actorID, signRes)
+	if gap, unsigned := unsignedGap(ctx, d, signRes); unsigned {
+		declareUnsignedFiscalSale(ctx, repo, saleID, actorID, gap)
 		if signRes.Outcome != fiscalSignCannotSign {
 			noteFiscalSigningFailed(ctx, d)
 		}
@@ -1460,6 +1541,9 @@ func completeTender(ctx context.Context, d *common.Deps, engine *pos.Service, re
 	if signRes.Outcome == fiscalSignApproved {
 		recordFiscalTSEEvidence(ctx, repo, saleID, actorID, signRes.Evidence)
 		recordFiscalReceiptEvidence(ctx, repo, saleID, actorID, signRes.Receipt)
+		if signingKnown {
+			noteSignedSale(ctx, d, signingWith, saleID, actorID, signRes)
+		}
 	}
 
 	// The sale is committed: the table it was served at is free again.
@@ -4007,7 +4091,18 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 		}
-		saleID, err := completeTender(r.Context(), d, d.Engine, repo, saleInput, payments, getSessionUserID(r), kitchenDeltaFilter(goodsLines))
+		tenderCtx := r.Context()
+		if r.Form.Get("by_hand") == "1" { // ut-docs#8985
+			if !approveCardByHand(w, r, d, &saleInput, payments) {
+				return
+			}
+			tenderCtx = withCardByHand(tenderCtx)
+		}
+		saleID, err := completeTender(tenderCtx, d, d.Engine, repo, saleInput, payments, getSessionUserID(r), kitchenDeltaFilter(goodsLines))
+		if errors.Is(err, errPlainCardHidden) {
+			renderBasketToast(w, r, d, "pos.toast.plain_card_hidden")
+			return
+		}
 		if err != nil {
 			// ut-docs#6566: a reader choice refused before any money moved
 			// (none picked, invalid, busy): 409/400 + HX-Trigger, the till
@@ -4145,6 +4240,9 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			var fiscalBusy *fiscalDeviceBusyError
 			if errors.As(err, &fiscalNC) || errors.As(err, &fiscalTF) || errors.As(err, &cannotSign) || errors.As(err, &fiscalBusy) {
 				msgKey := "pos.toast.fiscal_never_configured"
+				if fiscalNC != nil {
+					msgKey = fiscalNC.saleKey()
+				}
 				if errors.As(err, &fiscalTF) {
 					msgKey = "pos.toast.fiscal_tse_failing"
 				}
@@ -5279,7 +5377,7 @@ func reversePaymentLegsDetail(ctx context.Context, d *common.Deps, legs []pos.Ca
 			// is sent. Without it the leg stayed captured and was never listed.
 			journalReversal(ctx, d, leg, data.LegReversing, "")
 			journalReversal(ctx, d, leg, data.LegReverseFailed, data.LegReasonMainTillOnly)
-			logging.L().Warnf("%s, but this additional till cannot return a card tap — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s: refund it on the main till (ADR-0198 Amendment 2026-11-23)", what, leg.MethodID, leg.Amount.Minor(), leg.Currency, leg.RequestID, maskTxnRef(leg.TransactionRef))
+			logging.L().Warnf("%s, but this additional till cannot return a card tap — method %q, amount %s, authorize_request_id %s, transaction_ref %s: refund it on the main till (ADR-0198 Amendment 2026-11-23)", what, leg.MethodID, httpx.FormatMoneyCode(leg.Amount.Minor(), leg.Currency), leg.RequestID, maskTxnRef(leg.TransactionRef))
 			continue
 		}
 		// ut-docs#6653: reversing is journaled before the send, the outcome
@@ -5291,7 +5389,7 @@ func reversePaymentLegsDetail(ctx context.Context, d *common.Deps, legs []pos.Ca
 		if _, err := sendLegReversal(ctx, d, leg, 1); err != nil {
 			failed++
 			journalReversal(ctx, d, leg, data.LegReverseFailed, data.LegReasonReversalFailed)
-			logging.L().Warnf("%s, but reversing captured payment FAILED — method %q, amount %d %s, authorize_request_id %s, transaction_ref %s: %v — check the payment provider and refund manually if the capture stands (ADR-0136, ut-docs#3309, #6602)", what, leg.MethodID, leg.Amount.Minor(), leg.Currency, leg.RequestID, maskTxnRef(leg.TransactionRef), err)
+			logging.L().Warnf("%s, but reversing captured payment FAILED — method %q, amount %s, authorize_request_id %s, transaction_ref %s: %v — check the payment provider and refund manually if the capture stands (ADR-0136, ut-docs#3309, #6602)", what, leg.MethodID, httpx.FormatMoneyCode(leg.Amount.Minor(), leg.Currency), leg.RequestID, maskTxnRef(leg.TransactionRef), err)
 			continue
 		}
 		journalReversal(ctx, d, leg, data.LegReversed, "")

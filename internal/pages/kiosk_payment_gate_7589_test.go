@@ -78,6 +78,30 @@ func TestKioskCheckout_FlagOff_Unchanged(t *testing.T) {
 	}
 }
 
+func TestKioskCheckout_ConnectedTerminalNeverOffersOrAcceptsPlainCard(t *testing.T) {
+	for _, flag := range []string{"", "0", "1"} {
+		t.Run("plain_card_button="+flag, func(t *testing.T) {
+			dp, mux := kioskGateSetup(t, flag)
+			rp := seedReaderPlugin(t, dp, "com.example.kiosk", "kioskcard", true)
+			addReader(t, dp, rp, "Front", "ref_kiosk")
+			picker := kioskGet(mux, "/api/self-order/checkout")
+			if strings.Contains(picker.Body.String(), `value="card"`) {
+				t.Fatalf("kiosk offered plain Card beside a connected terminal: %s", picker.Body.String())
+			}
+			rec := kioskPost(mux, "/api/self-order/checkout", "method=card")
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), enText(t, "pos.toast.plain_card_hidden")) {
+				t.Fatalf("plain Card checkout = %d: %s", rec.Code, rec.Body.String())
+			}
+			if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 0 {
+				t.Fatalf("sales = %d, want 0", n)
+			}
+			if got := len(dp.KioskEngine.Basket().Lines); got != 1 {
+				t.Fatalf("kiosk basket lines = %d, want 1 (untouched)", got)
+			}
+		})
+	}
+}
+
 func TestKioskCheckout_FlagOn_PluginWithAuthorizeHookCompletes(t *testing.T) {
 	dp, mux := kioskGateSetup(t, "true")
 	t.Cleanup(plugins.SharedBus(dp.Db).ResetSubscribers)

@@ -27,6 +27,10 @@ abstract class SelfUpdateActivity : AppCompatActivity() {
 
     fun selfUpdateOpenPermission() = Unit
 
+    fun selfUpdateNightUpdateState(): String = "" // the store updates this app: the page shows nothing
+
+    fun selfUpdateOpenReopenSettings() = Unit
+
     protected fun selfUpdateOnCreate() = Unit
 
     protected fun selfUpdateOnResume() = Unit

@@ -29,7 +29,7 @@ func openCountryTestDB(t *testing.T) (*db.DB, *CountrySettingsRepo) {
 }
 
 // The migrations seed the 14 countries the wizard hardcoded, with their
-// currency/tax values unchanged, plus PT (051, ut-docs#2963) and QA (180, ut-docs#8894) — a regression here means the wizard's
+// currency/tax values unchanged, plus PT (051, ut-docs#2963) and QA (185, ut-docs#8894) — a regression here means the wizard's
 // prefill silently changed for a real country.
 func TestCountrySettingsSeedPreservesWizardDefaults(t *testing.T) {
 	_, repo := openCountryTestDB(t)

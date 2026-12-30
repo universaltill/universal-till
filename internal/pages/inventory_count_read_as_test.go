@@ -1,0 +1,96 @@
+package pages
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+// A stock count like "1,234" is one and a part where the comma is the decimal
+// mark, and 1234 for somebody who meant a thousands mark. The page says how it
+// read such a count before anything is saved; the number itself and what is
+// refused stay as they were.
+func TestStockCount_SaysHowItReadAnAmbiguousMark(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if nodeRequired() {
+			t.Fatal("node is not on PATH under CI: the stock count reader cannot be checked")
+		}
+		t.Skip("node not installed")
+	}
+	chdirRoot(t)
+	raw, err := os.ReadFile("web/ui/pages/inventory.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	start := strings.Index(src, "  function parseCount(")
+	if start < 0 {
+		t.Fatal("inventory.html has no parseCount")
+	}
+	end := strings.Index(src[start:], "\n  }\n")
+	if end < 0 {
+		t.Fatal("cannot find the end of parseCount")
+	}
+	fn := src[start : start+end+len("\n  }\n")]
+
+	const refused = -1
+	type tc struct {
+		Mark, Text string
+		Value      float64
+		Whole      string // the other reading; "" = only one reading, no note
+	}
+	cases := []tc{
+		{",", "1,234", 1.234, "1234"},
+		{",", "1.234", 1.234, "1234"},
+		{",", "12,000", 12, "12000"},
+		{",", "999,999", 999.999, "999999"},
+		{",", " 1,234 ", 1.234, "1234"},
+		// Only one reading. A page in Arabic or Persian has "." as its mark
+		// here too (httpx.numberSeparators): both ways to type it are the
+		// same number.
+		{".", "1.234", 1.234, ""},
+		{".", "١.٢٣٤", 1.234, ""},
+		{".", "٤٥٫٠٠", 45, ""},
+		{".", "45.00", 45, ""},
+		{",", "1,5", 1.5, ""},
+		{",", "1,23", 1.23, ""},
+		{",", "0,234", 0.234, ""},
+		{",", "1234,567", 1234.567, ""},
+		{",", "1234", 1234, ""},
+		{".", "1,5", 1.5, ""},
+		{".", "۱٫۲۳۴", 1.234, ""},
+		// Refused, as before.
+		{".", "1,234", refused, ""},
+		{".", "١٬٢٣٤", refused, ""},
+		{",", "1.234,5", refused, ""},
+		{",", "1,2345", refused, ""},
+	}
+	in, _ := json.Marshal(cases)
+	js := "var decimalSep;\n" + fn + `
+var out = ` + string(in) + `.map(function (c) {
+  decimalSep = c.Mark;
+  var p = parseCount(c.Text);
+  return { Value: p.bad ? -1 : p.value, Whole: p.whole || '' };
+});
+process.stdout.write(JSON.stringify(out));`
+	res, err := exec.Command(node, "-e", js).Output()
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	var got []struct {
+		Value float64
+		Whole string
+	}
+	if err := json.Unmarshal(res, &got); err != nil || len(got) != len(cases) {
+		t.Fatalf("bad answer %q: %v", res, err)
+	}
+	for i, c := range cases {
+		if got[i].Value != c.Value || got[i].Whole != c.Whole {
+			t.Errorf("decimal mark %q, typed %q: value %v, other reading %q; want %v, %q",
+				c.Mark, c.Text, got[i].Value, got[i].Whole, c.Value, c.Whole)
+		}
+	}
+}

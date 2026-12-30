@@ -174,6 +174,19 @@
       gone: c.getAttribute('data-t-gone'),
       updateSlow: c.getAttribute('data-t-update-slow')
     };
+    T.android = {
+      progress: c.getAttribute('data-t-android-progress'),
+      downloading: c.getAttribute('data-t-android-downloading'),
+      installing: c.getAttribute('data-t-android-installing'),
+      retry: c.getAttribute('data-t-android-retry'),
+      again: c.getAttribute('data-t-android-again'),
+      busy: c.getAttribute('data-t-android-busy'),
+      uptodate: c.getAttribute('data-t-android-uptodate'),
+      nobridge: c.getAttribute('data-t-android-nobridge'),
+      locked: c.getAttribute('data-t-android-locked'),
+      wrongpin: c.getAttribute('data-t-android-wrongpin'),
+      permission: c.getAttribute('data-t-android-permission')
+    };
     if (!pinEl || pinEl.value.trim() === '') {
       say(T.pin, 'error');
       if (pinEl) pinEl.focus();
@@ -190,6 +203,37 @@
       var pin = pinEl.value;
       var buttons = c.querySelectorAll('[data-power-action]');
       buttons.forEach(function (x) { x.disabled = true; });
+      if (action === 'android-update') {
+        var androidRunning = true;
+        androidPanelRunning = true;
+        var finishAndroid = function (text, focusPin) {
+          if (!androidRunning) return;
+          androidRunning = false;
+          androidPanelRunning = false;
+          buttons.forEach(function (x) { x.disabled = false; });
+          pinEl.disabled = false;
+          say(text, 'error');
+          if (focusPin) pinEl.focus();
+        };
+        pinEl.value = '';
+        pinEl.disabled = true;
+        if (!window.utAndroidUpdater || typeof window.utAndroidUpdater.install !== 'function') {
+          finishAndroid(T.android.nobridge);
+          return;
+        }
+        say(T.android.downloading, 'status');
+        window.utAndroidUpdater.install(pin).then(function (outcome) {
+          if (outcome === 'started') return;
+          var messages = {
+            wrong_pin: T.android.wrongpin, needs_pin: T.android.wrongpin,
+            locked: T.android.locked, busy: T.android.busy,
+            uptodate: T.android.uptodate, nobridge: T.android.nobridge,
+            failed: T.android.retry
+          };
+          finishAndroid(messages[outcome] || T.android.retry, outcome === 'wrong_pin' || outcome === 'needs_pin');
+        }).catch(function () { finishAndroid(T.android.retry); });
+        return;
+      }
       fetch('/api/power/' + encodeURIComponent(action), {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -227,6 +271,40 @@
       });
     });
   }
+
+  var androidPanelRunning = false;
+  document.addEventListener('ut:android-update', function (e) {
+    var c = root();
+    if (!androidPanelRunning || !c || !c.isConnected) return;
+    var s = e.detail || {};
+    var T = {
+      progress: c.getAttribute('data-t-android-progress'),
+      installing: c.getAttribute('data-t-android-installing'),
+      retry: c.getAttribute('data-t-android-retry'),
+      again: c.getAttribute('data-t-android-again'),
+      permission: c.getAttribute('data-t-android-permission')
+    };
+    if (s.state === 'downloading') {
+      var text = T.progress.replace('%d', String(s.percent)).replace('%%', '%');
+      say(text, 'status');
+    } else if (s.state === 'ready' || s.state === 'installing') {
+      say(T.installing, 'status');
+    } else if (s.state === 'closed') {
+      androidPanelRunning = false;
+      var buttons = c.querySelectorAll('[data-power-action]');
+      buttons.forEach(function (x) { x.disabled = false; });
+      var pin = document.getElementById('power-pin');
+      if (pin) pin.disabled = false;
+      say(T.again, 'status');
+    } else if (s.state === 'failed' || s.state === 'needs_permission') {
+      androidPanelRunning = false;
+      var buttonsAgain = c.querySelectorAll('[data-power-action]');
+      buttonsAgain.forEach(function (x) { x.disabled = false; });
+      var pinAgain = document.getElementById('power-pin');
+      if (pinAgain) pinAgain.disabled = false;
+      say(s.state === 'failed' ? T.retry : T.permission, 'error');
+    }
+  });
 
   document.addEventListener('click', function (e) {
     var b = e.target && e.target.closest && e.target.closest('[data-power-action]');

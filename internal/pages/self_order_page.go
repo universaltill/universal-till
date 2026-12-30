@@ -2,10 +2,11 @@ package pages
 
 import (
 	"context"
-	"golang.org/x/text/language"
 	"net/http"
 	"slices"
 	"strings"
+
+	"golang.org/x/text/language"
 
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/httpx"
@@ -173,8 +174,8 @@ type selfOrderLanguage struct {
 	Current    bool
 }
 
-// selfOrderLanguages lists every installed language by its own name, for
-// the start screen's picker (ut-docs#4200). nil with fewer than two: there
+// selfOrderLanguages lists the installed languages by their own names, for
+// the start screen's picker (ut-docs#4200). nil with fewer than two buttons: there
 // is nothing to pick. No flags — a flag names a country, not a language.
 func selfOrderLanguages(current string) []selfOrderLanguage {
 	codes := httpx.AvailableLocales()
@@ -185,13 +186,23 @@ func selfOrderLanguages(current string) []selfOrderLanguage {
 	// codes are bare (en): mark the exact match, else the first code with
 	// the same base language — installedLocaleFor's rule, from the other
 	// side.
-	mark := slices.Index(codes, current)
+	mark := slices.Index(codes, httpx.MatchLocale(current, codes))
 	if mark < 0 {
 		mark = slices.IndexFunc(codes, func(c string) bool { return baseLang(c) == baseLang(current) })
 	}
 	out := make([]selfOrderLanguage, 0, len(codes))
+	// Other variants of the shop's own language are left out: GET
+	// /self-order/language keeps the shop's variant for that whole language,
+	// so their buttons would do nothing (ut-docs#8880).
+	shop := httpx.MatchLocale(httpx.DefaultLocale(), codes)
 	for i, c := range codes {
+		if c != shop && baseLang(c) == baseLang(shop) {
+			continue
+		}
 		out = append(out, selfOrderLanguage{Code: c, NativeName: httpx.NativeLanguageName(c), Current: i == mark})
+	}
+	if len(out) < 2 {
+		return nil
 	}
 	return out
 }

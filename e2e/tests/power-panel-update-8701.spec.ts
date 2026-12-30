@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 // What the release server answers from now on, and the till asks it.
-async function release(page: Page, mode: 'ok' | 'current' | 'down') {
+async function release(page: Page, mode: 'ok' | 'current' | 'down' | 'nofile') {
   // Automatic updates off: else the till starts to fetch by itself some time
   // after it started, and the panel rightly says "Getting version ...".
   expect((await page.request.post('/api/settings/update-schedule')).ok()).toBe(true);
@@ -50,6 +50,25 @@ test('up to date, a newer version, and no answer: the panel always says which', 
   // A failed look keeps what the till already knows: the update stays offered.
   await release(page, 'down');
   await page.goto('/settings');
+  await openPanel(page);
+  await expect(line(page)).toHaveAttribute('data-update-state', 'ready');
+});
+
+// ut-docs#8981: v0.46.3 came out before its Mac file. Not offered, not "up to
+// date", and never the failed install the shop saw.
+test('a newer version without this till\'s file is not offered, and the till says so', async ({ page }) => {
+  await ensureOperator(page);
+  await release(page, 'nofile');
+  expect(await (await page.request.post('/api/update/check')).text()).toContain('Version 1.1.0 is not ready for this computer yet.');
+  await page.goto('/settings');
+  await expect(page.locator('#sb-update-btn')).toHaveCount(0);
+  await openPanel(page);
+  await expect(line(page)).toHaveText('Version 1.1.0 is out, but it is not ready for this computer yet. The till keeps looking.');
+  await expect(page.locator('[data-power-action="update"]')).toHaveCount(0);
+
+  await release(page, 'ok'); // the file has arrived
+  await page.goto('/settings');
+  await expect(page.locator('#sb-update-btn')).toBeVisible();
   await openPanel(page);
   await expect(line(page)).toHaveAttribute('data-update-state', 'ready');
 });

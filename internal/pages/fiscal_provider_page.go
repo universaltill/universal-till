@@ -23,6 +23,9 @@ import (
 // new migration-seeded one: same people, same ADR-0048 Decision 3 mapping.
 const fiscalProviderAction = "fiscal_tse_override"
 
+// signingDrivers lists the card drivers of this build (a test replaces it).
+var signingDrivers = signingdevice.Drivers
+
 // providerBoundaryBlockers lists why the provider cannot change right now, as
 // i18n keys. Empty = a clean boundary (ADR-0226 Decision 5).
 func providerBoundaryBlockers(ctx context.Context, d *common.Deps, from, to string) ([]string, error) {
@@ -44,8 +47,16 @@ func providerBoundaryBlockers(ctx context.Context, d *common.Deps, from, to stri
 		c, cerr := svc.Counters(ctx)
 		switch {
 		case cerr != nil:
-			// The card cannot be read: nothing proves the boundary is clean.
-			out = append(out, "settings.fiscal_provider.blocked.open_transaction", "settings.fiscal_provider.blocked.export_first")
+			// The card cannot be read, so nothing proves that it was exported.
+			// Only a build without any driver that never set a card up here has
+			// nothing to check: "signing card" was stored without a card.
+			everSetUp, err := sdCardEverSetUp(ctx, d)
+			if err != nil {
+				return nil, err
+			}
+			if len(signingDrivers()) > 0 || everSetUp {
+				out = append(out, "settings.fiscal_provider.blocked.card_unreadable")
+			}
 		default:
 			if len(c.OpenTransactions) > 0 {
 				out = append(out, "settings.fiscal_provider.blocked.open_transaction")
@@ -59,6 +70,19 @@ func providerBoundaryBlockers(ctx context.Context, d *common.Deps, from, to stri
 		}
 	}
 	return out, nil
+}
+
+// sdCardEverSetUp: this till has a trace of a card that was set up here. A trace
+// that cannot be read is an error, never "no card".
+func sdCardEverSetUp(ctx context.Context, d *common.Deps) (bool, error) {
+	for _, key := range []string{keySDSerial, keySDSetupAt} {
+		v, _, err := d.Settings.Get(ctx, key)
+		if err != nil || strings.TrimSpace(v) != "" {
+			return err == nil, err
+		}
+	}
+	v, _, err := d.Settings.Get(ctx, fiscal.SigningDeviceConfiguredKey(d.CurrentState().Country))
+	return err == nil && settingIsTrue(v), err
 }
 
 func uitoa(n uint64) string {
@@ -100,12 +124,21 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		cur, _ := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
 		drivers := signingdevice.Drivers()
 		st := signingdevice.Default().Status()
+		// A provider that cannot be chosen any more, or a card this build has no
+		// driver for, is shown as no provider (ADR-0293). Only what is shown:
+		// the stored value and the sales gate do not change.
+		oldChoice := false
+		hardwareOK := fiscal.Selectable(fiscal.ProviderHardware, drivers)
+		if !fiscal.IsCloudAccountProvider(cur) && !(cur == fiscal.ProviderHardware && hardwareOK) {
+			oldChoice = cur != fiscal.ProviderNone
+			cur = fiscal.ProviderNone
+		}
 		providerData := map[string]any{
 			"title":         httpx.T(httpx.RequestLocale(r), "settings.fiscal_provider.title"),
 			"theme":         d.ResolvedTheme(r),
 			"menuItems":     d.MenuSnapshot(),
 			"current":       cur,
-			"hardwareOK":    fiscal.Selectable(fiscal.ProviderHardware, drivers),
+			"oldChoice":     oldChoice,
 			"cloudProvider": fiscal.ProviderFiskaltrust,
 			"cloudOK":       fiscal.SelectableCloud(fiscal.ProviderFiskaltrust, signingProviderFlagOn(d), fiscalStatusAvailable(ctx, d)),
 			"satellite":     tillFollowsMain(ctx, d),
@@ -113,6 +146,9 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			"deviceState":   string(st.State),
 			"signingOff":    sdGet(ctx, d, fiscalSigningSwitchKey) == fiscalSigningSwitchOff,
 			"signingPaused": fiscalBreakerOpen(d),
+			"notReady":      fiscalNotReady(ctx, d),
+			// Holds no account and never signs: not an unfinished set-up.
+			"mainTillSigns": cloudSignerOnMainTill(ctx, d),
 			"msgKey":        httpx.QueryMsgKey(r),
 			"blockers":      r.URL.Query()["blocked"],
 		}
@@ -188,6 +224,14 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 				payload["last_tx"], payload["last_signature_counter"] = c.Tx, c.SignatureMax
 			}
 		}
+		// A mark earned with a cloud account ends with it (ut-docs#8922). While
+		// "from" is still the active provider, so the mark is recognised as its.
+		if fiscal.IsCloudAccountProvider(from) {
+			if err := clearSigningProof(ctx, d, actor, "provider_changed"); err != nil {
+				httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+				return
+			}
+		}
 		// Selecting hardware does NOT set the configured key: only the wizard does.
 		if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderKey(country): to}); err != nil {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
@@ -234,4 +278,17 @@ func ownerPINCheck(d *common.Deps, r *http.Request, pin string) (id string, code
 		return "", http.StatusForbidden, "fiscaldevice.error.owner_required", nil
 	}
 	return approver.ID, 0, "", nil
+}
+
+// fiscalNotReady reports whether the signing pages must say that this is test
+// mode (ut-docs#8918): in a market with a signing provider, until the shop is live
+// for real signing. Settings that cannot be read count as not ready. It only
+// informs; the sales gate decides on its own.
+func fiscalNotReady(ctx context.Context, d *common.Deps) bool {
+	country := d.CurrentState().Country
+	if !fiscal.SupportsSigningProviderChoice(country) {
+		return false
+	}
+	live, err := fiscal.LiveForRealSigning(ctx, fiscalSettingsReader(d), country)
+	return err != nil || !live
 }

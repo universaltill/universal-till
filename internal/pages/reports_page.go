@@ -5,9 +5,11 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -96,8 +98,46 @@ func businessDateFor(t time.Time, hh, mm int) time.Time {
 	if t.Before(boundary) {
 		d = t.AddDate(0, 0, -1)
 	}
-	return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, loc)
+	return wallClock(d.Year(), d.Month(), d.Day(), 0, 0, loc)
 }
+
+// wallClock is time.Date, except that a clock time skipped by a clock change
+// becomes the first one after it. time.Date may answer with an hour before the
+// change: midnight of 2026-03-29 in the Azores is then 23:00 on the 28th, a day
+// (and so a week) too early.
+func wallClock(y int, m time.Month, d, hh, mm int, loc *time.Location) time.Time {
+	t := time.Date(y, m, d, hh, mm, 0, 0, loc)
+	want := time.Date(y, m, d, hh, mm, 0, 0, time.UTC)
+	got := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, time.UTC)
+	if skipped := want.Sub(got); skipped > 0 {
+		t = t.Add(skipped)
+	}
+	return t
+}
+
+// calendarWindow is the [from, to) of the day, week, month or year that holds
+// anchor's calendar date, each end at hh:mm in loc. The dates are counted in
+// UTC, which has no clock changes, and each end is placed in loc on its own.
+func calendarWindow(period string, anchor time.Time, hh, mm int, weekStart time.Weekday, loc *time.Location) (from, to time.Time) {
+	y, m, d := anchor.Date()
+	at := func(y int, m time.Month, d int) time.Time { return wallClock(y, m, d, hh, mm, loc) }
+	switch period {
+	case "day":
+		return at(y, m, d), at(y, m, d+1)
+	case "week":
+		// The shop's week: its first day through (exclusive) the next one.
+		wd := time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Weekday()
+		d -= (int(wd) - int(weekStart) + 7) % 7
+		return at(y, m, d), at(y, m, d+7)
+	case "month":
+		return at(y, m, 1), at(y, m+1, 1)
+	default: // year
+		return at(y, time.January, 1), at(y+1, time.January, 1)
+	}
+}
+
+// weekdaySlotKeys are the day names indexed by time.Weekday (SQLite's %w).
+var weekdaySlotKeys = []string{"reports.wd_sun", "reports.wd_mon", "reports.wd_tue", "reports.wd_wed", "reports.wd_thu", "reports.wd_fri", "reports.wd_sat"}
 
 // parseReportWindow reads ?period=day|week|month|year plus an optional
 // ?anchor=YYYY-MM-DD (default: now) and resolves a calendar-aligned [From,
@@ -106,12 +146,14 @@ func businessDateFor(t time.Time, hh, mm int) time.Time {
 // parseBusinessDayStart). If ?period is missing or not one of the four
 // known values, it falls back to the exact rolling-?days= behavior
 // (parseReportDays) with no Label, so every pre-existing caller of the
-// ?days= window keeps working unchanged.
-func parseReportWindow(r *http.Request, businessDayStart string) reportWindow {
+// ?days= window keeps working unchanged. weekStart is the shop's first day of
+// the week (data.ShopWeekStart) and decides which seven days a "week" is.
+func parseReportWindow(r *http.Request, businessDayStart string, weekStart time.Weekday) reportWindow {
 	hh, mm := parseBusinessDayStart(businessDayStart)
 	anchorDate := businessDateFor(reportNow(), hh, mm)
 	if a := r.URL.Query().Get("anchor"); a != "" {
-		if parsed, err := time.ParseInLocation("2006-01-02", a, time.Local); err == nil {
+		// Only the date is used; in UTC every date has a midnight.
+		if parsed, err := time.Parse("2006-01-02", a); err == nil {
 			anchorDate = parsed
 		}
 	}
@@ -125,32 +167,7 @@ func parseReportWindow(r *http.Request, businessDayStart string) reportWindow {
 		return reportWindow{From: from, To: to, Anchor: anchorStr, Hour: hh, Minute: mm}
 	}
 
-	at := func(y int, m time.Month, d int) time.Time {
-		return time.Date(y, m, d, hh, mm, 0, 0, time.Local)
-	}
-
-	var from, to time.Time
-	switch period {
-	case "day":
-		from = at(anchorDate.Year(), anchorDate.Month(), anchorDate.Day())
-		to = from.AddDate(0, 0, 1)
-	case "week":
-		// ISO-ish week: Monday through (exclusive) the following Monday.
-		wd := int(anchorDate.Weekday())
-		if wd == 0 {
-			wd = 7 // Sunday -> end of the week, not the start of it
-		}
-		monday := anchorDate.AddDate(0, 0, -(wd - 1))
-		from = at(monday.Year(), monday.Month(), monday.Day())
-		to = from.AddDate(0, 0, 7)
-	case "month":
-		from = at(anchorDate.Year(), anchorDate.Month(), 1)
-		to = from.AddDate(0, 1, 0)
-	case "year":
-		from = at(anchorDate.Year(), time.January, 1)
-		to = from.AddDate(1, 0, 0)
-	}
-
+	from, to := calendarWindow(period, anchorDate, hh, mm, weekStart, time.Local)
 	return reportWindow{From: from, To: to, Label: label, Anchor: anchorStr, Hour: hh, Minute: mm}
 }
 
@@ -190,11 +207,11 @@ type reportPreset struct {
 // With no usable ?anchor= that window was anchored on today's business
 // date, so current.Anchor IS today; only an explicit anchor makes this
 // look at the clock itself.
-func reportPresets(r *http.Request, current reportWindow, businessDayStart string) []reportPreset {
+func reportPresets(r *http.Request, current reportWindow, businessDayStart string, weekStart time.Weekday) []reportPreset {
 	hh, mm := parseBusinessDayStart(businessDayStart)
 	today := businessDateFor(reportNow(), hh, mm)
-	if _, err := time.ParseInLocation("2006-01-02", r.URL.Query().Get("anchor"), time.Local); err != nil {
-		if a, err := time.ParseInLocation("2006-01-02", current.Anchor, time.Local); err == nil {
+	if _, err := time.Parse("2006-01-02", r.URL.Query().Get("anchor")); err != nil {
+		if a, err := time.Parse("2006-01-02", current.Anchor); err == nil {
 			today = a
 		}
 	}
@@ -211,7 +228,7 @@ func reportPresets(r *http.Request, current reportWindow, businessDayStart strin
 	for _, def := range defs {
 		anchor := def.anchor.Format("2006-01-02")
 		q := url.Values{"period": {def.period}, "anchor": {anchor}}
-		w := parseReportWindow(&http.Request{URL: &url.URL{RawQuery: q.Encode()}}, businessDayStart)
+		w := parseReportWindow(&http.Request{URL: &url.URL{RawQuery: q.Encode()}}, businessDayStart, weekStart)
 		out = append(out, reportPreset{
 			Label:  def.label,
 			Period: def.period,
@@ -235,8 +252,9 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 		}
 		days := parseReportDays(r)
 		bizDayStart, _, _ := d.Settings.Get(r.Context(), keyReportsBusinessDayStart)
-		window := parseReportWindow(r, bizDayStart)
-		presets := reportPresets(r, window, bizDayStart)
+		weekStart := data.ShopWeekStart(r.Context(), d.Settings)
+		window := parseReportWindow(r, bizDayStart, weekStart)
+		presets := reportPresets(r, window, bizDayStart, weekStart)
 		customActive := true
 		for _, p := range presets {
 			if p.Active {
@@ -345,7 +363,8 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		bizDayStart, _, _ := d.Settings.Get(r.Context(), keyReportsBusinessDayStart)
-		window := parseReportWindow(r, bizDayStart)
+		weekStart := data.ShopWeekStart(r.Context(), d.Settings)
+		window := parseReportWindow(r, bizDayStart, weekStart)
 		repo := data.NewPOSRepo(d.Db)
 		switch r.PathValue("name") {
 		case "sales-trend":
@@ -359,7 +378,11 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 				Total int64
 				Pct   int
 			}
-			weekdayKeys := []string{"reports.wd_sun", "reports.wd_mon", "reports.wd_tue", "reports.wd_wed", "reports.wd_thu", "reports.wd_fri", "reports.wd_sat"}
+			// List the days from the shop's first day of the week
+			// (ut-docs#8933); the query returns them Sunday first.
+			slices.SortStableFunc(byWeekday, func(a, b data.BusySlot) int {
+				return (a.Slot-int(weekStart)+7)%7 - (b.Slot-int(weekStart)+7)%7
+			})
 			maxCount := 0
 			for _, b := range byWeekday {
 				if b.Count > maxCount {
@@ -371,7 +394,7 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 				if b.Slot < 0 || b.Slot > 6 {
 					continue
 				}
-				bar := busyBar{Label: weekdayKeys[b.Slot], Count: b.Count, Total: b.Total}
+				bar := busyBar{Label: weekdaySlotKeys[b.Slot], Count: b.Count, Total: b.Total}
 				if maxCount > 0 {
 					bar.Pct = b.Count * 100 / maxCount
 				}
@@ -559,6 +582,8 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 				// NoSaleCount/NoSaleOperators (ut-docs#5753): same archived-
 				// report, same-gate, nil-when-absent as Operators.
 				NoSaleCount     int
+				HandRefundCount int   // refunds made by hand on the card terminal (ut-docs#8978)
+				HandRefundTotal int64 // part of the refunds, never added
 				NoSaleOperators []data.NoSaleOperator
 				// LateNote (ut-docs#5776): same archived-report, same-gate
 				// (CanRunEOD), nil-when-absent as NoSaleCount.
@@ -609,6 +634,7 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 							row.Operators = rep.Operators
 							row.Staff = rep.Staff
 							row.NoSaleCount = rep.NoSaleCount
+							row.HandRefundCount, row.HandRefundTotal = rep.HandRefundCount, rep.HandRefundTotal
 							row.NoSaleOperators = rep.NoSaleOperators
 							row.LateNote = eodLateNoteView(rep.LateEntries)
 							row.OrderTypes = eodOrderTypesForDisplay(rep.OrderTypes) // ut-docs#3632
@@ -629,6 +655,7 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 			var eodEnabled, eodTime string
 			var articlePrintMode string
 			var articlePrintCap int
+			var weekStartChoice string // stored value; "" = the country's day
 			if canView {
 				eodEnabled, _, _ = d.Settings.Get(r.Context(), keyEODEnabled)
 				eodTime, _, _ = d.Settings.Get(r.Context(), keyEODTime)
@@ -637,16 +664,32 @@ func registerReportsPage(mux *http.ServeMux, d *common.Deps) {
 				// that never touched this setting sees the shipped default
 				// ("capped"/30) pre-selected rather than a blank/unset form.
 				articlePrintMode, articlePrintCap = resolveEODArticlePrintSettings(r.Context(), d)
+				stored, _, _ := d.Settings.Get(r.Context(), data.ReportsWeekStartKey)
+				if _, ok := data.ParseWeekday(stored); ok {
+					weekStartChoice = stored
+				}
 			}
+			// ut-docs#8933: the "Week starts on" list, Monday first.
+			type weekdayOption struct{ Value, LabelKey string }
+			weekStartOptions := make([]weekdayOption, 0, len(data.WeekdayValues))
+			for _, v := range data.WeekdayValues {
+				weekStartOptions = append(weekStartOptions, weekdayOption{Value: v, LabelKey: reportLibWeekdayKeys[v]})
+			}
+			country, _, _ := d.Settings.Get(r.Context(), data.StoreCountrySettingsKey)
 			httpx.RenderPartial("ui/partials/reports_tab_eod.html", map[string]any{
 				"IsManager":        canView,
 				"CanRunEOD":        canRunEOD,
 				"EODRows":          eodRows,
 				"EODEnabled":       eodEnabled == "true",
 				"EODTime":          eodTime,
+				"FiscalClosing":    template.HTML(openClosingLine(r.Context(), d, httpx.ResolveLocale(w, r))),
 				"BusinessDayStart": bizDayStart,
 				"ArticlePrintMode": articlePrintMode,
 				"ArticlePrintCap":  articlePrintCap,
+
+				"WeekStart":           weekStartChoice,
+				"CountryWeekStartKey": weekdaySlotKeys[data.CountryWeekStart(country)],
+				"WeekStartOptions":    weekStartOptions,
 			})(w, r)
 		case "library":
 			// ut-docs#7947: report definitions run as data (reportlib).
@@ -1235,7 +1278,7 @@ func registerWorkerAllocationAPI(mux *http.ServeMux, d *common.Deps) {
 		r.URL.RawQuery = q.Encode()
 
 		bizDayStart, _, _ := d.Settings.Get(ctx, keyReportsBusinessDayStart)
-		window := parseReportWindow(r, bizDayStart)
+		window := parseReportWindow(r, bizDayStart, data.ShopWeekStart(ctx, d.Settings))
 		// A pool distribution is submitted from the "yuzde-usulu" tab, not
 		// the "tips" tab, so it must swap that tab's own fragment back into
 		// #report-tab-panel (ut-docs#988) — re-rendering the tips fragment
@@ -1343,7 +1386,7 @@ func registerWorkerAllocationAPI(mux *http.ServeMux, d *common.Deps) {
 		r.URL.RawQuery = q.Encode()
 
 		bizDayStart, _, _ := d.Settings.Get(ctx, keyReportsBusinessDayStart)
-		window := parseReportWindow(r, bizDayStart)
+		window := parseReportWindow(r, bizDayStart, data.ShopWeekStart(ctx, d.Settings))
 		renderYuzdeUsuluTab(repo, d, r, window)(w, r)
 	})
 

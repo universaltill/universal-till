@@ -669,6 +669,7 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/settings/fiscal-provider/connect/remove":  true,
 	"POST /api/settings/fiscal-provider/connect/test":    true,
 	"POST /api/settings/fiscal-provider/connect/recover": true,
+	"POST /api/settings/fiscal-provider/connect/start":   true,
 	"GET /ui/fiscal/device":                              true,
 	"POST /api/fiscal/device/check":                      true,
 	"GET /ui/fiscal/device/setup":                        true,
@@ -901,6 +902,7 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /api/catalog/barcode-backfill":               true,
 	"GET /api/catalog/sku-backfill":                   true,
 	"GET /api/catalog/tags":                           true, // ut-docs#7870: a read of the till's own tag list
+	"GET /api/catalog/option-tax-example":             true, // ADR-0294: a read, shows the rate before an option is saved
 	"GET /api/catalog/allergens-panel":                true, // ut-docs#8365: a read of the item's allergen panel
 	"GET /api/catalog/export":                         true,
 	"GET /api/catalog/item-variants":                  true,
@@ -930,8 +932,10 @@ var demoAllowedRoutes = map[string]bool{
 	"POST /api/catalog/option-set/active":             true,
 	"POST /api/catalog/option-set/delete":             true,
 	"POST /api/catalog/option-set/rename":             true,
+	"POST /api/catalog/option-tax-unused-till":        true,
 	"POST /api/catalog/tax-codes":                     true,
 	"POST /api/catalog/tax-codes/update":              true,
+	"POST /api/catalog/tax-codes/takeaway-charge":     true,
 	"POST /api/catalog/tax-codes/apply-starter-rates": true, // ADR-0275: same kind of tax-code edit as update
 	"POST /api/categories":                            true,
 	"POST /api/categories/reorder":                    true,
@@ -976,11 +980,14 @@ var demoAllowedRoutes = map[string]bool{
 	"GET /api/invoices/export":                              true,
 	"GET /api/reports/worker-allocations/export":            true,
 	"GET /api/reports/tips-suggestions":                     true,
+	"GET /api/reports/eod/closing":                          true, // ut-docs#9002: open or confirmed, nothing else
+	"GET /ui/fiscal/closing-wait":                           true, // ut-docs#9002: one fixed line, no shop data
 	"GET /invoice/{display_no}":                             true,
 	"GET /invoices":                                         true,
 	"GET /refund/{receipt}":                                 true,
 	"POST /api/invoices/issue":                              true,
 	"POST /api/refund":                                      true,
+	"POST /api/refund/by-hand":                              true,
 	"POST /api/refund/preview":                              true,
 	"POST /api/reports/archive/export":                      true,
 	"POST /api/reports/eod/range":                           true,
@@ -1110,6 +1117,7 @@ var demoAllowedRoutes = map[string]bool{
 	"POST /api/settings/payments-default":               true,
 	"POST /api/settings/payments-tips":                  true,
 	"POST /api/settings/payments-card-wait":             true,
+	"POST /api/settings/payments-plain-card":            true,
 	"POST /api/settings/payments-fee":                   true,
 	"POST /api/settings/remove-demo-catalogue":          true,
 	"POST /api/settings/save":                           true,

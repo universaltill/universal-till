@@ -25,7 +25,7 @@ type CurrencyInfo struct {
 	Code     string
 	Name     string // picker label
 	Display  string // symbol or word
-	Suffix   bool   // display goes after the number (logical order)
+	Suffix   bool   // display always goes after the number (logical order); when false the language decides (moneyPlacement)
 	Decimals int    // minor units per major = 10^Decimals
 	// PreferCode marks a currency whose symbol is a script-specific glyph
 	// (Arabic-script), so display mode "auto"
@@ -33,6 +33,9 @@ type CurrencyInfo struct {
 	// registry is the single source of truth: no call site or template
 	// special-cases a currency (ut-docs#5410).
 	PreferCode bool
+	// PlaceFixed marks a position the shop chose itself (its own symbol):
+	// Suffix is then the answer in every language.
+	PlaceFixed bool
 	// Denominations lists the currency's real circulating physical
 	// banknotes and coins, in minor units, strictly descending (largest
 	// first — the order the shift-close cash-count grid renders in,
@@ -287,6 +290,7 @@ func (c CurrencyInfo) withOwnSymbol(mode string) CurrencyInfo {
 	if mode != CurrencyDisplayCode {
 		if o, _ := currencyOwnSymbol.Load().(ownCurrencySymbol); o.code != "" && o.code == c.Code {
 			c.Display, c.Suffix, c.PreferCode = o.text, o.after, false
+			c.PlaceFixed = true // the shop chose the position, the language does not move it
 			return c
 		}
 	}
@@ -477,9 +481,28 @@ func FormatMoneyPrint(minor int64, locale, charset string) string {
 		// for AED/SAR/IQD shops) as pass-through, but a thermal head has no
 		// Arabic glyphs, so the symbol would print as mojibake (review).
 		c.Display = c.Code
-		c.Suffix = false
+		if !c.PlaceFixed { // the shop's own position holds for the code too
+			c.Suffix = false
+		}
 	}
-	return formatMoneyCurrency(minor, c, locale, false)
+	return formatMoneyOnPaper(minor, c, locale, false)
+}
+
+// FormatMoneyPaper is FormatMoney laid out for paper (formatMoneyOnPaper),
+// with the locale's digits and the shop's sign as they are: the printed
+// invoice.
+func FormatMoneyPaper(minor int64, locale string) string {
+	return formatMoneyOnPaper(minor, ActiveCurrency(), locale, true)
+}
+
+func formatMoneyOnPaper(minor int64, c CurrencyInfo, locale string, digitShape bool) string {
+	if IsRTL(locale) {
+		// Paper is drawn left to right without bidi, so a sign after the
+		// number in reading order is a sign on its left here.
+		c.PlaceFixed = true
+	}
+	// A plain space: not every printer's code page has the no-break one.
+	return strings.ReplaceAll(formatMoneyCurrency(minor, c, locale, digitShape), "\u00a0", " ")
 }
 
 // Digit sets for locales that write numbers in their own numerals.
@@ -587,52 +610,6 @@ func groupIndianStyle(s string, sep byte) string {
 	return b.String()
 }
 
-// numberSeparators returns the thousands and decimal separator bytes for
-// locale's Latin-digit grouping convention (ut-docs#1130) — applied to a
-// plain "1234.56"-shaped string BEFORE any digit-shape substitution
-// (LocalizeDigits). Table-driven by locale base language, the same
-// per-locale-family pattern as localeDigits above. Covers every one of
-// this product's unconditionally-preset country defaults
-// (internal/data.BuiltinCountryDefaults — GB/US/DE/FR/ES/IT/NL/TR all set
-// store.locale directly at setup) plus every bundled UI locale
-// (web/locales/*.json: en/fa/ar/tr), not just the card's own DE headline
-// example — a table with only one non-default entry left every other
-// European default (and TR, a locale this product SHIPS, not just a
-// plugin-supplied one) still wrong, which was this review's own blocker
-// finding. Defaults to the international/English convention (comma
-// thousands, period decimal) for anything else not listed — including
-// fa/ur/ps/ar, whose own separator GLYPHS (٬ ٫) are substituted
-// afterward by LocalizeDigits.
-//
-// LATENT RISK, not yet real: this table is byte-value-agnostic of
-// LocalizeDigits' own separator-glyph substitution, which assumes
-// ','=thousands/'.'=decimal unconditionally (see its doc comment). The
-// two tables currently never overlap — no locale below is also a
-// digit-substituted one (fa/ur/ps/ar) — so nothing mis-swaps today. The
-// day a digit-substituted locale needs a non-default separator pair
-// (e.g. a Maghrebi Arabic variant using '.' for thousands), this needs a
-// role-aware substitution instead of LocalizeDigits' current byte-value
-// one, or grouping and decimal glyphs will silently swap.
-func numberSeparators(locale string) (thousands, decimal byte) {
-	lang := strings.ToLower(locale)
-	if i := strings.IndexAny(lang, "-_"); i > 0 {
-		lang = lang[:i]
-	}
-	switch lang {
-	// Continental-European convention: 1.234,56.
-	case "de", "es", "it", "nl", "tr":
-		return '.', ','
-	// French convention: a space groups thousands, comma decimals.
-	// European Portuguese (CLDR pt-PT) is the same family (ut-docs#2964).
-	// Brazilian Portuguese groups with '.' instead; no pt-BR locale ships
-	// yet, and the day one does this case needs a region split.
-	case "fr", "pt":
-		return ' ', ','
-	default:
-		return ',', '.'
-	}
-}
-
 // formatGrouped re-renders a plain decimal string v (Go's usual "-1234.56"
 // shape, one optional leading '-', one optional '.') using locale's
 // grouping/decimal-separator convention — shared by the FormatMoney* and
@@ -676,23 +653,15 @@ func FormatMoney(minor int64, locale string) string {
 // the bidi algorithm gives "-" and a symbol like "¥" the paragraph's RTL
 // direction, so "-¥۳۰۰" showed as "۳۰۰¥-" while "-KWD ..." kept another
 // order. A suffix amount ("-۱۲٬۳۴۵ ریال") already reads sign-first right to
-// left with the word where a positive amount has it, so it is left alone.
+// left with the word where a positive amount has it, so it is left alone;
+// a Latin code or symbol that follows gets a right-to-left isolate (rtlIsolate).
 // Screen only: print paths (the ESC/POS raster has no bidi handling) keep
 // FormatMoney / FormatMoneyPrint, which never emit bidi controls.
 func FormatMoneyDisplay(minor int64, locale string) string {
 	s := FormatMoney(minor, locale)
 	// ActiveCurrency is already resolved against the display mode, so a
-	// code prefix ("-AED ١٢٫٥٠") is isolated like any leading symbol.
-	c := ActiveCurrency()
-	if rtlIsolatePrefix(minor, c, locale) {
-		// A word/code prefix ("AED ١٢٫٥٠") is isolated for positives too:
-		// unwrapped, the RTL paragraph puts the code on the right of the
-		// digits ("١٢٫٥٠ AED", ut-docs#5410 Tester finding). A one-rune
-		// symbol positive already reads correctly (the symbol is an
-		// ET/neutral next to the digits), so it stays unwrapped.
-		return "\u2066" + s + "\u2069"
-	}
-	return s
+	// code is isolated like any other sign.
+	return rtlIsolate(s, minor, ActiveCurrency(), locale)
 }
 
 func formatMoney(minor int64, locale string, digitShape bool) string {
@@ -716,20 +685,52 @@ func FormatMoneyIn(minor int64, code, locale string) string {
 	return formatMoneyCurrency(minor, c.withOwnSymbol(CurrencyDisplayMode()), locale, true)
 }
 
+// FormatMoneyCode renders an amount this till wrote (a payment, a price) for an
+// English text that is read far from the till's screen: the Problems list, the
+// log, an answer to the cloud ("EUR 12.00", "JPY 1,200", "BHD 12.500"). Always
+// the ISO code and Latin digits, whatever the display settings. The decimals are
+// the ones the till writes the currency with, so a till that keeps an earlier
+// build's two decimals for BHD reads its own amounts right; FormatMoneyIn is for
+// amounts that arrive in ISO's units. An empty code is the till's own currency.
+func FormatMoneyCode(minor int64, code string) string {
+	if strings.TrimSpace(code) == "" {
+		code = ActiveCurrency().Code
+	}
+	return formatMoneyCurrency(minor, CurrencyByCode(code).resolveDisplay(CurrencyDisplayCode), "en", false)
+}
+
 // FormatMoneyInDisplay is FormatMoneyIn for on-screen HTML: the same RTL
 // left-to-right isolate FormatMoneyDisplay applies, for a code-prefixed or
 // negative prefix amount in a named currency ("USD ١٢٫٥٠" on an ar till).
 func FormatMoneyInDisplay(minor int64, code, locale string) string {
 	s := FormatMoneyIn(minor, code, locale)
 	c := CurrencyByCode(code).withOwnSymbol(CurrencyDisplayMode())
-	if rtlIsolatePrefix(minor, c, locale) {
+	return rtlIsolate(s, minor, c, locale)
+}
+
+// rtlIsolate keeps the order of s, an amount of minor in c, on a right-to-left
+// page.
+//
+// A sign after the number ("١٢٫٥٠ AED" in Arabic) gets a right-to-left isolate
+// (U+2067): bare, or with only a U+200F in front, the sign and the minus
+// change sides between the page, a <bdi> and dir="ltr" (measured in Chrome,
+// ut-docs#8976). A word in Arabic script has its own direction and stays bare.
+//
+// A code or word before the number ("AED ١٢٫٥٠"), and any negative amount with
+// the sign before it, gets a left-to-right one (U+2066); a positive amount
+// after a one-character symbol already reads correctly (ut-docs#5410).
+func rtlIsolate(s string, minor int64, c CurrencyInfo, locale string) string {
+	if !IsRTL(locale) {
+		return s
+	}
+	after, _ := moneyPlacement(c, locale)
+	switch {
+	case after && !hasArabicScript(c.Display):
+		return "\u2067" + s + "\u2069"
+	case !after && (minor < 0 || utf8.RuneCountInString(strings.TrimSpace(c.Display)) > 1):
 		return "\u2066" + s + "\u2069"
 	}
 	return s
-}
-
-func rtlIsolatePrefix(minor int64, c CurrencyInfo, locale string) bool {
-	return IsRTL(locale) && !c.Suffix && (minor < 0 || utf8.RuneCountInString(strings.TrimSpace(c.Display)) > 1)
 }
 
 // FormatDecimal renders a plain decimal string ("-1234.5", digits with one
@@ -759,17 +760,12 @@ func formatMoneyCurrency(minor int64, c CurrencyInfo, locale string, digitShape 
 	if digitShape {
 		num = LocalizeDigits(num, locale)
 	}
-	var out string
-	switch {
-	case c.Suffix:
-		out = num + " " + c.Display
-	// single-rune symbols hug the number; words/codes get one space (the
-	// unknown-code fallback's Display already ends in one -- trimmed so it
-	// is not doubled, matching utCurrency.format's "XYZ 1.99")
-	case len([]rune(strings.TrimSpace(c.Display))) > 1:
-		out = strings.TrimSpace(c.Display) + " " + num
-	default:
-		out = c.Display + num
+	// The language places the currency sign (money_placement.go, ut-docs#8976).
+	sign := strings.TrimSpace(c.Display)
+	after, gap := moneyPlacement(c, locale)
+	out := sign + gap + num
+	if after {
+		out = num + gap + sign
 	}
 	// ut-docs#3880: the sign leads the whole amount, symbol included
 	// ("-£42.50", "-¥300", "-42,50 €"), as CLDR formats a negative currency

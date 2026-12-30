@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
 func importCafeCSV(t *testing.T, mux *http.ServeMux) string {
@@ -65,8 +66,8 @@ func TestImport_PluginIDWithoutTheHookIsNotTheRateSwitchOwner(t *testing.T) {
 	}
 }
 
-// Activation reconcile follows the hook too: only the owner is reconciled.
-func TestReconcileIfActivated_OnlyTheHookOwner(t *testing.T) {
+// A first install takes the rates for the hook owner only.
+func TestTakeSavedRates_OnlyTheHookOwner(t *testing.T) {
 	isolatePluginsDir(t)
 	db := openRealSchemaPagesDB(t)
 	const owner = "com.example.tax-elsewhere"
@@ -78,14 +79,14 @@ func TestReconcileIfActivated_OnlyTheHookOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reconcileTaxDeTakeawayOverridesIfActivated(t.Context(), db, taxDePluginID)
+	takeSavedRatesOnFirstInstall(t.Context(), &common.Deps{Db: db}, taxDePluginID)
 	repo := data.NewPluginRepo(db)
 	if _, ok, _ := repo.GetPluginSetting(t.Context(), owner, "takeaway_rate_overrides"); ok {
-		t.Fatal("reconciled for a plugin that was not the one activated")
+		t.Fatal("rates taken for a plugin that was not the one activated")
 	}
-	reconcileTaxDeTakeawayOverridesIfActivated(t.Context(), db, owner)
+	takeSavedRatesOnFirstInstall(t.Context(), &common.Deps{Db: db}, owner)
 	if _, ok, err := repo.GetPluginSetting(t.Context(), owner, "takeaway_rate_overrides"); err != nil || !ok {
-		t.Fatalf("owner not reconciled on activation (ok=%v err=%v)", ok, err)
+		t.Fatalf("owner got no rates on its first install (ok=%v err=%v)", ok, err)
 	}
 	if _, ok, _ := repo.GetPluginSetting(t.Context(), taxDePluginID, "takeaway_rate_overrides"); ok {
 		t.Fatal("id-only plugin was written to")

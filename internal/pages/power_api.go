@@ -107,6 +107,7 @@ func registerPower(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRepo) {
 			"dayOpen":         dayOpen(r.Context(), d, posRepo),
 			"canCloseDay":     canPerform(d, r, "reports"), // the page the link opens
 			"updateLine":      string(line),
+			"updateAndroid":   line == lineAndroid,
 			"updateLineKey":   powerLineKey[line],
 			"updateVersion":   version,
 			"runningVersion":  powerRunningVersion(),

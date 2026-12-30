@@ -342,6 +342,13 @@ cancel request and on reading its result; the customer gets the rest. An entry
 that declares no wait is not affected by the setting. While the call runs the cashier sees the
 waiting panel with Cancel (`payment.<method>.cancel`).
 
+**Cancel a payment of today instead of refunding it** (ut-docs#8965). A
+payment entry with `"config": {"same_day_void": true}` gets `"void": true` on
+`payment.<method>.refund` when a sale of the current business day is refunded in
+full: cancel that payment as a whole. If that is not possible, send nothing else,
+and print `void_not_possible` only when no money moved; the till then offers
+a refund to the card as a separate step.
+
 `outcome_unknown` is different: it means the card may have been charged and
 locks the till on that tender until it settles. Never print it for a refusal.
 

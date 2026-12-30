@@ -16,6 +16,10 @@ import "sync/atomic"
 // Play build (which never registers it) or the process is not Android.
 type Prefetcher interface {
 	PrefetchUpdate() error
+	// PrepareNightInstall is true when a verified APK at least as new as version is copied into an install session and only the commit is missing. Starts that work in the background when it is not there yet, and answers false until then. Always false when the device cannot install without a tap or cannot open the app again by itself. Returns false when the downloaded APK is older than version.
+	PrepareNightInstall(version string) bool
+	// CommitNightInstall commits the prepared session; Android then replaces the app and ends this process.
+	CommitNightInstall() error
 }
 
 // Current holds the shell's prefetch bridge; a nil pointer means none is

@@ -183,3 +183,33 @@ func TestNoNewCodeWritesToSales(t *testing.T) {
 		}
 	}
 }
+
+// my. saw an earlier name (ut-docs#3387): the write itself compares it, so a
+// rename at the till in between is neither overwritten nor retired.
+func TestRegisterChangedSinceIsNotWritten(t *testing.T) {
+	repo, _ := regDevFixture(t)
+	ctx, id := t.Context(), "r1" // called "phone"
+	if err := repo.RenameRegister(ctx, id, "Garden"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RenameRegisterFrom(ctx, id, "phone", "Bar"); !errors.Is(err, ErrRegisterChanged) {
+		t.Errorf("rename: %v", err)
+	}
+	if _, err := repo.RetireRegister(ctx, id, RetiredManual, "", RetireOpts{SeenName: "phone"}); !errors.Is(err, ErrRegisterChanged) {
+		t.Errorf("retire: %v", err)
+	}
+	var name string
+	var active, links int
+	if err := repo.db.QueryRow(`SELECT name, is_active, (SELECT COUNT(*) FROM register_devices WHERE register_id = registers.id) FROM registers WHERE id = ?`, id).Scan(&name, &active, &links); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Garden" || active != 1 || links != 0 {
+		t.Fatalf("written: %q active %d, links %d", name, active, links)
+	}
+	if err := repo.RenameRegisterFrom(ctx, id, "Garden", "Bar"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.RetireRegister(ctx, id, RetiredManual, "", RetireOpts{SeenName: "Bar"}); err != nil {
+		t.Fatal(err)
+	}
+}

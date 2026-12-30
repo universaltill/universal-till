@@ -4,7 +4,7 @@ import "testing"
 
 // ut-docs#3160: a plugin view's money cell carries its own currency.
 func TestFormatMoneyIn_3160(t *testing.T) {
-	if got := FormatMoneyIn(123456, "EUR", "de-DE"); got != "€1.234,56" && got != "1.234,56 €" {
+	if got := FormatMoneyIn(123456, "EUR", "de-DE"); got != "1.234,56\u00a0€" {
 		t.Errorf("EUR de-DE = %q", got)
 	}
 	if got := FormatMoneyIn(1234, "JPY", "en"); got != "¥1,234" {

@@ -204,13 +204,11 @@ func TestReportedReadOnlyTillSettingKeys_Pinned_5349(t *testing.T) {
 	want := []string{
 		"payments.default_method", common.KeyReportRetentionMode,
 		"marketplace.telemetry_opt_in", common.KeyStoreName, common.KeyCurrency, common.KeyShopType,
-		"store.currency_display", // display format only (main's #catalogue entry); merge-added, owner to confirm
-		// Shop-type template keys (owner 2026-12-13): the shop's values ride
-		// the heartbeat so my. shows them (paid shop = all data in the cloud);
-		// not remote-writable, no secret, no money/tax.
-		"receipt.show_sku", "receipt.show_staff", "receipt.show_customer", "receipt.show_barcode", "receipt.show_logo", "receipt.logo_align", "reports.business_day_start", "receipt.show_tracking_qr",
-		"backup.retention_days", "delivery.sound", "delivery.unmapped_policy", "notifications.enabled", "printer.voucher_slip",
-		"registers.auto_retire_days", "registers.auto_retire_enabled", "reports.eod_article_print_cap", "reports.eod_article_print_mode", "reports.eod_enabled", "theme",
+		// ut-docs#8963 (owner 2026-12-26: a shop manages everything from my.)
+		// made the other reported keys writable. These stay: the logo has its
+		// own message, the theme goes with set_setting, and the first day of the
+		// week (ut-docs#8933) is report only until my. groups weeks by it.
+		"receipt.logo_align", "reports.week_start", "theme",
 	}
 	got := append([]string(nil), reportedReadOnlyTillSettingKeys...)
 	slices.Sort(got)

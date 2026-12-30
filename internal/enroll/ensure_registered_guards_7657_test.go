@@ -30,9 +30,9 @@ func TestEnsureRegistered_AppliesEveryHonestyGuard_7657(t *testing.T) {
 		{"old notice version", "0.37.0", func(_ *config.Config, kv *fakeKV, _ string) {
 			_ = kv.Set(context.Background(), KeyNoticeVersion, "checkin-notice-v1")
 		}, 0},
-		{"denied country", "0.37.0", func(_ *config.Config, kv *fakeKV, _ string) {
+		{"any country, Iran included", "0.37.0", func(_ *config.Config, kv *fakeKV, _ string) {
 			_ = kv.Set(context.Background(), StoreCountrySettingsKey, "IR")
-		}, 0},
+		}, 1},
 		// A paired replica (primary URL + sync bearer) would otherwise take the
 		// registerOnReplica path to its main till; the main server counts that.
 		{"replica", "0.37.0", func(_ *config.Config, kv *fakeKV, mainURL string) {

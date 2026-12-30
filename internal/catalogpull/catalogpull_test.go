@@ -445,9 +445,10 @@ func TestPullApplierVersionBumpRepullsFromZero(t *testing.T) {
 	// that ran version 3 (ut-docs#4521) re-pulls, so its rows get one.
 	// Version 5 (ut-docs#6082/#6202) puts an item's is_weighed,
 	// age_restricted and net quantity in that base. Version 6
-	// (ut-docs#7870) applies an item's tags.
-	if ApplierVersion != 6 {
-		t.Fatalf("ApplierVersion = %d, want 6", ApplierVersion)
+	// (ut-docs#7870) applies an item's tags. Version 7 applies a modifier
+	// option's tax code.
+	if ApplierVersion != 7 {
+		t.Fatalf("ApplierVersion = %d, want 7", ApplierVersion)
 	}
 	h := newHarness(t)
 	h.feed.add(itemFeedRow(1, 1, "A", 100))

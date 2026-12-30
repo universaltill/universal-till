@@ -880,7 +880,7 @@
         data-shell-classes="{{ if kiosk }}kiosk{{ end }}{{ if .saleScreen }} sale-screen{{ end }}{{ if .menuScreen }} menu-screen{{ end }}{{ if onreader }} on-reader{{ end }}"
         data-ut-operator="{{ operatormarker }}"
         data-currency="{{ currency.Code }}" data-currency-decimals="{{ currency.Decimals }}"
-        data-currency-display="{{ currency.Display }}" data-currency-suffix="{{ if currency.Suffix }}1{{ end }}"
+        data-currency-display="{{ currency.Display }}" data-currency-suffix="{{ if currencyafter }}1{{ end }}"{{ with currencygap }} data-currency-gap="{{ . }}"{{ end }}
         data-number-thousands="{{ thousandssep }}" data-number-decimal="{{ decimalsep }}" data-number-digits="{{ digitset }}" data-number-grouping="{{ numbergrouping }}"
         data-osk="{{ oskmode }}" data-osk-language="{{ T "osk.keyboard_language" }}"
         data-osk-invalid-email="{{ T "osk.invalid_email" }}" data-osk-invalid-number="{{ T "osk.invalid_number" }}"
@@ -1072,6 +1072,8 @@
       {{ if allowed "settings" }}<a class="btn secondary" href="/settings#settings-printer">{{ T "receipt.printer.set_up" }}</a>{{ else }}<span class="notice-text">{{ T "receipt.printer.ask_manager" }}</span>{{ end }}
       <button type="button" class="notice-dismiss" aria-label="{{ T "notice.dismiss" }}">✕</button>
     </div>
+    {{- /* ut-docs#9002: while a payment waits behind a day closing at the signing service; empty until then. */}}
+    {{ if not kiosk }}<div id="fiscal-closing-wait" data-persist hx-get="/ui/fiscal/closing-wait" hx-trigger="ut:tender-begin from:body delay:2s, htmx:beforeRequest[detail.requestConfig.verb=='post' && (detail.pathInfo.requestPath=='/api/refund' || detail.pathInfo.requestPath=='/api/refund/by-hand' || detail.pathInfo.requestPath.indexOf('/api/shifts/')==0)] from:body delay:2s" hx-swap="outerHTML"></div>{{ end }}
     <main class="container">{{ template "content" . }}</main>
     <!-- Screen readers hear a CHANGE of link state, not every poll: the
          script below copies the chip's text here only when its

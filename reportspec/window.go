@@ -18,23 +18,37 @@ func Presets() []string { return append([]string(nil), presets...) }
 // PresetValid reports whether p is a known preset.
 func PresetValid(p string) bool { return contains(presets, p) }
 
+// WeekStart is the first day of a shop's week. The zero value is Monday, so a
+// caller that never sets it keeps Monday weeks.
+type WeekStart uint8 // days after Monday: 0 = Monday ... 6 = Sunday
+
+// WeekStartOn is the WeekStart of a week that begins on d.
+func WeekStartOn(d time.Weekday) WeekStart { return WeekStart((int(d) + 6) % 7) }
+
+// back is how many days d is after the first day of its week.
+func (s WeekStart) back(d time.Weekday) int { return (int(WeekStartOn(d)) - int(s%7) + 7) % 7 }
+
 // Window is a resolved, inclusive date range of shop calendar dates.
 type Window struct {
 	From, To string
 	Zone     string // IANA name of the zone "today" was taken in
 	Assumed  bool   // the zone was not known and UTC was used
+	// WeekStart is the shop's first day of the week, for week grouping and
+	// weekday order. The zero value is Monday.
+	WeekStart WeekStart
 }
 
-// Resolve turns a preset or a custom from/to into a Window. now is an
+// ResolveWeek turns a preset or a custom from/to into a Window. now is an
 // instant; loc is the shop's zone, so "today" is the shop's today, never the
-// server's or the caller's. Weeks start on Monday. A custom range needs both
-// dates, from <= to, no further than a day past today, at most MaxWindowDays.
-func Resolve(preset, from, to string, now time.Time, loc *time.Location, assumed bool) (Window, error) {
+// server's or the caller's. A custom range needs both dates, from <= to, no
+// further than a day past today, at most MaxWindowDays. The week presets
+// start on ws (zero value Monday), and the Window carries it to Run.
+func ResolveWeek(preset, from, to string, now time.Time, loc *time.Location, assumed bool, ws WeekStart) (Window, error) {
 	if loc == nil {
 		loc, assumed = time.UTC, true
 	}
 	today := dayOf(now.In(loc))
-	w := Window{Zone: loc.String(), Assumed: assumed}
+	w := Window{Zone: loc.String(), Assumed: assumed, WeekStart: ws}
 	var f, t time.Time
 	switch {
 	case from != "" || to != "":
@@ -52,7 +66,7 @@ func Resolve(preset, from, to string, now time.Time, loc *time.Location, assumed
 			return Window{}, bad("to is in the future")
 		}
 	default:
-		monday := today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7))
+		first := today.AddDate(0, 0, -ws.back(today.Weekday()))
 		switch preset {
 		case "today":
 			f, t = today, today
@@ -60,9 +74,9 @@ func Resolve(preset, from, to string, now time.Time, loc *time.Location, assumed
 			f = today.AddDate(0, 0, -1)
 			t = f
 		case "this_week":
-			f, t = monday, today
+			f, t = first, today
 		case "last_week":
-			f, t = monday.AddDate(0, 0, -7), monday.AddDate(0, 0, -1)
+			f, t = first.AddDate(0, 0, -7), first.AddDate(0, 0, -1)
 		case "this_month":
 			f, t = time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC), today
 		case "last_month":

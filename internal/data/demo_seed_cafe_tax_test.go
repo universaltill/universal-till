@@ -126,6 +126,9 @@ func TestRemoveDemoCatalogueKeepsDemoTaxCodeInUse(t *testing.T) {
 	}{
 		{"operator item", `INSERT INTO items (id, name, base_price, tax_code_id) VALUES ('own-1', 'My Flat White', 300, 'tax_demo_cafe')`},
 		{"kept demo item", `INSERT INTO stock_movements (id, item_id, variant_id, location_id, type, quantity) VALUES ('sm-1', 'itm051', NULL, 'loc_main', 'adjust', 3)`},
+		{"option", `INSERT INTO item_modifier_groups (id, name) VALUES ('g-own', 'Milk'); INSERT INTO item_modifier_options (id, group_id, name, tax_code_id) VALUES ('o-own', 'g-own', 'Oat', 'tax_demo_cafe')`},
+		// A till that has traded uses the strict script.
+		{"option, till with history", `INSERT INTO item_modifier_groups (id, name) VALUES ('g-own', 'Milk'); INSERT INTO item_modifier_options (id, group_id, name, tax_code_id) VALUES ('o-own', 'g-own', 'Oat', 'tax_demo_cafe'); INSERT INTO items (id, name, base_price) VALUES ('own-1', 'My Tea', 200); INSERT INTO stock_movements (id, item_id, variant_id, location_id, type, quantity) VALUES ('sm-1', 'own-1', NULL, 'loc_main', 'adjust', 3)`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := openDemoSeedTestDB(t)
@@ -141,7 +144,7 @@ func TestRemoveDemoCatalogueKeepsDemoTaxCodeInUse(t *testing.T) {
 				t.Fatalf("RemoveDemoCatalogue: %v", err)
 			}
 			if !demoCafeTaxCodeExists(t, d.DB) {
-				t.Fatal("demo café tax code removed while an item still uses it")
+				t.Fatal("demo café tax code removed while an item or option still uses it")
 			}
 		})
 	}

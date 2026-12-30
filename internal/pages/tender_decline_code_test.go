@@ -35,6 +35,14 @@ func TestTenderDeclineKey_Table(t *testing.T) {
 		{"cancelled", exit("cancelled"), "pos.toast.payment_cancelled"},
 		{"unknown", exit("weird"), "pos.toast.payment_declined"},
 		{"no_reader", exit("no_reader"), "pos.toast.payment_declined_no_reader"},
+		// ut-docs#8965: a card machine on the shop network. "Payment declined"
+		// sent the cashier to the customer's card instead of the cable.
+		{"terminal_unreachable", exit("terminal_unreachable"), "pos.toast.payment_declined_reader_offline"},
+		{"no_reply", exit("no_reply"), "pos.toast.payment_declined_reader_offline"},
+		{"terminal_busy", exit("terminal_busy"), "pos.toast.payment_declined_reader_busy"},
+		{"registration_failed", exit("registration_failed"), "pos.toast.payment_declined_auth_failed"},
+		{"invalid_password", exit("invalid_password"), "pos.toast.payment_declined_auth_failed"},
+		{"cancelled_on_terminal", exit("cancelled_on_terminal"), "pos.toast.payment_cancelled"},
 		{"reader_offline", exit("reader_offline"), "pos.toast.payment_declined_reader_offline"},
 		{"reader_busy", exit("reader_busy"), "pos.toast.payment_declined_reader_busy"},
 		{"auth_failed", exit("auth_failed"), "pos.toast.payment_declined_auth_failed"},
@@ -53,6 +61,25 @@ func TestTenderDeclineKey_Table(t *testing.T) {
 	for _, c := range cases {
 		if got := tenderDeclineKey(c.in); got != c.want {
 			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// ut-docs#8546: SumUp's sandbox gives no reason for a refused card, only
+// payment_failed beside not_charged. The cashier is then told that nothing was
+// charged; without that proof the text claims nothing.
+func TestTenderDeclineKey_FailedOnReaderSaysNotChargedOnlyWithProof(t *testing.T) {
+	for stdout, want := range map[string]string{
+		`{"decline_code":"payment_failed","not_charged":true}`:   "pos.toast.payment_failed_not_charged",
+		`{"decline_code":"payment_failed","not_charged":false}`:  "pos.toast.payment_failed_on_reader",
+		`{"decline_code":"payment_failed","not_charged":"true"}`: "pos.toast.payment_failed_on_reader",
+		`{"decline_code":"payment_failed"}`:                      "pos.toast.payment_failed_on_reader",
+		// Stripe passes on its own code for a refused card.
+		`{"decline_code":"generic_decline","not_charged":true}`: "pos.toast.payment_failed_not_charged",
+		`{"decline_code":"generic_decline"}`:                    "pos.toast.payment_declined",
+	} {
+		if got := tenderDeclineKey(&plugins.HandlerExitError{Code: 2, Stdout: json.RawMessage(stdout)}); got != want {
+			t.Errorf("%s: got %q want %q", stdout, got, want)
 		}
 	}
 }

@@ -2,10 +2,12 @@ package pages
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -229,6 +231,29 @@ func TestAndroidInstallFormReachableByCashierButPINGated(t *testing.T) {
 // throwing away the wizard's Alpine step state. As a bare fragment the link
 // had been an inert no-op there, so making it absolute is what exposed this
 // (ut-docs#1534 review, finding 3).
+// The wizard on Android offers the install itself: no manager exists yet, so
+// the native installer runs straight from the button, without the PIN endpoint.
+func TestSetupWizardAndroidOffersInstall(t *testing.T) {
+	got := setupUnavailableHTML("en", "0.2.51", "android")
+	for _, want := range []string{
+		"data-android-setup-update", "<button type=\"button\"", "data-android-setup-install",
+		"data-android-setup-msg", "data-android-setup-allow", "data-android-setup-open",
+		httpx.T("en", "status.update_now"), html.EscapeString(httpx.T("en", "settings.update.android.allow_body")),
+		`data-nobridge="`, `data-retry="`, `data-progress="`, `data-allowdenied="`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("wizard Android update misses %q in %q", want, got)
+		}
+	}
+	page, err := os.ReadFile(filepath.Join("web", "ui", "pages", "setup.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), "/public/android-update.js") {
+		t.Error("the setup page does not load android-update.js, so its button would do nothing")
+	}
+}
+
 func TestSetupWizardAndroidUpdateLineHasNoLink(t *testing.T) {
 	got := setupUnavailableHTML("en", "0.2.51", "android")
 

@@ -68,6 +68,28 @@ func TestAndroidUpdateFormCarriesPermissionPanel(t *testing.T) {
 	}
 }
 
+func TestSettingsHasHiddenAndroidNightUpdateBlock(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	body := renderSettingsAs(t, mux, mgrUser, true)
+	if !strings.Contains(body, `data-testid="android-night-update"`) || !strings.Contains(body, `data-ready="Night updates are on.`) {
+		t.Fatal("night update status block or ready text missing")
+	}
+	if !strings.Contains(body, `data-reopen="Allow the till to open again`) || !strings.Contains(body, `data-install="Android needs your OK`) {
+		t.Fatal("night update permission messages missing")
+	}
+	if !strings.Contains(body, `data-reopen-help="Switch on Display over other apps`) || !strings.Contains(body, `openReopenSettings`) {
+		t.Fatal("reopen permission guidance or bridge action missing")
+	}
+	if !strings.Contains(body, `class="btn secondary btn-touch" data-night-open`) {
+		t.Fatal("night permission button must use touch-sized button styling")
+	}
+	_ = d.Settings.Set(t.Context(), keyAutoUpdateEnabled, "false")
+	body = renderSettingsAs(t, mux, mgrUser, true)
+	if strings.Contains(body, `data-testid="android-night-update"`) {
+		t.Fatal("night update block must be absent when automatic updates are off")
+	}
+}
+
 // The shared flow must know the new shell state and expose the bridge call
 // (no argument: the page can never steer what is installed or where to go).
 func TestAndroidUpdateJSHandlesNeedsPermission(t *testing.T) {

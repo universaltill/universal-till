@@ -19,6 +19,8 @@ import (
 func TestCurrencyDecimalsInForce_UpgradedTillWithSalesKeepsTwoDecimals(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)
 	defer httpx.SnapshotStateForTests()()
+	t.Cleanup(forgetCurrencyDecimalsForTests)
+	forgetCurrencyDecimalsForTests()
 	ctx := t.Context()
 	if err := d.Settings.Set(ctx, common.KeyCurrency, "RWF"); err != nil {
 		t.Fatal(err)
@@ -146,10 +148,7 @@ func mustSettle(t *testing.T, ctx context.Context, d *common.Deps, code string) 
 }
 
 // forgetCurrencyDecimalsForTests is a process restart: nothing published.
-func forgetCurrencyDecimalsForTests() {
-	httpx.InitCurrencyDecimalsInForce("", 0)
-	currencyDecimalsSettledFor.Store("")
-}
+func forgetCurrencyDecimalsForTests() { forgetCurrencyDecision() }
 
 // A settings read fault never replaces a decision already in force: a till
 // decided on whole francs keeps showing 1500 francs as "FRw 1,500" when the

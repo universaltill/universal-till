@@ -1279,6 +1279,8 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 .modifier-admin-group-row input[type="text"]:not([data-osk-type]) { flex: 1 1 10rem; min-inline-size: 8rem; }
 .modifier-admin-option-row { padding-inline-start: 1rem; }
 .modifier-admin-option-row input[type="text"]:not([data-osk-type]) { flex: 1 1 8rem; min-inline-size: 6rem; }
+.modifier-tax-example { flex: 1 1 100%; }
+.modifier-tax-example p, .modifier-tax-example ul { margin-block: .25rem; }
 .modifier-admin-option-row.vg-inactive { opacity: .55; }
 .modifier-admin-options { margin-block-start: .35rem; }
 .modifier-admin-group-new { border: 1px dashed var(--border); border-radius: var(--radius);
@@ -4460,6 +4462,8 @@ body.osk-padded #power-panel { inset-block-end: var(--osk-reserved-height, 17rem
   font-weight: 600; font-size: .92rem; border: 1px solid transparent;
   opacity: 1; transition: opacity .25s ease; flex-shrink: 0; }
 .pos-notice.hide { opacity: 0; }
+/* ut-docs#9002: above the payment window, which stays open while it waits. */
+.pos-notice.info.fiscal-closing-wait { position: fixed; inset-block-start: .5rem; inset-inline: 1rem; z-index: 600; margin: 0; background: var(--surface); }
 .pos-notice[hidden] { display: none; }
 .pos-notice .notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .receipt-recovered-notice { margin-block-end: .5rem; padding: .55rem .8rem;
@@ -9009,6 +9013,8 @@ html[dir="rtl"] .pos-notice.important::after { transform-origin: right center; }
 .stocktake-input[aria-invalid="true"] { outline: 2px solid var(--danger); }
 .stocktake-err { font-size: .85rem; color: var(--danger); }
 .stocktake-line-err td, .stocktake-row-bad td { color: var(--danger); }
+.stocktake-read-as { font-size: .85rem; white-space: normal; max-inline-size: 16rem; margin-inline-start: auto; }
+.stocktake-line-read-as td { font-size: .9rem; }
 .stocktake-note { display: flex; flex-direction: column; gap: .2rem; margin-block-start: .8rem; }
 .stocktake-bar { position: sticky; inset-block-end: var(--stocktake-sb-h, 0px); background: var(--surface); border-block-start: 1px solid var(--border);
   padding-block: .5rem; margin-block-start: .8rem; z-index: 5; }

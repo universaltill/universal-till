@@ -333,7 +333,7 @@ func TestWeeksAcrossYearEnd(t *testing.T) {
 	}
 	// Sunday 2027-01-03 belongs to the week that started Monday 2026-12-28
 	for day, want := range map[string]string{"2026-12-28": "2026-12-28", "2027-01-03": "2026-12-28", "2027-01-04": "2027-01-04", "2024-02-29": "2024-02-26"} { // fixed-date:ok injected clock, no real-clock read
-		if g, ok := derive("week", day); !ok || g != want {
+		if g, ok := derive("week", day, 0); !ok || g != want {
 			t.Errorf("week of %s = %s (%v), want %s", day, g, ok, want)
 		}
 	}

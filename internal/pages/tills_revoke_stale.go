@@ -50,18 +50,22 @@ func registerTillsRevokeStale(mux *http.ServeMux, d *common.Deps) {
 		for _, id := range r.Form["id"] {
 			confirmed[id] = true
 		}
+		var going []string
 		for _, row := range rows {
 			if (row.State != tills.StateLocalOnly && row.State != tills.StateOldEntry) || row.IsSelf || !row.LongUnseen || !confirmed[row.ID] {
 				continue
 			}
-			if err := revokeTillAndRetireRegister(r.Context(), repo, posRepo, row.ID, data.RetiredOldEntry, actor); err != nil {
+			going = append(going, row.ID)
+		}
+		for _, id := range going {
+			if err := revokeTillAndRetireRegister(r.Context(), d, id, data.RetiredOldEntry, actor, going...); err != nil {
 				common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "sync.error.server", "tills_revoke_stale", err)
 				return
 			}
 			if d.Link != nil {
-				d.Link.Disconnect(row.ID)
+				d.Link.Disconnect(id)
 			}
-			_ = posRepo.InsertAudit(r.Context(), nil, actor, "till", row.ID, "till_revoked",
+			_ = posRepo.InsertAudit(r.Context(), nil, actor, "till", id, "till_revoked",
 				map[string]any{"reason": "not_in_account"}, time.Now().UTC().Format(time.RFC3339), "")
 		}
 		w.Header().Set("HX-Trigger", "tills-changed")

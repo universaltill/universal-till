@@ -83,7 +83,7 @@ type CountrySetting struct {
 // builtinCountryDefaults is what Delete restores a builtin country to. It
 // mirrors the migration seed exactly (001_init.sql, plus PT from
 // 051_builtin_country_pt.sql, ut-docs#2963, plus QA from
-// 180_builtin_country_qa.sql, ut-docs#8894, plus the shadow_customer_documents
+// 185_builtin_country_qa.sql, ut-docs#8894, plus the shadow_customer_documents
 // column from 062, ADR-0124); TestBuiltinDefaultsMatchMigrationSeed
 // asserts the two cannot drift, so this stays a restore source rather than a
 // second source of truth.

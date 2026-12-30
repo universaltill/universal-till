@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/shopoverrides"
 )
@@ -91,6 +92,28 @@ func TestRecentChanges_UndoLeavesAValueChangedAgain(t *testing.T) {
 	}
 	if got := stGet(t, d, "sale.order_type_prompt"); got != "at_pay" {
 		t.Fatalf("value = %q, want the newer at_pay left alone", got)
+	}
+}
+
+// While the shop sells for real, its name must stay on the receipt; undo is a
+// writer like every other (ut-docs#8922).
+func TestRecentChanges_UndoKeepsTheShopsNameWhileItSellsForReal(t *testing.T) {
+	mux, d := recentChangesShop(t)
+	d.UpdateState(func(s *common.RuntimeState) { s.Country = "DE" })
+	ctx := data.WithChange(t.Context(), data.ChangeContext{ActorRole: "manager", ActorRef: mgrUser.ID})
+	if err := d.Settings.Set(ctx, keyInvoiceSellerName, "Example Trading GmbH"); err != nil {
+		t.Fatal(err)
+	}
+	named := historyRows(t, d)[0]
+	if named.Key != keyInvoiceSellerName {
+		t.Fatalf("newest row %+v", named)
+	}
+	if err := d.Settings.Set(ctx, fiscal.KeySystemOfRecord, "true"); err != nil {
+		t.Fatal(err)
+	}
+	rec := postForm(mux, "/api/settings/recent-changes/undo", url.Values{"entry": {named.EntryID}}, &mgrUser)
+	if got := stGet(t, d, keyInvoiceSellerName); rec.Code != 409 || got != "Example Trading GmbH" {
+		t.Errorf("undo = %d, name %q", rec.Code, got)
 	}
 }
 

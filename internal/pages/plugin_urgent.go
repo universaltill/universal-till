@@ -608,6 +608,9 @@ func urgentInstallFailed(ctx context.Context, d *common.Deps, row data.ManagedPl
 		}
 	case errors.As(err, &consent):
 		refused = urgentWaitPermission
+	case errors.Is(err, plugins.ErrTillTooOld):
+		// Also a till function that is missing here (ut-docs#8952).
+		refused = urgentWaitTillOld
 	case errors.Is(err, errUrgentBusy):
 		code, retry = urgentWaitSale, urgentBusyRetry
 	case errors.Is(err, errUrgentBroken):

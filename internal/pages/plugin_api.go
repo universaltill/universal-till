@@ -67,6 +67,9 @@ func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
 		// events:receive turning cached declines into real overrides) —
 		// drop cached ".ask" answers (ut-docs#222 review finding).
 		plugins.SharedBus(d.Db).BumpGeneration()
+		if d.Pm != nil {
+			d.Pm.Wasm.RefreshNetworkTime(r.Context(), d.Db, pluginID)
+		}
 
 		locale := httpx.ResolveLocale(w, r)
 		w.WriteHeader(http.StatusOK)
@@ -111,6 +114,9 @@ func registerPluginAPI(mux *http.ServeMux, d *common.Deps) {
 		// pre-cache: Ask skips permission-denied subscribers, but only a
 		// generation bump makes the cache re-ask (ut-docs#222 review finding).
 		plugins.SharedBus(d.Db).BumpGeneration()
+		if d.Pm != nil {
+			d.Pm.Wasm.RefreshNetworkTime(r.Context(), d.Db, pluginID)
+		}
 
 		locale := httpx.ResolveLocale(w, r)
 		w.WriteHeader(http.StatusOK)
@@ -442,12 +448,9 @@ func handleInstallFromMarketplace(d *common.Deps) http.HandlerFunc {
 			State:          plugins.InstallStateActive,
 		})
 
-		// ut-docs#1370: the German tax plugin is now durably active — fold
-		// the catalog's pre-existing pinned takeaway rates into its
-		// takeaway_rate_overrides (add-only). Best-effort: the install has
-		// succeeded regardless, so a failure is logged, never surfaced as
-		// an install error.
-		reconcileTaxDeTakeawayOverridesIfActivated(ctx, d.Db, result.PluginID)
+		if !result.AlreadyInstalled {
+			takeSavedRatesOnFirstInstall(ctx, d, result.PluginID)
+		}
 
 		// Reload plugin manager to pick up the new plugin and rebuild the
 		// nav so newly registered pages appear immediately (serialized —
@@ -609,14 +612,6 @@ func setPluginActiveHandler(d *common.Deps, active bool, verb string) http.Handl
 				"error": fmt.Sprintf("failed to %s plugin: %v", verb, err),
 			})
 			return
-		}
-		// ut-docs#1370: re-enabling the German tax plugin is an activation
-		// — fold the catalog's pinned takeaway rates into its
-		// takeaway_rate_overrides (add-only, a merchant-set entry is never
-		// overwritten). Enable only, never on disable. Best-effort: the
-		// flip has already landed, so a failure is logged, not surfaced.
-		if active {
-			reconcileTaxDeTakeawayOverridesIfActivated(ctx, d.Db, pluginID)
 		}
 		if err := d.ReloadPlugins(ctx); err != nil {
 			log.Printf("warning: reload after %s %s: %v", verb, pluginID, err)
@@ -949,11 +944,6 @@ func applyPluginUpdateApproved(ctx context.Context, d *common.Deps, pluginID str
 		State:          plugins.InstallStateActive,
 	})
 
-	// ut-docs#1370: an update re-activates the plugin — on a standalone
-	// till "Update" is the remediation a merchant is most likely to try, so
-	// it must reconcile the catalog's pinned takeaway rates too.
-	reconcileTaxDeTakeawayOverridesIfActivated(ctx, d.Db, result.PluginID)
-
 	if err := d.ReloadPlugins(ctx); err != nil {
 		log.Printf("Warning: failed to reload plugin manager: %v", err)
 	}
@@ -1164,9 +1154,6 @@ func handleRollbackPlugin(d *common.Deps) http.HandlerFunc {
 
 		// ADR-0287: an urgent update never undoes a manager's rollback.
 		holdUrgentAfterRollback(ctx, d, pluginID, left, req.Version)
-
-		// ut-docs#1370: a rollback is an activation of the restored version.
-		reconcileTaxDeTakeawayOverridesIfActivated(ctx, d.Db, pluginID)
 
 		if err := d.ReloadPlugins(ctx); err != nil {
 			log.Printf("Warning: failed to reload plugin manager: %v", err)
@@ -1400,10 +1387,7 @@ func handleImportFromFile(d *common.Deps) http.HandlerFunc {
 			return
 		}
 
-		// ut-docs#1370: PersistManifest activates the imported plugin
-		// unconditionally, so a sideloaded German tax plugin must reconcile
-		// the catalog's pinned takeaway rates like every other activation.
-		reconcileTaxDeTakeawayOverridesIfActivated(ctx, d.Db, result.PluginID)
+		takeSavedRatesOnFirstInstall(ctx, d, result.PluginID)
 
 		// Reload plugin manager
 		if err := d.ReloadPlugins(ctx); err != nil {

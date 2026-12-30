@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -49,6 +51,31 @@ const fiscalSignAskEvent = plugins.FiscalSignAskEvent
 // A var, not a const, purely as a test seam (same pattern as print_api.go's
 // printAsyncTimeout) — nothing outside _test.go ever reassigns it.
 var fiscalSignAskBudget = 10000 * time.Millisecond
+
+// fiscalSignAskOriginal is the sale a return gives back.
+type fiscalSignAskOriginal struct {
+	SaleID string `json:"sale_id"` // the id it was asked under
+	Signed bool   `json:"signed"`  // by the signing account in use now
+	Full   bool   `json:"full"`    // this one return gives back the whole sale
+}
+
+// fiscalSignAskLine is one article line. Amount is after the line's own
+// discount; Amount and Tax read like Net and Tax of the VAT breakdown. No
+// staff, customer or note is ever in it.
+type fiscalSignAskLine struct {
+	Number    string      `json:"number,omitempty"`
+	Barcode   string      `json:"barcode,omitempty"`
+	Name      string      `json:"name"`
+	Quantity  json.Number `json:"quantity"`
+	UnitPrice int64       `json:"unit_price"`
+	Discount  int64       `json:"discount,omitempty"`
+	Amount    int64       `json:"amount"`
+	Tax       int64       `json:"tax"`
+	RateBP    int         `json:"rate_bp"`
+	Takeaway  bool        `json:"takeaway,omitempty"` // contract 1.24.0
+	Group     string      `json:"group,omitempty"`    // contract 1.25.0: the article's category
+	Unit      string      `json:"unit,omitempty"`     // contract 1.25.0: "each" or "kg"
+}
 
 // fiscalSignAskPayload is the event payload a subscribing signing plugin
 // receives — the hook's ENTIRE input contract (JSON snake_case; money as
@@ -126,6 +153,12 @@ type fiscalSignAskPayload struct {
 	// round trip never completed — same honestly-degraded omitempty pattern
 	// as StartedTxID above; never a fabricated default.
 	OrderID string `json:"order_id,omitempty"`
+	// Lines (contract 1.20.0, ut-docs#8926) are the article lines, with the
+	// rate stored on each. VATBreakdown stays the authority for the sums.
+	Lines []fiscalSignAskLine `json:"lines,omitempty"`
+	// OriginalSale (contract 1.21.0, ut-docs#8925) is the sale a return belongs
+	// to. Only on a return that has one.
+	OriginalSale *fiscalSignAskOriginal `json:"original_sale,omitempty"`
 	// VoucherIssues (contract 1.14.0, ut-docs#4232) lists every voucher
 	// this sale issues, purpose normalised to data.VoucherPurposeMulti /
 	// data.VoucherPurposeSingle. A multi-purpose voucher (Mehrzweck-
@@ -138,6 +171,9 @@ type fiscalSignAskPayload struct {
 	// Omitted when the sale issues none, so an existing signer sees no
 	// shape change.
 	VoucherIssues []fiscalSignAskVoucherIssue `json:"voucher_issues,omitempty"`
+	// CashierNo is a stable number for who took the sale (contract 1.26.0). The
+	// name is personal data and is not sent.
+	CashierNo int64 `json:"cashier_no,omitempty"`
 }
 
 // fiscalSignAskVoucherIssue is one voucher sold in the signed sale
@@ -308,7 +344,8 @@ type fiscalSignOutcome int
 
 const (
 	// fiscalSignNoSigner: no plugin subscribes to fiscal.sign.ask — the
-	// zero-plugin fast path; nothing happens, nothing is recorded.
+	// zero-plugin fast path; nothing is recorded, except in a market with a
+	// signing duty (unsignedGap).
 	fiscalSignNoSigner fiscalSignOutcome = iota
 	// fiscalSignApproved: the signer answered "approved".
 	fiscalSignApproved
@@ -862,6 +899,13 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 			payload.StartedTxRevision = start.TxRevision
 		}
 	}
+	payload.OriginalSale = fiscalOriginalSale(ctx, d, in, payload.Total)
+	addFiscalLineFacts(ctx, d, in, payload.Lines)
+	if n, err := data.NewPOSRepo(d.Db).FiscalCashierNumber(ctx, in.CashierID); err != nil {
+		logging.L().Warnf("fiscal signing: cashier number for sale %s: %v", in.SaleID, err)
+	} else {
+		payload.CashierNo = n
+	}
 	payload.OrderID = fiscalOrderIDFor(ctx, bus, data.NewPOSRepo(d.Db), in.HeldOriginID)
 	// ut-docs#6910: the ask itself runs detached from the client. Once it is
 	// sent a signer may have signed, and a signed transaction with no sale row
@@ -872,7 +916,7 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 	// ut-docs#7021: journal the ask before it is sent, so a signature never
 	// outlives its sale without a durable trace. A till that cannot write the
 	// row asks nothing when the caller can still refuse (journalRequired).
-	if err := beginFiscalSignJournal(ctx, d, in, payload, actorID); err != nil {
+	if err := beginFiscalSignJournal(ctx, d, in, payload, actorID, journalRequired); err != nil {
 		if journalRequired {
 			return fiscalSignResult{Outcome: fiscalSignJournalFailed, Reason: err.Error()}
 		}
@@ -888,21 +932,92 @@ func dispatchFiscalSignAsk(ctx context.Context, d *common.Deps, in *pos.SaleInpu
 	return res
 }
 
+// addFiscalLineFacts adds the product group and the unit of each article as the
+// catalog has them now; the sale line stores neither. Without them the sale is
+// asked all the same. The article's own unit text is free text, so only the
+// weighed mark counts.
+func addFiscalLineFacts(ctx context.Context, d *common.Deps, in *pos.SaleInput, lines []fiscalSignAskLine) {
+	ids := make([]string, 0, len(in.Lines))
+	for _, l := range in.Lines {
+		if l.ItemID != "" {
+			ids = append(ids, l.ItemID)
+		}
+	}
+	facts, err := data.NewCatalogRepo(d.Db).SaleLineFacts(ctx, ids)
+	if err != nil {
+		logging.L().Warnf("fiscal signing: read product groups: %v", err)
+		return
+	}
+	for i, l := range in.Lines {
+		f, ok := facts[l.ItemID]
+		if !ok || i >= len(lines) {
+			continue
+		}
+		lines[i].Group, lines[i].Unit = f.Group, "each"
+		if f.Weighed {
+			lines[i].Unit = "kg"
+		}
+	}
+}
+
+// fiscalOriginalSale describes the sale a return belongs to, nil without one.
+// A failed read says "not signed, not full": the signer then makes no claim
+// about the original.
+func fiscalOriginalSale(ctx context.Context, d *common.Deps, in *pos.SaleInput, total int64) *fiscalSignAskOriginal {
+	if defaultedSaleType(in.SaleType) != "return" || in.OriginalSaleID == "" {
+		return nil
+	}
+	out := &fiscalSignAskOriginal{SaleID: in.OriginalSaleID}
+	facts, err := data.NewPOSRepo(d.Db).OriginalSaleFacts(ctx, in.OriginalSaleID)
+	if err != nil {
+		logging.L().Warnf("fiscal signing: read original sale %s of a return: %v", in.OriginalSaleID, err)
+		return out
+	}
+	out.Signed = signedByAccountInUse(ctx, d, facts.SignedAt)
+	out.Full = facts.Found && !facts.Returned && facts.Total == total
+	return out
+}
+
+// signedByAccountInUse reports whether a signature stored at was made by the
+// cloud account in use now. A stored signature does not name its account, so
+// the start receipt decides: another CashBox, environment or provider starts a
+// new proof. When in doubt it says no; the signer then names no original.
+func signedByAccountInUse(ctx context.Context, d *common.Deps, at string) bool {
+	signed, err := time.Parse(time.DateTime, at)
+	if err != nil {
+		return false
+	}
+	acc, ok := signingAccount(ctx, d)
+	if !ok {
+		return false
+	}
+	p, err := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+	if err != nil || !p.SameAccount(acc) {
+		return false
+	}
+	start, err := time.Parse(time.RFC3339, p.StartReceiptAt)
+	return err == nil && !signed.Before(start)
+}
+
 // askFiscalSign performs one budget-bound Ask and classifies the answer.
 // Called only from the live tender dispatch — the one and only time a sale
 // is ever asked (ADR-0056, ut-docs#839).
 func askFiscalSign(ctx context.Context, bus *plugins.EventBus, payload fiscalSignAskPayload) fiscalSignResult {
-	askCtx, cancel := context.WithTimeout(ctx, fiscalSignAskBudget)
+	// Behind a day closing the signer needs longer (ut-docs#9002).
+	closing := fiscalClosingRuns()
+	askCtx, cancel := context.WithTimeout(ctx, fiscalWait(fiscalSignAskBudget))
 	defer cancel()
+	fiscalAsks.Add(1)
+	defer fiscalAsks.Add(-1)
 	resp, ok, err := bus.Ask(askCtx, fiscalSignAskEvent, payload)
 	if err != nil {
-		if errors.Is(askCtx.Err(), context.DeadlineExceeded) {
-			// The budget itself expired — nothing answered in time, which
+		if errors.Is(askCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			// The budget itself, or the plugin's own deadline, expired — nothing answered in time, which
 			// says nothing about whether THIS plugin's handler is broken
 			// vs. the backend it talks to being slow/down. Classified
 			// backend-level: the failure is about reachability, not this
 			// sale's own data.
-			return fiscalSignResult{Outcome: fiscalSignFailedBackend, Reason: fmt.Sprintf("signing dispatch failed: %v", err)}
+			return fiscalSignResult{Outcome: fiscalSignFailedBackend, Reason: fiscalNoAnswerReason(err, closing)}
 		}
 		// A real handler/guest error (e.g. a wasm trap on this specific
 		// payload) within budget: this plugin answered, badly, for THIS
@@ -985,6 +1100,16 @@ func fiscalTipRecipient(p pos.PaymentInput) string {
 func buildFiscalSignPayload(in *pos.SaleInput, now time.Time) fiscalSignAskPayload {
 	subtotal, taxTotal := money.Zero, money.Zero
 	perRate := map[int]*fiscalSignAskVATLine{}
+	lines := make([]fiscalSignAskLine, 0, len(in.Lines))
+	// The same rule as CompleteSale: the lines say it, and the sale's own
+	// "takeaway" counts only when no line says anything.
+	allTakeaway := in.OrderType == pos.OrderTypeTakeaway
+	for _, l := range in.Lines {
+		if pos.NormalizeLineOrderType(l.OrderType) != "" {
+			allTakeaway = false
+			break
+		}
+	}
 	for _, l := range in.Lines {
 		lineNet := pos.AmountForQuantity(l.UnitPrice, l.Qty).Sub(l.LineDiscount)
 		lineTax, _ := pos.ComputeTaxBasisPoints(lineNet, l.TaxRateBasisPoints, in.TaxInclusive)
@@ -997,6 +1122,13 @@ func buildFiscalSignPayload(in *pos.SaleInput, now time.Time) fiscalSignAskPaylo
 		}
 		agg.Net += lineNet.Minor()
 		agg.Tax += lineTax.Minor()
+		lines = append(lines, fiscalSignAskLine{
+			Number: l.SKU, Barcode: l.Barcode, Name: l.Name,
+			Quantity:  json.Number(strconv.FormatFloat(l.Qty, 'f', -1, 64)),
+			UnitPrice: l.UnitPrice.Minor(), Discount: l.LineDiscount.Minor(),
+			Amount: lineNet.Minor(), Tax: lineTax.Minor(), RateBP: l.TaxRateBasisPoints,
+			Takeaway: allTakeaway || pos.NormalizeLineOrderType(l.OrderType) == pos.OrderTypeTakeaway,
+		})
 	}
 	// ut-docs#4232: a single-purpose voucher is a taxable line of the sale
 	// (computeSaleTotals part 1) — same ComputeTaxBasisPoints call, same
@@ -1091,6 +1223,7 @@ func buildFiscalSignPayload(in *pos.SaleInput, now time.Time) fiscalSignAskPaylo
 		SaleDiscount:  in.SaleDiscount.Minor(),
 		ServiceCharge: in.ChargesTotal().Minor(),
 		VoucherIssues: voucherIssues,
+		Lines:         lines,
 	}
 }
 
@@ -1248,6 +1381,9 @@ func declareUnsignedFiscalSale(ctx context.Context, repo *data.POSRepo, saleID, 
 	// per-sale condition; the cloud heartbeat's problems digest picks it up.
 	if cannotSign {
 		logging.L().Warnf("fiscal signing: sale %s completed UNSIGNED — could not be signed as presented (%s) — journaled, receipt carries a notice; the gap is permanent, signing is never re-attempted (fiscal.sign.ask proceed-and-declare, ADR-0044/ADR-0056, ut-docs#835/#839)", saleID, res.Reason)
+	} else if signingOutageReasonFor(res) == "" {
+		// A practising shop without a signer: every sale is like this.
+		logging.L().Infof("fiscal signing: practice sale %s completed unsigned (%s); journal and receipt say so", saleID, res.Reason)
 	} else {
 		logging.L().Warnf("fiscal signing: sale %s completed UNSIGNED (%s) — journaled, receipt carries an outage notice; the gap is permanent, signing is never re-attempted (fiscal.sign.ask proceed-and-declare, ADR-0044/ADR-0056, ut-docs#839)", saleID, res.Reason)
 	}
@@ -1275,6 +1411,7 @@ const (
 	fiscalSignGapOutcomeBackend = "backend"
 	fiscalSignGapOutcomeEntry   = "entry"
 	fiscalSignGapOutcomeOffline = "offline"
+	fiscalSignGapOutcomeNobody  = "no_signer"
 )
 
 // fiscalSignGapOutcome maps a declare-path outcome to its persisted
@@ -1292,6 +1429,8 @@ func fiscalSignGapOutcome(o fiscalSignOutcome) string {
 		return fiscalSignGapOutcomeEntry
 	case fiscalSignSkippedOffline:
 		return fiscalSignGapOutcomeOffline
+	case fiscalSignNoSigner, fiscalSignNoOpinion:
+		return fiscalSignGapOutcomeNobody
 	default:
 		return fmt.Sprintf("unexpected-outcome-%d", int(o))
 	}

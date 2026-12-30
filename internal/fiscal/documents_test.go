@@ -138,8 +138,10 @@ func TestCustomerDocuments_ReadErrorOnAllowedMarketIsAllowedWithError(t *testing
 func TestCustomerDocuments_SystemOfRecordAndPostureKeyDoNotLift(t *testing.T) {
 	ctx := context.Background()
 	shop := fakeSettings{vals: map[string]string{
-		KeySystemOfRecord:                "true",
-		SigningDeviceConfiguredKey("PT"): "true",
+		KeySystemOfRecord:                  "true",
+		"entitlement.de_fiscal_production": "true",
+		"entitlement.test_shop":            "false",
+		SigningDeviceConfiguredKey("PT"):   "true",
 	}}
 	if sor, err := IsSystemOfRecord(ctx, shop); err != nil || !sor {
 		t.Fatalf("fixture: shop should read as system of record, got %v, %v", sor, err)

@@ -89,6 +89,8 @@ Good to know:
 - With no vouchers yet, the page tells you how to start: sell one with a Gift voucher item, or import balances from your previous system.
 - On an additional till, the list shows only the vouchers this till has seen — sold, imported or redeemed here. The full list is on the main till. To open a voucher sold elsewhere, search for its full card number: the till asks the main till for it.
 
+my.universaltill.com can show the same list, view only: the last four characters of each number, what is left on it and its state. The whole number and the holder's name never leave the till.
+
 ## Correcting a balance
 
 When a voucher's balance is wrong — the value was keyed wrong when it was sold, or a damaged card is replaced — a manager can set the right balance from the voucher's own page. No money changes hands: the till records the correction, who made it and why.

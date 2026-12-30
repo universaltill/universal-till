@@ -55,30 +55,6 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   webServer: [
-    // Same throwaway tills as the e2e suite. The default (auth-off) till
-    // serves every topic but one: /users requires a real manager session
-    // (403 with no operator in context), so the users topic is captured on
-    // the auth till after the same wizard/PIN flow login.spec.ts drives.
-    {
-      gracefulShutdown: TILL_SHUTDOWN,
-      command: 'bash ./run-till.sh',
-      url: 'http://127.0.0.1:8091/healthz',
-      timeout: 120_000,
-      // Unlike playwright.config.ts's own servers, this one is ALWAYS fresh
-      // — reused here on purpose would mean whatever a developer's prior
-      // local run left behind (completed sales, flipped settings, an
-      // installed plugin) silently bakes into "reproducible" documentation
-      // screenshots. make docs-shots is a deliberate, occasional run, not
-      // the tight edit/test loop reuseExistingServer optimizes for.
-      reuseExistingServer: false,
-      // Pin "now" so any screen that legitimately renders the current time
-      // captures byte-identically run-to-run (ut-docs#930): the receipt
-      // designer's sample ticket date, and the back-office "recent problems"
-      // panel's timestamps. Read by internal/clock.Now; set ONLY here (NOT in
-      // the shared run-till.sh, which the real e2e suite also boots and which
-      // must keep the live clock). Passed on top of the inherited env.
-      env: DOCS_SHOTS_ENV,
-    },
     {
       gracefulShutdown: TILL_SHUTDOWN,
       command: 'bash ./run-till-auth.sh',
@@ -125,6 +101,33 @@ export default defineConfig({
       url: 'http://127.0.0.1:8114/healthz',
       timeout: 120_000,
       reuseExistingServer: false,
+      env: DOCS_SHOTS_ENV,
+    },
+    // Keep this one LAST (ut-docs#8701): the servers start one after another, and
+    // about 30 s after its start this till's marketplace check fails and adds a
+    // line to the `alerts` pictures. Those must be taken before that.
+    // Same throwaway tills as the e2e suite. The default (auth-off) till
+    // serves every topic but one: /users requires a real manager session
+    // (403 with no operator in context), so the users topic is captured on
+    // the auth till after the same wizard/PIN flow login.spec.ts drives.
+    {
+      gracefulShutdown: TILL_SHUTDOWN,
+      command: 'bash ./run-till.sh',
+      url: 'http://127.0.0.1:8091/healthz',
+      timeout: 120_000,
+      // Unlike playwright.config.ts's own servers, this one is ALWAYS fresh
+      // — reused here on purpose would mean whatever a developer's prior
+      // local run left behind (completed sales, flipped settings, an
+      // installed plugin) silently bakes into "reproducible" documentation
+      // screenshots. make docs-shots is a deliberate, occasional run, not
+      // the tight edit/test loop reuseExistingServer optimizes for.
+      reuseExistingServer: false,
+      // Pin "now" so any screen that legitimately renders the current time
+      // captures byte-identically run-to-run (ut-docs#930): the receipt
+      // designer's sample ticket date, and the back-office "recent problems"
+      // panel's timestamps. Read by internal/clock.Now; set ONLY here (NOT in
+      // the shared run-till.sh, which the real e2e suite also boots and which
+      // must keep the live clock). Passed on top of the inherited env.
       env: DOCS_SHOTS_ENV,
     },
   ],
