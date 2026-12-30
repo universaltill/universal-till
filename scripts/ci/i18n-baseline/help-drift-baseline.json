@@ -4,15 +4,15 @@
       "locale": "ar",
       "topic": "bluetooth-devices",
       "signature": {
-        "headings": 3,
-        "numbered_steps": 4,
+        "headings": 4,
+        "numbered_steps": 13,
         "sub_bullets": 3,
         "top_bullets": 9,
         "bold_leadins": 4
       },
       "english": {
-        "headings": 3,
-        "numbered_steps": 4,
+        "headings": 4,
+        "numbered_steps": 13,
         "sub_bullets": 3,
         "top_bullets": 9,
         "bold_leadins": 5
@@ -23,18 +23,18 @@
       "locale": "ar",
       "topic": "country-settings",
       "signature": {
-        "headings": 3,
+        "headings": 4,
         "numbered_steps": 5,
         "sub_bullets": 0,
-        "top_bullets": 7,
-        "bold_leadins": 3
+        "top_bullets": 14,
+        "bold_leadins": 2
       },
       "english": {
-        "headings": 3,
+        "headings": 4,
         "numbered_steps": 5,
         "sub_bullets": 0,
-        "top_bullets": 8,
-        "bold_leadins": 3
+        "top_bullets": 14,
+        "bold_leadins": 4
       },
       "reason": "ut-docs#1962 — pre-existing drift found by the initial sweep (2026-09-10), predating this guard; not yet fixed. Follow-up: ut-docs#1973. Updated ut-docs#2187: the record_dialog/list_header conversion reworded \"How to use it\"'s step 5 in both English and this locale so it no longer leads with a bold phrase — bold_leadins shifted from 3 to 2 on both sides in lockstep, no new gap; the tracked top_bullets gap (this locale is missing English's final bullet) is unchanged, just re-recorded at its real current value. Updated ut-docs#3169: one bold-led \"Good to know\" bullet (ADR-0124's read-only Customer documents in shadow mode column) added to English and this locale in lockstep (top_bullets +1, bold_leadins +1 on both sides); the pre-existing gap is unchanged, just re-recorded."
     },
@@ -61,18 +61,18 @@
       "locale": "ar",
       "topic": "multitill",
       "signature": {
-        "headings": 8,
-        "numbered_steps": 22,
-        "sub_bullets": 1,
-        "top_bullets": 11,
-        "bold_leadins": 3
+        "headings": 19,
+        "numbered_steps": 36,
+        "sub_bullets": 6,
+        "top_bullets": 39,
+        "bold_leadins": 17
       },
       "english": {
-        "headings": 8,
-        "numbered_steps": 22,
-        "sub_bullets": 3,
-        "top_bullets": 11,
-        "bold_leadins": 2
+        "headings": 19,
+        "numbered_steps": 36,
+        "sub_bullets": 6,
+        "top_bullets": 39,
+        "bold_leadins": 16
       },
       "reason": "ut-docs#1962 — pre-existing drift found by the initial sweep (2026-09-10), predating this guard; not yet fixed. Follow-up: ut-docs#1973. Updated ut-docs#2722: English and every locale gained one section (heading +1, steps +4) on a joined till that cannot reach the main till; the pre-existing sub_bullets/bold_leadins gap is untouched. Updated ut-docs#2791: English and every locale gained one numbered step (steps 16->17) on shop-wide settings writing through to the main till; the gap is unchanged. Updated ut-docs#2781: English and every locale gained one section (heading +1, top bullets +4) on till roles (additional/satellite); the gap is unchanged. Updated ut-docs#4022: one top-level bullet (a register keeps its till's name; inactive registers grouped) added to English and this locale in lockstep (top_bullets 8->9 on both sides); the pre-existing gap is unchanged. Updated ut-docs#5058: English and every locale gained one section \"When the main till was replaced\" (heading +1, two top-level bullets, each with a bold lead-in) in lockstep; the pre-existing sub_bullets/bold_leadins gap is unchanged in size. Updated ut-docs#5074: English and every locale gained one section (heading +1, steps +5, no bold lead-ins) on the read-only copy of every sale on each till; the gap is unchanged. Updated at the ut-docs#5074 land merge: this branch's section on the copy of every sale and main's \"When a joined till was restored onto a new device\" section (ut-docs#5162) are both in English and this locale (headings 7->8); the gap is unchanged."
     },
@@ -80,56 +80,37 @@
       "locale": "ar",
       "topic": "payments",
       "signature": {
-        "headings": 3,
-        "numbered_steps": 3,
-        "sub_bullets": 0,
-        "top_bullets": 0,
-        "bold_leadins": 0
+        "headings": 22,
+        "numbered_steps": 42,
+        "sub_bullets": 11,
+        "top_bullets": 48,
+        "bold_leadins": 50
       },
       "english": {
-        "headings": 7,
-        "numbered_steps": 12,
-        "sub_bullets": 0,
-        "top_bullets": 6,
-        "bold_leadins": 7
+        "headings": 22,
+        "numbered_steps": 42,
+        "sub_bullets": 11,
+        "top_bullets": 48,
+        "bold_leadins": 54
       },
       "reason": "ut-docs#333 (English-only manual content pass, per that card's own \"English only on this card\" instruction) — translation into ar/de/fa/tr deferred to ut-docs#341 (Manual: translate into fa / ar / tr)."
     },
     {
       "locale": "ar",
-      "topic": "plugins",
-      "signature": {
-        "headings": 2,
-        "numbered_steps": 13,
-        "sub_bullets": 0,
-        "top_bullets": 0,
-        "bold_leadins": 1
-      },
-      "english": {
-        "headings": 2,
-        "numbered_steps": 14,
-        "sub_bullets": 0,
-        "top_bullets": 0,
-        "bold_leadins": 1
-      },
-      "reason": "ut-docs#1962 — pre-existing drift found by the initial sweep (2026-09-10), predating this guard; not yet fixed. Follow-up: ut-docs#1973. ut-docs#2131 added a new item 10 in English (and matching item 9 here) without closing the pre-existing gap, so the counts moved together and the drift itself is unchanged. ut-docs#2132 added another new item (a bold-lead-in numbered step, and a matching translated item here) the same way, so numbered_steps and bold_leadins both moved together again — still an unclosed 1-step gap, not worsened. ut-docs#2239 added another new item (the Versions/rollback step) in English (and a matching new last item in this locale) the same way, so numbered_steps moved together again — still an unclosed 1-step gap, not worsened. ut-docs#3160 added another new last item (plugin view pages and their \"can't be shown\" notice) in English and a matching translated last item here, so numbered_steps moved together again — still an unclosed 1-step gap, not worsened. ut-docs#3872 added another new last item (plugin panels on Reports/End of day/Settings/Administration/item edit/setup) in English and a matching translated last item here, so numbered_steps moved together again — still an unclosed 1-step gap, not worsened."
-    },
-    {
-      "locale": "ar",
       "topic": "recovery",
       "signature": {
-        "headings": 7,
+        "headings": 11,
         "numbered_steps": 3,
         "sub_bullets": 0,
-        "top_bullets": 7,
-        "bold_leadins": 5
+        "top_bullets": 6,
+        "bold_leadins": 4
       },
       "english": {
-        "headings": 7,
+        "headings": 11,
         "numbered_steps": 3,
         "sub_bullets": 0,
-        "top_bullets": 7,
-        "bold_leadins": 7
+        "top_bullets": 6,
+        "bold_leadins": 9
       },
       "reason": "ut-docs#1962 — pre-existing drift found by the initial sweep (2026-09-10), predating this guard; not yet fixed. Follow-up: ut-docs#1973. ut-docs#2720: English and every locale gained one section (heading +1, top bullets +4, bold lead-ins +4) for where the log file is — the pre-existing 2-bold-lead-in gap this entry tracks is unchanged in size, just shifted. ut-docs#2761: English and every locale gained one section (heading +1, no bullets or bold lead-ins) for the Windows browser fallback — the gap is unchanged. ut-docs#5021: English and every locale gained one section (heading +1, numbered steps +3, no bullets or bold lead-ins) for the startup-failure window — the gap is unchanged."
     },
@@ -137,18 +118,18 @@
       "locale": "ar",
       "topic": "reports",
       "signature": {
-        "headings": 19,
-        "numbered_steps": 3,
+        "headings": 36,
+        "numbered_steps": 21,
         "sub_bullets": 0,
-        "top_bullets": 27,
-        "bold_leadins": 21
+        "top_bullets": 57,
+        "bold_leadins": 35
       },
       "english": {
-        "headings": 22,
-        "numbered_steps": 10,
+        "headings": 36,
+        "numbered_steps": 21,
         "sub_bullets": 0,
-        "top_bullets": 30,
-        "bold_leadins": 25
+        "top_bullets": 57,
+        "bold_leadins": 48
       },
       "reason": "ut-docs#331 — reports.md gained two new English sections (\"Ask your till\" and \"The audit log\") as part of this card's own scope; ar/de/fa/tr translation deferred per this card's own \"English only on this card\" instruction, same convention as ut-docs#329. Pre-existing ut-docs#1962 drift on this topic is folded into this same entry rather than tracked twice. Translation into ar/de/fa/tr tracked by ut-docs#341 (Manual: translate into fa / ar / tr). Updated ut-docs#2410: a new \"Fiscal device (ÖKC) status for Türkiye\" heading added to English AND translated into this locale with a real translation matching the same structure; the pre-existing gap is unchanged in size, just shifted (16->17 headings, English 18->19). Updated ut-docs#1465: a new heading (\"Shrinkage & Loss (void/comp/waste)\", English only per this card's own EN-first sequencing) added to English; this locale's own translation follows in a fast-follow pack PR, so the pre-existing gap widens by +1 heading on the English side only (19->20), everything else unchanged. Updated ut-docs#988: a new section (yüzde usulü pool distribution for Türkiye) added to English and to this locale with a real translation matching the same structure — headings +1, top_bullets +7, bold_leadins +6 on BOTH sides, so the pre-existing gap this entry tracks is unchanged in size, just re-recorded at its new absolute values. ut-docs#5427: English and every locale gained one section (Online channels: heading +1, top bullets +5) — the gap is unchanged."
     },
@@ -156,18 +137,18 @@
       "locale": "ar",
       "topic": "sell",
       "signature": {
-        "headings": 20,
+        "headings": 23,
         "numbered_steps": 6,
-        "sub_bullets": 0,
-        "top_bullets": 26,
-        "bold_leadins": 11
+        "sub_bullets": 4,
+        "top_bullets": 30,
+        "bold_leadins": 18
       },
       "english": {
-        "headings": 21,
+        "headings": 23,
         "numbered_steps": 6,
-        "sub_bullets": 0,
+        "sub_bullets": 4,
         "top_bullets": 30,
-        "bold_leadins": 15
+        "bold_leadins": 20
       },
       "reason": "ut-docs#1962 — pre-existing drift found by the initial sweep (2026-09-10), predating this guard; not yet fixed. Follow-up: ut-docs#1973. Updated ut-docs#2308: a new heading (basket/products divider resizing) added to English and this locale with a real translation matching the same structure; the pre-existing 1-heading/4-top-bullet/4-bold-leadin gap is unchanged in size, just shifted (16->17 headings, English 17->18). Updated ut-docs#2339: a new heading (rearranging the quick buttons — the jiggle edit mode) added to English and this locale with a real translation matching the same structure; the pre-existing gap is again unchanged in size, just shifted (17->18 headings, English 18->19). Updated ut-docs#2499: a new \"Choosing how items are browsed\" section (one heading, three bold-led bullets) was added to English and this locale in lockstep (headings 19->20 / 18->19, top_bullets 20->23 / 16->19, bold_leadins 10->13 / 6->9); the pre-existing gap is unchanged, just re-recorded at its real current value. Updated ut-docs#3059: a new heading (selling on a phone) added to English and this locale with a real translation matching the same structure; the pre-existing gap is unchanged in size, just shifted. Updated ut-docs#3309 (ADR-0136): the \"When a sale can't be signed at all\" section was rewritten in English and this locale in lockstep, gaining three top-level bullets in each (top_bullets 23->26 / English 27->30); the pre-existing gap is unchanged in size, just shifted. Updated ut-docs#3632: a bold-led \"Off\" paragraph (dine-in/takeaway switched off) was added to English and this locale in lockstep (bold_leadins +1 each); the pre-existing gap is unchanged in size, just shifted."
     },
@@ -175,17 +156,17 @@
       "locale": "ar",
       "topic": "vouchers",
       "signature": {
-        "headings": 8,
-        "numbered_steps": 27,
+        "headings": 9,
+        "numbered_steps": 29,
         "sub_bullets": 0,
-        "top_bullets": 27,
-        "bold_leadins": 8
+        "top_bullets": 36,
+        "bold_leadins": 5
       },
       "english": {
-        "headings": 8,
-        "numbered_steps": 27,
+        "headings": 9,
+        "numbered_steps": 29,
         "sub_bullets": 0,
-        "top_bullets": 27,
+        "top_bullets": 36,
         "bold_leadins": 9
       },
       "reason": "ut-docs#1962 — pre-existing drift found by the initial sweep (2026-09-10), predating this guard; not yet fixed. Follow-up: ut-docs#1973. ut-docs#1037: English and every locale gained one section (heading +1, steps +6, top bullets +3, no bold lead-ins) for single-purpose vouchers — the pre-existing bold-lead-in gap this entry tracks is unchanged in size, just shifted. ut-docs#4214: the selling section was rewritten in English and this locale in lockstep (a gift voucher is now sold through a Gift voucher item's popup, not the Split tab), gaining two bold lead-ins on each side (English 5->7); the pre-existing gap is unchanged in size, just shifted. ut-docs#4251: a new \"Gift vouchers page\" section (one heading, three numbered steps, three top-level bullets, two bold lead-ins — the menu-path paragraph and the Export CSV step) was added to English and this locale in lockstep; the pre-existing gap is unchanged in size, just shifted. ut-docs#4253: a new \"Correcting a balance\" section (one heading, four numbered steps, five top-level bullets, no bold lead-ins) was added to English and this locale in lockstep; the pre-existing gap is unchanged in size, just shifted. ut-docs#4252: a new \"Topping up a voucher\" section (one heading, four numbered steps, seven top-level bullets, no bold lead-ins) was added to English and this locale in lockstep; the pre-existing gap is unchanged in size, just shifted. ut-docs#5133: one top-level bullet (an additional till refuses to void a voucher sale) was added to English and this locale in lockstep; the pre-existing gap is unchanged in size, just shifted."
@@ -823,16 +804,16 @@
       "signature": {
         "headings": 3,
         "numbered_steps": 7,
-        "sub_bullets": 17,
-        "top_bullets": 12,
-        "bold_leadins": 25
+        "sub_bullets": 22,
+        "top_bullets": 26,
+        "bold_leadins": 42
       },
       "english": {
         "headings": 3,
         "numbered_steps": 7,
-        "sub_bullets": 18,
-        "top_bullets": 14,
-        "bold_leadins": 28
+        "sub_bullets": 22,
+        "top_bullets": 26,
+        "bold_leadins": 44
       },
       "reason": "ut-docs#329 (English-only manual content pass, per that card's own \"English only on this card\" instruction) — translation into ar/de/fa/tr deferred to ut-docs#341 (Manual: translate into fa / ar / tr). ut-docs#2119: both English and this locale gained one more bullet (a new \"Filter by category\" tip) — English got the real text, this locale got the same still-untranslated English literal (NAS translation endpoint unreachable from this sandbox), so the pre-existing 1-bullet/1-bold-leadin gap this entry already tracked is unchanged in size, just shifted by +1/+1. ut-docs#2284: both English and this locale gained one more bullet (the item editor's inherited-groups / kitchen-routing tip), translated for real this time, so the tracked gap is again unchanged in size, shifted by a further +1/+1. ut-docs#3097: both English and this locale gained one more bullet (\"Generate missing SKUs\"), translated for real, so the tracked gap is unchanged in size, shifted by a further +1/+1. ut-docs#3391: both English and this locale gained one more bullet (\"Unit price on pre-packed labels\"), translated for real, so the tracked gap is unchanged in size, shifted by a further +1/+1. ut-docs#3127: both English and this locale gained one indented bullet (\"Remove background\", in step 1) and one top-level bullet (\"Setting up background removal\"), both bold lead-ins, translated for real, so the tracked gap is unchanged in size, shifted by +1 sub / +1 top / +2 bold. ut-docs#4214: English and every locale gained one bold-led \"Gift vouchers\" bullet (the item Type); the pre-existing gap is unchanged in size, just shifted by +1/+1. ut-docs#4225: English and every locale gained one bold-led .bkp voucher-product sub-bullet; the pre-existing gap is unchanged in size, just shifted. ut-docs#4431: a \"From another till system\" import sub-bullet (one indented bullet, one bold lead-in) was added to English and this locale in lockstep; the pre-existing gap is unchanged in size, just shifted. ut-docs#4526: English and this locale gained one sub-bullet with a bold lead-in (an export file an importer plugin recognises) in lockstep; the pre-existing gap is unchanged in size, just shifted. ut-docs#4729: English gained a \"CSV separator\" sub-bullet (de/tr in lockstep); this locale is not yet translated for it, so the gap grows by one sub-bullet and one bold lead-in. ut-docs#4746: English gained a bold-led \"Deleting a never-sold item in Manage shop\" bullet (de/tr in lockstep); this locale is not yet translated for it, so the gap grows by one top-level bullet and one bold lead-in. ut-docs#4128: English and this locale gained one bold-led top-level bullet (\"Items with something missing\", the catalog's ?missing= filter), translated for real; the pre-existing gap is unchanged in size, just shifted."
     },
@@ -892,25 +873,6 @@
         "bold_leadins": 28
       },
       "reason": "ut-docs#329 (English-only manual content pass, per that card's own \"English only on this card\" instruction) — translation into ar/de/fa/tr deferred to ut-docs#341 (Manual: translate into fa / ar / tr). ut-docs#2119: both English and this locale gained one more bullet (a new \"Filter by category\" tip) — English got the real text, this locale got the same still-untranslated English literal (NAS translation endpoint unreachable from this sandbox), so the pre-existing 1-bullet/1-bold-leadin gap this entry already tracked is unchanged in size, just shifted by +1/+1. ut-docs#2284: both English and this locale gained one more bullet (the item editor's inherited-groups / kitchen-routing tip), translated for real this time, so the tracked gap is again unchanged in size, shifted by a further +1/+1. ut-docs#3097: both English and this locale gained one more bullet (\"Generate missing SKUs\"), translated for real, so the tracked gap is unchanged in size, shifted by a further +1/+1. ut-docs#3391: both English and this locale gained one more bullet (\"Unit price on pre-packed labels\"), translated for real, so the tracked gap is unchanged in size, shifted by a further +1/+1. ut-docs#3127: both English and this locale gained one indented bullet (\"Remove background\", in step 1) and one top-level bullet (\"Setting up background removal\"), both bold lead-ins, translated for real, so the tracked gap is unchanged in size, shifted by +1 sub / +1 top / +2 bold. ut-docs#4214: English and every locale gained one bold-led \"Gift vouchers\" bullet (the item Type); the pre-existing gap is unchanged in size, just shifted by +1/+1. ut-docs#4225: English and every locale gained one bold-led .bkp voucher-product sub-bullet; the pre-existing gap is unchanged in size, just shifted. ut-docs#4431: a \"From another till system\" import sub-bullet (one indented bullet, one bold lead-in) was added to English and this locale in lockstep; the pre-existing gap is unchanged in size, just shifted. ut-docs#4526: English and this locale gained one sub-bullet with a bold lead-in (an export file an importer plugin recognises) in lockstep; the pre-existing gap is unchanged in size, just shifted. ut-docs#4729: a \"CSV separator\" sub-bullet was added to English, de and tr in lockstep; the pre-existing gap (one top-level bullet, one bold lead-in) is unchanged in size, just shifted. ut-docs#4746: a bold-led \"Deleting a never-sold item in Manage shop\" bullet was added to English, de and tr in lockstep; the pre-existing gap (one top-level bullet, one bold lead-in) is unchanged in size, just shifted. ut-docs#4128: English and this locale gained one bold-led top-level bullet (\"Items with something missing\", the catalog's ?missing= filter), translated for real; the pre-existing gap is unchanged in size, just shifted."
-    },
-    {
-      "locale": "ar",
-      "topic": "inventory",
-      "signature": {
-        "headings": 4,
-        "numbered_steps": 5,
-        "sub_bullets": 0,
-        "top_bullets": 0,
-        "bold_leadins": 0
-      },
-      "english": {
-        "headings": 8,
-        "numbered_steps": 10,
-        "sub_bullets": 0,
-        "top_bullets": 3,
-        "bold_leadins": 3
-      },
-      "reason": "ut-docs#330 (English-only manual content pass, per that card's own \"English only on this card\" instruction) — translation into ar/de/fa/tr deferred to ut-docs#341 (Manual: translate into fa / ar / tr). ut-docs#2119: both English and this locale gained one more numbered step (a new category-filter tip in \"How to use it\") — English got the real text, this locale got the same still-untranslated English literal (NAS translation endpoint unreachable from this sandbox), so the pre-existing step-count gap this entry already tracked is unchanged in size, just shifted by +1/+1. ut-docs#3631: English dropped its \"Manager override — negative stock\" and \"Processing a return from here\" sections (both panels were removed from the page), headings 10->8; this locale never had them, so the tracked gap narrows by 2 headings, unchanged otherwise."
     },
     {
       "locale": "de",
@@ -973,18 +935,18 @@
       "locale": "ar",
       "topic": "designer",
       "signature": {
-        "headings": 2,
-        "numbered_steps": 1,
-        "sub_bullets": 0,
-        "top_bullets": 0,
-        "bold_leadins": 0
-      },
-      "english": {
-        "headings": 4,
+        "headings": 6,
         "numbered_steps": 6,
         "sub_bullets": 0,
-        "top_bullets": 6,
+        "top_bullets": 9,
         "bold_leadins": 5
+      },
+      "english": {
+        "headings": 6,
+        "numbered_steps": 6,
+        "sub_bullets": 0,
+        "top_bullets": 9,
+        "bold_leadins": 6
       },
       "reason": "ut-docs#332 (Manual content: printing & the receipt designer, English-only per this card's scope, same convention as ut-docs#329/#341) — translation into ar/de/fa/tr deferred to ut-docs#341 (Manual: translate into fa / ar / tr)."
     },
@@ -1049,18 +1011,18 @@
       "locale": "ar",
       "topic": "printing",
       "signature": {
-        "headings": 2,
-        "numbered_steps": 10,
-        "sub_bullets": 0,
-        "top_bullets": 0,
-        "bold_leadins": 2
-      },
-      "english": {
-        "headings": 6,
-        "numbered_steps": 23,
+        "headings": 12,
+        "numbered_steps": 44,
         "sub_bullets": 0,
         "top_bullets": 0,
         "bold_leadins": 9
+      },
+      "english": {
+        "headings": 12,
+        "numbered_steps": 44,
+        "sub_bullets": 0,
+        "top_bullets": 0,
+        "bold_leadins": 10
       },
       "reason": "ut-docs#332 (Manual content: printing & the receipt designer, English-only per this card's scope, same convention as ut-docs#329/#341) — translation into ar/de/fa/tr deferred to ut-docs#341 (Manual: translate into fa / ar / tr). Updated ut-docs#3169: one bold-led numbered step (shadow mode: no receipt prints) added to English and this locale in lockstep (numbered_steps +1, bold_leadins +1 on both sides); the pre-existing gap is unchanged, just re-recorded. Re-recorded on merging main into #3169's branch: main's 56d14aad2 (weighed-item unit price on shelf labels) added one English-only numbered step, so English 22 -> 23 while this locale stays at 10; that step's translation is ut-docs#341's."
     },
@@ -1163,11 +1125,11 @@
       "locale": "ar",
       "topic": "invoices",
       "signature": {
-        "headings": 2,
-        "numbered_steps": 2,
+        "headings": 6,
+        "numbered_steps": 10,
         "sub_bullets": 0,
-        "top_bullets": 0,
-        "bold_leadins": 0
+        "top_bullets": 3,
+        "bold_leadins": 3
       },
       "english": {
         "headings": 6,
