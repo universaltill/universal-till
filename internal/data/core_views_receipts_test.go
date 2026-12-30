@@ -98,7 +98,7 @@ func TestSalesReceiptsView(t *testing.T) {
 		masked_pan, auth_code, terminal_id, trace_id, reference, voucher_id) VALUES
 		('p1', 's1', 'card', 1000, 0, 200, '************4242', 'AUTHCODE9', 'TERMID7', 'TRACEID5', 'REFXYZ', NULL),
 		('p2', 's1', 'cash', 500, 150, 50, NULL, NULL, NULL, NULL, NULL, 'VOUCHERID3'),
-		('p3', 's2', 'cash', 300, 0, 50, NULL, NULL, NULL, NULL, NULL, NULL),
+		('p3', 's2', 'cash', -300, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL),
 		('p0', 's-before', 'cash', 100, 0, 999, NULL, NULL, NULL, NULL, NULL, NULL)`)
 	mustExec(t, dbo, `INSERT INTO fiscal_tse_signatures(sale_id, signature) VALUES('s1', 'sig')`)
 	mustExec(t, dbo, `INSERT INTO fiscal_receipt_evidence(sale_id, qr_payload) VALUES('s2', 'qr')`)
@@ -129,9 +129,9 @@ func TestSalesReceiptsView(t *testing.T) {
 		`"payments":[{"method_id":"card","amount_minor":1000,"tip_minor":200},{"method_id":"cash","amount_minor":350,"tip_minor":50}]}`
 	s2 := `{"id":"s2","receipt_no":"R-2","sale_type":"return","business_date":"2026-10-09","created_at":"` + stored(9, 9, 0, 0) + `",` +
 		`"till_id":"till-a","cashier_id":"","currency":"GBP","subtotal_minor":-300,"discount_minor":0,"tax_minor":-50,"total_minor":-300,` +
-		`"tip_minor":-50,"fiscal_signed":true,"lines":[` +
+		`"tip_minor":0,"fiscal_signed":true,"lines":[` +
 		`{"line_no":1,"item_id":"i1","variant_id":"","name":"Haircut","sku":"HC","quantity":-1,"unit_price_minor":300,"discount_minor":0,"tax_minor":-50,"total_minor":-300}],` +
-		`"payments":[{"method_id":"cash","amount_minor":300,"tip_minor":-50}]}`
+		`"payments":[{"method_id":"cash","amount_minor":-300,"tip_minor":0}]}`
 	s5 := `{"id":"s5","receipt_no":"R-5","sale_type":"sale","business_date":"2026-10-09","created_at":"` + stored(9, 11, 0, 0) + `",` +
 		`"till_id":"till-a","cashier_id":"u1","currency":"GBP","subtotal_minor":0,"discount_minor":0,"tax_minor":0,"total_minor":0,` +
 		`"tip_minor":0,"fiscal_signed":false,"lines":[],"payments":[]}`

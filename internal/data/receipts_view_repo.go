@@ -105,7 +105,7 @@ func (r *POSRepo) ListReceiptViewRows(ctx context.Context, businessDate string, 
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT s.id, s.receipt_no, s.sale_type, s.created_at, COALESCE(s.till_id, ''), COALESCE(s.cashier_id, ''),
 		       s.currency, s.subtotal, s.discount_total, s.tax_total, s.total,
-		       (SELECT COALESCE(SUM(CASE WHEN s.sale_type = 'return' THEN -p.tip_amount ELSE p.tip_amount END), 0) FROM payments p WHERE p.sale_id = s.id),
+		       (SELECT COALESCE(SUM(p.tip_amount), 0) FROM payments p WHERE p.sale_id = s.id),
 		       EXISTS (SELECT 1 FROM fiscal_tse_signatures f WHERE f.sale_id = s.id)
 		         OR EXISTS (SELECT 1 FROM fiscal_receipt_evidence e WHERE e.sale_id = s.id)
 		FROM sales s
@@ -171,11 +171,10 @@ func (r *POSRepo) ListReceiptViewRows(ctx context.Context, businessDate string, 
 	lineRows.Close()
 
 	payRows, err := r.db.QueryContext(ctx, `
-		SELECT p.sale_id, p.method_id, p.amount - p.change_given,
-		       CASE WHEN s.sale_type = 'return' THEN -p.tip_amount ELSE p.tip_amount END
-		FROM payments p JOIN sales s ON s.id = p.sale_id
-		WHERE p.sale_id IN (`+in+`)
-		ORDER BY p.sale_id, p.paid_at, p.rowid`, ids...)
+		SELECT sale_id, method_id, amount - change_given, tip_amount
+		FROM payments
+		WHERE sale_id IN (`+in+`)
+		ORDER BY sale_id, paid_at, rowid`, ids...)
 	if err != nil {
 		return nil, fmt.Errorf("list receipt view payments: %w", err)
 	}

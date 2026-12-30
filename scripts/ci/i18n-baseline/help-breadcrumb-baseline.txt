@@ -7,3 +7,5 @@ fa/users.md:10:settings.privacy.title translation still describes the old opt-in
 tr/users.md:10:settings.privacy.title translation still describes the old opt-in wizard step; Weblate re-translates this item from the English change (ADR-0160), breadcrumb follows then
 fa/sell.md:6:settings.payments.title translation does not have the paragraph "Already paid back on the card terminal" yet (ut-docs#8978); Weblate translates it from the English (ADR-0160), breadcrumb follows then
 tr/sell.md:6:settings.payments.title translation does not have the paragraph "Already paid back on the card terminal" yet (ut-docs#8978); Weblate translates it from the English (ADR-0160), breadcrumb follows then
+ar/multitill.md:2:settings.cat.devices.label translation predates the sentence about allowing other tills on an Android main till; Weblate translates it from the English (ADR-0160), breadcrumb follows then
+ar/power.md:2:settings.cat.staff.label translation still describes the PIN that is now off by default; Weblate re-translates this item from the English change (ADR-0160), breadcrumb follows then

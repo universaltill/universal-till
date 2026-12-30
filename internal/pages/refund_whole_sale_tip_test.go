@@ -4,6 +4,10 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+
+	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/settings"
 )
 
 // lastReturn is the money of the newest return: amount and the tip in it.
@@ -102,7 +106,48 @@ func TestRefundTip_TwoCardPayments(t *testing.T) {
 	for _, a := range refundLegRowsByID(t, rig) {
 		sum += a
 	}
-	if sum != want || tips != 20 {
-		t.Fatalf("paid back %d over the payments, want %d with tips %d", sum, want, tips)
+	var back int64
+	if err := rig.dp.Db.QueryRow(`SELECT SUM(p.tip_amount) FROM payments p JOIN sales s ON s.id = p.sale_id WHERE s.sale_type = 'return'`).Scan(&back); err != nil {
+		t.Fatal(err)
+	}
+	if sum != want || tips != 20 || back != 20 {
+		t.Fatalf("paid back %d over the payments with a tip of %d, want %d with %d", sum, back, want, tips)
+	}
+}
+
+// Turkey signs per sale on the payment device, not through a signing plugin.
+func TestRefundTip_NotWhereADeviceIssuesTheReceipt(t *testing.T) {
+	m := newMoneyRig(t, 1, "TRY")
+	d := m.dp
+	ctx := t.Context()
+	if ok, err := tipReturnUnsigned(ctx, d); err != nil || !ok {
+		t.Fatalf("before: %v %v", ok, err)
+	}
+	for _, country := range []string{"TR", "DE"} {
+		d.UpdateState(func(s *common.RuntimeState) { s.Country = country })
+		for value, want := range map[string]bool{"false": true, "true": false} {
+			if err := settings.NewStore(d.Db).Set(ctx, fiscal.KeySystemOfRecord, value); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := tipReturnUnsigned(ctx, d); err != nil || ok != want {
+				t.Fatalf("%s, system of record %s: tip returned = %v (%v), want %v", country, value, ok, err, want)
+			}
+		}
+	}
+}
+
+// The answer of the terminal was lost with the tip in it. A signer installed since
+// then must not make the confirmed refund impossible to record.
+func TestRefundTip_ConfirmedAfterASignerWasInstalled(t *testing.T) {
+	m := newMoneyRig(t, 1, "EUR")
+	m.exec(t, `UPDATE payments SET amount = amount + 20, tip_amount = 20`)
+	leg := m.lose("lost", 1)
+	if leg.AmountMinor != 140 {
+		t.Fatalf("asked for %d, want 140", leg.AmountMinor)
+	}
+	signerAnswering(t, m.dp, "com.test.signer", `{"status":"approved"}`)
+	m.say(leg, "refunded", http.StatusOK)
+	if a, tip := m.lastReturn(t); a != 140 || tip != 20 {
+		t.Fatalf("recorded %d with tip %d, want 140 with 20", a, tip)
 	}
 }

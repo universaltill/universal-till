@@ -534,13 +534,22 @@ func refundLinesFromForm(detail data.SaleDetail, guard refundGuardState, locatio
 // returns every item. Where sales are signed the tip stays, see tipReturnUnsigned.
 func refundTipForWholeSale(ctx context.Context, d *common.Deps, detail data.SaleDetail, guard refundGuardState, lines []pos.SaleLineInput, method string) (int64, string, error) {
 	unsigned, err := tipReturnUnsigned(ctx, d)
-	if err != nil || !unsigned || !allRemainingChosen(detail, guard, lines) {
+	if err != nil || !unsigned {
 		return 0, "", err
+	}
+	tip, recipient := wholeSaleTip(detail, guard, lines, method)
+	return tip, recipient, nil
+}
+
+// wholeSaleTip is the tip of a whole-sale refund, whatever signs the sales.
+func wholeSaleTip(detail data.SaleDetail, guard refundGuardState, lines []pos.SaleLineInput, method string) (int64, string) {
+	if !allRemainingChosen(detail, guard, lines) {
+		return 0, ""
 	}
 	for _, before := range []map[string]float64{guard.returned, guard.returnedQtyByLine} {
 		for _, qty := range before {
 			if qty > 0 {
-				return 0, "", nil
+				return 0, ""
 			}
 		}
 	}
@@ -555,7 +564,7 @@ func refundTipForWholeSale(ctx context.Context, d *common.Deps, detail data.Sale
 			recipient = p.TipRecipient
 		}
 	}
-	return tip, recipient, nil
+	return tip, recipient
 }
 
 // tipReturnUnsigned: nothing signs this shop's sales, neither by law nor because
@@ -564,8 +573,12 @@ func tipReturnUnsigned(ctx context.Context, d *common.Deps) (bool, error) {
 	if plugins.SharedBus(d.Db).HasSubscribers(fiscalSignAskEvent) {
 		return false, nil
 	}
-	mustSign, err := saleMustBeSigned(ctx, d)
-	return !mustSign, err
+	country := d.CurrentState().Country
+	if !fiscal.RequiresHardGate(country) && !fiscal.RequiresPerSaleDeviceReceipt(country) {
+		return true, nil
+	}
+	record, err := fiscal.IsSystemOfRecord(ctx, fiscalSettingsReader(d))
+	return !record, err
 }
 
 // refundCharges is a refund's charge list: every charge of the original
@@ -1112,8 +1125,13 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
 			return
 		}
-		if confirmed != nil && confirmed.leg.AmountMinor == refundTotal.Minor() {
-			tipAmount = 0 // the money already went back without the tip
+		if confirmed != nil {
+			// The money already went back: what was sent decides about the tip,
+			// not whether this shop signs its sales today.
+			tipAmount, tipRecipient = wholeSaleTip(detail, guard, lines, method)
+			if confirmed.leg.AmountMinor == refundTotal.Minor() {
+				tipAmount = 0
+			}
 		}
 		refundTotal = refundTotal.Add(money.FromMinor(tipAmount))
 
