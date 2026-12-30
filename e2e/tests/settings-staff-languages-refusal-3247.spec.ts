@@ -19,7 +19,7 @@ test('settings: a staff-languages refusal replaces the generic server-error bann
   });
   await Promise.all([
     page.waitForResponse((r) => r.url().includes('/api/settings/staff-languages') && r.status() === 400),
-    card.getByRole('button').click(),
+    card.getByRole('button', { name: 'Save' }).click(),
   ]);
   await expect(page.locator('#staff-languages-msg')).not.toBeEmpty();
   // Recorded at request end: the banner self-heals on the next 2xx, so a
@@ -39,7 +39,7 @@ test('settings: an empty 400 body leaves the generic server-error banner up', as
   const card = page.locator('#settings-staff-languages');
   await Promise.all([
     page.waitForResponse((r) => r.url().includes('/api/settings/staff-languages') && r.status() === 400),
-    card.getByRole('button').click(),
+    card.getByRole('button', { name: 'Save' }).click(),
   ]);
   await expect(page.locator('#staff-languages-msg')).toBeEmpty();
   expect(await alertHiddenAfter()).toBe(false);

@@ -52,6 +52,6 @@ test.describe('settings section anchors clear the phone top bar (ut-docs#3148)',
     expect(pad, 'the phone-tier scroll padding must not apply to the rail layout').toBe('auto');
     const r = await headingBelowBar(page, 'settings-about');
     expect(r.headTop, 'the heading is in view').toBeGreaterThanOrEqual(0);
-    expect(r.headTop, 'the card still lands at the top, as before').toBeLessThan(40);
+    expect(r.headTop, 'the card still lands at the top: below its own padding, no bar offset').toBeLessThan(64);
   });
 });

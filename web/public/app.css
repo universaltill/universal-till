@@ -980,6 +980,7 @@ html[dir="rtl"] .backoffice-problem > details:not([open]) > summary::before, htm
 /* History is its own grid row spanning both columns, so all six columns fit at 900-1199px. */
 .shifts-history-card { grid-column: 1 / -1; }
 #shift-result { min-block-size: 1.3rem; margin-block-start: .5rem; }
+#close-shift-form > details > summary { min-block-size: 44px; display: flex; align-items: center; }
 /* the cash-count grid sits in the narrow form column: inputs must shrink to their cell */
 #denom-grid input { inline-size: 100%; min-inline-size: 0; }
 .shifts-close-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem .6rem; }
@@ -7218,6 +7219,11 @@ h3.set-name { margin: 0; font-size: 1rem; font-weight: 400; }
    "Light: no animations, flat look (fastest)") must never outgrow its card
    at 360px — it shrinks and the native control truncates the label. */
 .set-row select { max-inline-size: 100%; min-inline-size: 0; }
+/* Long currency controls and their action must wrap inside the Settings card
+   at phone widths. The label is itself a flex container, so cap its width as
+   well as the controls it contains. */
+#settings-currency .set-row { max-inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+#settings-currency .set-row > :is(select, input, .btn) { min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; }
 /* ut-docs#7015: a long path in a settings row has no break point; let it wrap inside the card. */
 .set-row code { max-inline-size: 100%; min-inline-size: 0; overflow-wrap: anywhere; }
 /* Stacked checkbox row (was an inline style on four stock/receipt labels). */
@@ -7388,7 +7394,7 @@ fieldset[data-main-till-lock]:disabled :is(input, textarea, select) { opacity: .
 html.ir-cover-check *, html.ir-cover-check *::before, html.ir-cover-check *::after { pointer-events: auto !important; }
 /* ut-docs#8757/#8773: who can read the report, and the tick that confirms it,
    in one touch row: whole on screen under Save as the panel opens at 1024x600. */
-.bugreport-partner-confirm { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: .25rem; font-size: .8rem; line-height: 1.25; }
+.bugreport-partner-confirm { display: flex; align-items: center; gap: .6rem; min-block-size: 44px; margin-block-start: 0; font-size: .8rem; line-height: 1.25; }
 .bugreport-partner-confirm input { inline-size: 1.4rem; block-size: 1.4rem; flex: none; }
 /* Stays in the page while empty, or a screen reader would not announce it. */
 #ir-partner-refused { margin: 0; }
@@ -9456,6 +9462,7 @@ html[dir="rtl"] .reader-id-details:not([open]) summary::before { content: "\25C2
 .settings-tree-sub { margin-inline-start: 1.1rem; border-inline-start: 2px solid var(--border); }
 .settings-tree .tag.count { margin-inline-start: .5rem; min-inline-size: 1.4rem; text-align: center; }
 .tills-lazy { min-block-size: 3rem; }
+#reader-settings { overflow: visible; padding-block-end: 1rem; }
 .tills-group { margin-block-start: 1.4rem; padding-block-start: 1rem; border-block-start: 1px solid var(--border); }
 .tills-action { margin-block-start: 1.4rem; padding: 1rem; border: 2px solid var(--accent); border-radius: .5rem; }
 .tills-action h3 { margin-block-start: 0; }

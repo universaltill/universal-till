@@ -48,7 +48,7 @@ for (const vp of [
     await page.screenshot({ path: testInfo.outputPath('start.png'), fullPage: true });
 
     await page.locator('a.selforder-lang[lang="fa"]:visible').click();
-    await expect(page).toHaveURL(/\/self-order\/shop$/);
+    await expect(page).toHaveURL(/\/self-order\/type$/);
     await expect(page.locator('html')).toHaveAttribute('lang', 'fa');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await page.screenshot({ path: testInfo.outputPath('shop-fa.png'), fullPage: true });

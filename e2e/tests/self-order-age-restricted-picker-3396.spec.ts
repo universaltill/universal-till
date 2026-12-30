@@ -55,10 +55,12 @@ test('the kiosk payment picker sends an age-restricted basket to the counter up 
 
       const modal = kiosk.locator('#selforder-modal');
       await expect(modal).toBeVisible();
-      const msg = modal.locator('.payment-picker-blocked');
+      // No card machine on this till: the kiosk is a pay-at-the-counter kiosk, so the
+      // window says so itself. With a machine it is the blocked picker (Go tests).
+      const msg = modal.locator('.payment-picker-blocked, p[data-pay-choice]').first();
       await expect(msg).toBeVisible();
       if (!vp.lang) {
-        await expect(msg).toContainText('Please pay at the counter');
+        await expect(msg).toContainText(/pay .*at the counter/i);
         await expect(modal.locator('h3')).toHaveText('Pay at the counter');
       }
       await expect(modal.locator('button[name="method"]'), 'no payment method is offered').toHaveCount(0);
@@ -81,6 +83,7 @@ test('the kiosk payment picker sends an age-restricted basket to the counter up 
       // Leave the walk-up kiosk basket empty for the next test.
       const remove = cart.locator('button[hx-post="/api/self-order/remove"]');
       while (await remove.count()) {
+        if (!(await remove.first().isVisible())) await kiosk.getByTestId('kiosk-basket-open').click();
         await Promise.all([
           kiosk.waitForResponse((r) => r.url().includes('/api/self-order/remove')),
           remove.first().click(),

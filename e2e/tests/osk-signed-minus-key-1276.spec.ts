@@ -96,7 +96,7 @@ test.describe('osk.js numeric minus key (ut-docs#1276)', () => {
     await setOskMode(page, 'on');
     await ensureShiftOpen(page);
 
-    await page.locator('details.catalog-extra summary', { hasText: /adjustment/i }).click();
+    await page.locator('details.catalog-extra summary', { hasText: /^Cash adjustment \/ payout$/i }).click();
     await page.locator('#adjustment-form select[name="type"]').selectOption('payout');
 
     const amount = page.locator('#adjust-pounds');

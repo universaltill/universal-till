@@ -15,6 +15,11 @@ const line = (page: Page) => byId(page, 'power-update-line');
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect((await page.request.post('/api/settings/power-pin', { form: { value: 'on' } })).status()).toBe(204);
+});
+
+test.afterEach(async ({ page }) => {
+  await page.request.post('/api/settings/power-pin', { form: { value: '' } }).catch(() => undefined);
 });
 
 // What the release server answers from now on, and the till asks it.

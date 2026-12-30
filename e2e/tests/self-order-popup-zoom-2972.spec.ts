@@ -158,6 +158,8 @@ const closingLog = (k: Page) => k.evaluate(() => {
 async function emptyBasket(k: Page) {
   const remove = k.locator('#selforder-cart button[hx-post="/api/self-order/remove"]');
   while (await remove.count()) {
+    // The order lies in the bar at the bottom, closed at first.
+    if (!(await remove.first().isVisible())) await k.getByTestId('kiosk-basket-open').click();
     await Promise.all([
       k.waitForResponse((r) => r.url().includes('/api/self-order/remove')),
       remove.first().click(),
