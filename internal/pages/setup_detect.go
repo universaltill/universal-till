@@ -97,6 +97,7 @@ var setupTimezoneCountry = map[string]string{
 	"Europe/Ankara":       "TR", // deprecated tzdata alias for Europe/Istanbul
 	"Asia/Dubai":          "AE",
 	"Asia/Riyadh":         "SA",
+	"Asia/Qatar":          "QA",
 	"Asia/Kolkata":        "IN",
 	"Asia/Calcutta":       "IN", // pre-1996 tzdata alias for Asia/Kolkata
 	"Asia/Karachi":        "PK",

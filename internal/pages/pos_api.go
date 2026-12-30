@@ -4502,6 +4502,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 		custName, custLines := receiptCustomerLines(r.Context(), d, design, saleID)
 		receiptHTML, renderErr := renderReceipt(funcs, receiptNo, saleLines, payments, dbSubtotal, dbTax, dbTotal, d.CurrentState().TaxInclusive, discount.Minor(), discountType, discountRaw, legalBlocks, printerUnavailable, unsignedOverride, unsignedFiscalSigning, unsignedCannotSign, tseSignature, deviceReceipt,
 			shopNameOrEmpty(r.Context(), d), design, tableLabelForReceipt, issuedVouchers, printerCfg.ReceiptPolicy, receiptEvidence, trackingView, customerLocale, locale, saleInput.ChargesTotal().Minor(), withDisplayNo(repo.DisplayNoByReceipt(r.Context(), receiptNo)), withTestShop(isTestShop(r.Context(), d)),
+			withTaxRows(receiptTaxRowsShown(design.ShowTax, d.CurrentState().TaxRateBP, dbTax)),
 			withCustomer(custName, custLines), withMethodNames(receiptMethodNames(r.Context(), repo)), withSalePaper(r.Context(), d, receiptNo, customerLocale))
 		if renderErr != nil {
 			printerUnavailable = true
@@ -4891,6 +4892,13 @@ func withDisplayNo(no string) receiptOpt {
 	return func(m map[string]any) { m["DisplayNo"] = no }
 }
 
+// withTaxRows sets whether the Subtotal and Tax rows show, the answer of
+// receiptTaxRowsShown (ut-docs#8894). Without it they follow the designer's
+// show-tax flag, which alone still gates the vouchers-issued row.
+func withTaxRows(show bool) receiptOpt {
+	return func(m map[string]any) { m["TaxRows"] = show }
+}
+
 // withCustomer (ut-docs#8255): the customer block, same content and order as
 // the paper Meta block (buildReceiptDocIn). Empty name: no block.
 func withCustomer(name string, lines []string) receiptOpt {
@@ -5076,6 +5084,7 @@ func renderReceipt(funcs template.FuncMap, receiptNo string, lines []pos.SaleLin
 		"DesignFooter":  design.Footer,
 		"DesignVAT":     receiptVATLine(design, screenLocale),
 		"ShowTax":       design.ShowTax,
+		"TaxRows":       design.ShowTax, // withTaxRows overrides
 		"ShowBarcode":   design.ShowBarcode,
 		// ut-docs#908: the customer order-tracking QR — nil means no block.
 		"Tracking": tracking,

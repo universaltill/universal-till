@@ -87,7 +87,7 @@
       "tr": "99af83ca3e7a1522a4080fca3d6c93d84caf43eaf78360d43494b8df3db5c0df"
     },
     "designer": {
-      "en": "b64d4e082de3b9993f00ca6c536dda1195b89ac5afed8fe3d9ecd5fdba42bd8f",
+      "en": "20bbc5077e632d40b337efd1d02350eac391ca7e258bf4131300481bf2e0587b",
       "fa": "4f511f0c74ff56502019b90cc6ce4a7e23d72a7f701c8f364e3f40dcc2179150",
       "ar": "51fe7f8aa86f7f1663875134f2e66ab120144a58fbef67d20367cee384c978a1",
       "tr": "bd2ae6cd8ae4f71393c4ddd47ae361c0a1f835f38edb14ce37d93ba42a959979"
@@ -1105,7 +1105,7 @@
       "sha256": "2ac65c7fbf64755ba1a302e661618a78d1a5b267009c470eb7f4483cd1ee6524"
     },
     "internal/pages/setup_detect.go": {
-      "sha256": "b4e679697651dd79960631f02d9a2a1e3907cecc78b561e830dc3a95dda1471d"
+      "sha256": "f6247e4391a734328e8f838f18aba4bb4638e89d98497fad1f2a00a5a2f58a70"
     },
     "internal/pages/setup_language_catalog.go": {
       "sha256": "783dc3e618e1ef8714e55193f56dfce518aa28fdc0f36a6079ce400f77c22f12"
@@ -2698,7 +2698,7 @@
       "sha256": "50213fbeabeea6d75b0677a9fb1c612f182802ff5fa00fecc2cf5b84b90994ba"
     },
     "web/ui/partials/receipt.html": {
-      "sha256": "842fb660e2f7c8e666b0de7134c416a313486d1afe2ea01131817e8d19fd5216"
+      "sha256": "f7ec642bc91a778ae2e46cca6f2ef21963901ca4c4a44358eebe147938206dbc"
     },
     "web/ui/partials/receipt_auto_reset.html": {
       "sha256": "fd7927c49b5429d97a6c53cf8ec977d88cc57d4c56acc69ca647a17eee5ea461"
