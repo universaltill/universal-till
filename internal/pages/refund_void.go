@@ -68,9 +68,8 @@ func refundAsVoid(ctx context.Context, d *common.Deps, repo *data.PaymentLegJour
 	return false, nil
 }
 
-// refundWholeLeg is the one payment this refund pays back in full. Not when a tip
-// was paid with it (the return does not contain the tip), and not when anything
-// was already paid back or that is not known.
+// refundWholeLeg is the one payment this refund pays back in full, tip included.
+// It refuses a payment already paid back or whose refund state is not known.
 func refundWholeLeg(legs []refundLeg, legRefunds []data.RefundLegRefund, total int64) (refundLeg, bool) {
 	id := ""
 	switch {
@@ -81,7 +80,7 @@ func refundWholeLeg(legs []refundLeg, legRefunds []data.RefundLegRefund, total i
 	}
 	for _, l := range legs {
 		if id != "" && l.PaymentID == id {
-			return l, l.TraceID != "" && total == l.Amount && l.Remaining == l.Amount && l.TipAmount == 0 && l.Booked != nil && *l.Booked == 0
+			return l, l.TraceID != "" && total == l.Amount && l.Remaining == l.Amount && l.Booked != nil && *l.Booked == 0
 		}
 	}
 	return refundLeg{}, false

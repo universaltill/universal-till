@@ -123,6 +123,18 @@ func TestWorkerAllocationsSummary_Tip(t *testing.T) {
 	seedLifecycleSale(t, dbx, "sale1", "R1", "sale", "completed", "2026-08-25T09:00:00Z", 1000, 0)
 	dbx.d.DB.ExecContext(ctx, `UPDATE sales SET cashier_id = 'user1' WHERE id = 'sale1'`)
 	seedPaymentWithTip(t, dbx, "pay1", "sale1", 500, "employee", "2026-08-25T09:05:00Z")
+	seedLifecycleSale(t, dbx, "return1", "R-return1", "return", "completed", "2026-08-25T09:00:00Z", 0, 0)
+	// Refunded by somebody else: the tip still comes off user1, who took it.
+	for _, q := range []string{
+		`INSERT OR IGNORE INTO users(id, username, display_name) SELECT 'user2', 'user2', 'User 2'`,
+		`UPDATE sales SET cashier_id = 'user2' WHERE id = 'return1'`,
+		`INSERT INTO sale_links(id, sale_id, original_sale_id) VALUES('link1', 'return1', 'sale1')`,
+	} {
+		if _, err := dbx.d.DB.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedPaymentWithTip(t, dbx, "pay-return1", "return1", 75, "employee", "2026-08-25T09:05:00Z")
 
 	// Excluded: business-retained tip.
 	seedLifecycleSale(t, dbx, "sale2", "R2", "sale", "completed", "2026-08-25T09:00:00Z", 1000, 0)
@@ -163,8 +175,8 @@ func TestWorkerAllocationsSummary_Tip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WorkerAllocationsSummary: %v", err)
 	}
-	if summary.ReceivedMinor != 500 {
-		t.Errorf("expected ReceivedMinor 500 (business/voided/out-of-range tips excluded), got %d", summary.ReceivedMinor)
+	if summary.ReceivedMinor != 425 {
+		t.Errorf("expected ReceivedMinor 425 (return tip subtracted; business/voided/out-of-range excluded), got %d", summary.ReceivedMinor)
 	}
 	if summary.AllocatedMinor != 500 {
 		t.Errorf("expected AllocatedMinor 500, got %d", summary.AllocatedMinor)

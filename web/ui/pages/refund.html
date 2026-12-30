@@ -93,7 +93,7 @@
             <input type="number" name="qty_{{ .Index }}" value="{{ .Prefill }}"
                    min="0" max="{{ .Remaining }}" step="any" style="width:6rem"
                    hx-post="/api/refund/preview" hx-trigger="input delay:200ms, change"
-                   hx-include="[name='receipt'], [name^='qty_']"
+                   hx-include="[name='receipt'], [name='method'], [name^='qty_']"
                    hx-target="#refund-total" hx-swap="innerHTML">
             {{ else }}
             <span class="muted">{{ T "refund.fully_refunded" }}</span>
@@ -107,7 +107,7 @@
     <div class="field-pair" style="margin-top:.6rem">
       <label>{{ T "refund.method" }}
         {{/* Starts on the sale's own method; a sale paid by several methods asks (required, no default). */}}
-        <select name="method"{{ if not .PrefillMethod }} required{{ end }}>
+        <select name="method"{{ if not .PrefillMethod }} required{{ end }} hx-post="/api/refund/preview" hx-trigger="change" hx-include="[name='receipt'], [name='method'], [name^='qty_']" hx-target="#refund-total" hx-swap="innerHTML">
           {{ if not .PrefillMethod }}<option value="" disabled selected>{{ T "refund.method.choose" }}</option>{{ end }}
           {{ range .Methods }}<option value="{{ . }}"{{ if eq . $.PrefillMethod }} selected{{ end }}{{ if index $.RecordOnly . }} data-record-only{{ end }}>{{ methodLabel $.MethodLabels . }}</option>{{ end }}
         </select>
@@ -157,7 +157,7 @@
            immediately (quantities default to the full refundable amount). -->
       <strong id="refund-total"
               hx-post="/api/refund/preview" hx-trigger="load"
-              hx-include="[name='receipt'], [name^='qty_']"
+              hx-include="[name='receipt'], [name='method'], [name^='qty_']"
               hx-target="this" hx-swap="innerHTML">{{ money 0 }}</strong>
     </div>
 

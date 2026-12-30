@@ -210,10 +210,10 @@ func TestRefundByHand_AClaimWithoutAReturnKeepsTheSaleClosed(t *testing.T) {
 	m.refused("cash", 1, "")
 }
 
-// A tip was paid with it: no goods have the cancelled amount, so the sale closes.
+// More was paid than goods and tip: no return has the cancelled amount, so the sale closes.
 func TestRefundByHand_NoReturnFitsTheMoney(t *testing.T) {
 	m := newMoneyRig(t, 1, "GBP")
-	m.exec(t, `UPDATE payments SET amount = 150, tip_amount = 30`)
+	m.exec(t, `UPDATE payments SET amount = 150`)
 	code, body := m.byHand(1, "0042", url.Values{"hand_kind": {"void"}, "hand_total": {"1.50"}})
 	if code != http.StatusOK || !strings.Contains(body, enText(t, "refund.by_hand.closed_unrecorded")) {
 		t.Fatalf("= %d %s", code, body)
@@ -223,6 +223,31 @@ func TestRefundByHand_NoReturnFitsTheMoney(t *testing.T) {
 	}
 	m.refused("cash", 1, "refund.error.other_refund_sent")
 	m.refused("demopay", 1, "refund.error.other_refund_sent")
+}
+
+// A tip was paid with it: cancelling the whole payment, or paying back goods and tip,
+// records the tip as returned; a terminal that paid back the goods only does not.
+func TestRefundByHand_WholeSaleWithATip(t *testing.T) {
+	for _, c := range []struct {
+		name, kind, total string
+		amount, tip       int64
+	}{
+		{"cancelled", "void", "1.50", 150, 30},
+		{"goods and tip", "refund", "1.50", 150, 30},
+		{"goods only", "refund", "1.20", 120, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMoneyRig(t, 1, "GBP")
+			m.exec(t, `UPDATE payments SET amount = 150, tip_amount = 30`)
+			if code, body := m.byHand(1, "0042", url.Values{"hand_kind": {c.kind}, "hand_total": {c.total}}); code != http.StatusOK || m.returns(t) != 1 {
+				t.Fatalf("= %d %s, %d returns", code, body, m.returns(t))
+			}
+			var amount, tip int64
+			if err := m.dp.Db.QueryRow(`SELECT p.amount, p.tip_amount FROM payments p JOIN sales s ON s.id = p.sale_id WHERE s.sale_type = 'return'`).Scan(&amount, &tip); err != nil || amount != c.amount || tip != c.tip {
+				t.Fatalf("paid back %d with tip %d (%v), want %d and %d", amount, tip, err, c.amount, c.tip)
+			}
+		})
+	}
 }
 
 func TestRefundByHand_OnlyWhereTheSaleWasMade(t *testing.T) {

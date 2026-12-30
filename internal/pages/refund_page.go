@@ -530,6 +530,44 @@ func refundLinesFromForm(detail data.SaleDetail, guard refundGuardState, locatio
 	return lines, saleDiscount, refundCharges(detail, guard, num, den), nil
 }
 
+// refundTipForWholeSale returns the tip only for the first refund that
+// returns every item. Where sales are signed the tip stays, see tipReturnUnsigned.
+func refundTipForWholeSale(ctx context.Context, d *common.Deps, detail data.SaleDetail, guard refundGuardState, lines []pos.SaleLineInput, method string) (int64, string, error) {
+	unsigned, err := tipReturnUnsigned(ctx, d)
+	if err != nil || !unsigned || !allRemainingChosen(detail, guard, lines) {
+		return 0, "", err
+	}
+	for _, before := range []map[string]float64{guard.returned, guard.returnedQtyByLine} {
+		for _, qty := range before {
+			if qty > 0 {
+				return 0, "", nil
+			}
+		}
+	}
+	var tip int64
+	recipient := ""
+	for _, p := range detail.Payments {
+		if method != "cash" && p.Method != method {
+			continue
+		}
+		tip += p.TipAmount
+		if p.TipAmount > 0 && recipient == "" {
+			recipient = p.TipRecipient
+		}
+	}
+	return tip, recipient, nil
+}
+
+// tipReturnUnsigned: nothing signs this shop's sales, neither by law nor because
+// a signer is installed. How a returned tip has to be signed is not settled yet.
+func tipReturnUnsigned(ctx context.Context, d *common.Deps) (bool, error) {
+	if plugins.SharedBus(d.Db).HasSubscribers(fiscalSignAskEvent) {
+		return false, nil
+	}
+	mustSign, err := saleMustBeSigned(ctx, d)
+	return !mustSign, err
+}
+
 // refundCharges is a refund's charge list: every charge of the original
 // sale prorated by the refunded fraction num/den (computed above).
 //
@@ -871,6 +909,16 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		total := computeRefundTotal(lines, money.FromMinor(saleDiscount), charges, inclusive)
+		method := strings.ToLower(strings.TrimSpace(r.Form.Get("method")))
+		if method == "" {
+			method = refundDefaultMethod(detail)
+		}
+		if tip, _, terr := refundTipForWholeSale(r.Context(), d, detail, guard, lines, method); terr == nil && tip > 0 {
+			total = total.Add(money.FromMinor(tip))
+			_, _ = fmt.Fprintf(w, "%s <small>%s</small>", httpx.FormatMoneyDisplay(total.Minor(), locale),
+				template.HTMLEscapeString(fmt.Sprintf(httpx.T(locale, "refund.tip_included"), httpx.FormatMoneyDisplay(tip, locale))))
+			return
+		}
 		_, _ = w.Write([]byte(httpx.FormatMoneyDisplay(total.Minor(), locale)))
 	})
 
@@ -1059,6 +1107,15 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 		// original sale; the payment must cover it exactly. (`inclusive`
 		// was already resolved above, before the service-charge proration.)
 		refundTotal := computeRefundTotal(lines, money.FromMinor(saleDiscount), charges, inclusive)
+		tipAmount, tipRecipient, err := refundTipForWholeSale(r.Context(), d, detail, guard, lines, method)
+		if err != nil {
+			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "refund.error.server", "refund", err)
+			return
+		}
+		if confirmed != nil && confirmed.leg.AmountMinor == refundTotal.Minor() {
+			tipAmount = 0 // the money already went back without the tip
+		}
+		refundTotal = refundTotal.Add(money.FromMinor(tipAmount))
 
 		// ut-docs#6438: hand the plugin the original sale's own provider
 		// reference(s) for this method, in payment order, so the refund never
@@ -1629,6 +1686,10 @@ func registerRefund(mux *http.ServeMux, d *common.Deps) {
 			// known-offline short-circuit instead of burning the full 3s
 			// fiscalSignAskBudget on a cloud call already known to fail.
 			Offline: formFlagTruthy(r.Form.Get("offline")),
+		}
+		if len(saleInput.Payments) > 0 && tipAmount > 0 {
+			saleInput.Payments[0].TipAmount = money.FromMinor(tipAmount)
+			saleInput.Payments[0].TipRecipient = tipRecipient
 		}
 		if refundDelivered {
 			// ut-docs#8596: the provider's own refund slip, kept with the

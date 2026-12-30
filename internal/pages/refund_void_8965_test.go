@@ -77,11 +77,11 @@ func TestRefundVoid_OnlyWhenItFits(t *testing.T) {
 			t.Fatalf("%+v", got)
 		}
 	})
-	t.Run("the card also took a tip", func(t *testing.T) {
+	t.Run("the card also took a tip: goods and tip are the whole payment", func(t *testing.T) {
 		rig, receipt := voidRig(t)
 		rig.exec(t, `UPDATE payments SET amount = 132, tip_amount = 12`)
 		rig.postRefund(t, receipt, "att-1")
-		if got := rig.refunds(); len(got) != 1 || got[0]["void"] != nil {
+		if got := rig.refunds(); len(got) != 1 || !isVoid(got[0]) {
 			t.Fatalf("%+v", got)
 		}
 	})

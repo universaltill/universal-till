@@ -51,6 +51,8 @@ func TestShiftCashBreakdown_HoldsCashTipsOutOfCashSales(t *testing.T) {
 	scInsertPayment(t, dbx, "pay-sc-cash", "sale-sc-cash", "cash", 45000, 3000, 2000, "2026-01-01T10:00:00Z")
 	scInsertSale(t, dbx, "sale-sc-card", "completed", "reg-sc", 1500, "2026-01-01T10:30:00Z")
 	scInsertPayment(t, dbx, "pay-sc-card", "sale-sc-card", "card", 1800, 0, 300, "2026-01-01T10:30:00Z")
+	scInsertReturn(t, dbx, "return-sc-cash", "completed", "reg-sc", 1100, "2026-01-01T10:45:00Z")
+	scInsertPayment(t, dbx, "pay-return-sc-cash", "return-sc-cash", "cash", 1100, 0, 100, "2026-01-01T10:45:00Z")
 	if err := dbx.repo.InsertAudit(ctx, nil, "user1", "shift", "shift-sc", "cash_adjustment", map[string]any{"amount": -1500}, "2026-01-01T11:00:00Z", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -59,9 +61,9 @@ func TestShiftCashBreakdown_HoldsCashTipsOutOfCashSales(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Opening.Minor() != 10000 || b.CashSales.Minor() != 40000 || b.TipsHeldOut.Minor() != 2000 ||
-		b.Adjustments.Minor() != -1500 || b.Expected.Minor() != 50500 {
-		t.Fatalf("breakdown = %+v, want opening 10000 cash 40000 tips 2000 adj -1500 expected 50500", b)
+	if b.Opening.Minor() != 10000 || b.CashSales.Minor() != 39000 || b.TipsHeldOut.Minor() != 1900 ||
+		b.Adjustments.Minor() != -1500 || b.Expected.Minor() != 49400 {
+		t.Fatalf("breakdown = %+v, want opening 10000 cash 39000 tips 1900 adj -1500 expected 49400", b)
 	}
 	if sum := b.Opening.Add(b.CashSales).Add(b.TipsHeldOut).Add(b.Adjustments); sum != b.Expected {
 		t.Fatalf("identity broken: sum %d != expected %d", sum.Minor(), b.Expected.Minor())
@@ -70,15 +72,15 @@ func TestShiftCashBreakdown_HoldsCashTipsOutOfCashSales(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if exp != 50500 {
-		t.Fatalf("ComputeExpectedCash = %d, want 50500", exp)
+	if exp != 49400 {
+		t.Fatalf("ComputeExpectedCash = %d, want 49400", exp)
 	}
 	tips, err := dbx.repo.SumCashTipsForShift(ctx, "reg-sc", nullStr("2026-01-01T09:00:00Z"), nullStr(""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tips != 2000 {
-		t.Fatalf("SumCashTipsForShift = %d, want 2000 (card tip excluded)", tips)
+	if tips != 1900 {
+		t.Fatalf("SumCashTipsForShift = %d, want 1900 (cash return tip subtracted; card tip excluded)", tips)
 	}
 	if _, err := dbx.repo.ShiftCashBreakdown(ctx, "", 0); err == nil {
 		t.Fatal("expected an error for an empty shift id")

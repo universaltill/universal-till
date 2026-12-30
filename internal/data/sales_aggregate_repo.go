@@ -280,7 +280,7 @@ GROUP BY h ORDER BY h`, args...)
 SELECT p.method_id,
   `+tenderInSQL+`
   - `+tenderOutSQL+`,
-  COALESCE(SUM(p.tip_amount), 0)
+  COALESCE(SUM(CASE WHEN s.sale_type = 'return' THEN -p.tip_amount ELSE p.tip_amount END), 0)
 FROM payments p
 JOIN sales s ON s.id = p.sale_id
 WHERE `+scope+`

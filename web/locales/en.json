@@ -2635,6 +2635,7 @@
   "refund.submit": "Refund",
   "refund.title": "Refund",
   "refund.total": "Refund total",
+  "refund.tip_included": "Includes the tip: %s",
   "registers.activate": "Activate",
   "registers.active": "active",
   "registers.auto_retire.hint": "Only registers whose till is gone and that have had no sales in that time. Nothing is deleted.",
