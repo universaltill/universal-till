@@ -86,12 +86,12 @@ func TestAPersonWhoMayNotDecideIsReportedAndSettlesNothing(t *testing.T) {
 
 func TestOnlyAnAskCanBeLocked(t *testing.T) {
 	n := ask(t)
-	n.Locked = true
-	if got, err := Clean(n); err != nil || !got.Locked {
+	n.Locked, n.StopOn = true, true
+	if got, err := Clean(n); err != nil || !got.Locked || !got.StopOn {
 		t.Errorf("the ask lost the lock: %+v, %v", got.Locked, err)
 	}
 	n.AcceptRequired = false
-	if got, err := Clean(n); err != nil || got.Locked {
+	if got, err := Clean(n); err != nil || got.Locked || got.StopOn {
 		t.Errorf("a change notice is locked: %v, %v", got.Locked, err)
 	}
 }

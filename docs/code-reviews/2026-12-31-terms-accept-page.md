@@ -67,3 +67,10 @@ The accept page described above is replaced for the ask; a change notice keeps "
 - The cloud marks the ask `locked`; the till only shows it: the page's title and text, and the row in Settings. Selling is
   not touched. An older cloud does not send it, and the page stays as it was.
 - A shop that answered "without the cloud" does not read "locked": it reads its own answer and where to accept.
+
+## After Legal's read of the lock
+
+- The words of the page, the PIN step, the locked page and Settings are the approved ones.
+- "At once" is said only when the cloud says that it stops by itself (`stop_on`). The record names the hash of the sentence that was shown, and an answer given to the other sentence opens the page again.
+- On right-to-left tills each English sentence runs left to right and the date stands in its place.
+- Tests: `TestOpening_AtOnceOnlyWhenTheCloudSaysSo`, `TestADeclinedShopReadsThatItsCloudServiceIsOff`, `TestOnlyAnAskCanBeLocked`; Playwright `terms-sign-direction.spec.ts` and `terms-locked.spec.ts` (a till of its own whose shop is locked).

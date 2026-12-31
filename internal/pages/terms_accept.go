@@ -16,6 +16,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -31,18 +32,27 @@ func termsAskHref(u string) string {
 	return strings.Replace(u, "/legal/", "/app/legal/", 1)
 }
 
-func termsAskView(n termsnotice.Notice, e termsnotice.Entry, locale string) map[string]any {
+// cloudOff: after the answer "without the cloud", whether the cloud service is off
+// as far as this till knows. The cloud said that it stops by itself, or that the
+// plan has ended (what it answers while the service is stopped).
+func cloudOff(ctx context.Context, d *common.Deps, stopOn bool) bool {
+	status, _, err := d.Settings.Get(ctx, entitlement.KeySubscriptionStatus)
+	return stopOn || err == nil && status == "lapsed"
+}
+
+func termsAskView(ctx context.Context, d *common.Deps, n termsnotice.Notice, e termsnotice.Entry, locale string) map[string]any {
 	v := map[string]any{
 		"version": n.Version, "dpaVersion": n.DPAVersion, "declined": e.AcceptedAt == "" && e.DeclinedAt != "",
 		"termsURL": n.URL, "termsHref": termsAskHref(n.URL), "termsQR": template.URL(qrDataURI(n.URL, 180)),
 		"dpaURL": n.DPAURL, "dpaHref": termsAskHref(n.DPAURL), "dpaQR": template.URL(qrDataURI(n.DPAURL, 180)),
 	}
 	if t, err := time.Parse(time.RFC3339, e.AcceptedAt); err == nil {
-		v["doneLine"] = fmt.Sprintf(httpx.T(locale, "terms.accept.done"), httpx.FormatDate(t.Local(), locale))
+		v["doneKey"], v["doneDay"] = "terms.accept.done", httpx.FormatDate(t.Local(), locale)
 	}
 	if v["declined"] == true {
 		if t, err := time.Parse(time.RFC3339, e.DeclinedAt); err == nil {
-			v["doneLine"] = fmt.Sprintf(httpx.T(locale, "terms.sign.without_done"), httpx.FormatDate(t.Local(), locale))
+			v["doneKey"], v["doneDay"] = "terms.sign.without_done", httpx.FormatDate(t.Local(), locale)
+			v["cloudOff"] = cloudOff(ctx, d, n.StopOn)
 		}
 	}
 	return v

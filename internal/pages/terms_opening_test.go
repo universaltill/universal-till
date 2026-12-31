@@ -8,12 +8,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/entitlement"
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/termsnotice"
@@ -88,8 +91,8 @@ func TestOpening_AManagerAnswersBeforeAnythingElse(t *testing.T) {
 			t.Errorf("GET %s leads to the question", p)
 		}
 	}
-	body, en := html.UnescapeString(openPage(h, termsSignPath, &mgrUser).Body.String()), readEN(t)
-	for _, key := range termsSignTextKeys {
+	body, en := plainText(openPage(h, termsSignPath, &mgrUser)), readEN(t)
+	for _, key := range termsSignTextKeys(false) {
 		if want := strings.ReplaceAll(en[key], "%s", isoDay("2025-04-01", "en")); want == "" || !strings.Contains(body, want) {
 			t.Errorf("the page lacks %s: %q", key, want)
 		}
@@ -113,7 +116,7 @@ func TestOpening_AManagerAnswersBeforeAnythingElse(t *testing.T) {
 		}
 		form = form[i:]
 	}
-	if e := askEntry(t, d); e.ShownAt == "" || e.ChoiceShownAt == "" || e.ChoiceSHA256 != choiceTextHash() {
+	if e := askEntry(t, d); e.ShownAt == "" || e.ChoiceShownAt == "" || e.ChoiceSHA256 != choiceTextHash(false) {
 		t.Errorf("the showing is not recorded: %+v", e)
 	}
 	if rec := openingPost(h, "/api/terms-notice/later", signForm(), &mgrUser); rec.Header().Get("HX-Redirect") == "/" {
@@ -212,7 +215,7 @@ func TestOpening_UseTheTillWithoutTheCloudIsAnAnswer(t *testing.T) {
 	if e.DeclinedAt == "" || e.DeclinedBy != "m1" || e.DeclinedRole != "manager" || e.DeclinedSent || e.AcceptedAt != "" {
 		t.Errorf("record = %+v", e)
 	}
-	if n, details := auditData(t, d, termsnotice.AuditDeclined); n != 1 || !strings.Contains(details, choiceTextHash()) || !strings.Contains(details, "2025-04-01") {
+	if n, details := auditData(t, d, termsnotice.AuditDeclined); n != 1 || !strings.Contains(details, choiceTextHash(false)) || !strings.Contains(details, "2025-04-01") {
 		t.Errorf("audit = %d %q", n, details)
 	}
 	if termsnotice.Waiting() || opensTerms(openPage(openingHandler(d), "/", &mgrUser)) {
@@ -443,10 +446,11 @@ func TestOpening_ALockedShopReadsHowToUnlock(t *testing.T) {
 	n.ChoiceDay, n.Locked = "2025-02-20", true
 	h, d := openingTill(t, n)
 	en := readEN(t)
-	title := "Locked: accept the terms to unlock"
+	title := "Cloud service locked: accept the terms to unlock"
 	rec := openPage(h, termsSignPath, &mgrUser)
-	body := html.UnescapeString(rec.Body.String())
-	for _, want := range []string{"<h1>" + title, "nobody accepted our terms by the end of " + isoDay("2025-02-20", "en"), "This till sells as usual", "starts again by itself", "the owner starts it again"} {
+	body, day := plainText(rec), isoDay("2025-02-20", "en")
+	for _, want := range []string{title, "nobody accepted our terms by the end of " + day + ", UK time", "This till sells as usual and keeps its data", "Between 30 and 60 days after " + day + " we delete",
+		"starts again by itself", "the owner starts it again", "To leave instead"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
@@ -458,5 +462,88 @@ func TestOpening_ALockedShopReadsHowToUnlock(t *testing.T) {
 	}
 	if rec := openingPost(h, "/api/terms-sign", signForm(), &mgrUser); rec.Header().Get("HX-Redirect") != "/" || termsNoticeSettingsRow(t.Context(), d, true) != nil {
 		t.Error("accepting does not settle it")
+	}
+}
+
+var tagRe = regexp.MustCompile(`</?(bdi|strong|span)[^>]*>`)
+
+// plainText is the page without the marks around a date.
+func plainText(rec *httptest.ResponseRecorder) string {
+	return html.UnescapeString(tagRe.ReplaceAllString(rec.Body.String(), ""))
+}
+
+// Legal, lock-read.md question 1: "at once" is said only when the cloud says
+// that it stops by itself. A till that was told nothing says "at once or within
+// 14 days at the latest", which is true both ways.
+func TestOpening_AtOnceOnlyWhenTheCloudSaysSo(t *testing.T) {
+	en := readEN(t)
+	soon, now := en["terms.sign.without_text"], en["terms.sign.without_text_now"]
+	if !strings.HasPrefix(soon, "Then we end the cloud service for this shop, at once or within 14 days at the latest: sync,") ||
+		!strings.HasPrefix(now, "Then the cloud service for this shop stops at once: sync,") || !strings.Contains(now, "You can still download your data on my.universaltill.com.") ||
+		!strings.HasSuffix(soon, "every feature of the till itself.") || !strings.HasSuffix(now, "every feature of the till itself.") {
+		t.Fatalf("not the approved words: %q / %q", soon, now)
+	}
+	for _, on := range []bool{false, true} {
+		n := termsTestAsk()
+		n.StopOn = on
+		h, d := openingTill(t, n)
+		body := plainText(openPage(h, termsSignPath, &mgrUser))
+		want, not := soon, now
+		if on {
+			want, not = now, soon
+		}
+		if !strings.Contains(body, want) || strings.Contains(body, not) {
+			t.Errorf("stop on %v: the wrong sentence", on)
+		}
+		if e := askEntry(t, d); e.ChoiceSHA256 != choiceTextHash(on) || choiceTextHash(on) == choiceTextHash(!on) {
+			t.Errorf("stop on %v: the record names another text", on)
+		}
+		form := signForm()
+		form.Set("text", choiceTextHash(!on))
+		if rec := openingPost(h, "/api/terms-sign/without-cloud", form, &mgrUser); rec.Header().Get("HX-Redirect") != termsSignPath || askEntry(t, d).DeclinedAt != "" {
+			t.Errorf("stop on %v: an answer to the other sentence counts", on)
+		}
+		form.Set("text", choiceTextHash(on))
+		rec := openingPost(h, "/api/terms-sign/without-cloud", form, &auth.User{ID: "c1", Role: "cashier"})
+		summary := en["elevation.summary.terms_without"]
+		if on {
+			summary = "Use the till without the cloud: the cloud service for this shop stops now"
+		}
+		if !strings.Contains(html.UnescapeString(rec.Body.String()), summary+"<") {
+			t.Errorf("stop on %v: the PIN prompt does not say %q", on, summary)
+		}
+	}
+}
+
+// T-3, and only when it is true: the cloud said that it stops by itself, or
+// that the plan has ended.
+func TestADeclinedShopReadsThatItsCloudServiceIsOff(t *testing.T) {
+	const off = "The cloud service for this shop is off. This till sells as usual. You can accept at any time; the cloud service then starts again."
+	declined := termsnotice.Entry{Version: termsnotice.AcceptVersion, DeclinedAt: "2025-03-02T10:00:00Z"}
+	for _, c := range []struct {
+		stopOn bool
+		status string
+		want   bool
+	}{{false, "", false}, {true, "", true}, {false, "lapsed", true}, {false, "active", false}} {
+		d := mustDeps(t)
+		n := termsTestAsk()
+		n.StopOn = c.stopOn
+		pulled := []termsnotice.Notice{n}
+		if c.status != "" {
+			pulled = nil // the cloud asks no more once it has the answer
+		}
+		if err := d.Settings.SetMany(t.Context(), map[string]string{
+			termsnotice.KeyPulled: termsnotice.EncodePulled(pulled, ""), entitlement.KeySubscriptionStatus: c.status,
+			termsnotice.KeyState: termsnotice.State{termsnotice.AcceptVersion: declined}.Encode(""),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		v := termsView(t.Context(), d, "en")
+		if v["declinedDay"] != httpx.FormatDate(time.Date(2025, 3, 2, 10, 0, 0, 0, time.UTC).Local(), "en") || v["cloudOff"] != c.want {
+			t.Errorf("%+v: %v %v", c, v["declinedDay"], v["cloudOff"])
+		}
+		if got := readEN(t)["terms.sign.without_off"]; got != off {
+			t.Errorf("not the approved words: %q", got)
+		}
 	}
 }

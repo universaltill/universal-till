@@ -55,3 +55,30 @@ export async function expectTextReachable(last: Locator, bar: Locator, when: str
   const [t, b] = [await last.boundingBox(), await bar.boundingBox()];
   expect.soft(t!.y + t!.height, `${when}: the last text ends above the bar`).toBeLessThanOrEqual(b!.y + 1);
 }
+
+// The page's own texts are English in every language until they are translated.
+// On a right-to-left till each English sentence still runs left to right, and a
+// date stands where the sentence has it. A lone version or address is no sentence.
+export async function expectOwnDirection(page: Page, selector: string) {
+  const wrong = await page.locator(selector).evaluateAll((els) => els.filter((el) => (el as HTMLElement).innerText.trim().includes(' ') && /^[^\p{L}]*[A-Za-z]/u.test((el as HTMLElement).innerText))
+    .filter((el) => getComputedStyle(el).direction !== 'ltr').map((el) => (el as HTMLElement).innerText.slice(0, 60)));
+  expect(wrong, 'English sentences drawn right to left').toEqual([]);
+}
+
+export async function expectDatesInPlace(sentence: Locator, count: number) {
+  const dates = sentence.locator('bdi');
+  await expect(dates).toHaveCount(count);
+  for (let i = 0; i < count; i++) {
+    const order = await dates.nth(i).evaluate((el) => {
+      const rect = (n: Node, from: number, to: number) => { const r = document.createRange(); r.setStart(n, from); r.setEnd(n, to); return r.getClientRects()[0]; };
+      const before = el.previousSibling as Text, after = el.nextSibling as Text, own = [...el.getClientRects()];
+      const b = rect(before, before.length - 2, before.length - 1), a = rect(after, 0, 1);
+      const line = (x: DOMRect, y: DOMRect) => Math.abs(x.top - y.top) < 4;
+      return {
+        first: !line(b, own[0]) ? b.top < own[0].top : b.right <= own[0].left + 1,
+        last: !line(a, own.at(-1)!) ? a.top > own.at(-1)!.top : a.left >= own.at(-1)!.right - 1,
+      };
+    });
+    expect(order, `date ${i + 1} stands inside its sentence`).toEqual({ first: true, last: true });
+  }
+}

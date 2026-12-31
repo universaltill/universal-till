@@ -62,17 +62,28 @@ const (
 	keyTermsChanged      = "settings.enrol.terms.changed"
 )
 
-// termsSignTextKeys are the texts of the page in their order; their English
-// form is what choiceTextHash names in the record.
-var termsSignTextKeys = []string{
-	"terms.sign.title", "terms.sign.why", "terms.sign.by_day", "terms.sign.who", "terms.sign.accept_lead",
-	"terms.sign.without_lead", "terms.sign.without_text", "terms.sign.export", "terms.sign.after_day", "terms.sign.questions",
-	"terms.accept.authority", "terms.accept.confirm", "terms.sign.without", "terms.sign.undecided",
+// withoutTextKey is what the second answer means: "at once" only when the cloud
+// says that it stops by itself, else the sentence that is true both ways.
+func withoutTextKey(stopOn bool) string {
+	if stopOn {
+		return "terms.sign.without_text_now"
+	}
+	return "terms.sign.without_text"
 }
 
-func choiceTextHash() string {
+// termsSignTextKeys are the texts of the page in their order; their English
+// form is what choiceTextHash names in the record.
+func termsSignTextKeys(stopOn bool) []string {
+	return []string{
+		"terms.sign.title", "terms.sign.why", "terms.sign.by_day", "terms.sign.who", "terms.sign.accept_lead",
+		"terms.sign.without_lead", withoutTextKey(stopOn), "terms.sign.export", "terms.sign.after_day", "terms.sign.questions",
+		"terms.accept.authority", "terms.accept.confirm", "terms.sign.without", "terms.sign.undecided",
+	}
+}
+
+func choiceTextHash(stopOn bool) string {
 	var b strings.Builder
-	for _, k := range termsSignTextKeys {
+	for _, k := range termsSignTextKeys(stopOn) {
 		b.WriteString(httpx.T("en", k) + "\x00")
 	}
 	sum := sha256.Sum256([]byte(b.String()))
@@ -265,7 +276,7 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 	}
 	refuse := func(w http.ResponseWriter, r *http.Request, key string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, `<span class="error" role="alert">%s</span>`, html.EscapeString(httpx.T(httpx.RequestLocale(r), key)))
+		fmt.Fprintf(w, `<span class="error" role="alert" dir="auto">%s</span>`, html.EscapeString(httpx.T(httpx.RequestLocale(r), key)))
 	}
 	// openAnyway ends this opening without an answer: a failure never locks the till.
 	openAnyway := func(r *http.Request) {
@@ -327,7 +338,7 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		}
 		recordTermsShown(r, d, posRepo, n, false)
 		st, err := changeTermsNotice(ctx, d, elevationCheck{ActorID: settingsActorID(r)}, func(cur termsnotice.State) (termsnotice.State, bool) {
-			return termsnotice.ChoiceShown(cur, n, termsNoticeNow(), choiceTextHash())
+			return termsnotice.ChoiceShown(cur, n, termsNoticeNow(), choiceTextHash(n.StopOn))
 		})
 		if err != nil {
 			// A till that cannot write (disk full) cannot store an answer either:
@@ -339,6 +350,7 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		}
 		view := termsSignFields(n)
 		view["next"] = next
+		view["text"], view["withoutText"] = choiceTextHash(n.StopOn), withoutTextKey(n.StopOn)
 		view["day"] = isoDay(termsnotice.ChoiceLastDay(n, st[n.ID], termsNoticeNow()), locale)
 		title := "terms.sign.title"
 		if view["locked"] = n.Locked; n.Locked {
@@ -395,11 +407,19 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 			return
 		}
 		ctx, locale := r.Context(), httpx.RequestLocale(r)
+		text, summary := choiceTextHash(n.StopOn), "elevation.summary.terms_without"
+		if shown := r.Form.Get("text"); shown != "" && shown != text {
+			goTo(w, termsSignPath) // the page said something else about this answer
+			return
+		}
+		if n.StopOn {
+			summary = "elevation.summary.terms_without_now"
+		}
 		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, termsSignPathDecline, "#terms-sign-msg",
-				httpx.T(locale, "elevation.summary.terms_without"), []elevationHiddenField{
-					{Name: "version", Value: n.Version}, {Name: "dpa_version", Value: n.DPAVersion}, {Name: "next", Value: next},
+				httpx.T(locale, summary), []elevationHiddenField{
+					{Name: "version", Value: n.Version}, {Name: "dpa_version", Value: n.DPAVersion}, {Name: "text", Value: text}, {Name: "next", Value: next},
 				}, elev)
 			return
 		}
@@ -431,7 +451,7 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		case first:
 			settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditDeclined, map[string]any{
 				"terms_version": n.Version, "dpa_version": n.DPAVersion, "locale": locale, "role": role(r, elev), "app_version": buildinfo.Version,
-				"text_sha256": st[n.ID].ChoiceSHA256, "last_day": termsnotice.ChoiceLastDay(n, st[n.ID], termsNoticeNow()),
+				"text_sha256": text, "last_day": termsnotice.ChoiceLastDay(n, st[n.ID], termsNoticeNow()),
 			})
 		}
 		send(ctx)

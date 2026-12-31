@@ -639,28 +639,28 @@
              one of its shop is not asked: its shop is. -->
         {{ if not (and .cloudShop .cloudShop.Replaced) }}
         <section x-show="step === 11" x-cloak data-step="11" data-testid="setup-terms">
-          <h1>{{ T "terms.accept.title" }}</h1>
-          <p>{{ T "terms.sign.setup_why" }}</p>
-          <p>{{ T "terms.sign.accept_lead" }}</p>
+          <h1 dir="auto">{{ T "terms.accept.title" }}</h1>
+          <p dir="auto">{{ T "terms.sign.setup_why" }}</p>
+          <p dir="auto">{{ T "terms.sign.accept_lead" }}</p>
           {{ template "terms-sign-texts" .terms }}
-          <p>{{ T "terms.sign.setup_who" }}</p>
+          <p dir="auto">{{ T "terms.sign.setup_who" }}</p>
           <input type="hidden" name="dpa_version" value="{{ .terms.dpaVersion }}">
           <input type="hidden" name="terms_answer" :value="termsAnswer">
-          <h2>{{ T "terms.sign.without_lead" }}</h2>
-          <p data-testid="setup-terms-text-end">{{ if .cloudShop }}{{ T "terms.sign.setup_unpair_text" }}{{ else }}{{ T "terms.sign.setup_without_text" }}{{ end }}</p>
+          <h2 dir="auto">{{ T "terms.sign.without_lead" }}</h2>
+          <p data-testid="setup-terms-text-end" dir="auto">{{ if .cloudShop }}{{ T "terms.sign.setup_unpair_text" }}{{ else }}{{ T "terms.sign.setup_without_text" }}{{ end }}</p>
           <div class="setup-nav terms-setup-bar" @focusin="setTimeout(() => window.UTOSK && UTOSK.reveal && UTOSK.reveal($el), 120)">
-            <template x-if="errMsg && errStep === 11"><div id="setup-err-11" tabindex="-1"><p class="login-error" role="alert" x-text="errMsg"></p></div></template>
-            {{ if and .errKey (eq .errStep 11) }}<div tabindex="-1" data-server-error x-show="srvErrStep === step"><p class="login-error" role="alert">{{ T .errKey }}</p></div>{{ end }}
+            <template x-if="errMsg && errStep === 11"><div id="setup-err-11" tabindex="-1"><p class="login-error" role="alert" dir="auto" x-text="errMsg"></p></div></template>
+            {{ if and .errKey (eq .errStep 11) }}<div tabindex="-1" data-server-error x-show="srvErrStep === step"><p class="login-error" role="alert" dir="auto">{{ T .errKey }}</p></div>{{ end }}
             {{ template "terms-sign-person" (dict "id" "setup-terms-name" "nameMax" .terms.nameMax) }}
             <div class="terms-sign-answers">
-              <button type="button" class="btn primary" data-next @click="leave11()">{{ T "terms.accept.confirm" }}</button>
+              <button type="button" class="btn primary" data-next @click="leave11()" dir="auto">{{ T "terms.accept.confirm" }}</button>
               {{ if .cloudShop }}
               <button type="button" class="btn primary" hx-post="/api/setup/cloud-unpair" hx-params="none" data-testid="setup-terms-without"
-                      hx-headers='{"X-UT-Setup-Nonce": "{{ .setupNonce }}"}'>{{ T "terms.sign.without" }}</button>
+                      hx-headers='{"X-UT-Setup-Nonce": "{{ .setupNonce }}"}' dir="auto">{{ T "terms.sign.without" }}</button>
               {{ else }}
-              <button type="button" class="btn primary" @click="termsAnswer = 'without'; clearErr(); step = nxt(11)" data-testid="setup-terms-without">{{ T "terms.sign.without" }}</button>
+              <button type="button" class="btn primary" @click="termsAnswer = 'without'; clearErr(); step = nxt(11)" data-testid="setup-terms-without" dir="auto">{{ T "terms.sign.without" }}</button>
               {{ end }}
-              <button type="button" class="btn secondary" @click="step = prv(11)">{{ T "setup.back" }}</button>
+              <button type="button" class="btn secondary" @click="step = prv(11)" dir="auto">{{ T "setup.back" }}</button>
             </div>
           </div>
         </section>

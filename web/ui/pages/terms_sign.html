@@ -8,30 +8,31 @@
 <form id="terms-sign-form" class="terms-sign" hx-boost="false" data-testid="terms-sign">
   <input type="hidden" name="version" value="{{ .version }}">
   <input type="hidden" name="dpa_version" value="{{ .dpaVersion }}">
+  <input type="hidden" name="text" value="{{ .text }}">
   <input type="hidden" name="next" value="{{ .next }}">
   <div class="terms-sign-body">
     <div class="page-head page-head-wrap">
-      <h1>{{ .title }} {{ helpLink "terms-notice" }}</h1>
+      <h1><span dir="auto">{{ .title }}</span> {{ helpLink "terms-notice" }}</h1>
     </div>
     {{/* Locked: our cloud is, never the till (ADR-0289 decision 34). */}}
-    {{ if .locked }}<p data-testid="terms-sign-locked"><strong>{{ printf (T "terms.sign.locked_text") .day }}</strong></p>{{ end }}
-    <p>{{ T "terms.sign.why" }}</p>
-    {{ if not .locked }}<p data-testid="terms-sign-day"><strong>{{ printf (T "terms.sign.by_day") .day }}</strong></p>{{ end }}
-    <p>{{ T "terms.sign.who" }}</p>
+    {{ if .locked }}<p data-testid="terms-sign-locked" dir="auto"><strong dir="auto">{{ printfBDI (T "terms.sign.locked_text") .day .day }}</strong></p>{{ end }}
+    <p dir="auto">{{ T "terms.sign.why" }}</p>
+    {{ if not .locked }}<p data-testid="terms-sign-day" dir="auto"><strong dir="auto">{{ printfBDI (T "terms.sign.by_day") .day }}</strong></p>{{ end }}
+    <p dir="auto">{{ T "terms.sign.who" }}</p>
     <div class="terms-sign-choices">
       <section class="card" data-testid="terms-sign-with">
-        <h2>{{ T "terms.accept.confirm" }}</h2>
-        <p>{{ T "terms.sign.accept_lead" }}</p>
+        <h2 dir="auto">{{ T "terms.accept.confirm" }}</h2>
+        <p dir="auto">{{ T "terms.sign.accept_lead" }}</p>
         {{ template "terms-sign-texts" . }}
       </section>
       <section class="card" data-testid="terms-sign-without">
-        <h2>{{ T "terms.sign.without_lead" }}</h2>
-        <p>{{ T "terms.sign.without_text" }}</p>
-        <p>{{ T "terms.sign.export" }}</p>
+        <h2 dir="auto">{{ T "terms.sign.without_lead" }}</h2>
+        <p data-testid="terms-sign-without-text" dir="auto">{{ T .withoutText }}</p>
+        <p dir="auto">{{ T "terms.sign.export" }}</p>
       </section>
     </div>
-    {{ if not .locked }}<p>{{ printf (T "terms.sign.after_day") .day }}</p>{{ end }}
-    <p data-testid="terms-sign-text-end">{{ T "terms.sign.questions" }}</p>
+    {{ if not .locked }}<p dir="auto">{{ printfBDI (T "terms.sign.after_day") .day }}</p>{{ end }}
+    <p data-testid="terms-sign-text-end" dir="auto">{{ T "terms.sign.questions" }}</p>
   </div>
   {{/* Always on the screen, below the text that scrolls: the two answers are equal
        in size, weight and colour (Legal, 31 December 2026, part 3.4). */}}
@@ -39,9 +40,9 @@
     <div id="terms-sign-msg" aria-live="polite"></div>
     {{ template "terms-sign-person" (dict "id" "terms-sign-name" "nameMax" .nameMax) }}
     <div class="terms-sign-answers">
-      <button type="button" class="btn primary btn-touch" hx-post="/api/terms-sign" hx-include="#terms-sign-form" hx-target="#terms-sign-msg" hx-swap="innerHTML" data-testid="terms-sign-accept">{{ T "terms.accept.confirm" }}</button>
-      <button type="button" class="btn primary btn-touch" hx-post="/api/terms-sign/without-cloud" hx-include="#terms-sign-form" hx-target="#terms-sign-msg" hx-swap="innerHTML" data-testid="terms-sign-decline">{{ T "terms.sign.without" }}</button>
-      <button type="button" class="btn secondary btn-touch" hx-post="/api/terms-sign/may-not-decide" hx-include="#terms-sign-form" hx-target="#terms-sign-msg" hx-swap="innerHTML" data-testid="terms-sign-undecided">{{ T "terms.sign.undecided" }}</button>
+      <button type="button" class="btn primary btn-touch" hx-post="/api/terms-sign" hx-include="#terms-sign-form" hx-target="#terms-sign-msg" hx-swap="innerHTML" data-testid="terms-sign-accept" dir="auto">{{ T "terms.accept.confirm" }}</button>
+      <button type="button" class="btn primary btn-touch" hx-post="/api/terms-sign/without-cloud" hx-include="#terms-sign-form" hx-target="#terms-sign-msg" hx-swap="innerHTML" data-testid="terms-sign-decline" dir="auto">{{ T "terms.sign.without" }}</button>
+      <button type="button" class="btn secondary btn-touch" hx-post="/api/terms-sign/may-not-decide" hx-include="#terms-sign-form" hx-target="#terms-sign-msg" hx-swap="innerHTML" data-testid="terms-sign-undecided" dir="auto">{{ T "terms.sign.undecided" }}</button>
     </div>
   </div>
 </form>

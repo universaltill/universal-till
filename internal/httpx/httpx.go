@@ -1337,11 +1337,15 @@ func FuncsFor(locale string) template.FuncMap {
 		}
 		return FormatMoneyDisplay(cents, locale)
 	}
-	// {{ printfBDI (T "key") (money .Total) }}: like printf for ONE %s, with
-	// both parts HTML-escaped and the argument isolated in <bdi>, so an amount
-	// cannot reorder inside RTL text (ut-docs#6755).
-	funcs["printfBDI"] = func(format, arg string) template.HTML {
-		return template.HTML(fmt.Sprintf(template.HTMLEscapeString(format), "<bdi>"+template.HTMLEscapeString(arg)+"</bdi>"))
+	// {{ printfBDI (T "key") (money .Total) }}: like printf for %s only, with
+	// all parts HTML-escaped and each argument isolated in <bdi>, so an amount
+	// or a date cannot reorder inside RTL text (ut-docs#6755).
+	funcs["printfBDI"] = func(format string, args ...string) template.HTML {
+		in := make([]any, len(args))
+		for i, a := range args {
+			in[i] = "<bdi>" + template.HTMLEscapeString(a) + "</bdi>"
+		}
+		return template.HTML(fmt.Sprintf(template.HTMLEscapeString(format), in...))
 	}
 	// {{ moneyIn .Total .Currency }}: an amount that carries its own ISO 4217
 	// code (a channel order placed in another currency than the till's),

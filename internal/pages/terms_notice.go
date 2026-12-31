@@ -292,7 +292,7 @@ func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 				st = recordTermsShown(r, d, posRepo, n, prompt)
 			}
 			if n.AcceptRequired { // answered: the page only says so
-				view["ask"] = termsAskView(n, st[n.ID], locale)
+				view["ask"] = termsAskView(ctx, d, n, st[n.ID], locale)
 			} else {
 				view["notice"] = termsNoticeView(n, st[n.ID], locale, now)
 			}

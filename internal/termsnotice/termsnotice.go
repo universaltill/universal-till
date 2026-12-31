@@ -125,6 +125,9 @@ type Notice struct {
 	// Locked: that day passed without an answer, and our cloud locked its
 	// service for this shop until it accepts. The till sells on.
 	Locked bool `json:"locked,omitempty"`
+	// StopOn: our cloud stops by itself, at once, when the shop answers "without
+	// the cloud". False from a cloud that does not say.
+	StopOn bool `json:"stop_on,omitempty"`
 	// Build: this copy came with the till's build and the cloud has not
 	// served the same id. Never read from the cloud or from a stored value.
 	Build bool `json:"-"`
@@ -227,6 +230,7 @@ func Clean(n Notice) (Notice, error) {
 		out.ChoiceDay = ""
 	}
 	out.Locked = n.Locked && out.AcceptRequired
+	out.StopOn = n.StopOn && out.AcceptRequired
 	out.LastDay = ""
 	if _, err := time.Parse("2006-01-02", n.LastDay); err == nil && out.ToldAt != "" {
 		out.LastDay = n.LastDay

@@ -9,6 +9,7 @@ import (
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/termsnotice"
 )
 
 // Cloud-terms acceptance on operator-initiated registration
@@ -61,6 +62,17 @@ func termsView(ctx context.Context, d *common.Deps, locale string) map[string]an
 		}
 		v["accepted"] = true
 		v["line"] = fmt.Sprintf(httpx.T(locale, "settings.enrol.terms.accepted"), version, date)
+		return v
+	}
+	// The answer "without the cloud" stays readable where the shop can accept.
+	ns, st := loadTermsNotices(ctx, d)
+	e := st[termsnotice.AcceptVersion]
+	if t, err := time.Parse(time.RFC3339, e.DeclinedAt); err == nil && e.AcceptedAt == "" {
+		stopOn := false
+		for _, n := range ns {
+			stopOn = stopOn || n.StopOn
+		}
+		v["declinedDay"], v["cloudOff"] = httpx.FormatDate(t.Local(), locale), cloudOff(ctx, d, stopOn)
 	}
 	return v
 }

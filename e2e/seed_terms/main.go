@@ -33,7 +33,9 @@ func main() {
 	}
 	defer conn.Close()
 
+	locked := os.Getenv("UT_E2E_TERMS_LOCKED") == "1"
 	ask, err := json.Marshal(map[string]any{"store_id": "", "notices": []map[string]any{{
+		"locked": locked, "stop_on": locked, "choice_day": map[bool]string{true: "2026-12-30"}[locked],
 		"id": termsnotice.AcceptVersion, "document": termsnotice.DocMerchantTerms, "version": enroll.TermsVersion,
 		"kind": termsnotice.KindAcceptance, "effective_date": "2026-11-01", "accept_required": true,
 		"url": enroll.TermsURL("en"), "dpa_version": enroll.DPAVersion, "dpa_url": enroll.DPAURL("en", false),

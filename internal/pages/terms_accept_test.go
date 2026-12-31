@@ -50,7 +50,7 @@ func TestSettingsRowSaysThatTheTermsWaitToBeAccepted(t *testing.T) {
 	_ = d.Settings.Set(t.Context(), termsnotice.KeyPulled, termsnotice.EncodePulled([]termsnotice.Notice{locked}, ""))
 	publishTermsNotices(t.Context(), d)
 	body = html.UnescapeString(getAs(full, "/settings", &mgrUser).Body.String())
-	if !strings.Contains(body, "Locked: accept the terms to unlock") || strings.Contains(body, en["terms.accept.settings_row"]) {
+	if !strings.Contains(body, "Cloud service locked: accept the terms to unlock") || strings.Contains(body, en["terms.accept.settings_row"]) {
 		t.Error("the Settings row does not say that the shop is locked")
 	}
 }
