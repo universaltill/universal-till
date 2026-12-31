@@ -89,11 +89,12 @@ func TestRefdataLookup_RegionsCitiesPostcodeFromInstalledPacks(t *testing.T) {
 	}
 }
 
-// Legal record 2026-12-12 (L1, L2, L5): the credit of a list is the one its own
-// pack carries (Great Britain adds the Royal Mail line), and the About pages show
-// the lines word for word, with the CLDR licence that came with the names.
+// Legal record 2026-12-12 (L2, L5): the credit of a list is the one its own pack
+// carries, whatever it says, and the About pages show the line word for word, with
+// the CLDR licence that came with the names. UK postcodes are not shipped
+// (ut-docs#8845), so the About page has no Royal Mail line.
 func TestRefdataCredits_ComeFromThePackAndAreShownWordForWord(t *testing.T) {
-	const royal = "Contains Royal Mail data Royal Mail copyright and database right 2010-2026."
+	const own = "A line only this pack carries."
 	const credit = "Place and postcode data from GeoNames (geonames.org), CC BY 4.0. Country names from Unicode CLDR."
 	mux, dp := customersRig(t)
 	registerRefdataLookup(mux, dp)
@@ -113,7 +114,7 @@ func TestRefdataCredits_ComeFromThePackAndAreShownWordForWord(t *testing.T) {
 	st := refdata.SharedStore()
 	for id, meta := range map[string]map[string]string{
 		"base": {"schema_version": "1", "kind": "base", "attribution": credit, "cldr_license": "UNICODE LICENSE V3\n\nsample <text>"},
-		"GB":   {"schema_version": "1", "kind": "country", "country": "GB", "attribution": credit + " " + royal},
+		"GB":   {"schema_version": "1", "kind": "country", "country": "GB", "attribution": credit + " " + own},
 	} {
 		p := filepath.Join(st.Dir, "dl", id+".tmp")
 		testsupport.BuildRefPack(t, p, meta)
@@ -122,14 +123,12 @@ func TestRefdataCredits_ComeFromThePackAndAreShownWordForWord(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if b := page("/ui/refdata/lookup?kind=regions&country=GB"); !strings.Contains(b, credit+" "+royal) {
+	if b := page("/ui/refdata/lookup?kind=regions&country=GB"); !strings.Contains(b, credit+" "+own) {
 		t.Errorf("GB answer lacks its pack's credit: %s", b)
 	}
 	about := page("/about")
-	for _, want := range []string{credit, royal} {
-		if !strings.Contains(about, want) {
-			t.Errorf("About lacks %q", want)
-		}
+	if !strings.Contains(about, credit) || strings.Contains(about, "Royal Mail") {
+		t.Error("About must show the GeoNames and CLDR credit and no Royal Mail line")
 	}
 	if b := page("/about/licences"); !strings.Contains(b, "UNICODE LICENSE V3") || !strings.Contains(b, "sample &lt;text&gt;") {
 		t.Error("the licences page lacks the CLDR licence of the installed names")
