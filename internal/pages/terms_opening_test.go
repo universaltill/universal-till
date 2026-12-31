@@ -449,7 +449,7 @@ func TestOpening_ALockedShopReadsHowToUnlock(t *testing.T) {
 	title := "Cloud service locked: accept the terms to unlock"
 	rec := openPage(h, termsSignPath, &mgrUser)
 	body, day := plainText(rec), isoDay("2025-02-20", "en")
-	for _, want := range []string{title, "nobody accepted our terms by the end of " + day + ", UK time", "This till sells as usual and keeps its data", "Between 30 and 60 days after " + day + " we delete",
+	for _, want := range []string{title, "nobody accepted our terms by the end of " + day + ", UK time", "This till sells as usual and keeps its data", "Between 30 and 65 days after " + day + " we delete",
 		"starts again by itself", "the owner starts it again", "To leave instead"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
