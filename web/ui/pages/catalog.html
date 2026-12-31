@@ -390,7 +390,7 @@
                weight" is ticked (syncNetQuantity below); a disabled field
                submits nothing, which the server stores as "none". -->
           <div class="field-pair item-standard-only">
-            <label>{{ T "catalog.net_quantity" }} <input type="text" inputmode="numeric" pattern="[0-9]*" name="netQuantityValue" id="item-net-qty" aria-describedby="item-net-qty-hint"></label>
+            <label>{{ T "catalog.net_quantity" }} <input type="text" inputmode="numeric" {{ qtypattern 0 false }} name="netQuantityValue" id="item-net-qty" aria-describedby="item-net-qty-hint"></label>
             <label>{{ T "catalog.net_quantity.unit" }} <select name="netQuantityUnit" id="item-net-qty-unit">
               <option value="g">{{ T "catalog.net_quantity.unit.g" }}</option>
               <option value="ml">{{ T "catalog.net_quantity.unit.ml" }}</option>

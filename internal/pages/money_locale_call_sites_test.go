@@ -191,10 +191,10 @@ func TestPluginSettings_ThreeDecimalMoneyFollowsTheRequestLocale(t *testing.T) {
 		f.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/plugins/p1/settings?lang="+lang, nil))
 		return rec.Body.String()
 	}
-	if tag := inputTag(t, get("tr"), "setting_fee"); !strings.Contains(tag, `value="2,375"`) || !strings.Contains(tag, `pattern="[0-9]+(,[0-9]{1,3}|\.[0-9]{1,2})?"`) {
+	if tag := inputTag(t, get("tr"), "setting_fee"); !strings.Contains(tag, `value="2,375"`) || !strings.Contains(tag, `pattern="[0-9٠-٩۰-۹]+([,٫][0-9٠-٩۰-۹]{1,3}|\.[0-9٠-٩۰-۹]{1,2})?"`) {
 		t.Fatalf("tr page: %s", tag)
 	}
-	if tag := inputTag(t, get("en"), "setting_fee"); !strings.Contains(tag, `value="2.375"`) || !strings.Contains(tag, `pattern="[0-9]+(\.[0-9]{1,3}|,[0-9]{1,2})?"`) {
+	if tag := inputTag(t, get("en"), "setting_fee"); !strings.Contains(tag, `value="2.375"`) || !strings.Contains(tag, `pattern="[0-9٠-٩۰-۹]+([.٫][0-9٠-٩۰-۹]{1,3}|,[0-9٠-٩۰-۹]{1,2})?"`) {
 		t.Fatalf("en page: %s", tag)
 	}
 }

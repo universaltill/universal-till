@@ -389,11 +389,11 @@
                        value must actually match its own integer-only
                        pattern below -- %.2f always rendered "1.00", which
                        a real <form> submit or an :invalid style rule would
-                       reject against pattern="[0-9]+". Whole-number display
+                       reject against the whole-number pattern. Whole-number display
                        for a non-weighed (countable) line is also just the
                        correct thing to show an operator, independent of
                        the bug. -->
-                  <input class="qty-input" type="text" inputmode="decimal" name="qty" value="{{ if .IsWeighed }}{{ printf "%.2f" .Qty }}{{ else }}{{ printf "%.0f" .Qty }}{{ end }}" pattern="{{ if .IsWeighed }}[0-9]+(\.[0-9]{1,2})?{{ else }}[0-9]+{{ end }}"
+                  <input class="qty-input" type="text" inputmode="decimal" name="qty" value="{{ if .IsWeighed }}{{ printf "%.2f" .Qty }}{{ else }}{{ printf "%.0f" .Qty }}{{ end }}" {{ if .IsWeighed }}{{ qtypattern 2 false }}{{ else }}{{ qtypattern 0 false }}{{ end }}
                          hx-post="/api/pos/line"
                          hx-vals='{{ jsonVals "key" .LineKey }}'
                          hx-include="closest tr"
@@ -450,8 +450,11 @@
                             aria-label="{{ T "basket.qty.increase" }}">+</button>
                   </div>
                   {{/* ut-docs#3297: blank at zero, so the "Disc." placeholder shows instead of an
-                       unexplained "0"; /api/pos/line reads an empty discount as 0. */}}
-                  <input class="disc-input" type="number" name="discount" value="{{ if not .LineDiscount.IsZero }}{{ .LineDiscount.Minor }}{{ end }}" min="0" step="1"
+                       unexplained "0"; /api/pos/line reads an empty discount as 0.
+                       ut-docs#9013: a text box, never type=number -- that
+                       reports "" for Arabic digits typed over a value, which
+                       removed the discount. */}}
+                  <input class="disc-input" type="text" inputmode="numeric" name="discount" value="{{ if not .LineDiscount.IsZero }}{{ .LineDiscount.Minor }}{{ end }}" {{ qtypattern 0 false }}
                          title="{{ T "basket.discount_hint" }}" placeholder="{{ T "basket.discount_short" }}"
                          hx-post="/api/pos/line"
                          hx-vals='{{ jsonVals "key" .LineKey }}'

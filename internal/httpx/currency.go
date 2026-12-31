@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/universaltill/universal-till/internal/numtext"
 	"github.com/universaltill/universal-till/internal/print"
 )
 
@@ -895,6 +897,10 @@ func MoneyPatternAttr(decimals int, signed bool) template.HTMLAttr {
 // server (item cost, modifier option price; ut-docs#2819). A field parsed
 // server-side with strconv.ParseFloat must keep MoneyPattern.
 //
+// A digit is 0-9, Arabic or Persian, and ٫ is a decimal mark, as the readers
+// take them (ut-docs#9013). The same in every locale: any till's on-screen
+// keyboard can be switched to Arabic.
+//
 // The locale is the one the page is drawn in. It matters only for a
 // three-decimal currency: a separator
 // followed by exactly three digits is accepted only when it is the
@@ -904,16 +910,27 @@ func MoneyPatternAttr(decimals int, signed bool) template.HTMLAttr {
 // either separator.
 func MoneyPatternLocalIn(decimals int, locale string) string {
 	if decimals <= 0 {
-		return `[0-9]+`
+		return digitClass + `+`
 	}
 	if decimals == 3 {
+		own, other := ".", ","
 		if _, dec := numberSeparators(locale); dec == ',' {
-			return `[0-9]+(,[0-9]{1,3}|\.[0-9]{1,2})?`
+			own, other = ",", "."
 		}
-		return `[0-9]+(\.[0-9]{1,3}|,[0-9]{1,2})?`
+		return digitClass + `+([` + own + arabicDecimalMark + `]` + digitClass + `{1,3}|` +
+			regexp.QuoteMeta(other) + digitClass + `{1,2})?`
 	}
-	return fmt.Sprintf(`[0-9]+([.,][0-9]{1,%d})?`, decimals)
+	return digitClass + `+([.,` + arabicDecimalMark + `]` + digitClass + `{1,` + strconv.Itoa(decimals) + `})?`
 }
+
+// digitClass is one typed digit in an input pattern: 0-9, Arabic-Indic or
+// Persian, written as literal characters Go and a browser both read
+// (ut-docs#9013). Every pattern here must accept exactly what its reader
+// reads: toMinor turns an unreadable amount into 0.
+const (
+	digitClass        = "[0-9\u0660-\u0669\u06F0-\u06F9]"
+	arabicDecimalMark = "\u066B"
+)
 
 // MoneyPatternLocalAttrIn is the whole-attribute form of
 // MoneyPatternLocalIn (see MoneyPatternAttr for why the whole attribute;
@@ -952,8 +969,14 @@ const MaxMoneyMinor = 1<<53 - 1
 // as ambiguous when it is the other one, which is that locale's thousands
 // form. So the till always reads back what it prefills (LocalizeMajor), and
 // never takes 1250 dinars for 1.250.
+//
+// Arabic and Persian digits read as 0-9 and ٫ (U+066B) as the locale's own
+// decimal separator, so it is never the ambiguous one; ٬ and ، stay refused
+// (ut-docs#9013, numtext.Latin). Do not call numtext.Latin on text before
+// passing it here: only this reader knows the locale's mark.
 func ParseMoneyMajorIn(raw string, decimals int, locale string) (int64, error) {
-	s := strings.TrimSpace(raw)
+	_, dec := numberSeparators(locale)
+	s := numtext.Latin(strings.TrimSpace(raw), dec)
 	if decimals < 0 {
 		decimals = 0
 	}
@@ -964,7 +987,7 @@ func ParseMoneyMajorIn(raw string, decimals int, locale string) (int64, error) {
 			return 0, fmt.Errorf("invalid amount %q", raw)
 		}
 		if len(frac) == 3 {
-			if _, dec := numberSeparators(locale); s[i] != dec {
+			if s[i] != dec {
 				return 0, fmt.Errorf("ambiguous amount %q", raw)
 			}
 		}
@@ -984,6 +1007,30 @@ func ParseMoneyMajorIn(raw string, decimals int, locale string) (int64, error) {
 	return minor, nil
 }
 
+// StripGrouping removes the locale's thousands separator from an amount
+// written with well-formed grouping in 0-9 ("1,234.50"; "1.234,50" on a
+// German till), and returns anything else unchanged, for ParseMoneyMajorIn
+// to judge. A lone group with no fraction ("1,234") is left alone on every
+// currency: it may be a mistyped decimal, and ParseMoneyMajorIn refuses it.
+func StripGrouping(s, locale string) string {
+	group, dec := numberSeparators(locale)
+	whole, frac, hasFrac := strings.Cut(s, string([]byte{dec}))
+	parts := strings.Split(whole, string([]byte{group}))
+	if len(parts) < 2 || (len(parts) == 2 && !hasFrac) {
+		return s
+	}
+	for i, p := range parts {
+		if !allDigits(p) || (i > 0 && len(p) != 3) || (i == 0 && (p == "" || len(p) > 3 || p[0] == '0')) {
+			return s
+		}
+	}
+	joined := strings.Join(parts, "")
+	if hasFrac {
+		joined += string([]byte{dec}) + frac
+	}
+	return joined
+}
+
 // ParseMoneyMajor is ParseMoneyMajorIn for a value that is not shown in a
 // locale's separator: a dot is the decimal separator of a three-digit
 // fraction (a percent, a plugin view's plain-dot money field, a stored
@@ -995,9 +1042,9 @@ func ParseMoneyMajor(raw string, decimals int) (int64, error) {
 
 // PercentPatternLocal is the input pattern for a percentage field (a
 // promotion percent, a payment-fee percent, a tax rate): digits with an
-// optional '.' or ',' and at most two fraction digits -- the grammar
-// ParsePercentBP reads (ut-docs#2954).
-const PercentPatternLocal = `[0-9]+([.,][0-9]{1,2})?`
+// optional '.', ',' or ٫ and at most two fraction digits -- the grammar
+// ParsePercentBP reads (ut-docs#2954, ut-docs#9013).
+const PercentPatternLocal = digitClass + `+([.,` + arabicDecimalMark + `]` + digitClass + `{1,2})?`
 
 // PercentPatternLocalAttr is the whole-attribute form of PercentPatternLocal
 // (see MoneyPatternAttr for why the whole attribute). Like
@@ -1139,4 +1186,27 @@ func MoneyPlaceholderLocalAttr(decimals int, example int64, locale string) templ
 // which is safe).
 func MoneyPlaceholderAttr(decimals int, example int64) template.HTMLAttr {
 	return template.HTMLAttr(`placeholder="` + MoneyPlaceholder(decimals, example) + `"`)
+}
+
+// QuantityPatternAttr is the whole `pattern` attribute of a typed quantity or
+// count field: {{ qtypattern decimals signed }}. Own digits and ٫ as
+// numtext.ParseQuantity reads them (ut-docs#9013); a comma is not accepted.
+// A signed pattern starts with exactly "-?", which osk.js (isSigned) looks
+// for. No data-money-local: it is not an amount.
+func QuantityPatternAttr(decimals int, signed bool) template.HTMLAttr {
+	p := digitClass + `+`
+	if decimals > 0 {
+		p += `([.` + arabicDecimalMark + `]` + digitClass + `{1,` + strconv.Itoa(decimals) + `})?`
+	}
+	if signed {
+		p = "-?" + p
+	}
+	return template.HTMLAttr(`pattern="` + p + `"`)
+}
+
+// NumberPatternAttr is the `pattern` attribute of a plugin screen's number
+// field ({{ numberpattern }}): signed, dot, comma or ٫, any number of decimals
+// -- what pluginview.DecodeForm reads.
+func NumberPatternAttr() template.HTMLAttr {
+	return template.HTMLAttr(`pattern="-?` + digitClass + `+([.,` + arabicDecimalMark + `]` + digitClass + `+)?"`)
 }

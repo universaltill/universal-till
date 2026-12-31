@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/numtext"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -185,7 +186,8 @@ func DecodeForm(vals map[string][]string, decimals int, currency, locale string)
 			}
 			s.Values[name] = Money{Minor: minor, Currency: currency}
 		case "number":
-			n := strings.Replace(strings.TrimSpace(raw), ",", ".", 1)
+			// ut-docs#9013: the plugin gets 0-9 whatever was typed.
+			n := strings.Replace(numtext.Latin(strings.TrimSpace(raw), '.'), ",", ".", 1)
 			if n == "" {
 				continue
 			}

@@ -48,6 +48,7 @@ func TestParsePercent(t *testing.T) {
 		{"025", 2500},
 		{" 20 ", 2000},
 		{"19.", 1900}, // trailing separator, no fraction digits: harmless
+		{"١٩", 1900},  // own digits are read since ut-docs#9013
 	}
 	for _, c := range ok {
 		got, valid := ParsePercent(c.in)
@@ -57,7 +58,7 @@ func TestParsePercent(t *testing.T) {
 	}
 	bad := []string{
 		"", "   ", "8.125", "101", "100.01", "-1", "+5", "abc", "1e3", "NaN", "Inf",
-		".5", ",5", "8.1.1", "8,1,1", "8.1%", "8 .1", "١٩", "99999999999999999999",
+		".5", ",5", "8.1.1", "8,1,1", "8.1%", "8 .1", "१९", "99999999999999999999",
 	}
 	for _, in := range bad {
 		if got, valid := ParsePercent(in); valid {

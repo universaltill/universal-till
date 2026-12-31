@@ -34,6 +34,7 @@ import (
 	"github.com/universaltill/universal-till/internal/imaging"
 	"github.com/universaltill/universal-till/internal/logging"
 	productlookup "github.com/universaltill/universal-till/internal/lookup"
+	"github.com/universaltill/universal-till/internal/numtext"
 	"github.com/universaltill/universal-till/internal/pages/catalogsync"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pages/itemsnav"
@@ -3346,7 +3347,7 @@ func parseNetQuantity(r *http.Request) (*int64, *string, error) {
 		return nil, nil, nil
 	}
 	errInvalid := errors.New("invalid net quantity")
-	v, err := strconv.ParseInt(raw, 10, 64)
+	v, err := strconv.ParseInt(numtext.Latin(raw, '.'), 10, 64)
 	if err != nil {
 		return nil, nil, errInvalid
 	}

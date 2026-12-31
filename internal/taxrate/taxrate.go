@@ -3,13 +3,16 @@
 // a pure-formatting helper shared between internal/pages callers of both —
 // and internal/catimport already imports internal/data (for
 // ReadBkpProducts), so internal/data specifically cannot depend on it. This
-// package has no imports of its own beyond the standard library, so any of
-// them can depend on it without creating a cycle (ut-docs#533).
+// package imports only the standard library and internal/numtext (itself
+// standard library only), so any of them can depend on it without creating a
+// cycle (ut-docs#533).
 package taxrate
 
 import (
 	"fmt"
 	"strings"
+
+	"github.com/universaltill/universal-till/internal/numtext"
 )
 
 // FormatPercent renders basis points as a plain percent string ("19",
@@ -33,12 +36,13 @@ const MaxBP = 10000
 // ParsePercent is FormatPercent's inverse (ut-docs#3259): it reads a plain
 // percent string ("19", "8.1", German "8,10") into basis points. Integer
 // arithmetic only — no strconv.ParseFloat, so 8.1 % is exactly 810 bp and
-// "1e3"/"NaN"/"Inf" are refused. Grammar after trimming spaces: one or more
+// "1e3"/"NaN"/"Inf" are refused. Arabic and Persian digits and ٫ are first
+// read as 0-9 and '.' (ut-docs#9013). Grammar after that: one or more
 // ASCII digits, optionally followed by '.' or ',' and at most two digits.
 // No sign, no exponent, no bare fraction (".5" — write "0.5"). The result
 // must lie in 0–MaxBP (0–100 %); anything else is !ok.
 func ParsePercent(s string) (bp int, ok bool) {
-	s = strings.TrimSpace(s)
+	s = numtext.Latin(strings.TrimSpace(s), '.')
 	whole, frac := s, ""
 	if i := strings.IndexAny(s, ".,"); i >= 0 {
 		whole, frac = s[:i], s[i+1:]

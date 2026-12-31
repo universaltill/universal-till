@@ -120,7 +120,7 @@ func TestThreeDecimalCurrencies_CommaWithThreeDigitsIsRefused(t *testing.T) {
 			t.Errorf("the local input pattern %q accepts %q", MoneyPatternLocalIn(3, ""), bad)
 		}
 	}
-	if got := MoneyPatternLocalIn(2, ""); got != `[0-9]+([.,][0-9]{1,2})?` {
+	if got := MoneyPatternLocalIn(2, ""); got != `[0-9٠-٩۰-۹]+([.,٫][0-9٠-٩۰-۹]{1,2})?` {
 		t.Errorf("MoneyPatternLocalIn(2) changed: %q", got)
 	}
 }

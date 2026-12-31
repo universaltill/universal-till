@@ -75,7 +75,7 @@ func TestServerParsedMoneyFields_RenderLocalPattern(t *testing.T) {
 	mux, db := newCatalogMux(t)
 	testsupport.SeedItem(t, db, testsupport.ItemSeed{ID: "itm1", SKU: "S1", Name: "Tea", BasePrice: 100, IsActive: true})
 	body := get(t, mux, "/api/catalog/item-variants?item_id=itm1").Body.String()
-	if !strings.Contains(body, `name="cost" pattern="[0-9]+([.,][0-9]{1,2})?" data-money-local`) {
+	if !strings.Contains(body, `name="cost" pattern="[0-9٠-٩۰-۹]+([.,٫][0-9٠-٩۰-۹]{1,2})?" data-money-local`) {
 		t.Fatalf("cost field must use the local money pattern, got: %s", excerptAround(body, `name="cost"`))
 	}
 }
@@ -101,7 +101,7 @@ func TestModifiersPage_PriceFieldsUseLocalPattern(t *testing.T) {
 	if n := strings.Count(body, `name="priceDeltaMajor"`); n != 2 {
 		t.Fatalf("want 2 price fields (existing + new option), got %d", n)
 	}
-	if n := strings.Count(body, `pattern="[0-9]+([.,][0-9]{1,2})?" data-money-local`); n != 2 {
+	if n := strings.Count(body, `pattern="[0-9٠-٩۰-۹]+([.,٫][0-9٠-٩۰-۹]{1,2})?" data-money-local`); n != 2 {
 		t.Fatalf("both modifier price fields must use the local money pattern, got %d: %s", n, excerptAround(body, `name="priceDeltaMajor"`))
 	}
 	if strings.Contains(body, `(\.[0-9]{1,2})?`) {

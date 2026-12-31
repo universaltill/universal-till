@@ -65,7 +65,7 @@
     <span class="pv-stepper-label" id="pvs-{{ .Name }}"><bdi>{{ .Label }}</bdi></span>
     <div class="pv-stepper" data-pv-step="{{ or .Step 1 }}"{{ with .Min }} data-pv-min="{{ . }}"{{ end }}{{ with .Max }} data-pv-max="{{ . }}"{{ end }}>
       {{- if .Step }}<button type="button" class="btn btn-touch pv-step-btn" data-pv-delta="-1" aria-label="{{ printf (T "plugin.view.step_less") .Step }}"><span aria-hidden="true">−</span></button>{{ end }}
-      <input type="text" name="{{ .Name }}" value="{{ .Value }}" inputmode="numeric" autocomplete="off" pattern="-?[0-9]+" aria-labelledby="pvs-{{ .Name }}"{{ if .Required }} required{{ end }}>
+      <input type="text" name="{{ .Name }}" value="{{ .Value }}" inputmode="numeric" autocomplete="off" {{ qtypattern 0 true }} aria-labelledby="pvs-{{ .Name }}"{{ if .Required }} required{{ end }}>
       {{- if .Step }}<button type="button" class="btn btn-touch pv-step-btn" data-pv-delta="1" aria-label="{{ printf (T "plugin.view.step_more") .Step }}"><span aria-hidden="true">+</span></button>{{ end }}
     </div>
     {{- if .Presets }}
@@ -75,7 +75,7 @@
   {{- else if eq .Kind "number" }}
   <input type="hidden" name="_kind.{{ .Name }}" value="number">
   <label><bdi>{{ .Label }}</bdi>
-    <input type="text" name="{{ .Name }}" value="{{ .Value }}" inputmode="decimal" autocomplete="off" pattern="-?[0-9]+([.,][0-9]+)?"{{ if .Required }} required{{ end }}>
+    <input type="text" name="{{ .Name }}" value="{{ .Value }}" inputmode="decimal" autocomplete="off" {{ numberpattern }}{{ if .Required }} required{{ end }}>
   </label>
   {{- else if eq .Kind "date" }}
   <input type="hidden" name="_kind.{{ .Name }}" value="date">

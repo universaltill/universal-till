@@ -32,6 +32,7 @@ import (
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/localetag"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/numtext"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pages/settingsnav"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -3982,6 +3983,9 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		// reflection below), so the DB and the live state disagreed with no
 		// operator feedback at all.
 		if key == common.KeyServiceChargeRate {
+			// ut-docs#9013: folded before it is parsed AND stored, so the row
+			// (and sync) holds 0-9. The parser itself also reads stored values.
+			value = numtext.Latin(value, '.')
 			bp, ok := common.ParseServiceChargeRateBasisPoints(value)
 			if !ok {
 				// Localized since ut-docs#962: this body is now actually

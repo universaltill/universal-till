@@ -121,10 +121,11 @@ test.describe('OSK on: fields behind an action, dynamic fields, editing, locales
     await expect(page.locator('#basket')).toContainText('Coca-Cola');
   }
 
-  test('sale: basket line quantity (text) and line discount (number) after a scan', async ({ page }) => {
+  test('sale: basket line quantity (text) and line discount (text) after a scan', async ({ page }) => {
     await scanCoke(page);
     const disc = page.locator('#basket input.disc-input');
-    await expect(disc).toHaveAttribute('data-osk-type', 'number');
+    // ut-docs#9013: a text box, or typed Arabic digits would read as empty.
+    await expect(disc).toHaveAttribute('type', 'text');
     await probeField(page, page.locator('#basket input.qty-input').first(), 'line-qty');
     await probeField(page, disc.first(), 'line-discount');
     await probeField(page, page.locator('form.scan-row input[name="qty"]'), 'scan-qty');
