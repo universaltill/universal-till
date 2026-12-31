@@ -329,7 +329,8 @@ test('only while it downloads: "Stop, update later" gives the till back', async 
   await expect(id(page, 'stop')).toBeVisible();
   await id(page, 'stop').click();
   await expect(pop(page)).toBeHidden();
-  expect(await page.evaluate(() => [document.querySelectorAll('[inert]').length, localStorage.getItem('utUpdateRun')])).toEqual([0, null]);
+  // The page is freed on the dialog's close event, which comes just after it is hidden.
+  await expect.poll(() => page.evaluate(() => [document.querySelectorAll('[inert]').length, localStorage.getItem('utUpdateRun')])).toEqual([0, null]);
 
   states.splice(0, 1, { step: 'installing', can_stop: false });
   await page.locator('#planted').click();
