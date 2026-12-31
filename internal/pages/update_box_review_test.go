@@ -13,6 +13,7 @@ import (
 	"github.com/universaltill/universal-till/internal/androidupdate/installgate"
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/pos"
 	"github.com/universaltill/universal-till/internal/powerctl"
 	"github.com/universaltill/universal-till/internal/selfupdate"
@@ -141,7 +142,13 @@ func stoppableApply(t *testing.T) (downloaded chan struct{}, installed chan bool
 
 func stopHarness(t *testing.T) *http.ServeMux {
 	t.Helper()
-	dp := newAutoUpdateTestDeps(t)
+	return stopHarnessFor(t, newAutoUpdateTestDeps(t))
+}
+
+// stopHarnessFor has a background context of its own: another test may have
+// left the shared one cancelled.
+func stopHarnessFor(t *testing.T, dp *common.Deps) *http.ServeMux {
+	t.Helper()
 	mux := updateHarness(t, dp)
 	bg, stop := context.WithCancel(context.Background())
 	orig := updateApplyBgCtx
@@ -338,7 +345,7 @@ func TestUpdateStop_StaysAfterARefusedSecondStart(t *testing.T) {
 func TestUpdateStop_DoesNotHideANightFailure(t *testing.T) {
 	for _, staged := range []bool{false, true} {
 		dp := newAutoUpdateTestDeps(t)
-		mux := updateHarness(t, dp)
+		mux := stopHarnessFor(t, dp)
 		_, installed := stoppableApply(t)
 		progressIs(t, selfupdate.PhaseDownloading)
 		postApply(mux)
