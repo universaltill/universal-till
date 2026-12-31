@@ -67,6 +67,27 @@ XML
   assert_passes "${perm} removed with tools:node"
 done
 
+# 0b. Stripe Terminal's own manifest adds MODIFY_AUDIO_SETTINGS to the Tap to Pay
+#     compile build, which is not shipped. Only that profile may carry it, and
+#     never the microphone.
+for c in "MODIFY_AUDIO_SETTINGS tap-to-pay 0" "RECORD_AUDIO tap-to-pay 1" "MODIFY_AUDIO_SETTINGS shipped 1"; do
+  read -r perm profile want <<<"${c}"
+  write_fixture <<XML
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-permission android:name="android.permission.${perm}" />
+</manifest>
+XML
+  rc=0
+  bash "${GUARD}" "${FIXTURE}" "${profile}" >/dev/null 2>&1 || rc=$?
+  if [ "${rc}" = "${want}" ]; then
+    echo "PASS (${profile} profile, exit ${want}): ${perm}"
+  else
+    echo "FAIL (${profile} profile, wanted exit ${want}, got ${rc}): ${perm}"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+  fi
+done
+
 # 1. The original bug: CAMERA declared, no <uses-feature> at all.
 write_fixture <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
