@@ -1317,7 +1317,7 @@
       "sha256": "2775e403f0f7bd1adb0daeb9a03739b22433a588e926ac6caf339b32dcaf2a35"
     },
     "web/public/address-form.js": {
-      "sha256": "fdedae111777e838888eb907bcb984367a4b65d28d05c62e080fc88fe57b4e35"
+      "sha256": "181d57e6365864307bd526a6e1a21f8555b2adf2e3130902375739384a7dbaae"
     },
     "web/public/address-list.js": {
       "sha256": "cd709bd474c9f4c9043bf112bbfe7b4556a970c12baebcb6f68bb36c7f1d2f6e"
@@ -2064,7 +2064,7 @@
       "sha256": "700ded68d2e90b6893307c16d6bd2f0973f74b15ff2440cc4e963ca7bdee1bd3"
     },
     "web/public/shop-details-form.js": {
-      "sha256": "ed9ac71abf131802416ee4188f15efdbf5c06d5e69eedad39f138272d7091de9"
+      "sha256": "f4730c3742edffc619ff8bec1f42297d20ffd6fd9e05422bb9796366e8a7a307"
     },
     "web/public/shop-locate.js": {
       "sha256": "22af7d44f479eba23080f36cd9afbd5ff3ebc2a4a52f1670c6a66bef84b07da4"

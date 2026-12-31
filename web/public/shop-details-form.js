@@ -118,8 +118,15 @@
       var f = b.getAttribute('data-sd-pick');
       var el = form.elements[f === 'city' ? 'city' : 'details_' + f];
       if (!el) return;
-      el.value = b.getAttribute('data-value');
+      var v = b.getAttribute('data-value');
+      // A list without the account's value gets it as a row; else the list would go empty.
+      if (el.tagName === 'SELECT' && v && !Array.prototype.some.call(el.options, function (o) { return o.value === v; })) {
+        var op = document.createElement('option'); op.value = op.textContent = v; el.appendChild(op);
+      }
+      el.value = v;
       el.dispatchEvent(new Event('input', { bubbles: true }));
+      var address = el.closest('[data-address-form]');
+      if (address) address.dispatchEvent(new Event('ut:address-filled'));
       b.closest('.sd-conflict').hidden = true;
     });
   });

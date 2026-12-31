@@ -61,6 +61,7 @@
       }
       // The shop's own country has tax effects: a found address never replaces it.
       var cf = fld('country'); if (cf && a.country && !(cf.value && root.hasAttribute('data-country-keep'))) set('country', a.country);
+      root.dispatchEvent(new Event('ut:address-filled'));
       close();
       var l2 = fld('line2'); if (l2) l2.focus();
     }
@@ -195,9 +196,13 @@
     // As the till folds names (foldName, internal/data/refpack.go).
     var LETTERS = { '\u0131': 'i', '\u0142': 'l', '\u00f8': 'o', '\u0111': 'd', '\u00f0': 'd', '\u00df': 'ss', '\u00e6': 'ae', '\u0153': 'oe', '\u00fe': 'th', '\u0259': 'e', '\u064a': '\u06cc', '\u0649': '\u06cc', '\u0643': '\u06a9', '\u0640': '', '\u200c': '', '\u200d': '' };
     function fold(s) { return s.normalize('NFD').replace(/\p{Mn}/gu, '').normalize('NFC').toLowerCase().replace(/[^\x00-\x7f]/g, function (c) { return c in LETTERS ? LETTERS[c] : c; }); }
-    function namesOf(name) {
-      var o = regionSel && Array.prototype.filter.call(regionSel.options, function (x) { return x.hasAttribute('data-code') && x.value === name; })[0];
-      return o ? names(o) : [fold(name)];
+    // The country's last region list; it stays while the region is typed by hand.
+    // listed: the region of it that a text names. A region's own name comes before
+    // another's second name.
+    var regionList = [];
+    function listed(v) {
+      v = fold(v.trim()); if (!v) return null;
+      return regionList.filter(function (r) { return fold(r.name) === v; })[0] || regionList.filter(function (r) { return (r.also || []).map(fold).indexOf(v) >= 0; })[0] || null;
     }
     function put(el, v) {
       if (!el) return;
@@ -209,23 +214,26 @@
     function regionEl() { return regionSel || regionText; }
     // The code of the region in the box, to narrow the towns: the row picked, or the
     // region a text of the person's own names ("Bavaria" is Bayern). The text itself
-    // is never changed. A region's own name comes before another's second name.
+    // is never changed.
     function regionCode() {
       if (!regionSel) return '';
       var o = regionSel.options[regionSel.selectedIndex], code = o && o.getAttribute('data-code');
       if (code || !regionSel.value) return code || '';
-      var v = fold(regionSel.value), rows = Array.prototype.filter.call(regionSel.options, function (x) { return x.hasAttribute('data-code'); });
-      var hit = rows.filter(function (x) { return fold(x.textContent) === v; })[0] || rows.filter(function (x) { return names(x).indexOf(v) >= 0; })[0];
-      return hit ? hit.getAttribute('data-code') : '';
+      var hit = listed(regionSel.value);
+      return hit ? hit.code : '';
     }
     // A region that is no row of the list is the person's own text.
     function ownRegion() {
       var o = regionSel && regionSel.options[regionSel.selectedIndex];
       return regionEl().value.trim() !== '' && !(o && o.hasAttribute('data-code'));
     }
+    // The row "Not in the list" has no text of its own: the box gets the text from before it.
+    var lastRegion = '';
+    function isOther() { var o = regionSel.options[regionSel.selectedIndex]; return !!o && o.hasAttribute('data-other'); }
+    function remember() { if (regionSel && !isOther()) lastRegion = regionSel.value; }
     function useText() {
       if (!regionSel) return;
-      var v = regionSel.value; regionSel.replaceWith(regionText); regionSel = null; regionText.value = v;
+      var v = isOther() ? lastRegion : regionSel.value; regionSel.replaceWith(regionText); regionSel = null; regionText.value = v;
     }
     function useSelect(list) {
       var v = regionEl().value;
@@ -236,7 +244,7 @@
         regionSel.addEventListener('change', onRegion);
         regionSel.addEventListener('keydown', typeRegion);
         regionSel.addEventListener('blur', function () { if (settling) settle(true); });
-        regionSel.addEventListener('input', function () { say('region', ''); });
+        regionSel.addEventListener('input', function (e) { say('region', ''); if (!e.isTrusted) remember(); });
         regionText.replaceWith(regionSel);
       }
       regionSel.textContent = '';
@@ -246,6 +254,7 @@
       if (other) { var fr = document.createElement('option'); fr.value = ''; fr.textContent = other; fr.setAttribute('data-other', '1'); regionSel.appendChild(fr); }
       if (v && !Array.prototype.some.call(regionSel.options, function (o) { return o.value === v; })) { var own = document.createElement('option'); own.value = own.textContent = v; regionSel.appendChild(own); }
       regionSel.value = v; // as it was typed or saved
+      remember();
     }
     // Typing in the list finds a region by any of its names; a pause starts a new word.
     var word = '', wordAt = 0, keyAt = 0, settling = 0;
@@ -270,8 +279,8 @@
     function settle(left) {
       clearTimeout(settling); settling = 0;
       if (!regionSel) return;
-      var o = regionSel.options[regionSel.selectedIndex];
-      if (o && o.hasAttribute('data-other')) { freeRegion = true; useText(); if (left !== true) regionText.focus(); return; }
+      remember();
+      if (isOther()) { freeRegion = true; useText(); if (left !== true) regionText.focus(); return; }
       check();
     }
     // The form never empties or replaces what was typed or saved. After another
@@ -318,7 +327,7 @@
       });
     }
     // unchecked: another country was picked and its data is not there yet to compare with.
-    var polls = 0, pollTimer = 0, noPack = false, unchecked = false;
+    var polls = 0, pollTimer = 0, noPack = false, unchecked = false, answered = ''; // answered: the country whose region list was asked for and came
     // chosen: the person picked another country (not a found address, which fills all fields).
     function loadRegions(force, chosen) {
       var c = country(); if (c === lastCountry && force !== true) return;
@@ -327,11 +336,11 @@
         if (chosen && lastCountry) {
           ['city', 'postcode', 'region'].forEach(function (k) {
             var v = text(k), e = elsewhere[k];
-            if (!v || (k === 'region' && !regionCode())) { if (!e || e.text !== v) delete elsewhere[k]; return; }
+            if (!v || (k === 'region' && !regionCode() && !listed(v))) { if (!e || e.text !== v) delete elsewhere[k]; return; }
             if (!e || e.text !== v) elsewhere[k] = { text: v, country: lastCountry };
           });
         } else elsewhere = {};
-        unchecked = !!chosen;
+        unchecked = !!chosen; regionList = []; answered = '';
         freeRegion = false; polls = 0; clearTimeout(pollTimer); hideCredit();
       }
       lastCountry = c;
@@ -339,7 +348,8 @@
       if (!c) { useText(); return; }
       get({ kind: 'regions', country: c }).then(function (d) {
         if (mine !== rseq) return;
-        noPack = !(d.regions && d.regions.length);
+        noPack = !(d.regions && d.regions.length); answered = c;
+        if (!noPack) regionList = d.regions;
         if (!noPack && !freeRegion && !regionSel && document.activeElement === regionText) {
           noPack = true; return; // somebody types here: the list comes when the next box is entered
         }
@@ -350,6 +360,9 @@
         if (d.pending && polls < 8) { polls++; clearTimeout(pollTimer); pollTimer = setTimeout(function () { loadRegions(true); }, 6000); }
       });
     }
+    // Several boxes were filled at once (a found address, the account's value): the notes
+    // were about the text before. Compare what is there now, or when the country's data is.
+    root.addEventListener('ut:address-filled', function () { stopChecks(); unchecked = true; if (answered === country()) check(); });
     // Also look again when the cursor reaches the city or postcode box (the pack may have landed).
     [cityEl, postEl].forEach(function (el) { if (el) el.addEventListener('focus', function () { if (noPack && country()) loadRegions(true); }); });
     function hide() { if (cityList) { cityList.hidden = true; cityList.textContent = ''; } cur = -1; if (cityEl) cityEl.setAttribute('aria-expanded', 'false'); }
@@ -360,7 +373,11 @@
     function pickCity(c) {
       put(cityEl, c.name); showCredit(c);
       if (c.region && !ownRegion()) put(regionEl(), c.region);
-      else if (c.region && namesOf(c.region).indexOf(fold(regionEl().value.trim())) < 0) say('region', regionEl().value.trim(), countryLabel());
+      else if (c.region && regionList.length) {
+        var typed = regionEl().value.trim(), hit = listed(typed);
+        if (!hit) say('region', typed, countryLabel()); // no list, no note
+        else if (hit.name !== c.region) say('city', c.name, typed);
+      }
       hide();
     }
     function showCities(d) {

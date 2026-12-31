@@ -43,6 +43,7 @@ async function pickCountry(form: Locator, text: string) {
   await country.press('Enter');
 }
 
+const OTHER = 'Not in the list: type it';
 const note = (form: Locator, box: string) => form.locator(`[data-addr-note="${box}"]`);
 const towns = (form: Locator) => form.locator('[data-ref-city-list] [role=option]').allTextContents();
 
@@ -264,17 +265,145 @@ test('stepping through the regions by key checks once, when the choice has settl
   await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
 });
 
-test('a postcode no country knows and a region typed by hand survive a country change', async ({ page }) => {
+test('a postcode no country knows survives a country change', async ({ page }) => {
   const f = await forms['customer address'](page);
-  const region = f.locator('select[data-ref-region]');
-  await region.selectOption({ label: 'Not in the list: type it' });
-  await f.locator('input[data-ref-region]').fill('Franconia');
+  await expect(f.locator('select[data-ref-region]')).toBeVisible();
   await f.getByLabel('Postcode', { exact: true }).fill('99999');
   await pickCountry(f, 'germ');
-  await expect(region).toHaveValue('Franconia');
+  await expect(f.locator('select[data-ref-region]')).toContainText('Hessen');
   await page.waitForTimeout(300);
   await expect(f.getByLabel('Postcode', { exact: true })).toHaveValue('99999');
   await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
+});
+
+test('a region typed by hand survives a country change', async ({ page }) => {
+  const f = await forms['customer address'](page);
+  const region = f.locator('select[data-ref-region]');
+  await region.selectOption({ label: OTHER });
+  await f.locator('input[data-ref-region]').fill('Franconia');
+  await pickCountry(f, 'germ');
+  await expect(region).toHaveValue('Franconia');
+  await page.waitForTimeout(300);
+  await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
+});
+
+test('a postcode of the country before gets a note, gone when the country is back', async ({ page }) => {
+  places.GB.postcodes = { LS1: 'ENG' };
+  try {
+    const f = await forms['customer address'](page);
+    const postcode = f.getByLabel('Postcode', { exact: true });
+    await expect(f.locator('select[data-ref-region]')).toBeVisible();
+    await postcode.fill('LS1');
+    await pickCountry(f, 'germ');
+    await expect(note(f, 'postcode')).toHaveText('Please check: LS1 is not in our list for Germany.');
+    await pickCountry(f, 'united k');
+    await expect(f.locator('select[data-ref-region]')).toContainText('England');
+    await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
+    await expect(postcode).toHaveValue('LS1');
+  } finally { places.GB.postcodes = {}; }
+});
+
+// A region typed by hand is compared with the list all the same.
+for (const [typed, at, text] of [
+  ['Hessen', 'city', 'Please check: Nuremberg is not in our list for Hessen.'],
+  ['Bavaria', '', ''],
+  ['Franconia', 'region', 'Please check: Franconia is not in our list for Germany.'],
+]) {
+  test(`a town of Bayern beside the typed region ${typed}: ${at ? `a note at the ${at}` : 'no note'}`, async ({ page }) => {
+    const f = await forms['customer address'](page);
+    await pickCountry(f, 'germ');
+    const region = f.locator('select[data-ref-region]');
+    await expect(region).toContainText('Hessen');
+    await region.selectOption({ label: OTHER });
+    await f.locator('input[data-ref-region]').fill(typed);
+    await f.locator('[data-ref-city]').click();
+    await f.getByRole('option', { name: /Nuremberg/ }).click();
+    await expect(f.locator('input[data-ref-region]')).toHaveValue(typed);
+    expect(await f.locator('[data-addr-note]:visible').allTextContents()).toEqual(at ? [text] : []);
+    if (at) await expect(note(f, at)).toHaveText(text);
+  });
+}
+
+test('a listed region typed by hand gets a note in another country', async ({ page }) => {
+  const f = await forms['customer address'](page);
+  const region = f.locator('select[data-ref-region]');
+  await region.selectOption({ label: OTHER });
+  await f.locator('input[data-ref-region]').fill('England');
+  await pickCountry(f, 'germ');
+  await expect(note(f, 'region')).toHaveText('Please check: England is not in our list for Germany.');
+  await expect(region).toHaveValue('England');
+});
+
+test('"Not in the list" keeps the text there was, to correct it', async ({ page }) => {
+  const { f, region } = await saved(page, 'Franconai');
+  const box = f.locator('input[data-ref-region]');
+  await region.selectOption({ label: OTHER });
+  await expect(box).toHaveValue('Franconai');
+  // By arrow key, on a browser that fires change at every step: the text from before
+  // the keys, not a row passed on the way.
+  await page.reload();
+  await expect(region).toHaveValue('Franconai');
+  await region.selectOption('Bayern');
+  await region.focus();
+  await region.evaluate((el: HTMLSelectElement) => {
+    for (const i of [2, 3]) { // Hessen, "Not in the list"
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      el.selectedIndex = i; el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+  await expect(box).toBeVisible();
+  await expect(box).toHaveValue('Bayern');
+});
+
+for (const country of ['DE', '']) {
+  test(`a found address clears the notes and checks again (${country || 'without a country'})`, async ({ page }) => {
+    let postcode = '';
+    await page.route('**/ui/customers/address-lookup**', (route) => route.fulfill({ json: { data: { addresses: [
+      { line: '1 Beispielweg, Frankfurt', line1: '1 Beispielweg', city: 'Frankfurt', region: 'Hessen', postcode, country }] }, error: null } }));
+    const f = await forms['customer address'](page);
+    const region = f.locator('select[data-ref-region]');
+    await pickCountry(f, 'germ');
+    await expect(region).toContainText('Hessen');
+    const find = async () => {
+      await f.locator('[data-addr-search]').fill('');
+      await f.locator('[data-addr-search]').pressSequentially('beispiel');
+      await f.locator('[data-addr-list] [role=option]').first().click();
+      await expect(region).toHaveValue('Hessen');
+    };
+    await f.getByLabel('Postcode', { exact: true }).fill('60311');
+    await region.selectOption('Bayern');
+    await expect(note(f, 'postcode')).toBeVisible();
+    await find();
+    await page.waitForTimeout(300);
+    await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
+    await expect(f.getByLabel('Postcode', { exact: true })).toHaveValue('60311');
+    // What stays from before and is elsewhere gets its note.
+    await region.selectOption('Bayern');
+    await f.getByLabel('Postcode', { exact: true }).fill('80331');
+    await find();
+    await expect(note(f, 'postcode')).toHaveText('Please check: 80331 is not in our list for Hessen.');
+  });
+}
+
+test('the account\'s region is taken as it is, in the list or not', async ({ page }) => {
+  // The page as the till draws it when the shop account has other values.
+  const pick = (v: string) => `<div class="sd-conflict"><button type="button" class="btn" data-sd-pick="region" data-value="${v}">Use ${v}</button></div>`;
+  await page.route(/\/settings$/, async (route) => {
+    const res = await route.fetch();
+    const html = await res.text();
+    const at = html.indexOf('>', html.indexOf('id="shop-details-form"')) + 1;
+    await route.fulfill({ response: res, body: html.slice(0, at) + pick('Yorkshire') + pick('Scotland') + html.slice(at) });
+  });
+  const f = await forms['shop details'](page);
+  const region = f.locator('select[data-ref-region]');
+  await expect(region).toBeVisible();
+  await region.selectOption('England');
+  await page.getByRole('button', { name: 'Use Yorkshire' }).click();
+  await expect(region).toHaveValue('Yorkshire');
+  await expect(region.locator('option')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Use Scotland' }).click();
+  await expect(region).toHaveValue('Scotland');
+  await expect(region.locator('option')).toHaveCount(5);
 });
 
 test('a change of country or region cancels the check before it', async ({ page }) => {

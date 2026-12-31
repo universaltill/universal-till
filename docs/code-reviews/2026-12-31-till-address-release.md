@@ -40,6 +40,22 @@ The text can be saved. The note goes when the text changes or fits.
 Each has a browser test that failed on the code before. Also: "This is required."
 no longer shows when the on-screen keyboard leaves and re-enters a box just tapped.
 
+## Third look (2026-12-31): small faults left
+
+A second independent review found the nine findings above fixed, and these:
+
+| Finding | Done |
+|---|---|
+| "Hessen is not in our list for Germany" after typing the region by hand | The last region list is kept. A listed region the town is not in gets the note at the town ("Nuremberg is not in our list for Hessen"); another name of the town's region gets none; without a list there is no note |
+| "Use the account's value" emptied a region that is not in the list | The value is added as a row, then chosen |
+| A note stayed after a found address changed the text | A found address and the account's value clear the notes and compare again |
+| "Not in the list: type it" opened an empty box | The box has the text from before, also when the row was reached by key |
+| One test covered two things | Split: a postcode no country knows; a region typed by hand. New: a postcode note after a country change |
+
+Also: a listed region typed by hand now gets its note when the country changes, as a
+picked one does. Each fix has a browser test that failed before. The account's value
+is tested with the conflict row put into the real page, not with a conflict from the cloud.
+
 ## Checked, no finding
 
 Offline: every answer is a read of a local file. Without a pack all boxes are
