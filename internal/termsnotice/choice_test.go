@@ -83,3 +83,15 @@ func TestAPersonWhoMayNotDecideIsReportedAndSettlesNothing(t *testing.T) {
 		t.Error("the answer after it is not its own report")
 	}
 }
+
+func TestOnlyAnAskCanBeLocked(t *testing.T) {
+	n := ask(t)
+	n.Locked = true
+	if got, err := Clean(n); err != nil || !got.Locked {
+		t.Errorf("the ask lost the lock: %+v, %v", got.Locked, err)
+	}
+	n.AcceptRequired = false
+	if got, err := Clean(n); err != nil || got.Locked {
+		t.Errorf("a change notice is locked: %v, %v", got.Locked, err)
+	}
+}

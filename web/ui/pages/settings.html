@@ -6,7 +6,7 @@
      not depend on the notification centre, and stays after "Later". */}}
 {{ if .termsNotice }}
 <div class="sync-banner" data-testid="settings-terms-notice" role="region" aria-label="{{ if .termsNotice.ask }}{{ T "terms.accept.title" }}{{ else }}{{ T "terms.notice.title" }}{{ end }}">
-  <p>{{ if .termsNotice.ask }}{{ T "terms.accept.settings_row" }}{{ else }}{{ T "terms.notice.settings_row" }}{{ end }}</p>
+  <p>{{ if .termsNotice.locked }}{{ T "terms.sign.locked_title" }}{{ else if .termsNotice.ask }}{{ T "terms.accept.settings_row" }}{{ else }}{{ T "terms.notice.settings_row" }}{{ end }}</p>
   <a class="btn" href="{{ .termsNotice.href }}">{{ if .termsNotice.ask }}{{ T "terms.accept.settings_row_action" }}{{ else }}{{ T "terms.notice.settings_row_action" }}{{ end }}</a>
 </div>
 {{ end }}

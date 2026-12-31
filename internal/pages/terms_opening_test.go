@@ -435,3 +435,28 @@ func TestOpening_AFailedAnswerLetsTheTillOpen(t *testing.T) {
 		}
 	}
 }
+
+// ADR-0289 decision 36: the cloud side of this shop is locked. The till says so,
+// and what accepting brings back, on the page and in Settings.
+func TestOpening_ALockedShopReadsHowToUnlock(t *testing.T) {
+	n := termsTestAsk()
+	n.ChoiceDay, n.Locked = "2025-02-20", true
+	h, d := openingTill(t, n)
+	en := readEN(t)
+	title := "Locked: accept the terms to unlock"
+	rec := openPage(h, termsSignPath, &mgrUser)
+	body := html.UnescapeString(rec.Body.String())
+	for _, want := range []string{"<h1>" + title, "nobody accepted our terms by the end of " + isoDay("2025-02-20", "en"), "This till sells as usual", "starts again by itself", "the owner starts it again"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	for _, key := range []string{"terms.sign.by_day", "terms.sign.after_day"} {
+		if old := strings.ReplaceAll(en[key], "%s", isoDay("2025-02-20", "en")); strings.Contains(body, old) {
+			t.Errorf("the page still says %q", old)
+		}
+	}
+	if rec := openingPost(h, "/api/terms-sign", signForm(), &mgrUser); rec.Header().Get("HX-Redirect") != "/" || termsNoticeSettingsRow(t.Context(), d, true) != nil {
+		t.Error("accepting does not settle it")
+	}
+}

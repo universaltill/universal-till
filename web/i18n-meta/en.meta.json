@@ -4368,6 +4368,8 @@
   "terms.sign.without_text": {"description": "Terms opening page: what the second answer means. Legal text.", "review": "legal"},
   "terms.sign.export": {"description": "Terms opening page, second answer: how to take the records along. It quotes menu names of Settings: use the same words as there. Legal text.", "review": "legal"},
   "terms.sign.after_day": {"description": "Terms opening page. %s is a date. Legal text.", "placeholders": ["a date"], "review": "legal"},
+  "terms.sign.locked_title": {"description": "Title of the terms opening page, and the row at the top of Settings, once the cloud service is locked. The cloud is locked, not the till. Legal text.", "review": "legal"},
+  "terms.sign.locked_text": {"description": "Terms opening page once the cloud service is locked. %s is a date. Legal text.", "placeholders": ["a date"], "review": "legal"},
   "terms.sign.questions": {"description": "Terms opening page: last line. Legal text.", "review": "legal"},
   "terms.sign.without": {"description": "Button: the second answer. Legal text.", "review": "legal"},
   "terms.sign.undecided": {"description": "Button on the terms opening page for a manager who may not decide for the business. It closes the page until the next opening. Legal text.", "review": "legal"},

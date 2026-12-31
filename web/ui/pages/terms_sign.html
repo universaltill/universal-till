@@ -11,10 +11,12 @@
   <input type="hidden" name="next" value="{{ .next }}">
   <div class="terms-sign-body">
     <div class="page-head page-head-wrap">
-      <h1>{{ T "terms.sign.title" }} {{ helpLink "terms-notice" }}</h1>
+      <h1>{{ .title }} {{ helpLink "terms-notice" }}</h1>
     </div>
+    {{/* Locked: our cloud is, never the till (ADR-0289 decision 34). */}}
+    {{ if .locked }}<p data-testid="terms-sign-locked"><strong>{{ printf (T "terms.sign.locked_text") .day }}</strong></p>{{ end }}
     <p>{{ T "terms.sign.why" }}</p>
-    <p data-testid="terms-sign-day"><strong>{{ printf (T "terms.sign.by_day") .day }}</strong></p>
+    {{ if not .locked }}<p data-testid="terms-sign-day"><strong>{{ printf (T "terms.sign.by_day") .day }}</strong></p>{{ end }}
     <p>{{ T "terms.sign.who" }}</p>
     <div class="terms-sign-choices">
       <section class="card" data-testid="terms-sign-with">
@@ -28,7 +30,7 @@
         <p>{{ T "terms.sign.export" }}</p>
       </section>
     </div>
-    <p>{{ printf (T "terms.sign.after_day") .day }}</p>
+    {{ if not .locked }}<p>{{ printf (T "terms.sign.after_day") .day }}</p>{{ end }}
     <p data-testid="terms-sign-text-end">{{ T "terms.sign.questions" }}</p>
   </div>
   {{/* Always on the screen, below the text that scrolls: the two answers are equal

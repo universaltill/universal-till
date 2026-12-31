@@ -340,8 +340,13 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		view := termsSignFields(n)
 		view["next"] = next
 		view["day"] = isoDay(termsnotice.ChoiceLastDay(n, st[n.ID], termsNoticeNow()), locale)
+		title := "terms.sign.title"
+		if view["locked"] = n.Locked; n.Locked {
+			title = "terms.sign.locked_title"
+		}
+		view["title"] = httpx.T(locale, title)
 		httpx.Render("ui/pages/terms_sign.html", map[string]any{
-			"title": httpx.T(locale, "terms.sign.title"), "theme": d.ResolvedTheme(r), "menuItems": d.MenuSnapshot(), "view": view,
+			"title": view["title"], "theme": d.ResolvedTheme(r), "menuItems": d.MenuSnapshot(), "view": view,
 		})(w, r)
 	})
 

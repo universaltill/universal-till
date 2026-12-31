@@ -122,6 +122,9 @@ type Notice struct {
 	// using the till without the cloud, as the cloud counts it; empty until a
 	// till of the shop reported that page.
 	ChoiceDay string `json:"choice_day,omitempty"`
+	// Locked: that day passed without an answer, and our cloud locked its
+	// service for this shop until it accepts. The till sells on.
+	Locked bool `json:"locked,omitempty"`
 	// Build: this copy came with the till's build and the cloud has not
 	// served the same id. Never read from the cloud or from a stored value.
 	Build bool `json:"-"`
@@ -223,6 +226,7 @@ func Clean(n Notice) (Notice, error) {
 	if _, err := time.Parse("2006-01-02", n.ChoiceDay); err != nil || !out.AcceptRequired {
 		out.ChoiceDay = ""
 	}
+	out.Locked = n.Locked && out.AcceptRequired
 	out.LastDay = ""
 	if _, err := time.Parse("2006-01-02", n.LastDay); err == nil && out.ToldAt != "" {
 		out.LastDay = n.LastDay

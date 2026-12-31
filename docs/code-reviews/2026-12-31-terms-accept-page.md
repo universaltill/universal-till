@@ -61,3 +61,9 @@ The accept page described above is replaced for the ask; a change notice keeps "
 - **Fixed: setup step 11 kept a second, hidden alert in the page.** It is made only when there is an error.
 - Export after "without the cloud": a till with a shop identity can still download a free export plugin. A new till that chose
   "without the cloud" in setup has no identity: the store asks for the terms first; "Install from a file" works without them.
+
+## Locked, 2026-12-31 (ADR-0289 decision 36)
+
+- The cloud marks the ask `locked`; the till only shows it: the page's title and text, and the row in Settings. Selling is
+  not touched. An older cloud does not send it, and the page stays as it was.
+- A shop that answered "without the cloud" does not read "locked": it reads its own answer and where to accept.

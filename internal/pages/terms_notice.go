@@ -86,7 +86,7 @@ func termsNoticeSettingsRow(ctx context.Context, d *common.Deps, isManager bool)
 	if len(open) == 0 {
 		return nil
 	}
-	return map[string]any{"href": termsnotice.PathPage + "?id=" + url.QueryEscape(open[0].ID), "count": len(open), "ask": open[0].AcceptRequired}
+	return map[string]any{"href": termsnotice.PathPage + "?id=" + url.QueryEscape(open[0].ID), "count": len(open), "ask": open[0].AcceptRequired, "locked": open[0].Locked}
 }
 
 // publishTermsNotices refreshes what the till shows outside the notice page:
