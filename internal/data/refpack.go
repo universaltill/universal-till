@@ -38,6 +38,9 @@ type RefPackMeta struct {
 	HasRegions    bool
 	PostcodeScope string
 	Attribution   string
+	// CLDRLicense is the Unicode licence text that came with the country names
+	// (base pack only, "" when the pack has none of them).
+	CLDRLicense string
 }
 
 // OpenRefPack opens a pack file read-only.
@@ -73,7 +76,7 @@ func ReadRefPackMeta(ctx context.Context, db *sql.DB) (RefPackMeta, error) {
 	if err := rows.Err(); err != nil {
 		return RefPackMeta{}, err
 	}
-	m := RefPackMeta{Kind: kv["kind"], Country: kv["country"], Version: kv["version"], PostcodeScope: kv["postcode_scope"], Attribution: kv["attribution"], HasRegions: kv["has_regions"] == "true"}
+	m := RefPackMeta{Kind: kv["kind"], Country: kv["country"], Version: kv["version"], PostcodeScope: kv["postcode_scope"], Attribution: kv["attribution"], CLDRLicense: kv["cldr_license"], HasRegions: kv["has_regions"] == "true"}
 	m.SchemaVersion, _ = strconv.Atoi(kv["schema_version"])
 	m.RegionLevel, _ = strconv.Atoi(kv["region_level"])
 	if m.SchemaVersion != RefPackSchemaVersion {
@@ -172,6 +175,15 @@ func (r *RefReader) Release(path string) {
 		_ = h.db.Close()
 		delete(r.dbs, path)
 	}
+}
+
+// Meta reads what an installed pack says about itself.
+func (r *RefReader) Meta(ctx context.Context, path string) (RefPackMeta, error) {
+	db, err := r.open(path)
+	if err != nil {
+		return RefPackMeta{}, err
+	}
+	return ReadRefPackMeta(ctx, db)
 }
 
 // RefName is a country (ISO alpha-2) with its name in the viewer's language.

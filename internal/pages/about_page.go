@@ -5,6 +5,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/refdata"
 	"github.com/universaltill/universal-till/web"
 )
 
@@ -43,6 +44,8 @@ func registerAbout(mux *http.ServeMux, d *common.Deps) {
 		data := map[string]any{
 			"title":        httpx.T(locale, "about.licences_link"),
 			"licencesText": string(text),
+			// The country names are downloaded, so their licence comes with them.
+			"dataLicence": refdata.CLDRLicense(r.Context()),
 		}
 		if d != nil {
 			data["theme"] = d.ResolvedTheme(r)
@@ -58,6 +61,8 @@ func registerAbout(mux *http.ServeMux, d *common.Deps) {
 			"termsURL":     aboutTermsURL,
 			"deleteURL":    aboutDeleteAccountURL,
 			"licencesPath": aboutLicencesPath,
+			"dataCredit":   refdata.DataCredit,
+			"royalMail":    refdata.RoyalMailCredit,
 		}
 		if d != nil {
 			data["theme"] = d.ResolvedTheme(r)

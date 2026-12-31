@@ -83,6 +83,56 @@ func TestRefdataLookup_RegionsCitiesPostcodeFromInstalledPacks(t *testing.T) {
 	}
 }
 
+// Legal record 2026-12-12 (L1, L2, L5): the credit of a list is the one its own
+// pack carries (Great Britain adds the Royal Mail line), and the About pages show
+// the lines word for word, with the CLDR licence that came with the names.
+func TestRefdataCredits_ComeFromThePackAndAreShownWordForWord(t *testing.T) {
+	const royal = "Contains Royal Mail data Royal Mail copyright and database right 2010-2026."
+	const credit = "Place and postcode data from GeoNames (geonames.org), CC BY 4.0. Country names from Unicode CLDR."
+	mux, dp := customersRig(t)
+	registerRefdataLookup(mux, dp)
+	registerAbout(mux, dp)
+	page := func(path string) string {
+		rec := custDo(mux, http.MethodGet, path, nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s -> %d", path, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	freshDataDir(t)
+	if strings.Contains(page("/about/licences"), "UNICODE LICENSE V3") {
+		t.Fatal("no names installed, no licence of them")
+	}
+	installRefPacks(t)
+	st := refdata.SharedStore()
+	for id, meta := range map[string]map[string]string{
+		"base": {"schema_version": "1", "kind": "base", "attribution": credit, "cldr_license": "UNICODE LICENSE V3\n\nsample <text>"},
+		"GB":   {"schema_version": "1", "kind": "country", "country": "GB", "attribution": credit + " " + royal},
+	} {
+		p := filepath.Join(st.Dir, "dl", id+".tmp")
+		testsupport.BuildRefPack(t, p, meta)
+		refdata.Reader().Release(st.PackPath(id))
+		if err := st.Install(id, p, refdata.Pack{ID: id, SHA256: "y", Size: 1}, "v2", time.Now(), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b := page("/ui/refdata/lookup?kind=regions&country=GB"); !strings.Contains(b, credit+" "+royal) {
+		t.Errorf("GB answer lacks its pack's credit: %s", b)
+	}
+	about := page("/about")
+	for _, want := range []string{credit, royal} {
+		if !strings.Contains(about, want) {
+			t.Errorf("About lacks %q", want)
+		}
+	}
+	if b := page("/about/licences"); !strings.Contains(b, "UNICODE LICENSE V3") || !strings.Contains(b, "sample &lt;text&gt;") {
+		t.Error("the licences page lacks the CLDR licence of the installed names")
+	}
+	if form := page("/customers/c-pat/addresses/new"); !strings.Contains(form, "data-ref-attr") {
+		t.Error("the address form has no place for the credit line")
+	}
+}
+
 func TestAddressForm_CountryIsBuiltInListUntilBasePackArrives_ThenPackNames(t *testing.T) {
 	mux, dp := customersRig(t)
 	freshDataDir(t)

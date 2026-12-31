@@ -39,12 +39,39 @@ func CountryPath(cc string) string {
 	return ""
 }
 
-// Attribution is the manifest's attribution text, unaltered ("" when unknown).
-func Attribution() string {
+// The credit lines of the legal record 2026-12-12 and ADR-0256 decision 12, word
+// for word. They are never translated, so they are not locale keys.
+const (
+	DataCredit      = "Place and postcode data from GeoNames (geonames.org), CC BY 4.0. Country names from Unicode CLDR."
+	RoyalMailCredit = "Contains Royal Mail data Royal Mail copyright and database right 2010-2026."
+)
+
+// Attribution is the credit line of the lists of one country, unaltered: the one
+// its pack (path, "" = none) carries, else the manifest's ("" when unknown).
+func Attribution(ctx context.Context, path string) string {
+	if path != "" {
+		if m, err := reader.Meta(ctx, path); err == nil && m.Attribution != "" {
+			return m.Attribution
+		}
+	}
 	if m := SharedStore().Load().Manifest; m != nil {
 		return m.Attribution
 	}
 	return ""
+}
+
+// CLDRLicense is the licence text that came with the country names of the
+// installed base pack, "" when there are none.
+func CLDRLicense(ctx context.Context) string {
+	p := BasePath()
+	if p == "" {
+		return ""
+	}
+	m, err := reader.Meta(ctx, p)
+	if err != nil {
+		return ""
+	}
+	return m.CLDRLicense
 }
 
 type namesKey struct {
