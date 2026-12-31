@@ -3,10 +3,10 @@
   "algorithm": "sha256; surface_files = per file of the sorted fileset (web/ui/** + web/public/** + non-test internal/pages/**.go, excluding a file whose only registered routes are all unscreenshotted, ut-docs#620, testdata/ fixtures, ut-docs#1351, and dotfiles, ut-docs#659), {relpath: {sha256: sha256(file)}}, one entry per file so concurrent UI PRs merge clean, ut-docs#6654; topic hashes = sha256 of the topic markdown (en fallback); shots = per topic, the extra screenshots its English markdown references (img/<id>-<part>.png, ut-docs#2615), each also captured per locale. Full spec in e2e/tests-docs/lib.js.",
   "topics": {
     "about": {
-      "en": "f4546f83190ab262287c812ac721ef72e069db9bf30aa0fc92ac370ce7e463e1",
-      "fa": "f4546f83190ab262287c812ac721ef72e069db9bf30aa0fc92ac370ce7e463e1",
+      "en": "d4e644439b7238ff31b873a15fe113a70dea59521de495a320f932c22ad8d5a1",
+      "fa": "d4e644439b7238ff31b873a15fe113a70dea59521de495a320f932c22ad8d5a1",
       "ar": "684aa876c6a9c32b19097a2534eee4f5388a60775baf39cf16d90ce28ef29331",
-      "tr": "f4546f83190ab262287c812ac721ef72e069db9bf30aa0fc92ac370ce7e463e1"
+      "tr": "d4e644439b7238ff31b873a15fe113a70dea59521de495a320f932c22ad8d5a1"
     },
     "alerts": {
       "en": "20d2c9073f9db0181571c9999c8dea7f4a38ced3735e09ec56cee1e733c2fc69",
@@ -81,10 +81,10 @@
       "tr": "6ba13f9d38365c589e2b0140dbb6b616afc41eee88189262d6dd780e9ba7d7af"
     },
     "customers": {
-      "en": "99af83ca3e7a1522a4080fca3d6c93d84caf43eaf78360d43494b8df3db5c0df",
-      "fa": "99af83ca3e7a1522a4080fca3d6c93d84caf43eaf78360d43494b8df3db5c0df",
+      "en": "33c029d7ea2b775235c32e97a57995da1ba5791ee0f15a1af7f2cd4693d6307c",
+      "fa": "33c029d7ea2b775235c32e97a57995da1ba5791ee0f15a1af7f2cd4693d6307c",
       "ar": "c0c464a1fa1bc5ff992f31e7aad7bf899ca7dee3273bc3351697b6bea1556d5e",
-      "tr": "99af83ca3e7a1522a4080fca3d6c93d84caf43eaf78360d43494b8df3db5c0df"
+      "tr": "33c029d7ea2b775235c32e97a57995da1ba5791ee0f15a1af7f2cd4693d6307c"
     },
     "designer": {
       "en": "20bbc5077e632d40b337efd1d02350eac391ca7e258bf4131300481bf2e0587b",
@@ -219,10 +219,10 @@
       "tr": "604aefd12838cdc90a4f3fb12396dddab39de1a470a2ecb0848f5985a813b0ce"
     },
     "shop-details": {
-      "en": "4004180810f7e3fcedadb05c3d856d7041e59cac95020d52a056b20f1a4eecf1",
-      "fa": "4004180810f7e3fcedadb05c3d856d7041e59cac95020d52a056b20f1a4eecf1",
+      "en": "973a1b49bad1f237dfa857cf1a50474360f0b9b70ab1435d87fda7c942f47a7f",
+      "fa": "973a1b49bad1f237dfa857cf1a50474360f0b9b70ab1435d87fda7c942f47a7f",
       "ar": "2dc921e0dd6cc343a07be343c21c85dc1db820c29ba08fc48836caeced1efa4b",
-      "tr": "4004180810f7e3fcedadb05c3d856d7041e59cac95020d52a056b20f1a4eecf1"
+      "tr": "973a1b49bad1f237dfa857cf1a50474360f0b9b70ab1435d87fda7c942f47a7f"
     },
     "staff": {
       "en": "d3478081c9493a6e74f1ed6e9a30d85c7ba89c1b7524eb435cd403b42773454b",
@@ -339,7 +339,7 @@
       "sha256": "2eccd50e9a972b27bc6a0ecad3deeee2c5d0d18a2f315b38a53c94e160b600cf"
     },
     "internal/pages/about_page.go": {
-      "sha256": "0b6cf49709729d0ff0e98c9c5ab75cef04d9826db06c1225d5197e38c2066965"
+      "sha256": "c91677b46161091fec5044a17a65e590de83ea50addc78cb4da0789d3610732a"
     },
     "internal/pages/action_trail.go": {
       "sha256": "bf9a4371ee0a3132d7d3eb66bbd00e6b3b1a3ad3ad16e246ffe57c3ee27fe4a1"
@@ -1134,7 +1134,7 @@
       "sha256": "d60095bc67fb766d5ac9bbec79afbc6ae992601e722f5e0076a55bdf8157146f"
     },
     "internal/pages/shop_details_country.go": {
-      "sha256": "126561d3edf78625262cbbae894947cb8d09c4649671fbcf2d4b5aa7ccfbc2dc"
+      "sha256": "6eeb1d3af5aca66f67e867cc2f676716d885bb7b38d3370b69c3d3a10dc0f35e"
     },
     "internal/pages/shop_details_sharing.go": {
       "sha256": "eced3a00ffd7055a3a5590fc4719ace52f1abfedcba09f1747d30f28c4f79315"
@@ -1317,7 +1317,7 @@
       "sha256": "2775e403f0f7bd1adb0daeb9a03739b22433a588e926ac6caf339b32dcaf2a35"
     },
     "web/public/address-form.js": {
-      "sha256": "e41c0e483013686be7742dbe1e88a8eef19bc1c663b3bd53bd0da20c2f4b3c9c"
+      "sha256": "f757624f37d5d20bd50f4cc1453bee199cbe1697982945503c2f53ece3511197"
     },
     "web/public/address-list.js": {
       "sha256": "cd709bd474c9f4c9043bf112bbfe7b4556a970c12baebcb6f68bb36c7f1d2f6e"
@@ -2166,10 +2166,10 @@
       "sha256": "e757811d28837e5b6fd9aa13bfbeece17321365bda48097f413af425a6b388d9"
     },
     "web/ui/pages/about.html": {
-      "sha256": "19542af69626cfc7227a9e3055e74100ae1d8ee2b81ad8862c2bb8759e3adaa3"
+      "sha256": "6504c8f8512b3fb79d206a73486c3e880152f53cd5d7e53f7a769995b5f93ba4"
     },
     "web/ui/pages/about_licences.html": {
-      "sha256": "865186e211d76694de4c4853f37f0443fb3128fb3c4d33b7b112adc505834b5b"
+      "sha256": "bad946afb4eac451706774011eee14a12ed7b9e358df42e478c35af8f6c3aa9b"
     },
     "web/ui/pages/admin.html": {
       "sha256": "ac5dc6031c521a30442953e0349c066e448e6e8b36a51b821234188eefe44fd4"
@@ -2439,7 +2439,7 @@
       "sha256": "3480cfe06a850d648d62525b170b4d24db8e394f204cccaccf179592acf3af55"
     },
     "web/ui/partials/address_form.html": {
-      "sha256": "6936afcffd3ec6d2946658d639289a2cfe4a1618e2b2ebac1dd3b998232117b9"
+      "sha256": "19c547bfc757fbd384e9862d963e06e927048d1e141f3a9f495b6583e40eaef5"
     },
     "web/ui/partials/admin_tree.html": {
       "sha256": "8ad3af9304815fd798db2ea40394e8678b4961e5447f372ec017d41fc7c776f3"
