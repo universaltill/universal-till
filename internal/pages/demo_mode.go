@@ -194,7 +194,7 @@ var demoDeniedRoutes = map[string]bool{
 	"GET /terms-sign":                                  true,
 	"POST /api/terms-notice/read":                      true,
 	"POST /api/terms-sign":                             true,
-	"POST /api/terms-sign/later":                       true,
+	"POST /api/terms-sign/may-not-decide":              true,
 	"POST /api/terms-sign/without-cloud":               true,
 	"POST /api/terms-notice/later":                     true,
 	"POST /api/settings/shop-details/locate":           true, // ut-docs#7722: a position would leave a demo till

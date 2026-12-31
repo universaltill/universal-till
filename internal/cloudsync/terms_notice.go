@@ -76,19 +76,20 @@ func termsAskWaits(ctx context.Context, settings *data.SettingsRepo, storeID str
 }
 
 // syncTermsNotices sends waiting receipts and, when due, pulls the notices.
-// Best effort: it logs and never fails the check-in.
-func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo, lang func() string) {
+// Best effort: it logs and never fails the check-in. accepted: the cloud took
+// an acceptance just now.
+func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo, lang func() string) (accepted bool) {
 	if cfg == nil || settings == nil || cfg.Demo {
-		return
+		return accepted
 	}
 	m := enroll.Effective(cfg).Marketplace
 	if m.EndpointURL == "" || m.StoreID == "" || m.MerchantToken == "" {
-		return
+		return accepted
 	}
 	root := strings.TrimRight(m.EndpointURL, "/")
 	base := root + termsNoticePath
 	now := termsNoticeClock()
-	sendTermsAcceptances(ctx, settings, root+termsAcceptPath, m.StoreID, m.MerchantToken, now)
+	accepted = sendTermsAcceptances(ctx, settings, root+termsAcceptPath, m.StoreID, m.MerchantToken, now)
 	sendTermsNoticeReceipts(ctx, settings, base, m.StoreID, m.MerchantToken, now)
 
 	termsNoticeMem.Lock()
@@ -99,7 +100,7 @@ func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.Se
 	due := termsNoticeMem.fetchedAt.IsZero() || termsNoticeMem.fetchedBy != m.StoreID || now.Sub(termsNoticeMem.fetchedAt) >= every
 	termsNoticeMem.Unlock()
 	if !due {
-		return
+		return accepted
 	}
 	l := ""
 	if lang != nil {
@@ -114,7 +115,7 @@ func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.Se
 	status, body, err := termsNoticeDo(ctx, http.MethodGet, base+"?"+q.Encode(), m.MerchantToken, nil)
 	if err != nil {
 		logging.L().Warnf("cloudsync: terms notices not read (will retry): %v", err)
-		return
+		return accepted
 	}
 	// Any HTTP answer counts as asked: a cloud that says 401 or 500 says it
 	// at every check-in, and a paid till checks in every two minutes.
@@ -130,7 +131,7 @@ func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.Se
 		}
 		if json.Unmarshal(body, &env) != nil {
 			logging.L().Warnf("cloudsync: ignoring a malformed terms notices answer")
-			return
+			return accepted
 		}
 		storeTermsNotices(ctx, settings, m.StoreID, cleanTermsNotices(env.Data.Notices))
 	case http.StatusNotFound:
@@ -140,6 +141,7 @@ func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.Se
 	default:
 		logging.L().Warnf("cloudsync: terms notices answered %d (asks again in 24 hours)", status)
 	}
+	return accepted
 }
 
 // cleanTermsNotices decodes each item alone and re-validates it, so one bad
@@ -269,6 +271,7 @@ func sendTermsNoticeReceipts(ctx context.Context, settings *data.SettingsRepo, b
 		}
 		if r.Choice {
 			msg["choice"], msg["choice_text_sha256"], msg["declined_at"] = true, r.ChoiceSHA256, r.DeclinedAt
+			msg["undecided_at"] = r.UndecidedAt
 		}
 		payload, _ := json.Marshal(msg)
 		status, body, err := termsNoticeDo(ctx, http.MethodPost, base+"/receipt", token, payload)
@@ -332,10 +335,10 @@ func sendTermsNoticeReceipts(ctx context.Context, settings *data.SettingsRepo, b
 // longer asks. Kept until the cloud confirms it. 409: the agreement has a
 // newer version than the page showed, so the acceptance is dropped and the
 // notices are pulled again at once: the shop is asked with the new version.
-func sendTermsAcceptances(ctx context.Context, settings *data.SettingsRepo, target, storeID, token string, now time.Time) {
+func sendTermsAcceptances(ctx context.Context, settings *data.SettingsRepo, target, storeID, token string, now time.Time) (accepted bool) {
 	raw, _, err := settings.Get(ctx, termsnotice.KeyState)
 	if err != nil || raw == "" {
-		return
+		return accepted
 	}
 	for _, a := range termsnotice.PendingAcceptances(termsnotice.ParseState(raw, storeID)) {
 		key := storeID + "|" + a.NoticeID + "|accept|" + a.DPAVersion
@@ -356,6 +359,7 @@ func sendTermsAcceptances(ctx context.Context, settings *data.SettingsRepo, targ
 		var mark func() error
 		switch {
 		case err == nil && status == http.StatusOK:
+			accepted = true
 			change = func(st termsnotice.State) (termsnotice.State, bool) { return termsnotice.MarkAccepted(st, a), true }
 			mark = func() error { return enroll.MarkTermsSent(ctx, settings) }
 		case err == nil && status == http.StatusConflict:
@@ -383,13 +387,14 @@ func sendTermsAcceptances(ctx context.Context, settings *data.SettingsRepo, targ
 		// What Settings shows is this till's, not the shop's: only while the till
 		// is still in the shop that answered.
 		if !enroll.InShop(ctx, settings, storeID) {
-			return
+			return accepted
 		}
 		if err := mark(); err != nil {
 			logging.L().Warnf("cloudsync: terms acceptance marker for Settings not stored: %v", err)
 		}
 		publishTermsNoticeFlag(ctx, settings, storeID)
 	}
+	return accepted
 }
 
 // termsNoticeDo is one bounded request with the till's device credential.

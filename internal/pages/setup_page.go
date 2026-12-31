@@ -1056,6 +1056,8 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 					logging.L().Warnf("setup wizard: the acceptance record for the cloud was not stored: %v", err)
 				}
 				publishTermsNotices(r.Context(), d)
+			} else if err := enroll.ClearTermsAcceptance(r.Context(), d.Settings); err != nil {
+				logging.L().Warnf("setup wizard: an earlier acceptance was not cleared: %v", err)
 			}
 			if err := posRepo.InsertAudit(r.Context(), nil, adminID, "settings", "terms.notice", action, map[string]any{
 				"terms_version": terms.Version, "dpa_version": terms.DPAVersion, "locale": httpx.RequestLocale(r), "role": "admin", "app_version": buildinfo.Version, "at": "setup",

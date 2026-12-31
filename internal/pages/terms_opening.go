@@ -3,7 +3,9 @@ package pages
 // The opening page of a till whose shop uses our cloud service without an
 // acceptance on record (ADR-0289; owner, 31 December 2026: "put the term for sign
 // at the oppening page of the till and they have to sign it"; approved by the Legal
-// role as a forced choice): "Accept" or "Use the till without the cloud".
+// role as a forced choice): "Accept" or "Use the till without the cloud". A manager
+// who may not decide for the business says so and goes on; the page returns at
+// the next opening and the named day stays.
 //
 //   - a manager gets it at every opening (start, sign-in, after an update)
 //     until one of them answered. A cashier reads one line on the sale screen
@@ -15,7 +17,8 @@ package pages
 //     what is needed to finish and to export stays open (termsOpeningExempt);
 //   - it stops no sale: the till sells before and after the named day. The
 //     cloud alone stops its service for the shop;
-//   - a read that fails lets the till open: logged, asked at the next opening.
+//   - a read or a write that fails lets the till open: logged, asked at the next
+//     opening.
 
 import (
 	"context"
@@ -41,16 +44,11 @@ import (
 	"github.com/universaltill/universal-till/internal/termsnotice"
 )
 
-// managerMayAskLater adds a third button, "Ask me again later", for a manager
-// who may not decide for the business. Off: the owner wants an answer. It is a
-// variable so that the other decision is this one word.
-var managerMayAskLater = false
-
 const (
-	termsSignPath        = termsnotice.PathChoice
-	termsSignPathAccept  = "/api/terms-sign"
-	termsSignPathDecline = "/api/terms-sign/without-cloud"
-	termsSignPathLater   = "/api/terms-sign/later"
+	termsSignPath          = termsnotice.PathChoice
+	termsSignPathAccept    = "/api/terms-sign"
+	termsSignPathDecline   = "/api/terms-sign/without-cloud"
+	termsSignPathUndecided = "/api/terms-sign/may-not-decide"
 
 	// The two answers of the setup wizard's terms step (field terms_answer).
 	termsAnswerAccept  = "accept"
@@ -67,9 +65,9 @@ const (
 // termsSignTextKeys are the texts of the page in their order; their English
 // form is what choiceTextHash names in the record.
 var termsSignTextKeys = []string{
-	"terms.sign.title", "terms.sign.why", "terms.sign.by_day", "terms.sign.accept_lead", "terms.sign.who",
-	"terms.sign.without_lead", "terms.sign.without_text", "terms.sign.after_day", "terms.sign.questions",
-	"terms.accept.authority", "terms.accept.confirm", "terms.sign.without",
+	"terms.sign.title", "terms.sign.why", "terms.sign.by_day", "terms.sign.who", "terms.sign.accept_lead",
+	"terms.sign.without_lead", "terms.sign.without_text", "terms.sign.export", "terms.sign.after_day", "terms.sign.questions",
+	"terms.accept.authority", "terms.accept.confirm", "terms.sign.without", "terms.sign.undecided",
 }
 
 func choiceTextHash() string {
@@ -269,7 +267,14 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprintf(w, `<span class="error" role="alert">%s</span>`, html.EscapeString(httpx.T(httpx.RequestLocale(r), key)))
 	}
+	// openAnyway ends this opening without an answer: a failure never locks the till.
+	openAnyway := func(r *http.Request) {
+		if key, ok := openingKey(r); ok {
+			o.passed.add(key)
+		}
+	}
 	failed := func(w http.ResponseWriter, r *http.Request, err error) {
+		openAnyway(r)
 		if !respondSettingsSyncError(w, r, err) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "common.error.server", "terms_sign", err)
 		}
@@ -314,9 +319,7 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		n, ask, err := termsToChoose(ctx, d)
 		if err != nil {
 			logging.L().Errorf("terms: the page was not shown, the record could not be read: %v", err)
-			if key, ok := openingKey(r); ok {
-				o.passed.add(key)
-			}
+			openAnyway(r)
 		}
 		if err != nil || !ask {
 			http.Redirect(w, r, next, http.StatusSeeOther)
@@ -327,10 +330,15 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 			return termsnotice.ChoiceShown(cur, n, termsNoticeNow(), choiceTextHash())
 		})
 		if err != nil {
-			logging.L().Warnf("terms: the showing of the choice was not stored: %v", err)
+			// A till that cannot write (disk full) cannot store an answer either:
+			// it opens, and asks at the next opening.
+			logging.L().Errorf("terms: the page was not shown, its showing could not be stored: %v", err)
+			openAnyway(r)
+			http.Redirect(w, r, next, http.StatusSeeOther)
+			return
 		}
 		view := termsSignFields(n)
-		view["next"], view["later"] = next, managerMayAskLater
+		view["next"] = next
 		view["day"] = isoDay(termsnotice.ChoiceLastDay(n, st[n.ID], termsNoticeNow()), locale)
 		httpx.Render("ui/pages/terms_sign.html", map[string]any{
 			"title": httpx.T(locale, "terms.sign.title"), "theme": d.ResolvedTheme(r), "menuItems": d.MenuSnapshot(), "view": view,
@@ -390,6 +398,14 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 				}, elev)
 			return
 		}
+		// An acceptance of an earlier day is over: it is never sent again, and
+		// Settings no longer says that the terms are accepted.
+		if _, st := loadTermsNotices(ctx, d); st[n.ID].ChoiceShownAt != "" {
+			if err := enroll.ClearTermsAcceptance(ctx, d.Settings); err != nil {
+				failed(w, r, err)
+				return
+			}
+		}
 		by := elev.ActorID
 		if elev.Outcome == elevated {
 			by = elev.ApproverID
@@ -417,15 +433,39 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		goTo(w, next)
 	})
 
-	mux.HandleFunc("POST /api/terms-sign/later", func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
-		key, ok := openingKey(r)
-		if !ok || !managerMayAskLater {
+	mux.HandleFunc("POST /api/terms-sign/may-not-decide", func(w http.ResponseWriter, r *http.Request) {
+		n, next, ok := pressed(w, r)
+		if !ok {
+			return
+		}
+		key, signedIn := openingKey(r)
+		if !signedIn || !canPerform(d, r, "settings") {
 			goTo(w, termsSignPath)
 			return
 		}
+		ctx, elev := r.Context(), elevationCheck{ActorID: settingsActorID(r)}
+		var shown, first bool
+		st, err := changeTermsNotice(ctx, d, elev, func(cur termsnotice.State) (termsnotice.State, bool) {
+			shown = cur[n.ID].ChoiceShownAt != ""
+			cur, first = termsnotice.MayNotDecide(cur, n, termsNoticeNow(), role(r, elev))
+			return cur, first
+		})
+		if err != nil { // it answers nothing, so the till opens all the same
+			logging.L().Warnf("terms: \"I may not decide this\" was not stored: %v", err)
+		} else if !shown {
+			goTo(w, termsSignPath)
+			return
+		} else {
+			settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditUndecided, map[string]any{
+				"terms_version": n.Version, "dpa_version": n.DPAVersion, "role": role(r, elev), "app_version": buildinfo.Version,
+				"last_day": termsnotice.ChoiceLastDay(n, st[n.ID], termsNoticeNow()),
+			})
+		}
 		o.passed.add(key)
-		goTo(w, safeSignNext(r.Form.Get("next")))
+		if first {
+			send(ctx)
+		}
+		goTo(w, next)
 	})
 	return o
 }

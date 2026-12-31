@@ -508,6 +508,10 @@ type Entry struct {
 	DeclinedBy   string `json:"declined_by,omitempty"`
 	DeclinedRole string `json:"declined_role,omitempty"`
 	DeclinedSent bool   `json:"declined_sent,omitempty"`
+	// Undecided*: the first press of "I may not decide this". No answer.
+	UndecidedAt   string `json:"undecided_at,omitempty"`
+	UndecidedRole string `json:"undecided_role,omitempty"`
+	UndecidedSent bool   `json:"undecided_sent,omitempty"`
 }
 
 // State is this till's record, by notice id.
@@ -778,6 +782,8 @@ type Report struct {
 	Choice       bool
 	ChoiceSHA256 string
 	DeclinedAt   string
+	// UndecidedAt: "I may not decide this" was pressed, "" = no.
+	UndecidedAt string
 }
 
 // Key tells one report about a notice from another: the showing, the press
@@ -786,6 +792,9 @@ func (r Report) Key() string {
 	k := r.ReadAt + "|" + strconv.FormatBool(r.Stopped)
 	if r.Choice {
 		k += "|choice|" + r.DeclinedAt
+		if r.UndecidedAt != "" {
+			k += "|undecided|" + r.UndecidedAt
+		}
 	}
 	return k
 }
@@ -796,7 +805,7 @@ func (r Report) Key() string {
 func PendingReports(st State) []Report {
 	var out []Report
 	for id, e := range st {
-		choice := e.ChoiceShownAt != "" && !e.ChoiceSent || e.DeclinedAt != "" && !e.DeclinedSent
+		choice := e.ChoiceShownAt != "" && !e.ChoiceSent || e.DeclinedAt != "" && !e.DeclinedSent || e.UndecidedAt != "" && !e.UndecidedSent
 		if e.ShownAt == "" || (e.Reported == "read" && !choice) {
 			continue
 		}
@@ -809,7 +818,7 @@ func PendingReports(st State) []Report {
 			TextSHA256: e.TextSHA256, FromBuild: e.FromBuild, Stopped: stopped,
 			Choice: choice}
 		if choice {
-			r.ChoiceSHA256, r.DeclinedAt = e.ChoiceSHA256, e.DeclinedAt
+			r.ChoiceSHA256, r.DeclinedAt, r.UndecidedAt = e.ChoiceSHA256, e.DeclinedAt, e.UndecidedAt
 		}
 		if e.ReadAt != "" {
 			r.Role, r.Locale, r.AppVersion = e.Role, e.Locale, e.AppVersion
@@ -842,6 +851,7 @@ func MarkReported(st State, r Report) State {
 	if r.Choice {
 		e.ChoiceSent = true
 		e.DeclinedSent = e.DeclinedSent || r.DeclinedAt != "" && r.DeclinedAt == e.DeclinedAt
+		e.UndecidedSent = e.UndecidedSent || r.UndecidedAt != ""
 	}
 	return st.with(r.NoticeID, e)
 }

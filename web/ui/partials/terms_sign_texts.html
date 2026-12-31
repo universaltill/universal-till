@@ -21,3 +21,14 @@
   </div>
 </div>
 {{ end }}
+{{/* Who accepts, and the box that is never ticked for the person: right above the
+     answers on both pages. Data: id, nameMax. */}}
+{{ define "terms-sign-person" }}
+<div class="terms-sign-person">
+  <div class="terms-sign-name">
+    <div class="hint-row"><label for="{{ .id }}">{{ T "terms.sign.name" }}</label>{{ hint (T "terms.sign.name_hint") }}</div>
+    <input id="{{ .id }}" type="text" name="signed_name" maxlength="{{ .nameMax }}" autocomplete="off" data-testid="terms-sign-name">
+  </div>
+  <label class="terms-sign-tick"><input type="checkbox" name="accept_terms" value="on" data-testid="terms-sign-tick"> <span>{{ T "terms.accept.authority" }}</span></label>
+</div>
+{{ end }}

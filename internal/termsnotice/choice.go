@@ -10,6 +10,8 @@ import "time"
 const (
 	PathChoice    = "/terms-sign"
 	AuditDeclined = "terms_declined"
+	// AuditUndecided: "I may not decide this" was pressed.
+	AuditUndecided = "terms_undecided"
 )
 
 // ChoiceShown records the first showing of that page to a manager. hash is
@@ -45,6 +47,17 @@ func Decline(st State, n Notice, now time.Time, by, role string) (State, bool) {
 		return st, false
 	}
 	e.DeclinedAt, e.DeclinedBy, e.DeclinedRole, e.DeclinedSent = stamp(now), by, role, false
+	return st.with(n.ID, e), true
+}
+
+// MayNotDecide records that a manager who saw the page may not decide for the
+// business. It answers nothing and moves no day; the first press stays.
+func MayNotDecide(st State, n Notice, now time.Time, role string) (State, bool) {
+	e := st[n.ID]
+	if !n.AcceptRequired || e.ChoiceShownAt == "" || e.UndecidedAt != "" || Settled(n, e) {
+		return st, false
+	}
+	e.UndecidedAt, e.UndecidedRole = stamp(now), role
 	return st.with(n.ID, e), true
 }
 

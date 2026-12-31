@@ -55,3 +55,31 @@ func TestTheChoiceIsRecordedReportedAndAnswered(t *testing.T) {
 		t.Error("not asked again")
 	}
 }
+
+func TestAPersonWhoMayNotDecideIsReportedAndSettlesNothing(t *testing.T) {
+	n := Notice{ID: AcceptVersion, Version: AcceptVersion, Kind: KindAcceptance, AcceptRequired: true}
+	now := time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)
+	if _, ok := MayNotDecide(State{}, n, now, "manager"); ok {
+		t.Fatal("recorded without the page")
+	}
+	st, _ := Shown(State{}, n, ShownInput{Now: now})
+	st, _ = ChoiceShown(st, n, now, "h")
+	st = MarkReported(st, PendingReports(st)[0])
+	st, ok := MayNotDecide(st, n, now, "manager")
+	if !ok || Settled(n, st[n.ID]) || ChoiceLastDay(n, st[n.ID], now) != "2025-04-01" {
+		t.Fatalf("record = %+v", st[n.ID])
+	}
+	if _, again := MayNotDecide(st, n, now.Add(time.Hour), "manager"); again {
+		t.Error("the first press stays")
+	}
+	r := PendingReports(st)
+	if len(r) != 1 || r[0].UndecidedAt != "2025-03-02T09:00:00Z" || r[0].DeclinedAt != "" {
+		t.Fatalf("report = %+v", r)
+	}
+	if st = MarkReported(st, r[0]); len(PendingReports(st)) != 0 {
+		t.Error("sent twice")
+	}
+	if st, _ = Decline(st, n, now, "m1", "manager"); len(PendingReports(st)) != 1 || PendingReports(st)[0].Key() == r[0].Key() {
+		t.Error("the answer after it is not its own report")
+	}
+}

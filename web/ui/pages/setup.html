@@ -72,7 +72,7 @@
          after the language because Android may restart the app when a
          permission changes and the wizard keeps no draft. The flag is read once: only the
          Android shell answers needs_*, and the step stays when it turns ready. -->
-    <main class="setup-card" :class="{ 'is-wide': step === 9 }" x-data="{ step: {{ .startStep }},
+    <main class="setup-card" :class="{ 'is-wide': step === 9 || step === 11 }" x-data="{ step: {{ .startStep }},
                                        country: '{{ .detectedCountry }}', currency: '{{ .detectedCurrency }}',
                                        tax: '{{ .detectedTaxRate }}', taxinc: '{{ if .detectedTaxInclusive }}on{{ else }}off{{ end }}',
                                        currencyTouched: false,
@@ -643,28 +643,25 @@
           <p>{{ T "terms.sign.setup_why" }}</p>
           <p>{{ T "terms.sign.accept_lead" }}</p>
           {{ template "terms-sign-texts" .terms }}
-          <p>{{ T "terms.sign.who" }}</p>
+          <p>{{ T "terms.sign.setup_who" }}</p>
           <input type="hidden" name="dpa_version" value="{{ .terms.dpaVersion }}">
           <input type="hidden" name="terms_answer" :value="termsAnswer">
-          <label class="terms-sign-tick"><input type="checkbox" name="accept_terms" value="on"> <span>{{ T "terms.accept.authority" }}</span></label>
-          <div class="terms-sign-name">
-            <label for="setup-terms-name">{{ T "terms.sign.name" }}</label>
-            <input id="setup-terms-name" type="text" name="signed_name" maxlength="{{ .terms.nameMax }}" autocomplete="off" aria-describedby="setup-terms-name-hint">
-            <p class="muted" id="setup-terms-name-hint">{{ T "terms.sign.name_hint" }}</p>
-          </div>
-          <div id="setup-err-11" tabindex="-1" x-show="errMsg && errStep === 11"><p class="login-error" role="alert" x-text="errMsg"></p></div>
-          {{ if and .errKey (eq .errStep 11) }}<div tabindex="-1" data-server-error x-show="srvErrStep === step"><p class="login-error" role="alert">{{ T .errKey }}</p></div>{{ end }}
           <h2>{{ T "terms.sign.without_lead" }}</h2>
-          <p>{{ if .cloudShop }}{{ T "terms.sign.setup_unpair_text" }}{{ else }}{{ T "terms.sign.setup_without_text" }}{{ end }}</p>
-          <div class="setup-nav">
-            <button type="button" class="btn secondary" @click="step = prv(11)">{{ T "setup.back" }}</button>
-            {{ if .cloudShop }}
-            <button type="button" class="btn secondary" hx-post="/api/setup/cloud-unpair" hx-params="none" data-testid="setup-terms-without"
-                    hx-headers='{"X-UT-Setup-Nonce": "{{ .setupNonce }}"}'>{{ T "terms.sign.without" }}</button>
-            {{ else }}
-            <button type="button" class="btn secondary" @click="termsAnswer = 'without'; clearErr(); step = nxt(11)" data-testid="setup-terms-without">{{ T "terms.sign.without" }}</button>
-            {{ end }}
-            <button type="button" class="btn primary" data-next @click="leave11()">{{ T "terms.accept.confirm" }}</button>
+          <p data-testid="setup-terms-text-end">{{ if .cloudShop }}{{ T "terms.sign.setup_unpair_text" }}{{ else }}{{ T "terms.sign.setup_without_text" }}{{ end }}</p>
+          <div class="setup-nav terms-setup-bar" @focusin="setTimeout(() => window.UTOSK && UTOSK.reveal && UTOSK.reveal($el), 120)">
+            <template x-if="errMsg && errStep === 11"><div id="setup-err-11" tabindex="-1"><p class="login-error" role="alert" x-text="errMsg"></p></div></template>
+            {{ if and .errKey (eq .errStep 11) }}<div tabindex="-1" data-server-error x-show="srvErrStep === step"><p class="login-error" role="alert">{{ T .errKey }}</p></div>{{ end }}
+            {{ template "terms-sign-person" (dict "id" "setup-terms-name" "nameMax" .terms.nameMax) }}
+            <div class="terms-sign-answers">
+              <button type="button" class="btn primary" data-next @click="leave11()">{{ T "terms.accept.confirm" }}</button>
+              {{ if .cloudShop }}
+              <button type="button" class="btn primary" hx-post="/api/setup/cloud-unpair" hx-params="none" data-testid="setup-terms-without"
+                      hx-headers='{"X-UT-Setup-Nonce": "{{ .setupNonce }}"}'>{{ T "terms.sign.without" }}</button>
+              {{ else }}
+              <button type="button" class="btn primary" @click="termsAnswer = 'without'; clearErr(); step = nxt(11)" data-testid="setup-terms-without">{{ T "terms.sign.without" }}</button>
+              {{ end }}
+              <button type="button" class="btn secondary" @click="step = prv(11)">{{ T "setup.back" }}</button>
+            </div>
           </div>
         </section>
         {{ end }}

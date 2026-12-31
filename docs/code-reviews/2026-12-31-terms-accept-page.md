@@ -39,7 +39,25 @@ The accept page described above is replaced for the ask; a change notice keeps "
 - Only the cloud asks. Its switch off, no question: nothing changes on a till.
 - The page's text hash, the named day, the answer, who, when, role and language are recorded and audited. The typed name and
   the user id stay on the till. The answer is sent when the till is online; the cloud's day replaces the till's own.
-- A failed read lets the till open and is logged. "Ask me again later" is built and off (`managerMayAskLater`).
+- A failed read lets the till open and is logged.
 - The setup wizard asks the same as step 11. The wizard insists on an answer; a request to `/api/setup` without one records
   nothing. For a till just connected to a shop the second answer disconnects it.
 - The till itself switches nothing off after "without the cloud". The cloud stops its service (own switch, off).
+
+## Legal part 3 and the second review, 2026-12-31
+
+- The text of the page is Legal's part 3, word for word, all of it open. Only the note about the typed name is behind a ?.
+- One bar at the bottom holds the name, the box, "Accept", "Use the till without the cloud" and "I may not decide this". It is
+  on the screen at 1280x800, 1024x600, 1920x1200 and 390x844, right to left too, and with the on-screen keyboard open.
+  The two answers have the same size, weight and colour. Setup step 11 uses the same bar with "Back" as its third button.
+  `terms-sign-bar.spec.ts` and `terms-setup-bar.spec.ts` failed on the old page. Reminders above the page are hidden on it.
+- "I may not decide this" closes the page for the session. It is audited each time, the first press goes to the cloud with
+  its time, no name. It answers nothing and moves no day.
+- **Fixed (high): the terms travelled only on a check-in that succeeded.** A shop without a sync plan was never asked, and a
+  stopped shop could not send its acceptance. Now also after a check-in refused with 402. When the cloud takes an acceptance
+  in such a round, the till checks in once more at once, so the plan is back without anyone pressing anything.
+- **Fixed: a till that cannot write** (disk full) opened the page for ever. That opening passes now, for the page and for each button.
+- **Fixed: "without the cloud" left an older stored acceptance** in Settings, which a later registration would have sent. It is cleared.
+- **Fixed: setup step 11 kept a second, hidden alert in the page.** It is made only when there is an error.
+- Export after "without the cloud": a till with a shop identity can still download a free export plugin. A new till that chose
+  "without the cloud" in setup has no identity: the store asks for the terms first; "Install from a file" works without them.

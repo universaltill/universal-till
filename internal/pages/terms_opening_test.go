@@ -102,37 +102,63 @@ func TestOpening_AManagerAnswersBeforeAnythingElse(t *testing.T) {
 	}
 	form := body[strings.Index(body, `id="terms-sign-form"`):]
 	form = form[:strings.Index(form, "</form>")]
-	for _, bad := range []string{"terms-sign-later", " checked"} {
-		if strings.Contains(form, bad) {
-			t.Errorf("the page has %q", bad)
+	if strings.Contains(form, " checked") {
+		t.Error("the box is ticked for the person")
+	}
+	// The answers stand in one bar: the box, then both, neither pressed for the person.
+	for _, want := range []string{`data-testid="terms-sign-bar"`, "terms-sign-tick", "terms-sign-accept", "terms-sign-decline", "terms-sign-undecided"} {
+		i := strings.Index(form, want)
+		if i < 0 {
+			t.Fatalf("the bar lacks %q in this order", want)
 		}
+		form = form[i:]
 	}
 	if e := askEntry(t, d); e.ShownAt == "" || e.ChoiceShownAt == "" || e.ChoiceSHA256 != choiceTextHash() {
 		t.Errorf("the showing is not recorded: %+v", e)
 	}
-	for _, p := range []string{termsSignPathLater, "/api/terms-notice/later"} {
-		if rec := openingPost(h, p, signForm(), &mgrUser); rec.Header().Get("HX-Redirect") == "/" {
-			t.Errorf("%s puts the question off", p)
-		}
+	if rec := openingPost(h, "/api/terms-notice/later", signForm(), &mgrUser); rec.Header().Get("HX-Redirect") == "/" {
+		t.Error("the change notice's Later puts the question off")
 	}
 	if rec := openPage(openingHandler(d), "/", &mgrUser); !opensTerms(rec) {
 		t.Error("the page does not return at the next start")
 	}
 }
 
-// The third button of the Legal text is one word away.
-func TestOpening_AskMeLaterIsOneVariable(t *testing.T) {
+// "I may not decide this" (Legal, part 3): the till opens for this session, the
+// press is recorded without an answer, and the named day does not move.
+func TestOpening_AManagerWhoMayNotDecideGoesOnAndTheDayStays(t *testing.T) {
 	h, d := openingTill(t, termsTestAsk())
-	managerMayAskLater = true
-	t.Cleanup(func() { managerMayAskLater = false })
-	if !strings.Contains(openPage(h, termsSignPath, &mgrUser).Body.String(), "terms-sign-later") {
-		t.Error("no third button")
+	_, cashID := newElevationTestPrincipals(t, d, "mgr-to", "cash-to", "445566")
+	cash := auth.User{ID: cashID, Role: "cashier"}
+	if openingPost(h, termsSignPathUndecided, signForm(), &mgrUser); askEntry(t, d).UndecidedAt != "" {
+		t.Fatal("recorded without the page")
 	}
-	if rec := openingPost(h, termsSignPathLater, signForm(), &mgrUser); rec.Header().Get("HX-Redirect") != "/" || openPage(h, "/", &mgrUser).Code != http.StatusOK {
-		t.Error("the third button does not open the till")
+	openPage(h, termsSignPath, &mgrUser)
+	if rec := openingPost(h, termsSignPathUndecided, signForm(), &cash); rec.Header().Get("HX-Redirect") == "/" || askEntry(t, d).UndecidedAt != "" {
+		t.Error("a cashier pressed it")
 	}
-	if rec := openPage(openingHandler(d), "/", &mgrUser); !opensTerms(rec) {
+	if rec := openingPost(h, termsSignPathUndecided, signForm(), &mgrUser); rec.Header().Get("HX-Redirect") != "/" || openPage(h, "/", &mgrUser).Code != http.StatusOK {
+		t.Error("the button does not open the till")
+	}
+	e := askEntry(t, d)
+	if e.UndecidedAt == "" || e.UndecidedRole != "manager" || e.UndecidedSent || e.DeclinedAt != "" || e.AcceptedAt != "" {
+		t.Errorf("record = %+v", e)
+	}
+	if n, details := auditData(t, d, termsnotice.AuditUndecided); n != 1 || !strings.Contains(details, "2025-04-01") {
+		t.Errorf("audit = %d %q", n, details)
+	}
+	if !termsnotice.Waiting() || !opensTerms(openPage(openingHandler(d), "/", &mgrUser)) {
 		t.Error("not asked at the next opening")
+	}
+	// Ten days later: asked again, the same last day, the first press stays.
+	termsNoticeNow = func() time.Time { return time.Date(2025, 3, 12, 9, 0, 0, 0, time.UTC) }
+	h = openingHandler(d)
+	if body := html.UnescapeString(openPage(h, termsSignPath, &mgrUser).Body.String()); !strings.Contains(body, isoDay("2025-04-01", "en")) {
+		t.Error("the last day moved")
+	}
+	openingPost(h, termsSignPathUndecided, signForm(), &mgrUser)
+	if n, _ := auditData(t, d, termsnotice.AuditUndecided); n != 2 || askEntry(t, d).UndecidedAt != e.UndecidedAt {
+		t.Error("each press is audited, the first one is the record")
 	}
 }
 
@@ -317,7 +343,7 @@ func TestOpening_WhoIsNotAsked(t *testing.T) {
 	if rec := openPage(h, "/items", &mgrUser); !opensTerms(rec) {
 		t.Error("a manager on a self-order till is not asked")
 	}
-	for _, p := range []string{termsSignPathAccept, termsSignPathDecline, termsSignPathLater} {
+	for _, p := range []string{termsSignPathAccept, termsSignPathDecline, termsSignPathUndecided} {
 		if !demoDeniedRoutes["POST "+p] {
 			t.Errorf("the demo takes %s", p)
 		}
@@ -359,5 +385,53 @@ func TestSetupWizard_BothAnswersToTheTerms(t *testing.T) {
 	}
 	if n, _ := auditData(t, d, termsnotice.AuditDeclined); n != 1 || nset(t, d, "marketplace.terms_version") != "" || nset(t, d, enroll.KeyTermsSignedName) != "" {
 		t.Errorf("the other answer: %d audit rows, version %q", n, nset(t, d, "marketplace.terms_version"))
+	}
+}
+
+// The record cannot be WRITTEN (disk full, a trigger): can a manager still reach the sale screen?
+func TestOpening_AFailedWriteNeverLocksTheTill(t *testing.T) {
+	h, d := openingTill(t, termsTestAsk())
+	for _, op := range []string{"INSERT", "UPDATE"} {
+		if _, err := d.Db.Exec(`CREATE TRIGGER red_` + op + ` BEFORE ` + op + ` ON settings BEGIN SELECT RAISE(ABORT,'disk full'); END`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := openPage(h, termsSignPath, &mgrUser); rec.Code != http.StatusSeeOther {
+		t.Errorf("a page whose answer cannot be stored is shown: %d", rec.Code)
+	}
+	if rec := openPage(h, "/", &mgrUser); rec.Code != http.StatusOK {
+		t.Errorf("a manager cannot open the sale screen: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// A till with an old acceptance that never reached the cloud: the manager declines. What does the till still hold and send?
+func TestOpening_DeclineClearsTheOldAcceptance(t *testing.T) {
+	h, d := openingTill(t, termsTestAsk())
+	_ = enroll.RecordTermsAcceptance(t.Context(), d.Settings, "en")
+	openPage(h, termsSignPath, &mgrUser)
+	openingPost(h, termsSignPathDecline, signForm(), &mgrUser)
+	_, _, _, ok := enroll.AcceptedTerms(t.Context(), d.Settings)
+	if askEntry(t, d).DeclinedAt == "" {
+		t.Fatal("not declined")
+	}
+	if ok {
+		t.Error("after 'without the cloud' the old acceptance is still stored; the next registration sends it and Settings says accepted")
+	}
+}
+
+// The disk fills up while the page is open: the press fails, the till opens.
+func TestOpening_AFailedAnswerLetsTheTillOpen(t *testing.T) {
+	for _, path := range []string{termsSignPathAccept, termsSignPathDecline, termsSignPathUndecided} {
+		h, d := openingTill(t, termsTestAsk())
+		openPage(h, termsSignPath, &mgrUser)
+		for _, op := range []string{"INSERT", "UPDATE"} {
+			if _, err := d.Db.Exec(`CREATE TRIGGER full_` + op + ` BEFORE ` + op + ` ON settings BEGIN SELECT RAISE(ABORT,'disk full'); END`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		openingPost(h, path, signForm(), &mgrUser)
+		if rec := openPage(h, "/", &mgrUser); rec.Code != http.StatusOK {
+			t.Errorf("%s: a manager cannot open the sale screen: %d", path, rec.Code)
+		}
 	}
 }
