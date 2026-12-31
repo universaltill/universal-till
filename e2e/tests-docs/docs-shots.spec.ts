@@ -537,6 +537,10 @@ const extraShots: Record<string, ExtraShot> = {
   },
   'plugins-listing': {
     route: '/plugins/store/sample-stock-sync',
+    // The terms box names two documents: bring the button above the status bar.
+    interact: async (page) => {
+      await page.locator('[data-store-action="download"]').evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior }));
+    },
     ready: async (page) => {
       await expect(page.locator('.store-detail[data-listing-id="sample-stock-sync"]')).toBeVisible();
       await expect(page.locator('.store-detail .trust-unverified')).toBeVisible();
@@ -1157,7 +1161,7 @@ test.describe('plugin store (plugins till)', () => {
         test(`screenshot: ${stem} (${locale})`, async ({ page }) => {
           await ensureFullEffects(page);
           try {
-            await capture(page, stem, locale, shot.route);
+            await capture(page, stem, locale, shot.route, shot.interact);
             await shot.ready(page);
           } catch (e) {
             fs.rmSync(path.join(imgRoot, locale, `${stem}.png`), { force: true });
