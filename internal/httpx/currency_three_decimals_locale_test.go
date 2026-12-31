@@ -99,10 +99,10 @@ func TestMoneyPatternLocalIn_ThreeDecimals(t *testing.T) {
 		}
 	}
 	for _, loc := range []string{"fr", "en"} {
-		if got := MoneyPatternLocalIn(2, loc); got != `[0-9]+([.,][0-9]{1,2})?` {
+		if got := MoneyPatternLocalIn(2, loc); got != `[0-9٠-٩۰-۹]+([.,٫][0-9٠-٩۰-۹]{1,2})?` {
 			t.Errorf("MoneyPatternLocalIn(2, %s) = %q", loc, got)
 		}
-		if got := MoneyPatternLocalIn(0, loc); got != `[0-9]+` {
+		if got := MoneyPatternLocalIn(0, loc); got != `[0-9٠-٩۰-۹]+` {
 			t.Errorf("MoneyPatternLocalIn(0, %s) = %q", loc, got)
 		}
 	}
@@ -111,9 +111,9 @@ func TestMoneyPatternLocalIn_ThreeDecimals(t *testing.T) {
 // The templates' {{ moneypatternlocal }} is bound to the request's locale.
 func TestFuncsFor_MoneyPatternLocalIsBoundToTheLocale(t *testing.T) {
 	for locale, want := range map[string]string{
-		"tr": `pattern="[0-9]+(,[0-9]{1,3}|\.[0-9]{1,2})?" data-money-local`,
-		"fr": `pattern="[0-9]+(,[0-9]{1,3}|\.[0-9]{1,2})?" data-money-local`,
-		"en": `pattern="[0-9]+(\.[0-9]{1,3}|,[0-9]{1,2})?" data-money-local`,
+		"tr": `pattern="[0-9٠-٩۰-۹]+([,٫][0-9٠-٩۰-۹]{1,3}|\.[0-9٠-٩۰-۹]{1,2})?" data-money-local`,
+		"fr": `pattern="[0-9٠-٩۰-۹]+([,٫][0-9٠-٩۰-۹]{1,3}|\.[0-9٠-٩۰-۹]{1,2})?" data-money-local`,
+		"en": `pattern="[0-9٠-٩۰-۹]+([.٫][0-9٠-٩۰-۹]{1,3}|,[0-9٠-٩۰-۹]{1,2})?" data-money-local`,
 	} {
 		fn, ok := FuncsFor(locale)["moneypatternlocal"].(func(int, bool) template.HTMLAttr)
 		if !ok {
@@ -122,7 +122,7 @@ func TestFuncsFor_MoneyPatternLocalIsBoundToTheLocale(t *testing.T) {
 		if got := string(fn(3, false)); got != want {
 			t.Errorf("%s: moneypatternlocal 3 = %s, want %s", locale, got, want)
 		}
-		if got := string(fn(3, true)); !strings.HasPrefix(got, `pattern="-?[0-9]+(`) {
+		if got := string(fn(3, true)); !strings.HasPrefix(got, `pattern="-?[0-9٠-٩۰-۹]+(`) {
 			t.Errorf("%s: signed moneypatternlocal 3 = %s", locale, got)
 		}
 	}
@@ -151,7 +151,7 @@ func TestParseMoneyMajorIn_EdgesSharedWithTheBrowser(t *testing.T) {
 		OK       bool   `json:"ok"`
 		Want     int64  `json:"want"`
 	}
-	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) < 15 {
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) < 134 {
 		t.Fatalf("money_edges.json: %v (%d cases)", err, len(cases))
 	}
 	for _, c := range cases {

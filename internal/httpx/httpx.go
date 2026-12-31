@@ -1560,6 +1560,9 @@ func FuncsFor(locale string) template.FuncMap {
 	funcs["moneypattern"] = MoneyPatternAttr
 	// ut-docs#2954: same comma-or-dot grammar for percent fields read by ParsePercentBP.
 	funcs["percentpatternlocal"] = PercentPatternLocalAttr
+	// ut-docs#9013: quantity, count and plugin number fields, own digits too.
+	funcs["qtypattern"] = QuantityPatternAttr
+	funcs["numberpattern"] = NumberPatternAttr
 	// ut-docs#2818: prefill/placeholder of a moneypatternlocal field in the
 	// shop language's decimal separator ({{ majorlocal .FixedMaj }},
 	// {{ moneyplaceholderlocal currency.Decimals 0 }}).

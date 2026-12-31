@@ -862,9 +862,7 @@ func registerImport(mux *http.ServeMux, d *common.Deps) {
 						if rawPrice == "" {
 							overrideNotes[i] = T("import.problem_grid.price_required")
 							rowFailed = true
-						} else if minor, perr := catimport.ParsePrice(rawPrice, decimals); perr != nil {
-							// Same parser the file's own price cells go
-							// through — one price grammar on this page, not two.
+						} else if minor, perr := parseCorrectedPrice(rawPrice, decimals, locale); perr != nil {
 							overrideNotes[i] = fmt.Sprintf(T("import.problem_grid.price_invalid"), rawPrice)
 							rowFailed = true
 						} else {
@@ -2616,4 +2614,30 @@ func tagSkippedWarning(T func(string) string, locale, label, code string) string
 		reason = T("catalog.tags.bad_char")
 	}
 	return fmt.Sprintf(T("import.status.tag_skipped"), catalogrules.TagLabelForDisplay(label), reason)
+}
+
+// parseCorrectedPrice reads a price typed into the problem grid with the
+// till's strict money grammar (ut-docs#9013), never catimport.ParsePrice:
+// that reader is for file cells and drops what it does not know, so a typed
+// "45x50" or "45\u060C50" was stored as 4550.00. Two things it took are
+// still read: the shop currency's symbol before or after the amount, and
+// well-formed thousands grouping in 0-9 with the locale's own separator,
+// except one group with no fraction ("1,234"), which is refused.
+func parseCorrectedPrice(raw string, decimals int, locale string) (int64, error) {
+	s := strings.TrimSpace(raw)
+	cur := httpx.ActiveCurrency()
+	for _, symbol := range []string{cur.Display, httpx.CurrencyByCode(cur.Code).Display} {
+		if symbol == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(s, symbol); ok {
+			s = strings.TrimSpace(rest)
+			break
+		}
+		if rest, ok := strings.CutSuffix(s, symbol); ok {
+			s = strings.TrimSpace(rest)
+			break
+		}
+	}
+	return httpx.ParseMoneyMajorIn(httpx.StripGrouping(s, locale), decimals, locale)
 }

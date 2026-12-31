@@ -11,6 +11,7 @@ import (
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/fleetlink"
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/numtext"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -66,7 +67,9 @@ func CreateStockReceipt(dp *common.Deps) http.HandlerFunc {
 			req.Reason = r.FormValue("reason")
 
 			if qtyStr := r.FormValue("quantity"); qtyStr != "" {
-				if qty, err := strconv.ParseFloat(qtyStr, 64); err == nil {
+				// ut-docs#9013: own digits too. Unreadable leaves 0, which is
+				// refused below.
+				if qty, err := numtext.ParseQuantity(qtyStr); err == nil {
 					req.Quantity = qty
 				}
 			}

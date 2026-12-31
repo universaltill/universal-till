@@ -176,7 +176,7 @@
                Never prefilled by row-tap (ut-docs#2011 AC): stays blank and
                required, so a bare Save tap on a freshly-opened dialog
                cannot submit a change. -->
-          <label>{{ T "inventory.quantity" }} <input type="text" inputmode="decimal" name="quantity" pattern="-?[0-9]+(\.[0-9]{1,2})?" required placeholder="{{ T "inventory.qty_placeholder" }}"></label>
+          <label>{{ T "inventory.quantity" }} <input type="text" inputmode="decimal" name="quantity" {{ qtypattern 2 true }} required placeholder="{{ T "inventory.qty_placeholder" }}"></label>
         </div>
         <div class="field-pair">
           <!-- ut-docs#1282 review nit: hand-rolled decimals ternary replaced
@@ -451,15 +451,15 @@
   function byId(id) { return document.getElementById(id); }
   function fmtNum(n) { return (Math.round(n * 1000) / 1000).toString().replace('.', decimalSep); }
   function parseCount(text, row) {
-    // Persian/Arabic-Indic digits to Latin (fa/ar keyboards), 
-    var t = text.trim().replace(/[\u06F0-\u06F9]/g, function (c) { return String(c.charCodeAt(0) - 0x06F0); })
-      .replace(/[\u0660-\u0669]/g, function (c) { return String(c.charCodeAt(0) - 0x0660); });
+    // Arabic and Persian digits to 0-9: the shared rule (ut-docs#9013).
+    var d = window.utCurrency.latinDigits(text.trim());
     // Where the comma is the decimal mark, three digits after one comma or
     // point can also be thousands: whole is that other reading, for the note
     // (ut-docs#9008). Where the point is the decimal mark there is one reading
     // only: "1.234" is a decimal and "1,234" is refused below.
-    var both = decimalSep === ',' && /^([1-9]\d{0,2})[.,](\d{3})$/.exec(t);
-    t = t.replace(/\u066B/g, '.');
+    var both = decimalSep === ',' && /^([1-9]\d{0,2})[.,](\d{3})$/.exec(d);
+    // ٫ only after `both`: it is never a thousands mark, so no note.
+    var t = window.utCurrency.latinDigits(d, '.');
     // A comma is accepted as a decimal point on any keyboard ("1,5"), but "1,234" is
     // ambiguous where the separator is '.': refuse it rather than read it as 1.234.
     if (decimalSep !== ',' && /^\d+,\d{3}$/.test(t)) return { bad: true };

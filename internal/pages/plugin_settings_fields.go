@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/universaltill/universal-till/internal/httpx"
+	"github.com/universaltill/universal-till/internal/numtext"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -149,6 +150,9 @@ func parseSettingNumber(kind, raw string, decimals int, locale string) (int64, e
 		}
 		return n, err
 	}
+	// ut-docs#9013: folded here only, never above -- the money and percent
+	// readers do their own, and ٫ must become the locale's mark there.
+	s = numtext.Latin(s, '.')
 	digits := strings.TrimPrefix(strings.TrimPrefix(s, "-"), "+")
 	if digits == "" || !allASCIIDigits(digits) {
 		return 0, fmt.Errorf("invalid number %q", raw)

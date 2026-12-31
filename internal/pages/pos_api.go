@@ -32,6 +32,7 @@ import (
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/money"
+	"github.com/universaltill/universal-till/internal/numtext"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -1972,10 +1973,15 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			in.Kind = r.Form.Get("kind")
 			in.StaffID = strings.TrimSpace(r.Form.Get("staff_id"))
 			in.StaffSkip = r.Form.Get("staff_skip") == "1"
+			// ut-docs#9013: own digits too. A quantity that was typed and
+			// cannot be read is refused, never replaced by the default 1.
 			if q := r.Form.Get("qty"); q != "" {
-				if v, err := strconv.ParseFloat(q, 64); err == nil && v > 0 {
-					in.Qty = v
+				v, err := numtext.ParseQuantity(q)
+				if err != nil || v <= 0 {
+					http.Error(w, "invalid qty", http.StatusBadRequest)
+					return
 				}
+				in.Qty = v
 			}
 		}
 		code := strings.TrimSpace(in.Code)
@@ -2701,18 +2707,24 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 				qty = 0
 			}
 		} else if v := strings.TrimSpace(r.Form.Get("qty")); v != "" {
-			f, err := strconv.ParseFloat(v, 64)
-			if err != nil || f < 0 || math.IsNaN(f) || math.IsInf(f, 0) {
-				http.Error(w, "invalid qty", http.StatusBadRequest)
+			// Arabic and Persian digits too (ut-docs#9013); NaN and Inf are errors.
+			f, err := numtext.ParseQuantity(v)
+			if err != nil || f < 0 {
+				refuseUnreadableLineNumber(w, r, d)
 				return
 			}
 			qty = f
 		}
 		discount := int64(0)
+		// ut-docs#9013: own digits too. An unreadable discount is refused --
+		// read as 0 it would clear the discount the line already has.
 		if v := r.Form.Get("discount"); v != "" {
-			if dVal, err := strconv.ParseInt(v, 10, 64); err == nil && dVal >= 0 {
-				discount = dVal
+			dVal, err := strconv.ParseInt(numtext.Latin(strings.TrimSpace(v), '.'), 10, 64)
+			if err != nil || dVal < 0 {
+				refuseUnreadableLineNumber(w, r, d)
+				return
 			}
+			discount = dVal
 		}
 		if lineSnapshotTestHook != nil {
 			lineSnapshotTestHook()
@@ -5646,4 +5658,17 @@ func recordShrinkageRemoval(ctx context.Context, d *common.Deps, repo *data.POSR
 		}
 	}
 	return err
+}
+
+// refuseUnreadableLineNumber answers a basket quantity or discount that
+// cannot be read (ut-docs#9013): 400 with the unchanged basket and the
+// reason, which the page swaps in (app.js, htmx:beforeSwap).
+func refuseUnreadableLineNumber(w http.ResponseWriter, r *http.Request, d *common.Deps) {
+	locale := httpx.ResolveLocale(w, r)
+	basketView, _ := ui.NewBasketView(httpx.FuncsFor(locale))
+	b := d.Engine.Basket()
+	b.ToastMessage, b.ToastLevel = httpx.T(locale, "osk.invalid_number"), "error"
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusBadRequest)
+	_ = basketView.Render(w, b)
 }

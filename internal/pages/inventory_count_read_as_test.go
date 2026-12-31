@@ -13,14 +13,9 @@ import (
 // read such a count before anything is saved; the number itself and what is
 // refused stay as they were.
 func TestStockCount_SaysHowItReadAnAmbiguousMark(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		if nodeRequired() {
-			t.Fatal("node is not on PATH under CI: the stock count reader cannot be checked")
-		}
-		t.Skip("node not installed")
-	}
-	chdirRoot(t)
+	// The page's reader uses the shared own-digit rule (ut-docs#9013), so
+	// window.utCurrency is loaded beside it.
+	node, helper := nodeAndUtCurrency(t)
 	raw, err := os.ReadFile("web/ui/pages/inventory.html")
 	if err != nil {
 		t.Fatal(err)
@@ -35,6 +30,11 @@ func TestStockCount_SaysHowItReadAnAmbiguousMark(t *testing.T) {
 		t.Fatal("cannot find the end of parseCount")
 	}
 	fn := src[start : start+end+len("\n  }\n")]
+
+	// One rule, not a private copy of it.
+	if !strings.Contains(fn, "window.utCurrency.latinDigits(") || strings.Contains(fn, "0x06F0") {
+		t.Errorf("parseCount does not use the shared digit rule:\n%s", fn)
+	}
 
 	const refused = -1
 	type tc struct {
@@ -62,6 +62,12 @@ func TestStockCount_SaysHowItReadAnAmbiguousMark(t *testing.T) {
 		{",", "1234", 1234, ""},
 		{".", "1,5", 1.5, ""},
 		{".", "۱٫۲۳۴", 1.234, ""},
+		{".", "٤٥٫٥", 45.5, ""},
+		{".", "٤٥", 45, ""},
+		{",", "۴۵٫۵", 45.5, ""},
+		// ٫ is only ever the decimal mark: no "or 1234?" note (ut-docs#9013).
+		{",", "١٫٢٣٤", 1.234, ""},
+		{",", "١,٢٣٤", 1.234, "1234"},
 		// Refused, as before.
 		{".", "1,234", refused, ""},
 		{".", "١٬٢٣٤", refused, ""},
@@ -69,7 +75,7 @@ func TestStockCount_SaysHowItReadAnAmbiguousMark(t *testing.T) {
 		{",", "1,2345", refused, ""},
 	}
 	in, _ := json.Marshal(cases)
-	js := "var decimalSep;\n" + fn + `
+	js := "var document = { body: { dataset: {} } }, window = {};\n" + helper + "\nvar decimalSep;\n" + fn + `
 var out = ` + string(in) + `.map(function (c) {
   decimalSep = c.Mark;
   var p = parseCount(c.Text);
