@@ -7,8 +7,11 @@ import { watchConsole } from './helpers';
 // customer address alike. The till's local reference data is played here.
 const places: Record<string, { regions: Record<string, string>; towns: [string, string][]; postcodes: Record<string, string> }> = {
   GB: { regions: { ENG: 'England', SCT: 'Scotland' }, towns: [['Leeds', 'ENG'], ['Leith', 'SCT']], postcodes: {} },
-  DE: { regions: { '02': 'Bavaria', '05': 'Hesse' }, towns: [['Munich', '02'], ['Frankfurt', '05'], ['Nuremberg', '02'], ['Hof', '02']], postcodes: { '80331': '02', '60311': '05' } },
+  DE: { regions: { '02': 'Bayern', '05': 'Hessen' }, towns: [['Munich', '02'], ['Frankfurt', '05'], ['Nuremberg', '02'], ['Hof', '02']], postcodes: { '80331': '02', '60311': '05' } },
 };
+
+// Other names of a region, as the till answers them (packs with local names).
+const also: Record<string, string[]> = { Bayern: ['Bavaria'], Hessen: ['Hesse'] };
 
 async function playData(page: Page) {
   await page.route('**/ui/refdata/lookup?**', (route) => {
@@ -17,7 +20,7 @@ async function playData(page: Page) {
     const region = q.get('region') || '';
     const text = (q.get('q') || '').toLowerCase();
     let data: unknown = {};
-    if (p && q.get('kind') === 'regions') data = { regions: Object.entries(p.regions).map(([code, name]) => ({ code, name })) };
+    if (p && q.get('kind') === 'regions') data = { regions: Object.entries(p.regions).map(([code, name]) => ({ code, name, also: also[name] })) };
     if (p && q.get('kind') === 'cities') data = { cities: p.towns.filter(([n, r]) => (!region || r === region) && n.toLowerCase().startsWith(text)).map(([name, r]) => ({ name, region: p.regions[r], region_code: r })) };
     if (p && q.get('kind') === 'known') {
       const pc = p.postcodes[q.get('postcode') || ''];
@@ -78,12 +81,12 @@ for (const [name, open] of Object.entries(forms)) {
     await expect(emptied).toHaveText('Emptied, because it is not in Germany: Region / state (England), Town or city (Leeds), Postcode (LS1 1AA)');
     await expect(town).toHaveValue('');
     await expect(region).toHaveValue('');
-    expect(await region.locator('option').allTextContents()).toEqual(['', 'Bavaria', 'Hesse', 'Not in the list: type it']);
+    expect(await region.locator('option').allTextContents()).toEqual(['', 'Bayern', 'Hessen', 'Not in the list: type it']);
 
     // The box opens with the biggest towns; the region narrows them; typing too.
     await town.click();
-    await expect.poll(() => towns(f)).toEqual(['Munich, Bavaria', 'Frankfurt, Hesse', 'Nuremberg, Bavaria', 'Hof, Bavaria']);
-    await region.selectOption('Bavaria');
+    await expect.poll(() => towns(f)).toEqual(['Munich, Bayern', 'Frankfurt, Hessen', 'Nuremberg, Bayern', 'Hof, Bayern']);
+    await region.selectOption('Bayern');
     await expect(emptied).toBeHidden();
     await town.click();
     await expect.poll(() => towns(f)).toEqual(['Munich', 'Nuremberg', 'Hof']);
@@ -94,14 +97,14 @@ for (const [name, open] of Object.entries(forms)) {
 
     // Another region: only what is not there goes.
     await postcode.fill('60311');
-    await region.selectOption('Hesse');
-    await expect(emptied).toHaveText('Emptied, because it is not in Hesse: Town or city (Nuremberg)');
+    await region.selectOption('Hessen');
+    await expect(emptied).toHaveText('Emptied, because it is not in Hessen: Town or city (Nuremberg)');
     await expect(postcode).toHaveValue('60311');
 
     // Free text: a village no list has stays, and so may the region be typed.
     await town.fill('Kleinkleckersdorf');
-    await region.selectOption('Bavaria');
-    await expect(emptied).toHaveText('Emptied, because it is not in Bavaria: Postcode (60311)');
+    await region.selectOption('Bayern');
+    await expect(emptied).toHaveText('Emptied, because it is not in Bayern: Postcode (60311)');
     await expect(town).toHaveValue('Kleinkleckersdorf');
     await region.selectOption({ label: 'Not in the list: type it' });
     const typed = f.locator('input[data-ref-region]');
@@ -111,6 +114,22 @@ for (const [name, open] of Object.entries(forms)) {
     assertClean();
   });
 }
+
+test('a region is found by its local and by its English name', async ({ page }) => {
+  const f = await forms['customer address'](page);
+  await pickCountry(f, 'germ');
+  const region = f.locator('select[data-ref-region]');
+  await expect(region.locator('option')).toHaveCount(4);
+  await region.focus();
+  await page.keyboard.type('hesse');
+  await expect(region).toHaveValue('Hessen');
+  await page.waitForTimeout(1100); // a pause starts a new word
+  await page.keyboard.type('bava');
+  await expect(region).toHaveValue('Bayern');
+  await page.waitForTimeout(1100);
+  await page.keyboard.type('hessen');
+  await expect(region).toHaveValue('Hessen');
+});
 
 test('a country without data keeps every field free', async ({ page }) => {
   const f = await forms['customer address'](page);

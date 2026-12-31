@@ -178,8 +178,15 @@
       return fetch(url + '?' + q.toString(), { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
         .then(function (r) { return r.ok ? r.json() : {}; }).then(function (j) { return (j && j.data) || {}; }).catch(function () { return {}; });
     }
+    // A region's names: the shown one and the others the till knows ("Bavaria" for Bayern).
+    function names(o) { return [o.textContent].concat(JSON.parse(o.getAttribute('data-also') || '[]')).map(fold); }
+    function fold(s) { return s.normalize('NFD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').toLowerCase().replace(/\u0131/g, 'i').replace(/\u0142/g, 'l').replace(/\u00f8/g, 'o').replace(/\u00df/g, 'ss').replace(/\u064a/g, '\u06cc').replace(/\u0643/g, '\u06a9'); }
     function put(el, v) {
       if (!el) return;
+      if (el === regionSel && v) {
+        var same = Array.prototype.filter.call(el.options, function (o) { return o.hasAttribute('data-code'); });
+        if (!same.some(function (o) { return o.value === v; })) { var hit = same.filter(function (o) { return names(o).indexOf(fold(v)) >= 0; })[0]; if (hit) v = hit.value; }
+      }
       if (el.tagName === 'SELECT' && v && !Array.prototype.some.call(el.options, function (o) { return o.value === v; })) {
         var op = document.createElement('option'); op.value = op.textContent = v; el.appendChild(op);
       }
@@ -201,14 +208,27 @@
         other = regionText.getAttribute('data-other-text') || '';
         ['id', 'name', 'data-testid', 'data-ref-region', 'autocomplete'].forEach(function (a) { var x = regionText.getAttribute(a); if (x !== null) regionSel.setAttribute(a, x); });
         regionSel.addEventListener('change', onRegion);
+        regionSel.addEventListener('keydown', typeRegion);
         regionText.replaceWith(regionSel);
       }
       regionSel.textContent = '';
       var blank = document.createElement('option'); blank.value = ''; regionSel.appendChild(blank);
-      list.forEach(function (r) { var o = document.createElement('option'); o.value = r.name; o.textContent = r.name; o.setAttribute('data-code', r.code); regionSel.appendChild(o); });
+      list.forEach(function (r) { var o = document.createElement('option'); o.value = r.name; o.textContent = r.name; o.setAttribute('data-code', r.code); if (r.also) o.setAttribute('data-also', JSON.stringify(r.also)); regionSel.appendChild(o); });
       // Free text stays possible: the last row turns the list back into a box.
       if (other) { var fr = document.createElement('option'); fr.value = ''; fr.textContent = other; fr.setAttribute('data-other', '1'); regionSel.appendChild(fr); }
       put(regionSel, v);
+    }
+    // Typing in the list finds a region by any of its names; a pause starts a new word.
+    var word = '', wordAt = 0;
+    function typeRegion(e) {
+      if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.timeStamp - wordAt > 1000) word = '';
+      if (e.key === ' ' && !word) return; // opens the list
+      e.preventDefault(); wordAt = e.timeStamp; word += fold(e.key);
+      var hit = Array.prototype.filter.call(regionSel.options, function (o) { return o.hasAttribute('data-code') && names(o).some(function (n) { return n.indexOf(word) === 0; }); })[0];
+      if (!hit || hit.selected) return;
+      regionSel.value = hit.value;
+      regionSel.dispatchEvent(new Event('input', { bubbles: true })); regionSel.dispatchEvent(new Event('change', { bubbles: true }));
     }
     function onRegion() {
       cseq++; hide(); // a town list of the region before

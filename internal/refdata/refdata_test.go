@@ -393,7 +393,7 @@ func TestRequest_PickedCountryIsQueuedDownloadedAndInstalledWithoutIdleWait(t *t
 	if s.Store.Available("GB") {
 		t.Fatal("the shop-country pack waits for an idle till")
 	}
-	cs, err := data.NewRefReader().Cities(context.Background(), s.Store.PackPath("FR"), "FR", "", "Ly", 5)
+	cs, err := data.NewRefReader().Cities(context.Background(), s.Store.PackPath("FR"), "FR", "en", "", "Ly", 5)
 	if err != nil || len(cs) != 1 || cs[0].Name != "Lyon" {
 		t.Fatalf("the city helper switches on for FR once its pack lands: %v %v", cs, err)
 	}

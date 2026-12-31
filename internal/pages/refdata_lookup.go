@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/refdata"
 )
@@ -16,6 +17,7 @@ import (
 // fields stay free text. kind = regions (country) | cities (country, region
 // code, q; no q = the biggest ones) | postcode (country, q) | known (country,
 // region code, city, postcode: whether that town and postcode are places there).
+// Places carry the name in the shop's own language where the country has it.
 func registerRefdataLookup(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /ui/refdata/lookup", func(w http.ResponseWriter, r *http.Request) {
 		if !canPerform(d, r, customersAction) && !canPerform(d, r, "settings") {
@@ -25,7 +27,7 @@ func registerRefdataLookup(mux *http.ServeMux, d *common.Deps) {
 		q := r.URL.Query()
 		country := strings.ToUpper(strings.TrimSpace(q.Get("country")))
 		path := refdata.CountryPath(country)
-		ctx := r.Context()
+		ctx, lang := r.Context(), httpx.DefaultLocale()
 		out := map[string]any{"attribution": refdata.Attribution(ctx, path)}
 		if path == "" && len(country) == 2 {
 			// A country with no pack yet: queue it for the background download
@@ -38,10 +40,14 @@ func registerRefdataLookup(mux *http.ServeMux, d *common.Deps) {
 			rd := refdata.Reader()
 			switch q.Get("kind") {
 			case "regions":
-				if rg, err := rd.Regions(ctx, path, country); err == nil && rg.HasRegions && len(rg.Regions) > 0 {
-					list := make([]map[string]string, 0, len(rg.Regions))
+				if rg, err := rd.Regions(ctx, path, country, lang); err == nil && rg.HasRegions && len(rg.Regions) > 0 {
+					list := make([]map[string]any, 0, len(rg.Regions))
 					for _, x := range rg.Regions {
-						list = append(list, map[string]string{"code": x.Code, "name": x.Name})
+						row := map[string]any{"code": x.Code, "name": x.Name}
+						if len(x.Also) > 0 {
+							row["also"] = x.Also
+						}
+						list = append(list, row)
 					}
 					out["regions"], out["level"] = list, rg.Level
 				}
@@ -51,7 +57,7 @@ func registerRefdataLookup(mux *http.ServeMux, d *common.Deps) {
 				if text == "" { // the box was only opened: enough to scroll through
 					limit = 30
 				}
-				if cs, err := rd.Cities(ctx, path, country, strings.TrimSpace(q.Get("region")), text, limit); err == nil && len(cs) > 0 {
+				if cs, err := rd.Cities(ctx, path, country, lang, strings.TrimSpace(q.Get("region")), text, limit); err == nil && len(cs) > 0 {
 					list := make([]map[string]string, 0, len(cs))
 					for _, c := range cs {
 						list = append(list, map[string]string{"name": c.Name, "region": c.Region, "region_code": c.RegionCode})
@@ -63,7 +69,7 @@ func registerRefdataLookup(mux *http.ServeMux, d *common.Deps) {
 					out["known"] = map[string]bool{"city": k.City, "postcode": k.Postcode, "postcodes": k.HasPostcodes}
 				}
 			case "postcode":
-				if ps, scope, err := rd.Postcode(ctx, path, country, q.Get("q")); err == nil && len(ps) > 0 {
+				if ps, scope, err := rd.Postcode(ctx, path, country, lang, q.Get("q")); err == nil && len(ps) > 0 {
 					list := make([]map[string]string, 0, len(ps))
 					for _, p := range ps {
 						list = append(list, map[string]string{"place": p.Place, "region": p.Region, "region_code": p.RegionCode})
