@@ -133,6 +133,31 @@ func TestSettingsPage_AndroidDownloadWindowHidden(t *testing.T) {
 	}
 }
 
+// Saving another time must not leave the old window on the page until a reload.
+func TestPostSettingsUpdateSchedule_AnswersWithTheNewWindow(t *testing.T) {
+	pinJitter(t, 7*time.Minute)
+	mux, _, d := newFullAuthDeps(t)
+	api := http.NewServeMux()
+	registerUpdateAPI(api, d)
+	if body := renderSettingsAs(t, mux, mgrUser, true); !strings.Contains(body, `id="update-window-slot"`) {
+		t.Fatal("the page has no place for the new window")
+	}
+	rec := postForm(api, "/api/settings/update-schedule", mustValues(t, "enabled=on&time=04:00"), &mgrUser)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, `id="update-window-slot" hx-swap-oob="true"`) || !strings.Contains(body, windowLine(t, "04:07", "04:37")) {
+		t.Fatalf("on = %d %q", rec.Code, body)
+	}
+	rec = postForm(api, "/api/settings/update-schedule", mustValues(t, "enabled=off&time=04:00"), &mgrUser)
+	body = rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, `id="update-window-slot"`) || strings.Contains(body, "update-android-window") {
+		t.Fatalf("off must take the sentence away: %d %q", rec.Code, body)
+	}
+	httpx.UpdateInstallBridge = func() bool { return false }
+	if rec = postForm(api, "/api/settings/update-schedule", mustValues(t, "enabled=on&time=04:00"), &mgrUser); rec.Code != http.StatusNoContent {
+		t.Fatalf("a computer has no such sentence: %d", rec.Code)
+	}
+}
+
 func TestPostSettingsUpdateSchedule_RefusesInvalidTimeWhenDisabled(t *testing.T) {
 	t.Setenv("UT_AUTH", "off")
 	dp := newEODTestDeps(t)

@@ -138,9 +138,8 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 		locale := cloudLocale(httpx.RequestLocale(r)) // never a raw ?lang= (it goes to the cloud)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = r.ParseForm()
-		accepted := termsAlreadyAccepted(r.Context(), d)
-		if !accepted && !termsTicked(r) {
-			fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, "settings.enrol.terms.accept_required")))
+		ticked, done := termsBox(w, r, d, locale)
+		if done {
 			return
 		}
 		addr, err := mail.ParseAddress(stripAllSpace(r.Form.Get("email")))
@@ -152,13 +151,13 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/enrol/claim-email", "#cloud-email-msg",
 				httpx.T(locale, "elevation.summary.enrol_claim_email"),
-				[]elevationHiddenField{{Name: "accept_terms", Value: r.Form.Get("accept_terms")}, {Name: "email", Value: addr.Address}}, elev)
+				[]elevationHiddenField{{Name: "accept_terms", Value: r.Form.Get("accept_terms")}, {Name: "dpa_version", Value: r.Form.Get("dpa_version")}, {Name: "email", Value: addr.Address}}, elev)
 			return
 		}
 		// The terms come first (owner 2026-12-07): stored here, then sent to the
 		// cloud, and only then is the link emailed.
-		if !accepted {
-			if err := enroll.RecordTermsAcceptance(r.Context(), d.Settings, locale); err != nil {
+		if ticked {
+			if err := takeTermsBox(r.Context(), d, elev, locale); err != nil {
 				logging.L().Errorf("cloud connect: record terms acceptance: %v", err)
 				fmt.Fprintf(w, `<span class="error" role="alert">✗ %s</span>`, html.EscapeString(httpx.T(locale, "settings.error.save_failed")))
 				return
@@ -171,6 +170,9 @@ func registerCloudConnect(mux *http.ServeMux, d *common.Deps, posRepo *data.POSR
 				logging.L().Warnf("cloud connect: terms send failed: %v", err)
 				key := "settings.enrol.terms.send_failed"
 				switch {
+				case errors.Is(err, enroll.ErrTermsChanged):
+					key = "settings.enrol.terms.changed"
+					requestOperatorCheckin(d, operatorCheckinWindow) // asks again with the new version
 				case enroll.IsServiceRefused(err):
 					key = "settings.enrol.service_unavailable"
 				case errors.Is(err, enroll.ErrTillNotRegistered):

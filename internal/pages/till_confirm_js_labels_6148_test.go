@@ -274,13 +274,11 @@ func TestUTConfirm_LabelCheckerCatchesMissing(t *testing.T) {
 	}
 }
 
-// All three Update-now confirms (tills roster, setup wizard banner, Settings
-// banner) use the neutral tone.
+// The tills roster's Update-now confirm (another till) uses the neutral tone.
+// Every update of THIS till asks in the update popup instead.
 func TestUpdateNow_ConfirmToneConsistent(t *testing.T) {
 	cases := []struct{ file, marker string }{
 		{"web/ui/partials/tills_roster.html", `tills.update_now.confirm`},
-		{"internal/pages/setup_update_check.go", `hx-post="/api/setup/update-apply"`},
-		{"internal/pages/update_api.go", `hx-post="/api/update/apply"`},
 	}
 	for _, c := range cases {
 		src := readRepoFile(t, c.file)

@@ -191,6 +191,7 @@
         "hint",
         "common",
         "power",
+        "update",
         "test_mode",
         "app",
         "confirm",

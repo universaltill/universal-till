@@ -50,6 +50,10 @@ func termsNoticeGate(next http.Handler, d *common.Deps) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if mustChooseTerms(r.Context(), d) { // the opening page asks (terms_opening.go)
+			next.ServeHTTP(w, r)
+			return
+		}
 		ns, st := loadTermsNotices(r.Context(), d)
 		dec := termsnotice.Due(ns, st, termsNoticeNow(), termsNoticeFlags(r, d))
 		if !dec.Prompt {
@@ -82,6 +86,9 @@ func termsNoticeAfterSignIn(ctx context.Context, d *common.Deps, svc *auth.Servi
 	}
 	manager, err := svc.Can(ctx, user, "settings")
 	if err != nil || !manager {
+		return dest
+	}
+	if mustChooseTerms(ctx, d) { // dest leads to the opening page (terms_opening.go)
 		return dest
 	}
 	ns, st := loadTermsNotices(ctx, d)

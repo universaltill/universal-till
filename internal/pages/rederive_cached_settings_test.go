@@ -120,6 +120,7 @@ var notSettingsDerived = map[string]string{
 	"InitWindowToggle":   "wires a live per-request check (loopback + attached shell + settings grant, ut-docs#3735), not a cached value",
 	"InitOfficeNav":      "wires a live per-request menu builder (display mode + permissions on every render), not a cached value",
 	"InitTranslateMode":  "wires a live per-request translate-mode check (cookie + permission + kiosk mode, ut-docs#4370), not a cached value",
+	"SetUpdatedMark":     "read once at the start and cleared then (\"Updated\" after an Android install), never edited or synced",
 }
 
 // TestCachedSettingsGlobals_AllPublishedByOneHelper (ut-docs#2790 guard):

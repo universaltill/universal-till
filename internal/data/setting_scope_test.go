@@ -421,6 +421,7 @@ func TestSettingScope_Classification(t *testing.T) {
 		{ReleaseNotesSeenVersionSettingsKey, SettingPerTill},
 		// ut-docs#9054: Android's permissions are this device's own.
 		{NightUpdateAskedSettingsKey, SettingPerTill},
+		{UpdateAndroidStartedSettingsKey, SettingPerTill},
 		// ut-docs#3200: the region THIS till's customers.phone_e164 was
 		// computed with — each till back-fills its own table.
 		{CustomerPhoneE164RegionSettingsKey, SettingPerTill},

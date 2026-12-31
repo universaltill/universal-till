@@ -388,6 +388,24 @@ func TestPower_CloseFailureClearsFlag(t *testing.T) {
 	}
 }
 
+// The close runs a moment after its answer. It must use what stood when it was
+// accepted: read late, it met the stubs of whichever test ran by then (a close
+// nobody there asked for, or a second close of a channel).
+func TestPower_CloseUsesWhatStoodWhenAccepted(t *testing.T) {
+	h := newPowerHarness(t)
+	gate, own, late := make(chan struct{}), make(chan bool, 2), errors.New("late")
+	powerSleep = func(time.Duration) { <-gate }
+	powerCloseFn = func() error { own <- true; return nil }
+	if rec := h.act("close", tillRestartTestPIN); rec.Code != http.StatusOK {
+		t.Fatalf("= %d", rec.Code)
+	}
+	powerCloseFn = func() error { own <- false; return late } // the next test's
+	close(gate)
+	if !<-own {
+		t.Fatal("the close used what was set after it was accepted")
+	}
+}
+
 func TestPower_OffAcceptedAudits(t *testing.T) {
 	h := newPowerHarness(t)
 	rec := h.act("off", tillRestartTestPIN)

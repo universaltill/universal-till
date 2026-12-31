@@ -77,8 +77,11 @@ func TestUpdateApply_RunsOnBackgroundContext_7799(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	cancel() // the request is over
 	wg.Wait()
-	if gotCtx != bg || gotCtx == reqCtx || gotCtx.Err() != nil {
-		t.Fatalf("apply ctx = %v, want a live context that is not the request's", gotCtx)
+	if gotCtx == nil || gotCtx.Err() != nil {
+		t.Fatalf("apply ctx = %v, want one that outlives the request", gotCtx)
+	}
+	if stopBg(); gotCtx.Err() == nil {
+		t.Fatal("the apply must end when the till shuts down")
 	}
 }
 

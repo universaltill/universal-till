@@ -1,0 +1,41 @@
+{{/* The ONE update popup (owner order 2026-12-31). Every [data-update-open]
+     opens it (web/public/update-progress.js): it asks, then shows how far the
+     update is and blocks the page behind it until the new version answers.
+     Drawn by the updatebox template func, so base.html and the first setup
+     share it. .show() over #ut-scrim, never showModal(). */}}
+<dialog id="update-progress" class="modifier-modal update-progress" aria-labelledby="update-progress-title"
+        data-ut-focus-trap data-testid="update-progress" data-running="{{ appversion }}" data-updated="{{ updatedmark }}"
+        data-t-checking="{{ T "status.update_checking" }}" data-t-downloading="{{ T "status.update_downloading" }}"
+        data-t-verifying="{{ T "status.update_verifying" }}" data-t-installing="{{ T "status.update_installing" }}"
+        data-t-restarting="{{ T "status.update_restarting" }}" data-t-retrying="{{ T "status.update_retrying" }}"
+        data-t-megabytes="{{ T "status.update_megabytes" }}" data-t-uptodate="{{ T "status.update_uptodate" }}"
+        data-t-pending="{{ T "status.update_restart_pending" }}" data-t-failed="{{ T "settings.update.error.failed" }}"
+        data-t-wait="{{ T "common.please_wait" }}" data-t-noanswer="{{ T "update.box.no_answer" }}"
+        data-t-updated="{{ T "update.box.updated" }}" data-t-pin="{{ T "power.error.pin_required" }}"
+        data-t-finishing-close="{{ T "power.update.status.finishing_close" }}" data-t-finishing-off="{{ T "power.update.status.finishing_off" }}"
+        data-t-not-closed="{{ T "power.update.status.not_closed" }}" data-t-gone="{{ T "power.update.status.gone" }}"
+        data-t-open-play="{{ T "update.box.open_play" }}" data-t-open-download="{{ T "update.box.open_download" }}"
+        data-t-silent="{{ T "update.box.install" }}" data-t-installer="{{ T "update.box.installer" }}" data-t-installer-closed="{{ T "update.box.installer_closed" }}"
+        data-t-installer-open="{{ T "update.box.installer_open" }}" data-t-old="{{ T "update.box.old_version" }}"
+        data-t-allow="{{ T "settings.update.android.allow_body" }}" data-t-allow-denied="{{ T "settings.update.android.allow_still_denied" }}"
+        data-t-android-busy="{{ T "power.refused.sale_open" }}" data-t-android-failed="{{ T "settings.update.android.failed" }}"
+        data-t-android-wrongpin="{{ T "power.error.pin_invalid" }}" data-t-android-locked="{{ T "auth.error.locked" }}"
+        data-t-android-nobridge="{{ T "settings.update.android.no_bridge" }}">
+  <h3 id="update-progress-title">{{ T "settings.update.title" }}</h3>
+  <p data-update-text class="update-text" role="status" tabindex="-1" data-testid="update-text"></p>
+  <label data-update-pin-row hidden>{{ T "power.pin_label" }}
+    <input type="password" data-update-pin inputmode="numeric" autocomplete="off" data-testid="update-pin">
+  </label>
+  <div data-update-bar class="update-bar" hidden></div>
+  <p data-update-keep class="muted" hidden>{{ T "update.box.keep_on" }}</p>
+  <p data-update-error class="update-error" role="alert" data-testid="update-error"></p>
+  <div class="modifier-actions">
+    <button type="button" class="btn secondary" data-update-do="close" data-testid="update-later" hidden>{{ T "settings.update.android.allow_later" }}</button>
+    <button type="button" class="btn secondary" data-update-do="close" data-testid="update-close" hidden>{{ T "common.close" }}</button>
+    <button type="button" class="btn secondary" data-update-do="stop" data-testid="update-stop" hidden>{{ T "update.box.stop" }}</button>
+    <button type="button" class="btn primary" data-update-do="go" data-testid="update-go" hidden>{{ T "status.update_now" }}</button>
+    <button type="button" class="btn primary" data-update-do="retry" data-testid="update-retry" hidden>{{ T "power.close.try_again" }}</button>
+    <button type="button" class="btn primary" data-update-do="allow" data-testid="update-allow" hidden>{{ T "settings.update.android.allow_open" }}</button>
+    <a class="btn primary" data-update-do="link" data-testid="update-link" rel="noopener noreferrer" hx-boost="false" hidden></a>
+  </div>
+</dialog>

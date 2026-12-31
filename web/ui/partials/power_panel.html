@@ -14,26 +14,7 @@
      data-t-close-still-open="{{ T "power.close.still_open" }}"
      data-t-close-try-again="{{ T "power.close.try_again" }}"
      data-t-powering-off="{{ T "power.status.powering_off" }}"
-     data-t-slow="{{ T "settings.display.till_restart_slow" }}"
-     data-t-updating="{{ T "power.update.status.installing" }}"
-     data-t-updating-download="{{ T "power.update.status.downloading" }}"
-     data-t-finishing-close="{{ T "power.update.status.finishing_close" }}"
-     data-t-finishing-off="{{ T "power.update.status.finishing_off" }}"
-     data-t-updated="{{ T "power.update.status.updated" }}"
-     data-t-not-closed="{{ T "power.update.status.not_closed" }}"
-     data-t-gone="{{ T "power.update.status.gone" }}"
-     data-t-update-slow="{{ T "power.update.status.slow" }}"
-     data-t-android-progress="{{ T "settings.update.android.progress" }}"
-     data-t-android-downloading="{{ T "settings.update.android.downloading" }}"
-     data-t-android-installing="{{ T "settings.update.android.installing" }}"
-     data-t-android-retry="{{ T "settings.update.android.retry" }}"
-     data-t-android-again="{{ T "settings.update.android.install_again" }}"
-     data-t-android-busy="{{ T "settings.update.android.busy" }}"
-     data-t-android-uptodate="{{ T "settings.update.up_to_date" }}"
-     data-t-android-nobridge="{{ T "settings.update.android.no_bridge" }}"
-     data-t-android-locked="{{ T "auth.error.locked" }}"
-     data-t-android-wrongpin="{{ T "settings.display.exit_to_os_error" }}"
-     data-t-android-permission="{{ T "power.update.android.permission" }}">
+     data-t-slow="{{ T "settings.display.till_restart_slow" }}">
   <div id="power-msg" class="power-msg" aria-live="polite" tabindex="-1" data-testid="power-msg"></div>
   {{/* ADR-0290: End of day first. It only opens Reports, Day-end, which
        keeps its own permission checks, so it sits above the PIN field. */}}
@@ -62,31 +43,27 @@
   <div class="power-actions">
     {{ if .updateAndroid }}
     <div class="hint-row">
-    <button type="button" class="btn primary power-action" data-power-action="android-update" data-testid="power-update-android"
-            data-confirm-q="{{ printf (T "power.update.android.confirm") .updateVersion }}" data-confirm-ok="{{ T "power.update.confirm_ok" }}">
+    <button type="button" class="btn primary power-action" data-update-open data-testid="power-update-android">
       <span class="btn-ico" aria-hidden="true">{{ icon "download" }}</span> {{ T "status.update_now" }}</button>
     {{ hint (T "power.update.android.hint") }}
     </div>
     {{ end }}
     {{ if .updateReady }}
     <div class="hint-row">
-    <button type="button" class="btn primary power-action" data-power-action="update" data-power-then="restart" data-testid="power-update-restart"
-            data-confirm-q="{{ printf (T "power.update.restart.confirm") .updateVersion }}" data-confirm-ok="{{ T "power.update.confirm_ok" }}">
+    <button type="button" class="btn primary power-action" data-update-open data-update-then="restart" data-testid="power-update-restart">
       <span class="btn-ico" aria-hidden="true">{{ icon "download" }}</span> {{ T "power.update.restart.btn" }}</button>
     {{ if .updateDownloads }}{{ hint (printf "%s %s" (printf (T "power.update.hint") .updateVersion) (T "power.update.hint_download")) }}{{ else }}{{ hint (printf (T "power.update.hint") .updateVersion) }}{{ end }}
     </div>
     {{ if .canClose }}
     <div class="hint-row">
-    <button type="button" class="btn primary power-action" data-power-action="update" data-power-then="close" data-testid="power-update-close"
-            data-confirm-q="{{ printf (T "power.update.close.confirm") .updateVersion }}" data-confirm-ok="{{ T "power.update.confirm_ok" }}">
+    <button type="button" class="btn primary power-action" data-update-open data-update-then="close" data-testid="power-update-close">
       <span class="btn-ico" aria-hidden="true">{{ icon "download" }}</span> {{ T "power.update.close.btn" }}</button>
     {{ if .updateDownloads }}{{ hint (printf "%s %s" (printf (T "power.update.hint") .updateVersion) (T "power.update.hint_download")) }}{{ else }}{{ hint (printf (T "power.update.hint") .updateVersion) }}{{ end }}
     </div>
     {{ end }}
     {{ if .canOff }}
     <div class="hint-row">
-    <button type="button" class="btn primary power-action" data-power-action="update" data-power-then="off" data-testid="power-update-off"
-            data-confirm-q="{{ printf (T "power.update.off.confirm") .updateVersion }}" data-confirm-ok="{{ T "power.update.confirm_ok" }}">
+    <button type="button" class="btn primary power-action" data-update-open data-update-then="off" data-testid="power-update-off">
       <span class="btn-ico" aria-hidden="true">{{ icon "download" }}</span> {{ T "power.update.off.btn" }}</button>
     {{ if .updateDownloads }}{{ hint (printf "%s %s" (printf (T "power.update.hint") .updateVersion) (T "power.update.hint_download")) }}{{ else }}{{ hint (printf (T "power.update.hint") .updateVersion) }}{{ end }}
     </div>

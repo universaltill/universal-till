@@ -45,6 +45,10 @@ specs across projects, each against its own server(s):
   panel on, for `bugreport-partner-notice-8757.spec.ts` (ut-docs#8757) and
   `bugreport-partner-notice-covered-8773.spec.ts` (ut-docs#8773); the
   shipped build has it compiled off.
+- **terms** (`run-till-terms.sh`, port 8119) — a till with the question about
+  the terms waiting (ADR-0289), for `terms-sign-*.spec.ts`.
+- **terms-locked** (`run-till-terms-locked.sh`, port 8120) — the same till once
+  the cloud service of its shop is locked, for `terms-locked.spec.ts`.
 - **delivery** (`run-till-delivery.sh`, port 8108) — a till with seeded
   delivery orders for `delivery-board-geometry-6988.spec.ts` (ut-docs#6988);
   the delivery strip shows on every screen of that till, so it gets its own

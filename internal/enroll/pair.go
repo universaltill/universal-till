@@ -305,6 +305,12 @@ func storeLeft(ctx context.Context, kv Settings, oldStore, newStore string) {
 			logging.L().Warnf("enrolment: clear the old shop's %s: %v", key, err)
 		}
 	}, oldStore, newStore)
+	// The acceptance was the old shop's too: the new shop is asked itself.
+	if oldStore != "" && oldStore != newStore {
+		if err := ClearTermsAcceptance(ctx, kv); err != nil {
+			logging.L().Warnf("enrolment: clear the old shop's terms acceptance: %v", err)
+		}
+	}
 	if OnStoreLeft != nil && oldStore != "" && oldStore != newStore {
 		OnStoreLeft(oldStore)
 	}

@@ -1,16 +1,13 @@
 package pages
 
 import (
-	"encoding/json"
 	"fmt"
 	"html"
 	"net/http"
 	"runtime"
 
 	"github.com/universaltill/universal-till/internal/auth"
-	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/httpx"
-	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/selfupdate"
 	"github.com/universaltill/universal-till/internal/updates"
@@ -35,73 +32,32 @@ import (
 // Test seams, same hermetic-test convention as update_api.go's autoUpdate*
 // seams: production code never reassigns these; tests do, so the full
 // check/apply flow can run without ever hitting the real GitHub API or
-// calling the real selfupdate.Apply (which would try to re-exec the test
+// calling the real selfupdate.PrepareApply (which would try to re-exec the test
 // binary).
 var (
 	setupUpdateCheckNow  = updates.CheckNow
 	setupUpdateSupported = selfupdate.Supported
-	setupUpdateApply     = selfupdate.Apply
+	setupUpdateApply     = selfupdate.PrepareApply
 	setupUpdateEnabled   = updates.Enabled
 )
 
-// setupUpdateBannerHTML is step 1's "a newer version exists — update before
-// continuing?" prompt, with an apply control the operator must explicitly
-// click (never auto-applied) — targets the SAME container GET /setup wired
-// the check into (#setup-update-check), so a click swaps the banner for the
-// apply response in place rather than navigating away from step 1.
-func setupUpdateBannerHTML(locale, latest string) string {
-	// hx-params="none": see the matching comment on #setup-update-check's own
-	// container in web/ui/pages/setup.html (review finding B1, ut-docs#1165)
-	// — this button lives inside the same wizard <form> and must never
-	// serialize a later step's PIN fields to this unauthenticated endpoint.
-	return fmt.Sprintf(`<div class="setup-update-banner"><p>%s (v%s)</p><button type="button" class="btn primary" hx-post="/api/setup/update-apply" hx-target="#setup-update-check" hx-swap="innerHTML" hx-params="none" hx-confirm="%s" data-confirm-ok="%s" data-confirm-tone="neutral">%s</button></div>`,
+// setupUpdateBannerHTML is step 1's "a newer version exists" prompt. Its button
+// opens the one update popup (web/public/update-progress.js), which asks,
+// starts POST /api/setup/update-apply and shows how far it is. It sends
+// nothing of the wizard's form, which holds later steps' PIN fields.
+func setupUpdateBannerHTML(locale, latest, kind string) string {
+	ask := "update.box.install"
+	switch kind {
+	case "android":
+		ask = "update.box.android"
+	case "download":
+		ask = "update.box.download"
+	}
+	return fmt.Sprintf(`<div class="setup-update-banner"><p>%s (v%s)</p><button type="button" class="btn primary" data-update-open="setup" data-kind="%s" data-version="%s" data-url="%s" data-text="%s">%s</button></div>`,
 		html.EscapeString(httpx.T(locale, "setup.update.prompt")),
-		html.EscapeString(latest),
-		html.EscapeString(httpx.T(locale, "settings.update.apply_confirm")),
-		html.EscapeString(httpx.T(locale, "status.update_now")),
+		html.EscapeString(latest), kind, html.EscapeString(latest), updatePageURL,
+		html.EscapeString(fmt.Sprintf(httpx.T(locale, ask), latest)),
 		html.EscapeString(httpx.T(locale, "status.update_now")))
-}
-
-// setupUpdateAlreadyCurrentHTML mirrors POST /api/update/check's "up to
-// date" span (update_api.go) — reused wording, not a near-duplicate.
-func setupUpdateAlreadyCurrentHTML(locale string) string {
-	return fmt.Sprintf(`<span>✓ %s (v%s)</span>`,
-		html.EscapeString(httpx.T(locale, "settings.update.up_to_date")),
-		html.EscapeString(buildinfo.Version))
-}
-
-// setupUpdateRestartingHTML is the apply response on success: tells the
-// operator the till is restarting, and polls /healthz (same technique as the
-// status-bar chip's own update button, web/ui/layouts/base.html) so step 1
-// reloads itself once the new binary is back up — "return to the wizard on
-// the new version" per the card, with no manual refresh needed. Bounded the
-// same way base.html's poller is (giving up after ~3 minutes), and — like
-// base.html — offers a manual "tap to reload" recovery on timeout instead of
-// leaving the message stuck forever with no way out (review finding N1,
-// ut-docs#1165): base.html's own comment on this exact pattern explains why
-// a permanent dead end previously read as "the update doesn't work," and
-// that reasoning applies at least as much here — a kiosk till may have no
-// other refresh affordance at all. Unlike base.html's copy of this text
-// (marked `i18n:ignore`, pre-existing debt tracked under ut-docs#205), this
-// is new code, so the recovery text goes through a proper locale key like
-// everything else in this file, JSON-encoded for safe embedding in the
-// inline script (the established pattern elsewhere in this package, e.g.
-// index_page.go/invoice_page.go). ut-docs#2788: reloads go through
-// UT.reload (names the reason in the till log) when the page has it --
-// the setup wizard is a standalone document without base.html, so it
-// falls back to a plain location.reload() there.
-func setupUpdateRestartingHTML(locale string) string {
-	timeoutJS, _ := json.Marshal(httpx.T(locale, "setup.update.restart_timeout"))
-	return fmt.Sprintf(`<span id="setup-update-restart-msg">%s</span><script>(function(){var el=document.getElementById('setup-update-restart-msg');var rl=function(w){if(window.UT&&UT.reload){UT.reload(w);}else{location.reload();}};var tries=0;var iv=setInterval(function(){tries++;fetch('/healthz',{cache:'no-store'}).then(function(r){if(r.ok){clearInterval(iv);rl('setup-update-restarted');}}).catch(function(){});if(tries>90){clearInterval(iv);el.textContent=%s;el.style.cursor='pointer';el.onclick=function(){rl('setup-update-manual-retry');};}},2000);})();</script>`,
-		html.EscapeString(httpx.T(locale, "setup.update.restarting")),
-		string(timeoutJS))
-}
-
-// setupUpdateApplyFailedHTML: an explicit, operator-initiated action failing
-// is never silent (unlike the background check) — say so plainly, and that
-// setup itself is unaffected.
-func setupUpdateApplyFailedHTML(locale string) string {
-	return fmt.Sprintf(`<span>%s</span>`, html.EscapeString(httpx.T(locale, "setup.update.apply_failed")))
 }
 
 // setupUpdateCheckHandler is POST /api/setup/update-check: one synchronous
@@ -146,7 +102,7 @@ func setupUpdateCheckHandler(d *common.Deps, svc *auth.Service) http.HandlerFunc
 			return
 		}
 		if setupUpdateSupported() {
-			fmt.Fprint(w, setupUpdateBannerHTML(locale, st.Latest))
+			fmt.Fprint(w, setupUpdateBannerHTML(locale, st.Latest, "install"))
 			return
 		}
 		fmt.Fprint(w, setupUnavailableHTML(locale, st.Latest, runtime.GOOS))
@@ -154,14 +110,11 @@ func setupUpdateCheckHandler(d *common.Deps, svc *auth.Service) http.HandlerFunc
 }
 
 // setupUpdateApplyHandler is POST /api/setup/update-apply: the wizard's
-// explicit "yes, update before continuing" action. Never reached without an
-// operator clicking the banner's button first — same consent posture as the
-// Settings page's own "Update now". Re-checks freshness before applying
-// (same staleness guard registerUpdateAPI's POST /api/update/apply already
-// uses — Current()/the cached status behind the banner can be stale) so a
-// till that's already on the latest version is never told to re-download.
-// Auth-exempt on the same first-boot-only window as
-// setupUpdateCheckHandler above.
+// explicit "yes, update before continuing", sent by the update popup. It
+// re-checks freshness (the banner can be stale), starts the install in the
+// background and answers at once, as POST /api/update/apply does; the popup
+// then follows GET /api/setup/update-status. Auth-exempt on the same
+// first-boot-only window as setupUpdateCheckHandler above.
 func setupUpdateApplyHandler(d *common.Deps, svc *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if refuseInAppUpdate(w, r) { // ADR-0194 §2.3: store builds are updated by the store
@@ -173,26 +126,41 @@ func setupUpdateApplyHandler(d *common.Deps, svc *auth.Service) http.HandlerFunc
 			return
 		}
 		locale := httpx.ResolveLocale(w, r)
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
 		st := setupUpdateCheckNow(r.Context())
 		if st.NotReady || st.NoFile { // ut-docs#8981
-			fmt.Fprint(w, updateNotReadyHTML(locale, st))
+			respondUpdateApplyError(w, r, http.StatusConflict, updateNotReadyErrorKey(st), "setup_update", nil)
 			return
 		}
 		if !st.Available {
-			fmt.Fprint(w, setupUpdateAlreadyCurrentHTML(locale))
+			respondUpdateApplyCurrent(w, locale)
 			return
 		}
 		if !setupUpdateSupported() {
-			fmt.Fprint(w, setupUnavailableHTML(locale, st.Latest, runtime.GOOS))
+			respondUpdateApplyError(w, r, http.StatusBadRequest, "settings.update.unavailable_here", "setup_update", selfupdate.ErrUnsupported)
 			return
 		}
-		if err := setupUpdateApply(r.Context()); err != nil {
-			logging.L().Warnf("setup wizard: update apply failed: %v", err)
-			fmt.Fprint(w, setupUpdateApplyFailedHTML(locale))
+		run, err := prepareStoppable(updateApplyBgCtx, setupUpdateApply, nil) // nothing can be open yet
+		if err != nil {
+			respondUpdateApplyErrorText(w, updateApplyErrorStatus(err), updateApplyErrorText(locale, err, updateRetryHint{}), "setup_update", err)
 			return
 		}
-		fmt.Fprint(w, setupUpdateRestartingHTML(locale))
+		runUpdateApply(run, "setup_update")
+		respondUpdateApplyStarted(w, locale, st.Latest)
+	}
+}
+
+// setupUpdateStatusHandler is GET /api/setup/update-status: the progress the
+// popup shows during first setup, and the version that answers after the
+// restart. Same first-boot-only window.
+func setupUpdateStatusHandler(d *common.Deps, svc *auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if refuseInAppUpdate(w, r) {
+			return
+		}
+		if firstBoot, err := svc.NeedsFirstBoot(r.Context()); err != nil || !firstBoot {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		writeUpdateStatus(w, r, d)
 	}
 }

@@ -11,7 +11,8 @@
  * is open, a wrong PIN) shows inline with the server's own message. After an
  * accepted restart the page polls the restart status route and reloads. A
  * failed panel load shows the dialog's data-t-error string; a 401 (signed
- * out) reloads to the PIN pad.
+ * out) reloads to the PIN pad. The update buttons open the one update popup
+ * instead (update-progress.js), with the PIN typed here.
  */
 (function () {
   'use strict';
@@ -96,78 +97,6 @@
     setTimeout(poll, 2500);
   }
 
-  // "Update and close" (ADR-0290): the update installs, the new version
-  // starts, and that one closes the app or turns the device off. This page
-  // stays up through the restart and says where things stand: it polls the
-  // progress route, shows a failure with the server's own message (the till
-  // stays open), and once the new version has acted and no longer answers,
-  // says the till is closed. It never reloads into a sign-in page mid-update.
-  function watchUpdate(T, then, version, buttons, pinEl, c) {
-    // The same bar as the update box, under the panel's own message.
-    function progress(d) {
-      var el = c.querySelector('.update-bar');
-      if (!d) { if (el) el.remove(); return; }
-      if (!window.UT || !UT.updateBar) return;
-      if (!el) {
-        el = document.createElement('div'); el.className = 'update-bar';
-        var msg = document.getElementById('power-msg');
-        if (msg) msg.after(el); else c.append(el);
-      }
-      UT.updateBar(el, d);
-    }
-    var sawFinishing = false, misses = 0, signedOut = 0, tries = 0;
-    function reopen(text, kind) {
-      progress(null);
-      c.removeAttribute('aria-busy');
-      buttons.forEach(function (x) { x.disabled = false; });
-      if (pinEl) pinEl.disabled = false;
-      say(text, kind || 'error');
-    }
-    function poll() {
-      tries++;
-      if (tries === 240) say(T.updateSlow, 'status'); // about four minutes
-      fetch('/api/power/update-status', { cache: 'no-store', credentials: 'same-origin' })
-        .then(function (r) {
-          if (r.status === 401) { // the new version asks for sign-in: the update is through
-            // Still asking for sign-in long after it should have closed: it stays open.
-            if (then === 'restart' || ++signedOut > 20) { location.reload(); return null; }
-            sawFinishing = true; return null;
-          }
-          if (!r.ok) throw new Error('status');
-          return r.json();
-        })
-        .then(function (j) {
-          misses = 0;
-          var d = j && j.data;
-          if (d && d.state === 'failed') { reopen(d.message || T.err); return; }
-          if (d && d.state === 'finishing') {
-            sawFinishing = true;
-            say(d.then === 'off' ? T.finishingOff : T.finishingClose, 'status');
-          } else if (d && d.state === 'idle' && d.running_version === version) {
-            // The new version answers and has nothing more to do.
-            if (then === 'restart') {
-              say(T.updated, 'status');
-              if (window.UT && UT.reload) UT.reload('till-update'); else location.reload();
-              return;
-            }
-            // It was not closed: somebody is using the till, or it came up too late.
-            reopen(T.notClosed, 'status');
-            buttons.forEach(function (x) { if (x.getAttribute('data-power-action') === 'update') x.disabled = true; });
-            return;
-          }
-          progress(d && d.state === 'updating' && d.step ? d : null);
-          setTimeout(poll, 1000);
-        })
-        .catch(function () {
-          misses++; progress(null);
-          // Down for good after the new version said it is closing: done.
-          if (sawFinishing && misses >= 8) { c.removeAttribute('aria-busy'); say(T.gone, 'status'); return; }
-          setTimeout(poll, 1000);
-        });
-    }
-    setTimeout(poll, 1500);
-  }
-
   function run(btn) {
     var c = root();
     if (!c) return;
@@ -181,29 +110,8 @@
       closingNative: c.getAttribute('data-t-closing-native'),
       off: c.getAttribute('data-t-powering-off'),
       slow: c.getAttribute('data-t-slow'),
-      updating: c.getAttribute('data-t-updating'),
-      updatingDownload: c.getAttribute('data-t-updating-download'),
-      finishingClose: c.getAttribute('data-t-finishing-close'),
-      finishingOff: c.getAttribute('data-t-finishing-off'),
-      updated: c.getAttribute('data-t-updated'),
-      notClosed: c.getAttribute('data-t-not-closed'),
-      gone: c.getAttribute('data-t-gone'),
       closeStillOpen: c.getAttribute('data-t-close-still-open'),
-      closeTryAgain: c.getAttribute('data-t-close-try-again'),
-      updateSlow: c.getAttribute('data-t-update-slow')
-    };
-    T.android = {
-      progress: c.getAttribute('data-t-android-progress'),
-      downloading: c.getAttribute('data-t-android-downloading'),
-      installing: c.getAttribute('data-t-android-installing'),
-      retry: c.getAttribute('data-t-android-retry'),
-      again: c.getAttribute('data-t-android-again'),
-      busy: c.getAttribute('data-t-android-busy'),
-      uptodate: c.getAttribute('data-t-android-uptodate'),
-      nobridge: c.getAttribute('data-t-android-nobridge'),
-      locked: c.getAttribute('data-t-android-locked'),
-      wrongpin: c.getAttribute('data-t-android-wrongpin'),
-      permission: c.getAttribute('data-t-android-permission')
+      closeTryAgain: c.getAttribute('data-t-close-try-again')
     };
     if (pinEl && pinEl.value.trim() === '') {
       say(T.pin, 'error');
@@ -222,43 +130,11 @@
       var buttons = c.querySelectorAll('[data-power-action]');
       buttons.forEach(function (x) { x.disabled = true; });
       // Shown at the press, before the till has answered.
-      if (action !== 'android-update') { c.setAttribute('aria-busy', 'true'); say(c.getAttribute('data-t-working'), 'status'); }
-      if (action === 'android-update') {
-        var androidRunning = true;
-        androidPanelRunning = true;
-        var finishAndroid = function (text, focusPin) {
-          if (!androidRunning) return;
-          androidRunning = false;
-          androidPanelRunning = false;
-          c.removeAttribute('aria-busy');
-          buttons.forEach(function (x) { x.disabled = false; });
-          if (pinEl) pinEl.disabled = false;
-          say(text, 'error');
-          if (focusPin && pinEl) pinEl.focus();
-        };
-        if (pinEl) { pinEl.value = ''; pinEl.disabled = true; }
-        if (!window.utAndroidUpdater || typeof window.utAndroidUpdater.install !== 'function') {
-          finishAndroid(T.android.nobridge);
-          return;
-        }
-        c.setAttribute('aria-busy', 'true');
-        say(T.android.downloading, 'status');
-        window.utAndroidUpdater.install(pin).then(function (outcome) {
-          if (outcome === 'started') return;
-          var messages = {
-            wrong_pin: T.android.wrongpin, needs_pin: T.android.wrongpin,
-            locked: T.android.locked, busy: T.android.busy,
-            uptodate: T.android.uptodate, nobridge: T.android.nobridge,
-            failed: T.android.retry
-          };
-          finishAndroid(messages[outcome] || T.android.retry, outcome === 'wrong_pin' || outcome === 'needs_pin');
-        }).catch(function () { finishAndroid(T.android.retry); });
-        return;
-      }
+      c.setAttribute('aria-busy', 'true'); say(c.getAttribute('data-t-working'), 'status');
       fetch('/api/power/' + encodeURIComponent(action), {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ manager_pin: pin, then: btn.getAttribute('data-power-then') || '' }).toString()
+        body: new URLSearchParams({ manager_pin: pin }).toString()
       }).then(function (r) {
         // Signed out (an idle display board's narrowed session is revoked by
         // this request): reload, so the PIN pad asks for sign-in.
@@ -270,11 +146,7 @@
         if (d) {
           if (pinEl) { pinEl.value = ''; pinEl.disabled = true; }
           c.setAttribute('aria-busy', 'true');
-          if (d.updating === true) {
-            say(d.downloads === true ? T.updatingDownload : T.updating, 'status');
-            watchUpdate(T, d.then, d.version, buttons, pinEl, c);
-          }
-          else if (d.restarting === true) { say(T.restarting, 'status'); waitForTill(T.slow); }
+          if (d.restarting === true) { say(T.restarting, 'status'); waitForTill(T.slow); }
           else if (d.closing === true) {
             say(d.mechanism === 'native' ? T.closingNative : T.closing, 'status');
             if (action === 'close') setTimeout(function () {
@@ -311,43 +183,6 @@
       });
     });
   }
-
-  var androidPanelRunning = false;
-  document.addEventListener('ut:android-update', function (e) {
-    var c = root();
-    if (!androidPanelRunning || !c || !c.isConnected) return;
-    var s = e.detail || {};
-    var T = {
-      progress: c.getAttribute('data-t-android-progress'),
-      installing: c.getAttribute('data-t-android-installing'),
-      retry: c.getAttribute('data-t-android-retry'),
-      again: c.getAttribute('data-t-android-again'),
-      busy: c.getAttribute('data-t-android-busy'),
-      permission: c.getAttribute('data-t-android-permission')
-    };
-    if (s.state === 'downloading') {
-      var text = T.progress.replace('%d', String(s.percent)).replace('%%', '%');
-      say(text, 'status');
-    } else if (s.state === 'ready' || s.state === 'installing') {
-      say(T.installing, 'status');
-    } else if (s.state === 'closed' || (s.state === 'downloaded' && s.error === 'busy')) {
-      androidPanelRunning = false;
-      c.removeAttribute('aria-busy');
-      var buttons = c.querySelectorAll('[data-power-action]');
-      buttons.forEach(function (x) { x.disabled = false; });
-      var pin = document.getElementById('power-pin');
-      if (pin) pin.disabled = false;
-      say(s.state === 'closed' ? T.again : T.busy, 'status');
-    } else if (s.state === 'failed' || s.state === 'needs_permission') {
-      androidPanelRunning = false;
-      c.removeAttribute('aria-busy');
-      var buttonsAgain = c.querySelectorAll('[data-power-action]');
-      buttonsAgain.forEach(function (x) { x.disabled = false; });
-      var pinAgain = document.getElementById('power-pin');
-      if (pinAgain) pinAgain.disabled = false;
-      say(s.state === 'failed' ? T.retry : T.permission, 'error');
-    }
-  });
 
   document.addEventListener('click', function (e) {
     var b = e.target && e.target.closest && e.target.closest('[data-power-action]');

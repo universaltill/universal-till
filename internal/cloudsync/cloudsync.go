@@ -637,9 +637,20 @@ func syncRound(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks)
 	logTickError(err)
 	// ADR-0289: only after a check-in that reached the cloud, so the till's
 	// contact rules decide when this may run at all. Before AfterTick, which
-	// raises what was pulled.
-	if contacted && err == nil {
-		runJob("terms notices", func() { syncTermsNotices(ctx, cfg, data.NewSettingsRepo(db), hooks.NoticeLang) })
+	// raises what was pulled. A check-in refused for the plan (402) reached it
+	// too: a shop without a sync plan is asked this way, and a shop whose
+	// service was stopped for want of an acceptance sends it this way.
+	_, refused := planRequired(err)
+	if contacted && err == nil || refused {
+		accepted := false
+		runJob("terms notices", func() { accepted = syncTermsNotices(ctx, cfg, data.NewSettingsRepo(db), hooks.NoticeLang) })
+		if accepted && refused {
+			// The reason for the refusal may be gone: ask once more now, so
+			// the service comes back by itself.
+			OpenOperatorWindow(time.Minute)
+			contacted, err = safeTick(ctx, cfg, db, hooks)
+			logTickError(err)
+		}
 	}
 	if hooks.AfterTick != nil {
 		runJob("after the round", func() { hooks.AfterTick(ctx, contacted, err) })

@@ -168,7 +168,7 @@ func TestSettingsUpdateCard_IncomingNotesAboveInstallControls(t *testing.T) {
 	if !strings.Contains(body, `hx-get="/api/update/notes"`) {
 		t.Fatal("container must load GET /api/update/notes")
 	}
-	for _, ctl := range []string{`id="android-update-form"`, `hx-post="/api/update/check"`} {
+	for _, ctl := range []string{`data-testid="settings-update-open"`, `hx-post="/api/update/check"`} {
 		i := strings.Index(body, ctl)
 		if i < 0 || i < notes {
 			t.Errorf("%s must come after the incoming notes (notes at %d, control at %d)", ctl, notes, i)

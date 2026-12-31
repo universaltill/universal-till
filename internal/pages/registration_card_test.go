@@ -36,8 +36,9 @@ func TestSetupWizardShowsTheNoticeNotAnOptInCheckbox(t *testing.T) {
 		t.Fatalf("GET /setup: code=%d", rec.Code)
 	}
 	body := rec.Body.String()
+	last := body[strings.Index(body, `data-step="7"`):] // the terms have their own step (ADR-0289)
 	for _, bad := range []string{`name="auto_register"`, `autoReg`, `name="accept_terms"`} {
-		if strings.Contains(body, bad) {
+		if strings.Contains(last, bad) {
 			t.Errorf("wizard still renders %q: registration is automatic (ADR-0200), nothing to tick", bad)
 		}
 	}
