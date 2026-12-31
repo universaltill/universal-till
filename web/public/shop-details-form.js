@@ -83,7 +83,11 @@
   }
   all.forEach(function (el) {
     var v = visibleInput(el);
-    v.addEventListener('blur', function () { touched.add(el); refresh(); });
+    // Left for good, not for a moment: the on-screen keyboard leaves and
+    // re-enters a box that was just tapped.
+    v.addEventListener('blur', function () {
+      setTimeout(function () { if (document.activeElement !== v) { touched.add(el); refresh(); } }, 150);
+    });
     v.addEventListener('input', refresh);
     if (v !== el) { el.addEventListener('input', refresh); el.addEventListener('change', refresh); }
   });

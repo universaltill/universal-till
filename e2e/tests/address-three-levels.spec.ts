@@ -43,6 +43,7 @@ async function pickCountry(form: Locator, text: string) {
   await country.press('Enter');
 }
 
+const note = (form: Locator, box: string) => form.locator(`[data-addr-note="${box}"]`);
 const towns = (form: Locator) => form.locator('[data-ref-city-list] [role=option]').allTextContents();
 
 const forms: Record<string, (page: Page) => Promise<Locator>> = {
@@ -69,26 +70,32 @@ for (const [name, open] of Object.entries(forms)) {
     const region = f.locator('select[data-ref-region]');
     const town = f.locator('[data-ref-city]');
     const postcode = f.getByLabel('Postcode', { exact: true });
-    const emptied = f.locator('[data-addr-emptied]');
     await expect(region).toBeVisible();
     const order = await f.locator('.sd-grid').first().locator('label:visible').allTextContents();
     expect(order.slice(0, 6)).toEqual(['Country', 'Region / state', 'Town or city', 'Postcode', 'Company name', 'Address line 1']);
 
-    // A place that is not in the new country is emptied, and named.
+    // Another country: the text stays, and what our data knows elsewhere only gets a note.
     await region.selectOption('England');
     await town.fill('Leeds');
     await postcode.fill('LS1 1AA');
     await pickCountry(f, 'germ');
-    await expect(emptied).toHaveText('Emptied, because it is not in Germany: Region / state (England), Town or city (Leeds), Postcode (LS1 1AA)');
-    await expect(town).toHaveValue('');
-    await expect(region).toHaveValue('');
-    expect(await region.locator('option').allTextContents()).toEqual(['', 'Bayern', 'Hessen', 'Not in the list: type it']);
+    await expect(note(f, 'city')).toHaveText('Please check: Leeds is not in our list for Germany.');
+    await expect(note(f, 'region')).toHaveText('Please check: England is not in our list for Germany.');
+    await expect(note(f, 'postcode')).toBeHidden(); // no list of British postcodes, so nothing is known
+    await expect(town).toHaveValue('Leeds');
+    await expect(postcode).toHaveValue('LS1 1AA');
+    await expect(region).toHaveValue('England');
+    expect(await region.locator('option').allTextContents()).toEqual(['', 'Bayern', 'Hessen', 'Not in the list: type it', 'England']);
+    // A note goes when its text does.
+    await town.fill('');
+    await expect(note(f, 'city')).toBeHidden();
+    await region.selectOption('');
+    await expect(note(f, 'region')).toBeHidden();
 
     // The box opens with the biggest towns; the region narrows them; typing too.
     await town.click();
     await expect.poll(() => towns(f)).toEqual(['Munich, Bayern', 'Frankfurt, Hessen', 'Nuremberg, Bayern', 'Hof, Bayern']);
     await region.selectOption('Bayern');
-    await expect(emptied).toBeHidden();
     await town.click();
     await expect.poll(() => towns(f)).toEqual(['Munich', 'Nuremberg', 'Hof']);
     await town.pressSequentially('n');
@@ -96,16 +103,22 @@ for (const [name, open] of Object.entries(forms)) {
     await f.getByRole('option', { name: 'Nuremberg' }).click();
     await expect(town).toHaveValue('Nuremberg');
 
-    // Another region: only what is not there goes.
+    // Another region: a note beside what is elsewhere, gone again when it fits.
     await postcode.fill('60311');
     await region.selectOption('Hessen');
-    await expect(emptied).toHaveText('Emptied, because it is not in Hessen: Town or city (Nuremberg)');
+    await expect(note(f, 'city')).toHaveText('Please check: Nuremberg is not in our list for Hessen.');
+    await expect(note(f, 'postcode')).toBeHidden();
+    await region.selectOption('Bayern');
+    await expect(note(f, 'postcode')).toHaveText('Please check: 60311 is not in our list for Bayern.');
+    await expect(note(f, 'city')).toBeHidden();
+    await expect(town).toHaveValue('Nuremberg');
     await expect(postcode).toHaveValue('60311');
 
-    // Free text: a village no list has stays, and so may the region be typed.
+    // Free text: a village no list has gets no note, and the region may be typed.
     await town.fill('Kleinkleckersdorf');
-    await region.selectOption('Bayern');
-    await expect(emptied).toHaveText('Emptied, because it is not in Bayern: Postcode (60311)');
+    await region.selectOption('Hessen');
+    await page.waitForTimeout(300);
+    await expect(note(f, 'city')).toBeHidden();
     await expect(town).toHaveValue('Kleinkleckersdorf');
     await region.selectOption({ label: 'Not in the list: type it' });
     const typed = f.locator('input[data-ref-region]');
@@ -140,7 +153,7 @@ test('a country without data keeps every field free', async ({ page }) => {
   await f.locator('[data-ref-city]').click();
   await f.locator('[data-ref-city]').fill('Helsinki');
   await expect(f.locator('[data-ref-city-list]')).toBeHidden();
-  await expect(f.locator('[data-addr-emptied]')).toBeHidden();
+  await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
 });
 
 test('what no list knows is never emptied, and a typed region survives a picked town', async ({ page }) => {
@@ -156,7 +169,7 @@ test('what no list knows is never emptied, and a typed region survives a picked 
   await region.selectOption('Hessen');
   await page.waitForTimeout(300);
   await expect(postcode).toHaveValue('99999');
-  await expect(f.locator('[data-addr-emptied]')).toBeHidden();
+  await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
   // "Not in the list" is the person's own word: a town from the list does not replace it.
   await region.selectOption({ label: 'Not in the list: type it' });
   await f.locator('input[data-ref-region]').fill('Franconia');
@@ -166,7 +179,7 @@ test('what no list knows is never emptied, and a typed region survives a picked 
   await expect(f.locator('input[data-ref-region]')).toHaveValue('Franconia');
 });
 
-test('a new country without data yet empties nothing until its data is there', async ({ page }) => {
+test('a new country without data gets notes only when its data is there', async ({ page }) => {
   const f = await forms['customer address'](page);
   const town = f.locator('[data-ref-city]');
   await f.locator('select[data-ref-region]').selectOption('England');
@@ -174,33 +187,207 @@ test('a new country without data yet empties nothing until its data is there', a
   await pickCountry(f, 'finl');
   await expect(f.locator('input[data-ref-region]')).toHaveValue('England');
   await page.waitForTimeout(300);
-  await expect(town).toHaveValue('Leeds');
-  await expect(f.locator('[data-addr-emptied]')).toBeHidden();
-  // The download landed: now the form knows, and says so.
+  await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
   places.FI = { regions: { '01': 'Uusimaa' }, towns: [['Helsinki', '01']], postcodes: {} };
   try {
     await town.click();
-    await expect(f.locator('[data-addr-emptied]')).toHaveText('Emptied, because it is not in Finland: Region / state (England), Town or city (Leeds)');
-    await expect(town).toHaveValue('');
+    await expect(note(f, 'city')).toHaveText('Please check: Leeds is not in our list for Finland.');
+    await expect(town).toHaveValue('Leeds');
   } finally { delete places.FI; }
 });
 
-test('text typed while the places are being checked is kept', async ({ page }) => {
+// Finding 3 of the second review: typed for the new country, its data comes later.
+test('an address typed for the new country is left alone when its data arrives', async ({ page }) => {
   const f = await forms['customer address'](page);
-  const town = f.locator('[data-ref-city]');
-  await f.locator('select[data-ref-region]').selectOption('England');
+  const town = f.locator('[data-ref-city]'), postcode = f.getByLabel('Postcode', { exact: true });
+  await expect(f.locator('select[data-ref-region]')).toBeVisible();
+  await pickCountry(f, 'finl');
   await town.fill('Leeds');
+  await postcode.fill('00099');
+  places.FI = { regions: { '01': 'Uusimaa' }, towns: [['Helsinki', '01']], postcodes: { '00100': '01' } };
+  try {
+    await town.click();
+    await expect(f.locator('select[data-ref-region]')).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(town).toHaveValue('Leeds');
+    await expect(postcode).toHaveValue('00099');
+    await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
+  } finally { delete places.FI; }
+});
+
+async function germany(page: Page) {
+  const f = await forms['customer address'](page);
+  await expect(f.locator('select[data-ref-region]')).toBeVisible();
+  await pickCountry(f, 'germ');
+  await expect(f.locator('select[data-ref-region] option')).toHaveCount(4);
+  return { f, region: f.locator('select[data-ref-region]'), town: f.locator('[data-ref-city]'), postcode: f.getByLabel('Postcode', { exact: true }) };
+}
+
+for (const [name, answer] of [['fails', { status: 500, body: '' }], ['does not say', { json: { data: {}, error: null } }]] as const) {
+  test(`a check that ${name} means "don't know"`, async ({ page }) => {
+    const { f, region, town, postcode } = await germany(page);
+    await town.fill('Munich');
+    await postcode.fill('80331');
+    await page.route('**/ui/refdata/lookup?kind=known&country=DE&region=0*', (route) => route.fulfill(answer));
+    await region.selectOption('Hessen');
+    await page.waitForTimeout(400);
+    await expect(town).toHaveValue('Munich');
+    await expect(postcode).toHaveValue('80331');
+    await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
+  });
+}
+
+test('stepping through the regions by key checks once, when the choice has settled', async ({ page }) => {
+  const { f, region, town, postcode } = await germany(page);
+  await town.fill('Munich');
+  await postcode.fill('80331');
+  const asked: string[] = [];
+  page.on('request', (r) => { const q = new URL(r.url()).searchParams; if (q.get('kind') === 'known' && q.get('region')) asked.push(q.get('region')!); });
+  // As a browser that fires change at every arrow key on a closed list.
+  await region.focus();
+  await region.evaluate((el: HTMLSelectElement) => {
+    for (const v of ['Hessen', 'Bayern', 'Hessen', 'Bayern']) {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      el.value = v; el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+  await page.keyboard.type('hessen', { delay: 100 });
+  expect(asked).toEqual([]);
+  await expect(note(f, 'city')).toHaveText('Please check: Munich is not in our list for Hessen.');
+  await expect(note(f, 'postcode')).toHaveText('Please check: 80331 is not in our list for Hessen.');
+  await expect(town).toHaveValue('Munich');
+  expect(asked).toEqual(['05']);
+  await page.waitForTimeout(1100); // a pause starts a new word
+  await page.keyboard.type('bay', { delay: 100 });
+  await region.blur(); // leaving the box settles it at once
+  await expect.poll(() => asked).toEqual(['05', '02']);
+  await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
+});
+
+test('a postcode no country knows and a region typed by hand survive a country change', async ({ page }) => {
+  const f = await forms['customer address'](page);
+  const region = f.locator('select[data-ref-region]');
+  await region.selectOption({ label: 'Not in the list: type it' });
+  await f.locator('input[data-ref-region]').fill('Franconia');
+  await f.getByLabel('Postcode', { exact: true }).fill('99999');
+  await pickCountry(f, 'germ');
+  await expect(region).toHaveValue('Franconia');
   await page.waitForTimeout(300);
+  await expect(f.getByLabel('Postcode', { exact: true })).toHaveValue('99999');
+  await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
+});
+
+test('a change of country or region cancels the check before it', async ({ page }) => {
+  let release = () => {};
+  let held = new Promise<void>((ok) => { release = ok; });
+  await page.route('**/ui/refdata/lookup?kind=known**', async (route) => { await held; await route.fallback(); });
+  const f = await forms['customer address'](page);
+  const town = f.locator('[data-ref-city]'), region = f.locator('select[data-ref-region]');
+  await expect(region).toBeVisible();
+  await town.fill('Leeds');
+  // To Germany and back before the answer.
+  await pickCountry(f, 'germ');
+  await expect(region.locator('option')).toHaveCount(4);
+  await pickCountry(f, 'united k');
+  await expect(region).toContainText('England');
+  release();
+  await page.waitForTimeout(400);
+  await expect(town).toHaveValue('Leeds');
+  await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
+  // Hessen, then "Not in the list" before the answer.
+  await pickCountry(f, 'germ');
+  await expect(region).toContainText('Hessen');
+  await town.fill('Munich');
+  held = new Promise<void>((ok) => { release = ok; });
+  await region.selectOption('Hessen');
+  await region.selectOption({ label: 'Not in the list: type it' });
+  release();
+  await page.waitForTimeout(400);
+  await expect(town).toHaveValue('Munich');
+  await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
+});
+
+// Opens the edit page of a customer saved with this region.
+async function saved(page: Page, region: string) {
+  const r = await page.request.post('/ui/customers', { form: { name: `Saved ${region} ${Date.now()}`, add_address: '1', kind: 'address', address_line1: '1 Weg', address_city: 'Hof', address_postcode: '95028', address_country: 'DE', address_region: region } });
+  await page.goto(((await r.text()).match(/\/customers\/[^"' ]+\/addresses\/[^"' ]+\/edit/) || [''])[0]);
+  const f = page.locator('[data-address-form]');
+  await expect(f.locator('select[data-ref-region]')).toBeVisible();
+  return { f, region: f.locator('select[data-ref-region]'), town: f.locator('[data-ref-city]') };
+}
+
+test('a saved region of the person\'s own is kept when a town is picked, with a note', async ({ page }) => {
+  const { f, region, town } = await saved(page, 'Franconia');
+  await expect(region).toHaveValue('Franconia');
+  await town.fill('');
+  await town.pressSequentially('Nur');
+  await f.getByRole('option', { name: /Nuremberg/ }).click();
+  await expect(town).toHaveValue('Nuremberg');
+  await expect(region).toHaveValue('Franconia');
+  await expect(note(f, 'region')).toHaveText('Please check: Franconia is not in our list for Germany.');
+});
+
+test('a saved "Bavaria" stays "Bavaria" and narrows the towns like Bayern', async ({ page }) => {
+  const { f, region, town } = await saved(page, 'Bavaria');
+  await expect(region).toHaveValue('Bavaria');
+  await town.fill('');
+  await town.click();
+  await expect.poll(() => towns(f)).toEqual(['Munich', 'Nuremberg', 'Hof']);
+  await f.getByRole('option', { name: 'Nuremberg' }).click();
+  await expect(region).toHaveValue('Bavaria');
+  await expect(f.locator('[data-addr-note]:visible')).toHaveCount(0);
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/addresses/'));
+  await page.getByRole('button', { name: 'Save' }).click();
+  expect(new URLSearchParams((await sent).postData() || '').get('address_region')).toBe('Bavaria');
+});
+
+test('a postcode answer for the country before fills nothing', async ({ page }) => {
   let release = () => {};
   const held = new Promise<void>((ok) => { release = ok; });
-  await page.route('**/ui/refdata/lookup?kind=known**', async (route) => { await held; await route.fallback(); });
-  const asked = page.waitForRequest('**/ui/refdata/lookup?kind=known**');
-  await pickCountry(f, 'germ');
-  await asked;
-  await town.fill('Hof');
+  await page.route('**/ui/refdata/lookup?kind=postcode**', async (route) => { await held; await route.fulfill({ json: { data: { places: [{ place: 'Munich', region: 'Bayern', region_code: '02' }] }, error: null } }); });
+  const { f, town, postcode } = await germany(page);
+  await postcode.fill('80331');
+  await postcode.blur();
+  await pickCountry(f, 'united k');
+  await expect(f.locator('select[data-ref-region]')).toContainText('England');
   release();
-  await expect(f.locator('[data-addr-emptied]')).toHaveText('Emptied, because it is not in Germany: Region / state (England)');
-  await expect(town).toHaveValue('Hof');
+  await page.waitForTimeout(400);
+  await expect(town).toHaveValue('');
+  await expect(f.locator('select[data-ref-region]')).toHaveValue('');
+});
+
+test('a region\'s own name wins over another region\'s second name', async ({ page }) => {
+  also.Bayern = ['Bavaria', 'Hessen']; // Bayern comes first in the list
+  try {
+    await page.route('**/ui/customers/address-lookup**', (route) => route.fulfill({ json: { data: { addresses: [{ line: '1 Weg, Frankfurt', line1: '1 Weg', city: 'Frankfurt', region: 'Hessen', country: 'DE' }] }, error: null } }));
+    const { f, region } = await germany(page);
+    await f.locator('[data-addr-search]').pressSequentially('weg');
+    await f.locator('[data-addr-list] [role=option]').first().click();
+    await expect(region).toHaveValue('Hessen');
+    const s = await saved(page, 'hessen'); // not the list's spelling, so it is matched
+    await s.town.fill('');
+    await s.town.click();
+    await expect.poll(() => towns(s.f)).toEqual(['Frankfurt']);
+  } finally { also.Bayern = ['Bavaria']; }
+});
+
+test('"This is required" waits until the box is left', async ({ page }) => {
+  await setOskMode(page, 'on');
+  try {
+    await page.goto('/settings#settings-shop-details');
+    await oskReady(page);
+    const f = page.locator('#settings-shop-details [data-address-form]');
+    const town = f.locator('[data-ref-city]'), error = f.locator('.sd-field:has([data-ref-city]) [data-sd-error]');
+    await town.evaluate((el: HTMLInputElement) => { el.value = ''; });
+    await town.click();
+    await expect(page.locator('#osk.osk-open')).toBeVisible();
+    // The on-screen keyboard may leave a box just tapped and enter it again.
+    await town.evaluate((el: HTMLElement) => { el.blur(); el.focus(); });
+    await page.waitForTimeout(500);
+    await expect(error).toBeHidden();
+    await f.getByLabel('Postcode', { exact: true }).focus();
+    await expect(error).toBeVisible();
+  } finally { await setOskMode(page, 'auto'); }
 });
 
 test('a found address uses the region of the list, by any of its names', async ({ page }) => {

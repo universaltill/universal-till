@@ -8,15 +8,8 @@ write them. **Verdict: ship after the fixes below;** each had a failing test fir
 
 ## Fixed
 
-- **A right postcode was emptied.** Picking a region emptied every postcode the
-  data does not have, although nothing said it was wrong. Now only a postcode
-  known to be elsewhere goes.
-- **A country without data emptied the address.** "It is not in Finland" was said
-  with no data of Finland on the till. Now nothing is emptied until that data is
-  there (`pack` in the lookup answer); then the check runs once.
-- **Text typed during the check was lost.** The check emptied the box, also when
-  something else had been typed meanwhile. Now only the value it asked about goes.
-- **A region typed by hand was replaced** when a town was picked from the list.
+- **The form emptied typed addresses.** It took "our data does not know it" for "it
+  is not there". The first fixes were not enough; see the second review below.
 - **A missing region counted as another region**, and only the first five places of
   a postcode were looked at (`RefReader.Known`).
 - **The lists opened behind the on-screen keyboard** on a phone. They are lifted
@@ -24,6 +17,28 @@ write them. **Verdict: ship after the fixes below;** each had a failing test fir
 - A found address that says "Bavaria" selects Bayern instead of adding a second
   row. The region box does not turn into a list under somebody who types in it.
   The form folds letters as the till does.
+
+## Second independent review: changes needed, done
+
+**New rule: the form never empties or replaces text that was typed or saved.** A
+value our data knows elsewhere and does not know in the new country or region gets
+a calm note beside its box ("Please check: Leeds is not in our list for Germany.").
+The text can be saved. The note goes when the text changes or fits.
+
+| Finding | Done |
+|---|---|
+| 1. A failed answer was read as "not there" | Error or no `known`: don't know, no note |
+| 2. Letters and arrow keys in the region list ran a check per step | One check, one second after the last key or when the box is left |
+| 3. An address typed for the new country was emptied when its data came | Only what was in the boxes at the change is compared; nothing is emptied |
+| 4. A postcode no country knows was emptied | No note |
+| 5. A saved region of the person's own was replaced by a picked town | Kept, with a note when the town is elsewhere |
+| 6. A region typed by hand was emptied on a country change | Kept, no note |
+| 7. Old checks were not cancelled | Every country or region change cancels them |
+| 8. Opening a saved address turned "Bavaria" into "Bayern" | Stays "Bavaria", and narrows the towns like Bayern |
+| 9. A late postcode answer; second names before own names | Ignored after a country change; a region's own name wins |
+
+Each has a browser test that failed on the code before. Also: "This is required."
+no longer shows when the on-screen keyboard leaves and re-enters a box just tapped.
 
 ## Checked, no finding
 

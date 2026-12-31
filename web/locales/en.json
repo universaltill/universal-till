@@ -7450,7 +7450,7 @@
   "address.line4": "Address line 4",
   "address.region": "Region / state",
   "address.region_other": "Not in the list: type it",
-  "address.emptied": "Emptied, because it is not in %[1]s: %[2]s",
+  "address.check": "Please check: %[1]s is not in our list for %[2]s.",
   "address.add_line": "Add another line",
   "address.country": "Country",
   "address.country_unknown": "No country in the list has this name. Pick a country from the list.",

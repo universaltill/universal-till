@@ -52,19 +52,21 @@
     <div class="sd-field">
       <label for="{{ $ID }}region">{{ T "address.region" }}</label>
       <input type="text" id="{{ $ID }}region" name="{{ $P }}_region" value="{{ index $A "region" }}" maxlength="80" dir="auto" autocomplete="address-level1" autocapitalize="words" data-testid="{{ .TID }}-region" data-ref-region data-other-text="{{ T "address.region_other" }}">
+      <p class="muted sd-small" role="status" hidden data-addr-note="region" data-text="{{ T "address.check" }}" data-testid="{{ .TID }}-note-region"></p>
     </div>
     <div class="sd-field ca-country">
       <label for="{{ $ID }}city">{{ T "setup.country.city_label" }}</label>
       <input type="text" id="{{ $ID }}city" name="{{ .CityName }}" value="{{ index $A "city" }}" maxlength="80" dir="auto" autocomplete="address-level2" autocapitalize="words" spellcheck="false"{{ if $Req }} aria-required="true" data-required{{ end }} data-testid="{{ .TID }}-city" data-ref-city>
+      <p class="muted sd-small" role="status" hidden data-addr-note="city" data-text="{{ T "address.check" }}" data-testid="{{ .TID }}-note-city"></p>
       <ul class="ca-country-list" role="listbox" hidden data-ref-city-list aria-label="{{ T "setup.country.city_label" }}"></ul>
       {{ if $Req }}<p class="field-error-msg" role="alert" hidden data-sd-error></p>{{ end }}
     </div>
     <div class="sd-field sd-postcode">
       <label for="{{ $ID }}postcode">{{ T "setup.details.postcode" }}</label>
       <input type="text" id="{{ $ID }}postcode" name="{{ $P }}_postcode" value="{{ index $A "postcode" }}" maxlength="16" dir="auto" autocomplete="postal-code" autocapitalize="characters" spellcheck="false"{{ if $Req }} aria-required="true" data-required{{ end }} data-testid="{{ .TID }}-postcode">
+      <p class="muted sd-small" role="status" hidden data-addr-note="postcode" data-text="{{ T "address.check" }}" data-testid="{{ .TID }}-note-postcode"></p>
       {{ if $Req }}<p class="field-error-msg" role="alert" hidden data-sd-error></p>{{ end }}
     </div>
-    <p class="muted sd-small sd-wide" role="status" hidden data-addr-emptied data-text="{{ T "address.emptied" }}" data-testid="{{ .TID }}-emptied"></p>
     <p class="muted sd-small sd-wide" data-ref-attr data-testid="{{ .TID }}-ref-credit" lang="en" dir="ltr" hidden></p>
     <div class="sd-field sd-wide">
       <label for="{{ $ID }}company">{{ T "address.company" }}</label>
