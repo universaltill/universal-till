@@ -9,3 +9,5 @@
 - Help topic `about` says the same. English only; Weblate brings the rest.
 
 Tests first: `TestAboutDeleteAccountURL_RealPageNoPurchasePath`, `TestSettingsPage_DeleteAccountRowInTheStoreApps`. The check that forbade `/account/delete` on About is gone: it was for a placeholder. Not tried on a device.
+
+Legal read 10: hint and button approved; the manual has its words for the copy, the plans and a person who cannot sign in.
