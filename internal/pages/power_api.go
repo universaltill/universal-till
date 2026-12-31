@@ -296,10 +296,13 @@ func powerHandler(d *common.Deps, posRepo *data.POSRepo, a powerAction) http.Han
 			writeTillRestartJSON(w, http.StatusOK, map[string]any{"action": a, "restarting": true, "mechanism": detail["mechanism"]}, nil)
 		case powerClose:
 			// Respond first, stop a moment later: the browser must get this.
+			// Read the seams now: the goroutine may run later than the test
+			// that set them, and would then close in another test's name.
+			sleep, delay, closeApp := powerSleep, powerDelay, powerCloseFn
 			go func() {
 				defer logging.RecoverAndLog("power.close")
-				powerSleep(powerDelay)
-				if err := powerCloseFn(); err != nil {
+				sleep(delay)
+				if err := closeApp(); err != nil {
 					logging.L().Errorf("power close: %v", err)
 					endTillRestart()
 				}

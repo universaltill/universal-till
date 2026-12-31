@@ -374,3 +374,47 @@ func TestUpdateStop_DoesNotHideANightFailure(t *testing.T) {
 		}
 	}
 }
+
+// Last review, P1: nothing that installs nothing may turn "stopped" into
+// "failed" for a screen that asks later: not a background download, not a night
+// tick that finds no newer version.
+func TestUpdateStop_StaysStoppedUntilSomethingInstalls(t *testing.T) {
+	for _, step := range []string{"background download", "night tick without a new version"} {
+		t.Run(step, func(t *testing.T) {
+			h := newPowerUpdateHarness(t)
+			mux := stopHarnessFor(t, h.d)
+			_, installed := stoppableApply(t)
+			progressIs(t, selfupdate.PhaseDownloading)
+			postApply(mux)
+			if rec := postForm(mux, "/api/update/stop", url.Values{}, &mgrUser); rec.Code != http.StatusOK || <-installed {
+				t.Fatalf("stop = %d", rec.Code)
+			}
+			updateProgressFn = func() selfupdate.Progress { // how selfupdate records the ended try
+				return selfupdate.Progress{Step: selfupdate.PhaseFailed, Err: context.Canceled}
+			}
+			avail := updates.Status{Available: true, Latest: "9.9.9"}
+			stubAutoUpdateSeams(t, avail, avail, true, nil)
+			calls := stubStageSeams(t, errors.New("no internet"))
+			if step == "background download" {
+				if !autoUpdateStageTick(t.Context(), true, tickNow) || calls.stages(t) != 1 {
+					t.Fatal("no background download")
+				}
+			} else {
+				checked := false
+				autoUpdateCheckNow = func(context.Context) updates.Status { checked = true; return updates.Status{} }
+				autoUpdateStageSupported = func() bool { return false }
+				_ = h.d.Settings.Set(t.Context(), keyAutoUpdateTime, tickHHMM)
+				autoUpdateTick(t.Context(), h.d, tickNow)
+				if !checked {
+					t.Fatal("the night tick did not look")
+				}
+			}
+			if st := statusOf(t, mux); st["step"] != "stopped" || st["error"] != "" {
+				t.Errorf("a later screen reads %v %v", st["step"], st["error"])
+			}
+			if d := envData(t, h.do(http.MethodGet, "/api/power/update-status", "").Body.String()); d["state"] != "stopped" {
+				t.Errorf("the Power panel reads %v", d["state"])
+			}
+		})
+	}
+}

@@ -106,7 +106,6 @@ func (s *stageState) launch(ctx context.Context, now time.Time, latest string, r
 		var err error = errors.New("download ended unexpectedly")
 		began := time.Now()
 		defer func() { s.finish(err, now.Add(stageSince(began)), latest) }()
-		updateStop.otherBegins()
 		_, err = run(ctx)
 	}()
 }
