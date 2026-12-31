@@ -3,6 +3,9 @@
 <div class="card about-screen" id="about-licences">
   <p><a class="btn btn-touch" data-testid="about-licences-back" href="/about"><span class="back-arrow" aria-hidden="true">←</span> {{ T "about.title" }}</a></p>
   <h1>{{ T "about.licences_link" }}</h1>
-  <pre class="about-licences-text" data-testid="about-licences-text" dir="ltr" tabindex="0">{{ .licencesText }}</pre>
+  <pre class="about-licences-text" data-testid="about-licences-text" dir="ltr" tabindex="0">{{ .licencesText }}{{ if .dataLicence }}
+
+Unicode CLDR
+{{ .dataLicence }}{{ end }}</pre>
 </div>
 {{ end }}

@@ -2774,7 +2774,7 @@
   <div id="settings-shop-details-region" data-ut-refresh="#settings-shop-details-region" data-ut-saved-msg="#shop-details-msg">
   <fieldset class="set-lock" data-lock-region="settings-shop-details"{{ if index $.lockedRegions "settings-shop-details" }} disabled{{ end }}>
   {{ if index $.lockedRegions "settings-shop-details" }}{{ template "set-lock-note" }}{{ end }}
-  <form class="shop-details-form" id="shop-details-form"{{ if .paid }} data-paid="1"{{ end }} hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" data-lookup-endpoint="/api/settings/shop-details/lookup" data-missing-text="{{ T "settings.shop_details.save_blocked" }}" data-required-text="{{ T "settings.shop_details.field_required" }}" data-email-text="{{ T "setup.details.error.email" }}" data-phone-text="{{ T "setup.details.error.phone" }}" data-website-text="{{ T "setup.details.error.website" }}" novalidate>
+  <form class="shop-details-form" id="shop-details-form"{{ if .paid }} data-paid="1"{{ end }} hx-post="/api/settings/shop-details" hx-target="#shop-details-msg" hx-swap="innerHTML" data-after-request="ok not-html refresh-region; fail save-error:settings-save-error" data-lookup-endpoint="/api/settings/shop-details/lookup" data-missing-text="{{ T "settings.shop_details.save_blocked" }}" data-required-text="{{ T "settings.shop_details.field_required" }}" data-email-text="{{ T "setup.details.error.email" }}" data-phone-text="{{ T "setup.details.error.phone" }}" data-website-text="{{ T "setup.details.error.website" }}" data-country-text="{{ T "settings.shop_details.country_confirm" }}" data-country-ok="{{ T "settings.shop_details.country_confirm_ok" }}" novalidate>
     <input type="hidden" name="share_details_shown" value="1">
     <input type="hidden" name="strict" value="1">
     <p class="muted sd-small">{{ T "settings.shop_details.required_note" }}</p>
@@ -2792,22 +2792,14 @@
       {{ end }}
     </fieldset>
     {{ end }}
-    {{/* Address order: country, postcode (+ Find address), street, building, town or city; then the contact. Nothing here blocks selling: only this Save validates. */}}
+    {{/* The shared address form, country included, as on a customer address; then the contact. Nothing here blocks selling: only this Save validates.
+         The country is the shop's one country (tax, receipts, plugins): a change is asked about (shop-details-form.js) and the server takes only the confirmed one. */}}
+    <input type="hidden" name="country_was" value="{{ .countryCode }}">
+    <input type="hidden" name="country_confirmed" value="">
     <div class="sd-grid">
-      <div class="sd-field sd-country">
-        {{ if .countryEditable }}
-        <label for="sd-country-input">{{ T "settings.shop_details.country_label" }}</label>
-        <input type="text" id="sd-country-input" list="sd-country-list" autocomplete="country-name" dir="auto" spellcheck="false" aria-required="true" data-sd-country-input placeholder="{{ T "settings.shop_details.country_search" }}" data-testid="shop-details-country-input">
-        <input type="hidden" name="country" value="" data-sd-country-code data-required>
-        <datalist id="sd-country-list">{{ range .countryOptions }}<option value="{{ .Name }}" data-code="{{ .Code }}">{{ end }}</datalist>
-        {{ else }}
-        <span class="sd-label">{{ T "settings.shop_details.country_label" }}</span>
-        <p class="sd-static" data-testid="shop-details-country">{{ .country }}</p>
-        <input type="hidden" name="country" value="{{ .countryCode }}" data-sd-country-code data-sd-country-fixed>
-        {{ end }}
-      </div>
       <div class="sd-wide">
-      {{ template "address_form" dict "P" "details" "ID" "sd-" "A" .addrValues "CityName" "city" "Endpoint" "/api/settings/shop-details/lookup" "Country" .countryCode "CountrySel" "[data-sd-country-code]" "Req" true "TID" "shop-details" }}
+      {{ $fixed := "" }}{{ if .countryLocked }}{{ $fixed = T "settings.shop_details.country_locked_hint" }}{{ end }}
+      {{ template "address_form" dict "P" "details" "ID" "sd-" "A" .addrValues "CityName" "city" "Endpoint" "/api/settings/shop-details/lookup" "Country" .countryCode "ShowCountry" true "CountryName" "country" "CountryKeep" true "CountryFixed" $fixed "Req" true "TID" "shop-details" }}
       </div>
       {{ range .contactFields }}
       <div class="sd-field">

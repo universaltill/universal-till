@@ -26,6 +26,6 @@ The About screen shows the installed version and links to the privacy policy, th
 - **A copy first.** A shop on a paid plan keeps its data in the cloud: ask for an export in the same email, before the data is erased. A shop that only uses a till keeps its data on that till: export it under **Settings → Data management**. Deleting the account does not remove the data on a till; remove it on the till itself.
 - **Plans.** A paid plan ends at the end of the period already paid for.
 
-The **Data credits** block at the bottom names the place data (GeoNames, CC BY 4.0) and the country names (Unicode CLDR, Unicode License v3) the till uses, with links to their licences.
+The **Data credits** block at the bottom names the place data (GeoNames, CC BY 4.0) and the country names (Unicode CLDR, Unicode License v3) the till uses, with links to their licences. Once the till has downloaded country names, their licence is at the end of **Open-source licences**.
 
 These links are there on every version of the app, however it was installed.

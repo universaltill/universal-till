@@ -398,14 +398,17 @@ func (s *Syncer) failed(err error, m *Manifest) time.Duration {
 	return s.backoff(m, 0)
 }
 
-// backoff: the server's Retry-After, else retry_after_seconds doubling with
-// jitter, capped at a day.
+// backoff: the server's Retry-After, else retry_after_seconds; doubling with
+// jitter while the failures go on, capped at a day. The first failure follows
+// Retry-After exactly and no wait is ever shorter than it.
 func (s *Syncer) backoff(m *Manifest, retryAfter time.Duration) time.Duration {
-	if retryAfter > 0 {
+	if retryAfter > 0 && (s.fails <= 1 || retryAfter >= maxBackoff) {
 		return min(retryAfter, maxBackoff)
 	}
 	base := defaultRetryAfter
-	if m != nil && m.RetryAfterSeconds > 0 {
+	if retryAfter > 0 {
+		base = retryAfter
+	} else if m != nil && m.RetryAfterSeconds > 0 {
 		base = time.Duration(m.RetryAfterSeconds) * time.Second
 	}
 	d := base
@@ -413,5 +416,5 @@ func (s *Syncer) backoff(m *Manifest, retryAfter time.Duration) time.Duration {
 		d *= 2
 	}
 	d = min(d, maxBackoff)
-	return d/2 + time.Duration(rand.Int63n(int64(d/2)+1))
+	return max(d/2+time.Duration(rand.Int63n(int64(d/2)+1)), min(retryAfter, maxBackoff))
 }

@@ -14,8 +14,11 @@
 // The address is always typeable instead. No modal, no blocking.
 (function () {
   'use strict';
+  // Again after a save drew the card anew in place: its scripts do not run then.
+  function init() {
   var box = document.getElementById('shop-locate');
-  if (!box) return;
+  if (!box || box.getAttribute('data-wired')) return;
+  box.setAttribute('data-wired', '1');
   var btn = box.querySelector('[data-locate-button]');
   var msg = box.querySelector('[data-locate-unavailable]');
   var form = box.closest('form');
@@ -83,4 +86,7 @@
       navigator.geolocation.getCurrentPosition(lookup, posError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
     }, { enableHighAccuracy: false, maximumAge: 0, timeout: 10000 });
   });
+  }
+  init();
+  document.addEventListener('ut:region-refreshed', init);
 })();

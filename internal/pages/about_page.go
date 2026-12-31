@@ -7,6 +7,7 @@ import (
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/refdata"
 	"github.com/universaltill/universal-till/web"
 )
 
@@ -60,6 +61,8 @@ func registerAbout(mux *http.ServeMux, d *common.Deps) {
 		data := map[string]any{
 			"title":        httpx.T(locale, "about.licences_link"),
 			"licencesText": string(text),
+			// The country names are downloaded, so their licence comes with them.
+			"dataLicence": refdata.CLDRLicense(r.Context()),
 		}
 		if d != nil {
 			data["theme"] = d.ResolvedTheme(r)
@@ -79,6 +82,8 @@ func registerAbout(mux *http.ServeMux, d *common.Deps) {
 			// An Android till may have no browser, or be pinned to this app: a
 			// tap then goes nowhere, so the address is readable as well.
 			"showAddresses": !aboutLinksOpen() || aboutGOOS == "android",
+			"dataCredit":    refdata.DataCredit,
+			"namesCredit":   refdata.CLDRCopyright(r.Context()),
 		}
 		if d != nil {
 			data["theme"] = d.ResolvedTheme(r)

@@ -14,7 +14,8 @@ import (
 )
 
 // RefPackSchema is the reference data pack schema (contract: reference data
-// packs, schema_version 1).
+// packs, schema_version 1). A country pack with ref_meta local_names = 1 fills
+// ref_city_name and ref_admin_name too.
 const RefPackSchema = `
 CREATE TABLE ref_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE ref_country(iso2 TEXT PRIMARY KEY, iso3 TEXT, name_en TEXT, capital TEXT, currency TEXT, phone_prefix TEXT, postcode_regex TEXT, has_regions INTEGER, region_level INTEGER);
@@ -22,6 +23,8 @@ CREATE TABLE ref_country_name(locale TEXT, iso2 TEXT, name TEXT, PRIMARY KEY(loc
 CREATE TABLE ref_admin(country TEXT, level INTEGER, code_path TEXT, name TEXT, ascii_name TEXT, parent_path TEXT, PRIMARY KEY(country, level, code_path));
 CREATE TABLE ref_city(geonameid INTEGER PRIMARY KEY, country TEXT, name TEXT, ascii_name TEXT, admin1 TEXT, admin2 TEXT, admin3 TEXT, lat REAL, lon REAL, pop INTEGER);
 CREATE TABLE ref_postcode(country TEXT, postcode_norm TEXT, place TEXT, region_name TEXT, admin1 TEXT, admin2 TEXT, admin3 TEXT, lat REAL, lon REAL);
+CREATE TABLE ref_city_name(geonameid INTEGER NOT NULL, lang TEXT NOT NULL, name TEXT NOT NULL, fold TEXT NOT NULL);
+CREATE TABLE ref_admin_name(level INTEGER NOT NULL, code_path TEXT NOT NULL, lang TEXT NOT NULL, name TEXT NOT NULL, fold TEXT NOT NULL);
 CREATE INDEX ref_city_ascii ON ref_city(country, admin1, ascii_name);
 CREATE INDEX ref_admin_parent ON ref_admin(country, level, parent_path);
 CREATE INDEX ref_postcode_norm ON ref_postcode(country, postcode_norm);

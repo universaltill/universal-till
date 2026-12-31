@@ -151,7 +151,7 @@ func TestShopDetailsCard_AddressOrderAndMissing(t *testing.T) {
 	rec := getAs(mux, "/settings", &mgrUser)
 	body := rec.Body.String()
 	i := func(s string) int { return strings.Index(body, s) }
-	order := []string{`id="sd-country-input"`, `id="sd-search"`, `id="sd-line1"`, `id="sd-line2"`, `id="sd-postcode"`, `id="sd-city"`, `id="sd-contact_name"`, `id="sd-phone"`, `id="sd-email"`, `id="sd-website"`}
+	order := []string{`id="sd-search"`, `id="sd-country-name"`, `id="sd-region"`, `id="sd-city"`, `id="sd-postcode"`, `id="sd-company"`, `id="sd-line1"`, `id="sd-line2"`, `id="sd-contact_name"`, `id="sd-phone"`, `id="sd-email"`, `id="sd-website"`}
 	last := -1
 	for _, o := range order {
 		p := i(o)
@@ -160,7 +160,7 @@ func TestShopDetailsCard_AddressOrderAndMissing(t *testing.T) {
 		}
 		last = p
 	}
-	if !strings.Contains(body, `<option value="Finland" data-code="FI">`) || !strings.Contains(body, `data-code="ZW"`) {
+	if !strings.Contains(body, `data-code="FI" data-name="Finland"`) || !strings.Contains(body, `data-code="ZW"`) {
 		t.Error("country list must carry every country")
 	}
 	if strings.Contains(body, `aria-required="true" data-required data-kind="website"`) {
