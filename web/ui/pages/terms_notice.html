@@ -9,7 +9,7 @@
   <a class="btn secondary btn-touch" href="{{ backtosaleurl }}" data-testid="terms-notice-back"><span class="back-arrow" aria-hidden="true">←</span> {{ T "menu.back_to_sale" }}</a>
 </div>
 {{ if .view.none }}
-<p data-testid="terms-notice-none" dir="auto">{{ T "terms.notice.none" }}</p>
+<p data-testid="terms-notice-none"><bdi>{{ T "terms.notice.none" }}</bdi></p>
 {{ else if .view.ask }}{{ with .view.ask }}
 {{/* The question itself is asked on /terms-sign; here only its answer. */}}
 <div class="notice-read terms-notice" data-testid="terms-accept">
