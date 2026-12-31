@@ -41,14 +41,16 @@
   var last = null;
   var lastAt = 0;
   var graceTimer = null;
+  var stopped = false;
   // Android's installer is on screen within a second or two when it comes
   // up at all. Past this, offer to open it again: if it IS up (its staging
   // or Play Protect scan can take a while on a big APK), it covers the page,
   // so a re-enabled button behind it is harmless.
   var INSTALLER_GRACE_MS = 12000;
 
-  function closed() {
-    window.utAndroidUpdate({ state: 'closed', percent: null, error: null });
+  // why 'timer': only time has passed, nobody saw the installer go.
+  function closed(why) {
+    window.utAndroidUpdate({ state: 'closed', percent: null, error: why || null });
   }
 
   window.utAndroidUpdate = function (state) {
@@ -57,7 +59,7 @@
     lastAt = Date.now();
     clearTimeout(graceTimer);
     if (state.state === 'installing') {
-      graceTimer = setTimeout(function () { if (last === state) closed(); }, INSTALLER_GRACE_MS);
+      graceTimer = setTimeout(function () { if (last === state) closed('timer'); }, INSTALLER_GRACE_MS);
     }
     try {
       document.dispatchEvent(new CustomEvent('ut:android-update', { detail: state }));
@@ -67,7 +69,7 @@
   // A download is running when the shell reported "downloading" within the
   // last few seconds (it reports every second while it does).
   function busy() {
-    return !!last && last.state === 'downloading' && Date.now() - lastAt < 5000;
+    return !stopped && !!last && last.state === 'downloading' && Date.now() - lastAt < 5000;
   }
 
   function install(pin) {
@@ -76,6 +78,7 @@
       // not either — this just skips a pointless network round trip).
       return Promise.resolve('started');
     }
+    stopped = false;
     return fetch('/api/update/android-install', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -119,6 +122,9 @@
     install: install,
     openPermissionSettings: openPermissionSettings,
     busy: busy,
+    // "Stop, update later": the next press asks the till again, even while
+    // the shell still downloads.
+    stopped: function () { last = null; stopped = true; },
     state: function () { return last; }
   };
 

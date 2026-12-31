@@ -233,6 +233,147 @@ test('first setup: the same popup, with nothing of the wizard sent', async ({ pa
   expect(body || '').toBe('');
 });
 
+// --- the independent review of 2026-12-31 ----------------------------------
+
+test('a till that hangs lets go after three minutes, by the clock', async ({ page }) => {
+  await page.clock.install();
+  await accept(page);
+  let hang = false;
+  await page.route('**/api/update/status', (r) => (hang ? undefined : r.fulfill({ json: { data: { running_version: '1.0.0', step: 'downloading', bytes_done: 1, bytes_total: 2 }, error: null } })));
+  await open(page);
+  await id(page, 'go').click();
+  await expect(pop(page)).toContainText('50%');
+  hang = true;
+  for (let i = 0; i < 20; i++) await page.clock.runFor(11_000);
+  await expect(id(page, 'error')).toContainText('does not answer');
+  await expect(id(page, 'retry')).toBeVisible();
+  expect(await page.evaluate(() => document.querySelectorAll('[inert]').length)).toBe(0);
+});
+
+test('a start that is never answered ends, and so does a silent Android shell', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).AndroidKiosk = { installUpdate: () => {} }; });
+  await page.clock.install();
+  await page.route('**/api/update/apply', () => undefined);
+  await open(page);
+  await id(page, 'go').click();
+  await page.clock.runFor(61_000);
+  await expect(id(page, 'retry')).toBeVisible();
+  await id(page, 'close').click();
+
+  await page.route('**/api/update/android-install', (r) => r.fulfill({ json: { data: { ok: true }, error: null } }));
+  await page.unroute('**/api/update/offer?**');
+  await page.route('**/api/update/offer?**', (r) => r.fulfill({ json: { data: { ...OFFER, kind: 'android', via: 'android' }, error: null } }));
+  await page.locator('#planted').click();
+  await id(page, 'go').click();
+  await expect(id(page, 'go')).toBeHidden();
+  await page.clock.runFor(181_000);
+  await expect(id(page, 'retry')).toBeVisible();
+});
+
+test('Android: the 12 second timer claims nothing and "Updated" can still come', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).AndroidKiosk = { installUpdate: () => {} }; });
+  await page.clock.install();
+  await page.route('**/api/update/android-install', (r) => r.fulfill({ json: { data: { ok: true }, error: null } }));
+  await open(page, { kind: 'android', via: 'android' });
+  await id(page, 'go').click();
+  await tell(page, { state: 'downloading', percent: 99 });
+  await tell(page, { state: 'installing', percent: 100 });
+  await page.clock.runFor(12_500);
+  await expect(id(page, 'text')).toContainText('If Android still asks');
+  await expect(id(page, 'error')).toHaveText('');
+  await expect(id(page, 'retry')).toBeVisible();
+  await shot(page, 'android-still-open');
+  const running = await pop(page).getAttribute('data-running');
+  const keptRun = await page.evaluate(() => localStorage.getItem('utUpdateRun'));
+  expect(keptRun).toContain('android');
+  // The installer really went away without installing: now it is said.
+  await tell(page, { state: 'closed' });
+  await expect(id(page, 'error')).toContainText('Nothing was changed');
+  // Or it did install, and the app opened again on the new version.
+  await page.evaluate(([k, v]) => { const r = JSON.parse(k!); r.version = v!.replace(/^v/, ''); localStorage.setItem('utUpdateRun', JSON.stringify(r)); }, [keptRun, running]);
+  await page.reload();
+  await expect(id(page, 'text')).toContainText('Updated to version');
+});
+
+test('the old version came back: said as it is, not "up to date"', async ({ page }) => {
+  await accept(page);
+  const states: any[] = [{ step: 'installing' }];
+  await status(page, states);
+  await open(page);
+  await id(page, 'go').click();
+  await expect(id(page, 'text')).toHaveText('Installing…');
+  states.splice(0, 1, 'down');
+  await expect(id(page, 'text')).toHaveText('Restarting…');
+  states.splice(0, 1, { step: 'idle' });
+  await expect(id(page, 'error')).toContainText('still runs version 1.0.0');
+  await expect(id(page, 'retry')).toBeVisible();
+  await shot(page, 'old-version');
+});
+
+test('only while it downloads: "Stop, update later" gives the till back', async ({ page }) => {
+  await accept(page);
+  let stops = 0;
+  await page.route('**/api/update/stop', (r) => { stops++; return r.fulfill(stops === 1 ? { status: 409, json: { data: null, error: 'busy' } } : { json: { data: { stopped: true }, error: null } }); });
+  const states: any[] = [{ step: 'downloading', bytes_done: 1, bytes_total: 4, can_stop: true }];
+  await status(page, states);
+  await open(page);
+  await id(page, 'go').click();
+  await expect(id(page, 'stop')).toBeVisible();
+  await expect(id(page, 'stop')).not.toBeFocused(); // a scanner's Enter must not stop it either
+  await page.keyboard.press('Escape');
+  await expect(pop(page)).toBeVisible();
+  await shot(page, 'progress-stop');
+  await id(page, 'stop').click(); // too late: the install had begun
+  await expect.poll(() => stops).toBe(1);
+  await expect(pop(page)).toBeVisible();
+  await expect(id(page, 'stop')).toBeVisible();
+  await id(page, 'stop').click();
+  await expect(pop(page)).toBeHidden();
+  expect(await page.evaluate(() => [document.querySelectorAll('[inert]').length, localStorage.getItem('utUpdateRun')])).toEqual([0, null]);
+
+  states.splice(0, 1, { step: 'installing', can_stop: false });
+  await page.locator('#planted').click();
+  await id(page, 'go').click();
+  await expect(id(page, 'text')).toHaveText('Installing…');
+  await expect(pop(page).getByRole('button')).toHaveCount(0);
+});
+
+test('closed while the update waits: not opened on every page, and "Updated" still comes', async ({ page }) => {
+  await accept(page);
+  await status(page, [{ step: 'installing', waiting: 'The update is ready, but something is still open.' }]);
+  await open(page);
+  await id(page, 'go').click();
+  await expect(id(page, 'text')).toContainText('still open');
+  await shot(page, 'waiting');
+  await id(page, 'close').click();
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await expect(pop(page)).toBeHidden();
+  const running = await pop(page).getAttribute('data-running');
+  await page.evaluate((v) => { const r = JSON.parse(localStorage.getItem('utUpdateRun')!); r.version = v!.replace(/^v/, ''); localStorage.setItem('utUpdateRun', JSON.stringify(r)); }, running);
+  await page.reload();
+  await expect(id(page, 'text')).toContainText('Updated to version');
+});
+
+test('Android: stopped, it stays away, and the next press asks the till again', async ({ page }) => {
+  await page.addInitScript(() => { const w = window as any; w.__n = 0; w.AndroidKiosk = { installUpdate: () => { w.__n++; } }; });
+  let asked = 0;
+  await page.route('**/api/update/android-install', (r) => { asked++; return r.fulfill({ json: { data: { ok: true }, error: null } }); });
+  await page.route('**/api/update/stop', (r) => r.fulfill({ json: { data: { stopped: true }, error: null } }));
+  await open(page, { kind: 'android', via: 'android' });
+  await id(page, 'go').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__n)).toBe(1);
+  await tell(page, { state: 'downloading', percent: 10 });
+  await id(page, 'stop').click();
+  await expect(pop(page)).toBeHidden();
+  await tell(page, { state: 'downloading', percent: 11 }); // the shell cannot stop its download
+  await expect(pop(page)).toBeHidden();
+  await page.locator('#planted').click();
+  await id(page, 'go').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__n)).toBe(2);
+  expect(asked).toBe(2);
+});
+
 const SIZES = [['1024x600', 1024, 600], ['1280x800', 1280, 800], ['1920x1200', 1920, 1200], ['phone', 360, 740]] as const;
 for (const [name, width, height] of SIZES) for (const look of ['light', 'dark', 'rtl'] as const) {
   test(`fits the screen: ${name} ${look}`, async ({ page }) => {

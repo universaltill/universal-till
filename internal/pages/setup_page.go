@@ -660,6 +660,7 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 	mux.HandleFunc("POST /api/setup/update-check", setupUpdateCheckHandler(d, svc))
 	mux.HandleFunc("POST /api/setup/update-apply", setupUpdateApplyHandler(d, svc))
 	mux.HandleFunc("GET /api/setup/update-status", setupUpdateStatusHandler(d, svc))
+	mux.HandleFunc("POST /api/setup/update-stop", setupUpdateStopHandler(svc))
 
 	mux.HandleFunc("POST /api/setup", func(w http.ResponseWriter, r *http.Request) {
 		firstBoot, err := svc.NeedsFirstBoot(r.Context())

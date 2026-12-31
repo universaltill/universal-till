@@ -110,7 +110,7 @@ func TestUpdateBoxSaysWhyItMustWait(t *testing.T) {
 	registerUpdateAPI(mux, d)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, auth.WithUser(httptest.NewRequest(http.MethodGet, "/api/update/status?lang=en", nil), mgrUser))
-	if !strings.Contains(rec.Body.String(), `"waiting":"The end of day is running`) {
+	if !strings.Contains(rec.Body.String(), `"waiting":"The update is ready, but something is still open`) {
 		t.Errorf("status lacks the reason: %s", rec.Body)
 	}
 	if o := getOffer(t, d, mgrUser); !o.Active {

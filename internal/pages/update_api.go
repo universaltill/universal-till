@@ -474,9 +474,6 @@ func setupUnavailableHTML(locale, latest, goos string) string {
 	if selfupdate.DownloadLinkActionable(goos) { // no session yet: the button carries the answer
 		return setupUpdateBannerHTML(locale, latest, "download")
 	}
-	if selfupdate.DownloadLinkActionable(goos) { // no session yet: the button carries the answer
-		return setupUpdateBannerHTML(locale, latest, "download")
-	}
 	return updateUnavailableHTML(locale, latest, goos)
 }
 
@@ -523,6 +520,18 @@ func setUpdateApplyBackground(bgCtx context.Context, wg *sync.WaitGroup) {
 	updateApplyBgCtx, updateApplyWG = bgCtx, wg
 }
 
+// prepareStoppable prepares an install somebody pressed for: no answer ends it
+// soon (Attended), and "Stop, update later" ends it while it downloads.
+func prepareStoppable(ctx context.Context, prepare func(context.Context, func() bool) (func() error, error), idle func() bool) (func() error, error) {
+	gctx, gidle, end := updateStop.guard(selfupdate.Attended(ctx), idle)
+	run, err := prepare(gctx, gidle)
+	if err != nil {
+		end()
+		return nil, err
+	}
+	return func() error { defer end(); return run() }, nil
+}
+
 // runUpdateApply runs a prepared install in the background, joined by
 // app.Run's drain; the status route reports how it goes.
 func runUpdateApply(run func() error, logTag string) {
@@ -535,7 +544,7 @@ func runUpdateApply(run func() error, logTag string) {
 		if wg != nil {
 			defer wg.Done()
 		}
-		if err := run(); err != nil && !updateApplyAlreadyCurrent(err) {
+		if err := run(); err != nil && !updateApplyAlreadyCurrent(err) && !updateStop.wasStopped() {
 			logUpdateApplyError(updateApplyErrorStatus(err), logTag, err)
 		}
 	}()
@@ -712,8 +721,9 @@ func updateNotReadyErrorKey(st updates.Status) string {
 }
 
 func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
-	installgate.Current.Store(androidInstallGate(d))
+	installgate.Current.Store(androidShellGate(d))
 	registerUpdateBox(mux, d)
+	registerUpdateStop(mux)
 	mux.HandleFunc("POST /api/update/apply", func(w http.ResponseWriter, r *http.Request) {
 		if refuseInAppUpdate(w, r) { // ADR-0194 §2.3: store builds are updated by the store
 			return
@@ -760,6 +770,10 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			respondUpdateApplyCurrent(w, locale)
 			return
 		}
+		if replicaAheadOf(r.Context(), d, st.Latest) { // ADR-0114 §5: its main till first
+			respondUpdateApplyError(w, r, http.StatusConflict, "update.box.main_till", "update_apply", nil)
+			return
+		}
 		// The install runs in the background on app.Run's context (never the
 		// request's) and the status endpoint reports it (ut-docs#7799).
 		// PrepareApply takes the apply lock synchronously, so a busy answer
@@ -769,7 +783,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			prepare = updateInstallStagedPrepare
 		}
 		// Attended: a person looks at the popup, so no answer ends it soon.
-		run, err := prepare(selfupdate.Attended(updateApplyBgCtx), autoUpdateIdle(d))
+		run, err := prepareStoppable(updateApplyBgCtx, prepare, autoUpdateIdle(d))
 		if err != nil {
 			hint := updateApplyRetryHint(r.Context(), d)
 			respondUpdateApplyErrorText(w, updateApplyErrorStatus(err), updateApplyErrorText(locale, err, hint), "update_apply", err)
@@ -862,6 +876,9 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		} else if !st.Available {
 			respondUpdateApplyCurrent(w, httpx.ResolveLocale(w, r))
 			return
+		} else if replicaAheadOf(r.Context(), d, st.Latest) { // the shell only knows the newest version
+			respondUpdateApplyError(w, r, http.StatusConflict, "update.box.main_till", "update_android_install", nil)
+			return
 		}
 		if pin == "" {
 			// ut-docs#1537: no PIN offered. A signed-in manager on an
@@ -895,6 +912,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 				// writes the same action name — an audit trail that cannot
 				// tell "a manager typed a PIN" from "a manager's cookie was
 				// live" is not much of an audit trail (review finding 4).
+				androidUpdateHold.set(false)
 				now := time.Now().UTC().Format(time.RFC3339)
 				_ = data.NewPOSRepo(d.Db).InsertAudit(r.Context(), nil, settingsActorID(r), "update", "android", "update_authorized", map[string]any{"via": "session"}, now, "")
 				respondUpdateApply(w, http.StatusOK, true, httpx.T(httpx.ResolveLocale(w, r), "settings.update.android.authorized"))
@@ -922,6 +940,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			respondUpdateApplyError(w, r, status, key, "update_android_install", err)
 			return
 		}
+		androidUpdateHold.set(false)
 		now := time.Now().UTC().Format(time.RFC3339)
 		_ = data.NewPOSRepo(d.Db).InsertAudit(r.Context(), nil, approver.ID, "update", "android", "update_authorized", map[string]any{"via": "pin"}, now, "")
 		respondUpdateApply(w, http.StatusOK, true, httpx.T(httpx.ResolveLocale(w, r), "settings.update.android.authorized"))

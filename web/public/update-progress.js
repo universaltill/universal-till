@@ -3,8 +3,9 @@
  * GET /api/update/offer what this till can do, says it in one sentence with
  * "Update now" and "Not now", then shows the step and the per cent until the
  * new version answers, "Updated to X", and closes by itself. From the press on
- * "Update now" the page behind is inert and Escape does nothing. A nightly
- * update never opens it: nobody asked for that one.
+ * "Update now" the page behind is inert and Escape does nothing. While it only
+ * downloads there is "Stop, update later"; once the install begins there is no
+ * way back. A nightly update never opens it: nobody asked for that one.
  *
  * Who starts it (offer.via): apply = POST /api/update/apply; power =
  * POST /api/power/update (additional till, PIN, "Update and close"); android =
@@ -18,14 +19,15 @@
 (function () {
   'use strict';
   var UT = window.UT = window.UT || {};
-  var POLL_MS = 700, SLOW_POLLS = 260; // about three minutes without an answer
+  var POLL_MS = 700, SILENT_MS = 3 * 60 * 1000; // by the clock: a till that hangs answers no poll at all
   var KEEP_MS = 30 * 60 * 1000, DONE_MS = 2500, KEY = 'utUpdateRun';
-  var run = null;    // the started update: {via, then, version, active, misses, timer}
+  var run = null;    // the started update: {via, then, version, active, misses, heard, went, timer}
   var offer = null;  // what the popup asks about
   var opener = null; // the pressed element
   var frozen = [];   // what we made inert
   var typed = '';    // a PIN already typed in the Power panel
   var asks = 0;      // the newest question wins
+  var quiet = false; // closed while the update goes on by itself: keep it for "Updated"
 
   function dlg() { return document.getElementById('update-progress'); }
   function t(key) { var d = dlg(); return (d && d.getAttribute('data-t-' + key)) || ''; }
@@ -74,6 +76,7 @@
     part('pin-row').hidden = !o.pin;
     part('keep').hidden = !o.busy || !!o.waiting;
     if (o.bar) bar(o.bar); else part('bar').hidden = true;
+    quiet = !!o.waiting || !!o.soft;
     d.querySelectorAll('[data-update-do]').forEach(function (b) {
       b.hidden = shown.indexOf(b.getAttribute('data-testid').replace('update-', '')) < 0;
     });
@@ -101,8 +104,8 @@
     } else { frozen.forEach(function (el) { el.inert = false; }); frozen = []; }
   }
 
-  function keep() {
-    try { localStorage.setItem(KEY, JSON.stringify({ via: run.via, then: run.then, version: run.version, at: run.at })); } catch (e) { /* no storage: no resume */ }
+  function keep(over) {
+    try { localStorage.setItem(KEY, JSON.stringify(Object.assign({ via: run.via, then: run.then, version: run.version, at: run.at }, over))); } catch (e) { /* no storage: no resume */ }
   }
   function kept() {
     try {
@@ -115,7 +118,7 @@
   function forget() { try { localStorage.removeItem(KEY); } catch (e) { /* no storage */ } }
   function stop() { if (run) clearTimeout(run.timer); run = null; }
 
-  function working(st) { draw(stepText(st), { busy: true, bar: st }); }
+  function working(st) { draw(stepText(st), { busy: true, bar: st, buttons: st.can_stop ? ['stop'] : [] }); }
   // The try ended and changed nothing: the reason and two ways on.
   function failed(text) {
     stop(); forget();
@@ -156,9 +159,10 @@
       if (mine === asks && d.open && j) show(j.data);
     }).catch(function () { if (mine === asks && d.open) failed(t('noanswer')); });
   }
-  function get(url) {
-    var c = new AbortController(), timer = setTimeout(function () { c.abort(); }, 10000);
-    return fetch(url, { cache: 'no-store', credentials: 'same-origin', signal: c.signal })
+  function get(url) { return send(url, { cache: 'no-store' }, 10000); }
+  function send(url, opts, ms) {
+    var c = new AbortController(), timer = setTimeout(function () { c.abort(); }, ms);
+    return fetch(url, Object.assign({ credentials: 'same-origin', signal: c.signal }, opts))
       .finally(function () { clearTimeout(timer); });
   }
   function show(o) {
@@ -179,7 +183,7 @@
 
   function begin(via, version) {
     stop();
-    run = { via: via, version: plain(version), then: (opener && opener.getAttribute('data-update-then')) || 'restart', at: Date.now(), active: false, misses: 0 };
+    run = { via: via, version: plain(version), then: (opener && opener.getAttribute('data-update-then')) || 'restart', at: Date.now(), active: false, misses: 0, heard: Date.now() };
     working({ step: 'checking' });
   }
   function go() {
@@ -191,11 +195,11 @@
     var mine = run;
     if (o.kind === 'android') { goAndroid(o, pin); return; }
     var url = { apply: '/api/update/apply', power: '/api/power/update', setup: '/api/setup/update-apply' }[o.via];
-    fetch(url, {
-      method: 'POST', credentials: 'same-origin',
+    send(url, {
+      method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: o.via === 'power' ? new URLSearchParams({ manager_pin: pin, then: mine.then }).toString() : ''
-    }).then(function (r) {
+    }, 60000).then(function (r) {
       if (r.redirected || r.status === 401) { location.reload(); return; }
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (run !== mine) return;
@@ -238,9 +242,10 @@
       if (run !== mine || j === null) return;
       var st = j && j.data;
       if (!st) throw new Error('status');
-      mine.misses = 0;
+      mine.misses = 0; mine.heard = Date.now();
       if (power) st = fromPower(st);
       if (st.step === 'failed') { failed(st.error); return; }
+      if (st.step === 'stopped') { stop(); forget(); close(); return; }
       if (st.step === 'finishing') {
         mine.finishing = true;
         working({ text: t(st.then === 'off' ? 'finishing-off' : 'finishing-close') });
@@ -251,13 +256,17 @@
           draw(t('not-closed'), { buttons: ['close'] });
           return;
         }
+        // It was installed and the old version answers again, or there was nothing to install.
+        if (mine.went) { failed(st.restart_pending ? t('pending') : fill(t('old'), plain(st.running_version))); return; }
         if (mine.active) { stop(); forget(); draw(t('uptodate'), { buttons: ['close'] }); return; }
       } else {
         mine.active = true;
+        if (st.step === 'installing' || st.step === 'restarting') mine.went = true;
         if (st.waiting) { // an order or a payment came first: let it finish
           draw(st.waiting, { busy: true, waiting: true, bar: st, buttons: ['close'] });
         } else {
-          if (st.step === 'restarting' && (mine.restarts = (mine.restarts || 0) + 1) > SLOW_POLLS) { failed(t('pending')); return; }
+          if (st.step !== 'restarting') mine.since = 0;
+          else if (Date.now() - (mine.since = mine.since || Date.now()) > SILENT_MS) { failed(t('pending')); return; }
           working(st);
         }
       }
@@ -266,7 +275,7 @@
       if (run !== mine) return;
       mine.misses++;
       if (mine.finishing && mine.misses >= 8) { stop(); forget(); draw(t('gone'), {}); return; }
-      if (mine.misses > SLOW_POLLS) { failed(t('noanswer')); return; }
+      if (Date.now() - mine.heard > SILENT_MS) { failed(t('noanswer')); return; }
       if (mine.active && !mine.finishing) working({ step: 'restarting' });
       again();
     });
@@ -279,11 +288,20 @@
 
   // --- Android: the shell downloads, Android's own installer installs --------
 
+  // The shell says how far it is; if it says nothing for minutes, let go.
+  function watch() {
+    var mine = run;
+    clearTimeout(mine.timer);
+    mine.timer = setTimeout(function () { if (run === mine) failed(t('android-failed')); }, SILENT_MS);
+  }
   function goAndroid(o, pin) {
     var u = window.utAndroidUpdater, k = window.AndroidKiosk, mine = run;
+    watch();
     if (o.via === 'setup') { // no manager and no PIN exist yet
       if (!k || !k.installUpdate) { failed(t('android-nobridge')); return; }
-      mine.active = true; keep(); k.installUpdate();
+      send('/api/setup/update-stop', { method: 'POST', body: new URLSearchParams({ resume: '1' }) }, 10000).catch(function () { /* asked again at the end */ }).then(function () {
+        if (run === mine) { mine.active = true; keep(); k.installUpdate(); }
+      });
       return;
     }
     if (!u) { failed(t('android-nobridge')); return; }
@@ -302,12 +320,20 @@
     if (!run && waitingFor && s.state === 'needs_permission') { allow(true); return; }
     if (!run && /^(downloading|ready|installing)$/.test(s.state)) { // this page loaded meanwhile
       var k = dlg() && kept();
-      if (k && k.via === 'android') run = { via: 'android', then: 'restart', version: k.version, at: k.at, active: true, misses: 0 };
+      if (k && k.via === 'android' && !k.quiet) run = { via: 'android', then: 'restart', version: k.version, at: k.at, active: true, misses: 0 };
     }
+    // Android's window went away after the grace timer had already let go.
+    if (!run && quiet && offer && offer.kind === 'android' && s.state === 'closed' && s.error !== 'timer') { failed(t('installer-closed')); return; }
     if (!run || run.via !== 'android') return;
-    if (s.state === 'downloading') working({ step: 'downloading', percent: s.percent });
+    watch();
+    if (s.state === 'downloading') working({ step: 'downloading', percent: s.percent, can_stop: true });
     else if (s.state === 'ready' || s.state === 'installing') working({ text: t('installer') });
-    else if (s.state === 'closed') failed(t('installer-closed'));
+    else if (s.state === 'closed' && s.error === 'timer') {
+      // Only time has passed: Android's window may still be open, so nothing is
+      // said about the result, and "Updated" can still come.
+      stop();
+      draw(t('installer-open'), { soft: true, buttons: ['close', 'retry'] });
+    } else if (s.state === 'closed') failed(t('installer-closed'));
     else if (s.state === 'failed') failed(t('android-failed'));
     else if (s.state === 'downloaded' && s.error === 'busy') failed(t('android-busy'));
     else if (s.state === 'needs_permission') {
@@ -318,6 +344,18 @@
   });
   function allow(denied) {
     draw(t('allow'), { error: denied ? t('allow-denied') : '', buttons: ['later', 'allow'] });
+  }
+  // Nothing is installed yet: end the download and give the till back.
+  function stopNow() {
+    var mine = run;
+    if (!mine) return;
+    part('text').textContent = t('wait');
+    dlg().querySelector('[data-update-do="stop"]').hidden = true;
+    send(mine.via === 'setup' || (offer && offer.via === 'setup') ? '/api/setup/update-stop' : '/api/update/stop', { method: 'POST' }, 15000).then(function (r) {
+      if (run !== mine || !r.ok) return; // too late: it installs, and the next report says so
+      if (window.utAndroidUpdater) window.utAndroidUpdater.stopped();
+      stop(); forget(); close();
+    }).catch(function () { /* the next report shows how it stands */ });
   }
   // Allowed: go on without another press. The manager already said yes.
   function resumeAndroid() {
@@ -345,6 +383,7 @@
     switch (b.getAttribute('data-update-do')) {
       case 'go': go(); break;
       case 'retry': ask(); break;
+      case 'stop': stopNow(); break;
       case 'allow':
         if (!window.utAndroidUpdater || !window.utAndroidUpdater.openPermissionSettings()) failed(t('android-nobridge'));
         break;
@@ -358,7 +397,9 @@
   document.addEventListener('close', function (e) {
     if (!e.target || e.target !== dlg() || e.target.open) return; // open: opened again before this event came
     // Closed while an order holds the install: it goes on by itself, unseen.
-    asks++; stop(); freeze(false); forget();
+    asks++;
+    if (!quiet) forget(); else if (run) keep({ quiet: true });
+    stop(); freeze(false); quiet = false;
     part('pin').value = ''; typed = ''; waitingFor = null;
     if (opener && opener.isConnected && opener.getClientRects().length) opener.focus({ preventScroll: true });
   }, true);
@@ -368,15 +409,15 @@
     var k = dlg() && kept();
     if (!k || run) return;
     if (plain(dlg().getAttribute('data-running')) === k.version && k.then === 'restart') { done(k.version, false); return; }
-    if (k.via === 'android') return; // the shell's next report shows it
-    run = { via: k.via, then: k.then, version: k.version, at: k.at, active: false, misses: 0 };
+    if (k.via === 'android' || k.quiet) return; // the shell's next report shows it; or closed, and it goes on by itself
+    run = { via: k.via, then: k.then, version: k.version, at: k.at, active: false, misses: 0, heard: Date.now() };
     var mine = run;
     get(k.via === 'power' ? '/api/power/update-status' : (k.via === 'setup' ? '/api/setup/update-status' : '/api/update/status')).then(function (r) {
       return r.ok && !r.redirected ? r.json() : null;
     }).then(function (j) {
       if (run !== mine) return;
       var st = j && j.data, step = st && (st.step || st.state);
-      if (!st || step === 'idle') { stop(); if (st) forget(); return; } // not ours to see, or over
+      if (!st || step === 'idle' || step === 'stopped') { stop(); if (st) forget(); return; } // not ours to see, or over
       mine.active = true; poll();
     }).catch(function () { if (run === mine) { mine.active = true; poll(); } });
   }

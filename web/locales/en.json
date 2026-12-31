@@ -7714,5 +7714,10 @@
   "update.box.no_answer": "The till does not answer. Check that it is switched on and connected, then try again.",
   "update.box.installer": "Android asks now: tap Update. If Google offers “Scan app” first, let it scan. If the app does not open again by itself, open it yourself.",
   "update.box.installer_closed": "Android's installer closed before the update was installed. Nothing was changed.",
-  "update.box.refund_open": "A refund is open. Finish it or leave the refund page first, then try again."
+  "update.box.refund_open": "A refund is open. Finish it or leave the refund page first, then try again.",
+  "update.box.waiting": "The update is ready, but something is still open: a sale, an order, a payment or an end of day. The update installs by itself as soon as that is finished. Nobody can sell while it installs.",
+  "update.box.main_till": "An additional till takes the version of its main till. Update the main till first, then this till follows.",
+  "update.box.old_version": "The update did not take effect: the till still runs version %s. Nothing is lost. Try again.",
+  "update.box.installer_open": "If Android still asks, tap Update there. If its window is gone, try again.",
+  "update.box.stop": "Stop, update later"
 }

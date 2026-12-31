@@ -16,6 +16,7 @@
         data-t-not-closed="{{ T "power.update.status.not_closed" }}" data-t-gone="{{ T "power.update.status.gone" }}"
         data-t-open-play="{{ T "update.box.open_play" }}" data-t-open-download="{{ T "update.box.open_download" }}"
         data-t-installer="{{ T "update.box.installer" }}" data-t-installer-closed="{{ T "update.box.installer_closed" }}"
+        data-t-installer-open="{{ T "update.box.installer_open" }}" data-t-old="{{ T "update.box.old_version" }}"
         data-t-allow="{{ T "settings.update.android.allow_body" }}" data-t-allow-denied="{{ T "settings.update.android.allow_still_denied" }}"
         data-t-android-busy="{{ T "power.refused.sale_open" }}" data-t-android-failed="{{ T "settings.update.android.failed" }}"
         data-t-android-wrongpin="{{ T "power.error.pin_invalid" }}" data-t-android-locked="{{ T "auth.error.locked" }}"
@@ -31,6 +32,7 @@
   <div class="modifier-actions">
     <button type="button" class="btn secondary" data-update-do="close" data-testid="update-later" hidden>{{ T "settings.update.android.allow_later" }}</button>
     <button type="button" class="btn secondary" data-update-do="close" data-testid="update-close" hidden>{{ T "common.close" }}</button>
+    <button type="button" class="btn secondary" data-update-do="stop" data-testid="update-stop" hidden>{{ T "update.box.stop" }}</button>
     <button type="button" class="btn primary" data-update-do="go" data-testid="update-go" hidden>{{ T "status.update_now" }}</button>
     <button type="button" class="btn primary" data-update-do="retry" data-testid="update-retry" hidden>{{ T "power.close.try_again" }}</button>
     <button type="button" class="btn primary" data-update-do="allow" data-testid="update-allow" hidden>{{ T "settings.update.android.allow_open" }}</button>

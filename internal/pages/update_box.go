@@ -4,10 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 
-	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -66,6 +64,11 @@ func updateBoxOfferFor(w http.ResponseWriter, r *http.Request, d *common.Deps) u
 	default:
 		o.Active = true
 	}
+	// Installed, but the restart never came: say it, whatever the step still says.
+	pending := autoUpdatePendingRestart() != ""
+	if pending && updateProgressFn().Step == selfupdate.PhaseRestarting {
+		o.Active = false
+	}
 	offer, st := powerUpdateOfferFn(r.Context(), d), autoUpdateCurrent()
 	manager := canPerform(d, r, "plugin_management")
 	then := r.URL.Query().Get("then") // the Power panel's "update, then close"
@@ -92,7 +95,7 @@ func updateBoxOfferFor(w http.ResponseWriter, r *http.Request, d *common.Deps) u
 		if offer.Replica || !manager || named {
 			o.Via, o.PIN = "power", powerPINRequired(r, d)
 		}
-	case autoUpdatePendingRestart() != "":
+	case pending:
 		o.Text = t("status.update_restart_pending")
 	case st.HeldBack:
 		o.Text = t("settings.update.held_back")
@@ -104,6 +107,8 @@ func updateBoxOfferFor(w http.ResponseWriter, r *http.Request, d *common.Deps) u
 		o.Text = t("settings.update.check_failed")
 	case !st.Available:
 		o.Text = t("settings.update.up_to_date")
+	case replicaAheadOf(r.Context(), d, st.Latest):
+		o.Text = t("update.box.main_till")
 	case selfupdate.InstallBridgeAvailable(autoUpdateGOOS):
 		o.Kind, o.Via, o.Version = "android", "android", st.Latest
 		o.Text, o.PIN = t("update.box.android", st.Latest), !androidUpdateSessionAuthorizes(d, r)
@@ -133,11 +138,19 @@ func updateBoxWaitText(locale string, d *common.Deps) string {
 	return httpx.T(locale, powerMessageKey[code])
 }
 
+// updateBoxWaiting is why an install that is ready does not start ("" = it does
+// not wait). It goes on by itself, so it never says "try again".
+func updateBoxWaiting(locale string, d *common.Deps, step selfupdate.Phase) string {
+	if updateDownloading(step) || tillRestartBlocker(d) == "" {
+		return ""
+	}
+	return httpx.T(locale, "update.box.waiting")
+}
+
 func registerUpdateBox(mux *http.ServeMux, d *common.Deps) {
 	// Store builds are answered too: the popup then leads to the store.
 	mux.HandleFunc("GET /api/update/offer", func(w http.ResponseWriter, r *http.Request) {
-		user, ok := auth.FromContext(r.Context())
-		if (!ok && !auth.Disabled(os.Getenv("UT_AUTH"))) || (ok && (user.ID == "" || user.Role == "kiosk" || user.Role == "board")) {
+		if !updateBoxPerson(r) {
 			http.Error(w, "sign in first", http.StatusForbidden)
 			return
 		}
@@ -158,13 +171,15 @@ func writeUpdateStatus(w http.ResponseWriter, r *http.Request, d *common.Deps) {
 	case selfupdate.PhaseFailed:
 		if updateApplyAlreadyCurrent(p.Err) {
 			step = string(selfupdate.PhaseIdle)
+		} else if updateStop.wasStopped() {
+			step = "stopped"
 		} else {
 			errText = updateApplyErrorText(locale, p.Err, updateApplyRetryHint(r.Context(), d))
 		}
 	case selfupdate.PhaseVerifying, selfupdate.PhaseInstalling, selfupdate.PhaseRestarting:
 		// The files are here; an order or a payment that started since holds
 		// the install (autoUpdateIdle). Say so instead of only turning.
-		waiting = updateBoxWaitText(locale, d)
+		waiting = updateBoxWaiting(locale, d, p.Step)
 	}
 	done := p.BytesDone
 	if p.BytesTotal > 0 && done > p.BytesTotal {
@@ -181,5 +196,6 @@ func writeUpdateStatus(w http.ResponseWriter, r *http.Request, d *common.Deps) {
 		Retrying   bool   `json:"retrying"`
 		Error      string `json:"error"`
 		Waiting    string `json:"waiting"`
-	}{updateStatusFn(), step, done, p.BytesTotal, p.Attempt, p.Retrying, errText, waiting}, "error": nil})
+		CanStop    bool   `json:"can_stop"`
+	}{updateStatusFn(), step, done, p.BytesTotal, p.Attempt, p.Retrying, errText, waiting, updateDownloading(p.Step) && updateStop.canStop()}, "error": nil})
 }

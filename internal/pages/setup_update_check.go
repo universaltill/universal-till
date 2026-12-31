@@ -139,7 +139,7 @@ func setupUpdateApplyHandler(d *common.Deps, svc *auth.Service) http.HandlerFunc
 			respondUpdateApplyError(w, r, http.StatusBadRequest, "settings.update.unavailable_here", "setup_update", selfupdate.ErrUnsupported)
 			return
 		}
-		run, err := setupUpdateApply(selfupdate.Attended(updateApplyBgCtx), nil) // nothing can be open yet
+		run, err := prepareStoppable(updateApplyBgCtx, setupUpdateApply, nil) // nothing can be open yet
 		if err != nil {
 			respondUpdateApplyErrorText(w, updateApplyErrorStatus(err), updateApplyErrorText(locale, err, updateRetryHint{}), "setup_update", err)
 			return

@@ -4448,5 +4448,10 @@
   "update.box.no_answer": {"description": "The update popup when the till gives no answer.", "review": "standard"},
   "update.box.installer": {"description": "The update popup on Android while Android's own installer window is in front. 'Update' and 'Scan app' are the words Android and Google show.", "review": "standard"},
   "update.box.installer_closed": {"description": "The update popup on Android when the person comes back without installing.", "review": "standard"},
-  "update.box.refund_open": {"description": "The update popup when an update may not start because a refund page is open.", "review": "standard"}
+  "update.box.refund_open": {"description": "The update popup when an update may not start because a refund page is open.", "review": "standard"},
+  "update.box.waiting": {"description": "The update popup when the update is downloaded and waits for an open sale, order, payment or end of day. It then installs without another tap.", "review": "standard"},
+  "update.box.main_till": {"description": "The update popup on an additional till that already has the version of its main till, while a newer version is out.", "review": "standard"},
+  "update.box.old_version": {"description": "The update popup when the till came back after the restart and still runs the old version.", "review": "standard", "placeholders": ["running version"]},
+  "update.box.installer_open": {"description": "The update popup on Android, some seconds after Android's installer window was opened. 'Update' is the button in Android's window.", "review": "standard"},
+  "update.box.stop": {"description": "Small button in the update popup, shown only while the update is being downloaded.", "review": "standard"}
 }

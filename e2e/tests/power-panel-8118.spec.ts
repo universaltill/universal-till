@@ -203,6 +203,7 @@ test.describe('Power panel (ut-docs#8118 follow-up)', () => {
     });
     await page.goto('/settings');
     await powerBtn(page).click();
+    await expect(page.getByTestId('power-pin')).toBeVisible(); // the panel's content loads after the press
     // Hosted runners may supervise the app and omit Close app. Add an
     // equivalent offered action so the test never stops the shared server.
     await page.evaluate(() => {
