@@ -47,13 +47,12 @@ run-name: ios-testflight ${{ inputs.version }}
 #     base here above the last uploaded build.
 #
 # Jobs and gates (ut-docs#6413, ADR-0194):
-#   testflight        macos-26, environment `app-store-upload` (owner approval
-#                     on every run, admin bypass off, main only; ut-infra
+#   testflight        macos-26, environment `app-store-upload` (no approval
+#                     since 2026-12-31, admin bypass off, main only; ut-infra
 #                     github-universal-till): build, sign, upload. Also keeps
 #                     the app's dSYM (Go runtime included) as an artifact.
-#   processing-check  ubuntu-latest, no environment (a second environment job
-#                     would ask the owner for a second approval 20-60 minutes
-#                     later): waits up to 40 minutes for App Store Connect to
+#   processing-check  ubuntu-latest, no environment (it needs no
+#                     environment variable): waits up to 40 minutes for App Store Connect to
 #                     process the build, so no macOS minutes are billed while
 #                     Apple works. The API key is a repository secret.
 #   An upload refused with "PLA Update available" means the Account Holder

@@ -8,17 +8,17 @@
 #   verify  no secrets, no environment: proves the published release is what
 #           the Store will fetch (digest, signed checksums, Authenticode,
 #           silent flag, a soak over a window) and uploads the verdict.
-#   submit  in the `msstore-submit` environment (owner required reviewer;
-#           ut-infra), through a federated Entra credential (no client secret),
+#   submit  in the `msstore-submit` environment (main only, no
+#           required reviewer since 2026-12-31; ut-infra), through a federated Entra credential (no client secret),
 #           via scripts/ci/msstore-submit.sh. dry_run=true is a READ-ONLY probe
 #           of the Store API (proves token, seller id, product id; changes
 #           nothing). dry_run=false writes. The package URL is the
 #           publish-installer blob (HTTP 200, no redirect), not the GitHub URL.
 #
 # The owner opened the Microsoft Store for pipeline submission (ut-docs#6408,
-# order 2026-11-26): store-release/microsoft.opened plus the marker below. The
-# owner's act per release is the required-reviewer approval of the
-# `msstore-submit` environment. Called by promote-release.yml (workflow_call);
+# order 2026-11-26): store-release/microsoft.opened plus the marker below. A run
+# with dry_run=false submits without a further approval (owner decision
+# 2026-12-31). Called by promote-release.yml (workflow_call);
 # release.yml dispatches verify_only=true after the installer blob is published.
 #
 # store-release:allow ut-docs#6408 owner opened the Microsoft Store for pipeline submission (order 2026-11-26)

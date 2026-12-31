@@ -13,11 +13,11 @@
 #   3. the release is published (not draft/prerelease) and is the repo's LATEST
 #      release: a promote can never submit an older build over a newer one
 #   4. only when the run can reach the Store (PROBE_STORE=true or DRY_RUN=false):
-#      the `msstore-submit` environment exists with a required reviewer, admin
-#      bypass off, and deployments restricted to exactly `main`. A missing
-#      environment is auto-created UNPROTECTED on first reference, and the Entra
+#      the `msstore-submit` environment exists with admin bypass off and
+#      deployments restricted to exactly `main`. A missing environment is auto-created UNPROTECTED on first reference, and the Entra
 #      federated credential trusts it by name. Honest limit: this is checked at
-#      run start; an admin could still change it before the approval.
+#      run start only. No required reviewer since the owner decision of
+#      2026-12-31: this accepts an environment with or without one.
 # Outputs: tag, published_at, need_store.
 set -euo pipefail
 
@@ -50,8 +50,6 @@ if [ "$PROBE_STORE" = true ] || [ "$DRY_RUN" = false ]; then
   hint="run the ut-infra msstore apply first (see its README)"
   envj="$(gh api "repos/${REPO}/environments/${ENV_NAME}")" || fail "environment ${ENV_NAME} is missing or unreadable: ${hint}"
   jq -e . >/dev/null 2>&1 <<<"$envj" || fail "environment ${ENV_NAME} answered something that is not JSON: ${hint}"
-  jq -e '[.protection_rules[]? | select(.type=="required_reviewers") | (.reviewers // []) | length] | any(. >= 1)' >/dev/null <<<"$envj" \
-    || fail "environment ${ENV_NAME} has no required reviewer: ${hint}"
   [ "$(jq -r '.can_admins_bypass' <<<"$envj")" = false ] || fail "environment ${ENV_NAME} lets admins bypass its protection (can_admins_bypass must be false): ${hint}"
   [ "$(jq -r '.deployment_branch_policy.custom_branch_policies // false' <<<"$envj")" = true ] \
     || fail "environment ${ENV_NAME} has no custom deployment branch policy (must be main only): ${hint}"

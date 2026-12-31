@@ -64,11 +64,10 @@ run-name: play-publish ${{ inputs.version }} dry_run=${{ inputs.dry_run }}${{ in
 #          unitill-play-upload-signer, whose federated credential trusts only
 #          environment play-sign), jarsigns, uploads the signed AAB as an
 #          artifact. No Google identity, so a signed bundle alone reaches nobody.
-#   upload environment play-internal (owner = required reviewer) + Google WIF as
+#   upload environment play-internal (no required reviewer since 2026-12-31) + Google WIF as
 #          service account play-releaser (Play: internal testing only). No
 #          signing key, no Azure identity.
-# The owner approves ONCE per release (upload); artifacts live 7 days so a late
-# approval still finds them.
+# No approval on any step since the owner decision of 2026-12-31.
 # No stored credential anywhere: Azure and Google both take GitHub's OIDC token.
 #
 # Interface with the flavor card (#6409, android/app/build.gradle.kts and
@@ -180,8 +179,8 @@ jobs:
             echo "source_sha=$source_sha"
           } >>"$GITHUB_OUTPUT"
           echo "### Play bundle $version (versionCode $code) from $source_sha, dry_run=$DRY_RUN" >>"$GITHUB_STEP_SUMMARY"
-      # Catch a missing upload-cert pin before the NDK build and before the owner
-      # approves twice (ut-docs#6410). No secret, no environment. On a dry run an
+      # Catch a missing upload-cert pin before the NDK build and before
+      # signing (ut-docs#6410). No secret, no environment. On a dry run an
       # empty pin only warns; a pin equal to a release cert always fails.
       - name: Pin pre-check (warn only on a dry run)
         env:
@@ -423,7 +422,7 @@ jobs:
   # refuses every action until store-release/play.opened exists (opening card
   # ut-docs#6411). Never builds, signs or uploads: it only moves the bundle that
   # is already on the internal track. Only credential: Google WIF as the
-  # production service account, behind the owner's approval of play-production.
+  # production service account, in the environment play-production.
   production:
     if: ${{ inputs.production_action != 'none' && inputs.production_action != '' && github.repository == 'universaltill/universal-till' }}
     runs-on: ubuntu-latest # public repo: GitHub-hosted only

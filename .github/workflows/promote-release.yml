@@ -1,14 +1,13 @@
 # Promote a published release to the stores (ut-docs#6407, ADR-0194 Amendment 2).
 #
 # ONE orchestrating run, dispatched from main with the release `version`. The
-# owner's single manual act is the required-reviewer approval of the GitHub
-# environment `msstore-submit`, on THIS run's page (msstore-submit.yml is called
-# with workflow_call, so the approval is a job waiting here, not a runner
-# polling). Modes (dry_run defaults to true):
-#   dry_run=true,  probe_store=false  verify only: no Store call, no approval
-#   dry_run=true,  probe_store=true   verify + read-only Store probe (1 approval)
+# dispatch itself is the deliberate act: since the owner decision of 2026-12-31
+# the GitHub environment `msstore-submit` has no required reviewer, so
+# dry_run=false submits without a further approval. Modes (dry_run defaults to true):
+#   dry_run=true,  probe_store=false  verify only: no Store call
+#   dry_run=true,  probe_store=true   verify + read-only Store probe
 #   dry_run=false                     verify + package update (+ commit/submit
-#                                     unless commit=false) (1 approval)
+#                                     unless commit=false)
 # iOS TestFlight and Google Play internal are reported (and re-dispatched once on
 # a real run); the run never waits on a Play approval. A summary table lands in
 # the run summary and on the standing issue "Store release log".
@@ -34,7 +33,7 @@ on:
         type: boolean
         default: true
       probe_store:
-        description: "With dry_run=true: also run the read-only Store probe (needs the environment approval)"
+        description: "With dry_run=true: also run the read-only Store probe "
         required: true
         type: boolean
         default: false
