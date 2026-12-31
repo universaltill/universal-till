@@ -109,6 +109,7 @@ var baseFuncs = template.FuncMap{
 	"div100":          func(cents int64) float64 { return float64(cents) / 100.0 },
 	"bpPercent":       func(bp int64) string { return fmt.Sprintf("%.2f%%", float64(bp)/100.0) },
 	"appversion":      func() string { return buildinfo.Version },
+	"updatedmark":     UpdatedMark,
 	"updateavailable": func() bool { return UpdateAvailable() },
 	// updatestate: what this till can do about a waiting update (ADR-0193,
 	// ut-docs#6387): the status-bar chip branches on it and the notification

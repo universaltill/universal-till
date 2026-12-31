@@ -20,7 +20,7 @@
   'use strict';
   var UT = window.UT = window.UT || {};
   var POLL_MS = 700, SILENT_MS = 3 * 60 * 1000; // by the clock: a till that hangs answers no poll at all
-  var KEEP_MS = 30 * 60 * 1000, DONE_MS = 2500, KEY = 'utUpdateRun';
+  var KEEP_MS = 30 * 60 * 1000, DONE_MS = 2500, KEY = 'utUpdateRun', SAID = 'utUpdateSaid';
   var run = null;    // the started update: {via, then, version, active, misses, heard, went, timer}
   var offer = null;  // what the popup asks about
   var opener = null; // the pressed element
@@ -105,11 +105,12 @@
     } else { frozen.forEach(function (el) { el.inert = false; }); frozen = []; }
   }
 
-  // ut-motion.js shows the grey layer behind every popup. First setup never
-  // loads it, so there the popup does it, or the wizard behind stays usable.
+  // ut-motion.js shows the grey layer behind every popup and closes it on
+  // Escape. First setup never loads it, so there the popup does both.
+  function bare() { return !(window.UT && UT.popupOpened); }
   function scrim(on) {
     var s = document.getElementById('ut-scrim');
-    if (s && !(window.UT && UT.popupOpened)) s.hidden = !on;
+    if (s && bare()) s.hidden = !on;
   }
 
   function keep(over) {
@@ -136,10 +137,22 @@
   // The new version answers. Said for a moment, then the page is loaded anew
   // (stale: false when it already is the new version's page).
   function done(version, stale) {
-    stop(); forget();
+    stop(); forget(); said(dlg().getAttribute('data-updated'));
     draw('✓ ' + fill(t('updated'), version), { busy: stale, buttons: stale ? [] : ['close'] });
     part('keep').hidden = true;
     setTimeout(function () { if (stale) reload('update-restarted'); else if (!run) close(); }, DONE_MS);
+  }
+  // The till's own word that this app was just updated (data-updated): the note
+  // in kept() may not have reached the disk before Android ended the app. Said
+  // once, and only in the app: another browser may look at this till too.
+  // true: this mark is new. Without storage nothing is said, or every page would.
+  function said(mark) {
+    if (!mark || !window.AndroidKiosk) return false;
+    try {
+      if (localStorage.getItem(SAID) === mark) return false;
+      localStorage.setItem(SAID, mark);
+      return true;
+    } catch (e) { return false; }
   }
   function close() {
     var d = dlg();
@@ -183,6 +196,7 @@
       draw(o.text, { buttons: ['later', 'link'] });
     } else if (o.kind === 'install' || o.kind === 'android') {
       part('pin').value = typed;
+      if (o.kind === 'android' && silent()) o.text = fill(t('silent'), plain(o.version));
       draw(o.text, { pin: o.pin && !typed, buttons: ['later', 'go'] });
     } else draw(o.text, { buttons: ['close'] });
   }
@@ -322,6 +336,12 @@
       failed(t({ locked: 'android-locked', nobridge: 'android-nobridge', busy: 'android-busy' }[outcome] || 'android-failed'));
     });
   }
+  // Android 12 and later let the app install without a question once it may show
+  // itself again. Should Android ask all the same, the sentence that comes after
+  // a while ("If Android still asks ...") is true both ways.
+  function silent() {
+    try { return window.AndroidKiosk.nightUpdateState() === 'ready'; } catch (e) { return false; }
+  }
   var waitingFor = null; // the run that waits for Android's permission
   document.addEventListener('ut:android-update', function (e) {
     var s = e.detail || {};
@@ -336,7 +356,7 @@
     if (!run || run.via !== 'android') return;
     watch();
     if (s.state === 'downloading') working({ step: 'downloading', percent: s.percent, can_stop: true });
-    else if (s.state === 'ready' || s.state === 'installing') working({ text: t('installer') });
+    else if (s.state === 'ready' || s.state === 'installing') working({ text: t(silent() ? 'installing' : 'installer') });
     else if (s.state === 'closed' && s.error === 'timer') {
       // Only time has passed: Android's window may still be open, so nothing is
       // said about the result, and "Updated" can still come.
@@ -400,6 +420,8 @@
     }
   });
   document.addEventListener('keydown', function (e) {
+    var d = dlg();
+    if (e.key === 'Escape' && bare() && d && d.open && d.hasAttribute('data-ut-escape-close')) { e.preventDefault(); close(); return; }
     if (e.key !== 'Enter' || !e.target || !e.target.matches || !e.target.matches('[data-update-pin]')) return;
     e.preventDefault(); go();
   });
@@ -415,7 +437,9 @@
 
   // A page that loads while an update runs, or right after it.
   function resume() {
-    var k = dlg() && kept();
+    var d = dlg();
+    if (d && !run && said(d.getAttribute('data-updated'))) { done(plain(d.getAttribute('data-running')), false); return; }
+    var k = d && kept();
     if (!k || run) return;
     if (plain(dlg().getAttribute('data-running')) === k.version && k.then === 'restart') { done(k.version, false); return; }
     if (k.via === 'android' || k.quiet) return; // the shell's next report shows it; or closed, and it goes on by itself

@@ -135,4 +135,10 @@ test('first setup: the wizard behind the update popup is grey and cannot be pres
   await page.getByTestId('update-later').click();
   await expect(page.getByTestId('update-progress')).toBeHidden();
   await expect(scrim).toBeHidden();
+  // Escape is "Not now" here too, although this page has no ut-motion.js.
+  await page.locator('#planted').click();
+  await expect(page.getByTestId('update-later')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('update-progress')).toBeHidden();
+  await expect(scrim).toBeHidden();
 });

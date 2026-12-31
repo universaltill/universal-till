@@ -106,3 +106,7 @@ Its small findings, each fixed after the review with a test that failed first:
 `2d9e0c9c6`, reviewed 2026-12-31 by the independent agent as part of `93bb9ecee`: approved; in a real run "stopped" stayed through a failed background download, a night install that failed its safety check showed its reason, Close ended the till, and both chance failures of the Power tests were reproduced with the old code and are gone with the new.
 
 `682ec934f` (test only), same review: approved; in nine shuffled orders, seed 1798747628998826000 included, the update and Power tests failed in seven before it and in none after it.
+
+## After the first Android run (not reviewed yet)
+
+`93bb9ecee` ran on an Android 16 emulator with a debug build and a local release server. Fixed afterwards, each with a test that failed first: first setup did not grey the page behind the popup, and Escape did nothing there; after an install of about two seconds "Updated" was never said, so the till now notes the version an install starts from and its next start tells the app once; the popup said "Android asks now" where Android installs without asking.
