@@ -8,12 +8,16 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 	"golang.org/x/text/runes"
 	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
@@ -38,6 +42,12 @@ type RefPackMeta struct {
 	HasRegions    bool
 	PostcodeScope string
 	Attribution   string
+	// LocalNames: the pack has ref_city_name and ref_admin_name (places in the
+	// country's own languages, and every name that finds them).
+	LocalNames bool
+	// CLDRLicense is the Unicode licence text that came with the country names
+	// (base pack only, "" when the pack has none of them).
+	CLDRLicense string
 }
 
 // OpenRefPack opens a pack file read-only.
@@ -73,7 +83,7 @@ func ReadRefPackMeta(ctx context.Context, db *sql.DB) (RefPackMeta, error) {
 	if err := rows.Err(); err != nil {
 		return RefPackMeta{}, err
 	}
-	m := RefPackMeta{Kind: kv["kind"], Country: kv["country"], Version: kv["version"], PostcodeScope: kv["postcode_scope"], Attribution: kv["attribution"], HasRegions: kv["has_regions"] == "true"}
+	m := RefPackMeta{Kind: kv["kind"], Country: kv["country"], Version: kv["version"], PostcodeScope: kv["postcode_scope"], Attribution: kv["attribution"], CLDRLicense: kv["cldr_license"], HasRegions: kv["has_regions"] == "true", LocalNames: kv["local_names"] == "1"}
 	m.SchemaVersion, _ = strconv.Atoi(kv["schema_version"])
 	m.RegionLevel, _ = strconv.Atoi(kv["region_level"])
 	if m.SchemaVersion != RefPackSchemaVersion {
@@ -174,6 +184,15 @@ func (r *RefReader) Release(path string) {
 	}
 }
 
+// Meta reads what an installed pack says about itself.
+func (r *RefReader) Meta(ctx context.Context, path string) (RefPackMeta, error) {
+	db, err := r.open(path)
+	if err != nil {
+		return RefPackMeta{}, err
+	}
+	return ReadRefPackMeta(ctx, db)
+}
+
 // RefName is a country (ISO alpha-2) with its name in the viewer's language.
 type RefName struct{ Code, Name string }
 
@@ -212,8 +231,12 @@ FROM ref_country c ORDER BY c.iso2`, strings.ToLower(strings.ReplaceAll(locale, 
 }
 
 // RefRegion is one choice of the region list: Code is the code_path (narrows
-// the city suggestions), Name is what is stored on the address.
-type RefRegion struct{ Code, Name string }
+// the city suggestions), Name is what is stored on the address, Also are its
+// other names (another language of the country, English).
+type RefRegion struct {
+	Code, Name string
+	Also       []string
+}
 
 // RefRegions is the region list of a country: Level is the admin level that
 // maps to the address region (1 to 3).
@@ -224,8 +247,11 @@ type RefRegions struct {
 }
 
 // Regions lists the regions of a country from its pack (or the base pack): the
-// ref_admin rows at the pack's region_level. HasRegions false = free text.
-func (r *RefReader) Regions(ctx context.Context, path, country string) (RefRegions, error) {
+// ref_admin rows at the pack's region_level. HasRegions false = free text. lang
+// is the shop's language (any locale tag), here and below: a country with several
+// languages of its own answers in it when it is one of them, else with the main
+// local name. ut-cloud internal/data/refpack answers my. the same way.
+func (r *RefReader) Regions(ctx context.Context, path, country, lang string) (RefRegions, error) {
 	db, err := r.open(path)
 	if err != nil {
 		return RefRegions{}, err
@@ -251,29 +277,118 @@ func (r *RefReader) Regions(ctx context.Context, path, country string) (RefRegio
 	if err != nil {
 		return RefRegions{}, fmt.Errorf("ref regions: %w", err)
 	}
-	defer rows.Close()
+	at := map[string]int{}
 	for rows.Next() {
 		var x RefRegion
 		if err := rows.Scan(&x.Code, &x.Name); err != nil {
+			rows.Close()
 			return RefRegions{}, err
 		}
+		at[x.Code] = len(out.Regions)
 		out.Regions = append(out.Regions, x)
 	}
-	return out, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return RefRegions{}, err
+	}
+	if m.LocalNames {
+		if err := localRegionNames(ctx, db, level, lang, out.Regions, at); err != nil {
+			return RefRegions{}, err
+		}
+	}
+	c := collate.New(language.Make(lang))
+	sort.SliceStable(out.Regions, func(i, j int) bool { return c.CompareString(out.Regions[i].Name, out.Regions[j].Name) < 0 })
+	return out, nil
+}
+
+// localRegionNames puts the name in lang on the regions that have one and
+// collects the others.
+func localRegionNames(ctx context.Context, db *sql.DB, level int, lang string, list []RefRegion, at map[string]int) error {
+	rows, err := db.QueryContext(ctx, `SELECT code_path, lang, name FROM ref_admin_name WHERE level = ? AND name <> '' ORDER BY rowid`, level)
+	if err != nil {
+		return fmt.Errorf("ref region names: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var code, l, name string
+		if err := rows.Scan(&code, &l, &name); err != nil {
+			return err
+		}
+		i, ok := at[code]
+		if !ok {
+			continue
+		}
+		if l != "" && l == plainLang(lang) {
+			name, list[i].Name = list[i].Name, name
+		}
+		if name != list[i].Name && !slices.Contains(list[i].Also, name) {
+			list[i].Also = append(list[i].Also, name)
+		}
+	}
+	return rows.Err()
+}
+
+// plainLang is the language of a locale tag ("nl-BE" = "nl").
+func plainLang(locale string) string {
+	l, _, _ := strings.Cut(strings.ToLower(strings.ReplaceAll(strings.TrimSpace(locale), "_", "-")), "-")
+	return l
+}
+
+// regionName is the shown name of a region code, "" when the pack has none.
+func regionName(ctx context.Context, db *sql.DB, m RefPackMeta, country string, level int, code, lang string) (name string) {
+	if m.LocalNames {
+		_ = db.QueryRowContext(ctx, `SELECT name FROM ref_admin_name WHERE level = ? AND code_path = ? AND lang <> '' AND lang = ?`, level, code, plainLang(lang)).Scan(&name)
+	}
+	if name == "" {
+		_ = db.QueryRowContext(ctx, `SELECT name FROM ref_admin WHERE country = ? AND level = ? AND code_path = ?`, country, level, code).Scan(&name)
+	}
+	return name
+}
+
+// shownCity is the SQL of a city's name in a language (its one argument).
+func shownCity(m RefPackMeta) string {
+	if !m.LocalNames {
+		return `COALESCE(NULLIF(?, ''), name)` // called with "": the one name
+	}
+	return `COALESCE((SELECT n.name FROM ref_city_name n WHERE n.geonameid = ref_city.geonameid AND n.lang <> '' AND n.lang = ?), name)`
+}
+
+func shownCityArg(m RefPackMeta, lang string) string {
+	if !m.LocalNames {
+		return ""
+	}
+	return plainLang(lang)
+}
+
+// cityNamed matches the cities one of whose names is like the text; tail is "%"
+// for "begins with", "" for the whole name.
+func cityNamed(m RefPackMeta, text, tail string) (q string, args []any) {
+	fold, typed := likeEscape(foldName(text))+tail, likeEscape(strings.TrimSpace(norm.NFC.String(text)))+tail
+	q, args = `(ascii_name LIKE ? ESCAPE '\' OR name LIKE ? ESCAPE '\'`, []any{fold, typed}
+	if m.LocalNames {
+		q, args = q+` OR geonameid IN (SELECT geonameid FROM ref_city_name WHERE fold LIKE ? ESCAPE '\')`, append(args, fold)
+	}
+	return q + `)`, args
 }
 
 // RefCity is one city suggestion with the name and code of its region (at the
 // pack's region level; empty when the pack does not know it).
 type RefCity struct{ Name, Region, RegionCode string }
 
-// foldASCII lower-cases and strips accents so "zur" finds "Zürich" in ascii_name.
-func foldASCII(s string) string {
+// foldLetters are the letters Unicode does not take apart, and the letters of
+// Arabic keyboards that Persian writes with another code point.
+var foldLetters = strings.NewReplacer("ı", "i", "ł", "l", "ø", "o", "đ", "d", "ð", "d", "ß", "ss", "æ", "ae", "œ", "oe", "þ", "th", "ə", "e",
+	"ي", "ی", "ى", "ی", "ك", "ک", "\u0640", "", "\u200c", "", "\u200d", "")
+
+// foldName is how names are compared: lower case, no accents or vowel marks, so
+// "zur" finds Zürich and "istanbul" İstanbul. The packs carry names folded in
+// exactly this way (ut-cloud internal/data/refpack Fold): change both or none.
+func foldName(s string) string {
 	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
 	out, _, err := transform.String(t, s)
 	if err != nil {
 		out = s
 	}
-	return strings.ToLower(strings.TrimSpace(out))
+	return strings.TrimSpace(foldLetters.Replace(strings.ToLower(out)))
 }
 
 func likeEscape(s string) string {
@@ -292,11 +407,11 @@ func codeFilter(code string) (q string, args []any) {
 	return
 }
 
-// Cities suggests cities whose ascii name starts with prefix, narrowed by the
-// chosen region (regionCode "" = none), most populous first.
-func (r *RefReader) Cities(ctx context.Context, path, country, regionCode, prefix string, limit int) ([]RefCity, error) {
-	prefix = foldASCII(prefix)
-	if prefix == "" || limit <= 0 {
+// Cities suggests cities one of whose names starts with prefix (the local one,
+// the English one, GeoNames' ASCII one: Köln, Cologne, Koeln), narrowed by the chosen region
+// (regionCode "" = none), most populous first. Nothing typed is every city.
+func (r *RefReader) Cities(ctx context.Context, path, country, lang, regionCode, prefix string, limit int) ([]RefCity, error) {
+	if foldName(prefix) == "" && strings.TrimSpace(prefix) != "" || limit <= 0 {
 		return nil, nil
 	}
 	db, err := r.open(path)
@@ -308,9 +423,10 @@ func (r *RefReader) Cities(ctx context.Context, path, country, regionCode, prefi
 		return nil, err
 	}
 	filter, fargs := codeFilter(regionCode)
-	args := append([]any{strings.ToUpper(country), prefix}, fargs...)
-	rows, err := db.QueryContext(ctx, `SELECT name, COALESCE(admin1,''), COALESCE(admin2,''), COALESCE(admin3,'') FROM ref_city
-WHERE country = ? AND ascii_name LIKE ? || '%' ESCAPE '\'`+filter+` ORDER BY pop DESC, name LIMIT ?`, append(args[:1], append([]any{likeEscape(prefix)}, append(args[2:], limit*3)...)...)...)
+	match, margs := cityNamed(m, prefix, "%")
+	args := append(append([]any{shownCityArg(m, lang), strings.ToUpper(country)}, margs...), fargs...)
+	rows, err := db.QueryContext(ctx, `SELECT `+shownCity(m)+`, COALESCE(admin1,''), COALESCE(admin2,''), COALESCE(admin3,'') FROM ref_city
+WHERE country = ? AND `+match+filter+` ORDER BY pop DESC, name LIMIT ?`, append(args, limit*3)...)
 	if err != nil {
 		return nil, fmt.Errorf("ref cities: %w", err)
 	}
@@ -337,7 +453,7 @@ WHERE country = ? AND ascii_name LIKE ? || '%' ESCAPE '\'`+filter+` ORDER BY pop
 			parts := []string{x.a1, x.a2, x.a3}[:level]
 			if !slicesContainsEmpty(parts) {
 				c.RegionCode = strings.Join(parts, ".")
-				_ = db.QueryRowContext(ctx, `SELECT name FROM ref_admin WHERE country = ? AND level = ? AND code_path = ?`, strings.ToUpper(country), level, c.RegionCode).Scan(&c.Region)
+				c.Region = regionName(ctx, db, m, strings.ToUpper(country), level, c.RegionCode, lang)
 			}
 		}
 		k := c.Name + "|" + c.RegionCode
@@ -351,6 +467,51 @@ WHERE country = ? AND ascii_name LIKE ? || '%' ESCAPE '\'`+filter+` ORDER BY pop
 		}
 	}
 	return out, nil
+}
+
+// RefKnown says what a pack knows of a typed town and postcode.
+type RefKnown struct {
+	City, Postcode bool
+	HasPostcodes   bool // the pack has postcodes of the country at all
+}
+
+// Known reports whether city and postcode are places of the country, or of its
+// region regionCode when that is given. A town counts by any of its
+// names, or as the place of a postcode.
+func (r *RefReader) Known(ctx context.Context, path, country, regionCode, city, postcode string) (RefKnown, error) {
+	var k RefKnown
+	db, err := r.open(path)
+	if err != nil {
+		return k, err
+	}
+	m, err := ReadRefPackMeta(ctx, db)
+	if err != nil {
+		return k, err
+	}
+	country = strings.ToUpper(country)
+	filter, fargs := codeFilter(regionCode)
+	if typed := strings.TrimSpace(norm.NFC.String(city)); typed != "" {
+		match, margs := cityNamed(m, city, "")
+		args := append(append([]any{country}, margs...), fargs...)
+		args = append(append(args, country, likeEscape(typed)), fargs...)
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM ref_city WHERE country = ? AND `+match+filter+`)
+OR EXISTS (SELECT 1 FROM ref_postcode WHERE country = ? AND place LIKE ? ESCAPE '\'`+filter+`)`, args...).Scan(&k.City); err != nil {
+			return k, fmt.Errorf("ref known city: %w", err)
+		}
+	}
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM ref_postcode WHERE country = ?)`, country).Scan(&k.HasPostcodes); err != nil {
+		return k, fmt.Errorf("ref known postcodes: %w", err)
+	}
+	places, _, err := r.Postcode(ctx, path, country, "", postcode)
+	if err != nil {
+		return k, err
+	}
+	for _, p := range places {
+		if regionCode == "" || p.RegionCode == regionCode {
+			k.Postcode = true
+		}
+	}
+	return k, nil
 }
 
 func slicesContainsEmpty(p []string) bool {
@@ -368,8 +529,9 @@ type RefPlace struct{ Place, Region, RegionCode string }
 
 // Postcode looks a postcode up in a country pack. A pack with outward-only
 // codes (GB, IE, CA, NL, MT) answers for the first part, so shorter prefixes
-// are tried after the full code. scope is the pack's postcode_scope.
-func (r *RefReader) Postcode(ctx context.Context, path, country, postcode string) (places []RefPlace, scope string, err error) {
+// are tried after the full code. scope is the pack's postcode_scope. Region and
+// place carry the names the lists show, where the pack knows them.
+func (r *RefReader) Postcode(ctx context.Context, path, country, lang, postcode string) (places []RefPlace, scope string, err error) {
 	db, err := r.open(path)
 	if err != nil {
 		return nil, "", err
@@ -421,6 +583,26 @@ func (r *RefReader) Postcode(ctx context.Context, path, country, postcode string
 		rows.Close()
 		if len(places) > 0 {
 			break
+		}
+	}
+	if m.LocalNames {
+		for i, p := range places {
+			if p.RegionCode == "" {
+				continue
+			}
+			if n := regionName(ctx, db, m, strings.ToUpper(country), level, p.RegionCode, lang); n != "" {
+				places[i].Region = n
+			}
+			if foldName(p.Place) == "" {
+				continue
+			}
+			match, margs := cityNamed(m, p.Place, "")
+			filter, fargs := codeFilter(p.RegionCode)
+			args := append(append([]any{shownCityArg(m, lang), strings.ToUpper(country)}, margs...), fargs...)
+			var n string
+			if err := db.QueryRowContext(ctx, `SELECT `+shownCity(m)+` FROM ref_city WHERE country = ? AND `+match+filter+` ORDER BY pop DESC LIMIT 1`, args...).Scan(&n); err == nil && n != "" {
+				places[i].Place = n
+			}
 		}
 	}
 	return places, m.PostcodeScope, nil

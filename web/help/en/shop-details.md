@@ -23,11 +23,19 @@ A till set up before this step existed asks a manager once: when you open an adm
 
 ## Address and contact details
 
-The card is laid out as an address: **Country**, the address search box, **Company name** (optional), **Address line 1**, **Address line 2** (optional), **Add another line** (opens **Address line 3** and **Address line 4**, both optional; they open by themselves when they hold a value), **Town or city**, **Postcode**, **Region / state** (optional), then the contact: **Contact name**, **Shop phone**, **Shop email** and **Website**. Every field is required except the website, the company name, address lines 2 to 4 and the region. A field that is empty or wrong is marked under the field, and **Save** stays off, with a line beside it naming what is still to fill in, until everything is valid. The one exception on the free plan: with every address and contact field empty, Save erases them from this till (the town or city stays). Only this card's Save asks for any of this: selling, and everything else on the till, works with these details empty, offline included. A till that already has some of the details shows what is missing and locks nothing.
+The card is laid out as an address: the address search box, **Country**, **Region / state** (optional), **Town or city**, **Postcode**, **Company name** (optional), **Address line 1**, **Address line 2** (optional), **Add another line** (opens **Address line 3** and **Address line 4**, both optional; they open by themselves when they hold a value), then the contact: **Contact name**, **Shop phone**, **Shop email** and **Website**. Every field is required except the website, the company name, address lines 2 to 4 and the region. A field that is empty or wrong is marked under the field, and **Save** stays off, with a line beside it naming what is still to fill in, until everything is valid. The one exception on the free plan: with every address and contact field empty, Save erases them from this till (the town or city stays). Only this card's Save asks for any of this: selling, and everything else on the till, works with these details empty, offline included. A till that already has some of the details shows what is missing and locks nothing.
 
 On a paid plan the business details are required and are shared with Universal Till for your account and invoices, so there is no **Share these details** box and an empty card cannot be saved; **More** shows the full text. If the till cannot tell your plan (offline, or not confirmed lately) it behaves as on the free plan.
 
-The country is the one you chose in setup (it also sets your currency and tax), so it is shown, not changed, here. A shop that has none yet picks it from the list of every country: type part of its name.
+It is the same form as a customer's address: once the address data for your country has been downloaded, the region is a list, and towns are suggested. Each level narrows the next: the country gives the list of its regions, and **Town or city** opens with the biggest towns of that country and region; type to narrow them. **Not in the list: type it** at the end of the region list, and any town you type, are always accepted. When you pick another country or region, a region, town or postcode that is not there is emptied, and a line says what it was.
+
+### Change the country
+
+**Country** starts as the one you chose in setup. Type part of a name and tap the country; names that start with your text come first. Text that is no country is refused, and the country stays as it was. Tax rules, receipts and plugins follow the country, so **Save** first asks whether you want to change it. Your currency, your tax rates and your past sales stay as they are: check **Settings → Currency** and **Tax codes** afterwards. The till's language follows the country only if you never chose a language yourself.
+
+If a signing device is confirmed for the country, only the owner can change it. Everyone else sees the country's name with a **?** that says why. After the change that device no longer counts as set up.
+
+On a joined till the change goes to the main till, which decides, and every till gets it from there.
 
 The setup wizard's last step asks for the same details and every field there is optional (**Skip for now** records nothing).
 
