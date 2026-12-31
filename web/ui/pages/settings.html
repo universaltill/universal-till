@@ -493,9 +493,8 @@
     </label>
     <input type="time" name="time" value="{{ .autoUpdateTime }}"{{ if and updateinstallbridge .autoUpdateEnabled .autoUpdateWindowFrom }} aria-describedby="update-android-window"{{ end }}>
     {{/* ut-docs#6551: on a sideload Android till the nightly time is when the till installs a downloaded update (time + this till's own offset). */}}
-    {{ if and updateinstallbridge .autoUpdateEnabled .autoUpdateWindowFrom }}
-    <p class="muted" id="update-android-window" data-testid="update-android-window">{{ printf (T "settings.update.android.night_window") .autoUpdateWindowFrom .autoUpdateWindowTo }}</p>
-    {{ end }}
+    {{/* Saving answers with this slot again (nightWindowSlot), so the sentence never shows the old time. */}}
+    <div id="update-window-slot">{{ if and updateinstallbridge .autoUpdateEnabled .autoUpdateWindowFrom }}<p class="muted" id="update-android-window" data-testid="update-android-window">{{ printf (T "settings.update.android.night_window") .autoUpdateWindowFrom .autoUpdateWindowTo }}</p>{{ end }}</div>
     {{/* ut-docs#2739 (ADR-0114 §5): when additional tills install this till's version. */}}
     <label class="set-row" for="update-fleet-follow">{{ T "settings.update.fleet_follow_label" }}</label>
     <select name="fleet_follow" id="update-fleet-follow">

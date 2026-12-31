@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"html"
+	"io"
 	"net/http"
 	"os"
 	"runtime"
@@ -1121,8 +1122,30 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "update_schedule_save", err)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		if !httpx.UpdateInstallBridge() {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		from, to := "", ""
+		if enabled {
+			from, to, _ = followNightlyWindow(hhmm, autoUpdateJitter(r.Context(), d))
+		}
+		locale := httpx.ResolveLocale(w, r)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, nightWindowSlot(locale, from, to))
 	})
+}
+
+// nightWindowSlot is the "Each night between ..." sentence of Settings on a
+// sideload Android till, sent after a save so the page shows the new window at
+// once. Same markup as #update-window-slot in settings.html.
+func nightWindowSlot(locale, from, to string) string {
+	line := ""
+	if from != "" {
+		line = `<p class="muted" id="update-android-window" data-testid="update-android-window">` +
+			html.EscapeString(fmt.Sprintf(httpx.T(locale, "settings.update.android.night_window"), from, to)) + `</p>`
+	}
+	return `<div id="update-window-slot" hx-swap-oob="true">` + line + `</div>`
 }
 
 // refuseInAppUpdate answers 404 and reports true on a channel that may not
