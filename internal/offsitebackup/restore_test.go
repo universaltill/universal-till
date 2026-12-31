@@ -350,6 +350,43 @@ func TestRestoreChecksFreeDiskBeforeDownloading(t *testing.T) {
 	}
 }
 
+// Apple allows the free space of an iPhone to be read only for use on the
+// phone (E174.1): the owner sees "disk", our server gets "other".
+func TestRestoreDiskReasonStaysOnAnIPhone(t *testing.T) {
+	for goos, sent := range map[string]string{"ios": ErrCodeOther, "android": ErrCodeDisk, "linux": ErrCodeDisk, "darwin": ErrCodeDisk, "windows": ErrCodeDisk} {
+		t.Run(goos, func(t *testing.T) {
+			old := hostGOOS
+			hostGOOS = goos
+			t.Cleanup(func() { hostGOOS = old })
+			e := uploadedTill(t)
+			b := e.onlyBackup()
+			_, rs := replacement(t, e)
+			rs.FreeDisk = func(string) (uint64, error) { return 10, nil }
+			pc := &resultCloud{}
+			pc.Cloud, rs.Cloud = rs.Cloud, pc
+			_ = rs.Start(b.id, b.begin.TakenAt, nil)
+			rs.Wait()
+			if st := rs.State(); st.Phase != PhaseFailed || st.ErrCode != ErrCodeDisk {
+				t.Fatalf("shown phase=%s err=%s, want failed/disk", st.Phase, st.ErrCode)
+			}
+			if want := "failed:" + sent; len(pc.sent) != 1 || pc.sent[0] != want {
+				t.Fatalf("sent %v, want [%s]", pc.sent, want)
+			}
+		})
+	}
+}
+
+// resultCloud keeps what the till reports about a restore.
+type resultCloud struct {
+	Cloud
+	sent []string
+}
+
+func (c *resultCloud) Result(ctx context.Context, id, outcome, code string) error {
+	c.sent = append(c.sent, outcome+":"+code)
+	return c.Cloud.Result(ctx, id, outcome, code)
+}
+
 func TestLinkRefusesAReleasedKeyWithTheWrongFingerprint(t *testing.T) {
 	e := newTill(t)
 	shop := bytes.Repeat([]byte{7}, KeySize)

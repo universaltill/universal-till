@@ -39,6 +39,11 @@ On iPhone, iPad and Android the page said that the device cannot open links and 
 3. **Promoting a release** looks for the TestFlight run by its name and starts it from main, so it no longer cancels a good upload.
 4. **About on Android** shows the addresses under the links too.
 
+## Third review (31 Dec), "approve", two small rests fixed
+
+- A cloud restore that failed for lack of space told our server `disk`, from an iPhone too. The iPhone now sends `other` and still shows the real reason; other platforms are unchanged. Test first.
+- The comment in `StillCamera.swift` now says that on early iOS 16 "Photo Library" passes the filter too and shows photos only there.
+
 Left as it is: the till's own database keeps the text of a failed manual backup and the reason a sales copy is paused. That database leaves the till only inside the shop's encrypted backup.
 
 ## Not checked
