@@ -3,9 +3,33 @@ package httpx
 import (
 	"html/template"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	uiassets "github.com/universaltill/universal-till/web"
 )
+
+type updatedMark struct {
+	mark  string
+	until time.Time
+}
+
+var updatedMarkNow atomic.Pointer[updatedMark]
+
+// SetUpdatedMark tells the update popup that this start is the first one after an
+// update: mark is "version@when", said by the page once per mark, until until.
+func SetUpdatedMark(mark string, until time.Time) {
+	updatedMarkNow.Store(&updatedMark{mark: mark, until: until})
+}
+
+// UpdatedMark is "" when there is nothing to say.
+func UpdatedMark() string {
+	m := updatedMarkNow.Load()
+	if m == nil || !time.Now().Before(m.until) {
+		return ""
+	}
+	return m.mark
+}
 
 // updateBoxHTML draws ui/partials/update_box.html on its own. A template func
 // instead of an included partial: every renderer that parses base.html would

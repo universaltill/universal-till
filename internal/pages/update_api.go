@@ -732,6 +732,7 @@ func updateNotReadyErrorKey(st updates.Status) string {
 }
 
 func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
+	sayAndroidUpdate(d)
 	installgate.Current.Store(androidShellGate(d))
 	registerUpdateBox(mux, d)
 	registerUpdateStop(mux)

@@ -109,6 +109,12 @@ Independent agent, `0cd746e42..2c05f10ad`: approved. A refused second start keep
 
 Independent review, 2026-12-31, of `0ecf434ff`: not released. `TestSettingScope_EveryUsedKeyIsClassified` failed; fixed in `af88fb21e` (constants renamed only, reviewed). The note said that the window opens the App Store; it only shows text there: fixed in the commit that adds this paragraph, together with the third answer and the last day in the terms entry. The merges of the terms and popup branches lost nothing. The release-only fixes (new nightly time shown after saving, `7dc598a3e`; the empty notice sentence at the page's start, `a35ec2568`) were read and their browser tests pass. The build ran with a fresh folder and with a copy of a 0.49.2 folder: setup, sale, Settings, terms page and update popup work together. The delete-account link is not included; the About link from earlier versions is unchanged. Not checked: real devices, store builds, the real cloud.
 
-## After the reviews (not reviewed yet)
+## After the reviews
 
-`2d9e0c9c6`: the open low finding is fixed, test first. A background download, or a night look that finds no newer version, leaves "stopped" as it is; only a real night install clears it. The same commit ends two chance failures of the Power tests, which main has too: a close that one test started and did not wait for ran later with the stubs of another test. It now uses what stood when it was accepted.
+`2d9e0c9c6`, reviewed 2026-12-31 by the independent agent as part of `93bb9ecee`: approved; in a real run "stopped" stayed through a failed background download, a night install that failed its safety check showed its reason, Close ended the till, and both chance failures of the Power tests were reproduced with the old code and are gone with the new.
+
+`682ec934f` (test only), same review: approved; in nine shuffled orders, seed 1798747628998826000 included, the update and Power tests failed in seven before it and in none after it.
+
+## After the first Android run (not reviewed yet)
+
+`93bb9ecee` ran on an Android 16 emulator with a debug build and a local release server. Fixed afterwards, each with a test that failed first: first setup did not grey the page behind the popup, and Escape did nothing there; after an install of about two seconds "Updated" was never said, so the till now notes the version an install starts from and its next start tells the app once; the popup said "Android asks now" where Android installs without asking.

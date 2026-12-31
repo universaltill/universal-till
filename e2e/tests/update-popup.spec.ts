@@ -213,6 +213,44 @@ test('Android: per cent, the installer, coming back without installing, and the 
   await expect(pop(page)).toContainText('61%');
 });
 
+// The first Android run, 2026-12-31. With "Display over other apps" allowed
+// Android 12 and later install without a question.
+test('Android will not ask: the popup does not say that it asks', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).AndroidKiosk = { installUpdate: () => {}, nightUpdateState: () => 'ready' }; });
+  await page.route('**/api/update/android-install', (r) => r.fulfill({ json: { data: { ok: true }, error: null } }));
+  await open(page, { kind: 'android', via: 'android', text: 'Install version 9.9.9 now? The till downloads it, then Android asks once: tap Update.' });
+  await expect(id(page, 'text')).toHaveText('Install version 9.9.9 now? The till restarts, then this screen comes back by itself. Nobody can sell until then.');
+  await id(page, 'go').click();
+  for (const state of ['ready', 'installing']) {
+    await tell(page, { state, percent: 100 });
+    await expect(id(page, 'text')).toHaveText('Installing…');
+  }
+  await shot(page, 'android-silent');
+  // Android may still ask after all: the sentence after a while is true both ways.
+  await tell(page, { state: 'closed', error: 'timer' });
+  await expect(id(page, 'text')).toContainText('If Android still asks');
+});
+
+test('Android: the till itself knows it was updated, and the app says it once', async ({ page }) => {
+  let mark = '9.9.9@1798750000';
+  await page.route((u) => u.pathname === '/settings', async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, body: (await res.text()).replace(/data-updated="[^"]*"/, `data-updated="${mark}"`) });
+  });
+  await page.goto('/settings');
+  await expect(pop(page)).toBeHidden(); // another browser that looks at this till
+  await page.addInitScript(() => { (window as any).AndroidKiosk = {}; });
+  await page.reload();
+  await expect(id(page, 'text')).toContainText('Updated to version');
+  await expect(pop(page)).toBeHidden({ timeout: 6000 });
+  await page.reload();
+  await page.waitForTimeout(500);
+  await expect(pop(page)).toBeHidden();
+  mark = '9.9.9@1798760000'; // updated again later
+  await page.reload();
+  await expect(id(page, 'text')).toContainText('Updated to version');
+});
+
 test('store builds lead to the store and never start an install', async ({ page }) => {
   await open(page, { kind: 'play', via: '', version: '', url: 'https://play.google.com/store/apps/details?id=com.universaltill.pos', text: 'Google Play installs new versions of this app. Open it here to see if one is ready, then tap Update there.' });
   await expect(id(page, 'link')).toHaveText('Open Google Play');
@@ -329,7 +367,8 @@ test('only while it downloads: "Stop, update later" gives the till back', async 
   await expect(id(page, 'stop')).toBeVisible();
   await id(page, 'stop').click();
   await expect(pop(page)).toBeHidden();
-  expect(await page.evaluate(() => [document.querySelectorAll('[inert]').length, localStorage.getItem('utUpdateRun')])).toEqual([0, null]);
+  // The page is freed on the dialog's close event, which comes just after it is hidden.
+  await expect.poll(() => page.evaluate(() => [document.querySelectorAll('[inert]').length, localStorage.getItem('utUpdateRun')])).toEqual([0, null]);
 
   states.splice(0, 1, { step: 'installing', can_stop: false });
   await page.locator('#planted').click();

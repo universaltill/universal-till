@@ -168,7 +168,7 @@ var androidUpdateHold androidHold
 // then looks at "going down": one of them always sees the other.
 func androidShellGate(d *common.Deps) *installgate.Gate {
 	g := androidInstallGate(d)
-	claim := g.Claim
+	claim, release := g.Claim, g.Release
 	g.Claim = func() bool {
 		if androidUpdateHold.get() || !claim() {
 			return false
@@ -177,7 +177,12 @@ func androidShellGate(d *common.Deps) *installgate.Gate {
 			endTillRestart()
 			return false
 		}
+		noteAndroidUpdate(d, true)
 		return true
+	}
+	g.Release = func() {
+		noteAndroidUpdate(d, false)
+		release()
 	}
 	return g
 }
