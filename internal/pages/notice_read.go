@@ -22,6 +22,8 @@ import (
 	"time"
 	"unicode"
 
+	"golang.org/x/text/language"
+
 	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
@@ -52,13 +54,31 @@ func safeNoticeReadNext(raw string) string {
 	return raw
 }
 
-// shownLocale is the locale actually rendered: the request's when it has
-// approved text for this screen, else English (the receipt stores this).
-func shownLocale(locale string) string {
-	if _, ok := httpx.TExact(locale, "notice.read.title"); ok {
-		return locale
+// noticeLangField is the hidden field of every form that confirms the notice:
+// {{ noticelang }}, the language the page drew it in (ut-docs#9045). A pack can
+// arrive between drawing and pressing, so it is not worked out again.
+const noticeLangField = "notice_lang"
+
+// shownNoticeLocale is the language to record for a confirmed notice: the
+// posted field, believed only when it is "en" or the request's own language.
+// Missing (a page opened before the field existed) or anything else is "en":
+// the record never claims a language that may not have been on screen.
+func shownNoticeLocale(r *http.Request) string {
+	posted := canonicalTag(r.PostFormValue(noticeLangField))
+	if posted == "" || posted != canonicalTag(httpx.RequestLocale(r)) {
+		return "en"
 	}
-	return "en"
+	return posted
+}
+
+// canonicalTag is tag in BCP 47 spelling ("AR" → "ar", "ar_qa" → "ar-QA"),
+// "" when it is not a language tag.
+func canonicalTag(tag string) string {
+	t, err := language.Parse(tag)
+	if err != nil {
+		return ""
+	}
+	return t.String()
 }
 
 // changedLine is the "this notice has changed" line for a receipt of an
@@ -204,6 +224,7 @@ func registerNoticeRead(mux *http.ServeMux, d *common.Deps) {
 				{Name: "checkin_version", Value: noticeread.CheckinVersion},
 				{Name: "details_version", Value: noticeread.DetailsVersion},
 				{Name: "surface", Value: surface}, {Name: "next", Value: next},
+				{Name: noticeLangField, Value: shownNoticeLocale(r)},
 			}
 			renderElevationPrompt(w, r, noticeread.PathConfirm, "#notice-read-msg",
 				httpx.T(locale, "elevation.summary.notice_read"), hidden, elev)
@@ -214,10 +235,11 @@ func registerNoticeRead(mux *http.ServeMux, d *common.Deps) {
 			by = elev.ApproverID
 		}
 		now := time.Now()
+		shown := shownNoticeLocale(r)
 		st := noticeread.Load(ctx, d.Settings)
 		first := !st.HasReceipt()
 		kv := noticeread.Receipt(st, noticeread.ReadInput{
-			Now: now, Locale: shownLocale(locale), Surface: surface, By: by,
+			Now: now, Locale: shown, Surface: surface, By: by,
 			AppVersion: buildinfo.Version, DeviceID: tillDeviceID(ctx, d),
 		})
 		if err := writeNoticeSettings(ctx, d, elev, kv); err != nil {
@@ -234,7 +256,7 @@ func registerNoticeRead(mux *http.ServeMux, d *common.Deps) {
 		if first {
 			settingsAudit(r, posRepo, elev, "settings", "shop.notice", noticeread.AuditRead, map[string]any{
 				"checkin_notice_version": noticeread.CheckinVersion, "shop_details_notice_version": noticeread.DetailsVersion,
-				"screen_text_version": noticeread.ScreenVersion, "surface": surface, "locale": shownLocale(locale),
+				"screen_text_version": noticeread.ScreenVersion, "surface": surface, "locale": shown,
 			})
 			if !enroll.Stopped(ctx, d.Settings) {
 				requestOperatorCheckin(d, operatorCheckinWindow)
@@ -338,7 +360,9 @@ func tillDeviceID(ctx context.Context, d *common.Deps) string {
 // (count 1, next prompt not before +24h), so the first manager sign-in does
 // not prompt again straight away. Never required; best effort (a failure is
 // logged, setup still finishes). Local write: a till in setup is a main till.
-func recordSetupNoticeRead(ctx context.Context, d *common.Deps, posRepo *data.POSRepo, adminID string, pressed bool, locale string, now time.Time, nowStamp string) {
+// shown is shownNoticeLocale of the wizard's form, taken before finishing
+// changed the shop's language; it is stored as given (ut-docs#9045).
+func recordSetupNoticeRead(ctx context.Context, d *common.Deps, posRepo *data.POSRepo, adminID string, pressed bool, shown string, now time.Time, nowStamp string) {
 	st := noticeread.Load(ctx, d.Settings)
 	if st.HasReceipt() {
 		return
@@ -347,9 +371,9 @@ func recordSetupNoticeRead(ctx context.Context, d *common.Deps, posRepo *data.PO
 	action := noticeread.AuditRead
 	payload := map[string]any{"checkin_notice_version": noticeread.CheckinVersion,
 		"shop_details_notice_version": noticeread.DetailsVersion, "screen_text_version": noticeread.ScreenVersion,
-		"surface": noticeread.SurfaceWizard, "locale": shownLocale(locale)}
+		"surface": noticeread.SurfaceWizard, "locale": shown}
 	if pressed {
-		kv = noticeread.Receipt(st, noticeread.ReadInput{Now: now, Locale: shownLocale(locale), Surface: noticeread.SurfaceWizard,
+		kv = noticeread.Receipt(st, noticeread.ReadInput{Now: now, Locale: shown, Surface: noticeread.SurfaceWizard,
 			By: noticeread.ActorSetup, AppVersion: buildinfo.Version, DeviceID: tillDeviceID(ctx, d)})
 		noticeread.SetPending(false)
 	} else {

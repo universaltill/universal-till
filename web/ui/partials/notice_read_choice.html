@@ -5,7 +5,7 @@
      is re-rendered standalone by that endpoint (swap #notice-read-choice). */}}
 <div id="notice-read-choice" class="card notice-read-choice" role="group" aria-labelledby="notice-read-choice-h" data-testid="notice-read-choice">
   <h2 id="notice-read-choice-h">{{ T "notice.read.choice_heading" }}</h2>
-  <label class="setup-share-tick notice-read-tick">
+  <label class="setup-share-tick notice-read-tick" lang="{{ sharelang }}" dir="{{ sharedir }}">
     <input type="checkbox" id="notice-read-share-cb" name="share_details" value="on"{{ if .share }} checked{{ end }}
            aria-describedby="notice-read-share-notice notice-read-share-stop notice-read-share-status"
            hx-post="/api/notice-read/sharing" hx-trigger="change" hx-target="#notice-read-choice" hx-swap="outerHTML" hx-sync="this:drop"
@@ -14,9 +14,9 @@
            data-testid="notice-read-share">
     {{ T "setup.details.share_label" }}
   </label>
-  <p class="muted" id="notice-read-share-notice">{{ T "setup.details.share_notice" }}</p>
-  <p class="muted" id="notice-read-share-stop">{{ T "setup.details.share_stop" }}</p>
-  <p class="muted">{{ T "settings.shop_details.unshare_confirm" }}</p>
+  <p class="muted" id="notice-read-share-notice" lang="{{ sharelang }}" dir="{{ sharedir }}">{{ T "setup.details.share_notice" }}</p>
+  <p class="muted" id="notice-read-share-stop" lang="{{ sharelang }}" dir="{{ sharedir }}">{{ T "setup.details.share_stop" }}</p>
+  <p class="muted" lang="{{ sharelang }}" dir="{{ sharedir }}">{{ T "settings.shop_details.unshare_confirm" }}</p>
   {{ if .hasDetails }}
   <dl class="notice-read-details" data-testid="notice-read-details">
     {{ range .rows }}<dt>{{ T .label }}</dt><dd dir="auto"><bdi>{{ .value }}</bdi></dd>

@@ -800,6 +800,14 @@ func IsRTL(locale string) bool {
 	return false
 }
 
+// textDir is the dir attribute of a locale.
+func textDir(locale string) string {
+	if IsRTL(locale) {
+		return "rtl"
+	}
+	return "ltr"
+}
+
 // NativeLanguageName renders a locale code in its own language ("de" →
 // "Deutsch", "fa" → "فارسی") via x/text's CLDR self-names — fully offline, no
 // lookup service. Falls back to the raw code when the tag is unknown. When
@@ -877,9 +885,50 @@ func TranslationsVersion() string {
 	return strconv.FormatUint(w.epoch, 10) + "." + strconv.FormatUint(w.t.Generation(), 10)
 }
 
+// noticeGroups maps each notice line to its group: T asks it on every call.
+var noticeGroups = func() map[string][]string {
+	m := map[string][]string{}
+	for _, group := range [][]string{noticeread.NoticeTextKeys, noticeread.ShareNoticeTextKeys} {
+		for _, k := range group {
+			m[k] = group
+		}
+	}
+	return m
+}()
+
+// whollyLocale is locale when it has a text for every one of keys, else "en".
+func whollyLocale(locale string, keys []string) string {
+	for _, k := range keys {
+		if v, ok := TExact(locale, k); !ok || strings.TrimSpace(v) == "" {
+			return "en"
+		}
+	}
+	return locale
+}
+
+// NoticeLocale is the language a privacy or registration notice is shown in
+// when the reader's language is locale: locale when it has every line of the
+// notices (noticeread.NoticeTextKeys), else "en" — never a mix (ut-docs#9045).
+// The read record stores what was shown.
+func NoticeLocale(locale string) string { return whollyLocale(locale, noticeread.NoticeTextKeys) }
+
+// ShareNoticeLocale is NoticeLocale for the notice beside the shop's contact
+// details (noticeread.ShareNoticeTextKeys), decided on its own.
+func ShareNoticeLocale(locale string) string {
+	return whollyLocale(locale, noticeread.ShareNoticeTextKeys)
+}
+
+// textLocale is the language one key renders in: locale when it has the text,
+// else "en" (the fallback), for lang/dir beside a notice.
+func textLocale(locale, key string) string { return whollyLocale(locale, []string{key}) }
+
 // T translates a key for a locale outside templates (handlers building toasts
 // or fragments). Falls back to the key itself, mirroring the template func.
+// A notice line resolves in the language its whole group shows in.
 func T(locale, key string) string {
+	if group, ok := noticeGroups[key]; ok {
+		locale = whollyLocale(locale, group)
+	}
 	if t := translator(); t != nil {
 		return t.T(locale, key)
 	}
@@ -1638,12 +1687,7 @@ func FuncsFor(locale string) template.FuncMap {
 		return ShellSignature(locale, t)
 	}
 	// dir drives <html dir=…> so RTL locales lay out right-to-left.
-	funcs["dir"] = func() string {
-		if IsRTL(locale) {
-			return "rtl"
-		}
-		return "ltr"
-	}
+	funcs["dir"] = func() string { return textDir(locale) }
 	funcs["locales"] = func() []string {
 		if t := translator(); t != nil {
 			return t.Available()
@@ -1656,11 +1700,22 @@ func FuncsFor(locale string) template.FuncMap {
 	// ticket's recorded research). Left as bare "locales" for callers that
 	// need the raw code (comparisons, the ?lang= href).
 	funcs["nativelocalename"] = NativeLanguageName
-	funcs["T"] = func(key string) string {
-		if t := translator(); t != nil {
-			return t.T(locale, key)
-		}
-		return key
+	funcs["T"] = func(key string) string { return T(locale, key) }
+	// {{ noticelang }} / {{ noticedir }}: lang and dir of a notice container,
+	// so an English notice on a right-to-left page reads left-to-right.
+	funcs["noticelang"] = func() string { return NoticeLocale(locale) }
+	funcs["noticedir"] = func() string { return textDir(NoticeLocale(locale)) }
+	// The same for the sharing notice, and for one text beside a notice.
+	funcs["sharelang"] = func() string { return ShareNoticeLocale(locale) }
+	funcs["sharedir"] = func() string { return textDir(ShareNoticeLocale(locale)) }
+	funcs["keylang"] = func(key string) string { return textLocale(locale, key) }
+	funcs["keydir"] = func(key string) string { return textDir(textLocale(locale, key)) }
+	// {{ sharehint (T "…") }}: hint for a sharing-notice line, its opened text
+	// carrying that notice's lang/dir (the "?" button keeps the page's).
+	funcs["sharehint"] = func(text string) template.HTML {
+		l := ShareNoticeLocale(locale)
+		return template.HTML(strings.Replace(string(hintHTML(text, locale)), `class="hint-text"`, //nolint:gosec // l is escaped
+			fmt.Sprintf(`class="hint-text" lang="%s" dir="%s"`, template.HTMLEscapeString(l), textDir(l)), 1))
 	}
 	// {{ with partnernotice }}: the support partner notice of the report panel,
 	// nil unless this build and this language carry it (ut-docs#8757).
