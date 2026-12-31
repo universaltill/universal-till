@@ -338,7 +338,7 @@ func TestNotifications_UpdateRowButtonNamesDestination(t *testing.T) {
 	r := newNotifRig(t, true)
 	r.raise(t, updateItem("0.36.3"))
 	body := r.do("GET", "/notifications", nMgr, nil).Body.String()
-	for _, want := range []string{"Update available:", "v0.36.3", "Open Settings", `href="/settings#settings-update"`} {
+	for _, want := range []string{"Update available:", "v0.36.3", "Update now", "data-update-open"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("update row missing %q in %s", want, body)
 		}

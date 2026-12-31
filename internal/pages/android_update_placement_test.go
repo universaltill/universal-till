@@ -2,12 +2,9 @@ package pages
 
 import (
 	"context"
-	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -27,59 +24,41 @@ import (
 // link must work from ANY page, and the install control must live under the
 // heading an operator looking for an update actually opens.
 
-// ut-docs#4312 (replacing ut-docs#1534's link): the check-for-updates answer
-// on Android is a BUTTON wired to the one shared install flow
-// (web/public/android-update.js, [data-android-update-install]). The #1534 link
-// to /settings#android-update pointed at the page the operator was already on,
-// so "Download" started nothing. The button carries every translated state the
-// shared flow can show on it.
+// The check-for-updates answer on Android is a BUTTON (ut-docs#4312: a link to
+// the page the operator was already on started nothing). It opens the one
+// update popup and never calls the bridge itself.
 func TestAndroidUpdateCheckResultIsAnInstallButton(t *testing.T) {
 	got := updateUnavailableHTML("en", "0.2.51", "android")
-
-	if !strings.Contains(got, `<button type="button"`) || !strings.Contains(got, `data-android-update-install`) {
-		t.Errorf("android check result must be the shared install button, got %q", got)
+	if !strings.Contains(got, `<button type="button"`) || !strings.Contains(got, `data-update-open`) {
+		t.Errorf("android check result must open the update popup, got %q", got)
 	}
-	if strings.Contains(got, "<a ") || strings.Contains(got, "href=") {
-		t.Errorf("android check result must not be a link (a same-page link starts nothing — ut-docs#4312), got %q", got)
-	}
-	for _, attr := range []string{"data-downloading=", "data-progress=", "data-installing=", "data-retry=", "data-again=", "data-failed=", "data-locked=", "data-uptodate=", "data-nobridge="} {
-		if !strings.Contains(got, attr) {
-			t.Errorf("android install button lacks %s (the shared flow would show an empty label), got %q", attr, got)
-		}
-	}
-	// Unchanged from ut-docs#1246: the markup never calls the bridge itself —
-	// the shared flow does, only after the server authorised the caller.
-	if strings.Contains(got, "installUpdate") {
-		t.Errorf("android status line must not call the install bridge directly (ungated kiosk escape), got %q", got)
+	if strings.Contains(got, "<a ") || strings.Contains(got, "installUpdate") {
+		t.Errorf("no link and no ungated bridge call, got %q", got)
 	}
 }
 
-// ut-docs#4312: the three surfaces share ONE install flow. Each template must
-// call it rather than carry its own copy of the POST + bridge sequence (three
-// copies is how the chip and the form came to restart each other's download).
+// ut-docs#4312: ONE install flow. No template carries its own copy of the POST
+// and bridge sequence; the popup runs the shared one and hears the shell.
 func TestAndroidInstallSurfacesUseTheSharedFlow(t *testing.T) {
-	for _, f := range []string{"web/ui/pages/settings.html", "web/ui/layouts/base.html"} {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatalf("read %s: %v", f, err)
-		}
-		src := string(b)
-		if !strings.Contains(src, "utAndroidUpdater.install(") {
-			t.Errorf("%s does not use the shared utAndroidUpdater.install flow (web/public/android-update.js)", f)
-		}
-		if strings.Contains(src, "AndroidKiosk.installUpdate") {
-			t.Errorf("%s calls the install bridge itself — only web/public/android-update.js may (ut-docs#4312)", f)
-		}
-		if !strings.Contains(src, "ut:android-update") {
-			t.Errorf("%s does not listen for the shell's progress (ut:android-update) — the operator sees no %% and no failure", f)
+	for _, f := range []string{"web/ui/pages/settings.html", "web/ui/layouts/base.html", "web/ui/partials/power_panel.html"} {
+		src := readRepoFile(t, f)
+		if strings.Contains(src, "AndroidKiosk.installUpdate") || strings.Contains(src, "utAndroidUpdater") {
+			t.Errorf("%s starts the Android install itself", f)
 		}
 	}
-	js, err := os.ReadFile("web/public/android-update.js")
-	if err != nil {
-		t.Fatalf("read shared flow: %v", err)
+	box := readRepoFile(t, "web/public/update-progress.js")
+	for _, want := range []string{"utAndroidUpdater", "ut:android-update", "'uptodate'", "needs_permission", "permission_granted"} {
+		if !strings.Contains(box, want) {
+			t.Errorf("update-progress.js lacks %q", want)
+		}
 	}
-	if !strings.Contains(string(js), "window.utAndroidUpdate = function") {
+	js := readRepoFile(t, "web/public/android-update.js")
+	if !strings.Contains(js, "window.utAndroidUpdate = function") {
 		t.Error("android-update.js no longer defines window.utAndroidUpdate, the callback MainActivity.reportUpdate calls")
+	}
+	// ut-docs#1545: a 200 with already_current is not permission to download.
+	if !strings.Contains(js, "already_current") {
+		t.Error("android-update.js never reads data.already_current")
 	}
 }
 
@@ -109,61 +88,21 @@ func renderSettingsAs(t *testing.T, mux *http.ServeMux, user auth.User, bridge b
 	return rec.Body.String()
 }
 
-// The heart of ut-docs#1534: the install control must sit inside the
-// "Software update" card, not under "Exit to OS" in the Display card. Asserted
-// positionally against the two headings rather than by mere presence — the
-// broken build contained the form too, just nowhere an operator would look.
-func TestAndroidInstallFormLivesInTheSoftwareUpdateCard(t *testing.T) {
+// The heart of ut-docs#1534: the install control sits inside the "Software
+// update" card, with the #android-update anchor beside it.
+func TestAndroidInstallButtonLivesInTheSoftwareUpdateCard(t *testing.T) {
 	mux, _, _ := newFullAuthDeps(t)
 	body := renderSettingsAs(t, mux, mgrUser, true)
-
-	form := strings.Index(body, `id="android-update-form"`)
-	if form < 0 {
-		t.Fatal("no android install form rendered on an Android till")
+	btn := strings.Index(body, `data-testid="settings-update-open"`)
+	if btn < 0 {
+		t.Fatal("no Update now button on an Android till with an update")
 	}
-	// Walk back to the card the form is actually inside and assert THAT card
-	// is the Software update one. An earlier draft asserted only that the
-	// form fell between the "Software update" and "Display" headings, which
-	// the Theme card sits between too — it would have passed with the form
-	// filed under Theme (review finding 5).
-	cardStart := strings.LastIndex(body[:form], `<div class="card"`)
-	if cardStart < 0 {
-		t.Fatal("android install form is not inside a settings card at all")
+	card := body[strings.LastIndex(body[:btn], `<div class="card"`):btn]
+	if !strings.Contains(card, httpx.T("en", "settings.update.title")) || strings.Count(card, "<h2") != 1 {
+		t.Errorf("the button is not in the Software update card: %.300s", card)
 	}
-	card := body[cardStart:form]
-	if !strings.Contains(card, httpx.T("en", "settings.update.title")) {
-		t.Errorf("android install form is inside a card that is not Software update — "+
-			"an operator opening Software update must find the install control there (ut-docs#1534).\nEnclosing card starts: %.300s",
-			card)
-	}
-	// Exactly one heading between the card's start and the form proves the
-	// walk-back did not skip over a nested card boundary.
-	if n := strings.Count(card, "<h2"); n != 1 {
-		t.Errorf("expected exactly one <h2> between the enclosing card and the form, got %d — the enclosing-card walk is unreliable", n)
-	}
-
-	// The anchor the status chip and status line both target must be inside
-	// the form itself, not merely somewhere on the page.
-	formEnd := strings.Index(body[form:], "</form>")
-	if formEnd < 0 {
-		t.Fatal("android install form is never closed")
-	}
-	if !strings.Contains(body[form:form+formEnd], `id="android-update"`) {
-		t.Error("the /settings#android-update anchor is not inside the install form, so the chip's link lands beside it at best")
-	}
-	// The gate is unchanged: installing drops the kiosk pin, which is exactly
-	// what exit-to-os guards, so the PIN must still be required.
-	if !strings.Contains(body, `name="manager_pin"`) {
-		t.Error("install form lost its manager-PIN input — that gate is what stops a cashier walking the till out of kiosk mode")
-	}
-}
-
-// Off-Android the form must not render at all: those platforms either
-// self-update in place or have no bridge to drive an installer.
-func TestAndroidInstallFormAbsentWithoutTheBridge(t *testing.T) {
-	mux, _, _ := newFullAuthDeps(t)
-	if body := renderSettingsAs(t, mux, mgrUser, false); strings.Contains(body, `id="android-update-form"`) {
-		t.Error("android install form rendered on a platform with no install bridge")
+	if !strings.Contains(card, `id="android-update"`) {
+		t.Error("the /settings#android-update anchor is gone")
 	}
 }
 
@@ -228,32 +167,20 @@ func TestAndroidInstallFormReachableByCashierButPINGated(t *testing.T) {
 	}
 }
 
-// The first-boot wizard renders the same "an update exists" line, and there
-// the absolute /settings link is actively harmful: internal/auth/middleware.go
-// bounces that route to /login on a till that has no manager account yet,
-// throwing away the wizard's Alpine step state. As a bare fragment the link
-// had been an inert no-op there, so making it absolute is what exposed this
-// (ut-docs#1534 review, finding 3).
 // The wizard on Android offers the install itself: no manager exists yet, so
-// the native installer runs straight from the button, without the PIN endpoint.
+// the popup runs the native installer without the PIN endpoint.
 func TestSetupWizardAndroidOffersInstall(t *testing.T) {
 	got := setupUnavailableHTML("en", "0.2.51", "android")
-	for _, want := range []string{
-		"data-android-setup-update", "<button type=\"button\"", "data-android-setup-install",
-		"data-android-setup-msg", "data-android-setup-allow", "data-android-setup-open",
-		httpx.T("en", "status.update_now"), html.EscapeString(httpx.T("en", "settings.update.android.allow_body")),
-		`data-nobridge="`, `data-retry="`, `data-progress="`, `data-allowdenied="`,
-	} {
+	for _, want := range []string{`data-update-open="setup"`, `data-kind="android"`, `data-version="0.2.51"`, httpx.T("en", "status.update_now")} {
 		if !strings.Contains(got, want) {
 			t.Errorf("wizard Android update misses %q in %q", want, got)
 		}
 	}
-	page, err := os.ReadFile(filepath.Join("web", "ui", "pages", "setup.html"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(page), "/public/android-update.js") {
-		t.Error("the setup page does not load android-update.js, so its button would do nothing")
+	page := readRepoFile(t, "web/ui/pages/setup.html")
+	for _, want := range []string{"/public/android-update.js", "/public/update-progress.js", "{{ updatebox }}", `id="ut-scrim"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the setup page lacks %s, so the button would do nothing", want)
+		}
 	}
 }
 
@@ -267,10 +194,9 @@ func TestSetupWizardAndroidUpdateLineHasNoLink(t *testing.T) {
 		t.Errorf("the wizard should still say an update exists, got %q", got)
 	}
 
-	// Every other platform is unchanged: a website link is as usable at first
-	// boot as anywhere else.
-	if win := setupUnavailableHTML("en", "0.2.51", "windows"); win != updateUnavailableHTML("en", "0.2.51", "windows") {
-		t.Errorf("windows wizard line diverged from the settings line: %q", win)
+	// A computer that cannot install by itself: the popup with the download page.
+	if win := setupUnavailableHTML("en", "0.2.51", "windows"); !strings.Contains(win, `data-update-open="setup" data-kind="download"`) {
+		t.Errorf("windows wizard: %q", win)
 	}
 	if kiosk := setupUnavailableHTML("en", "0.2.51", "linux"); kiosk != updateUnavailableHTML("en", "0.2.51", "linux") {
 		t.Errorf("unix kiosk wizard line diverged from the settings line: %q", kiosk)
@@ -298,7 +224,7 @@ func TestAndroidUpdateControlHiddenWhenAlreadyCurrent(t *testing.T) {
 	req = auth.WithUser(req, mgrUser)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if strings.Contains(rec.Body.String(), `id="android-update-form"`) {
+	if strings.Contains(rec.Body.String(), `data-testid="settings-update-open"`) {
 		t.Error("the install control renders on a till with no update available — a PIN and a ~140MB download that can only reinstall the running version")
 	}
 }
@@ -321,45 +247,5 @@ func TestAndroidInstallRefusesWhenAlreadyCurrent(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), `"authorized"`) {
 		t.Errorf("a till with no update available must never be authorised to install, got: %s", rec.Body.String())
-	}
-}
-
-// ut-docs#1545 (independent review, 2026-09-04). The server-side half of this
-// card is inert on its own: BOTH Android install surfaces — the settings form
-// and base.html's status-bar chip — treated any HTTP 200 as "authorised" and
-// went straight into window.AndroidKiosk.installUpdate(). The endpoint's
-// already_current answer IS a 200 (the { data, error } envelope), so on the
-// exact stale-cache path the endpoint guard exists for, the ~140MB download
-// still happened and the reported symptom ("after 10~15 seconds it shows the
-// download window") survived the fix.
-//
-// This is a source-level guard, deliberately: driving the real branch needs
-// the native bridge, so there is no Android-free way to assert the behaviour
-// end-to-end here. It pins the two things whose absence reproduces the bug —
-// the surface reads data.already_current, and it has a translated string to
-// say so with. web/ui/layouts/base.html's desktop chip has read this field
-// since 2026-07-28; these two are the ones that never did.
-func TestAndroidInstallSurfacesHonourAlreadyCurrent(t *testing.T) {
-	// ut-docs#4312: the POST + bridge sequence now lives once, in the shared
-	// flow; the two templates map its "uptodate" outcome to their own text.
-	shared, err := os.ReadFile("web/public/android-update.js")
-	if err != nil {
-		t.Fatalf("read web/public/android-update.js: %v", err)
-	}
-	if !strings.Contains(string(shared), "already_current") {
-		t.Error("web/public/android-update.js posts to /api/update/android-install but never reads data.already_current — a 200 that means 'you are up to date' is treated as authorisation and downloads the running build again (ut-docs#1545)")
-	}
-	for _, f := range []string{"web/ui/pages/settings.html", "web/ui/layouts/base.html"} {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatalf("read %s: %v", f, err)
-		}
-		src := string(b)
-		if !strings.Contains(src, "'uptodate'") {
-			t.Errorf("%s never handles the shared flow's 'uptodate' outcome — the operator would get silence or a wrong message (ut-docs#1545)", f)
-		}
-		if !strings.Contains(src, `data-uptodate="{{ T "settings.update.up_to_date" }}"`) {
-			t.Errorf("%s has no translated 'already up to date' string to show for that answer — the operator would get silence or a wrong message (ut-docs#1545)", f)
-		}
 	}
 }

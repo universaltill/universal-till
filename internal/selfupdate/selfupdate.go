@@ -384,29 +384,21 @@ func (r *ghRelease) requireTrustedRelease(artifactURL string) error {
 	return r.requireTrusted(append([]string{artifactURL}, r.integrityAssetURLs()...)...)
 }
 
-// Apply downloads the latest release, verifies it, swaps the binary + web/, and
-// schedules a re-exec of the new binary. It returns after the swap is staged;
-// the process re-execs a moment later so the caller's HTTP response can flush.
-func Apply(ctx context.Context) error { return ApplyVersion(ctx, "") }
-
-// releaseVersionRe is what ApplyVersion accepts: a dotted release number,
+// releaseVersionRe is what an apply of one version accepts: a dotted release number,
 // optionally v-prefixed — nothing that could steer the tag URL elsewhere.
 var releaseVersionRe = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){1,3}$`)
 
-// ApplyVersion is Apply for one exact release (ut-docs#2738): an additional
-// till installs its main till's version, never "latest", which could run it
-// ahead of its main till. It is fetched from GitHub's /releases/tags/v<version>
-// — never from the main till — with the same checksum, backup and rollback.
-// A version that is not newer than this build is refused before any network
-// call: never a downgrade. "" means the latest release (Apply).
-func ApplyVersion(ctx context.Context, version string) error {
-	return applyVersion(ctx, version, nil)
-}
-
-// ApplyVersionWhenIdle is ApplyVersion for an unattended caller (the replica
-// follow and the nightly update, ut-docs#2738 review): it downloads and
-// verifies exactly as ApplyVersion, then blocks until idle() reports that no
-// sale is open before swapping anything, and re-checks before the restart.
+// ApplyVersionWhenIdle downloads one exact release (ut-docs#2738), verifies it,
+// swaps the binary + web/ and schedules a re-exec: an additional till installs
+// its main till's version, never "latest", which could run it ahead of its main
+// till. It is fetched from GitHub's /releases/tags/v<version> — never from the
+// main till — with the same checksum, backup and rollback. A version that is not
+// newer than this build is refused before any network call: never a downgrade.
+// "" means the latest release.
+//
+// It is for an unattended caller (the replica follow and the nightly update,
+// ut-docs#2738 review): after the download it blocks until idle() reports that
+// no sale is open before swapping anything, and re-checks before the restart.
 // The check before the download is not enough — a sale can start while the
 // release downloads, and the restart would destroy its in-memory basket.
 func ApplyVersionWhenIdle(ctx context.Context, version string, idle func() bool) error {
@@ -473,7 +465,7 @@ func runApplyLocked(ctx context.Context, version string, idle func() bool) (err 
 	return err
 }
 
-// PrepareApply is the manual caller's two-step Apply (ut-docs#7799): it
+// PrepareApply is the manual caller's two-step apply (ut-docs#7799): it
 // refuses at once with ErrApplyInProgress, else takes the apply lock and
 // resets the progress record before returning, so the first status poll
 // sees "checking", not an old failure. run performs the apply and releases

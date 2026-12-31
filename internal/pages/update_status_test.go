@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -81,26 +80,14 @@ func TestUpdateApplyStartedResponseNamesVersion(t *testing.T) {
 
 // restart_pending=false alone is not proof: if the marker write failed, the
 // OLD process reports false too and the page would reload onto the old
-// build. The status bar must reload only when running_version is the
+// build. The popup must say "Updated" only when running_version is the
 // version being installed.
 func TestUpdateStatusPollReloadsOnlyOnTargetVersion(t *testing.T) {
-	b, err := os.ReadFile("web/ui/layouts/base.html")
-	if err != nil {
-		t.Fatal(err)
+	src := readRepoFile(t, "web/public/update-progress.js")
+	if !strings.Contains(src, "plain(st.running_version) === mine.version") {
+		t.Error("the popup does not compare running_version with the version being installed")
 	}
-	src := string(b)
-	i := strings.Index(src, "fetch('/api/update/status'")
-	if i < 0 {
-		t.Fatal("base.html no longer polls /api/update/status after Update now")
-	}
-	poll := src[i:]
-	if j := strings.Index(poll, "}, 2000);"); j > 0 {
-		poll = poll[:j]
-	}
-	if !strings.Contains(poll, "st.running_version === target") {
-		t.Error("the update poll does not compare running_version with the version being installed")
-	}
-	if !strings.Contains(src, "data.version") {
-		t.Error("the status bar ignores the version the apply response names")
+	if !strings.Contains(src, "mine.version = plain(data.version)") {
+		t.Error("the popup ignores the version the apply response names")
 	}
 }

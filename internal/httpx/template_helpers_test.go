@@ -7,7 +7,6 @@ import (
 	"html/template"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -281,24 +280,14 @@ func TestBaseLayoutUpdateChipSaysDownloadWhenSelfUpdateUnsupported(t *testing.T)
 	if idx == -1 {
 		t.Fatalf("expected the status-bar update chip to render, got %.500s", body)
 	}
-	// The chip itself, not the rest of the page -- base.html's own inline
-	// script text ("Downloading update…", for the self-apply button's
-	// in-progress state) also contains the substring "Download", so
-	// asserting against the whole body would false-pass even without the
-	// chip's own text saying so.
-	end := strings.Index(body[idx:], "</a>")
+	// One press opens the update popup, which has the button to the download
+	// page in a new window (ut-docs#152, ut-docs#159).
+	end := strings.Index(body[idx:], "</button>")
 	if end == -1 {
-		t.Fatalf("expected the update-unavailable chip to be a link (<a>...</a>), got %.500s", body[idx:])
+		t.Fatalf("expected the chip to be a button, got %.500s", body[idx:])
 	}
-	chip := body[idx : idx+end]
-	if !strings.Contains(chip, `href="https://www.universaltill.com/download"`) {
-		t.Fatalf("expected the status-bar update chip to link to the download page, got %q", chip)
-	}
-	if !strings.Contains(chip, "Download") {
-		t.Fatalf("status-bar update chip must say Download when self-update isn't supported, not just \"available\" (ut-docs#152), got %q", chip)
-	}
-	if !strings.Contains(chip, `target="_blank"`) {
-		t.Fatalf("expected the kept download link to open in a new context (target=_blank) — a plain same-window navigation is a dead end in the WebView2 desktop shell, which has no NewWindowRequested/back affordance, got %q", chip)
+	if chip := body[idx : idx+end]; !strings.Contains(chip, "data-update-open") || !strings.Contains(chip, "Download") {
+		t.Fatalf("the chip must open the update popup and say Download, got %q", chip)
 	}
 	if strings.Contains(body, `id="sb-update-btn"`) {
 		t.Fatalf("expected no in-app self-apply button when canselfupdate is false, got %.500s", body)
@@ -948,12 +937,6 @@ func TestDirFuncRTLLocales(t *testing.T) {
 // should update the app even when I click on the bottom of the screen on the
 // update green button" — and ut-docs#1534 had only made the destination
 // reachable, not the chip itself useful.
-//
-// This also pins that the chip carries its own translated strings as data-*
-// attributes: the handler lives in base.html's inline JS, which cannot call
-// T() at click time, and the previous desktop handler's answer to that was
-// hardcoded English marked `i18n:ignore` (ut-docs#205). A German till must not
-// flash English at the operator mid-update.
 func TestBaseLayoutAndroidUpdateChipIsAnInstallButton(t *testing.T) {
 	InitI18n(realI18n(t), "en")
 	funcs := FuncsFor("en")
@@ -992,15 +975,8 @@ func TestBaseLayoutAndroidUpdateChipIsAnInstallButton(t *testing.T) {
 	if !strings.Contains(chip, "9.9.9") {
 		t.Errorf("the chip should name the available version, got %q", chip)
 	}
-	// Every state the click handler can reach must have a translated string
-	// available to it, or that state renders as nothing at all.
-	for _, attr := range []string{"data-confirm", "data-downloading", "data-failed", "data-locked", "data-nobridge"} {
-		if !strings.Contains(chip, attr+`="`) {
-			t.Errorf("chip is missing %s, so that state would render empty in a non-English locale: %q", attr, chip)
-		}
-	}
-	if strings.Contains(chip, `data-confirm=""`) || strings.Contains(chip, `data-downloading=""`) {
-		t.Errorf("a chip state resolved to an empty string — the key is missing from the locale: %q", chip)
+	if !strings.Contains(chip, "data-update-open") {
+		t.Errorf("one press must open the update popup, got %q", chip)
 	}
 }
 
@@ -1089,73 +1065,6 @@ func TestBaseLayoutAndroidUpdateChipFollowsViewer(t *testing.T) {
 	}
 	if body := render("manager"); !strings.Contains(body, `id="sb-android-update-btn"`) {
 		t.Errorf("manager lost the Android install chip")
-	}
-}
-
-// ut-docs#7793: after a failed apply the status-bar button must not read
-// "Update failed — see logs". Its script carries the retry label; the banner
-// holds the reason.
-func TestBaseLayout_UpdateButtonNotFinishedLabel_7793(t *testing.T) {
-	InitI18n(realI18n(t), "en")
-	funcs := FuncsFor("en")
-	funcs["updateavailable"] = func() bool { return true }
-	funcs["canselfupdate"] = func() bool { return true }
-	funcs["updatedownloadlink"] = func() bool { return false }
-	funcs["latestversion"] = func() string { return "9.9.9" }
-	r, err := NewRenderer(
-		filepath.Join("web", "ui", "layouts", "base.html"),
-		filepath.Join("web", "ui", "pages", "pin.html"),
-		funcs,
-	)
-	if err != nil {
-		t.Fatalf("NewRenderer: %v", err)
-	}
-	w := httptest.NewRecorder()
-	data := map[string]any{"title": "Change PIN", "theme": "", "menuItems": nil, "errKey": ""}
-	if err := r.Render(w, "base", data); err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-	body := w.Body.String()
-	if !strings.Contains(body, `id="sb-update-btn"`) {
-		t.Fatalf("expected the self-apply button, got %.300s", body)
-	}
-	if !strings.Contains(body, T("en", "status.update_not_finished")) {
-		t.Errorf("update button script lacks the %q label", T("en", "status.update_not_finished"))
-	}
-	if strings.Contains(body, "Update failed — see logs") {
-		t.Error("the bare \"Update failed — see logs\" label is back")
-	}
-}
-
-// ut-docs#7793: the update-apply failure banner reuses the shared #pos-alert,
-// which app.js's htmx:afterRequest handler hides after any successful request
-// (the status bar polls every 5 s) unless data-sticky="1". The failed branch
-// must therefore set sticky right after un-hiding the banner.
-func TestBaseLayout_UpdateFailureBannerIsSticky_7793(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "web", "ui", "layouts", "base.html"))
-	if err != nil {
-		t.Fatalf("read base.html: %v", err)
-	}
-	src := string(raw)
-	// Since ut-docs#7799 every update failure (the POST refusal and the
-	// polled status error) goes through one showAlert helper.
-	start := strings.Index(src, "function showAlert(text) {")
-	if start < 0 {
-		t.Fatal("update-apply showAlert helper not found in base.html")
-	}
-	end := strings.Index(src[start:], "\n        }\n")
-	if end < 0 {
-		t.Fatal("end of the update-apply showAlert helper not found in base.html")
-	}
-	branch := src[start : start+end]
-	if !strings.Contains(src, "showAlert(st.error)") || !strings.Contains(src, "showAlert(res.error)") {
-		t.Error("update failures (status error, POST refusal) no longer go through showAlert")
-	}
-	if !strings.Contains(branch, "pa.hidden = false;") {
-		t.Fatal("failed branch no longer shows the #pos-alert banner")
-	}
-	if !strings.Contains(branch, "pa.dataset.sticky = '1';") {
-		t.Error("update failure banner is not sticky: the 5 s status poll hides #pos-alert (app.js htmx:afterRequest)")
 	}
 }
 

@@ -86,6 +86,8 @@ var timedOnPurpose = map[string]string{
 	"POST /api/plugins/store/install":            "sent with fetch() (plugins_store_detail.html), not htmx",
 	"POST /api/plugins/{id}/update":              "sent with fetch() via act() (plugins.html), not htmx",
 	"POST /api/update/android-install":           "sent with fetch() (android-update.js), not htmx",
+	"POST /api/update/stop":                      "waits at most updateStopWait (5 s)",
+	"POST /api/setup/update-stop":                "waits at most updateStopWait (5 s)",
 	"POST /api/update/check":                     "server bounds the release check at 10 s (updates.CheckNow)",
 	"POST /api/update/skip-window":               "one settings write",
 	"POST /api/setup/update-check":               "hx-trigger=load, not a user event: never timed",

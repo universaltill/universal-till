@@ -3694,13 +3694,19 @@ body.osk-padded #power-panel { inset-block-end: var(--osk-reserved-height, 17rem
 .power-panel-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex: none; }
 .power-panel-head h3 { margin: 0; }
 .power-panel-body { overflow-y: auto; min-block-size: 0; flex: 1 1 auto; overscroll-behavior: contain; padding-block-start: .5rem; }
-/* The update box (update-progress.js) and the same bar in the Power panel. */
+/* The one update popup (update-progress.js). */
 #update-progress {
   position: fixed; inset: 0; margin: auto; block-size: fit-content; z-index: 500;
   max-inline-size: 24rem; inline-size: calc(100vw - 1.5rem); padding: 1.25rem;
   background: var(--surface, #fff); color: var(--text, inherit);
 }
 #update-progress h3 { margin: 0; }
+#update-progress [hidden] { display: none; }
+#update-progress[open] { max-block-size: calc(100dvh - 1rem); overflow-y: auto; }
+body.osk-padded #update-progress { inset-block-end: var(--osk-reserved-height, 17rem); max-block-size: calc(100dvh - var(--osk-reserved-height, 17rem) - .5rem); }
+.update-text { margin-block: .75rem; }
+.update-text:empty { display: none; }
+.update-text:focus { outline: none; }
 .update-bar { margin-block: .75rem; }
 .update-bar p { margin: 0; }
 .update-bar progress { display: block; inline-size: 100%; block-size: .9rem; margin-block: .5rem; accent-color: var(--accent, #0a66c2); }

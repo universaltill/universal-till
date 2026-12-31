@@ -39,7 +39,7 @@ func TestBaseLayoutSelfUpdateChipIsManagerOnly(t *testing.T) {
 		if err := tpl.ExecuteTemplate(w, "base", map[string]any{"title": "Change PIN", "theme": "", "menuItems": nil, "errKey": ""}); err != nil {
 			t.Fatalf("execute base: %v", err)
 		}
-		return w.Body.String()
+		return beforeUpdateBox(w.Body.String())
 	}
 	cashier := render("cashier")
 	if strings.Contains(cashier, `id="sb-update-btn"`) {
@@ -87,7 +87,7 @@ func TestBaseLayoutStagedUpdateChip(t *testing.T) {
 		if err := tpl.ExecuteTemplate(w, "base", map[string]any{"title": "Change PIN", "theme": "", "menuItems": nil, "errKey": ""}); err != nil {
 			t.Fatalf("execute base: %v", err)
 		}
-		return w.Body.String()
+		return beforeUpdateBox(w.Body.String())
 	}
 	m := render("manager", "03:12")
 	for _, want := range []string{`data-testid="sb-update-staged"`, "Update v9.9.9 ready, installs at 03:12", `id="sb-update-btn"`, "Install now", `hx-post="/api/update/skip-window"`, "Skip this window"} {
@@ -118,4 +118,10 @@ func TestBaseLayoutStagedUpdateChip(t *testing.T) {
 			t.Errorf("cashier must not get %q", bad)
 		}
 	}
+}
+
+// beforeUpdateBox leaves out the update popup: its texts are on every page.
+func beforeUpdateBox(body string) string {
+	page, _, _ := strings.Cut(body, `<dialog id="update-progress"`)
+	return page
 }

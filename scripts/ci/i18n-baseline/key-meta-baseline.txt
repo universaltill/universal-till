@@ -2531,15 +2531,9 @@ settings.tse.retry_btn
 settings.tse.see_settings
 settings.tse.title
 settings.update
-settings.update.android.confirm_version
-settings.update.android.downloading
 settings.update.android.failed
-settings.update.android.installing
 settings.update.android.no_bridge
 settings.update.android.pin_needed
-settings.update.android.progress
-settings.update.android.retry
-settings.update.apply_confirm
 settings.update.auto_blocked
 settings.update.auto_enable
 settings.update.check_btn
@@ -2632,10 +2626,7 @@ setup.tse.skip
 setup.tse.tax_number
 setup.tse.tax_number_hint
 setup.tse.title
-setup.update.apply_failed
 setup.update.prompt
-setup.update.restart_timeout
-setup.update.restarting
 shadow_documents.banner
 shadow_documents.refused
 shadow_documents.sale_recorded
@@ -2706,9 +2697,7 @@ status.report_archive.hint
 status.report_archive.refused
 status.update_auto_blocked
 status.update_available
-status.update_confirm
 status.update_downloading
-status.update_installed_reload
 status.update_now
 status.update_restart_pending
 status.update_restarting

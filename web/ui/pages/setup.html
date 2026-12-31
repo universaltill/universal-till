@@ -22,6 +22,7 @@
     <script defer src="/public/vendor/alpine.min.js?v={{ assetv "public/vendor/alpine.min.js" }}"></script>
     <script defer src="/public/cursor.js?v={{ assetv "public/cursor.js" }}"></script>
     <script defer src="/public/android-update.js?v={{ assetv "public/android-update.js" }}"></script>
+    <script defer src="/public/update-progress.js?v={{ assetv "public/update-progress.js" }}"></script>
     <!-- ut-docs#400: see web/public/autofill.js's own comment for why this
          can't be app.js. -->
     <script defer src="/public/autofill.js?v={{ assetv "public/autofill.js" }}"></script>
@@ -1125,5 +1126,7 @@
         });
       })();
     </script>
+    {{ updatebox }}
+    <div id="ut-scrim" hidden aria-hidden="true"></div>
   </body>
 </html>

@@ -549,7 +549,9 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/setup/pairing-restart":           true,
 	"POST /api/setup/tax-plugin":                true,
 	"POST /api/setup/tax-plugin-skip":           true,
+	"GET /api/setup/update-status":              true,
 	"POST /api/setup/update-apply":              true,
+	"POST /api/setup/update-stop":               true,
 	"POST /api/setup/update-check":              true,
 	"POST /api/sync/bearer/rotate":              true, // ut-docs#5198: a replica's LAN bearer rotation
 	"POST /api/sync/cloud-device":               true,
@@ -633,10 +635,12 @@ var demoDeniedRoutes = map[string]bool{
 	// the incoming version's release notes (a download, ut-docs#3940).
 	"GET /api/update/notes":              true,
 	"GET /api/update/status":             true,
+	"GET /api/update/offer":              true,
 	"POST /api/update/skip-window":       true,
 	"POST /api/settings/update-schedule": true,
 	"POST /api/update/android-install":   true,
 	"POST /api/update/apply":             true,
+	"POST /api/update/stop":              true,
 	"POST /api/update/check":             true,
 	// Printers (set-up and every print), kitchen-station create/edit (they
 	// carry a printer host), printer discovery and the "No sale" drawer kick

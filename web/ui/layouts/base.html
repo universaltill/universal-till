@@ -1226,19 +1226,15 @@
              .sb-enrol above. -->
         {{ if updatestagedversion }}
         <!-- ut-docs#8493: the update is already downloaded and checked. Say
-             when it installs; "Install now" is the same button as below, so
-             the confirm and progress flow is unchanged, and "Skip this
-             window" skips one night only. Status chip, never a modal. -->
+             when it installs; "Install now" opens the one update popup, and
+             "Skip this window" skips one night only. -->
         <span class="sb-item sb-update is-info" role="status" data-testid="sb-update-staged"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ if and updateinstallsat updateinstalltomorrow }}{{ printf (T "status.update_ready_tomorrow") updatestagedversion updateinstallsat }}{{ else if updateinstallsat }}{{ printf (T "status.update_ready_at") updatestagedversion updateinstallsat }}{{ else }}{{ printf (T "status.update_ready_now") updatestagedversion }}{{ end }}</span>
-        <button type="button" class="sb-item sb-update" id="sb-update-btn"
-                data-latest="{{ latestversion }}"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_install_now" }}</button>
+        <button type="button" class="sb-item sb-update" id="sb-update-btn" data-update-open><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_install_now" }}</button>
         <button type="button" class="sb-update-skip" data-testid="sb-update-skip"
                 hx-post="/api/update/skip-window" hx-swap="none">{{ T "status.update_skip_window" }}</button>
         {{ else }}
-        <button type="button" class="sb-item sb-update" id="sb-update-btn"
-                data-latest="{{ latestversion }}"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_now" }}&nbsp;v{{ latestversion }}</button>
+        <button type="button" class="sb-item sb-update" id="sb-update-btn" data-update-open><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_now" }}&nbsp;v{{ latestversion }}</button>
         {{ end }}
-        <span id="sb-update-live" class="visually-hidden" role="status" aria-live="polite"></span>
         {{ else if canselfupdate }}
         <!-- Tester round 3 (2026-12-16): a cashier cannot update (apply and
              /api/update/status are manager-only, so the button only ever
@@ -1250,34 +1246,11 @@
         <span class="sb-item sb-update is-info" role="status" data-testid="sb-update-ask"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_available" }}&nbsp;v{{ latestversion }}&nbsp;—&nbsp;{{ T "status.update_available_ask_manager" }}</span>
         {{ end }}
         {{ else if and updateinstallbridge (allowed "settings") }}
-        <!-- ut-docs#1246: Android. canselfupdate is false because the Go core
-             ships inside the APK and only the package installer may replace an
-             app's own code — but the native shell can drive that installer, so
-             this is NOT the dead end the kiosk branch below describes. The
-             bridge takes no url (it resolves the release APK itself), so this
-             markup cannot steer what gets installed. An <a href> would not work
-             here either: shouldOverrideUrlLoading confines the WebView to the
-             till's own loopback origin.
-             ut-docs#3079: only for a viewer who can open /settings — a 403
-             here sends the chip to /settings#android-update (the PIN form),
-             which a cashier (sale-only) can no longer open, so for them the
-             chip falls through to the plain "update available" status below
-             instead of a button that ends on a refusal. -->
-        <button type="button" class="sb-item sb-update" id="sb-android-update-btn"
-                data-testid="sb-android-update" data-latest="{{ latestversion }}"
-                data-confirm="{{ T "settings.update.android.confirm_version" }}"
-                data-downloading="{{ T "settings.update.android.downloading" }}"
-                data-progress="{{ T "settings.update.android.progress" }}"
-                data-installing="{{ T "settings.update.android.installing" }}"
-                data-retry="{{ T "settings.update.android.retry" }}"
-                data-again="{{ T "settings.update.android.install_again" }}"
-                data-failed="{{ T "settings.update.android.failed" }}"
-                data-locked="{{ T "auth.error.locked" }}"
-                data-nobridge="{{ T "settings.update.android.no_bridge" }}"
-                data-uptodate="{{ T "settings.update.up_to_date" }}"
-                data-busy="{{ T "settings.update.android.busy" }}"
-                data-downloaded="{{ printf (T "settings.update.android.downloaded") latestversion }}"
-        ><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_available" }}&nbsp;v{{ latestversion }}&nbsp;—&nbsp;{{ T "settings.update.download" }}</button>
+        <!-- Android: only the package installer may replace an app's own code,
+             but the shell can drive it, so this is a real button (ut-docs#1246).
+             Only for a viewer who can open /settings (ut-docs#3079). -->
+        <button type="button" class="sb-item sb-update" id="sb-android-update-btn" data-update-open
+                data-testid="sb-android-update"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_now" }}&nbsp;v{{ latestversion }}</button>
         {{ else if updateinstallbridge }}
         <!-- ut-docs#6551: Android, viewer WITHOUT "settings" (the sale-only
              cashier, #3079). An update IS available and a manager can install
@@ -1287,8 +1260,7 @@
              from reading as a tappable button. Meaning is icon + text. -->
         <span class="sb-item sb-update is-info" role="status" data-testid="sb-android-update-ask"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_available" }}&nbsp;v{{ latestversion }}&nbsp;—&nbsp;{{ T "status.update_available_ask_manager" }}</span>
         {{ else if updatedownloadlink }}
-        <a class="sb-item sb-update" href="https://www.universaltill.com/download"
-           rel="noopener" target="_blank" hx-boost="false"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_available" }}&nbsp;v{{ latestversion }}&nbsp;—&nbsp;{{ T "settings.update.download" }}</a>
+        <button type="button" class="sb-item sb-update" data-update-open data-testid="sb-update-download"><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ T "status.update_available" }}&nbsp;v{{ latestversion }}&nbsp;—&nbsp;{{ T "settings.update.download" }}</button>
         {{ else if autoupdatestuck }}
         <!-- ut-docs#2733: auto-update is on but this linux install can't
              apply it (install tree not writable by the till), so it is
@@ -1552,386 +1524,6 @@
         });
         followChip();
       })();
-      (function () {
-        // ut-docs#1537: the Android chip INSTALLS, the same way the desktop
-        // chip below does — the owner's words were "it should update the app
-        // even when I click on the bottom of the screen on the update green
-        // button". Two-tap confirm, because this chip sits on the sale screen
-        // and a mis-tap mid-trade must not restart the till — but (ut-docs#4312)
-        // the armed state names what the second tap does ("Tap again to install
-        // vX") and lasts long enough to read.
-        //
-        // The flow itself is web/public/android-update.js
-        // (utAndroidUpdater.install), shared with the Settings form and the
-        // check-for-updates button. The POST carries no PIN: the server
-        // authorises a manager session on an ordinary till and refuses one in
-        // self-order mode, where the kiosk pin is real (see update_api.go). A
-        // 403 is therefore not an error to report — it means "this caller has
-        // to use the PIN form", so send them to it.
-        var abtn = document.getElementById('sb-android-update-btn');
-        if (abtn) {
-          // ut-docs#1859: innerHTML, not textContent — the label is an icon
-          // span plus text, and a textContent restore would wipe the icon.
-          // The transient states stay plain text.
-          var aLabel = abtn.innerHTML, aArmed = false, aTimer = null;
-          var A = function (k) { return abtn.getAttribute('data-' + k) || ''; };
-          var aRetry = false;
-          // ut-docs#6551: the update is already downloaded and checked, so one
-          // tap installs (Android's own installer screen is the confirmation).
-          var aReady = false;
-          var aReset = function () { abtn.innerHTML = aLabel; abtn.disabled = false; aRetry = false; };
-          abtn.addEventListener('click', function () {
-            // A failed download: one tap retries (the operator already
-            // confirmed once). A running one: nothing to do, the shell ignores
-            // a repeat and the label already shows the %.
-            if (window.utAndroidUpdater && window.utAndroidUpdater.busy()) { return; }
-            if (!aArmed && !aRetry) {
-              aArmed = true;
-              abtn.textContent = A('confirm').replace('%s', abtn.getAttribute('data-latest') || '');
-              aTimer = setTimeout(function () { aArmed = false; abtn.innerHTML = aLabel; }, 6000);
-              return;
-            }
-            aArmed = false; aRetry = false; clearTimeout(aTimer);
-            if (!window.utAndroidUpdater) { abtn.textContent = A('failed'); return; }
-            abtn.disabled = true;
-            abtn.textContent = A('downloading');
-            window.utAndroidUpdater.install('').then(function (outcome) {
-              if (outcome === 'started') { return; } // progress arrives as ut:android-update
-              if (outcome === 'needs_pin' || outcome === 'wrong_pin') {
-                // This caller needs the PIN form (a cashier, or a self-order
-                // kiosk). Navigating there works from any other page — but on
-                // /settings itself assigning the same URL is a fragment-only
-                // no-op, so reveal the form in place instead.
-                if (window.location.pathname === '/settings') {
-                  aReset();
-                  var f = document.getElementById('android-update-form');
-                  if (f) {
-                    var pl = document.getElementById('android-update-pin-label');
-                    if (pl) { pl.hidden = false; }
-                    f.scrollIntoView({ block: 'center' });
-                    var pi = f.querySelector('[name="manager_pin"]');
-                    if (pi) { pi.focus(); }
-                  }
-                  return;
-                }
-                window.location.href = '/settings#android-update';
-                return;
-              }
-              // ut-docs#1545: 'uptodate' — the chip renders off a check up to
-              // 24h stale; the endpoint's already_current answer is the truth.
-              if (outcome === 'busy') {
-                // ut-docs#6551: a sale or order is open. Say so briefly, then
-                // go back to the label; the next tap installs (no re-arm).
-                abtn.textContent = A('busy');
-                abtn.disabled = false;
-                aRetry = true;
-                aTimer = setTimeout(function () {
-                  if (aReady) { abtn.textContent = window.utAndroidUpdater.text(abtn, { state: 'downloaded' }); } else { aReset(); }
-                }, 6000);
-                return;
-              }
-              var key = { locked: 'locked', uptodate: 'uptodate', nobridge: 'nobridge' }[outcome] || 'failed';
-              abtn.textContent = A(key);
-              abtn.disabled = false;
-            });
-          });
-          // ut-docs#4312: the shell reports every transition and the % while
-          // downloading — including a download started from Settings, or one
-          // still running from before this page loaded.
-          document.addEventListener('ut:android-update', function (e) {
-            var s = e.detail || {};
-            clearTimeout(aTimer); aArmed = false;
-            // ut-docs#6551: Android has not allowed this app to install apps.
-            // The guidance (and the button that opens Android's screen) is in
-            // Settings -> Software update; nothing opens without a tap there.
-            if (s.state === 'needs_permission' || s.state === 'permission_granted') {
-              aReset();
-              if (window.location.pathname === '/settings') {
-                var pf = document.getElementById('android-update-form');
-                // Open the Software update section first (the two-pane
-                // shell hides it while another section is selected).
-                if (window.location.hash !== '#android-update') { window.location.hash = 'android-update'; }
-                if (pf) { pf.scrollIntoView({ block: 'center' }); }
-              } else if (s.state === 'needs_permission') {
-                window.location.href = '/settings#android-update';
-              }
-              return;
-            }
-            abtn.textContent = window.utAndroidUpdater.text(abtn, s);
-            abtn.disabled = s.state === 'downloading';
-            // ut-docs#4495: 'closed' — Android's installer went away or never
-            // came up (android-update.js reports it, also on the way back from
-            // its "allow this app to install apps" settings): one tap opens it
-            // again, reusing the download.
-            aReady = s.state === 'downloaded';
-            aRetry = s.state === 'failed' || s.state === 'closed' || aReady;
-          });
-        }
-      })();
-      (function () {
-        var btn = document.getElementById('sb-update-btn');
-        if (!btn) return;
-        var T = {
-          confirm: "{{ T "status.update_confirm" }}",
-          downloading: "{{ T "status.update_downloading" }}",
-          uptodate: "{{ T "status.update_uptodate" }}",
-          notFinished: "{{ T "status.update_not_finished" }}",
-          restarting: "{{ T "status.update_restarting" }}",
-          installedReload: "{{ T "status.update_installed_reload" }}",
-          restartPending: "{{ T "status.update_restart_pending" }}",
-          checking: "{{ T "status.update_checking" }}",
-          downloadingProgress: "{{ T "status.update_downloading_progress" }}",
-          megabytes: "{{ T "status.update_megabytes" }}",
-          retrying: "{{ T "status.update_retrying" }}",
-          retryingProgress: "{{ T "status.update_retrying_progress" }}",
-          retryingLong: "{{ T "status.update_retrying_long" }}",
-          verifying: "{{ T "status.update_verifying" }}",
-          installing: "{{ T "status.update_installing" }}"
-        };
-        var live = document.getElementById('sb-update-live');
-        var lang = document.documentElement.lang || undefined;
-        // Two-click confirm — the desktop WebView doesn't support window.confirm.
-        var latest = btn.getAttribute('data-latest');
-        // ut-docs#1859: was label = btn.textContent, restored via
-        // .textContent -- since the button's label is now an icon span
-        // plus text (not one plain-text node), a .textContent restore
-        // would permanently wipe the icon the first time this armed/
-        // confirm flow ran. innerHTML captures and restores the icon
-        // along with the text; the transient armed/downloading states
-        // stay plain text (no icon), same simplification as dropping the
-        // decorative ⚡ prefix elsewhere in this change.
-        var label = btn.innerHTML, armed = false, armTimer = null;
-        // ut-docs#7799: the apply runs in the background; this page polls
-        // /api/update/status and shows the step. target = the version being
-        // installed; wasActive = this page has seen (or started) an apply.
-        var target = latest, wasActive = false, lastLive = '';
-
-        // Busy, not disabled: a disabled button drops keyboard focus and
-        // leaves the tab order, so the person loses the progress.
-        function setBusy(on) {
-          if (on) { btn.setAttribute('aria-disabled', 'true'); btn.setAttribute('aria-busy', 'true'); }
-          else { btn.removeAttribute('aria-disabled'); btn.removeAttribute('aria-busy'); }
-        }
-        function isBusy() { return btn.getAttribute('aria-disabled') === 'true'; }
-        function say(text) {
-          if (live && text !== lastLive) { lastLive = text; live.textContent = text; }
-        }
-        function fill(tpl) {
-          var args = Array.prototype.slice.call(arguments, 1), i = 0;
-          return tpl.replace(/%s/g, function () { return String(args[i++]); });
-        }
-        function nf(opts) {
-          try { return new Intl.NumberFormat(lang, opts); } catch (e) { return new Intl.NumberFormat(undefined, opts); }
-        }
-        // The amount arrived: a percentage when the total is known (never
-        // above 100), else megabytes; '' before any byte.
-        function amount(st) {
-          if (st.bytes_total > 0) {
-            var pct = Math.min(100, Math.floor(st.bytes_done * 100 / st.bytes_total));
-            return nf({ style: 'percent' }).format(pct / 100);
-          }
-          if (st.bytes_done > 0) {
-            return fill(T.megabytes, nf({ maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(st.bytes_done / 1e6));
-          }
-          return '';
-        }
-        function showAlert(text) {
-          // ut-docs#5274: the server already translated the reason (never raw
-          // error text); show it in the shared, non-modal #pos-alert banner.
-          // textContent only.
-          var box = document.getElementById('update-progress');
-          if (box && box.open) return; // the update box says it already
-          var pa = document.getElementById('pos-alert');
-          if (!pa) return;
-          pa.hidden = false;
-          pa.dataset.sticky = '1';
-          var pt = pa.querySelector('.notice-text');
-          if (pt) pt.textContent = text;
-        }
-        // render shows an active step: the chip text is short, the long form
-        // goes to the title and the live region (step changes only, never the
-        // ticking amount).
-        function render(st, quiet) {
-          var chip = '', long = '', amt = amount(st);
-          if (st.retrying && (st.step === 'checking' || st.step === 'downloading')) {
-            chip = amt && st.step === 'downloading' ? fill(T.retryingProgress, st.attempt, amt) : fill(T.retrying, st.attempt);
-            long = fill(T.retryingLong, st.attempt);
-          } else if (st.step === 'checking') {
-            chip = long = T.checking;
-          } else if (st.step === 'downloading') {
-            chip = amt ? fill(T.downloadingProgress, amt) : T.downloading;
-            long = T.downloading;
-          } else if (st.step === 'verifying') {
-            chip = long = T.verifying;
-          } else if (st.step === 'installing') {
-            chip = long = T.installing;
-          } else { return; }
-          wasActive = true;
-          setBusy(true);
-          if (btn.textContent !== chip) btn.textContent = chip;
-          if (long !== chip) btn.title = long; else btn.removeAttribute('title');
-          if (!quiet) say(long);
-        }
-        function stopPoll() {
-          if (window.__utUpdatePoll) { clearInterval(window.__utUpdatePoll); window.__utUpdatePoll = null; }
-        }
-        function failedChip(st, quiet) {
-          stopPoll();
-          setBusy(false);
-          btn.textContent = T.notFinished;
-          if (st && st.error) btn.title = st.error;
-          label = btn.innerHTML;
-          if (!quiet && st && st.error) showAlert(st.error);
-        }
-        function startPoll() {
-          stopPoll();
-          var fails = 0;
-          window.__utUpdatePoll = setInterval(function () {
-            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
-              return r.ok ? r.json() : null;
-            }).then(function (res) {
-              var st = res && res.data;
-              if (!st) { onPollError(++fails); return; }
-              fails = 0;
-              // The new build already answers (the re-exec can land before
-              // "restarting" is seen): same rule as waitForRestart.
-              if (wasActive && st.running_version === target && st.step === 'idle') {
-                stopPoll(); UT.reload('update-restarted'); return;
-              }
-              if (st.step === 'restarting') { stopPoll(); waitForRestart(); return; }
-              if (st.step === 'failed') { failedChip(st, false); return; }
-              if (st.step === 'idle') {
-                if (!wasActive) return;
-                stopPoll(); setBusy(false); btn.textContent = T.uptodate; btn.removeAttribute('title');
-                return;
-              }
-              render(st, false);
-            }).catch(function () { onPollError(++fails); });
-          }, 1000);
-        }
-        function onPollError(fails) {
-          // 5xx / network: the till may be restarting — keep polling. After
-          // ~15 minutes of nothing, offer a manual reload instead.
-          if (fails < 900) return;
-          stopPoll();
-          setBusy(false);
-          btn.textContent = T.installedReload;
-          btn.onclick = function () { UT.reload('update-manual-retry'); };
-        }
-        // Archive installs re-exec in place (reconnect + reload). The mac
-        // .app quits and relaunches itself, so the window just closes and
-        // reopens on the new version.
-        //
-        // ut-docs#2759: poll /api/update/status, not /healthz — the OLD
-        // process answers /healthz too, so a restart that never happened
-        // used to "succeed" with a reload onto the old build. Reload
-        // only once running_version IS the version being installed
-        // (named by the apply response, else the button's data-latest):
-        // restart_pending=false alone is also what the old process says
-        // if its marker write failed. A 4xx or a redirect (signed out
-        // across the restart, or a server without this endpoint) falls
-        // back to the old "it answers" rule; 5xx/network errors mean
-        // "still restarting".
-        function waitForRestart() {
-          // One restart-wait per window: an htmx page change re-runs this
-          // script, and an older timer would reload a second time.
-          if (window.__utUpdateWait) { clearInterval(window.__utUpdateWait); window.__utUpdateWait = null; }
-          setBusy(true);
-          btn.textContent = T.restarting;
-          btn.removeAttribute('title');
-          say(T.restarting);
-          var tries = 0, pending = false;
-          var iv = window.__utUpdateWait = setInterval(function () {
-            tries++;
-            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
-              if (r.redirected || (r.status >= 400 && r.status < 500)) {
-                clearInterval(iv); UT.reload('update-restarted');
-                return null;
-              }
-              return r.ok ? r.json() : null;
-            }).then(function (res) {
-              var st = res && res.data;
-              if (!st) return;
-              if (st.running_version === target) { clearInterval(iv); UT.reload('update-restarted'); return; }
-              pending = true;
-            }).catch(function () {});
-            if (tries > 90) {
-              clearInterval(iv);
-              // The swap itself already happened server-side before this
-              // loop started (Apply() returns after staging it, not after
-              // it's live) — a timeout here means the reconnect/reload
-              // never observed it come back (a slow restart, a background
-              // tab throttled by the browser, or a one-off blip), not that
-              // the update failed. Leaving the button stuck on
-              // "Restarting…" forever with no way out is what previously
-              // read as "the update doesn't work" — offer a manual retry
-              // instead of a silent, permanent dead end.
-              setBusy(false);
-              // Still the old version after ~3 minutes: say so plainly
-              // (the server has also raised a Problem), don't imply done.
-              btn.textContent = pending ? T.restartPending : T.installedReload;
-              btn.onclick = function () { UT.reload('update-manual-retry'); };
-            }
-          }, 2000);
-        }
-        btn.addEventListener('click', function () {
-          if (isBusy()) return;
-          if (!armed) {
-            armed = true;
-            btn.textContent = T.confirm + latest;
-            armTimer = setTimeout(function () { armed = false; btn.innerHTML = label; }, 4000);
-            return;
-          }
-          armed = false; clearTimeout(armTimer);
-          setBusy(true); btn.removeAttribute('title'); btn.textContent = T.checking; say(T.checking);
-          fetch('/api/update/apply', { method: 'POST' })
-            .then(function (r) { return r.json().catch(function () { return {}; }); })
-            .then(function (res) {
-              // { "data": …, "error": null|"…" } envelope (universal-till/
-              // CLAUDE.md, ut-docs#387). already_current: the status bar's
-              // cached "update available" was stale (checked up to 24h ago)
-              // and the backend re-verified right before applying that this
-              // build is already the latest — nothing was downloaded or
-              // restarted, so don't claim it was.
-              var data = res && res.data;
-              if (data && data.already_current) {
-                btn.textContent = T.uptodate;
-                setBusy(false);
-                return;
-              }
-              if (res && res.error) {
-                failedChip(null, false);
-                if (typeof res.error === 'string') { showAlert(res.error); btn.title = res.error; }
-                return;
-              }
-              if (data && data.started) {
-                target = data.version || latest;
-                wasActive = true;
-                if (window.UT && UT.updateBox) UT.updateBox.started(target);
-                startPoll();
-                return;
-              }
-              // Any other answer (a plain-text 403, …): nothing started.
-              failedChip(null, true);
-            })
-            .catch(function () { failedChip(null, true); });
-        });
-        // Resume after a reload or an htmx navigation (ut-docs#7799): one
-        // read, never a POST. An apply in progress (also a nightly one)
-        // shows its step and keeps polling; a failure only relabels.
-        fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
-          return r.ok ? r.json() : null;
-        }).then(function (res) {
-          var st = res && res.data;
-          if (!st || isBusy() || armed) return;
-          if (st.step === 'restarting') { wasActive = true; waitForRestart(); return; }
-          if (st.step === 'failed') { failedChip(st, true); return; }
-          if (st.step === 'checking' || st.step === 'downloading' || st.step === 'verifying' || st.step === 'installing') {
-            render(st, true);
-            startPoll();
-          }
-        }).catch(function () {});
-      })();
     </script>
     </div><!-- /ut-page -->
     <!-- Floating, NON-modal bug-report capture panel (ut-docs#346) — a
@@ -2162,23 +1754,7 @@
       </div>
       <div id="power-panel-body" class="power-panel-body"></div>
     </dialog>
-    {{/* A person pressed "Update now": step and bar over #ut-scrim until the
-         new version answers (update-progress.js). .show(), never showModal(). */}}
-    <dialog id="update-progress" class="modifier-modal update-progress" aria-labelledby="update-progress-title"
-            data-ut-focus-trap data-testid="update-progress"
-            data-t-checking="{{ T "status.update_checking" }}" data-t-downloading="{{ T "status.update_downloading" }}"
-            data-t-verifying="{{ T "status.update_verifying" }}" data-t-installing="{{ T "status.update_installing" }}"
-            data-t-restarting="{{ T "status.update_restarting" }}" data-t-retrying="{{ T "status.update_retrying" }}"
-            data-t-megabytes="{{ T "status.update_megabytes" }}" data-t-uptodate="{{ T "status.update_uptodate" }}"
-            data-t-pending="{{ T "status.update_restart_pending" }}" data-t-failed="{{ T "settings.update.error.failed" }}">
-      <h3 id="update-progress-title">{{ T "settings.update.title" }}</h3>
-      <div data-update-bar class="update-bar"></div>
-      <p data-update-error class="update-error" role="alert"></p>
-      <div class="modifier-actions">
-        <button type="button" class="btn secondary" data-update-hide data-testid="update-progress-hide">{{ T "status.update_keep_selling" }}</button>
-        <button type="button" class="btn primary" data-update-close data-testid="update-progress-close" hidden>{{ T "common.close" }}</button>
-      </div>
-    </dialog>
+    {{ updatebox }}
     {{/* The one "in progress" window (working.js): data-working on a button or
          form, or UT.working(). .show(), never showModal(). */}}
     <dialog id="ut-working" class="modifier-modal" aria-labelledby="ut-working-text" data-t-wait="{{ T "common.please_wait" }}" data-testid="ut-working">

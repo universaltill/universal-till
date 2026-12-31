@@ -27,6 +27,8 @@ import (
 // 0.49.0 (owner decision, 2026-12-29): refreshed on purpose. The differences are
 // the shared page scripts (progress box, back office menu) and explanations
 // that moved behind "?"; no Items row was added, moved or hidden.
+// 2026-12-31: again for the one update popup in base.html (its dialog, and the
+// old update scripts gone).
 
 const itemsDemotionGoldenDir = "internal/pages/testdata/items_demotion_off"
 
