@@ -539,7 +539,7 @@ const extraShots: Record<string, ExtraShot> = {
     route: '/plugins/store/sample-stock-sync',
     // The terms box names two documents: bring the button above the status bar.
     interact: async (page) => {
-      await page.locator('[data-store-action="download"]').evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior }));
+      await page.locator('[data-store-action="download"]').evaluate((el) => { (el as HTMLElement).style.scrollMarginBottom = '48px'; el.scrollIntoView({ block: 'end', behavior: 'instant' as ScrollBehavior }); });
     },
     ready: async (page) => {
       await expect(page.locator('.store-detail[data-listing-id="sample-stock-sync"]')).toBeVisible();
