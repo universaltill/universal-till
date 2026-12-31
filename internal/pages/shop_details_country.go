@@ -17,11 +17,11 @@ import (
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
 
-// keyCountryConfirm refuses a changed country the form did not confirm.
-const keyCountryConfirm = "settings.shop_details.error.country_confirm"
+// msgCountryConfirm refuses a changed country the form did not confirm.
+const msgCountryConfirm = "settings.shop_details.error.country_confirm"
 
-// keyCountryUnknown refuses a posted country that is in no list.
-const keyCountryUnknown = "address.country_unknown"
+// msgCountryUnknown refuses a posted country that is in no list.
+const msgCountryUnknown = "address.country_unknown"
 
 // shopCountryLocked: this session may not move the shop's country, because
 // its signing device is confirmed and only the owner may leave that market.
@@ -51,12 +51,12 @@ func readShopCountryEdit(r *http.Request, stored string) (e shopCountryEdit, err
 	switch {
 	case picked == "" || picked == stored:
 	case !countries.Known(picked):
-		return e, keyCountryUnknown
+		return e, msgCountryUnknown
 	case !countries.Known(stored):
 		e.To = picked
 	case was == "" || picked == was:
 	case field("country_confirmed") != picked:
-		return e, keyCountryConfirm
+		return e, msgCountryConfirm
 	default:
 		e.To = picked
 	}
