@@ -88,6 +88,16 @@ for perm in REQUEST_INSTALL_PACKAGES UPDATE_PACKAGES_WITHOUT_USER_ACTION INSTALL
     fail "manifest declares ${perm}"
   else ok "no ${perm}"; fi
 done
+# The overlay access only lets the sideload night update reopen the till.
+if grep -Eq 'android\.permission\.SYSTEM_ALERT_WINDOW([^A-Z_]|$)' "$work/manifest.txt"; then
+  fail "manifest declares SYSTEM_ALERT_WINDOW"
+else ok "no SYSTEM_ALERT_WINDOW"; fi
+# Voice notes are gone (ut-docs#7817): nothing in the till records sound.
+for perm in RECORD_AUDIO MODIFY_AUDIO_SETTINGS; do
+  if grep -Eq "android\\.permission\\.${perm}([^A-Z_]|\$)" "$work/manifest.txt"; then
+    fail "manifest declares ${perm}"
+  else ok "no ${perm}"; fi
+done
 # ADR-0228 Decision 4 (ut-docs#7327): Play restricts the battery-optimisation
 # exemption permission; only the sideload / iMin flavours may declare it.
 if grep -q 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS' "$work/manifest.txt"; then

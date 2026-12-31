@@ -17,7 +17,8 @@
 #     fails fast (before the 20-minute build) when the runner's iphoneos SDK
 #     is older, and ios-ci.yml builds on the same image so a PR sees the
 #     new SDK's compile errors first;
-#   - permissions: contents: read; a non-cancelling concurrency group;
+#   - permissions: contents: read; one concurrency group, where a newer
+#     release replaces a run still parked at the approval;
 #   - the .p8 key is written under $RUNNER_TEMP with umask 077 / chmod 600
 #     and removed (with ExportOptions.plist) in an `if: always()` step;
 #   - secrets reach scripts only through env: — no `${{ secrets.` inside
@@ -91,8 +92,8 @@ check_wf() {
     echo "FAIL:permissions is not contents: read"
   fi
   if grep -qE '^  [a-z-]+: write$' "$wf"; then echo "FAIL:a write permission is granted"; fi
-  if ! grep -qE '^  group: ios-testflight$' "$wf" || ! grep -qE '^  cancel-in-progress: false$' "$wf"; then
-    echo "FAIL:no non-cancelling ios-testflight concurrency group"
+  if ! grep -qE '^  group: ios-testflight$' "$wf" || ! grep -qE '^  cancel-in-progress: true$' "$wf"; then
+    echo "FAIL:ios-testflight concurrency group must let a newer release replace a run parked at the approval"
   fi
   # shellcheck disable=SC2016
   if grep -qF '${{ secrets.' <<<"$runs"; then echo "FAIL:secrets expanded inside a run: script"; fi

@@ -7,7 +7,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Removed from the shared main manifest (all allowlisted; removed for least privilege, and camera/microphone are
-         "present but not supported" on the device). Every code path that used one is guarded by ReaderPolicy, because
+         "present but not supported" on the device; the audio ones left the main manifest too, removed here in case a library adds them). Every code path that used one is guarded by ReaderPolicy, because
          calling a protected API without its permission throws SecurityException. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" tools:node="remove" />
     <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />

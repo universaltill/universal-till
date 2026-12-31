@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -672,7 +673,15 @@ func (r *Restorer) cancelled() {
 	r.update(func(s *RestoreState) { s.Phase = PhaseCancelled })
 }
 
+// hostGOOS is the platform; tests set it.
+var hostGOOS = runtime.GOOS
+
+// The lack of free space stays on an iPhone (Apple's reason E174.1), so there
+// "disk" is sent as "other"; the screen still says "disk".
 func (r *Restorer) result(requestID, outcome, code string) {
+	if hostGOOS == "ios" && code == ErrCodeDisk {
+		code = ErrCodeOther
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err := r.Cloud.Result(ctx, requestID, outcome, code); err != nil {

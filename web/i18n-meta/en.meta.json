@@ -1838,6 +1838,7 @@
   "about.delete_account_howto": {"description": "Short note under the About links saying the Universal Till website explains how to ask for account deletion.", "review": "legal"},
   "about.more_link": {"description": "Link text from Settings, About and the manual to the About screen with the legal links.", "review": "standard"},
   "about.addresses_help": {"description": "Note on the About screen where web links cannot be opened (kiosk): the addresses above are shown as text to type on another device.", "review": "legal"},
+  "about.addresses_help_links": {"description": "About screen on Android: one short line under the web addresses, which stand below the links for a till that has no browser or is locked to this app.", "review": "legal"},
   "page.title.cloud_restore": {"description": "Browser tab title of the page where a manager picks a cloud backup to restore onto this till.", "review": "standard"},
   "backup.cloud.title": {"description": "Heading of the Cloud backups card in Settings > Backups: the encrypted off-site copy of this till's data.", "review": "standard"},
   "backup.cloud.state_ok": {"description": "Status line in the Cloud backups card after a successful off-site copy; the placeholder is the date and time of the last copy.", "review": "standard", "placeholders": ["date and time of the last successful cloud copy"]},

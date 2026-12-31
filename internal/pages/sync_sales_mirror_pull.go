@@ -572,7 +572,11 @@ func (p *salesMirrorPuller) bounds(ctx context.Context, force bool) string {
 			}
 			logging.L().Warnf("sales mirror: record the pause: %v", err)
 		}
-		if reason != "" {
+		switch reason {
+		case "":
+		case salesMirrorPausedLowDisk:
+			logging.L().WarnDiskProblemf("", "sales mirror: copy paused (%s); no sale is affected", reason)
+		default:
 			logging.L().Warnf("sales mirror: copy paused (%s); no sale is affected", reason)
 		}
 	}

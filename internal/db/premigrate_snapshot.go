@@ -42,7 +42,7 @@ const (
 )
 
 var (
-	ErrMigrationDiskLow  = errors.New("not enough free space to take a safe copy before updating the database; nothing was changed")
+	ErrMigrationDiskLow  = diskspace.NewError("not enough free space to take a safe copy before updating the database; nothing was changed")
 	ErrSnapshotFailed    = errors.New("pre-migration snapshot failed; no migration was run and the database is unchanged")
 	ErrSnapshotUntrusted = errors.New("pre-migration snapshot failed verification and is not trusted")
 )

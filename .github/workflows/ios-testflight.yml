@@ -70,7 +70,10 @@ permissions:
   contents: read
 concurrency:
   group: ios-testflight
-  cancel-in-progress: false
+  # A newer release replaces a run that has not finished, one waiting for an
+  # approval included. With false, one such 0.46.2 run held back every later
+  # release (Dec 2026).
+  cancel-in-progress: true
 jobs:
   testflight:
     if: github.repository == 'universaltill/universal-till'

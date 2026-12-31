@@ -6161,6 +6161,7 @@
   "about.delete_account_howto": "The Universal Till website explains how to ask us to delete your Universal Till account.",
   "about.more_link": "Privacy, terms, licences and account deletion",
   "about.addresses_help": "This device cannot open web links. To read these pages or delete your account, type the address into a browser on another device.",
+  "about.addresses_help_links": "If a link does not open, type its address on another device.",
   "page.title.cloud_restore": "Restore from a cloud backup",
   "backup.cloud.title": "Cloud backups",
   "backup.cloud.state_ok": "Last copied to the cloud %s",

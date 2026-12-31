@@ -192,6 +192,7 @@ var baseFuncs = template.FuncMap{
 	// stub the platform seam instead of asserting whatever runtime.GOOS the
 	// test happens to run on (ut-docs#1057).
 	"crossdevicelinkactionable": func() bool { return CrossDeviceLinkActionable() },
+	"anyfileaccept":             anyFileAccept,
 	"enrolled":                  func() bool { return enroll.CurrentStatus().Registered },
 	"enrolledviamain":           func() bool { return enroll.CurrentStatus().ViaMainTill }, // ut-docs#2753
 	"enrolstore":                func() string { return enroll.CurrentStatus().StoreID },

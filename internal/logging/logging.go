@@ -1,9 +1,11 @@
 package logging
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -128,6 +130,11 @@ type Problem struct {
 	Msg      string
 	Key      string
 	Resolved bool
+	// OnDevice: the line tells how much storage is free. On an iPhone or iPad it
+	// is shown on the till only: the app's privacy manifest names Apple's reason
+	// E174.1 for reading free space, and neither that nor anything derived from
+	// it "may be sent off-device".
+	OnDevice bool
 }
 
 const recentCap = 50
@@ -259,7 +266,7 @@ func maskForRing(msg string) (out string) {
 	return maskKept(msg)
 }
 
-func remember(level Level, key, msg string) {
+func remember(level Level, key, msg string, onDevice bool) {
 	if level < Warn {
 		return
 	}
@@ -271,7 +278,7 @@ func remember(level Level, key, msg string) {
 	// clock.Now (not time.Now) so the back-office "recent problems" panel's
 	// rendered timestamps are byte-stable under `make docs-shots` (ut-docs#930).
 	// Outside the docs-shots harness clock.Now IS time.Now — real log time.
-	recentBuf = append(recentBuf, Problem{At: clock.Now().UTC(), Level: level.String(), Msg: msg, Key: key})
+	recentBuf = append(recentBuf, Problem{At: clock.Now().UTC(), Level: level.String(), Msg: msg, Key: key, OnDevice: onDevice})
 	if len(recentBuf) > recentCap {
 		recentBuf = recentBuf[len(recentBuf)-recentCap:]
 	}
@@ -284,6 +291,10 @@ func (l *Logger) logf(level Level, format string, args ...any) {
 
 // logKeyf is logf with a Problem key (see Problem.Key).
 func (l *Logger) logKeyf(level Level, key, format string, args ...any) {
+	l.logLine(level, key, false, format, args...)
+}
+
+func (l *Logger) logLine(level Level, key string, onDevice bool, format string, args ...any) {
 	if l == nil {
 		return
 	}
@@ -303,7 +314,7 @@ func (l *Logger) logKeyf(level Level, key, format string, args ...any) {
 	// bug-report bundles and the cloud heartbeat — never holds a secret
 	// (ut-docs#3145); the writers redact again, a no-op on this text.
 	msg := Redact(fmt.Sprintf(format, args...))
-	remember(level, key, msg)
+	remember(level, key, msg, onDevice || aboutFreeSpace(args))
 	globalRing.add(time.Now(), level, format, msg)
 	l.log.Printf("%s [%s] %s", ts, level.String(), msg)
 }
@@ -327,6 +338,42 @@ func (l *Logger) Warnf(format string, args ...any) {
 // clears (ut-docs#2798). Plain Warnf is for problems with no such recovery.
 func (l *Logger) WarnProblemf(key, format string, args ...any) {
 	l.logKeyf(Warn, key, format, args...)
+}
+
+// hostGOOS is the running system; a var for its test.
+var hostGOOS = runtime.GOOS
+
+// WarnDiskProblemf is WarnProblemf for a line that tells, in its own words, how
+// much storage is free (see Problem.OnDevice).
+func (l *Logger) WarnDiskProblemf(key, format string, args ...any) {
+	l.logLine(Warn, key, true, format, args...)
+}
+
+// aboutFreeSpace: one of args is an error made from measured free space
+// (diskspace.NewError), however deep it is wrapped.
+func aboutFreeSpace(args []any) bool {
+	for _, a := range args {
+		var m interface{ StaysOnDevice() bool }
+		if err, ok := a.(error); ok && errors.As(err, &m) && m.StaysOnDevice() {
+			return true
+		}
+	}
+	return false
+}
+
+// MayLeaveDevice drops the lines that must stay on this device. Everything that
+// sends Problems away (the cloud heartbeat, a problem report) goes through it.
+func MayLeaveDevice(ps []Problem) []Problem {
+	if hostGOOS != "ios" {
+		return ps
+	}
+	out := make([]Problem, 0, len(ps))
+	for _, p := range ps {
+		if !p.OnDevice {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (l *Logger) Errorf(format string, args ...any) {

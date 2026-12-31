@@ -3,10 +3,10 @@
   "algorithm": "sha256; surface_files = per file of the sorted fileset (web/ui/** + web/public/** + non-test internal/pages/**.go, excluding a file whose only registered routes are all unscreenshotted, ut-docs#620, testdata/ fixtures, ut-docs#1351, and dotfiles, ut-docs#659), {relpath: {sha256: sha256(file)}}, one entry per file so concurrent UI PRs merge clean, ut-docs#6654; topic hashes = sha256 of the topic markdown (en fallback); shots = per topic, the extra screenshots its English markdown references (img/<id>-<part>.png, ut-docs#2615), each also captured per locale. Full spec in e2e/tests-docs/lib.js.",
   "topics": {
     "about": {
-      "en": "d4e644439b7238ff31b873a15fe113a70dea59521de495a320f932c22ad8d5a1",
-      "fa": "d4e644439b7238ff31b873a15fe113a70dea59521de495a320f932c22ad8d5a1",
+      "en": "4fbf75bec86726ac1318fd313b3f62c7bee5ce050a4dbc5d79697b89301522f6",
+      "fa": "4fbf75bec86726ac1318fd313b3f62c7bee5ce050a4dbc5d79697b89301522f6",
       "ar": "684aa876c6a9c32b19097a2534eee4f5388a60775baf39cf16d90ce28ef29331",
-      "tr": "d4e644439b7238ff31b873a15fe113a70dea59521de495a320f932c22ad8d5a1"
+      "tr": "4fbf75bec86726ac1318fd313b3f62c7bee5ce050a4dbc5d79697b89301522f6"
     },
     "alerts": {
       "en": "20d2c9073f9db0181571c9999c8dea7f4a38ced3735e09ec56cee1e733c2fc69",
@@ -339,7 +339,7 @@
       "sha256": "2eccd50e9a972b27bc6a0ecad3deeee2c5d0d18a2f315b38a53c94e160b600cf"
     },
     "internal/pages/about_page.go": {
-      "sha256": "c91677b46161091fec5044a17a65e590de83ea50addc78cb4da0789d3610732a"
+      "sha256": "7011bd348f270fbedfef6ab9c7fbd47d313bce6a787cea57082e0b4904d91490"
     },
     "internal/pages/action_trail.go": {
       "sha256": "bf9a4371ee0a3132d7d3eb66bbd00e6b3b1a3ad3ad16e246ffe57c3ee27fe4a1"
@@ -540,7 +540,7 @@
       "sha256": "f5ef2936afcb259df14c7e1e745ee036e9cce8bb824fb2fa1b6b02aabf132a46"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "294485cad8023cbd1b353e2e7449f9b220afffbecc2a2cde987c5c95eba8a97f"
+      "sha256": "a77f98478072ce0bcd86ad5e7d25a36c5e31de4c7ca9c5f097b57697c5e9702b"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -678,7 +678,7 @@
       "sha256": "1789ce83b37cc05273e431362a66d13c4e27d74c7533fb90997ed323f843fb0e"
     },
     "internal/pages/fiscal_export.go": {
-      "sha256": "61df72fb697442e527905be44a8366bd2f595607ef6666a605bc32d9bfb204ea"
+      "sha256": "80cfece16d09e29904bac2c29fb1df13a3883a7ffa6d99dd7bc7b61545823d8e"
     },
     "internal/pages/fiscal_known_offline.go": {
       "sha256": "1139757ca8670347818916f7fbddca1ccf17e343f1c59d6c9dd4f91d41c3e8d5"
@@ -1185,7 +1185,7 @@
       "sha256": "0ceb02e3bab0300e576fd1d6a13f4746c0e0d1a726bd6412eb23e03d2173a7c1"
     },
     "internal/pages/sync_sales_mirror_pull.go": {
-      "sha256": "057bb460acd6d3893cfa45e5827a7cec436cae8ab26cb6058303daecc3488608"
+      "sha256": "bea071622cb18daca71d3e13bf711b68c7f8761576d6ab0bd0e8cd8fb1c0b79b"
     },
     "internal/pages/sync_settings_proof.go": {
       "sha256": "34bd0a17bd7d1fe56e42bbeb3858df01f0ce633da75118277bfb709d2aa311be"
@@ -2166,7 +2166,7 @@
       "sha256": "e757811d28837e5b6fd9aa13bfbeece17321365bda48097f413af425a6b388d9"
     },
     "web/ui/pages/about.html": {
-      "sha256": "6504c8f8512b3fb79d206a73486c3e880152f53cd5d7e53f7a769995b5f93ba4"
+      "sha256": "915433aa7ce4834f29f0335efa59c8be6694355cbde541866d6e32c7effaac66"
     },
     "web/ui/pages/about_licences.html": {
       "sha256": "bad946afb4eac451706774011eee14a12ed7b9e358df42e478c35af8f6c3aa9b"
@@ -2397,7 +2397,7 @@
       "sha256": "4f8e80a847b7741a8c79a030b70ee2651468641242df9a3ac1333d4169e29bfe"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "1f047d00c2964c210d742910f792313564476a1bc54eb6eb08d88af91015f034"
+      "sha256": "79b6e25677c50a88c5adbe7286664a51caa3cd94bcc85df38d6545dab98cbb08"
     },
     "web/ui/pages/setup.html": {
       "sha256": "2d946c061283d080fc9b1c20d5df71afd96cff5d9360060c964bf62ef9912389"
@@ -2703,7 +2703,7 @@
       "sha256": "775835a79e633423d14048ac2b6d5891ca88df2e6dc775029c55884279961caa"
     },
     "web/ui/partials/pluginview/controls.html": {
-      "sha256": "3a2c35cdef5faac245322bfecbd3f35a87db4dada2ee2c811c55740752450132"
+      "sha256": "63331029a5df2253d85fd35b976b834fec63d2b299be214f08a167d85f2ae570"
     },
     "web/ui/partials/pluginview/data.html": {
       "sha256": "7763b1ff3b7df5318d5c3702ea9c578e0b7ec8ef488b973cfbbe83b8dbfa1888"

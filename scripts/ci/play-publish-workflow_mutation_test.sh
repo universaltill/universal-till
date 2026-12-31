@@ -57,6 +57,8 @@ mut gradle-multiplied-code W 's.replace("-PversionCode=\"$VERSION_BASE\"", "-Pve
 mut unpinned-action W 's.replace("actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e", "actions/setup-go@v7",1)'
 mut gomobile-latest W 's.replace("gomobile@v0.0.0-20260709172247-6129f5bee9d5", "gomobile@latest",1)'
 mut concurrency-no-dry-run W 's.replace("play-publish-${{ inputs.dry_run }}", "play-publish",1)'
+mut internal-parked-run-blocks W "s.replace(\"cancel-in-progress: \${{ !inputs.dry_run && (inputs.production_action == 'none' || inputs.production_action == '') }}\", \"cancel-in-progress: false\",1)"
+mut workflow-cancels-production W "s.replace(\"cancel-in-progress: \${{ !inputs.dry_run && (inputs.production_action == 'none' || inputs.production_action == '') }}\", \"cancel-in-progress: true\",1)"
 mut cert-pin-removed W 's.replace("play-upload-cert-sha256.txt", "x.txt")'
 mut secrets-used W 's.replace("vars.AZURE_TENANT_ID", "secrets.AZURE_TENANT_ID",1)'
 mut allow-unsigned-removed W 's.replace("--allow-unsigned", "")'

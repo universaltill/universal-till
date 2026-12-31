@@ -62,7 +62,7 @@ const (
 
 // ErrBackupNoSpace: a plugin database was not snapshotted because the disk
 // does not have room for the copy.
-var ErrBackupNoSpace = errors.New("backup: not enough free disk space for the plugin database copy")
+var ErrBackupNoSpace = diskspace.NewError("backup: not enough free disk space for the plugin database copy")
 
 // pluginFreeBytes reports the free bytes on the disk holding dir; ok is false
 // when unknown (then the guard does not refuse). A var so tests can pin it.

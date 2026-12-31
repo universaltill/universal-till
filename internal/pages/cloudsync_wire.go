@@ -2507,7 +2507,7 @@ func collectProblems(ctx context.Context, d *common.Deps) []map[string]any {
 	// Open problems only (ut-docs#2798): a resolved one (its condition
 	// recovered — logging.ResolveProblems) or one that hasn't repeated for
 	// problemReportMaxAge is history, not something the owner must act on.
-	for _, p := range logging.OpenProblems(clock.Now().UTC(), problemReportMaxAge) {
+	for _, p := range logging.MayLeaveDevice(logging.OpenProblems(clock.Now().UTC(), problemReportMaxAge)) {
 		if len(out) >= maxProblems {
 			break
 		}

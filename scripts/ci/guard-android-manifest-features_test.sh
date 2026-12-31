@@ -49,6 +49,45 @@ assert_fails() {
   rm -f /tmp/guard-out.$$
 }
 
+# 0. Voice notes are gone (ut-docs#7817): no microphone or audio permission in
+#    any manifest, the feature declared or not. Removing one is fine.
+for perm in RECORD_AUDIO MODIFY_AUDIO_SETTINGS; do
+  write_fixture <<XML
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-permission android:name="android.permission.${perm}" />
+</manifest>
+XML
+  assert_fails "${perm} declared, nothing in the till records sound"
+  write_fixture <<XML
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.${perm}" tools:node="remove" />
+</manifest>
+XML
+  assert_passes "${perm} removed with tools:node"
+done
+
+# 0b. Stripe Terminal's own manifest adds MODIFY_AUDIO_SETTINGS to the Tap to Pay
+#     compile build, which is not shipped. Only that profile may carry it, and
+#     never the microphone.
+for c in "MODIFY_AUDIO_SETTINGS with-stripe-sdk 0" "RECORD_AUDIO with-stripe-sdk 1" "MODIFY_AUDIO_SETTINGS shipped 1"; do
+  read -r perm profile want <<<"${c}"
+  write_fixture <<XML
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-permission android:name="android.permission.${perm}" />
+</manifest>
+XML
+  rc=0
+  bash "${GUARD}" "${FIXTURE}" "${profile}" >/dev/null 2>&1 || rc=$?
+  if [ "${rc}" = "${want}" ]; then
+    echo "PASS (${profile} profile, exit ${want}): ${perm}"
+  else
+    echo "FAIL (${profile} profile, wanted exit ${want}, got ${rc}): ${perm}"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+  fi
+done
+
 # 1. The original bug: CAMERA declared, no <uses-feature> at all.
 write_fixture <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">

@@ -876,6 +876,8 @@ func (u *Uploader) fail(ctx context.Context, now time.Time, err error) {
 	// HTTP status of a cloud answer) only.
 	if ae != nil {
 		logging.L().Warnf("offsitebackup: upload failed (%s, HTTP %d); next try in %s", reason, ae.Status, wait)
+	} else if reason == ReasonDisk {
+		logging.L().WarnDiskProblemf("", "offsitebackup: upload failed (%s); next try in %s", reason, wait)
 	} else {
 		logging.L().Warnf("offsitebackup: upload failed (%s); next try in %s", reason, wait)
 	}
@@ -905,7 +907,11 @@ func raise(reason string, failing time.Duration) {
 			return
 		}
 	}
-	logging.L().WarnProblemf(ProblemOffsiteFailed, "[Backup] off-site backup is failing (%s) for %s", reason, failingFor(failing))
+	warn := logging.L().WarnProblemf
+	if reason == ReasonDisk {
+		warn = logging.L().WarnDiskProblemf
+	}
+	warn(ProblemOffsiteFailed, "[Backup] off-site backup is failing (%s) for %s", reason, failingFor(failing))
 }
 
 func classify(err error) string {

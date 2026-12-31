@@ -294,7 +294,7 @@ func saveBundleFiles(dir, id string, in SaveInput) error {
 			return fmt.Errorf("issuereport: write %s: %w", name, err)
 		}
 	}
-	logs, err := MaskLogs(logging.Recent())
+	logs, err := MaskLogs(logging.MayLeaveDevice(logging.Recent()))
 	if err != nil { // the upload masks again before anything leaves the till
 		logging.L().Warnf("issue report: log lines saved without the shop's names taken out: %v", err)
 	}

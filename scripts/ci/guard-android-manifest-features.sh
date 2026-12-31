@@ -28,7 +28,9 @@ cd "${ROOT_DIR}"
 # build that must not carry Tap to Pay (armv7, universal, arm64 without
 # -PtapToPay): no NFC, no TillApplication, no location permission without
 # maxSdkVersion, no READ_PHONE_STATE. (BLUETOOTH_CONNECT is NOT checked: the main
-# manifest declares it legitimately for the printers.)
+# manifest declares it legitimately for the printers.) "with-stripe-sdk" is the merged
+# manifest of the compile-only build with -PtapToPay: Stripe's SDK adds
+# MODIFY_AUDIO_SETTINGS there; no other profile may carry it.
 PROFILE="${2:-}"
 
 MANIFEST="${1:-android/app/src/main/AndroidManifest.xml}"
@@ -76,6 +78,11 @@ IMPLIED_FEATURES = {
 tree = ET.parse(manifest_path)
 root = tree.getroot()
 
+# A permission element that only takes a library's permission away declares nothing.
+for el in root.findall("uses-permission"):
+    if el.get("{http://schemas.android.com/tools}node") == "remove":
+        root.remove(el)
+
 declared_permissions = {
     el.get(f"{ANDROID_NS}name")
     for el in root.findall("uses-permission")
@@ -105,6 +112,16 @@ for permission in sorted(declared_permissions):
                 f"the app uninstallable on hardware without it.",
                 file=sys.stderr,
             )
+
+# Voice notes are gone (ut-docs#7817): a microphone permission nobody uses is
+# what a store reviewer asks about.
+forbidden_audio = ["RECORD_AUDIO"]
+if os.environ.get("PROFILE") != "with-stripe-sdk":
+    forbidden_audio.append("MODIFY_AUDIO_SETTINGS")
+for name in forbidden_audio:
+    if f"android.permission.{name}" in declared_permissions:
+        fail = True
+        print(f"guard-android-manifest-features: android.permission.{name} is declared but nothing in the till records sound (ut-docs#7817)", file=sys.stderr)
 
 if os.environ.get("PROFILE") == "shipped":
     for el in root.findall("uses-permission"):

@@ -70,7 +70,7 @@ fixture "${CAM} ${MIC}" "navigator.mediaDevices.getUserMedia({ audio: true })"
 assert_passes "audio getUserMedia with ${MIC}"
 
 # 3. A video capture (nested constraint object) needs the camera key.
-fixture "${MIC}" "navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })"
+fixture "" "navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })"
 assert_fails "video getUserMedia without ${CAM}"
 fixture "${CAM}" "navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })"
 assert_passes "video getUserMedia with ${CAM}"
@@ -87,27 +87,61 @@ printf '%s\n' "navigator.mediaDevices.getUserMedia({ audio: true })" > "${FIX}/w
 assert_passes "getUserMedia only under web/public/vendor/"
 
 # 6. A declared key with no translation in one .lproj.
-fixture "${CAM} ${MIC}" "x"
-grep -v "${MIC}" "${FIX}/ios/UniversalTill/tr.lproj/InfoPlist.strings" > "${OUT}"
+fixture "${CAM} NSLocalNetworkUsageDescription" "x"
+grep -v "${CAM}" "${FIX}/ios/UniversalTill/tr.lproj/InfoPlist.strings" > "${OUT}"
 cp "${OUT}" "${FIX}/ios/UniversalTill/tr.lproj/InfoPlist.strings"
-assert_fails "${MIC} missing from tr.lproj/InfoPlist.strings"
+assert_fails "${CAM} missing from tr.lproj/InfoPlist.strings"
 
 # 7. Stripe Terminal (ut-docs#3049) needs location and Bluetooth keys:
 #    payments are disabled without location, and the SDK's discovery
 #    asserts without the Bluetooth key even for Tap to Pay.
 LOC=NSLocationWhenInUseUsageDescription
 BT=NSBluetoothAlwaysUsageDescription
-fixture "${CAM} ${MIC}" "x"
+fixture "${CAM}" "x"
 printf 'packages:\n  StripeTerminal:\n    url: https://github.com/stripe/stripe-terminal-ios-spm\n' >> "${FIX}/ios/project.yml"
 assert_fails "StripeTerminal package without ${LOC} and ${BT}"
-fixture "${CAM} ${MIC} ${LOC}" "x"
+fixture "${CAM} ${LOC}" "x"
 printf 'packages:\n  StripeTerminal:\n    url: https://github.com/stripe/stripe-terminal-ios-spm\n' >> "${FIX}/ios/project.yml"
 assert_fails "StripeTerminal package without ${BT}"
-fixture "${CAM} ${MIC} ${LOC} ${BT}" "x"
+fixture "${CAM} ${LOC} ${BT}" "x"
 printf 'packages:\n  StripeTerminal:\n    url: https://github.com/stripe/stripe-terminal-ios-spm\n' >> "${FIX}/ios/project.yml"
 assert_passes "StripeTerminal package with ${LOC} and ${BT}"
 
-# 8. The real tree must pass -- the guard is wired to today's fix.
+# 8. A microphone text nobody needs (voice notes went, ut-docs#7817, the text
+#    stayed): the App Store reviewer reads it and finds no such feature.
+fixture "${CAM} ${MIC}" "navigator.mediaDevices.getUserMedia({ video: true })"
+assert_fails "${MIC} with no audio capture call left"
+
+# 9. Without a microphone text, a file input that admits video opens the video
+#    camera and iOS ends the app when it records.
+filein() { # <markup> [native filter: yes|no]
+  fixture "${CAM}" "x"
+  mkdir -p "${FIX}/web/ui"
+  printf '%s\n' "$1" > "${FIX}/web/ui/form.html"
+  [ "${2:-yes}" = no ] || printf 'StillCamera.install()\n' > "${FIX}/ios/UniversalTill/UniversalTillApp.swift"
+}
+filein '<input type="file" name="f" required>'
+assert_fails "a file input with no accept"
+filein '<input name="f" type=file{{ if .R }} required{{ end }}>'
+assert_fails "a file input with no accept, unquoted type and a template action"
+for v in 'video/*' 'image/*,video/mp4' 'audio/*' '*/*' '.MOV'; do
+  filein "<input type=\"file\" accept=\"${v}\">"
+  assert_fails "a file input that accepts ${v}"
+done
+filein '<input type="file"
+  accept="image/*" capture="environment">'
+assert_passes "a photo input over two lines"
+filein '<input type="file" name="f"{{ with anyfileaccept "image/*" }} accept="{{ . }}"{{ end }}>'
+assert_passes "a file input that is limited on iOS only"
+filein '<input type="file" accept="image/*">' no
+assert_fails "no native filter in the app"
+filein '<script>var i = document.createElement("input"); i.type = "file"; i.click();</script>'
+assert_fails "a file input made by script"
+fixture "${CAM} ${MIC}" "navigator.mediaDevices.getUserMedia({ audio: true })"
+mkdir -p "${FIX}/web/ui"; printf '<input type="file">\n' > "${FIX}/web/ui/form.html"
+assert_passes "any file input while the app has a microphone text"
+
+# 10. The real tree must pass -- the guard is wired to today's fix.
 if bash "${GUARD}" >"${OUT}" 2>&1; then
   echo "PASS (correctly accepted): real repository tree"
 else

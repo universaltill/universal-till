@@ -212,7 +212,7 @@ func stage(ctx context.Context, tag string) (string, error) {
 		need -= min(uint64(fi.Size()), uint64(max(size, 0)))
 	}
 	if u, err := diskProbe(dir); err == nil && size > 0 && u.Free < need {
-		return "", installErr(fmt.Errorf("not enough free disk space for v%s", version))
+		return "", installErr(diskspace.NewError("not enough free disk space for v" + version))
 	}
 	if err := downloadVerified(ctx, url, part, want); err != nil {
 		return "", wrapDownload("download", err)
