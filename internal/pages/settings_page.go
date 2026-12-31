@@ -995,6 +995,8 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 			// ADR-0119: the effects selector and what Auto detected.
 			"fxView":    effectsLevelViewFrom(all),
 			"isManager": isManager,
+			// ut-docs#6399: the store apps' way to account deletion.
+			"deleteAccountURL": settingsDeleteAccountURL(),
 			// ut-docs#6550: the Android app saves backups through its file picker.
 			"backupNativePicker": hostIsAndroid,
 			"canReportIssue":     canReportIssue,

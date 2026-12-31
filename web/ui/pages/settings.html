@@ -740,6 +740,7 @@
   <p>{{ T "settings.about.installed_version" }} <strong><bdi dir="ltr" data-testid="about-version">v{{ appversion }}</bdi></strong></p>
   {{/* ut-docs#6402: privacy notice, terms, licences, account deletion; every role can open it from the manual too. */}}
   <p><a href="/about" data-testid="settings-about-more-link">{{ T "about.more_link" }}</a></p>
+  {{ with .deleteAccountURL }}<p><a class="btn secondary btn-touch" data-testid="settings-delete-account-link" href="{{ . }}" target="_blank" rel="noopener" hx-boost="false">{{ T "settings.about.delete_account" }}</a> {{ hint (T "about.delete_account_howto") }}</p>{{ end }}
   {{ with .about.FirstRunAt }}<p class="muted">{{ T "settings.about.first_run" }} <bdi>{{ datetime . }}</bdi></p>{{ end }}
   <h3>{{ T "settings.about.whats_new" }}</h3>
   {{ range .about.Notes }}
