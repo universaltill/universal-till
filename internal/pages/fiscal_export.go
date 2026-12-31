@@ -316,7 +316,7 @@ func (x *fiscalExports) room(n int) error {
 		return fmt.Errorf("free space on the till: %w", err)
 	}
 	if u.Free < uint64(n) || diskspace.Low(diskspace.Usage{Free: u.Free - uint64(n), Total: u.Total}) {
-		return errors.New("too little free space on the till")
+		return diskspace.NewError("too little free space on the till")
 	}
 	return nil
 }

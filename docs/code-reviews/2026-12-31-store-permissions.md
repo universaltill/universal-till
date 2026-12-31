@@ -27,7 +27,23 @@ The web view stays inside the safe area, so the strips showed the system backgro
 
 On iPhone, iPad and Android the page said that the device cannot open links and showed none, although the app opens them in the browser. The account deletion link is there now. The manual pictures of this page were retaken on Linux and came out byte for byte the same, so only their manifest changed.
 
+## Second review (31 Dec), "changes needed", all fixed with a failing test first
+
+1. **Video from a file input.** With no `accept`, WebKit offers "Take Photo or Video"; recording without a microphone text ends the app.
+   - The iPhone app now filters the one public property through which WebKit sets up its camera (`StillCamera.swift`, `UIImagePickerController.mediaTypes`): photos only, for every input on every page, plugin pages included. The iOS 16 and the current WebKit source both use it.
+   - WebKit's own hook for file panels was not used: it exists from iOS 18.4 only (our lowest is 16.0) and does not say what the page accepts.
+   - The two open inputs also name "any file" on iOS (`anyfileaccept`); elsewhere they stay without `accept`.
+   - The guard refuses an input that admits video, one made by script, and an app that does not install the filter.
+   - Tried on an iPhone simulator with a pretended camera: the old app opened the camera with photo and video, the new one with photo only, also with `accept` taken away and with `accept="video/*" capture`.
+2. **Free disk space.** Errors about it now carry a mark (`diskspace.NewError`), and the log keeps every line with such an error on an iPhone, however deep it is wrapped. This covers the daily backup, the paused sales copy and, found in the search, four fiscal export lines.
+3. **Promoting a release** looks for the TestFlight run by its name and starts it from main, so it no longer cancels a good upload.
+4. **About on Android** shows the addresses under the links too.
+
+Left as it is: the till's own database keeps the text of a failed manual backup and the reason a sales copy is paused. That database leaves the till only inside the shop's encrypted backup.
+
 ## Not checked
+
+- Taking a photo from a file input on a real iPhone: a simulator has no camera.
 
 - A real device. A page with a dark background, and turning the device.
 - The Arabic, Persian and Turkish permission texts by a native reader.

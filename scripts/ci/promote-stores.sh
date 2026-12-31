@@ -10,8 +10,9 @@
 # (optional; gets one line `stores=<single-line JSON>`), POLL_SECONDS (60),
 # IOS_WAIT_MINUTES (30).
 #
-#   iOS   a run of ios-testflight.yml counts when its headBranch is vX.Y.Z (the
-#         release dispatches --ref "$TAG") and it was created at/after the
+#   iOS   a run of ios-testflight.yml counts when its run-name is
+#         "ios-testflight X.Y.Z" (always dispatched from main: the upload
+#         environment admits nothing else) and it was created at/after the
 #         publish. success = ok; queued/in progress = wait; failed or none =
 #         real run: re-dispatch once (as release.yml does) and wait; dry run:
 #         report only.
@@ -32,7 +33,6 @@ fail() { echo "::error::promote-stores: $1" >&2; exit 1; }
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "version must be X.Y.Z"
 [[ "$published" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$ ]] || fail "published_at must be an ISO UTC timestamp"
 [ "$dry" = true ] || [ "$dry" = false ] || fail "dry_run must be true or false"
-tag="v${version}"
 poll="${POLL_SECONDS:-60}"
 [[ "$poll" =~ ^[0-9]+$ ]] || fail "POLL_SECONDS must be a number"
 wait_min="${IOS_WAIT_MINUTES:-30}"
@@ -58,7 +58,7 @@ result() { # result <state> <url> <detail> -> JSON object
 }
 
 # --- iOS ---
-ios_filter=".headBranch == \"${tag}\""
+ios_filter=".displayTitle == \"ios-testflight ${version}\""
 run="$(newest ios-testflight.yml "$ios_filter")"
 state="$(classify "$run")"
 old_id=""
@@ -69,7 +69,7 @@ if [ "$state" = failed ] || [ "$state" = missing ]; then
     ios="$(result "$state" "$(jq -r '.url // empty' <<<"${run:-null}" 2>/dev/null || true)" "dry run: nothing dispatched")"
   else
     old_id="$(jq -r '.databaseId // empty' <<<"${run:-null}" 2>/dev/null || true)"
-    if gh workflow run ios-testflight.yml --repo "$REPO" --ref "$tag" -f version="$version"; then
+    if gh workflow run ios-testflight.yml --repo "$REPO" --ref main -f version="$version"; then
       dispatched=true
       state=waiting
     else

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -1450,5 +1451,33 @@ func TestRunHousekeeping_SweepsPluginRecordsEveryHour_3697(t *testing.T) {
 	}
 	if !logging.HasOpenProblem(key) {
 		t.Fatal("housekeeping must raise the rejected-records Problem")
+	}
+}
+
+// A plugin database that did not fit: the cause names the free bytes, which
+// may not leave an iPhone (Apple reason E174.1). It still shows on the till.
+func TestRunDailyBackup_NoRoomCauseStaysOnAnIPhone(t *testing.T) {
+	logging.ResetRecent()
+	t.Cleanup(logging.ResetRecent)
+	oldSeam := snapshotWithAssets
+	t.Cleanup(func() { snapshotWithAssets = oldSeam })
+	dbPath := testsupport.MigratedDBFile(t, "till.db")
+	d, err := appdb.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	noRoom := fmt.Errorf("plugin.db: %w", fmt.Errorf("%w (need about 10 bytes, 7 free)", appdb.ErrBackupNoSpace))
+	for name, path := range map[string]string{ProblemKeyDailyBackupNoPhotos: "x.db", ProblemKeyDailyBackupFailed: ""} {
+		logging.ResetRecent()
+		snapshotWithAssets = func(*sql.DB, string, string) (string, error) { return path, noRoom }
+		runDailyBackup(d.DB, dbPath, t.TempDir())
+		open := openDailyProblems(name)
+		if len(open) != 1 {
+			t.Fatalf("%s: %d open problems on the till, want 1", name, len(open))
+		}
+		if !open[0].OnDevice {
+			t.Errorf("%s: may leave an iPhone: %+v", name, open[0])
+		}
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/universaltill/universal-till/internal/diskspace"
 	"github.com/universaltill/universal-till/internal/entitlement"
 	"github.com/universaltill/universal-till/internal/fiscal"
+	"github.com/universaltill/universal-till/internal/logging"
 	"github.com/universaltill/universal-till/internal/plugins"
 )
 
@@ -286,8 +287,14 @@ func TestFiscalExports_NeverFillTheDisk(t *testing.T) {
 			looks++
 			return diskspace.Usage{Free: f, Total: total}
 		}
+		logging.ResetRecent()
 		if wait := e.x.round(t.Context(), now); len(e.sent) != 0 || wait < fiscalExportAgain {
 			t.Errorf("%s: sent %v, again after %v", name, e.kinds(), wait)
+		}
+		for _, l := range logging.OpenProblems(time.Now(), 0) {
+			if strings.Contains(l.Msg, "too little free space") && !l.OnDevice {
+				t.Errorf("%s: may leave an iPhone: %s", name, l.Msg)
+			}
 		}
 		if left, _ := os.ReadDir(e.dp.Cfg.DataDir); len(left) != 0 {
 			t.Errorf("%s: files left on the till: %v", name, left)

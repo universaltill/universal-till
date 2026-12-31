@@ -129,7 +129,7 @@
   </fieldset>
   {{- else if eq .Kind "file" }}
   <label><bdi>{{ .Label }}</bdi>
-    <input type="file" name="{{ .Name }}"{{ if .Required }} required{{ end }}>
+    <input type="file" name="{{ .Name }}"{{ with anyfileaccept "image/*" }} accept="{{ . }}"{{ end }}{{ if .Required }} required{{ end }}>
   </label>
   {{- else if eq .Kind "secret" }}
   <label><bdi>{{ .Label }}</bdi>

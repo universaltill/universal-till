@@ -1611,13 +1611,14 @@
        summary + Restore button, or the reason it was refused) lands in
        #backup-upload-msg (full-contrast text, not the muted #restore-msg);
        its Restore button answers into #restore-msg like the list's. No accept= filter: Android's picker hides .db
-       files behind an unknown type; the server checks the file. */}}
+       files behind an unknown type; the server checks the file. On an iPhone
+       or iPad anyfileaccept admits every file but no camera. */}}
   <div class="backup-upload" id="settings-backup-upload" data-testid="backup-upload">
     <h3>{{ T "settings.backup.upload.title" }} {{ hint (T "settings.backup.upload.help") }}</h3>
     <form class="set-row backup-upload-form" hx-post="/api/backup/upload" data-working="{{ T "settings.backup.upload.checking" }}" hx-encoding="multipart/form-data"
           hx-target="#backup-upload-msg" hx-swap="innerHTML" hx-disabled-elt="find button" hx-indicator="#backup-upload-busy">
       <label class="set-name" for="backup-upload-file">{{ T "settings.backup.upload.label" }}</label>
-      <input id="backup-upload-file" type="file" name="file" required>
+      <input id="backup-upload-file" type="file" name="file"{{ with anyfileaccept "" }} accept="{{ . }}"{{ end }} required>
       <button class="btn secondary" type="submit">{{ T "settings.backup.upload.action" }}</button>
       <span id="backup-upload-busy" class="htmx-indicator muted" aria-live="polite">{{ T "settings.backup.upload.checking" }}</span>
     </form>

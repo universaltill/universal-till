@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/diskspace"
+	"github.com/universaltill/universal-till/internal/logging"
 )
 
 // The three-till scenarios of design §13 that the pull path (M2 + M3)
@@ -393,8 +395,23 @@ func TestSalesMirrorBounds_LowDiskPausesAndTrims(t *testing.T) {
 	b.d.Cfg.DBPath = "/x"
 	p := shop.puller(b)
 	p.probe = func(string) (diskspace.Usage, error) { return diskspace.Usage{Total: 100 << 30, Free: 1 << 20}, nil }
+	logging.ResetRecent()
+	t.Cleanup(logging.ResetRecent)
 	if reason := p.bounds(ctx, true); reason != salesMirrorPausedLowDisk {
 		t.Fatalf("pause = %q", reason)
+	}
+	// The till shows why; the fact that its disk is low may not leave an iPhone.
+	seen := false
+	for _, l := range logging.OpenProblems(time.Now(), 0) {
+		if strings.Contains(l.Msg, salesMirrorPausedLowDisk) {
+			seen = true
+			if !l.OnDevice {
+				t.Errorf("may leave an iPhone: %+v", l)
+			}
+		}
+	}
+	if !seen {
+		t.Error("the pause is not among the till's problems")
 	}
 	if n := harnessCount(t, b.d.Db, `SELECT COUNT(*) FROM mirror_sales`); n != 2 {
 		t.Fatalf("after low disk %d sales left, want the 2 within 31 days", n)

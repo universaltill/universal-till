@@ -14,7 +14,11 @@ Release notes for the till. Versions come from the release tag
   under the page the app showed the device's own background. The strips now
   have the colour of the page, in Light and in Dark Mode.
 - **About opens its links on Android, iPhone and iPad.** Privacy, terms,
-  licences and "Delete your account" were shown there without a link.
+  licences and "Delete your account" were shown there without a link. On
+  Android the addresses stay readable below, for a till without a browser.
+- **Choosing a file on iPhone and iPad never opens the video camera.** Restoring
+  a backup now goes straight to the files. Where a photo makes sense, the menu
+  offers to take a photo. Any file can still be chosen.
 - **An update is offered only when its file for this till is there (ut-docs#8981).**
   A new version comes out before its Mac file is ready. A Mac till offered it
   anyway, failed to install it and did not say why. Every till (Mac, Windows,

@@ -25,6 +25,13 @@
 #   4. NSMicrophoneUsageDescription is declared only while some web call can
 #      ask for audio. Voice notes went (ut-docs#7817) and their text stayed.
 #
+#   5. without NSMicrophoneUsageDescription, no file input under web/ or in a
+#      Go string of internal/ may admit video (no accept, */*, video, audio or
+#      a video extension): WebKit then offers the video camera and iOS ends the
+#      app when it records. {{ with anyfileaccept ... }} is the way to take any
+#      file. The shell must also install StillCamera, which covers inputs this
+#      guard cannot see (a plugin's page), and script may not make a file input.
+#
 # Usage: guard-ios-usage-descriptions.sh [root]   (root defaults to the repo;
 # the regression test points it at throwaway fixtures).
 set -euo pipefail
@@ -101,6 +108,43 @@ if re.search(r"^\s+StripeTerminal\s*:", project_text, re.M):
 # 4. No microphone text without a call that can use it.
 if "NSMicrophoneUsageDescription" in declared and not wants_mic:
     err("ios/project.yml declares NSMicrophoneUsageDescription but nothing in web/ records sound (ut-docs#7817).")
+
+# 5. No way to the video camera without a microphone text.
+if "NSMicrophoneUsageDescription" not in declared:
+    tag = re.compile(r"<input\b(?:\{\{.*?\}\}|[^>])*>", re.S | re.I)
+    is_file = re.compile(r"""\btype\s*=\s*\\?["']?file\b""", re.I)
+    accept = re.compile(r"""\baccept\s*=\s*\\?["']([^"']*)""", re.I)
+    video = re.compile(r"video|audio|\*/\*|\.(mov|mp4|m4v|qt|avi|3gp|3g2|mpe?g|webm|mkv|m4a|mp3|wav|aac)\b", re.I)
+    scripted = re.compile(r"""\.type\s*=\s*["'`]file["'`]|setAttribute\(\s*["']type["']\s*,\s*["']file["']""")
+    files = glob.glob(os.path.join(root, "web", "**", "*"), recursive=True)
+    files += glob.glob(os.path.join(root, "internal", "**", "*.go"), recursive=True)
+    found = False
+    for path in sorted(files):
+        if not path.endswith((".html", ".js", ".go")) or path.endswith("_test.go") or not os.path.isfile(path):
+            continue
+        if "/vendor/" in path or "/testdata/" in path:
+            continue
+        rel = os.path.relpath(path, root)
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        for m in tag.finditer(text):
+            if not is_file.search(m.group(0)):
+                continue
+            found = True
+            if "{{ with anyfileaccept " in m.group(0):
+                continue
+            a = accept.search(m.group(0))
+            if not a or not a.group(1).strip() or video.search(a.group(1)):
+                line = text.count("\n", 0, m.start()) + 1
+                err(f"{rel}:{line} is a file input that admits video -- on an iPhone it opens the video camera, "
+                    f"and the app has no microphone text. Name the types, or use anyfileaccept.")
+        for m in scripted.finditer(text):
+            line = text.count("\n", 0, m.start()) + 1
+            err(f"{rel}:{line} makes a file input by script -- write it in the template, where this guard sees its accept.")
+    installs = any("StillCamera.install()" in open(p, encoding="utf-8").read()
+                   for p in glob.glob(os.path.join(root, "ios", "UniversalTill", "*App.swift")))
+    if found and not installs:
+        err("the iOS app does not install StillCamera -- a file input it cannot control may open the video camera.")
 
 if fail:
     sys.exit(1)

@@ -166,8 +166,10 @@ func TestAboutPage_StoreAppsLinkToAccountDeletion(t *testing.T) {
 		if got := strings.Contains(body, `href="`+aboutDeleteAccountURL+`"`); got != tc.link {
 			t.Errorf("%s/%v: delete-account link = %v, want %v", tc.goos, tc.ch, got, tc.link)
 		}
-		if got := strings.Contains(body, `data-testid="about-addresses"`); got == tc.link {
-			t.Errorf("%s/%v: address list shown = %v next to link = %v", tc.goos, tc.ch, got, tc.link)
+		// An Android till may have no browser, or be pinned to this app: the
+		// address is readable there next to the link.
+		if got, want := strings.Contains(body, `data-testid="about-addresses"`), !tc.link || tc.goos == "android"; got != want {
+			t.Errorf("%s/%v: address list shown = %v, want %v", tc.goos, tc.ch, got, want)
 		}
 	}
 }

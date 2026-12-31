@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -129,7 +130,10 @@ type Problem struct {
 	Msg      string
 	Key      string
 	Resolved bool
-	// OnDevice: shown on the till, left out of whatever leaves it.
+	// OnDevice: the line tells how much storage is free. On an iPhone or iPad it
+	// is shown on the till only: the app's privacy manifest names Apple's reason
+	// E174.1 for reading free space, and neither that nor anything derived from
+	// it "may be sent off-device".
 	OnDevice bool
 }
 
@@ -310,7 +314,7 @@ func (l *Logger) logLine(level Level, key string, onDevice bool, format string, 
 	// bug-report bundles and the cloud heartbeat — never holds a secret
 	// (ut-docs#3145); the writers redact again, a no-op on this text.
 	msg := Redact(fmt.Sprintf(format, args...))
-	remember(level, key, msg, onDevice)
+	remember(level, key, msg, onDevice || aboutFreeSpace(args))
 	globalRing.add(time.Now(), level, format, msg)
 	l.log.Printf("%s [%s] %s", ts, level.String(), msg)
 }
@@ -339,17 +343,30 @@ func (l *Logger) WarnProblemf(key, format string, args ...any) {
 // hostGOOS is the running system; a var for its test.
 var hostGOOS = runtime.GOOS
 
-// WarnDiskProblemf is WarnProblemf for a line that tells how much storage is
-// free. On an iPhone or iPad it stays on the device: the app's privacy manifest
-// names Apple's reason E174.1 for reading free space, and what is read for that
-// reason "may not be sent off-device".
+// WarnDiskProblemf is WarnProblemf for a line that tells, in its own words, how
+// much storage is free (see Problem.OnDevice).
 func (l *Logger) WarnDiskProblemf(key, format string, args ...any) {
-	l.logLine(Warn, key, hostGOOS == "ios", format, args...)
+	l.logLine(Warn, key, true, format, args...)
 }
 
-// MayLeaveDevice drops the lines that must stay on the device. Everything that
+// aboutFreeSpace: one of args is an error made from measured free space
+// (diskspace.NewError), however deep it is wrapped.
+func aboutFreeSpace(args []any) bool {
+	for _, a := range args {
+		var m interface{ StaysOnDevice() bool }
+		if err, ok := a.(error); ok && errors.As(err, &m) && m.StaysOnDevice() {
+			return true
+		}
+	}
+	return false
+}
+
+// MayLeaveDevice drops the lines that must stay on this device. Everything that
 // sends Problems away (the cloud heartbeat, a problem report) goes through it.
 func MayLeaveDevice(ps []Problem) []Problem {
+	if hostGOOS != "ios" {
+		return ps
+	}
 	out := make([]Problem, 0, len(ps))
 	for _, p := range ps {
 		if !p.OnDevice {

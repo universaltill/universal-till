@@ -10,6 +10,8 @@ struct UniversalTillApp: App {
     @StateObject private var till = TillController()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() { StillCamera.install() } // before any page can open a file panel
+
     var body: some Scene {
         WindowGroup {
             ContentView(till: till)

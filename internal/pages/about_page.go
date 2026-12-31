@@ -76,6 +76,9 @@ func registerAbout(mux *http.ServeMux, d *common.Deps) {
 			"deleteURL":    aboutDeleteAccountURL,
 			"licencesPath": aboutLicencesPath,
 			"linksOpen":    aboutLinksOpen(),
+			// An Android till may have no browser, or be pinned to this app: a
+			// tap then goes nowhere, so the address is readable as well.
+			"showAddresses": !aboutLinksOpen() || aboutGOOS == "android",
 		}
 		if d != nil {
 			data["theme"] = d.ResolvedTheme(r)

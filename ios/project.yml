@@ -152,7 +152,8 @@ targets:
         # Barcode scanning with the camera from the web UI.
         NSCameraUsageDescription: Universal Till uses the camera to scan barcodes and pairing QR codes, and to take item photos.
         # No NSMicrophoneUsageDescription: nothing records sound (voice notes
-        # were removed, ut-docs#7817) and TillWebView refuses the microphone.
+        # were removed, ut-docs#7817), TillWebView refuses the microphone and
+        # StillCamera keeps video recording out of every file panel.
         # Stripe Terminal (Tap to Pay on iPhone, ut-docs#3049): card
         # payments are disabled without location, and the SDK's discovery
         # asserts without the Bluetooth key even for Tap to Pay. No
@@ -194,6 +195,8 @@ targets:
       - path: UniversalTill/Reader/Core
       # Share/print sheet rules (ut-docs#7446, #7453): pure Foundation.
       - path: UniversalTill/Shell/Core
+      # No video from any camera screen (UIKit only).
+      - path: UniversalTill/Shell/StillCamera.swift
       # The reader frame goldens the Go and Kotlin tests share (Go owns them;
       # read-only here), bundled as testdata/reader_*.json.
       - path: ../internal/fleetlink/testdata

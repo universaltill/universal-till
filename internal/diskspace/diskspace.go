@@ -26,6 +26,22 @@ const MaxPercentFloorBytes uint64 = 5 << 30
 // callers treat it as "unknown" and never prune or warn on it.
 var ErrUnsupported = errors.New("diskspace: no free-space probe on this platform")
 
+// spaceError is an error that tells how much room is left.
+type spaceError string
+
+func (e *spaceError) Error() string { return string(*e) }
+
+// StaysOnDevice keeps a log line with this error on an iPhone or iPad
+// (logging.Problem.OnDevice).
+func (*spaceError) StaysOnDevice() bool { return true }
+
+// NewError is errors.New for a refusal decided by a Probe. Use it for every
+// such error: the log then keeps it on the device where that is required.
+func NewError(text string) error {
+	e := spaceError(text)
+	return &e
+}
+
 // Usage is one probe of the disk holding a path, in bytes. Free is what an
 // unprivileged process may still write (statfs f_bavail, Windows'
 // FreeBytesAvailable), not the root-reserved blocks a till can't use.
