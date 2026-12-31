@@ -569,3 +569,65 @@ func TestTermsAccept_ANewerAgreementIsPulledAndAskedAgain(t *testing.T) {
 		t.Errorf("terms_version = %q; Settings must not show an acceptance the cloud refused", v)
 	}
 }
+
+// Review of 2026-12-31: the till's own time goes with the acceptance, as a
+// second fact for the audit log.
+func TestTermsAccept_SendsTheTillsOwnTime(t *testing.T) {
+	s := termsSetup(t)
+	askState(t, s)
+	raw, _, _ := s.Get(context.Background(), termsnotice.KeyState)
+	want := termsnotice.ParseState(raw, "store-1")[termsnotice.AcceptVersion].AcceptedAt
+	code := http.StatusOK
+	srv, got, _ := acceptCloud(t, &code)
+	syncTermsNotices(context.Background(), testCfg(srv.URL), s, nil)
+	if len(*got) != 1 || want == "" || (*got)[0]["accepted_at"] != want {
+		t.Errorf("sent %v, want accepted_at %q", *got, want)
+	}
+}
+
+// The till was moved to another shop while the acceptance was on its way: the
+// answer marks nothing in Settings for the shop the till is in now.
+func TestTermsAccept_AnAnswerAfterAMoveMarksNothing(t *testing.T) {
+	for _, code := range []int{http.StatusOK, http.StatusConflict} {
+		s := termsSetup(t)
+		askState(t, s)
+		ctx := context.Background()
+		_ = enroll.RecordTermsAcceptance(ctx, s, "de")
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				_ = s.Set(ctx, "marketplace.store_id", "store-2")
+				w.WriteHeader(code)
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+		srv.Close()
+		if enroll.TermsSent(ctx, s) {
+			t.Errorf("%d: marked as sent for the new shop", code)
+		}
+		if _, _, _, ok := enroll.AcceptedTerms(ctx, s); !ok {
+			t.Errorf("%d: the new shop's acceptance was cleared", code)
+		}
+	}
+}
+
+// Only the till knows that a person registered it, which is one of the signs
+// that the shop uses the cloud service (ADR-0289 decision 18).
+func TestTermsNotices_SaysWhenAPersonRegisteredTheTill(t *testing.T) {
+	for auto, want := range map[string]string{"true": "", "": "person"} {
+		s := termsSetup(t)
+		ctx := context.Background()
+		_ = s.Set(ctx, enroll.KeyAutoRegistered, auto)
+		got := "no pull"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = r.URL.Query().Get("registered_by")
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+		srv.Close()
+		if got != want {
+			t.Errorf("auto_registered=%q: registered_by = %q, want %q", auto, got, want)
+		}
+	}
+}

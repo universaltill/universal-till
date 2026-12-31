@@ -85,6 +85,11 @@ func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.Se
 		l = lang()
 	}
 	q := url.Values{"store_id": {m.StoreID}, "lang": {l}}
+	if !enroll.AutoRegistered(ctx, settings) {
+		// The cloud cannot know it, and asks only a shop that uses the cloud
+		// service to accept the terms (ADR-0289 decision 18).
+		q.Set("registered_by", "person")
+	}
 	status, body, err := termsNoticeDo(ctx, http.MethodGet, base+"?"+q.Encode(), m.MerchantToken, nil)
 	if err != nil {
 		logging.L().Warnf("cloudsync: terms notices not read (will retry): %v", err)
@@ -316,6 +321,7 @@ func sendTermsAcceptances(ctx context.Context, settings *data.SettingsRepo, targ
 		payload, _ := json.Marshal(map[string]string{
 			"store_id": storeID, "terms_version": a.Version, "dpa_version": a.DPAVersion,
 			"terms_locale": a.Locale, "actor_role": "manager", "app_version": a.AppVersion,
+			"accepted_at": a.At,
 		})
 		status, _, err := termsNoticeDo(ctx, http.MethodPost, target, token, payload)
 		var change func(termsnotice.State) (termsnotice.State, bool)
@@ -345,6 +351,11 @@ func sendTermsAcceptances(ctx context.Context, settings *data.SettingsRepo, targ
 		if err := changeTermsNoticeRecord(ctx, settings, storeID, change); err != nil {
 			logging.L().Warnf("cloudsync: terms acceptance mark not stored: %v", err)
 			continue
+		}
+		// What Settings shows is this till's, not the shop's: only while the till
+		// is still in the shop that answered.
+		if !enroll.InShop(ctx, settings, storeID) {
+			return
 		}
 		if err := mark(); err != nil {
 			logging.L().Warnf("cloudsync: terms acceptance marker for Settings not stored: %v", err)

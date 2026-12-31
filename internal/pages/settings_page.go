@@ -1675,33 +1675,33 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 		}
 		// Validated BEFORE checkOrElevate, like /api/enrol/now: a request
 		// that would be refused must not burn an approver's PIN.
-		accepted := termsAlreadyAccepted(r.Context(), d)
-		if !accepted && !termsTicked(r) {
-			fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, "settings.enrol.terms.accept_required")))
+		ticked, done := termsBox(w, r, d, locale)
+		if done {
 			return
 		}
 		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
 			renderElevationPrompt(w, r, "/api/enrol/terms", "#terms-msg",
 				httpx.T(locale, "elevation.summary.enrol_terms"),
-				[]elevationHiddenField{{Name: "accept_terms", Value: r.Form.Get("accept_terms")}}, elev)
+				[]elevationHiddenField{{Name: "accept_terms", Value: r.Form.Get("accept_terms")}, {Name: "dpa_version", Value: r.Form.Get("dpa_version")}}, elev)
 			return
 		}
-		if !accepted {
-			if err := enroll.RecordTermsAcceptance(r.Context(), d.Settings, locale); err != nil {
+		if ticked {
+			if err := takeTermsBox(r.Context(), d, elev, locale); err != nil {
 				logging.L().Errorf("enrol terms: record terms acceptance: %v", err)
 				fmt.Fprintf(w, `<span class="error">❌ %s</span>`, html.EscapeString(httpx.T(locale, "settings.error.save_failed")))
 				return
 			}
 		}
-		// The same question may wait on the accept page; it is answered now.
-		settleTermsAsk(r.Context(), d, elev, locale)
 		if err := enroll.SendTermsAcceptance(r.Context(), d.Cfg, d.Settings); err != nil {
 			// The raw reason (the cloud's English JSON or a transport error
 			// naming the endpoint) is logged, never rendered (ut-docs#3861).
 			logging.L().Warnf("enrol terms send failed: %v", err)
 			key := "settings.enrol.terms.send_failed"
 			switch {
+			case errors.Is(err, enroll.ErrTermsChanged):
+				key = "settings.enrol.terms.changed"
+				requestOperatorCheckin(d, operatorCheckinWindow) // asks again with the new version
 			case enroll.IsServiceRefused(err):
 				key = "settings.enrol.service_unavailable"
 			case errors.Is(err, enroll.ErrTillNotRegistered):

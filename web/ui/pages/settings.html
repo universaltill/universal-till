@@ -221,7 +221,7 @@
     {{ else }}
     <div id="terms-block" class="set-gap-s">
       {{ template "enrol_terms.html" (dict "terms" .terms "id" "registered-accept-terms") }}
-      <button class="btn btn-touch" hx-post="/api/enrol/terms" hx-target="#terms-msg" hx-swap="innerHTML" hx-include="#registered-accept-terms" hx-sync="this:drop" hx-disabled-elt="this">{{ T "settings.enrol.terms.accept_btn" }}</button>
+      <button class="btn btn-touch" hx-post="/api/enrol/terms" hx-target="#terms-msg" hx-swap="innerHTML" hx-include="#registered-accept-terms" hx-vals='{{ jsonVals "dpa_version" .terms.dpaVersion }}' hx-sync="this:drop" hx-disabled-elt="this">{{ T "settings.enrol.terms.accept_btn" }}</button>
     </div>
     <span id="terms-msg" aria-live="polite"></span>
     {{ end }}

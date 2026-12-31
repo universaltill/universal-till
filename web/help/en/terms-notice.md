@@ -26,7 +26,7 @@ A manager can also open the notice at any time: while it has not been read, a ro
 1. **What changed**, in a few lines written by us for that version. If there is no text in your language, the English text is shown.
 2. **Published on**: the date printed on the published document.
 3. **You were first shown this notice on**: the day a manager of your shop first saw it, on any till of the shop or on my.universaltill.com. Our cloud sets this day when it hears from the till. Until then the page says that the dates are counted on this till and are not final. If your shop was shown the notice earlier on another till or on my.universaltill.com, the dates count from that earlier day. If your tills ever printed two different last days, we honour a request to end that reaches us by the later of them.
-4. **Applies to your shop after**: 30 days after that day. Until the end of that day the version you accepted earlier continues for your shop, and you may end the Merchant Terms, and cancel any paid plan, without charge if you do not accept the change. Write to support@universaltill.com and name your shop. If your shop has an account, you can instead cancel any paid plan and remove your tills on my.universaltill.com.
+4. **Applies in full to your shop after**: 30 days after that day. A new version applies from the day it is published, but we do not rely on a change that is not in your favour before this day is over. Until the end of that day the version you accepted earlier continues for your shop in those points, and you may end the Merchant Terms, and cancel any paid plan, without charge if you do not accept the change. Write to support@universaltill.com and name your shop. If your shop has an account, you can instead cancel any paid plan and remove your tills on my.universaltill.com.
 5. **The full text**: the web address, and a QR code of it. Scan the code with a phone; the till does not need to be online.
 
 ## The two buttons
@@ -48,7 +48,7 @@ A new version of the Merchant Terms is shown in the same way. Accepting it is a 
 
 ## If your shop has not accepted the terms yet
 
-If our cloud has no acceptance on record for your shop, the same page is called **Accept our terms**. It opens at the same moments, to a manager or the owner only, and never during a sale. A row at the top of **Settings** links to it.
+If your shop uses our cloud service (sync, my.universaltill.com, a paid plan) and our cloud has no acceptance on record for it, the same page is called **Accept our terms**. It opens at the same moments, to a manager or the owner only, and never during a sale. A row at the top of **Settings** links to it.
 
 1. Read the **Merchant Terms** and the **Data Processing Agreement**. Each has a link and a QR code for your phone.
 2. Tick the box. With it you accept both documents for the business and confirm that you may do so.
@@ -56,7 +56,7 @@ If our cloud has no acceptance on record for your shop, the same page is called 
 
 **Later** closes the page and you can go on selling. "I have read this", pressed before an update of the till, does not count as an acceptance.
 
-The till keeps who accepted, when, in which language and which versions, and writes it to the audit log. It sends the cloud the versions, the language, the role and the till release, never the person's name. If you accept while the till is offline, it sends the acceptance later. You can also accept in **Settings**, under **Tills & devices**, **Shop and sync**, or as the owner on my.universaltill.com. If this till is moved to another shop, that shop is asked itself.
+The till keeps who accepted, when, in which language and which versions, and writes it to the audit log. It sends the cloud the versions, the language, the role and the till release, never the person's name. If you accept while the till is offline, it sends the acceptance later. You can also accept in **Settings**, under **Tills & devices**, **Shop and sync**, or as the owner on my.universaltill.com. **Send to the cloud** there sends an acceptance this till has stored; if the cloud asks for a new one, it opens this page instead. If this till is moved to another shop or registered as a new one, that shop is asked itself. The till sells without the terms; you need them only for the cloud service.
 
 ## A till that is offline
 

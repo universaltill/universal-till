@@ -10,6 +10,7 @@ import (
 	"html"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -45,8 +46,67 @@ func termsAskView(n termsnotice.Notice, e termsnotice.Entry, locale string) map[
 	return v
 }
 
-// settleTermsAsk answers a waiting ask after the terms were accepted in
-// Settings, so it does not open at the next sign-in.
+// openTermsAsk is the question that waits on this till, if one does.
+func openTermsAsk(ctx context.Context, d *common.Deps) (termsnotice.Notice, bool) {
+	ns, st := loadTermsNotices(ctx, d)
+	for _, n := range termsnotice.Open(ns, st) {
+		if n.AcceptRequired {
+			return n, true
+		}
+	}
+	return termsnotice.Notice{}, false
+}
+
+// shownDPAVersion is the agreement version the accept box names: the one the
+// cloud asks for, else the one of this build.
+func shownDPAVersion(ctx context.Context, d *common.Deps) string {
+	if n, ok := openTermsAsk(ctx, d); ok {
+		return n.DPAVersion
+	}
+	return enroll.DPAVersion
+}
+
+// termsBox checks a press on one of the accept boxes outside the accept page
+// (Settings, the connect page) before anything is recorded. ticked: the box
+// was ticked for the versions shown now. done: the answer is written. Without
+// a tick a waiting question leads to the page that asks it: sending an
+// acceptance of long ago again answers nothing (review 2026-12-31).
+func termsBox(w http.ResponseWriter, r *http.Request, d *common.Deps, locale string) (ticked, done bool) {
+	refuse := func(key string) (bool, bool) {
+		fmt.Fprintf(w, `<span class="error" role="alert">❌ %s</span>`, html.EscapeString(httpx.T(locale, key)))
+		return false, true
+	}
+	n, asked := openTermsAsk(r.Context(), d)
+	accepted := termsAlreadyAccepted(r.Context(), d)
+	// No box is offered once accepted, unless the cloud asks: a second press of
+	// the same form is no second acceptance.
+	if termsTicked(r) && (asked || !accepted) {
+		if shown := r.Form.Get("dpa_version"); shown != "" && shown != shownDPAVersion(r.Context(), d) {
+			return refuse("settings.enrol.terms.changed")
+		}
+		return true, false
+	}
+	if asked {
+		w.Header().Set("HX-Redirect", termsnotice.PathPage+"?id="+url.QueryEscape(n.ID))
+		return false, true
+	}
+	if !accepted {
+		return refuse("settings.enrol.terms.accept_required")
+	}
+	return false, false
+}
+
+// takeTermsBox records a ticked box and settles the question that waits.
+func takeTermsBox(ctx context.Context, d *common.Deps, elev elevationCheck, locale string) error {
+	if err := enroll.RecordTermsAcceptanceOf(ctx, d.Settings, locale, shownDPAVersion(ctx, d)); err != nil {
+		return err
+	}
+	settleTermsAsk(ctx, d, elev, locale)
+	return nil
+}
+
+// settleTermsAsk answers a waiting ask after the box was ticked in Settings or
+// on the connect page, so it does not open at the next sign-in.
 func settleTermsAsk(ctx context.Context, d *common.Deps, elev elevationCheck, locale string) {
 	ns, _ := loadTermsNotices(ctx, d)
 	for _, n := range ns {
@@ -115,7 +175,7 @@ func registerTermsAccept(mux *http.ServeMux, d *common.Deps, posRepo *data.POSRe
 		first, err := acceptTermsAsk(ctx, d, elev, n, role, locale, false)
 		if err == nil && first {
 			// What Settings shows. Not sent yet: the next check-in sends it.
-			err = enroll.RecordTermsAcceptance(ctx, d.Settings, locale)
+			err = enroll.RecordTermsAcceptanceOf(ctx, d.Settings, locale, n.DPAVersion)
 		}
 		if err != nil {
 			if !respondSettingsSyncError(w, r, err) {

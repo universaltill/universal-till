@@ -21,6 +21,7 @@
       <p>{{ T "cloud.connect.terms_intro" }}</p>
       <label class="cloud-terms"><input type="checkbox" id="cloud-terms" name="accept_terms" required>
         <span>{{ .terms.label }}</span></label>
+      <input type="hidden" name="dpa_version" value="{{ .terms.dpaVersion }}">
       {{ end }}
       <a class="cloud-terms-link" href="{{ .terms.url }}" target="_blank" rel="noopener" hx-boost="false">{{ T "settings.enrol.terms.link" }}</a>
       <a class="cloud-terms-link" href="{{ .terms.dpaUrl }}" target="_blank" rel="noopener" hx-boost="false">{{ T "settings.enrol.terms.dpa_link" }}</a>

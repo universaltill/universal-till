@@ -756,7 +756,7 @@ func StartAsNewStore(ctx context.Context, cfg *config.Config, kv Settings) (Stat
 	candidate := "till-" + uuid.NewString()
 	// No noteRegisterOutcome: its block marks would describe a device id the
 	// till never adopted.
-	res, err := registerSend(ctx, m, name, kv, "", candidate)
+	res, err := registerSend(ctx, m, name, kv, "", candidate, true)
 	if err != nil {
 		return CurrentStatus(), err
 	}
@@ -1222,7 +1222,7 @@ func register(ctx context.Context, m config.MarketplaceConfig, storeName string,
 	mu.RLock()
 	deviceID := cur.DeviceID
 	mu.RUnlock()
-	res, err := registerSend(ctx, m, storeName, kv, expectStoreID, deviceID)
+	res, err := registerSend(ctx, m, storeName, kv, expectStoreID, deviceID, false)
 	if err != nil {
 		return err
 	}
@@ -1243,7 +1243,7 @@ type registerResult struct {
 // read kv and the signing-key cache, and log). Register
 // as a new shop relies on that to stay undoable until the cloud said yes
 // (ut-docs#6424).
-func registerSend(ctx context.Context, m config.MarketplaceConfig, storeName string, kv Settings, expectStoreID, deviceID string) (registerResult, error) {
+func registerSend(ctx context.Context, m config.MarketplaceConfig, storeName string, kv Settings, expectStoreID, deviceID string, newShop bool) (registerResult, error) {
 	var region, country string
 	if v, _, err := kv.Get(ctx, StoreCountrySettingsKey); err == nil {
 		region = regionForCountry(v)
@@ -1302,14 +1302,14 @@ func registerSend(ctx context.Context, m config.MarketplaceConfig, storeName str
 	// registrations collect it first, as do the plugin store's Download and
 	// install-from-marketplace (ut-docs#4791); the other lazy triggers
 	// (wizard base plugins, cloud-directed installs, update, TSE) send it only
-	// if already recorded.
+	// if already recorded. "Register as a new shop" sends none: what is stored
+	// was accepted for the shop the till leaves (review 2026-12-31).
 	termsSent := ""
-	if v, loc, _, ok := AcceptedTerms(ctx, kv); ok {
-		termsSent = v
-		fields["terms_version"] = v
-		if loc != "" {
-			fields["terms_locale"] = loc
+	if !newShop {
+		for k, v := range termsFields(ctx, kv) {
+			fields[k] = v
 		}
+		termsSent, _ = fields["terms_version"].(string)
 	}
 	url := strings.TrimRight(m.EndpointURL, "/") + "/v1/stores/register"
 	// send posts the register body with the given approval_key object (nil:

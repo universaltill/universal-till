@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
 )
 
@@ -24,6 +25,11 @@ import (
 // AcceptedTerms reports false and the accept step is shown again.
 const TermsVersion = "merchant-terms-v1.0"
 
+// DPAVersion is the Data Processing Agreement version the accept box of this
+// build names and links. When the cloud asks for an acceptance it names the
+// version itself, and that one is shown and stored instead.
+const DPAVersion = "dpa-v1.2"
+
 // Per-till settings holding the operator's acceptance. They belong to the
 // till that registers, so they are per-till (data.PerTillSettingPrefixes,
 // db.TillCloudIdentityPrefixes) and never sync or join-copy to another till.
@@ -31,11 +37,19 @@ const (
 	keyTermsVersion    = "marketplace.terms_version"
 	keyTermsLocale     = "marketplace.terms_locale"
 	keyTermsAcceptedAt = "marketplace.terms_accepted_at" // RFC3339 UTC
+	// keyTermsDPAVersion is the agreement version shown with that acceptance;
+	// empty for one stored by a build before 2026-12-31: nobody can say which
+	// version was shown then, so the till does not either.
+	keyTermsDPAVersion = "marketplace.terms_dpa_version"
 	// keyTermsSentVersion is the terms version the cloud has confirmed for
 	// this till (register() sent it, or POST /v1/stores/terms answered 200).
 	// Same terms_ prefix, so it is per-till and never joins/syncs.
 	keyTermsSentVersion = "marketplace.terms_sent_version"
 )
+
+// ErrTermsChanged: the cloud did not take the acceptance because the agreement
+// has a newer version than the one shown. The stored acceptance is forgotten.
+var ErrTermsChanged = errors.New("the agreement has a newer version than the one accepted")
 
 // ErrNoTermsAcceptance: SendTermsAcceptance was called with no acceptance of
 // the current TermsVersion recorded on this till.
@@ -87,7 +101,14 @@ func termsLang(locale string) string {
 // Callers invoke it only after an explicit tick on an operator-initiated
 // registration; nothing here ever records an acceptance on its own.
 func RecordTermsAcceptance(ctx context.Context, kv Settings, locale string) error {
+	return RecordTermsAcceptanceOf(ctx, kv, locale, DPAVersion)
+}
+
+// RecordTermsAcceptanceOf is RecordTermsAcceptance for a page that showed the
+// agreement version dpa.
+func RecordTermsAcceptanceOf(ctx context.Context, kv Settings, locale, dpa string) error {
 	for _, e := range [][2]string{
+		{keyTermsDPAVersion, dpa},
 		{keyTermsVersion, TermsVersion},
 		{keyTermsLocale, termsLang(locale)},
 		{keyTermsAcceptedAt, time.Now().UTC().Format(time.RFC3339)},
@@ -104,7 +125,7 @@ func RecordTermsAcceptance(ctx context.Context, kv Settings, locale string) erro
 // till joined another shop, or the cloud did not take it because the
 // agreement has a newer version. The person is asked again.
 func ClearTermsAcceptance(ctx context.Context, kv Settings) error {
-	for _, k := range []string{keyTermsVersion, keyTermsLocale, keyTermsAcceptedAt, keyTermsSentVersion} {
+	for _, k := range []string{keyTermsVersion, keyTermsLocale, keyTermsAcceptedAt, keyTermsDPAVersion, keyTermsSentVersion} {
 		if err := kv.Set(ctx, k, ""); err != nil {
 			return err
 		}
@@ -134,6 +155,33 @@ func AcceptedTerms(ctx context.Context, kv Settings) (version, locale, acceptedA
 	return version, locale, acceptedAt, true
 }
 
+// termsFields are the fields of an acceptance in a request to the cloud: what
+// was accepted, when by this till's clock, and the agreement shown, if known.
+// Empty when nothing current is stored.
+func termsFields(ctx context.Context, kv Settings) map[string]string {
+	version, locale, at, ok := AcceptedTerms(ctx, kv)
+	if !ok {
+		return nil
+	}
+	dpa, _, _ := kv.Get(ctx, keyTermsDPAVersion)
+	out := map[string]string{"terms_version": version}
+	for k, v := range map[string]string{"terms_locale": locale, "accepted_at": at, "dpa_version": dpa} {
+		if v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// InShop reports whether this till is still in the shop storeID: an answer
+// that arrives after a move belongs to the shop the till left. A till whose
+// identity is not in the settings (set in the environment) never moves.
+func InShop(ctx context.Context, kv Settings, storeID string) bool {
+	now, _, err := kv.Get(ctx, keyStoreID)
+	now = strings.TrimSpace(now)
+	return err == nil && (now == "" || now == strings.TrimSpace(storeID))
+}
+
 // TermsSent reports whether the cloud has been told about this till's
 // acceptance of the current TermsVersion.
 func TermsSent(ctx context.Context, kv Settings) bool {
@@ -158,14 +206,12 @@ func SendTermsAcceptance(ctx context.Context, cfg *config.Config, kv Settings) e
 	if m.EndpointURL == "" || storeID == "" || token == "" {
 		return ErrTillNotRegistered
 	}
-	version, locale, _, ok := AcceptedTerms(ctx, kv)
-	if !ok {
+	fields := termsFields(ctx, kv)
+	if fields == nil {
 		return ErrNoTermsAcceptance
 	}
-	fields := map[string]string{"store_id": storeID, "terms_version": version}
-	if locale != "" {
-		fields["terms_locale"] = locale
-	}
+	version := fields["terms_version"]
+	fields["store_id"], fields["app_version"] = storeID, buildinfo.Version
 	payload, err := json.Marshal(fields)
 	if err != nil {
 		return err
@@ -182,6 +228,15 @@ func SendTermsAcceptance(ctx context.Context, cfg *config.Config, kv Settings) e
 		return err
 	}
 	defer resp.Body.Close()
+	if !InShop(ctx, kv, storeID) {
+		return ErrTillNotRegistered
+	}
+	if resp.StatusCode == http.StatusConflict {
+		if err := ClearTermsAcceptance(ctx, kv); err != nil {
+			return err
+		}
+		return ErrTermsChanged
+	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return newCloudHTTPError("terms", resp.StatusCode, strings.TrimSpace(string(body)))

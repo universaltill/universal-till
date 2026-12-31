@@ -39,7 +39,7 @@ func AskedAgain(st State, items []Notice) (State, bool) {
 	changed := false
 	for _, n := range items {
 		if e := st[n.ID]; n.AcceptRequired && e.AcceptedAt != "" && e.AcceptedSent {
-			st, changed = VoidAcceptance(st, Acceptance{NoticeID: n.ID, at: e.AcceptedAt}), true
+			st, changed = VoidAcceptance(st, Acceptance{NoticeID: n.ID, At: e.AcceptedAt}), true
 		}
 	}
 	return st, changed
@@ -72,7 +72,7 @@ func Accept(st State, n Notice, in AcceptInput) (State, bool) {
 // Acceptance is what the till sends the cloud: never who.
 type Acceptance struct {
 	NoticeID, Version, DPAVersion, Locale, AppVersion string
-	at                                                string
+	At                                                string // RFC 3339, this till's clock
 }
 
 // PendingAcceptances lists the acceptances the cloud has not confirmed.
@@ -80,7 +80,7 @@ func PendingAcceptances(st State) []Acceptance {
 	var out []Acceptance
 	for id, e := range st {
 		if e.AcceptedAt != "" && !e.AcceptedSent {
-			out = append(out, Acceptance{NoticeID: id, Version: e.Version, DPAVersion: e.AcceptedDPA, Locale: e.AcceptedLocale, AppVersion: e.AcceptedApp, at: e.AcceptedAt})
+			out = append(out, Acceptance{NoticeID: id, Version: e.Version, DPAVersion: e.AcceptedDPA, Locale: e.AcceptedLocale, AppVersion: e.AcceptedApp, At: e.AcceptedAt})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].NoticeID < out[j].NoticeID })
@@ -90,7 +90,7 @@ func PendingAcceptances(st State) []Acceptance {
 // MarkAccepted records that the cloud has the acceptance.
 func MarkAccepted(st State, a Acceptance) State {
 	e := st[a.NoticeID]
-	if e.AcceptedAt == "" || e.AcceptedAt != a.at {
+	if e.AcceptedAt == "" || e.AcceptedAt != a.At {
 		return st
 	}
 	e.AcceptedSent = true
@@ -102,7 +102,7 @@ func MarkAccepted(st State, a Acceptance) State {
 // sign-in. The showing stays recorded.
 func VoidAcceptance(st State, a Acceptance) State {
 	e := st[a.NoticeID]
-	if e.AcceptedAt == "" || e.AcceptedAt != a.at {
+	if e.AcceptedAt == "" || e.AcceptedAt != a.At {
 		return st
 	}
 	e.AcceptedAt, e.AcceptedBy, e.AcceptedRole, e.AcceptedLocale, e.AcceptedApp, e.AcceptedDPA = "", "", "", "", "", ""

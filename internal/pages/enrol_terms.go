@@ -41,15 +41,20 @@ func termsView(ctx context.Context, d *common.Deps, locale string) map[string]an
 		// F2 (early review): play/appstore builds link the chrome-less view of
 		// the same cloud terms (no Pricing menu); the page is published by #4670.
 		"url":     termsLinkURL(locale),
-		"label":   fmt.Sprintf(httpx.T(locale, "settings.enrol.terms.label"), enroll.TermsVersion),
+		"label":   fmt.Sprintf(httpx.T(locale, "settings.enrol.terms.label_both"), enroll.TermsVersion, shownDPAVersion(ctx, d)),
 		"dpaUrl":  enroll.DPAURL(locale, !accountLinkOutAllowed()),
 		"version": enroll.TermsVersion,
+		// Sent back with the tick: a page left open while the agreement got a
+		// new version accepts nothing.
+		"dpaVersion": shownDPAVersion(ctx, d),
 		// ut-docs#4792: false when the acceptance is stored on this till but
 		// the cloud has not confirmed it yet (registered before the terms
 		// step, or the till was offline).
 		"sent": enroll.TermsSent(ctx, d.Settings),
 	}
-	if version, _, at, ok := enroll.AcceptedTerms(ctx, d.Settings); ok {
+	// While the cloud asks, the box is offered whatever this till has stored.
+	_, asked := openTermsAsk(ctx, d)
+	if version, _, at, ok := enroll.AcceptedTerms(ctx, d.Settings); ok && !asked {
 		date := at
 		if t, err := time.Parse(time.RFC3339, at); err == nil {
 			date = t.Format("2006-01-02")
