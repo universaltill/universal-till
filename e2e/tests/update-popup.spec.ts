@@ -374,6 +374,43 @@ test('Android: stopped, it stays away, and the next press asks the till again', 
   expect(asked).toBe(2);
 });
 
+// Delta review: the page may load again between Stop and the next press.
+test('Android: after Stop and a reload, the next press still asks the till', async ({ page }) => {
+  await page.addInitScript(() => { const w = window as any; w.__n = 0; w.AndroidKiosk = { installUpdate: () => { w.__n++; } }; });
+  let asked = 0;
+  await page.route('**/api/update/android-install', (r) => { asked++; return r.fulfill({ json: { data: { ok: true }, error: null } }); });
+  await page.route('**/api/update/stop', (r) => r.fulfill({ json: { data: { stopped: true }, error: null } }));
+  await open(page, { kind: 'android', via: 'android' });
+  await id(page, 'go').click();
+  await expect.poll(() => asked).toBe(1);
+  await tell(page, { state: 'downloading', percent: 10 });
+  await id(page, 'stop').click();
+  await expect(pop(page)).toBeHidden();
+  await page.reload();
+  await plant(page);
+  await tell(page, { state: 'downloading', percent: 20 });
+  await page.locator('#planted').click();
+  await id(page, 'go').click();
+  await expect.poll(() => asked).toBe(2);
+});
+
+test('Android, first setup: Stop after a reload uses the route without a sign-in', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).AndroidKiosk = { installUpdate: () => {} }; });
+  const stops: string[] = [];
+  await page.route('**/api/setup/update-stop', (r) => { stops.push(r.request().postData() || 'stop'); return r.fulfill({ json: { data: { stopped: true }, error: null } }); });
+  await page.route('**/api/update/stop', (r) => { stops.push('wrong route'); return r.fulfill({ status: 403, body: '' }); });
+  await page.goto('/settings');
+  await plant(page, { 'data-update-open': 'setup', 'data-kind': 'android', 'data-version': '9.9.9', 'data-text': OFFER.text });
+  await page.locator('#planted').click();
+  await id(page, 'go').click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('utUpdateRun'))).toContain('9.9.9');
+  await page.reload();
+  await tell(page, { state: 'downloading', percent: 20 });
+  await id(page, 'stop').click();
+  await expect(pop(page)).toBeHidden();
+  expect(stops).toEqual(['resume=1', 'stop']);
+});
+
 const SIZES = [['1024x600', 1024, 600], ['1280x800', 1280, 800], ['1920x1200', 1920, 1200], ['phone', 360, 740]] as const;
 for (const [name, width, height] of SIZES) for (const look of ['light', 'dark', 'rtl'] as const) {
   test(`fits the screen: ${name} ${look}`, async ({ page }) => {

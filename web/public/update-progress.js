@@ -105,7 +105,7 @@
   }
 
   function keep(over) {
-    try { localStorage.setItem(KEY, JSON.stringify(Object.assign({ via: run.via, then: run.then, version: run.version, at: run.at }, over))); } catch (e) { /* no storage: no resume */ }
+    try { localStorage.setItem(KEY, JSON.stringify(Object.assign({ via: run.via, then: run.then, version: run.version, at: run.at, setup: run.setup }, over))); } catch (e) { /* no storage: no resume */ }
   }
   function kept() {
     try {
@@ -193,6 +193,7 @@
     part('pin').value = ''; typed = '';
     begin(o.kind === 'android' ? 'android' : o.via, o.version);
     var mine = run;
+    mine.setup = o.via === 'setup'; // nobody can sign in yet, also after a reload
     if (o.kind === 'android') { goAndroid(o, pin); return; }
     var url = { apply: '/api/update/apply', power: '/api/power/update', setup: '/api/setup/update-apply' }[o.via];
     send(url, {
@@ -320,7 +321,7 @@
     if (!run && waitingFor && s.state === 'needs_permission') { allow(true); return; }
     if (!run && /^(downloading|ready|installing)$/.test(s.state)) { // this page loaded meanwhile
       var k = dlg() && kept();
-      if (k && k.via === 'android' && !k.quiet) run = { via: 'android', then: 'restart', version: k.version, at: k.at, active: true, misses: 0 };
+      if (k && k.via === 'android' && !k.quiet) run = { via: 'android', then: 'restart', version: k.version, at: k.at, setup: k.setup, active: true, misses: 0 };
     }
     // Android's window went away after the grace timer had already let go.
     if (!run && quiet && offer && offer.kind === 'android' && s.state === 'closed' && s.error !== 'timer') { failed(t('installer-closed')); return; }
@@ -351,7 +352,7 @@
     if (!mine) return;
     part('text').textContent = t('wait');
     dlg().querySelector('[data-update-do="stop"]').hidden = true;
-    send(mine.via === 'setup' || (offer && offer.via === 'setup') ? '/api/setup/update-stop' : '/api/update/stop', { method: 'POST' }, 15000).then(function (r) {
+    send(mine.via === 'setup' || mine.setup ? '/api/setup/update-stop' : '/api/update/stop', { method: 'POST' }, 15000).then(function (r) {
       if (run !== mine || !r.ok) return; // too late: it installs, and the next report says so
       if (window.utAndroidUpdater) window.utAndroidUpdater.stopped();
       stop(); forget(); close();

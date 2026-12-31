@@ -38,38 +38,77 @@ type updateStopper struct {
 
 var updateStop updateStopper
 
-// guard makes one update stoppable. The caller passes the returned context and
-// idle rule to the install and calls end when it returned (or did not start).
-func (s *updateStopper) guard(ctx context.Context, idle func() bool) (gctx context.Context, gidle func() bool, end func()) {
-	gctx, cancel := context.WithCancelCause(ctx)
-	done, mine := make(chan struct{}), false
-	s.Lock()
-	s.stop, s.done, s.held, s.stopped = cancel, done, false, false
-	s.Unlock()
-	gidle = func() bool {
+// stoppable is one update that "Stop, update later" can end. Install with its
+// ctx and idle; call begin when it really starts and end when it returned.
+type stoppable struct {
+	s      *updateStopper
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	idle   func() bool
+	done   chan struct{}
+	mine   bool // the install began (under s's lock)
+}
+
+func (s *updateStopper) guard(ctx context.Context, idle func() bool) *stoppable {
+	u := &stoppable{s: s, done: make(chan struct{})}
+	u.ctx, u.cancel = context.WithCancelCause(ctx)
+	u.idle = func() bool {
 		s.Lock()
 		defer s.Unlock()
-		if mine { // asked again, before the restart
+		if u.mine { // asked again, before the restart
 			return idle == nil || idle()
 		}
-		if gctx.Err() != nil || (idle != nil && !idle()) {
+		if u.ctx.Err() != nil || (idle != nil && !idle()) {
 			return false
 		}
-		mine = true
-		if s.done == done {
+		u.mine = true
+		if s.done == u.done {
 			s.held = true
 		}
 		return true
 	}
-	return gctx, gidle, func() {
-		s.Lock()
-		defer s.Unlock()
-		if s.done == done && s.stop != nil {
-			s.stop = nil
-			close(done)
-		}
-		// gctx is left alone: what was installed asks its idle rule again before
-		// the restart. It ends with the app's own context.
+	return u
+}
+
+// begin makes u the update that Stop ends. Not before it is sure to run: a
+// start refused as "already running" must leave the running one its Stop.
+func (u *stoppable) begin() {
+	u.s.Lock()
+	defer u.s.Unlock()
+	u.s.stop, u.s.done, u.s.held, u.s.stopped = u.cancel, u.done, u.mine, false
+}
+
+// beginIfFree is begin for an install that finds out itself whether another
+// one runs.
+func (u *stoppable) beginIfFree() {
+	u.s.Lock()
+	free := u.s.stop == nil
+	u.s.Unlock()
+	if free {
+		u.begin()
+	}
+}
+
+// end leaves ctx alone: what was installed asks its idle rule again before the
+// restart. It ends with the app's own context.
+func (u *stoppable) end() {
+	u.s.Lock()
+	defer u.s.Unlock()
+	if u.s.done == u.done && u.s.stop != nil {
+		u.s.stop = nil
+		close(u.done)
+	}
+}
+
+func (u *stoppable) wasStopped() bool { return errors.Is(context.Cause(u.ctx), errUpdateStopped) }
+
+// otherBegins: an update nobody can stop here (the night's) begins. From now on
+// the status tells how that one goes, not that an earlier one was stopped.
+func (s *updateStopper) otherBegins() {
+	s.Lock()
+	defer s.Unlock()
+	if s.stop == nil {
+		s.stopped = false
 	}
 }
 

@@ -75,9 +75,28 @@ Shown only while the update downloads.
   without asking. The shell asks the till right before it installs; after a stop
   the answer is no until somebody presses "Update now" again. The night update has
   its own rule and still runs.
-- An additional till that was stopped does not start again by itself before it
-  restarts, the next night, or a press.
+- An additional till that was stopped starts again after a restart or a press. The
+  next night it does so only with "Only at the nightly update time".
 - Anyone signed in at the till may stop; a kiosk or a board may not.
 
 The new `update.box.*` texts are English only here; German and the other languages
 come through Weblate, as the repo's rule says.
+
+## Independent delta review, 2026-12-31, `0cd746e42fdf5a2b0810d988a94813f3baf9aa9e`: approved
+
+The code findings of the first review are fixed and their failing cases were run
+again. With a frozen server the popup lets go after 182 seconds. A real update was
+stopped at 22%, a sale could be opened at once, and a second try installed 1.1.0.
+Stop during the restart was refused (409). In 20,000 rounds of stop against
+install, none did both. 31 popup browser tests, the targeted Go tests with the race
+detector and 14 guards pass. Not checked: real devices, a real night update, German
+text. `guard-docs-shots` was not rerun; pictures follow in the release branch.
+
+Its small findings, each fixed after the review with a test that failed first:
+
+| Finding | State |
+|---|---|
+| A. A second start refused as busy removed Stop from the running download | Fixed: an update is registered only when it is sure to run |
+| B. Android: after Stop and a page reload, "Update now" ended in a false "A sale is open" | Fixed: every press asks the till |
+| C. After a stop, a later night failure was shown as "stopped" | Fixed: the night update clears it |
+| First setup on Android: Stop did nothing after a reload | Fixed: the page remembers that it is the first setup |

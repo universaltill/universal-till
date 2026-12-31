@@ -298,6 +298,7 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	// miss below) never retries twice in one day — repeated large downloads
 	// on failure would be wasteful/aggressive.
 	updateAsked.Store(false)
+	updateStop.otherBegins()
 	if due {
 		_, slotDate := autoUpdateSlot(now, hhmm, offset)
 		_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
@@ -521,15 +522,23 @@ func setUpdateApplyBackground(bgCtx context.Context, wg *sync.WaitGroup) {
 }
 
 // prepareStoppable prepares an install somebody pressed for: no answer ends it
-// soon (Attended), and "Stop, update later" ends it while it downloads.
+// soon (Attended), and "Stop, update later" ends it while it downloads: then run
+// returns errUpdateStopped.
 func prepareStoppable(ctx context.Context, prepare func(context.Context, func() bool) (func() error, error), idle func() bool) (func() error, error) {
-	gctx, gidle, end := updateStop.guard(selfupdate.Attended(ctx), idle)
-	run, err := prepare(gctx, gidle)
+	u := updateStop.guard(selfupdate.Attended(ctx), idle)
+	run, err := prepare(u.ctx, u.idle)
 	if err != nil {
-		end()
 		return nil, err
 	}
-	return func() error { defer end(); return run() }, nil
+	u.begin()
+	return func() error {
+		defer u.end()
+		err := run()
+		if err != nil && u.wasStopped() {
+			return errUpdateStopped
+		}
+		return err
+	}, nil
 }
 
 // runUpdateApply runs a prepared install in the background, joined by
@@ -544,7 +553,7 @@ func runUpdateApply(run func() error, logTag string) {
 		if wg != nil {
 			defer wg.Done()
 		}
-		if err := run(); err != nil && !updateApplyAlreadyCurrent(err) && !updateStop.wasStopped() {
+		if err := run(); err != nil && !updateApplyAlreadyCurrent(err) && !errors.Is(err, errUpdateStopped) {
 			logUpdateApplyError(updateApplyErrorStatus(err), logTag, err)
 		}
 	}()

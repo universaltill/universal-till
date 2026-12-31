@@ -241,11 +241,8 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 		}()
 		ended = true
 		if err != nil {
-			if why := context.Cause(ctx); errors.Is(why, errPowerSaleStarted) || errors.Is(why, errPowerOtherAction) {
+			if why := context.Cause(ctx); !errors.Is(err, errUpdateStopped) && (errors.Is(why, errPowerSaleStarted) || errors.Is(why, errPowerOtherAction)) {
 				err = why
-			}
-			if updateStop.wasStopped() {
-				err = errUpdateStopped
 			}
 			powerUpdateFailed(o.Version, err)
 		}
