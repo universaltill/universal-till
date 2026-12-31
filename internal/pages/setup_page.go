@@ -16,6 +16,7 @@ import (
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/logging"
+	"github.com/universaltill/universal-till/internal/netreach"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/shopdetails"
@@ -668,6 +669,11 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		}
 		_ = r.ParseForm()
 
+		// ut-docs#9045: the language the wizard's notice was drawn in, read
+		// before anything below changes the shop's language (which retires
+		// the wizard's own language cookie).
+		noticeShownIn := shownNoticeLocale(r)
+
 		// ADR-0166 §4: the cloud path. Guarded like cloud-pair; the held
 		// pairing's shop facts replace the posted ones.
 		var cloudHeld *heldCloudPairing
@@ -924,7 +930,7 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		now := time.Now().UTC().Format(time.RFC3339)
 		_ = posRepo.InsertAudit(r.Context(), nil, adminID, "user", adminID, "first_boot_setup",
 			map[string]string{"via": "wizard", "country": st.Country, "currency": st.Currency}, now, "")
-		recordSetupNoticeRead(r.Context(), d, posRepo, adminID, r.PostFormValue("notice_read") == "1", httpx.RequestLocale(r), time.Now(), now)
+		recordSetupNoticeRead(r.Context(), d, posRepo, adminID, r.PostFormValue("notice_read") == "1", noticeShownIn, time.Now(), now)
 		if sharing != "" {
 			// ADR-0238 d2: the till-side sharing record, field names only.
 			_ = posRepo.InsertAudit(r.Context(), nil, adminID, "settings", shopdetails.KeySharing, auditShopDetailsSharing,
@@ -1012,6 +1018,14 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		// paired already holds an identity, so its loop ends at once.
 		registrationAfterSetup(r.Context(), d)
 		cloud.finish()
+		// ut-docs#9045: the shop's language is saved now, so the update
+		// scheduler looks for its language pack at once, in the background.
+		// Not when the pairing failed, for the reason below, nor on a till
+		// known to be offline (no request on that path).
+		offline := d.NetReach != nil && d.NetReach.Status() == netreach.Unreachable
+		if !cloudPairFailed && !offline {
+			nudgePluginUpdate()
+		}
 		if cloudSyncing {
 			// ut-docs#5127: registration was held until the pairing was
 			// saved; a plugin left pending meanwhile retries now, under the

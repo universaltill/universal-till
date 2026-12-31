@@ -62,6 +62,8 @@ The line under the fields always says where things stand: shared with Universal 
 
 After an update, and on the setup wizard's last screen, the till shows **What your till tells Universal Till**: what is sent, why, that it is never sold, and how to stop. It never stops the till: you can keep selling, and you can read it later. A cashier never sees it, and it never appears over a sale or on a customer screen.
 
+The notice is never a mix of languages. It is shown in your language when every line of it is translated; otherwise the whole notice is shown in English.
+
 - **I have read this** records that a manager read this notice: which version, when, and on this till. The till also keeps which manager pressed it; we do not receive that. What the notice describes happens whether or not you press it.
 - **Remind me later** closes the screen. A manager is reminded up to three times (the next sign-in at least a day later, then a week later), then it stays only as a quiet item in the status bar and on the Settings → Privacy card until you read it. Read it again at any time in Settings → Privacy.
 - On the screen, the **Share these details with Universal Till** box acts on its own as soon as you change it: untick it and sharing stops straight away, with no button to press. Neither button changes it. The details you entered are listed next to it, with a link to change them in Settings → Shop details.

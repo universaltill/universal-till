@@ -590,7 +590,7 @@
           <h1>{{ T "setup.details.title" }} {{ hint (T "setup.details.hint") }}</h1>
           <fieldset class="setup-details-fieldset" :disabled="detailsSkipped">
             <input type="hidden" name="share_details_shown" value="1">
-            <div class="setup-share">
+            <div class="setup-share" lang="{{ sharelang }}" dir="{{ sharedir }}">
               <p class="setup-share-heading">{{ T "setup.details.share_heading" }}</p>
               <label class="setup-share-tick">
                 <input type="checkbox" name="share_details" value="on"{{ if .shareChecked }} checked{{ end }}
@@ -613,7 +613,7 @@
                 <template x-if="errMsg && errStep === 9 && errField === 'details_{{ .Name }}'"><span class="field-error-msg" role="alert" tabindex="-1" id="setup-err-9" x-text="errMsg"></span></template>
                 {{ if and $.errKey (eq $.errStep 9) (eq $.detailsErrField .Name) }}<span class="field-error-msg" role="alert" tabindex="-1" data-server-error x-show="srvErrStep === step">{{ T $.errKey }}</span>{{ end }}
               </label>
-              {{ if eq .Name "contact_name" }}<div class="hint-row">{{ hint (T "setup.details.contact_name_hint") }}</div>{{ end }}
+              {{ if eq .Name "contact_name" }}<div class="hint-row">{{ sharehint (T "setup.details.contact_name_hint") }}</div>{{ end }}
               {{ if eq .Name "postcode" }}
               <div class="setup-place" x-show="city.trim() !== ''">
                 <span>{{ T "setup.details.place" }}</span>
@@ -650,7 +650,7 @@
                works pressed or not. Not pressing is a postponement, nothing
                more. No tick here (it lives on the details step) and no
                "Remind me later" button. */}}
-          <div class="notice-read-wizard set-gap-s" data-testid="notice-read-wizard" x-data="{ read: false }">
+          <div class="notice-read-wizard set-gap-s" data-testid="notice-read-wizard" lang="{{ noticelang }}" dir="{{ noticedir }}" x-data="{ read: false }">
             <h2 class="h5 set-gap-s">{{ T "notice.read.title" }}</h2>
             <p class="muted">{{ T "notice.read.lead" }}</p>
             <h3 class="h6">{{ T "notice.read.sent_heading" }}</h3>
@@ -676,6 +676,7 @@
           </div>
             <p class="muted" data-testid="notice-read-effect">{{ T "notice.read.effect" }}</p>
             <p class="muted" data-testid="notice-read-receipt-line">{{ T "notice.read.receipt_setup" }}</p>
+            <input type="hidden" name="notice_lang" value="{{ noticelang }}">
             <input type="hidden" name="notice_read" value="0" x-bind:value="read ? '1' : '0'">
             <button type="button" class="btn secondary btn-touch" x-bind:aria-pressed="read ? 'true' : 'false'" @click="read = !read" data-testid="notice-read-toggle">{{ T "notice.read.confirm" }}</button>
           </div>

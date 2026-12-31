@@ -44,6 +44,20 @@ var pluginApplyUpdateFn = applyPluginUpdate
 // Restore the original value (e.g. via t.Cleanup) after overriding it.
 var pluginUpdateTickFn = pluginUpdateCheckTick
 
+// pluginUpdateNudge wakes StartPluginUpdateScheduler for one pass now
+// (ut-docs#9045: the wizard just saved the shop's language) instead of waiting
+// out its initial delay or interval. Package-level and buffered 1, as
+// basePluginRetryNudge.
+var pluginUpdateNudge = make(chan struct{}, 1)
+
+// nudgePluginUpdate never blocks: a pass already pending covers it.
+func nudgePluginUpdate() {
+	select {
+	case pluginUpdateNudge <- struct{}{}:
+	default:
+	}
+}
+
 // StartPluginUpdateScheduler runs the background installed-plugin update
 // check (ut-docs#1953). Before this, plugins.UpdateChecker.CheckForUpdates
 // had exactly one caller — the manual "Check for updates" button on
@@ -64,6 +78,7 @@ func StartPluginUpdateScheduler(ctx context.Context, d *common.Deps, wg *sync.Wa
 		defer wg.Done()
 		select {
 		case <-time.After(pluginUpdateCheckInitialDelay):
+		case <-pluginUpdateNudge:
 		case <-ctx.Done():
 			return
 		}
@@ -73,6 +88,8 @@ func StartPluginUpdateScheduler(ctx context.Context, d *common.Deps, wg *sync.Wa
 		for {
 			select {
 			case <-t.C:
+				pluginUpdateTickFn(ctx, d)
+			case <-pluginUpdateNudge:
 				pluginUpdateTickFn(ctx, d)
 			case <-ctx.Done():
 				return

@@ -368,28 +368,31 @@
   {{ with .registrationCard }}
   <div data-testid="cloud-record">
     <h3>{{ T "settings.registration.title" }}</h3>
-    <p data-testid="cloud-record-status">
+    {{ $status := "settings.registration.status.not_registered" }}{{ if eq .state "registered" }}{{ $status = "settings.registration.status.registered" }}{{ else if eq .state "paused" }}{{ $status = "settings.registration.status.paused" }}{{ end }}
+    <p data-testid="cloud-record-status" lang="{{ keylang $status }}" dir="{{ keydir $status }}">
       {{ if eq .state "registered" }}✅ {{ T "settings.registration.status.registered" }}
       {{ else if eq .state "paused" }}⏸ {{ T "settings.registration.status.paused" }}
       {{ else }}⚠️ {{ T "settings.registration.status.not_registered" }}{{ end }}
     </p>
-    <p class="muted" data-testid="cloud-record-last-checkin">{{ if .lastCheckin }}{{ printf (T "settings.registration.last_checkin") (datetime .lastCheckin) }}{{ else }}{{ T "settings.registration.no_checkin" }}{{ end }}</p>
+    {{ $checkin := "settings.registration.no_checkin" }}{{ if .lastCheckin }}{{ $checkin = "settings.registration.last_checkin" }}{{ end }}
+    <p class="muted" data-testid="cloud-record-last-checkin" lang="{{ keylang $checkin }}" dir="{{ keydir $checkin }}">{{ if .lastCheckin }}{{ printf (T "settings.registration.last_checkin") (datetime .lastCheckin) }}{{ else }}{{ T "settings.registration.no_checkin" }}{{ end }}</p>
     {{ template "checkin_notice.html" }}
     {{/* ut-docs#7716: the statement-of-fact button. Never required; what the
          notice describes happens whether or not it is pressed. Posts to the
          same endpoint as the notice-read screen (surface settings). */}}
     <div class="set-gap-s" data-testid="notice-read-privacy">
       {{ if .noticeReadReceipt }}
-      <p role="status" data-testid="notice-read-done">{{ T "notice.read.done" }}</p>
+      <p role="status" data-testid="notice-read-done" lang="{{ keylang "notice.read.done" }}" dir="{{ keydir "notice.read.done" }}">{{ T "notice.read.done" }}</p>
       {{ else }}
-      <p class="muted">{{ T "notice.read.effect" }}</p>
-      <p class="muted">{{ T "notice.read.receipt" }}</p>
+      <p class="muted" lang="{{ noticelang }}" dir="{{ noticedir }}">{{ T "notice.read.effect" }}</p>
+      <p class="muted" lang="{{ noticelang }}" dir="{{ noticedir }}">{{ T "notice.read.receipt" }}</p>
       <form id="notice-read-privacy-form" hx-boost="false">
         <input type="hidden" name="checkin_version" value="checkin-notice-v4">
         <input type="hidden" name="details_version" value="shop-details-notice-v1">
         <input type="hidden" name="surface" value="settings">
         <input type="hidden" name="next" value="/settings#settings-privacy">
-        <button type="button" class="btn secondary btn-touch" hx-post="/api/notice-read/confirm" hx-include="#notice-read-privacy-form" hx-target="#notice-read-msg" hx-swap="innerHTML" data-testid="notice-read-confirm">{{ T "notice.read.confirm" }}</button>
+        <input type="hidden" name="notice_lang" value="{{ noticelang }}">
+        <button type="button" class="btn secondary btn-touch" hx-post="/api/notice-read/confirm" hx-include="#notice-read-privacy-form" hx-target="#notice-read-msg" hx-swap="innerHTML" data-testid="notice-read-confirm" lang="{{ noticelang }}" dir="{{ noticedir }}">{{ T "notice.read.confirm" }}</button>
       </form>
       <span id="notice-read-msg" aria-live="polite"></span>
       {{ end }}
@@ -2803,7 +2806,7 @@
       </div>
       {{ range .contactFields }}
       <div class="sd-field">
-        <div class="field-head sd-head"><label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>{{ if eq .Name "contact_name" }} {{ hint (T "setup.details.contact_name_hint") }}{{ end }}</div>
+        <div class="field-head sd-head"><label for="sd-{{ .Name }}">{{ T .LabelKey }}</label>{{ if eq .Name "contact_name" }} {{ sharehint (T "setup.details.contact_name_hint") }}{{ end }}</div>
         <input type="{{ .Type }}" id="sd-{{ .Name }}" name="details_{{ .Name }}" value="{{ index $.shopDetails.details .Name }}" maxlength="{{ .Max }}" dir="{{ .Dir }}" autocomplete="{{ .Autocomplete }}"{{ if .Autocap }} autocapitalize="{{ .Autocap }}"{{ end }}{{ if .NoSpellcheck }} spellcheck="false"{{ end }}{{ if .Inputmode }} inputmode="{{ .Inputmode }}"{{ end }}{{ if ne .Name "website" }} aria-required="true" data-required{{ end }} data-kind="{{ .Name }}" data-testid="shop-details-{{ .Name }}">
         <p class="field-error-msg" role="alert" hidden data-sd-error></p>
       </div>
@@ -2823,10 +2826,10 @@
     {{ if .paid }}
     {{/* Paid plan: the business details are required and shared; no tick, no opt-out. The save sets sharing from the till's own plan state. */}}
     <div class="setup-share" data-testid="shop-details-paid">
-      <p class="setup-share-heading">{{ T "setup.details.share_heading" }}</p>
+      <p class="setup-share-heading" lang="{{ sharelang }}" dir="{{ sharedir }}">{{ T "setup.details.share_heading" }}</p>
       <input type="hidden" name="share_details" value="on">
-      <p class="sd-paid-statement" data-testid="shop-details-paid-statement">{{ T "settings.shop_details.paid_statement" }}</p>
-      <div class="sd-clamp" id="shop-details-notice-text" data-sd-clamp>
+      <p class="sd-paid-statement" data-testid="shop-details-paid-statement" lang="{{ sharelang }}" dir="{{ sharedir }}">{{ T "settings.shop_details.paid_statement" }}</p>
+      <div class="sd-clamp" id="shop-details-notice-text" data-sd-clamp lang="{{ sharelang }}" dir="{{ sharedir }}">
         <p class="muted">{{ T "settings.shop_details.paid_notice" }}</p>
         <p class="muted">{{ T "setup.details.share_more" }}</p>
       </div>
@@ -2834,12 +2837,12 @@
     </div>
     {{ else }}
     <div class="setup-share">
-      <p class="setup-share-heading">{{ T "setup.details.share_heading" }}</p>
-      <label class="setup-share-tick">
+      <p class="setup-share-heading" lang="{{ sharelang }}" dir="{{ sharedir }}">{{ T "setup.details.share_heading" }}</p>
+      <label class="setup-share-tick" lang="{{ sharelang }}" dir="{{ sharedir }}">
         <input type="checkbox" name="share_details" value="on"{{ if .share }} checked{{ end }} aria-describedby="shop-details-notice-text" data-testid="shop-details-share">
         {{ T "setup.details.share_label" }}
       </label>
-      <div class="sd-clamp" id="shop-details-notice-text" data-sd-clamp>
+      <div class="sd-clamp" id="shop-details-notice-text" data-sd-clamp lang="{{ sharelang }}" dir="{{ sharedir }}">
         <p class="muted">{{ T "setup.details.share_notice" }}</p>
         <p id="shop-details-stop" class="muted">{{ T "setup.details.share_stop" }}</p>
         <p class="muted">{{ T "settings.shop_details.unshare_confirm" }}</p>
@@ -2848,9 +2851,9 @@
       <button class="btn sd-more" type="button" hidden data-sd-more aria-expanded="false" aria-controls="shop-details-notice-text" data-more="{{ T "settings.shop_details.more" }}" data-less="{{ T "settings.shop_details.less" }}">{{ T "settings.shop_details.more" }}</button>
     </div>
     {{ end }}
-    <p class="muted sd-small" aria-live="polite" data-testid="shop-details-status" data-status="{{ .status }}">{{ if .statusAt }}{{ printf (T .status) (datetime .statusAt) }}{{ else }}{{ T .status }}{{ end }}{{ if .stopped }} <span data-testid="shop-details-stopped">{{ T "settings.shop_details.status_stopped" }}</span>{{ end }}</p>
-    {{ if not .paid }}<p class="muted sd-small">{{ T "settings.shop_details.remove_hint" }}</p>{{ end }}
-    <details class="set-gap-s sd-notice"><summary>{{ T "registration.notice.v3.title" }}</summary>{{ template "checkin_notice.html" }}</details>
+    <p class="muted sd-small" aria-live="polite" data-testid="shop-details-status" data-status="{{ .status }}"{{ if eq .status "settings.shop_details.status_off" }} lang="{{ sharelang }}" dir="{{ sharedir }}">{{ T "settings.shop_details.status_off" }}{{ else }}>{{ if .statusAt }}{{ printf (T .status) (datetime .statusAt) }}{{ else }}{{ T .status }}{{ end }}{{ end }}{{ if .stopped }} <span data-testid="shop-details-stopped" lang="{{ keylang "settings.shop_details.status_stopped" }}" dir="{{ keydir "settings.shop_details.status_stopped" }}">{{ T "settings.shop_details.status_stopped" }}</span>{{ end }}</p>
+    {{ if not .paid }}<p class="muted sd-small" data-testid="shop-details-remove-hint" lang="{{ sharelang }}" dir="{{ sharedir }}">{{ T "settings.shop_details.remove_hint" }}</p>{{ end }}
+    <details class="set-gap-s sd-notice"><summary lang="{{ noticelang }}" dir="{{ noticedir }}">{{ T "registration.notice.v3.title" }}</summary>{{ template "checkin_notice.html" }}</details>
     <div class="sd-save">
       <button class="btn primary" type="submit" data-sd-save data-testid="shop-details-save">{{ T "common.save" }}</button>
       <span class="muted sd-small" id="shop-details-blocked" aria-live="polite" data-sd-blocked></span>
