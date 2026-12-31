@@ -1337,6 +1337,8 @@ func FuncsFor(locale string) template.FuncMap {
 		}
 		return FormatMoneyDisplay(cents, locale)
 	}
+	// {{ updatebox }}: the one update popup, for base.html and the first setup.
+	funcs["updatebox"] = func() (template.HTML, error) { return updateBoxHTML(funcs) }
 	// {{ printfBDI (T "key") (money .Total) }}: like printf for ONE %s, with
 	// both parts HTML-escaped and the argument isolated in <bdi>, so an amount
 	// cannot reorder inside RTL text (ut-docs#6755).

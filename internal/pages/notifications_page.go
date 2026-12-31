@@ -53,6 +53,7 @@ type notifRowView struct {
 	Partner           bool
 	Href, Label       string
 	External          bool
+	Update            bool // the button opens the update popup
 	NoTarget          bool
 	Long              bool
 	Open              bool
@@ -199,6 +200,13 @@ func newNotifRow(d *common.Deps, r *http.Request, row notify.Row, open bool, tab
 		if href, ok := notify.Href(row.Target, row.TargetParams); ok && known && len(allowedOf(d, r, []string{t.Permission})) == 1 {
 			v.Href = href
 			v.Label = httpx.T(locale, t.LabelKey)
+			// A version this till can take: the one update popup.
+			switch row.Variant {
+			case "can_update", "android", "download":
+				if row.Kind == notify.KindUpdateAvailable {
+					v.Update, v.Label = true, httpx.T(locale, "status.update_now")
+				}
+			}
 		} else {
 			v.NoTarget = true
 		}

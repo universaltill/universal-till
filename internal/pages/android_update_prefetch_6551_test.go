@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -223,12 +222,13 @@ func TestAndroidInstall_RefusesWhileBasketOpen(t *testing.T) {
 		name string
 		kind string
 		form url.Values
+		want string
 	}{
-		{"cashier basket", "cashier", url.Values{}},
-		{"kiosk basket", "kiosk", url.Values{}},
-		{"table-QR order", "table", url.Values{}},
-		{"shift close in flight", "shift-close", url.Values{}},
-		{"cashier basket with a PIN", "cashier", url.Values{"manager_pin": {"000000"}}},
+		{"cashier basket", "cashier", url.Values{}, "power.refused.sale_open"},
+		{"kiosk basket", "kiosk", url.Values{}, "power.refused.kiosk_order_open"},
+		{"table-QR order", "table", url.Values{}, "power.refused.table_order_open"},
+		{"shift close in flight", "shift-close", url.Values{}, "power.refused.shift_closing"},
+		{"cashier basket with a PIN", "cashier", url.Values{"manager_pin": {"000000"}}, "power.refused.sale_open"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api, d := androidInstallMux(t)
@@ -243,10 +243,8 @@ func TestAndroidInstall_RefusesWhileBasketOpen(t *testing.T) {
 			if rec.Code != http.StatusConflict {
 				t.Fatalf("open basket = %d, want 409: %s", rec.Code, rec.Body.String())
 			}
-			want := httpx.T("en", "settings.update.android.busy")
-			if want == "settings.update.android.busy" || !strings.Contains(rec.Body.String(), strings.ReplaceAll(want, "—", `—`)) &&
-				!strings.Contains(rec.Body.String(), want) {
-				t.Errorf("body %q lacks the busy message %q", rec.Body.String(), want)
+			if want := httpx.T("en", tc.want); !strings.Contains(rec.Body.String(), want) {
+				t.Errorf("body %q lacks %q", rec.Body.String(), want)
 			}
 			if checked != 0 {
 				t.Errorf("freshness check ran %d times, want 0 (409 comes first)", checked)
@@ -260,31 +258,11 @@ func TestAndroidInstall_RefusesWhileBasketOpen(t *testing.T) {
 	}
 }
 
-func TestUpdateUnavailableHTML_AndroidCarriesBusyAndDownloaded(t *testing.T) {
-	out := updateUnavailableHTML("en", "1.2.3", "android")
-	for _, want := range []string{`data-busy="`, `data-downloaded="`} {
-		if !strings.Contains(out, want) {
-			t.Errorf("android check-result button lacks %s: %s", want, out)
-		}
-	}
-}
-
-// The Settings form carries the downloaded / busy / install-now texts and the
-// shared script maps the 409 to its own busy outcome (ut-docs#6551).
-func TestAndroidSettingsFormAndScriptKnowDownloadedAndBusy(t *testing.T) {
-	mux, _, _ := newFullAuthDeps(t)
-	body := renderSettingsAs(t, mux, mgrUser, true)
-	for _, want := range []string{`data-busy="`, `data-downloaded="`, `data-installnow="Install now"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("settings form lacks %s", want)
-		}
-	}
-	js, err := os.ReadFile("web/public/android-update.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"res.status === 409", "'busy'", "state === 'downloaded'", "announceReady"} {
-		if !strings.Contains(string(js), want) {
+// The shared script maps the 409 to its own busy outcome (ut-docs#6551).
+func TestAndroidUpdaterKnowsBusy(t *testing.T) {
+	js := readRepoFile(t, "web/public/android-update.js")
+	for _, want := range []string{"res.status === 409", "'busy'"} {
+		if !strings.Contains(js, want) {
 			t.Errorf("android-update.js lacks %s", want)
 		}
 	}

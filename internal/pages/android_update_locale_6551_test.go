@@ -14,12 +14,9 @@ func TestAndroidUpdateVisibilityKeysExist(t *testing.T) {
 		"settings.update.android.banner_title",
 		"settings.update.android.banner_version",
 		"settings.update.android.banner_body",
-		"settings.update.android.banner_action",
-		"settings.update.android.allow_title",
 		"settings.update.android.allow_body",
 		"settings.update.android.allow_open",
 		"settings.update.android.allow_later",
-		"settings.update.android.allow_granted",
 		"settings.update.android.allow_still_denied",
 	}
 	load := func(p string) map[string]json.RawMessage {

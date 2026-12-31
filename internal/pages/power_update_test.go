@@ -168,7 +168,7 @@ func TestPowerPanel_UpdateButtonsOnlyWhenAnUpdateIsReady(t *testing.T) {
 	h := newPowerUpdateHarness(t)
 	thens := func(body string) (out []string) {
 		for _, a := range []string{"close", "off", "restart"} {
-			if strings.Contains(body, `data-power-action="update" data-power-then="`+a+`"`) {
+			if strings.Contains(body, `data-update-open data-update-then="`+a+`"`) {
 				out = append(out, a)
 			}
 		}
@@ -198,12 +198,12 @@ func TestPowerPanel_SaysWhenCloseInstallsTheUpdateFirst(t *testing.T) {
 	if !strings.Contains(body, `data-testid="power-auto-update-note"`) {
 		t.Fatalf("downloaded update + automatic updates on: Close/Turn off must say they install it first:\n%s", body)
 	}
-	if !strings.Contains(body, `data-power-then="close"`) {
+	if !strings.Contains(body, `data-update-then="close"`) {
 		t.Fatal("the shop must still find 'Update and close' by its name")
 	}
 	h.offer.Auto = false
 	body = h.panel(t)
-	if strings.Contains(body, `data-testid="power-auto-update-note"`) || !strings.Contains(body, `data-power-then="close"`) {
+	if strings.Contains(body, `data-testid="power-auto-update-note"`) || !strings.Contains(body, `data-update-then="close"`) {
 		t.Fatalf("automatic updates off: no note, the button stays:\n%s", body)
 	}
 }

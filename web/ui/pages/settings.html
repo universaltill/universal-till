@@ -14,14 +14,14 @@
      Settings (above the two-pane shell) so a manager does not have to hunt for
      the status-bar chip. State, not event: not dismissible, gone once current.
      Server-rendered per request, so a removed Settings permission simply drops
-     it. The action only scrolls to the existing #android-update form. */}}
+     it. The button opens the one update popup. */}}
 {{ if and updateinstallbridge updateavailable }}
 <div class="sync-banner android-update-banner" data-testid="android-update-banner" role="region" aria-label="{{ T "settings.update.android.banner_title" }}">
   <div class="android-update-banner-text">
     <strong><span class="btn-ico" aria-hidden="true">{{ icon "arrow-up" }}</span> {{ printf (T "settings.update.android.banner_version") latestversion }}</strong>
     <p>{{ printf (T "settings.update.android.banner_body") appversion }}</p>
   </div>
-  <a class="btn" href="#android-update" data-android-update-goto>{{ T "settings.update.android.banner_action" }}</a>
+  <button type="button" class="btn" data-update-open>{{ T "status.update_now" }}</button>
 </div>
 {{ end }}
 <!-- ut-docs#1960: two-pane master-detail — the section list (+ a search box
@@ -462,222 +462,11 @@
     </div>
   </section>
   {{ end }}
-  {{ if and updateinstallbridge updateavailable }}
-  <!-- ut-docs#1545: gated on updateavailable, not just on the platform. The
-       PIN box and Download button used to render on every Android till
-       whatever version it was on, so an operator already up to date was shown
-       a control that could only waste a ~140MB download on the build they
-       were already running. The endpoint refuses that case too — belt and
-       braces, because this template's updateavailable comes from a cached
-       check that can be up to 24h stale.
-
-       ut-docs#1246 / ut-docs#1534: Android in-app update. Behind a manager PIN
-       for the same reason exit-to-os is: installing requires the native shell
-       to drop the kiosk pin (Android silently refuses to start the package
-       installer from a pinned app), so an ungated button would be a one-tap
-       kiosk escape for any cashier.
-
-       Rendered to EVERY role, not wrapped in the isManager gate the
-       check/schedule controls below it use. base.html shows the "Update
-       available" chip to every role, so hiding this form from a cashier
-       removed no capability and just recreated ut-docs#1534's own bug one
-       role down: tap the chip, land on a page with nothing on it.
-
-       As of ut-docs#1537 the endpoint authorises TWO ways, and this form
-       reflects that: a manager session alone on an ordinary till (the same
-       gate the desktop chip uses — nothing is pinned there, so there is no
-       kiosk lock to release), or a manager PIN. The PIN input below stays
-       hidden until the server actually asks for it, which it does for a
-       cashier and — always, whatever the session says — in self-order mode,
-       where the kiosk pin is real and the browser can still be holding a
-       live manager cookie (ut-docs#1253).
-
-       It lives HERE, under the "Software update" heading, and not beside
-       exit-to-os where it was first written. That placement was the whole of
-       ut-docs#1534: the status chip links to /settings#android-update, the
-       operator arrives looking for an update, and the card they land on
-       offered only "Check for updates" — whose Android answer was another
-       link to a PIN box filed under "Exit to OS" far below. Reported from a
-       real tablet as "it just brings me to the software update section and
-       does not install". The install path itself was fine; nobody could
-       reach it. The PIN gate is unchanged by the move. -->
-  <form id="android-update-form" class="set-row" tabindex="-1"
-        data-downloading="{{ T "settings.update.android.downloading" }}"
-        data-progress="{{ T "settings.update.android.progress" }}"
-        data-installing="{{ T "settings.update.android.installing" }}"
-        data-retry="{{ T "settings.update.android.retry" }}"
-        data-again="{{ T "settings.update.android.install_again" }}"
-        data-failed="{{ T "settings.update.android.failed" }}"
-        data-locked="{{ T "auth.error.locked" }}"
-        data-pinneeded="{{ T "settings.update.android.pin_needed" }}"
-        data-allowgranted="{{ T "settings.update.android.allow_granted" }}"
-        data-allowdenied="{{ T "settings.update.android.allow_still_denied" }}"
-        data-nobridge="{{ T "settings.update.android.no_bridge" }}"
-        data-uptodate="{{ T "settings.update.up_to_date" }}"
-        data-busy="{{ T "settings.update.android.busy" }}"
-        data-downloaded="{{ printf (T "settings.update.android.downloaded") latestversion }}"
-        data-installnow="{{ T "settings.update.android.install_now" }}"
-        data-wrongpin="{{ T "settings.display.exit_to_os_error" }}">
-    <span id="android-update"></span>
-    <!-- The PIN is hidden when the session alone will authorise (ut-docs#1537):
-         a manager on an ordinary till should not have to retype a PIN. It is
-         rendered VISIBLE up front whenever the server already knows it will
-         demand one — a cashier, or self-order mode — rather than making them
-         submit once, get a 403 and only then discover the field (review NIT).
-         The 403 branch still reveals it, for the case where the answer changes
-         between render and submit. -->
-    <label id="android-update-pin-label" {{ if not .androidUpdateSessionAuth }}{{ else }}hidden{{ end }}>{{ T "shifts.manager_pin" }}
-      <input type="password" name="manager_pin" inputmode="numeric" autocomplete="off">
-    </label>
-    <button class="btn secondary" type="submit" id="android-update-btn">⬆&nbsp;{{ T "settings.update.download" }}</button>
-    <div id="android-update-msg" aria-live="polite" class="muted" style="min-height:1.2rem"></div>
-    {{/* ut-docs#6551: shown (un-hidden) by the script below when the shell
-         reports needs_permission: Android has not allowed this app to install
-         apps. Inline guidance, never a modal; the settings screen opens only on
-         the manager's own tap, so the text is read first. */}}
-    <div class="notice-block-warn android-allow-panel" data-testid="android-allow-panel" role="status" hidden>
-      <strong>{{ T "settings.update.android.allow_title" }}</strong>
-      <p class="muted">{{ T "settings.update.android.allow_body" }}</p>
-      <p class="android-allow-note" data-android-allow-note hidden></p>
-      <div class="android-allow-actions">
-        <button type="button" class="btn" data-android-allow-open>{{ T "settings.update.android.allow_open" }}</button>
-        <button type="button" class="btn secondary" data-android-allow-later>{{ T "settings.update.android.allow_later" }}</button>
-      </div>
-    </div>
-  </form>
-  <script>
-  (function () {
-    var form = document.getElementById('android-update-form');
-    if (!form) return;
-    // The browser performs its #android-update jump at parse time, but the
-    // enrol-devices panel at the top of this page is hx-trigger="load" and
-    // swaps in AFTER that, reflowing everything below it — so the jump lands
-    // short and the operator is left looking at a different card
-    // (ut-docs#1534). Re-apply it once htmx has settled, and once more on a
-    // timer for the case where that panel errors and never fires a settle.
-    if (location.hash === '#android-update') {
-      var reveal = function () { form.scrollIntoView({ block: 'center' }); };
-      reveal();
-      // Listen on the enrol-devices panel ITSELF, not on document.body.
-      // htmx:afterSettle bubbles, and nav.html has four hx-trigger="load"
-      // chips that settle within milliseconds — a body-level {once:true}
-      // listener is burned by whichever of those lands first and is gone
-      // before the panel this actually guards against ever swaps in
-      // (ut-docs#1534 review, finding 1). That panel calls enroll.Fleet over
-      // the network with a 15s timeout, so on shop wifi it can reflow the
-      // masonry columns many seconds after the browser's own anchor jump.
-      // hx-swap="innerHTML" leaves the element in place, so one listener
-      // holds; no {once} needed, it settles once per load.
-      var panel = document.querySelector('[hx-get="/api/enrol/devices"]');
-      if (panel) { panel.addEventListener('htmx:afterSettle', reveal); }
-      // ut-docs#3940: the incoming release notes load late too, directly
-      // above this form in the same card — re-apply after they settle.
-      var notes = document.getElementById('incoming-release-notes');
-      if (notes) { notes.addEventListener('htmx:afterSettle', reveal); }
-      setTimeout(reveal, 800);
-    }
-    var msg = document.getElementById('android-update-msg');
-    var btn = document.getElementById('android-update-btn');
-    var pinLabel = document.getElementById('android-update-pin-label');
-    var pinInput = form.querySelector('[name="manager_pin"]');
-    var T = function (k) { return form.getAttribute('data-' + k); };
-    // ut-docs#6551: the button's own markup, restored after "Install now".
-    var btnLabel = btn.innerHTML;
-
-    // ut-docs#1537: every branch below says something. The old handler wrote a
-    // bare "✗" for a wrong PIN, a lockout and a dead network alike, and wrote
-    // NOTHING at all when the bridge was missing after the PIN had already
-    // been spent — success and silence looked identical, which is exactly what
-    // "I press download and nothing happens" felt like on the tablet.
-    //
-    // ut-docs#4312: the POST + bridge sequence is the shared
-    // utAndroidUpdater.install (web/public/android-update.js) — the same one
-    // the status-bar chip and the check-for-updates button run — and the shell
-    // now reports progress, so this shows a % and a failure instead of
-    // "Downloading" for ever. One tap here: the form is already deliberate.
-    form.addEventListener('submit', function (ev) {
-      ev.preventDefault();
-      if (!window.utAndroidUpdater) { msg.textContent = T('failed'); return; }
-      if (window.utAndroidUpdater.busy()) { return; } // a repeat tap must not restart it
-      var pin = pinInput ? pinInput.value : '';
-      btn.disabled = true;
-      msg.textContent = T('downloading');
-      window.utAndroidUpdater.install(pin).then(function (outcome) {
-        if (pinInput) { pinInput.value = ''; }
-        if (outcome === 'started') { return; } // progress arrives as ut:android-update
-        btn.disabled = false;
-        if (outcome === 'needs_pin' || outcome === 'wrong_pin') {
-          if (pinLabel) { pinLabel.hidden = false; }
-          if (pinInput) { pinInput.focus(); }
-          msg.textContent = outcome === 'wrong_pin' ? T('wrongpin') : T('pinneeded');
-          return;
-        }
-        // ut-docs#1545: 'uptodate' is the endpoint's already_current answer
-        // — this control renders off a check up to 24h stale.
-        msg.textContent = T({ locked: 'locked', uptodate: 'uptodate', nobridge: 'nobridge', busy: 'busy' }[outcome] || 'failed');
-      });
-    });
-    // The shell's own report: % while downloading, the installer opening, a
-    // failure the operator can retry with the same button, or (ut-docs#4495)
-    // 'closed' — the installer went away or never came up — which says so.
-    // ut-docs#6551: the "allow installs" guidance. Shown when the shell says
-    // Android has not allowed this app to install apps (live, or remembered
-    // across the chip's navigation to this page); the system screen opens only
-    // on the manager's tap of "Open Android settings".
-    // ut-docs#6551: the banner's "Go to update" lands here, focus included, so a
-    // keyboard or screen-reader user arrives at the controls. No autoscroll on
-    // load: only after that tap. The hash change (settings script) opens the card first.
-    var goBtn = document.querySelector('[data-android-update-goto]');
-    if (goBtn) {
-      goBtn.addEventListener('click', function () {
-        setTimeout(function () {
-          form.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          form.focus({ preventScroll: true });
-        }, 60);
-      });
-    }
-    var allow = form.querySelector('[data-testid="android-allow-panel"]');
-    var allowNote = form.querySelector('[data-android-allow-note]');
-    var showAllow = function (denied) {
-      if (!allow) { return; }
-      allow.hidden = false;
-      if (allowNote) { allowNote.hidden = !denied; allowNote.textContent = denied ? T('allowdenied') : ''; }
-    };
-    var hideAllow = function () { if (allow) { allow.hidden = true; } };
-    var openBtn = form.querySelector('[data-android-allow-open]');
-    var laterBtn = form.querySelector('[data-android-allow-later]');
-    if (openBtn) {
-      openBtn.addEventListener('click', function () {
-        if (!window.utAndroidUpdater || !window.utAndroidUpdater.openPermissionSettings()) { msg.textContent = T('nobridge'); }
-      });
-    }
-    if (laterBtn) {
-      laterBtn.addEventListener('click', function () {
-        hideAllow();
-        if (window.utAndroidUpdater) { window.utAndroidUpdater.clearPermission(); }
-      });
-    }
-    var pending = window.utAndroidUpdater && window.utAndroidUpdater.pendingPermission();
-    if (pending) { showAllow(pending === 'denied'); }
-    document.addEventListener('ut:android-update', function (e) {
-      var s = e.detail || {};
-      if (s.state === 'needs_permission') {
-        showAllow(s.error === 'still_denied');
-        msg.textContent = '';
-        btn.disabled = false;
-        return;
-      }
-      hideAllow();
-      msg.textContent = window.utAndroidUpdater.text(form, s);
-      btn.disabled = s.state === 'downloading';
-      // ut-docs#6551: already downloaded and checked: the button says what a
-      // tap does. Any later state gets the original label back.
-      if (s.state === 'downloaded') { btn.textContent = T('installnow'); } else { btn.innerHTML = btnLabel; }
-    });
-    // The submit handler maps a rejected start; the shell answers a refused
-    // permission with needs_permission AFTER 'started', so nothing more here.
-  })();
-  </script>
+  {{/* The one update popup says what happens on this till and starts it. */}}
+  {{ if and updateavailable (or (and canselfupdate (allowed "plugin_management")) updateinstallbridge updatedownloadlink) }}
+  <div class="set-row"><span id="android-update"></span>
+    <button type="button" class="btn primary btn-touch" data-update-open data-testid="settings-update-open">{{ T "status.update_now" }}&nbsp;v{{ latestversion }}</button>
+  </div>
   {{ end }}
   {{ if .isManager }}
   <div class="set-row">
@@ -730,6 +519,7 @@
   {{ else }}
   <p class="muted" data-testid="update-managed-by-store">{{ T "settings.update.managed_by_app_store" }}</p>
   {{ end }}
+  <button type="button" class="btn btn-touch" data-update-open data-testid="settings-update-store">{{ T "settings.update.check_btn" }}</button>
   {{ end }}
 </div>
 <!-- ut-docs#3091: Settings → About — the running version, when this till

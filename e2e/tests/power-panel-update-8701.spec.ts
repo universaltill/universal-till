@@ -32,6 +32,16 @@ async function release(page: Page, mode: 'ok' | 'current' | 'down' | 'nofile') {
   expect((await page.request.post('/api/update/check')).ok()).toBe(true);
 }
 
+// The update buttons open the one update popup, with the PIN typed in the panel.
+const pop = (page: Page) => byId(page, 'update-progress');
+async function updateAndClose(page: Page) {
+  await byId(page, 'power-pin').fill(ADMIN_PIN);
+  await byId(page, 'power-update-close').click();
+  await expect(byId(page, 'update-text')).toContainText('Install version 1.1.0 and then close the app?');
+  await expect(byId(page, 'update-pin')).toBeHidden();
+  await byId(page, 'update-go').click();
+}
+
 async function openPanel(page: Page) {
   await byId(page, 'nav-power').scrollIntoViewIfNeeded();
   await byId(page, 'nav-power').click();
@@ -45,7 +55,7 @@ test('up to date, a newer version, and no answer: the panel always says which', 
   await openPanel(page);
   await expect(line(page)).toHaveText('The till is up to date (version 1.0.0).');
   await expect(byId(page, 'power-eod')).toBeVisible();
-  await expect(page.locator('[data-power-action="update"]')).toHaveCount(0);
+  await expect(page.locator('#power-panel [data-update-open]')).toHaveCount(0);
 
   await release(page, 'ok');
   await page.goto('/settings');
@@ -70,7 +80,7 @@ test('a newer version without this till\'s file is not offered, and the till say
   await expect(page.locator('#sb-update-btn')).toHaveCount(0);
   await openPanel(page);
   await expect(line(page)).toHaveText('Version 1.1.0 is out, but it is not ready for this computer yet. The till keeps looking.');
-  await expect(page.locator('[data-power-action="update"]')).toHaveCount(0);
+  await expect(page.locator('#power-panel [data-update-open]')).toHaveCount(0);
 
   await release(page, 'ok'); // the file has arrived
   await page.goto('/settings');
@@ -96,25 +106,13 @@ test('Update and close that cannot install says so, and the till stays usable', 
   await release(page, 'ok');
   await page.goto('/settings');
   await openPanel(page);
-  await byId(page, 'power-pin').fill(ADMIN_PIN);
-  await byId(page, 'power-update-close').click();
-  await expect(page.locator('#ut-confirm')).toContainText('Install version 1.1.0 and then close the app?');
-  await expect(page.locator('#ut-confirm[data-armed]')).toBeVisible();
-  await byId(page, 'till-confirm-ok').click();
-  await expect(page.locator('#power-msg.error')).toContainText('The till stays open', { timeout: 30_000 });
-  await expect(byId(page, 'power-close')).toBeEnabled();
+  await updateAndClose(page);
+  await expect(byId(page, 'update-error')).toContainText('The till stays open', { timeout: 30_000 });
   expect((await page.request.get('/healthz')).ok()).toBe(true);
-  // Opening the panel again still says why.
-  await byId(page, 'power-panel-close').click();
+  // The panel still says why.
+  await byId(page, 'update-close').click();
   await openPanel(page);
   await expect(byId(page, 'power-update-failed')).toBeVisible();
-  // A new try takes the older reason away (ut-docs#8849).
-  await byId(page, 'power-pin').fill(ADMIN_PIN);
-  await byId(page, 'power-update-close').click();
-  await expect(page.locator('#ut-confirm[data-armed]')).toBeVisible();
-  await byId(page, 'till-confirm-ok').click();
-  await expect(byId(page, 'power-update-failed')).toBeHidden();
-  await expect(page.locator('#power-msg.error')).toContainText('The till stays open', { timeout: 30_000 });
 });
 
 // A tap on an action seemed to do nothing: with the on-screen keyboard open the
@@ -155,9 +153,9 @@ for (const vp of [{ width: 1280, height: 800 }, { width: 1024, height: 600 }, { 
       await btn.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
       const b = (await btn.boundingBox())!;
       await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
-      await expect(page.locator('#ut-confirm')).toBeVisible();
-      await byId(page, 'till-confirm-cancel').tap();
-      await expect(byId(page, 'power-pin')).toHaveValue(ADMIN_PIN);
+      await expect(byId(page, 'update-go')).toBeVisible();
+      await expect(byId(page, 'update-pin')).toBeHidden();
+      await byId(page, 'update-later').tap();
     } finally {
       await page.goto('/'); // the open panel's scrim would cover the Settings form
       await setOskMode(page, 'auto');
@@ -182,7 +180,7 @@ test('mouse: the first click after the PIN asks the question', async ({ page }) 
   }).toBe(true);
   const b = (await byId(page, 'power-update-close').boundingBox())!;
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
-  await expect(page.locator('#ut-confirm')).toBeVisible();
+  await expect(byId(page, 'update-go')).toBeVisible();
 });
 
 test('a cashier reads that a manager closes the day, and sees the update line', async ({ page }) => {
@@ -213,30 +211,50 @@ async function playUpdate(page: Page, then: string, states: (object | number)[])
     const s = states.length > 1 ? states.shift()! : states[0];
     return typeof s === 'number' ? r.fulfill({ status: s, body: '{}' }) : r.fulfill({ json: { data: s, error: null } });
   });
-  await byId(page, 'power-pin').fill(ADMIN_PIN);
-  await byId(page, 'power-update-close').click();
-  await expect(page.locator('#ut-confirm[data-armed]')).toBeVisible();
-  await byId(page, 'till-confirm-ok').click();
+  await updateAndClose(page);
 }
 
-test('the new version runs but does not close: the panel says so and can be used', async ({ page }) => {
+test('the new version runs but does not close: the popup says so and can be closed', async ({ page }) => {
   await ensureOperator(page);
   await release(page, 'ok');
   await page.goto('/settings');
   await openPanel(page);
   await playUpdate(page, 'close', [{ state: 'updating', running_version: '1.0.0' }, { state: 'idle', running_version: '1.1.0' }]);
-  await expect(page.locator('#power-msg')).toContainText('the till was not closed', { timeout: 15_000 });
-  await expect(byId(page, 'power-close')).toBeEnabled();
-  await expect(byId(page, 'power-update-close')).toBeDisabled(); // nothing left to install
+  await expect(byId(page, 'update-text')).toContainText('the till was not closed', { timeout: 15_000 });
+  await byId(page, 'update-close').click();
+  await expect(pop(page)).toBeHidden();
 });
 
-test('a restart too quick for the panel to notice still ends the wait', async ({ page }) => {
+test('a restart too quick to notice still ends the wait', async ({ page }) => {
   await ensureOperator(page);
   await release(page, 'ok');
   await page.goto('/settings');
   await openPanel(page);
-  await playUpdate(page, 'restart', [{ state: 'idle', running_version: '1.1.0' }]);
-  await expect(page.locator('#power-panel')).toBeHidden({ timeout: 15_000 }); // reloaded
+  await page.route('**/api/power/update', (r) => r.fulfill({ json: { data: { updating: true, version: '1.1.0', then: 'restart' }, error: null } }));
+  await page.route('**/api/power/update-status', (r) => r.fulfill({ json: { data: { state: 'idle', running_version: '1.1.0' }, error: null } }));
+  await byId(page, 'power-pin').fill(ADMIN_PIN);
+  await byId(page, 'power-update-restart').click();
+  await byId(page, 'update-go').click();
+  await expect(byId(page, 'update-text')).toContainText('Updated to version 1.1.0');
+  await expect(pop(page)).toBeHidden({ timeout: 15_000 }); // reloaded
+});
+
+// The footer: one press, the real answer of this till, and its real failure.
+test('the footer button opens the same popup and a failed download says so', async ({ page }) => {
+  await ensureOperator(page);
+  await page.request.post('/api/pos/reset');
+  await release(page, 'ok');
+  await page.goto('/settings');
+  await page.locator('#sb-update-btn').click();
+  await expect(byId(page, 'update-text')).toContainText('Install version 1.1.0 now? The till restarts');
+  await expect(byId(page, 'update-pin')).toBeHidden(); // a signed-in manager is not asked again
+  await byId(page, 'update-go').click();
+  await expect(byId(page, 'update-retry')).toBeVisible({ timeout: 30_000 });
+  await expect(byId(page, 'update-error')).not.toBeEmpty();
+  await byId(page, 'update-close').click();
+  await expect(pop(page)).toBeHidden();
+  await page.getByTestId('settings-update-open').evaluate((b) => (b as HTMLElement).click());
+  await expect(byId(page, 'update-go')).toBeVisible(); // the till is usable, the next try is one press away
 });
 
 for (const size of [{ width: 1280, height: 720 }, { width: 1024, height: 600 }]) {
@@ -264,23 +282,20 @@ async function updateWithoutInternet(page: Page) {
   await release(page, 'ok');
   await page.goto('/settings');
   await openPanel(page);
-  await byId(page, 'power-pin').fill(ADMIN_PIN);
-  await byId(page, 'power-update-close').click();
-  await expect(page.locator('#ut-confirm[data-armed]')).toBeVisible();
-  await byId(page, 'till-confirm-ok').click();
-  await expect(page.locator('#power-msg')).toContainText('You can keep selling');
+  await updateAndClose(page);
+  await expect(pop(page)).toHaveAttribute('aria-busy', 'true');
 }
 
-test('no internet: the panel says so within seconds and the till stays open', async ({ page }) => {
+test('no internet: the popup says so within seconds and the till stays open', async ({ page }) => {
   await updateWithoutInternet(page);
-  await expect(page.locator('#power-msg.error')).toContainText(/update server does not answer.*The till stays open/, { timeout: 15_000 });
-  await expect(byId(page, 'power-close')).toBeEnabled();
+  await expect(byId(page, 'update-error')).toContainText(/update server does not answer.*The till stays open/, { timeout: 15_000 });
+  await expect(byId(page, 'update-close')).toBeVisible();
 });
 
 test('a sale rung up while the update is fetched goes through and stops the update', async ({ page }) => {
   await updateWithoutInternet(page);
   const sale = await page.request.post('/api/pos/scan', { form: { code: '5000000000012', qty: '1' } });
   expect(sale.ok(), await sale.text()).toBe(true);
-  await expect(page.locator('#power-msg.error')).toContainText('A sale was started', { timeout: 8_000 });
+  await expect(byId(page, 'update-error')).toContainText('A sale was started', { timeout: 8_000 });
   await page.request.post('/api/pos/reset');
 });

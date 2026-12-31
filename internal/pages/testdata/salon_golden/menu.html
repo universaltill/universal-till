@@ -1270,386 +1270,6 @@
         });
         followChip();
       })();
-      (function () {
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        var abtn = document.getElementById('sb-android-update-btn');
-        if (abtn) {
-          
-          
-          
-          var aLabel = abtn.innerHTML, aArmed = false, aTimer = null;
-          var A = function (k) { return abtn.getAttribute('data-' + k) || ''; };
-          var aRetry = false;
-          
-          
-          var aReady = false;
-          var aReset = function () { abtn.innerHTML = aLabel; abtn.disabled = false; aRetry = false; };
-          abtn.addEventListener('click', function () {
-            
-            
-            
-            if (window.utAndroidUpdater && window.utAndroidUpdater.busy()) { return; }
-            if (!aArmed && !aRetry) {
-              aArmed = true;
-              abtn.textContent = A('confirm').replace('%s', abtn.getAttribute('data-latest') || '');
-              aTimer = setTimeout(function () { aArmed = false; abtn.innerHTML = aLabel; }, 6000);
-              return;
-            }
-            aArmed = false; aRetry = false; clearTimeout(aTimer);
-            if (!window.utAndroidUpdater) { abtn.textContent = A('failed'); return; }
-            abtn.disabled = true;
-            abtn.textContent = A('downloading');
-            window.utAndroidUpdater.install('').then(function (outcome) {
-              if (outcome === 'started') { return; } 
-              if (outcome === 'needs_pin' || outcome === 'wrong_pin') {
-                
-                
-                
-                
-                if (window.location.pathname === '/settings') {
-                  aReset();
-                  var f = document.getElementById('android-update-form');
-                  if (f) {
-                    var pl = document.getElementById('android-update-pin-label');
-                    if (pl) { pl.hidden = false; }
-                    f.scrollIntoView({ block: 'center' });
-                    var pi = f.querySelector('[name="manager_pin"]');
-                    if (pi) { pi.focus(); }
-                  }
-                  return;
-                }
-                window.location.href = '/settings#android-update';
-                return;
-              }
-              
-              
-              if (outcome === 'busy') {
-                
-                
-                abtn.textContent = A('busy');
-                abtn.disabled = false;
-                aRetry = true;
-                aTimer = setTimeout(function () {
-                  if (aReady) { abtn.textContent = window.utAndroidUpdater.text(abtn, { state: 'downloaded' }); } else { aReset(); }
-                }, 6000);
-                return;
-              }
-              var key = { locked: 'locked', uptodate: 'uptodate', nobridge: 'nobridge' }[outcome] || 'failed';
-              abtn.textContent = A(key);
-              abtn.disabled = false;
-            });
-          });
-          
-          
-          
-          document.addEventListener('ut:android-update', function (e) {
-            var s = e.detail || {};
-            clearTimeout(aTimer); aArmed = false;
-            
-            
-            
-            if (s.state === 'needs_permission' || s.state === 'permission_granted') {
-              aReset();
-              if (window.location.pathname === '/settings') {
-                var pf = document.getElementById('android-update-form');
-                
-                
-                if (window.location.hash !== '#android-update') { window.location.hash = 'android-update'; }
-                if (pf) { pf.scrollIntoView({ block: 'center' }); }
-              } else if (s.state === 'needs_permission') {
-                window.location.href = '/settings#android-update';
-              }
-              return;
-            }
-            abtn.textContent = window.utAndroidUpdater.text(abtn, s);
-            abtn.disabled = s.state === 'downloading';
-            
-            
-            
-            
-            aReady = s.state === 'downloaded';
-            aRetry = s.state === 'failed' || s.state === 'closed' || aReady;
-          });
-        }
-      })();
-      (function () {
-        var btn = document.getElementById('sb-update-btn');
-        if (!btn) return;
-        var T = {
-          confirm: "Confirm update to v",
-          downloading: "Downloading update…",
-          uptodate: "Already up to date",
-          notFinished: "Update not finished — tap to retry",
-          restarting: "Restarting…",
-          installedReload: "Update installed — click to reload",
-          restartPending: "Update installed — restart pending. Restart the till to finish",
-          checking: "Checking for the update…",
-          downloadingProgress: "Downloading update… %s",
-          megabytes: "%s MB",
-          retrying: "Retrying (try %s)…",
-          retryingProgress: "Retrying (try %s)… %s",
-          retryingLong: "Slow connection — retrying (try %s). Selling is not affected.",
-          verifying: "Checking the download…",
-          installing: "Installing…"
-        };
-        var live = document.getElementById('sb-update-live');
-        var lang = document.documentElement.lang || undefined;
-        
-        var latest = btn.getAttribute('data-latest');
-        
-        
-        
-        
-        
-        
-        
-        
-        var label = btn.innerHTML, armed = false, armTimer = null;
-        
-        
-        
-        var target = latest, wasActive = false, lastLive = '';
-
-        
-        
-        function setBusy(on) {
-          if (on) { btn.setAttribute('aria-disabled', 'true'); btn.setAttribute('aria-busy', 'true'); }
-          else { btn.removeAttribute('aria-disabled'); btn.removeAttribute('aria-busy'); }
-        }
-        function isBusy() { return btn.getAttribute('aria-disabled') === 'true'; }
-        function say(text) {
-          if (live && text !== lastLive) { lastLive = text; live.textContent = text; }
-        }
-        function fill(tpl) {
-          var args = Array.prototype.slice.call(arguments, 1), i = 0;
-          return tpl.replace(/%s/g, function () { return String(args[i++]); });
-        }
-        function nf(opts) {
-          try { return new Intl.NumberFormat(lang, opts); } catch (e) { return new Intl.NumberFormat(undefined, opts); }
-        }
-        
-        
-        function amount(st) {
-          if (st.bytes_total > 0) {
-            var pct = Math.min(100, Math.floor(st.bytes_done * 100 / st.bytes_total));
-            return nf({ style: 'percent' }).format(pct / 100);
-          }
-          if (st.bytes_done > 0) {
-            return fill(T.megabytes, nf({ maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(st.bytes_done / 1e6));
-          }
-          return '';
-        }
-        function showAlert(text) {
-          
-          
-          
-          var box = document.getElementById('update-progress');
-          if (box && box.open) return; 
-          var pa = document.getElementById('pos-alert');
-          if (!pa) return;
-          pa.hidden = false;
-          pa.dataset.sticky = '1';
-          var pt = pa.querySelector('.notice-text');
-          if (pt) pt.textContent = text;
-        }
-        
-        
-        
-        function render(st, quiet) {
-          var chip = '', long = '', amt = amount(st);
-          if (st.retrying && (st.step === 'checking' || st.step === 'downloading')) {
-            chip = amt && st.step === 'downloading' ? fill(T.retryingProgress, st.attempt, amt) : fill(T.retrying, st.attempt);
-            long = fill(T.retryingLong, st.attempt);
-          } else if (st.step === 'checking') {
-            chip = long = T.checking;
-          } else if (st.step === 'downloading') {
-            chip = amt ? fill(T.downloadingProgress, amt) : T.downloading;
-            long = T.downloading;
-          } else if (st.step === 'verifying') {
-            chip = long = T.verifying;
-          } else if (st.step === 'installing') {
-            chip = long = T.installing;
-          } else { return; }
-          wasActive = true;
-          setBusy(true);
-          if (btn.textContent !== chip) btn.textContent = chip;
-          if (long !== chip) btn.title = long; else btn.removeAttribute('title');
-          if (!quiet) say(long);
-        }
-        function stopPoll() {
-          if (window.__utUpdatePoll) { clearInterval(window.__utUpdatePoll); window.__utUpdatePoll = null; }
-        }
-        function failedChip(st, quiet) {
-          stopPoll();
-          setBusy(false);
-          btn.textContent = T.notFinished;
-          if (st && st.error) btn.title = st.error;
-          label = btn.innerHTML;
-          if (!quiet && st && st.error) showAlert(st.error);
-        }
-        function startPoll() {
-          stopPoll();
-          var fails = 0;
-          window.__utUpdatePoll = setInterval(function () {
-            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
-              return r.ok ? r.json() : null;
-            }).then(function (res) {
-              var st = res && res.data;
-              if (!st) { onPollError(++fails); return; }
-              fails = 0;
-              
-              
-              if (wasActive && st.running_version === target && st.step === 'idle') {
-                stopPoll(); UT.reload('update-restarted'); return;
-              }
-              if (st.step === 'restarting') { stopPoll(); waitForRestart(); return; }
-              if (st.step === 'failed') { failedChip(st, false); return; }
-              if (st.step === 'idle') {
-                if (!wasActive) return;
-                stopPoll(); setBusy(false); btn.textContent = T.uptodate; btn.removeAttribute('title');
-                return;
-              }
-              render(st, false);
-            }).catch(function () { onPollError(++fails); });
-          }, 1000);
-        }
-        function onPollError(fails) {
-          
-          
-          if (fails < 900) return;
-          stopPoll();
-          setBusy(false);
-          btn.textContent = T.installedReload;
-          btn.onclick = function () { UT.reload('update-manual-retry'); };
-        }
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        function waitForRestart() {
-          
-          
-          if (window.__utUpdateWait) { clearInterval(window.__utUpdateWait); window.__utUpdateWait = null; }
-          setBusy(true);
-          btn.textContent = T.restarting;
-          btn.removeAttribute('title');
-          say(T.restarting);
-          var tries = 0, pending = false;
-          var iv = window.__utUpdateWait = setInterval(function () {
-            tries++;
-            fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
-              if (r.redirected || (r.status >= 400 && r.status < 500)) {
-                clearInterval(iv); UT.reload('update-restarted');
-                return null;
-              }
-              return r.ok ? r.json() : null;
-            }).then(function (res) {
-              var st = res && res.data;
-              if (!st) return;
-              if (st.running_version === target) { clearInterval(iv); UT.reload('update-restarted'); return; }
-              pending = true;
-            }).catch(function () {});
-            if (tries > 90) {
-              clearInterval(iv);
-              
-              
-              
-              
-              
-              
-              
-              
-              
-              setBusy(false);
-              
-              
-              btn.textContent = pending ? T.restartPending : T.installedReload;
-              btn.onclick = function () { UT.reload('update-manual-retry'); };
-            }
-          }, 2000);
-        }
-        btn.addEventListener('click', function () {
-          if (isBusy()) return;
-          if (!armed) {
-            armed = true;
-            btn.textContent = T.confirm + latest;
-            armTimer = setTimeout(function () { armed = false; btn.innerHTML = label; }, 4000);
-            return;
-          }
-          armed = false; clearTimeout(armTimer);
-          setBusy(true); btn.removeAttribute('title'); btn.textContent = T.checking; say(T.checking);
-          fetch('/api/update/apply', { method: 'POST' })
-            .then(function (r) { return r.json().catch(function () { return {}; }); })
-            .then(function (res) {
-              
-              
-              
-              
-              
-              
-              var data = res && res.data;
-              if (data && data.already_current) {
-                btn.textContent = T.uptodate;
-                setBusy(false);
-                return;
-              }
-              if (res && res.error) {
-                failedChip(null, false);
-                if (typeof res.error === 'string') { showAlert(res.error); btn.title = res.error; }
-                return;
-              }
-              if (data && data.started) {
-                target = data.version || latest;
-                wasActive = true;
-                if (window.UT && UT.updateBox) UT.updateBox.started(target);
-                startPoll();
-                return;
-              }
-              
-              failedChip(null, true);
-            })
-            .catch(function () { failedChip(null, true); });
-        });
-        
-        
-        
-        fetch('/api/update/status', { cache: 'no-store' }).then(function (r) {
-          return r.ok ? r.json() : null;
-        }).then(function (res) {
-          var st = res && res.data;
-          if (!st || isBusy() || armed) return;
-          if (st.step === 'restarting') { wasActive = true; waitForRestart(); return; }
-          if (st.step === 'failed') { failedChip(st, true); return; }
-          if (st.step === 'checking' || st.step === 'downloading' || st.step === 'verifying' || st.step === 'installing') {
-            render(st, true);
-            startPoll();
-          }
-        }).catch(function () {});
-      })();
     </script>
     </div>
     
@@ -2759,21 +2379,41 @@
       <div id="power-panel-body" class="power-panel-body"></div>
     </dialog>
     
-    <dialog id="update-progress" class="modifier-modal update-progress" aria-labelledby="update-progress-title"
-            data-ut-focus-trap data-testid="update-progress"
-            data-t-checking="Checking for the update…" data-t-downloading="Downloading update…"
-            data-t-verifying="Checking the download…" data-t-installing="Installing…"
-            data-t-restarting="Restarting…" data-t-retrying="Retrying (try %s)…"
-            data-t-megabytes="%s MB" data-t-uptodate="Already up to date"
-            data-t-pending="Update installed — restart pending. Restart the till to finish" data-t-failed="The update could not be installed. Try again later.">
-      <h3 id="update-progress-title">Software update</h3>
-      <div data-update-bar class="update-bar"></div>
-      <p data-update-error class="update-error" role="alert"></p>
-      <div class="modifier-actions">
-        <button type="button" class="btn secondary" data-update-hide data-testid="update-progress-hide">Keep selling</button>
-        <button type="button" class="btn primary" data-update-close data-testid="update-progress-close" hidden>Close</button>
-      </div>
-    </dialog>
+<dialog id="update-progress" class="modifier-modal update-progress" aria-labelledby="update-progress-title"
+        data-ut-focus-trap data-testid="update-progress" data-running="dev"
+        data-t-checking="Checking for the update…" data-t-downloading="Downloading update…"
+        data-t-verifying="Checking the download…" data-t-installing="Installing…"
+        data-t-restarting="Restarting…" data-t-retrying="Retrying (try %s)…"
+        data-t-megabytes="%s MB" data-t-uptodate="Already up to date"
+        data-t-pending="Update installed — restart pending. Restart the till to finish" data-t-failed="The update could not be installed. Try again later."
+        data-t-wait="Please wait…" data-t-noanswer="The till does not answer. Check that it is switched on and connected, then try again."
+        data-t-updated="Updated to version %s" data-t-pin="Enter a manager PIN."
+        data-t-finishing-close="The update is installed. Closing the app…" data-t-finishing-off="The update is installed. Turning the device off…"
+        data-t-not-closed="The update is installed, but the till was not closed. You can close it now." data-t-gone="The till is updated and closed."
+        data-t-open-play="Open Google Play" data-t-open-download="Open download page"
+        data-t-installer="Android asks now: tap Update. If Google offers “Scan app” first, let it scan. If the app does not open again by itself, open it yourself." data-t-installer-closed="Android&#39;s installer closed before the update was installed. Nothing was changed."
+        data-t-allow="Android needs your OK before Universal Till can install its own updates. On the next screen, switch on &#39;Allow from this source&#39; (it may be called &#39;Install unknown apps&#39;), then press Back to return here." data-t-allow-denied="Still not allowed. Switch on &#39;Allow from this source&#39;, then come back."
+        data-t-android-busy="A sale is open. Finish or park it first, then try again." data-t-android-failed="Could not start the update — check the connection and try again"
+        data-t-android-wrongpin="Incorrect PIN or not authorized." data-t-android-locked="Too many attempts — try again shortly"
+        data-t-android-nobridge="This update can only be installed from the till app itself">
+  <h3 id="update-progress-title">Software update</h3>
+  <p data-update-text class="update-text" role="status" tabindex="-1" data-testid="update-text"></p>
+  <label data-update-pin-row hidden>Manager PIN
+    <input type="password" data-update-pin inputmode="numeric" autocomplete="off" data-testid="update-pin">
+  </label>
+  <div data-update-bar class="update-bar" hidden></div>
+  <p data-update-keep class="muted" hidden>Do not switch the till off.</p>
+  <p data-update-error class="update-error" role="alert" data-testid="update-error"></p>
+  <div class="modifier-actions">
+    <button type="button" class="btn secondary" data-update-do="close" data-testid="update-later" hidden>Not now</button>
+    <button type="button" class="btn secondary" data-update-do="close" data-testid="update-close" hidden>Close</button>
+    <button type="button" class="btn primary" data-update-do="go" data-testid="update-go" hidden>Update now</button>
+    <button type="button" class="btn primary" data-update-do="retry" data-testid="update-retry" hidden>Try again</button>
+    <button type="button" class="btn primary" data-update-do="allow" data-testid="update-allow" hidden>Open Android settings</button>
+    <a class="btn primary" data-update-do="link" data-testid="update-link" rel="noopener noreferrer" hx-boost="false" hidden></a>
+  </div>
+</dialog>
+
     
     <dialog id="ut-working" class="modifier-modal" aria-labelledby="ut-working-text" data-t-wait="Please wait…" data-testid="ut-working">
       <p id="ut-working-text" class="working-text" role="status" tabindex="-1" data-working-text></p>

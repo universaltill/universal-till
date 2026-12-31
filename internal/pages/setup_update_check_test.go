@@ -10,7 +10,6 @@ import (
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/buildinfo"
-	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/updates"
 )
 
@@ -45,9 +44,9 @@ func stubSetupUpdateSeams(t *testing.T, checkNow updates.Status, supported bool,
 	applyCalls := 0
 	setupUpdateCheckNow = func(context.Context) updates.Status { return checkNow }
 	setupUpdateSupported = func() bool { return supported }
-	setupUpdateApply = func(context.Context) error {
+	setupUpdateApply = func(context.Context, func() bool) (func() error, error) {
 		applyCalls++
-		return applyErr
+		return func() error { return nil }, applyErr
 	}
 	setupUpdateEnabled = func() bool { return true }
 	return &applyCalls
@@ -115,8 +114,8 @@ func TestSetupUpdateCheck_AvailableAndSupportedRendersBannerWithApplyControl(t *
 		t.Fatalf("code=%d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, `hx-post="/api/setup/update-apply"`) {
-		t.Fatalf("banner missing an apply control targeting /api/setup/update-apply:\n%s", body)
+	if !strings.Contains(body, `data-update-open="setup" data-kind="install"`) {
+		t.Fatalf("the banner does not open the update popup:\n%s", body)
 	}
 	if !strings.Contains(body, "0.6.0") {
 		t.Errorf("banner should show the available version, got %q", body)
@@ -138,7 +137,7 @@ func TestSetupUpdateCheck_AvailableButUnsupportedFallsBackToUnavailableHTML(t *t
 		t.Fatalf("code=%d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	if strings.Contains(body, `hx-post="/api/setup/update-apply"`) {
+	if strings.Contains(body, `data-kind="install"`) {
 		t.Error("an unsupported install must not offer an in-app apply control")
 	}
 	if !strings.Contains(body, "0.6.0") {
@@ -177,38 +176,14 @@ func TestSetupUpdateApply_SuccessAppliesAndRendersRestarting(t *testing.T) {
 	applyCalls := stubSetupUpdateSeams(t, updates.Status{Latest: "0.6.0", Available: true}, true, nil)
 
 	rec := postSetupUpdate(t, mux, "/api/setup/update-apply")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("code=%d body=%s, want 200", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("code=%d body=%s, want 202", rec.Code, rec.Body.String())
 	}
 	if *applyCalls != 1 {
 		t.Fatalf("expected exactly one apply call, got %d", *applyCalls)
 	}
-	if body := rec.Body.String(); strings.TrimSpace(body) == "" {
-		t.Fatal("expected a non-empty response telling the client to reconnect/reload")
-	}
-}
-
-// Review round 2 gap: the restart poller's ~3min-timeout recovery affordance
-// (review finding N1, ut-docs#1165 — mirrors base.html's own "click to
-// reload" so a stalled poll never leaves the message stuck with no way out)
-// had no direct assertion — TestSetupUpdateApply_SuccessAppliesAndRendersRestarting
-// above only checks the body is non-empty, which would keep passing even if
-// the recovery wiring were dropped entirely. Assert the actual generated
-// markup/script carries it.
-func TestSetupUpdateRestartingHTML_HasRecoveryAffordance(t *testing.T) {
-	got := setupUpdateRestartingHTML("en")
-	if !strings.Contains(got, `id="setup-update-restart-msg"`) {
-		t.Fatalf("missing the span id the recovery script targets: %s", got)
-	}
-	if !strings.Contains(got, "el.onclick") || !strings.Contains(got, "location.reload()") {
-		t.Fatalf("missing the click-to-reload recovery handler: %s", got)
-	}
-	if !strings.Contains(got, "tries>90") {
-		t.Fatalf("missing the bounded-timeout condition (same ~3min bound as base.html's poller): %s", got)
-	}
-	wantTimeoutText := httpx.T("en", "setup.update.restart_timeout")
-	if !strings.Contains(got, wantTimeoutText) {
-		t.Fatalf("recovery message %q not found in: %s", wantTimeoutText, got)
+	if body := rec.Body.String(); !strings.Contains(body, `"version":"0.6.0"`) {
+		t.Fatal("the answer must name the version the popup waits for")
 	}
 }
 
@@ -228,21 +203,21 @@ func TestSetupUpdateApply_AlreadyCurrentDoesNotApply(t *testing.T) {
 }
 
 // Unsupported install (race between the check rendering the button and the
-// click, or a forged request): falls back to updateUnavailableHTML, never
+// click, or a forged request): refused with the reason, never
 // calls Apply.
 func TestSetupUpdateApply_UnsupportedFallsBackToUnavailableHTML(t *testing.T) {
 	mux, _, _ := newFullAuthDeps(t)
 	applyCalls := stubSetupUpdateSeams(t, updates.Status{Latest: "0.6.0", Available: true}, false, nil)
 
 	rec := postSetupUpdate(t, mux, "/api/setup/update-apply")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("code=%d, want 200", rec.Code)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("code=%d, want 400", rec.Code)
 	}
 	if *applyCalls != 0 {
 		t.Fatalf("must not apply when unsupported, got %d apply calls", *applyCalls)
 	}
-	if !strings.Contains(rec.Body.String(), "0.6.0") {
-		t.Errorf("fallback should still show the available version, got %q", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), "available for this install") {
+		t.Errorf("the popup must say why, got %q", rec.Body.String())
 	}
 }
 
@@ -253,10 +228,10 @@ func TestSetupUpdateApply_FailureRendersMessage(t *testing.T) {
 	stubSetupUpdateSeams(t, updates.Status{Latest: "0.6.0", Available: true}, true, context.DeadlineExceeded)
 
 	rec := postSetupUpdate(t, mux, "/api/setup/update-apply")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("code=%d, want 200", rec.Code)
+	if rec.Code < 400 {
+		t.Fatalf("code=%d, want an error", rec.Code)
 	}
-	if body := strings.TrimSpace(rec.Body.String()); body == "" {
+	if body := rec.Body.String(); !strings.Contains(body, `"error":"`) {
 		t.Fatal("a failed apply must still render something, not silently nothing")
 	}
 }
@@ -311,13 +286,10 @@ func TestSetupWizardStep1WiresUpdateCheckContainer(t *testing.T) {
 	}
 }
 
-// Review finding B1: the banner's own Update-now button must carry the same
-// hx-params="none" guard as its container — checked directly against the
-// rendered banner HTML, not just the container wiring above.
+// The popup's button must send nothing of the wizard's form (its PIN fields).
 func TestSetupUpdateBannerHTML_NeverSerializesWizardForm(t *testing.T) {
-	got := setupUpdateBannerHTML("en", "9.9.9")
-	if !strings.Contains(got, `hx-params="none"`) {
-		t.Fatalf("update-now button is missing hx-params=\"none\" (review finding B1): %s", got)
+	if got := setupUpdateBannerHTML("en", "9.9.9", "install"); strings.Contains(got, "hx-") {
+		t.Fatalf("the button must not be an htmx request: %s", got)
 	}
 }
 
@@ -386,8 +358,8 @@ func TestSetupUpdateApplyExemptFromAuthMiddleware(t *testing.T) {
 		t.Fatal("POST /api/setup/update-apply 401'd behind the real auth middleware — " +
 			"the route is missing from internal/auth/middleware.go's exempt() switch")
 	}
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "setup-update-restart-msg") {
-		t.Fatalf("POST /api/setup/update-apply through real middleware: code=%d body=%q, want 200 restarting response",
+	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"started":true`) {
+		t.Fatalf("POST /api/setup/update-apply through real middleware: code=%d body=%q, want 202 started",
 			rec.Code, rec.Body.String())
 	}
 }

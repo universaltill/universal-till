@@ -62,7 +62,6 @@ web/ui/pages/settings.html|settings.shop_details.remove_hint|Removal warning sta
 web/ui/pages/settings.html|settings.shop_details.unshare_confirm|Unsharing details stay visible
 web/ui/pages/settings.html|settings.till_registration.key_refused|Refusal stays visible
 web/ui/pages/settings.html|settings.till_registration.lockout_help|Reconnect warning stays visible
-web/ui/pages/settings.html|settings.update.android.allow_body|says what to do next on this screen
 web/ui/pages/settings.html|settings.update.follows_main_checks_off|Update status stays visible
 web/ui/pages/settings.html|settings.update.follows_main_off|Update status stays visible
 web/ui/pages/settings.html|settings.update.follows_main_unknown|Update status stays visible
