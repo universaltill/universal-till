@@ -12,9 +12,10 @@ name: app-store-submit
 #   - workflow_dispatch only. NEVER push / pull_request / pull_request_target:
 #     a fork PR must not reach the App Store Connect key.
 #   - dry_run defaults to true: read-only, prints the plan, writes nothing.
-#   - environment `app-store-review` (owner required reviewer, admin bypass off,
-#     branch main only; ut-infra unitill-infra/github-universal-till): every
-#     run, dry or real, waits for the owner.
+#   - environment `app-store-review` (admin bypass off,
+#     branch main only; ut-infra unitill-infra/github-universal-till): no
+#     required reviewer since the owner decision of 2026-12-31, so
+#     dry_run=false submits without a further approval.
 #   - a real submit is also held shut by the store guard switch (ut-docs#2592
 #     pattern, scripts/ci/guard-store-private.sh): scripts/asc-submit refuses
 #     until store-release/apple.opened exists and names the owner's opening
