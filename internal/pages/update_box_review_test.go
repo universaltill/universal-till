@@ -117,10 +117,22 @@ func waitForUpdate(t *testing.T, what string, ok func() bool) {
 	}
 }
 
+// forgetStops leaves no stopped update behind: the mark belongs to the process,
+// and the next test's status would read "stopped" instead of its own failure.
+func forgetStops(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		updateStop.Lock()
+		defer updateStop.Unlock()
+		updateStop.stop, updateStop.done, updateStop.held, updateStop.stopped = nil, nil, false, false
+	})
+}
+
 // stoppableApply is an apply that downloads until it is stopped or let through,
 // then asks idle before it installs, as the real one does.
 func stoppableApply(t *testing.T) (downloaded chan struct{}, installed chan bool) {
 	t.Helper()
+	forgetStops(t)
 	downloaded, installed = make(chan struct{}), make(chan bool, 1)
 	orig := updateApplyPrepare
 	t.Cleanup(func() { updateApplyPrepare = orig })
@@ -256,6 +268,7 @@ func TestUpdateStop_PowerRoute(t *testing.T) {
 // An additional till: the scheduler's own install is what gets stopped, and it
 // does not start again by itself in this run.
 func TestUpdateStop_AdditionalTill(t *testing.T) {
+	forgetStops(t)
 	dp := newFollowReplicaDeps(t, "1.4.0")
 	stubFollowSeams(t, "1.3.0", true, nil)
 	tries := make(chan struct{}, 4)
