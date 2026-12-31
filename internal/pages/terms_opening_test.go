@@ -168,7 +168,7 @@ func TestOpening_AManagerWhoMayNotDecideGoesOnAndTheDayStays(t *testing.T) {
 func TestOpening_AcceptNeedsTheTickAndTheNameAndWorksOffline(t *testing.T) {
 	h, d := openingTill(t, termsTestAsk())
 	en := readEN(t)
-	for field, key := range map[string]string{"accept_terms": keyTermsTickRequired, "signed_name": keyTermsNameRequired} {
+	for field, key := range map[string]string{"accept_terms": msgTermsTickRequired, "signed_name": msgTermsNameRequired} {
 		f := signForm()
 		f.Del(field)
 		if rec := openingPost(h, termsSignPathAccept, f, &mgrUser); !strings.Contains(html.UnescapeString(rec.Body.String()), en[key]) || rec.Header().Get("HX-Redirect") != "" {

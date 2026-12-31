@@ -57,9 +57,9 @@ const (
 	maxSignedName = 80
 
 	// What a refused press says; the wizard goes back to its terms step.
-	keyTermsTickRequired = "terms.accept.tick_required"
-	keyTermsNameRequired = "terms.sign.name_required"
-	keyTermsChanged      = "settings.enrol.terms.changed"
+	msgTermsTickRequired = "terms.accept.tick_required"
+	msgTermsNameRequired = "terms.sign.name_required"
+	msgTermsChanged      = "settings.enrol.terms.changed"
 )
 
 // withoutTextKey is what the second answer means: "at once" only when the cloud
@@ -371,11 +371,11 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		// Before the PIN prompt: a refused press must not use up a PIN.
 		name, ok := signedName(r.Form.Get("signed_name"))
 		if !ok {
-			refuse(w, r, keyTermsNameRequired)
+			refuse(w, r, msgTermsNameRequired)
 			return
 		}
 		if !termsTicked(r) {
-			refuse(w, r, keyTermsTickRequired)
+			refuse(w, r, msgTermsTickRequired)
 			return
 		}
 		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))

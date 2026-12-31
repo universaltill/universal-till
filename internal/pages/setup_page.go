@@ -474,7 +474,7 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if strings.HasPrefix(errKey, keyDetailsErrPrefix) {
 			errStep = 9 // ut-docs#7720: the shop-details step
 		}
-		if errKey == keyTermsTickRequired || errKey == keyTermsNameRequired || errKey == keyTermsChanged {
+		if errKey == msgTermsTickRequired || errKey == msgTermsNameRequired || errKey == msgTermsChanged {
 			errStep = 11 // ADR-0289: the terms
 		}
 		if errKey == "setup.error.save_failed" {
@@ -765,13 +765,13 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if answer == termsAnswerAccept {
 			switch {
 			case r.PostFormValue("dpa_version") != terms.DPAVersion:
-				renderWizard(w, r, keyTermsChanged, "")
+				renderWizard(w, r, msgTermsChanged, "")
 				return
 			case !nameOK:
-				renderWizard(w, r, keyTermsNameRequired, "")
+				renderWizard(w, r, msgTermsNameRequired, "")
 				return
 			case !termsTicked(r):
-				renderWizard(w, r, keyTermsTickRequired, "")
+				renderWizard(w, r, msgTermsTickRequired, "")
 				return
 			}
 		}
