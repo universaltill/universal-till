@@ -5456,7 +5456,11 @@ body.login-screen {
   border: 1px solid var(--border); background: transparent;
 }
 .pin-dot.filled { background: var(--brand); border-color: var(--brand); }
-.pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .55rem; }
+/* ut-docs#9039: a number pad is not text. Phones, card terminals and
+   calculators keep 1 on the left in right-to-left countries too, so the grid
+   never mirrors (clear bottom-left, sign in bottom-right, as in English). The
+   on-screen keyboard does the same through dir="ltr" on #osk (osk.js). */
+.pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .55rem; direction: ltr; }
 .pin-key { min-height: 3.4rem; font-size: 1.25rem; }
 .pin-clear { font-size: .95rem; }
 .login-setup { display: flex; flex-direction: column; gap: .8rem; text-align: start; }
