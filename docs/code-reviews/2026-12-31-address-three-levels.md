@@ -11,5 +11,6 @@ Owner request 2026-12-31. Shop details and customer addresses share the form.
   never emptied.
 - The region list ends with a row that turns it back into a text box.
 - All answers come from the installed pack; nothing leaves the till.
-- Known gap in the data, not here: the DE pack names its regions and some towns
-  in English (Bavaria, Munich), so typing "Bay" or "Mün" does not find them.
+- Packs with local names show Bayern and München, found by Bavaria and Munich
+  too. An older pack without them still shows its one, partly English, name.
+- Independent review and its fixes: `2026-12-31-till-address-release.md`.

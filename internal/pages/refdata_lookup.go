@@ -37,6 +37,7 @@ func registerRefdataLookup(mux *http.ServeMux, d *common.Deps) {
 			}
 		}
 		if path != "" {
+			out["pack"] = true // the till has this country's data, also when it has no regions
 			rd := refdata.Reader()
 			switch q.Get("kind") {
 			case "regions":

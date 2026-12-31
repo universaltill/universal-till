@@ -111,6 +111,10 @@ func TestRefdataLookup_RegionsCitiesPostcodeFromInstalledPacks(t *testing.T) {
 	if d := get("kind=known&country=FR&city=Leeds"); d["known"] != nil {
 		t.Fatalf("no pack, nothing is known: %v", d)
 	}
+	// The form must tell "no regions" from "no data": it empties nothing without data.
+	if gb, fr := get("kind=regions&country=GB"), get("kind=regions&country=FR"); gb["pack"] != true || fr["pack"] != nil {
+		t.Fatalf("pack: GB %v, FR %v", gb["pack"], fr["pack"])
+	}
 	// No pack for the country: an empty answer, so every field stays free text.
 	if d := get("kind=cities&country=FR&q=Par"); d["cities"] != nil || d["regions"] != nil {
 		t.Fatalf("FR has no pack: %v", d)

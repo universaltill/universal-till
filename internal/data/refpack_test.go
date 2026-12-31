@@ -99,6 +99,33 @@ func TestRefReader_KnownPlaces(t *testing.T) {
 	}
 }
 
+// "Not a place of this region" is only said when the pack says so: a row without
+// a region does not say it, and a postcode of many places counts by all of them.
+func TestRefReader_KnownNeverTakesALackOfDataForANo(t *testing.T) {
+	fr := filepath.Join(t.TempDir(), "FR.db")
+	stmts := []string{
+		`INSERT INTO ref_admin VALUES ('FR',1,'A','Alpha','Alpha',''),('FR',1,'B','Beta','Beta','')`,
+		`INSERT INTO ref_city VALUES (1,'FR','Sansregion','Sansregion','','','',0,0,10)`,
+		`INSERT INTO ref_postcode VALUES ('FR','20000','Sansregion','','','','',0,0)`,
+	}
+	for _, place := range []string{"P1", "P2", "P3", "P4", "P5", "P6"} {
+		stmts = append(stmts, `INSERT INTO ref_postcode VALUES ('FR','10000','`+place+`','Alpha','A','','',0,0)`)
+	}
+	stmts = append(stmts, `INSERT INTO ref_postcode VALUES ('FR','10000','P7','Beta','B','','',0,0)`)
+	testsupport.BuildRefPack(t, fr, map[string]string{"schema_version": "1", "kind": "country", "country": "FR", "region_level": "1", "has_regions": "true", "postcode_scope": "full"}, stmts...)
+	rd := NewRefReader()
+	defer rd.Close()
+	for _, c := range [][2]string{{"Sansregion", "20000"}, {"P7", "10000"}} {
+		k, err := rd.Known(context.Background(), fr, "FR", "B", c[0], c[1])
+		if err != nil || !k.City || !k.Postcode {
+			t.Errorf("%v in Beta = %+v err=%v", c, k, err)
+		}
+	}
+	if k, _ := rd.Known(context.Background(), fr, "FR", "B", "P1", ""); k.City {
+		t.Error("P1 is a place of Alpha only")
+	}
+}
+
 func TestRefReader_PostcodeFallsBackToOutwardAndNeverInventsRegion(t *testing.T) {
 	_, gb, rd := refFixture(t)
 	defer rd.Close()

@@ -8,6 +8,12 @@
     var line = a.line || [a.line1 || [a.number, a.street].filter(Boolean).join(' '), a.city].filter(Boolean).join(', ');
     return a.postcode && line.indexOf(a.postcode) < 0 ? line + ' ' + a.postcode : line;
   }
+  // An open list goes above the on-screen keyboard: now, and once more after
+  // the keyboard of a box just entered has come up (osk.js owns the geometry).
+  function reveal(list) {
+    function lift() { if (!list.hidden && window.UTOSK && UTOSK.reveal) UTOSK.reveal(list); }
+    lift(); setTimeout(lift, 120);
+  }
   // Runs over the page, and again over a card drawn anew in place after a save
   // (ut:region-refreshed): scripts inside such a region do not run again.
   function init(scope) {
@@ -23,6 +29,11 @@
     function fld(k) { return form.elements[k === 'city' ? cityName : k === 'country' ? countryName : prefix + '_' + k]; }
     function set(k, v) {
       var el = fld(k); if (!el) return;
+      // The region list knows its other names: a found "Bavaria" is its Bayern.
+      if (el.tagName === 'SELECT' && v) Array.prototype.some.call(el.options, function (o) {
+        if (JSON.parse(o.getAttribute('data-also') || '[]').indexOf(v) < 0) return false;
+        v = o.value; return true;
+      });
       if (el.tagName === 'SELECT' && v && !Array.prototype.some.call(el.options, function (o) { return o.value === v; })) {
         var op = document.createElement('option'); op.value = op.textContent = v; el.appendChild(op);
       }
@@ -65,7 +76,7 @@
         b.addEventListener('click', function () { pick(a); });
         list.appendChild(b);
       });
-      list.hidden = false;
+      list.hidden = false; reveal(list);
       attr.textContent = d.attribution || ''; attr.hidden = !d.attribution;
     }
     var add = root.querySelector('[data-addr-add-line]');
@@ -110,7 +121,7 @@
       opts.forEach(function (o) { o.setAttribute('aria-selected', 'false'); });
       if (cur >= 0) { s[cur].setAttribute('aria-selected', 'true'); s[cur].scrollIntoView({ block: 'nearest' }); }
     }
-    function open() { list.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+    function open() { list.hidden = false; input.setAttribute('aria-expanded', 'true'); reveal(list); }
     function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); cur = -1; }
     function filter() {
       var q = plain(input.value);
@@ -180,7 +191,9 @@
     }
     // A region's names: the shown one and the others the till knows ("Bavaria" for Bayern).
     function names(o) { return [o.textContent].concat(JSON.parse(o.getAttribute('data-also') || '[]')).map(fold); }
-    function fold(s) { return s.normalize('NFD').replace(/[\u0300-\u036f\u064b-\u0652]/g, '').toLowerCase().replace(/\u0131/g, 'i').replace(/\u0142/g, 'l').replace(/\u00f8/g, 'o').replace(/\u00df/g, 'ss').replace(/\u064a/g, '\u06cc').replace(/\u0643/g, '\u06a9'); }
+    // As the till folds names (foldName, internal/data/refpack.go).
+    var LETTERS = { '\u0131': 'i', '\u0142': 'l', '\u00f8': 'o', '\u0111': 'd', '\u00f0': 'd', '\u00df': 'ss', '\u00e6': 'ae', '\u0153': 'oe', '\u00fe': 'th', '\u0259': 'e', '\u064a': '\u06cc', '\u0649': '\u06cc', '\u0643': '\u06a9', '\u0640': '', '\u200c': '', '\u200d': '' };
+    function fold(s) { return s.normalize('NFD').replace(/\p{Mn}/gu, '').normalize('NFC').toLowerCase().replace(/[^\x00-\x7f]/g, function (c) { return c in LETTERS ? LETTERS[c] : c; }); }
     function put(el, v) {
       if (!el) return;
       if (el === regionSel && v) {
@@ -238,7 +251,8 @@
     }
     // What was typed for another country or region and is no place of this one
     // is emptied, and the form says what it was. A place neither side knows
-    // stays: the data has not every village.
+    // stays: the data has not every village and not every postcode. So does
+    // what was typed while the till was asked.
     var note = root.querySelector('[data-addr-emptied]'), eseq = 0;
     function labelOf(el) { var l = el.id && form.querySelector('label[for="' + el.id + '"]'); return l ? l.textContent.trim() : ''; }
     function known(c, region) {
@@ -246,40 +260,51 @@
         .then(function (d) { return d.known || {}; });
     }
     function emptyMisfits(from, fromRegion, to, toRegion, where, regionToo) {
-      var mine = ++eseq;
+      var mine = ++eseq, asked = [regionEl(), cityEl, postEl].map(function (el) { return el ? el.value.trim() : ''; });
       if (note) note.hidden = true;
       return Promise.all([known(from, fromRegion), known(to, toRegion)]).then(function (k) {
         if (mine !== eseq) return;
         var out = [];
-        function empty(el) { if (el && el.value.trim()) { out.push(labelOf(el) + ' (' + el.value.trim() + ')'); put(el, ''); } }
+        function empty(el, was) { if (el && was && el.value.trim() === was) { out.push(labelOf(el) + ' (' + el.value.trim() + ')'); put(el, ''); } }
         if (regionToo) {
-          empty(regionEl());
+          empty(regionEl(), asked[0]);
           if (regionSel) Array.prototype.slice.call(regionSel.options).forEach(function (o) { if (o.value && !o.hasAttribute('data-code')) o.remove(); });
         }
-        if (k[0].city && !k[1].city) empty(cityEl);
-        if (!k[1].postcode && (k[0].postcode || k[1].postcodes)) empty(postEl);
+        if (k[0].city && !k[1].city) empty(cityEl, asked[1]);
+        // Another country with postcodes of its own: one it does not know is the old country's.
+        if (!k[1].postcode && (k[0].postcode || (from !== to && k[1].postcodes))) empty(postEl, asked[2]);
         if (out.length && note) {
           note.textContent = (note.getAttribute('data-text') || '').replace('%[1]s', function () { return where; }).replace('%[2]s', function () { return out.join(', '); });
           note.hidden = false;
         }
       });
     }
-    var polls = 0, pollTimer = 0, noPack = false;
+    // moved: the country left (and its region) until the new one's data is there to compare with.
+    var polls = 0, pollTimer = 0, noPack = false, moved = null;
     // chosen: the person picked another country (not a found address, which fills all fields).
     function loadRegions(force, chosen) {
       var c = country(); if (c === lastCountry && force !== true) return;
       var from = lastCountry, had = regionEl().value.trim(), listed = regionCode() !== '';
-      if (c !== lastCountry) { freeRegion = false; polls = 0; clearTimeout(pollTimer); hideCredit(); }
+      if (c !== lastCountry) {
+        moved = chosen && from ? { from: moved ? moved.from : from, region: had, listed: listed } : null;
+        if (moved && moved.from === c) moved = null;
+        freeRegion = false; polls = 0; clearTimeout(pollTimer); hideCredit();
+      }
       lastCountry = c;
       var mine = ++rseq;
       if (!c) { useText(); return; }
       get({ kind: 'regions', country: c }).then(function (d) {
         if (mine !== rseq) return;
         noPack = !(d.regions && d.regions.length);
+        if (!noPack && !freeRegion && !regionSel && document.activeElement === regionText) {
+          noPack = true; return; // somebody types here: the list comes when the next box is entered
+        }
+        var had = regionEl().value.trim();
         if (!noPack && !freeRegion) { useSelect(d.regions); showCredit(d); } else useText();
-        if (chosen && from) {
-          var box = root.querySelector('[data-country-input]');
-          emptyMisfits(from, '', c, '', box ? box.value : c, had !== '' && (listed || !noPack) && !regionCode());
+        // Without data of the new country nothing is known to be wrong.
+        if (moved && d.pack) {
+          var m = moved, box = root.querySelector('[data-country-input]'); moved = null;
+          emptyMisfits(m.from, '', c, '', box ? box.value : c, had !== '' && had === m.region && (m.listed || !noPack) && !regionCode());
         }
         // The country's pack is being downloaded in the background: look again
         // in a few seconds (a local read) so the helpers switch on without a reload.
@@ -294,7 +319,9 @@
       Array.prototype.forEach.call(rows, function (r, k) { r.setAttribute('aria-selected', k === cur ? 'true' : 'false'); });
     }
     function pickCity(c) {
-      put(cityEl, c.name); showCredit(c); if (c.region) put(regionEl(), c.region); hide();
+      put(cityEl, c.name); showCredit(c);
+      if (c.region && !(freeRegion && regionEl().value.trim())) put(regionEl(), c.region); // a region typed by hand stays
+      hide();
     }
     function showCities(d) {
       if (document.activeElement !== cityEl) return; // left the box meanwhile
@@ -307,7 +334,7 @@
         cityList.appendChild(li);
       });
       if (d.attribution) { var at = document.createElement('li'); at.className = 'ca-attr'; at.setAttribute('role', 'presentation'); at.textContent = d.attribution; cityList.appendChild(at); }
-      cityList.hidden = false; cur = -1; cityEl.setAttribute('aria-expanded', 'true');
+      cityList.hidden = false; cur = -1; cityEl.setAttribute('aria-expanded', 'true'); reveal(cityList);
     }
     function askCities(q) {
       var mine = ++cseq;

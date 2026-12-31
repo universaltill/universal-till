@@ -489,7 +489,12 @@ func (r *RefReader) Known(ctx context.Context, path, country, regionCode, city, 
 		return k, err
 	}
 	country = strings.ToUpper(country)
+	// A place the pack gives no region for is not taken for one of another region.
 	filter, fargs := codeFilter(regionCode)
+	filter = strings.ReplaceAll(filter, "= ?", "IN (?, '')")
+	for _, a := range []string{"admin1", "admin2", "admin3"} {
+		filter = strings.ReplaceAll(filter, a, "COALESCE("+a+", '')")
+	}
 	if typed := strings.TrimSpace(norm.NFC.String(city)); typed != "" {
 		match, margs := cityNamed(m, city, "")
 		args := append(append([]any{country}, margs...), fargs...)
@@ -502,13 +507,14 @@ OR EXISTS (SELECT 1 FROM ref_postcode WHERE country = ? AND place LIKE ? ESCAPE 
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM ref_postcode WHERE country = ?)`, country).Scan(&k.HasPostcodes); err != nil {
 		return k, fmt.Errorf("ref known postcodes: %w", err)
 	}
-	places, _, err := r.Postcode(ctx, path, country, "", postcode)
-	if err != nil {
-		return k, err
-	}
-	for _, p := range places {
-		if regionCode == "" || p.RegionCode == regionCode {
-			k.Postcode = true
+	for _, cand := range postcodeCandidates(postcode) {
+		var here bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM ref_postcode WHERE country = ? AND postcode_norm = ?),
+EXISTS (SELECT 1 FROM ref_postcode WHERE country = ? AND postcode_norm = ?`+filter+`)`, append([]any{country, cand, country, cand}, fargs...)...).Scan(&here, &k.Postcode); err != nil {
+			return k, fmt.Errorf("ref known postcode: %w", err)
+		}
+		if here {
+			break
 		}
 	}
 	return k, nil
@@ -527,6 +533,31 @@ func slicesContainsEmpty(p []string) bool {
 // never validation).
 type RefPlace struct{ Place, Region, RegionCode string }
 
+// postcodeCandidates are the codes a typed postcode is looked up as: the whole
+// one, then shorter first parts. None for text that is too short or too long.
+func postcodeCandidates(postcode string) []string {
+	var b strings.Builder
+	for _, c := range strings.ToUpper(postcode) {
+		if unicode.IsLetter(c) || unicode.IsDigit(c) {
+			b.WriteRune(c)
+		}
+	}
+	norm := b.String()
+	if len(norm) < 2 || len(norm) > 12 {
+		return nil
+	}
+	cands := []string{norm}
+	if len(norm) >= 5 {
+		cands = append(cands, norm[:len(norm)-3])
+	}
+	for _, n := range []int{4, 3, 2} {
+		if len(norm) > n {
+			cands = append(cands, norm[:n])
+		}
+	}
+	return cands
+}
+
 // Postcode looks a postcode up in a country pack. A pack with outward-only
 // codes (GB, IE, CA, NL, MT) answers for the first part, so shorter prefixes
 // are tried after the full code. scope is the pack's postcode_scope. Region and
@@ -540,27 +571,8 @@ func (r *RefReader) Postcode(ctx context.Context, path, country, lang, postcode 
 	if err != nil {
 		return nil, "", err
 	}
-	var b strings.Builder
-	for _, c := range strings.ToUpper(postcode) {
-		if unicode.IsLetter(c) || unicode.IsDigit(c) {
-			b.WriteRune(c)
-		}
-	}
-	norm := b.String()
-	if len(norm) < 2 || len(norm) > 12 {
-		return nil, m.PostcodeScope, nil
-	}
-	cands := []string{norm}
-	if len(norm) >= 5 {
-		cands = append(cands, norm[:len(norm)-3])
-	}
-	for _, n := range []int{4, 3, 2} {
-		if len(norm) > n {
-			cands = append(cands, norm[:n])
-		}
-	}
 	level := m.RegionLevel
-	for _, cand := range cands {
+	for _, cand := range postcodeCandidates(postcode) {
 		rows, qerr := db.QueryContext(ctx, `SELECT COALESCE(place,''), COALESCE(region_name,''), COALESCE(admin1,''), COALESCE(admin2,''), COALESCE(admin3,'') FROM ref_postcode WHERE country = ? AND postcode_norm = ? LIMIT 5`, strings.ToUpper(country), cand)
 		if qerr != nil {
 			return nil, m.PostcodeScope, fmt.Errorf("ref postcode: %w", qerr)
