@@ -1281,10 +1281,10 @@
       "sha256": "2dbb6728673100fa761e7a3f8ce94537d2c76c02cc2cc9fe3cf01c77da8e58aa"
     },
     "internal/pages/update_follow.go": {
-      "sha256": "5ff7666de35e78b61ac1fdb6e97cd31f870dc00a5d8dc788f99f56d76d598129"
+      "sha256": "eb4bdb29ccc3defd8ce908d22f19df8e667aa67d91b66b92ae55229a00fee41b"
     },
     "internal/pages/update_stage.go": {
-      "sha256": "757fda7b16980a136d55e45bdee2e26a18f072f068e6ba2d8e164f8fb429edc3"
+      "sha256": "60d6950a6a40698e76f2ec0514968f7f8eea5b90c5b4ce7a1356d3f4947db90f"
     },
     "internal/pages/user_rules.go": {
       "sha256": "192f16174fae30322c0afbeee43c3b6225c22f281666a43aa1c7550278c0e33c"
@@ -1326,7 +1326,7 @@
       "sha256": "cd709bd474c9f4c9043bf112bbfe7b4556a970c12baebcb6f68bb36c7f1d2f6e"
     },
     "web/public/android-update.js": {
-      "sha256": "ea2f00befadb3e1422770e22c81df12e2c3bc6ce445cb79a37e2424718d166b2"
+      "sha256": "c381cbff7668c409fcf357ab1953596e2c03f81ba17057c9682d2fc66d6a5a85"
     },
     "web/public/app.css": {
       "sha256": "4c50435fcccd586eeae5d564150ad2522b3dd8306b6d79f13b2d40647a39cc57"
@@ -2112,7 +2112,7 @@
       "sha256": "d0f6a3063eac2c44c834d4ba3ff4492aca639e6dad7e4685d18f5450628166c1"
     },
     "web/public/update-progress.js": {
-      "sha256": "2a25aaaa5284ca2abb1df36be7fd00c29439727a4829ac78e61ff2d907583d8c"
+      "sha256": "a6d5602ada0003be8b9f7ae4c470927af8c7252720e91288663fee80a2022636"
     },
     "web/public/ut-motion.js": {
       "sha256": "dfc81a889f120b10d66bc218fe66e8af281c913243ccc2561e6f597f10f17f72"
