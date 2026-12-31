@@ -28,3 +28,14 @@ answers.
 - A sale, order, payment, refund page, shift close, end of day or signing check
   refuses before the start; the install itself waits for the same things.
 - No money or fiscal code touched.
+
+## Found while testing
+
+- Closed and opened again at once, the popup stayed on "Please wait…": the late
+  `close` event dropped the new answer. Fixed, with a test that failed first.
+
+## Open
+
+- The manual's pictures must be retaken on the Linux reference machine
+  (`make docs-shots`): the harness refuses macOS fonts. Until then
+  `guard-docs-shots` is red.

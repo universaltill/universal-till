@@ -93,6 +93,18 @@ test('Not now and Escape leave everything as it was', async ({ page }) => {
   expect(await page.evaluate(() => [...document.querySelectorAll('[inert]')].length)).toBe(0);
 });
 
+// "close" is told a moment later: it must not throw away what was opened since.
+test('closed and opened again at once, the popup still asks', async ({ page }) => {
+  await open(page);
+  await expect(id(page, 'go')).toBeVisible();
+  await page.evaluate(() => {
+    (document.querySelector('[data-testid="update-later"]') as HTMLElement).click();
+    document.getElementById('planted')!.click();
+  });
+  await expect(id(page, 'text')).toContainText('9.9.9');
+  await expect(id(page, 'go')).toBeVisible();
+});
+
 test('an open sale: the popup says so and nothing can be started', async ({ page }) => {
   await open(page, { blocked: 'A sale is open. Finish or park it first, then try again.' });
   await expect(id(page, 'error')).toContainText('A sale is open');

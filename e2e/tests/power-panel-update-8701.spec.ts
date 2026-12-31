@@ -282,7 +282,10 @@ async function updateWithoutInternet(page: Page) {
   await release(page, 'ok');
   await page.goto('/settings');
   await openPanel(page);
+  // Until the till has accepted the update it refuses a scan (no line is added).
+  const accepted = page.waitForResponse('**/api/power/update');
   await updateAndClose(page);
+  expect((await accepted).ok()).toBe(true);
   await expect(pop(page)).toHaveAttribute('aria-busy', 'true');
 }
 

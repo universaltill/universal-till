@@ -356,7 +356,7 @@
     e.preventDefault(); go();
   });
   document.addEventListener('close', function (e) {
-    if (!e.target || e.target !== dlg()) return;
+    if (!e.target || e.target !== dlg() || e.target.open) return; // open: opened again before this event came
     // Closed while an order holds the install: it goes on by itself, unseen.
     asks++; stop(); freeze(false); forget();
     part('pin').value = ''; typed = ''; waitingFor = null;
