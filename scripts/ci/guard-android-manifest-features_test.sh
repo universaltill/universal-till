@@ -70,7 +70,7 @@ done
 # 0b. Stripe Terminal's own manifest adds MODIFY_AUDIO_SETTINGS to the Tap to Pay
 #     compile build, which is not shipped. Only that profile may carry it, and
 #     never the microphone.
-for c in "MODIFY_AUDIO_SETTINGS tap-to-pay 0" "RECORD_AUDIO tap-to-pay 1" "MODIFY_AUDIO_SETTINGS shipped 1"; do
+for c in "MODIFY_AUDIO_SETTINGS with-stripe-sdk 0" "RECORD_AUDIO with-stripe-sdk 1" "MODIFY_AUDIO_SETTINGS shipped 1"; do
   read -r perm profile want <<<"${c}"
   write_fixture <<XML
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">

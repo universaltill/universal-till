@@ -28,7 +28,7 @@ cd "${ROOT_DIR}"
 # build that must not carry Tap to Pay (armv7, universal, arm64 without
 # -PtapToPay): no NFC, no TillApplication, no location permission without
 # maxSdkVersion, no READ_PHONE_STATE. (BLUETOOTH_CONNECT is NOT checked: the main
-# manifest declares it legitimately for the printers.) "tap-to-pay" is the merged
+# manifest declares it legitimately for the printers.) "with-stripe-sdk" is the merged
 # manifest of the compile-only build with -PtapToPay: Stripe's SDK adds
 # MODIFY_AUDIO_SETTINGS there; no other profile may carry it.
 PROFILE="${2:-}"
@@ -116,7 +116,7 @@ for permission in sorted(declared_permissions):
 # Voice notes are gone (ut-docs#7817): a microphone permission nobody uses is
 # what a store reviewer asks about.
 forbidden_audio = ["RECORD_AUDIO"]
-if os.environ.get("PROFILE") != "tap-to-pay":
+if os.environ.get("PROFILE") != "with-stripe-sdk":
     forbidden_audio.append("MODIFY_AUDIO_SETTINGS")
 for name in forbidden_audio:
     if f"android.permission.{name}" in declared_permissions:
