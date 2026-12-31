@@ -73,7 +73,7 @@ jq -n --arg n "$VERSION_NAME" --arg c "$VERSION_CODE" \
 # Google's default here cancels a review that is running and starts it again.
 if ! call -X POST "$base/edits/$edit:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW" >"$work/commit"; then
   cat "$work/commit" >&2
-  echo "::error::Play did not take the upload; nothing changed. If the answer above says that changes are in review, wait until Google has decided, then run play-publish again for this version." >&2
+  echo "::error::Play did not take the upload; nothing changed. If the answer above says that changes are in review, wait until Google has decided, then start a new play-publish run for this version (\"Re-run failed jobs\" does not work: the signed bundle is gone)." >&2
   exit 1
 fi
 echo "Uploaded $VERSION_NAME (versionCode $VERSION_CODE) to the internal track."
