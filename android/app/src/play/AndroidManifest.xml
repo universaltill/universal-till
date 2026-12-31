@@ -25,6 +25,12 @@
         android:name="android.permission.DELETE_PACKAGES"
         tools:node="remove" />
 
+    <!-- Overlay access belongs to the sideload night update (it reopens the
+         till afterwards). Play updates this build, so it never asks for it. -->
+    <uses-permission
+        android:name="android.permission.SYSTEM_ALERT_WINDOW"
+        tools:node="remove" />
+
     <!-- ADR-0228 Decision 4: Play restricts this permission; the Play guidance
          deep-links to the system battery settings screen instead. -->
     <uses-permission

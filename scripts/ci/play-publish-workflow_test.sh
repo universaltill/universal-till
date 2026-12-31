@@ -250,7 +250,8 @@ fi
 pc_block="$(echo "$P" | awk '/^    concurrency:/{f=1;next} f&&/^    [a-z-]+:/{exit} f')"
 echo "$pc_block" | grep -qE '^      group: play-production$' && echo "$pc_block" | grep -qE '^      cancel-in-progress: false$' && ok "production: one concurrency group for every action, never cancelled mid-run" || bad "production: job concurrency"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
 code | awk '/^concurrency:/{f=1;next} f&&/^[^[:space:]]/{exit} f' | grep -qF "group: play-publish-\${{ inputs.dry_run }}-\${{ (inputs.production_action == 'none' || inputs.production_action == '') && 'internal' || 'production' }}" && ok "workflow concurrency separates the internal lane from production" || bad "workflow concurrency group"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
-[ "$(code | grep -c 'cancel-in-progress: false')" = 2 ] && ! code | grep -q 'cancel-in-progress: true' && ok "nothing here is ever cancelled in progress" || bad "cancel-in-progress"  # pipefail-reader:allow small bounded text, writer exits before the pipe fills
+cip="cancel-in-progress: \${{ !inputs.dry_run && (inputs.production_action == 'none' || inputs.production_action == '') }}"
+[ "$(code | grep -c 'cancel-in-progress:')" = 2 ] && [ "$(code | grep -cF "  $cip")" = 1 ] && ok "a newer internal upload replaces one parked at the approval; production is never cancelled" || bad "cancel-in-progress"
 # A production run must not look like the internal upload to promote-stores.sh (it matches the run name exactly).
 rn="$(grep -E '^run-name:' "$WF")"
 [ "$rn" = "run-name: play-publish \${{ inputs.version }} dry_run=\${{ inputs.dry_run }}\${{ inputs.production_action != 'none' && inputs.production_action != '' && format(' production={0}', inputs.production_action) || '' }}" ] && ok "run-name: unchanged for the internal path, marked for a production action" || bad "run-name: $rn"

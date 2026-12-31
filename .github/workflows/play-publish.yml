@@ -127,7 +127,11 @@ concurrency:
   # The internal lane and production never share a group: a queued production
   # action must not replace a pending internal upload (or the other way round).
   group: play-publish-${{ inputs.dry_run }}-${{ (inputs.production_action == 'none' || inputs.production_action == '') && 'internal' || 'production' }}
-  cancel-in-progress: false
+  # A newer internal upload replaces one still parked at the owner's approval
+  # (one unapproved 0.46.2 run held back every later release, Dec 2026). A Play
+  # edit is all-or-nothing, so a cancelled upload leaves the track as it was.
+  # Production actions and dry runs are never cancelled.
+  cancel-in-progress: ${{ !inputs.dry_run && (inputs.production_action == 'none' || inputs.production_action == '') }}
 jobs:
   build:
     if: ${{ (inputs.production_action == 'none' || inputs.production_action == '') && github.repository == 'universaltill/universal-till' }}

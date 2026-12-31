@@ -57,7 +57,9 @@ tag="v${version}"
 name="unitill-pos-setup-${version}.exe"
 
 app="${MSSTORE_APP_ID:-}"
-[[ "$app" =~ ^[A-Za-z0-9]{6,32}$ ]] || fail "MSSTORE_APP_ID is missing or malformed"
+# Either form: the Store ID (XP...) or the Partner Center ID (a GUID), which is
+# what Microsoft's API page calls {productId}.
+[[ "$app" =~ ^([A-Za-z0-9]{6,32}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$ ]] || fail "MSSTORE_APP_ID is missing or malformed"
 seller="${MSSTORE_SELLER_ID:-}"
 [[ "$seller" =~ ^[0-9]{4,20}$ ]] || fail "MSSTORE_SELLER_ID is missing or malformed"
 docurl="${MSSTORE_GENERIC_DOC_URL:-https://universaltill.com/}"

@@ -52,6 +52,12 @@ grep -q 'api.store.microsoft.com/submission/v1/product/XP9ABCDEF123/packages' "$
 ! grep -q 'no seller header\|no auth header' "$W/log" && echo "ok   - seller + auth headers" || { echo "FAIL - headers" >&2; fails=$((fails+1)); }
 ! grep -rq 'manage.devcenter' "$W/log" && echo "ok   - not the MSIX API" || { echo "FAIL - MSIX API used" >&2; fails=$((fails+1)); }
 MSSTORE_SELLER_ID="x" t 1 "refuses a malformed seller id"
+# Microsoft documents {productId} as "the Partner Center ID of the product", which
+# Partner Center shows as a GUID; the Store ID (XP...) is the other form.
+G=01234567-89ab-cdef-0123-456789abcdef
+MSSTORE_APP_ID=$G t 0 "accepts a Partner Center ID (GUID)"
+grep -q "submission/v1/product/$G/packages" "$W/log" && echo "ok   - GUID in the API path" || { echo "FAIL - GUID path" >&2; fails=$((fails+1)); }
+MSSTORE_APP_ID="$G/../x" t 1 "refuses a GUID with a path behind it"
 MOCK_FAIL_ON="/packages" t 1 "a failing probe fails closed"
 export DRY_RUN=false
 t 1 "refuses a write while store-release/microsoft.opened is missing"
