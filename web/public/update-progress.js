@@ -85,6 +85,7 @@
     d.toggleAttribute('data-ut-escape-close', shown.indexOf('later') >= 0 || shown.indexOf('close') >= 0);
     freeze(!!o.busy && !o.waiting);
     if (!d.open) d.show();
+    scrim(true);
     focus(o, shown);
   }
   // Focus never rests on "Update now": a scanner's Enter must not start it.
@@ -102,6 +103,13 @@
         el.inert = true; frozen.push(el);
       });
     } else { frozen.forEach(function (el) { el.inert = false; }); frozen = []; }
+  }
+
+  // ut-motion.js shows the grey layer behind every popup. First setup never
+  // loads it, so there the popup does it, or the wizard behind stays usable.
+  function scrim(on) {
+    var s = document.getElementById('ut-scrim');
+    if (s && !(window.UT && UT.popupOpened)) s.hidden = !on;
   }
 
   function keep(over) {
@@ -400,7 +408,7 @@
     // Closed while an order holds the install: it goes on by itself, unseen.
     asks++;
     if (!quiet) forget(); else if (run) keep({ quiet: true });
-    stop(); freeze(false); quiet = false;
+    stop(); freeze(false); scrim(false); quiet = false;
     part('pin').value = ''; typed = ''; waitingFor = null;
     if (opener && opener.isConnected && opener.getClientRects().length) opener.focus({ preventScroll: true });
   }, true);

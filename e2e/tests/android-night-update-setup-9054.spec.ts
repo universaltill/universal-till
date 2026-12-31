@@ -109,3 +109,30 @@ for (const lang of ['en', 'ar']) {
     expect(out).toEqual({ bad: [], page: 0 });
   });
 }
+
+// First Android run of the update popup, 2026-12-31: /setup never loads
+// ut-motion.js, so nothing showed the grey layer behind the popup and the
+// wizard could still be pressed while the popup asked. On the real first-run
+// page (run-till-firstrun.sh): the other popup tests use /settings.
+test('first setup: the wizard behind the update popup is grey and cannot be pressed', async ({ page }) => {
+  await page.goto('/setup');
+  await page.evaluate(() => {
+    const b = document.createElement('button');
+    b.id = 'planted'; b.type = 'button'; b.textContent = 'Update';
+    b.style.cssText = 'position:fixed;inset-block-start:0;inset-inline-start:0;z-index:400';
+    for (const [k, v] of Object.entries({ open: 'setup', kind: 'android', version: '9.9.9', text: 'Install version 9.9.9 now?' })) {
+      b.setAttribute(k === 'open' ? 'data-update-open' : `data-${k}`, v);
+    }
+    document.body.appendChild(b);
+  });
+  const scrim = page.locator('#ut-scrim');
+  await expect(scrim).toBeHidden();
+  await page.locator('#planted').click();
+  await expect(page.getByTestId('update-later')).toBeVisible();
+  await expect(scrim).toBeVisible();
+  // What a finger beside the popup lands on.
+  expect(await page.evaluate(() => document.elementFromPoint(4, 4)!.id)).toBe('ut-scrim');
+  await page.getByTestId('update-later').click();
+  await expect(page.getByTestId('update-progress')).toBeHidden();
+  await expect(scrim).toBeHidden();
+});
