@@ -185,7 +185,6 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 	sharing := get(shopdetails.KeySharing)
 	v := map[string]any{
 		"city":          get(shopdetails.KeyCity),
-		"country":       countryDisplay(r, d, get(common.KeyCountry)),
 		"details":       detailsView(det),
 		"fields":        detailFieldSpecs(),
 		"contactFields": pickSpecs("contact_name", "phone", "email", "website"),
@@ -225,13 +224,15 @@ func shopDetailsCardView(r *http.Request, d *common.Deps, all map[string]string)
 		addr[f] = val
 	}
 	v["addrValues"] = addr
-	// Address form: the country is a read-only line once the shop has a real
-	// one (it also sets currency and tax in setup); a shop without one (blank
-	// or the "Other" catch-all) picks it here from every country.
+	// The country sits in the address form, as on a customer address. The
+	// blank and the "Other" catch-all are no country yet: the picker starts
+	// empty and asks for no confirmation.
 	code := strings.ToUpper(get(common.KeyCountry))
-	v["countryCode"] = code
-	v["countryEditable"] = !countries.Known(code)
-	v["countryOptions"] = countryOptions(r)
+	v["countryCode"] = ""
+	if countries.Known(code) {
+		v["countryCode"] = code
+		v["countryLocked"] = shopCountryLocked(r, d)
+	}
 	v["missing"] = shopdetails.Missing(code, get(shopdetails.KeyCity), det)
 	// ut-docs#7722: the "Use my current location" button exists only for a
 	// registered till that is not stopped; the page script hides it further
@@ -304,11 +305,12 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 		// Validate BEFORE the elevation gate (ut-docs#557 convention).
 		_ = r.ParseForm()
 		locale := httpx.RequestLocale(r)
-		refuse := func(key string) {
+		refuseWith := func(status int, key string) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.WriteHeader(http.StatusBadRequest)
+			w.WriteHeader(status)
 			fmt.Fprintf(w, `<span class="error">✗ %s</span>`, html.EscapeString(httpx.T(locale, key)))
 		}
+		refuse := func(key string) { refuseWith(http.StatusBadRequest, key) }
 		city, err := config.NormalizePlaceName(r.Form.Get("city"))
 		if err != nil {
 			refuse(cityErrKey(err))
@@ -329,26 +331,41 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 		// The Settings form posts strict=1: its Save needs every required
 		// field (the website stays optional). Only this form's Save asks;
 		// selling never depends on these details.
-		pickedCountry := strings.ToUpper(strings.TrimSpace(r.Form.Get("country")))
+		stored, _, err := d.Settings.Get(r.Context(), common.KeyCountry)
+		if err != nil {
+			http.Error(w, "could not save", http.StatusInternalServerError)
+			return
+		}
+		country, errKey := readShopCountryEdit(r, stored)
+		if errKey != "" {
+			refuse(errKey)
+			return
+		}
 		// A local-plan form with every address and contact field empty is the
 		// old way to erase them from this till ("empty the fields and save"):
 		// it stays allowed. Anything else, and every paid-plan save, needs
 		// every required field.
 		erasing := !paid && det.Empty()
 		if (r.Form.Get("strict") == "1" || paid) && !erasing {
-			cur, _, _ := d.Settings.Get(r.Context(), common.KeyCountry)
-			code := strings.ToUpper(strings.TrimSpace(cur))
-			if !countries.Known(code) {
-				code = pickedCountry
+			code := country.From
+			if country.changes() {
+				code = country.To
 			}
 			if !countries.Known(code) || len(shopdetails.Missing(code, city, det)) > 0 {
 				refuse("settings.shop_details.error.required")
 				return
 			}
 		}
+		// Refused before a PIN is asked for: an approver's PIN never grants
+		// the owner's authority over a confirmed signing device.
+		if country.changes() && countryChanging(d, country.To) && shopCountryLocked(r, d) {
+			refuseWith(http.StatusForbidden, "fiscaldevice.error.owner_required_country_change")
+			return
+		}
 		elev := settingsChangeCheck(d, r, "settings", r.Form.Get("override_pin"))
 		if elev.Outcome == needsElevation {
-			hidden := []elevationHiddenField{{Name: "city", Value: city}, {Name: "share_details_shown", Value: "1"}, {Name: "strict", Value: r.Form.Get("strict")}, {Name: "country", Value: pickedCountry}}
+			hidden := []elevationHiddenField{{Name: "city", Value: city}, {Name: "share_details_shown", Value: "1"}, {Name: "strict", Value: r.Form.Get("strict")}, {Name: "country", Value: r.Form.Get("country")},
+				{Name: "country_was", Value: r.Form.Get("country_was")}, {Name: "country_confirmed", Value: r.Form.Get("country_confirmed")}}
 			for _, f := range shopdetails.Fields {
 				hidden = append(hidden, elevationHiddenField{Name: "details_" + f, Value: det.Get(f)})
 			}
@@ -378,17 +395,16 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 			sharing = shopdetails.SharingOff
 		}
 		kv := map[string]string{shopdetails.KeyCity: city}
-		// A shop with no real country yet takes the one picked here; a set
-		// country is never changed from this form (it drives currency/tax).
-		if cur := strings.ToUpper(get(common.KeyCountry)); !countries.Known(cur) && countries.Known(pickedCountry) {
-			kv[common.KeyCountry] = pickedCountry
-		}
 		changedFields := []string{}
 		for _, f := range shopdetails.Fields {
 			kv[shopdetails.SettingKey(f)] = det.Get(f)
 			if det.Get(f) != prev.Get(f) {
 				changedFields = append(changedFields, f)
 			}
+		}
+		if country.changes() {
+			kv[common.KeyCountry] = country.To
+			changedFields = append(changedFields, "country")
 		}
 		sharingChanged := sharing != prevSharing
 		if sharingChanged || (sharing == shopdetails.SharingOn && len(changedFields) > 0) {
@@ -403,12 +419,18 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 		} else if sharing == shopdetails.SharingOn {
 			kv[shopdetails.KeyWithdrawPending] = ""
 		}
+		if err := country.prepare(r, d, kv); err != nil {
+			logging.L().Errorf("settings: shop details: prepare the country change: %v", err)
+			http.Error(w, "could not save", http.StatusInternalServerError)
+			return
+		}
 		if err := saveShopSettings(ctx, d, elev, kv); err != nil {
 			if !respondSettingsSyncError(w, r, err) {
 				http.Error(w, "could not save", http.StatusInternalServerError)
 			}
 			return
 		}
+		country.apply(ctx, d)
 		// The card shows checkin-notice-v3 beside the fields (legal #7716 H3).
 		if err := enroll.MarkNoticeShown(ctx, d.Settings, time.Now()); err != nil {
 			logging.L().Warnf("settings: remember that the registration notice was shown: %v", err)
@@ -425,10 +447,16 @@ func registerShopDetails(mux *http.ServeMux, d *common.Deps) {
 			settingsAudit(r, posRepo, elev, "settings", "shop.details", "shop_details_changed",
 				map[string]any{"fields": names})
 		}
-		// Shared values, a withdrawal and a new city go out now, not at the
+		if country.changes() {
+			settingsAudit(r, posRepo, elev, "settings", common.KeyCountry, "setting_upserted",
+				map[string]any{"key": common.KeyCountry, "from": country.From, "value": country.To})
+			// The whole page follows the country and its language.
+			w.Header().Set("HX-Refresh", "true")
+		}
+		// Shared values, a withdrawal and a new city or country go out now, not at the
 		// next start (ADR-0238 d2; an operator check-in is allowed on an
 		// unpaid or stopped till, ADR-0148).
-		if withdraw || city != prevCity || (sharing == shopdetails.SharingOn && (sharingChanged || len(changedFields) > 0)) {
+		if withdraw || city != prevCity || country.changes() || (sharing == shopdetails.SharingOn && (sharingChanged || len(changedFields) > 0)) {
 			requestOperatorCheckin(d, operatorCheckinWindow)
 		}
 		settingsRespondSaved(w, r, elev)
@@ -546,23 +574,6 @@ func countryDisplay(r *http.Request, d *common.Deps, code string) string {
 		return httpx.T(httpx.RequestLocale(r), k)
 	}
 	return code
-}
-
-// countryOption is one entry of the country picker.
-type countryOption struct{ Code, Name string }
-
-// countryOptions lists every country by its name in the request's language,
-// sorted by that language's collation (the one list: internal/countries).
-func countryOptions(r *http.Request) []countryOption {
-	locale := httpx.RequestLocale(r)
-	codes := append([]string(nil), countries.Codes...)
-	name := func(c string) string { return httpx.T(locale, countries.NameKey(c)) }
-	countries.SortByName(codes, locale, name)
-	out := make([]countryOption, 0, len(codes))
-	for _, c := range codes {
-		out = append(out, countryOption{Code: c, Name: name(c)})
-	}
-	return out
 }
 
 // pickSpecs returns the named field specs in the order given.

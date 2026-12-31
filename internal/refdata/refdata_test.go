@@ -25,7 +25,8 @@ type fakeCloud struct {
 	m304      int
 	hits      []string // "GET /packs/GB range=bytes=N-"
 	cutOnce   map[string]bool
-	status    int // when set, every request answers it
+	status    int    // when set, every request answers it
+	code      string // its error code; "" = refdata_not_built
 	retry     string
 	badSum    bool
 	gone      map[string]bool // listed in the manifest, pack route answers 404
@@ -81,7 +82,11 @@ func (f *fakeCloud) serve(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", f.retry)
 		}
 		w.WriteHeader(f.status)
-		_, _ = w.Write([]byte(`{"data":null,"error":{"code":"refdata_not_built","message":"x"}}`))
+		code := f.code
+		if code == "" {
+			code = "refdata_not_built"
+		}
+		_, _ = w.Write([]byte(`{"data":null,"error":{"code":"` + code + `","message":"x"}}`))
 		return
 	}
 	switch {
@@ -266,6 +271,58 @@ func TestSync_BackoffRetryAfterAndNotBuilt(t *testing.T) {
 	}
 }
 
+// ut-docs#8845: while the cloud has no reference data a till asks once a day,
+// whatever the answer is called; an answer that says "in 5 minutes" is followed
+// at first, then less and less often.
+func TestSync_NoReferenceDataIsAskedLessAndLessUpToADay(t *testing.T) {
+	const day = 24 * time.Hour
+	for _, c := range []struct {
+		name, code, retry string
+		status            int
+	}{
+		{"switch off", "refdata_disabled", "", http.StatusNotFound},
+		{"nothing published", "refdata_not_built", "3600", http.StatusServiceUnavailable},
+	} {
+		f, srv := newFake(t)
+		f.status, f.code, f.retry = c.status, c.code, c.retry
+		s := newSyncer(t, srv)
+		for i := 0; i < 2; i++ {
+			if d := s.Step(context.Background()); d != day {
+				t.Errorf("%s, answer %d: next question in %v, want a day", c.name, i+1, d)
+			}
+		}
+	}
+
+	f, srv := newFake(t)
+	f.status, f.code, f.retry = http.StatusServiceUnavailable, "refdata_unavailable", "300"
+	s := newSyncer(t, srv)
+	if d := s.Step(context.Background()); d != 5*time.Minute {
+		t.Fatalf("first refdata_unavailable: %v, want the server's Retry-After", d)
+	}
+	asked, total := 1, 5*time.Minute
+	for total < 7*day {
+		d := s.Step(context.Background())
+		if d < 5*time.Minute || d > day {
+			t.Fatalf("wait %v is below Retry-After or over a day", d)
+		}
+		asked++
+		total += d
+	}
+	if asked > 25 {
+		t.Fatalf("asked %d times in the first week, want the wait to grow to a day", asked)
+	}
+
+	// One good answer starts the count again.
+	f.add(t, "base", baseMeta())
+	f.status = 0
+	s.Step(context.Background())
+	f.status = http.StatusServiceUnavailable
+	_ = s.Store.Update(func(x *State) { x.ManifestAt = time.Time{} })
+	if d := s.Step(context.Background()); d != 5*time.Minute {
+		t.Fatalf("after a success the first failure waits %v, want Retry-After again", d)
+	}
+}
+
 func TestSync_NoCredentialOrBusyTillDoesNothing(t *testing.T) {
 	f, srv := newFake(t)
 	f.add(t, "base", baseMeta())
@@ -336,7 +393,7 @@ func TestRequest_PickedCountryIsQueuedDownloadedAndInstalledWithoutIdleWait(t *t
 	if s.Store.Available("GB") {
 		t.Fatal("the shop-country pack waits for an idle till")
 	}
-	cs, err := data.NewRefReader().Cities(context.Background(), s.Store.PackPath("FR"), "FR", "", "Ly", 5)
+	cs, err := data.NewRefReader().Cities(context.Background(), s.Store.PackPath("FR"), "FR", "en", "", "Ly", 5)
 	if err != nil || len(cs) != 1 || cs[0].Name != "Lyon" {
 		t.Fatalf("the city helper switches on for FR once its pack lands: %v %v", cs, err)
 	}

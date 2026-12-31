@@ -4,13 +4,17 @@
 //    its message under the field; Save stays disabled, and the line beside it
 //    names what is missing. Only this form's Save asks for these details:
 //    nothing in selling depends on them (offline-first).
-//  - the country picker: typing a country's name sets its code.
-//  - the address search and fields are the shared address form (address-form.js).
+//  - a changed country is asked about before the save is sent (tax, receipts and
+//    plugins follow it); the server takes only the confirmed one.
+//  - the address search, fields and country picker are the shared address form (address-form.js).
 //  - the long consent text is clipped to two lines with a More button.
 (function () {
   'use strict';
+  // Again after a save drew the card anew in place: its scripts do not run then.
+  function init() {
   var form = document.getElementById('shop-details-form');
-  if (!form) return;
+  if (!form || form.getAttribute('data-sd-wired')) return;
+  form.setAttribute('data-sd-wired', '1');
   var save = form.querySelector('[data-sd-save]');
   var blocked = form.querySelector('[data-sd-blocked]');
   var required = Array.prototype.slice.call(form.querySelectorAll('[data-required]'));
@@ -18,7 +22,7 @@
   var attempted = false;
 
   function visibleInput(el) {
-    if (el.type === 'hidden') return form.querySelector('[data-sd-country-input]') || el;
+    if (el.type === 'hidden') return el.closest('.sd-field').querySelector('[data-country-input]') || el;
     return el;
   }
   function labelText(el) {
@@ -79,24 +83,19 @@
   }
   all.forEach(function (el) {
     var v = visibleInput(el);
-    v.addEventListener('blur', function () { touched.add(el); refresh(); });
+    // Left for good, not for a moment: the on-screen keyboard leaves and
+    // re-enters a box that was just tapped.
+    v.addEventListener('blur', function () {
+      setTimeout(function () { if (document.activeElement !== v) { touched.add(el); refresh(); } }, 150);
+    });
     v.addEventListener('input', refresh);
+    if (v !== el) { el.addEventListener('input', refresh); el.addEventListener('change', refresh); }
   });
 
-  // Country picker (only present while the shop has no real country).
-  var cin = form.querySelector('[data-sd-country-input]');
-  var ccode = form.querySelector('[data-sd-country-code]');
-  if (cin && ccode) {
-    var opts = Array.prototype.slice.call(document.querySelectorAll('#sd-country-list option'));
-    cin.addEventListener('input', function () {
-      var q = cin.value.trim().toLowerCase(), code = '';
-      for (var i = 0; i < opts.length; i++) {
-        if (opts[i].value.toLowerCase() === q) { code = opts[i].getAttribute('data-code'); break; }
-      }
-      ccode.value = code;
-      refresh();
-    });
-  }
+  // A yes counts for the country it was given for: another pick asks again.
+  ['input', 'change'].forEach(function (n) {
+    form.elements.country.addEventListener(n, function () { form.elements.country_confirmed.value = ''; });
+  });
 
   // Long text: two lines and a More button.
   Array.prototype.forEach.call(form.querySelectorAll('[data-sd-clamp]'), function (c) {
@@ -119,8 +118,15 @@
       var f = b.getAttribute('data-sd-pick');
       var el = form.elements[f === 'city' ? 'city' : 'details_' + f];
       if (!el) return;
-      el.value = b.getAttribute('data-value');
+      var v = b.getAttribute('data-value');
+      // A list without the account's value gets it as a row; else the list would go empty.
+      if (el.tagName === 'SELECT' && v && !Array.prototype.some.call(el.options, function (o) { return o.value === v; })) {
+        var op = document.createElement('option'); op.value = op.textContent = v; el.appendChild(op);
+      }
+      el.value = v;
       el.dispatchEvent(new Event('input', { bubbles: true }));
+      var address = el.closest('[data-address-form]');
+      if (address) address.dispatchEvent(new Event('ut:address-filled'));
       b.closest('.sd-conflict').hidden = true;
     });
   });
@@ -128,7 +134,21 @@
   form.addEventListener('submit', function (e) {
     attempted = true;
     refresh();
-    if (save.disabled) { e.preventDefault(); e.stopPropagation(); }
+    if (save.disabled) { e.preventDefault(); e.stopPropagation(); return; }
+    var code = form.elements.country, was = form.elements.country_was, sure = form.elements.country_confirmed;
+    if (!was.value || code.value === was.value || code.value === sure.value) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!window.UT || !UT.confirm) return; // the server refuses it unconfirmed too
+    var to = code.value, shown = form.querySelector('[data-country-input]');
+    var q = (form.getAttribute('data-country-text') || '').replace('%s', function () { return shown ? shown.value : to; });
+    UT.confirm(q, { opener: save, ok: form.getAttribute('data-country-ok') || '' }).then(function (yes) {
+      if (!yes) return;
+      sure.value = to;
+      form.requestSubmit(save);
+    });
   }, true);
   refresh();
+  }
+  init();
+  document.addEventListener('ut:region-refreshed', init);
 })();

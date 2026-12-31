@@ -358,6 +358,17 @@ Release notes for the till. Versions come from the release tag
 
 ### Changed
 
+- **Shop details has the same address form as a customer address.** The shop's
+  country is now a list you search by name, in Settings → Shop details. The
+  till asks before it changes the country, because tax rules, receipts and
+  plugins follow it. While a signing device is confirmed, only the owner can
+  change it. In both address forms, countries that start with the typed text
+  come first, and text that is no country is refused with a message.
+- **Addresses go from the country down to the street.** Country, region, town
+  and postcode come first, and each narrows the next: the region is a list,
+  and the town box opens with the biggest towns of that region. Places have
+  their local name and are found by the English one too. Free text is always
+  accepted. All of this comes from data on the till, so it works offline.
 - **Backups and the till's files.** A downloaded backup contains the shop's
   data. A new machine restored from it must be connected to the cloud in
   Settings. The till's files are readable only by its own
