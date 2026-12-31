@@ -306,11 +306,11 @@ func codeFilter(code string) (q string, args []any) {
 
 // Cities suggests cities whose name starts with prefix, as typed or in ASCII
 // (GeoNames writes Köln as "Koeln" there), narrowed by the chosen region
-// (regionCode "" = none), most populous first.
+// (regionCode "" = none), most populous first. Nothing typed is every city.
 func (r *RefReader) Cities(ctx context.Context, path, country, regionCode, prefix string, limit int) ([]RefCity, error) {
 	typed := strings.TrimSpace(norm.NFC.String(prefix))
 	prefix = foldASCII(prefix)
-	if prefix == "" || limit <= 0 {
+	if prefix == "" && typed != "" || limit <= 0 {
 		return nil, nil
 	}
 	db, err := r.open(path)
@@ -365,6 +365,46 @@ WHERE country = ? AND (ascii_name LIKE ? ESCAPE '\' OR name LIKE ? ESCAPE '\')`+
 		}
 	}
 	return out, nil
+}
+
+// RefKnown says what a pack knows of a typed town and postcode.
+type RefKnown struct {
+	City, Postcode bool
+	HasPostcodes   bool // the pack has postcodes of the country at all
+}
+
+// Known reports whether city and postcode are places of the country, or of its
+// region regionCode when that is given. A town counts by its name, as typed or
+// in ASCII, or as the place of a postcode.
+func (r *RefReader) Known(ctx context.Context, path, country, regionCode, city, postcode string) (RefKnown, error) {
+	var k RefKnown
+	db, err := r.open(path)
+	if err != nil {
+		return k, err
+	}
+	country = strings.ToUpper(country)
+	filter, fargs := codeFilter(regionCode)
+	if typed := strings.TrimSpace(norm.NFC.String(city)); typed != "" {
+		args := append([]any{country, likeEscape(foldASCII(city)), likeEscape(typed)}, fargs...)
+		args = append(append(args, country, likeEscape(typed)), fargs...)
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM ref_city WHERE country = ? AND (ascii_name LIKE ? ESCAPE '\' OR name LIKE ? ESCAPE '\')`+filter+`)
+OR EXISTS (SELECT 1 FROM ref_postcode WHERE country = ? AND place LIKE ? ESCAPE '\'`+filter+`)`, args...).Scan(&k.City); err != nil {
+			return k, fmt.Errorf("ref known city: %w", err)
+		}
+	}
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM ref_postcode WHERE country = ?)`, country).Scan(&k.HasPostcodes); err != nil {
+		return k, fmt.Errorf("ref known postcodes: %w", err)
+	}
+	places, _, err := r.Postcode(ctx, path, country, postcode)
+	if err != nil {
+		return k, err
+	}
+	for _, p := range places {
+		if regionCode == "" || p.RegionCode == regionCode {
+			k.Postcode = true
+		}
+	}
+	return k, nil
 }
 
 func slicesContainsEmpty(p []string) bool {

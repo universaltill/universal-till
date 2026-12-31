@@ -14,7 +14,8 @@ import (
 // files only (no network, nothing leaves the till); every answer is a
 // suggestion, never a rule, and a country without a pack answers "none" so the
 // fields stay free text. kind = regions (country) | cities (country, region
-// code, q) | postcode (country, q).
+// code, q; no q = the biggest ones) | postcode (country, q) | known (country,
+// region code, city, postcode: whether that town and postcode are places there).
 func registerRefdataLookup(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /ui/refdata/lookup", func(w http.ResponseWriter, r *http.Request) {
 		if !canPerform(d, r, customersAction) && !canPerform(d, r, "settings") {
@@ -46,14 +47,20 @@ func registerRefdataLookup(mux *http.ServeMux, d *common.Deps) {
 				}
 			case "cities":
 				text := strings.TrimSpace(q.Get("q"))
-				if len([]rune(text)) >= 2 {
-					if cs, err := rd.Cities(ctx, path, country, strings.TrimSpace(q.Get("region")), text, 8); err == nil && len(cs) > 0 {
-						list := make([]map[string]string, 0, len(cs))
-						for _, c := range cs {
-							list = append(list, map[string]string{"name": c.Name, "region": c.Region, "region_code": c.RegionCode})
-						}
-						out["cities"] = list
+				limit := 8
+				if text == "" { // the box was only opened: enough to scroll through
+					limit = 30
+				}
+				if cs, err := rd.Cities(ctx, path, country, strings.TrimSpace(q.Get("region")), text, limit); err == nil && len(cs) > 0 {
+					list := make([]map[string]string, 0, len(cs))
+					for _, c := range cs {
+						list = append(list, map[string]string{"name": c.Name, "region": c.Region, "region_code": c.RegionCode})
 					}
+					out["cities"] = list
+				}
+			case "known":
+				if k, err := rd.Known(ctx, path, country, strings.TrimSpace(q.Get("region")), q.Get("city"), q.Get("postcode")); err == nil {
+					out["known"] = map[string]bool{"city": k.City, "postcode": k.Postcode, "postcodes": k.HasPostcodes}
 				}
 			case "postcode":
 				if ps, scope, err := rd.Postcode(ctx, path, country, q.Get("q")); err == nil && len(ps) > 0 {

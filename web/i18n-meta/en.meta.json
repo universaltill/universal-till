@@ -3733,6 +3733,8 @@
   "address.line4": {"description": "Label of the optional fourth address line.", "review": "standard"},
   "address.region": {"description": "Label of the optional region, state, province or county of an address.", "review": "standard"},
   "address.add_line": {"description": "Link that reveals the optional third and fourth address lines.", "review": "standard"},
+  "address.region_other": {"description": "Last row of the region / state list on an address form: turns the list into a text box.", "review": "standard", "max_length": 40},
+  "address.emptied": {"description": "Status under the postcode after another country or region was chosen: these fields were emptied because their places are not there.", "review": "standard", "placeholders": ["the chosen country or region, such as Germany or Bavaria", "the emptied fields with their old values, such as Town or city (Leeds), Postcode (LS1 1AA)"]},
   "address.country": {"description": "Label of an address's country field (two-letter code such as GB).", "review": "standard"},
   "address.country_unknown": {"description": "Refusal under the country field (customer address, Settings > Shop details) when the typed text is no country in the list; the country chosen before stays.", "review": "standard"},
   "address.country_code_placeholder": {"description": "Placeholder of the plain country box shown until the address data has been downloaded: a two-letter country code. Very short.", "review": "standard", "max_length": 20},

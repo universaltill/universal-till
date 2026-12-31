@@ -64,6 +64,41 @@ func TestRefReader_CitiesNarrowedByRegionAccentFoldedAndLikeEscaped(t *testing.T
 	}
 }
 
+// Opening the town box asks with nothing typed: the biggest towns of the region.
+func TestRefReader_CitiesWithNothingTypedAreTheBiggest(t *testing.T) {
+	_, gb, rd := refFixture(t)
+	defer rd.Close()
+	ctx := context.Background()
+	all, _ := rd.Cities(ctx, gb, "GB", "", " ", 2)
+	if len(all) != 2 || all[0].Name != "Leeds" || all[1].Name != "Leigh" {
+		t.Fatalf("all = %+v", all)
+	}
+	if sct, _ := rd.Cities(ctx, gb, "GB", "SCT", "", 8); len(sct) != 1 || sct[0].Name != "Leith" {
+		t.Fatalf("SCT = %+v", sct)
+	}
+}
+
+// Known tells whether a town and a postcode are of a country, or of one region of it.
+func TestRefReader_KnownPlaces(t *testing.T) {
+	_, gb, rd := refFixture(t)
+	defer rd.Close()
+	for _, c := range []struct {
+		region, city, postcode string
+		want                   RefKnown
+	}{
+		{"", "leeds", "LS1 4AP", RefKnown{City: true, Postcode: true, HasPostcodes: true}},
+		{"SCT", "Leeds", "LS1 4AP", RefKnown{HasPostcodes: true}},
+		{"SCT", "Leith", "EH6 1AA", RefKnown{City: true, Postcode: true, HasPostcodes: true}},
+		{"", "Lee", "80331", RefKnown{HasPostcodes: true}},
+		{"", "", "", RefKnown{HasPostcodes: true}},
+	} {
+		got, err := rd.Known(context.Background(), gb, "GB", c.region, c.city, c.postcode)
+		if err != nil || got != c.want {
+			t.Errorf("%+v: got %+v err=%v", c, got, err)
+		}
+	}
+}
+
 func TestRefReader_PostcodeFallsBackToOutwardAndNeverInventsRegion(t *testing.T) {
 	_, gb, rd := refFixture(t)
 	defer rd.Close()

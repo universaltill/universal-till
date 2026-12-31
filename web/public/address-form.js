@@ -83,7 +83,7 @@
       if (e.key === 'ArrowDown') { var f = list.querySelector('[role=option]'); if (f) { e.preventDefault(); f.focus(); } }
     });
     UTAddressList.typeahead(search, { endpoint: root.getAttribute('data-endpoint'), country: country, onRows: show, onNone: close, onIdle: close });
-    root.querySelector('[data-addr-manual]').addEventListener('click', function () { close(); var l = fld('line1'); if (l) l.focus(); });
+    root.querySelector('[data-addr-manual]').addEventListener('click', function () { close(); var l = fld('region') || fld('line1'); if (l) l.focus(); });
   });
   // Short "+ ..." buttons that open an optional block of the customer form on demand.
   Array.prototype.forEach.call(scope.querySelectorAll('[data-toggle-block]'), function (b) {
@@ -153,7 +153,8 @@
 
   // Suggestions from the reference data packs the till downloaded in the background
   // (GET data-ref, a local read; nothing leaves the till). Region list when the
-  // country's pack says so, city type-ahead narrowed by country and region, and
+  // country's pack says so, towns of the chosen country and region (the biggest ones
+  // as soon as the box is opened, typing narrows), and
   // postcode -> city/region for fields still empty. Always suggestions, never a rule:
   // free text works without a pack and anything typed is saved as typed.
   Array.prototype.forEach.call(scope.querySelectorAll('[data-address-form][data-ref]'), function (root) {
@@ -167,7 +168,7 @@
     var credit = root.querySelector('[data-ref-attr]');
     function showCredit(d) { if (credit && d.attribution) { credit.textContent = d.attribution; credit.hidden = false; } }
     function hideCredit() { if (credit) { credit.hidden = true; credit.textContent = ''; } }
-    var regionText = fld('region'), regionSel = null, lastCountry = null, cseq = 0, pseq = 0, rseq = 0, timer = 0, cur = -1;
+    var regionText = fld('region'), regionSel = null, other = '', freeRegion = false, lastCountry = null, cseq = 0, pseq = 0, rseq = 0, timer = 0, cur = -1;
     function country() {
       var el = fld('country');
       return ((el && el.value) || root.getAttribute('data-country') || '').toUpperCase();
@@ -197,25 +198,69 @@
       var v = regionEl().value;
       if (!regionSel) {
         regionSel = document.createElement('select');
+        other = regionText.getAttribute('data-other-text') || '';
         ['id', 'name', 'data-testid', 'data-ref-region', 'autocomplete'].forEach(function (a) { var x = regionText.getAttribute(a); if (x !== null) regionSel.setAttribute(a, x); });
+        regionSel.addEventListener('change', onRegion);
         regionText.replaceWith(regionSel);
       }
       regionSel.textContent = '';
       var blank = document.createElement('option'); blank.value = ''; regionSel.appendChild(blank);
       list.forEach(function (r) { var o = document.createElement('option'); o.value = r.name; o.textContent = r.name; o.setAttribute('data-code', r.code); regionSel.appendChild(o); });
+      // Free text stays possible: the last row turns the list back into a box.
+      if (other) { var fr = document.createElement('option'); fr.value = ''; fr.textContent = other; fr.setAttribute('data-other', '1'); regionSel.appendChild(fr); }
       put(regionSel, v);
     }
+    function onRegion() {
+      cseq++; hide(); // a town list of the region before
+      var o = regionSel && regionSel.options[regionSel.selectedIndex];
+      if (o && o.hasAttribute('data-other')) { freeRegion = true; useText(); regionText.focus(); return; }
+      if (regionCode()) emptyMisfits(country(), '', country(), regionCode(), o.textContent, false);
+    }
+    // What was typed for another country or region and is no place of this one
+    // is emptied, and the form says what it was. A place neither side knows
+    // stays: the data has not every village.
+    var note = root.querySelector('[data-addr-emptied]'), eseq = 0;
+    function labelOf(el) { var l = el.id && form.querySelector('label[for="' + el.id + '"]'); return l ? l.textContent.trim() : ''; }
+    function known(c, region) {
+      return get({ kind: 'known', country: c, region: region, city: cityEl ? cityEl.value.trim() : '', postcode: postEl ? postEl.value.trim() : '' })
+        .then(function (d) { return d.known || {}; });
+    }
+    function emptyMisfits(from, fromRegion, to, toRegion, where, regionToo) {
+      var mine = ++eseq;
+      if (note) note.hidden = true;
+      return Promise.all([known(from, fromRegion), known(to, toRegion)]).then(function (k) {
+        if (mine !== eseq) return;
+        var out = [];
+        function empty(el) { if (el && el.value.trim()) { out.push(labelOf(el) + ' (' + el.value.trim() + ')'); put(el, ''); } }
+        if (regionToo) {
+          empty(regionEl());
+          if (regionSel) Array.prototype.slice.call(regionSel.options).forEach(function (o) { if (o.value && !o.hasAttribute('data-code')) o.remove(); });
+        }
+        if (k[0].city && !k[1].city) empty(cityEl);
+        if (!k[1].postcode && (k[0].postcode || k[1].postcodes)) empty(postEl);
+        if (out.length && note) {
+          note.textContent = (note.getAttribute('data-text') || '').replace('%[1]s', function () { return where; }).replace('%[2]s', function () { return out.join(', '); });
+          note.hidden = false;
+        }
+      });
+    }
     var polls = 0, pollTimer = 0, noPack = false;
-    function loadRegions(force) {
+    // chosen: the person picked another country (not a found address, which fills all fields).
+    function loadRegions(force, chosen) {
       var c = country(); if (c === lastCountry && force !== true) return;
-      if (c !== lastCountry) { polls = 0; clearTimeout(pollTimer); hideCredit(); }
+      var from = lastCountry, had = regionEl().value.trim(), listed = regionCode() !== '';
+      if (c !== lastCountry) { freeRegion = false; polls = 0; clearTimeout(pollTimer); hideCredit(); }
       lastCountry = c;
       var mine = ++rseq;
       if (!c) { useText(); return; }
       get({ kind: 'regions', country: c }).then(function (d) {
         if (mine !== rseq) return;
         noPack = !(d.regions && d.regions.length);
-        if (!noPack) { useSelect(d.regions); showCredit(d); } else useText();
+        if (!noPack && !freeRegion) { useSelect(d.regions); showCredit(d); } else useText();
+        if (chosen && from) {
+          var box = root.querySelector('[data-country-input]');
+          emptyMisfits(from, '', c, '', box ? box.value : c, had !== '' && (listed || !noPack) && !regionCode());
+        }
         // The country's pack is being downloaded in the background: look again
         // in a few seconds (a local read) so the helpers switch on without a reload.
         if (d.pending && polls < 8) { polls++; clearTimeout(pollTimer); pollTimer = setTimeout(function () { loadRegions(true); }, 6000); }
@@ -232,10 +277,11 @@
       put(cityEl, c.name); showCredit(c); if (c.region) put(regionEl(), c.region); hide();
     }
     function showCities(d) {
+      if (document.activeElement !== cityEl) return; // left the box meanwhile
       cityList.textContent = '';
       d.cities.forEach(function (c) {
         var li = document.createElement('li'); li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false');
-        li.textContent = c.region ? c.name + ', ' + c.region : c.name;
+        li.textContent = c.region && !regionCode() ? c.name + ', ' + c.region : c.name;
         c.attribution = d.attribution;
         li.addEventListener('mousedown', function (e) { e.preventDefault(); pickCity(c); });
         cityList.appendChild(li);
@@ -243,30 +289,33 @@
       if (d.attribution) { var at = document.createElement('li'); at.className = 'ca-attr'; at.setAttribute('role', 'presentation'); at.textContent = d.attribution; cityList.appendChild(at); }
       cityList.hidden = false; cur = -1; cityEl.setAttribute('aria-expanded', 'true');
     }
+    function askCities(q) {
+      var mine = ++cseq;
+      if (!country()) { hide(); return; }
+      get({ kind: 'cities', country: country(), region: regionCode(), q: q }).then(function (d) {
+        if (mine !== cseq) return;
+        if (d.cities && d.cities.length) showCities(d); else hide();
+      });
+    }
     if (cityEl && cityList) {
       cityEl.setAttribute('role', 'combobox'); cityEl.setAttribute('aria-autocomplete', 'list'); cityEl.setAttribute('aria-expanded', 'false'); cityEl.setAttribute('autocomplete', 'off');
       cityEl.addEventListener('input', function (e) {
         if (e.isTrusted === false) return; // filled by a script (a pick, the finder): no list
         clearTimeout(timer);
-        var q = cityEl.value.trim();
-        if (q.length < 2 || !country()) { hide(); return; }
-        timer = setTimeout(function () {
-          var mine = ++cseq;
-          get({ kind: 'cities', country: country(), region: regionCode(), q: q }).then(function (d) {
-            if (mine !== cseq) return;
-            if (d.cities && d.cities.length) { showCities(d); } else hide();
-          });
-        }, 200);
+        timer = setTimeout(function () { askCities(cityEl.value.trim()); }, 200);
       });
+      // Opened: the biggest towns, before anything is typed.
+      cityEl.addEventListener('focus', function () { if (!cityEl.value.trim()) askCities(''); });
+      cityEl.addEventListener('click', function () { if (cityList.hidden) askCities(''); });
       cityEl.addEventListener('keydown', function (e) {
-        if (cityList.hidden) return;
+        if (cityList.hidden) { if (e.key === 'ArrowDown') { e.preventDefault(); askCities(''); } return; }
         var rows = cityList.querySelectorAll('[role=option]');
         if (e.key === 'ArrowDown') { e.preventDefault(); mark(cur + 1); }
         else if (e.key === 'ArrowUp') { e.preventDefault(); mark(cur - 1); }
         else if (e.key === 'Enter' && cur >= 0) { e.preventDefault(); rows[cur].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); }
         else if (e.key === 'Escape') { e.preventDefault(); hide(); }
       });
-      cityEl.addEventListener('blur', hide);
+      cityEl.addEventListener('blur', function () { clearTimeout(timer); cseq++; hide(); });
     }
     function fillFromPostcode() {
       var c = country(), q = postEl && postEl.value.trim();
@@ -283,7 +332,7 @@
     }
     if (postEl) postEl.addEventListener('change', fillFromPostcode);
     var cEl = fld('country');
-    if (cEl) { cEl.addEventListener('change', function () { loadRegions(); }); cEl.addEventListener('input', function () { loadRegions(); }); }
+    if (cEl) { cEl.addEventListener('change', function () { loadRegions(false, true); }); cEl.addEventListener('input', function () { loadRegions(); }); }
     loadRegions();
   });
   }
