@@ -100,3 +100,9 @@ Its small findings, each fixed after the review with a test that failed first:
 | B. Android: after Stop and a page reload, "Update now" ended in a false "A sale is open" | Fixed: every press asks the till |
 | C. After a stop, a later night failure was shown as "stopped" | Fixed: the night update clears it |
 | First setup on Android: Stop did nothing after a reload | Fixed: the page remembers that it is the first setup |
+
+## After the reviews
+
+`2d9e0c9c6`, reviewed 2026-12-31 by the independent agent as part of `93bb9ecee`: approved; in a real run "stopped" stayed through a failed background download, a night install that failed its safety check showed its reason, Close ended the till, and both chance failures of the Power tests were reproduced with the old code and are gone with the new.
+
+`682ec934f` (test only), same review: approved; in nine shuffled orders, seed 1798747628998826000 included, the update and Power tests failed in seven before it and in none after it.
