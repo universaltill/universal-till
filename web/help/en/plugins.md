@@ -92,7 +92,7 @@ Each plugin has its own settings page; some settings are shared shop-wide, other
 
 **Filling in the form**
 
-- A plugin can give a setting a control that fits it: an on/off switch, a box for a whole number, a percentage (shown with %) or an amount in your shop's currency. Type a percentage or an amount with a dot or a comma before the decimals.
+- A plugin can give a setting a control that fits it: an on/off switch, a box for a whole number, a percentage (shown with %) or an amount in your shop's currency. Type a percentage or an amount with a dot or a comma before the decimals. Arabic and Persian digits work too.
 - Some fields must be filled in or have limits (for example at most 50, or at most 10 characters).
 - A setting that holds a web address (for example the address of a device or server the plugin talks to) only accepts one that starts with http:// or https://; anything else is refused with a message, and nothing on the form is saved.
 - A plugin can offer a setting as a drop-down list of choices and hide the fields that don't apply to your choice. For example, the AI Assistant shows the address of your own AI server only while a self-hosted provider is selected, and the API key only for a provider that needs one.

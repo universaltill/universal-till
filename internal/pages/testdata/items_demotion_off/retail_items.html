@@ -1211,7 +1211,7 @@
           <span id="item-type-hint-control" hidden><button type="button" class="hint-btn" data-hint aria-expanded="false" aria-label="Explain">?</button><span class="hint-text" role="note" hidden>A gift voucher asks for its value and card number when it is sold. It has no stock and gets no discounts.</span> <a class="help-hint" href="/help/vouchers" title="Help for this page" aria-label="Help for this page" data-testid="help-hint">?</a></span>
           <div class="field-pair">
             
-            <label>Price (£) <input type="text" inputmode="decimal" id="item-price" pattern="[0-9]+([.,][0-9]{1,2})?" data-money-local placeholder="0.00" required></label>
+            <label>Price (£) <input type="text" inputmode="decimal" id="item-price" pattern="[0-9٠-٩۰-۹]+([.,٫][0-9٠-٩۰-۹]{1,2})?" data-money-local placeholder="0.00" required></label>
             <label>SKU <input type="text" name="sku" id="item-sku" placeholder="auto if blank"></label>
           </div>
           <label>Description <input type="text" name="description" id="item-description"></label>
@@ -1222,7 +1222,7 @@
           </div>
           
           <div class="field-pair item-standard-only">
-            <label>Net quantity (pre-packed) <input type="text" inputmode="numeric" pattern="[0-9]*" name="netQuantityValue" id="item-net-qty" aria-describedby="item-net-qty-hint"></label>
+            <label>Net quantity (pre-packed) <input type="text" inputmode="numeric" pattern="[0-9٠-٩۰-۹]+" name="netQuantityValue" id="item-net-qty" aria-describedby="item-net-qty-hint"></label>
             <label>Net quantity unit <select name="netQuantityUnit" id="item-net-qty-unit">
               <option value="g">g</option>
               <option value="ml">ml</option>

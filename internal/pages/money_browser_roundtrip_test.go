@@ -194,7 +194,7 @@ console.log(JSON.stringify({ out, signed }));
 	if err := json.Unmarshal(raw, &res); err != nil {
 		t.Fatalf("node output: %v\n%s", err, raw)
 	}
-	if len(res.Out) < 15 {
+	if len(res.Out) < 134 {
 		t.Fatalf("only %d edge cases came back", len(res.Out))
 	}
 	for _, r := range res.Out {

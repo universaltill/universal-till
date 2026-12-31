@@ -49,7 +49,7 @@ func TestShiftsPage_NoDenominationGridWithoutDenominations(t *testing.T) {
 		}
 	}
 	httpx.InitCurrency("RWF")
-	if body := get(); !strings.Contains(body, `pattern="[0-9]+" data-money-local required`) {
+	if body := get(); !strings.Contains(body, `pattern="[0-9٠-٩۰-۹]+" data-money-local required`) {
 		t.Errorf("RWF: the counted-cash field must take whole francs only")
 	}
 	httpx.InitCurrency("GBP")

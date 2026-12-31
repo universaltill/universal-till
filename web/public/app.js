@@ -59,8 +59,9 @@
 // substitution as Go's httpx.LocalizeDigits to the NUMBER part only
 // (digits, ',' -> U+066C, '.' -> U+066B), never to the currency symbol, so
 // a fee hint or voucher button matches the server-rendered basket. The
-// parse/prefill helpers (parseMinor/toMinor/toMajor) stay ASCII: they feed
-// editable inputs. data-number-grouping="indian" (en-IN, ur-PK; the server's
+// prefill helper (toMajor) writes 0-9: it feeds editable inputs; the readers
+// (parseMinor/toMinor) also take typed Arabic and Persian digits
+// (ut-docs#9013, latinDigits). data-number-grouping="indian" (en-IN, ur-PK; the server's
 // `numbergrouping` func) groups the integer part like Go's groupIndianStyle
 // -- last 3 digits, then pairs ("10,00,000") -- instead of in threes
 // (ut-docs#4071).
@@ -126,6 +127,16 @@ window.utCurrency = (function(){
     out = '-' + out;
     return rtl ? '\u2066' + out + '\u2069' : out;
   }
+  // ut-docs#9013, the twin of Go's numtext.Latin: typed ٠-٩ and ۰-۹ read as
+  // 0-9, and ٫ (U+066B) becomes mark; left out, it stays. Everything else, ٬
+  // (U+066C) and ، (U+060C) included, stays, so the reader refuses it.
+  function latinDigits(text, mark){
+    return String(text == null ? '' : text).replace(/[\u0660-\u0669\u06F0-\u06F9\u066B]/g, function(c){
+      var n = c.charCodeAt(0);
+      if (n === 0x066B) return mark || c;
+      return String(n - (n >= 0x06F0 ? 0x06F0 : 0x0660));
+    });
+  }
   // ut-docs#2819: strict grammar, the client twin of Go's
   // httpx.ParseMoneyMajor (plus an optional leading minus for the payout/
   // adjustment fields). Number() used to accept "0x10" (1600), "1e3"
@@ -143,7 +154,7 @@ window.utCurrency = (function(){
     // keep the long-standing rounding for it; only text is held to the
     // grammar.
     if (typeof v === 'number') return isFinite(v) ? Math.round(v * factor) : NaN;
-    var m = amountRe.exec(String(v == null ? '' : v).trim());
+    var m = amountRe.exec(latinDigits(String(v == null ? '' : v).trim(), decimalSep));
     if (!m) return NaN;
     var frac = (m[4] || '');
     // A separator followed by exactly three digits (a three-decimal
@@ -168,6 +179,7 @@ window.utCurrency = (function(){
     // is still refused rather than misread as 1.234. parseMinor returns NaN
     // for anything unreadable, so a caller can refuse it instead of saving 0.
     parseMinor: parseMinor,
+    latinDigits: latinDigits,
     toMinor: function(v, signed){
       var n = parseMinor(v, signed);
       return isNaN(n) ? 0 : n;
@@ -5506,11 +5518,13 @@ document.addEventListener('click', function (e) {
 // inside data-pv-min..data-pv-max. The chip of the current value is pressed.
 (function () {
   "use strict";
+  // ut-docs#9013: a value typed in Arabic or Persian digits counts as typed.
+  function typed(box) { return window.utCurrency.latinDigits(box.value.trim()); }
   function mark(field) {
     var box = field.querySelector(".pv-stepper input");
     if (!box) return;
     var bs = field.querySelectorAll(".pv-preset");
-    for (var i = 0; i < bs.length; i++) bs[i].setAttribute("aria-pressed", bs[i].getAttribute("data-pv-set") === box.value.trim() ? "true" : "false");
+    for (var i = 0; i < bs.length; i++) bs[i].setAttribute("aria-pressed", bs[i].getAttribute("data-pv-set") === typed(box) ? "true" : "false");
   }
   function markAll(root) {
     var fs = (root || document).querySelectorAll(".pv-stepper-field");
@@ -5527,7 +5541,7 @@ document.addEventListener('click', function (e) {
     if (b.hasAttribute("data-pv-set")) {
       n = parseInt(b.getAttribute("data-pv-set"), 10);
     } else {
-      var cur = parseInt(box.value, 10);
+      var cur = parseInt(typed(box), 10);
       if (isNaN(cur)) cur = mn !== null ? parseInt(mn, 10) : 0;
       n = cur + parseInt(b.getAttribute("data-pv-delta"), 10) * (parseInt(w.getAttribute("data-pv-step"), 10) || 1);
     }

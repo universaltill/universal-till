@@ -87,7 +87,7 @@ func TestItemCost_RespectsZeroDecimalCurrency_OnDisplay(t *testing.T) {
 	// assertion now targets the pattern, not the step, but the invariant
 	// it protects is unchanged: a decimal-permitting field would let a
 	// rial shop type an impossible fractional rial.
-	if !strings.Contains(body, `name="cost" pattern="[0-9]+"`) {
+	if !strings.Contains(body, `name="cost" pattern="[0-9٠-٩۰-۹]+"`) {
 		t.Fatalf(`cost input pattern must be integer-only ([0-9]+) for a 0-decimal currency, body has: %s`,
 			excerptAround(body, `name="cost"`))
 	}

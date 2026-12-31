@@ -212,11 +212,11 @@ func TestMoneyPatternLocalAttr(t *testing.T) {
 		signed   bool
 		want     string
 	}{
-		{0, false, `pattern="[0-9]+" data-money-local`},
-		{2, false, `pattern="[0-9]+([.,][0-9]{1,2})?" data-money-local`},
+		{0, false, `pattern="[0-9٠-٩۰-۹]+" data-money-local`},
+		{2, false, `pattern="[0-9٠-٩۰-۹]+([.,٫][0-9٠-٩۰-۹]{1,2})?" data-money-local`},
 		// ut-docs#2925: the shift adjustment is signed.
-		{2, true, `pattern="-?[0-9]+([.,][0-9]{1,2})?" data-money-local`},
-		{0, true, `pattern="-?[0-9]+" data-money-local`},
+		{2, true, `pattern="-?[0-9٠-٩۰-۹]+([.,٫][0-9٠-٩۰-۹]{1,2})?" data-money-local`},
+		{0, true, `pattern="-?[0-9٠-٩۰-۹]+" data-money-local`},
 	}
 	for _, c := range cases {
 		if got := string(MoneyPatternLocalAttrIn(c.decimals, c.signed, "")); got != c.want {
@@ -561,7 +561,7 @@ func TestParsePercentBP(t *testing.T) {
 }
 
 func TestPercentPatternLocalAttr(t *testing.T) {
-	want := `pattern="[0-9]+([.,][0-9]{1,2})?" data-money-local="percent"`
+	want := `pattern="[0-9٠-٩۰-۹]+([.,٫][0-9٠-٩۰-۹]{1,2})?" data-money-local="percent"`
 	if got := string(PercentPatternLocalAttr()); got != want {
 		t.Fatalf("PercentPatternLocalAttr() = %q, want %q", got, want)
 	}

@@ -48,7 +48,7 @@ func fixedFieldTags(body string) []string {
 // {{ moneypatternlocal }} (their values are read by ParseMoneyMajor /
 // utCurrency.toMinor, both of which accept "3,50"). The IRT integer-only
 // pattern is the same either way.
-const gbpLocalPattern = `pattern="[0-9]+([.,][0-9]{1,2})?" data-money-local`
+const gbpLocalPattern = `pattern="[0-9٠-٩۰-۹]+([.,٫][0-9٠-٩۰-۹]{1,2})?" data-money-local`
 
 // pfandAmountTag extracts menu.html's single #pfand-amount input tag.
 func pfandAmountTag(body string) string {
@@ -91,10 +91,10 @@ func TestMenuPage_PfandAmountPatternAndPlaceholderAreCurrencyAware(t *testing.T)
 	if tag == "" {
 		t.Fatalf("expected the #pfand-amount input to render")
 	}
-	if !strings.Contains(tag, `pattern="[0-9]+"`) {
+	if !strings.Contains(tag, `pattern="[0-9٠-٩۰-۹]+"`) {
 		t.Errorf("IRT: expected the 0-decimal (integer-only) pattern, got: %s", tag)
 	}
-	if strings.Contains(tag, `pattern="[0-9]+(\.[0-9]{1,2})?"`) {
+	if strings.Contains(tag, "{1,2}") {
 		t.Errorf("IRT: expected NO 2-decimal pattern left over, got: %s", tag)
 	}
 	if !strings.Contains(tag, `placeholder="0"`) {
@@ -157,10 +157,10 @@ func TestPromotionsPage_ValueAmountPatternIsCurrencyAware(t *testing.T) {
 		t.Fatalf("expected exactly 1 value_amount field (the record dialog's; ut-docs#3661 removed the inline row copies), got %d: %v", len(tags), tags)
 	}
 	for _, tag := range tags {
-		if !strings.Contains(tag, `pattern="[0-9]+"`) {
+		if !strings.Contains(tag, `pattern="[0-9٠-٩۰-۹]+"`) {
 			t.Errorf("IRT: expected the 0-decimal (integer-only) pattern on %s", tag)
 		}
-		if strings.Contains(tag, `pattern="[0-9]+(\.[0-9]{1,2})?"`) {
+		if strings.Contains(tag, "{1,2}") {
 			t.Errorf("IRT: expected NO 2-decimal pattern left over on %s", tag)
 		}
 	}
@@ -214,10 +214,10 @@ func TestSettingsPage_PaymentsFeeFixedPatternIsCurrencyAware(t *testing.T) {
 		t.Fatalf("expected at least one payments-fee 'fixed' field to render")
 	}
 	for _, tag := range tags {
-		if !strings.Contains(tag, `pattern="[0-9]+"`) {
+		if !strings.Contains(tag, `pattern="[0-9٠-٩۰-۹]+"`) {
 			t.Errorf("IRT: expected the 0-decimal (integer-only) pattern on %s", tag)
 		}
-		if strings.Contains(tag, `pattern="[0-9]+(\.[0-9]{1,2})?"`) {
+		if strings.Contains(tag, "{1,2}") {
 			t.Errorf("IRT: expected NO 2-decimal pattern left over on %s", tag)
 		}
 	}
