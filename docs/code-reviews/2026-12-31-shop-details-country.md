@@ -47,3 +47,6 @@ fixes below; each had a failing test first.
   save and the cloud's `set_setting` also write `store.country`. They clear the
   old country's signing state as before (the two screens also check for the
   owner) but do not ask this form's question.
+- **Manual pictures.** `make docs-shots` in a Linux container (280 passed). Kept:
+  the four `shop-details-card.png`. Left out: `tips-payees.png`, where only
+  today's date differs.
