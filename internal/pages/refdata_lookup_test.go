@@ -46,7 +46,7 @@ func installRefPacks(t *testing.T) {
 		`INSERT INTO ref_country_name VALUES ('en','GB','United Kingdom'),('en','FR','France')`)
 	build("GB", map[string]string{"schema_version": "1", "kind": "country", "country": "GB", "region_level": "1", "has_regions": "true", "postcode_scope": "outward"},
 		`INSERT INTO ref_admin VALUES ('GB',1,'ENG','England','England',''),('GB',1,'SCT','Scotland','Scotland','')`,
-		`INSERT INTO ref_city VALUES (1,'GB','Leeds','Leeds','ENG','','',53.8,-1.5,500000),(2,'GB','Leith','Leith','SCT','','',55.9,-3.1,20000)`,
+		`INSERT INTO ref_city VALUES (1,'GB','Leeds','Leeds','ENG','','',53.8,-1.5,500000),(2,'GB','Leith','Leith','SCT','','',55.9,-3.1,20000),(3,'GB','Löwick','Loewick','ENG','','',55.6,-1.9,900)`,
 		`INSERT INTO ref_postcode VALUES ('GB','LS1','Leeds','England','ENG','','',53.8,-1.5)`)
 	_ = st.Update(func(s *refdata.State) {
 		s.Manifest = &refdata.Manifest{Attribution: "Place data: GeoNames (CC BY 4.0)"}
@@ -76,6 +76,12 @@ func TestRefdataLookup_RegionsCitiesPostcodeFromInstalledPacks(t *testing.T) {
 	}
 	if d := get("kind=postcode&country=GB&q=LS1+4AP"); d["places"].([]any)[0].(map[string]any)["place"] != "Leeds" {
 		t.Fatalf("postcode = %v", d)
+	}
+	// GeoNames writes ö as "oe" in its ASCII names (Köln = Koeln): the name as people type it counts too.
+	for _, q := range []string{"Löw", "loew", "l%C3%B6w"} {
+		if d := get("kind=cities&country=GB&q=" + q); d["cities"] == nil || d["cities"].([]any)[0].(map[string]any)["name"] != "Löwick" {
+			t.Errorf("cities %q = %v", q, d)
+		}
 	}
 	// No pack for the country: an empty answer, so every field stays free text.
 	if d := get("kind=cities&country=FR&q=Par"); d["cities"] != nil || d["regions"] != nil {

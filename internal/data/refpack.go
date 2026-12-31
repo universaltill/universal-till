@@ -304,9 +304,11 @@ func codeFilter(code string) (q string, args []any) {
 	return
 }
 
-// Cities suggests cities whose ascii name starts with prefix, narrowed by the
-// chosen region (regionCode "" = none), most populous first.
+// Cities suggests cities whose name starts with prefix, as typed or in ASCII
+// (GeoNames writes Köln as "Koeln" there), narrowed by the chosen region
+// (regionCode "" = none), most populous first.
 func (r *RefReader) Cities(ctx context.Context, path, country, regionCode, prefix string, limit int) ([]RefCity, error) {
+	typed := strings.TrimSpace(norm.NFC.String(prefix))
 	prefix = foldASCII(prefix)
 	if prefix == "" || limit <= 0 {
 		return nil, nil
@@ -320,9 +322,9 @@ func (r *RefReader) Cities(ctx context.Context, path, country, regionCode, prefi
 		return nil, err
 	}
 	filter, fargs := codeFilter(regionCode)
-	args := append([]any{strings.ToUpper(country), prefix}, fargs...)
+	args := append([]any{strings.ToUpper(country), likeEscape(prefix) + "%", likeEscape(typed) + "%"}, fargs...)
 	rows, err := db.QueryContext(ctx, `SELECT name, COALESCE(admin1,''), COALESCE(admin2,''), COALESCE(admin3,'') FROM ref_city
-WHERE country = ? AND ascii_name LIKE ? || '%' ESCAPE '\'`+filter+` ORDER BY pop DESC, name LIMIT ?`, append(args[:1], append([]any{likeEscape(prefix)}, append(args[2:], limit*3)...)...)...)
+WHERE country = ? AND (ascii_name LIKE ? ESCAPE '\' OR name LIKE ? ESCAPE '\')`+filter+` ORDER BY pop DESC, name LIMIT ?`, append(args, limit*3)...)
 	if err != nil {
 		return nil, fmt.Errorf("ref cities: %w", err)
 	}
