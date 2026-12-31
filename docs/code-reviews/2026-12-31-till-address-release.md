@@ -46,3 +46,14 @@ and German: same box widths, nothing wider than the screen.
   country first, the next box is beside it. On a phone the list still lies over
   the next box while it is open, as any such list does; a tap beside it closes it
   (tested).
+
+## Tests
+
+Go tests of the changed packages, lint, the guards, the German render and length
+checks and the affected browser specs pass. Seen on the way, not from this change:
+
+- `portrait-no-clip-sweep-3060` (360x800, German, Reports) scrolls 12 px sideways
+  on a Mac when the whole spec runs; unchanged main does the same.
+- `TestPower_WrongPINAndLockout` failed once in the first full `internal/pages` run
+  and passed in the second. Cause not established.
+- `guard-sdk-hostfns.sh` fails locally against an old docs checkout.
