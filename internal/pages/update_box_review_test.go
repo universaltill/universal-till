@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -306,5 +307,63 @@ func TestUpdateStop_AndroidInstallsOnlyAfterAnotherPress(t *testing.T) {
 	defer gate.Release()
 	if rec := postForm(api, "/api/update/stop", url.Values{}, &mgrUser); rec.Code != http.StatusConflict {
 		t.Errorf("stop while Android installs = %d", rec.Code)
+	}
+}
+
+// Delta review, A: two screens press "Update now". The refused second press
+// must not take Stop away from the download that runs.
+func TestUpdateStop_StaysAfterARefusedSecondStart(t *testing.T) {
+	mux := stopHarness(t)
+	_, installed := stoppableApply(t)
+	progressIs(t, selfupdate.PhaseDownloading)
+	if rec := postApply(mux); rec.Code != http.StatusAccepted {
+		t.Fatalf("apply = %d %s", rec.Code, rec.Body)
+	}
+	updateApplyPrepare = func(context.Context, func() bool) (func() error, error) { return nil, selfupdate.ErrApplyInProgress }
+	if rec := postApply(mux); rec.Code != http.StatusConflict {
+		t.Fatalf("second apply = %d %s", rec.Code, rec.Body)
+	}
+	if statusOf(t, mux)["can_stop"] != true {
+		t.Error("the refused press took Stop away")
+	}
+	if rec := postForm(mux, "/api/update/stop", url.Values{}, &mgrUser); rec.Code != http.StatusOK {
+		t.Fatalf("stop = %d %s", rec.Code, rec.Body)
+	}
+	if <-installed {
+		t.Error("installed after the stop")
+	}
+}
+
+// Delta review, C: a stop in the day must not hide why the night update failed.
+func TestUpdateStop_DoesNotHideANightFailure(t *testing.T) {
+	for _, staged := range []bool{false, true} {
+		dp := newAutoUpdateTestDeps(t)
+		mux := updateHarness(t, dp)
+		_, installed := stoppableApply(t)
+		progressIs(t, selfupdate.PhaseDownloading)
+		postApply(mux)
+		if rec := postForm(mux, "/api/update/stop", url.Values{}, &mgrUser); rec.Code != http.StatusOK || <-installed {
+			t.Fatalf("stop = %d", rec.Code)
+		}
+		progressIs(t, selfupdate.PhaseFailed)
+		if st := statusOf(t, mux); st["step"] != "stopped" {
+			t.Fatalf("status = %v", st)
+		}
+		avail := updates.Status{Available: true, Latest: "9.9.9"}
+		stubStageSeams(t, nil) // forgets what earlier tests found out
+		stubAutoUpdateSeams(t, avail, avail, true, errors.New("signature"))
+		autoUpdateTryCheck = func(context.Context) (updates.Status, bool) { return avail, true }
+		if staged {
+			autoUpdateStagedVersion = func() string { return "9.9.9" }
+			autoUpdateInstallStaged = func(context.Context, func() bool) error { return errors.New("signature") }
+		}
+		_ = dp.Settings.Set(t.Context(), keyAutoUpdateTime, tickHHMM)
+		autoUpdateTick(t.Context(), dp, tickNow)
+		updateProgressFn = func() selfupdate.Progress {
+			return selfupdate.Progress{Step: selfupdate.PhaseFailed, Err: selfupdate.ErrSignature}
+		}
+		if st := statusOf(t, mux); st["step"] != "failed" || st["error"] == "" {
+			t.Errorf("staged %v: the night failure reads %v", staged, st)
+		}
 	}
 }

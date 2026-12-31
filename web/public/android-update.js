@@ -39,9 +39,7 @@
 (function () {
   'use strict';
   var last = null;
-  var lastAt = 0;
   var graceTimer = null;
-  var stopped = false;
   // Android's installer is on screen within a second or two when it comes
   // up at all. Past this, offer to open it again: if it IS up (its staging
   // or Play Protect scan can take a while on a big APK), it covers the page,
@@ -56,7 +54,6 @@
   window.utAndroidUpdate = function (state) {
     if (!state || typeof state !== 'object') return;
     last = state;
-    lastAt = Date.now();
     clearTimeout(graceTimer);
     if (state.state === 'installing') {
       graceTimer = setTimeout(function () { if (last === state) closed('timer'); }, INSTALLER_GRACE_MS);
@@ -66,19 +63,10 @@
     } catch (e) { /* very old WebView: progress is cosmetic */ }
   };
 
-  // A download is running when the shell reported "downloading" within the
-  // last few seconds (it reports every second while it does).
-  function busy() {
-    return !stopped && !!last && last.state === 'downloading' && Date.now() - lastAt < 5000;
-  }
-
+  // Every press asks the till, also while the shell still downloads: after
+  // "Stop, update later" only this request lets the install happen. The shell
+  // itself never starts a running download again.
   function install(pin) {
-    if (busy()) {
-      // A second tap during a download must not restart it (the shell would
-      // not either — this just skips a pointless network round trip).
-      return Promise.resolve('started');
-    }
-    stopped = false;
     return fetch('/api/update/android-install', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -121,10 +109,8 @@
   window.utAndroidUpdater = {
     install: install,
     openPermissionSettings: openPermissionSettings,
-    busy: busy,
-    // "Stop, update later": the next press asks the till again, even while
-    // the shell still downloads.
-    stopped: function () { last = null; stopped = true; },
+    // "Stop, update later": what the shell said so far no longer counts.
+    stopped: function () { last = null; },
     state: function () { return last; }
   };
 

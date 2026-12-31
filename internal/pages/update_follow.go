@@ -511,12 +511,14 @@ func followTick(ctx context.Context, d *common.Deps, now time.Time) {
 		followForced.set("") // one attempt per press; after the lines above, which the Power panel then reads
 	}
 	logging.L().Infof("auto-update: following the main till to v%s", target)
-	gctx, gidle, end := updateStop.guard(ctx, autoUpdateIdle(d))
-	err := followInstall(gctx, target, gidle)
-	end()
-	if err != nil && updateStop.wasStopped() {
+	u := updateStop.guard(ctx, autoUpdateIdle(d))
+	u.beginIfFree()
+	err := followInstall(u.ctx, target, u.idle)
+	u.end()
+	if err != nil && u.wasStopped() {
 		// Not a failure. followRun keeps the target, so it does not start again
-		// by itself before the till restarts, the next night, or a press.
+		// by itself before a restart or a press; the next night only with
+		// update.fleet_follow = nightly.
 		_ = d.Settings.Set(ctx, keyFollowAttempted, "")
 		_ = d.Settings.Set(ctx, keyFollowError, "")
 		logging.L().Infof("auto-update: following the main till to v%s was stopped at the till", target)
