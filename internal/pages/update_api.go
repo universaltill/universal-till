@@ -299,12 +299,12 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	// miss below) never retries twice in one day — repeated large downloads
 	// on failure would be wasteful/aggressive.
 	updateAsked.Store(false)
-	updateStop.otherBegins()
 	if due {
 		_, slotDate := autoUpdateSlot(now, hhmm, offset)
 		_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
 	}
 	if staged != "" {
+		updateStop.otherBegins()
 		installStagedRelease(ctx, staged, autoUpdateIdle(d))
 		return
 	}
@@ -312,6 +312,7 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	if !st.Available {
 		return
 	}
+	updateStop.otherBegins()
 	if err := autoUpdateApply(ctx, autoUpdateIdle(d)); err != nil {
 		logging.L().Errorf("auto-update: %v", err)
 	}

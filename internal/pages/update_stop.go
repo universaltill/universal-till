@@ -102,8 +102,10 @@ func (u *stoppable) end() {
 
 func (u *stoppable) wasStopped() bool { return errors.Is(context.Cause(u.ctx), errUpdateStopped) }
 
-// otherBegins: an update nobody can stop here (the night's) begins. From now on
-// the status tells how that one goes, not that an earlier one was stopped.
+// otherBegins: an install nobody can stop here (the night's) begins. From now on
+// the status tells how that one goes, not that an earlier one was stopped. Not
+// for a background download or a look for a new version: they write no progress,
+// so the status would tell the stopped try as a failure.
 func (s *updateStopper) otherBegins() {
 	s.Lock()
 	defer s.Unlock()
