@@ -100,3 +100,11 @@ Its small findings, each fixed after the review with a test that failed first:
 | B. Android: after Stop and a page reload, "Update now" ended in a false "A sale is open" | Fixed: every press asks the till |
 | C. After a stop, a later night failure was shown as "stopped" | Fixed: the night update clears it |
 | First setup on Android: Stop did nothing after a reload | Fixed: the page remembers that it is the first setup |
+
+## Last delta review, 2026-12-31
+
+Independent agent, `0cd746e42..2c05f10ad`: approved. A refused second start keeps Stop; after Stop and a reload Android asks the till again; a night failure is no longer hidden; Stop in Android's first setup works after a reload. Checked with the reviewer's own cases, 34 browser tests and a real update with a stop at 22 % and a second try. Open, low: a background download that starts after a stop changes the status from "stopped" to "failed" for a screen that asks later (`update_stage.go:109`). Not checked on a real device.
+
+## Release v0.50.0
+
+Independent review, 2026-12-31, of `0ecf434ff`: not released. `TestSettingScope_EveryUsedKeyIsClassified` failed; fixed in `af88fb21e` (constants renamed only, reviewed). The note said that the window opens the App Store; it only shows text there: fixed in the commit that adds this paragraph, together with the third answer and the last day in the terms entry. The merges of the terms and popup branches lost nothing. The release-only fixes (new nightly time shown after saving, `7dc598a3e`; the empty notice sentence at the page's start, `a35ec2568`) were read and their browser tests pass. The build ran with a fresh folder and with a copy of a 0.49.2 folder: setup, sale, Settings, terms page and update popup work together. The delete-account link is not included; the About link from earlier versions is unchanged. Not checked: real devices, store builds, the real cloud.
