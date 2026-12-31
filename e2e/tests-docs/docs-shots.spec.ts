@@ -892,6 +892,7 @@ async function ensureOperator(page: Page) {
     await step(6).locator('input[name=pin_confirm]').fill(ADMIN_PIN);
     await step(6).locator('.setup-nav button', { hasText: 'Next' }).click(); // PIN
     await step(9).locator('.setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
+    await step(11).getByTestId('setup-terms-without').click(); // ADR-0289: the terms step, answered without the cloud
     await Promise.all([
       page.waitForURL((u) => !u.pathname.includes('/setup')),
       step(7).locator('button[type=submit]', { hasText: 'Start selling' }).click(),
