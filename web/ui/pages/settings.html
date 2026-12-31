@@ -5,9 +5,9 @@
      not dismissible, gone once a manager pressed "I have read this". It does
      not depend on the notification centre, and stays after "Later". */}}
 {{ if .termsNotice }}
-<div class="sync-banner" data-testid="settings-terms-notice" role="region" aria-label="{{ T "terms.notice.title" }}">
-  <p>{{ T "terms.notice.settings_row" }}</p>
-  <a class="btn" href="{{ .termsNotice.href }}">{{ T "terms.notice.settings_row_action" }}</a>
+<div class="sync-banner" data-testid="settings-terms-notice" role="region" aria-label="{{ if .termsNotice.ask }}{{ T "terms.accept.title" }}{{ else }}{{ T "terms.notice.title" }}{{ end }}">
+  <p>{{ if .termsNotice.ask }}{{ T "terms.accept.settings_row" }}{{ else }}{{ T "terms.notice.settings_row" }}{{ end }}</p>
+  <a class="btn" href="{{ .termsNotice.href }}">{{ if .termsNotice.ask }}{{ T "terms.accept.settings_row_action" }}{{ else }}{{ T "terms.notice.settings_row_action" }}{{ end }}</a>
 </div>
 {{ end }}
 {{/* ut-docs#6551: Android till, update available: say so at the TOP of

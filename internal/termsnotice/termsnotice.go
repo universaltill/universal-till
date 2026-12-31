@@ -112,6 +112,12 @@ type Notice struct {
 	ToldAt        string          `json:"told_at"`
 	LastDay       string          `json:"last_day"`
 	ReadAt        string          `json:"read_at"`
+	// AcceptRequired: the shop has no acceptance on record and is asked to
+	// accept Version together with DPAVersion (accept.go). URL and DPAURL are
+	// the two texts.
+	AcceptRequired bool   `json:"accept_required,omitempty"`
+	DPAVersion     string `json:"dpa_version,omitempty"`
+	DPAURL         string `json:"dpa_url,omitempty"`
 	// Build: this copy came with the till's build and the cloud has not
 	// served the same id. Never read from the cloud or from a stored value.
 	Build bool `json:"-"`
@@ -208,6 +214,7 @@ func Clean(n Notice) (Notice, error) {
 			out.Texts[lang] = t
 		}
 	}
+	cleanAsk(&out)
 	out.ToldAt, out.ReadAt = validTime(n.ToldAt), validTime(n.ReadAt)
 	out.LastDay = ""
 	if _, err := time.Parse("2006-01-02", n.LastDay); err == nil && out.ToldAt != "" {
@@ -473,6 +480,15 @@ type Entry struct {
 	// brings them with the notice.
 	CloudToldAt string `json:"cloud_told_at,omitempty"`
 	CloudReadAt string `json:"cloud_read_at,omitempty"`
+	// Accepted*: the acceptance of an ask (accept.go). AcceptedBy is the
+	// local user id and never leaves the till. AcceptedSent: the cloud has it.
+	AcceptedAt     string `json:"accepted_at,omitempty"`
+	AcceptedBy     string `json:"accepted_by,omitempty"`
+	AcceptedRole   string `json:"accepted_role,omitempty"`
+	AcceptedLocale string `json:"accepted_locale,omitempty"`
+	AcceptedApp    string `json:"accepted_app_version,omitempty"`
+	AcceptedDPA    string `json:"accepted_dpa_version,omitempty"`
+	AcceptedSent   bool   `json:"accepted_sent,omitempty"`
 }
 
 // State is this till's record, by notice id.
@@ -515,8 +531,14 @@ func parse(s string) time.Time {
 }
 
 // isRead: a manager pressed on this till, or the cloud says the shop read it
-// elsewhere (another till, or the owner on my.).
-func isRead(n Notice, e Entry) bool { return e.ReadAt != "" || n.ReadAt != "" }
+// elsewhere (another till, or the owner on my.). An ask is settled only by
+// an acceptance.
+func isRead(n Notice, e Entry) bool {
+	if n.AcceptRequired {
+		return e.AcceptedAt != ""
+	}
+	return e.ReadAt != "" || n.ReadAt != ""
+}
 
 // Open lists the notices nobody of the shop has read yet.
 func Open(notices []Notice, st State) []Notice {
@@ -654,6 +676,10 @@ func Shown(st State, n Notice, in ShownInput) (out State, first bool) {
 		e.ShownBy, e.ShownRole, e.ShownAppVersion, e.FromBuild = in.By, in.Role, in.AppVersion, n.Build
 		lang, text := PickText(n, in.Locale)
 		e.ShownLocale, e.TextSHA256 = lang, TextHash(text)
+		if n.AcceptRequired {
+			// The till's own accept page was shown, not the cloud's text.
+			e.ShownLocale, e.TextSHA256 = in.Locale, ""
+		}
 	}
 	if in.Prompt {
 		// A page opened by the gate after three times "Later" is one of the

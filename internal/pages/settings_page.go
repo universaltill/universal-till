@@ -1693,6 +1693,8 @@ func registerSettings(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 		}
+		// The same question may wait on the accept page; it is answered now.
+		settleTermsAsk(r.Context(), d, elev, locale)
 		if err := enroll.SendTermsAcceptance(r.Context(), d.Cfg, d.Settings); err != nil {
 			// The raw reason (the cloud's English JSON or a transport error
 			// naming the endpoint) is logged, never rendered (ut-docs#3861).

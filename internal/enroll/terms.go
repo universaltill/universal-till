@@ -52,6 +52,16 @@ func TermsURL(locale string) string { return termsURL(locale, "") }
 // (ADR-0194 §3). Same document as TermsURL, so the consent matches the link.
 func TermsURLChromeless(locale string) string { return termsURL(locale, "app/") }
 
+// DPAURL is the Data Processing Agreement, accepted together with the
+// Merchant Terms; chromeless as TermsURLChromeless.
+func DPAURL(locale string, chromeless bool) string {
+	app := ""
+	if chromeless {
+		app = "app/"
+	}
+	return strings.TrimSuffix(termsURL(locale, app), "merchant-terms/") + "dpa/"
+}
+
 func termsURL(locale, app string) string {
 	site := "en-gb"
 	switch termsLang(locale) {
@@ -81,12 +91,31 @@ func RecordTermsAcceptance(ctx context.Context, kv Settings, locale string) erro
 		{keyTermsVersion, TermsVersion},
 		{keyTermsLocale, termsLang(locale)},
 		{keyTermsAcceptedAt, time.Now().UTC().Format(time.RFC3339)},
+		{keyTermsSentVersion, ""}, // a new acceptance the cloud has not seen
 	} {
 		if err := kv.Set(ctx, e[0], e[1]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// ClearTermsAcceptance forgets the stored acceptance and its sent marker: the
+// till joined another shop, or the cloud did not take it because the
+// agreement has a newer version. The person is asked again.
+func ClearTermsAcceptance(ctx context.Context, kv Settings) error {
+	for _, k := range []string{keyTermsVersion, keyTermsLocale, keyTermsAcceptedAt, keyTermsSentVersion} {
+		if err := kv.Set(ctx, k, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// MarkTermsSent stores that the cloud confirmed the acceptance of the current
+// TermsVersion (sent by internal/cloudsync from the till's accept page).
+func MarkTermsSent(ctx context.Context, kv Settings) error {
+	return markTermsSent(ctx, kv, TermsVersion)
 }
 
 // AcceptedTerms returns the stored acceptance; ok is true only when it is of

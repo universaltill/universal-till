@@ -42,6 +42,7 @@ func termsView(ctx context.Context, d *common.Deps, locale string) map[string]an
 		// the same cloud terms (no Pricing menu); the page is published by #4670.
 		"url":     termsLinkURL(locale),
 		"label":   fmt.Sprintf(httpx.T(locale, "settings.enrol.terms.label"), enroll.TermsVersion),
+		"dpaUrl":  enroll.DPAURL(locale, !accountLinkOutAllowed()),
 		"version": enroll.TermsVersion,
 		// ut-docs#4792: false when the acceptance is stored on this till but
 		// the cloud has not confirmed it yet (registered before the terms

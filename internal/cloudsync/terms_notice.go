@@ -44,6 +44,7 @@ const (
 	// final refusal (termsNoticeFinal) is not sent again at all.
 	termsNoticeRefused = 24 * time.Hour
 	termsNoticePath    = "/v1/stores/terms/notices"
+	termsAcceptPath    = "/v1/stores/terms"
 )
 
 // termsNoticeClock is this file's clock; tests pin it.
@@ -67,8 +68,10 @@ func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.Se
 	if m.EndpointURL == "" || m.StoreID == "" || m.MerchantToken == "" {
 		return
 	}
-	base := strings.TrimRight(m.EndpointURL, "/") + termsNoticePath
+	root := strings.TrimRight(m.EndpointURL, "/")
+	base := root + termsNoticePath
 	now := termsNoticeClock()
+	sendTermsAcceptances(ctx, settings, root+termsAcceptPath, m.StoreID, m.MerchantToken, now)
 	sendTermsNoticeReceipts(ctx, settings, base, m.StoreID, m.MerchantToken, now)
 
 	termsNoticeMem.Lock()
@@ -147,7 +150,9 @@ func storeTermsNotices(ctx context.Context, settings *data.SettingsRepo, storeID
 		return
 	}
 	if err := changeTermsNoticeRecord(ctx, settings, storeID, func(st termsnotice.State) (termsnotice.State, bool) {
-		return termsnotice.ServedAgain(st, termsnotice.ParsePulled(before, storeID), items)
+		st, served := termsnotice.ServedAgain(st, termsnotice.ParsePulled(before, storeID), items)
+		st, asked := termsnotice.AskedAgain(st, items)
+		return st, served || asked
 	}); err != nil {
 		logging.L().Warnf("cloudsync: terms notice record not changed: %v", err)
 	}
@@ -287,6 +292,65 @@ func sendTermsNoticeReceipts(ctx context.Context, settings *data.SettingsRepo, b
 		return
 	}
 	publishTermsNoticeFlag(ctx, settings, storeID) // the answer may say the shop read it elsewhere
+}
+
+// sendTermsAcceptances posts what a manager accepted on the till's accept page
+// (ADR-0289 amendment 2026-12-31). It runs before the pull, so the pull no
+// longer asks. Kept until the cloud confirms it. 409: the agreement has a
+// newer version than the page showed, so the acceptance is dropped and the
+// notices are pulled again at once: the shop is asked with the new version.
+func sendTermsAcceptances(ctx context.Context, settings *data.SettingsRepo, target, storeID, token string, now time.Time) {
+	raw, _, err := settings.Get(ctx, termsnotice.KeyState)
+	if err != nil || raw == "" {
+		return
+	}
+	for _, a := range termsnotice.PendingAcceptances(termsnotice.ParseState(raw, storeID)) {
+		key := storeID + "|" + a.NoticeID + "|accept|" + a.DPAVersion
+		termsNoticeMem.Lock()
+		waits := now.Before(termsNoticeMem.waitUntil[key])
+		termsNoticeMem.Unlock()
+		if waits {
+			continue
+		}
+		// The till's roles have no owner, so it can only say "manager".
+		payload, _ := json.Marshal(map[string]string{
+			"store_id": storeID, "terms_version": a.Version, "dpa_version": a.DPAVersion,
+			"terms_locale": a.Locale, "actor_role": "manager", "app_version": a.AppVersion,
+		})
+		status, _, err := termsNoticeDo(ctx, http.MethodPost, target, token, payload)
+		var change func(termsnotice.State) (termsnotice.State, bool)
+		var mark func() error
+		switch {
+		case err == nil && status == http.StatusOK:
+			change = func(st termsnotice.State) (termsnotice.State, bool) { return termsnotice.MarkAccepted(st, a), true }
+			mark = func() error { return enroll.MarkTermsSent(ctx, settings) }
+		case err == nil && status == http.StatusConflict:
+			change = func(st termsnotice.State) (termsnotice.State, bool) { return termsnotice.VoidAcceptance(st, a), true }
+			mark = func() error { return enroll.ClearTermsAcceptance(ctx, settings) }
+			termsNoticeMem.Lock()
+			termsNoticeMem.fetchedAt = time.Time{}
+			termsNoticeMem.Unlock()
+			logging.L().Warnf("cloudsync: the acceptance of %s names an older agreement; the shop is asked again", a.Version)
+		default:
+			wait := termsNoticeWait(status)
+			logging.L().Warnf("cloudsync: terms acceptance not taken (status %d, tries again in %v): %v", status, wait, err)
+			termsNoticeMem.Lock()
+			if termsNoticeMem.waitUntil == nil {
+				termsNoticeMem.waitUntil = map[string]time.Time{}
+			}
+			termsNoticeMem.waitUntil[key] = now.Add(wait)
+			termsNoticeMem.Unlock()
+			continue
+		}
+		if err := changeTermsNoticeRecord(ctx, settings, storeID, change); err != nil {
+			logging.L().Warnf("cloudsync: terms acceptance mark not stored: %v", err)
+			continue
+		}
+		if err := mark(); err != nil {
+			logging.L().Warnf("cloudsync: terms acceptance marker for Settings not stored: %v", err)
+		}
+		publishTermsNoticeFlag(ctx, settings, storeID)
+	}
 }
 
 // termsNoticeDo is one bounded request with the till's device credential.

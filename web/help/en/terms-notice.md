@@ -46,6 +46,18 @@ On this till: which notice and version, when it was first shown and to which use
 
 A new version of the Merchant Terms is shown in the same way. Accepting it is a separate step: the till asks in Settings when it next connects your shop to the cloud, and you can also accept on my.universaltill.com. You can keep selling in the meantime.
 
+## If your shop has not accepted the terms yet
+
+If our cloud has no acceptance on record for your shop, the same page is called **Accept our terms**. It opens at the same moments, to a manager or the owner only, and never during a sale. A row at the top of **Settings** links to it.
+
+1. Read the **Merchant Terms** and the **Data Processing Agreement**. Each has a link and a QR code for your phone.
+2. Tick the box. With it you accept both documents for the business and confirm that you may do so.
+3. Press **Accept**. A cashier who presses it is asked for a manager PIN.
+
+**Later** closes the page and you can go on selling. "I have read this", pressed before an update of the till, does not count as an acceptance.
+
+The till keeps who accepted, when, in which language and which versions, and writes it to the audit log. It sends the cloud the versions, the language, the role and the till release, never the person's name. If you accept while the till is offline, it sends the acceptance later. You can also accept in **Settings**, under **Tills & devices**, **Shop and sync**, or as the owner on my.universaltill.com. If this till is moved to another shop, that shop is asked itself.
+
 ## A till that is offline
 
 An offline till shows a notice it received earlier, or one that came with a till update. A notice that came with an update is shown only on a till whose shop accepted the Merchant Terms before that version was published, or on that day. Your press is kept on the till and sent when the till is next online. Until our cloud has heard from the till, your shop counts as not yet told, so the 30 days have not started to run against you.
