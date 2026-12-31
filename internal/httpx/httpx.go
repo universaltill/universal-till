@@ -1776,6 +1776,7 @@ var renderFiles = []string{
 	"ui/partials/help_topic.html",
 	"ui/partials/help_nav.html",
 	"ui/partials/address_form.html",
+	"ui/partials/terms_sign_texts.html",
 	"ui/partials/customer_address_fields.html",
 	"ui/partials/bugreport_panel.html",
 	// ut-docs#1174: the Settings TSE provisioning block lives in a partial
@@ -2010,7 +2011,7 @@ func RenderPartial(tplPath string, data any) http.HandlerFunc {
 // {{ template }}: RenderPartial parses only the one file otherwise.
 // ut-docs#7173: the live roster's Revoke uses the inline PIN panel.
 var partialDeps = map[string][]string{
-	"ui/pages/setup.html":                         {"ui/partials/night_update_guide.html"}, // ut-docs#9054
+	"ui/pages/setup.html":                         {"ui/partials/night_update_guide.html", "ui/partials/terms_sign_texts.html"}, // ut-docs#9054, ADR-0289
 	"ui/partials/night_update_notice.html":        {"ui/partials/night_update_guide.html"},
 	"ui/partials/tills_roster.html":               {"ui/partials/tills_pin_panel.html"},
 	"ui/partials/self_order_payment_picker.html":  {"ui/partials/self_order_type_toggle.html"},

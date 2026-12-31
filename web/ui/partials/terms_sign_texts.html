@@ -1,0 +1,23 @@
+{{/* ADR-0289: the two texts to sign, each with its version, address and QR
+     code. Shared by the opening page (terms_sign.html) and the setup wizard's
+     terms step. Data: termsSignFields. */}}
+{{ define "terms-sign-texts" }}
+<div class="terms-sign-texts">
+  <div class="terms-sign-text">
+    {{ if .termsQR }}<img class="terms-notice-qr" src="{{ .termsQR }}" width="180" height="180" alt="{{ T "terms.accept.qr_terms_alt" }}" data-testid="terms-sign-qr-terms">{{ end }}
+    <div>
+      <h3>{{ T "terms.accept.merchant_terms" }}</h3>
+      <p class="muted"><bdi dir="ltr">{{ .version }}</bdi></p>
+      <p><a href="{{ .termsHref }}" target="_blank" rel="noopener" hx-boost="false"><bdi dir="ltr">{{ .termsURL }}</bdi></a></p>
+    </div>
+  </div>
+  <div class="terms-sign-text">
+    {{ if .dpaQR }}<img class="terms-notice-qr" src="{{ .dpaQR }}" width="180" height="180" alt="{{ T "terms.accept.qr_dpa_alt" }}" data-testid="terms-sign-qr-dpa">{{ end }}
+    <div>
+      <h3>{{ T "terms.accept.dpa" }}</h3>
+      <p class="muted"><bdi dir="ltr">{{ .dpaVersion }}</bdi></p>
+      <p><a href="{{ .dpaHref }}" target="_blank" rel="noopener" hx-boost="false"><bdi dir="ltr">{{ .dpaURL }}</bdi></a></p>
+    </div>
+  </div>
+</div>
+{{ end }}

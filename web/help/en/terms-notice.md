@@ -4,7 +4,7 @@ title: A change to our terms
 section: Setting up your shop
 order: 147
 public: true
-routes: [/terms-notice]
+routes: [/terms-notice, /terms-sign]
 summary: How the till tells you about a new version of the Merchant Terms or the Data Processing Agreement, what the dates mean, and what "I have read this" records.
 keywords: [terms, merchant terms, data processing agreement, dpa, notice, new version, change, i have read this, later, 30 days, end the terms, cancel, qr code, manager, cashier]
 ---
@@ -48,15 +48,20 @@ A new version of the Merchant Terms is shown in the same way. Accepting it is a 
 
 ## If your shop has not accepted the terms yet
 
-If your shop uses our cloud service (sync, my.universaltill.com, a paid plan) and our cloud has no acceptance on record for it, the same page is called **Accept our terms**. It opens at the same moments, to a manager or the owner only, and never during a sale. A row at the top of **Settings** links to it.
+If your shop uses our cloud service (sync, my.universaltill.com, a paid plan) and our cloud has no acceptance on record for it, the till asks a manager or the owner to choose. The page **Accept our terms, or use the till without the cloud** opens every time the till starts or a manager signs in, until a manager has answered. A row at the top of **Settings** links to it too.
 
-1. Read the **Merchant Terms** and the **Data Processing Agreement**. Each has a link and a QR code for your phone.
-2. Tick the box. With it you accept both documents for the business and confirm that you may do so.
-3. Press **Accept**. A cashier who presses it is asked for a manager PIN.
+- **Accept.** Read the **Merchant Terms** and the **Data Processing Agreement** first; each has a link and a QR code for your phone. Tick the box, enter the name of the person who accepts, and press **Accept**. Only the owner, or a person who may accept for the business, should do this.
+- **Use the till without the cloud.** We stop the cloud service for your shop: sync, my.universaltill.com and the cloud features of a paid plan. The till keeps its data and every feature of its own. You can still accept later in **Settings**, under **Tills & devices**, **Shop and sync**.
 
-**Later** closes the page and you can go on selling. "I have read this", pressed before an update of the till, does not count as an acceptance.
+The page names a last day, 30 days after a manager of your shop first saw it. If nobody has chosen by then, we stop the cloud service in the same way.
 
-The till keeps who accepted, when, in which language and which versions, and writes it to the audit log. It sends the cloud the versions, the language, the role and the till release, never the person's name. If you accept while the till is offline, it sends the acceptance later. You can also accept in **Settings**, under **Tills & devices**, **Shop and sync**, or as the owner on my.universaltill.com. **Send to the cloud** there sends an acceptance this till has stored; if the cloud asks for a new one, it opens this page instead. If this till is moved to another shop or registered as a new one, that shop is asked itself. The till sells without the terms; you need them only for the cloud service.
+**Selling never stops,** before or after that day and whatever you choose. The page does not open while a basket or a payment is open, and never on a self-order kiosk. Open orders, tables, shifts, reports, the journal and Settings stay open while the question waits. A cashier is not asked: one line on the sale screen says that a manager needs to answer.
+
+To take your records with you: **Settings**, **Data management**, **Export / report**.
+
+The till keeps who answered, when, in which language and which versions, and writes it to the audit log. It sends the cloud the answer, the versions, the language, the role and the till release, never the person's name. If you answer while the till is offline, it sends the answer later. The owner can also accept on my.universaltill.com. "I have read this", pressed before an update of the till, does not count as an acceptance. If this till is moved to another shop or registered as a new one, that shop is asked itself.
+
+When you set up a new till, the wizard asks the same question, and both answers finish the setup.
 
 ## A till that is offline
 

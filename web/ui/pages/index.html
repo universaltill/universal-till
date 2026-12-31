@@ -297,6 +297,15 @@
   </div>
   {{ end }}
 
+  {{/* ADR-0289: only a manager can answer the opening page; the cashier
+       reads this line and sells on. */}}
+  {{ if .termsManagerLine }}
+  <div class="pos-notice info" role="status" data-persist data-testid="terms-manager-line">
+    <span aria-hidden="true">ⓘ</span>
+    <span class="notice-text">{{ T "terms.sign.cashier" }}</span>
+  </div>
+  {{ end }}
+
   <!-- ut-docs#1174: one-shot banner right after the setup wizard when its
        own TSE kickoff attempt was definitively rejected — the same message
        the Settings block shows (tseProvisioningViewFor's mapping, same

@@ -118,6 +118,10 @@ type Notice struct {
 	AcceptRequired bool   `json:"accept_required,omitempty"`
 	DPAVersion     string `json:"dpa_version,omitempty"`
 	DPAURL         string `json:"dpa_url,omitempty"`
+	// ChoiceDay is the day by which the shop chooses between accepting and
+	// using the till without the cloud, as the cloud counts it; empty until a
+	// till of the shop reported that page.
+	ChoiceDay string `json:"choice_day,omitempty"`
 	// Build: this copy came with the till's build and the cloud has not
 	// served the same id. Never read from the cloud or from a stored value.
 	Build bool `json:"-"`
@@ -216,6 +220,9 @@ func Clean(n Notice) (Notice, error) {
 	}
 	cleanAsk(&out)
 	out.ToldAt, out.ReadAt = validTime(n.ToldAt), validTime(n.ReadAt)
+	if _, err := time.Parse("2006-01-02", n.ChoiceDay); err != nil || !out.AcceptRequired {
+		out.ChoiceDay = ""
+	}
 	out.LastDay = ""
 	if _, err := time.Parse("2006-01-02", n.LastDay); err == nil && out.ToldAt != "" {
 		out.LastDay = n.LastDay
@@ -489,6 +496,18 @@ type Entry struct {
 	AcceptedApp    string `json:"accepted_app_version,omitempty"`
 	AcceptedDPA    string `json:"accepted_dpa_version,omitempty"`
 	AcceptedSent   bool   `json:"accepted_sent,omitempty"`
+	// Choice*: this till showed the page with the choice (choice.go).
+	// ChoiceDay is the cloud's day from its answer to that report.
+	ChoiceShownAt string `json:"choice_shown_at,omitempty"`
+	ChoiceSHA256  string `json:"choice_text_sha256,omitempty"`
+	ChoiceSent    bool   `json:"choice_sent,omitempty"`
+	ChoiceDay     string `json:"choice_day,omitempty"`
+	// Declined*: a manager answered "Use the till without the cloud".
+	// DeclinedBy is the local user id and never leaves the till.
+	DeclinedAt   string `json:"declined_at,omitempty"`
+	DeclinedBy   string `json:"declined_by,omitempty"`
+	DeclinedRole string `json:"declined_role,omitempty"`
+	DeclinedSent bool   `json:"declined_sent,omitempty"`
 }
 
 // State is this till's record, by notice id.
@@ -532,10 +551,10 @@ func parse(s string) time.Time {
 
 // isRead: a manager pressed on this till, or the cloud says the shop read it
 // elsewhere (another till, or the owner on my.). An ask is settled only by
-// an acceptance.
+// one of its two answers.
 func isRead(n Notice, e Entry) bool {
 	if n.AcceptRequired {
-		return e.AcceptedAt != ""
+		return e.AcceptedAt != "" || e.DeclinedAt != ""
 	}
 	return e.ReadAt != "" || n.ReadAt != ""
 }
@@ -754,11 +773,22 @@ type Report struct {
 	FromBuild  bool
 	// Stopped: this till no longer opens the page by itself.
 	Stopped bool
+	// Choice: the page with the choice was shown. ChoiceSHA256: its text.
+	// DeclinedAt: the answer "Use the till without the cloud", "" = none.
+	Choice       bool
+	ChoiceSHA256 string
+	DeclinedAt   string
 }
 
 // Key tells one report about a notice from another: the showing, the press
 // and the stopped state.
-func (r Report) Key() string { return r.ReadAt + "|" + strconv.FormatBool(r.Stopped) }
+func (r Report) Key() string {
+	k := r.ReadAt + "|" + strconv.FormatBool(r.Stopped)
+	if r.Choice {
+		k += "|choice|" + r.DeclinedAt
+	}
+	return k
+}
 
 // PendingReports lists what the cloud has not confirmed yet, in id order:
 // the first showing, the press, and once the stopped state. A report the
@@ -766,16 +796,21 @@ func (r Report) Key() string { return r.ReadAt + "|" + strconv.FormatBool(r.Stop
 func PendingReports(st State) []Report {
 	var out []Report
 	for id, e := range st {
-		if e.ShownAt == "" || e.Reported == "read" {
+		choice := e.ChoiceShownAt != "" && !e.ChoiceSent || e.DeclinedAt != "" && !e.DeclinedSent
+		if e.ShownAt == "" || (e.Reported == "read" && !choice) {
 			continue
 		}
 		stopped := Stopped(e)
-		if e.Reported == "shown" && e.ReadAt == "" && (!stopped || e.StoppedReported) {
+		if !choice && e.Reported == "shown" && e.ReadAt == "" && (!stopped || e.StoppedReported) {
 			continue
 		}
 		r := Report{NoticeID: id, Version: e.Version, ShownAt: e.ShownAt, ReadAt: e.ReadAt,
 			Role: e.ShownRole, Locale: e.ShownLocale, AppVersion: e.ShownAppVersion,
-			TextSHA256: e.TextSHA256, FromBuild: e.FromBuild, Stopped: stopped}
+			TextSHA256: e.TextSHA256, FromBuild: e.FromBuild, Stopped: stopped,
+			Choice: choice}
+		if choice {
+			r.ChoiceSHA256, r.DeclinedAt = e.ChoiceSHA256, e.DeclinedAt
+		}
 		if e.ReadAt != "" {
 			r.Role, r.Locale, r.AppVersion = e.Role, e.Locale, e.AppVersion
 		}
@@ -803,6 +838,10 @@ func MarkReported(st State, r Report) State {
 	}
 	if r.Stopped {
 		e.StoppedReported = true
+	}
+	if r.Choice {
+		e.ChoiceSent = true
+		e.DeclinedSent = e.DeclinedSent || r.DeclinedAt != "" && r.DeclinedAt == e.DeclinedAt
 	}
 	return st.with(r.NoticeID, e)
 }

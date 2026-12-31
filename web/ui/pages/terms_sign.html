@@ -1,0 +1,43 @@
+{{ define "content" }}
+{{/* ADR-0289 (31 December 2026): the opening page of a till whose shop uses the
+     cloud service without an acceptance on record. A forced choice with two real
+     answers; the texts are the Legal role's, word for word. A normal page in the
+     base layout, so status, lock and leaving to the system stay reachable. The box
+     is never ticked for the person. */}}
+<div class="page-head page-head-wrap">
+  <h1>{{ T "terms.sign.title" }} {{ helpLink "terms-notice" }}</h1>
+</div>
+{{ with .view }}
+<form id="terms-sign-form" class="terms-sign" hx-boost="false" data-testid="terms-sign">
+  <input type="hidden" name="version" value="{{ .version }}">
+  <input type="hidden" name="dpa_version" value="{{ .dpaVersion }}">
+  <input type="hidden" name="next" value="{{ .next }}">
+  <p>{{ T "terms.sign.why" }}</p>
+  <p data-testid="terms-sign-day"><strong>{{ printf (T "terms.sign.by_day") .day }}</strong></p>
+  <div id="terms-sign-msg" aria-live="polite"></div>
+  <div class="terms-sign-choices">
+    <section class="card" data-testid="terms-sign-with">
+      <h2>{{ T "terms.accept.confirm" }}</h2>
+      <p>{{ T "terms.sign.accept_lead" }}</p>
+      {{ template "terms-sign-texts" . }}
+      <p>{{ T "terms.sign.who" }}</p>
+      <label class="terms-sign-tick"><input type="checkbox" name="accept_terms" data-testid="terms-sign-tick"> <span>{{ T "terms.accept.authority" }}</span></label>
+      <div class="terms-sign-name">
+        <label for="terms-sign-name">{{ T "terms.sign.name" }}</label>
+        <input id="terms-sign-name" type="text" name="signed_name" maxlength="{{ .nameMax }}" autocomplete="off" aria-describedby="terms-sign-name-hint" data-testid="terms-sign-name">
+        <p class="muted" id="terms-sign-name-hint">{{ T "terms.sign.name_hint" }}</p>
+      </div>
+      <button type="button" class="btn primary btn-touch" hx-post="/api/terms-sign" hx-include="#terms-sign-form" hx-target="#terms-sign-msg" hx-swap="innerHTML" data-testid="terms-sign-accept">{{ T "terms.accept.confirm" }}</button>
+    </section>
+    <section class="card" data-testid="terms-sign-without">
+      <h2>{{ T "terms.sign.without_lead" }}</h2>
+      <p>{{ T "terms.sign.without_text" }}</p>
+      <button type="button" class="btn secondary btn-touch" hx-post="/api/terms-sign/without-cloud" hx-include="#terms-sign-form" hx-target="#terms-sign-msg" hx-swap="innerHTML" data-testid="terms-sign-decline">{{ T "terms.sign.without" }}</button>
+      {{ if .later }}<button type="button" class="btn secondary btn-touch" hx-post="/api/terms-sign/later" hx-include="#terms-sign-form" hx-target="#terms-sign-msg" hx-swap="innerHTML" data-testid="terms-sign-later">{{ T "terms.sign.later" }}</button>{{ end }}
+      <p>{{ printf (T "terms.sign.after_day") .day }}</p>
+      <p>{{ T "terms.sign.questions" }}</p>
+    </section>
+  </div>
+</form>
+{{ end }}
+{{ end }}

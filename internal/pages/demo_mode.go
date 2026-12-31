@@ -191,8 +191,11 @@ var demoDeniedRoutes = map[string]bool{
 	"POST /api/notice-read/sharing": true,
 	// ADR-0289: the terms change notice never appears in the demo.
 	"GET /terms-notice":                                true,
+	"GET /terms-sign":                                  true,
 	"POST /api/terms-notice/read":                      true,
-	"POST /api/terms-notice/accept":                    true,
+	"POST /api/terms-sign":                             true,
+	"POST /api/terms-sign/later":                       true,
+	"POST /api/terms-sign/without-cloud":               true,
 	"POST /api/terms-notice/later":                     true,
 	"POST /api/settings/shop-details/locate":           true, // ut-docs#7722: a position would leave a demo till
 	"POST /ui/customers/address-lookup":                true, // a customer's postcode would leave a demo till

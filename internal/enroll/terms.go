@@ -47,6 +47,10 @@ const (
 	keyTermsSentVersion = "marketplace.terms_sent_version"
 )
 
+// KeyTermsSignedName is the name typed by the person who accepted. It stays on
+// this till: no request to the cloud carries it.
+const KeyTermsSignedName = "marketplace.terms_signed_name"
+
 // ErrTermsChanged: the cloud did not take the acceptance because the agreement
 // has a newer version than the one shown. The stored acceptance is forgotten.
 var ErrTermsChanged = errors.New("the agreement has a newer version than the one accepted")
@@ -125,7 +129,7 @@ func RecordTermsAcceptanceOf(ctx context.Context, kv Settings, locale, dpa strin
 // till joined another shop, or the cloud did not take it because the
 // agreement has a newer version. The person is asked again.
 func ClearTermsAcceptance(ctx context.Context, kv Settings) error {
-	for _, k := range []string{keyTermsVersion, keyTermsLocale, keyTermsAcceptedAt, keyTermsDPAVersion, keyTermsSentVersion} {
+	for _, k := range []string{keyTermsVersion, keyTermsLocale, keyTermsAcceptedAt, keyTermsDPAVersion, keyTermsSentVersion, KeyTermsSignedName} {
 		if err := kv.Set(ctx, k, ""); err != nil {
 			return err
 		}

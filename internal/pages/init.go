@@ -873,6 +873,7 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	registerCountrySettings(mux, dp)       // per-country defaults (ut-docs#659)
 	registerTranslations(mux, dp, i18n)
 	registerSetup(mux, dp, authSvc)
+	termsFirst := registerTermsOpening(mux, dp) // ADR-0289: the terms to sign open the till
 	// Report-only CSP (ut-docs#2913): the header and the /csp-report sink
 	// exist only with UT_CSP_REPORT_ONLY on; off, the chain is unchanged.
 	cspWrap := func(h http.Handler) http.Handler { return h }
@@ -917,13 +918,13 @@ func Init(ctx, bgCtx context.Context, cfg *config.Config, pm *plugins.Manager, d
 	lanWrap = func(h http.Handler) http.Handler { return shellguard.Middleware(lanInner(h)) }
 	if authDisabled {
 		log.Warnf("UT_AUTH=off — operator login disabled")
-		return recoverMiddleware(cspWrap(lanWrap(demoWrap(boosted)))), dp
+		return recoverMiddleware(cspWrap(lanWrap(demoWrap(termsFirst.gate(boosted))))), dp
 	}
 	// recoverMiddleware wraps auth.Middleware itself (ut-docs#1271), not just
 	// mux, so a panic anywhere in the chain gets a clean response. The CSP
 	// header wrap sits just inside it so login/setup pages, auth redirects
 	// and recovered 500s all carry the header too.
-	return recoverMiddleware(cspWrap(lanWrap(demoWrap(auth.Middleware(nameShopGate(noticeReadGate(termsNoticeGate(boosted, dp), dp), dp), authSvc))))), dp
+	return recoverMiddleware(cspWrap(lanWrap(demoWrap(auth.Middleware(termsFirst.gate(nameShopGate(noticeReadGate(termsNoticeGate(boosted, dp), dp), dp)), authSvc))))), dp
 }
 
 // rederiveRetryWait is the first wait before a skipped settings re-derive

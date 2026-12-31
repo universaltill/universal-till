@@ -3,8 +3,9 @@ package termsnotice
 // The ask to accept (ADR-0289 amendment 2026-12-31): the cloud has no
 // acceptance on record for this shop and says so in the same pull, as an
 // entry with accept_required. It uses the page, the cadence and the rules of a
-// change notice, so it never blocks a sale. Only an acceptance settles it:
-// "I have read this", pressed before the till was updated, does not.
+// change notice, so it never blocks a sale. It is settled by an acceptance or by
+// the answer "Use the till without the cloud" (choice.go), never by "I have
+// read this", pressed before the till was updated.
 
 import (
 	"sort"
@@ -15,10 +16,7 @@ import (
 // acceptance of. It equals enroll.TermsVersion (pinned by a test there).
 const AcceptVersion = "merchant-terms-v1.0"
 
-const (
-	PathAccept    = "/api/terms-notice/accept"
-	AuditAccepted = "terms_accepted"
-)
+const AuditAccepted = "terms_accepted"
 
 // cleanAsk keeps the ask only when this build can take the acceptance: the
 // terms version it knows, and an agreement with its version and address.
@@ -40,6 +38,9 @@ func AskedAgain(st State, items []Notice) (State, bool) {
 	for _, n := range items {
 		if e := st[n.ID]; n.AcceptRequired && e.AcceptedAt != "" && e.AcceptedSent {
 			st, changed = VoidAcceptance(st, Acceptance{NoticeID: n.ID, At: e.AcceptedAt}), true
+		} else if n.AcceptRequired && e.DeclinedAt != "" && e.DeclinedSent {
+			e.DeclinedAt, e.DeclinedBy, e.DeclinedRole, e.DeclinedSent = "", "", "", false
+			st, changed = st.with(n.ID, e), true
 		}
 	}
 	return st, changed

@@ -29,3 +29,17 @@ Each fix has a test that failed on the old code.
 - A page left open while the agreement got a new version accepts nothing and says so. The same for a 409 of the cloud.
 - The till says `registered_by=person` when it reads the notices: the cloud asks only shops that use the cloud service.
 - Texts of the legal read: the lead of the accept page, both versions in the box, "Applies in full to your shop after".
+
+## The opening page, 2026-12-31 (Legal part 2)
+
+The accept page described above is replaced for the ask; a change notice keeps "Later".
+
+- `/terms-sign` opens for a manager at every opening until one of two answers is given: "Accept" or "Use the till without
+  the cloud". It never interrupts a sale and stops none. A cashier reads one line on the sale screen.
+- Only the cloud asks. Its switch off, no question: nothing changes on a till.
+- The page's text hash, the named day, the answer, who, when, role and language are recorded and audited. The typed name and
+  the user id stay on the till. The answer is sent when the till is online; the cloud's day replaces the till's own.
+- A failed read lets the till open and is logged. "Ask me again later" is built and off (`managerMayAskLater`).
+- The setup wizard asks the same as step 11. The wizard insists on an answer; a request to `/api/setup` without one records
+  nothing. For a till just connected to a shop the second answer disconnects it.
+- The till itself switches nothing off after "without the cloud". The cloud stops its service (own switch, off).

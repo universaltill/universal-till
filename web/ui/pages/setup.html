@@ -84,7 +84,8 @@
                                        city: '', share: true, detailsSkipped: false,
                                        srvErrStep: {{ if .errKey }}{{ .errStep }}{{ else }}0{{ end }},
                                        srvErrField: '{{ if eq .errKey "auth.error.pin_format" }}pin{{ else if eq .errKey "auth.error.pin_mismatch" }}pin_confirm{{ end }}',
-                                       seq: [10, 2, 3, 4, 5, 6, 9, 7],
+                                       seq: [10, 2, 3, 4, 5, 6, 9, {{ if not (and .cloudShop .cloudShop.Replaced) }}11, {{ end }}7],
+                                       termsAnswer: '',
                                        night: (() => { try { return window.AndroidKiosk.nightUpdateState().startsWith('needs_'); } catch (e) { return false; } })(),
                                        stepCountries: [{{ range .taxStepCountries }}'{{ . }}',{{ end }}],
                                        tileCountries: [{{ range .installableTaxPlugins }}'{{ .Country }}',{{ end }}],
@@ -134,6 +135,8 @@
                                            });
                                          });
                                        },
+                                       termsProblem() { if (this.termsAnswer === 'without') return ''; const e = this.frm().elements; if (e['signed_name'].value.trim() === '') return 'terms_name'; if (!e['accept_terms'].checked) return 'terms_tick'; return ''; },
+                                       leave11() { this.termsAnswer = 'accept'; const p = this.termsProblem(); if (p) { this.termsAnswer = ''; this.fail(11, p, false); return; } this.clearErr(); this.step = this.nxt(11); },
                                        leave6() { const p = this.pinProblem(); if (p) { this.fail(6, p, true); return; } this.clearErr(); this.step = this.nxt(6); },
                                        enter(ev) {
                                          if (ev && ev.isComposing) return;
@@ -166,10 +169,11 @@
            the button, ut-docs#6929); this top banner serves the other server
            keys (identity, names, cloud). Step-scoped: retired when the
            operator leaves the step the error belongs to. */}}
-      {{ if and .errKey (ne .errStep 6) (ne .errStep 7) (ne .errStep 2) (ne .errStep 9) }}<div tabindex="-1" data-server-error x-show="srvErrStep === step"><p class="login-error" role="alert">{{ T .errKey }}</p></div>{{ end }}
+      {{ if and .errKey (ne .errStep 6) (ne .errStep 7) (ne .errStep 2) (ne .errStep 9) (ne .errStep 11) }}<div tabindex="-1" data-server-error x-show="srvErrStep === step"><p class="login-error" role="alert">{{ T .errKey }}</p></div>{{ end }}
 
       <form method="post" action="/api/setup" id="setup-form" novalidate @submit="submit($event)" :aria-busy="busy ? 'true' : 'false'"
             data-e-pin_format="{{ T "auth.error.pin_format" }}" data-e-pin_mismatch="{{ T "auth.error.pin_mismatch" }}"
+            data-e-terms_name="{{ T "terms.sign.name_required" }}" data-e-terms_tick="{{ T "terms.accept.tick_required" }}"
             data-e-store_name="{{ T "setup.error.store_name_required" }}" data-e-till_name="{{ T "tills.pairing.error.name_required_field" }}"
             data-e-city_required="{{ T "setup.error.city_required" }}" data-e-city_invalid="{{ T "setup.error.city_invalid" }}"
             data-e-details_email="{{ T "setup.details.error.email" }}" data-e-details_phone="{{ T "setup.details.error.phone" }}"
@@ -629,6 +633,41 @@
             <button type="button" class="btn primary" data-next @click="leave9()">{{ T "setup.details.save" }}</button>
           </div>
         </section>
+
+        <!-- Step 11 · the terms (ADR-0289): accept them, or the till without the
+             cloud. Both work without a connection. A till that replaced another
+             one of its shop is not asked: its shop is. -->
+        {{ if not (and .cloudShop .cloudShop.Replaced) }}
+        <section x-show="step === 11" x-cloak data-step="11" data-testid="setup-terms">
+          <h1>{{ T "terms.accept.title" }}</h1>
+          <p>{{ T "terms.sign.setup_why" }}</p>
+          <p>{{ T "terms.sign.accept_lead" }}</p>
+          {{ template "terms-sign-texts" .terms }}
+          <p>{{ T "terms.sign.who" }}</p>
+          <input type="hidden" name="dpa_version" value="{{ .terms.dpaVersion }}">
+          <input type="hidden" name="terms_answer" :value="termsAnswer">
+          <label class="terms-sign-tick"><input type="checkbox" name="accept_terms" value="on"> <span>{{ T "terms.accept.authority" }}</span></label>
+          <div class="terms-sign-name">
+            <label for="setup-terms-name">{{ T "terms.sign.name" }}</label>
+            <input id="setup-terms-name" type="text" name="signed_name" maxlength="{{ .terms.nameMax }}" autocomplete="off" aria-describedby="setup-terms-name-hint">
+            <p class="muted" id="setup-terms-name-hint">{{ T "terms.sign.name_hint" }}</p>
+          </div>
+          <div id="setup-err-11" tabindex="-1" x-show="errMsg && errStep === 11"><p class="login-error" role="alert" x-text="errMsg"></p></div>
+          {{ if and .errKey (eq .errStep 11) }}<div tabindex="-1" data-server-error x-show="srvErrStep === step"><p class="login-error" role="alert">{{ T .errKey }}</p></div>{{ end }}
+          <h2>{{ T "terms.sign.without_lead" }}</h2>
+          <p>{{ if .cloudShop }}{{ T "terms.sign.setup_unpair_text" }}{{ else }}{{ T "terms.sign.setup_without_text" }}{{ end }}</p>
+          <div class="setup-nav">
+            <button type="button" class="btn secondary" @click="step = prv(11)">{{ T "setup.back" }}</button>
+            {{ if .cloudShop }}
+            <button type="button" class="btn secondary" hx-post="/api/setup/cloud-unpair" hx-params="none" data-testid="setup-terms-without"
+                    hx-headers='{"X-UT-Setup-Nonce": "{{ .setupNonce }}"}'>{{ T "terms.sign.without" }}</button>
+            {{ else }}
+            <button type="button" class="btn secondary" @click="termsAnswer = 'without'; clearErr(); step = nxt(11)" data-testid="setup-terms-without">{{ T "terms.sign.without" }}</button>
+            {{ end }}
+            <button type="button" class="btn primary" data-next @click="leave11()">{{ T "terms.accept.confirm" }}</button>
+          </div>
+        </section>
+        {{ end }}
 
         <!-- Step 7 · done -->
         <section x-show="step === 7" x-cloak data-step="7">

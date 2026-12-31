@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/countries"
 	"github.com/universaltill/universal-till/internal/data"
@@ -20,6 +21,7 @@ import (
 	"github.com/universaltill/universal-till/internal/plugins"
 	"github.com/universaltill/universal-till/internal/shopdetails"
 	"github.com/universaltill/universal-till/internal/taxrate"
+	"github.com/universaltill/universal-till/internal/termsnotice"
 )
 
 // registrationAfterSetup is POST /api/setup's ADR-0200 (ut-docs#6559) hook.
@@ -272,6 +274,7 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			// ut-docs#6332 S7: the tile group shared with the Settings pick step.
 			"shopTypeTiles": renderShopTypeTiles(w, r, shopTypeTiles(d, httpx.ResolveLocale(w, r), "")),
 			"errKey":        errKey,
+			"terms":         termsSignFields(setupTermsAsk(httpx.ResolveLocale(w, r))), // step 11
 			// ut-docs#3706: optional, catalogue-driven suggestions (neutral
 			// `shop_types` field); empty when offline or nothing is published.
 			"shopTypeSuggestions": shopTypeSuggestionViews(r.Context(), d),
@@ -470,6 +473,9 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		}
 		if strings.HasPrefix(errKey, keyDetailsErrPrefix) {
 			errStep = 9 // ut-docs#7720: the shop-details step
+		}
+		if errKey == keyTermsTickRequired || errKey == keyTermsNameRequired || errKey == keyTermsChanged {
+			errStep = 11 // ADR-0289: the terms
 		}
 		if errKey == "setup.error.save_failed" {
 			errStep = 7 // ut-docs#6929: retry in place, next to "Start selling"
@@ -744,6 +750,30 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 			return
 		}
 
+		// ADR-0289: the installer accepts the terms for the shop, or sets the till up
+		// without the cloud. The wizard asks for one of the two; a request
+		// without an answer records nothing, and the cloud asks later if the shop
+		// uses its service.
+		terms := setupTermsAsk(httpx.RequestLocale(r))
+		answer := r.PostFormValue("terms_answer")
+		if d.Cfg != nil && d.Cfg.Demo {
+			answer = ""
+		}
+		signed, nameOK := signedName(r.PostFormValue("signed_name"))
+		if answer == termsAnswerAccept {
+			switch {
+			case r.PostFormValue("dpa_version") != terms.DPAVersion:
+				renderWizard(w, r, keyTermsChanged, "")
+				return
+			case !nameOK:
+				renderWizard(w, r, keyTermsNameRequired, "")
+				return
+			case !termsTicked(r):
+				renderWizard(w, r, keyTermsTickRequired, "")
+				return
+			}
+		}
+
 		// ut-docs#6929: a persist failure re-renders the wizard banner on the
 		// "Start selling" step (retry in place; NeedsFirstBoot stays true until a
 		// PIN is set and ensureFirstBootAdmin reuses an existing admin) instead
@@ -874,6 +904,17 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 		if err := saveSetupShopType(r.Context(), d, r.Form.Get("shop_type")); err != nil {
 			failSetup("shop type", err)
 			return
+		}
+		// Before anything below can register this till: the registration sends it.
+		if answer == termsAnswerAccept {
+			if err := d.Settings.Set(r.Context(), enroll.KeyTermsSignedName, signed); err != nil {
+				failSetup("terms name", err)
+				return
+			}
+			if err := enroll.RecordTermsAcceptanceOf(r.Context(), d.Settings, httpx.RequestLocale(r), terms.DPAVersion); err != nil {
+				failSetup("terms acceptance", err)
+				return
+			}
 		}
 		if err := d.Settings.Set(r.Context(), "setup.completed", "true"); err != nil {
 			failSetup("setup.completed", err)
@@ -1006,6 +1047,20 @@ func registerSetup(mux *http.ServeMux, d *common.Deps, svc *auth.Service) {
 				markNextSteps(r.Context(), d, master)
 				requestOperatorCheckin(d, operatorCheckinWindow)
 				cloudSyncing = true
+			}
+		}
+		if action := map[string]string{termsAnswerAccept: termsnotice.AuditAccepted, termsAnswerWithout: termsnotice.AuditDeclined}[answer]; action != "" {
+			if answer == termsAnswerAccept {
+				// After the pairing, so the record names the shop and is sent to it.
+				if _, err := acceptTermsAsk(r.Context(), d, elevationCheck{ActorID: adminID}, terms, "admin", httpx.RequestLocale(r), true); err != nil {
+					logging.L().Warnf("setup wizard: the acceptance record for the cloud was not stored: %v", err)
+				}
+				publishTermsNotices(r.Context(), d)
+			}
+			if err := posRepo.InsertAudit(r.Context(), nil, adminID, "settings", "terms.notice", action, map[string]any{
+				"terms_version": terms.Version, "dpa_version": terms.DPAVersion, "locale": httpx.RequestLocale(r), "role": "admin", "app_version": buildinfo.Version, "at": "setup",
+			}, now, ""); err != nil {
+				logging.L().Warnf("setup wizard: the answer about the terms was not audited: %v", err)
 			}
 		}
 		// The notice is on the last screen of both paths; a till that just

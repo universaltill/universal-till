@@ -631,3 +631,34 @@ func TestTermsNotices_SaysWhenAPersonRegisteredTheTill(t *testing.T) {
 		}
 	}
 }
+
+// The forced choice: the showing and the answer "Use the till without the
+// cloud" reach the cloud without the person, and the cloud's day is kept.
+func TestTermsChoice_TheAnswerIsSentWithoutThePersonAndTheDayIsKept(t *testing.T) {
+	s := termsSetup(t)
+	n := termsnotice.Notice{ID: termsnotice.AcceptVersion, Version: termsnotice.AcceptVersion, AcceptRequired: true, DPAVersion: "dpa-v9.9"}
+	now := time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)
+	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: now, By: "m1"})
+	st, _ = termsnotice.ChoiceShown(st, n, now, strings.Repeat("a", 64))
+	st, _ = termsnotice.Decline(st, n, now, "m1", "manager")
+	ctx := context.Background()
+	if err := s.SetMany(ctx, map[string]string{termsnotice.KeyState: st.Encode("store-1")}); err != nil {
+		t.Fatal(err)
+	}
+	c := &termsCloud{receipt: map[string]any{"notice_id": n.ID, "choice_day": "2025-04-03"}}
+	srv := httptest.NewServer(c.handler())
+	t.Cleanup(srv.Close)
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	if len(c.receipts) != 1 {
+		t.Fatalf("%d receipts, want 1", len(c.receipts))
+	}
+	b := c.receipts[0]
+	if raw, _ := json.Marshal(b); b["choice"] != true || b["declined_at"] != "2025-03-02T09:00:00Z" || b["choice_text_sha256"] != strings.Repeat("a", 64) || strings.Contains(string(raw), "m1") {
+		t.Errorf("sent %s", raw)
+	}
+	v, _, _ := s.Get(ctx, termsnotice.KeyState)
+	if e := termsnotice.ParseState(v, "store-1")[n.ID]; e.ChoiceDay != "2025-04-03" || !e.DeclinedSent {
+		t.Errorf("record %+v", e)
+	}
+}

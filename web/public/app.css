@@ -9902,6 +9902,26 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .jiggle-mode .tile-photos { display: none; }
 .jiggle-mode .tile-cell--photos { display: block; }
 
+/* ADR-0289: the opening page with the two answers, and setup step 11. The
+   answers stand side by side; one column when narrow. */
+.terms-sign { text-align: start; }
+.terms-sign-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: .8rem; align-items: start; }
+.terms-sign-choices > .card { margin: 0; text-align: start; }
+.terms-sign-choices > .card > :first-child { margin-block-start: 0; }
+.terms-sign-choices .btn { inline-size: 100%; }
+.terms-sign-texts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .6rem; margin-block: .6rem; }
+.terms-sign-text { display: flex; gap: .6rem; align-items: center; text-align: start; }
+.terms-sign-text > div { min-inline-size: 0; overflow-wrap: anywhere; }
+.terms-sign-text h3 { margin: 0; font-size: 1rem; }
+.terms-sign-text p { margin: .15rem 0; }
+.terms-sign-text .terms-notice-qr { flex: none; inline-size: 104px; block-size: 104px; }
+.terms-sign-tick { display: flex; gap: .6rem; align-items: flex-start; min-block-size: 46px; cursor: pointer; text-align: start; }
+.terms-sign-tick > input { flex: none; inline-size: 1.4rem; block-size: 1.4rem; margin: .1rem 0 0; }
+.terms-sign-name { margin-block: .5rem; text-align: start; }
+.terms-sign-name > label { display: block; font-weight: 600; }
+.terms-sign-name > input { inline-size: 100%; max-inline-size: 28rem; min-block-size: 46px; }
+.terms-sign-name > p { margin: .2rem 0 0; }
+
 /* ut-docs#7716: the notice-read screen. A normal scrolling page (no dialog);
    the two buttons sit in a sticky bar so both are reachable at 1024x600
    without scrolling to the end. Logical properties only (RTL). */

@@ -80,7 +80,13 @@ func nameShopRedirect(w http.ResponseWriter, r *http.Request, dest string) {
 
 // nameShopGateCandidate is the pure request-shape filter (no DB).
 func nameShopGateCandidate(r *http.Request) bool {
-	if r.Method != http.MethodGet || nameShopGateExempt(r.URL.Path) {
+	return !nameShopGateExempt(r.URL.Path) && isPageNavigation(r)
+}
+
+// isPageNavigation: the browser opens a page (or a boosted shell navigation
+// does), not an asset, a fragment, a poll or a JSON call.
+func isPageNavigation(r *http.Request) bool {
+	if r.Method != http.MethodGet {
 		return false
 	}
 	boosted := httpx.IsBoosted(r)
@@ -112,6 +118,8 @@ var nameShopExactPaths = map[string]bool{
 	"/shifts": true, "/report-issue": true,
 	// The gate's own page and the manual.
 	nameShopPath: true, "/help": true,
+	// The terms to sign come before everything else (terms_opening.go).
+	termsSignPath: true,
 	// The terms change notice (ADR-0289) also opens right after a sign-in: no
 	// admin prompt may come in front of it.
 	termsnotice.PathPage: true,

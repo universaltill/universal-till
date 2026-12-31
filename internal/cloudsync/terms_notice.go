@@ -36,6 +36,9 @@ import (
 const (
 	// termsNoticeEvery is the longest a running till goes without asking.
 	termsNoticeEvery = 24 * time.Hour
+	// termsAskEvery is the same while the shop is asked to choose: an
+	// acceptance given on my. or on another till must close the page soon.
+	termsAskEvery = 10 * time.Minute
 	// termsNoticeRetry is how long a receipt waits that did not get through
 	// (no answer, 408, 429 or 5xx): the cloud may take it later.
 	termsNoticeRetry = time.Hour
@@ -58,6 +61,20 @@ var termsNoticeMem struct {
 	waitUntil map[string]time.Time // shop, notice id and report -> when a failed receipt may be sent again
 }
 
+// termsAskWaits: the cloud asked this shop for its choice and nobody answered.
+func termsAskWaits(ctx context.Context, settings *data.SettingsRepo, storeID string) bool {
+	get := func(key string) string {
+		v, _, _ := settings.Get(ctx, key)
+		return v
+	}
+	for _, n := range termsnotice.Open(termsnotice.ParsePulled(get(termsnotice.KeyPulled), storeID), termsnotice.ParseState(get(termsnotice.KeyState), storeID)) {
+		if n.AcceptRequired {
+			return true
+		}
+	}
+	return false
+}
+
 // syncTermsNotices sends waiting receipts and, when due, pulls the notices.
 // Best effort: it logs and never fails the check-in.
 func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.SettingsRepo, lang func() string) {
@@ -75,7 +92,11 @@ func syncTermsNotices(ctx context.Context, cfg *config.Config, settings *data.Se
 	sendTermsNoticeReceipts(ctx, settings, base, m.StoreID, m.MerchantToken, now)
 
 	termsNoticeMem.Lock()
-	due := termsNoticeMem.fetchedAt.IsZero() || termsNoticeMem.fetchedBy != m.StoreID || now.Sub(termsNoticeMem.fetchedAt) >= termsNoticeEvery
+	every := termsNoticeEvery
+	if termsAskWaits(ctx, settings, m.StoreID) {
+		every = termsAskEvery
+	}
+	due := termsNoticeMem.fetchedAt.IsZero() || termsNoticeMem.fetchedBy != m.StoreID || now.Sub(termsNoticeMem.fetchedAt) >= every
 	termsNoticeMem.Unlock()
 	if !due {
 		return
@@ -195,6 +216,8 @@ type termsNoticeAnswer struct {
 	NoticeID string `json:"notice_id"`
 	ToldAt   string `json:"told_at"`
 	ReadAt   string `json:"read_at"`
+	// ChoiceDay: see termsnotice.Notice.
+	ChoiceDay string `json:"choice_day"`
 }
 
 // termsNoticeWait is how long a receipt waits after this status (0 = no HTTP
@@ -239,11 +262,15 @@ func sendTermsNoticeReceipts(ctx context.Context, settings *data.SettingsRepo, b
 		}
 		// The page is open to holders of the settings grant only. The till's
 		// roles have no owner, so what it can truly say is "manager".
-		payload, _ := json.Marshal(map[string]any{
+		msg := map[string]any{
 			"store_id": storeID, "notice_id": r.NoticeID, "shown_at": r.ShownAt, "read_at": r.ReadAt,
 			"actor_role": "manager", "locale": r.Locale, "app_version": r.AppVersion,
 			"text_sha256": r.TextSHA256, "from_build": r.FromBuild, "stopped": r.Stopped,
-		})
+		}
+		if r.Choice {
+			msg["choice"], msg["choice_text_sha256"], msg["declined_at"] = true, r.ChoiceSHA256, r.DeclinedAt
+		}
+		payload, _ := json.Marshal(msg)
 		status, body, err := termsNoticeDo(ctx, http.MethodPost, base+"/receipt", token, payload)
 		if err == nil && status == http.StatusOK {
 			var env struct {
@@ -287,6 +314,7 @@ func sendTermsNoticeReceipts(ctx context.Context, settings *data.SettingsRepo, b
 		for _, c := range confirmed {
 			latest = termsnotice.MarkReported(latest, c.report) // never moves a record back
 			latest = termsnotice.WithAnswer(latest, c.report.NoticeID, c.answer.ToldAt, c.answer.ReadAt)
+			latest = termsnotice.WithChoiceDay(latest, c.report.NoticeID, c.answer.ChoiceDay)
 		}
 		for _, r := range refused {
 			latest = termsnotice.MarkRefused(latest, r)

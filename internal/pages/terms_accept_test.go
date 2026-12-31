@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/pages/common"
@@ -33,130 +32,6 @@ func termsTestAsk() termsnotice.Notice {
 func askEntry(t *testing.T, d *common.Deps) termsnotice.Entry {
 	t.Helper()
 	return termsnotice.ParseState(nset(t, d, termsnotice.KeyState), "")[termsnotice.AcceptVersion]
-}
-
-var askForm = url.Values{"id": {termsnotice.AcceptVersion}, "version": {termsnotice.AcceptVersion}, "dpa_version": {"dpa-v9.9"}, "next": {"/reports"}, "prompt": {"true"}}
-
-func askTicked() url.Values {
-	f := url.Values{"accept_terms": {"on"}}
-	for k, v := range askForm {
-		f[k] = v
-	}
-	return f
-}
-
-func TestTermsAcceptPage_NamesBothTextsAndTheAuthority(t *testing.T) {
-	mux, d := termsMux(t, termsTestAsk())
-	if rec := getAs(mux, "/terms-notice", &cashUser); rec.Code != http.StatusForbidden {
-		t.Fatalf("cashier = %d, want 403", rec.Code)
-	}
-	rec := getAs(mux, "/terms-notice", &mgrUser)
-	body := html.UnescapeString(rec.Body.String())
-	en := readEN(t)
-	for _, want := range []string{
-		en["terms.accept.title"], en["terms.accept.lead"], en["terms.accept.authority"], en["terms.accept.confirm"], en["terms.notice.later"],
-		termsnotice.AcceptVersion, "dpa-v9.9", `name="accept_terms"`,
-		"https://universaltill.com/en-gb/legal/merchant-terms/", "https://universaltill.com/en-gb/legal/dpa/",
-		`data-testid="terms-accept-qr-terms"`, `data-testid="terms-accept-qr-dpa"`,
-	} {
-		if want == "" || !strings.Contains(body, want) {
-			t.Errorf("page lacks %q", want)
-		}
-	}
-	for _, bad := range []string{"OLD TILL", en["terms.notice.last_day"], en["terms.notice.confirm"], "checked", "showModal"} {
-		start := strings.Index(body, `data-testid="terms-accept"`)
-		end := strings.Index(body, `data-testid="terms-accept-end"`)
-		if start < 0 || end < start {
-			t.Fatal("the page has no accept block")
-		}
-		if strings.Contains(body[start:end], bad) {
-			t.Errorf("page contains %q", bad)
-		}
-	}
-	if askEntry(t, d).ShownAt == "" {
-		t.Error("the showing was not stored")
-	}
-}
-
-func TestTermsAccept_NeedsTheTickAndRecordsWhoWhenLanguageVersions(t *testing.T) {
-	mux, d := termsMux(t, termsTestAsk())
-	if rec := postForm(mux, "/api/terms-notice/accept", askTicked(), &mgrUser); rec.Code != http.StatusBadRequest {
-		t.Fatalf("accepted without the page: %d", rec.Code)
-	}
-	getAs(mux, "/terms-notice", &mgrUser)
-	rec := postForm(mux, "/api/terms-notice/accept", askForm, &mgrUser)
-	if !strings.Contains(html.UnescapeString(rec.Body.String()), readEN(t)["terms.accept.tick_required"]) || rec.Header().Get("HX-Redirect") != "" {
-		t.Errorf("without the tick: %d %s", rec.Code, rec.Body)
-	}
-	if askEntry(t, d).AcceptedAt != "" {
-		t.Fatal("recorded without the tick")
-	}
-	stale := askTicked()
-	stale.Set("dpa_version", "dpa-v9.8")
-	if rec := postForm(mux, "/api/terms-notice/accept", stale, &mgrUser); rec.Code != http.StatusBadRequest {
-		t.Errorf("a page with another agreement version = %d, want 400", rec.Code)
-	}
-	rec = postForm(mux, "/api/terms-notice/accept", askTicked(), &mgrUser)
-	if rec.Code != http.StatusOK || rec.Header().Get("HX-Redirect") != "/reports" {
-		t.Fatalf("accept = %d %q %s", rec.Code, rec.Header().Get("HX-Redirect"), rec.Body)
-	}
-	e := askEntry(t, d)
-	if e.AcceptedAt != "2025-03-02T09:00:00Z" || e.AcceptedBy != "m1" || e.AcceptedRole != "manager" || e.AcceptedLocale != "en" || e.AcceptedDPA != "dpa-v9.9" || e.AcceptedSent {
-		t.Errorf("record = %+v", e)
-	}
-	if termsnotice.Waiting() {
-		t.Error("the ask still waits")
-	}
-	if _, _, _, ok := enroll.AcceptedTerms(t.Context(), d.Settings); !ok || enroll.TermsSent(t.Context(), d.Settings) {
-		t.Error("Settings must show the acceptance as given and not yet sent")
-	}
-	other := auth.User{ID: "m2", Role: "manager"}
-	postForm(mux, "/api/terms-notice/accept", askTicked(), &other)
-	if askEntry(t, d).AcceptedBy != "m1" {
-		t.Error("a second press replaced the first")
-	}
-	var n int
-	if err := d.Db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action = ?`, termsnotice.AuditAccepted).Scan(&n); err != nil || n != 1 {
-		t.Errorf("audit rows = %d (%v), want 1", n, err)
-	}
-	if body := getAs(mux, "/terms-notice", &mgrUser).Body.String(); !strings.Contains(body, `data-testid="terms-accept-done"`) || strings.Contains(body, `name="accept_terms"`) {
-		t.Error("an accepted page must say so and offer no box")
-	}
-}
-
-func TestTermsAccept_CashierNeedsAManagerPINAndKeepsTheTick(t *testing.T) {
-	mux, d := termsMux(t, termsTestAsk())
-	getAs(mux, "/terms-notice", &mgrUser)
-	mgrID, cashID := newElevationTestPrincipals(t, d, "mgr-ta", "cash-ta", "445566")
-	cash := auth.User{ID: cashID, Role: "cashier"}
-	rec := postForm(mux, "/api/terms-notice/accept", askTicked(), &cash)
-	if !strings.Contains(rec.Body.String(), "accept_terms") || askEntry(t, d).AcceptedAt != "" {
-		t.Fatalf("want the PIN prompt with the tick: %d %s", rec.Code, rec.Body)
-	}
-	f := askTicked()
-	f.Set("override_pin", "445566")
-	postForm(mux, "/api/terms-notice/accept", f, &cash)
-	if got := askEntry(t, d).AcceptedBy; got != mgrID {
-		t.Errorf("accepted_by = %q, want the approver %q", got, mgrID)
-	}
-}
-
-// "Later" never blocks, and "I have read this" cannot settle an ask.
-func TestTermsAccept_LaterKeepsTheQuestionAndReadIsRefused(t *testing.T) {
-	mux, d := termsMux(t, termsTestAsk())
-	getAs(mux, "/terms-notice", &mgrUser)
-	if rec := postForm(mux, "/api/terms-notice/later", askForm, &mgrUser); rec.Header().Get("HX-Redirect") != "/reports" {
-		t.Errorf("later = %d", rec.Code)
-	}
-	if rec := postForm(mux, "/api/terms-notice/read", askForm, &mgrUser); rec.Code != http.StatusBadRequest {
-		t.Errorf("read = %d, want 400", rec.Code)
-	}
-	if e := askEntry(t, d); e.LaterCount != 1 || e.AcceptedAt != "" || !termsnotice.Waiting() {
-		t.Errorf("after Later: %+v", e)
-	}
-	if !demoDeniedRoutes["POST /api/terms-notice/accept"] {
-		t.Error("the demo must not take an acceptance")
-	}
 }
 
 func TestSettingsRowSaysThatTheTermsWaitToBeAccepted(t *testing.T) {

@@ -11,40 +11,12 @@
 {{ if .view.none }}
 <p data-testid="terms-notice-none">{{ T "terms.notice.none" }}</p>
 {{ else if .view.ask }}{{ with .view.ask }}
-{{/* ADR-0289 amendment 2026-12-31: this shop has no acceptance on record. The
-     same page rules as the notice; the box is never ticked for the person. */}}
-<div class="notice-read terms-notice" data-testid="terms-accept" data-prompt="{{ $.view.prompt }}">
-  <p>{{ T "terms.accept.lead" }}</p>
-  <section class="card">
-    <h2>{{ T "terms.accept.merchant_terms" }}</h2>
-    <p class="muted"><bdi dir="ltr">{{ .version }}</bdi></p>
-    <p><a href="{{ .termsHref }}" target="_blank" rel="noopener" hx-boost="false"><bdi dir="ltr">{{ .termsURL }}</bdi></a></p>
-    {{ if .termsQR }}<img class="terms-notice-qr" src="{{ .termsQR }}" width="180" height="180" alt="{{ T "terms.accept.qr_terms_alt" }}" data-testid="terms-accept-qr-terms">{{ end }}
-  </section>
-  <section class="card">
-    <h2>{{ T "terms.accept.dpa" }}</h2>
-    <p class="muted"><bdi dir="ltr">{{ .dpaVersion }}</bdi></p>
-    <p><a href="{{ .dpaHref }}" target="_blank" rel="noopener" hx-boost="false"><bdi dir="ltr">{{ .dpaURL }}</bdi></a></p>
-    {{ if .dpaQR }}<img class="terms-notice-qr" src="{{ .dpaQR }}" width="180" height="180" alt="{{ T "terms.accept.qr_dpa_alt" }}" data-testid="terms-accept-qr-dpa">{{ end }}
-  </section>
-  <div id="terms-notice-msg" aria-live="polite"></div>
-  {{ if .accepted }}
+{{/* The question itself is asked on /terms-sign; here only its answer. */}}
+<div class="notice-read terms-notice" data-testid="terms-accept">
+  <p>{{ T "terms.accept.merchant_terms" }}: <a href="{{ .termsHref }}" target="_blank" rel="noopener" hx-boost="false"><bdi dir="ltr">{{ .version }}</bdi></a></p>
+  <p>{{ T "terms.accept.dpa" }}: <a href="{{ .dpaHref }}" target="_blank" rel="noopener" hx-boost="false"><bdi dir="ltr">{{ .dpaVersion }}</bdi></a></p>
   <p role="status" data-testid="terms-accept-done">{{ .doneLine }}</p>
-  {{ else }}
-  <form id="terms-accept-form" class="notice-read-actions" hx-boost="false">
-    <input type="hidden" name="id" value="{{ .id }}">
-    <input type="hidden" name="version" value="{{ .version }}">
-    <input type="hidden" name="dpa_version" value="{{ .dpaVersion }}">
-    <input type="hidden" name="next" value="{{ $.view.next }}">
-    <input type="hidden" name="prompt" value="{{ $.view.prompt }}">
-    <label class="set-row"><input type="checkbox" name="accept_terms" data-testid="terms-accept-tick"> <span>{{ T "terms.accept.authority" }}</span></label>
-    <button type="button" class="btn primary btn-touch" hx-post="/api/terms-notice/accept" hx-include="#terms-accept-form" hx-target="#terms-notice-msg" hx-swap="innerHTML" data-testid="terms-accept-confirm">{{ T "terms.accept.confirm" }}</button>
-    <button type="button" class="btn secondary btn-touch" hx-post="/api/terms-notice/later" hx-include="#terms-accept-form" hx-target="#terms-notice-msg" hx-swap="innerHTML" data-testid="terms-accept-later">{{ T "terms.notice.later" }}</button>
-    <p class="muted notice-read-later-hint">{{ T "terms.accept.later_hint" }}</p>
-  </form>
-  {{ end }}
-  {{ if $.view.more }}<p class="muted">{{ T "terms.notice.more" }}</p>{{ end }}
-  <span hidden data-testid="terms-accept-end"></span>
+  {{ if .declined }}<p><a class="btn secondary btn-touch" href="/settings">{{ T "terms.sign.without_accept" }}</a></p>{{ end }}
 </div>
 {{ end }}{{ else }}{{ with .view.notice }}
 <div class="notice-read terms-notice" data-testid="terms-notice" data-notice-id="{{ .id }}" data-kind="{{ .kind }}" data-prompt="{{ $.view.prompt }}">

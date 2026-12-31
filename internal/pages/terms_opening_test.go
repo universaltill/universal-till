@@ -1,0 +1,363 @@
+package pages
+
+// ADR-0289, 31 December 2026: the opening page asks a shop that uses the cloud
+// service without an acceptance to accept, or to use the till without the cloud.
+
+import (
+	"html"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/pos"
+	"github.com/universaltill/universal-till/internal/termsnotice"
+)
+
+// openingTill is a till that was set up, behind the gate, with these notices
+// of the cloud. Every page but the till's own terms pages answers "PAGE".
+func openingTill(t *testing.T, ns ...termsnotice.Notice) (http.Handler, *common.Deps) {
+	t.Helper()
+	_, _, d := newFullAuthDeps(t)
+	t.Setenv("UT_AUTH", "on")
+	old := termsNoticeNow
+	termsNoticeNow = func() time.Time { return time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() { termsNoticeNow = old; termsnotice.Publish(nil, nil) })
+	if err := d.Settings.SetMany(t.Context(), map[string]string{
+		termsnotice.KeyPulled: termsnotice.EncodePulled(ns, ""), "setup.completed": "true",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	publishTermsNotices(t.Context(), d)
+	return openingHandler(d), d
+}
+
+// openingHandler is a fresh process of the same till: what it remembers of
+// the openings is gone.
+func openingHandler(d *common.Deps) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("PAGE")) })
+	registerTermsNotice(mux, d)
+	return registerTermsOpening(mux, d).gate(mux)
+}
+
+func openingPost(h http.Handler, path string, f url.Values, u *auth.User) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(f.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("HX-Request", "true")
+	return serveGate(h, r, u)
+}
+
+func openPage(h http.Handler, path string, u *auth.User) *httptest.ResponseRecorder {
+	return serveGate(h, gateReq("GET", path, nil), u)
+}
+
+func signForm() url.Values {
+	return url.Values{"version": {enroll.TermsVersion}, "dpa_version": {"dpa-v9.9"}, "accept_terms": {"on"}, "signed_name": {"Sam Example"}, "next": {"/"}}
+}
+
+func opensTerms(rec *httptest.ResponseRecorder) bool {
+	return rec.Code == http.StatusSeeOther && strings.HasPrefix(rec.Header().Get("Location"), termsSignPath)
+}
+
+func auditData(t *testing.T, d *common.Deps, action string) (rows int, details string) {
+	t.Helper()
+	_ = d.Db.QueryRow(`SELECT COUNT(*), COALESCE(MAX(data_json),'') FROM audit_log WHERE action = ?`, action).Scan(&rows, &details)
+	return rows, details
+}
+
+func TestOpening_AManagerAnswersBeforeAnythingElse(t *testing.T) {
+	h, d := openingTill(t, termsTestAsk())
+	for _, p := range []string{"/", "/items", "/import", "/plugin/x", "/", "/name-shop"} {
+		if rec := openPage(h, p, &mgrUser); !opensTerms(rec) {
+			t.Errorf("GET %s = %d %q, want the question", p, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	if rec := openPage(h, "/terms-notice?id="+termsnotice.AcceptVersion, &mgrUser); !opensTerms(rec) {
+		t.Error("the Settings row does not lead to the question")
+	}
+	// What runs, records, export and customer pages stay open.
+	for _, p := range []string{"/login", "/lock", "/help/terms-notice", "/api/pos/x", "/ui/status", "/public/app.css", "/self-order", "/self-order/x", "/kitchen-display/1", "/healthz", "/report-issue",
+		"/open-orders", "/tables", "/orders/7", "/shifts", "/reports", "/journal/7", "/invoices", "/audit", "/fiscal-device", "/fiscal-register", "/ui/fiscal/device/export", "/api/reports/eod/run", "/settings"} {
+		if rec := openPage(h, p, &mgrUser); opensTerms(rec) {
+			t.Errorf("GET %s leads to the question", p)
+		}
+	}
+	body, en := html.UnescapeString(openPage(h, termsSignPath, &mgrUser).Body.String()), readEN(t)
+	for _, key := range termsSignTextKeys {
+		if want := strings.ReplaceAll(en[key], "%s", isoDay("2025-04-01", "en")); want == "" || !strings.Contains(body, want) {
+			t.Errorf("the page lacks %s: %q", key, want)
+		}
+	}
+	for _, want := range []string{"https://universaltill.com/en-gb/legal/merchant-terms/", "https://universaltill.com/en-gb/legal/dpa/", "dpa-v9.9",
+		`data-testid="terms-sign-qr-terms"`, `data-testid="terms-sign-qr-dpa"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	form := body[strings.Index(body, `id="terms-sign-form"`):]
+	form = form[:strings.Index(form, "</form>")]
+	for _, bad := range []string{"terms-sign-later", " checked"} {
+		if strings.Contains(form, bad) {
+			t.Errorf("the page has %q", bad)
+		}
+	}
+	if e := askEntry(t, d); e.ShownAt == "" || e.ChoiceShownAt == "" || e.ChoiceSHA256 != choiceTextHash() {
+		t.Errorf("the showing is not recorded: %+v", e)
+	}
+	for _, p := range []string{termsSignPathLater, "/api/terms-notice/later"} {
+		if rec := openingPost(h, p, signForm(), &mgrUser); rec.Header().Get("HX-Redirect") == "/" {
+			t.Errorf("%s puts the question off", p)
+		}
+	}
+	if rec := openPage(openingHandler(d), "/", &mgrUser); !opensTerms(rec) {
+		t.Error("the page does not return at the next start")
+	}
+}
+
+// The third button of the Legal text is one word away.
+func TestOpening_AskMeLaterIsOneVariable(t *testing.T) {
+	h, d := openingTill(t, termsTestAsk())
+	managerMayAskLater = true
+	t.Cleanup(func() { managerMayAskLater = false })
+	if !strings.Contains(openPage(h, termsSignPath, &mgrUser).Body.String(), "terms-sign-later") {
+		t.Error("no third button")
+	}
+	if rec := openingPost(h, termsSignPathLater, signForm(), &mgrUser); rec.Header().Get("HX-Redirect") != "/" || openPage(h, "/", &mgrUser).Code != http.StatusOK {
+		t.Error("the third button does not open the till")
+	}
+	if rec := openPage(openingHandler(d), "/", &mgrUser); !opensTerms(rec) {
+		t.Error("not asked at the next opening")
+	}
+}
+
+func TestOpening_AcceptNeedsTheTickAndTheNameAndWorksOffline(t *testing.T) {
+	h, d := openingTill(t, termsTestAsk())
+	en := readEN(t)
+	for field, key := range map[string]string{"accept_terms": keyTermsTickRequired, "signed_name": keyTermsNameRequired} {
+		f := signForm()
+		f.Del(field)
+		if rec := openingPost(h, termsSignPathAccept, f, &mgrUser); !strings.Contains(html.UnescapeString(rec.Body.String()), en[key]) || rec.Header().Get("HX-Redirect") != "" {
+			t.Errorf("without %s: %d %s", field, rec.Code, rec.Body)
+		}
+	}
+	f := signForm()
+	f.Set("dpa_version", "dpa-v0.1")
+	if rec := openingPost(h, termsSignPathAccept, f, &mgrUser); rec.Header().Get("HX-Redirect") != termsSignPath {
+		t.Errorf("a page with another agreement: %d %q", rec.Code, rec.Header().Get("HX-Redirect"))
+	}
+	if nset(t, d, "marketplace.terms_version") != "" {
+		t.Fatal("recorded a refused press")
+	}
+	if rec := openingPost(h, termsSignPathAccept, signForm(), &mgrUser); rec.Header().Get("HX-Redirect") != "/" {
+		t.Fatalf("accepting = %d %s", rec.Code, rec.Body)
+	}
+	e := askEntry(t, d)
+	if e.AcceptedBy != "m1" || e.AcceptedRole != "manager" || e.AcceptedDPA != "dpa-v9.9" || e.AcceptedSent || nset(t, d, enroll.KeyTermsSignedName) != "Sam Example" {
+		t.Errorf("record = %+v, name %q", e, nset(t, d, enroll.KeyTermsSignedName))
+	}
+	if _, _, _, ok := enroll.AcceptedTerms(t.Context(), d.Settings); !ok {
+		t.Error("Settings and the registration do not know the acceptance")
+	}
+	if n, details := auditData(t, d, termsnotice.AuditAccepted); n != 1 || strings.Contains(details, "Sam Example") {
+		t.Errorf("audit = %d %q; want one row without the typed name", n, details)
+	}
+	if rec := openPage(openingHandler(d), "/", &mgrUser); rec.Code != http.StatusOK {
+		t.Error("asked again after the answer")
+	}
+}
+
+func TestOpening_UseTheTillWithoutTheCloudIsAnAnswer(t *testing.T) {
+	h, d := openingTill(t, termsTestAsk())
+	if openingPost(h, termsSignPathDecline, signForm(), &mgrUser); askEntry(t, d).DeclinedAt != "" {
+		t.Fatal("an answer without the page")
+	}
+	openPage(h, termsSignPath, &mgrUser)
+	f := url.Values{"version": {enroll.TermsVersion}, "dpa_version": {"dpa-v9.9"}, "next": {"/items"}}
+	if rec := openingPost(h, termsSignPathDecline, f, &mgrUser); rec.Header().Get("HX-Redirect") != "/items" {
+		t.Fatalf("answer = %d %s", rec.Code, rec.Body)
+	}
+	e := askEntry(t, d)
+	if e.DeclinedAt == "" || e.DeclinedBy != "m1" || e.DeclinedRole != "manager" || e.DeclinedSent || e.AcceptedAt != "" {
+		t.Errorf("record = %+v", e)
+	}
+	if n, details := auditData(t, d, termsnotice.AuditDeclined); n != 1 || !strings.Contains(details, choiceTextHash()) || !strings.Contains(details, "2025-04-01") {
+		t.Errorf("audit = %d %q", n, details)
+	}
+	if termsnotice.Waiting() || opensTerms(openPage(openingHandler(d), "/", &mgrUser)) {
+		t.Error("asked again after the answer")
+	}
+	if body := html.UnescapeString(openPage(h, "/terms-notice", &mgrUser).Body.String()); !strings.Contains(body, readEN(t)["terms.sign.without_accept"]) {
+		t.Error("the page does not say how to accept later")
+	}
+	// Nothing of the till itself changed.
+	if enroll.Stopped(t.Context(), d.Settings) {
+		t.Error("the till stopped its contact by itself")
+	}
+}
+
+func TestOpening_ACashierReadsOneLineAndSellsOn(t *testing.T) {
+	h, d := openingTill(t, termsTestAsk())
+	if rec := openPage(h, "/", &cashUser); rec.Code != http.StatusOK {
+		t.Fatalf("a cashier is stopped: %d", rec.Code)
+	}
+	if rec := openPage(h, termsSignPath, &cashUser); rec.Code != http.StatusForbidden {
+		t.Errorf("a cashier opens the question: %d", rec.Code)
+	}
+	line := func(u *auth.User) bool {
+		return cashierTermsLine(auth.WithUser(gateReq("GET", "/", nil), *u), d)
+	}
+	if !line(&cashUser) || line(&mgrUser) {
+		t.Error("the line is for the cashier alone")
+	}
+	_ = d.Settings.Set(t.Context(), "display.mode", "self_order")
+	if line(&cashUser) {
+		t.Error("customers read the line")
+	}
+	_ = d.Settings.Set(t.Context(), "display.mode", "")
+	openPage(h, termsSignPath, &mgrUser)
+	mgrID, cashID := newElevationTestPrincipals(t, d, "mgr-to", "cash-to", "445566")
+	cash := auth.User{ID: cashID, Role: "cashier"}
+	f := signForm()
+	if rec := openingPost(h, termsSignPathDecline, f, &cash); !strings.Contains(rec.Body.String(), termsSignPathDecline) || askEntry(t, d).DeclinedAt != "" {
+		t.Fatalf("a cashier must get the PIN prompt: %s", rec.Body)
+	}
+	f.Set("override_pin", "445566")
+	openingPost(h, termsSignPathAccept, f, &cash)
+	if got := askEntry(t, d).AcceptedBy; got != mgrID {
+		t.Errorf("accepted_by = %q, want the approver %q", got, mgrID)
+	}
+	if line(&cashUser) {
+		t.Error("the line stays after the answer")
+	}
+}
+
+func TestOpening_ASaleIsNeverInterrupted(t *testing.T) {
+	h, d := openingTill(t, termsTestAsk())
+	if rec := openingPost(h, "/api/pos/scan", url.Values{"code": {"tea"}}, &mgrUser); rec.Code != http.StatusOK {
+		t.Errorf("a sale was stopped: %d", rec.Code)
+	}
+	d.Engine.AddLineWithModifiers(pos.BasketLine{SKU: "tea", Name: "Tea", PriceCents: 250}, 1, nil)
+	if rec := openPage(h, "/", &mgrUser); rec.Code != http.StatusOK {
+		t.Errorf("interrupted an open basket: %d", rec.Code)
+	}
+	d.Engine = pos.NewServiceWithResolver(pos.Config{}, stubResolver{}) // paid
+	if rec := openPage(h, "/", &mgrUser); rec.Code != http.StatusOK {
+		t.Error("asked between two sales; the opening was over")
+	}
+	if rec := openPage(openingHandler(d), "/", &mgrUser); !opensTerms(rec) {
+		t.Error("not asked at the next opening")
+	}
+}
+
+func TestOpening_AFailedReadOrABrokenRecordNeverLocksTheTill(t *testing.T) {
+	h, d := openingTill(t, termsTestAsk())
+	_ = d.Settings.Set(t.Context(), termsnotice.KeyState, "{broken")
+	if rec := openPage(h, "/", &mgrUser); !opensTerms(rec) {
+		t.Error("a broken record is no answer")
+	}
+	openPage(h, termsSignPath, &mgrUser)
+	if rec := openingPost(h, termsSignPathAccept, signForm(), &mgrUser); rec.Header().Get("HX-Redirect") != "/" {
+		t.Errorf("a broken record stops the answer: %d %s", rec.Code, rec.Body)
+	}
+	h, d = openingTill(t, termsTestAsk())
+	_ = d.Settings.Set(t.Context(), termsnotice.KeyPulled, "{broken")
+	if rec := openPage(h, "/", &mgrUser); rec.Code != http.StatusOK {
+		t.Error("a broken question locks the till")
+	}
+	h, d = openingTill(t, termsTestAsk())
+	if _, err := d.Db.Exec(`ALTER TABLE settings RENAME TO settings_gone`); err != nil {
+		t.Fatal(err)
+	}
+	rec := openPage(h, "/", &mgrUser)
+	if _, err := d.Db.Exec(`ALTER TABLE settings_gone RENAME TO settings`); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a failed read locks the till: %d", rec.Code)
+	}
+	if rec := openPage(openingHandler(d), "/", &mgrUser); !opensTerms(rec) {
+		t.Error("not asked at the next opening")
+	}
+}
+
+func TestOpening_WhoIsNotAsked(t *testing.T) {
+	// The cloud does not ask: a shop that accepted, one that does not use the
+	// cloud service, a till that never reached it, and the switch off.
+	h, _ := openingTill(t)
+	if rec := openPage(h, "/", &mgrUser); rec.Code != http.StatusOK {
+		t.Error("a till the cloud does not ask")
+	}
+	// A change notice keeps its own page with "Later".
+	change := termsTestAsk()
+	change.Kind, change.AcceptRequired = termsnotice.KindNotice, false
+	h, _ = openingTill(t, change)
+	if rec := openPage(h, "/", &mgrUser); rec.Code != http.StatusOK {
+		t.Error("a change notice became a forced page")
+	}
+	h, d := openingTill(t, termsTestAsk())
+	d.Cfg.Demo = true
+	if rec := openPage(h, "/", &mgrUser); rec.Code != http.StatusOK {
+		t.Error("the demo asks")
+	}
+	h, _ = openingTill(t, termsTestAsk())
+	if rec := openPage(h, "/", nil); rec.Code != http.StatusOK {
+		t.Error("a request without a session is the sign-in's, not the gate's")
+	}
+	h, d = openingTill(t, termsTestAsk())
+	_ = d.Settings.Set(t.Context(), "display.mode", "self_order")
+	if rec := openPage(h, "/", &mgrUser); rec.Code != http.StatusOK {
+		t.Error("the customers' page asks")
+	}
+	if rec := openPage(h, "/items", &mgrUser); !opensTerms(rec) {
+		t.Error("a manager on a self-order till is not asked")
+	}
+	for _, p := range []string{termsSignPathAccept, termsSignPathDecline, termsSignPathLater} {
+		if !demoDeniedRoutes["POST "+p] {
+			t.Errorf("the demo takes %s", p)
+		}
+	}
+}
+
+func TestSetupWizard_BothAnswersToTheTerms(t *testing.T) {
+	form := func(answer string) url.Values {
+		return url.Values{"pin": {"2468"}, "pin_confirm": {"2468"}, "store_name": {"Test Shop"}, "till_name": {"Till 1"}, "city": {"Leeds"},
+			"terms_answer": {answer}, "accept_terms": {"on"}, "signed_name": {"Sam Example"}, "dpa_version": {enroll.DPAVersion}}
+	}
+	mux, svc, d := newFullAuthDeps(t)
+	body := getAs(mux, "/setup?lang=en", nil).Body.String()
+	for _, want := range []string{`data-step="11"`, `value="` + enroll.DPAVersion + `"`, `data-testid="setup-terms-without"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the wizard lacks %s", want)
+		}
+	}
+	for _, field := range []string{"accept_terms", "signed_name", "dpa_version"} {
+		f := form(termsAnswerAccept)
+		f.Del(field)
+		if rec := postForm(mux, "/api/setup", f, nil); rec.Code != http.StatusOK {
+			t.Errorf("accepted without %s: %d", field, rec.Code)
+		}
+	}
+	if first, _ := svc.NeedsFirstBoot(t.Context()); !first || nset(t, d, "setup.completed") == "true" {
+		t.Fatal("a refused finish saved something")
+	}
+	if rec := postForm(mux, "/api/setup", form(termsAnswerAccept), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("finish = %d", rec.Code)
+	}
+	if _, _, _, ok := enroll.AcceptedTerms(t.Context(), d.Settings); !ok || nset(t, d, enroll.KeyTermsSignedName) != "Sam Example" {
+		t.Error("the wizard did not store the acceptance")
+	}
+
+	mux, _, d = newFullAuthDeps(t)
+	if rec := postForm(mux, "/api/setup", form(termsAnswerWithout), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("finish without the cloud = %d", rec.Code)
+	}
+	if n, _ := auditData(t, d, termsnotice.AuditDeclined); n != 1 || nset(t, d, "marketplace.terms_version") != "" || nset(t, d, enroll.KeyTermsSignedName) != "" {
+		t.Errorf("the other answer: %d audit rows, version %q", n, nset(t, d, "marketplace.terms_version"))
+	}
+}
