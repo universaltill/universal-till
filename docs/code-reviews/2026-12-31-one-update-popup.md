@@ -108,3 +108,7 @@ Independent agent, `0cd746e42..2c05f10ad`: approved. A refused second start keep
 ## Release v0.50.0
 
 Independent review, 2026-12-31, of `0ecf434ff`: not released. `TestSettingScope_EveryUsedKeyIsClassified` failed; fixed in `af88fb21e` (constants renamed only, reviewed). The note said that the window opens the App Store; it only shows text there: fixed in the commit that adds this paragraph, together with the third answer and the last day in the terms entry. The merges of the terms and popup branches lost nothing. The release-only fixes (new nightly time shown after saving, `7dc598a3e`; the empty notice sentence at the page's start, `a35ec2568`) were read and their browser tests pass. The build ran with a fresh folder and with a copy of a 0.49.2 folder: setup, sale, Settings, terms page and update popup work together. The delete-account link is not included; the About link from earlier versions is unchanged. Not checked: real devices, store builds, the real cloud.
+
+## After the reviews (not reviewed yet)
+
+`2d9e0c9c6`: the open low finding is fixed, test first. A background download, or a night look that finds no newer version, leaves "stopped" as it is; only a real night install clears it. The same commit ends two chance failures of the Power tests, which main has too: a close that one test started and did not wait for ran later with the stubs of another test. It now uses what stood when it was accepted.
