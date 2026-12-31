@@ -95,7 +95,7 @@ func TestRefdataLookup_RegionsCitiesPostcodeFromInstalledPacks(t *testing.T) {
 // (ut-docs#8845), so the About page has no Royal Mail line.
 func TestRefdataCredits_ComeFromThePackAndAreShownWordForWord(t *testing.T) {
 	const own = "A line only this pack carries."
-	const credit = "Place and postcode data from GeoNames (geonames.org), CC BY 4.0. Country names from Unicode CLDR."
+	const credit = "Place and postcode data: GeoNames (geonames.org), CC BY 4.0 (creativecommons.org/licenses/by/4.0/), filtered and reformatted by Universal Till, provided as is without warranty. Country names: Unicode CLDR."
 	mux, dp := customersRig(t)
 	registerRefdataLookup(mux, dp)
 	registerAbout(mux, dp)
@@ -107,13 +107,16 @@ func TestRefdataCredits_ComeFromThePackAndAreShownWordForWord(t *testing.T) {
 		return rec.Body.String()
 	}
 	freshDataDir(t)
+	if strings.Contains(page("/about"), "Unicode, Inc.") {
+		t.Error("no names installed: About must not make up a Unicode copyright line")
+	}
 	if strings.Contains(page("/about/licences"), "UNICODE LICENSE V3") {
 		t.Fatal("no names installed, no licence of them")
 	}
 	installRefPacks(t)
 	st := refdata.SharedStore()
 	for id, meta := range map[string]map[string]string{
-		"base": {"schema_version": "1", "kind": "base", "attribution": credit, "cldr_license": "UNICODE LICENSE V3\n\nsample <text>"},
+		"base": {"schema_version": "1", "kind": "base", "attribution": credit, "cldr_license": "UNICODE LICENSE V3\n\nCopyright © 2001–2026 Unicode, Inc.\n\nsample <text>"},
 		"GB":   {"schema_version": "1", "kind": "country", "country": "GB", "attribution": credit + " " + own},
 	} {
 		p := filepath.Join(st.Dir, "dl", id+".tmp")
@@ -129,6 +132,9 @@ func TestRefdataCredits_ComeFromThePackAndAreShownWordForWord(t *testing.T) {
 	about := page("/about")
 	if !strings.Contains(about, credit) || strings.Contains(about, "Royal Mail") {
 		t.Error("About must show the GeoNames and CLDR credit and no Royal Mail line")
+	}
+	if !strings.Contains(about, "Copyright © 2001–2026 Unicode, Inc.") || strings.Contains(about, "1991-Present") {
+		t.Error("the Unicode copyright line must be the one of the installed licence")
 	}
 	if b := page("/about/licences"); !strings.Contains(b, "UNICODE LICENSE V3") || !strings.Contains(b, "sample &lt;text&gt;") {
 		t.Error("the licences page lacks the CLDR licence of the installed names")

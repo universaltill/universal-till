@@ -62,6 +62,7 @@ func registerAbout(mux *http.ServeMux, d *common.Deps) {
 			"deleteURL":    aboutDeleteAccountURL,
 			"licencesPath": aboutLicencesPath,
 			"dataCredit":   refdata.DataCredit,
+			"namesCredit":  refdata.CLDRCopyright(r.Context()),
 		}
 		if d != nil {
 			data["theme"] = d.ResolvedTheme(r)

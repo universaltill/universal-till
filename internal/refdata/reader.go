@@ -40,9 +40,9 @@ func CountryPath(cc string) string {
 }
 
 // DataCredit is the credit line of the legal record 2026-12-12 and ADR-0256
-// decision 12, word for word. It is never translated, so it is not a locale key.
-// UK postcodes are not part of the data, so there is no Royal Mail line.
-const DataCredit = "Place and postcode data from GeoNames (geonames.org), CC BY 4.0. Country names from Unicode CLDR."
+// decision 12, in the wording of its second read (2026-12-31), word for word. It is never translated, so it is not a locale key.
+// UK and Singapore postcodes are not part of the data, so they have no line of their own.
+const DataCredit = "Place and postcode data: GeoNames (geonames.org), CC BY 4.0 (creativecommons.org/licenses/by/4.0/), filtered and reformatted by Universal Till, provided as is without warranty. Country names: Unicode CLDR."
 
 // Attribution is the credit line of the lists of one country, unaltered: the one
 // its pack (path, "" = none) carries, else the manifest's ("" when unknown).
@@ -54,6 +54,16 @@ func Attribution(ctx context.Context, path string) string {
 	}
 	if m := SharedStore().Load().Manifest; m != nil {
 		return m.Attribution
+	}
+	return ""
+}
+
+// CLDRCopyright is the copyright line of that licence, "" when there is none.
+func CLDRCopyright(ctx context.Context) string {
+	for _, l := range strings.Split(CLDRLicense(ctx), "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "Copyright ©") {
+			return l
+		}
 	}
 	return ""
 }

@@ -31,7 +31,7 @@
     <li>{{ T "about.credit_names" }}:
       {{ if crossdevicelinkactionable }}{{ T "about.credit_names_source" }}, <a href="https://www.unicode.org/license.txt" target="_blank" rel="noopener" hx-boost="false">{{ T "about.credit_names_licence" }}</a>
       {{ else }}{{ T "about.credit_names_source" }}, {{ T "about.credit_names_licence" }} <bdi dir="ltr">unicode.org/license.txt</bdi>{{ end }}
-      {{ T "about.credit_names_notice" }}</li>
+      {{ with .namesCredit }}<span lang="en" dir="ltr">{{ . }}</span>{{ end }}</li>
   </ul>
 </div>
 {{ end }}
