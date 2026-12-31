@@ -9,7 +9,7 @@
 #   dry_run=false                     verify + package update (+ commit/submit
 #                                     unless commit=false)
 # iOS TestFlight and Google Play internal are reported (and re-dispatched once on
-# a real run); the run never waits on a Play approval. A summary table lands in
+# a real run); the run never waits for the Play upload. A summary table lands in
 # the run summary and on the standing issue "Store release log".
 #
 # Security: workflow_dispatch only; top-level permissions {}; every job asks for
@@ -33,7 +33,7 @@ on:
         type: boolean
         default: true
       probe_store:
-        description: "With dry_run=true: also run the read-only Store probe "
+        description: "With dry_run=true: also run the read-only Store probe"
         required: true
         type: boolean
         default: false

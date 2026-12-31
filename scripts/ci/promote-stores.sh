@@ -2,7 +2,7 @@
 #
 # iOS TestFlight + Google Play status for one release (ut-docs#6407), the
 # `stores` job of promote-release.yml. Reads run status; dispatches a missing or
-# failed run ONCE, only when DRY_RUN is false. Never waits on a human approval.
+# failed run ONCE, only when DRY_RUN is false. Never waits for the Play run.
 #
 #   promote-stores.sh <X.Y.Z> <published_at> <dry_run:true|false>
 #
@@ -17,8 +17,7 @@
 #         report only.
 #   Play  disabled unless PLAY_ENABLED=true. Else match a play-publish.yml run by
 #         its run-name "play-publish X.Y.Z dry_run=false". success = ok; waiting
-#         or in progress = reported with its URL (the owner's play-internal
-#         upload approval), NEVER blocked on; failed or none = real run: re-dispatch
+#         or in progress = reported with its URL, NEVER blocked on; failed or none = real run: re-dispatch
 #         once (internal testing only, from main), report "dispatched".
 #
 # States: ok, waiting, dispatched, disabled, missing, failed, timeout.
@@ -105,12 +104,12 @@ else
   purl="$(jq -r '.url // empty' <<<"${prun:-null}" 2>/dev/null || true)"
   case "$pstate" in
     ok) play="$(result ok "$purl" "")";;
-    waiting) play="$(result waiting "$purl" "waiting for the owner's play-internal (upload) approval")";;
+    waiting) play="$(result waiting "$purl" "queued or running; not waited for")";;
     *)
       if [ "$dry" = true ]; then
         play="$(result "$pstate" "$purl" "dry run: nothing dispatched")"
       elif gh workflow run play-publish.yml --repo "$REPO" --ref main -f version="$version" -f dry_run=false; then
-        play="$(result dispatched "$purl" "dispatched once; awaiting the owner's approvals")"
+        play="$(result dispatched "$purl" "dispatched once; not waited for")"
       else
         play="$(result failed "$purl" "re-dispatch of play-publish.yml failed")"
       fi;;

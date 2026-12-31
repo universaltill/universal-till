@@ -47,10 +47,10 @@ run-name: play-publish ${{ inputs.version }} dry_run=${{ inputs.dry_run }}${{ in
 # play-production-switch) fails if that file ever appears without this
 # workflow carrying the card's allow marker. This workflow deliberately carries
 # NO such marker yet; the opening card adds the file and the marker together.
-# The job runs in the GitHub environment `play-production` (owner = required
-# reviewer, admin bypass off, main only; ut-infra
-# unitill-infra/github-universal-till): every action, a dry run included,
-# waits for the owner. Its Google service account is separate from the
+# The job runs in the GitHub environment `play-production` (no required
+# reviewer since 2026-12-31, admin bypass off, main only; ut-infra
+# unitill-infra/github-universal-till): once Google Play is opened, a
+# dispatched action runs without an approval. Its Google service account is separate from the
 # internal one, and Google's identity provider gives a production token only
 # to THIS workflow file, dispatched from main, in that environment; so the job
 # must live here. Production actions never overlap: one job-level concurrency
@@ -399,7 +399,7 @@ jobs:
 
   # The signed bundle is a pre-release artifact of a public repo: remove both
   # artifacts as soon as the upload job ended, whatever its result (retention is
-  # 7 days as a backstop, long enough for a late owner approval). Only GITHUB_TOKEN, actions: write, no cloud identity.
+  # 7 days as a backstop). Only GITHUB_TOKEN, actions: write, no cloud identity.
   cleanup:
     needs: [build, sign, upload]
     if: ${{ always() && !inputs.dry_run && (inputs.production_action == 'none' || inputs.production_action == '') && github.repository == 'universaltill/universal-till' }}
