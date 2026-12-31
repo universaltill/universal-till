@@ -540,8 +540,12 @@ func TestSetupDoneStepShowsTheNoticeOnBothPaths(t *testing.T) {
 	}
 	doCloudPair(mux, nonce, nil)
 	paired := getSetup(mux, "?lang=en", "en").Body.String()
+	last := func(body string) string { return body[strings.Index(body, `data-step="7"`):] } // the terms have their own step (ADR-0289)
+	if !strings.Contains(paired, `hx-post="/api/setup/cloud-unpair" hx-params="none" data-testid="setup-terms-without"`) {
+		t.Error("the terms step of a paired till lacks the way to the till without the cloud")
+	}
 	for _, bad := range []string{`name="auto_register"`, `name="accept_terms"`} {
-		if strings.Contains(fresh, bad) || strings.Contains(paired, bad) {
+		if strings.Contains(last(fresh), bad) || strings.Contains(last(paired), bad) {
 			t.Errorf("wizard still renders %q", bad)
 		}
 	}

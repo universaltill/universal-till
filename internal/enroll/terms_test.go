@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -291,5 +293,104 @@ func TestTheStoredAcceptanceTimeIsTheLatestOne(t *testing.T) {
 	got, err := time.Parse(time.RFC3339, at)
 	if !ok || err != nil || time.Since(got) > time.Minute {
 		t.Errorf("stored acceptance time = %q (ok %v); want the time of the latest acceptance", at, ok)
+	}
+}
+
+// Review of 2026-12-31. The cloud must be able to tell an old acceptance that
+// is sent again from a new one: the till says when it was given, and which
+// agreement was shown. An acceptance stored by an earlier build carries no
+// agreement version, and the till never invents one.
+func TestTheAcceptanceIsSentWithItsTimeAndTheAgreementShown(t *testing.T) {
+	ctx := context.Background()
+	for name, old := range map[string]bool{"new": false, "stored by an earlier build": true} {
+		resetState()
+		srv, rec := newTermsEndpoint(t, http.StatusOK)
+		kv := newFakeKV()
+		if err := RecordTermsAcceptance(ctx, kv, "de"); err != nil {
+			t.Fatal(err)
+		}
+		at := kv.get("marketplace.terms_accepted_at")
+		if old {
+			at = "2026-11-20T09:00:00Z"
+			_ = kv.Set(ctx, "marketplace.terms_accepted_at", at)
+			_ = kv.Set(ctx, "marketplace.terms_dpa_version", "")
+		}
+		if err := SendTermsAcceptance(ctx, termsCfg(srv.URL), kv); err != nil {
+			t.Fatal(err)
+		}
+		dpa, has := rec.body["dpa_version"]
+		if rec.body["accepted_at"] != at || at == "" || has == old || (!old && dpa != "dpa-v1.2") {
+			t.Errorf("%s: sent %v", name, rec.body)
+		}
+	}
+}
+
+// The agreement has a newer version than the one shown: the acceptance is
+// forgotten, so that the box is offered again.
+func TestAnAcceptanceOfAnOlderAgreementIsForgotten(t *testing.T) {
+	resetState()
+	ctx := context.Background()
+	srv, _ := newTermsEndpoint(t, http.StatusConflict)
+	kv := newFakeKV()
+	_ = RecordTermsAcceptance(ctx, kv, "en")
+	if err := SendTermsAcceptance(ctx, termsCfg(srv.URL), kv); err == nil {
+		t.Fatal("no error")
+	}
+	if _, _, _, ok := AcceptedTerms(ctx, kv); ok {
+		t.Error("the refused acceptance still stands")
+	}
+}
+
+// The till joined another shop while the request was on its way: the answer
+// is the old shop's and marks nothing for the new one.
+func TestAnAnswerForTheShopTheTillLeftMarksNothing(t *testing.T) {
+	resetState()
+	ctx := context.Background()
+	kv := newFakeKV()
+	_ = RecordTermsAcceptance(ctx, kv, "en")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = kv.Set(ctx, keyStoreID, "store-other")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	_ = SendTermsAcceptance(ctx, termsCfg(srv.URL), kv)
+	if TermsSent(ctx, kv) {
+		t.Error("marked as sent for the shop the till is in now")
+	}
+}
+
+// "Register as a new shop": what was accepted for the old shop is not the new
+// shop's acceptance.
+func TestANewShopIsRegisteredWithoutTheOldShopsAcceptance(t *testing.T) {
+	resetState()
+	t.Cleanup(resetState)
+	ctx := context.Background()
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/stores/register") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":{"store_id":"store-new","merchant_id":"m","token":"tok2"}}`)
+	}))
+	defer srv.Close()
+	kv := newFakeKV()
+	cfg := registeredTill(t, srv.URL, kv)
+	_ = RecordTermsAcceptance(ctx, kv, "en")
+	_ = markTermsSent(ctx, kv, TermsVersion)
+	_ = kv.Set(ctx, keyRegisterKeyRefused, "2026-02-01T09:00:00Z")
+	_, _ = StartAsNewStore(ctx, cfg, kv)
+	if kv.get(keyStoreID) != "store-new" {
+		t.Fatalf("setup: store = %q", kv.get(keyStoreID))
+	}
+	for k := range got {
+		if strings.HasPrefix(k, "terms_") || k == "dpa_version" || k == "accepted_at" {
+			t.Errorf("the new shop was registered with %s = %v", k, got[k])
+		}
+	}
+	if _, _, _, ok := AcceptedTerms(ctx, kv); ok || TermsSent(ctx, kv) {
+		t.Error("the till says that the new shop accepted")
 	}
 }

@@ -754,6 +754,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
       await p.fill('input[name=pin_confirm]', '482913');
       await p.locator('[data-step="6"] .setup-nav button', { hasText: 'Next' }).click();
       await p.locator('[data-step="9"] .setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
+      await p.locator('[data-step="11"]').getByTestId('setup-terms-without').click(); // ADR-0289: the terms step, answered without the cloud
       await expect(p.locator('[data-step="7"]')).toBeVisible();
       await expect(p.locator('[role=alert]:visible')).toHaveCount(0);
     } finally { await ctx.close(); }
@@ -822,6 +823,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
       await p.fill('input[name=pin_confirm]', '482913');
       await p.locator('[data-step="6"] .setup-nav button', { hasText: 'Next' }).click();
       await p.locator('[data-step="9"] .setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
+      await p.locator('[data-step="11"]').getByTestId('setup-terms-without').click(); // ADR-0289: the terms step, answered without the cloud
       await expect(p.locator('[data-step="7"]')).toBeVisible();
       await expect(p.locator('.login-error:visible')).toHaveCount(0);
     } finally { await ctx.close(); }
@@ -871,6 +873,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
       // ut-docs#7720: the optional shop-details step comes before "All set!".
       await expect(p.locator('[data-step="9"]')).toBeVisible();
       await p.locator('[data-step="9"] .setup-nav button', { hasText: 'Skip for now' }).click();
+      await p.locator('[data-step="11"]').getByTestId('setup-terms-without').click(); // ADR-0289: the terms step, answered without the cloud
       await expect(p.locator('[data-step="7"]')).toBeVisible();
       await expect(p.locator('[data-testid="registration-notice"]')).toBeVisible();
       expect(posts).toHaveLength(0);
@@ -1041,6 +1044,7 @@ test.describe.serial('first-boot setup and PIN login', () => {
     await step(6).locator('input[name=pin_confirm]').fill('482913');
     await step(6).locator('.setup-nav button', { hasText: 'Next' }).click();
     await step(9).locator('.setup-nav button', { hasText: 'Skip for now' }).click(); // ut-docs#7720: optional shop details
+    await step(11).getByTestId('setup-terms-without').click(); // ADR-0289: the terms step, answered without the cloud
 
     // Step 7 · finish — real form submit. ut-docs#3709: the wizard lands on
     // the import page's welcome mode, which explains the three ways to

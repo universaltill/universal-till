@@ -106,7 +106,7 @@ func TestSetupWizard_HasTheNightUpdateStep(t *testing.T) {
 	}
 	// Right after the language: Android may restart the app when a permission
 	// changes, and nothing typed may be lost then.
-	if !strings.Contains(body, "seq: [10, 2, 3, 4, 5, 6, 9, 7]") || !strings.Contains(body, "(s === 10 && !this.night)") {
+	if !strings.Contains(body, "seq: [10, 2, 3, 4, 5, 6, 9, 11, 7]") || !strings.Contains(body, "(s === 10 && !this.night)") {
 		t.Error("the step must come right after the language and be skipped where it does not apply")
 	}
 }

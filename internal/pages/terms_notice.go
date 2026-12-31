@@ -86,7 +86,7 @@ func termsNoticeSettingsRow(ctx context.Context, d *common.Deps, isManager bool)
 	if len(open) == 0 {
 		return nil
 	}
-	return map[string]any{"href": termsnotice.PathPage + "?id=" + url.QueryEscape(open[0].ID), "count": len(open)}
+	return map[string]any{"href": termsnotice.PathPage + "?id=" + url.QueryEscape(open[0].ID), "count": len(open), "ask": open[0].AcceptRequired, "locked": open[0].Locked}
 }
 
 // publishTermsNotices refreshes what the till shows outside the notice page:
@@ -222,6 +222,41 @@ func refuseUnshownTermsNotice(w http.ResponseWriter, r *http.Request, e termsnot
 	return true
 }
 
+// recordTermsShown stores that n was shown to the manager of r. Rendering the
+// full text to a manager is what "the shop was told" means; the first time
+// stays. It returns the record as it is afterwards.
+func recordTermsShown(r *http.Request, d *common.Deps, posRepo *data.POSRepo, n termsnotice.Notice, prompt bool) termsnotice.State {
+	ctx := r.Context()
+	elev := elevationCheck{ActorID: settingsActorID(r)}
+	role := ""
+	if u, ok := auth.FromContext(ctx); ok {
+		role = u.Role
+	}
+	var first bool
+	st, err := changeTermsNotice(ctx, d, elev, func(cur termsnotice.State) (termsnotice.State, bool) {
+		cur, first = termsnotice.Shown(cur, n, termsnotice.ShownInput{
+			Now: termsNoticeNow(), Prompt: prompt, By: elev.ActorID, Role: role, Locale: httpx.RequestLocale(r), AppVersion: buildinfo.Version,
+		})
+		return cur, first || prompt
+	})
+	if err != nil {
+		logging.L().Warnf("terms-notice: the showing was not stored: %v", err)
+	} else if first {
+		// What was shown, to whom and when: the till's own proof of the day the
+		// shop was told. The person stays local.
+		shown := st[n.ID]
+		settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditShown, map[string]any{
+			"notice_id": n.ID, "document": n.Document, "version": n.Version, "kind": n.Kind,
+			"shown_at": shown.ShownAt, "locale": shown.ShownLocale, "role": shown.ShownRole,
+			"app_version": shown.ShownAppVersion, "text_sha256": shown.TextSHA256, "from_build": shown.FromBuild,
+		})
+		if !enroll.Stopped(ctx, d.Settings) {
+			requestOperatorCheckin(d, operatorCheckinWindow)
+		}
+	}
+	return st
+}
+
 func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 	posRepo := data.NewPOSRepo(d.Db)
 
@@ -230,6 +265,10 @@ func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		ctx := r.Context()
+		if mustChooseTerms(ctx, d) { // the question has its own page, without "Later"
+			http.Redirect(w, r, termsSignPath+"?next="+url.QueryEscape(r.URL.Query().Get("next")), http.StatusSeeOther)
+			return
+		}
 		locale := httpx.RequestLocale(r)
 		prompt := r.URL.Query().Get("prompt") == "1"
 		next := safeTermsNoticeNext(r.URL.Query().Get("next"))
@@ -249,43 +288,22 @@ func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 		}
 		view := map[string]any{"next": next, "prompt": prompt, "none": !ok || demo}
 		if ok && !demo {
-			if e := st[n.ID]; e.ReadAt == "" && n.ReadAt == "" {
-				// Rendering the full text to a manager is what "the shop
-				// was told" means; the first time stays.
-				elev := elevationCheck{ActorID: settingsActorID(r)}
-				role := ""
-				if u, ok := auth.FromContext(ctx); ok {
-					role = u.Role
-				}
-				var first bool
-				var err error
-				st, err = changeTermsNotice(ctx, d, elev, func(cur termsnotice.State) (termsnotice.State, bool) {
-					cur, first = termsnotice.Shown(cur, n, termsnotice.ShownInput{
-						Now: now, Prompt: prompt, By: elev.ActorID, Role: role, Locale: locale, AppVersion: buildinfo.Version,
-					})
-					return cur, first || prompt
-				})
-				if err != nil {
-					logging.L().Warnf("terms-notice: the showing was not stored: %v", err)
-				} else if first {
-					// What was shown, to whom and when: the till's own proof
-					// of the day the shop was told. The person stays local.
-					shown := st[n.ID]
-					settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditShown, map[string]any{
-						"notice_id": n.ID, "document": n.Document, "version": n.Version, "kind": n.Kind,
-						"shown_at": shown.ShownAt, "locale": shown.ShownLocale, "role": shown.ShownRole,
-						"app_version": shown.ShownAppVersion, "text_sha256": shown.TextSHA256, "from_build": shown.FromBuild,
-					})
-					if !enroll.Stopped(ctx, d.Settings) {
-						requestOperatorCheckin(d, operatorCheckinWindow)
-					}
-				}
+			if !termsnotice.Settled(n, st[n.ID]) {
+				st = recordTermsShown(r, d, posRepo, n, prompt)
 			}
-			view["notice"] = termsNoticeView(n, st[n.ID], locale, now)
+			if n.AcceptRequired { // answered: the page only says so
+				view["ask"] = termsAskView(ctx, d, n, st[n.ID], locale)
+			} else {
+				view["notice"] = termsNoticeView(n, st[n.ID], locale, now)
+			}
 			view["more"] = len(termsnotice.Open(ns, st)) > 1
 		}
+		title := "terms.notice.title"
+		if view["ask"] != nil {
+			title = "terms.accept.title"
+		}
 		httpx.Render("ui/pages/terms_notice.html", map[string]any{
-			"title":     httpx.T(locale, "terms.notice.title"),
+			"title":     httpx.T(locale, title),
 			"theme":     d.ResolvedTheme(r),
 			"menuItems": d.MenuSnapshot(),
 			"view":      view,
@@ -301,7 +319,8 @@ func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 		n, ok := findTermsNotice(ns, id)
 		// A page that shows a notice this till no longer holds, or another
 		// version of it, is refused before anything is checked or stored.
-		if !ok || n.Version != version || (d.Cfg != nil && d.Cfg.Demo) {
+		// Reading is no acceptance: an ask has its own button.
+		if !ok || n.Version != version || n.AcceptRequired || (d.Cfg != nil && d.Cfg.Demo) {
 			common.LogAndLocalizedError(w, r, http.StatusBadRequest, "common.error.server", "terms_notice_read", fmt.Errorf("stale or unknown notice %q", id))
 			return
 		}
@@ -367,17 +386,22 @@ func registerTermsNotice(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		ctx := r.Context()
+		if mustChooseTerms(ctx, d) { // nothing to put off
+			w.Header().Set("HX-Redirect", termsSignPath)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		next := safeTermsNoticeNext(r.Form.Get("next"))
 		ns, st := loadTermsNotices(ctx, d)
-		if n, ok := findTermsNotice(ns, r.Form.Get("id")); ok && st[n.ID].ReadAt == "" && n.ReadAt == "" {
+		if n, ok := findTermsNotice(ns, r.Form.Get("id")); ok && !termsnotice.Settled(n, st[n.ID]) {
 			if refuseUnshownTermsNotice(w, r, st[n.ID], n.ID) {
 				return
 			}
 			elev := elevationCheck{ActorID: settingsActorID(r)}
 			postponed := false
 			st, err := changeTermsNotice(ctx, d, elev, func(cur termsnotice.State) (termsnotice.State, bool) {
-				if cur[n.ID].ReadAt != "" {
-					return cur, false // read in the same moment: nothing to postpone
+				if termsnotice.Settled(n, cur[n.ID]) {
+					return cur, false // settled in the same moment: nothing to postpone
 				}
 				cur, postponed = termsnotice.Later(cur, n, termsNoticeNow())
 				return cur, postponed

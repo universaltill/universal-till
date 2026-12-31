@@ -151,6 +151,7 @@ func TestPageStateNotices_CarryDataPersist_8142(t *testing.T) {
 	// Page state: must carry data-persist.
 	persist := map[string]bool{
 		"web/ui/pages/index.html#shadow-documents-banner":                        true,
+		"web/ui/pages/index.html#terms-manager-line":                             true,
 		"web/ui/pages/refund.html#refund-already-refunded":                       true,
 		"web/ui/pages/refund.html#refund-open-prefilled":                         true,
 		"web/ui/pages/refund.html#refund-open-unmatched":                         true,

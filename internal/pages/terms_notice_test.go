@@ -411,7 +411,7 @@ func TestTermsNoticePage_SaysThatTheDatesDoNotDependOnTheButton(t *testing.T) {
 	mux, _ := termsMux(t)
 	body := html.UnescapeString(getAs(mux, "/terms-notice", &mgrUser).Body.String())
 	for _, want := range []string{
-		"Published on", "Applies to your shop after",
+		"Published on", "Applies in full to your shop after",
 		"The dates above do not depend on which button you press.",
 		"The version applies, and the dates run, whether or not it is pressed.",
 		"name your shop",

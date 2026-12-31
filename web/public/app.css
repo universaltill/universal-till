@@ -9902,6 +9902,42 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
 .jiggle-mode .tile-photos { display: none; }
 .jiggle-mode .tile-cell--photos { display: block; }
 
+/* ADR-0289: the opening page with the answers, and setup step 11. The answers
+   stand in one bar that is always on the screen; the text scrolls above it. */
+.terms-sign { text-align: start; }
+.terms-sign-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: .8rem; align-items: start; }
+.terms-sign-choices > .card { margin: 0; text-align: start; }
+.terms-sign-choices > .card > :first-child { margin-block-start: 0; }
+.terms-sign-texts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .6rem; margin-block: .6rem; }
+.terms-sign-text { display: flex; gap: .6rem; align-items: center; text-align: start; }
+.terms-sign-text > div { min-inline-size: 0; overflow-wrap: anywhere; }
+.terms-sign-text h3 { margin: 0; font-size: 1rem; }
+.terms-sign-text p { margin: .15rem 0; }
+.terms-sign-text .terms-notice-qr { flex: none; inline-size: 104px; block-size: 104px; }
+.terms-sign-person { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: .2rem 1rem; align-items: end; text-align: start; }
+.terms-sign-tick { display: flex; gap: .6rem; align-items: center; min-block-size: 46px; cursor: pointer; text-align: start; }
+.terms-sign-tick > input { flex: none; inline-size: 1.4rem; block-size: 1.4rem; margin: 0; }
+.terms-sign-name .hint-row > label { font-weight: 600; }
+.terms-sign-name .hint-row > .hint-btn { margin-block: -.6rem; }
+.terms-sign-name > input { inline-size: 100%; min-block-size: 46px; }
+/* The two answers are equal; what is no answer takes the room it needs. */
+.terms-sign-answers { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: .6rem; margin-block-start: .5rem; }
+.terms-sign-answers > .btn { inline-size: 100%; min-inline-size: 0; min-block-size: 48px; margin: 0; white-space: normal; }
+@media (max-width: 600px) {
+  .terms-sign-person, .terms-sign-answers { grid-template-columns: minmax(0, 1fr); }
+  .terms-sign-tick { font-size: .9rem; }
+}
+/* The page has the height of the screen and main scrolls, like the sale
+   screen: so the bar stays above the status bar and the on-screen keyboard
+   (body.osk-padded) without knowing the height of either. */
+body:has(#terms-sign-form) { height: 100vh; height: 100dvh; overflow: hidden; }
+body:has(#terms-sign-form) #ut-page { flex: 1 1 auto; }
+body:has(#terms-sign-form) #ut-page > main.container { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; padding-block-end: 0; }
+/* No reminder takes the room of the answers (a phone with the keyboard open). */
+body:has(#terms-sign-form) :is(#shop-name-notice-mount, #notice-read-banner-mount, #shop-details-notice-mount) { display: none; }
+.terms-sign-bar { position: sticky; inset-block-end: 0; z-index: 1; background: var(--bg); border-block-start: 1px solid var(--border); padding-block: .5rem; }
+.setup-card .terms-setup-bar { display: block; }
+
 /* ut-docs#7716: the notice-read screen. A normal scrolling page (no dialog);
    the two buttons sit in a sticky bar so both are reachable at 1024x600
    without scrolling to the end. Logical properties only (RTL). */
@@ -9918,6 +9954,9 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
   border-block-start: 1px solid var(--border, rgba(128, 128, 128, .35)); }
 .notice-read-actions .notice-read-later-hint { flex: 1 1 100%; margin: 0; }
 .notice-read-actions .btn { flex: 0 1 auto; }
+/* The accept page: the box stays beside its sentence. */
+.notice-read-actions > .set-row { flex: 1 1 100%; flex-wrap: nowrap; align-items: flex-start; margin: 0; }
+.notice-read-actions > .set-row > input { flex: none; }
 @media (max-width: 480px) {
   .notice-read-actions .btn { flex: 1 1 100%; }
 }
