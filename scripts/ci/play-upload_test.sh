@@ -24,6 +24,8 @@ class H(BaseHTTPRequestHandler):
     def _r(self, code, body):
         n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
         with open(log, "a") as f: f.write(f"{self.command} {self.path.split('?')[0]}\n")
+        if ":commit" in self.path:
+            with open(log, "a") as f: f.write("QUERY " + self.path.partition("?")[2] + "\n")
         if self.headers.get("Authorization") != "Bearer t":
             with open(log, "a") as f: f.write("NOAUTH\n")
         if fail_on and fail_on in self.path and code == 200: code = 500
@@ -70,6 +72,12 @@ FAIL_ON="/bundles?uploadType" run ""
 { [ "$rc" != 0 ] && ! grep -q 'commit' "$tmp/log"; } && ok "HTTP error on upload fails the run" || bad "HTTP 500 swallowed"
 FAIL_ON="/tracks/" run ""
 { [ "$rc" != 0 ] && ! grep -q 'commit' "$tmp/log"; } && ok "HTTP error on track update fails, no commit" || bad "track error swallowed"
+# Google cancels a running review on commit unless told not to (its default is
+# CANCEL_IN_REVIEW_AND_SUBMIT): an upload for testers must never do that.
+run ""
+grep -qx 'QUERY changesInReviewBehavior=ERROR_IF_IN_REVIEW' "$tmp/log" && ok "commit never cancels a review that is running" || bad "commit would cancel a running review"
+FAIL_ON=":commit" run ""
+{ [ "$rc" != 0 ] && grep -q 'review' "$tmp/out"; } && ok "refused commit fails the run and names the review" || bad "refused commit: no hint ($(cat "$tmp/out"))"
 # Every request carried the bearer token (header file works) ...
 run ""
 ! grep -q NOAUTH "$tmp/log" && ok "every request is authenticated" || bad "a request had no bearer token"
