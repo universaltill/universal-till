@@ -31,7 +31,7 @@ It is the same form as a customer's address: once the address data for your coun
 
 ### Change the country
 
-**Country** starts as the one you chose in setup. Type part of a name and tap the country. Tax rules, receipts and plugins follow the country, so **Save** first asks whether you want to change it. Your currency, your tax rates and your past sales stay as they are: check **Settings → Currency** and **Tax codes** afterwards. The till's language follows the country only if you never chose a language yourself.
+**Country** starts as the one you chose in setup. Type part of a name and tap the country; names that start with your text come first. Text that is no country is refused, and the country stays as it was. Tax rules, receipts and plugins follow the country, so **Save** first asks whether you want to change it. Your currency, your tax rates and your past sales stay as they are: check **Settings → Currency** and **Tax codes** afterwards. The till's language follows the country only if you never chose a language yourself.
 
 If a signing device is confirmed for the country, only the owner can change it. Everyone else sees the country's name with a **?** that says why. After the change that device no longer counts as set up.
 
