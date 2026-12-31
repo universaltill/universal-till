@@ -26,11 +26,10 @@ object ReaderPolicy {
     fun allowsFilePicker(on: Boolean = onReaderApp) = !on
     /**
      * The camera reads barcodes on the reader (ADR-0235 amendment, owner 2026-12-09): CAMERA is on Stripe's
-     * allowlist and the sell screen's scanner decodes locally. The microphone stays off.
+     * allowlist and the sell screen's scanner decodes locally. No build uses the microphone.
      */
     @Suppress("UNUSED_PARAMETER")
     fun allowsCamera(on: Boolean = onReaderApp) = true
-    fun allowsMicrophone(on: Boolean = onReaderApp) = !on
     fun allowsNotificationPermissionRequest(on: Boolean = onReaderApp) = !on
 
     /** Screen pinning / Device Owner / lock task: the OS is the kiosk; pinning could trap the handoff (D7). */

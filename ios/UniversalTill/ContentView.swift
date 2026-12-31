@@ -4,6 +4,7 @@ struct ContentView: View {
     @ObservedObject var till: TillController
     @State private var loadFailed = false
     @State private var linkFailed = false
+    @State private var pageColor = UIColor.systemBackground
 
     var body: some View {
         switch till.state {
@@ -24,8 +25,10 @@ struct ContentView: View {
                 baseURL: url,
                 reloadToken: till.reloadToken,
                 loadFailed: $loadFailed,
-                linkFailed: $linkFailed
+                linkFailed: $linkFailed,
+                pageColor: $pageColor
             )
+            .background(Color(uiColor: pageColor).ignoresSafeArea())
             .overlay(alignment: .top) {
                 if loadFailed {
                     // Android's #1457 error bar: a main-frame load failed
@@ -49,6 +52,9 @@ struct ContentView: View {
             .modifier(ReaderLayerIfEnabled())
             // No actions: iOS supplies its own localised OK button.
             .alert(Text("external_link_failed"), isPresented: $linkFailed) {}
+            // Status bar text that can be read on the page's colour; the till's
+            // theme is its own setting, not the device's Light or Dark Mode.
+            .preferredColorScheme(pageColor.isDark ? .dark : .light)
         }
     }
 }
@@ -62,5 +68,13 @@ private struct ReaderLayerIfEnabled: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+private extension UIColor {
+    var isDark: Bool {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard getRed(&r, green: &g, blue: &b, alpha: &a) else { return false }
+        return 0.299 * r + 0.587 * g + 0.114 * b < 0.5
     }
 }

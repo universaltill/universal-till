@@ -1,6 +1,5 @@
 "CFBundleDisplayName" = "Universal Till";
 "NSLocalNetworkUsageDescription" = "يعثر Universal Till على صناديق متجرك الأخرى ويتزامن معها عبر الشبكة المحلية.";
 "NSCameraUsageDescription" = "يستخدم Universal Till الكاميرا لمسح الرموز الشريطية والتقاط صور الأصناف.";
-"NSMicrophoneUsageDescription" = "يستخدم Universal Till الميكروفون لتسجيل ملاحظة صوتية في الإبلاغ عن مشكلة.";
-"NSLocationWhenInUseUsageDescription" = "يستخدم Universal Till موقعك لقبول المدفوعات بالبطاقات، كما تشترط شبكات البطاقات.";
-"NSBluetoothAlwaysUsageDescription" = "يستخدم Universal Till البلوتوث للاتصال بقارئات البطاقات المدعومة.";
+"NSLocationWhenInUseUsageDescription" = "إذا كنت تقبل المدفوعات بالبطاقات على هذا الجهاز، يستخدم Universal Till موقعه أثناء الدفع، لأن مزوّد خدمة الدفع بالبطاقات يجب أن يعرف مكان إجراء المدفوعات.";
+"NSBluetoothAlwaysUsageDescription" = "يمكن لبرنامج الدفع بالبطاقات داخل Universal Till استخدام البلوتوث للعثور على قارئ بطاقات. ولا يستخدم Universal Till البلوتوث لأي غرض آخر.";

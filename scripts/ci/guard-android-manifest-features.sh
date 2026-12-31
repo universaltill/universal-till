@@ -76,6 +76,11 @@ IMPLIED_FEATURES = {
 tree = ET.parse(manifest_path)
 root = tree.getroot()
 
+# A permission element that only takes a library's permission away declares nothing.
+for el in root.findall("uses-permission"):
+    if el.get("{http://schemas.android.com/tools}node") == "remove":
+        root.remove(el)
+
 declared_permissions = {
     el.get(f"{ANDROID_NS}name")
     for el in root.findall("uses-permission")
@@ -105,6 +110,13 @@ for permission in sorted(declared_permissions):
                 f"the app uninstallable on hardware without it.",
                 file=sys.stderr,
             )
+
+# Voice notes are gone (ut-docs#7817): a microphone permission nobody uses is
+# what a store reviewer asks about.
+for name in ("RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS"):
+    if f"android.permission.{name}" in declared_permissions:
+        fail = True
+        print(f"guard-android-manifest-features: android.permission.{name} is declared but nothing in the till records sound (ut-docs#7817)", file=sys.stderr)
 
 if os.environ.get("PROFILE") == "shipped":
     for el in root.findall("uses-permission"):

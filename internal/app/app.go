@@ -93,7 +93,7 @@ var bootDBOptions = db.Options{PreMigrationSnapshot: true}
 // per episode: a Retry that fails the same way does not add another.
 func raiseBootDiskProblem(err error) {
 	if errors.Is(err, db.ErrMigrationDiskLow) && !server.DiskLowOpen(time.Now()) {
-		logging.L().WarnProblemf(server.ProblemKeyDiskLow, "database update waiting for free space: %v", err)
+		logging.L().WarnDiskProblemf(server.ProblemKeyDiskLow, "database update waiting for free space: %v", err)
 	}
 }
 

@@ -492,22 +492,19 @@ class MainActivity : SelfUpdateActivity() {
         }
     }
 
-    // ut-docs#1435: the WebView-side half of camera/microphone access. A
+    // ut-docs#1435: the WebView-side half of camera access. A
     // page's getUserMedia() call surfaces as WebChromeClient.onPermissionRequest
     // (below, in onCreate's webChromeClient) — and a plain WebView's default
     // implementation of that callback is request.deny(), unconditionally, so
-    // until this was wired up the bug-report panel's voice note was silently
-    // refused on every Android till (the panel's own "mic error" message,
-    // with no OS prompt ever shown — exactly the ticket's symptom). The
+    // until this was wired up every in-page capture was silently refused on
+    // every Android till, with no OS prompt ever shown. The
     // WebView contract is that EVERY PermissionRequest is resolved with
     // exactly one grant()/deny(), which can't happen inline when the Android
     // runtime permission still has to be asked for: the request is parked
     // here across that async gap and resolved from the launcher's callback.
     // Same registration shape as fileChooserLauncher above (a class-level
     // property, registered before STARTED as the Activity Result API
-    // requires), and RequestMultiplePermissions rather than the single-
-    // permission contract requestNotificationPermission uses because one
-    // getUserMedia({audio, video}) can need CAMERA and RECORD_AUDIO at once.
+    // requires).
     private var pendingMediaRequest: PermissionRequest? = null
     private val mediaPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -517,8 +514,7 @@ class MainActivity : SelfUpdateActivity() {
             // map alone: a permission that was already granted before the
             // dialog isn't in the map at all (it was never asked for), and
             // a resource whose permission the user just refused must not
-            // be granted on the WebView side — partial grants are fine
-            // (mic yes, camera no), a grant the OS didn't back is not.
+            // be granted on the WebView side.
             val granted = grantedMediaResources(request.resources)
             if (granted.isEmpty()) request.deny() else request.grant(granted.toTypedArray())
         }
@@ -619,7 +615,7 @@ class MainActivity : SelfUpdateActivity() {
 
     /**
      * The subset of a [PermissionRequest]'s resources whose backing Android
-     * runtime permission is currently granted (ut-docs#1435). Only the two
+     * runtime permission is currently granted (ut-docs#1435). Only the
      * resources in [MEDIA_PERMISSIONS] can ever be returned — anything else
      * a page might ask for (RESOURCE_PROTECTED_MEDIA_ID, ...) is dropped,
      * never granted, since this till has no use for it.
@@ -2448,10 +2444,10 @@ class MainActivity : SelfUpdateActivity() {
 
                 // ut-docs#1435: a page's getUserMedia() lands here; WebChrome-
                 // Client's own default is an unconditional deny(), which is
-                // why the bug-report panel's voice note never worked on an
+                // why no in-page capture ever worked on an
                 // Android till (see the pendingMediaRequest comment above).
                 // This only ever fires in response to a real in-page capture
-                // call, so "never prompt for camera/mic at boot, only when a
+                // call, so "never prompt for the camera at boot, only when a
                 // capture feature is actually used" is satisfied by simply
                 // not requesting these anywhere else in this file.
                 override fun onGeolocationPermissionsShowPrompt(
@@ -2480,11 +2476,11 @@ class MainActivity : SelfUpdateActivity() {
                 }
 
                 override fun onPermissionRequest(request: PermissionRequest) {
-                    // ut-docs#7093 / ADR-0235 (amended 2026-12-09): the on-reader app may use the camera (barcodes)
-                    // but never the microphone: a request that includes audio, or video when the camera is off, is denied.
+                    // The camera only (barcodes, item photos): a request that includes the microphone is denied,
+                    // as is video where the camera is off (ut-docs#7093 / ADR-0235, amended 2026-12-09).
                     val askedVideo = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
                     val askedAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                    if ((askedVideo && !ReaderPolicy.allowsCamera()) || (askedAudio && !ReaderPolicy.allowsMicrophone())) {
+                    if (askedAudio || (askedVideo && !ReaderPolicy.allowsCamera())) {
                         request.deny()
                         return
                     }
@@ -2503,7 +2499,7 @@ class MainActivity : SelfUpdateActivity() {
                         request.deny()
                         return
                     }
-                    // Only the two resources MEDIA_PERMISSIONS maps are ever
+                    // Only what MEDIA_PERMISSIONS maps is ever
                     // grantable; a request for anything else alone
                     // (RESOURCE_PROTECTED_MEDIA_ID, ...) is denied outright.
                     val wanted = request.resources.filter { it in MEDIA_PERMISSIONS }
@@ -2516,8 +2512,8 @@ class MainActivity : SelfUpdateActivity() {
                             ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED
                         }
                     if (missing.isEmpty()) {
-                        // Already granted (the second and every later voice
-                        // note): no OS prompt, no round trip.
+                        // Already granted (the second and every later
+                        // capture): no OS prompt, no round trip.
                         request.grant(wanted.toTypedArray())
                         return
                     }
@@ -2570,8 +2566,8 @@ class MainActivity : SelfUpdateActivity() {
             },
         )
 
-        // ut-docs#1435: unlike POST_NOTIFICATIONS here, CAMERA/RECORD_AUDIO
-        // are requested lazily — only from webChromeClient's
+        // ut-docs#1435: unlike POST_NOTIFICATIONS here, CAMERA is
+        // requested lazily — only from webChromeClient's
         // onPermissionRequest above, i.e. only when a page actually starts
         // a capture — never at boot.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ReaderPolicy.allowsNotificationPermissionRequest()) {
@@ -2848,14 +2844,12 @@ class MainActivity : SelfUpdateActivity() {
         private val KNOWN_LOCALES = setOf("en", "fa", "tr", "ar")
 
         // ut-docs#1435: WebView PermissionRequest resource → the Android
-        // runtime permission that backs it. Deliberately only these two:
-        // whatever else a page could ask for is never grantable here (see
+        // runtime permission that backs it. Deliberately only the camera: the
+        // microphone (voice notes were removed, ut-docs#7817) and whatever
+        // else a page could ask for is never grantable here (see
         // grantedMediaResources / onPermissionRequest).
         private val MEDIA_PERMISSIONS =
-            mapOf(
-                PermissionRequest.RESOURCE_VIDEO_CAPTURE to android.Manifest.permission.CAMERA,
-                PermissionRequest.RESOURCE_AUDIO_CAPTURE to android.Manifest.permission.RECORD_AUDIO,
-            )
+            mapOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE to android.Manifest.permission.CAMERA)
 
         // ut-docs#1435: how long KioskBridge.captureScreenshot's bridge
         // thread waits for the UI-thread PixelCopy to finish before giving

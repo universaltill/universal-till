@@ -3,10 +3,10 @@
   "algorithm": "sha256; surface_files = per file of the sorted fileset (web/ui/** + web/public/** + non-test internal/pages/**.go, excluding a file whose only registered routes are all unscreenshotted, ut-docs#620, testdata/ fixtures, ut-docs#1351, and dotfiles, ut-docs#659), {relpath: {sha256: sha256(file)}}, one entry per file so concurrent UI PRs merge clean, ut-docs#6654; topic hashes = sha256 of the topic markdown (en fallback); shots = per topic, the extra screenshots its English markdown references (img/<id>-<part>.png, ut-docs#2615), each also captured per locale. Full spec in e2e/tests-docs/lib.js.",
   "topics": {
     "about": {
-      "en": "f4546f83190ab262287c812ac721ef72e069db9bf30aa0fc92ac370ce7e463e1",
-      "fa": "f4546f83190ab262287c812ac721ef72e069db9bf30aa0fc92ac370ce7e463e1",
+      "en": "5408bd14aa6e27016950a02515a1cf6fa3ae64ce0935f3c5213d7863dee803d1",
+      "fa": "5408bd14aa6e27016950a02515a1cf6fa3ae64ce0935f3c5213d7863dee803d1",
       "ar": "684aa876c6a9c32b19097a2534eee4f5388a60775baf39cf16d90ce28ef29331",
-      "tr": "f4546f83190ab262287c812ac721ef72e069db9bf30aa0fc92ac370ce7e463e1"
+      "tr": "5408bd14aa6e27016950a02515a1cf6fa3ae64ce0935f3c5213d7863dee803d1"
     },
     "alerts": {
       "en": "20d2c9073f9db0181571c9999c8dea7f4a38ced3735e09ec56cee1e733c2fc69",
@@ -339,7 +339,7 @@
       "sha256": "2eccd50e9a972b27bc6a0ecad3deeee2c5d0d18a2f315b38a53c94e160b600cf"
     },
     "internal/pages/about_page.go": {
-      "sha256": "0b6cf49709729d0ff0e98c9c5ab75cef04d9826db06c1225d5197e38c2066965"
+      "sha256": "32091cb5395e27d3cf20bf3002cee1441990128fff7a1028b1c157db47ef827e"
     },
     "internal/pages/action_trail.go": {
       "sha256": "bf9a4371ee0a3132d7d3eb66bbd00e6b3b1a3ad3ad16e246ffe57c3ee27fe4a1"
@@ -540,7 +540,7 @@
       "sha256": "f5ef2936afcb259df14c7e1e745ee036e9cce8bb824fb2fa1b6b02aabf132a46"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "294485cad8023cbd1b353e2e7449f9b220afffbecc2a2cde987c5c95eba8a97f"
+      "sha256": "a77f98478072ce0bcd86ad5e7d25a36c5e31de4c7ca9c5f097b57697c5e9702b"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -2163,7 +2163,7 @@
       "sha256": "e757811d28837e5b6fd9aa13bfbeece17321365bda48097f413af425a6b388d9"
     },
     "web/ui/pages/about.html": {
-      "sha256": "19542af69626cfc7227a9e3055e74100ae1d8ee2b81ad8862c2bb8759e3adaa3"
+      "sha256": "37aa7b13d3d6aa319e7a870185bdbdcc6ace1ad1b794a4e6ffdc399dc91e388a"
     },
     "web/ui/pages/about_licences.html": {
       "sha256": "865186e211d76694de4c4853f37f0443fb3128fb3c4d33b7b112adc505834b5b"

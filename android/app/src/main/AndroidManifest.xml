@@ -54,25 +54,21 @@
          AndroidManifest.xml) add them for the in-app APK update; the Google
          Play flavor never has them (Play updates the app itself, and restricts
          that permission). android/scripts/check-aab.sh asserts it on the bundle. -->
-    <!-- ut-docs#1435: back the WebView's getUserMedia() (the bug-report
-         panel's voice note today; in-page camera capture as a follow-up).
-         Both are dangerous permissions, requested at runtime by
-         MainActivity's WebChromeClient.onPermissionRequest — lazily, only
-         when a page actually starts a capture, never at boot — and only
-         for the till's own loopback origin. A till may run on hardware
-         without a camera or a microphone, so both stay installable there:
-         CAMERA and RECORD_AUDIO are on Android's "permissions that imply
-         feature requirements" list (ut-docs#1770, same bug already fixed
-         for the Bluetooth permissions below in ut-docs#1751) — omitting
-         the matching <uses-feature required="false"> makes the store
-         DERIVE the feature as required="true", the opposite of the
-         intent. The runtime permission check above is what decides
-         whether the hardware is actually used, never an assumption that
-         it exists. -->
+    <!-- ut-docs#1435: backs the WebView's getUserMedia() for the camera
+         (barcodes, item photos). A dangerous permission, requested at runtime
+         by MainActivity's WebChromeClient.onPermissionRequest: lazily, only
+         when a page actually starts a capture, never at boot, and only for
+         the till's own loopback origin. A till may run on hardware without a
+         camera, so it stays installable there: CAMERA is on Android's
+         "permissions that imply feature requirements" list (ut-docs#1770),
+         and omitting the matching <uses-feature required="false"> makes the
+         store DERIVE the feature as required="true", the opposite of the
+         intent.
+         No RECORD_AUDIO and no MODIFY_AUDIO_SETTINGS: voice notes were removed
+         (ut-docs#7817) and nothing records sound
+         (scripts/ci/guard-android-manifest-features.sh). -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- ut-docs#1751: the Bluetooth devices page. WITHOUT these the app is
          refused by Android no matter what the Kotlin bridge does — which is
          half of why the page listed nothing on a tablet whose Bluetooth was
@@ -111,18 +107,13 @@
          neverForLocation on BLUETOOTH_SCAN already states this till never
          reads real location from either path), not because the till has
          or needs a GPS/location radio, so both derived features must stay
-         required="false" for the same reason as the camera/microphone/
-         Bluetooth ones above. -->
+         required="false" for the same reason as the camera/Bluetooth
+         ones above. -->
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-permission
         android:name="android.permission.ACCESS_FINE_LOCATION"
         android:maxSdkVersion="30" />
-
-    <!-- MODIFY_AUDIO_SETTINGS is normal (auto-granted), needed by the
-         WebView's audio-capture path for route/gain setup during a
-         getUserMedia({audio}) session. -->
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <application
         android:allowBackup="false"

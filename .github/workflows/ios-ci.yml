@@ -143,6 +143,14 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/dd -onlyUsePackageVersionsFromResolvedFile \
             CODE_SIGNING_ALLOWED=NO build
+      - name: Privacy manifest is in the app and names every required-reason API the binary uses
+        if: steps.filter.outputs.match == 'true'
+        run: |
+          set -euo pipefail
+          app=ios/build/dd/Build/Products/Debug-iphonesimulator/UniversalTill.app
+          cmp <(plutil -convert xml1 -o - "$app/PrivacyInfo.xcprivacy") <(plutil -convert xml1 -o - ios/UniversalTill/PrivacyInfo.xcprivacy)
+          bin="$app/UniversalTill"; [ ! -f "$app/UniversalTill.debug.dylib" ] || bin="$app/UniversalTill.debug.dylib"
+          bash scripts/ci/ios-privacy-manifest_test.sh "$bin"
       - name: Launch smoke's drawn-WebView poll, against the real screenshot check (ut-docs#5201)
         if: steps.filter.outputs.match == 'true'
         env:

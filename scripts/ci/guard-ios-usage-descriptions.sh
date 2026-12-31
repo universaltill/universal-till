@@ -20,7 +20,10 @@
 #      iPhone, ut-docs#3049), NSLocationWhenInUseUsageDescription and
 #      NSBluetoothAlwaysUsageDescription are declared: Stripe disables
 #      payments without location, and its discovery asserts without the
-#      Bluetooth key even for Tap to Pay.
+#      Bluetooth key even for Tap to Pay. Apple's upload check also reads which
+#      frameworks the app links, not whether the feature is switched on.
+#   4. NSMicrophoneUsageDescription is declared only while some web call can
+#      ask for audio. Voice notes went (ut-docs#7817) and their text stayed.
 #
 # Usage: guard-ios-usage-descriptions.sh [root]   (root defaults to the repo;
 # the regression test points it at throwaway fixtures).
@@ -51,6 +54,7 @@ def err(msg):
     print(f"guard-ios-usage-descriptions: {msg}", file=sys.stderr)
 
 # 1. Web capture calls -> required plist keys.
+wants_mic = False
 call = re.compile(r"getUserMedia\s*\(\s*([^)]*)")
 for path in sorted(glob.glob(os.path.join(root, "web", "**", "*"), recursive=True)):
     rel = os.path.relpath(path, root)
@@ -69,6 +73,7 @@ for path in sorted(glob.glob(os.path.join(root, "web", "**", "*"), recursive=Tru
                 needs.add("NSCameraUsageDescription")
         else:
             needs = {"NSMicrophoneUsageDescription", "NSCameraUsageDescription"}
+        wants_mic = wants_mic or "NSMicrophoneUsageDescription" in needs
         for key in sorted(needs - declared):
             err(f"{rel}:{line} calls getUserMedia but ios/project.yml declares no {key} "
                 f"-- iOS terminates the app on that call (ut-docs#3354).")
@@ -92,6 +97,10 @@ if re.search(r"^\s+StripeTerminal\s*:", project_text, re.M):
     for key in sorted({"NSLocationWhenInUseUsageDescription", "NSBluetoothAlwaysUsageDescription"} - declared):
         err(f"ios/project.yml lists the StripeTerminal package but declares no {key} "
             f"-- Stripe Terminal needs it (ut-docs#3049).")
+
+# 4. No microphone text without a call that can use it.
+if "NSMicrophoneUsageDescription" in declared and not wants_mic:
+    err("ios/project.yml declares NSMicrophoneUsageDescription but nothing in web/ records sound (ut-docs#7817).")
 
 if fail:
     sys.exit(1)

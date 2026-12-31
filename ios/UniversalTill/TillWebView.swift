@@ -10,6 +10,7 @@ struct TillWebView: UIViewRepresentable {
     let reloadToken: Int
     @Binding var loadFailed: Bool
     @Binding var linkFailed: Bool
+    @Binding var pageColor: UIColor
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -52,6 +53,16 @@ struct TillWebView: UIViewRepresentable {
             webView.isInspectable = true
         }
         #endif
+        // The strips outside the web view (status bar, home indicator) take
+        // the page's own background; WebKit derives it from html/body and
+        // reports each change (a theme switch, another page).
+        context.coordinator.pageColorWatch = webView.observe(\.underPageBackgroundColor, options: [.new]) { [weak coordinator = context.coordinator] view, _ in
+            DispatchQueue.main.async {
+                guard let coordinator, let color = view.underPageBackgroundColor,
+                      coordinator.parent.pageColor != color else { return }
+                coordinator.parent.pageColor = color
+            }
+        }
         context.coordinator.loadedToken = reloadToken
         webView.load(URLRequest(url: Self.startURL(baseURL)))
         return webView
@@ -86,6 +97,7 @@ struct TillWebView: UIViewRepresentable {
         var parent: TillWebView
         var loadedToken = -1
         var sheets: NativeSheets?
+        var pageColorWatch: NSKeyValueObservation?
 
         init(_ parent: TillWebView) { self.parent = parent }
 
@@ -188,7 +200,9 @@ struct TillWebView: UIViewRepresentable {
             let same = origin.protocol == parent.baseURL.scheme &&
                 origin.host == parent.baseURL.host &&
                 origin.port == (parent.baseURL.port ?? 0)
-            decisionHandler(same ? .grant : .deny)
+            // Camera only: nothing in the till records sound, and without a
+            // microphone text in Info.plist iOS ends the app on that request.
+            decisionHandler(same && type == .camera ? .grant : .deny)
         }
 
         // Simulator-only smoke probe (ut-docs#7448): compiled out of every

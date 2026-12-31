@@ -1,6 +1,5 @@
 "CFBundleDisplayName" = "Universal Till";
 "NSLocalNetworkUsageDescription" = "Universal Till finds and syncs with the other tills in your shop over the local network.";
 "NSCameraUsageDescription" = "Universal Till uses the camera to scan barcodes and pairing QR codes, and to take item photos.";
-"NSMicrophoneUsageDescription" = "Universal Till uses the microphone to record a voice note for a problem report.";
-"NSLocationWhenInUseUsageDescription" = "Universal Till uses your location to accept card payments, as card networks require.";
-"NSBluetoothAlwaysUsageDescription" = "Universal Till uses Bluetooth to connect to supported card readers.";
+"NSLocationWhenInUseUsageDescription" = "If you take card payments on this device, Universal Till uses its location during the payment, because the card payment provider must know where payments are made.";
+"NSBluetoothAlwaysUsageDescription" = "The card payment software in Universal Till can use Bluetooth to find a card reader. Universal Till uses Bluetooth for nothing else.";

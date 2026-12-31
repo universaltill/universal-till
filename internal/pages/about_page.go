@@ -2,7 +2,9 @@ package pages
 
 import (
 	"net/http"
+	"runtime"
 
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/web"
@@ -32,6 +34,21 @@ const (
 	aboutLicencesPath = "/about/licences"
 )
 
+// aboutGOOS is the running system; a var for its test.
+var aboutGOOS = runtime.GOOS
+
+// aboutLinksOpen: whether a website link on About opens somewhere the person can
+// come back from. The iPhone, iPad and Android apps hand it to the system
+// browser (TillWebView.openExternally, MainActivity.openInSystemBrowser), so
+// the stores' reviewers and users get a real link to the account-deletion
+// page. The on-reader app has no browser.
+func aboutLinksOpen() bool {
+	if aboutGOOS == "ios" || aboutGOOS == "android" {
+		return !buildinfo.OnReaderApp()
+	}
+	return httpx.CrossDeviceLinkActionable()
+}
+
 func registerAbout(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /about/licences", func(w http.ResponseWriter, r *http.Request) {
 		locale := httpx.ResolveLocale(w, r)
@@ -58,6 +75,7 @@ func registerAbout(mux *http.ServeMux, d *common.Deps) {
 			"termsURL":     aboutTermsURL,
 			"deleteURL":    aboutDeleteAccountURL,
 			"licencesPath": aboutLicencesPath,
+			"linksOpen":    aboutLinksOpen(),
 		}
 		if d != nil {
 			data["theme"] = d.ResolvedTheme(r)

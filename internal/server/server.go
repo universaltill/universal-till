@@ -615,7 +615,7 @@ func reportDiskLow(u diskspace.Usage, now time.Time) {
 	if diskLowOpen(now) {
 		return
 	}
-	logging.L().WarnProblemf(ProblemKeyDiskLow, "[Housekeeping] disk almost full after clean-up: %d MB free of %d MB (floor %d MB)", u.Free>>20, u.Total>>20, diskspace.Floor(u.Total)>>20)
+	logging.L().WarnDiskProblemf(ProblemKeyDiskLow, "[Housekeeping] disk almost full after clean-up: %d MB free of %d MB (floor %d MB)", u.Free>>20, u.Total>>20, diskspace.Floor(u.Total)>>20)
 }
 
 // sweepHousekeeping is one housekeeping run: the Normal limits, or LowDisk

@@ -49,6 +49,24 @@ assert_fails() {
   rm -f /tmp/guard-out.$$
 }
 
+# 0. Voice notes are gone (ut-docs#7817): no microphone or audio permission in
+#    any manifest, the feature declared or not. Removing one is fine.
+for perm in RECORD_AUDIO MODIFY_AUDIO_SETTINGS; do
+  write_fixture <<XML
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-permission android:name="android.permission.${perm}" />
+</manifest>
+XML
+  assert_fails "${perm} declared, nothing in the till records sound"
+  write_fixture <<XML
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.${perm}" tools:node="remove" />
+</manifest>
+XML
+  assert_passes "${perm} removed with tools:node"
+done
+
 # 1. The original bug: CAMERA declared, no <uses-feature> at all.
 write_fixture <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">

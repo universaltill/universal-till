@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/httpx"
 )
 
@@ -134,6 +135,39 @@ func TestAboutPage_KioskShowsAddressesAsText(t *testing.T) {
 		}
 		if !strings.Contains(body, `href="/about/licences"`) {
 			t.Errorf("licences link is in-app and must always be a link")
+		}
+	}
+}
+
+// The iPhone, iPad and Android apps hand an outside link to the system browser,
+// so About offers links there. It used to print the addresses and say "This
+// device cannot open web links", which left no way from the app to the
+// account-deletion page (Apple 5.1.1(v), Google Play account deletion).
+func TestAboutPage_StoreAppsLinkToAccountDeletion(t *testing.T) {
+	origLink, origOS := httpx.CrossDeviceLinkActionable, aboutGOOS
+	t.Cleanup(func() { httpx.CrossDeviceLinkActionable, aboutGOOS = origLink, origOS })
+	for _, tc := range []struct {
+		goos string
+		ch   buildinfo.InstallChannel
+		link bool
+	}{
+		{"ios", buildinfo.ChannelAppStore, true},
+		{"android", buildinfo.ChannelPlay, true},
+		{"android", buildinfo.ChannelReader, false}, // the S710 has no browser
+		{"linux", buildinfo.ChannelDirect, false},
+	} {
+		mux, _ := checkNowMux(t)
+		registerAbout(mux, nil)
+		httpx.CrossDeviceLinkActionable = func() bool { return false }
+		aboutGOOS = tc.goos
+		restore := buildinfo.OverrideChannelForTest(tc.ch)
+		_, body := ppGet(mux, "/about", mgrUser)
+		restore()
+		if got := strings.Contains(body, `href="`+aboutDeleteAccountURL+`"`); got != tc.link {
+			t.Errorf("%s/%v: delete-account link = %v, want %v", tc.goos, tc.ch, got, tc.link)
+		}
+		if got := strings.Contains(body, `data-testid="about-addresses"`); got == tc.link {
+			t.Errorf("%s/%v: address list shown = %v next to link = %v", tc.goos, tc.ch, got, tc.link)
 		}
 	}
 }

@@ -7,6 +7,14 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **The app no longer asks for the microphone.** Voice notes in problem reports
+  were removed earlier, but the Android and iPhone apps still named the
+  microphone among their permissions. They do not any more.
+- **No white strips around the till on iPhone and iPad.** Behind the clock and
+  under the page the app showed the device's own background. The strips now
+  have the colour of the page, in Light and in Dark Mode.
+- **About opens its links on Android, iPhone and iPad.** Privacy, terms,
+  licences and "Delete your account" were shown there without a link.
 - **An update is offered only when its file for this till is there (ut-docs#8981).**
   A new version comes out before its Mac file is ready. A Mac till offered it
   anyway, failed to install it and did not say why. Every till (Mac, Windows,

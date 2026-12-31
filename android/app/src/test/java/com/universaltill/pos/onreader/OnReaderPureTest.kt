@@ -43,7 +43,7 @@ class OnReaderPureTest {
         val guards: List<(Boolean) -> Boolean> =
             listOf(
                 ReaderPolicy::allowsWakeLock, ReaderPolicy::allowsWifiLock, ReaderPolicy::allowsMulticastLock,
-                ReaderPolicy::allowsLanMode, ReaderPolicy::allowsFilePicker, ReaderPolicy::allowsMicrophone,
+                ReaderPolicy::allowsLanMode, ReaderPolicy::allowsFilePicker,
                 ReaderPolicy::allowsNotificationPermissionRequest, ReaderPolicy::allowsKioskLock,
                 ReaderPolicy::registersKioskBridge, ReaderPolicy::registersTseShell,
                 ReaderPolicy::registersBluetoothBridge, ReaderPolicy::registersKeepAwakeBridge,
@@ -59,8 +59,6 @@ class OnReaderPureTest {
     @Test fun cameraIsAllowedOnTheReaderButNeverTheMicrophone() {
         assertTrue(ReaderPolicy.allowsCamera(true))
         assertTrue(ReaderPolicy.allowsCamera(false))
-        assertFalse(ReaderPolicy.allowsMicrophone(true))
-        assertTrue(ReaderPolicy.allowsMicrophone(false))
     }
 
     @Test fun policyDefaultsFollowTheBuildConstant() {

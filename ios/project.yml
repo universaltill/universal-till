@@ -151,17 +151,18 @@ targets:
           - _pdl-datastream._tcp
         # Barcode scanning with the camera from the web UI.
         NSCameraUsageDescription: Universal Till uses the camera to scan barcodes and pairing QR codes, and to take item photos.
-        # The bug-report panel's voice note (getUserMedia audio). Without it
-        # iOS terminates the app on the first Record tap (ut-docs#3354);
-        # scripts/ci/guard-ios-usage-descriptions.sh ties web capture calls
-        # to these keys.
-        NSMicrophoneUsageDescription: Universal Till uses the microphone to record a voice note for a problem report.
+        # No NSMicrophoneUsageDescription: nothing records sound (voice notes
+        # were removed, ut-docs#7817) and TillWebView refuses the microphone.
         # Stripe Terminal (Tap to Pay on iPhone, ut-docs#3049): card
         # payments are disabled without location, and the SDK's discovery
         # asserts without the Bluetooth key even for Tap to Pay. No
         # UIBackgroundModes/bluetooth-central (Bluetooth readers only).
-        NSLocationWhenInUseUsageDescription: Universal Till uses your location to accept card payments, as card networks require.
-        NSBluetoothAlwaysUsageDescription: Universal Till uses Bluetooth to connect to supported card readers.
+        # Both stay while Tap to Pay is off: the SDK is linked in every build
+        # and links CoreLocation and CoreBluetooth, and Stripe's set-up page
+        # says the App Store requires the Bluetooth text even without
+        # Bluetooth readers. With the feature off neither prompt ever shows.
+        NSLocationWhenInUseUsageDescription: If you take card payments on this device, Universal Till uses its location during the payment, because the card payment provider must know where payments are made.
+        NSBluetoothAlwaysUsageDescription: The card payment software in Universal Till can use Bluetooth to find a card reader. Universal Till uses Bluetooth for nothing else.
         # The build's Tap to Pay switch, read by TapToPayFeature ("YES"/"NO").
         UTTapToPayEnabled: $(UT_TAP_TO_PAY_INFO)
         UTTapToPaySimulated: $(UT_TAP_TO_PAY_SIMULATED)

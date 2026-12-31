@@ -1,19 +1,19 @@
 {{ define "content" }}
-{{/* ut-docs#6402: About screen. Reachable on every channel and by every signed-in role; links only, nothing that sells (ADR-0194 §2.3). External links follow the crossdevicelinkactionable rule (httpx.go): where the platform has no way back from a followed link (unix kiosk, desktop shell without window-escape handling) the address is shown as text instead. The licences page is in-app. */}}
+{{/* ut-docs#6402: About screen. Reachable on every channel and by every signed-in role; links only, nothing that sells (ADR-0194 §2.3). External links follow aboutLinksOpen (about_page.go): where the platform has no way back from a followed link (unix kiosk, desktop shell without window-escape handling) the address is shown as text instead. The licences page is in-app. */}}
 <div class="card about-screen" id="about-screen">
   <h1>{{ T "about.title" }}</h1>
   <p>{{ T "about.installed_version" }} <strong><bdi dir="ltr" data-testid="about-version">v{{ appversion }}</bdi></strong></p>
   <ul class="about-links">
-    {{ if crossdevicelinkactionable }}
+    {{ if .linksOpen }}
     <li><a class="btn btn-touch" data-testid="about-privacy-link" href="{{ .privacyURL }}" target="_blank" rel="noopener" hx-boost="false">{{ T "about.privacy_policy_link" }}</a></li>
     <li><a class="btn btn-touch" data-testid="about-terms-link" href="{{ .termsURL }}" target="_blank" rel="noopener" hx-boost="false">{{ T "about.terms_link" }}</a></li>
     {{ end }}
     <li><a class="btn btn-touch" data-testid="about-licences-link" href="{{ .licencesPath }}">{{ T "about.licences_link" }}</a></li>
-    {{ if and .deleteURL crossdevicelinkactionable }}
+    {{ if and .deleteURL .linksOpen }}
     <li><a class="btn btn-touch" data-testid="about-delete-account-link" href="{{ .deleteURL }}" target="_blank" rel="noopener" hx-boost="false">{{ T "about.delete_account_link" }}</a></li>
     {{ end }}
   </ul>
-  {{ if not crossdevicelinkactionable }}
+  {{ if not .linksOpen }}
   <dl class="about-addresses" data-testid="about-addresses">
     <dt>{{ T "about.privacy_policy_link" }}</dt><dd><bdi dir="ltr">{{ .privacyURL }}</bdi></dd>
     <dt>{{ T "about.terms_link" }}</dt><dd><bdi dir="ltr">{{ .termsURL }}</bdi></dd>
@@ -25,11 +25,11 @@
   <h2 class="about-credits-title">{{ T "about.credits_title" }}</h2>
   <ul class="about-credits" data-testid="about-credits">
     <li>{{ T "about.credit_places" }}:
-      {{ if crossdevicelinkactionable }}<a href="https://www.geonames.org/" target="_blank" rel="noopener" hx-boost="false">{{ T "about.credit_places_source" }}</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" hx-boost="false">{{ T "about.credit_places_licence" }}</a>
+      {{ if .linksOpen }}<a href="https://www.geonames.org/" target="_blank" rel="noopener" hx-boost="false">{{ T "about.credit_places_source" }}</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" hx-boost="false">{{ T "about.credit_places_licence" }}</a>
       {{ else }}{{ T "about.credit_places_source" }}, {{ T "about.credit_places_licence" }} <bdi dir="ltr">creativecommons.org/licenses/by/4.0/</bdi>{{ end }}</li>
     <li data-testid="about-credit-royalmail">{{ T "about.credit_places_royalmail" }}</li>
     <li>{{ T "about.credit_names" }}:
-      {{ if crossdevicelinkactionable }}{{ T "about.credit_names_source" }}, <a href="https://www.unicode.org/license.txt" target="_blank" rel="noopener" hx-boost="false">{{ T "about.credit_names_licence" }}</a>
+      {{ if .linksOpen }}{{ T "about.credit_names_source" }}, <a href="https://www.unicode.org/license.txt" target="_blank" rel="noopener" hx-boost="false">{{ T "about.credit_names_licence" }}</a>
       {{ else }}{{ T "about.credit_names_source" }}, {{ T "about.credit_names_licence" }} <bdi dir="ltr">unicode.org/license.txt</bdi>{{ end }}
       {{ T "about.credit_names_notice" }}</li>
   </ul>

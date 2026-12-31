@@ -640,7 +640,7 @@ document picker, so the field is never dead. Captures older than an hour are
 swept on the next shot. The page uses this path whenever `window.AndroidKiosk`
 exists; desktop browsers keep the in-page viewfinder (#1472).
 
-## Camera, microphone and screenshots (ut-docs#1435)
+## Camera and screenshots (ut-docs#1435)
 
 Two gaps in the bug-report panel (🐞) on Android, both in `MainActivity`:
 
@@ -664,21 +664,20 @@ Two gaps in the bug-report panel (🐞) on Android, both in `MainActivity`:
   Exposure is safe on the same grounds as `exitLockdown` — navigation
   is confined to the till's own origin, so the only thing capturable is
   the page the operator is already looking at.
-- **Microphone (and camera) for `getUserMedia`** — a plain WebView's
+- **Camera for `getUserMedia`** — a plain WebView's
   `WebChromeClient.onPermissionRequest` default is an unconditional
-  `deny()`, and the app declared no CAMERA/RECORD_AUDIO permission, so
-  the panel's voice note was silently refused on every Android till
-  (the panel's own "mic error" text, never an OS prompt). Now
-  `onPermissionRequest` grants — **only for the till's own loopback
+  `deny()`. Ours grants the camera — **only for the till's own loopback
   authority, failing closed while it is unknown**, mirroring
   `shouldOverrideUrlLoading` — after checking/requesting the real Android
-  runtime permissions via a `RequestMultiplePermissions` launcher, holding
-  the `PermissionRequest` across the dialog and resolving it with exactly
-  the subset the OS actually granted. Requested lazily, only when a page
-  starts a capture; never at boot (unlike `POST_NOTIFICATIONS`). The
-  manifest declares `CAMERA`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, and
-  deliberately **no** `<uses-feature android.hardware.camera>` — a till
-  without a camera must stay installable.
+  runtime permission, holding the `PermissionRequest` across the dialog and
+  resolving it with exactly what the OS granted. Requested lazily, only when
+  a page starts a capture; never at boot (unlike `POST_NOTIFICATIONS`).
+  `CAMERA` comes with `<uses-feature required="false">`: a till without a
+  camera must stay installable.
+- **No microphone.** Voice notes were removed (ut-docs#7817), so no build
+  declares `RECORD_AUDIO` or `MODIFY_AUDIO_SETTINGS`, and a page that asks
+  for the microphone is refused. `guard-android-manifest-features.sh`,
+  `check-aab.sh` and the manifest goldens keep it that way.
 
 **Not in this change (follow-up cards):** screen *recording* on Android
 (needs MediaProjection + a `mediaProjection` foreground service — the
@@ -696,17 +695,7 @@ path proven untouched). Manual checklist for the TECLAST P50T:
    of the sale screen must appear within a second, with no OS prompt.
    Press it several times; remove one with ✕. Save the report and confirm
    the image is attached under My Reports.
-2. Press "🎤 Record voice note" for the first time — Android's own
-   microphone permission dialog must appear (this is the FIRST time the
-   app has ever asked; it must not have asked at launch). Allow it:
-   recording starts, stop it, the preview plays.
-3. Press it again — no dialog this time, recording starts immediately.
-4. Revoke the microphone permission under Settings → Apps → Universal
-   Till → Permissions, return to the till and press record again — the
-   dialog (or, after a "don't ask again", the panel's mic-error text) must
-   appear; the app must not crash and the till underneath must keep
-   working.
-5. Confirm the "Record screen" button still reads "not available here"
+2. Confirm the "Record screen" button still reads "not available here"
    — expected until the MediaProjection follow-up lands.
 
 ## Diagnosing a page that "refreshes" by itself (ut-docs#2788)

@@ -71,8 +71,9 @@ permissions:
   contents: read
 concurrency:
   group: ios-testflight
-  # A newer release replaces a run still parked at the owner's approval. With
-  # false, one unapproved 0.46.2 run held back every later release (Dec 2026).
+  # A newer release replaces a run that has not finished, one waiting for an
+  # approval included. With false, one such 0.46.2 run held back every later
+  # release (Dec 2026).
   cancel-in-progress: true
 jobs:
   testflight:

@@ -14,7 +14,6 @@ uses-feature android.hardware.bluetooth_le required=false
 uses-feature android.hardware.camera required=false
 uses-feature android.hardware.location required=false
 uses-feature android.hardware.location.gps required=false
-uses-feature android.hardware.microphone required=false
 uses-feature android.hardware.wifi required=false
 uses-permission android.permission.ACCESS_FINE_LOCATION maxSdkVersion=30
 uses-permission android.permission.ACCESS_NETWORK_STATE
@@ -28,9 +27,7 @@ uses-permission android.permission.CHANGE_WIFI_MULTICAST_STATE
 uses-permission android.permission.FOREGROUND_SERVICE
 uses-permission android.permission.FOREGROUND_SERVICE_SPECIAL_USE
 uses-permission android.permission.INTERNET
-uses-permission android.permission.MODIFY_AUDIO_SETTINGS
 uses-permission android.permission.POST_NOTIFICATIONS
-uses-permission android.permission.RECORD_AUDIO
 uses-permission android.permission.WAKE_LOCK
 uses-permission com.universaltill.pos.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 uses-sdk minSdkVersion=24 targetSdkVersion=36

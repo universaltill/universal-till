@@ -1,6 +1,5 @@
 "CFBundleDisplayName" = "Universal Till";
 "NSLocalNetworkUsageDescription" = "Universal Till, mağazanızdaki diğer kasaları yerel ağ üzerinden bulur ve onlarla eşitlenir.";
 "NSCameraUsageDescription" = "Universal Till, barkod taramak ve ürün fotoğrafı çekmek için kamerayı kullanır.";
-"NSMicrophoneUsageDescription" = "Universal Till, sorun bildirimine sesli not kaydetmek için mikrofonu kullanır.";
-"NSLocationWhenInUseUsageDescription" = "Universal Till, kart ağlarının gerektirdiği şekilde kartlı ödeme alabilmek için konumunuzu kullanır.";
-"NSBluetoothAlwaysUsageDescription" = "Universal Till, desteklenen kart okuyuculara bağlanmak için Bluetooth kullanır.";
+"NSLocationWhenInUseUsageDescription" = "Bu cihazda kartlı ödeme alırsanız, Universal Till ödeme sırasında cihazın konumunu kullanır; çünkü kart ödeme sağlayıcısı ödemelerin nerede yapıldığını bilmek zorundadır.";
+"NSBluetoothAlwaysUsageDescription" = "Universal Till içindeki kart ödeme yazılımı, kart okuyucu bulmak için Bluetooth kullanabilir. Universal Till, Bluetooth'u başka hiçbir amaçla kullanmaz.";

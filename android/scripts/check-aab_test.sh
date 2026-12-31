@@ -115,6 +115,10 @@ run_case "no DELETE_PACKAGES line" 0 "no DELETE_PACKAGES" "${WORK}/a.aab"
 # The overlay access is the sideload night update's (it reopens the till); the
 # Play build has no such update, so it must not ask for it.
 STUB_EXTRA_PERM=SYSTEM_ALERT_WINDOW run_case "SYSTEM_ALERT_WINDOW in a Play bundle fails" 1 "manifest declares SYSTEM_ALERT_WINDOW" "${WORK}/a.aab"
+# Voice notes are gone (ut-docs#7817): no microphone in the Play bundle.
+for perm in RECORD_AUDIO MODIFY_AUDIO_SETTINGS; do
+  STUB_EXTRA_PERM="$perm" run_case "$perm in a Play bundle fails" 1 "manifest declares $perm" "${WORK}/a.aab"
+done
 run_case "no SYSTEM_ALERT_WINDOW line" 0 "no SYSTEM_ALERT_WINDOW" "${WORK}/a.aab"
 # Exact names: REQUEST_INSTALL_PACKAGES alone must not be reported as INSTALL_PACKAGES.
 STUB_EXTRA_PERM=REQUEST_INSTALL_PACKAGES PATH="${WORK}/bin:${PATH}" bash "${CHECK}" "${WORK}/a.aab" --allow-unsigned >"${WORK}/out.txt" 2>&1 || true
