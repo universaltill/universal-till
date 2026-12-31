@@ -61,8 +61,7 @@ grep -qx 'need_store=true' "$W/gho" && echo "ok   - need_store=true for a real r
 for mode in probe real; do
   if [ $mode = probe ]; then export PROBE_STORE=true DRY_RUN=true; else export PROBE_STORE=false DRY_RUN=false; fi
   MOCK_ENV='' t 1 "[$mode] environment missing/unreadable is refused"; r 'ut-infra'
-  MOCK_ENV='{"can_admins_bypass":false,"protection_rules":[],"deployment_branch_policy":{"custom_branch_policies":true}}' t 1 "[$mode] environment without required reviewers is refused"; r 'reviewer'
-  MOCK_ENV='{"can_admins_bypass":false,"protection_rules":[{"type":"required_reviewers","reviewers":[]}],"deployment_branch_policy":{"custom_branch_policies":true}}' t 1 "[$mode] zero reviewers is refused"
+  MOCK_ENV='{"can_admins_bypass":false,"protection_rules":[{"type":"branch_policy"}],"deployment_branch_policy":{"custom_branch_policies":true}}' t 0 "[$mode] environment without a required reviewer passes (owner decision 2026-12-31)"
   MOCK_ENV="${GOODENV/\"can_admins_bypass\":false/\"can_admins_bypass\":true}" t 1 "[$mode] admin bypass true is refused"; r 'bypass'
   MOCK_ENV="${GOODENV/\"custom_branch_policies\":true/\"custom_branch_policies\":false}" t 1 "[$mode] no custom branch policy is refused"
   MOCK_POLICIES='' t 1 "[$mode] unreadable branch policies are refused"

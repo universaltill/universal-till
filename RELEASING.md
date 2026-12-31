@@ -150,12 +150,12 @@ refuses every action until the owner's opening card adds
    - `version`: the published latest release, `X.Y.Z`;
    - `dry_run`: leave `true` first. `true` never changes the Store;
    - `probe_store`: with `dry_run=true`, also runs a read-only probe of the
-     Store API (needs the approval below);
-   - `commit`: real run only, submit after setting the package.
+     Store API;
+   - `commit`: real run only, submit after setting the package (default `true`).
 2. The run verifies the release (digest, signed checksums, Authenticode, silent
-   installer, a soak) and, for a probe or a real run, waits for the owner's
-   required-reviewer approval of the `msstore-submit` environment, on that
-   run's page. That approval is the only manual act.
+   installer, a soak) and, for a probe or a real run, goes straight on to the
+   Store. There is no approval step (owner decision 2026-12-31): starting the
+   run with `dry_run=false` is the only manual act.
 3. The run summary and the standing issue "Store release log" record the result.
    The marker file `store-release/microsoft.opened` is the owner's opening of
    the Microsoft Store: do not remove it to stop a release (use the halt below).
@@ -164,7 +164,7 @@ refuses every action until the owner's opening card adds
 
 | Store | How to stop or pull a release |
 |-------|-------------------------------|
-| Microsoft | Partner Center: swap the package for the previous version by hand while the submission API answers 403; or remove the app from sale there. Cancel a waiting `promote-release` run in Actions (nothing has reached the Store before the approval). |
+| Microsoft | Partner Center: swap the package for the previous version by hand while the submission API answers 403; or remove the app from sale there. Cancelling a `promote-release` run in Actions helps only while its verify job is still running: the submit job starts by itself right after it. |
 | Google Play | Play Console, Release > the track: halt the rollout. No CI path until Google Play is opened (then also `play-publish.yml` with `production_action=halt`). |
 | App Store | App Store Connect: pause the phased release, or remove the app from sale. No CI path. |
 
