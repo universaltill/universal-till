@@ -99,11 +99,12 @@
   // The visible box holds the name; the hidden input holds the ISO alpha-2 code that is stored.
   function plain(t) { return (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
   Array.prototype.forEach.call(scope.querySelectorAll('[data-country-pick]'), function (box) {
-    var input = box.querySelector('[data-country-input]'), code = box.querySelector('[data-country-code]'), list = box.querySelector('[data-country-list]');
-    var opts = Array.prototype.slice.call(list.querySelectorAll('[role=option]')), cur = -1;
+    var input = box.querySelector('[data-country-input]'), code = box.querySelector('[data-country-code]'), list = box.querySelector('[data-country-list]'), unknown = box.querySelector('[data-country-unknown]');
+    var opts = Array.prototype.slice.call(list.querySelectorAll('[role=option]')), order = opts, cur = -1;
     function nameOf(c) { var o = opts.filter(function (x) { return x.getAttribute('data-code') === (c || '').toUpperCase(); })[0]; return o ? o.getAttribute('data-name') : (c || ''); }
     function sync() { input.value = nameOf(code.value); }
-    function shown() { return opts.filter(function (o) { return !o.hidden; }); }
+    function arrange(rows) { order = rows; rows.forEach(function (o) { list.appendChild(o); }); }
+    function shown() { return order.filter(function (o) { return !o.hidden; }); }
     function mark(i) {
       var s = shown(); cur = Math.max(-1, Math.min(s.length - 1, i));
       opts.forEach(function (o) { o.setAttribute('aria-selected', 'false'); });
@@ -114,25 +115,38 @@
     function filter() {
       var q = plain(input.value);
       opts.forEach(function (o) { o.hidden = q !== '' && plain(o.getAttribute('data-name')).indexOf(q) < 0 && o.getAttribute('data-code').toLowerCase() !== q; });
-      // "ger" marks Germany, not Algeria: a name that starts with the text wins.
-      var s = shown(), first = s.filter(function (o) { return q !== '' && plain(o.getAttribute('data-name')).indexOf(q) === 0; })[0];
-      mark(first ? s.indexOf(first) : s.length ? 0 : -1);
+      // "ger" lists Germany before Algeria: names that start with the text come first.
+      function starts(o) { return plain(o.getAttribute('data-name')).indexOf(q) === 0; }
+      arrange(opts.filter(starts).concat(opts.filter(function (o) { return !starts(o); })));
+      mark(shown().length ? 0 : -1);
     }
     function pick(o) {
       code.value = o.getAttribute('data-code'); input.value = o.getAttribute('data-name');
+      if (unknown) unknown.hidden = true;
       code.dispatchEvent(new Event('change', { bubbles: true })); close();
     }
-    input.addEventListener('focus', function () { input.select(); opts.forEach(function (o) { o.hidden = false; }); open(); mark(opts.indexOf(opts.filter(function (o) { return o.getAttribute('data-code') === code.value; })[0])); });
-    input.addEventListener('input', function () { open(); filter(); });
+    // Text left in the box: a country's full name takes that country, anything
+    // else is refused in words and the country chosen before stays.
+    function settle() {
+      var t = plain(input.value.trim());
+      if (t && t !== plain(nameOf(code.value))) {
+        var hit = opts.filter(function (o) { return plain(o.getAttribute('data-name')) === t; })[0];
+        if (hit) { pick(hit); return; }
+        if (unknown) unknown.hidden = false;
+      }
+      sync(); close();
+    }
+    input.addEventListener('focus', function () { input.select(); opts.forEach(function (o) { o.hidden = false; }); arrange(opts); open(); mark(opts.indexOf(opts.filter(function (o) { return o.getAttribute('data-code') === code.value; })[0])); });
+    input.addEventListener('input', function () { if (unknown) unknown.hidden = true; open(); filter(); });
     input.addEventListener('keydown', function (e) {
       if (e.key === 'ArrowDown') { e.preventDefault(); open(); mark(cur + 1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); mark(cur - 1); }
-      else if (e.key === 'Enter') { if (!list.hidden && cur >= 0) { e.preventDefault(); pick(shown()[cur]); } }
+      else if (e.key === 'Enter') { if (!list.hidden && cur >= 0) { e.preventDefault(); pick(shown()[cur]); } else if (plain(input.value.trim()) !== plain(nameOf(code.value))) { e.preventDefault(); settle(); } }
       else if (e.key === 'Escape') { if (!list.hidden) { e.preventDefault(); sync(); close(); } }
     });
     list.addEventListener('mousedown', function (e) { e.preventDefault(); });
     list.addEventListener('click', function (e) { var o = e.target.closest('[role=option]'); if (o) pick(o); });
-    input.addEventListener('blur', function () { sync(); close(); });
+    input.addEventListener('blur', settle);
     // A finder result (or anything else) that sets the code updates the shown name.
     code.addEventListener('input', sync);
   });

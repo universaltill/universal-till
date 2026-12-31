@@ -88,6 +88,11 @@
     if (v !== el) { el.addEventListener('input', refresh); el.addEventListener('change', refresh); }
   });
 
+  // A yes counts for the country it was given for: another pick asks again.
+  ['input', 'change'].forEach(function (n) {
+    form.elements.country.addEventListener(n, function () { form.elements.country_confirmed.value = ''; });
+  });
+
   // Long text: two lines and a More button.
   Array.prototype.forEach.call(form.querySelectorAll('[data-sd-clamp]'), function (c) {
     var more = c.parentNode.querySelector('[data-sd-more]');

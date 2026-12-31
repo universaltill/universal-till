@@ -7451,6 +7451,7 @@
   "address.region": "Region / state",
   "address.add_line": "Add another line",
   "address.country": "Country",
+  "address.country_unknown": "No country in the list has this name. Pick a country from the list.",
   "address.country_code_placeholder": "Code, e.g. GB",
   "address.send_note": "What you type goes to Universal Till, or to OpenStreetMap if Universal Till cannot answer.",
   "address.search_placeholder": "Start typing the address or postcode",

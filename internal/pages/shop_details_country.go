@@ -20,6 +20,9 @@ import (
 // keyCountryConfirm refuses a changed country the form did not confirm.
 const keyCountryConfirm = "settings.shop_details.error.country_confirm"
 
+// keyCountryUnknown refuses a posted country that is in no list.
+const keyCountryUnknown = "address.country_unknown"
+
 // shopCountryLocked: this session may not move the shop's country, because
 // its signing device is confirmed and only the owner may leave that market.
 func shopCountryLocked(r *http.Request, d *common.Deps) bool {
@@ -46,7 +49,9 @@ func readShopCountryEdit(r *http.Request, stored string) (e shopCountryEdit, err
 	e.From = stored
 	picked, was := field("country"), field("country_was")
 	switch {
-	case !countries.Known(picked) || picked == stored:
+	case picked == "" || picked == stored:
+	case !countries.Known(picked):
+		return e, keyCountryUnknown
 	case !countries.Known(stored):
 		e.To = picked
 	case was == "" || picked == was:

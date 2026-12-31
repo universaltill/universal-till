@@ -99,6 +99,27 @@ func TestShopDetailsSave_UnconfirmedCountryChangeIsRefused(t *testing.T) {
 	wantPending(t, d)
 }
 
+// A posted country that is in no list is refused with the reason, never
+// dropped in silence, and nothing of that save is stored.
+func TestShopDetailsSave_UnknownCountryIsRefused(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	for _, stored := range []string{"GB", ""} {
+		setCountry(t, d, stored)
+		for _, picked := range []string{"QQ", "Atlantis"} {
+			rec := postForm(mux, "/api/settings/shop-details", changeForm(picked, stored, picked), &mgrUser)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), en("address.country_unknown")) {
+				t.Fatalf("stored=%q picked=%q: %d %s", stored, picked, rec.Code, rec.Body.String())
+			}
+		}
+		if got := setting7720(t, d, common.KeyCountry); got != stored {
+			t.Fatalf("country = %q, want %q", got, stored)
+		}
+	}
+	if got := setting7720(t, d, "shop.details.line1"); got != "" {
+		t.Fatalf("a refused save stored the address %q", got)
+	}
+}
+
 // A page opened before the country changed elsewhere must not put the old one back.
 func TestShopDetailsSave_StalePageKeepsTheCurrentCountry(t *testing.T) {
 	mux, _, d := newFullAuthDeps(t)

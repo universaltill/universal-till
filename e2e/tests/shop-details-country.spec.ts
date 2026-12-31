@@ -48,10 +48,13 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     await expect(country).toHaveValue('United Kingdom');
     await fill(page);
 
-    // Text that is no country leaves the shop's own one in place.
+    // Text that is no country is refused in words and leaves the shop's own one in place.
+    const unknown = c.locator('[data-country-unknown]');
+    await expect(unknown).toBeHidden();
     await search(country, 'zzz');
     await page.locator(`${card} [name="city"]`).click();
     await expect(country).toHaveValue('United Kingdom');
+    await expect(unknown).toBeVisible();
 
     await search(country, 'finl');
     const row = c.getByRole('option', { name: 'Finland' });
@@ -104,6 +107,46 @@ test('an address save asks nothing, and a found address keeps the shop\'s countr
   await search(country, 'ger');
   await country.press('Enter');
   await expect(country).toHaveValue('Germany');
+});
+
+test('names that start with the typed text come first, on both address forms', async ({ page }) => {
+  const names = (l: Locator) => l.locator('[data-country-list] [role=option]:visible').allTextContents();
+  const c = await open(page);
+  const country = c.getByRole('combobox', { name: 'Country' });
+  await search(country, 'ger');
+  expect(await names(c)).toEqual(['Germany', 'Algeria', 'Niger', 'Nigeria']);
+  await country.press('ArrowDown');
+  await country.press('Enter');
+  await expect(country).toHaveValue('Algeria');
+  // Opened again, the list is in its own order.
+  await c.locator('[name="city"]').click();
+  await country.click();
+  const all = await names(c);
+  expect(all.indexOf('Algeria')).toBeLessThan(all.indexOf('Germany'));
+
+  await page.goto('/customers/new');
+  await page.locator('[data-toggle-block]').evaluateAll((bs) => bs.forEach((b) => { if (b.getAttribute('aria-expanded') !== 'true') (b as HTMLElement).click(); }));
+  const pick = page.locator('[data-country-pick]').first();
+  await search(pick.locator('[data-country-input]'), 'ger');
+  expect(await names(pick)).toEqual(['Germany', 'Algeria', 'Niger', 'Nigeria']);
+});
+
+test('Enter on text that is no country sends nothing; a full name typed is taken', async ({ page }) => {
+  const c = await open(page);
+  await fill(page);
+  let posts = 0;
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/settings/shop-details')) posts++; });
+  const country = c.getByRole('combobox', { name: 'Country' });
+  await search(country, 'zzz');
+  await country.press('Enter');
+  await expect(c.locator('[data-country-unknown]')).toBeVisible();
+  await expect(page.locator('#ut-confirm')).toBeHidden();
+  expect(posts).toBe(0);
+  await search(country, 'germany');
+  await country.press('Tab');
+  await expect(country).toHaveValue('Germany');
+  await expect(c.locator('[name="country"]')).toHaveValue('DE');
+  await expect(c.locator('[data-country-unknown]')).toBeHidden();
 });
 
 test('region, town and postcode suggestions follow the country in the form', async ({ page }) => {
