@@ -74,3 +74,8 @@ The accept page described above is replaced for the ask; a change notice keeps "
 - "At once" is said only when the cloud says that it stops by itself (`stop_on`). The record names the hash of the sentence that was shown, and an answer given to the other sentence opens the page again.
 - On right-to-left tills each English sentence runs left to right and the date stands in its place.
 - Tests: `TestOpening_AtOnceOnlyWhenTheCloudSaysSo`, `TestADeclinedShopReadsThatItsCloudServiceIsOff`, `TestOnlyAnAskCanBeLocked`; Playwright `terms-sign-direction.spec.ts` and `terms-locked.spec.ts` (a till of its own whose shop is locked).
+
+## Legal's answer on the deletion, 2026-12-31
+
+- The locked page says "Between 30 and 65 days after" the last day (was 60): a deletion in the cloud takes up to 32 days, and
+  it starts on day 31 at the earliest. One number changed, nothing else (`TestOpening_ALockedShopReadsHowToUnlock`).
