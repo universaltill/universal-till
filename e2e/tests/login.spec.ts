@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, Page, Locator } from '@playwright/test';
 import { ADMIN_PIN, watchConsole, fieldGeometry, expectStacked, setOskMode, markTourDone } from './helpers';
 
 // ut-docs#2223: this spec is exempt from tests/fixtures.ts (see
@@ -1377,6 +1377,56 @@ test.describe.serial('first-boot setup and PIN login', () => {
       await ctx.close();
     }
   });
+
+  // ut-docs#9039: a number pad is not text. Phones, card terminals and
+  // calculators keep 1 on the left in Arabic and Persian too, so a mirrored
+  // pad makes staff type a wrong PIN by habit. Only the pad stays
+  // left-to-right; the page around it stays right-to-left.
+  for (const lang of ['ar', 'fa']) {
+    test(`the number pads read 1 2 3 from the left on a right-to-left page (${lang})`, async ({ browser }) => {
+      const ctx = await browser.newContext({ hasTouch: true });
+      const p = await ctx.newPage();
+      await p.emulateMedia({ reducedMotion: 'reduce' }); // ut-docs#2223, see beforeAll
+      const assertOwnClean = watchConsole(p);
+      const box = async (l: Locator) => (await l.boundingBox())!;
+      // Keys of one pad, given left to right: same row, strictly increasing x.
+      const expectLeftToRight = async (keys: Locator[]) => {
+        const boxes = [];
+        for (const k of keys) boxes.push(await box(k));
+        for (let i = 1; i < boxes.length; i++) {
+          expect(boxes[i].y).toBeCloseTo(boxes[0].y, 0);
+          expect(boxes[i].x).toBeGreaterThan(boxes[i - 1].x);
+        }
+      };
+      try {
+        await p.goto(`/login?lang=${lang}`);
+        await expect(p.locator('html')).toHaveAttribute('dir', 'rtl');
+
+        // Sign-in pad (also the self-order kiosk's way back in).
+        const pad = p.locator('.pin-pad');
+        await expect(pad).toBeVisible();
+        const digit = (d: string) => pad.getByRole('button', { name: d, exact: true });
+        for (const row of [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']]) {
+          await expectLeftToRight(row.map(digit));
+        }
+        // Bottom row as on a phone: clear, 0, confirm.
+        await expectLeftToRight([pad.locator('.pin-clear'), digit('0'), pad.locator('button[type=submit]')]);
+        await expect(p.locator('.login-card h1')).toHaveCSS('direction', 'rtl');
+
+        // On-screen keyboard's number layout (manager PIN, quantities, money).
+        await p.locator('details.login-exit-os summary').tap();
+        await p.locator('#login-exit-os-form [name="manager_pin"]').tap();
+        const osk = p.locator('#osk');
+        await expect(osk).toBeVisible();
+        const key = (k: string) => osk.locator(`button[data-k="${k}"]`);
+        await expectLeftToRight(['1', '2', '3'].map(key));
+        await expectLeftToRight([key('.'), key('0'), key('⌫')]);
+        assertOwnClean();
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
 
   // ut-docs#1254 (review should-fix 4): the Android native shell's kiosk
   // lock-task only ever releases via window.AndroidKiosk.exitLockdown() —
