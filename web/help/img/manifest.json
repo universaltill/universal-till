@@ -81,10 +81,10 @@
       "tr": "6ba13f9d38365c589e2b0140dbb6b616afc41eee88189262d6dd780e9ba7d7af"
     },
     "customers": {
-      "en": "33c029d7ea2b775235c32e97a57995da1ba5791ee0f15a1af7f2cd4693d6307c",
-      "fa": "33c029d7ea2b775235c32e97a57995da1ba5791ee0f15a1af7f2cd4693d6307c",
+      "en": "9f2a3ec9707d6df569fa2292adfb4e347847959df8c9ffc275632c6fa106c91d",
+      "fa": "9f2a3ec9707d6df569fa2292adfb4e347847959df8c9ffc275632c6fa106c91d",
       "ar": "c0c464a1fa1bc5ff992f31e7aad7bf899ca7dee3273bc3351697b6bea1556d5e",
-      "tr": "33c029d7ea2b775235c32e97a57995da1ba5791ee0f15a1af7f2cd4693d6307c"
+      "tr": "9f2a3ec9707d6df569fa2292adfb4e347847959df8c9ffc275632c6fa106c91d"
     },
     "designer": {
       "en": "20bbc5077e632d40b337efd1d02350eac391ca7e258bf4131300481bf2e0587b",
@@ -219,10 +219,10 @@
       "tr": "604aefd12838cdc90a4f3fb12396dddab39de1a470a2ecb0848f5985a813b0ce"
     },
     "shop-details": {
-      "en": "973a1b49bad1f237dfa857cf1a50474360f0b9b70ab1435d87fda7c942f47a7f",
-      "fa": "973a1b49bad1f237dfa857cf1a50474360f0b9b70ab1435d87fda7c942f47a7f",
+      "en": "3aadb3cecf2ad16b090f0a049e83749cb2a4ec93e0d683272d299ba2d037fd1d",
+      "fa": "3aadb3cecf2ad16b090f0a049e83749cb2a4ec93e0d683272d299ba2d037fd1d",
       "ar": "2dc921e0dd6cc343a07be343c21c85dc1db820c29ba08fc48836caeced1efa4b",
-      "tr": "973a1b49bad1f237dfa857cf1a50474360f0b9b70ab1435d87fda7c942f47a7f"
+      "tr": "3aadb3cecf2ad16b090f0a049e83749cb2a4ec93e0d683272d299ba2d037fd1d"
     },
     "staff": {
       "en": "d3478081c9493a6e74f1ed6e9a30d85c7ba89c1b7524eb435cd403b42773454b",
@@ -1317,7 +1317,7 @@
       "sha256": "2775e403f0f7bd1adb0daeb9a03739b22433a588e926ac6caf339b32dcaf2a35"
     },
     "web/public/address-form.js": {
-      "sha256": "f757624f37d5d20bd50f4cc1453bee199cbe1697982945503c2f53ece3511197"
+      "sha256": "fdedae111777e838888eb907bcb984367a4b65d28d05c62e080fc88fe57b4e35"
     },
     "web/public/address-list.js": {
       "sha256": "cd709bd474c9f4c9043bf112bbfe7b4556a970c12baebcb6f68bb36c7f1d2f6e"
@@ -2064,7 +2064,7 @@
       "sha256": "700ded68d2e90b6893307c16d6bd2f0973f74b15ff2440cc4e963ca7bdee1bd3"
     },
     "web/public/shop-details-form.js": {
-      "sha256": "e5c2dec1f2756f198c6006a3b2423f8b3c89adcd39d97e1c3ea42e4d28720e68"
+      "sha256": "ed9ac71abf131802416ee4188f15efdbf5c06d5e69eedad39f138272d7091de9"
     },
     "web/public/shop-locate.js": {
       "sha256": "22af7d44f479eba23080f36cd9afbd5ff3ebc2a4a52f1670c6a66bef84b07da4"
@@ -2439,7 +2439,7 @@
       "sha256": "3480cfe06a850d648d62525b170b4d24db8e394f204cccaccf179592acf3af55"
     },
     "web/ui/partials/address_form.html": {
-      "sha256": "19c547bfc757fbd384e9862d963e06e927048d1e141f3a9f495b6583e40eaef5"
+      "sha256": "0a277e1da042c955437afd5a2acedbd1a4e99243a18238a48bbdf491c92ef453"
     },
     "web/ui/partials/admin_tree.html": {
       "sha256": "8ad3af9304815fd798db2ea40394e8678b4961e5447f372ec017d41fc7c776f3"
