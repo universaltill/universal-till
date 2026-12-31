@@ -149,6 +149,10 @@
     function fld(k) { return form.elements[k === 'city' ? cityName : k === 'country' ? countryName : prefix + '_' + k]; }
     var cityEl = fld('city'), postEl = fld('postcode');
     var cityList = root.querySelector('[data-ref-city-list]');
+    // The credit line of the lists: shown as soon as one of them was used in this form.
+    var credit = root.querySelector('[data-ref-attr]');
+    function showCredit(d) { if (credit && d.attribution) { credit.textContent = d.attribution; credit.hidden = false; } }
+    function hideCredit() { if (credit) { credit.hidden = true; credit.textContent = ''; } }
     var regionText = fld('region'), regionSel = null, lastCountry = null, cseq = 0, pseq = 0, rseq = 0, timer = 0, cur = -1;
     function country() {
       var el = fld('country');
@@ -190,14 +194,14 @@
     var polls = 0, pollTimer = 0, noPack = false;
     function loadRegions(force) {
       var c = country(); if (c === lastCountry && force !== true) return;
-      if (c !== lastCountry) { polls = 0; clearTimeout(pollTimer); }
+      if (c !== lastCountry) { polls = 0; clearTimeout(pollTimer); hideCredit(); }
       lastCountry = c;
       var mine = ++rseq;
       if (!c) { useText(); return; }
       get({ kind: 'regions', country: c }).then(function (d) {
         if (mine !== rseq) return;
         noPack = !(d.regions && d.regions.length);
-        if (!noPack) useSelect(d.regions); else useText();
+        if (!noPack) { useSelect(d.regions); showCredit(d); } else useText();
         // The country's pack is being downloaded in the background: look again
         // in a few seconds (a local read) so the helpers switch on without a reload.
         if (d.pending && polls < 8) { polls++; clearTimeout(pollTimer); pollTimer = setTimeout(function () { loadRegions(true); }, 6000); }
@@ -211,13 +215,14 @@
       Array.prototype.forEach.call(rows, function (r, k) { r.setAttribute('aria-selected', k === cur ? 'true' : 'false'); });
     }
     function pickCity(c) {
-      put(cityEl, c.name); if (c.region) put(regionEl(), c.region); hide();
+      put(cityEl, c.name); showCredit(c); if (c.region) put(regionEl(), c.region); hide();
     }
     function showCities(d) {
       cityList.textContent = '';
       d.cities.forEach(function (c) {
         var li = document.createElement('li'); li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false');
         li.textContent = c.region ? c.name + ', ' + c.region : c.name;
+        c.attribution = d.attribution;
         li.addEventListener('mousedown', function (e) { e.preventDefault(); pickCity(c); });
         cityList.appendChild(li);
       });
@@ -257,6 +262,7 @@
         if (mine !== pseq || !d.places || !d.places.length) return;
         var places = d.places.map(function (p) { return p.place; }).filter(Boolean), regions = d.places.map(function (p) { return p.region; }).filter(Boolean);
         function same(a) { return a.length && a.every(function (x) { return x === a[0]; }); }
+        showCredit(d);
         if (cityEl && !cityEl.value.trim() && places.length === 1) put(cityEl, places[0]);
         if (!regionEl().value.trim() && same(regions)) put(regionEl(), regions[0]);
       });

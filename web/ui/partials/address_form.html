@@ -59,6 +59,7 @@
       <label for="{{ $ID }}region">{{ T "address.region" }}</label>
       <input type="text" id="{{ $ID }}region" name="{{ $P }}_region" value="{{ index $A "region" }}" maxlength="80" dir="auto" autocomplete="address-level1" autocapitalize="words" data-testid="{{ .TID }}-region" data-ref-region>
     </div>
+    <p class="muted sd-small sd-wide" data-ref-attr data-testid="{{ .TID }}-ref-credit" lang="en" dir="ltr" hidden></p>
     {{ if .ShowCountry }}
     {{ $cc := index $A "country" }}{{ if not $cc }}{{ $cc = .Country }}{{ end }}
     {{ $list := countryList }}

@@ -23,9 +23,9 @@ func registerRefdataLookup(mux *http.ServeMux, d *common.Deps) {
 		}
 		q := r.URL.Query()
 		country := strings.ToUpper(strings.TrimSpace(q.Get("country")))
-		out := map[string]any{"attribution": refdata.Attribution()}
 		path := refdata.CountryPath(country)
 		ctx := r.Context()
+		out := map[string]any{"attribution": refdata.Attribution(ctx, path)}
 		if path == "" && len(country) == 2 {
 			// A country with no pack yet: queue it for the background download
 			// (never inline); the form stays free text and asks again later.
