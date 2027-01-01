@@ -24,10 +24,11 @@ const (
 	// website/billing policy.
 	aboutPrivacyURL = "https://universaltill.com/en-gb/app/legal/app-privacy/"
 	aboutTermsURL   = "https://universaltill.com/en-gb/app/legal/terms/"
-	// Universal Till ID deletion page (ut-docs#6399, interim email route; Apple
-	// 5.1.1(v)): the chrome-less in-app twin of the website page, which gives
-	// the steps and the email route. It leads to no checkout or plans.
-	aboutDeleteAccountURL = "https://universaltill.com/en-gb/app/legal/account-deletion/"
+	// Universal Till ID deletion (ut-docs#6399; Apple 5.1.1(v)): the page on my.
+	// where the person signs in and deletes the account. It is not behind
+	// accountLinkOutAllowed: that rule is about links that lead to checkout, and
+	// the stores want this one to be there.
+	aboutDeleteAccountURL = "https://my.universaltill.com/en-gb/account/delete"
 	// aboutLicencesPath is an in-app page (inside the till layout, with a back
 	// link): a raw .txt in a new window would be a dead end on a kiosk or the
 	// desktop webview. The text is generated at build time (tools/gen-licenses,
@@ -48,6 +49,16 @@ func aboutLinksOpen() bool {
 		return !buildinfo.OnReaderApp()
 	}
 	return httpx.CrossDeviceLinkActionable()
+}
+
+// settingsDeleteAccountURL is the address behind the "Delete account" row of
+// Settings, or "" where there is none. The row is for the iPhone, iPad and
+// Android apps, whose stores want deletion to be easy to find in the app.
+func settingsDeleteAccountURL() string {
+	if (aboutGOOS == "ios" || aboutGOOS == "android") && aboutLinksOpen() {
+		return aboutDeleteAccountURL
+	}
+	return ""
 }
 
 func registerAbout(mux *http.ServeMux, d *common.Deps) {

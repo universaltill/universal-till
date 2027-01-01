@@ -3,6 +3,7 @@ package pages
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -50,9 +51,6 @@ func TestAboutPage_LinksOnEveryChannelAndRole(t *testing.T) {
 				}
 				if !strings.Contains(body, aboutDeleteAccountURL) {
 					t.Errorf("%s About does not show the delete-account address", c)
-				}
-				if strings.Contains(body, "/account/delete") {
-					t.Errorf("%s About renders the old placeholder address", c)
 				}
 				low := strings.ToLower(body)
 				for _, bad := range []string{"/plans", "checkout", "pricing"} {
@@ -198,10 +196,10 @@ func TestAboutPage_ShowsDataCreditsOnEveryRole(t *testing.T) {
 	}
 }
 
-// #6399 (Apple 5.1.1(v)): the About delete-account address is the real,
-// https, site-host page, and is not a checkout or plans path.
+// #6399 (Apple 5.1.1(v)): the delete-account address is the page on my. where
+// the person deletes the account, and is not a checkout or plans path.
 func TestAboutDeleteAccountURL_RealPageNoPurchasePath(t *testing.T) {
-	const want = "https://universaltill.com/en-gb/app/legal/account-deletion/"
+	const want = "https://my.universaltill.com/en-gb/account/delete"
 	if aboutDeleteAccountURL != want {
 		t.Fatalf("aboutDeleteAccountURL = %q, want %q", aboutDeleteAccountURL, want)
 	}
@@ -209,6 +207,43 @@ func TestAboutDeleteAccountURL_RealPageNoPurchasePath(t *testing.T) {
 	for _, bad := range []string{"/plans", "checkout", "pricing", "/start"} {
 		if strings.Contains(low, bad) {
 			t.Errorf("delete URL contains %q", bad)
+		}
+	}
+}
+
+// Apple 5.1.1(v), Google Play: account deletion is easy to find in the app, so
+// Settings has it too on the iPhone, iPad and Android apps. The card reader has
+// no browser, and a computer has the About screen.
+func TestSettingsPage_DeleteAccountRowInTheStoreApps(t *testing.T) {
+	origLink, origOS := httpx.CrossDeviceLinkActionable, aboutGOOS
+	t.Cleanup(func() { httpx.CrossDeviceLinkActionable, aboutGOOS = origLink, origOS })
+	for _, tc := range []struct {
+		goos string
+		ch   buildinfo.InstallChannel
+		row  bool
+	}{
+		{"ios", buildinfo.ChannelAppStore, true},
+		{"android", buildinfo.ChannelPlay, true},
+		{"android", buildinfo.ChannelDirect, true},
+		{"android", buildinfo.ChannelReader, false},
+		{"darwin", buildinfo.ChannelDirect, false},
+		{"linux", buildinfo.ChannelDirect, false},
+	} {
+		mux, _ := checkNowMux(t)
+		httpx.CrossDeviceLinkActionable = func() bool { return true }
+		aboutGOOS = tc.goos
+		restore := buildinfo.OverrideChannelForTest(tc.ch)
+		code, body := ppGet(mux, "/settings", mgrUser)
+		restore()
+		if code != http.StatusOK {
+			t.Fatalf("%s/%v: GET /settings = %d", tc.goos, tc.ch, code)
+		}
+		row := regexp.MustCompile(`<a [^>]*data-testid="settings-delete-account-link"[^>]*>[^<]*</a>`).FindString(body)
+		if (row != "") != tc.row {
+			t.Errorf("%s/%v: Delete account row = %q, want shown=%v", tc.goos, tc.ch, row, tc.row)
+		}
+		if tc.row && (!strings.Contains(row, `href="`+aboutDeleteAccountURL+`"`) || !strings.Contains(row, ">Delete account<")) {
+			t.Errorf("%s/%v: row = %q", tc.goos, tc.ch, row)
 		}
 	}
 }

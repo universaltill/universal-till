@@ -3,10 +3,10 @@
   "algorithm": "sha256; surface_files = per file of the sorted fileset (web/ui/** + web/public/** + non-test internal/pages/**.go, excluding a file whose only registered routes are all unscreenshotted, ut-docs#620, testdata/ fixtures, ut-docs#1351, and dotfiles, ut-docs#659), {relpath: {sha256: sha256(file)}}, one entry per file so concurrent UI PRs merge clean, ut-docs#6654; topic hashes = sha256 of the topic markdown (en fallback); shots = per topic, the extra screenshots its English markdown references (img/<id>-<part>.png, ut-docs#2615), each also captured per locale. Full spec in e2e/tests-docs/lib.js.",
   "topics": {
     "about": {
-      "en": "4fbf75bec86726ac1318fd313b3f62c7bee5ce050a4dbc5d79697b89301522f6",
-      "fa": "4fbf75bec86726ac1318fd313b3f62c7bee5ce050a4dbc5d79697b89301522f6",
-      "ar": "684aa876c6a9c32b19097a2534eee4f5388a60775baf39cf16d90ce28ef29331",
-      "tr": "4fbf75bec86726ac1318fd313b3f62c7bee5ce050a4dbc5d79697b89301522f6"
+      "en": "e90d7ae0b88bcd560a52eabfb32f6d268479075fe34c1421c089411e42d4e08d",
+      "fa": "e90d7ae0b88bcd560a52eabfb32f6d268479075fe34c1421c089411e42d4e08d",
+      "ar": "56cf4898889ad6f8ce9a6db54db9c1ba6e3de853f712d660c53dc6d9359a9317",
+      "tr": "e90d7ae0b88bcd560a52eabfb32f6d268479075fe34c1421c089411e42d4e08d"
     },
     "alerts": {
       "en": "20d2c9073f9db0181571c9999c8dea7f4a38ced3735e09ec56cee1e733c2fc69",
@@ -339,7 +339,7 @@
       "sha256": "2eccd50e9a972b27bc6a0ecad3deeee2c5d0d18a2f315b38a53c94e160b600cf"
     },
     "internal/pages/about_page.go": {
-      "sha256": "7011bd348f270fbedfef6ab9c7fbd47d313bce6a787cea57082e0b4904d91490"
+      "sha256": "a4cb8768040655dd195a765364f0f2b01b6edebac1c29daeff99dcb9b956d309"
     },
     "internal/pages/action_trail.go": {
       "sha256": "bf9a4371ee0a3132d7d3eb66bbd00e6b3b1a3ad3ad16e246ffe57c3ee27fe4a1"
@@ -1086,7 +1086,7 @@
       "sha256": "0e9462a0b1bd42d9e7be3535f60ed4bec00aad2b80795b2777e36d154f5526aa"
     },
     "internal/pages/settings_page.go": {
-      "sha256": "b4679b27778ee05b7ea68ce10a735ce7896aaf8ec73dae275782f4a0b9fe3cbe"
+      "sha256": "a588d9c1ae8cba65cc1ad7f2ac5ddaa31a1f8549e6bb6c1a20c977cdcd98af5e"
     },
     "internal/pages/settings_shopwide_lock.go": {
       "sha256": "738aa2e83efd42b0d66844364bc8c1f3ad552c917725e6337ae1a54aa6509a6e"
@@ -2403,7 +2403,7 @@
       "sha256": "4f8e80a847b7741a8c79a030b70ee2651468641242df9a3ac1333d4169e29bfe"
     },
     "web/ui/pages/settings.html": {
-      "sha256": "878baa97dea284f95094b49a3e6e0fe0bb21d5988f6a3bda51955ed948398571"
+      "sha256": "4bf5568bc359dfc84871993acf235aa98267bcbcafd4622d3f2ce050fe706656"
     },
     "web/ui/pages/setup.html": {
       "sha256": "cc58a27f6afe9bd776d3cda1161260ef347034369086a0c92627c974570f17b0"
