@@ -49,6 +49,10 @@ Known limits:
   version 2 true is an instruction to running shops: it switches on existing cafes that have no value of
   their own, on every till without this change (0.50 and older) and on a till that already holds an
   edited false. Tills with this change need no correction, they use their built-in value.
+- An edit in admin to exactly the built-in value can be missed after a remove and re-add, or when the shop
+  still follows an older cloud value (`syncer.go`, `nv == before[k]`). Save another value first, then that one.
+- Changed on purpose: removing an edited row no longer returns running shops to the built-in value. They
+  keep what they have; to undo an edit, edit it back.
 - Turning the setting off before the first shop-type choice writes no row, so the seed still applies
   (accepted in #7908).
 
@@ -58,3 +62,7 @@ picture is expected to change, but guard-docs-shots reports the two edited Engli
 
 Seen, not caused here: TestPersonalDisplay3438_NoOverridesByteIdentical is unstable when wizard tests run
 in the same process (3 of 14 runs on plain main); only the staff language list differs.
+
+Independent review: round 1 of f158abc45 FIX FIRST (two high findings: an unedited cloud row beat the new
+value; a removed row switched existing cafes on). Round 2 of 87813b251 SHIP, one low finding, listed above
+under known limits. The pictures were made again in the Linux container; none changed.
