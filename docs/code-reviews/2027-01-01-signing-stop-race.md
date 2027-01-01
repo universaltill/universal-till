@@ -4,8 +4,9 @@ Independent review of commit `087f54f8d` (base `7f3c1199b`), by an agent that di
 not write it. Files: `internal/fiscal/signingdevice/` `service.go`, `call.go`,
 `stop_race_test.go`, `stop_race_export_test.go`.
 
-**Verdict: fix first, in the tests only.** The cause and the code fix are right.
-One of the three new checks has no test that fails without it.
+**Verdict: ship, as of `3040e60b7` (round 2, at the end).** Round 1, on
+`087f54f8d`, said fix first, in the tests only: the cause and the code fix were
+right, but one of the three new checks had no test that failed without it.
 
 ## Cause
 
@@ -69,3 +70,27 @@ service (each start makes a new one) would then stay "in use".
 
 Run: `go test -race -tags 'tsecryptovision tsesim' ./internal/fiscal/signingdevice/...`,
 three times, green. Simulator only, no real card. Windows lock code not run.
+
+## Round 2: `3040e60b7`
+
+No open findings that need work.
+
+- **Finding 1, fixed.** The sale has its own test. It wants `device_not_found`,
+  state off and no failing mark.
+- **Finding 2, fixed.** The test now holds the card itself and closes the service
+  before it lets go, so no order can let the work through. Green 300 times with the
+  pauses taken out. The pause only makes sure the work really waits; without it a
+  test could pass on the first check alone, but never go red for no reason.
+- **Finding 3** stays as it is; no change needed.
+- **`closeHeld`** is the old end of `Stop`, moved without a change: same order,
+  still run while holding the card, which is released after it. The loops against
+  `Stop` from round 1 pass again.
+
+| Removed (scratch copy) | Test that goes red |
+|---|---|
+| `refreshLocked` | `LatePollDoesNotReopenTheCardAfterStop` (state ready) |
+| `Maintenance` | `MaintenanceQueuedBehindStopNeverReachesTheCard` |
+| `Call` | `SaleQueuedBehindStopLeavesNoFailingMark` (state no_card) |
+
+Run with the race detector: the package three times, the stop tests 200 times and
+50 times on one CPU, all green. Still simulator only.
