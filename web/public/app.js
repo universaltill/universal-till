@@ -1482,66 +1482,155 @@ function utPausableDismiss(toast, ms) {
 }
 
 // Page notices: a notice above the page (data-page-notice, base.html) must not
-// move the page under a finger. It appears or goes only as a page opens, or
-// after the person's own press on it. As a page opens inside the shell, a notice
-// is asked again if it shows something or its last answer is too old
-// (data-max-age, seconds), so quick taps on the rail cost no extra requests.
-// An answer that comes after the person touched the page, or more than 2 s after
-// it opened, is dropped; the next page asks again. "urgent" ones may appear at
-// any time, but an empty answer waits the same way.
+// move the page under a finger. When an answer may take its place:
+//   - as a page opens (within 2 s, before any touch);
+//   - after the person's own press on the notice;
+//   - after a quiet minute: no touch, no sale and no dialog open;
+//   - an "urgent" one also at any time the hand has been off for a second.
+// An answer that may not yet is kept, and takes its place at the first such
+// moment: a slow till shows it as the next page opens. An answer that says a
+// notice is over makes it blank in its place at once; its room closes later.
+// Asked again: as a page opens, if it shows or its answer is older than
+// data-max-age (so quick rail taps cost nothing); while it shows; and when quiet.
 (function () {
-  var FRESH_MS = 2000;
-  var shownAt = document.readyState === 'complete' ? Date.now() : 0; // 0: still loading
-  var touched = false;
+  var FRESH_MS = 2000, QUIET_MS = 60000, HAND_OFF_MS = 1000, KEEP_MS = 300000, PRESS_MS = 30000;
+  var loaded = document.readyState === 'complete';
+  var shownAt = Date.now(), lastTouch = shownAt;
+  var touched = false, down = false;
   var lastXhr = null;
-  var askedAt = new WeakMap(); // notice -> time of its last answer that counted
-  window.utPageSettled = function () {
-    return touched || (shownAt !== 0 && Date.now() - shownAt > FRESH_MS);
-  };
-  function notice(el) { return el && el.getAttribute && el.getAttribute('data-page-notice'); }
-  function due(box) {
-    if (box.offsetHeight > 0) return true;
-    var age = Number(box.getAttribute('data-max-age')) * 1000;
-    return age > 0 && Date.now() - (askedAt.get(box) || 0) > age;
+  var askedAt = {}; // notice id -> when it was last asked
+  var kept = {};    // notice id -> { html, over, at }: an answer waiting for its moment
+  var shows = {};   // notice id -> the answer it shows
+
+  function kindOf(el) { return el && el.getAttribute && el.getAttribute('data-page-notice'); }
+  function boxes() { return document.querySelectorAll('[data-page-notice]'); }
+  function notHere(box) {
+    return (box.getAttribute('data-not-on') || '').split(' ').indexOf(location.pathname) >= 0;
   }
-  window.addEventListener('load', function () { if (!shownAt) shownAt = Date.now(); });
-  document.addEventListener('pointerdown', function () { touched = true; }, true);
+  function fresh() { return !touched && (!loaded || Date.now() - shownAt <= FRESH_MS); }
+  // The end of a touch can get lost when the pressed control is swapped away.
+  function pressed() { return down && Date.now() - lastTouch < PRESS_MS; }
+  function quiet() {
+    if (pressed() || Date.now() - lastTouch < QUIET_MS) return false;
+    if (document.querySelector('#basket-lines .line-item')) return false;
+    return !Array.prototype.some.call(document.querySelectorAll('dialog[open], [role=dialog]'), function (d) {
+      return d.getClientRects().length > 0;
+    });
+  }
+  // Nothing to see: empty, or only the pairing stream's hidden marker.
+  function isOver(html) {
+    var t = document.createElement('template');
+    t.innerHTML = html;
+    return !t.content.querySelector(':not(script):not([hidden])');
+  }
+  function mayChange(box, over) {
+    if (fresh() || quiet()) return true;
+    return kindOf(box) === 'urgent' && !over && !pressed() && Date.now() - lastTouch > HAND_OFF_MS;
+  }
+  // Used by android-update.js, whose notice is asked for only once.
+  window.utPageSettled = function () { return !fresh() && !quiet(); };
+
+  // On the contents, never the box: htmx starts an element again (and asks
+  // twice) when its own attributes change.
+  function blank(box, on) {
+    Array.prototype.forEach.call(box.children, function (el) {
+      el.style.visibility = on ? 'hidden' : '';
+      el.inert = on;
+    });
+  }
+  function show(box, html) {
+    delete kept[box.id];
+    blank(box, false);
+    if (shows[box.id] === html && (html || !box.firstChild)) return;
+    shows[box.id] = html;
+    box.textContent = '';
+    // A contextual fragment runs the notice's own script, as htmx's swap does.
+    var range = document.createRange();
+    range.selectNodeContents(box);
+    box.appendChild(range.createContextualFragment(html));
+    Array.prototype.forEach.call(box.children, function (el) { window.htmx.process(el); });
+    window.htmx.trigger(box, 'htmx:afterSettle', { elt: box, target: box });
+  }
+  function settle() {
+    boxes().forEach(function (box) {
+      var k = kept[box.id];
+      if (!k) return;
+      // Too old to trust: it is asked again instead.
+      if (!k.over && Date.now() - k.at > KEEP_MS) { delete kept[box.id]; delete askedAt[box.id]; return; }
+      if (!notHere(box) && mayChange(box, k.over)) show(box, k.html);
+    });
+  }
+  function ask(opened) {
+    var idle = quiet();
+    document.querySelectorAll('[data-page-notice][hx-get]').forEach(function (box) {
+      if (notHere(box)) return;
+      var age = Number(box.getAttribute('data-max-age')) * 1000;
+      var showing = box.offsetHeight > 0;
+      var old = age > 0 && Date.now() - (askedAt[box.id] || 0) > age;
+      if (opened ? showing || old : old && (showing || idle)) window.htmx.trigger(box, 'ut:page-shown');
+    });
+  }
+
+  function touch(e) {
+    lastTouch = Date.now();
+    touched = true;
+    if (e.type === 'pointerdown' || e.type === 'touchstart') down = true;
+    else if (e.type === 'pointerup') down = false;
+    else if (e.type === 'touchend' || e.type === 'touchcancel') down = e.touches.length > 0;
+    // A press on the notice itself decides: an older answer may not undo it.
+    var box = e.type === 'pointerdown' && e.target && e.target.closest && e.target.closest('[data-page-notice]');
+    if (box) delete kept[box.id];
+  }
+  ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'touchcancel', 'keydown', 'wheel'].forEach(function (n) {
+    document.addEventListener(n, touch, { capture: true, passive: true });
+  });
+  // A mouse released outside the window sends no pointerup.
+  window.addEventListener('blur', function () { down = false; });
+  window.addEventListener('load', function () { loaded = true; shownAt = Date.now(); });
+
   document.addEventListener('htmx:afterSettle', function (e) {
     var d = e.detail || {};
     if (!d.requestConfig || !d.requestConfig.boosted || !d.xhr || d.xhr === lastXhr) return;
     lastXhr = d.xhr; // htmx fires once per settled element
-    shownAt = Date.now();
-    touched = false;
-    document.querySelectorAll('[data-page-notice][hx-get]').forEach(function (box) {
-      if (due(box)) window.htmx.trigger(box, 'ut:page-shown');
+    shownAt = lastTouch = Date.now();
+    touched = down = false;
+    boxes().forEach(function (box) {
+      if (!box.hasAttribute('hx-preserve')) delete shows[box.id]; // a new, empty box
+      if (notHere(box)) show(box, '');
     });
+    settle();
+    ask(true);
   });
-  // News pushed from outside (pairing-stream.js): the next page asks.
+  // News pushed from outside (pairing-stream.js): ask at the next moment.
   document.addEventListener('tills-changed', function (e) {
-    var box = document.getElementById('pairing-notice-mount');
-    if (box && e.detail && e.detail.pushed) askedAt.delete(box);
+    if (e.detail && e.detail.pushed) delete askedAt['pairing-notice-mount'];
   });
   document.addEventListener('htmx:beforeRequest', function (e) {
     var el = (e.detail || {}).elt;
-    if (notice(el)) askedAt.set(el, Date.now());
-  });
-  document.addEventListener('htmx:afterRequest', function (e) {
-    var d = e.detail || {};
-    if (notice(d.elt) && !d.successful) askedAt.delete(d.elt);
+    if (kindOf(el)) askedAt[el.id] = Date.now();
   });
   document.addEventListener('htmx:beforeSwap', function (e) {
     var d = e.detail || {};
     var box = d.target;
-    var kind = notice(box);
-    if (!kind || !window.utPageSettled()) return;
+    if (!kindOf(box) || !d.shouldSwap) return;
+    var html = String(d.serverResponse || '').trim();
     var rc = d.requestConfig || {};
     // A control inside the notice, or the event its answer fires.
-    if (rc.elt && rc.elt !== box && box.contains(rc.elt)) return;
-    if (rc.elt === box && rc.triggeringEvent && rc.triggeringEvent.type !== 'ut:page-shown') return;
-    if (kind === 'urgent' && (String(d.serverResponse || '').trim() || !box.offsetHeight)) return;
+    var own = (rc.elt && rc.elt !== box && box.contains(rc.elt)) ||
+      (rc.elt === box && rc.triggeringEvent && rc.triggeringEvent.type !== 'ut:page-shown');
+    if (own) { delete kept[box.id]; shows[box.id] = html; blank(box, false); return; }
     d.shouldSwap = false;
-    askedAt.delete(box);
+    var over = isOver(html);
+    if (mayChange(box, over)) { show(box, html); return; }
+    if (shows[box.id] === html) { delete kept[box.id]; blank(box, false); return; }
+    kept[box.id] = { html: html, over: over, at: Date.now() };
+    if (over) blank(box, true);
   });
+  var ticks = 0;
+  setInterval(function () {
+    settle();
+    if (++ticks % 5 === 0 && !document.hidden && window.htmx) ask(false);
+  }, 1000);
 })();
 
 // ADR-0176 (ut-docs#5366) notices glue. (1) A toast is never shown while the

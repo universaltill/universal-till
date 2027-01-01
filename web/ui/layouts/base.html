@@ -911,10 +911,11 @@
          `hx-history-elt` + `hx-history="false"`: htmx snapshots nothing. -->
     <div id="ut-page" hx-boost="true" hx-history-elt hx-history="false">
     {{- /* Notices above the page never move it under a finger. data-page-notice
-         "calm": asked as a page opens (when it shows something, or its last
-         answer is older than data-max-age seconds) or after the person's own
-         press, never on a timer. "urgent": also on a timer, may appear at once,
-         but goes only the same way. Rule and glue: app.js, "page notices". */}}
+         "calm": appears or goes as a page opens, after the person's own press, or
+         after a quiet minute (no touch, no sale, no dialog). "urgent": has a
+         timer and appears at once, except while a finger is down or just was.
+         data-max-age: seconds until it is asked again. data-not-on: pages it is
+         not meant for (the server's own rule). Glue: app.js, "page notices". */}}
     {{/* ADR-0176 (ut-docs#5366): the critical-notice strip. In flow at the top
          of the main region on every page, never an overlay, never blocks
          checkout. The mount is a persistent polite live region (so the strip
@@ -998,26 +999,26 @@
          partial's own #shop-name-notice root, and hx-preserve so boosted
          navigation keeps what it shows until the new page's answer is
          there, so nothing blinks. -->
-    <div id="shop-name-notice-mount" data-page-notice="calm" data-max-age="60" hx-sync="this:replace" hx-get="/ui/shop-name-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
+    <div id="shop-name-notice-mount" data-page-notice="calm" data-max-age="60" data-not-on="/ /name-shop" hx-sync="this:replace" hx-get="/ui/shop-name-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
     {{/* ut-docs#7720: the one dismissible "add your shop's details" reminder
          (GET /ui/shop-details-notice; empty unless every condition of
          shopDetailsReminderDue holds, never next to a tier-1 nudge). */}}
-    {{/* ut-docs#7716: reminder between notice-read prompts (GET /ui/notice-read-banner; empty unless noticeReadBannerDue; beats the shop-details reminder, loses to the name-shop banner). */}}<div id="notice-read-banner-mount" data-page-notice="calm" data-max-age="300" hx-sync="this:replace" hx-get="/ui/notice-read-banner" hx-trigger="load, ut:page-shown" hx-preserve></div>
-    {{/* ut-docs#9054: Android only; web/public/android-update.js asks the shell and fills it. No hx-preserve: never carried onto the sale screen. */}}<div id="night-update-mount" data-page-notice="calm"></div>
-    <div id="shop-details-notice-mount" data-page-notice="calm" data-max-age="300" hx-sync="this:replace" hx-get="/ui/shop-details-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
+    {{/* ut-docs#7716: reminder between notice-read prompts (GET /ui/notice-read-banner; empty unless noticeReadBannerDue; beats the shop-details reminder, loses to the name-shop banner). */}}<div id="notice-read-banner-mount" data-page-notice="calm" data-max-age="300" data-not-on="/ /name-shop /notice-read" hx-sync="this:replace" hx-get="/ui/notice-read-banner" hx-trigger="load, ut:page-shown" hx-preserve></div>
+    {{/* ut-docs#9054: Android only; web/public/android-update.js asks the shell and fills it. No hx-preserve: never carried onto the sale screen. */}}<div id="night-update-mount" data-page-notice="calm" data-not-on="/ /name-shop /settings"></div>
+    <div id="shop-details-notice-mount" data-page-notice="calm" data-max-age="300" data-not-on="/ /name-shop /settings" hx-sync="this:replace" hx-get="/ui/shop-details-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
     <!-- ut-docs#5058: "Replaced by <name>: sales here are not reported" —
          GET /ui/replaced-banner (replaced_till.go, replaced_banner.html),
          empty unless the shop's owner replaced this till as main till. Same
          innerHTML-swap placeholder shape and reasons as the mounts above;
          the state changes at most once, so 60s is plenty. -->
     <div id="replaced-banner-mount" data-page-notice="urgent" hx-sync="this:replace" hx-get="/ui/replaced-banner" hx-trigger="load, every 60s, ut:page-shown" hx-preserve></div>
-    {{/* ut-docs#8841: card payments wait for a manager (GET /ui/payment-attention-line; empty for anyone else and when nothing waits). Asked again when one is settled. */}}<div id="payment-attention-line-mount" data-page-notice="calm" data-max-age="60" hx-sync="this:replace" hx-get="/ui/payment-attention-line" hx-trigger="load, ut:page-shown, ut:payment-attention from:body" hx-preserve></div>
+    {{/* ut-docs#8841: card payments wait for a manager (GET /ui/payment-attention-line; empty for anyone else and when nothing waits). Asked again when one is settled. */}}<div id="payment-attention-line-mount" data-page-notice="urgent" hx-sync="this:replace" hx-get="/ui/payment-attention-line" hx-trigger="load, every 60s, ut:page-shown, ut:payment-attention from:body" hx-preserve></div>
     <!-- ut-docs#5127 UT-1b: "<shop> asked to move this till into their
          shop. Review" -- GET /ui/move-approval-notice (move_approval.go,
          move_approval_notice.html), empty for a cashier, on a joined till,
          on the sale screen, or when no move waits. Same innerHTML-swap
          placeholder shape and reasons as the mounts above. -->
-    <div id="move-approval-notice-mount" data-page-notice="calm" data-max-age="30" hx-sync="this:replace" hx-get="/ui/move-approval-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
+    <div id="move-approval-notice-mount" data-page-notice="calm" data-max-age="30" data-not-on="/" hx-sync="this:replace" hx-get="/ui/move-approval-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
     <!-- ut-docs#2343: theme-sync poll, every 30s from every open page.
          hx-swap="none" -- GET /ui/theme-sync's response is an OOB swap of
          THIS div's own id (id="theme-sync-poll", carrying the live theme

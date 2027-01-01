@@ -803,16 +803,16 @@
     
     <div id="test-shop-banner-mount" data-page-notice="calm" data-max-age="60" hx-sync="this:replace" hx-get="/ui/test-shop-chip" hx-trigger="load, ut:page-shown" hx-preserve></div>
     
-    <div id="shop-name-notice-mount" data-page-notice="calm" data-max-age="60" hx-sync="this:replace" hx-get="/ui/shop-name-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
+    <div id="shop-name-notice-mount" data-page-notice="calm" data-max-age="60" data-not-on="/ /name-shop" hx-sync="this:replace" hx-get="/ui/shop-name-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
     
-    <div id="notice-read-banner-mount" data-page-notice="calm" data-max-age="300" hx-sync="this:replace" hx-get="/ui/notice-read-banner" hx-trigger="load, ut:page-shown" hx-preserve></div>
-    <div id="night-update-mount" data-page-notice="calm"></div>
-    <div id="shop-details-notice-mount" data-page-notice="calm" data-max-age="300" hx-sync="this:replace" hx-get="/ui/shop-details-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
+    <div id="notice-read-banner-mount" data-page-notice="calm" data-max-age="300" data-not-on="/ /name-shop /notice-read" hx-sync="this:replace" hx-get="/ui/notice-read-banner" hx-trigger="load, ut:page-shown" hx-preserve></div>
+    <div id="night-update-mount" data-page-notice="calm" data-not-on="/ /name-shop /settings"></div>
+    <div id="shop-details-notice-mount" data-page-notice="calm" data-max-age="300" data-not-on="/ /name-shop /settings" hx-sync="this:replace" hx-get="/ui/shop-details-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
     
     <div id="replaced-banner-mount" data-page-notice="urgent" hx-sync="this:replace" hx-get="/ui/replaced-banner" hx-trigger="load, every 60s, ut:page-shown" hx-preserve></div>
-    <div id="payment-attention-line-mount" data-page-notice="calm" data-max-age="60" hx-sync="this:replace" hx-get="/ui/payment-attention-line" hx-trigger="load, ut:page-shown, ut:payment-attention from:body" hx-preserve></div>
+    <div id="payment-attention-line-mount" data-page-notice="urgent" hx-sync="this:replace" hx-get="/ui/payment-attention-line" hx-trigger="load, every 60s, ut:page-shown, ut:payment-attention from:body" hx-preserve></div>
     
-    <div id="move-approval-notice-mount" data-page-notice="calm" data-max-age="30" hx-sync="this:replace" hx-get="/ui/move-approval-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
+    <div id="move-approval-notice-mount" data-page-notice="calm" data-max-age="30" data-not-on="/" hx-sync="this:replace" hx-get="/ui/move-approval-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
     
     
     <div id="theme-sync-poll" hx-get="/ui/theme-sync" hx-trigger="load, every 30s" hx-swap="none"></div>

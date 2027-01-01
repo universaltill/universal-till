@@ -17,17 +17,24 @@ timer put it on a page that was already open.
 
 ## Rule now (`data-page-notice` in `base.html`, glue in `app.js`)
 
-- "calm": asked as a page opens, or after the person's own press. No timer. Applies to: pairing request,
-  link this till, test shop, name your shop, notice to read, shop details, payments need a look, move
-  request. The Android night update notice follows the same rule.
-- As a page opens inside the shell, a notice is asked again only if it shows something or its last
-  answer is older than `data-max-age`. Quick taps on the rail cost no extra requests.
-- An answer that comes after a touch, or more than 2 s after the page opened, is dropped. The next
-  page asks again.
-- "urgent" keeps its timer and may appear at once, but does not go by itself: the critical platform
-  notice (ADR-0176) and "this till was replaced" (sales here reach nobody).
-- A pairing request pushed from outside no longer opens the top notice on an open page. The list on the
-  Tills page still updates at once.
+An answer takes its place only:
+
+- as a page opens (within 2 s, before any touch);
+- after the person's own press on the notice;
+- after a quiet minute: no touch, no sale and no dialog open;
+- if it is "urgent", also at any time the hand has been off for a second.
+
+An answer that may not yet is kept for up to 5 minutes and takes its place at the first such moment, so a
+slow till shows it as the next page opens. An answer that says a notice is over makes it blank in its
+place at once; its room closes at the next such moment. So a pairing notice does not outlive its request.
+
+- Urgent, with their timer: the critical platform notice (ADR-0176), "this till was replaced", and "card
+  payments need a look" (money; a finished sale is not a page opening).
+- Calm: pairing request, link this till, test shop, name your shop, notice to read, shop details, move
+  request, Android night update. Asked again as a page opens (if showing, or older than `data-max-age`),
+  while showing, and when the till is quiet. Quick taps on the rail cost no extra requests.
+- `data-not-on` names the pages a notice is not meant for. It is not carried there. A Go test pins the
+  list; the handlers' own rule stays the authority.
 
 ## Left as it is
 
@@ -38,3 +45,9 @@ timer put it on a page that was already open.
 
 `e2e/tests/page-notices-hold-still.spec.ts` (real page and htmx, played answers, controlled clock) and
 `TestNoticesAboveThePageHaveNoTimer`. Both were red before the fix.
+
+## Review, 2027-01-01
+
+An independent review sent the first version back: the payments line could stay unseen all day on the sale
+screen, answers slower than 2 s were never shown, a reminder could get stuck on the sale screen, and a
+pairing request was missed there. The rule above is the corrected one; each point has a case in the spec.

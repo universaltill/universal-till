@@ -59,7 +59,7 @@ func TestPaymentAttentionLine(t *testing.T) {
 // page and right after sign-in, and it does not need the notification bell.
 func TestPaymentAttentionLineIsOnEveryPage(t *testing.T) {
 	base := readFileForTest(t, repoRootForTest(t)+"/web/ui/layouts/base.html")
-	const mount = `<div id="payment-attention-line-mount" data-page-notice="calm" data-max-age="60" hx-sync="this:replace" hx-get="/ui/payment-attention-line" hx-trigger="load, ut:page-shown, ut:payment-attention from:body" hx-preserve></div>`
+	const mount = `<div id="payment-attention-line-mount" data-page-notice="urgent" hx-sync="this:replace" hx-get="/ui/payment-attention-line" hx-trigger="load, every 60s, ut:page-shown, ut:payment-attention from:body" hx-preserve></div>`
 	if !strings.Contains(base, mount) {
 		t.Fatalf("base.html lacks %s", mount)
 	}
