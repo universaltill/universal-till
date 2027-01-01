@@ -423,7 +423,7 @@ func TestReinstallWithinThirtyDaysRestoresData(t *testing.T) {
 func TestRetentionPeriodBlocksDeleteNowAndPrune(t *testing.T) {
 	// Fixed days: the period ends with a calendar year, so the distance to its
 	// end depends on the day of the uninstall.
-	for _, day := range []string{"2027-01-01T00:00:00Z", "2027-06-15T12:00:00Z", "2027-12-31T23:59:59Z"} {
+	for _, day := range []string{"2024-01-01T00:00:00Z", "2024-06-15T12:00:00Z", "2024-12-31T23:59:59Z"} {
 		t.Run(day, func(t *testing.T) {
 			m, clock := newMgr(t)
 			now, err := time.Parse(time.RFC3339, day)
@@ -441,7 +441,7 @@ func TestRetentionPeriodBlocksDeleteNowAndPrune(t *testing.T) {
 			if err := m.DeleteNow("tax"); !errors.Is(err, ErrRetained) {
 				t.Fatalf("DeleteNow = %v, want ErrRetained", err)
 			}
-			*clock = time.Date(2037, time.December, 31, 23, 59, 59, 0, time.UTC)
+			*clock = time.Date(2034, time.December, 31, 23, 59, 59, 0, time.UTC)
 			if err := m.DeleteNow("tax"); !errors.Is(err, ErrRetained) {
 				t.Fatalf("DeleteNow on the last day = %v, want ErrRetained", err)
 			}
@@ -451,7 +451,7 @@ func TestRetentionPeriodBlocksDeleteNowAndPrune(t *testing.T) {
 			if _, err := os.Stat(dst); err != nil {
 				t.Fatal("retained data disappeared")
 			}
-			*clock = time.Date(2038, time.January, 1, 0, 0, 0, 0, time.UTC)
+			*clock = time.Date(2035, time.January, 1, 0, 0, 0, 0, time.UTC)
 			if err := m.DeleteNow("tax"); err != nil {
 				t.Fatalf("DeleteNow after retention: %v", err)
 			}
