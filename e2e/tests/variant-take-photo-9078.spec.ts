@@ -344,6 +344,32 @@ test('4: a photo that arrives when another item is open says so, and lands nowhe
   await expect(page.locator(OFFER)).toBeHidden();
 });
 
+// Right after the switch the first item's rows can still be there: the new
+// rows come only when the server answers.
+for (const from of ['camera', 'preview', 'file'] as const) {
+  test(`4: the message also comes before the other item's rows are there (${from})`, async ({ page }) => {
+    await prepare(page, from === 'preview' ? 'desktop' : 'android', { camera: from === 'preview' });
+    await openVariants(page);
+    let release = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    await page.route(/item-variants\?item_id=itm009/, async (route) => { await gate; await route.continue(); });
+    if (from !== 'file') await take(page).click();
+    if (from === 'preview') {
+      await expect(page.locator(finder)).toBeVisible();
+      await page.evaluate(() => { (window as any).__blobs = []; });
+      await page.locator(capture).click();
+    } else await hand(page, from === 'camera' ? CAMERA : FILE, true);
+    await held(page);
+    await openOther(page, 'variants');
+    await letGo(page);
+    await expect(page.locator('#item-form-msg')).toContainText(LOST);
+    await expect(page.locator(OFFER)).toBeHidden();
+    expect(await uploads(page)).toHaveLength(0);
+    release();
+    await expect(page.locator('#catalog-variants')).toHaveAttribute('data-item-id', 'itm009');
+  });
+}
+
 for (const from of ['#image-file', CAMERA]) {
   test(`5: the item's photo from ${from} is not given to an item opened meanwhile`, async ({ page }) => {
     await prepare(page, 'android');

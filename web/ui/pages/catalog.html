@@ -1983,7 +1983,7 @@
       if (photoOwner.variant === variant && photoOwner.item === currentItem()) return;
       stopViewfinder();
     }
-    photoOwner = { item: currentItem(), variant: variant };
+    photoOwner = { item: variant ? opener.form.elements.panelItem.value : currentItem(), variant: variant };
     viewfinderOpener = opener;
     document.getElementById('image-viewfinder-for').textContent = name;
     if (variant) document.getElementById('variant-photo-host').appendChild(viewfinder);
@@ -2024,8 +2024,8 @@
       var file = new File([blob], 'catalog-photo.jpg', { type: blob.type });
       // Another row's camera may be open by now: that one stays.
       if (run === cameraRun) stopViewfinder();
-      if (owner.variant) { setVariantPhoto(owner.variant, file, 'camera'); return; }
       if (owner.item !== currentItem()) { photoLost(); return; }
+      if (owner.variant) { setVariantPhoto(owner.variant, file, 'camera'); return; }
       var dt = new DataTransfer();
       dt.items.add(file);
       imageFileInput.files = dt.files;
@@ -2082,8 +2082,8 @@
     if (!picked) return;
     var owner = photoOwner || { item: currentItem(), variant: '' };
     shrinkPhoto(picked).then(function (file) {
-      if (owner.variant) { setVariantPhoto(owner.variant, file, 'camera'); return; }
       if (owner.item !== currentItem()) { photoLost(); return; }
+      if (owner.variant) { setVariantPhoto(owner.variant, file, 'camera'); return; }
       var dt = new DataTransfer();
       dt.items.add(file);
       imageFileInput.files = dt.files;
@@ -2107,7 +2107,7 @@
   }
   function setVariantPhoto(id, file, kind) {
     var input = variantInput(id);
-    if (!input) { photoLost(); return; } // the panel shows another item now
+    if (!input) { photoLost(); return; } // the row is gone
     variantPhotoFrom = { variant: id, kind: kind };
     var dt = new DataTransfer();
     dt.items.add(file);
@@ -2141,8 +2141,12 @@
     if (!f || !input.closest('.vg-img-upload')) return;
     if (input.utSmall) { input.utSmall = false; return; }
     ev.stopPropagation();
-    var id = input.form.elements.variant_id.value;
-    shrinkPhoto(f, true).then(function (small) { setVariantPhoto(id, small, 'file'); });
+    var id = input.form.elements.variant_id.value, item = input.form.elements.panelItem.value;
+    shrinkPhoto(f, true).then(function (small) {
+      // The old rows stay until the next item's are there, so ask for the item.
+      if (item !== currentItem()) { photoLost(); return; }
+      setVariantPhoto(id, small, 'file');
+    });
   }, true);
   // ut-docs#3127: the operator chose in the "Remove background" panel. The
   // PNG (or the untouched original) is already in #image-file; mirror it,

@@ -2,8 +2,10 @@
 
 Independent review of `aef9cbba7` (this commit only, base `5f9a8c6e4`), by an agent that did not write it.
 
-**Verdict: fix first.** A variant's photo can land on another variant in two ordinary sequences. Both
-fixes are small. No photo of a variant landed on the item, or the other way round.
+**Verdict: ship, as of `1b7b13b2b` (round 2, at the end).**
+
+Round 1 said: fix first. A variant's photo could land on another variant in two ordinary sequences. No
+photo of a variant landed on the item, or the other way round.
 
 ## Findings
 
@@ -57,3 +59,34 @@ author's remark failed as described. With a trial fix for all four, all 52 tests
 Go tests for variants, images, lock, demo mode and the offer; guards for texts, inline handlers and help.
 
 Not checked: a real camera on any device. `guard-docs-shots` was left out on request.
+
+## Round 2: `1b7b13b2b`
+
+All four findings and the item's Choose File are fixed. The failing cases of round 1 now pass: the second
+row's press takes the preview over, and the preview names the variant; Retake stays with the variant in the
+offer; a press while the picture is encoded changes nothing; a late camera is stopped. No new way was found
+to put a photo on a variant or item it was not taken for.
+
+Two things are left. Neither blocks.
+
+1. **Low, new: the "not saved" message has a gap.** `catalog.html:2027`, `:2085` and `:2145`. Right after
+   another item is opened, the old rows are still there until the server answers. A variant's photo that is
+   ready in that gap still finds its old row. With the Remove background offer it is then lost without a
+   message. Without the offer it is saved on the right variant, but can start 2. Fix: compare the item for
+   variants too, as the item's own photo does. Tried on the two camera paths: the message comes, and the
+   tests stay green.
+2. **Medium, older, its own card: the editor can show another item's variants.** Save something in a
+   variant row, close, and open another item at once. If the first answer comes before the second item's
+   rows, the first item's rows stay under the second item's name. A price, barcode or photo entered there
+   goes to the first item. Shown with delayed answers. It happens in the same way in `5f9a8c6e4`, also
+   with a plain price save, so this change did not bring it.
+
+The row: picture above two stacked buttons. Seen at 1280 px in English and 360 px in Persian: no page
+overflow, and the barcode cell is free again at 1280 px.
+
+Run in a scratch copy: the same specs as in round 1, with the new cases of the author, all green; the
+review's cases green except 2 above. One review case first failed because it pressed Capture before the new
+preview had a picture; with the wait it passes. Go tests of the catalog package and the guards for texts,
+inline handlers and help pass.
+
+Not checked: a real camera with this version.

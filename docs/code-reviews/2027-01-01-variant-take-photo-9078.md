@@ -29,6 +29,8 @@ photo was over the server's 6-megapixel limit. It now has two buttons, Take a Ph
 - A photo that is ready only after another item was opened is not saved, and the editor says so. This also
   holds for the item's own picture, which went to the newly opened item before.
 - The item's Choose File makes a photo over 6 megapixels small too, whatever its file size.
+- Round 2, leftover 1: a variant's photo asks for the open item too (camera, preview, Choose File), so the
+  message also comes while the first item's rows are still there. Three tests, red before.
 
 ## Tests
 
