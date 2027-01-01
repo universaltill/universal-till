@@ -131,3 +131,6 @@ Low, no need to hold the merge:
 The other fixed pauses in that file before a close are safe: closing ends a running
 grow first (`popupClose`). Run here: wizard test 5 times, the popup file once, green
 in Chromium. WebKit was not run here.
+
+**Release workflow, `8dadafaf4`: ship.** Worst case about 45 of 55 minutes (download 27: 15 of pauses, five tries of 2 to 2.5; the rest 7, or 18 if the APK build repeats too); no later job or token runs out.
+The pauses are as the comment says, but the failed run tried for 16.5 minutes, not five (five were the pauses), so a longer wait helps without a promise; `play-publish.yml:256` still has the short pauses.

@@ -738,7 +738,7 @@ jobs:
     needs: [prepare, goreleaser]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.goreleaser.result != 'skipped' && needs.goreleaser.result != 'cancelled' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 55 # ~15 min more than a normal build: the pauses below
+    timeout-minutes: 55 # normally ~8; up to ~45 when Maven Central does not answer
     permissions:
       contents: write
     outputs:
