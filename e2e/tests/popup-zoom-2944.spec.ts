@@ -169,8 +169,8 @@ test.describe('popup zoom (ut-docs#2944, ADR-0122 §5)', () => {
     expect(rec!.duration).toBe(300);
 
     // Transient: nothing left on the dialog after the last frame. Polled: on a
-    // slow runner the 300 ms grow is still drawing its last frames after 450.
-    await expect.poll(() => page.locator('#modifier-modal').evaluate((el) => getComputedStyle(el).transform)).toBe('none');
+    // slow runner the 300 ms grow may start late. One that hangs stays red.
+    await expect.poll(() => page.locator('#modifier-modal').evaluate((el) => getComputedStyle(el).transform), { timeout: 3000 }).toBe('none');
 
     // A slower shrink, so the assertions below provably land mid-motion.
     // ADR-0123 (#2987): the CLOSE has its own token/curve, --ut-zoom-close-ms

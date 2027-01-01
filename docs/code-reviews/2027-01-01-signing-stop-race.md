@@ -94,3 +94,40 @@ No open findings that need work.
 
 Run with the race detector: the package three times, the stop tests 200 times and
 50 times on one CPU, all green. Still simulator only.
+
+## Two browser tests on the same branch: `b0b4ca233`
+
+**Verdict: ship, once the WebKit job is green on this commit.** Tests only. Both
+still prove what they proved.
+
+**Wizard, "busy state" (`login.spec.ts`).** The explanation fits the log: all three
+tries ended with "Execution context was destroyed" after more than 5 s, so the click
+came back only when the 4 s answer had arrived. Why it began now is not known; the
+old test passes here with the same Playwright version. The first press is now a
+script click, so this test no longer shows that a finger can reach the button. Other
+tests in the file press it for real.
+
+**Popup, "Full: an item tap" (`popup-zoom-2944.spec.ts`).** The explanation is right
+for the two retries (99.9 % and 99.8 %: a late but running grow). It is not right for
+the first try. 0.304923 is exactly the first frame: a grow stopped on purpose gives
+the same number here. So 450 ms after the tap it had not moved at all. The log cannot
+tell a late start from a hang in that try; the retries speak for a late start. The
+new test can tell them apart: a hang is still red, after 10 s.
+
+| Fault put in on purpose (scratch copy, Chromium) | New test |
+|---|---|
+| wizard: second press not refused | red (2 requests) |
+| wizard: busy state never set | red |
+| popup: grow hangs on its first frame | red |
+| popup: grow starts 3 s late | **green** |
+
+Low, no need to hold the merge:
+
+1. `popup-zoom-2944.spec.ts:173` takes the general limit of 10 s, so a popup that
+   stays tiny for some seconds passes. A limit of its own, about 3 s, would be closer.
+2. The comment at line 171 says "last frames"; the first try had not started. Better:
+   "may start late".
+
+The other fixed pauses in that file before a close are safe: closing ends a running
+grow first (`popupClose`). Run here: wizard test 5 times, the popup file once, green
+in Chromium. WebKit was not run here.
