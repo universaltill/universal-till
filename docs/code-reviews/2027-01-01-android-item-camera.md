@@ -3,8 +3,9 @@
 Independent review of `550bcedca` and `1e48c7a37` (release note only), base `2047ba9f8`, by an agent that did not
 write it.
 
-**Verdict: fix first, as of `9bc131ee6` (round 2, at the end).** The app part is
-ready. The new test library stops CI, and would stop the release.
+**Verdict: ship, as of `2678dd893` (round 3, at the end).** Android CI must be green
+before the merge. Round 2 said: fix first, because the new test library stopped CI
+and would have stopped the release.
 
 Round 1 said: fix first. The cause and the fix in the app were right; two things
 turned CI red, and one silent way to the gallery was left.
@@ -97,3 +98,41 @@ Checked in a scratch copy:
   universal and Play do not name it. The arm64 and universal debug APKs and the Play
   bundle hold the word once, from AndroidX AppCompat itself. The reader's release
   classpath was not listed.
+
+## Round 3: `2678dd893`
+
+The fault of round 2 is fixed. Nothing blocks.
+
+- **The release builds when the mirror is down.** In a scratch copy the mirror was a
+  dead address and the jar a version that is not on the machine. `robolectricJars`
+  failed, as it must. `resolveBuildDependencies` passed, for the shops' builds and for
+  Play (113 files). The task lists of the three release APKs and the Play bundle name
+  no Robolectric task.
+- **Nothing else comes from the mirror.** All dependencies were asked for again with
+  the dead mirror: 0 requests to it, only Google and Maven Central. Plugins have their
+  own list, which did not change.
+- **The jar is the same file:** the SHA-1 of the copy in the build folder equals the one
+  Maven Central publishes, and its size and MD5 equal the mirror's.
+- **The manifest check passes on good manifests:** arm64, armv7 and universal release,
+  Play release, and arm64 debug with Tap to Pay. It reads XML, so order and line breaks
+  do not matter. It needs only Python, like the manifest checks beside it.
+
+Low, can stay:
+
+1. **The check can refuse a good manifest in one case.** It wants the paths entry from
+   every provider with `grantUriPermissions="true"`, also one that is not a
+   `FileProvider`. No library brings such a provider today. If one comes, android-ci
+   fails first, on the pull request (`check-android-camera-provider.sh:32`).
+2. **`play-publish.yml` does not run the check.** android-ci checks the same Play
+   release manifest, so "every shipped build, also in the release" in the README is
+   true for the APKs only.
+
+Not checked: a photo with the real camera on a tablet.
+
+## Tried on a device (by the author, not the reviewer)
+
+Android 16 tablet, arm64 debug build with the fix, 1 January 2027: Take a Photo
+asked for the camera, the system camera opened, the photo came back and was
+saved on the item. Permission refused: the message, then the saved photos.
+Before the fix, 0.50.2 on the same tablet opened the gallery. Not tried: a
+category photo, a pinned screen.
