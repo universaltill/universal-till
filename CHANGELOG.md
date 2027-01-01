@@ -11,6 +11,7 @@ Release notes for the till. Versions come from the release tag
   Photo** and **Choose File** beside its picture, as the item has. Before, the
   camera icon opened the gallery. A large photo is made smaller before it is
   sent, so a photo from a tablet's camera is no longer refused for its size.
+  The same now holds for every file chosen for an item.
 
 ### Fixed
 

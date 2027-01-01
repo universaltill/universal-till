@@ -589,6 +589,8 @@
                  `.field-pair` never actually hid. Layout lives on the inner
                  div instead, which is never hidden. -->
             <div id="image-viewfinder" hidden>
+              {{/* ut-docs#9078: whose photo it takes; a variant's name, empty for the item. */}}
+              <div id="image-viewfinder-for"></div>
               <!-- .camera-overlay-video (app.css) is the sizing/aspect-ratio
                    class shared by the AI-identify and #548 barcode-scan camera
                    previews — without it the video renders at its raw
@@ -1779,16 +1781,20 @@
   var viewfinderCancelBtn = document.getElementById('image-viewfinder-cancel-btn');
   var viewfinderMsg = document.getElementById('image-viewfinder-msg');
   var cameraBtn = document.getElementById('image-camera-btn');
-  var VIEWFINDER_MSG = { notReady: "{{ T "catalog.viewfinder.not_ready" }}", addPhoto: "{{ T "catalog.add_photo" }}", unavailable: "{{ T "catalog.camera_unavailable" }}" };
+  var VIEWFINDER_MSG = { notReady: "{{ T "catalog.viewfinder.not_ready" }}", addPhoto: "{{ T "catalog.add_photo" }}", unavailable: "{{ T "catalog.camera_unavailable" }}", lost: "{{ T "catalog.photo_item_changed" }}" };
   var viewfinderStream = null;
-  // ut-docs#9078: whose photo the camera takes: null is the item, otherwise
-  // the variant's id. The camera input and the viewfinder serve both.
-  var photoVariant = null;
+  // ut-docs#9078: whose photo the camera takes. variant '' is the item's own
+  // picture. Every photo is made small first, so the owner is read when it is
+  // taken, never when it is ready. null: no camera button was pressed yet.
+  var photoOwner = null;
+  function currentItem() { return document.getElementById('image-item-id').value; }
+  // Another item was opened before the photo was ready: say so.
+  function photoLost() { renderNotice(msg, 'error', VIEWFINDER_MSG.lost, true); }
   var viewfinderHome = viewfinder.nextElementSibling;
   var variantPanel = document.getElementById('item-form-panel-variants');
   var viewfinderOpener = cameraBtn;
   function cameraMsg(text) {
-    document.getElementById(photoVariant ? 'variant-photo-msg' : 'image-msg').textContent = text;
+    document.getElementById(photoOwner && photoOwner.variant ? 'variant-photo-msg' : 'image-msg').textContent = text;
   }
   // ut-docs#3133: preview of the current / just-taken picture. A pending
   // (not yet uploaded) file shows through an object URL, revoked when
@@ -1832,6 +1838,7 @@
   // item it was chosen for — drop it on item switch/reset (or "Upload
   // Image" would save it onto the next item) and once it has been saved.
   function clearPendingImage() {
+    if (viewfinderBusy && photoOwner.item !== currentItem()) stopViewfinder();
     imageFileInput.value = '';
     imageFileCamera.value = '';
     imageFileNameEl.textContent = '';
@@ -1871,9 +1878,13 @@
   // fire a second, overlapping getUserMedia call and leak the first
   // stream's tracks.
   var viewfinderBusy = false;
+  // One number per camera start. A camera that answers after its start was
+  // given up (tab, editor or item left, another owner) is stopped at once.
+  var cameraRun = 0;
 
   function stopViewfinder() {
     viewfinderBusy = false;
+    cameraRun++;
     if (viewfinderStream) {
       viewfinderStream.getTracks().forEach(function (t) { t.stop(); });
       viewfinderStream = null;
@@ -1910,16 +1921,18 @@
   }
   function openViewfinder() {
     viewfinderBusy = true;
-    var cameraGaveUp = false, cameraTimer = setTimeout(function () {
+    var run = ++cameraRun;
+    var cameraTimer = setTimeout(function () {
+      if (run !== cameraRun) return;
       // A desktop webview with no camera access never answers: stop waiting so
       // the button works again, and say so (the picker below does nothing there).
-      cameraGaveUp = true; viewfinderBusy = false;
+      cameraRun++; viewfinderBusy = false;
       cameraMsg(VIEWFINDER_MSG.unavailable);
     }, 5000);
     navigator.mediaDevices.getUserMedia({ video: { facingMode: viewfinderFacing() } })
       .then(function (stream) {
         clearTimeout(cameraTimer);
-        if (cameraGaveUp) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        if (run !== cameraRun) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
         cameraMsg('');
         viewfinderStream = stream;
         viewfinderVideo.srcObject = stream;
@@ -1936,8 +1949,8 @@
       })
       .catch(function () {
         clearTimeout(cameraTimer);
+        if (run !== cameraRun) return;
         viewfinderBusy = false;
-        if (cameraGaveUp) return;
         cameraMsg(VIEWFINDER_MSG.unavailable);
         imageFileCamera.click();
       });
@@ -1963,11 +1976,16 @@
     chooseBtn.textContent = VIEWFINDER_MSG.addPhoto;
     chooseBtn.style.gridColumn = '1 / -1';
   }
-  // variant: null for the item's picture, or the variant's id (#9078).
-  function takePhoto(opener, variant) {
-    if (viewfinderBusy) return; // already open or a request is in flight
-    photoVariant = variant;
+  // variant: '' for the item's picture, or the variant's id (#9078).
+  function takePhoto(opener, variant, name) {
+    if (viewfinderBusy) {
+      // already open or a request is in flight; another owner takes it over
+      if (photoOwner.variant === variant && photoOwner.item === currentItem()) return;
+      stopViewfinder();
+    }
+    photoOwner = { item: currentItem(), variant: variant };
     viewfinderOpener = opener;
+    document.getElementById('image-viewfinder-for').textContent = name;
     if (variant) document.getElementById('variant-photo-host').appendChild(viewfinder);
     else viewfinderHome.parentNode.insertBefore(viewfinder, viewfinderHome);
     imageFileCamera.value = ''; // the same picture again is a change too
@@ -1977,7 +1995,7 @@
       imageFileCamera.click();
     }
   }
-  cameraBtn.addEventListener('click', function () { takePhoto(cameraBtn, null); });
+  cameraBtn.addEventListener('click', function () { takePhoto(cameraBtn, '', ''); });
   viewfinderCancelBtn.addEventListener('click', stopViewfinder);
   document.getElementById('image-viewfinder-switch-btn').addEventListener('click', function () {
     try { localStorage.setItem('ut.scan.facing', viewfinderFacing() === 'user' ? 'environment' : 'user'); } catch (e) { /* storage off */ }
@@ -1996,6 +2014,7 @@
     // (app.js) — max 1024px long edge, JPEG: a full-resolution PNG both
     // wastes bandwidth and risks the server's 10MB upload cap silently
     // truncating instead of erroring.
+    var owner = photoOwner, run = cameraRun;
     var scale = Math.min(1, 1024 / Math.max(w, h));
     viewfinderCanvas.width = Math.round(w * scale);
     viewfinderCanvas.height = Math.round(h * scale);
@@ -2003,12 +2022,14 @@
     viewfinderCanvas.toBlob(function (blob) {
       if (!blob) { renderNotice(viewfinderMsg, 'error', VIEWFINDER_MSG.notReady); return; }
       var file = new File([blob], 'catalog-photo.jpg', { type: blob.type });
-      if (photoVariant) { stopViewfinder(); setVariantPhoto(photoVariant, file); return; }
+      // Another row's camera may be open by now: that one stays.
+      if (run === cameraRun) stopViewfinder();
+      if (owner.variant) { setVariantPhoto(owner.variant, file, 'camera'); return; }
+      if (owner.item !== currentItem()) { photoLost(); return; }
       var dt = new DataTransfer();
       dt.items.add(file);
       imageFileInput.files = dt.files;
       imageFileNameEl.textContent = file.name;
-      stopViewfinder();
       // ut-docs#3133: show the photo straight away and save it — Capture is
       // the operator's decision, a second "Upload Image" tap was the step
       // that got missed. dispatchEvent rather than requestSubmit() for the
@@ -2059,9 +2080,10 @@
   imageFileCamera.addEventListener('change', function () {
     var picked = this.files && this.files[0];
     if (!picked) return;
-    var variant = photoVariant;
+    var owner = photoOwner || { item: currentItem(), variant: '' };
     shrinkPhoto(picked).then(function (file) {
-      if (variant) { setVariantPhoto(variant, file); return; }
+      if (owner.variant) { setVariantPhoto(owner.variant, file, 'camera'); return; }
+      if (owner.item !== currentItem()) { photoLost(); return; }
       var dt = new DataTransfer();
       dt.items.add(file);
       imageFileInput.files = dt.files;
@@ -2077,15 +2099,16 @@
   // made small (shrinkPhoto), put into the row's own input and saved by its
   // form, after the "Remove background" offer when there is one. The rows are
   // swapped by htmx, so a row is always looked up by its variant's id.
-  var variantPhotoFrom = null; // { variant, kind } of the last press, for Retake
+  var variantPhotoFrom = null; // { variant, kind } of the photo in the offer, for Retake
   function variantInput(id) {
     return Array.prototype.find.call(variantPanel.querySelectorAll('.vg-img-upload input[type=file]'), function (i) {
       return i.form.elements.variant_id.value === id;
     });
   }
-  function setVariantPhoto(id, file) {
+  function setVariantPhoto(id, file, kind) {
     var input = variantInput(id);
-    if (!input) return; // the panel shows another item now
+    if (!input) { photoLost(); return; } // the panel shows another item now
+    variantPhotoFrom = { variant: id, kind: kind };
     var dt = new DataTransfer();
     dt.items.add(file);
     input.files = dt.files;
@@ -2096,14 +2119,11 @@
     else input.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   }
   function variantPhoto(opener, id, kind) {
-    variantPhotoFrom = { variant: id, kind: kind };
     document.getElementById('variant-photo-msg').textContent = '';
-    if (kind === 'camera') { takePhoto(opener, id); return; }
+    if (kind === 'camera') { takePhoto(opener, id, opener.form.getAttribute('data-variant-name')); return; }
     stopViewfinder();
     var input = variantInput(id);
-    if (!input) return;
-    input.value = '';
-    input.click();
+    if (input) input.click();
   }
   variantPanel.addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-variant-photo]');
@@ -2122,7 +2142,7 @@
     if (input.utSmall) { input.utSmall = false; return; }
     ev.stopPropagation();
     var id = input.form.elements.variant_id.value;
-    shrinkPhoto(f, true).then(function (small) { setVariantPhoto(id, small); });
+    shrinkPhoto(f, true).then(function (small) { setVariantPhoto(id, small, 'file'); });
   }, true);
   // ut-docs#3127: the operator chose in the "Remove background" panel. The
   // PNG (or the untouched original) is already in #image-file; mirror it,
@@ -2147,19 +2167,23 @@
   // if the camera is cancelled.
   if (imageFileInput) imageFileInput.addEventListener('photo-cutout:cleared', paintExistingCutout);
   // A big file from Choose File is made small here, like a camera photo
-  // (shrinkPhoto above), instead of reaching the server's size limit. The
-  // shrunk copy is put back and the change event runs again once.
-  var bigPickReplayed = false;
+  // (shrinkPhoto above), instead of reaching the server's size limits. The
+  // file is put back and the change event runs again once.
+  var pickReplayed = false;
   imageFileInput.addEventListener('change', function (ev) {
     var f = this.files && this.files[0];
-    if (bigPickReplayed) { bigPickReplayed = false; return; }
-    if (!f || f.size <= BIG_BYTES) return;
+    if (pickReplayed) { pickReplayed = false; return; }
+    if (!f) return;
     ev.stopImmediatePropagation();
-    shrinkPhoto(f).then(function (small) {
+    if (imageUploadBtn) imageUploadBtn.disabled = true; // not before it is small
+    var item = currentItem();
+    shrinkPhoto(f, true).then(function (small) {
+      if (item !== currentItem()) { photoLost(); return; }
+      if (imageFileInput.files[0] !== f) return; // a newer pick, or none, took its place
       var dt = new DataTransfer();
       dt.items.add(small);
       imageFileInput.files = dt.files;
-      bigPickReplayed = true;
+      pickReplayed = true;
       imageFileInput.dispatchEvent(new Event('change', { bubbles: true }));
     });
   });

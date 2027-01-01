@@ -200,7 +200,7 @@
                     hx-target="#gallery-frame-body" hx-swap="innerHTML">{{ TM "gallery.photos_n" "count" .GalleryCount }}</button>
             {{ end }}
             <form hx-post="/api/catalog/variant/image" hx-encoding="multipart/form-data"
-                  hx-target="#catalog-variants" hx-swap="outerHTML" class="vg-img-upload">
+                  hx-target="#catalog-variants" hx-swap="outerHTML" class="vg-img-upload" data-variant-name="{{ .Name }}">
               <input type="hidden" name="panelItem" value="{{ $.ItemID }}">
               <input type="hidden" name="variant_id" value="{{ .ID }}">
               {{/* ut-docs#3127: with "Remove background" on, a pick waits for
