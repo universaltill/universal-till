@@ -1,0 +1,62 @@
+# Android: "Take a Photo" opened the gallery
+
+Independent review of `550bcedca` and `1e48c7a37` (release note only), base `2047ba9f8`, by an agent that did not
+write it.
+
+**Verdict: fix first.** The cause and the fix in the app are right. Two things turn
+CI red, and one silent way to the gallery is left.
+
+## Cause and fix
+
+Confirmed. Without the `meta-data` entry `CaptureShotTest` fails with the same
+`IllegalArgumentException`; with it, it passes. The paths resource in the
+constructor is not enough for `getUriForFile`. The update provider has its entry.
+
+## Findings
+
+1. **High: the reader flavor's tests fail.** `src/reader/AndroidManifest.xml` removes
+   `CaptureFileProvider` on purpose, but `CaptureShotTest` is in `src/test`, which
+   the reader runs too. `testReaderDebugUnitTest`: 448 tests, 1 failed
+   (`CaptureShotTest.kt:31`). `android-ci.yml:254` runs it. Skip the test when
+   `BuildConfig.ON_READER_APP` is true. Do not add the provider to the reader: it
+   never opens a picker or camera there (`MainActivity.kt:2406`).
+2. **High: `guard-android-i18n.sh` fails.** `camera_failed` has no entry in
+   `android/i18n/strings.meta.json` (`ci.yml:519`).
+3. **Medium: permission refused is still a silent gallery.** `MainActivity.kt:461`
+   opens the picker without a word. After "don't allow" for good, Android asks no
+   more, so every tap on "Take a Photo" opens the gallery: the same picture as the
+   fault fixed here. The changelog and the release note promise that the till says
+   so. Show a message there too, best one that names the camera permission.
+4. **Medium: Robolectric's Android jar is not covered by the retry.** It is fetched
+   from Maven Central while the tests run, not by `resolveBuildDependencies`. Tried
+   with a local server that answers 429: the test fails, and `gradle-net-retry.sh`
+   says "not a network failure, no retry", because the log also says "There were
+   failing tests". Fetch the jar as a normal Gradle dependency in the download step
+   and run Robolectric offline from that folder.
+5. **Low: translations.** The repository rule is English keys only in code changes;
+   the others come from Weblate. The guard does not refuse them. Turkish and Persian
+   read well. Arabic is understandable; "تعذّر فتح الكاميرا" would match the
+   neighbouring messages better than "لم تفتح الكاميرا".
+
+## Other ways to the gallery
+
+| Case | Result (read in the code, unless said) |
+|---|---|
+| Rotation | the activity is kept (`configChanges`) |
+| Activity recreated or process ended while the camera is open | no gallery; the photo is dropped and the page loads again. Older behaviour |
+| Permission refused | gallery, silent: finding 3 |
+| No camera app | message, then the picker. The text is true in this case too |
+| Screen pinned | Android may block the camera without an error; then nothing opens. Older behaviour, not tried on a device; the item form is not on the self-order kiosk |
+| Play, universal, arm64, Tap to Pay build | `CaptureShotTest` passes in all four (run) |
+| Reader | returns before camera and picker |
+
+## Also checked
+
+- The manifest goldens of arm64, universal, armv7 and play match. The other Android,
+  release-note, date and naming guards pass.
+- Java 17, as in CI, is enough: the test is fixed to Android 14 (`sdk = [34]`).
+  Android 16 would need Java 21.
+- The release workflow builds no unit tests, so the Android jar cannot stop a
+  release. Its download step does fetch the new test libraries.
+
+Not done: no tablet was touched. Changes made on purpose were in a scratch copy.

@@ -16,6 +16,14 @@
     "description": "Message in the bar at the bottom of the till screen when the page inside the app fails to load (server not up yet, a network blip). Shown before the till's own translated error page can appear.",
     "review": "standard"
   },
+  "camera_failed": {
+    "description": "Brief message (toast) after Take a Photo when the device's camera could not be opened. The list of saved photos opens right after it.",
+    "review": "standard"
+  },
+  "camera_not_allowed": {
+    "description": "Brief message (toast) after Take a Photo when the person refused this app the camera permission, now or earlier. The list of saved photos opens right after it.",
+    "review": "standard"
+  },
   "external_link_failed": {
     "description": "Brief message (toast) when tapping a link that should open in the phone's browser fails, typically because the device has no browser app installed.",
     "review": "standard"

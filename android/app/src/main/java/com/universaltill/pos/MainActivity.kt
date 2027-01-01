@@ -458,7 +458,14 @@ class MainActivity : SelfUpdateActivity() {
             val params = pendingCaptureParams
             pendingCaptureParams = null
             if (fileChooserCallback == null) return@registerForActivityResult
-            if (granted) launchSystemCamera() else launchDocumentPicker(params)
+            if (granted) {
+                launchSystemCamera()
+            } else {
+                // after a lasting refusal Android asks nobody and answers at
+                // once: say why the saved photos open instead
+                Toast.makeText(this, R.string.camera_not_allowed, Toast.LENGTH_LONG).show()
+                launchDocumentPicker(params)
+            }
         }
 
     private fun launchSystemCamera() {

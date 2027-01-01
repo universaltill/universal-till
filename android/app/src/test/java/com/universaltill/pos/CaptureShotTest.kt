@@ -9,6 +9,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,6 +28,8 @@ class CaptureShotTest {
     // process, and Robolectric gives every test a new one.
     @Test
     fun takeAPhotoOpensTheCameraWithAnAddressItCanWriteTo() {
+        // The card reader has no photo of its own: its manifest removes the provider.
+        assumeFalse(BuildConfig.ON_READER_APP)
         val context: Context = ApplicationProvider.getApplicationContext()
         val shot = CaptureShot.create(context, 1_000)
         assertEquals("content", shot.uri.scheme)
