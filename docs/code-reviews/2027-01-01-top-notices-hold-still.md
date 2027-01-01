@@ -51,3 +51,12 @@ place at once; its room closes at the next such moment. So a pairing notice does
 An independent review sent the first version back: the payments line could stay unseen all day on the sale
 screen, answers slower than 2 s were never shown, a reminder could get stuck on the sale screen, and a
 pairing request was missed there. The rule above is the corrected one; each point has a case in the spec.
+
+## Independent review, 2027-01-01
+
+Round 1 (332428ff0): fix first, four findings (payments line unseen on the sell screen; late answers dropped; a stuck reminder; a
+missed pairing request). Round 2 (7e51dfd72): SHIP, with two low points left open:
+
+- `show()` in `app.js` puts the new notice in by hand, so `hx-preserve` inside it does not work: a till name typed in "Link this till"
+  goes back to the default when the answer changes while nobody types for a minute.
+- An answer a few minutes old can show for a moment as the next page opens, until the fresh one arrives.
