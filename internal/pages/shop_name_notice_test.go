@@ -126,10 +126,10 @@ func TestShopNameNoticeUI_EmptyWithoutSession(t *testing.T) {
 	}
 }
 
-// The base.html mount must keep polling after an empty response and must
+// The base.html mount must keep asking after an empty response and must
 // not share the partial's root id — same two bugs
 // TestPairingNoticeMount_KeepsPollingAndUsesADistinctID locks in.
-func TestShopNameNoticeMount_KeepsPollingAndUsesADistinctID(t *testing.T) {
+func TestShopNameNoticeMount_KeepsAskingAndUsesADistinctID(t *testing.T) {
 	chdirRoot(t)
 	b, err := os.ReadFile("web/ui/layouts/base.html")
 	if err != nil {
@@ -149,8 +149,8 @@ func TestShopNameNoticeMount_KeepsPollingAndUsesADistinctID(t *testing.T) {
 	if strings.Contains(tag, `hx-swap="outerHTML"`) {
 		t.Fatalf("the placeholder must NOT use hx-swap=\"outerHTML\" (an empty poll would kill polling), got: %s", tag)
 	}
-	if !strings.Contains(tag, `hx-trigger="load, every 60s"`) {
-		t.Fatalf("expected the placeholder to poll on load and every 60s, got: %s", tag)
+	if !strings.Contains(tag, `hx-trigger="load, ut:page-shown"`) {
+		t.Fatalf("expected the placeholder to ask on load and as each page opens, got: %s", tag)
 	}
 	if strings.Contains(tag, `id="shop-name-notice"`) {
 		t.Fatalf("the placeholder must use a different id from the partial's root, got: %s", tag)

@@ -338,8 +338,8 @@ func TestPairingNoticeMount_KeepsPollingAndUsesADistinctID(t *testing.T) {
 	if strings.Contains(tag, `hx-swap="outerHTML"`) {
 		t.Fatalf("the pairing-notice placeholder must NOT use hx-swap=\"outerHTML\" — an empty poll response would destroy the element along with its own hx-trigger, permanently stopping all future polling. Got: %s", tag)
 	}
-	if !strings.Contains(tag, `hx-trigger="load, every 30s, tills-changed from:body"`) {
-		t.Fatalf("expected the placeholder to keep polling every 30s, got: %s", tag)
+	if !strings.Contains(tag, `hx-trigger="load, ut:page-shown, tills-changed[!(event.detail||{}).pushed] from:body"`) {
+		t.Fatalf("expected the placeholder to ask as each page opens and after a press, got: %s", tag)
 	}
 	// The rendered partial's own root also uses id="pairing-notice"
 	// (pairing_notice.html) -- with the default innerHTML swap the two

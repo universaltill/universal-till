@@ -156,6 +156,7 @@
     document.querySelectorAll('[data-night-update]').forEach(function (box) { nightPaint(box, state); });
     var mount = document.getElementById('night-update-mount');
     if (!mount || mount.hasAttribute('data-asked') || !/^needs_/.test(state) || !window.htmx || location.pathname === '/') return;
+    if (window.utPageSettled && window.utPageSettled()) return; // app.js, page notices: the next page asks
     mount.setAttribute('data-asked', '');
     window.htmx.ajax('GET', '/ui/night-update-notice', { target: mount, swap: 'innerHTML' });
   }

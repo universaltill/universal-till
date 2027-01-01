@@ -6,14 +6,14 @@
      session/fiscal chips already use) so it rides along on every
      manager-facing page. GET /ui/pairing-notice (pending_pairings.go)
      renders nothing at all when there is nothing pending or this till is
-     a replica -- empty body is the poll's normal "nothing to show" state,
+     a replica -- empty body is the normal "nothing to show" state,
      same convention as those chips.
 
      Dismissible without ever hiding a genuinely NEW or since-resolved
      request: the dismiss button records the CURRENT fingerprint (the
      sorted-by-request-time set of pending IDs, data-fingerprint below) in
      sessionStorage -- same try/catch pattern as bugreport_panel.html's
-     DISMISS_KEY. The next 30s poll swaps this element in unconditionally;
+     DISMISS_KEY. The next answer swaps this element in unconditionally;
      the inline script only re-hides it when the freshly-rendered
      fingerprint still matches what was dismissed. Approving/denying/
      expiring a request changes the server-side set (ListPending excludes

@@ -1481,6 +1481,69 @@ function utPausableDismiss(toast, ms) {
   run();
 }
 
+// Page notices: a notice above the page (data-page-notice, base.html) must not
+// move the page under a finger. It appears or goes only as a page opens, or
+// after the person's own press on it. As a page opens inside the shell, a notice
+// is asked again if it shows something or its last answer is too old
+// (data-max-age, seconds), so quick taps on the rail cost no extra requests.
+// An answer that comes after the person touched the page, or more than 2 s after
+// it opened, is dropped; the next page asks again. "urgent" ones may appear at
+// any time, but an empty answer waits the same way.
+(function () {
+  var FRESH_MS = 2000;
+  var shownAt = document.readyState === 'complete' ? Date.now() : 0; // 0: still loading
+  var touched = false;
+  var lastXhr = null;
+  var askedAt = new WeakMap(); // notice -> time of its last answer that counted
+  window.utPageSettled = function () {
+    return touched || (shownAt !== 0 && Date.now() - shownAt > FRESH_MS);
+  };
+  function notice(el) { return el && el.getAttribute && el.getAttribute('data-page-notice'); }
+  function due(box) {
+    if (box.offsetHeight > 0) return true;
+    var age = Number(box.getAttribute('data-max-age')) * 1000;
+    return age > 0 && Date.now() - (askedAt.get(box) || 0) > age;
+  }
+  window.addEventListener('load', function () { if (!shownAt) shownAt = Date.now(); });
+  document.addEventListener('pointerdown', function () { touched = true; }, true);
+  document.addEventListener('htmx:afterSettle', function (e) {
+    var d = e.detail || {};
+    if (!d.requestConfig || !d.requestConfig.boosted || !d.xhr || d.xhr === lastXhr) return;
+    lastXhr = d.xhr; // htmx fires once per settled element
+    shownAt = Date.now();
+    touched = false;
+    document.querySelectorAll('[data-page-notice][hx-get]').forEach(function (box) {
+      if (due(box)) window.htmx.trigger(box, 'ut:page-shown');
+    });
+  });
+  // News pushed from outside (pairing-stream.js): the next page asks.
+  document.addEventListener('tills-changed', function (e) {
+    var box = document.getElementById('pairing-notice-mount');
+    if (box && e.detail && e.detail.pushed) askedAt.delete(box);
+  });
+  document.addEventListener('htmx:beforeRequest', function (e) {
+    var el = (e.detail || {}).elt;
+    if (notice(el)) askedAt.set(el, Date.now());
+  });
+  document.addEventListener('htmx:afterRequest', function (e) {
+    var d = e.detail || {};
+    if (notice(d.elt) && !d.successful) askedAt.delete(d.elt);
+  });
+  document.addEventListener('htmx:beforeSwap', function (e) {
+    var d = e.detail || {};
+    var box = d.target;
+    var kind = notice(box);
+    if (!kind || !window.utPageSettled()) return;
+    var rc = d.requestConfig || {};
+    // A control inside the notice, or the event its answer fires.
+    if (rc.elt && rc.elt !== box && box.contains(rc.elt)) return;
+    if (rc.elt === box && rc.triggeringEvent && rc.triggeringEvent.type !== 'ut:page-shown') return;
+    if (kind === 'urgent' && (String(d.serverResponse || '').trim() || !box.offsetHeight)) return;
+    d.shouldSwap = false;
+    askedAt.delete(box);
+  });
+})();
+
 // ADR-0176 (ut-docs#5366) notices glue. (1) A toast is never shown while the
 // payment overlay is open: the poll is cancelled, so the notice simply stays
 // queued on the server (it is only marked shown when it renders), and the
