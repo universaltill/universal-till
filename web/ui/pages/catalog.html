@@ -515,6 +515,12 @@
         <div class="item-form-needs-item">
           {{ template "catalog_variants" . }}
         </div>
+        {{/* ut-docs#9078: outside the swapped panel. The item's viewfinder
+             moves in here while it takes a variant's photo; the hidden button
+             is the cutout offer's Retake. */}}
+        <div id="variant-photo-host"></div>
+        <div id="variant-photo-msg" class="muted" role="status"></div>
+        <button type="button" id="variant-photo-again" hidden></button>
       </div>
 
       <!-- ut-docs#2211: the item's modifiers, a top-level tab of their own
@@ -1775,6 +1781,15 @@
   var cameraBtn = document.getElementById('image-camera-btn');
   var VIEWFINDER_MSG = { notReady: "{{ T "catalog.viewfinder.not_ready" }}", addPhoto: "{{ T "catalog.add_photo" }}", unavailable: "{{ T "catalog.camera_unavailable" }}" };
   var viewfinderStream = null;
+  // ut-docs#9078: whose photo the camera takes: null is the item, otherwise
+  // the variant's id. The camera input and the viewfinder serve both.
+  var photoVariant = null;
+  var viewfinderHome = viewfinder.nextElementSibling;
+  var variantPanel = document.getElementById('item-form-panel-variants');
+  var viewfinderOpener = cameraBtn;
+  function cameraMsg(text) {
+    document.getElementById(photoVariant ? 'variant-photo-msg' : 'image-msg').textContent = text;
+  }
   // ut-docs#3133: preview of the current / just-taken picture. A pending
   // (not yet uploaded) file shows through an object URL, revoked when
   // replaced so repeated captures don't leak blobs.
@@ -1871,7 +1886,7 @@
     viewfinderCanvas.height = 0;
     var hadFocusInside = viewfinder.contains(document.activeElement);
     viewfinder.hidden = true;
-    if (hadFocusInside) cameraBtn.focus();
+    if (hadFocusInside && viewfinderOpener.isConnected) viewfinderOpener.focus();
   }
 
   // ut-docs#1472 review: the stream must also be released if the operator
@@ -1882,9 +1897,12 @@
   // Alpine scope's select() dispatches item-form-tab with the previous
   // tab) — or closing the whole dialog.
   formRoot.addEventListener('item-form-tab', function (ev) {
-    if (ev.detail && ev.detail.prev === 'image') stopViewfinder();
+    if (ev.detail && (ev.detail.prev === 'image' || ev.detail.prev === 'variants')) stopViewfinder();
   });
-  modal.addEventListener('close', stopViewfinder);
+  modal.addEventListener('close', function () {
+    stopViewfinder();
+    document.getElementById('variant-photo-msg').textContent = '';
+  });
 
   // Same remembered back/front choice as the barcode scan overlay (app.js).
   function viewfinderFacing() {
@@ -1896,13 +1914,13 @@
       // A desktop webview with no camera access never answers: stop waiting so
       // the button works again, and say so (the picker below does nothing there).
       cameraGaveUp = true; viewfinderBusy = false;
-      document.getElementById('image-msg').textContent = VIEWFINDER_MSG.unavailable;
+      cameraMsg(VIEWFINDER_MSG.unavailable);
     }, 5000);
     navigator.mediaDevices.getUserMedia({ video: { facingMode: viewfinderFacing() } })
       .then(function (stream) {
         clearTimeout(cameraTimer);
         if (cameraGaveUp) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
-        document.getElementById('image-msg').textContent = '';
+        cameraMsg('');
         viewfinderStream = stream;
         viewfinderVideo.srcObject = stream;
         viewfinder.hidden = false;
@@ -1920,7 +1938,7 @@
         clearTimeout(cameraTimer);
         viewfinderBusy = false;
         if (cameraGaveUp) return;
-        document.getElementById('image-msg').textContent = VIEWFINDER_MSG.unavailable;
+        cameraMsg(VIEWFINDER_MSG.unavailable);
         imageFileCamera.click();
       });
   }
@@ -1945,14 +1963,21 @@
     chooseBtn.textContent = VIEWFINDER_MSG.addPhoto;
     chooseBtn.style.gridColumn = '1 / -1';
   }
-  cameraBtn.addEventListener('click', function () {
+  // variant: null for the item's picture, or the variant's id (#9078).
+  function takePhoto(opener, variant) {
     if (viewfinderBusy) return; // already open or a request is in flight
+    photoVariant = variant;
+    viewfinderOpener = opener;
+    if (variant) document.getElementById('variant-photo-host').appendChild(viewfinder);
+    else viewfinderHome.parentNode.insertBefore(viewfinder, viewfinderHome);
+    imageFileCamera.value = ''; // the same picture again is a change too
     if (!appleTouch && (!window.AndroidKiosk || document.body.classList.contains('on-reader')) && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       openViewfinder();
     } else {
       imageFileCamera.click();
     }
-  });
+  }
+  cameraBtn.addEventListener('click', function () { takePhoto(cameraBtn, null); });
   viewfinderCancelBtn.addEventListener('click', stopViewfinder);
   document.getElementById('image-viewfinder-switch-btn').addEventListener('click', function () {
     try { localStorage.setItem('ut.scan.facing', viewfinderFacing() === 'user' ? 'environment' : 'user'); } catch (e) { /* storage off */ }
@@ -1978,6 +2003,7 @@
     viewfinderCanvas.toBlob(function (blob) {
       if (!blob) { renderNotice(viewfinderMsg, 'error', VIEWFINDER_MSG.notReady); return; }
       var file = new File([blob], 'catalog-photo.jpg', { type: blob.type });
+      if (photoVariant) { stopViewfinder(); setVariantPhoto(photoVariant, file); return; }
       var dt = new DataTransfer();
       dt.items.add(file);
       imageFileInput.files = dt.files;
@@ -2005,8 +2031,10 @@
   // ut-docs#5190: a photo from the system camera is full resolution (8MP and
   // up), over the server's pixel limit and the 10MB cap. Bound it the way the
   // viewfinder path above does: 1024px long edge, JPEG. Any failure to decode
-  // hands back the original rather than losing the photo.
-  function shrinkPhoto(file) {
+  // hands back the original rather than losing the photo. onlyBig: a file the
+  // server takes as it is stays untouched (a small PNG keeps its transparency).
+  var BIG_BYTES = 1536 * 1024, MAX_PIXELS = 6000000; // imaging.MaxPixels
+  function shrinkPhoto(file, onlyBig) {
     return new Promise(function (resolve) {
       var url = URL.createObjectURL(file);
       var img = new Image();
@@ -2014,6 +2042,7 @@
         URL.revokeObjectURL(url);
         var w = img.naturalWidth, h = img.naturalHeight;
         if (!w || !h) { resolve(file); return; }
+        if (onlyBig && file.size <= BIG_BYTES && w * h <= MAX_PIXELS) { resolve(file); return; }
         var scale = Math.min(1, 1024 / Math.max(w, h));
         var canvas = document.createElement('canvas');
         canvas.width = Math.round(w * scale);
@@ -2030,7 +2059,9 @@
   imageFileCamera.addEventListener('change', function () {
     var picked = this.files && this.files[0];
     if (!picked) return;
+    var variant = photoVariant;
     shrinkPhoto(picked).then(function (file) {
+      if (variant) { setVariantPhoto(variant, file); return; }
       var dt = new DataTransfer();
       dt.items.add(file);
       imageFileInput.files = dt.files;
@@ -2042,6 +2073,57 @@
       else if (cutoutOffered()) offerCutout(false);
     });
   });
+  // ut-docs#9078: a variant row's two photo buttons. A photo from either one is
+  // made small (shrinkPhoto), put into the row's own input and saved by its
+  // form, after the "Remove background" offer when there is one. The rows are
+  // swapped by htmx, so a row is always looked up by its variant's id.
+  var variantPhotoFrom = null; // { variant, kind } of the last press, for Retake
+  function variantInput(id) {
+    return Array.prototype.find.call(variantPanel.querySelectorAll('.vg-img-upload input[type=file]'), function (i) {
+      return i.form.elements.variant_id.value === id;
+    });
+  }
+  function setVariantPhoto(id, file) {
+    var input = variantInput(id);
+    if (!input) return; // the panel shows another item now
+    var dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    if (window.utPhotoCutout && window.utPhotoCutout.available(input)) {
+      input.utSmall = true;
+      input.dispatchEvent(new Event('change', { bubbles: true })); // photo-cutout.js offers, then submits
+    } else if (input.form.requestSubmit) input.form.requestSubmit();
+    else input.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  }
+  function variantPhoto(opener, id, kind) {
+    variantPhotoFrom = { variant: id, kind: kind };
+    document.getElementById('variant-photo-msg').textContent = '';
+    if (kind === 'camera') { takePhoto(opener, id); return; }
+    stopViewfinder();
+    var input = variantInput(id);
+    if (!input) return;
+    input.value = '';
+    input.click();
+  }
+  variantPanel.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-variant-photo]');
+    if (b) variantPhoto(b, b.form.elements.variant_id.value, b.getAttribute('data-variant-photo'));
+  });
+  document.getElementById('variant-photo-again').addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    var last = variantPhotoFrom;
+    var input = last && variantInput(last.variant);
+    if (input) variantPhoto(input.form.querySelector('[data-variant-photo="' + last.kind + '"]'), last.variant, last.kind);
+  });
+  // Before photo-cutout.js sees the file.
+  variantPanel.addEventListener('change', function (ev) {
+    var input = ev.target, f = input.files && input.files[0];
+    if (!f || !input.closest('.vg-img-upload')) return;
+    if (input.utSmall) { input.utSmall = false; return; }
+    ev.stopPropagation();
+    var id = input.form.elements.variant_id.value;
+    shrinkPhoto(f, true).then(function (small) { setVariantPhoto(id, small); });
+  }, true);
   // ut-docs#3127: the operator chose in the "Remove background" panel. The
   // PNG (or the untouched original) is already in #image-file; mirror it,
   // and save a cutout straight away ("Use this" is the decision, like
@@ -2071,7 +2153,7 @@
   imageFileInput.addEventListener('change', function (ev) {
     var f = this.files && this.files[0];
     if (bigPickReplayed) { bigPickReplayed = false; return; }
-    if (!f || f.size <= 1536 * 1024) return;
+    if (!f || f.size <= BIG_BYTES) return;
     ev.stopImmediatePropagation();
     shrinkPhoto(f).then(function (small) {
       var dt = new DataTransfer();

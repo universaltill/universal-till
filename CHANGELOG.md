@@ -5,6 +5,13 @@ Release notes for the till. Versions come from the release tag
 
 ## Unreleased
 
+### Added
+
+- **Take a photo of a variant (ut-docs#9078).** Each variant now has **Take a
+  Photo** and **Choose File** beside its picture, as the item has. Before, the
+  camera icon opened the gallery. A large photo is made smaller before it is
+  sent, so a photo from a tablet's camera is no longer refused for its size.
+
 ### Fixed
 
 - **"Take a Photo" opens the camera on Android again.** For an item or a
