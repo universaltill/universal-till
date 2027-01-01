@@ -29,6 +29,7 @@
          can fail on a device with no browser app; the operator has to be told,
          otherwise the tap looks exactly like the silent no-op this ticket fixed. -->
     <string name="external_link_failed">Couldn’t open the link in a browser.</string>
+    <string name="camera_failed">The camera did not open. You can choose a saved photo.</string>
     <!-- ut-docs#1751 (review finding): under screen pinning, Android blocks
          startActivity into another package with no exception at all, so the
          page's "Open Bluetooth settings" button would be a silent no-op —

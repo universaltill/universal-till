@@ -433,6 +433,8 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    // CaptureShotTest reads the merged manifest and the xml resources.
+    testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
 // #3048: the compilerOptions DSL (kotlinOptions.jvmTarget is a hard error from Kotlin 2.2+,
@@ -662,6 +664,9 @@ dependencies {
     // #3048: the Android org.json is a stub on the JVM; the tap bridge's JSON tests need a real one.
     testImplementation("org.json:json:20240303")
     testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
+    // CaptureShotTest: Android's own code and the merged manifest on the JVM, so "Take a Photo" is proved in CI.
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("androidx.test:core:1.6.1")
 
     // #3048: Stripe Terminal, arm64 + -PtapToPay=true ONLY. Exact versions, no ranges.
     if (tapToPay) {
