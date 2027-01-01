@@ -182,6 +182,11 @@ func (s *Service) Stop() {
 	// process lock are not pulled from under it.
 	s.sem <- struct{}{}
 	defer s.release()
+	s.closeHeld()
+}
+
+// closeHeld is the part of Stop that runs while it holds the card.
+func (s *Service) closeHeld() {
 	s.mu.Lock()
 	dev, was := s.deps.Dev, s.opened
 	s.opened, s.started = false, false

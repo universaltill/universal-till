@@ -4,10 +4,15 @@ package signingdevice
 
 import "context"
 
-// HoldCard takes the card like a sale in flight and returns its release.
-func (s *Service) HoldCard() func() {
+// HoldCard takes the card the way Stop does. finish closes the service and lets
+// the card go, so whatever queued meanwhile runs right behind Stop.
+func (s *Service) HoldCard() (finish func()) {
 	s.sem <- struct{}{}
-	return s.release
+	return func() {
+		s.cancel()
+		s.closeHeld()
+		s.release()
+	}
 }
 
 // RefreshPastTheFirstCheck is a Refresh that passed its "started" check before

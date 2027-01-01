@@ -34,33 +34,47 @@ func TestService_LatePollDoesNotReopenTheCardAfterStop(t *testing.T) {
 	}
 }
 
-// Work that was waiting for the card behind Stop gets "no device" and never
-// reaches the closed card.
-func TestService_WorkQueuedBehindStopNeverReachesTheCard(t *testing.T) {
+// The two tests below queue work while Stop holds the card. The pause only lets
+// the work reach the queue: work that comes later gets the same answer.
+
+func TestService_MaintenanceQueuedBehindStopNeverReachesTheCard(t *testing.T) {
 	r := newRig(t, true)
 	r.start()
-	release := r.svc.HoldCard()
-	stopped := make(chan struct{})
-	go func() { r.svc.Stop(); close(stopped) }()
-	time.Sleep(50 * time.Millisecond) // Stop now waits for the card first
+	finishStop := r.svc.HoldCard()
 	called := false
 	maint := make(chan error, 1)
-	sale := make(chan string, 1)
-	go func() { sale <- string(r.svc.Call(bg, "", []byte(`{"op":"open_transactions"}`))) }()
-	time.Sleep(50 * time.Millisecond)
 	go func() {
 		maint <- r.svc.Maintenance(bg, "test", func(context.Context, tse.Device) error { called = true; return nil })
 	}()
 	time.Sleep(50 * time.Millisecond)
-	release()
-	<-stopped
+	finishStop()
 	if err := <-maint; tse.KindOf(err) != tse.KindDeviceNotFound || called {
 		t.Fatalf("maintenance after Stop: err = %v, reached the card = %v", err, called)
 	}
-	if a := <-sale; !strings.Contains(a, string(tse.ClassNotReady)) {
-		t.Fatalf("sale call after Stop = %s, want not_ready", a)
+}
+
+// A sale that met the closed card would save "failing since" for a device that
+// was only switched off.
+func TestService_SaleQueuedBehindStopLeavesNoFailingMark(t *testing.T) {
+	r := newRig(t, true)
+	r.start()
+	r.mu.Lock()
+	before := r.sets
+	r.mu.Unlock()
+	finishStop := r.svc.HoldCard()
+	sale := make(chan string, 1)
+	go func() { sale <- string(r.svc.Call(bg, "", []byte(`{"op":"open_transactions"}`))) }()
+	time.Sleep(50 * time.Millisecond)
+	finishStop()
+	if a := <-sale; !strings.Contains(a, string(tse.ClassNotReady)) || !strings.Contains(a, string(tse.KindDeviceNotFound)) {
+		t.Fatalf("sale call after Stop = %s, want not_ready / device_not_found", a)
 	}
 	if got := r.svc.Status().State; got != signingdevice.StateOff {
 		t.Fatalf("state = %s, want off", got)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sets != before {
+		t.Fatalf("failing marks = %d, want %d", r.sets, before)
 	}
 }
