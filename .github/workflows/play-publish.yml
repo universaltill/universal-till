@@ -253,7 +253,7 @@ jobs:
           cd src/android
           # src is the released tag; one older than this script skips the step.
           [ -f ../scripts/ci/gradle-net-retry.sh ] || { echo "this tag has no gradle-net-retry.sh, skipped"; exit 0; }
-          bash ../scripts/ci/gradle-net-retry.sh 5 20 -- ./gradlew :app:resolveBuildDependencies --no-daemon -PinstallChannel=play
+          bash ../scripts/ci/gradle-net-retry.sh 5 60 -- ./gradlew :app:resolveBuildDependencies --no-daemon -PinstallChannel=play
       - name: Build the unsigned play App Bundle
         env:
           VERSION: ${{ steps.v.outputs.version }}

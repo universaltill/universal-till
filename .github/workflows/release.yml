@@ -738,7 +738,7 @@ jobs:
     needs: [prepare, goreleaser]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.goreleaser.result != 'skipped' && needs.goreleaser.result != 'cancelled' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 55 # normally ~8; up to ~45 when Maven Central does not answer
     permissions:
       contents: write
     outputs:
@@ -797,7 +797,8 @@ jobs:
           exit 1
       # Maven Central answered 429 in the middle of the APK build and cost a
       # whole release (run 51870514947). So the libraries are downloaded here,
-      # before any signing secret exists, with growing pauses (20 s to 160 s)
+      # before any signing secret exists, with growing pauses (1 to 8 min:
+      # 20 s to 160 s was too short for run 53172932803)
       # and only for a repository that does not answer. No Gradle cache on
       # purpose: every workflow on main could write it, and nothing here checks
       # a cached library before it goes into a signed app.
@@ -805,7 +806,7 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          bash ../scripts/ci/gradle-net-retry.sh 5 20 -- ./gradlew :app:resolveBuildDependencies
+          bash ../scripts/ci/gradle-net-retry.sh 5 60 -- ./gradlew :app:resolveBuildDependencies
       # Decode the signing keystore into the runner's temp dir (never the
       # workspace — nothing here should end up in a build artifact or
       # cache). No-op build-wise if these secrets are ever unset: the

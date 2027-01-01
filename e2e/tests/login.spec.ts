@@ -900,24 +900,28 @@ test.describe.serial('first-boot setup and PIN login', () => {
         (f.elements.namedItem('pin_confirm') as HTMLInputElement).value = '482913';
       });
       let seen = 0;
+      let letGo = () => {};
+      const held = new Promise<void>((r) => { letGo = r; });
       // Stubbed, so the real server never sees it and the till stays first-boot.
       await p.route('**/api/setup', async (route) => {
         seen++;
-        await new Promise((r) => setTimeout(r, 4000));
+        await held; // the navigation waits until the busy state was read
         await route.fulfill({ status: 200, contentType: 'text/html', body: '<p>stub</p>' });
       });
-      const btn = p.locator('[data-step="7"] button[type=submit]');
-      await btn.click({ noWaitAfter: true }); // the stubbed POST is a navigation held for 4 s
-      // Locator assertions wait for a pending navigation, so read the DOM directly while it is held.
+      await expect(p.locator('[data-step="7"] button[type=submit]')).toBeEnabled();
+      // First press and reading in ONE evaluate: a Playwright click can sit
+      // waiting for the navigation it started, and then the page is gone.
       const busy = await p.evaluate(async () => {
-        await new Promise((r) => setTimeout(r, 150)); // let Alpine flush
         const b = document.querySelector('[data-step="7"] button[type=submit]') as HTMLElement;
+        b.click();
+        await new Promise((r) => setTimeout(r, 150)); // let Alpine flush
         const st = document.querySelector('[data-step="7"] [role=status]') as HTMLElement;
         // a second press and an Enter-style implicit submit while busy
         b.click();
         (document.querySelector('form[action="/api/setup"]') as HTMLFormElement).requestSubmit();
         return { aria: b.getAttribute('aria-disabled'), label: b.innerText, hint: st.innerText };
       });
+      letGo();
       expect(busy.aria).toBe('true');
       expect(busy.label).toContain('Setting up…');
       expect(busy.hint).toContain('keep this window open');
