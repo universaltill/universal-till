@@ -154,7 +154,7 @@ var contentCases = []struct {
 		// stations is promoted (essential), not tucked under More.
 		hidden:  []string{"/bluetooth-devices", "/customers", "/tables", "/vouchers"},
 		menuEss: []string{"/kitchen-stations"},
-		seeds:   []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
+		seeds:   []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "pos.allow_negative_inventory", Value: "true"}}, // #9076
 	},
 	{
 		// extends cafe: same settings, Tables and Kitchen stations promoted.
@@ -165,7 +165,7 @@ var contentCases = []struct {
 		}),
 		hidden:  []string{"/bluetooth-devices", "/customers", "/vouchers"},
 		menuEss: []string{"/kitchen-stations", "/tables"},
-		seeds:   []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
+		seeds:   []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "pos.allow_negative_inventory", Value: "true"}}, // #9076
 	},
 	{
 		id: "service",

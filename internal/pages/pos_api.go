@@ -1749,6 +1749,20 @@ func classifyTenderError(err error) string {
 	}
 }
 
+// tenderToastKey is classifyTenderError for the person at the till: a sale
+// refused for stock also says what to do about it (ut-docs#9076), which
+// differs for a person who may change settings and one who may not.
+func tenderToastKey(d *common.Deps, r *http.Request, err error) string {
+	key := classifyTenderError(err)
+	if key != "pos.toast.insufficient_stock" {
+		return key
+	}
+	if canPerform(d, r, "settings") {
+		return "pos.toast.insufficient_stock_settings"
+	}
+	return "pos.toast.insufficient_stock_ask"
+}
+
 // applyPluginReportedTip folds a tip a payment plugin reported on its
 // authorize response into p (ut-docs#2571). Core has ONE convention for
 // tips: payments.amount includes the tip and tip_amount is the breakdown
@@ -4296,7 +4310,7 @@ func registerPOSAPI(mux *http.ServeMux, d *common.Deps) {
 			funcs := httpx.FuncsFor(locale)
 			b := d.Engine.Basket()
 			log.Printf("tender rejected: %v", err)
-			b.ToastMessage = httpx.T(locale, classifyTenderError(err))
+			b.ToastMessage = httpx.T(locale, tenderToastKey(d, r, err))
 			b.ToastLevel = "error"
 			basketView, _ := ui.NewBasketView(funcs)
 			w.Header().Set("Content-Type", "text/html")

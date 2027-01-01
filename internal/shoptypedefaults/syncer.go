@@ -167,6 +167,7 @@ func (s *Syncer) apply(ctx context.Context, snap Snapshot) error {
 		}
 	}
 	var rows []data.ShopTypeDefault
+	edited := map[string]bool{} // keys of this shop's type that staff changed in admin
 	ignored := 0
 	for _, t := range snap.Types {
 		for _, d := range t.Defaults {
@@ -174,6 +175,9 @@ func (s *Syncer) apply(ctx context.Context, snap Snapshot) error {
 			if d.Kind != "seed" || json.Unmarshal(d.Value, &v) != nil {
 				ignored++ // classes and layouts stay with the built-in templates for now
 				continue
+			}
+			if t.Key == shopType && data.IsEditedShopTypeDefault(d.Version) {
+				edited[d.Key] = true
 			}
 			rows = append(rows, data.ShopTypeDefault{ShopType: t.Key, Key: d.Key, Value: v, Version: d.Version})
 		}
@@ -189,10 +193,15 @@ func (s *Syncer) apply(ctx context.Context, snap Snapshot) error {
 	if shopType == "" {
 		return nil
 	}
-	return s.propagate(ctx, shopType, before)
+	return s.propagate(ctx, shopType, before, edited)
 }
 
-func (s *Syncer) propagate(ctx context.Context, shopType string, before map[string]string) error {
+// propagate writes the defaults that staff changed in admin into this running
+// shop. Only a key with an edited row moves: a row that was removed, or that
+// the cloud holds unedited, gives the till's built-in value back to new shops
+// and type changes, but is no instruction to switch a shop that is already
+// selling (ut-docs#9076).
+func (s *Syncer) propagate(ctx context.Context, shopType string, before map[string]string, edited map[string]bool) error {
 	if replica, err := s.Store.IsReplica(ctx); err != nil || replica {
 		return err // an additional till gets the written values with the admin bundle
 	}
@@ -225,7 +234,7 @@ func (s *Syncer) propagate(ctx context.Context, shopType string, before map[stri
 	kv := map[string]string{}
 	for _, k := range keys {
 		nv := after[k]
-		if nv == before[k] || !shopoverrides.IsTemplateDefault(k) || !shoptemplate.SeedValueValid(k, nv) {
+		if !edited[k] || nv == before[k] || !shopoverrides.IsTemplateDefault(k) || !shoptemplate.SeedValueValid(k, nv) {
 			continue
 		}
 		if _, own := doc.Get(shopoverrides.KindSetting, k); own {

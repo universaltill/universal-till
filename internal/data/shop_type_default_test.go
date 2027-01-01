@@ -111,3 +111,47 @@ func TestHistoryOrigin_FollowsTheSourceAndCanBeNamed(t *testing.T) {
 		t.Fatalf("origin admin=%d shop=%d, want 1 and 1", admin, shop)
 	}
 }
+
+// ut-docs#9076: a cloud row at version 1 is the cloud's unedited copy of some
+// till release, so this till's own built-in value wins over it; a staff edit
+// (version 2 up) wins over the built-in; a type this till does not know has
+// only the cloud's row. The boot seed changes no cloud row.
+func TestShopTypeDefaults_UneditedCloudRowLosesToTheBuiltIn(t *testing.T) {
+	r, db := historyRepo(t)
+	ctx := context.Background()
+	const key = "pos.allow_negative_inventory"
+	boot := func() {
+		t.Helper()
+		if err := r.SeedShopTypeDefaults(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	boot()
+	if _, err := r.ReplaceCloudShopTypeDefaults(ctx, []ShopTypeDefault{
+		{ShopType: "cafe", Key: key, Value: "false", Version: 1},
+		{ShopType: "service", Key: key, Value: "false", Version: 2},
+		{ShopType: "made_up_type", Key: key, Value: "true", Version: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	boot()
+	for typ, want := range map[string]string{"cafe": "true", "service": "false", "made_up_type": "true"} {
+		m, err := r.ShopTypeDefaults(ctx, typ)
+		if err != nil || m[key] != want {
+			t.Errorf("ShopTypeDefaults(%s) = %q %v, want %q", typ, m[key], err, want)
+		}
+		if err := r.Set(ctx, ShopTypeKey, typ); err != nil {
+			t.Fatal(err)
+		}
+		if v, _, _ := r.EffectiveValue(ctx, key); v != want {
+			t.Errorf("EffectiveValue(%s) = %q, want %q", typ, v, want)
+		}
+	}
+	for typ, want := range map[string]int{"cafe": 1, "service": 2} {
+		var v string
+		var ver int
+		if err := db.QueryRow(`SELECT value, version FROM shop_type_default WHERE shop_type = ? AND setting_key = ?`, typ, key).Scan(&v, &ver); err != nil || v != "false" || ver != want {
+			t.Errorf("the boot seed changed the cloud row of %s: %q v%d %v", typ, v, ver, err)
+		}
+	}
+}

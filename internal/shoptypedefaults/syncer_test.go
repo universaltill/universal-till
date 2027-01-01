@@ -90,7 +90,7 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 const snapRetail = `{"version":"3f9a3f9a3f9a3f9a","types":[
  {"key":"retail","defaults":[
-  {"kind":"seed","key":"sale.browsing_mode","value":"category_tabs","version":1},
+  {"kind":"seed","key":"sale.browsing_mode","value":"category_tabs","version":2},
   {"kind":"seed","key":"payment.default_method","value":"cash","version":1},
   {"kind":"menu","key":"/tables","value":"advanced","version":1}]},
  {"key":"made_up_type","defaults":[{"kind":"seed","key":"sale.browsing_mode","value":"strip_overflow","version":1}]}]}`
@@ -301,5 +301,93 @@ func TestStep_NoCredentialOrBusyTillAsksNothing(t *testing.T) {
 	s.Step(context.Background())
 	if f.fetches != 0 {
 		t.Fatal("no credential, no request")
+	}
+}
+
+// ut-docs#9076: an unedited cloud row (version 1, the copy of an earlier till's
+// matrix) is not an admin's change, so it never moves a running shop: a new
+// cafe keeps the value its own template gave it. A staff edit (version 2 up)
+// still reaches it.
+func TestPull_UneditedCloudSeedNeverMovesARunningShop(t *testing.T) {
+	f, srv := newCloud(t)
+	s, st, _ := rig(t, srv)
+	ctx := context.Background()
+	if err := st.SeedShopTypeDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetMany(ctx, map[string]string{
+		data.ShopTypeKey:               "cafe",
+		"shop.template_applied":        `{"id":"cafe","version":1,"seeded":{"pos.allow_negative_inventory":"true"},"at":"2026-12-01T00:00:00Z"}`,
+		"pos.allow_negative_inventory": "true",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.snapshot = `{"version":"aaaaaaaaaaaaaaaa","types":[{"key":"cafe","defaults":[{"kind":"seed","key":"pos.allow_negative_inventory","value":"false","version":1}]}]}`
+	again := func() {
+		t.Helper()
+		_ = st.Set(ctx, EtagKey, "") // the fake's ETag is the same for every snapshot
+		s.nextPull = time.Time{}
+		s.Step(ctx)
+	}
+	again()
+	if f.fetches != 1 {
+		t.Fatalf("fetches = %d", f.fetches)
+	}
+	if v, _, _ := st.Get(ctx, "pos.allow_negative_inventory"); v != "true" {
+		t.Fatalf("an unedited cloud seed moved a running cafe to %q", v)
+	}
+	f.snapshot = `{"version":"bbbbbbbbbbbbbbbb","types":[{"key":"cafe","defaults":[{"kind":"seed","key":"pos.allow_negative_inventory","value":"true","version":2}]}]}`
+	again()
+	f.snapshot = `{"version":"cccccccccccccccc","types":[{"key":"cafe","defaults":[{"kind":"seed","key":"pos.allow_negative_inventory","value":"false","version":3}]}]}`
+	again()
+	if v, _, _ := st.Get(ctx, "pos.allow_negative_inventory"); v != "false" {
+		t.Fatalf("a staff edit did not reach the shop: %q", v)
+	}
+}
+
+// ut-docs#9076: an existing cafe that never set the value is not switched when
+// the cloud's row goes away or is corrected, whatever the row's version was.
+func TestPull_RemovedOrCorrectedRowNeverSwitchesARunningShop(t *testing.T) {
+	row := func(value, version string) string {
+		return `{"kind":"seed","key":"pos.allow_negative_inventory","value":"` + value + `","version":` + version + `},`
+	}
+	snap := func(rows string) string {
+		return `{"version":"aaaaaaaaaaaaaaaa","types":[{"key":"cafe","defaults":[` + rows + `{"kind":"seed","key":"sale.browsing_mode","value":"strip_overflow","version":1}]}]}`
+	}
+	for name, pulls := range map[string][]string{
+		"unedited row removed":          {row("false", "1"), ""},
+		"edited row removed":            {row("false", "2"), ""},
+		"removed, then added again":     {row("false", "2"), "", row("true", "1")},
+		"unedited row corrected":        {row("false", "1"), row("true", "1")},
+		"first edit to the built-in":    {row("false", "1"), row("true", "2")},
+		"no row at all, then a v1 true": {"", row("true", "1")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, srv := newCloud(t)
+			s, st, _ := rig(t, srv)
+			ctx := context.Background()
+			if err := st.SetMany(ctx, map[string]string{
+				data.ShopTypeKey:        "cafe",
+				"shop.template_applied": `{"id":"cafe","version":1,"seeded":{"sale.browsing_mode":"strip_overflow"},"at":"2026-12-01T00:00:00Z"}`,
+				"sale.browsing_mode":    "strip_overflow",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for i, r := range pulls {
+				if err := st.SeedShopTypeDefaults(ctx); err != nil { // a boot in between
+					t.Fatal(err)
+				}
+				f.snapshot = snap(r)
+				_ = st.Set(ctx, EtagKey, "") // the fake's ETag is the same for every snapshot
+				s.nextPull = time.Time{}
+				s.Step(ctx)
+				if f.fetches != i+1 {
+					t.Fatalf("fetches = %d", f.fetches)
+				}
+				if v, _, _ := st.Get(ctx, "pos.allow_negative_inventory"); v == "true" {
+					t.Fatalf("pull %d switched an existing cafe on", i+1)
+				}
+			}
+		})
 	}
 }
