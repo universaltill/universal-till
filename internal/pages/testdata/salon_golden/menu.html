@@ -726,7 +726,7 @@
     
     <div id="ut-page" hx-boost="true" hx-history-elt hx-history="false">
     
-    <div id="notices-strip" class="notices-strip-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notices/strip" hx-trigger="load, every 30s, notices-changed from:body"></div>
+    <div id="notices-strip" data-page-notice="urgent" hx-sync="this:replace" class="notices-strip-mount" aria-live="polite" hx-preserve hx-swap="innerHTML" hx-get="/notices/strip" hx-trigger="load, every 30s, ut:page-shown, notices-changed from:body"></div>
     
     <div id="delivery-strip" class="delivery-strip-mount" hx-preserve hx-swap="innerHTML" hx-get="/ui/delivery/strip" hx-trigger="load"></div>
     <div id="delivery-announce" class="visually-hidden" role="status" aria-live="polite" hx-preserve></div>
@@ -795,24 +795,24 @@
   <div class="nav-drawer-backdrop" aria-hidden="true"></div>
 </nav>
     
-    <div id="pairing-notice-mount" hx-get="/ui/pairing-notice" hx-trigger="load, every 30s, tills-changed from:body" hx-preserve></div>
+    <div id="pairing-notice-mount" data-page-notice="calm" data-max-age="30" hx-sync="this:replace" hx-get="/ui/pairing-notice" hx-trigger="load, ut:page-shown, tills-changed[!(event.detail||{}).pushed] from:body" hx-preserve></div>
     
-    <div id="join-notice-mount" hx-get="/ui/join-notice" hx-trigger="load, every 30s" hx-preserve></div>
+    <div id="join-notice-mount" data-page-notice="calm" data-max-age="30" hx-sync="this:replace" hx-get="/ui/join-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
     
     <div id="join-notice-status" class="join-notice-status" aria-live="polite"></div>
     
-    <div id="test-shop-banner-mount" hx-get="/ui/test-shop-chip" hx-trigger="load, every 60s" hx-preserve></div>
+    <div id="test-shop-banner-mount" data-page-notice="calm" data-max-age="60" hx-sync="this:replace" hx-get="/ui/test-shop-chip" hx-trigger="load, ut:page-shown" hx-preserve></div>
     
-    <div id="shop-name-notice-mount" hx-get="/ui/shop-name-notice" hx-trigger="load, every 60s" hx-preserve></div>
+    <div id="shop-name-notice-mount" data-page-notice="calm" data-max-age="60" data-not-on="/ /name-shop" hx-sync="this:replace" hx-get="/ui/shop-name-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
     
-    <div id="notice-read-banner-mount" hx-get="/ui/notice-read-banner" hx-trigger="load, every 300s" hx-preserve></div>
-    <div id="night-update-mount"></div>
-    <div id="shop-details-notice-mount" hx-get="/ui/shop-details-notice" hx-trigger="load, every 300s" hx-preserve></div>
+    <div id="notice-read-banner-mount" data-page-notice="calm" data-max-age="300" data-not-on="/ /name-shop /notice-read" hx-sync="this:replace" hx-get="/ui/notice-read-banner" hx-trigger="load, ut:page-shown" hx-preserve></div>
+    <div id="night-update-mount" data-page-notice="calm" data-not-on="/ /name-shop /settings"></div>
+    <div id="shop-details-notice-mount" data-page-notice="calm" data-max-age="300" data-not-on="/ /name-shop /settings" hx-sync="this:replace" hx-get="/ui/shop-details-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
     
-    <div id="replaced-banner-mount" hx-get="/ui/replaced-banner" hx-trigger="load, every 60s" hx-preserve></div>
-    <div id="payment-attention-line-mount" hx-get="/ui/payment-attention-line" hx-trigger="load, every 60s, ut:payment-attention from:body" hx-preserve></div>
+    <div id="replaced-banner-mount" data-page-notice="urgent" hx-sync="this:replace" hx-get="/ui/replaced-banner" hx-trigger="load, every 60s, ut:page-shown" hx-preserve></div>
+    <div id="payment-attention-line-mount" data-page-notice="urgent" hx-sync="this:replace" hx-get="/ui/payment-attention-line" hx-trigger="load, every 60s, ut:page-shown, ut:payment-attention from:body" hx-preserve></div>
     
-    <div id="move-approval-notice-mount" hx-get="/ui/move-approval-notice" hx-trigger="load, every 30s" hx-preserve></div>
+    <div id="move-approval-notice-mount" data-page-notice="calm" data-max-age="30" data-not-on="/" hx-sync="this:replace" hx-get="/ui/move-approval-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>
     
     
     <div id="theme-sync-poll" hx-get="/ui/theme-sync" hx-trigger="load, every 30s" hx-swap="none"></div>

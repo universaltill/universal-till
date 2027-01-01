@@ -155,7 +155,8 @@
     if (!state) return;
     document.querySelectorAll('[data-night-update]').forEach(function (box) { nightPaint(box, state); });
     var mount = document.getElementById('night-update-mount');
-    if (!mount || mount.hasAttribute('data-asked') || !/^needs_/.test(state) || !window.htmx || location.pathname === '/') return;
+    if (!mount || mount.hasAttribute('data-asked') || mount.firstElementChild || !/^needs_/.test(state) || !window.htmx || location.pathname === '/') return;
+    if (window.utPageSettled && window.utPageSettled()) return; // app.js, page notices: not under a finger
     mount.setAttribute('data-asked', '');
     window.htmx.ajax('GET', '/ui/night-update-notice', { target: mount, swap: 'innerHTML' });
   }

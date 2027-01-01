@@ -67,37 +67,73 @@ test('the list fills in after the page, keeps the stored choice and escapes labe
 });
 
 // S1 (UX): "Loading choices…" shows only if the answer is still pending after
-// 400 ms; a fast answer never flashes it (D1).
-test('Loading choices appears only after 400 ms, never on a fast answer', async () => {
-  const loading = page.locator('.ps-ask-loading');
-  const sample = () => page.evaluate(() => new Promise<boolean>((resolve) => {
-    // Resolve true if the line is visible at any frame within 900 ms.
-    const t0 = performance.now();
-    const tick = () => {
-      const el = document.querySelector('.ps-ask-loading');
-      if (el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).opacity !== '0') return resolve(true);
-      if (performance.now() - t0 > 900) return resolve(false);
-      requestAnimationFrame(tick);
+// 400 ms; a fast answer never flashes it (D1). The page's clock stands still
+// and the real answer is held until the test lets it go, so the machine's speed
+// plays no part: the 400 ms pass only when the test says so.
+test('Loading choices appears only after 400 ms, never on a fast answer', async ({ browser }) => {
+  const ctx = await browser.newContext({ baseURL: till.url, viewport: { width: 1024, height: 600 } });
+  try {
+    const p = await ctx.newPage();
+    await p.clock.install();
+    await p.clock.pauseAt(Date.now() + 60_000);
+    let release = () => {};
+    let held = Promise.resolve();
+    await p.route('**/settings/model/options*', async (route) => {
+      await held;
+      await route.continue();
+    });
+    // The page notes when its ask begins, on its own clock.
+    await p.addInitScript(() => {
+      document.addEventListener('htmx:beforeRequest', (e) => {
+        const elt = (e as CustomEvent).detail?.elt as Element | undefined;
+        if (elt?.hasAttribute('data-ps-ask')) (window as any).__askedAt = Date.now();
+      });
+    });
+    const sinceAsk = () => p.evaluate(() => Date.now() - (window as any).__askedAt); // NaN: not yet
+    // Opens the page and returns while its ask is pending. The page asks from a
+    // timer, so the clock has to take a small step first.
+    const ask = async () => {
+      held = new Promise<void>((r) => { release = r; });
+      const arrived = p.waitForRequest('**/settings/model/options*');
+      await open(p);
+      await expect(async () => {
+        await p.clock.runFor(1);
+        expect(await sinceAsk()).toBeGreaterThanOrEqual(0);
+      }).toPass({ intervals: [0], timeout: 10_000 });
+      await arrived;
     };
-    tick();
-  }));
-  // Fast: the real plugin answers in a few ms; the line is never visible.
-  await open(page);
-  expect(await sample()).toBe(false);
-  // Slow: hold the answer back 1.2 s; the line appears, then goes with the answer.
-  await page.route('**/settings/model/options*', async (route) => {
-    await new Promise((r) => setTimeout(r, 1200));
-    await route.continue();
-  });
-  await page.goto(`${URL}?lang=en`);
-  await expect(page.locator('#ps-form')).toBeVisible();
-  await page.waitForTimeout(150);
-  await expect(loading).toBeHidden(); // 150 ms: not yet
-  await expect(loading).toBeVisible({ timeout: 1000 });
-  await expect(loading).toHaveText(en['plugins.settings.options_loading' as keyof typeof en]);
-  await expect(model(page).locator('option[value="alpha-small"]')).toHaveCount(1, { timeout: 5000 });
-  await expect(loading).toBeHidden();
-  await page.unroute('**/settings/model/options*');
+    // Moves the clock to exactly ms after the ask began.
+    const at = async (ms: number) => {
+      await p.clock.runFor(ms - await sinceAsk());
+      expect(await sinceAsk()).toBe(ms);
+    };
+    const loading = p.locator('.ps-ask-loading');
+    const answered = p.locator('#ps-f-model option[value="alpha-small"]');
+
+    // Fast: the answer comes at 399 ms. The line is not there before it, and
+    // does not come after it.
+    await ask();
+    await at(399);
+    await expect(loading).toBeHidden();
+    release();
+    await expect(answered).toHaveCount(1);
+    await p.clock.runFor(2000);
+    await expect(loading).toBeHidden();
+
+    // Slow: nothing at 399 ms, the line at 400 ms; it goes with the answer.
+    await ask();
+    await at(399);
+    await expect(loading).toBeHidden();
+    await at(400);
+    await expect(loading).toBeVisible();
+    await expect(loading).toHaveText(en['plugins.settings.options_loading' as keyof typeof en]);
+    await expect(answered).toHaveCount(0);
+    release();
+    await expect(answered).toHaveCount(1);
+    await expect(loading).toBeHidden();
+  } finally {
+    await ctx.close();
+  }
 });
 
 test('changing the provider refreshes the list without saving', async () => {

@@ -3,7 +3,8 @@
    data-pairing-stream marker (authorised manager on a primary; self-order
    customer pages never load this file). A nudge carries no data: it only
    fires the existing `tills-changed` body event, so the fragments re-fetch
-   through their one render path. The 30s polls stay as the fallback; errors
+   through their one render path. The list's own 30s poll stays as the fallback, and the
+   top notice waits for the next page (app.js, page notices); errors
    are silent (no banner, no toast, no modal). */
 (function () {
   /* A refused stream (403/204/503/401) is retried at most once per notice
@@ -62,7 +63,7 @@
   };
 
   function nudge() {
-    if (window.htmx) window.htmx.trigger(document.body, 'tills-changed');
+    if (window.htmx) window.htmx.trigger(document.body, 'tills-changed', { pushed: true }); // nobody here pressed: the top notice waits for the next page
   }
 
   /* A display board (/orders, /kitchen-display/<id>) stays up on an idle

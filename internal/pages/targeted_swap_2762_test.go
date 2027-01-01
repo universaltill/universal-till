@@ -244,7 +244,7 @@ func TestPairingRevokeBackupSwapRegionNotReload(t *testing.T) {
 			`id="sync-chip" hx-preserve hx-get="/ui/sync-chip" hx-trigger="load, every 30s, tills-changed from:body"`,
 		}},
 		{"web/ui/layouts/base.html", []string{
-			`id="pairing-notice-mount" hx-get="/ui/pairing-notice" hx-trigger="load, every 30s, tills-changed from:body"`,
+			`id="pairing-notice-mount" data-page-notice="calm" data-max-age="30" hx-sync="this:replace" hx-get="/ui/pairing-notice" hx-trigger="load, ut:page-shown, tills-changed[!(event.detail||{}).pushed] from:body"`,
 		}},
 	}
 	for _, c := range cases {

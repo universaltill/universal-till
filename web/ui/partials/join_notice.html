@@ -20,8 +20,8 @@
      name stays intact inside fa/ar text. The name field has a VISIBLE label
      (the Tills page's own tills.pairing.your_till_name), not a placeholder.
 
-     The mount re-polls every 30s with an innerHTML swap; hx-preserve keeps
-     the till name being typed across those polls. The pairing progress
+     The mount asks again as a page opens (base.html, page notices) with an
+     innerHTML swap; hx-preserve keeps the till name already typed. The pairing progress
      (pair-start's waiting fragment, which polls pair-status itself and is
      what actually completes the join) goes to #join-notice-status, which
      base.html hosts OUTSIDE the mount so an empty re-poll (candidate gone,
@@ -31,7 +31,7 @@
      till's copy. When this till already holds sales (.HasSales,
      join_notice.go) the notice says so, and a required tick box inside the
      form holds "Link this till" back until a manager confirms; hx-preserve
-     keeps the tick across the 30s re-polls, like the name. */}}
+     keeps the tick across those answers, like the name. */}}
 <div id="join-notice" class="pairing-notice join-notice" role="status">
   <span class="pairing-notice-text">⇄ {{ .Banner }}</span>
   {{ if .HasSales }}<p class="join-notice-warning" id="join-notice-warning">{{ T "tills.discovery.ambient.has_sales_warning" }}</p>{{ end }}

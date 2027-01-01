@@ -189,7 +189,7 @@ var contentCases = []struct {
 			"settings-staff-languages": adv, "settings-about": adv, "settings-notices": adv,
 		}),
 		hidden: []string{"/bluetooth-devices", "/customers", "/kitchen-stations", "/locations", "/open-orders", "/registers", "/tables", "/vouchers"},
-		seeds:  []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}},
+		seeds:  []Seed{{Key: "sale.browsing_mode", Value: "strip_overflow"}, {Key: "pos.allow_negative_inventory", Value: "true"}}, // #9076
 	},
 	{
 		id:     "other",

@@ -351,6 +351,15 @@ func TestEveryPollerIsClassified(t *testing.T) {
 		add("web/ui/layouts/base.html", m[1])
 	}
 
+	// The notices above the page (data-page-notice) have no timer any more: the
+	// shell asks for them as a page opens. Still nobody's touch, and a page left
+	// open across an update still polls them, so they stay classified.
+	for _, tag := range regexp.MustCompile(`<div [^>]*data-page-notice="[^>]*>`).FindAllString(string(base), -1) {
+		if m := regexp.MustCompile(`hx-get="([^"]+)"`).FindStringSubmatch(tag); m != nil {
+			add("web/ui/layouts/base.html", m[1])
+		}
+	}
+
 	// A JS timer is a poller the tag scan can't see. The known ones: the
 	// idle-lock timer itself (app.js, no request) and sell-screen-watch.js
 	// (VERSION_URL, checked above). A new setInterval anywhere else in

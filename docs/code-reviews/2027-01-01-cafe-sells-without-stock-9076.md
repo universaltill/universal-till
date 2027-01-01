@@ -66,3 +66,13 @@ in the same process (3 of 14 runs on plain main); only the staff language list d
 Independent review: round 1 of f158abc45 FIX FIRST (two high findings: an unedited cloud row beat the new
 value; a removed row switched existing cafes on). Round 2 of 87813b251 SHIP, one low finding, listed above
 under known limits. The pictures were made again in the Linux container; none changed.
+
+## Follow-up: market stall (owner decision, 2027-01-01)
+
+Status: written by the author (Claude Opus 5.6), not independently reviewed yet.
+
+A new market stall also starts with `pos.allow_negative_inventory=true`, seeded in the same way. This
+replaces every sentence above that says market stall is unchanged or still refuses. Retail and other stay
+off. An existing stall is never switched by an update. The stall template still shows the Stock card as
+essential, so a stall that counts finds the setting. Tests: a new stall through the real wizard, a real
+sale without a stock record, an existing stall keeps its value, template content.

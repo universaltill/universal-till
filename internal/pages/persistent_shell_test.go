@@ -73,7 +73,7 @@ func TestPersistentShell_RailChipsArePreserved(t *testing.T) {
 			t.Errorf("nav.html #%s lacks hx-preserve", id)
 		}
 	}
-	if !strings.Contains(readBaseHTML(t), `id="pairing-notice-mount" hx-get="/ui/pairing-notice" hx-trigger="load, every 30s, tills-changed from:body" hx-preserve`) {
+	if !strings.Contains(readBaseHTML(t), `id="pairing-notice-mount" data-page-notice="calm" data-max-age="30" hx-sync="this:replace" hx-get="/ui/pairing-notice" hx-trigger="load, ut:page-shown, tills-changed[!(event.detail||{}).pushed] from:body" hx-preserve`) {
 		t.Error("base.html #pairing-notice-mount lacks hx-preserve")
 	}
 }

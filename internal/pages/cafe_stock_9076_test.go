@@ -34,7 +34,7 @@ func oldCafe9076(t *testing.T, d *common.Deps) {
 }
 
 func TestNewShopStockDefaultPerType_9076(t *testing.T) {
-	for typ, want := range map[string]bool{"cafe": true, "hospitality": true, "service": true, "retail": false, "market_stall": false, "other": false} {
+	for typ, want := range map[string]bool{"cafe": true, "hospitality": true, "service": true, "market_stall": true, "retail": false, "other": false} {
 		t.Run(typ, func(t *testing.T) {
 			mux, _, d := newFullAuthDeps(t)
 			useRealShopTemplates(t, d)
@@ -67,7 +67,7 @@ func TestNewShopStockDefaultPerType_9076(t *testing.T) {
 
 // The real sale: the item has no stock record at all.
 func TestTenderWithoutStockRecordPerShopType_9076(t *testing.T) {
-	for typ, sells := range map[string]bool{"cafe": true, "hospitality": true, "retail": false} {
+	for typ, sells := range map[string]bool{"cafe": true, "hospitality": true, "market_stall": true, "retail": false, "other": false} {
 		t.Run(typ, func(t *testing.T) {
 			mux, dp := newFiscalSignDeps(t)
 			useRealShopTemplates(t, dp)
@@ -331,5 +331,28 @@ func TestStockRefusalSaysWhatToDo_9076(t *testing.T) {
 	}
 	if n := countRows(t, dp, "SELECT COUNT(*) FROM sales"); n != 0 {
 		t.Fatalf("sales = %d, want 0", n)
+	}
+}
+
+// An existing stall is never switched by an update either.
+func TestExistingStallKeepsItsStockValue_9076(t *testing.T) {
+	_, _, d := newFullAuthDeps(t)
+	useRealShopTemplates(t, d)
+	if err := d.Settings.SetMany(t.Context(), map[string]string{
+		common.KeyShopType:      "market_stall",
+		common.KeyBrowsingMode:  common.BrowsingModeStripOverflow,
+		shopoverrides.LedgerKey: `{"id":"market_stall","version":1,"seeded":{"sale.browsing_mode":"strip_overflow"},"at":"2026-12-20T00:00:00Z"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Settings.SeedShopTypeDefaults(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	bootLikeInit(t, d)
+	if err := saveSetupShopType(t.Context(), d, "market_stall"); err != nil {
+		t.Fatal(err)
+	}
+	if got := stGet(t, d, neg9076); got != "" || common.LoadState(t.Context(), d.Settings, d.Cfg).AllowNegativeInventory {
+		t.Fatalf("an existing stall was switched: %q", got)
 	}
 }

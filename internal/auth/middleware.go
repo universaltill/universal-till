@@ -397,6 +397,9 @@ func exempt(path string) bool {
 // fires. Real input still counts: every real request, plus base.html's
 // POST /api/window/input-heartbeat on genuine taps and keys.
 //
+// The notices above the page (base.html, data-page-notice) are asked as a page
+// opens, not on a timer; they stay here because that is no touch either.
+//
 // EVERY NEW POLLER MUST BE ADDED HERE (or to displayBoardPoll).
 // TestEveryPollerIsClassified scans web/ui and internal/pages for timer
 // hx-triggers and fails on an unclassified one, or on a stale entry here.

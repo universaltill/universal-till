@@ -168,7 +168,7 @@ func TestSyncPullTick_StandaloneTicksJoinWatch(t *testing.T) {
 
 func TestJoinNoticeMount_InBaseLayout(t *testing.T) {
 	chdirRoot(t)
-	if !strings.Contains(readBaseHTML(t), `<div id="join-notice-mount" hx-get="/ui/join-notice" hx-trigger="load, every 30s" hx-preserve></div>`) {
+	if !strings.Contains(readBaseHTML(t), `<div id="join-notice-mount" data-page-notice="calm" data-max-age="30" hx-sync="this:replace" hx-get="/ui/join-notice" hx-trigger="load, ut:page-shown" hx-preserve></div>`) {
 		t.Error("base.html lacks the #join-notice-mount placeholder")
 	}
 }
