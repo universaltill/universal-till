@@ -1087,7 +1087,8 @@
     itemFormSaveChangesBtn: "{{ T "catalog.save_changes" }}",
     // ut-docs#1956: %s is the item name; same key catalog_row.html's own
     // ✕ renders server-side via printf. Deactivate-not-erase wording.
-    deleteConfirmNamed: "{{ T "catalog.delete_confirm_named" }}"
+    deleteConfirmNamed: "{{ T "catalog.delete_confirm_named" }}",
+    otherItemNotSaved: "{{ T "catalog.other_item_not_saved" }}"
   };
 
   // Builds the .pos-notice markup into `el` (empty text clears the slot
@@ -1184,6 +1185,13 @@
     var editor = window.ItemTags && window.ItemTags.bindEditor(document.getElementById('item-tags'));
     if (editor) editor.set(tags);
   }
+  function emptyVariants() {
+    var panel = document.getElementById('catalog-variants');
+    if (!panel) return;
+    panel.innerHTML = '';
+    panel.removeAttribute('data-item-id'); // it shows no item now
+    panel.removeAttribute('data-item-updated-at');
+  }
   function clearForm() {
     form.reset();
     syncNetQuantity();
@@ -1202,8 +1210,7 @@
     // (hidden by .is-create, but still the wrong item's state). Emptying
     // #catalog-variants keeps the element (and its id) in place for the
     // next row click's outerHTML swap.
-    var variantsPanel = document.getElementById('catalog-variants');
-    if (variantsPanel) variantsPanel.innerHTML = '';
+    emptyVariants();
     // ut-docs#2211: same for the Modifiers tab — drop A's group list and
     // any in-flight guard so the next item's load isn't skipped.
     var modifiersHost = document.getElementById('item-modifiers-host');
@@ -1268,7 +1275,7 @@
     // deactivating never left the panel stranded on a gone item. Reset it
     // to its empty-selection state (item_id=''), the same state the
     // initial page load itself uses.
-    htmx.ajax('GET', '/api/catalog/item-variants', { target: '#catalog-variants', swap: 'outerHTML' });
+    htmx.ajax('GET', '/api/catalog/item-variants', { source: '#item-form-panel-variants', target: '#catalog-variants', swap: 'outerHTML' });
   });
 
   // ut-docs#1901: opens the dialog fresh, ready to create a NEW item — the
@@ -1445,6 +1452,9 @@
     // comment on loadItemModifiers above) — the
     // dialog is open at this point, so a real failure here must reach its
     // own message area, not vanish silently.
+    // Emptied first (ut-docs#9079), so nothing is entered in item A's rows
+    // under item B's name while B's are on their way.
+    emptyVariants();
     htmx.ajax('GET', '/api/catalog/item-variants?item_id=' + encodeURIComponent(row.dataset.id),
       { source: '#item-form', target: '#catalog-variants', swap: 'outerHTML' });
     // ut-docs#2211: clear the previous item's modifiers before the fetch
@@ -1459,13 +1469,15 @@
     if (pluginSlotHost) {
       pluginSlotHost.innerHTML = '';
       htmx.ajax('GET', '/ui/slot/item.edit.actions?item_id=' + encodeURIComponent(row.dataset.id),
-        { target: '#item-plugin-slot', swap: 'innerHTML' });
+        { source: '#item-plugin-slot', target: '#item-plugin-slot', swap: 'innerHTML' });
     }
 {{- if .AllergensOn }}
     // Emptied first, so item A's declaration never shows under item B.
     document.getElementById('item-allergens-slot').innerHTML = '';
+    // Its own source: htmx keeps one waiting request per source, so from
+    // '#item-form' it could push out the variants load above.
     htmx.ajax('GET', '/api/catalog/allergens-panel?item_id=' + encodeURIComponent(row.dataset.id),
-      { source: '#item-form', target: '#item-allergens-slot', swap: 'innerHTML' });
+      { source: '#item-allergens-slot', target: '#item-allergens-slot', swap: 'innerHTML' });
 {{- end }}
     var imgLabel = document.getElementById('image-item-label');
     if (imgLabel) { imgLabel.value = row.dataset.name; document.getElementById('image-item-id').value = row.dataset.id; clearPendingImage(); }
@@ -1692,6 +1704,59 @@
     renderNotice(msg, 'error', (ev.detail.xhr.responseText || '').trim() || NOTICE_MSG.itemFormErrorGeneric);
   });
 
+  // ut-docs#9079: an answer that belongs to an item which is no longer open
+  // never fills these panels under another item's name. The one place for all
+  // of them: a request remembers its item when it starts. If another item is
+  // open when it is answered, the panel is left alone (the item's card, sent
+  // out of band, is still refreshed) and a save that failed is reported by name.
+  // The listeners sit on the request's own element and target: a switch takes
+  // both out of the page, and then nothing bubbles up to here.
+  var ITEM_PANELS = '#catalog-variants, #item-modifiers-host, #item-modifiers-list, #item-plugin-slot, #item-allergens-slot, #item-gallery-body';
+  modal.addEventListener('htmx:beforeRequest', function (ev) {
+    var xhr = ev.detail.xhr, elt = ev.detail.elt, target = ev.detail.target, cfg = ev.detail.requestConfig;
+    if (!target || !target.closest || !target.closest(ITEM_PANELS)) return;
+    var openItem = document.getElementById('item-id');
+    var params = cfg.parameters || {};
+    // Its own item when it names one: a queued load can start after the switch.
+    var item = (typeof params.get === 'function' ? params.get('panelItem') : params.panelItem) ||
+      new URLSearchParams(String(cfg.path).split('?')[1] || '').get('item_id') || openItem.value;
+    var card = document.getElementById('catalog-row-' + item);
+    var name = card ? card.dataset.name : '';
+    var isSave = cfg.verb !== 'get', reported = false;
+    function report(type, detail) {
+      if (!isSave || reported) return;
+      reported = true;
+      var plain = (xhr.getResponseHeader('Content-Type') || '').indexOf('text/plain') === 0;
+      var reason = plain ? (xhr.responseText || '').trim() : '';
+      renderNotice(msg, 'error', NOTICE_MSG.otherItemNotSaved.replace('%s', function () { return name; }) + (reason ? ' ' + reason : ''), true);
+      // Editor closed: also the page's own alert, which app.js shows for it.
+      if (!modal.open) document.body.dispatchEvent(new CustomEvent(type, { detail: detail }));
+    }
+    function beforeSwap(e) {
+      var d = e.detail;
+      if (d.xhr !== xhr || d.target !== target) return;
+      if (openItem.value !== item) {
+        d.etc.swapOverride = 'none';
+        if (xhr.status >= 400) report('htmx:responseError', d);
+      } else if (!target.isConnected) {
+        // The same item was opened again meanwhile: its panel is a new element.
+        d.target = document.getElementById(target.id) || target;
+      }
+    }
+    function failed(e) {
+      if (e.detail.xhr !== xhr || (openItem.value === item && elt.isConnected)) return;
+      e.stopPropagation();
+      report(e.type, e.detail);
+    }
+    var fails = ['htmx:responseError', 'htmx:sendError', 'htmx:timeout'];
+    target.addEventListener('htmx:beforeSwap', beforeSwap);
+    fails.forEach(function (t) { elt.addEventListener(t, failed); });
+    xhr.addEventListener('loadend', function () {
+      target.removeEventListener('htmx:beforeSwap', beforeSwap);
+      fails.forEach(function (t) { elt.removeEventListener(t, failed); });
+    });
+  });
+
   // Variant editor prices are entered in MAJOR units; convert to minor on
   // submit (the visible input has no name, so only `price` goes on the wire).
   // Grid rows associate their inputs to a hidden form via the form=""
@@ -1819,7 +1884,7 @@
     galleryBody.innerHTML = '';
     galleryPanel.hidden = !(itemId && count > 1);
     if (!galleryPanel.hidden && window.htmx) {
-      window.htmx.ajax('GET', '/ui/item-gallery?item=' + encodeURIComponent(itemId), { target: '#item-gallery-body', swap: 'innerHTML' });
+      window.htmx.ajax('GET', '/ui/item-gallery?item=' + encodeURIComponent(itemId), { source: '#item-gallery-body', target: '#item-gallery-body', swap: 'innerHTML' });
     }
   }
   function showImagePreview(src) {
