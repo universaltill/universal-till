@@ -11,6 +11,10 @@
     {
       "key": "sale.browsing_mode",
       "value": "strip_overflow"
+    },
+    {
+      "key": "pos.allow_negative_inventory",
+      "value": "true"
     }
   ],
   "settings": {

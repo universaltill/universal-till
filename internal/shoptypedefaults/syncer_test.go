@@ -303,3 +303,44 @@ func TestStep_NoCredentialOrBusyTillAsksNothing(t *testing.T) {
 		t.Fatal("no credential, no request")
 	}
 }
+
+// ut-docs#9076: an unedited cloud row (version 1, the copy of an earlier till's
+// matrix) is not an admin's change, so it never moves a running shop: a new
+// cafe keeps the value its own template gave it. A staff edit (version 2 up)
+// still reaches it.
+func TestPull_UneditedCloudSeedNeverMovesARunningShop(t *testing.T) {
+	f, srv := newCloud(t)
+	s, st, _ := rig(t, srv)
+	ctx := context.Background()
+	if err := st.SeedShopTypeDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetMany(ctx, map[string]string{
+		data.ShopTypeKey:               "cafe",
+		"shop.template_applied":        `{"id":"cafe","version":1,"seeded":{"pos.allow_negative_inventory":"true"},"at":"2026-12-01T00:00:00Z"}`,
+		"pos.allow_negative_inventory": "true",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.snapshot = `{"version":"aaaaaaaaaaaaaaaa","types":[{"key":"cafe","defaults":[{"kind":"seed","key":"pos.allow_negative_inventory","value":"false","version":1}]}]}`
+	again := func() {
+		t.Helper()
+		_ = st.Set(ctx, EtagKey, "") // the fake's ETag is the same for every snapshot
+		s.nextPull = time.Time{}
+		s.Step(ctx)
+	}
+	again()
+	if f.fetches != 1 {
+		t.Fatalf("fetches = %d", f.fetches)
+	}
+	if v, _, _ := st.Get(ctx, "pos.allow_negative_inventory"); v != "true" {
+		t.Fatalf("an unedited cloud seed moved a running cafe to %q", v)
+	}
+	f.snapshot = `{"version":"bbbbbbbbbbbbbbbb","types":[{"key":"cafe","defaults":[{"kind":"seed","key":"pos.allow_negative_inventory","value":"true","version":2}]}]}`
+	again()
+	f.snapshot = `{"version":"cccccccccccccccc","types":[{"key":"cafe","defaults":[{"kind":"seed","key":"pos.allow_negative_inventory","value":"false","version":3}]}]}`
+	again()
+	if v, _, _ := st.Get(ctx, "pos.allow_negative_inventory"); v != "false" {
+		t.Fatalf("a staff edit did not reach the shop: %q", v)
+	}
+}

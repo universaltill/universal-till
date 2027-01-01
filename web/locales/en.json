@@ -2338,6 +2338,8 @@
   "pos.toast.fiscal_tse_failing": "Sale not completed: the shop's fiscal-signing device is currently reported as failing, so the till will not record this sale. An owner (admin) can grant a temporary, time-limited override, or try again once the device is working.",
   "receipt.drawer.open_by_hand": "The cash drawer did not open. Open it by hand.",
   "pos.toast.insufficient_stock": "Not enough stock to complete this sale",
+  "pos.toast.insufficient_stock_ask": "Not enough stock to complete this sale. Ask a manager.",
+  "pos.toast.insufficient_stock_settings": "Not enough stock to complete this sale. If you do not count stock, go to Settings, Selling, Stock and turn on \"Sell items without tracking stock\".",
   "pos.no_sale.opened": "Drawer opened.",
   "pos.no_sale.no_printer": "No receipt printer can open the cash drawer. Open it by hand or set up the printer in Settings.",
   "pos.no_sale.failed": "The cash drawer could not be opened. Check the receipt printer.",

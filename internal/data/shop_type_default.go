@@ -24,9 +24,12 @@ type ShopTypeDefault struct {
 const ShopTypeKey = "shop.type"
 
 // SeedShopTypeDefaults writes the code-embedded defaults (the embedded
-// templates) into shop_type_default at version 0, never over a row already
-// there (a cloud version stays). Idempotent; the code seed is also the fallback
-// when the table has no row, so a fresh till with no cloud works either way.
+// templates) into shop_type_default at version 0, never over a cloud version. A
+// version 0 row of an earlier release takes this release's value (ut-docs#9076:
+// a stale one would beat the new template in a shop type change); this changes
+// no running shop, whose own settings rows are not touched here. Idempotent; the
+// code seed is also the fallback when the table has no row, so a fresh till with
+// no cloud works either way.
 func (r *SettingsRepo) SeedShopTypeDefaults(ctx context.Context) error {
 	defs, err := ShopTypeMatrix()
 	if err != nil {
@@ -40,7 +43,8 @@ func (r *SettingsRepo) SeedShopTypeDefaults(ctx context.Context) error {
 	defer tx.Rollback()
 	for typ, kv := range defs {
 		for k, v := range kv {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO shop_type_default (shop_type, setting_key, value, version, updated_at) VALUES (?,?,?,0,?)`, typ, k, v, now); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO shop_type_default (shop_type, setting_key, value, version, updated_at) VALUES (?,?,?,0,?)
+ON CONFLICT(shop_type, setting_key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE version = 0 AND value <> excluded.value`, typ, k, v, now); err != nil {
 				return fmt.Errorf("seed shop type default: %w", err)
 			}
 		}
