@@ -28,6 +28,15 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // One 151 MB file, for CaptureShotTest only: Maven Central answers 429
+        // for it, so it comes from Google's mirror of Maven Central. No other
+        // library is asked there.
+        exclusiveContent {
+            forRepository {
+                maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "mavenCentralMirror" }
+            }
+            filter { includeModule("org.robolectric", "android-all-instrumented") }
+        }
     }
 }
 

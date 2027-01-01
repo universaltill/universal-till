@@ -3,8 +3,11 @@
 Independent review of `550bcedca` and `1e48c7a37` (release note only), base `2047ba9f8`, by an agent that did not
 write it.
 
-**Verdict: fix first.** The cause and the fix in the app are right. Two things turn
-CI red, and one silent way to the gallery is left.
+**Verdict: fix first, as of `9bc131ee6` (round 2, at the end).** The app part is
+ready. The new test library stops CI, and would stop the release.
+
+Round 1 said: fix first. The cause and the fix in the app were right; two things
+turned CI red, and one silent way to the gallery was left.
 
 ## Cause and fix
 
@@ -60,3 +63,37 @@ constructor is not enough for `getUriForFile`. The update provider has its entry
   release. Its download step does fetch the new test libraries.
 
 Not done: no tablet was touched. Changes made on purpose were in a scratch copy.
+
+## Round 2: `9bc131ee6`
+
+1. **High: the download step now depends on a 151 MB test jar that Maven Central
+   refuses.** CI run 53204144048, job "compile": `android-all-instrumented` answered
+   429 in all five tries, and it was the only file that failed. It is part of
+   `resolveBuildDependencies`, which `release.yml:809` and `play-publish.yml:256` run
+   too, although they run no unit tests. So a jar used by one test can stop a
+   release. In round 1 the release could not be stopped by it.
+   - Needed: the jar must not be in the release and Play download step.
+   - Simplest, and no download at all: drop Robolectric and check in `android-ci.yml`
+     that the merged manifest of each shipped flavor has the `captures` provider with
+     its `FILE_PROVIDER_PATHS` entry. That catches this fault.
+   - Or keep the test: a download step of its own in `android-ci.yml` only, with a
+     cache for this one file. The first download can still be refused.
+
+The five points of round 1:
+
+| Point | Result |
+|---|---|
+| Reader | fixed: the test is skipped there, the run is green |
+| Text descriptions | fixed: `guard-android-i18n.sh` passes |
+| Permission refused | fixed: a message before the saved photos (read in the code) |
+| Robolectric jar | works as built, but see 1 |
+| Translations | fixed: English only |
+
+Checked in a scratch copy:
+
+- arm64, universal, Tap to Pay, reader and Play test tasks all get the folder, which
+  was deleted before each run, and pass. Robolectric itself asked Maven for nothing.
+- Nothing of Robolectric is in the packages. The release classpaths of arm64, armv7,
+  universal and Play do not name it. The arm64 and universal debug APKs and the Play
+  bundle hold the word once, from AndroidX AppCompat itself. The reader's release
+  classpath was not listed.

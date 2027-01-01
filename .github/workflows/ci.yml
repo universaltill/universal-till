@@ -533,6 +533,8 @@ jobs:
         run: bash scripts/ci/guard-android-manifest-features_test.sh
       - name: Android sideload install-permission check regression test (ut-docs#6935)
         run: bash scripts/ci/check-android-sideload-install-permission_test.sh
+      - name: Android camera provider check regression test
+        run: bash scripts/ci/check-android-camera-provider_test.sh
       - name: check-aab.sh native debug symbols regression test (ut-docs#6935)
         run: bash android/scripts/check-aab_test.sh
       - name: Google Play build never installs or updates itself; install code is sideload-only (ADR-0194, ut-docs#6409, #8494)

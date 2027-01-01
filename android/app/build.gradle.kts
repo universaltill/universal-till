@@ -618,15 +618,16 @@ tasks.named("preBuild") {
 }
 
 // Robolectric would fetch its Android jar in the middle of the tests, where
-// gradle-net-retry.sh cannot ask again. As a dependency it comes with all
-// others (the name ends in RuntimeClasspath, so resolveBuildDependencies takes
-// it too), and the tests read it from a folder, offline.
-val robolectricRuntimeClasspath: Configuration by configurations.creating {
+// gradle-net-retry.sh cannot ask again. Here it is a download of its own, and
+// the tests read it from a folder, offline. resolveBuildDependencies must NOT
+// take it (release.yml and play-publish.yml run that, and no unit test): its
+// name must not end in RuntimeClasspath.
+val robolectricAndroidJar: Configuration by configurations.creating {
     isCanBeConsumed = false
     isTransitive = false
 }
 val robolectricJars by tasks.registering(Sync::class) {
-    from(robolectricRuntimeClasspath)
+    from(robolectricAndroidJar)
     into(layout.buildDirectory.dir("robolectric"))
 }
 tasks.withType<Test>().configureEach {
@@ -685,7 +686,7 @@ dependencies {
     // CaptureShotTest: Android's own code and the merged manifest on the JVM, so "Take a Photo" is proved in CI.
     testImplementation("org.robolectric:robolectric:4.16")
     // Android 14, as CaptureShotTest asks for; the exact file Robolectric 4.16 names.
-    robolectricRuntimeClasspath("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricAndroidJar("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
     testImplementation("androidx.test:core:1.6.1")
 
     // #3048: Stripe Terminal, arm64 + -PtapToPay=true ONLY. Exact versions, no ranges.

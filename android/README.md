@@ -640,7 +640,7 @@ document picker, so the field is never dead. If the camera cannot open, the
 app says so before the picker shows. The provider needs its `meta-data` entry in
 the manifest: without it every photo address throws, and from 0.36.0 to 0.50.2
 the gallery opened instead. `CaptureShotTest` runs the real provider against the
-merged manifest in CI. A change to this path also needs one photo taken with the
+merged manifest in CI, and `check-android-camera-provider.sh` reads the manifest of every shipped build, also in the release. A change to this path also needs one photo taken with the
 real camera on a tablet. Captures older than an hour are
 swept on the next shot. The page uses this path whenever `window.AndroidKiosk`
 exists; desktop browsers keep the in-page viewfinder (#1472).
