@@ -165,6 +165,8 @@ jobs:
           set -euo pipefail
           cd android
           bash ../scripts/ci/gradle-net-retry.sh 5 20 -- ./gradlew :app:resolveBuildDependencies --no-daemon
+          # The unit tests' Android jar; releases do not download it.
+          bash ../scripts/ci/gradle-net-retry.sh 5 20 -- ./gradlew :app:robolectricJars --no-daemon
       - name: Compile Android app + JVM unit tests (Gradle assembleArm64Debug)
         if: steps.filter.outputs.match == 'true'
         # The build's preBuild dependency on generateAar means this
@@ -213,6 +215,7 @@ jobs:
             [ -n "${m}" ] || { echo "no merged manifest for ${v}" >&2; exit 1; }
             bash scripts/ci/guard-android-manifest-features.sh "${m}" shipped
             bash scripts/ci/check-android-sideload-install-permission.sh "${m}"
+            bash scripts/ci/check-android-camera-provider.sh "${m}"
           done
           # ut-docs#7093 / ADR-0235 D10: the shipped flavors' merged manifests (permissions, features, components)
           # equal the goldens taken from main before the reader flavor landed. Checked here, before the Tap to Pay
@@ -220,6 +223,7 @@ jobs:
           for v in arm64Debug universalDebug armv7Debug playRelease; do
             m="$(find android/app/build/intermediates/merged_manifests -path "*/${v}/*" -name AndroidManifest.xml | sed -n 1p)"
             [ -n "${m}" ] || { echo "no merged manifest for ${v}" >&2; exit 1; }
+            bash scripts/ci/check-android-camera-provider.sh "${m}"
             bash scripts/ci/check-android-flavor-golden.sh check "${m}" "android/app/golden/${v}-manifest.txt"
           done
       - name: Tap to Pay real adapter compiles and tests pass with the flag on (#3048)
@@ -238,6 +242,7 @@ jobs:
           bash scripts/ci/guard-android-manifest-features.sh "${m}" with-stripe-sdk
           # ut-docs#126: the Tap to Pay overlay merges on top of the sideload manifest, never replaces it.
           bash scripts/ci/check-android-sideload-install-permission.sh "${m}"
+          bash scripts/ci/check-android-camera-provider.sh "${m}"
           grep -q 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS' "${m}" || { echo "flag-on manifest lost REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" >&2; exit 1; }
           grep -q 'androidx.core.content.FileProvider' "${m}" || { echo "flag-on manifest lost the updates FileProvider" >&2; exit 1; }
           grep -q 'android.permission.NFC' "${m}" || { echo "flag-on manifest lost the Tap to Pay overlay" >&2; exit 1; }

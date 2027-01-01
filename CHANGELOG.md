@@ -7,6 +7,9 @@ Release notes for the till. Versions come from the release tag
 
 ### Fixed
 
+- **"Take a Photo" opens the camera on Android again.** For an item or a
+  category it opened the gallery, on every Android till from 0.36.0 to 0.50.2.
+  If a camera cannot open or is not allowed, the till now says so.
 - **The app no longer asks for the microphone.** Voice notes in problem reports
   were removed earlier, but the Android and iPhone apps still named the
   microphone among their permissions. They do not any more.

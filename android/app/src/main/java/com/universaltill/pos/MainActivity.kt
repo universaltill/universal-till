@@ -63,7 +63,6 @@ import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.ViewCompat
@@ -459,23 +458,28 @@ class MainActivity : SelfUpdateActivity() {
             val params = pendingCaptureParams
             pendingCaptureParams = null
             if (fileChooserCallback == null) return@registerForActivityResult
-            if (granted) launchSystemCamera() else launchDocumentPicker(params)
+            if (granted) {
+                launchSystemCamera()
+            } else {
+                // after a lasting refusal Android asks nobody and answers at
+                // once: say why the saved photos open instead
+                Toast.makeText(this, R.string.camera_not_allowed, Toast.LENGTH_LONG).show()
+                launchDocumentPicker(params)
+            }
         }
 
     private fun launchSystemCamera() {
-        val dir = File(cacheDir, "captures").apply { mkdirs() }
-        val now = System.currentTimeMillis()
-        CaptureLogic.staleCaptures(dir.list()?.toList().orEmpty(), now, 60 * 60 * 1000L)
-            .forEach { File(dir, it).delete() }
-        val file = File(dir, CaptureLogic.captureFileName(now))
         try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.captures", file)
-            pendingCaptureUri = uri
-            pendingCaptureFile = file
-            takePictureLauncher.launch(uri)
+            val shot = CaptureShot.create(this, System.currentTimeMillis())
+            pendingCaptureUri = shot.uri
+            pendingCaptureFile = shot.file
+            takePictureLauncher.launch(shot.uri)
         } catch (e: Exception) {
             // no camera app, or the provider refused: never leave the callback
-            // unresolved (the WebView contract), fall back to the picker
+            // unresolved (the WebView contract), fall back to the picker. Say
+            // so: a silent fallback hid a broken camera for two months.
+            Log.e(TAG, "the camera did not open, the picker opens instead", e)
+            Toast.makeText(this, R.string.camera_failed, Toast.LENGTH_LONG).show()
             pendingCaptureUri = null
             pendingCaptureFile = null
             launchDocumentPicker(null)

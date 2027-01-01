@@ -636,7 +636,12 @@ camera app reaches it through `CaptureFileProvider` (authority
 `<applicationId>.captures`, `res/xml/file_paths_captures.xml`: that one
 directory, nothing else; separate from the update provider). The page gets the
 content Uri like any picked file. Permission refused or no camera app: the
-document picker, so the field is never dead. Captures older than an hour are
+document picker, so the field is never dead. If the camera cannot open, the
+app says so before the picker shows. The provider needs its `meta-data` entry in
+the manifest: without it every photo address throws, and from 0.36.0 to 0.50.2
+the gallery opened instead. `CaptureShotTest` runs the real provider against the
+merged manifest in CI, and `check-android-camera-provider.sh` reads the manifest of every shipped build in CI, and of the APKs again in the release. A change to this path also needs one photo taken with the
+real camera on a tablet. Captures older than an hour are
 swept on the next shot. The page uses this path whenever `window.AndroidKiosk`
 exists; desktop browsers keep the in-page viewfinder (#1472).
 

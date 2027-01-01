@@ -130,7 +130,14 @@
             android:name=".CaptureFileProvider"
             android:authorities="${applicationId}.captures"
             android:exported="false"
-            android:grantUriPermissions="true" />
+            android:grantUriPermissions="true">
+            <!-- Needed: getUriForFile reads the paths ONLY from here, not from the
+                 resource in the class constructor. Without it every photo address
+                 throws and the gallery opened instead (0.36.0 to 0.50.2). -->
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths_captures" />
+        </provider>
 
         <activity
             android:name=".MainActivity"
