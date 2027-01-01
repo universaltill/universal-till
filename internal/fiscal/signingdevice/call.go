@@ -148,6 +148,9 @@ func (s *Service) Call(ctx context.Context, _ string, req []byte) []byte {
 		return marshal(answer{Class: tse.ClassOutage, Kind: tse.KindTimeout})
 	}
 	defer s.release()
+	if !s.isStarted() {
+		return marshal(answer{Class: tse.ClassNotReady, Kind: tse.KindDeviceNotFound})
+	}
 	if s.maint.Load() {
 		return marshal(answer{Class: tse.ClassNotReady, Kind: tse.KindBusy})
 	}

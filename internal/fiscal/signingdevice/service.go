@@ -376,6 +376,14 @@ func (s *Service) tryAcquire() bool {
 
 func (s *Service) release() { <-s.sem }
 
+// isStarted is asked again by everyone who got the card: Stop clears it while
+// holding the card, so a true answer stays true until the card is released.
+func (s *Service) isStarted() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.started
+}
+
 // Refresh runs one poll now (skipped silently while a sale op or maintenance
 // holds the card). The poll is the only place that opens the card.
 func (s *Service) Refresh(ctx context.Context) {
@@ -393,6 +401,10 @@ func (s *Service) Refresh(ctx context.Context) {
 }
 
 func (s *Service) refreshLocked(ctx context.Context) {
+	// Stop may have run between the caller's check and its turn on the card.
+	if !s.isStarted() {
+		return
+	}
 	if s.lock == nil && s.deps.LockPath != "" {
 		l, err := acquireFileLock(s.deps.LockPath)
 		if err != nil {
@@ -673,6 +685,9 @@ func (s *Service) Maintenance(ctx context.Context, _ string, fn func(context.Con
 		return ctx.Err()
 	}
 	defer s.release()
+	if !s.isStarted() {
+		return &tse.Error{Kind: tse.KindDeviceNotFound, Op: "maintenance", RemainingTries: -1}
+	}
 	err := fn(ctx, s.deps.Dev)
 	// A blocked PIN met by an admin action is not by itself a card that
 	// cannot sign (the Admin PIN is not needed for a sale): the poll decides
