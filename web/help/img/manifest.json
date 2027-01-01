@@ -57,10 +57,10 @@
       "tr": "992123d36e434056277c803997866daac7304a1bcaeb84a496e354faaa3fcff9"
     },
     "choose-shop-type": {
-      "en": "33d302fc270c75e270b9a32c7f984541d093ce67a41540c2e5da42942ee8a39a",
-      "fa": "33d302fc270c75e270b9a32c7f984541d093ce67a41540c2e5da42942ee8a39a",
+      "en": "8ad7b9d2f8a04ba43ca1bb5efb1ce6b848dbc3fe3ac3037ac9bb1da4b02838d9",
+      "fa": "8ad7b9d2f8a04ba43ca1bb5efb1ce6b848dbc3fe3ac3037ac9bb1da4b02838d9",
       "ar": "48473ccb546b751be32d2203136aad6e97be98ed435b2ef85a0332b729c3d233",
-      "tr": "33d302fc270c75e270b9a32c7f984541d093ce67a41540c2e5da42942ee8a39a"
+      "tr": "8ad7b9d2f8a04ba43ca1bb5efb1ce6b848dbc3fe3ac3037ac9bb1da4b02838d9"
     },
     "claim": {
       "en": "5af44bf98842328d2e28955d6cf1407606ee1a3953bf1c3a87a9ffe4f8c52450",
@@ -117,7 +117,7 @@
       "tr": "70b62d30b32bfc5e1b5d98acaac5629c982914db56d55a1161d415068fb7a36a"
     },
     "inventory": {
-      "en": "5dcab384bcd14454e4f71205be62229a3c09547a655eebbd1772791328f002de",
+      "en": "decf824929c8fed3d8da2a7ab715e5770848c9ac2a10548de6517e0748836322",
       "fa": "7e2e937f8317e3003914720ef6628b91488336ef0b251fe6d68ff39059344e3b",
       "ar": "5726edebbeddeb9110201f9328f54eefff11839afcd32e4b0ba32531154778e7",
       "tr": "2986b193b3b454df6c208b9f82798b7e5b145b8a85e17097cea8136cb8dc6281"
@@ -783,7 +783,7 @@
       "sha256": "078b1acfe2c8e8aba472e19221608345a30a9655f15acb243920a90b5cda2e8e"
     },
     "internal/pages/init.go": {
-      "sha256": "996e6cbe98203ca2f557f946998b2063e1bb3144c41d617d2ca40bff58336fff"
+      "sha256": "767d3ed15ccd6d9a9f9a480dd38e1cb3a54890c168253399e086ce741cf576c1"
     },
     "internal/pages/init_kiosk_detect.go": {
       "sha256": "be34af4a3ef986ee2d40915215e6464fe96d47e79f42382fa718ada07c4eed68"
@@ -1071,7 +1071,7 @@
       "sha256": "aa9f2ac586ad40ce444b85aac4a1403cf9edbae3201673afc076daa8821145f1"
     },
     "internal/pages/retired_layout_plugin.go": {
-      "sha256": "b2c208076b678cf28b8632676b695659c326ee9656bf66f7f6127eef66d30676"
+      "sha256": "139dbadc5082c8a82a7e489be7ced931ab02625e6d82f065bc24cbea5a2e21ad"
     },
     "internal/pages/scan_resolve.go": {
       "sha256": "ab74239dfa7ac36c41b5a146fdca4abc01f1b1e920c5da23ee5fc4d18321e20d"
