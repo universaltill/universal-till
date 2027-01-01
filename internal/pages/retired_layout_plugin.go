@@ -77,3 +77,15 @@ func retiredLayoutKeyAliases() map[string]string {
 	}
 	return out
 }
+
+// localeKeyAliases is every key alias (new -> old) the translator gets at boot.
+// The two stock refusals (ut-docs#9076) say more than the one text they came
+// from: until a language has them translated, its staff read that older text in
+// their own language instead of English. Drop these two when the languages have
+// the new keys.
+func localeKeyAliases() map[string]string {
+	out := retiredLayoutKeyAliases()
+	out["pos.toast.insufficient_stock_ask"] = "pos.toast.insufficient_stock"
+	out["pos.toast.insufficient_stock_settings"] = "pos.toast.insufficient_stock"
+	return out
+}

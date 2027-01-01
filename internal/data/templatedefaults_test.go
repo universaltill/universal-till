@@ -113,7 +113,7 @@ func TestReplaceCloudShopTypeDefaults_AcceptsFalseAndIgnoresUnknownKeysQuietly(t
 	}
 	n, err := r.ReplaceCloudShopTypeDefaults(ctx, []ShopTypeDefault{
 		{ShopType: "service", Key: "pos.allow_negative_inventory", Value: "false", Version: 2},
-		{ShopType: "service", Key: "kiosk.idle_reset_seconds", Value: "90", Version: 1},
+		{ShopType: "service", Key: "kiosk.idle_reset_seconds", Value: "90", Version: 2},
 		{ShopType: "service", Key: CatalogPrePackUnitPriceEnabledKey, Value: "1", Version: 1},
 		{ShopType: "service", Key: "some.future_key", Value: "x", Version: 1}, // a newer admin's key: ignored, no error
 		{ShopType: "service", Key: "kiosk.idle_reset_seconds", Value: "9999", Version: 1},

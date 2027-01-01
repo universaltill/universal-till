@@ -2,7 +2,6 @@ package data
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -24,12 +23,9 @@ type ShopTypeDefault struct {
 const ShopTypeKey = "shop.type"
 
 // SeedShopTypeDefaults writes the code-embedded defaults (the embedded
-// templates) into shop_type_default at version 0, never over a cloud version. A
-// version 0 row of an earlier release takes this release's value (ut-docs#9076:
-// a stale one would beat the new template in a shop type change); this changes
-// no running shop, whose own settings rows are not touched here. Idempotent; the
-// code seed is also the fallback when the table has no row, so a fresh till with
-// no cloud works either way.
+// templates) into shop_type_default at version 0, never over a row already
+// there (a cloud version stays). Idempotent; the code seed is also the fallback
+// when the table has no row, so a fresh till with no cloud works either way.
 func (r *SettingsRepo) SeedShopTypeDefaults(ctx context.Context) error {
 	defs, err := ShopTypeMatrix()
 	if err != nil {
@@ -43,8 +39,7 @@ func (r *SettingsRepo) SeedShopTypeDefaults(ctx context.Context) error {
 	defer tx.Rollback()
 	for typ, kv := range defs {
 		for k, v := range kv {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO shop_type_default (shop_type, setting_key, value, version, updated_at) VALUES (?,?,?,0,?)
-ON CONFLICT(shop_type, setting_key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE version = 0 AND value <> excluded.value`, typ, k, v, now); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO shop_type_default (shop_type, setting_key, value, version, updated_at) VALUES (?,?,?,0,?)`, typ, k, v, now); err != nil {
 				return fmt.Errorf("seed shop type default: %w", err)
 			}
 		}
@@ -88,8 +83,19 @@ ON CONFLICT(shop_type, setting_key) DO UPDATE SET value = excluded.value, versio
 	return n, tx.Commit()
 }
 
-// ShopTypeDefaults lists the cached defaults of a shop type, key -> value. The
-// code seed fills any key the table does not have.
+// editedDefaultVersion is the first version of a cloud row that staff changed
+// in admin. Version 1 is the cloud's unedited copy of some till release's
+// built-in value and version 0 a built-in value cached at an earlier boot, so
+// neither beats the value this release has built in (ut-docs#9076).
+const editedDefaultVersion = 2
+
+// IsEditedShopTypeDefault reports whether a cloud row of this version was
+// changed in admin.
+func IsEditedShopTypeDefault(version int) bool { return version >= editedDefaultVersion }
+
+// ShopTypeDefaults lists the defaults of a shop type, key -> value: a row
+// edited in admin, else the built-in value, else (a type this till does not
+// know) the unedited row.
 func (r *SettingsRepo) ShopTypeDefaults(ctx context.Context, shopType string) (map[string]string, error) {
 	out := map[string]string{}
 	if code, err := ShopTypeMatrix(); err == nil {
@@ -97,15 +103,19 @@ func (r *SettingsRepo) ShopTypeDefaults(ctx context.Context, shopType string) (m
 			out[k] = v
 		}
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT setting_key, value FROM shop_type_default WHERE shop_type = ?`, shopType)
+	rows, err := r.db.QueryContext(ctx, `SELECT setting_key, value, version FROM shop_type_default WHERE shop_type = ?`, shopType)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var k, v string
-		if err := rows.Scan(&k, &v); err != nil {
+		var version int
+		if err := rows.Scan(&k, &v, &version); err != nil {
 			return nil, err
+		}
+		if _, builtIn := out[k]; builtIn && !IsEditedShopTypeDefault(version) {
+			continue
 		}
 		out[k] = v
 	}
@@ -114,7 +124,7 @@ func (r *SettingsRepo) ShopTypeDefaults(ctx context.Context, shopType string) (m
 
 // EffectiveValue is the value a shop runs with for a template-defaultable key:
 // the shop's own override, else the baseline its type gave it when first
-// applied, else the type's default (the cached table, else the code seed). ok
+// applied, else the type's default (see ShopTypeDefaults). ok
 // is false when no layer has a value (the registry default then applies).
 func (r *SettingsRepo) EffectiveValue(ctx context.Context, key string) (string, bool, error) {
 	if !shopoverrides.IsTemplateDefault(key) {
@@ -145,18 +155,12 @@ func (r *SettingsRepo) EffectiveValue(ctx context.Context, key string) (string, 
 	if typ == "" {
 		return "", false, nil
 	}
-	var v string
-	err = r.db.QueryRowContext(ctx, `SELECT value FROM shop_type_default WHERE shop_type = ? AND setting_key = ?`, typ, key).Scan(&v)
-	if err == nil && v != "" {
-		return v, true, nil
-	}
-	if err != nil && err != sql.ErrNoRows {
+	defaults, err := r.ShopTypeDefaults(ctx, typ)
+	if err != nil {
 		return "", false, err
 	}
-	if code, cerr := ShopTypeMatrix(); cerr == nil {
-		if cv := code[typ][key]; cv != "" {
-			return cv, true, nil
-		}
+	if v := defaults[key]; v != "" {
+		return v, true, nil
 	}
 	return "", false, nil
 }

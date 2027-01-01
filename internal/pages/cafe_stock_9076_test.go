@@ -5,10 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/config"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/pages/common"
 	"github.com/universaltill/universal-till/internal/shopoverrides"
@@ -206,6 +208,93 @@ func TestTypeChangeToCafeAndUndo_9076(t *testing.T) {
 	}
 	if got := stGet(t, d, neg9076); got == "true" || d.CurrentState().AllowNegativeInventory {
 		t.Fatalf("after undo: row %q live %v, want off", got, d.CurrentState().AllowNegativeInventory)
+	}
+}
+
+// cloudSeed9076 caches the cloud's unedited copy (version 1) of an earlier
+// till's matrix: false for cafe and hospitality.
+func cloudSeed9076(t *testing.T, d *common.Deps) {
+	t.Helper()
+	if err := d.Settings.SeedShopTypeDefaults(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Settings.ReplaceCloudShopTypeDefaults(t.Context(), []data.ShopTypeDefault{
+		{ShopType: "cafe", Key: neg9076, Value: "false", Version: 1},
+		{ShopType: "hospitality", Key: neg9076, Value: "false", Version: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An unedited cloud row never beats this release's own value: not in the
+// review or the reset of a new cafe, and not in a change of type.
+func TestUneditedCloudRowLosesToBuiltIn_9076(t *testing.T) {
+	for _, tc := range []struct{ from, to string }{{"cafe", "hospitality"}, {"retail", "cafe"}} {
+		t.Run(tc.from+" to "+tc.to, func(t *testing.T) {
+			mux, _, d := newFullAuthDeps(t)
+			useRealShopTemplates(t, d)
+			cloudSeed9076(t, d)
+			bootLikeInit(t, d)
+			if err := saveSetupShopType(t.Context(), d, tc.from); err != nil {
+				t.Fatal(err)
+			}
+			for _, reset := range []bool{false, true} {
+				plan, err := planShopTypeChange(t.Context(), d, tc.from, reset)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, v := range plan.preview.Values {
+					if v.Key == neg9076 {
+						t.Errorf("a new %s is offered %+v (reset %v)", tc.from, v, reset)
+					}
+				}
+			}
+			stChange(t, mux, tc.to)
+			if got := stGet(t, d, neg9076); got != "true" || !d.CurrentState().AllowNegativeInventory {
+				t.Errorf("after the change: row %q live %v, want on", got, d.CurrentState().AllowNegativeInventory)
+			}
+		})
+	}
+}
+
+// The owner's own "off" survives a boot and a change of type.
+func TestOwnersOffSurvivesTypeChange_9076(t *testing.T) {
+	mux, _, d := newFullAuthDeps(t)
+	useRealShopTemplates(t, d)
+	bootLikeInit(t, d)
+	if err := saveSetupShopType(t.Context(), d, "cafe"); err != nil {
+		t.Fatal(err)
+	}
+	postForm(mux, "/api/settings/allow-negative-inventory", url.Values{"enabled": {"false"}}, &mgrUser)
+	bootLikeInit(t, d)
+	stChange(t, mux, "hospitality")
+	if got := stGet(t, d, neg9076); got != "false" || d.CurrentState().AllowNegativeInventory {
+		t.Fatalf("row %q live %v, want off", got, d.CurrentState().AllowNegativeInventory)
+	}
+}
+
+// Until the two new texts are translated, a language shows its own old refusal
+// text, not English.
+func TestStockRefusalFallsBackToTheOldTranslation_9076(t *testing.T) {
+	chdirRoot(t)
+	i18n, err := config.NewI18n(filepath.Join("web", "locales"), "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i18n.SetKeyAliases(localeKeyAliases())
+	old, _ := i18n.Lookup("en", "pos.toast.insufficient_stock")
+	for _, key := range []string{"pos.toast.insufficient_stock_ask", "pos.toast.insufficient_stock_settings"} {
+		if got := i18n.T("en", key); got == old || !strings.HasPrefix(got, old) {
+			t.Errorf("en %s = %q", key, got)
+		}
+		for _, loc := range []string{"ar", "fa", "tr"} {
+			if got := i18n.T(loc, key); strings.Contains(got, old) {
+				t.Errorf("%s reads English for %s: %q", loc, key, got)
+			}
+		}
+	}
+	if got := localeKeyAliases()["template.service.services"]; got != retiredLayoutKeyAliases()["template.service.services"] {
+		t.Errorf("the retired layout aliases are lost: %q", got)
 	}
 }
 
