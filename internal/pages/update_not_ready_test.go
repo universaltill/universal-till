@@ -84,7 +84,7 @@ func TestSetupUpdate_NotReady(t *testing.T) {
 		t.Errorf("the wizard offered something: %q", body)
 	}
 	body := postSetupUpdate(t, mux, "/api/setup/update-apply").Body.String()
-	if !strings.Contains(body, notReadyText()) || *applyCalls != 0 {
+	if !strings.Contains(body, httpx.T("en", "settings.update.error.not_ready")) || *applyCalls != 0 {
 		t.Errorf("apply: calls %d, body %q, want 0 and the not-ready text", *applyCalls, body)
 	}
 }
@@ -207,7 +207,7 @@ func TestUpdate_NoFileForThisSystem(t *testing.T) {
 	}
 	mux, _, _ := newFullAuthDeps(t)
 	applyCalls := stubSetupUpdateSeams(t, noFile, true, nil)
-	if body := postSetupUpdate(t, mux, "/api/setup/update-apply").Body.String(); !strings.Contains(body, result) || *applyCalls != 0 {
+	if body := postSetupUpdate(t, mux, "/api/setup/update-apply").Body.String(); !strings.Contains(body, refused) || *applyCalls != 0 {
 		t.Errorf("setup: calls %d, body %q", *applyCalls, body)
 	}
 	dp := newFollowReplicaDeps(t, "9.9.9")

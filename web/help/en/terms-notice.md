@@ -4,7 +4,7 @@ title: A change to our terms
 section: Setting up your shop
 order: 147
 public: true
-routes: [/terms-notice]
+routes: [/terms-notice, /terms-sign]
 summary: How the till tells you about a new version of the Merchant Terms or the Data Processing Agreement, what the dates mean, and what "I have read this" records.
 keywords: [terms, merchant terms, data processing agreement, dpa, notice, new version, change, i have read this, later, 30 days, end the terms, cancel, qr code, manager, cashier]
 ---
@@ -26,7 +26,7 @@ A manager can also open the notice at any time: while it has not been read, a ro
 1. **What changed**, in a few lines written by us for that version. If there is no text in your language, the English text is shown.
 2. **Published on**: the date printed on the published document.
 3. **You were first shown this notice on**: the day a manager of your shop first saw it, on any till of the shop or on my.universaltill.com. Our cloud sets this day when it hears from the till. Until then the page says that the dates are counted on this till and are not final. If your shop was shown the notice earlier on another till or on my.universaltill.com, the dates count from that earlier day. If your tills ever printed two different last days, we honour a request to end that reaches us by the later of them.
-4. **Applies to your shop after**: 30 days after that day. Until the end of that day the version you accepted earlier continues for your shop, and you may end the Merchant Terms, and cancel any paid plan, without charge if you do not accept the change. Write to support@universaltill.com and name your shop. If your shop has an account, you can instead cancel any paid plan and remove your tills on my.universaltill.com.
+4. **Applies in full to your shop after**: 30 days after that day. A new version applies from the day it is published, but we do not rely on a change that is not in your favour before this day is over. Until the end of that day the version you accepted earlier continues for your shop in those points, and you may end the Merchant Terms, and cancel any paid plan, without charge if you do not accept the change. Write to support@universaltill.com and name your shop. If your shop has an account, you can instead cancel any paid plan and remove your tills on my.universaltill.com.
 5. **The full text**: the web address, and a QR code of it. Scan the code with a phone; the till does not need to be online.
 
 ## The two buttons
@@ -45,6 +45,24 @@ On this till: which notice and version, when it was first shown and to which use
 ## A new version of the Merchant Terms
 
 A new version of the Merchant Terms is shown in the same way. Accepting it is a separate step: the till asks in Settings when it next connects your shop to the cloud, and you can also accept on my.universaltill.com. You can keep selling in the meantime.
+
+## If your shop has not accepted the terms yet
+
+If your shop uses our cloud service (sync, my.universaltill.com, a paid plan) and our cloud has no acceptance on record for it, the till asks a manager or the owner to choose. The page **Accept our terms, or use the till without the cloud** opens every time the till starts or a manager signs in, until a manager has answered. The buttons stay at the bottom of the screen while you scroll the text. A row at the top of **Settings** links to it too.
+
+- **Accept.** Read the **Merchant Terms** and the **Data Processing Agreement** first; each has a link and a QR code for your phone. Tick the box, enter the name of the person who accepts, and press **Accept**. Only the owner, or a person who may accept for the business, should do this.
+- **Use the till without the cloud.** We end the cloud service for your shop, at once or within 14 days at the latest: sync, my.universaltill.com, your shop website and online booking page if you have them, and the cloud features of a paid plan. If the page says "at once", it stops when the till reaches our cloud. You can still download your data on my.universaltill.com. We cancel a paid plan, and refund the unused part if you ask us by email. The till keeps its data and every feature of its own. You can still accept later in **Settings**, under **Tills & devices**, **Shop and sync**; the cloud service then starts again. What we have deleted by then does not come back from us.
+- **I may not decide this.** For a manager who may not decide for the business. The page closes and you go on selling; tell the owner. The page comes back at the next start or sign-in, and the last day stays the same.
+
+The page names a last day, 30 days after a manager of your shop first saw it. If nobody has chosen by then, we end the cloud service in the same way. The page and a row at the top of **Settings** then say **Cloud service locked: accept the terms to unlock**. Our cloud is locked, not the till. On my.universaltill.com the owner can still see the plan and invoices, download data, remove tills, delete the shop and write to support. When somebody accepts, the cloud service starts again by itself. A paid plan that we cancelled does not: the owner starts it again on my.universaltill.com.
+
+**Selling never stops,** before or after that day and whatever you choose. The page does not open while a basket or a payment is open, and never on a self-order kiosk. Open orders, tables, shifts, reports, the journal and Settings stay open while the question waits. A cashier is not asked: one line on the sale screen says that a manager needs to answer.
+
+To take your records with you: **Settings**, **Data management**, **Export / report**. This needs an export plugin on the till; if you have none, write to support@universaltill.com. For a copy of what we hold in our cloud, write to the same address within 30 days after the service ends; after that we delete it, except records the law requires us to keep.
+
+The till keeps who answered, when, in which language and which versions, and writes it to the audit log. It also keeps that a manager pressed "I may not decide this". It sends the cloud the answer or that press, the versions, the language, the role and the till release, never the person's name. If you answer while the till is offline, it sends the answer later. An acceptance after the service ended brings it back by itself at the next contact. If the till cannot store an answer, for example because its disk is full, it opens and asks again at the next start. The owner can also accept on my.universaltill.com. "I have read this", pressed before an update of the till, does not count as an acceptance. If this till is moved to another shop or registered as a new one, that shop is asked itself.
+
+When you set up a new till, the wizard asks the same question, and both answers finish the setup.
 
 ## A till that is offline
 

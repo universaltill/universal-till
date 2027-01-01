@@ -9,6 +9,7 @@ import (
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
+	"github.com/universaltill/universal-till/internal/termsnotice"
 )
 
 // Cloud-terms acceptance on operator-initiated registration
@@ -41,20 +42,37 @@ func termsView(ctx context.Context, d *common.Deps, locale string) map[string]an
 		// F2 (early review): play/appstore builds link the chrome-less view of
 		// the same cloud terms (no Pricing menu); the page is published by #4670.
 		"url":     termsLinkURL(locale),
-		"label":   fmt.Sprintf(httpx.T(locale, "settings.enrol.terms.label"), enroll.TermsVersion),
+		"label":   fmt.Sprintf(httpx.T(locale, "settings.enrol.terms.label_both"), enroll.TermsVersion, shownDPAVersion(ctx, d)),
+		"dpaUrl":  enroll.DPAURL(locale, !accountLinkOutAllowed()),
 		"version": enroll.TermsVersion,
+		// Sent back with the tick: a page left open while the agreement got a
+		// new version accepts nothing.
+		"dpaVersion": shownDPAVersion(ctx, d),
 		// ut-docs#4792: false when the acceptance is stored on this till but
 		// the cloud has not confirmed it yet (registered before the terms
 		// step, or the till was offline).
 		"sent": enroll.TermsSent(ctx, d.Settings),
 	}
-	if version, _, at, ok := enroll.AcceptedTerms(ctx, d.Settings); ok {
+	// While the cloud asks, the box is offered whatever this till has stored.
+	_, asked := openTermsAsk(ctx, d)
+	if version, _, at, ok := enroll.AcceptedTerms(ctx, d.Settings); ok && !asked {
 		date := at
 		if t, err := time.Parse(time.RFC3339, at); err == nil {
 			date = t.Format("2006-01-02")
 		}
 		v["accepted"] = true
 		v["line"] = fmt.Sprintf(httpx.T(locale, "settings.enrol.terms.accepted"), version, date)
+		return v
+	}
+	// The answer "without the cloud" stays readable where the shop can accept.
+	ns, st := loadTermsNotices(ctx, d)
+	e := st[termsnotice.AcceptVersion]
+	if t, err := time.Parse(time.RFC3339, e.DeclinedAt); err == nil && e.AcceptedAt == "" {
+		stopOn := false
+		for _, n := range ns {
+			stopOn = stopOn || n.StopOn
+		}
+		v["declinedDay"], v["cloudOff"] = httpx.FormatDate(t.Local(), locale), cloudOff(ctx, d, stopOn)
 	}
 	return v
 }

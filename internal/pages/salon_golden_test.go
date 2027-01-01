@@ -32,6 +32,9 @@ import (
 // 0.49.0 (owner decision, 2026-12-29): menu.html, admin.html and
 // settings_nav.html were refreshed on purpose for the new back office menu and
 // the shorter settings page.
+//
+// 2026-12-31: menu.html and admin.html again, for the one update popup in
+// base.html (its dialog, and the old update scripts gone).
 
 const salonGoldenDir = "internal/pages/testdata/salon_golden"
 

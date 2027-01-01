@@ -421,27 +421,41 @@ func TestReinstallWithinThirtyDaysRestoresData(t *testing.T) {
 }
 
 func TestRetentionPeriodBlocksDeleteNowAndPrune(t *testing.T) {
-	m, clock := newMgr(t)
-	if _, err := m.Open(ctx, "tax", Options{Migrations: migs()}); err != nil {
-		t.Fatal(err)
-	}
-	dst, err := m.UninstallRetained("tax", 10, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.DeleteNow("tax"); !errors.Is(err, ErrRetained) {
-		t.Fatalf("DeleteNow = %v, want ErrRetained", err)
-	}
-	*clock = clock.AddDate(9, 11, 0)
-	if p, _ := m.Prune(); len(p) != 0 {
-		t.Fatalf("pruned inside retention: %v", p)
-	}
-	if _, err := os.Stat(dst); err != nil {
-		t.Fatal("retained data disappeared")
-	}
-	*clock = clock.AddDate(0, 2, 0)
-	if err := m.DeleteNow("tax"); err != nil {
-		t.Fatalf("DeleteNow after retention: %v", err)
+	// Fixed days: the period ends with a calendar year, so the distance to its
+	// end depends on the day of the uninstall.
+	for _, day := range []string{"2024-01-01T00:00:00Z", "2024-06-15T12:00:00Z", "2024-12-31T23:59:59Z"} {
+		t.Run(day, func(t *testing.T) {
+			m, clock := newMgr(t)
+			now, err := time.Parse(time.RFC3339, day)
+			if err != nil {
+				t.Fatal(err)
+			}
+			*clock = now
+			if _, err := m.Open(ctx, "tax", Options{Migrations: migs()}); err != nil {
+				t.Fatal(err)
+			}
+			dst, err := m.UninstallRetained("tax", 10, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := m.DeleteNow("tax"); !errors.Is(err, ErrRetained) {
+				t.Fatalf("DeleteNow = %v, want ErrRetained", err)
+			}
+			*clock = time.Date(2034, time.December, 31, 23, 59, 59, 0, time.UTC)
+			if err := m.DeleteNow("tax"); !errors.Is(err, ErrRetained) {
+				t.Fatalf("DeleteNow on the last day = %v, want ErrRetained", err)
+			}
+			if p, _ := m.Prune(); len(p) != 0 {
+				t.Fatalf("pruned inside retention: %v", p)
+			}
+			if _, err := os.Stat(dst); err != nil {
+				t.Fatal("retained data disappeared")
+			}
+			*clock = time.Date(2035, time.January, 1, 0, 0, 0, 0, time.UTC)
+			if err := m.DeleteNow("tax"); err != nil {
+				t.Fatalf("DeleteNow after retention: %v", err)
+			}
+		})
 	}
 }
 

@@ -2,6 +2,7 @@ package enroll
 
 import (
 	"context"
+	"github.com/universaltill/universal-till/internal/termsnotice"
 	"strings"
 	"testing"
 
@@ -130,5 +131,41 @@ func TestLeavingAShopForgetsItsTermsNoticeRecord(t *testing.T) {
 				t.Errorf("%s: %s kept = %v, want %v", name, k, got, tc.kept)
 			}
 		}
+	}
+}
+
+// The acceptance belongs to the shop it was given for. Without this a till
+// that joined another shop said "Terms accepted" for a shop that never did,
+// and offered no box (ADR-0289 amendment 2026-12-31).
+func TestLeavingAShopForgetsItsTermsAcceptance(t *testing.T) {
+	resetState()
+	t.Cleanup(resetState)
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		left, next string
+		kept       bool
+	}{
+		"the same shop":         {"st_old", "st_old", true},
+		"another shop":          {"st_old", "st_new", false},
+		"the till's first shop": {"", "st_new", true},
+	} {
+		kv := newFakeKV()
+		kv.m[keyStoreID] = tc.left
+		if err := RecordTermsAcceptance(ctx, kv, "de"); err != nil {
+			t.Fatal(err)
+		}
+		_ = markTermsSent(ctx, kv, TermsVersion)
+		adoptMoved(ctx, kv, "till-1", tc.next, "m_1", "tok")
+		_, _, _, ok := AcceptedTerms(ctx, kv)
+		if ok != tc.kept || TermsSent(ctx, kv) != tc.kept {
+			t.Errorf("%s: accepted %v, sent %v; want %v", name, ok, TermsSent(ctx, kv), tc.kept)
+		}
+	}
+}
+
+// The ask page takes an acceptance of the version Settings asks for.
+func TestTheAskIsForThisBuildsTermsVersion(t *testing.T) {
+	if termsnotice.AcceptVersion != TermsVersion {
+		t.Errorf("termsnotice.AcceptVersion = %q, enroll.TermsVersion = %q", termsnotice.AcceptVersion, TermsVersion)
 	}
 }

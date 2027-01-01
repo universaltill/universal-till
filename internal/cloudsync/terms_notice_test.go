@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/universaltill/universal-till/internal/data"
+	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/termsnotice"
 )
 
@@ -458,5 +459,207 @@ func TestTermsNotice_AnotherShopIsAskedAtOnce(t *testing.T) {
 	syncTermsNotices(context.Background(), &other, s, nil)
 	if c.gets != 2 {
 		t.Errorf("%d pulls for two shops, want 2", c.gets)
+	}
+}
+
+// ---- the ask to accept (ADR-0289 amendment 2026-12-31) ----
+
+func askState(t *testing.T, s *data.SettingsRepo) {
+	t.Helper()
+	n := termsnotice.Notice{ID: termsnotice.AcceptVersion, Version: termsnotice.AcceptVersion, AcceptRequired: true, DPAVersion: "dpa-v9.9"}
+	now := time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)
+	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: now, By: "m1", Locale: "de"})
+	st, ok := termsnotice.Accept(st, n, termsnotice.AcceptInput{Now: now, By: "m1", Role: "manager", Locale: "de", AppVersion: "9.9.9"})
+	if !ok {
+		t.Fatal("setup: not accepted")
+	}
+	if err := s.SetMany(context.Background(), map[string]string{termsnotice.KeyState: st.Encode("store-1")}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func acceptCloud(t *testing.T, code *int) (*httptest.Server, *[]map[string]any, *termsCloud) {
+	t.Helper()
+	c := &termsCloud{}
+	got := &[]map[string]any{}
+	inner := c.handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/stores/terms" {
+			var b map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&b)
+			*got = append(*got, b)
+			w.WriteHeader(*code)
+			return
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, got, c
+}
+
+func TestTermsAccept_IsSentOnceWithTheRoleAndWithoutThePerson(t *testing.T) {
+	s := termsSetup(t)
+	askState(t, s)
+	code := http.StatusOK
+	srv, got, _ := acceptCloud(t, &code)
+	ctx := context.Background()
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	if len(*got) != 1 {
+		t.Fatalf("%d acceptances sent, want 1", len(*got))
+	}
+	b := (*got)[0]
+	for k, want := range map[string]string{"store_id": "store-1", "terms_version": termsnotice.AcceptVersion, "dpa_version": "dpa-v9.9", "terms_locale": "de", "actor_role": "manager", "app_version": "9.9.9"} {
+		if b[k] != want {
+			t.Errorf("%s = %v, want %q", k, b[k], want)
+		}
+	}
+	if raw, _ := json.Marshal(b); strings.Contains(string(raw), "m1") {
+		t.Errorf("the person was sent: %s", raw)
+	}
+	if v, _, _ := s.Get(ctx, "marketplace.terms_sent_version"); v != termsnotice.AcceptVersion {
+		t.Errorf("sent marker = %q; Settings would still offer to send", v)
+	}
+}
+
+func TestTermsAccept_OfflineIsKeptAndRetriedAfterAnHour(t *testing.T) {
+	s := termsSetup(t)
+	forward := termsClock(t)
+	askState(t, s)
+	code := http.StatusBadGateway
+	srv, got, _ := acceptCloud(t, &code)
+	ctx := context.Background()
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	if len(*got) != 1 {
+		t.Fatalf("%d tries at once, want 1", len(*got))
+	}
+	code = http.StatusOK
+	forward(61 * time.Minute)
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	if len(*got) != 2 {
+		t.Fatalf("%d tries after an hour, want 2", len(*got))
+	}
+}
+
+// The agreement has a newer version than the page showed: ask again, with
+// the version the cloud names now.
+func TestTermsAccept_ANewerAgreementIsPulledAndAskedAgain(t *testing.T) {
+	s := termsSetup(t)
+	askState(t, s)
+	code := http.StatusOK
+	srv, _, c := acceptCloud(t, &code)
+	ctx := context.Background()
+	c.notices = []map[string]any{{
+		"id": termsnotice.AcceptVersion, "document": "merchant-terms", "version": termsnotice.AcceptVersion, "kind": "acceptance", "effective_date": "2025-03-01",
+		"url": "https://universaltill.com/en-gb/legal/merchant-terms/", "accept_required": true, "dpa_version": "dpa-v9.10", "dpa_url": "https://universaltill.com/en-gb/legal/dpa/",
+		"texts": map[string]any{"en-gb": map[string]any{"title": "T", "body": "B"}},
+	}}
+	code = http.StatusConflict
+	if err := enroll.RecordTermsAcceptance(ctx, s, "de"); err != nil {
+		t.Fatal(err)
+	}
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	get := func(k string) string { v, _, _ := s.Get(ctx, k); return v }
+	ns, st := termsnotice.Load(get, "store-1")
+	if open := termsnotice.Open(ns, st); len(open) != 1 || !open[0].AcceptRequired || open[0].DPAVersion != "dpa-v9.10" {
+		t.Fatalf("open = %+v; want the question with the new version", open)
+	}
+	if v := get("marketplace.terms_version"); v != "" {
+		t.Errorf("terms_version = %q; Settings must not show an acceptance the cloud refused", v)
+	}
+}
+
+// Review of 2026-12-31: the till's own time goes with the acceptance, as a
+// second fact for the audit log.
+func TestTermsAccept_SendsTheTillsOwnTime(t *testing.T) {
+	s := termsSetup(t)
+	askState(t, s)
+	raw, _, _ := s.Get(context.Background(), termsnotice.KeyState)
+	want := termsnotice.ParseState(raw, "store-1")[termsnotice.AcceptVersion].AcceptedAt
+	code := http.StatusOK
+	srv, got, _ := acceptCloud(t, &code)
+	syncTermsNotices(context.Background(), testCfg(srv.URL), s, nil)
+	if len(*got) != 1 || want == "" || (*got)[0]["accepted_at"] != want {
+		t.Errorf("sent %v, want accepted_at %q", *got, want)
+	}
+}
+
+// The till was moved to another shop while the acceptance was on its way: the
+// answer marks nothing in Settings for the shop the till is in now.
+func TestTermsAccept_AnAnswerAfterAMoveMarksNothing(t *testing.T) {
+	for _, code := range []int{http.StatusOK, http.StatusConflict} {
+		s := termsSetup(t)
+		askState(t, s)
+		ctx := context.Background()
+		_ = enroll.RecordTermsAcceptance(ctx, s, "de")
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				_ = s.Set(ctx, "marketplace.store_id", "store-2")
+				w.WriteHeader(code)
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+		srv.Close()
+		if enroll.TermsSent(ctx, s) {
+			t.Errorf("%d: marked as sent for the new shop", code)
+		}
+		if _, _, _, ok := enroll.AcceptedTerms(ctx, s); !ok {
+			t.Errorf("%d: the new shop's acceptance was cleared", code)
+		}
+	}
+}
+
+// Only the till knows that a person registered it, which is one of the signs
+// that the shop uses the cloud service (ADR-0289 decision 18).
+func TestTermsNotices_SaysWhenAPersonRegisteredTheTill(t *testing.T) {
+	for auto, want := range map[string]string{"true": "", "": "person"} {
+		s := termsSetup(t)
+		ctx := context.Background()
+		_ = s.Set(ctx, enroll.KeyAutoRegistered, auto)
+		got := "no pull"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = r.URL.Query().Get("registered_by")
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+		srv.Close()
+		if got != want {
+			t.Errorf("auto_registered=%q: registered_by = %q, want %q", auto, got, want)
+		}
+	}
+}
+
+// The forced choice: the showing and the answer "Use the till without the
+// cloud" reach the cloud without the person, and the cloud's day is kept.
+func TestTermsChoice_TheAnswerIsSentWithoutThePersonAndTheDayIsKept(t *testing.T) {
+	s := termsSetup(t)
+	n := termsnotice.Notice{ID: termsnotice.AcceptVersion, Version: termsnotice.AcceptVersion, AcceptRequired: true, DPAVersion: "dpa-v9.9"}
+	now := time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)
+	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: now, By: "m1"})
+	st, _ = termsnotice.ChoiceShown(st, n, now, strings.Repeat("a", 64))
+	st, _ = termsnotice.MayNotDecide(st, n, now, "manager")
+	st, _ = termsnotice.Decline(st, n, now, "m1", "manager")
+	ctx := context.Background()
+	if err := s.SetMany(ctx, map[string]string{termsnotice.KeyState: st.Encode("store-1")}); err != nil {
+		t.Fatal(err)
+	}
+	c := &termsCloud{receipt: map[string]any{"notice_id": n.ID, "choice_day": "2025-04-03"}}
+	srv := httptest.NewServer(c.handler())
+	t.Cleanup(srv.Close)
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	syncTermsNotices(ctx, testCfg(srv.URL), s, nil)
+	if len(c.receipts) != 1 {
+		t.Fatalf("%d receipts, want 1", len(c.receipts))
+	}
+	b := c.receipts[0]
+	if raw, _ := json.Marshal(b); b["choice"] != true || b["declined_at"] != "2025-03-02T09:00:00Z" || b["undecided_at"] != "2025-03-02T09:00:00Z" || b["choice_text_sha256"] != strings.Repeat("a", 64) || strings.Contains(string(raw), "m1") {
+		t.Errorf("sent %s", raw)
+	}
+	v, _, _ := s.Get(ctx, termsnotice.KeyState)
+	if e := termsnotice.ParseState(v, "store-1")[n.ID]; e.ChoiceDay != "2025-04-03" || !e.DeclinedSent {
+		t.Errorf("record %+v", e)
 	}
 }

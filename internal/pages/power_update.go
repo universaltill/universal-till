@@ -218,7 +218,7 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 	// started since the PIN is waited for, and after powerUpdateHold the
 	// attempt ends as failed and the till sells again.
 	done := make(chan struct{})
-	run, err := prepare(selfupdate.Attended(ctx), powerInstallIdle(ctx, d, done))
+	run, err := prepareStoppable(ctx, prepare, powerInstallIdle(ctx, d, done))
 	if err != nil {
 		cancel()
 		return err
@@ -241,7 +241,7 @@ func powerUpdateStart(_ context.Context, d *common.Deps, o powerOffer) error {
 		}()
 		ended = true
 		if err != nil {
-			if why := context.Cause(ctx); errors.Is(why, errPowerSaleStarted) || errors.Is(why, errPowerOtherAction) {
+			if why := context.Cause(ctx); !errors.Is(err, errUpdateStopped) && (errors.Is(why, errPowerSaleStarted) || errors.Is(why, errPowerOtherAction)) {
 				err = why
 			}
 			powerUpdateFailed(o.Version, err)
@@ -337,12 +337,20 @@ func powerUpdateFailed(version string, err error) {
 	u.Lock()
 	held := u.held
 	u.running, u.failedFor, u.failedErr, u.held, u.stop = false, version, err, false, nil
-	if errors.Is(err, errPowerSaleStarted) || errors.Is(err, errPowerOtherAction) {
+	stopped := errors.Is(err, errUpdateStopped)
+	if stopped || errors.Is(err, errPowerSaleStarted) || errors.Is(err, errPowerOtherAction) {
 		u.failedFor = "" // nothing is wrong with that version
+	}
+	if stopped { // asked for: nothing to tell
+		u.failedErr = nil
 	}
 	u.Unlock()
 	if held { // else the flag is somebody else's: a restart or a close
 		endTillRestart()
+	}
+	if stopped {
+		logging.L().Infof("power: update to v%s was stopped at the till", version)
+		return
 	}
 	logging.L().Errorf("power: update to v%s before closing failed: %v", version, err)
 }
@@ -434,6 +442,9 @@ func powerAfterUpdateRun(d *common.Deps, posRepo *data.POSRepo) {
 func registerPowerUpdate(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("GET /api/power/update-status", func(w http.ResponseWriter, r *http.Request) {
 		locale := httpx.ResolveLocale(w, r)
+		p := updateProgressFn()
+		waiting := updateBoxWaiting(locale, d, p.Step)
+		canStop, stopped := updateDownloading(p.Step) && updateStop.canStop(), updateStop.wasStopped() // before u's lock
 		u := &powerUpdateRun
 		u.Lock()
 		out := map[string]any{"state": "idle", "running_version": powerRunningVersion()}
@@ -442,7 +453,7 @@ func registerPowerUpdate(mux *http.ServeMux, d *common.Deps) {
 			out["state"], out["version"], out["then"] = "finishing", u.afterStart.Version, string(u.afterStart.Action)
 		case u.running:
 			out["state"], out["version"], out["then"] = "updating", u.version, string(u.then)
-			p := updateProgressFn()
+			out["waiting"], out["can_stop"] = waiting, canStop
 			if p.Step != selfupdate.PhaseIdle && p.Step != selfupdate.PhaseFailed {
 				out["step"], out["bytes_done"], out["bytes_total"] = string(p.Step), p.BytesDone, p.BytesTotal
 				out["attempt"], out["retrying"] = p.Attempt, p.Retrying
@@ -450,6 +461,8 @@ func registerPowerUpdate(mux *http.ServeMux, d *common.Deps) {
 		case u.failedErr != nil:
 			out["state"], out["version"] = "failed", u.version
 			out["message"] = powerFailureText(locale, u.failedErr) + " " + httpx.T(locale, "power.update.failed_stays")
+		case stopped:
+			out["state"] = "stopped"
 		}
 		u.Unlock()
 		w.Header().Set("Cache-Control", "no-store")

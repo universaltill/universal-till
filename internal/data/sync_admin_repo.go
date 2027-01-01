@@ -782,6 +782,11 @@ const AutoUpdateLastAttemptSettingsKey = "update.auto_last_attempt"
 // device has its own permissions.
 const NightUpdateAskedSettingsKey = "update.night_asked"
 
+// UpdateAndroidStartedSettingsKey ("version@unix time") is the version THIS till
+// ran when an Android install began, until its next start has read it. Per-till:
+// each app says for itself that it was updated.
+const UpdateAndroidStartedSettingsKey = "update.android_started"
+
 // UpdateFollowAttemptedSettingsKey / UpdateFollowErrorSettingsKey are THIS
 // replica's own record of following its main till's version (ut-docs#2738,
 // pages.followTick): the target it last tried, and how that try ended ("" =
@@ -989,6 +994,7 @@ var PerTillSettingPrefixes = []string{
 	// already covered by "sync.".
 	UpdateFollowAttemptedSettingsKey, UpdateFollowErrorSettingsKey,
 	NightUpdateAskedSettingsKey, // ut-docs#9054
+	UpdateAndroidStartedSettingsKey,
 	// ut-docs#2783: this till's own theme. A full key used as a prefix, like
 	// the two above; no other settings key starts with "theme".
 	ThemeSettingsKey,

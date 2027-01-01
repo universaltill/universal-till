@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"html"
+	"io"
 	"net/http"
 	"os"
 	"runtime"
@@ -303,6 +304,7 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 		_ = d.Settings.Set(ctx, keyAutoUpdateLastAttempt, slotDate)
 	}
 	if staged != "" {
+		updateStop.otherBegins()
 		installStagedRelease(ctx, staged, autoUpdateIdle(d))
 		return
 	}
@@ -310,6 +312,7 @@ func autoUpdateTick(ctx context.Context, d *common.Deps, now time.Time) {
 	if !st.Available {
 		return
 	}
+	updateStop.otherBegins()
 	if err := autoUpdateApply(ctx, autoUpdateIdle(d)); err != nil {
 		logging.L().Errorf("auto-update: %v", err)
 	}
@@ -410,54 +413,22 @@ func StartAutoUpdateScheduler(ctx context.Context, d *common.Deps, wg *sync.Wait
 // kiosk never reaches here: selfupdate.Supported() is true for a
 // service-writable install, so the inline Apply button is shown instead.
 func updateUnavailableHTML(locale, latest, goos string) string {
-	// ut-docs#1246: Android can never self-swap — the Go core ships as a
-	// native library inside the APK and only the package installer may
-	// replace an app's own code (an OS guarantee, not a gap here). But the
-	// native shell CAN drive that installer, so this is not the dead end the
-	// generic branch below describes.
-	//
-	// ut-docs#4312: a BUTTON wired to the one shared install flow
-	// (web/public/android-update.js, [data-android-update-install]) — the same
-	// POST /api/update/android-install + bridge sequence as the status-bar
-	// chip and the Settings form. It was a link to /settings#android-update
-	// (ut-docs#1534), which is the page this answer renders on, so tapping
-	// "Download" started nothing. The markup itself never calls the bridge:
-	// the shared flow does, only after the server has authorised the caller,
-	// and the bridge takes NO url (MainActivity.KioskBridge.installUpdate), so
-	// nothing here can steer what gets installed.
-	if selfupdate.InstallBridgeAvailable(goos) {
-		at := func(key string) string { return html.EscapeString(httpx.T(locale, key)) }
-		return fmt.Sprintf(`<span>⬆ %s v%s — <button type="button" class="btn secondary" data-android-update-install data-testid="android-update-install"`+
-			` data-downloading="%s" data-progress="%s" data-installing="%s" data-retry="%s" data-again="%s"`+
-			` data-failed="%s" data-locked="%s" data-uptodate="%s" data-nobridge="%s" data-busy="%s" data-downloaded="%s">%s</button></span>`,
-			at("status.update_available"),
-			html.EscapeString(latest),
-			at("settings.update.android.downloading"),
-			at("settings.update.android.progress"),
-			at("settings.update.android.installing"),
-			at("settings.update.android.retry"),
-			at("settings.update.android.install_again"),
-			at("settings.update.android.failed"),
-			at("auth.error.locked"),
-			at("settings.update.up_to_date"),
-			at("settings.update.android.no_bridge"),
-			at("settings.update.android.busy"),
-			html.EscapeString(fmt.Sprintf(httpx.T(locale, "settings.update.android.downloaded"), latest)),
-			at("settings.update.download"))
-	}
-	if selfupdate.DownloadLinkActionable(goos) {
-		// target="_blank": a plain same-window navigation is a dead end in
-		// the WebView2 desktop shell (cmd/unitill-desktop/webview_fallback.go
-		// has no NewWindowRequested handler) — ut-docs#159.
-		return fmt.Sprintf(`<span>⬆ %s v%s — <a href="https://www.universaltill.com/download" rel="noopener" target="_blank">%s</a></span>`,
-			html.EscapeString(httpx.T(locale, "status.update_available")),
-			html.EscapeString(latest),
-			html.EscapeString(httpx.T(locale, "settings.update.download")))
+	// Android (the shell drives the installer) and a desktop with a browser:
+	// the one update popup says what happens here and starts it.
+	if selfupdate.InstallBridgeAvailable(goos) || selfupdate.DownloadLinkActionable(goos) {
+		return updateOpenHTML(locale, latest)
 	}
 	return fmt.Sprintf(`<span>⬆ %s v%s — %s</span>`,
 		html.EscapeString(httpx.T(locale, "status.update_available")),
 		html.EscapeString(latest),
 		html.EscapeString(httpx.T(locale, "settings.update.unavailable_here")))
+}
+
+// updateOpenHTML is the "Check for updates" answer that offers the update: its
+// button opens the one update popup (web/public/update-progress.js).
+func updateOpenHTML(locale, latest string) string {
+	return fmt.Sprintf(`<span>⬆ v%s — </span><button type="button" class="btn primary" data-update-open data-testid="update-check-open">%s</button>`,
+		html.EscapeString(latest), html.EscapeString(httpx.T(locale, "status.update_now")))
 }
 
 // androidUpdateSessionAuthorizes reports whether POST
@@ -486,28 +457,6 @@ func androidUpdateSessionAuthorizes(d *common.Deps, r *http.Request) bool {
 	return mode != "self_order"
 }
 
-// setupAndroidInstallHTML is the wizard's "update before continuing?" prompt
-// on Android: button, progress line, and the one-time permission guidance
-// Settings shows (same texts), driven by web/public/android-update.js.
-func setupAndroidInstallHTML(locale, latest string) string {
-	t := func(key string) string { return html.EscapeString(httpx.T(locale, key)) }
-	return fmt.Sprintf(`<div class="setup-update-banner" data-android-setup-update data-downloading="%s" data-progress="%s" data-installing="%s" data-retry="%s" data-again="%s" data-downloaded="%s" data-allowdenied="%s" data-nobridge="%s"><p>%s (v%s)</p><button type="button" class="btn primary" data-android-setup-install>%s</button><p data-android-setup-msg role="status" aria-live="polite"></p><div class="notice-block-warn" data-android-setup-allow hidden><strong>%s</strong><p>%s</p><button type="button" class="btn" data-android-setup-open>%s</button></div></div>`,
-		t("settings.update.android.downloading"),
-		t("settings.update.android.progress"),
-		t("settings.update.android.installing"),
-		t("settings.update.android.retry"),
-		t("settings.update.android.install_again"),
-		html.EscapeString(fmt.Sprintf(httpx.T(locale, "settings.update.android.downloaded"), latest)),
-		t("settings.update.android.allow_still_denied"),
-		t("settings.update.android.no_bridge"),
-		t("setup.update.prompt"),
-		html.EscapeString(latest),
-		t("status.update_now"),
-		t("settings.update.android.allow_title"),
-		t("settings.update.android.allow_body"),
-		t("settings.update.android.allow_open"))
-}
-
 // setupUnavailableHTML is updateUnavailableHTML for the FIRST-BOOT WIZARD,
 // where /settings does not yet exist as a destination: there is no manager
 // account to authorise with, and internal/auth/middleware.go bounces the
@@ -516,14 +465,17 @@ func setupAndroidInstallHTML(locale, latest string) string {
 // Android link absolute: as a bare "#android-update" fragment it had been an
 // inert no-op here, so the harm was invisible).
 //
-// Android therefore installs from this very button, never through /settings:
-// web/public/android-update.js runs the native installer (which takes no URL
+// Android therefore installs from the popup this button opens, never through
+// /settings: web/public/update-progress.js runs the native installer (which takes no URL
 // and which Android itself asks to confirm). No manager exists yet, so there
 // is no PIN to ask for, the same first-boot rule as POST
-// /api/setup/update-apply. Every other platform is unchanged.
+// /api/setup/update-apply.
 func setupUnavailableHTML(locale, latest, goos string) string {
 	if selfupdate.InstallBridgeAvailable(goos) {
-		return setupAndroidInstallHTML(locale, latest)
+		return setupUpdateBannerHTML(locale, latest, "android")
+	}
+	if selfupdate.DownloadLinkActionable(goos) { // no session yet: the button carries the answer
+		return setupUpdateBannerHTML(locale, latest, "download")
 	}
 	return updateUnavailableHTML(locale, latest, goos)
 }
@@ -569,6 +521,44 @@ func respondUpdateApplyCurrent(w http.ResponseWriter, locale string) {
 // context and drain, so a shutdown waits for a mid-swap apply.
 func setUpdateApplyBackground(bgCtx context.Context, wg *sync.WaitGroup) {
 	updateApplyBgCtx, updateApplyWG = bgCtx, wg
+}
+
+// prepareStoppable prepares an install somebody pressed for: no answer ends it
+// soon (Attended), and "Stop, update later" ends it while it downloads: then run
+// returns errUpdateStopped.
+func prepareStoppable(ctx context.Context, prepare func(context.Context, func() bool) (func() error, error), idle func() bool) (func() error, error) {
+	u := updateStop.guard(selfupdate.Attended(ctx), idle)
+	run, err := prepare(u.ctx, u.idle)
+	if err != nil {
+		return nil, err
+	}
+	u.begin()
+	return func() error {
+		defer u.end()
+		err := run()
+		if err != nil && u.wasStopped() {
+			return errUpdateStopped
+		}
+		return err
+	}, nil
+}
+
+// runUpdateApply runs a prepared install in the background, joined by
+// app.Run's drain; the status route reports how it goes.
+func runUpdateApply(run func() error, logTag string) {
+	wg := updateApplyWG
+	if wg != nil {
+		wg.Add(1)
+	}
+	go func() {
+		defer logging.RecoverAndLog("pages.updateApply")
+		if wg != nil {
+			defer wg.Done()
+		}
+		if err := run(); err != nil && !updateApplyAlreadyCurrent(err) && !errors.Is(err, errUpdateStopped) {
+			logUpdateApplyError(updateApplyErrorStatus(err), logTag, err)
+		}
+	}()
 }
 
 // respondUpdateApplyStarted is the answer for POST /api/update/apply once the
@@ -742,7 +732,10 @@ func updateNotReadyErrorKey(st updates.Status) string {
 }
 
 func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
-	installgate.Current.Store(androidInstallGate(d))
+	sayAndroidUpdate(d)
+	installgate.Current.Store(androidShellGate(d))
+	registerUpdateBox(mux, d)
+	registerUpdateStop(mux)
 	mux.HandleFunc("POST /api/update/apply", func(w http.ResponseWriter, r *http.Request) {
 		if refuseInAppUpdate(w, r) { // ADR-0194 §2.3: store builds are updated by the store
 			return
@@ -789,6 +782,10 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			respondUpdateApplyCurrent(w, locale)
 			return
 		}
+		if replicaAheadOf(r.Context(), d, st.Latest) { // ADR-0114 §5: its main till first
+			respondUpdateApplyError(w, r, http.StatusConflict, "update.box.main_till", "update_apply", nil)
+			return
+		}
 		// The install runs in the background on app.Run's context (never the
 		// request's) and the status endpoint reports it (ut-docs#7799).
 		// PrepareApply takes the apply lock synchronously, so a busy answer
@@ -797,24 +794,14 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		if sv := autoUpdateStagedVersion(); sv != "" && sv == st.Latest {
 			prepare = updateInstallStagedPrepare
 		}
-		run, err := prepare(updateApplyBgCtx, autoUpdateIdle(d))
+		// Attended: a person looks at the popup, so no answer ends it soon.
+		run, err := prepareStoppable(updateApplyBgCtx, prepare, autoUpdateIdle(d))
 		if err != nil {
 			hint := updateApplyRetryHint(r.Context(), d)
 			respondUpdateApplyErrorText(w, updateApplyErrorStatus(err), updateApplyErrorText(locale, err, hint), "update_apply", err)
 			return
 		}
-		if updateApplyWG != nil {
-			updateApplyWG.Add(1)
-		}
-		go func() {
-			defer logging.RecoverAndLog("pages.updateApply")
-			if updateApplyWG != nil {
-				defer updateApplyWG.Done()
-			}
-			if err := run(); err != nil && !updateApplyAlreadyCurrent(err) {
-				logUpdateApplyError(updateApplyErrorStatus(err), "update_apply", err)
-			}
-		}()
+		runUpdateApply(run, "update_apply")
 		respondUpdateApplyStarted(w, locale, st.Latest)
 	})
 
@@ -830,31 +817,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			http.Error(w, "manager only", http.StatusForbidden)
 			return
 		}
-		locale := httpx.ResolveLocale(w, r) // before the first write: may set a cookie
-		p := updateProgressFn()
-		step, errText := string(p.Step), ""
-		if p.Step == selfupdate.PhaseFailed {
-			if updateApplyAlreadyCurrent(p.Err) {
-				step = string(selfupdate.PhaseIdle)
-			} else {
-				errText = updateApplyErrorText(locale, p.Err, updateApplyRetryHint(r.Context(), d))
-			}
-		}
-		done := p.BytesDone
-		if p.BytesTotal > 0 && done > p.BytesTotal {
-			done = p.BytesTotal
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": struct {
-			selfupdate.Status
-			Step       string `json:"step"`
-			BytesDone  int64  `json:"bytes_done"`
-			BytesTotal int64  `json:"bytes_total"`
-			Attempt    int    `json:"attempt"`
-			Retrying   bool   `json:"retrying"`
-			Error      string `json:"error"`
-		}{updateStatusFn(), step, done, p.BytesTotal, p.Attempt, p.Retrying, errText}, "error": nil})
+		writeUpdateStatus(w, r, d)
 	})
 
 	// Manual "Check for updates" (Settings): one synchronous poll of the
@@ -912,8 +875,8 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 		// flight — the same gate the nightly update waits on. Before the
 		// network freshness call and before AuthorizeManager, so a PIN is
 		// never spent.
-		if tillRestartBlocker(d) != "" {
-			respondUpdateApplyError(w, r, http.StatusConflict, "settings.update.android.busy", "update_android_install", nil)
+		if code := tillRestartBlocker(d); code != "" {
+			respondUpdateApplyError(w, r, http.StatusConflict, powerMessageKey[code], "update_android_install", nil)
 			return
 		}
 		if st := androidInstallCheckNow(r.Context()); !st.Available && st.HeldBack {
@@ -924,6 +887,9 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			return
 		} else if !st.Available {
 			respondUpdateApplyCurrent(w, httpx.ResolveLocale(w, r))
+			return
+		} else if replicaAheadOf(r.Context(), d, st.Latest) { // the shell only knows the newest version
+			respondUpdateApplyError(w, r, http.StatusConflict, "update.box.main_till", "update_android_install", nil)
 			return
 		}
 		if pin == "" {
@@ -958,6 +924,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 				// writes the same action name — an audit trail that cannot
 				// tell "a manager typed a PIN" from "a manager's cookie was
 				// live" is not much of an audit trail (review finding 4).
+				androidUpdateHold.set(false)
 				now := time.Now().UTC().Format(time.RFC3339)
 				_ = data.NewPOSRepo(d.Db).InsertAudit(r.Context(), nil, settingsActorID(r), "update", "android", "update_authorized", map[string]any{"via": "session"}, now, "")
 				respondUpdateApply(w, http.StatusOK, true, httpx.T(httpx.ResolveLocale(w, r), "settings.update.android.authorized"))
@@ -985,6 +952,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			respondUpdateApplyError(w, r, status, key, "update_android_install", err)
 			return
 		}
+		androidUpdateHold.set(false)
 		now := time.Now().UTC().Format(time.RFC3339)
 		_ = data.NewPOSRepo(d.Db).InsertAudit(r.Context(), nil, approver.ID, "update", "android", "update_authorized", map[string]any{"via": "pin"}, now, "")
 		respondUpdateApply(w, http.StatusOK, true, httpx.T(httpx.ResolveLocale(w, r), "settings.update.android.authorized"))
@@ -1052,13 +1020,7 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 				html.EscapeString(buildinfo.Version))
 		case autoUpdateSupported():
 			setAutoUpdateStuck(false) // ut-docs#2733: fixed since the last tick
-			// The status-bar update button also appears on the next page
-			// load; this inline one applies immediately.
-			fmt.Fprintf(w, `<span>⬆ v%s — </span><button class="btn primary" data-own-error hx-post="/api/update/apply" hx-swap="none" hx-confirm="%s" data-confirm-ok="%s" data-confirm-tone="neutral">%s</button>`,
-				html.EscapeString(st.Latest),
-				html.EscapeString(httpx.T(locale, "settings.update.apply_confirm")),
-				html.EscapeString(httpx.T(locale, "status.update_now")),
-				html.EscapeString(httpx.T(locale, "status.update_now")))
+			fmt.Fprint(w, updateOpenHTML(locale, st.Latest))
 		default:
 			get := func(key string) string {
 				if d.Settings == nil {
@@ -1171,8 +1133,30 @@ func registerUpdateAPI(mux *http.ServeMux, d *common.Deps) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "settings.error.save_failed", "update_schedule_save", err)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		if !httpx.UpdateInstallBridge() {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		from, to := "", ""
+		if enabled {
+			from, to, _ = followNightlyWindow(hhmm, autoUpdateJitter(r.Context(), d))
+		}
+		locale := httpx.ResolveLocale(w, r)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, nightWindowSlot(locale, from, to))
 	})
+}
+
+// nightWindowSlot is the "Each night between ..." sentence of Settings on a
+// sideload Android till, sent after a save so the page shows the new window at
+// once. Same markup as #update-window-slot in settings.html.
+func nightWindowSlot(locale, from, to string) string {
+	line := ""
+	if from != "" {
+		line = `<p class="muted" id="update-android-window" data-testid="update-android-window">` +
+			html.EscapeString(fmt.Sprintf(httpx.T(locale, "settings.update.android.night_window"), from, to)) + `</p>`
+	}
+	return `<div id="update-window-slot" hx-swap-oob="true">` + line + `</div>`
 }
 
 // refuseInAppUpdate answers 404 and reports true on a channel that may not

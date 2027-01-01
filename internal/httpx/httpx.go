@@ -109,6 +109,7 @@ var baseFuncs = template.FuncMap{
 	"div100":          func(cents int64) float64 { return float64(cents) / 100.0 },
 	"bpPercent":       func(bp int64) string { return fmt.Sprintf("%.2f%%", float64(bp)/100.0) },
 	"appversion":      func() string { return buildinfo.Version },
+	"updatedmark":     UpdatedMark,
 	"updateavailable": func() bool { return UpdateAvailable() },
 	// updatestate: what this till can do about a waiting update (ADR-0193,
 	// ut-docs#6387): the status-bar chip branches on it and the notification
@@ -1337,11 +1338,15 @@ func FuncsFor(locale string) template.FuncMap {
 		}
 		return FormatMoneyDisplay(cents, locale)
 	}
-	// {{ printfBDI (T "key") (money .Total) }}: like printf for ONE %s, with
-	// both parts HTML-escaped and the argument isolated in <bdi>, so an amount
-	// cannot reorder inside RTL text (ut-docs#6755).
-	funcs["printfBDI"] = func(format, arg string) template.HTML {
-		return template.HTML(fmt.Sprintf(template.HTMLEscapeString(format), "<bdi>"+template.HTMLEscapeString(arg)+"</bdi>"))
+	// {{ printfBDI (T "key") (money .Total) }}: like printf for %s only, with
+	// all parts HTML-escaped and each argument isolated in <bdi>, so an amount
+	// or a date cannot reorder inside RTL text (ut-docs#6755).
+	funcs["printfBDI"] = func(format string, args ...string) template.HTML {
+		in := make([]any, len(args))
+		for i, a := range args {
+			in[i] = "<bdi>" + template.HTMLEscapeString(a) + "</bdi>"
+		}
+		return template.HTML(fmt.Sprintf(template.HTMLEscapeString(format), in...))
 	}
 	// {{ moneyIn .Total .Currency }}: an amount that carries its own ISO 4217
 	// code (a channel order placed in another currency than the till's),
@@ -1353,6 +1358,8 @@ func FuncsFor(locale string) template.FuncMap {
 		}
 		return FormatMoneyInDisplay(minor, code, locale)
 	}
+	// {{ updatebox }}: the one update popup, for base.html and the first setup.
+	funcs["updatebox"] = func() (template.HTML, error) { return updateBoxHTML(funcs) }
 	// {{ bpPercent .Raw }}: a percent discount's rate in the request
 	// locale's decimal separator, next to the locale-bound money above
 	// (ut-docs#4176). The base func stays for non-request callers.
@@ -1776,6 +1783,7 @@ var renderFiles = []string{
 	"ui/partials/help_topic.html",
 	"ui/partials/help_nav.html",
 	"ui/partials/address_form.html",
+	"ui/partials/terms_sign_texts.html",
 	"ui/partials/customer_address_fields.html",
 	"ui/partials/bugreport_panel.html",
 	// ut-docs#1174: the Settings TSE provisioning block lives in a partial
@@ -2010,7 +2018,7 @@ func RenderPartial(tplPath string, data any) http.HandlerFunc {
 // {{ template }}: RenderPartial parses only the one file otherwise.
 // ut-docs#7173: the live roster's Revoke uses the inline PIN panel.
 var partialDeps = map[string][]string{
-	"ui/pages/setup.html":                         {"ui/partials/night_update_guide.html"}, // ut-docs#9054
+	"ui/pages/setup.html":                         {"ui/partials/night_update_guide.html", "ui/partials/terms_sign_texts.html"}, // ut-docs#9054, ADR-0289
 	"ui/partials/night_update_notice.html":        {"ui/partials/night_update_guide.html"},
 	"ui/partials/tills_roster.html":               {"ui/partials/tills_pin_panel.html"},
 	"ui/partials/self_order_payment_picker.html":  {"ui/partials/self_order_type_toggle.html"},

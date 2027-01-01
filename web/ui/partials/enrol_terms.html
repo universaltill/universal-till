@@ -10,5 +10,6 @@
 <div class="terms-accept set-gap-s">
   <label class="set-row"><input type="checkbox" id="{{ .id }}" name="accept_terms"> {{ .terms.label }}</label>
   <a href="{{ .terms.url }}" target="_blank" rel="noopener" hx-boost="false">{{ T "settings.enrol.terms.link" }}</a>
+  <a href="{{ .terms.dpaUrl }}" target="_blank" rel="noopener" hx-boost="false">{{ T "settings.enrol.terms.dpa_link" }}</a>
 </div>
 {{ end }}

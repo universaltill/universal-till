@@ -35,16 +35,9 @@ func TestUpdateFallbackHTML(t *testing.T) {
 	httpx.InitI18n(i18n, "en")
 
 	win := updateUnavailableHTML("en", "0.2.51", "windows")
-	if !strings.Contains(win, `href="https://www.universaltill.com/download"`) {
-		t.Errorf("windows fallback should keep the download link, got %q", win)
+	if !strings.Contains(win, "data-update-open") {
+		t.Errorf("windows fallback should open the update popup, got %q", win)
 	}
-	// ut-docs#159: a plain same-window navigation is a dead end in the
-	// WebView2 desktop shell (no NewWindowRequested/back affordance), so the
-	// kept link must open in a new browsing context.
-	if !strings.Contains(win, `target="_blank"`) {
-		t.Errorf("windows fallback link should open in a new context (target=_blank), got %q", win)
-	}
-
 	kiosk := updateUnavailableHTML("en", "0.2.51", "linux")
 	if strings.Contains(kiosk, "universaltill.com/download") || strings.Contains(kiosk, "<a ") {
 		t.Errorf("kiosk fallback must not contain a website link, got %q", kiosk)
@@ -59,11 +52,8 @@ func TestUpdateFallbackHTML(t *testing.T) {
 	// Settings page contradicts the status bar (which already links out via
 	// base.html's canselfupdate-false branch).
 	mac := updateUnavailableHTML("en", "0.2.51", "darwin")
-	if !strings.Contains(mac, `href="https://www.universaltill.com/download"`) {
-		t.Errorf("macOS fallback should keep the download link, got %q", mac)
-	}
-	if !strings.Contains(mac, `target="_blank"`) {
-		t.Errorf("macOS fallback link should open in a new context (target=_blank), got %q", mac)
+	if !strings.Contains(mac, "data-update-open") {
+		t.Errorf("macOS fallback should open the update popup, got %q", mac)
 	}
 
 	// ut-docs#1246: Android is neither the desktop link branch nor the unix
@@ -78,7 +68,7 @@ func TestUpdateFallbackHTML(t *testing.T) {
 	// ut-docs#4312: an install ACTION, not a link — the link pointed at
 	// /settings#android-update, the page the operator was already on, so
 	// tapping it started nothing.
-	if !strings.Contains(android, `data-android-update-install`) || strings.Contains(android, "<a ") {
+	if !strings.Contains(android, `data-update-open`) || strings.Contains(android, "<a ") {
 		t.Errorf("android fallback should be the shared install button, not a link, got %q", android)
 	}
 	// Installing drops the kiosk pin, which is what exit-to-os guards. The
