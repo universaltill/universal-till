@@ -12,8 +12,8 @@
 #     ALLOWED=NO) so only the export cloud-signs — a signed archive mints a
 #     new development certificate on every fresh runner;
 #   - the job is guarded to universaltill/universal-till (forks skip);
-#   - GitHub-hosted macos-26, never self-hosted; a job timeout; App Store
-#     Connect refuses builds made with an iOS SDK older than 26, so a step
+#   - GitHub-hosted xcode-27, never self-hosted; a job timeout; App Store
+#     Connect refuses builds made with an iOS SDK older than 27, so a step
 #     fails fast (before the 20-minute build) when the runner's iphoneos SDK
 #     is older, and ios-ci.yml builds on the same image so a PR sees the
 #     new SDK's compile errors first;
@@ -76,15 +76,15 @@ check_wf() {
   fi
   if grep -qE '^on: *\[|^on: *[a-z]' "$wf"; then echo "FAIL:inline on: form not allowed"; fi
   grep -qF "if: github.repository == 'universaltill/universal-till'" "$wf" || echo "FAIL:no repository guard"
-  grep -qE '^    runs-on: macos-26$' "$wf" || echo "FAIL:job does not run on GitHub-hosted macos-26"
+  grep -qE '^    runs-on: xcode-27$' "$wf" || echo "FAIL:job does not run on GitHub-hosted xcode-27"
   # The SDK step (from its `- name:` to the next) must actually refuse an
   # old SDK, and come before the archive.
   local sdkstep
   sdkstep="$(awk '/^      - name: /{p = ($0 ~ /^      - name: Refuse an iOS SDK/)} p' "$wf")"
   if [ -z "$sdkstep" ] || ! grep -qF 'xcrun --sdk iphoneos --show-sdk-version' <<<"$sdkstep" \
-    || ! grep -qE -- '-lt 26 \]' <<<"$sdkstep" || ! grep -qF 'exit 1' <<<"$sdkstep" \
+    || ! grep -qE -- '-lt 27 \]' <<<"$sdkstep" || ! grep -qF 'exit 1' <<<"$sdkstep" \
     || [ "$(awk '/^      - name: Refuse an iOS SDK/{print NR; exit}' "$wf")" -gt "$(awk '/^      - name: Archive/{print NR; exit} END{print 999999}' "$wf" | sed -n 1p)" ]; then
-    echo "FAIL:no iOS SDK version check (refusing < 26) before the archive"
+    echo "FAIL:no iOS SDK version check (refusing < 27) before the archive"
   fi
   if grep -qiE 'runs-on:.*(self-hosted|homelab)' "$wf"; then echo "FAIL:self-hosted runner in a public repo"; fi
   grep -qE '^    timeout-minutes: [0-9]+$' "$wf" || echo "FAIL:no job timeout-minutes"
@@ -230,7 +230,7 @@ jobs:
           echo "$ASC_KEY_P8"
 YAML
 bad="$(check_wf "$fixture")"
-for want in 'not pinned to a commit SHA' 'archive step is not unsigned' 'forbidden trigger' 'no repository guard' 'macos-26' 'iOS SDK version check' 'self-hosted' \
+for want in 'not pinned to a commit SHA' 'archive step is not unsigned' 'forbidden trigger' 'no repository guard' 'xcode-27' 'iOS SDK version check' 'self-hosted' \
   'timeout-minutes' 'write permission' 'concurrency' 'secrets expanded inside a run' 'RUNNER_TEMP' \
   'umask 077' 'if: always()' 'ASC_KEY_P8 printed' 'stamp buildinfo.Version' 'resolved after the gomobile bind' \
   'no TestFlight audience check' 'no App Store build gate' 'app-store-upload environment' 'no dsymutil' 'PLA Update available' 'renaming the workflow resets run_number'; do
@@ -254,12 +254,13 @@ else
   fi
 fi
 
-# ios-ci.yml must build on the image TestFlight uploads from, or a PR stays
-# green while the release upload fails on the newer SDK.
+# The upload runs on xcode-27 (Apple needs the iOS 27 SDK from April 2027,
+# ITMS-90725); ios-ci.yml's xcode-27 job, checked below, builds on that same
+# image. The macos-26 job stays as the check on the older SDK.
 if grep -qE '^    runs-on: macos-26$' .github/workflows/ios-ci.yml; then
-  pass "ios-ci.yml builds on macos-26 (same image as the upload)"
+  pass "ios-ci.yml still builds on macos-26 (older SDK)"
 else
-  fail "ios-ci.yml does not build on macos-26 (same image as the upload)"
+  fail "ios-ci.yml does not build on macos-26 (older SDK)"
 fi
 
 # ut-docs#6652: the two jobs must upload differently named screenshot artifacts
@@ -279,7 +280,7 @@ fi
 # a self-hosted runner (universal-till is public: a fork PR would run code in
 # the homelab).
 if grep -qE '^    runs-on: xcode-27$' .github/workflows/ios-ci.yml; then
-  pass "ios-ci.yml has a job on the Xcode 27 image"
+  pass "ios-ci.yml has a job on the Xcode 27 image (same image as the upload)"
 else
   fail "ios-ci.yml has no job on runs-on: xcode-27 (ut-docs#6652)"
 fi

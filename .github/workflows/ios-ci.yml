@@ -30,7 +30,7 @@ jobs:
   # ut-docs#8082: decide on a cheap Linux runner whether this change touches
   # iOS at all. The macOS jobs used to start first and skip themselves, so a PR
   # that touched no iOS file still queued for a scarce macOS runner (and the
-  # xcode-27 preview image) just to check out and exit. Same trigger (always),
+  # xcode-27 image) just to check out and exit. Same trigger (always),
   # same definition of "touches iOS" (scripts/ci/ios-changed-files.sh), reached
   # through scripts/ci/ios-ci-gate.sh (ut-docs#8169); the macOS jobs now run
   # only when it says so, and show as skipped otherwise.
@@ -58,8 +58,8 @@ jobs:
   simulator:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
-    # Same image as ios-testflight.yml (Xcode 26 / iOS 26 SDK), so a PR
-    # hits the upload SDK's compile errors first (ut-docs#3069).
+    # The older SDK (Xcode 26 / iOS 26). The upload's own image is checked by
+    # simulator-xcode27 below.
     runs-on: macos-26
     # 60: the smoke now runs four devices, each with a seeded sell-screen
     # relaunch (ut-docs#7448), about 5 to 8 minutes more than before.
@@ -171,16 +171,14 @@ jobs:
           path: ios/build/shots
           if-no-files-found: ignore
 
-  # ut-docs#6652: the same steps on GitHub's Xcode 27 preview image (iOS 27
-  # SDK), so the 27 SDK's compile errors, deprecations and a wasm-in-app
-  # regression show up before the App Store requires it. A preview image may
-  # queue: not a required check until it has been green, and the release
-  # workflow (ios-testflight.yml) stays on macos-26. No continue-on-error,
-  # no self-hosted runner, no secrets.
+  # ut-docs#6652: the same steps on GitHub's Xcode 27 image (iOS 27 SDK), the
+  # image ios-testflight.yml uploads from, so a PR hits the upload SDK's
+  # compile errors first. No continue-on-error, no self-hosted runner, no
+  # secrets.
   simulator-xcode27:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     runs-on: xcode-27
-    # Preview image: the 4-device smoke measured 57 min on its first green run.
+    # The 4-device smoke measured 57 min on its first green run.
     timeout-minutes: 90
     steps: *ios_steps

@@ -21,7 +21,7 @@ run-name: ios-testflight ${{ inputs.version }}
 #     private key survives between runners) until the team's certificate
 #     limit trips; cloud signing never puts a private key on the runner.
 #   - The job only runs in universaltill/universal-till (forks skip it).
-#   - GitHub-hosted macos-26 only (public repo: never a self-hosted runner).
+#   - GitHub-hosted xcode-27 only (public repo: never a self-hosted runner).
 #   - Secrets reach scripts through env: only, never `${{ secrets.X }}`
 #     inside a run: block; the .p8 is written under $RUNNER_TEMP with
 #     umask 077 + chmod 600 and removed in an always() step.
@@ -47,7 +47,7 @@ run-name: ios-testflight ${{ inputs.version }}
 #     base here above the last uploaded build.
 #
 # Jobs and gates (ut-docs#6413, ADR-0194):
-#   testflight        macos-26, environment `app-store-upload` (no approval
+#   testflight        xcode-27, environment `app-store-upload` (no approval
 #                     since 2026-12-31, admin bypass off, main only; ut-infra
 #                     github-universal-till): build, sign, upload. Also keeps
 #                     the app's dSYM (Go runtime included) as an artifact.
@@ -81,9 +81,10 @@ jobs:
     outputs:
       version: ${{ steps.versions.outputs.version }}
       build: ${{ steps.versions.outputs.build }}
-    # macos-26 = Xcode 26 / iOS 26 SDK: App Store Connect refuses uploads
-    # built with an older SDK (ut-docs#3069; the 18.5 SDK on macos-15 was).
-    runs-on: macos-26
+    # xcode-27 = Xcode 27 / iOS 27 SDK: App Store Connect warns about the
+    # iOS 26 SDK (ITMS-90725) and refuses it from April 2027. The image's
+    # default Xcode is a final version, never its beta or RC.
+    runs-on: xcode-27
     # Build, sign and upload only: the processing wait is the
     # processing-check job below (ubuntu), not billed here.
     timeout-minutes: 80
@@ -119,8 +120,8 @@ jobs:
             echo "::error::unexpected iphoneos SDK version '$sdk'"
             exit 1
           fi
-          if [ "${sdk%%.*}" -lt 26 ]; then
-            echo "::error::iphoneos SDK $sdk is older than 26; App Store Connect refuses the upload"
+          if [ "${sdk%%.*}" -lt 27 ]; then
+            echo "::error::iphoneos SDK $sdk is older than 27; App Store Connect refuses it from April 2027"
             exit 1
           fi
           echo "iphoneos SDK $sdk"
