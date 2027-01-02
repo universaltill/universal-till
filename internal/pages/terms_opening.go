@@ -243,7 +243,7 @@ const (
 	termsEventPassed  = "ut:terms-passed"
 	termsNavHash      = "X-UT-Nav-Hash" // app.js: the place on the page that a link names
 	termsSignedTarget = "#terms-sign-window"
-	termsSignedKey    = "terms.sign.signed"
+	msgTermsSigned    = "terms.sign.signed"
 	termsOpenHeader   = "X-UT-Terms-Open" // terms-sign.js: the answer failed and the till is open
 )
 
@@ -420,7 +420,7 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 			// Never silence: the first answer may have got lost on its way back.
 			key, version, dpa := recordedAnswer(r, d)
 			if version != "" && r.URL.Path == termsSignPathAccept && dpa == r.Form.Get("dpa_version") {
-				key = termsSignedKey
+				key = msgTermsSigned
 			}
 			signed(w, r, key, version, dpa, next)
 		case r.Form.Get("version") != n.Version || r.Form.Get("dpa_version") != n.DPAVersion,
@@ -531,7 +531,7 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		}
 		over(r)
 		send(ctx)
-		signed(w, r, termsSignedKey, n.Version, n.DPAVersion, next)
+		signed(w, r, msgTermsSigned, n.Version, n.DPAVersion, next)
 	})
 
 	mux.HandleFunc("POST /api/terms-sign/without-cloud", func(w http.ResponseWriter, r *http.Request) {
