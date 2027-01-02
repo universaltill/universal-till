@@ -69,10 +69,10 @@
       "tr": "1c48b1ccc64dc47d5517bfb60c1b220a82b5c0e20b768f3b1a0507792e0bfd98"
     },
     "cloud-signing-connect": {
-      "en": "693ed91eecfe76a5efc20162042edcda41e0a8cb899fff5c47af2dcc25df921f",
-      "fa": "693ed91eecfe76a5efc20162042edcda41e0a8cb899fff5c47af2dcc25df921f",
+      "en": "ba2222d8b9b7494c1663844ae29deddce65b83b03ca3319a0220062ee2ddd3d9",
+      "fa": "ba2222d8b9b7494c1663844ae29deddce65b83b03ca3319a0220062ee2ddd3d9",
       "ar": "33d51864a2ea6ea33fd5becba7dd78050e5d36748399560c198165bab605528a",
-      "tr": "693ed91eecfe76a5efc20162042edcda41e0a8cb899fff5c47af2dcc25df921f"
+      "tr": "ba2222d8b9b7494c1663844ae29deddce65b83b03ca3319a0220062ee2ddd3d9"
     },
     "country-settings": {
       "en": "bc4a5d5871ae5c3b799f3001ddcd1f2266367ff6520ba9ea8ffb7100933290ba",
@@ -540,7 +540,7 @@
       "sha256": "f5ef2936afcb259df14c7e1e745ee036e9cce8bb824fb2fa1b6b02aabf132a46"
     },
     "internal/pages/cloudsync_wire.go": {
-      "sha256": "a7bd6832047d123616ed8db3f450f39df49a291807aa2678edfc69b139050f36"
+      "sha256": "4468745df8beb28d9ff18a32572ca401df1cf1f11aa8ef9406fe316c1aeba550"
     },
     "internal/pages/common/android_native_window_controller.go": {
       "sha256": "d13878cafa18acd2dd20fe474986238e55e734eaee849242e193d7e6d567d8d2"
@@ -678,7 +678,7 @@
       "sha256": "1789ce83b37cc05273e431362a66d13c4e27d74c7533fb90997ed323f843fb0e"
     },
     "internal/pages/fiscal_export.go": {
-      "sha256": "80cfece16d09e29904bac2c29fb1df13a3883a7ffa6d99dd7bc7b61545823d8e"
+      "sha256": "b6d13583a648a7654f6777b579359bb143a525e070f187510c036714567c5a14"
     },
     "internal/pages/fiscal_known_offline.go": {
       "sha256": "1139757ca8670347818916f7fbddca1ccf17e343f1c59d6c9dd4f91d41c3e8d5"
@@ -834,7 +834,7 @@
       "sha256": "95b73408c7008db4f2db44ae9b4b010fc03b6e25c033d99df0f3765e72d64b08"
     },
     "internal/pages/main_handover.go": {
-      "sha256": "06ccf21ae051b9b668bb653078ba680d8792e05c1c4e9a8f2733b189a1651100"
+      "sha256": "28af25fcfd864b92f137c53a4fd7b4c0f054baf2e8cfff0bce32affe7eec310d"
     },
     "internal/pages/main_receipts_source.go": {
       "sha256": "54001aaaaec9c5e275a6d15c4a57b782f7f82a2fc916a7f87b476aecc2c4493f"
@@ -1235,6 +1235,9 @@
     "internal/pages/tax_codes_page.go": {
       "sha256": "e80f8e80f3260be2ee9cb5adf769c2d8fda078b3c39594c88c0684d06893e76a"
     },
+    "internal/pages/tax_file_warning.go": {
+      "sha256": "e276a16b250c8ac5e1a865fee6d5f9b0bd44cf62b675acb0e0c0613eba98e4e7"
+    },
     "internal/pages/tax_hook.go": {
       "sha256": "4debe450d3439ab0ac2e5f3d50544648ce7c458891d95f7c7ea993735d6b9c4a"
     },
@@ -1335,7 +1338,7 @@
       "sha256": "08bbc018a7c13ab4bca4005fb1ef1e392929f1e41f7af0e7850b9f35b1276645"
     },
     "web/public/app.css": {
-      "sha256": "3b1d7d9bfa2c7ad8ff1bf88cabc932713d16bf8959e305f61fc6425fa11f811a"
+      "sha256": "3ce4f0c36758459c28a869248cfd1187e61d0b2e6ea532409f983c8b86fd589d"
     },
     "web/public/app.js": {
       "sha256": "d36e87121f52b615d581dd97c8eeb9b5063f02d1b1c453030ccfe26788bd105c"
@@ -2763,7 +2766,7 @@
       "sha256": "2e45d1f5be9bbd3f96a8f737e6fd697248bbfd1ea065cc4e8a62583d45e33daf"
     },
     "web/ui/partials/report_archive_chip.html": {
-      "sha256": "e16ee3db6e3fe04131ce7842e8d4d02d61e8d675d1fd918c710aa988178b203d"
+      "sha256": "57853cd116b90666a7686f83b71cda18eded13d396860953df655d4803614527"
     },
     "web/ui/partials/reports_eod_day_x.html": {
       "sha256": "d87c643fa118a052aad3bd79362d3e194372fd57a7277ba8d8fc48b8b8377f62"
