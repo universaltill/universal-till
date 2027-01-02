@@ -1,6 +1,12 @@
 # fiskaltrust easy connection, till part (version 1, sandbox)
 
-**Independent review: pending.** This record is by the author of the change.
+**Independent review: done, 2027-01-02. Result: ship.** The reviewer did not write the code. The first round, on `6e3182c93`, asked for seven changes. The second round, on `2878e107b`, confirmed all seven.
+
+Checked: who may open and use the pages, the order of checking, saving and testing, changes made at the same time, a choice from my., where the key is kept, time limits, and the page at 1024x600, 1280x800 and phone size in both text directions.
+
+Ran: the Go tests of the touched packages (for `internal/pages` the signing and settings tests), the race detector on the connection tests, and the browser test in Chromium. In WebKit everything passed except the keyboard test, because Tab skips links there by default. A tap also works when the till is opened by a network name.
+
+Not run: the full Go suite, the real cloud, the fiskaltrust sandbox, a real device, and a build with a signing card driver. The manual's picture record needs the Linux run.
 Contract: ut-docs `architecture/fiskaltrust-easy-connect.md` at `78a4c123`, ADR-0298.
 Card ut-docs#9084.
 
