@@ -14,8 +14,9 @@ package pages
 //   - only the cloud asks, and only a shop that uses the cloud service (its
 //     switch off = nothing is asked). A shop on an earlier version has the
 //     notice with its 30 days (terms_notice.go);
-//   - an open sale is finished first, then the window comes; customer pages are
-//     not touched, and the calls behind a page are never stopped;
+//   - an open sale is finished first, then the window comes. Until then only the
+//     pages that finish or park it open (termsSalePages); customer pages are not
+//     touched, and the calls behind a page are never stopped;
 //   - it stops no sale: the till sells before and after the named day. The
 //     cloud alone stops its service for the shop;
 //   - a read or a write that fails lets the till open: logged, asked at the next
@@ -87,7 +88,7 @@ func termsSignTextKeys(n termsnotice.Notice) []string {
 		"terms.accept.merchant_terms", "terms.accept.dpa", "terms.sign.qr",
 		"terms.sign.more_without", "terms.sign.without_lead", withoutTextKey(n.StopOn), "terms.sign.export", "terms.sign.questions",
 		"terms.sign.name", "terms.sign.name_hint",
-		"terms.accept.authority", "terms.accept.confirm", "terms.sign.without", "terms.sign.undecided", "terms.sign.go_on",
+		"terms.accept.authority", "terms.accept.confirm", "terms.sign.without", "terms.sign.undecided", "terms.sign.go_on", "terms.sign.back_to_sale",
 	)
 }
 
@@ -161,6 +162,16 @@ func isTermsOpeningExempt(path string) bool {
 	return false
 }
 
+// termsSalePages finish or park what is open at this register: the sale screen
+// (payment, receipt and the customer choice are on it), the open orders, the
+// tables, the shift close, and the pages of plugins that sell. Beside an open
+// sale the rest of the till is closed to a manager (owner, 2 January 2027).
+var termsSalePages = map[string]bool{"/": true, "/open-orders": true, "/tables": true, "/shifts": true}
+
+func isTermsSalePage(path string) bool {
+	return termsSalePages[path] || strings.HasPrefix(path, "/plugin/")
+}
+
 // termsOpening remembers, for this run of the till, whose opening is over.
 type termsOpening struct {
 	d      *common.Deps
@@ -189,7 +200,7 @@ func saleRunning(d *common.Deps) bool {
 
 // asks reports whether the person behind r has to answer before page opens.
 // Nothing to ask, or a failed read, ends this opening; an open sale only puts
-// it off.
+// it off, on the pages that belong to it.
 func (o *termsOpening) asks(r *http.Request, page string) bool {
 	if isTermsOpeningExempt(page) {
 		return false
@@ -219,7 +230,7 @@ func (o *termsOpening) asks(r *http.Request, page string) bool {
 		o.passed.add(key)
 		return false
 	}
-	return !saleRunning(o.d)
+	return !isTermsSalePage(page) || !saleRunning(o.d)
 }
 
 // The status bar of every open page polls termsPollPath. Its answer carries one
@@ -232,6 +243,8 @@ const (
 	termsEventPassed  = "ut:terms-passed"
 	termsNavHash      = "X-UT-Nav-Hash" // app.js: the place on the page that a link names
 	termsSignedTarget = "#terms-sign-window"
+	termsSignedKey    = "terms.sign.signed"
+	termsOpenHeader   = "X-UT-Terms-Open" // terms-sign.js: the answer failed and the till is open
 )
 
 func (o *termsOpening) pollEvent(r *http.Request) string {
@@ -240,7 +253,7 @@ func (o *termsOpening) pollEvent(r *http.Request) string {
 		return ""
 	}
 	if cur.Path != termsSignPath {
-		if o.asks(r, cur.Path) {
+		if o.asks(r, cur.Path) && !saleRunning(o.d) { // an open page is never called away from a sale
 			return termsEventAsk
 		}
 		return ""
@@ -317,26 +330,41 @@ func termsSignFields(n termsnotice.Notice) map[string]any {
 
 // storeSignedTerms records the acceptance: what a registration and Settings
 // use, the name, and the record the cloud sync sends. Nothing here needs a
-// connection.
+// connection. It is one write: a till that fails halfway has accepted nothing.
 func storeSignedTerms(ctx context.Context, d *common.Deps, elev elevationCheck, n termsnotice.Notice, role, locale, name string) (first bool, err error) {
-	if err := d.Settings.Set(ctx, enroll.KeyTermsSignedName, name); err != nil {
+	held := heldSettings{d.Settings, map[string]string{enroll.KeyTermsSignedName: name}}
+	if err := enroll.RecordTermsAcceptanceOf(ctx, held, locale, n.DPAVersion); err != nil {
 		return false, err
 	}
-	if err := enroll.RecordTermsAcceptanceOf(ctx, d.Settings, locale, n.DPAVersion); err != nil {
-		return false, err
-	}
-	return acceptTermsAsk(ctx, d, elev, n, role, locale, true)
+	return acceptTermsAskWith(ctx, d, elev, n, role, locale, true, choiceTextHash(n), held.kv)
 }
 
-// signedAlready: this press repeats an acceptance of the same two versions.
-func signedAlready(r *http.Request, d *common.Deps) bool {
-	ns, st := loadTermsNotices(r.Context(), d)
-	for _, n := range ns {
-		if n.AcceptRequired && n.Version == r.Form.Get("version") && n.DPAVersion == r.Form.Get("dpa_version") {
-			return st[n.ID].AcceptedAt != ""
+// heldSettings collects what is set, to be written together with the answer.
+type heldSettings struct {
+	enroll.Settings
+	kv map[string]string
+}
+
+func (h heldSettings) Set(_ context.Context, key, value string) error {
+	h.kv[key] = value
+	return nil
+}
+
+// recordedAnswer is what this till has on record for the versions of a press that
+// came after the answer: a text key, and the two versions after an acceptance.
+func recordedAnswer(r *http.Request, d *common.Deps) (key, version, dpa string) {
+	_, st := loadTermsNotices(r.Context(), d)
+	key = "terms.sign.recorded_elsewhere"
+	for _, e := range st {
+		switch {
+		case e.Version != r.Form.Get("version"):
+		case e.AcceptedAt != "":
+			return "terms.sign.recorded_accepted", e.Version, e.AcceptedDPA
+		case e.DeclinedAt != "":
+			key = "terms.sign.recorded_without"
 		}
 	}
-	return false
+	return key, "", ""
 }
 
 func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
@@ -367,15 +395,17 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 	}
 	failed := func(w http.ResponseWriter, r *http.Request, err error) {
 		over(r)
+		w.Header().Set(termsOpenHeader, "1")
 		if !respondSettingsSyncError(w, r, err) {
 			common.LogAndLocalizedError(w, r, http.StatusInternalServerError, "common.error.server", "terms_sign", err)
 		}
 	}
-	// signed is the last view of the window: what was signed. It closes by itself.
-	signed := func(w http.ResponseWriter, r *http.Request, version, dpa, next string) {
+	// signed is the last view of the window: what was signed, or what is on record
+	// already. It closes by itself.
+	signed := func(w http.ResponseWriter, r *http.Request, key, version, dpa, next string) {
 		w.Header().Set("HX-Retarget", termsSignedTarget)
 		w.Header().Set("HX-Reswap", "innerHTML")
-		httpx.RenderPartial("ui/partials/terms_signed.html", map[string]any{"version": version, "dpaVersion": dpa, "next": next})(w, r)
+		httpx.RenderPartial("ui/partials/terms_signed.html", map[string]any{"titleKey": key, "version": version, "dpaVersion": dpa, "next": next})(w, r)
 	}
 	// pressed is what both answers check first. ok false: the reply is written.
 	pressed := func(w http.ResponseWriter, r *http.Request) (n termsnotice.Notice, next string, ok bool) {
@@ -387,13 +417,15 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 			failed(w, r, err)
 		case !ask: // answered in the meantime, here or elsewhere
 			over(r)
-			if r.URL.Path != termsSignPathAccept || !signedAlready(r, d) {
-				goTo(w, next)
-				break
+			// Never silence: the first answer may have got lost on its way back.
+			key, version, dpa := recordedAnswer(r, d)
+			if version != "" && r.URL.Path == termsSignPathAccept && dpa == r.Form.Get("dpa_version") {
+				key = termsSignedKey
 			}
-			signed(w, r, r.Form.Get("version"), r.Form.Get("dpa_version"), next)
-		case r.Form.Get("version") != n.Version || r.Form.Get("dpa_version") != n.DPAVersion:
-			again(w, next) // the page showed other versions
+			signed(w, r, key, version, dpa, next)
+		case r.Form.Get("version") != n.Version || r.Form.Get("dpa_version") != n.DPAVersion,
+			r.Form.Get("text") != choiceTextHash(n):
+			again(w, next) // the page showed other versions or other words
 		default:
 			return n, next, true
 		}
@@ -424,8 +456,11 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 			logging.L().Errorf("terms: the page was not shown, the record could not be read: %v", err)
 			over(r)
 		}
-		// An open sale is finished first; the gate asks after it.
-		if err != nil || !ask || saleRunning(d) {
+		// An open sale is finished first; the gate asks after it. Over another page
+		// the window leads back to the sale.
+		nextPath, _, _ := strings.Cut(strings.ReplaceAll(next, "#", "?"), "?")
+		running := saleRunning(d)
+		if err != nil || !ask || running && isTermsSalePage(nextPath) {
 			http.Redirect(w, r, next, http.StatusSeeOther)
 			return
 		}
@@ -442,7 +477,7 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 			return
 		}
 		view := termsSignFields(n)
-		view["next"] = next
+		view["next"], view["saleOpen"] = next, running
 		if key, ok := openingKey(r); ok { // opened by the person, after "I may not decide this"
 			view["passed"] = o.passed.has(key)
 		}
@@ -479,7 +514,7 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 			renderElevationPrompt(w, r, termsSignPathAccept, "#terms-sign-msg",
 				httpx.T(locale, "elevation.summary.terms_accept"), []elevationHiddenField{
 					{Name: "version", Value: n.Version}, {Name: "dpa_version", Value: n.DPAVersion},
-					{Name: "accept_terms", Value: "on"}, {Name: "signed_name", Value: name}, {Name: "next", Value: next},
+					{Name: "text", Value: choiceTextHash(n)}, {Name: "accept_terms", Value: "on"}, {Name: "signed_name", Value: name}, {Name: "next", Value: next},
 				}, elev)
 			return
 		}
@@ -491,11 +526,12 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		if first {
 			settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditAccepted, map[string]any{
 				"terms_version": n.Version, "dpa_version": n.DPAVersion, "locale": locale, "role": role(r, elev), "app_version": buildinfo.Version, "at": "opening",
+				"text_sha256": choiceTextHash(n),
 			})
 		}
 		over(r)
 		send(ctx)
-		signed(w, r, n.Version, n.DPAVersion, next)
+		signed(w, r, termsSignedKey, n.Version, n.DPAVersion, next)
 	})
 
 	mux.HandleFunc("POST /api/terms-sign/without-cloud", func(w http.ResponseWriter, r *http.Request) {
@@ -505,10 +541,6 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		}
 		ctx, locale := r.Context(), httpx.RequestLocale(r)
 		text, summary := choiceTextHash(n), "elevation.summary.terms_without"
-		if shown := r.Form.Get("text"); shown != "" && shown != text {
-			again(w, next) // the page said something else about this answer
-			return
-		}
 		if n.StopOn {
 			summary = "elevation.summary.terms_without_now"
 		}
@@ -522,20 +554,19 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		}
 		// An acceptance of an earlier day is over: it is never sent again, and
 		// Settings no longer says that the terms are accepted.
-		if _, st := loadTermsNotices(ctx, d); st[n.ID].ChoiceShownAt != "" {
-			if err := enroll.ClearTermsAcceptance(ctx, d.Settings); err != nil {
-				failed(w, r, err)
-				return
-			}
+		held := heldSettings{d.Settings, map[string]string{}}
+		if err := enroll.ClearTermsAcceptance(ctx, held); err != nil {
+			failed(w, r, err)
+			return
 		}
 		by := elev.ActorID
 		if elev.Outcome == elevated {
 			by = elev.ApproverID
 		}
 		var first, shown bool
-		st, err := changeTermsNotice(ctx, d, elev, func(cur termsnotice.State) (termsnotice.State, bool) {
+		st, err := changeTermsNoticeWith(ctx, d, elev, held.kv, func(cur termsnotice.State) (termsnotice.State, bool) {
 			shown = cur[n.ID].ChoiceShownAt != ""
-			cur, first = termsnotice.Decline(cur, n, termsNoticeNow(), by, role(r, elev))
+			cur, first = termsnotice.Decline(cur, n, termsNoticeNow(), by, role(r, elev), choiceTextHash(n))
 			return cur, first
 		})
 		switch {
@@ -570,7 +601,7 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		var shown, first bool
 		st, err := changeTermsNotice(ctx, d, elev, func(cur termsnotice.State) (termsnotice.State, bool) {
 			shown = cur[n.ID].ChoiceShownAt != ""
-			cur, first = termsnotice.MayNotDecide(cur, n, termsNoticeNow(), role(r, elev))
+			cur, first = termsnotice.MayNotDecide(cur, n, termsNoticeNow(), role(r, elev), choiceTextHash(n))
 			return cur, first
 		})
 		if err != nil { // it answers nothing, so the till opens all the same
@@ -581,7 +612,7 @@ func registerTermsOpening(mux *http.ServeMux, d *common.Deps) *termsOpening {
 		} else {
 			settingsAudit(r, posRepo, elev, "settings", "terms.notice", termsnotice.AuditUndecided, map[string]any{
 				"terms_version": n.Version, "dpa_version": n.DPAVersion, "role": role(r, elev), "app_version": buildinfo.Version,
-				"last_day": termsnotice.ChoiceLastDay(n, st[n.ID], termsNoticeNow()),
+				"text_sha256": choiceTextHash(n), "last_day": termsnotice.ChoiceLastDay(n, st[n.ID], termsNoticeNow()),
 			})
 		}
 		o.passed.add(key)

@@ -40,24 +40,27 @@ func ChoiceLastDay(n Notice, e Entry, now time.Time) string {
 }
 
 // Decline records the answer "Use the till without the cloud". The first
-// answer stays; an acceptance can follow it.
-func Decline(st State, n Notice, now time.Time, by, role string) (State, bool) {
+// answer stays; an acceptance can follow it. hash is the text it was given to:
+// the record names that one, not the text of the first showing.
+func Decline(st State, n Notice, now time.Time, by, role, hash string) (State, bool) {
 	e := st[n.ID]
 	if !n.AcceptRequired || e.ChoiceShownAt == "" || Settled(n, e) {
 		return st, false
 	}
 	e.DeclinedAt, e.DeclinedBy, e.DeclinedRole, e.DeclinedSent = stamp(now), by, role, false
+	e.ChoiceSHA256 = hash
 	return st.with(n.ID, e), true
 }
 
 // MayNotDecide records that a manager who saw the page may not decide for the
-// business. It answers nothing and moves no day; the first press stays.
-func MayNotDecide(st State, n Notice, now time.Time, role string) (State, bool) {
+// business. It answers nothing and moves no day; the first press stays. hash as
+// in Decline.
+func MayNotDecide(st State, n Notice, now time.Time, role, hash string) (State, bool) {
 	e := st[n.ID]
 	if !n.AcceptRequired || e.ChoiceShownAt == "" || e.UndecidedAt != "" || Settled(n, e) {
 		return st, false
 	}
-	e.UndecidedAt, e.UndecidedRole = stamp(now), role
+	e.UndecidedAt, e.UndecidedRole, e.ChoiceSHA256 = stamp(now), role, hash
 	return st.with(n.ID, e), true
 }
 

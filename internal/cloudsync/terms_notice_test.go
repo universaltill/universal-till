@@ -469,7 +469,7 @@ func askState(t *testing.T, s *data.SettingsRepo) {
 	n := termsnotice.Notice{ID: termsnotice.AcceptVersion, Version: termsnotice.AcceptVersion, AcceptRequired: true, DPAVersion: "dpa-v9.9"}
 	now := time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)
 	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: now, By: "m1", Locale: "de"})
-	st, ok := termsnotice.Accept(st, n, termsnotice.AcceptInput{Now: now, By: "m1", Role: "manager", Locale: "de", AppVersion: "9.9.9"})
+	st, ok := termsnotice.Accept(st, n, termsnotice.AcceptInput{Now: now, By: "m1", Role: "manager", Locale: "de", AppVersion: "9.9.9", TextSHA256: strings.Repeat("d", 64)})
 	if !ok {
 		t.Fatal("setup: not accepted")
 	}
@@ -582,6 +582,8 @@ func TestTermsAccept_SendsTheTillsOwnTime(t *testing.T) {
 	syncTermsNotices(context.Background(), testCfg(srv.URL), s, nil)
 	if len(*got) != 1 || want == "" || (*got)[0]["accepted_at"] != want {
 		t.Errorf("sent %v, want accepted_at %q", *got, want)
+	} else if (*got)[0]["choice_text_sha256"] != strings.Repeat("d", 64) {
+		t.Errorf("the acceptance does not name its text: %v", (*got)[0])
 	}
 }
 
@@ -640,8 +642,8 @@ func TestTermsChoice_TheAnswerIsSentWithoutThePersonAndTheDayIsKept(t *testing.T
 	now := time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)
 	st, _ := termsnotice.Shown(termsnotice.State{}, n, termsnotice.ShownInput{Now: now, By: "m1"})
 	st, _ = termsnotice.ChoiceShown(st, n, now, strings.Repeat("a", 64))
-	st, _ = termsnotice.MayNotDecide(st, n, now, "manager")
-	st, _ = termsnotice.Decline(st, n, now, "m1", "manager")
+	st, _ = termsnotice.MayNotDecide(st, n, now, "manager", strings.Repeat("b", 64))
+	st, _ = termsnotice.Decline(st, n, now, "m1", "manager", strings.Repeat("c", 64))
 	ctx := context.Background()
 	if err := s.SetMany(ctx, map[string]string{termsnotice.KeyState: st.Encode("store-1")}); err != nil {
 		t.Fatal(err)
@@ -655,7 +657,7 @@ func TestTermsChoice_TheAnswerIsSentWithoutThePersonAndTheDayIsKept(t *testing.T
 		t.Fatalf("%d receipts, want 1", len(c.receipts))
 	}
 	b := c.receipts[0]
-	if raw, _ := json.Marshal(b); b["choice"] != true || b["declined_at"] != "2025-03-02T09:00:00Z" || b["undecided_at"] != "2025-03-02T09:00:00Z" || b["choice_text_sha256"] != strings.Repeat("a", 64) || strings.Contains(string(raw), "m1") {
+	if raw, _ := json.Marshal(b); b["choice"] != true || b["declined_at"] != "2025-03-02T09:00:00Z" || b["undecided_at"] != "2025-03-02T09:00:00Z" || b["choice_text_sha256"] != strings.Repeat("c", 64) || strings.Contains(string(raw), "m1") {
 		t.Errorf("sent %s", raw)
 	}
 	v, _, _ := s.Get(ctx, termsnotice.KeyState)

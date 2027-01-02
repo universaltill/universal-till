@@ -349,11 +349,15 @@ func sendTermsAcceptances(ctx context.Context, settings *data.SettingsRepo, targ
 			continue
 		}
 		// The till's roles have no owner, so it can only say "manager".
-		payload, _ := json.Marshal(map[string]string{
+		msg := map[string]string{
 			"store_id": storeID, "terms_version": a.Version, "dpa_version": a.DPAVersion,
 			"terms_locale": a.Locale, "actor_role": "manager", "app_version": a.AppVersion,
 			"accepted_at": a.At,
-		})
+		}
+		if a.TextSHA256 != "" {
+			msg["choice_text_sha256"] = a.TextSHA256
+		}
+		payload, _ := json.Marshal(msg)
 		status, _, err := termsNoticeDo(ctx, http.MethodPost, target, token, payload)
 		var change func(termsnotice.State) (termsnotice.State, bool)
 		var mark func() error

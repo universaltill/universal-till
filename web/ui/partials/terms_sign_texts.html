@@ -26,8 +26,8 @@
 {{ define "terms-sign-docs" }}
 <ul class="terms-sign-docs">
   <li>
-    <a href="{{ .termsHref }}" target="_blank" rel="noopener" hx-boost="false" data-testid="terms-sign-doc-terms" dir="auto">{{ T "terms.accept.merchant_terms" }}</a>
-    <bdi class="muted" dir="ltr">{{ .version }}</bdi>
+    <div><a href="{{ .termsHref }}" target="_blank" rel="noopener" hx-boost="false" data-testid="terms-sign-doc-terms" dir="auto">{{ T "terms.accept.merchant_terms" }}</a>
+    <bdi class="muted" dir="ltr">{{ .version }}</bdi></div>
     <details class="terms-sign-code" name="terms-sign-code">
       <summary class="btn secondary" aria-label="{{ T "terms.accept.qr_terms_alt" }}" data-testid="terms-sign-qr-button-terms" dir="auto">{{ T "terms.sign.qr" }}</summary>
       {{ if .termsQR }}<img class="terms-notice-qr" src="{{ .termsQR }}" width="180" height="180" alt="{{ T "terms.accept.qr_terms_alt" }}" data-testid="terms-sign-qr-terms">{{ end }}
@@ -35,8 +35,8 @@
     </details>
   </li>
   <li>
-    <a href="{{ .dpaHref }}" target="_blank" rel="noopener" hx-boost="false" data-testid="terms-sign-doc-dpa" dir="auto">{{ T "terms.accept.dpa" }}</a>
-    <bdi class="muted" dir="ltr">{{ .dpaVersion }}</bdi>
+    <div><a href="{{ .dpaHref }}" target="_blank" rel="noopener" hx-boost="false" data-testid="terms-sign-doc-dpa" dir="auto">{{ T "terms.accept.dpa" }}</a>
+    <bdi class="muted" dir="ltr">{{ .dpaVersion }}</bdi></div>
     <details class="terms-sign-code" name="terms-sign-code">
       <summary class="btn secondary" aria-label="{{ T "terms.accept.qr_dpa_alt" }}" data-testid="terms-sign-qr-button-dpa" dir="auto">{{ T "terms.sign.qr" }}</summary>
       {{ if .dpaQR }}<img class="terms-notice-qr" src="{{ .dpaQR }}" width="180" height="180" alt="{{ T "terms.accept.qr_dpa_alt" }}" data-testid="terms-sign-qr-dpa">{{ end }}

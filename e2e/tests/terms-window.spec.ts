@@ -139,6 +139,12 @@ for (const size of SIZES) {
       await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
       await expect(win(page)).toBeVisible();
       await expectBothAnswers(page, answers(page), 'on arrival');
+      // Legal, 2 January 2027: both QR buttons and the named day stand whole above the answers.
+      const bar = (await page.getByTestId('terms-sign-bar').boundingBox())!;
+      for (const id of ['terms-sign-qr-button-terms', 'terms-sign-qr-button-dpa', 'terms-sign-day']) {
+        const b = (await page.getByTestId(id).boundingBox())!;
+        expect.soft(b.y + b.height, `${id} is not cut by the answers`).toBeLessThanOrEqual(bar.y);
+      }
       if (SHOTS) await page.screenshot({ path: join(SHOTS, `window-${size.width}x${size.height}-${lang}.png`) });
       for (const part of ['without', 'nobody', 'why']) {
         const more = page.getByTestId(`terms-sign-more-${part}`);
@@ -166,7 +172,7 @@ for (const size of SIZES) {
   }
 }
 
-test('Accept: a spinner, one request for two presses, "Signed", and back to the page', async ({ page }) => {
+test('Accept: a spinner, one request for two presses, "Accepted", and back to the page', async ({ page }) => {
   await signIn(page, MANAGER, '/orders');
   await fill(page);
   let posts = 0;
@@ -177,7 +183,7 @@ test('Accept: a spinner, one request for two presses, "Signed", and back to the 
   await expect(page.getByTestId('terms-sign-decline')).toBeDisabled();
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'sending.png') });
   const done = page.getByTestId('terms-signed');
-  await expect(done).toContainText('Signed, thank you');
+  await expect(done).toContainText('Accepted, thank you');
   await expect(done).toContainText('Merchant Terms');
   await expect(done).toContainText('Data Processing Agreement');
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'signed.png') });
@@ -205,7 +211,7 @@ test('no answer, a slow answer and a failed write never lock the window', async 
   await expect(error).toHaveText('No answer from the till. Press the button again.');
   await page.unroute('**/api/terms-sign', undefined);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
-  // Answered by then: the window leaves by itself, or the next press says "Signed".
+  // Answered by then: the window leaves by itself, or the next press says "Accepted".
   await expect(page).not.toHaveURL(/terms-sign/, { timeout: 12000 });
 });
 
@@ -244,6 +250,9 @@ test('signed out meanwhile: a press leads to the sign-in', async ({ page }) => {
   await expect(page).toHaveURL(/login/);
 });
 
+// Parks nothing for the next test, also when one fails half way.
+test.afterEach(async ({ page }) => { await page.request.post('/api/pos/reset').catch(() => {}); });
+
 test('an open sale is finished first, then the window comes by itself', async ({ page }) => {
   await signIn(page, CASHIER);
   await page.context().clearCookies();
@@ -260,6 +269,11 @@ test('an open sale is finished first, then the window comes by itself', async ({
   await expect(page.locator('#basket')).toContainText('Window tea');
   await page.waitForTimeout(6500);
   await expect(page).not.toHaveURL(/terms-sign/);
+  // The rest of the till is closed, with a way back to the sale.
+  await page.goto('/settings');
+  await expect(win(page)).toBeVisible();
+  await page.getByTestId('terms-sign-back-to-sale').click();
+  await expect(page.locator('#basket')).toContainText('Window tea');
   await page.request.post('/api/pos/reset');
   await expect(win(page)).toBeVisible({ timeout: 15000 });
 });
@@ -286,4 +300,81 @@ test('a typed address with a place on the page keeps that place', async ({ page 
   await page.getByTestId('terms-sign-undecided').click();
   await expect(page).toHaveURL(/\/settings#settings-payments$/);
   await expect(page.locator('#settings-payments')).toBeVisible();
+});
+
+// A WebView before 108 does not know dvh (Android 7 is allowed): the answers stay in sight.
+for (const size of [SIZES[0], SIZES[1], SIZES[3]]) {
+  test(`without dvh the answers stay in sight at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.route('**/public/app.css*', async (r) => {
+      const a = await r.fetch();
+      await r.fulfill({ response: a, body: (await a.text()).replaceAll('dvh', 'dvhx') });
+    });
+    await page.setViewportSize(size);
+    await signIn(page, MANAGER);
+    await expect(win(page)).toBeVisible();
+    await expectBothAnswers(page, answers(page), 'closed');
+    for (const part of ['without', 'nobody', 'why']) await page.getByTestId(`terms-sign-more-${part}`).locator('summary').click();
+    await expectBothAnswers(page, answers(page), 'open');
+    await expectTextReachable(page.getByTestId('terms-sign-text-end'), page.getByTestId('terms-sign-bar'), 'open');
+    await page.evaluate(() => { document.body.classList.add('osk-padded'); document.documentElement.style.setProperty('--osk-reserved-height', '288px'); });
+    const bar = (await page.getByTestId('terms-sign-bar').boundingBox())!;
+    expect(bar.y + bar.height, 'above the keyboard').toBeLessThanOrEqual(size.height - 288);
+  });
+}
+
+test('a refusal says its own reason, not "no answer"', async ({ page }) => {
+  await signIn(page, MANAGER);
+  await fill(page);
+  const error = page.locator('#terms-sign-msg [role="alert"]');
+  for (const [status, headers, body, says] of [
+    [409, { 'X-UT-Response': 'refused' }, 'Do this on the main till.', 'Do this on the main till.'],
+    [403, {}, 'forbidden', 'This till did not take your answer. Ask a manager, or answer on the main till.'],
+    [429, {}, 'rate', 'Too many tries. Wait a minute, then press the button again.'],
+  ] as const) {
+    await page.route('**/api/terms-sign', (r) => r.fulfill({ status, headers: { ...headers, 'Content-Type': 'text/plain' }, body }));
+    await page.getByTestId('terms-sign-accept').click();
+    await expect(error).toHaveText(says);
+    await expect(page.getByTestId('terms-sign-accept')).toBeEnabled();
+    await expect(page.getByTestId('terms-sign-go-on')).toBeHidden();
+    await page.unroute('**/api/terms-sign');
+  }
+});
+
+test('the answer got lost on its way: the window says what was recorded', async ({ page }) => {
+  await signIn(page, MANAGER);
+  await fill(page);
+  await page.route('**/api/terms-sign', async (r) => { await r.fetch(); await r.abort(); });
+  await page.getByTestId('terms-sign-accept').click();
+  await expect(page.locator('#terms-sign-msg [role="alert"]')).toHaveText('No answer from the till. Press the button again.');
+  await page.getByTestId('terms-sign-decline').click();
+  await expect(page.getByTestId('terms-signed')).toContainText('Already recorded: our terms are accepted.');
+  await expect(page).not.toHaveURL(/terms-sign/, { timeout: 8000 });
+});
+
+test('the answer got lost and nobody presses again: the window still says it', async ({ page }) => {
+  await signIn(page, MANAGER);
+  await fill(page);
+  let lost = false;
+  await page.route('**/api/terms-sign', async (r) => { if (lost) return r.continue(); lost = true; await r.fetch(); await r.abort(); });
+  await page.getByTestId('terms-sign-accept').click();
+  await expect(page.getByTestId('terms-signed')).toContainText('Accepted, thank you', { timeout: 9000 });
+});
+
+test('half-typed text on the sale screen is not lost to the window', async ({ page }) => {
+  await signIn(page, MANAGER);
+  await page.getByTestId('terms-sign-undecided').click();
+  await expect(page).not.toHaveURL(/terms-sign/);
+  await page.request.post('/api/catalog/item', { form: { name: 'Window milk', price: '150', barcode: '5000000000036' } });
+  expect((await page.request.post('/api/pos/scan', { form: { code: '5000000000036' } })).ok()).toBe(true);
+  await page.context().clearCookies();
+  await signIn(page, MANAGER);
+  await page.evaluate(() => { const i = document.createElement('input'); i.id = 'half'; document.querySelector('main')!.prepend(i); });
+  await page.waitForTimeout(1000); // the page puts its own focus first
+  await page.locator('#half').pressSequentially('No sugar', { delay: 120 }); // a person, not a scanner
+  await page.request.post('/api/pos/reset');
+  await page.waitForTimeout(12000);
+  await expect(page).not.toHaveURL(/terms-sign/);
+  await expect(page.locator('#half')).toHaveValue('No sugar');
+  await page.locator('#half').fill('');
+  await expect(win(page)).toBeVisible({ timeout: 15000 });
 });

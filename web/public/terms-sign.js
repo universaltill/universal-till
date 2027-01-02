@@ -4,9 +4,9 @@
  *   - no key and no scan reaches anything but the window, the other popups,
  *     the status bar, Lock, Power and the on-screen keyboard. A scan never
  *     presses a button and leaves nothing in the name field;
- *   - a press shows a spinner and locks the buttons. No answer, or an error,
- *     is said in the window and the buttons work again;
- *   - after Accept "Signed, thank you" closes by itself to the page the person
+ *   - a press shows a spinner and locks the buttons. No answer, a refusal or
+ *     an error is said in the window and the buttons work again;
+ *   - after Accept "Accepted, thank you" closes by itself to the page the person
  *     was on;
  *   - answered in another browser window: this one closes too.
  * Every text comes from the server.
@@ -17,7 +17,7 @@
   if (!win) return;
   var form = document.getElementById('terms-sign-form');
   var SIGNED_MS = 3500, LEAVE_MS = 10000, SCAN_GAP_MS = 50, SCAN_MIN = 4;
-  var busy = false, leaving = false, stuck = 0;
+  var busy = false, leaving = false, stuck = 0, pressed = null, lost = false;
 
   function msg() { return document.getElementById('terms-sign-msg'); }
   function t(name) { return win.getAttribute('data-t-' + name) || ''; }
@@ -88,6 +88,8 @@
   }
   win.addEventListener('htmx:beforeRequest', function (e) {
     if (busy || leaving) { e.preventDefault(); return; } // one press at a time
+    pressed = e.detail.elt;
+    lost = false;
     nextLink().hidden = true;
     say(t('sending'));
     setBusy(true);
@@ -103,8 +105,13 @@
     if (win.querySelector('[data-terms-signed]')) return;
     setBusy(false);
     if (status >= 200 && status < 300) return; // a field is missing: the server said which
-    say(t(status >= 500 ? 'not-stored' : 'no-answer'), true);
-    nextLink().hidden = status < 500; // not stored: the till opens all the same
+    lost = !status;
+    var own = status && status < 500 && x.getResponseHeader('X-UT-Response') === 'refused' && x.responseText.trim();
+    say(own || t(!status ? 'no-answer' : status >= 500 ? 'not-stored' : status === 429 ? 'wait' : 'refused'), true);
+    // The till opens all the same; the window stays until the message is read.
+    var open = status >= 500 || !!x && x.getResponseHeader('X-UT-Terms-Open') === '1';
+    nextLink().hidden = !open;
+    if (open) win.setAttribute('data-passed', '');
   });
   // Signed: shown for a moment, then the page the person was on.
   document.addEventListener('htmx:afterSwap', function () {
@@ -117,7 +124,13 @@
   });
 
   // --- answered elsewhere (terms_opening.go pollEvent) ------------------------
-  document.addEventListener('ut:terms-answered', function () { if (!busy && !leaving) leave(); });
+  document.addEventListener('ut:terms-answered', function () {
+    if (busy || leaving) return;
+    // The answer arrived and only the reply got lost: the same press again shows
+    // what is on record. It changes nothing.
+    if (lost && pressed && pressed.isConnected) { pressed.click(); return; }
+    leave();
+  });
   document.addEventListener('ut:terms-passed', function () {
     if (!busy && !leaving && !win.hasAttribute('data-passed')) leave();
   });

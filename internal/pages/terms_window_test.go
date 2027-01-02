@@ -4,13 +4,17 @@ package pages
 // window that blocks the till for a manager until one of the three answers is pressed.
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/universaltill/universal-till/internal/auth"
+	"github.com/universaltill/universal-till/internal/buildinfo"
 	"github.com/universaltill/universal-till/internal/enroll"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pos"
@@ -22,8 +26,15 @@ import (
 func signedView(rec *httptest.ResponseRecorder, next string) bool {
 	b := plainText(rec)
 	return rec.Code == http.StatusOK && rec.Header().Get("HX-Redirect") == "" && rec.Header().Get("HX-Retarget") == "#terms-sign-window" &&
-		strings.Contains(b, "Signed, thank you") && strings.Contains(b, "Merchant Terms") && strings.Contains(b, enroll.TermsVersion) &&
+		strings.Contains(b, "Accepted, thank you") && strings.Contains(b, "Merchant Terms") && strings.Contains(b, enroll.TermsVersion) &&
 		strings.Contains(b, "Data Processing Agreement") && strings.Contains(b, "dpa-v9.9") && strings.Contains(b, `href="`+next+`"`)
+}
+
+// recordedView: a press that came after the answer says which answer stands.
+func recordedView(rec *httptest.ResponseRecorder, says, next string) bool {
+	b := plainText(rec)
+	return rec.Code == http.StatusOK && rec.Header().Get("HX-Retarget") == "#terms-sign-window" && strings.Contains(b, says) &&
+		!strings.Contains(b, "thank you") && strings.Contains(b, `href="`+next+`"`)
 }
 
 // pollFrom is the status bar's own poll from an open page: what it is told.
@@ -125,8 +136,24 @@ func TestTermsWindow_ASecondPressGoesOn(t *testing.T) {
 		t.Errorf("%d audit rows for one signature", n)
 	}
 	// The other answer pressed in a second window afterwards changes nothing.
-	if rec := openingPost(h, termsSignPathDecline, f, &mgrUser); rec.Header().Get("HX-Redirect") != "/items" || askEntry(t, d).DeclinedAt != "" {
-		t.Error("a late press in another window is stuck or changed the answer")
+	for _, path := range []string{termsSignPathDecline, termsSignPathUndecided} {
+		if rec := openingPost(h, path, f, &mgrUser); !recordedView(rec, "Already recorded: our terms are accepted.", "/items") || askEntry(t, d).DeclinedAt != "" {
+			t.Errorf("%s after an acceptance: %s", path, rec.Body)
+		}
+	}
+	h, d = openingTill(t, termsTestAsk())
+	openPage(h, termsSignPath, &mgrUser)
+	openingPost(h, termsSignPathDecline, f, &mgrUser)
+	for _, path := range []string{termsSignPathDecline, termsSignPathAccept, termsSignPathUndecided} {
+		if rec := openingPost(h, path, f, &mgrUser); !recordedView(rec, "Already recorded: this shop uses the till without the cloud.", "/items") || askEntry(t, d).AcceptedAt != "" {
+			t.Errorf("%s after \"without the cloud\": %s", path, rec.Body)
+		}
+	}
+	// Answered elsewhere: the cloud asks no more.
+	_ = d.Settings.Set(t.Context(), termsnotice.KeyPulled, termsnotice.EncodePulled(nil, ""))
+	_ = d.Settings.Set(t.Context(), termsnotice.KeyState, "")
+	if rec := openingPost(h, termsSignPathAccept, f, &mgrUser); !recordedView(rec, "This question is already answered for your shop.", "/items") {
+		t.Errorf("answered elsewhere: %s", rec.Body)
 	}
 }
 
@@ -234,5 +261,100 @@ func TestTermsWindow_ACashierIsNeverStopped(t *testing.T) {
 			}
 		}
 		d.Engine.AddLineWithModifiers(pos.BasketLine{SKU: "tea", Name: "Tea", PriceCents: 250}, 1, nil)
+	}
+}
+
+// Legal, 2 January 2027: the thanks stand only after an acceptance.
+func TestTermsWindow_OnlyAnAcceptanceIsThanked(t *testing.T) {
+	for _, path := range []string{termsSignPathDecline, termsSignPathUndecided} {
+		h, _ := openingTill(t, termsTestAsk())
+		openPage(h, termsSignPath, &mgrUser)
+		f := signForm()
+		f.Del("signed_name") // neither needs a name
+		if rec := openingPost(h, path, f, &mgrUser); strings.Contains(rec.Body.String(), "thank you") || rec.Header().Get("HX-Redirect") != "/" {
+			t.Errorf("%s: %q %s", path, rec.Header().Get("HX-Redirect"), rec.Body)
+		}
+	}
+}
+
+// "Nothing was accepted or changed" has to be true: a write that fails halfway
+// leaves no acceptance that a later registration would send, and clears none.
+func TestTermsWindow_AFailedAnswerChangesNothing(t *testing.T) {
+	for _, path := range []string{termsSignPathAccept, termsSignPathDecline, "the box in Settings"} {
+		h, d := openingTill(t, termsTestAsk())
+		if path == termsSignPathDecline {
+			_ = enroll.RecordTermsAcceptance(t.Context(), d.Settings, "en")
+		}
+		openPage(h, termsSignPath, &mgrUser)
+		dump := func() (out string) {
+			_ = d.Db.QueryRow(`SELECT group_concat(key || '=' || value, char(10)) FROM (SELECT key, value FROM settings WHERE key LIKE 'marketplace.terms%' AND value <> '' ORDER BY key)`).Scan(&out)
+			return out
+		}
+		before := dump()
+		if _, err := d.Db.Exec(`CREATE TRIGGER half BEFORE UPDATE ON settings WHEN NEW.key = '` + termsnotice.KeyState + `' BEGIN SELECT RAISE(ABORT,'disk full'); END;
+			CREATE TRIGGER half_i BEFORE INSERT ON settings WHEN NEW.key = '` + termsnotice.KeyState + `' BEGIN SELECT RAISE(ABORT,'disk full'); END`); err != nil {
+			t.Fatal(err)
+		}
+		if path == "the box in Settings" {
+			if err := takeTermsBox(t.Context(), d, elevationCheck{ActorID: "m1"}, "en"); err == nil {
+				t.Error("the box in Settings hides the failure")
+			}
+		} else if rec := openingPost(h, path, signForm(), &mgrUser); rec.Code < 500 || rec.Header().Get("X-UT-Terms-Open") != "1" {
+			t.Fatalf("%s = %d", path, rec.Code)
+		}
+		if after := dump(); after != before {
+			t.Errorf("%s changed the till:\nbefore\n%s\nafter\n%s", path, before, after)
+		}
+	}
+}
+
+// Each press names the release and the text it was given to.
+func TestTermsWindow_EachAnswerNamesTheReleaseAndTheText(t *testing.T) {
+	old := buildinfo.Version
+	buildinfo.Version = "9.9.9-test"
+	t.Cleanup(func() { buildinfo.Version = old })
+	for path, action := range map[string]string{termsSignPathAccept: termsnotice.AuditAccepted, termsSignPathDecline: termsnotice.AuditDeclined, termsSignPathUndecided: termsnotice.AuditUndecided} {
+		h, d := openingTill(t, termsTestAsk())
+		openPage(h, termsSignPath, &mgrUser)
+		openingPost(h, path, signForm(), &mgrUser)
+		if n, details := auditData(t, d, action); n != 1 || !strings.Contains(details, `"app_version":"9.9.9-test"`) || !strings.Contains(details, choiceTextHash(termsTestAsk())) {
+			t.Errorf("%s: %d %s", action, n, details)
+		}
+	}
+	// A window with another text is shown again, not accepted.
+	h, d := openingTill(t, termsTestAsk())
+	openPage(h, termsSignPath, &mgrUser)
+	f := signForm()
+	f.Set("text", "0000")
+	if rec := openingPost(h, termsSignPathAccept, f, &mgrUser); rec.Header().Get("HX-Redirect") != termsSignPath || askEntry(t, d).AcceptedAt != "" {
+		t.Error("an acceptance of another text counts")
+	}
+}
+
+// Taken before a test helper changes the working directory.
+var termsWindowTextFile, _ = filepath.Abs("testdata/terms_window_text_en.txt")
+
+// testdata/terms_window_text_en.txt keeps the exact words behind each hash of
+// the record. UPDATE_TERMS_WINDOW_TEXT=1 writes it anew, after the Legal read.
+func TestTermsWindow_TheWordsBehindTheHash(t *testing.T) {
+	file := termsWindowTextFile
+	var b strings.Builder
+	for _, locked := range []bool{false, true} {
+		for _, stop := range []bool{false, true} {
+			n := termsTestAsk()
+			n.Locked, n.StopOn = locked, stop
+			fmt.Fprintf(&b, "== locked=%v stop_on=%v sha256=%s\n", locked, stop, choiceTextHash(n))
+			for _, k := range termsSignTextKeys(n) {
+				fmt.Fprintf(&b, "%s: %s\n", k, httpx.T("en", k))
+			}
+		}
+	}
+	if os.Getenv("UPDATE_TERMS_WINDOW_TEXT") == "1" {
+		if err := os.WriteFile(file, []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != b.String() {
+		t.Errorf("%s does not hold the words of the window (%v)", file, err)
 	}
 }

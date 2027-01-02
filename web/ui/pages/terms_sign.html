@@ -9,7 +9,7 @@
 {{ with .view }}
 <dialog id="terms-sign-window" class="modifier-modal terms-sign" open data-ut-focus-trap data-own-error aria-modal="true" aria-labelledby="terms-sign-title"
         data-testid="terms-sign"{{ if .passed }} data-passed{{ end }}
-        data-t-sending="{{ T "terms.sign.sending" }}" data-t-no-answer="{{ T "terms.sign.no_answer" }}" data-t-not-stored="{{ T "terms.sign.not_stored" }}">
+        data-t-sending="{{ T "terms.sign.sending" }}" data-t-no-answer="{{ T "terms.sign.no_answer" }}" data-t-not-stored="{{ T "terms.sign.not_stored" }}" data-t-refused="{{ T "terms.sign.refused" }}" data-t-wait="{{ T "terms.sign.wait" }}">
 <form id="terms-sign-form" hx-boost="false">
   <input type="hidden" name="version" value="{{ .version }}">
   <input type="hidden" name="dpa_version" value="{{ .dpaVersion }}">
@@ -17,11 +17,11 @@
   <input type="hidden" name="next" value="{{ .next }}">
   <div class="terms-sign-body">
     <div class="terms-sign-head"><h1 id="terms-sign-title" tabindex="-1" data-ut-focus-home dir="auto">{{ .title }}</h1> {{ helpLink "terms-notice" }}</div>
+    <p dir="auto">{{ T "terms.sign.accept_lead" }}</p>
+    {{ template "terms-sign-docs" . }}
     {{/* Locked: our cloud is, never the till (ADR-0289 decision 34). */}}
     {{ if .locked }}<p data-testid="terms-sign-locked" dir="auto"><strong dir="auto">{{ printfBDI (T "terms.sign.locked_text") .day .day }}</strong></p>
     {{ else }}<p data-testid="terms-sign-day" dir="auto"><strong dir="auto">{{ printfBDI (T "terms.sign.by_day") .day }}</strong></p>{{ end }}
-    <p dir="auto">{{ T "terms.sign.accept_lead" }}</p>
-    {{ template "terms-sign-docs" . }}
     <p dir="auto">{{ T "terms.sign.who" }}</p>
     <details class="terms-sign-more" data-testid="terms-sign-more-without">
       <summary dir="auto">{{ T "terms.sign.more_without" }}</summary>
@@ -44,6 +44,8 @@
   <div class="terms-sign-bar" data-testid="terms-sign-bar">
     <div id="terms-sign-msg" aria-live="polite"></div>
     <a class="btn secondary btn-touch" href="{{ .next }}" hx-boost="false" data-terms-next hidden data-testid="terms-sign-go-on" dir="auto">{{ T "terms.sign.go_on" }}</a>
+    {{/* Beside an open sale: the sale screen stays open until it is finished. */}}
+    {{ if .saleOpen }}<a class="btn secondary btn-touch" href="/" hx-boost="false" data-testid="terms-sign-back-to-sale" dir="auto">{{ T "terms.sign.back_to_sale" }}</a>{{ end }}
     {{ template "terms-sign-person" (dict "id" "terms-sign-name" "nameMax" .nameMax) }}
     <div class="terms-sign-answers">
       <button type="button" class="btn primary btn-touch" hx-post="/api/terms-sign" hx-include="#terms-sign-form" hx-target="#terms-sign-msg" hx-swap="innerHTML" data-testid="terms-sign-accept" dir="auto">{{ T "terms.accept.confirm" }}</button>
