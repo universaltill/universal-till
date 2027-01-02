@@ -9,9 +9,16 @@
      keeps every report locally (nothing un-acked is ever pruned).
      Words first, never colour alone. The handler renders this only for a
      viewer with the settings permission (a cashier gets an empty body), so
-     the link to Settings never 403s. */}}
+     the link to Settings never 403s.
+     A fourth state, "tax_file" (ut-docs#8977), goes first: an official tax
+     file of the signing service could not be fetched or stored (.code says
+     why). Its sentence is in the chip, because a touch screen shows no title. */}}
+{{ if eq .state "tax_file" }}<a href="/help/cloud-signing-connect" class="sb-item sb-report-archive" data-testid="sb-tax-file" data-state="tax_file" data-code="{{ .code }}">
+  <span class="btn-ico" aria-hidden="true">{{ icon "folder-input" }}</span>
+  <span class="sb-report-archive-text">{{ T "status.tax_file.label" }} {{ if eq .code "needs_product" }}{{ T "status.tax_file.needs_product" }}{{ else if eq .code "no_access" }}{{ T "status.tax_file.no_access" }}{{ else if eq .code "unreachable" }}{{ T "status.tax_file.unreachable" }}{{ else if eq .code "till" }}{{ T "status.tax_file.till" }}{{ else }}{{ T "status.tax_file.wait" }}{{ end }}</span>
+</a>{{ else }}
 <a href="/settings#settings-retention" class="sb-item sb-report-archive" data-testid="sb-report-archive" data-state="{{ .state }}"
    title="{{ if eq .state "not_main" }}{{ T "status.report_archive.not_main_hint" }}{{ else if eq .state "parked" }}{{ T "status.report_archive.parked_hint" }}{{ else }}{{ T "status.report_archive.hint" }}{{ end }}">
   <span class="btn-ico" aria-hidden="true">{{ icon "folder-input" }}</span>
   <span class="sb-report-archive-text">{{ if eq .state "not_main" }}{{ T "status.report_archive.not_main" }}{{ else if eq .state "parked" }}{{ TM "status.report_archive.parked_plural" "count" .parked }}{{ else }}{{ T "status.report_archive.refused" }}{{ end }}</span>
-</a>
+</a>{{ end }}

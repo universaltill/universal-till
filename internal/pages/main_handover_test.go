@@ -73,6 +73,10 @@ func TestMainHandover_OldMainDemotesInPlaceKeepsRecords(t *testing.T) {
 	if f, _, _ := dp.Settings.Get(ctx, handover.SettingFollowedDevice); f != "dev-b" {
 		t.Fatalf("followed = %q", f)
 	}
+	// Only now: its own sales are still here, so it may send its last day.
+	if m, _, _ := dp.Settings.Get(ctx, handover.SettingWasMain); m != selfDevice {
+		t.Errorf("was main = %q", m)
+	}
 	if n := scalar(t, dp, `SELECT COUNT(*) FROM sales WHERE id='s1' AND till_id='till-old'`); n != 1 {
 		t.Fatal("a handover must keep every sale and its till_id")
 	}

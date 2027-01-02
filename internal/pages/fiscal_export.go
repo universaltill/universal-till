@@ -106,13 +106,20 @@ func (x *fiscalExports) removeLeftovers() {
 
 // round fetches what is missing and says when to look again.
 func (x *fiscalExports) round(ctx context.Context, now time.Time) time.Duration {
+	note := func(err error, files ...string) {
+		for _, f := range files {
+			noteTaxFile(ctx, x.d, f, taxFileCode(err), now)
+		}
+	}
 	acc, ok := signingAccount(ctx, x.d) // the main till only
 	// A test account's files are no records of a shop: only a test shop sends them.
 	if !ok || acc.Environment != fiscal.CloudEnvProduction && !entitlement.TestShop(ctx, x.d.Settings) {
+		note(nil, taxFileClosing, taxFileDevice)
 		return fiscalExportIdle
 	}
 	signer, ok := signerFor(ctx, x.d, plugins.FiscalExportAskEvent)
 	if !ok {
+		note(nil, taxFileClosing, taxFileDevice)
 		return fiscalExportIdle
 	}
 	repo := data.NewFiscalExportRepo(x.d.Db)
@@ -128,17 +135,21 @@ func (x *fiscalExports) round(ctx context.Context, now time.Time) time.Duration 
 		}
 	}
 	if len(closings) == 0 || len(due) == 0 && closings[len(closings)-1].Device {
+		note(nil, taxFileClosing, taxFileDevice)
 		return fiscalExportIdle
 	}
 	if takes, err := x.takes(ctx); err != nil || !takes {
 		if err != nil {
 			logging.L().Warnf("fiscal export: ask the archive (will retry): %v", err)
+		} else { // the archive is off: no file is expected
+			note(nil, taxFileClosing, taxFileDevice)
 		}
 		return fiscalExportAgain
 	}
 	// The newest first: an old closing whose file never comes must not hold
 	// back the others.
 	failed, sent := 0, 0
+	var closingErr error // of the newest closing that failed
 	for i := len(due) - 1; i >= 0 && failed < fiscalExportFails && sent < fiscalExportRound; i-- {
 		if fiscalClosingRuns() {
 			return fiscalExportBusy
@@ -146,17 +157,23 @@ func (x *fiscalExports) round(ctx context.Context, now time.Time) time.Duration 
 		if err := x.closing(ctx, repo, acc, signer, due[i], now); err != nil {
 			logging.L().Warnf("fiscal export: closing %s (will retry): %v", due[i].Ref, err)
 			failed++
+			if closingErr == nil {
+				closingErr = err
+			}
 			continue
 		}
 		sent++
 	}
+	note(closingErr, taxFileClosing)
 	if fiscalClosingRuns() {
 		return fiscalExportBusy
 	}
 	if last := closings[len(closings)-1]; !last.Device && now.Before(x.deviceNext) {
 		failed++ // still waiting
 	} else if !last.Device {
-		if err := x.device(ctx, repo, acc, signer, last, now); err != nil {
+		err := x.device(ctx, repo, acc, signer, last, now)
+		note(err, taxFileDevice)
+		if err != nil {
 			logging.L().Warnf("fiscal export: device log after %s (will retry): %v", last.Ref, err)
 			failed++
 			wait := fiscalExportAgain
@@ -169,6 +186,8 @@ func (x *fiscalExports) round(ctx context.Context, now time.Time) time.Duration 
 			sent++
 			x.deviceFails, x.deviceNext = 0, time.Time{}
 		}
+	} else {
+		note(nil, taxFileDevice)
 	}
 	if sent > 0 {
 		logging.L().Infof("fiscal export: %d files stored in the archive", sent)
@@ -194,7 +213,7 @@ func (x *fiscalExports) closing(ctx context.Context, repo *data.FiscalExportRepo
 	}
 	defer dropTemp(f)
 	if _, err := fiscalexport.Closings(f, size); err != nil {
-		return err
+		return taxFault(taxFileEmpty, err) // an answer, but not the file
 	}
 	if err := x.upload(ctx, info, f, size); err != nil {
 		return err
@@ -217,7 +236,7 @@ func (x *fiscalExports) device(ctx context.Context, repo *data.FiscalExportRepo,
 	defer dropTemp(f)
 	log, err := fiscalexport.ScanLog(io.NewSectionReader(f, 0, size))
 	if err != nil {
-		return err
+		return taxFault(taxFileEmpty, err)
 	}
 	info.Content = fiscalexport.ContentWhole
 	// An entry dated in the future must not hide the real ones that follow.
@@ -260,7 +279,7 @@ func (x *fiscalExports) upload(ctx context.Context, info fiscalexport.Info, f *o
 				break
 			}
 		}
-		return err
+		return taxFault(taxFileArchive, err)
 	})
 }
 
@@ -285,8 +304,9 @@ func (x *fiscalExports) download(ctx context.Context, signer, export, from, to s
 		return nil, 0, err
 	}
 	n, err := x.fetch(ctx, signer, in.Request, x.roomy(f), fiscalExportMax)
+	err = taxFault(taxFileUnreachable, err)
 	if err == nil && n == 0 {
-		err = errors.New("the service has no file yet")
+		err = taxFault(taxFileEmpty, errors.New("the service has no file yet"))
 	}
 	if err != nil {
 		dropTemp(f)
@@ -313,10 +333,10 @@ func (x *fiscalExports) room(n int) error {
 	case errors.Is(err, diskspace.ErrUnsupported):
 		return nil
 	case err != nil:
-		return fmt.Errorf("free space on the till: %w", err)
+		return taxFault(taxFileTill, fmt.Errorf("free space on the till: %w", err))
 	}
 	if u.Free < uint64(n) || diskspace.Low(diskspace.Usage{Free: u.Free - uint64(n), Total: u.Total}) {
-		return diskspace.NewError("too little free space on the till")
+		return taxFault(taxFileTill, diskspace.NewError("too little free space on the till"))
 	}
 	return nil
 }

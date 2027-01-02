@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,10 @@ func TestFetchFor(t *testing.T) {
 	})
 	mux.HandleFunc("/away", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://other.example.com/steal", http.StatusFound)
+	})
+	mux.HandleFunc("/licence", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"message":"No active Subscription for Acme"}`))
 	})
 	mux.HandleFunc("/steal", func(http.ResponseWriter, *http.Request) { other.Add(1) })
 	mux.HandleFunc("/cut", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
@@ -69,6 +74,15 @@ func TestFetchFor(t *testing.T) {
 	}
 	if _, err := fetchFor(context.Background(), db, env.client(pool), "p1", Download{Method: "POST", URL: "https://files.example.com/file", Headers: map[string]string{"secret-1 x": "v"}}, io.Discard, 1<<20); err == nil || strings.Contains(err.Error(), "secret-1") {
 		t.Errorf("an invalid header name: %v", err)
+	}
+	// Why it was refused, for the shop's warning; the answer's text is never kept.
+	for path, want := range map[string]DownloadRefused{
+		"none": {Host: "files.example.com", Status: 404}, "licence": {Host: "files.example.com", Status: 400, Product: true},
+	} {
+		var refused *DownloadRefused
+		if _, err := get("p1", "files.example.com/"+path, 1<<20); !errors.As(err, &refused) || *refused != want || strings.Contains(err.Error(), "Acme") {
+			t.Errorf("%s: %v", path, err)
+		}
 	}
 	if other.Load() != 0 {
 		t.Error("the token went to the redirect's target")

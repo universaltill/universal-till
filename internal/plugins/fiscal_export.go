@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"time"
 
 	"golang.org/x/net/http/httpguts"
@@ -23,6 +24,22 @@ type Download struct {
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers"`
 }
+
+// DownloadRefused: the service answered, but not with the file. Its text stays
+// out of the error, because it can name the account.
+type DownloadRefused struct {
+	Host   string
+	Status int
+	// Product: the answer speaks of a subscription, a licence or an archive, so
+	// the account probably lacks the paid product this file needs.
+	Product bool
+}
+
+func (e *DownloadRefused) Error() string {
+	return fmt.Sprintf("download from %s: status %d", e.Host, e.Status)
+}
+
+var productWords = regexp.MustCompile(`(?i)subscription|licen[cs]e|archive`)
 
 // FetchFor makes the request under pluginID's own network permissions and
 // writes the answer's body to w (ut-docs#8977): a plugin can hold 256 KB of an
@@ -69,7 +86,12 @@ func fetchFor(ctx context.Context, db *sql.DB, base *http.Client, pluginID strin
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("download from %s: status %d", u.Hostname(), resp.StatusCode)
+		refused := &DownloadRefused{Host: u.Hostname(), Status: resp.StatusCode}
+		if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+			text, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			refused.Product = productWords.Match(text)
+		}
+		return 0, refused
 	}
 	n, err := io.Copy(w, io.LimitReader(resp.Body, limit+1))
 	switch {

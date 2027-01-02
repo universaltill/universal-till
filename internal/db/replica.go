@@ -153,7 +153,9 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, val)
 	// The stored offline order-number till number (data.OrderNoTillNoKey,
 	// ut-docs#8210) was granted by the previous main till: another shop's
 	// main may have given the same number to a different till.
-	if _, err := sqlDB.Exec(`DELETE FROM settings WHERE key = 'sync.order_no_till_no'`); err != nil {
+	// The mark of a former main till (handover.SettingWasMain) speaks of the
+	// sales this copy has just replaced.
+	if _, err := sqlDB.Exec(`DELETE FROM settings WHERE key IN ('sync.order_no_till_no', 'sync.was_main_device_id')`); err != nil {
 		return false, fmt.Errorf("apply identity: clear order till no: %w", err)
 	}
 	if id.TillRole != "" {

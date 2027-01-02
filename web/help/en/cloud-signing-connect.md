@@ -120,6 +120,12 @@ A **Recovery** card appears once a sale could not be signed or the service repor
 
 If the service answers that it cannot sign the sale at all, the till refuses the payment and no sale is made (the one exception is a refund that a payment provider has already sent back: it goes through and is marked as not signed). Otherwise (the service cannot be reached, answers too slowly, is in a failed state, or you switched signing off) the sale still finishes. Its receipt carries the line "TSE not accessible. This receipt was not signed.", the sale is marked as not signed in the audit trail and in the data handed to export add-ons, and the till never asks again for a signature for that sale. While signing has failed, the main till's sell screen shows a banner (only while this signing service is the chosen provider) that stays until a recovery receipt was accepted: it asks you to fix the connection without delay, and once the service works again an owner (owner PIN) sends the recovery receipt here. A sale made while this till is offline is not queued for later signing either; the cloud service needs a working internet connection at the till.
 
+## When a tax file is missing
+
+With an add-on that can fetch the signing service's own files, the main till fetches them by itself: the file of each day closing and the log of the signing device. If a file cannot be fetched or stored, managers and admins see **Tax file missing** in the status bar with what to do. Selling goes on, and the till keeps trying by itself. At its next contact with the cloud it also reports the reason to Universal Till. The message goes away when the file is stored.
+
+A refusal is shown at once. A connection problem is shown only when it lasts about an hour, and a file the service has not made yet only after about 6 hours.
+
 ## Pausing and resuming signing
 
 On **Menu > Administration > Fiscal / TSE provider** the **Signing** card shows whether signing is on. If the service fails three times in a row, the till pauses signing by itself so every sale does not wait for the service: sales finish without a signature, exactly as in the section above, and the card says "Paused automatically". The till then checks the service every 30 seconds and resumes by itself when it answers. An owner can also switch signing off and back on by hand with the owner PIN; switching it on also ends an automatic pause at once. While signing is off or paused, nothing is signed later.
