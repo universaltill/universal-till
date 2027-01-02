@@ -29,6 +29,8 @@ import (
 // that moved behind "?"; no Items row was added, moved or hidden.
 // 2026-12-31: again for the one update popup in base.html (its dialog, and the
 // old update scripts gone).
+// 2027-01-01: again for the item editor in catalog.html: the photo script and
+// preview label (ut-docs#9078) and the late-answer check (ut-docs#9079).
 
 const itemsDemotionGoldenDir = "internal/pages/testdata/items_demotion_off"
 

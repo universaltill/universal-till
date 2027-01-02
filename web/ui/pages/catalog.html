@@ -1711,6 +1711,7 @@
   // out of band, is still refreshed) and a save that failed is reported by name.
   // The listeners sit on the request's own element and target: a switch takes
   // both out of the page, and then nothing bubbles up to here.
+  var panelSaves = 0, savesShown = {}; // panel id: the latest save whose answer it shows
   var ITEM_PANELS = '#catalog-variants, #item-modifiers-host, #item-modifiers-list, #item-plugin-slot, #item-allergens-slot, #item-gallery-body';
   modal.addEventListener('htmx:beforeRequest', function (ev) {
     var xhr = ev.detail.xhr, elt = ev.detail.elt, target = ev.detail.target, cfg = ev.detail.requestConfig;
@@ -1723,28 +1724,36 @@
     var card = document.getElementById('catalog-row-' + item);
     var name = card ? card.dataset.name : '';
     var isSave = cfg.verb !== 'get', reported = false;
+    var nr = isSave ? ++panelSaves : 0;
     function report(type, detail) {
       if (!isSave || reported) return;
       reported = true;
       var plain = (xhr.getResponseHeader('Content-Type') || '').indexOf('text/plain') === 0;
       var reason = plain ? (xhr.responseText || '').trim() : '';
       renderNotice(msg, 'error', NOTICE_MSG.otherItemNotSaved.replace('%s', function () { return name; }) + (reason ? ' ' + reason : ''), true);
-      // Editor closed: also the page's own alert, which app.js shows for it.
-      if (!modal.open) document.body.dispatchEvent(new CustomEvent(type, { detail: detail }));
+      // Editor closed or its page left: also the page's own alert (app.js).
+      if (!modal.open || !modal.isConnected) document.body.dispatchEvent(new CustomEvent(type, { detail: detail }));
     }
     function beforeSwap(e) {
       var d = e.detail;
       if (d.xhr !== xhr || d.target !== target) return;
-      if (openItem.value !== item) {
+      var into = target.isConnected ? target : null;
+      // Two saves in a row, or the same item opened again: the first answer
+      // replaced the panel, so a save goes into the one that is there now. A
+      // load does not: it is older than the save shown, and would take away
+      // what has been typed since.
+      if (!into && isSave && nr > (savesShown[target.id] || 0)) into = document.getElementById(target.id);
+      // Page left: the page there now has its own editor, and its own item.
+      if (!modal.isConnected || openItem.value !== item || !into) {
         d.etc.swapOverride = 'none';
         if (xhr.status >= 400) report('htmx:responseError', d);
-      } else if (!target.isConnected) {
-        // The same item was opened again meanwhile: its panel is a new element.
-        d.target = document.getElementById(target.id) || target;
+        return;
       }
+      d.target = into;
+      if (isSave && xhr.status < 400) savesShown[target.id] = nr;
     }
     function failed(e) {
-      if (e.detail.xhr !== xhr || (openItem.value === item && elt.isConnected)) return;
+      if (e.detail.xhr !== xhr || (openItem.value === item && elt.isConnected)) return; // shown as always
       e.stopPropagation();
       report(e.type, e.detail);
     }

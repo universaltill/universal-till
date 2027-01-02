@@ -215,6 +215,96 @@ test('the first item opened again still takes its own late answer', async ({ pag
   expect(errors).toEqual([]);
 });
 
+// --- Review findings -------------------------------------------------------
+// A boosted visit: the page is swapped, its scripts' requests live on.
+async function visit(page: Page, href: string, probe: string) {
+  await page.evaluate((h) => {
+    (window as any).__samePage = true;
+    const a = document.createElement('a'); a.href = h; a.id = 'visit-9079'; a.textContent = h;
+    document.getElementById('ut-page')!.appendChild(a);
+    (window as any).htmx.process(a); a.click();
+  }, href);
+  await expect(page).toHaveURL(new RegExp(`${href}$`));
+  await expect(page.locator(probe).first()).toBeVisible();
+  await expect(page.locator('#visit-9079')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__samePage)).toBe(true);
+}
+
+for (const answer of ['saved', 'refused'] as const) {
+  test(`an answer after the page was left and opened again stays out (${answer})`, async ({ page }) => {
+    const { a, b } = await twoItems(page);
+    const save = await hold(page, /^\/api\/catalog\/variant$/, 'POST', answer === 'refused'
+      ? (route) => route.fulfill({ status: 409, contentType: 'text/html', body: `<div>changed elsewhere ${a.id}</div>` }) : undefined);
+    await setPrice(page, '3.50');
+    await save.reached;
+    await closeItemForm(page);
+    await visit(page, '/menu', '#ut-page');
+    await visit(page, '/catalog', '.catalog-row');
+    await open(page, b);
+    await watchFor(page, PANEL, a.id);
+    const d = done(page, '/api/catalog/variant');
+    save.release(); await d; await page.waitForTimeout(200);
+    expect(await wrong(page)).toBe(0);
+    await expect(page.locator(PANEL)).toHaveAttribute('data-item-id', b.id);
+    if (answer === 'refused') expect(await page.locator('#pos-alert').evaluate((e: HTMLElement) => e.hidden)).toBe(false);
+  });
+}
+
+for (const order of ['in order', 'the other way round'] as const) {
+  test(`two fast saves answered ${order}: both new prices are shown`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await twoItems(page);
+    await page.locator('input[form="vf-new"][name="name"]').fill('Small');
+    await page.locator('input[form="vf-new"].variant-price-major').fill('1.00');
+    await page.locator('button[form="vf-new"][type=submit]').click();
+    const rows = page.locator('.vg-row:not(.vg-new)');
+    await expect(rows).toHaveCount(2);
+    const gates: (() => void)[] = [];
+    await page.route((u) => u.pathname === '/api/catalog/variant', async (route) => {
+      const response = await route.fetch();
+      await new Promise<void>((r) => gates.push(r));
+      await route.fulfill({ response });
+    });
+    const names = await rows.locator('input[name="name"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+    const price = (name: string) => rows.nth(names.indexOf(name)).locator('.variant-price-major');
+    for (const [i, [name, value]] of [['Large', '3.50'], ['Small', '1.50']].entries()) {
+      await price(name).fill(value);
+      await rows.nth(names.indexOf(name)).locator('button[type=submit]', { hasText: 'Save' }).click();
+      await expect.poll(() => gates.length).toBe(i + 1);
+    }
+    for (const g of order === 'in order' ? gates : [...gates].reverse()) {
+      const d = done(page, '/api/catalog/variant');
+      g(); await d; await page.waitForTimeout(150);
+    }
+    await expect(price('Large')).toHaveValue('3.50');
+    await expect(price('Small')).toHaveValue('1.50');
+    expect(errors).toEqual([]);
+  });
+}
+
+test('the same item opened again: what is typed after the save is shown stays', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const { a } = await twoItems(page);
+  const save = await hold(page, /^\/api\/catalog\/variant$/);
+  const rows = await hold(page, new RegExp(`item-variants\\?item_id=${a.id}`), 'GET');
+  await setPrice(page, '3.50');
+  await save.reached;
+  await closeItemForm(page);
+  await card(page, a.name).click();
+  await page.locator('#item-form-tab-variants').click();
+  await rows.reached;
+  save.release();
+  const price = page.locator('.vg-row:not(.vg-new) .variant-price-major');
+  await expect(price).toHaveValue('3.50');
+  await price.fill('9.75');
+  const d = done(page, 'item-variants', 'GET');
+  rows.release(); await d; await page.waitForTimeout(200);
+  await expect(price).toHaveValue('9.75');
+  expect(errors).toEqual([]);
+});
+
 // The other panels of the editor that show the open item.
 for (const [what, url, host] of [
   ['modifiers', '/api/catalog/modifier-groups-panel', '#item-modifiers-host'],
