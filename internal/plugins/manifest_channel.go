@@ -301,7 +301,7 @@ func validateChannelBlock(pluginID string, c *ManifestChannel) error {
 	if err := validateChannelPushFields(c.PushFields); err != nil {
 		return err
 	}
-	if err := validateChannelWebhooks(c.Webhooks); err != nil {
+	if err := validateChannelWebhooks(c.Webhooks, delivery); err != nil {
 		return err
 	}
 	for i, s := range c.Schedules {
@@ -473,7 +473,7 @@ func checkChannelTemplateURL(field, raw, prefix string) error {
 	return nil
 }
 
-func validateChannelWebhooks(w *ManifestChannelWebhook) error {
+func validateChannelWebhooks(w *ManifestChannelWebhook, delivery bool) error {
 	if w == nil {
 		return nil
 	}
@@ -500,13 +500,18 @@ func validateChannelWebhooks(w *ManifestChannelWebhook) error {
 		}
 		return nil
 	}
+	// static_token compares the header with the secret (ADR-0288, delivery only).
+	token := delivery && v.Alg == "static_token"
 	if !channelHeaderRe.MatchString(v.Header) || forbiddenChannelHeaders[strings.ToLower(v.Header)] {
 		return fmt.Errorf("manifest channel.webhooks.verify.header %q is not a usable header name", v.Header)
 	}
-	if v.Alg != "hmac-sha256" {
+	if v.Alg != "hmac-sha256" && !token {
 		return fmt.Errorf("manifest channel.webhooks.verify.alg %q is not supported (hmac-sha256)", v.Alg)
 	}
-	if v.Encoding != "base64" && v.Encoding != "hex" {
+	if token && v.Encoding != "" {
+		return errors.New("manifest channel.webhooks.verify.encoding is not used by static_token")
+	}
+	if !token && v.Encoding != "base64" && v.Encoding != "hex" {
 		return fmt.Errorf("manifest channel.webhooks.verify.encoding %q is not base64 or hex", v.Encoding)
 	}
 	if len(v.Canonical) > 256 {
@@ -514,6 +519,9 @@ func validateChannelWebhooks(w *ManifestChannelWebhook) error {
 	}
 	if v.SequenceHeader != "" && (!channelHeaderRe.MatchString(v.SequenceHeader) || forbiddenChannelHeaders[strings.ToLower(v.SequenceHeader)]) {
 		return fmt.Errorf("manifest channel.webhooks.verify.sequence_header %q is not a usable header name", v.SequenceHeader)
+	}
+	if v.TimestampHeader != "" && (!channelHeaderRe.MatchString(v.TimestampHeader) || forbiddenChannelHeaders[strings.ToLower(v.TimestampHeader)]) {
+		return fmt.Errorf("manifest channel.webhooks.verify.timestamp_header %q is not a usable header name", v.TimestampHeader)
 	}
 	return nil
 }

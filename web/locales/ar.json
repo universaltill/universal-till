@@ -3813,7 +3813,7 @@
   "channel_orders.refused.stale": "انتظر هذا الإجراء أكثر من 30 يومًا قبل إرساله، لذلك لم يُنفَّذ. راجع الطلب وكرّره إذا كان لا يزال مطلوبًا.",
   "channel_orders.refused.plan_required": "لم تعد خطتك تشمل قناة البيع هذه.",
   "channel_orders.refused.connection_revoked": "لم تعد قناة البيع هذه متصلة. أعد ربطها عبر my.universaltill.com.",
-  "channel_orders.refused.order_changed": "تغيّر الطلب بعد أن فتحته. راجعه وألغِه مرة أخرى إذا لزم الأمر.",
+  "channel_orders.refused.order_changed": "تغيّر الطلب بعد أن فتحته. راجعه ثم حاول مرة أخرى.",
   "channel_orders.refused.unknown_order": "لا يعرف المتجر الإلكتروني هذا الطلب.",
   "channel_orders.refused.invalid_action": "رفض المتجر الإلكتروني التفاصيل المرسلة. راجعها وحاول مرة أخرى.",
   "channel_orders.refused.generic": "رفض المتجر الإلكتروني التغيير. راجع الطلب في المتجر الإلكتروني.",
