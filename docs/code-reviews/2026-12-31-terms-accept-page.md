@@ -79,3 +79,34 @@ The accept page described above is replaced for the ask; a change notice keeps "
 
 - The locked page says "Between 30 and 65 days after" the last day (was 60): a deletion in the cloud takes up to 32 days, and
   it starts on day 31 at the earliest. One number changed, nothing else (`TestOpening_ALockedShopReadsHowToUnlock`).
+
+## A small blocking window, 2 January 2027 (ut-docs#9081)
+
+**Status: built and tested, not yet reviewed, not released.**
+
+- Owner: "it should block the app completely unless they accept it or do an action". `/terms-sign` is now a small window over
+  the dimmed till. For a manager every page leads there until one of the three buttons is pressed, Settings, reports, journal,
+  orders and tables too, also by a typed address. Free: sign-in, lock, sign out, first setup, help, reporting a problem,
+  customer and kitchen screens, Power, and every call behind a page (payment, fiscal signature, status).
+- The side menu is gone behind the window, so Lock and Power are in sight at 1024x600. Leaving to the system: Power, "Close app".
+- An open sale puts the question off and no longer ends the opening: afterwards the sale screen goes to the window by itself
+  (the status bar's poll says so), not while a popup is open or somebody types, and 20 seconds after a paid sale at the latest.
+- After an answer nobody is asked again in the same opening, also when the cloud asks again a minute later.
+- A scan presses no button and leaves nothing in the name field. No answer, a slow answer, a failed write, a second press, a
+  second browser window and a session that ended each have a test.
+- A link to a place on a page (`/settings#settings-payments`, "Open list" of the card payments line) keeps its place.
+
+For the Legal read. No sentence was changed or dropped. These were always in sight and now open behind a visible question:
+
+| Sentence (key) | Now behind |
+|---|---|
+| `terms.sign.without_lead`, `terms.sign.without_text` / `without_text_now`, `terms.sign.export` | "What happens if I use the till without the cloud?" |
+| `terms.sign.after_day` | "What happens if nobody chooses?" |
+| `terms.sign.why` | "Why do we ask?" |
+| the two addresses and their QR codes | "QR code" beside each document; the name is the link |
+
+Still in sight: the title, the named day, "Read both documents first", who may choose, the tick sentence, the name, the locked
+text, the address for questions. New words to read: the three questions, "Signed, thank you", "This till could not store your
+answer. You can go on. We ask again at the next start or sign-in.", "No answer from the till. Press the button again."
+The hash in the record now covers every text of the window, the locked text and the new questions too; it is therefore another
+hash than in 0.50.3 for the same sentences.

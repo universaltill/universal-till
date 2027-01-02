@@ -5332,7 +5332,7 @@ window.utTabBarFade = function (el) {
   function syncDeadRows(open) {
     var dead = open && document.documentElement.classList.contains('ut-scrim-on');
     document.querySelectorAll('#nav-drawer a, #nav-drawer button').forEach(function (el) {
-      if (dead && !el.closest('.session-lock')) el.setAttribute('aria-disabled', 'true');
+      if (dead && !el.closest('.session-lock') && !(el.matches('.btn-power') && document.getElementById('terms-sign-window'))) el.setAttribute('aria-disabled', 'true');
       else el.removeAttribute('aria-disabled');
     });
   }
@@ -6151,3 +6151,28 @@ document.addEventListener('click', function (e) {
   t.hidden = !t.hidden;
   b.setAttribute('aria-expanded', String(!t.hidden));
 });
+
+// ADR-0289, ut-docs#9081: a question about the terms waits for the manager on
+// this open page (the status bar's poll says so, terms_opening.go). The sale is
+// finished first: not while a popup is open or somebody types or scans, and the
+// paid sale stays in sight until it is closed, 20 seconds at most.
+(function () {
+  var touched = 0, paid = 0;
+  ['keydown', 'pointerdown', 'input'].forEach(function (n) {
+    window.addEventListener(n, function () { touched = Date.now(); }, { capture: true, passive: true });
+  });
+  document.addEventListener('ut:terms-ask', function () {
+    var now = Date.now();
+    if (!document.querySelector('.receipt-view')) paid = 0;
+    else if (!paid) paid = now;
+    if (paid && now - paid < 20000) return;
+    if (now - touched < 3000 || document.querySelector('dialog[open]') || document.documentElement.classList.contains('ut-scrim-on')) return;
+    window.location.assign('/terms-sign?next=' + encodeURIComponent(location.pathname + location.search + location.hash));
+  });
+  // A link that names a place on its page (/settings#...): the server hears it,
+  // so that the place is not lost when the question comes first.
+  document.addEventListener('htmx:configRequest', function (e) {
+    var d = e.detail || {}, i = String(d.path || '').indexOf('#');
+    if (d.boosted && i >= 0 && /^[\w-]{1,80}$/.test(d.path.slice(i + 1))) d.headers['X-UT-Nav-Hash'] = d.path.slice(i + 1);
+  });
+})();

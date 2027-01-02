@@ -1,0 +1,10 @@
+{{/* The last view of the terms window (terms_sign.html): what was signed. It
+     closes by itself (terms-sign.js); without script the button goes on. */}}
+<div class="terms-signed" data-terms-signed data-testid="terms-signed">
+  <h1 id="terms-sign-title" tabindex="-1" role="status" dir="auto"><span aria-hidden="true">✓ </span>{{ T "terms.sign.signed" }}</h1>
+  <ul>
+    <li><span dir="auto">{{ T "terms.accept.merchant_terms" }}</span> <bdi class="muted" dir="ltr">{{ .version }}</bdi></li>
+    <li><span dir="auto">{{ T "terms.accept.dpa" }}</span> <bdi class="muted" dir="ltr">{{ .dpaVersion }}</bdi></li>
+  </ul>
+  <a class="btn primary btn-touch" href="{{ .next }}" hx-boost="false" data-terms-next data-testid="terms-signed-next" dir="auto">{{ T "terms.sign.go_on" }}</a>
+</div>

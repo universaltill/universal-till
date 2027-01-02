@@ -76,7 +76,12 @@ func auditData(t *testing.T, d *common.Deps, action string) (rows int, details s
 
 func TestOpening_AManagerAnswersBeforeAnythingElse(t *testing.T) {
 	h, d := openingTill(t, termsTestAsk())
-	for _, p := range []string{"/", "/items", "/import", "/plugin/x", "/", "/name-shop"} {
+	for _, p := range []string{"/", "/items", "/import", "/plugin/x", "/", "/name-shop",
+		// The window lies over every page (owner, 2 January 2027).
+		"/settings", "/settings/staff", "/reports", "/reports/x", "/my-reports", "/journal", "/journal/7", "/orders", "/orders/7", "/open-orders", "/tables",
+		"/shifts", "/invoices", "/invoice/7", "/audit", "/fiscal-device", "/fiscal-register", "/channel-orders", "/refund/7", "/backoffice", "/backups/cloud-key",
+		// A typed address of a fragment or a download is no way past it.
+		"/ui/status", "/ui/fiscal/device/export", "/ext/x/page", "/notifications/", "/api/reports/eod/run"} {
 		if rec := openPage(h, p, &mgrUser); !opensTerms(rec) {
 			t.Errorf("GET %s = %d %q, want the question", p, rec.Code, rec.Header().Get("Location"))
 		}
@@ -84,15 +89,25 @@ func TestOpening_AManagerAnswersBeforeAnythingElse(t *testing.T) {
 	if rec := openPage(h, "/terms-notice?id="+termsnotice.AcceptVersion, &mgrUser); !opensTerms(rec) {
 		t.Error("the Settings row does not lead to the question")
 	}
-	// What runs, records, export and customer pages stay open.
-	for _, p := range []string{"/login", "/lock", "/help/terms-notice", "/api/pos/x", "/ui/status", "/public/app.css", "/self-order", "/self-order/x", "/kitchen-display/1", "/healthz", "/report-issue",
-		"/open-orders", "/tables", "/orders/7", "/shifts", "/reports", "/journal/7", "/invoices", "/audit", "/fiscal-device", "/fiscal-register", "/ui/fiscal/device/export", "/api/reports/eod/run", "/settings"} {
+	// Signing in and out, help, setup and customer pages stay free.
+	for _, p := range []string{"/login", "/pin", "/lock", "/logout", "/setup", "/help", "/help/terms-notice", "/public/app.css", "/self-order", "/self-order/x", "/kitchen-display/1", "/healthz", "/report-issue"} {
 		if rec := openPage(h, p, &mgrUser); opensTerms(rec) {
 			t.Errorf("GET %s leads to the question", p)
 		}
 	}
+	// So does every call a page or the till makes: a payment, a fiscal signature, power, status.
+	for _, p := range []string{"/api/pos/x", "/ui/power-panel", "/ui/status", "/ui/fiscal/closing-wait", "/v1/x"} {
+		for _, hdr := range []map[string]string{{"HX-Request": "true"}, {"Sec-Fetch-Dest": "empty"}, {"Sec-Fetch-Dest": "", "Accept": "*/*"}} {
+			if rec := serveGate(h, gateReq("GET", p, hdr), &mgrUser); opensTerms(rec) || rec.Header().Get("HX-Redirect") != "" {
+				t.Errorf("the call GET %s %v leads to the question", p, hdr)
+			}
+		}
+		if rec := openingPost(h, p, url.Values{}, &mgrUser); rec.Code != http.StatusOK || rec.Header().Get("HX-Redirect") != "" {
+			t.Errorf("the call POST %s is stopped", p)
+		}
+	}
 	body, en := plainText(openPage(h, termsSignPath, &mgrUser)), readEN(t)
-	for _, key := range termsSignTextKeys(false) {
+	for _, key := range termsSignTextKeys(termsTestAsk()) {
 		if want := strings.ReplaceAll(en[key], "%s", isoDay("2025-04-01", "en")); want == "" || !strings.Contains(body, want) {
 			t.Errorf("the page lacks %s: %q", key, want)
 		}
@@ -116,7 +131,7 @@ func TestOpening_AManagerAnswersBeforeAnythingElse(t *testing.T) {
 		}
 		form = form[i:]
 	}
-	if e := askEntry(t, d); e.ShownAt == "" || e.ChoiceShownAt == "" || e.ChoiceSHA256 != choiceTextHash(false) {
+	if e := askEntry(t, d); e.ShownAt == "" || e.ChoiceShownAt == "" || e.ChoiceSHA256 != choiceTextHash(termsTestAsk()) {
 		t.Errorf("the showing is not recorded: %+v", e)
 	}
 	if rec := openingPost(h, "/api/terms-notice/later", signForm(), &mgrUser); rec.Header().Get("HX-Redirect") == "/" {
@@ -183,7 +198,7 @@ func TestOpening_AcceptNeedsTheTickAndTheNameAndWorksOffline(t *testing.T) {
 	if nset(t, d, "marketplace.terms_version") != "" {
 		t.Fatal("recorded a refused press")
 	}
-	if rec := openingPost(h, termsSignPathAccept, signForm(), &mgrUser); rec.Header().Get("HX-Redirect") != "/" {
+	if rec := openingPost(h, termsSignPathAccept, signForm(), &mgrUser); !signedView(rec, "/") {
 		t.Fatalf("accepting = %d %s", rec.Code, rec.Body)
 	}
 	e := askEntry(t, d)
@@ -215,7 +230,7 @@ func TestOpening_UseTheTillWithoutTheCloudIsAnAnswer(t *testing.T) {
 	if e.DeclinedAt == "" || e.DeclinedBy != "m1" || e.DeclinedRole != "manager" || e.DeclinedSent || e.AcceptedAt != "" {
 		t.Errorf("record = %+v", e)
 	}
-	if n, details := auditData(t, d, termsnotice.AuditDeclined); n != 1 || !strings.Contains(details, choiceTextHash(false)) || !strings.Contains(details, "2025-04-01") {
+	if n, details := auditData(t, d, termsnotice.AuditDeclined); n != 1 || !strings.Contains(details, choiceTextHash(termsTestAsk())) || !strings.Contains(details, "2025-04-01") {
 		t.Errorf("audit = %d %q", n, details)
 	}
 	if termsnotice.Waiting() || opensTerms(openPage(openingHandler(d), "/", &mgrUser)) {
@@ -275,12 +290,24 @@ func TestOpening_ASaleIsNeverInterrupted(t *testing.T) {
 	if rec := openPage(h, "/", &mgrUser); rec.Code != http.StatusOK {
 		t.Errorf("interrupted an open basket: %d", rec.Code)
 	}
-	d.Engine = pos.NewServiceWithResolver(pos.Config{}, stubResolver{}) // paid
-	if rec := openPage(h, "/", &mgrUser); rec.Code != http.StatusOK {
-		t.Error("asked between two sales; the opening was over")
+	for _, p := range []string{"/settings", "/orders/7"} {
+		if rec := openPage(h, p, &mgrUser); rec.Code != http.StatusOK {
+			t.Errorf("GET %s is closed while a sale is open: %d", p, rec.Code)
+		}
 	}
-	if rec := openPage(openingHandler(d), "/", &mgrUser); !opensTerms(rec) {
-		t.Error("not asked at the next opening")
+	// The window itself waits too.
+	if rec := openPage(h, termsSignPath+"?next=/items", &mgrUser); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/items" {
+		t.Errorf("the window lies over an open sale: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if got := pollFrom(h, "/", &mgrUser); got != "" {
+		t.Errorf("the sale screen is called away from a sale: %q", got)
+	}
+	d.Engine = pos.NewServiceWithResolver(pos.Config{}, stubResolver{}) // paid
+	if got := pollFrom(h, "/", &mgrUser); got != "ut:terms-ask" {
+		t.Errorf("the open sale screen does not hear that the question waits: %q", got)
+	}
+	if rec := openPage(h, "/", &mgrUser); !opensTerms(rec) {
+		t.Error("the sale is finished and the window does not come")
 	}
 }
 
@@ -291,7 +318,7 @@ func TestOpening_AFailedReadOrABrokenRecordNeverLocksTheTill(t *testing.T) {
 		t.Error("a broken record is no answer")
 	}
 	openPage(h, termsSignPath, &mgrUser)
-	if rec := openingPost(h, termsSignPathAccept, signForm(), &mgrUser); rec.Header().Get("HX-Redirect") != "/" {
+	if rec := openingPost(h, termsSignPathAccept, signForm(), &mgrUser); !signedView(rec, "/") {
 		t.Errorf("a broken record stops the answer: %d %s", rec.Code, rec.Body)
 	}
 	h, d = openingTill(t, termsTestAsk())
@@ -460,7 +487,7 @@ func TestOpening_ALockedShopReadsHowToUnlock(t *testing.T) {
 			t.Errorf("the page still says %q", old)
 		}
 	}
-	if rec := openingPost(h, "/api/terms-sign", signForm(), &mgrUser); rec.Header().Get("HX-Redirect") != "/" || termsNoticeSettingsRow(t.Context(), d, true) != nil {
+	if rec := openingPost(h, "/api/terms-sign", signForm(), &mgrUser); !signedView(rec, "/") || termsNoticeSettingsRow(t.Context(), d, true) != nil {
 		t.Error("accepting does not settle it")
 	}
 }
@@ -483,9 +510,9 @@ func TestOpening_AtOnceOnlyWhenTheCloudSaysSo(t *testing.T) {
 		!strings.HasSuffix(soon, "every feature of the till itself.") || !strings.HasSuffix(now, "every feature of the till itself.") {
 		t.Fatalf("not the approved words: %q / %q", soon, now)
 	}
+	ask := func(on bool) termsnotice.Notice { n := termsTestAsk(); n.StopOn = on; return n }
 	for _, on := range []bool{false, true} {
-		n := termsTestAsk()
-		n.StopOn = on
+		n := ask(on)
 		h, d := openingTill(t, n)
 		body := plainText(openPage(h, termsSignPath, &mgrUser))
 		want, not := soon, now
@@ -495,15 +522,15 @@ func TestOpening_AtOnceOnlyWhenTheCloudSaysSo(t *testing.T) {
 		if !strings.Contains(body, want) || strings.Contains(body, not) {
 			t.Errorf("stop on %v: the wrong sentence", on)
 		}
-		if e := askEntry(t, d); e.ChoiceSHA256 != choiceTextHash(on) || choiceTextHash(on) == choiceTextHash(!on) {
+		if e := askEntry(t, d); e.ChoiceSHA256 != choiceTextHash(ask(on)) || choiceTextHash(ask(on)) == choiceTextHash(ask(!on)) {
 			t.Errorf("stop on %v: the record names another text", on)
 		}
 		form := signForm()
-		form.Set("text", choiceTextHash(!on))
+		form.Set("text", choiceTextHash(ask(!on)))
 		if rec := openingPost(h, "/api/terms-sign/without-cloud", form, &mgrUser); rec.Header().Get("HX-Redirect") != termsSignPath || askEntry(t, d).DeclinedAt != "" {
 			t.Errorf("stop on %v: an answer to the other sentence counts", on)
 		}
-		form.Set("text", choiceTextHash(on))
+		form.Set("text", choiceTextHash(ask(on)))
 		rec := openingPost(h, "/api/terms-sign/without-cloud", form, &auth.User{ID: "c1", Role: "cashier"})
 		summary := en["elevation.summary.terms_without"]
 		if on {

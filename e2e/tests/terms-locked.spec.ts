@@ -8,6 +8,7 @@ const TITLE = 'Cloud service locked: accept the terms to unlock';
 for (const lang of ['en', 'ar']) {
   for (const size of SIZES) {
     test(`the locked page says how to unlock at ${size.width}x${size.height} (${lang})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.setViewportSize(size);
       await page.goto(`/terms-sign?lang=${lang}`);
       await expect(page.getByRole('heading', { level: 1 })).toContainText(TITLE);
@@ -27,11 +28,12 @@ for (const lang of ['en', 'ar']) {
 }
 
 test('a locked shop still sells, and Settings says that the cloud is locked', async ({ page }) => {
+  // The window comes first, also in front of Settings (ut-docs#9081).
   await page.goto('/settings?lang=en');
-  await expect(page.getByTestId('settings-terms-notice')).toContainText(TITLE);
-  await page.goto('/terms-sign?lang=en');
+  await expect(page).toHaveURL(/terms-sign/);
   await page.getByTestId('terms-sign-undecided').click();
   await expect(page).not.toHaveURL(/terms-sign/);
+  await expect(page.getByTestId('settings-terms-notice')).toContainText(TITLE);
   await page.goto('/?lang=en');
   await expect(page).not.toHaveURL(/terms-sign/);
 });

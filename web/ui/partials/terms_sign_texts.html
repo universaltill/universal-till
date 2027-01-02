@@ -21,6 +21,30 @@
   </div>
 </div>
 {{ end }}
+{{/* The same two documents in the small window: the name is the link, its version
+     beside it, the address and its QR code behind a button. */}}
+{{ define "terms-sign-docs" }}
+<ul class="terms-sign-docs">
+  <li>
+    <a href="{{ .termsHref }}" target="_blank" rel="noopener" hx-boost="false" data-testid="terms-sign-doc-terms" dir="auto">{{ T "terms.accept.merchant_terms" }}</a>
+    <bdi class="muted" dir="ltr">{{ .version }}</bdi>
+    <details class="terms-sign-code" name="terms-sign-code">
+      <summary class="btn secondary" aria-label="{{ T "terms.accept.qr_terms_alt" }}" data-testid="terms-sign-qr-button-terms" dir="auto">{{ T "terms.sign.qr" }}</summary>
+      {{ if .termsQR }}<img class="terms-notice-qr" src="{{ .termsQR }}" width="180" height="180" alt="{{ T "terms.accept.qr_terms_alt" }}" data-testid="terms-sign-qr-terms">{{ end }}
+      <p><bdi dir="ltr">{{ .termsURL }}</bdi></p>
+    </details>
+  </li>
+  <li>
+    <a href="{{ .dpaHref }}" target="_blank" rel="noopener" hx-boost="false" data-testid="terms-sign-doc-dpa" dir="auto">{{ T "terms.accept.dpa" }}</a>
+    <bdi class="muted" dir="ltr">{{ .dpaVersion }}</bdi>
+    <details class="terms-sign-code" name="terms-sign-code">
+      <summary class="btn secondary" aria-label="{{ T "terms.accept.qr_dpa_alt" }}" data-testid="terms-sign-qr-button-dpa" dir="auto">{{ T "terms.sign.qr" }}</summary>
+      {{ if .dpaQR }}<img class="terms-notice-qr" src="{{ .dpaQR }}" width="180" height="180" alt="{{ T "terms.accept.qr_dpa_alt" }}" data-testid="terms-sign-qr-dpa">{{ end }}
+      <p><bdi dir="ltr">{{ .dpaURL }}</bdi></p>
+    </details>
+  </li>
+</ul>
+{{ end }}
 {{/* Who accepts, and the box that is never ticked for the person: right above the
      answers on both pages. Data: id, nameMax. */}}
 {{ define "terms-sign-person" }}
