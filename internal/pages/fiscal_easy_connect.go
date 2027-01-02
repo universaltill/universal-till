@@ -153,9 +153,9 @@ func (o *easyOffer) offered(ctx context.Context, d *common.Deps) bool {
 	done := make(chan struct{})
 	d.AsyncWork.Add(1)
 	go func() {
+		defer logging.RecoverAndLog("fiscal.easy_offer")
 		defer d.AsyncWork.Done()
 		defer close(done)
-		defer logging.RecoverAndLog("fiscal.easy_offer")
 		_, _ = o.ask(context.WithoutCancel(ctx), d)
 	}()
 	wait := time.NewTimer(easyOfferWait)
