@@ -9954,14 +9954,67 @@ a[data-delivery-waiting]::after { content: ""; position: absolute; inset-block-s
   .terms-sign-person, .terms-sign-answers { grid-template-columns: minmax(0, 1fr); }
   .terms-sign-tick { font-size: .9rem; }
 }
-/* The page has the height of the screen and main scrolls, like the sale
-   screen: so the bar stays above the status bar and the on-screen keyboard
-   (body.osk-padded) without knowing the height of either. */
-body:has(#terms-sign-form) { height: 100vh; height: 100dvh; overflow: hidden; }
-body:has(#terms-sign-form) #ut-page { flex: 1 1 auto; }
-body:has(#terms-sign-form) #ut-page > main.container { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; padding-block-end: 0; }
-/* No reminder takes the room of the answers (a phone with the keyboard open). */
-body:has(#terms-sign-form) :is(#shop-name-notice-mount, #notice-read-banner-mount, #shop-details-notice-mount) { display: none; }
+/* The small window over the dimmed till (ut-docs#9081): the text scrolls, the
+   answers stay. It ends above the status bar and the on-screen keyboard. */
+#terms-sign-window {
+  position: fixed; inset-block: .75rem 3rem; inset-inline: 0; margin: auto; block-size: fit-content; z-index: 500;
+  inline-size: calc(100vw - 1.5rem); max-inline-size: 46rem;
+  max-block-size: calc(100vh - 3.75rem); /* a WebView before 108 knows no dvh */
+  max-block-size: calc(100dvh - 3.75rem); padding: 0; overflow: hidden;
+  background: var(--surface, #fff); color: var(--text, inherit);
+}
+#terms-sign-form { display: flex; flex-direction: column; margin: 0; max-block-size: inherit; }
+.terms-sign-body { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; padding: 1rem 1.25rem .5rem; }
+.terms-sign-body > p { margin-block: .5rem; }
+.terms-sign-head { display: flex; gap: .5rem; align-items: flex-start; justify-content: space-between; }
+.terms-sign-head > .help-hint { flex: none; }
+#terms-sign-window h1 { margin: 0; font-size: 1.3rem; outline: none; }
+.terms-sign-docs { list-style: none; margin: .5rem 0; padding: 0; }
+.terms-sign-docs > li { display: flex; flex-wrap: wrap; gap: .2rem .7rem; align-items: center; }
+.terms-sign-docs > li > div { flex: 1 1 0; min-inline-size: 0; display: flex; flex-wrap: wrap; column-gap: .7rem; align-items: center; }
+.terms-sign-docs > li > div > a { display: inline-flex; align-items: center; min-block-size: 46px; font-weight: 600; }
+.terms-sign-code { margin-inline-start: auto; }
+.terms-sign-code[open] { flex-basis: 100%; text-align: center; }
+.terms-sign-code > summary { list-style: none; display: inline-flex; align-items: center; min-block-size: 46px; cursor: pointer; }
+.terms-sign-code > summary::-webkit-details-marker { display: none; }
+.terms-sign-code > .terms-notice-qr { display: block; margin: .6rem auto; }
+.terms-sign-code > p { margin: 0 0 .6rem; overflow-wrap: anywhere; }
+.terms-sign-more { border-block-start: 1px solid var(--border); text-align: start; }
+.terms-sign-more > summary { min-block-size: 46px; padding-block: .7rem; cursor: pointer; font-weight: 600; }
+.terms-sign-more > :is(h2, p) { margin: 0 0 .6rem; font-size: 1rem; }
+#terms-sign-window .terms-sign-bar { flex: none; padding: .5rem 1.25rem .75rem; background: inherit; border-block-start: 1px solid var(--border); }
+#terms-sign-msg > :is(p, span) { display: block; margin: 0 0 .4rem; }
+#terms-sign-window [data-terms-next][hidden] { display: none; }
+.terms-sign-sending { display: flex !important; gap: .6rem; align-items: center; font-weight: 600; }
+.terms-sign-sending::before { content: ""; flex: none; inline-size: 1.3rem; block-size: 1.3rem; border: .2rem solid var(--border);
+  border-block-start-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite !important; }
+.terms-signed { padding: 1.5rem 1.25rem; text-align: center; }
+.terms-signed > ul { list-style: none; margin: 1rem 0; padding: 0; }
+.terms-signed > ul > li { padding-block: .25rem; }
+#terms-sign-window.terms-sign-done { max-inline-size: 26rem; }
+body.osk-padded #terms-sign-window { inset-block: .25rem var(--osk-reserved-height, 17rem); max-block-size: calc(100vh - var(--osk-reserved-height, 17rem) - .5rem); }
+/* With var() in it, an unknown unit is found too late to fall back to the line before: ask first. */
+@supports (height: 1dvh) {
+  body.osk-padded #terms-sign-window { max-block-size: calc(100dvh - var(--osk-reserved-height, 17rem) - .5rem); }
+}
+/* Lock is reachable over every popup; over this one Power is too. The menu is
+   gone, so both are in sight on a low screen without scrolling the rail. */
+body:has(#terms-sign-window) .nav :is(.nav-primary, .nav-back, .nav-right > :not(#session-chip), #session-chip .nav-toggle:not(.btn-lock, .btn-power)) { display: none; }
+html.ut-scrim-on body:has(#terms-sign-window) .nav .btn-power { position: relative; z-index: 1; pointer-events: auto; opacity: 1; }
+html.ut-scrim-on body:has(#terms-sign-window) .nav .btn-power * { pointer-events: auto; }
+@media (max-width: 480px) {
+  /* Below the top bar with the menu button, where Lock and Power are. */
+  #terms-sign-window { inset-block-start: 4rem; max-block-size: calc(100vh - 7rem); max-block-size: calc(100dvh - 7rem); }
+  .terms-sign-body { padding: .6rem .9rem .3rem; font-size: .9rem; line-height: 1.35; }
+  #terms-sign-window h1 { font-size: 1.1rem; }
+  .terms-sign-body > p { margin-block: .35rem; }
+  .terms-sign-docs { margin-block: .2rem; }
+  .terms-sign-docs > li > div { flex-direction: column; align-items: flex-start; }
+  .terms-sign-docs > li > div > a { min-block-size: 0; }
+  #terms-sign-window .terms-sign-bar { padding-inline: .9rem; }
+}
+/* No reminder stands behind it. */
+body:has(#terms-sign-window) :is(#shop-name-notice-mount, #notice-read-banner-mount, #shop-details-notice-mount) { display: none; }
 .terms-sign-bar { position: sticky; inset-block-end: 0; z-index: 1; background: var(--bg); border-block-start: 1px solid var(--border); padding-block: .5rem; }
 .setup-card .terms-setup-bar { display: block; }
 

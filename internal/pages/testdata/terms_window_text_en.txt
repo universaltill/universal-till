@@ -1,0 +1,96 @@
+== locked=false stop_on=false sha256=e390371e4f6993feb17e8fa3654fc16b33eb85d5cd90da52fc3c2b47d59a47be
+terms.sign.title: Accept our terms, or use the till without the cloud
+terms.sign.by_day: Please choose by the end of %s, UK time. If nobody chooses by then, we end our cloud service for this shop: sync, my.universaltill.com, your shop website and your online booking page. Your till sells as usual, whatever you choose.
+terms.sign.more_nobody: What happens if nobody chooses?
+terms.sign.after_day: If nobody chooses by the end of %s, we end the cloud service for this shop, as described under "What happens if I use the till without the cloud?". You can still accept later. The cloud service then starts again; what we have deleted by then does not come back from us, but your till still has its own data.
+terms.sign.more_why: Why do we ask?
+terms.sign.why: This shop uses our cloud service, and we have no record that it accepted our Merchant Terms and our Data Processing Agreement. Without them we may not go on keeping your shop's data in our cloud.
+terms.sign.who: Only the owner, or a person who may decide this for the business, should choose. If that is not you, press "I may not decide this" and tell the owner. You can go on selling.
+terms.sign.accept_lead: Read both documents first. They are in English.
+terms.accept.merchant_terms: Merchant Terms
+terms.accept.dpa: Data Processing Agreement
+terms.sign.qr: QR code
+terms.sign.more_without: What happens if I use the till without the cloud?
+terms.sign.without_lead: Or use the till without the cloud
+terms.sign.without_text: Then we end the cloud service for this shop, at once or within 14 days at the latest: sync, my.universaltill.com, your shop website and your online booking page if you have them, and the cloud features of a paid plan. We cancel any paid plan, so you are not charged again. If you paid for a period you will not use, ask us by email and we refund the unused part. Your till keeps all its data and every feature of the till itself.
+terms.sign.export: To export your records, open Settings, then "Data management", then "Export / report". This needs an export plugin on the till. If you have none, write to support@universaltill.com and we help you. For a copy of what we hold in our cloud, write to the same address within 30 days after the service ends. After those 30 days we delete what we hold in our cloud, except records the law requires us to keep.
+terms.sign.questions: Questions: support@universaltill.com
+terms.sign.name: Name of the person who accepts
+terms.sign.name_hint: The name stays on this till. It is not sent to us.
+terms.accept.authority: I have read the Merchant Terms and the Data Processing Agreement. I accept them for this business, and I confirm that I may do so.
+terms.accept.confirm: Accept
+terms.sign.without: Use the till without the cloud
+terms.sign.undecided: I may not decide this
+terms.sign.go_on: Go on
+terms.sign.back_to_sale: Back to the open sale
+== locked=false stop_on=true sha256=43b6e7fd78ff1f409cfd891f5ada2fd8f2f1a11e536cac452e145a287818e3d4
+terms.sign.title: Accept our terms, or use the till without the cloud
+terms.sign.by_day: Please choose by the end of %s, UK time. If nobody chooses by then, we end our cloud service for this shop: sync, my.universaltill.com, your shop website and your online booking page. Your till sells as usual, whatever you choose.
+terms.sign.more_nobody: What happens if nobody chooses?
+terms.sign.after_day: If nobody chooses by the end of %s, we end the cloud service for this shop, as described under "What happens if I use the till without the cloud?". You can still accept later. The cloud service then starts again; what we have deleted by then does not come back from us, but your till still has its own data.
+terms.sign.more_why: Why do we ask?
+terms.sign.why: This shop uses our cloud service, and we have no record that it accepted our Merchant Terms and our Data Processing Agreement. Without them we may not go on keeping your shop's data in our cloud.
+terms.sign.who: Only the owner, or a person who may decide this for the business, should choose. If that is not you, press "I may not decide this" and tell the owner. You can go on selling.
+terms.sign.accept_lead: Read both documents first. They are in English.
+terms.accept.merchant_terms: Merchant Terms
+terms.accept.dpa: Data Processing Agreement
+terms.sign.qr: QR code
+terms.sign.more_without: What happens if I use the till without the cloud?
+terms.sign.without_lead: Or use the till without the cloud
+terms.sign.without_text_now: Then the cloud service for this shop stops at once: sync, my.universaltill.com, your shop website and your online booking page if you have them, and the cloud features of a paid plan. You can still download your data on my.universaltill.com. We cancel any paid plan, so you are not charged again. If you paid for a period you will not use, ask us by email and we refund the unused part. Your till keeps all its data and every feature of the till itself.
+terms.sign.export: To export your records, open Settings, then "Data management", then "Export / report". This needs an export plugin on the till. If you have none, write to support@universaltill.com and we help you. For a copy of what we hold in our cloud, write to the same address within 30 days after the service ends. After those 30 days we delete what we hold in our cloud, except records the law requires us to keep.
+terms.sign.questions: Questions: support@universaltill.com
+terms.sign.name: Name of the person who accepts
+terms.sign.name_hint: The name stays on this till. It is not sent to us.
+terms.accept.authority: I have read the Merchant Terms and the Data Processing Agreement. I accept them for this business, and I confirm that I may do so.
+terms.accept.confirm: Accept
+terms.sign.without: Use the till without the cloud
+terms.sign.undecided: I may not decide this
+terms.sign.go_on: Go on
+terms.sign.back_to_sale: Back to the open sale
+== locked=true stop_on=false sha256=5277f04b76ff0c1a4d10df8569dfe1443da8ddedd5a4748b893b31297b7c1aaa
+terms.sign.locked_title: Cloud service locked: accept the terms to unlock
+terms.sign.locked_text: Our cloud service for this shop is locked because nobody accepted our terms by the end of %s, UK time. This till sells as usual and keeps its data. When you accept, the cloud service starts again by itself the next time this till reaches our cloud. Between 30 and 65 days after %s we delete what we hold in our cloud for this shop, except records the law requires us to keep. What we have deleted by then does not come back from us. A paid plan that we cancelled because of this does not start again by itself: the owner starts it again on my.universaltill.com. To leave instead, the owner can download the shop's data and delete the shop on my.universaltill.com, or write to support@universaltill.com.
+terms.sign.more_why: Why do we ask?
+terms.sign.why: This shop uses our cloud service, and we have no record that it accepted our Merchant Terms and our Data Processing Agreement. Without them we may not go on keeping your shop's data in our cloud.
+terms.sign.who: Only the owner, or a person who may decide this for the business, should choose. If that is not you, press "I may not decide this" and tell the owner. You can go on selling.
+terms.sign.accept_lead: Read both documents first. They are in English.
+terms.accept.merchant_terms: Merchant Terms
+terms.accept.dpa: Data Processing Agreement
+terms.sign.qr: QR code
+terms.sign.more_without: What happens if I use the till without the cloud?
+terms.sign.without_lead: Or use the till without the cloud
+terms.sign.without_text: Then we end the cloud service for this shop, at once or within 14 days at the latest: sync, my.universaltill.com, your shop website and your online booking page if you have them, and the cloud features of a paid plan. We cancel any paid plan, so you are not charged again. If you paid for a period you will not use, ask us by email and we refund the unused part. Your till keeps all its data and every feature of the till itself.
+terms.sign.export: To export your records, open Settings, then "Data management", then "Export / report". This needs an export plugin on the till. If you have none, write to support@universaltill.com and we help you. For a copy of what we hold in our cloud, write to the same address within 30 days after the service ends. After those 30 days we delete what we hold in our cloud, except records the law requires us to keep.
+terms.sign.questions: Questions: support@universaltill.com
+terms.sign.name: Name of the person who accepts
+terms.sign.name_hint: The name stays on this till. It is not sent to us.
+terms.accept.authority: I have read the Merchant Terms and the Data Processing Agreement. I accept them for this business, and I confirm that I may do so.
+terms.accept.confirm: Accept
+terms.sign.without: Use the till without the cloud
+terms.sign.undecided: I may not decide this
+terms.sign.go_on: Go on
+terms.sign.back_to_sale: Back to the open sale
+== locked=true stop_on=true sha256=c6bbbb71077f6b920a25b5af293f261314a41e89b884cd26b12e699df84a1af7
+terms.sign.locked_title: Cloud service locked: accept the terms to unlock
+terms.sign.locked_text: Our cloud service for this shop is locked because nobody accepted our terms by the end of %s, UK time. This till sells as usual and keeps its data. When you accept, the cloud service starts again by itself the next time this till reaches our cloud. Between 30 and 65 days after %s we delete what we hold in our cloud for this shop, except records the law requires us to keep. What we have deleted by then does not come back from us. A paid plan that we cancelled because of this does not start again by itself: the owner starts it again on my.universaltill.com. To leave instead, the owner can download the shop's data and delete the shop on my.universaltill.com, or write to support@universaltill.com.
+terms.sign.more_why: Why do we ask?
+terms.sign.why: This shop uses our cloud service, and we have no record that it accepted our Merchant Terms and our Data Processing Agreement. Without them we may not go on keeping your shop's data in our cloud.
+terms.sign.who: Only the owner, or a person who may decide this for the business, should choose. If that is not you, press "I may not decide this" and tell the owner. You can go on selling.
+terms.sign.accept_lead: Read both documents first. They are in English.
+terms.accept.merchant_terms: Merchant Terms
+terms.accept.dpa: Data Processing Agreement
+terms.sign.qr: QR code
+terms.sign.more_without: What happens if I use the till without the cloud?
+terms.sign.without_lead: Or use the till without the cloud
+terms.sign.without_text_now: Then the cloud service for this shop stops at once: sync, my.universaltill.com, your shop website and your online booking page if you have them, and the cloud features of a paid plan. You can still download your data on my.universaltill.com. We cancel any paid plan, so you are not charged again. If you paid for a period you will not use, ask us by email and we refund the unused part. Your till keeps all its data and every feature of the till itself.
+terms.sign.export: To export your records, open Settings, then "Data management", then "Export / report". This needs an export plugin on the till. If you have none, write to support@universaltill.com and we help you. For a copy of what we hold in our cloud, write to the same address within 30 days after the service ends. After those 30 days we delete what we hold in our cloud, except records the law requires us to keep.
+terms.sign.questions: Questions: support@universaltill.com
+terms.sign.name: Name of the person who accepts
+terms.sign.name_hint: The name stays on this till. It is not sent to us.
+terms.accept.authority: I have read the Merchant Terms and the Data Processing Agreement. I accept them for this business, and I confirm that I may do so.
+terms.accept.confirm: Accept
+terms.sign.without: Use the till without the cloud
+terms.sign.undecided: I may not decide this
+terms.sign.go_on: Go on
+terms.sign.back_to_sale: Back to the open sale

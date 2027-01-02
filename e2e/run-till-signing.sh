@@ -5,8 +5,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DATA_DIR="$(mktemp -d)"
-TILL_PORT="${UT_E2E_SIGNING_PORT:-8121}"
-FAKE_PORT="${UT_E2E_SIGNING_CLOUD_PORT:-8122}"
+TILL_PORT="${UT_E2E_SIGNING_PORT:-8122}"
+FAKE_PORT="${UT_E2E_SIGNING_CLOUD_PORT:-8123}"
 FAKE_PID=""
 cleanup() {
   if [ -n "$FAKE_PID" ]; then kill "$FAKE_PID" 2>/dev/null || true; wait "$FAKE_PID" 2>/dev/null || true; fi

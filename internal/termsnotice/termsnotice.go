@@ -503,6 +503,7 @@ type Entry struct {
 	AcceptedLocale string `json:"accepted_locale,omitempty"`
 	AcceptedApp    string `json:"accepted_app_version,omitempty"`
 	AcceptedDPA    string `json:"accepted_dpa_version,omitempty"`
+	AcceptedText   string `json:"accepted_text_sha256,omitempty"` // "" = not in the window
 	AcceptedSent   bool   `json:"accepted_sent,omitempty"`
 	// Choice*: this till showed the page with the choice (choice.go).
 	// ChoiceDay is the cloud's day from its answer to that report.
@@ -785,7 +786,8 @@ type Report struct {
 	FromBuild  bool
 	// Stopped: this till no longer opens the page by itself.
 	Stopped bool
-	// Choice: the page with the choice was shown. ChoiceSHA256: its text.
+	// Choice: the page with the choice was shown. ChoiceSHA256: the
+	// text that was answered, of the first showing until then.
 	// DeclinedAt: the answer "Use the till without the cloud", "" = none.
 	Choice       bool
 	ChoiceSHA256 string
@@ -857,7 +859,8 @@ func MarkReported(st State, r Report) State {
 		e.StoppedReported = true
 	}
 	if r.Choice {
-		e.ChoiceSent = true
+		// A report of the first text says nothing about the one answered since.
+		e.ChoiceSent = e.ChoiceSent || r.ChoiceSHA256 == e.ChoiceSHA256
 		e.DeclinedSent = e.DeclinedSent || r.DeclinedAt != "" && r.DeclinedAt == e.DeclinedAt
 		e.UndecidedSent = e.UndecidedSent || r.UndecidedAt != ""
 	}

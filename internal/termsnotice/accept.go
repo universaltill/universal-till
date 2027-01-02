@@ -53,7 +53,8 @@ type AcceptInput struct {
 	Role       string // as ShownInput.Role; "" after an elevation
 	Locale     string // language the page was shown in
 	AppVersion string
-	InSettings bool // accepted in the Settings card, which is its own showing
+	TextSHA256 string // the English text it was given to, "" = not the window
+	InSettings bool   // accepted in the Settings card, which is its own showing
 }
 
 // Accept records the acceptance. The first one stays. Refused (false, the
@@ -66,14 +67,17 @@ func Accept(st State, n Notice, in AcceptInput) (State, bool) {
 	}
 	e.Version = n.Version
 	e.AcceptedAt, e.AcceptedBy, e.AcceptedRole, e.AcceptedLocale, e.AcceptedApp = stamp(in.Now), in.By, in.Role, in.Locale, in.AppVersion
-	e.AcceptedDPA, e.AcceptedSent = n.DPAVersion, false
+	e.AcceptedDPA, e.AcceptedText, e.AcceptedSent = n.DPAVersion, in.TextSHA256, false
+	if in.TextSHA256 != "" && e.ChoiceShownAt != "" {
+		e.ChoiceSHA256 = in.TextSHA256
+	}
 	return st.with(n.ID, e), true
 }
 
 // Acceptance is what the till sends the cloud: never who.
 type Acceptance struct {
-	NoticeID, Version, DPAVersion, Locale, AppVersion string
-	At                                                string // RFC 3339, this till's clock
+	NoticeID, Version, DPAVersion, Locale, AppVersion, TextSHA256 string
+	At                                                            string // RFC 3339, this till's clock
 }
 
 // PendingAcceptances lists the acceptances the cloud has not confirmed.
@@ -81,7 +85,7 @@ func PendingAcceptances(st State) []Acceptance {
 	var out []Acceptance
 	for id, e := range st {
 		if e.AcceptedAt != "" && !e.AcceptedSent {
-			out = append(out, Acceptance{NoticeID: id, Version: e.Version, DPAVersion: e.AcceptedDPA, Locale: e.AcceptedLocale, AppVersion: e.AcceptedApp, At: e.AcceptedAt})
+			out = append(out, Acceptance{NoticeID: id, Version: e.Version, DPAVersion: e.AcceptedDPA, Locale: e.AcceptedLocale, AppVersion: e.AcceptedApp, TextSHA256: e.AcceptedText, At: e.AcceptedAt})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].NoticeID < out[j].NoticeID })
@@ -106,7 +110,7 @@ func VoidAcceptance(st State, a Acceptance) State {
 	if e.AcceptedAt == "" || e.AcceptedAt != a.At {
 		return st
 	}
-	e.AcceptedAt, e.AcceptedBy, e.AcceptedRole, e.AcceptedLocale, e.AcceptedApp, e.AcceptedDPA = "", "", "", "", "", ""
+	e.AcceptedAt, e.AcceptedBy, e.AcceptedRole, e.AcceptedLocale, e.AcceptedApp, e.AcceptedDPA, e.AcceptedText = "", "", "", "", "", "", ""
 	e.LaterCount, e.LastPromptAt = 0, ""
 	return st.with(a.NoticeID, e)
 }
