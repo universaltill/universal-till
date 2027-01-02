@@ -5,11 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/fiscal/signingdevice"
+	"github.com/universaltill/universal-till/internal/fiscalconnect"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
@@ -108,6 +110,8 @@ func fiscalProviderUnavailable(w http.ResponseWriter, r *http.Request) {
 }
 
 func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
+	offer := &easyOffer{client: fiscalconnect.New()}
+	registerFiscalEasyConnect(mux, d, offer)
 	available := func(w http.ResponseWriter, r *http.Request) bool {
 		if !signingProviderAvailable(r.Context(), d) {
 			fiscalProviderUnavailable(w, r)
@@ -117,11 +121,12 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 	}
 
 	mux.HandleFunc("GET /ui/settings/fiscal-provider", func(w http.ResponseWriter, r *http.Request) {
-		if !available(w, r) || !requirePage(d, w, r, "settings") {
+		if !available(w, r) || !requireSetupAdmin(w, r) || !requirePage(d, w, r, "settings") {
 			return
 		}
 		ctx := r.Context()
-		cur, _ := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		cur, curErr := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		leavingAsks := curErr != nil || signingNeedsPIN(ctx, d, cur)
 		drivers := signingdevice.Drivers()
 		st := signingdevice.Default().Status()
 		// A provider that cannot be chosen any more, or a card this build has no
@@ -133,7 +138,9 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			oldChoice = cur != fiscal.ProviderNone
 			cur = fiscal.ProviderNone
 		}
+		_, admin := signedInAdmin(r)
 		providerData := map[string]any{
+			"noPIN":         admin && !leavingAsks,
 			"title":         httpx.T(httpx.RequestLocale(r), "settings.fiscal_provider.title"),
 			"theme":         d.ResolvedTheme(r),
 			"menuItems":     d.MenuSnapshot(),
@@ -152,19 +159,23 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			"msgKey":        httpx.QueryMsgKey(r),
 			"blockers":      r.URL.Query()["blocked"],
 		}
+		page := "ui/pages/fiscal_provider.html"
+		if easyCards(r, d, offer, cur, oldChoice, providerData) {
+			page = "ui/pages/fiscal_provider_easy.html"
+		}
 		// One of the /admin tree's destinations (Fiscal cluster): an htmx request from
 		// that panel gets just the content block plus an out-of-band tree refresh, like
 		// /fiscal-register; a plain GET still gets the full standalone page.
 		if httpx.IsFragmentSwap(w, r) {
-			httpx.RenderContentFragment("ui/pages/fiscal_provider.html", providerData)(w, r)
+			httpx.RenderContentFragment(page, providerData)(w, r)
 			writeAdminTreeOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/ui/settings/fiscal-provider", adminTreeGroups(d, r))
 			return
 		}
-		httpx.Render("ui/pages/fiscal_provider.html", providerData)(w, r)
+		httpx.Render(page, providerData)(w, r)
 	})
 
 	mux.HandleFunc("POST /api/settings/fiscal-provider", func(w http.ResponseWriter, r *http.Request) {
-		if !available(w, r) {
+		if !ownPagePost(w, r) || !available(w, r) || !requireSetupAdmin(w, r) {
 			return
 		}
 		ctx := r.Context()
@@ -182,18 +193,24 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		pin := r.FormValue("owner_pin")
 		delete(r.PostForm, "owner_pin")
 		delete(r.Form, "owner_pin")
-		actor, ok := sdOwnerPIN(d, w, r, pin)
-		if !ok {
-			return
-		}
-		if !fiscal.Selectable(to, signingdevice.Drivers()) && !fiscal.SelectableCloud(to, signingProviderFlagOn(d), fiscalStatusAvailable(ctx, d)) {
-			httpx.RenderError(w, r, http.StatusConflict, "settings.fiscal_provider.not_available", nil)
-			return
-		}
+		actor, admin := signedInAdmin(r)
+		signingChangeMu.Lock()
+		defer signingChangeMu.Unlock()
 		country := d.CurrentState().Country
 		from, err := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), country)
 		if err != nil {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+			return
+		}
+		// "None" stops signing, like the signing switch: it asks each time.
+		if !admin || to == fiscal.ProviderNone || from != to && signingNeedsPIN(ctx, d, from) {
+			var ok bool
+			if actor, ok = sdOwnerPIN(d, w, r, pin); !ok {
+				return
+			}
+		}
+		if !fiscal.Selectable(to, signingdevice.Drivers()) && !fiscal.SelectableCloud(to, signingProviderFlagOn(d), fiscalStatusAvailable(ctx, d)) {
+			httpx.RenderError(w, r, http.StatusConflict, "settings.fiscal_provider.not_available", nil)
 			return
 		}
 		if from == to {
@@ -213,35 +230,48 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			http.Redirect(w, r, "/ui/settings/fiscal-provider?msg=settings.fiscal_provider.confirm.title"+q, http.StatusSeeOther)
 			return
 		}
-		payload := map[string]any{
-			"from": from, "to": to, "actor": actor,
-			"serial":                 sdGet(ctx, d, keySDSerial),
-			"last_signature_counter": sdGet(ctx, d, keySDLastExportCtr),
-			"export_file_sha256":     sdGet(ctx, d, keySDLastExportSum),
-		}
-		if from == fiscal.ProviderHardware {
-			if c, err := signingdevice.Default().Counters(ctx); err == nil {
-				payload["last_tx"], payload["last_signature_counter"] = c.Tx, c.SignatureMax
-			}
-		}
-		// A mark earned with a cloud account ends with it (ut-docs#8922). While
-		// "from" is still the active provider, so the mark is recognised as its.
-		if fiscal.IsCloudAccountProvider(from) {
-			if err := clearSigningProof(ctx, d, actor, "provider_changed"); err != nil {
-				httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
-				return
-			}
-		}
-		// Selecting hardware does NOT set the configured key: only the wizard does.
-		if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderKey(country): to}); err != nil {
+		if err := changeSigningProvider(ctx, d, actor, from, to, signingChanged(map[string]string{})); err != nil {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
 			return
 		}
-		sdAudit(ctx, d, actor, "provider", "changed", payload)
-		ensureSigningDevice(ctx, d)
 		http.Redirect(w, r, "/ui/settings/fiscal-provider?msg=settings.fiscal_provider.changed", http.StatusSeeOther)
 	})
 	registerFiscalSigningSwitch(mux, d)
+}
+
+// changeSigningProvider stores the new provider, with the settings in extra
+// beside it, and journals the change. The caller has checked the person, the
+// main till and the boundary (providerBoundaryBlockers).
+func changeSigningProvider(ctx context.Context, d *common.Deps, actor, from, to string, extra map[string]string) error {
+	payload := map[string]any{
+		"from": from, "to": to, "actor": actor,
+		"serial":                 sdGet(ctx, d, keySDSerial),
+		"last_signature_counter": sdGet(ctx, d, keySDLastExportCtr),
+		"export_file_sha256":     sdGet(ctx, d, keySDLastExportSum),
+	}
+	if from == fiscal.ProviderHardware {
+		if c, err := signingdevice.Default().Counters(ctx); err == nil {
+			payload["last_tx"], payload["last_signature_counter"] = c.Tx, c.SignatureMax
+		}
+	}
+	// A mark earned with a cloud account ends with it (ut-docs#8922). While
+	// "from" is still the active provider, so the mark is recognised as its.
+	if fiscal.IsCloudAccountProvider(from) {
+		if err := clearSigningProof(ctx, d, actor, "provider_changed"); err != nil {
+			return err
+		}
+	}
+	// Selecting hardware does NOT set the configured key: only the wizard does.
+	kv := map[string]string{fiscal.SigningProviderKey(d.CurrentState().Country): to}
+	for k, v := range extra {
+		kv[k] = v
+	}
+	if err := sdSet(ctx, d, kv); err != nil {
+		return err
+	}
+	sdAudit(ctx, d, actor, "provider", "changed", payload)
+	ensureSigningDevice(ctx, d)
+	return nil
 }
 
 // sdOwnerPIN verifies an owner (admin/super_admin) PIN and returns that
@@ -274,7 +304,7 @@ func ownerPINCheck(d *common.Deps, r *http.Request, pin string) (id string, code
 	case aerr != nil:
 		return "", http.StatusInternalServerError, "fiscaldevice.error.server", aerr
 	}
-	if approver.Role != "admin" && approver.Role != "super_admin" {
+	if !isAdminRole(approver.Role) {
 		return "", http.StatusForbidden, "fiscaldevice.error.owner_required", nil
 	}
 	return approver.ID, 0, "", nil
@@ -291,4 +321,31 @@ func fiscalNotReady(ctx context.Context, d *common.Deps) bool {
 	}
 	live, err := fiscal.LiveForRealSigning(ctx, fiscalSettingsReader(d), country)
 	return err != nil || !live
+}
+
+// signingChangeMu is held while a change of the signing connection is checked
+// and written, so that two changes never mix. Never while the cloud or the
+// signer is asked.
+var signingChangeMu sync.Mutex
+
+// signingNeedsPIN: leaving the provider from, which is the active one, needs the
+// owner's PIN: a card that was set up, or a live or proven account. What cannot
+// be read counts as yes. my. never makes such a change.
+func signingNeedsPIN(ctx context.Context, d *common.Deps, from string) bool {
+	switch {
+	case from == fiscal.ProviderHardware:
+		if len(signingDrivers()) > 0 {
+			return true
+		}
+		setUp, err := sdCardEverSetUp(ctx, d)
+		return err != nil || setUp
+	case fiscal.IsCloudAccountProvider(from):
+		proven, err := fiscal.ProvenForRealSigning(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		if err != nil || proven {
+			return true
+		}
+		acc, stored, err := fiscal.NewCloudAccountCredentialStore().Load()
+		return err != nil || liveAccount(acc, stored)
+	}
+	return false
 }

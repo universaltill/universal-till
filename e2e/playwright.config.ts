@@ -198,10 +198,15 @@ export const TERMS_LOCKED_PORT = Number(process.env.UT_E2E_TERMS_LOCKED_PORT) ||
 export const TERMS_WINDOW_ONLY_SPECS = /terms-window\.spec\.ts$/;
 export const TERMS_WINDOW_PORT = Number(process.env.UT_E2E_TERMS_WINDOW_PORT) || 8121;
 
+// ADR-0298: the easy connection needs a German shop with a cloud signer and a
+// fake cloud that offers it (run-till-signing.sh, the cloud on port + 1).
+export const SIGNING_ONLY_SPECS = /fiscal-easy-connect\.spec\.ts$/;
+export const SIGNING_PORT = Number(process.env.UT_E2E_SIGNING_PORT) || 8122;
+
 // Every spec set that needs its own till; the `default` project ignores all
 // of them (and playwright.webkit.config.ts reuses the list). Order is the
 // order the project used before it was extracted.
-export const EXCLUSIVE_SPECS = [AUTH_ONLY_SPECS, LAYOUT_ONLY_SPECS, GALLERY_ONLY_SPECS, GALLERY_AUTH_ONLY_SPECS, TEMPLATES_ONLY_SPECS, TEMPLATES_SATELLITE_ONLY_SPECS, TEMPLATES_ITEMS_ONLY_SPECS, DIAGNOSTICS_ONLY_SPECS, RELEASE_NOTES_ONLY_SPECS, INCOMING_NOTES_ONLY_SPECS, CSP_ONLY_SPECS, CUTOUT_ONLY_SPECS, NOTICES_ONLY_SPECS, DELIVERY_ONLY_SPECS, FIRSTRUN_OSK_ONLY_SPECS, PARTNER_NOTICE_ONLY_SPECS, POWER_UPDATE_ONLY_SPECS, TERMS_ONLY_SPECS, TERMS_LOCKED_ONLY_SPECS, TERMS_WINDOW_ONLY_SPECS];
+export const EXCLUSIVE_SPECS = [AUTH_ONLY_SPECS, LAYOUT_ONLY_SPECS, GALLERY_ONLY_SPECS, GALLERY_AUTH_ONLY_SPECS, TEMPLATES_ONLY_SPECS, TEMPLATES_SATELLITE_ONLY_SPECS, TEMPLATES_ITEMS_ONLY_SPECS, DIAGNOSTICS_ONLY_SPECS, RELEASE_NOTES_ONLY_SPECS, INCOMING_NOTES_ONLY_SPECS, CSP_ONLY_SPECS, CUTOUT_ONLY_SPECS, NOTICES_ONLY_SPECS, DELIVERY_ONLY_SPECS, FIRSTRUN_OSK_ONLY_SPECS, PARTNER_NOTICE_ONLY_SPECS, POWER_UPDATE_ONLY_SPECS, TERMS_ONLY_SPECS, TERMS_LOCKED_ONLY_SPECS, TERMS_WINDOW_ONLY_SPECS, SIGNING_ONLY_SPECS];
 
 // ut-docs#2345: the `default` project's till is NOT in the `webServer`
 // list below. Its ~134 spec files run in parallel, and `internal/pos.Engine`
@@ -409,6 +414,13 @@ export default defineConfig<{}, WorkerOptions>({
       gracefulShutdown: TILL_SHUTDOWN,
       command: 'bash ./run-till-delivery.sh',
       url: 'http://127.0.0.1:8108/healthz',
+      timeout: 120_000,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      gracefulShutdown: TILL_SHUTDOWN,
+      command: 'bash ./run-till-signing.sh',
+      url: `http://127.0.0.1:${SIGNING_PORT}/healthz`,
       timeout: 120_000,
       reuseExistingServer: !process.env.CI,
     },
@@ -631,6 +643,17 @@ export default defineConfig<{}, WorkerOptions>({
       workers: STATIC_SERVER_WORKERS,
       use: {
         baseURL: 'http://127.0.0.1:8103',
+        trace: 'retain-on-failure',
+        screenshot: 'only-on-failure',
+        launchOptions,
+      },
+    },
+    {
+      name: 'signing',
+      testMatch: SIGNING_ONLY_SPECS,
+      workers: STATIC_SERVER_WORKERS,
+      use: {
+        baseURL: `http://127.0.0.1:${SIGNING_PORT}`,
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
         launchOptions,

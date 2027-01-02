@@ -51,13 +51,30 @@
     {{ end }}
   </fieldset>
 
+  {{/* A signed-in admin saves a test connection without the PIN; the live choice asks. */}}
+  {{ if not .noPIN }}
   <label for="connect-pin">{{ T "settings.fiscal_provider.confirm.pin" }}</label>
   <input id="connect-pin" type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required>
+  {{ else if .liveOffered }}
+  <div id="connect-pin-live"{{ if not .liveChosen }} hidden{{ end }}>
+    <label for="connect-pin">{{ T "settings.fiscal_provider.confirm.pin" }}</label>
+    <input id="connect-pin" type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required{{ if not .liveChosen }} disabled{{ end }}>
+  </div>
+  {{ end }}
   <div class="connect-actions">
     <button type="submit" class="btn primary">{{ T "settings.fiscal_connect.save" }}</button>
-    {{ if .stored }}<button type="submit" class="btn secondary" id="connect-remove" formaction="/api/settings/fiscal-provider/connect/remove" formnovalidate>{{ T "settings.fiscal_connect.remove" }}</button>{{ end }}
+    {{ if and .stored (not .noPIN) }}<button type="submit" class="btn secondary" id="connect-remove" formaction="/api/settings/fiscal-provider/connect/remove" formnovalidate>{{ T "settings.fiscal_connect.remove" }}</button>{{ end }}
   </div>
 </form>
+{{ if and .stored .noPIN }}
+<form method="post" action="/api/settings/fiscal-provider/connect/remove" class="card" id="connect-remove-form">
+  <label for="connect-remove-pin">{{ T "settings.fiscal_provider.confirm.pin" }}</label>
+  <input id="connect-remove-pin" type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required>
+  <div class="connect-actions">
+    <button type="submit" class="btn secondary" id="connect-remove">{{ T "settings.fiscal_connect.remove" }}</button>
+  </div>
+</form>
+{{ end }}
 
 {{ if .canTest }}
 <form method="post" action="/api/settings/fiscal-provider/connect/test" class="card" id="connect-test-form">
@@ -144,10 +161,23 @@
     form.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter' || e.target.tagName !== 'INPUT' || e.target.type === 'radio') return;
       e.preventDefault();
-      var f = Array.prototype.slice.call(form.querySelectorAll('input:not([type=hidden])'));
+      var f = Array.prototype.slice.call(form.querySelectorAll('input:not([type=hidden]):not([disabled])'));
       var i = f.indexOf(e.target);
       if (i >= 0 && i + 1 < f.length) f[i + 1].focus();
     });
+    // The PIN field comes with the live choice and goes with the test one.
+    var live = document.getElementById('connect-pin-live');
+    if (live) {
+      var pin = document.getElementById('connect-pin');
+      var showPin = function () {
+        var env = form.querySelector('input[name=environment]:checked');
+        var ask = !!env && env.value !== 'sandbox';
+        live.hidden = !ask;
+        pin.disabled = !ask;
+      };
+      form.addEventListener('change', showPin);
+      showPin();
+    }
   }
   // Ask first (UT.confirm, never a native dialog); the PIN must be typed before.
   function askThenSubmit(btn, body, ok, dismiss, pinInput) {
@@ -162,7 +192,7 @@
       });
     });
   }
-  askThenSubmit(document.getElementById('connect-remove'), T.removeBody, T.removeOk, T.removeDismiss, document.getElementById('connect-pin'));
+  askThenSubmit(document.getElementById('connect-remove'), T.removeBody, T.removeOk, T.removeDismiss, document.getElementById('connect-remove-pin') || document.getElementById('connect-pin'));
   askThenSubmit(document.getElementById('connect-start'), T.startBody, T.startOk, T.recoverDismiss, document.getElementById('connect-start-pin'));
   askThenSubmit(document.getElementById('connect-recover'), T.recoverBody, T.recoverOk, T.recoverDismiss, document.getElementById('connect-recover-pin'));
   // Test: busy while it runs, a second press is ignored.

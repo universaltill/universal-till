@@ -1,0 +1,59 @@
+{{ define "content" }}
+{{/* The first screen of the easy connection: two big cards. fiscal_provider.html is the page without it. */}}
+<div class="fiscal-hw fiscal-easy">
+<div class="page-head hint-row">
+  <h1>{{ T "settings.fiscal_provider.title" }}</h1>
+  {{ helpHint "hardware-tse" (T "settings.fiscal_provider.intro") }}
+</div>
+{{ if .msgKey }}<p class="login-ok" role="status">{{ T .msgKey }}</p>{{ end }}
+{{ range .blockers }}<p class="error" role="alert">
+  {{ if eq . "settings.fiscal_provider.blocked.open_shift" }}{{ T "settings.fiscal_provider.blocked.open_shift" }}
+  {{ else if eq . "settings.fiscal_provider.blocked.open_sale" }}{{ T "settings.fiscal_provider.blocked.open_sale" }}{{ end }}
+</p>{{ end }}
+{{ if .notReady }}<div class="hint-row"><span class="chip tone-warn">{{ T "settings.fiscal_connect.environment.sandbox" }}</span>{{ hint (T "settings.fiscal_provider.shadow_notice") }}</div>{{ end }}
+
+<div class="easy-cards">
+  <a class="card easy-card" href="/ui/settings/fiscal-provider/cashboxes" id="easy-provider">
+    <span class="easy-name">{{ T "settings.fiscal_provider.fiskaltrust.name" }}</span>
+    {{ if .connected }}<span class="easy-ok"><span aria-hidden="true">✓</span> {{ T "settings.fiscal_easy.connected" }}</span>
+    {{ with .cashbox }}{{ if .Description }}<bdi>{{ .Description }}</bdi>{{ end }}{{ end }}
+    {{ else if eq .current .cloudProvider }}<span class="muted">{{ T "settings.fiscal_easy.not_connected" }}</span>
+    {{ else }}<span class="muted">{{ T "settings.fiscal_easy.tap" }}</span>{{ end }}
+  </a>
+  {{ if eq .current "none" }}
+  <div class="card easy-card easy-still">
+    <span class="easy-name">{{ T "settings.fiscal_provider.none.name" }}</span>
+    <span class="chip tone-info">{{ T "settings.fiscal_provider.current" }}</span>
+    <span class="muted">{{ T "settings.fiscal_provider.none.desc" }}</span>
+  </div>
+  {{ else }}
+  <details class="card easy-card easy-more" id="easy-none">
+    <summary><span class="easy-name">{{ T "settings.fiscal_provider.none.name" }}</span></summary>
+    <form method="post" action="/api/settings/fiscal-provider">
+      <p class="muted">{{ T "settings.fiscal_provider.none.desc" }}</p>
+      <input type="hidden" name="provider" value="none">
+      <label>{{ T "settings.fiscal_provider.confirm.pin" }} <input type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required></label>
+      <button type="submit" class="btn secondary">{{ T "settings.fiscal_provider.confirm.submit" }}</button>
+    </form>
+  </details>
+  {{ end }}
+</div>
+
+{{ if ne .current "none" }}
+<details class="card easy-more" id="signing-switch"{{ if or .signingOff .signingPaused }} open{{ end }}>
+  <summary>{{ T "settings.fiscal_provider.signing.title" }}
+    {{ if .signingOff }}<span class="chip tone-warn">{{ T "settings.fiscal_provider.signing.chip_off" }}</span>
+    {{ else if .signingPaused }}<span class="chip tone-warn">{{ T "settings.fiscal_provider.signing.chip_paused" }}</span>
+    {{ else }}<span class="chip tone-ok">{{ T "settings.fiscal_provider.signing.chip_on" }}</span>{{ end }}</summary>
+  <p class="muted">{{ if .signingOff }}{{ T "settings.fiscal_provider.signing.off_text" }}{{ else if .signingPaused }}{{ T "settings.fiscal_provider.signing.paused_text" }}{{ else }}{{ T "settings.fiscal_provider.signing.on_text" }}{{ end }}</p>
+  <form method="post" action="/api/settings/fiscal-provider/signing">
+    <input type="hidden" name="state" value="{{ if or .signingOff .signingPaused }}on{{ else }}off{{ end }}">
+    <label>{{ T "settings.fiscal_provider.confirm.pin" }} <input type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required></label>
+    <button type="submit" class="btn {{ if or .signingOff .signingPaused }}primary{{ else }}secondary{{ end }}">{{ if or .signingOff .signingPaused }}{{ T "settings.fiscal_provider.signing.turn_on" }}{{ else }}{{ T "settings.fiscal_provider.signing.turn_off" }}{{ end }}</button>
+  </form>
+</details>
+{{ end }}
+
+<p><a class="easy-link" href="/ui/settings/fiscal-provider/connect">{{ T "settings.fiscal_easy.by_hand" }}</a></p>
+</div>
+{{ end }}

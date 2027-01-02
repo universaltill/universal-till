@@ -1,0 +1,68 @@
+{{ define "content" }}
+<div class="fiscal-hw fiscal-easy">
+{{ if .done }}
+<div class="page-head hint-row">
+  <h1>{{ T "settings.fiscal_provider.fiskaltrust.name" }}</h1>
+  {{ helpHint "cloud-signing-connect" (T "settings.fiscal_provider.shadow_notice") }}
+</div>
+<div class="card easy-done" role="status">
+  {{ if .ok }}
+  <p class="easy-tick" aria-hidden="true">✓</p>
+  <h2>{{ T "settings.fiscal_easy.connected" }}</h2>
+  {{ else }}
+  <h2>{{ T "settings.fiscal_easy.not_connected" }}</h2>
+  {{ if .stepKey }}<p>{{ T .stepKey }}</p>{{ end }}
+  {{ end }}
+  {{ with .cashbox }}{{ if .Description }}<p class="easy-name"><bdi>{{ .Description }}</bdi></p>{{ end }}
+  {{ if .Outlet }}<p class="muted">{{ T "settings.fiscal_easy.outlet" }} <bdi>{{ .Outlet }}</bdi></p>{{ end }}{{ end }}
+  {{ if .queueNotReady }}<p class="connect-warning">{{ T "settings.fiscal_connect.queue.not_started" }}</p>{{ end }}
+  {{ if .ok }}
+  <a class="btn primary easy-main" href="/ui/settings/fiscal-provider">{{ T "common.done" }}</a>
+  {{ else }}
+  <form method="post" action="/api/settings/fiscal-provider/cashboxes/select" id="easy-form">
+    <button type="submit" class="btn primary easy-main" name="cashbox_id" value="{{ .cashboxID }}">{{ T "gallery.retry" }}</button>
+  </form>
+  <a class="btn secondary easy-main" href="/ui/settings/fiscal-provider/cashboxes">{{ T "settings.fiscal_easy.choose_again" }}</a>
+  {{ end }}
+</div>
+{{ else }}
+<p><a class="btn secondary" href="/ui/settings/fiscal-provider"><span class="back-arrow" aria-hidden="true">←</span> {{ T "common.back" }}</a></p>
+<div class="page-head hint-row">
+  <h1>{{ if .cashboxes }}{{ T "settings.fiscal_easy.title" }}{{ else }}{{ T "settings.fiscal_provider.fiskaltrust.name" }}{{ end }}</h1>
+  {{ helpHint "cloud-signing-connect" (T "settings.fiscal_easy.hint") }}
+</div>
+{{ range .errs }}<p class="error" role="alert">{{ T . }}</p>{{ end }}
+{{ if .cashboxes }}
+{{ if .company }}<p class="muted"><bdi>{{ .company }}</bdi></p>{{ end }}
+<form method="post" action="/api/settings/fiscal-provider/cashboxes/select" id="easy-form" class="easy-cards">
+  {{ range $b := .cashboxes }}
+  <button type="submit" class="card easy-card" name="cashbox_id" value="{{ $b.ID }}">
+    <span class="easy-name">{{ if $b.Description }}<bdi>{{ $b.Description }}</bdi>{{ else }}{{ T "settings.fiscal_easy.cashbox" }} {{ $b.N }}{{ end }}</span>
+    {{ if $b.Outlet }}<span class="muted">{{ T "settings.fiscal_easy.outlet" }} <bdi>{{ $b.Outlet }}</bdi></span>{{ end }}
+    {{ if eq $b.ID $.currentID }}<span class="easy-ok"><span aria-hidden="true">✓</span> {{ T "settings.fiscal_easy.connected" }}</span>{{ end }}
+  </button>
+  {{ end }}
+</form>
+{{ else if eq .state "no_cashbox" }}<p class="card" role="status">{{ T "settings.fiscal_easy.state.no_cashbox" }}</p>
+{{ else if eq .state "not_tied" }}<p class="card" role="status">{{ T "settings.fiscal_easy.state.not_tied" }}</p>
+{{ else if not .errs }}<p class="card" role="status">{{ T "settings.fiscal_easy.state.unknown" }}</p>{{ end }}
+{{ if and (not .cashboxes) (not .noRetry) }}<p><a class="btn primary" href="/ui/settings/fiscal-provider/cashboxes">{{ T "gallery.retry" }}</a></p>{{ end }}
+{{ if not .noRetry }}<p><a class="easy-link" href="/ui/settings/fiscal-provider/connect">{{ T "settings.fiscal_easy.by_hand" }}</a></p>{{ end }}
+{{ end }}
+<p class="easy-wait" id="easy-wait" role="status" data-text="{{ T "settings.fiscal_easy.connecting" }}"></p>
+</div>
+<script>
+(function () {
+  // One tap counts: the next ones are ignored while the till connects.
+  var form = document.getElementById('easy-form');
+  if (!form) return;
+  form.addEventListener('submit', function (e) {
+    if (form.getAttribute('aria-busy') === 'true') { e.preventDefault(); return; }
+    form.setAttribute('aria-busy', 'true');
+    if (e.submitter) e.submitter.classList.add('is-picked');
+    var wait = document.getElementById('easy-wait');
+    wait.textContent = wait.getAttribute('data-text');
+  });
+})();
+</script>
+{{ end }}

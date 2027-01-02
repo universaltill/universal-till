@@ -71,9 +71,9 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		return true
 	}
 	// writable gates every POST: not a satellite (the token lives on the main
-	// till only), the owner role, a signer that can answer.
+	// till only), a signed-in admin, a signer that can answer.
 	writable := func(w http.ResponseWriter, r *http.Request) bool {
-		if !available(w, r) {
+		if !ownPagePost(w, r) || !available(w, r) || !requireSetupAdmin(w, r) {
 			return false
 		}
 		if tillFollowsMain(r.Context(), d) {
@@ -94,7 +94,7 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 	}
 
 	mux.HandleFunc("GET /ui/settings/fiscal-provider/connect", func(w http.ResponseWriter, r *http.Request) {
-		if !available(w, r) || !requirePage(d, w, r, "settings") {
+		if !available(w, r) || !requireSetupAdmin(w, r) || !requirePage(d, w, r, "settings") {
 			return
 		}
 		renderConnect(w, r, d, http.StatusOK, connectView{})
@@ -119,6 +119,8 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			renderConnect(w, r, d, http.StatusConflict, view.fail("unavailable", ""))
 			return
 		}
+		signingChangeMu.Lock()
+		defer signingChangeMu.Unlock()
 		store := fiscal.NewCloudAccountCredentialStore()
 		old, stored, err := store.Load()
 		if err != nil {
@@ -145,14 +147,19 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			}
 			token = old.AccessToken // empty with a stored token keeps it
 		}
-		actor, code, key, perr := ownerPINCheck(d, r, pin)
-		if code != 0 {
-			if code == http.StatusForbidden {
-				renderConnect(w, r, d, code, view.fail("pin_wrong", "owner_pin"))
+		actor, admin := signedInAdmin(r)
+		// A live connection, the new one or the one it replaces, asks each time.
+		if !admin || env != fiscal.CloudEnvSandbox || liveAccount(old, stored) {
+			id, code, key, perr := ownerPINCheck(d, r, pin)
+			if code != 0 {
+				if code == http.StatusForbidden {
+					renderConnect(w, r, d, code, view.fail("pin_wrong", "owner_pin"))
+					return
+				}
+				httpx.RenderError(w, r, code, key, perr)
 				return
 			}
-			httpx.RenderError(w, r, code, key, perr)
-			return
+			actor = id
 		}
 		rec := fiscal.CloudAccount{Provider: fiscal.ProviderFiskaltrust, AccountID: accountID, AccessToken: strings.TrimSpace(token), Environment: env}
 		// The proof belongs to one account in one environment. It goes first: if
@@ -163,6 +170,10 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		}
 		if perr != nil {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", perr)
+			return
+		}
+		if err := beforeSigningChange(ctx, d, old != rec, true); err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
 			return
 		}
 		if err := store.Save(rec); err != nil {
@@ -191,6 +202,12 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 				return
 			}
 			httpx.RenderError(w, r, code, key, perr)
+			return
+		}
+		signingChangeMu.Lock()
+		defer signingChangeMu.Unlock()
+		if err := beforeSigningChange(ctx, d, false, true); err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
 			return
 		}
 		if err := clearSigningProof(ctx, d, actor, "account_removed"); err != nil {
@@ -223,29 +240,9 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		// by the GET after the redirect, so a reload never asks the signer again.
 		// ADR-0241 Decision 4.5: every attempt and its answer is journaled; the
 		// journal never holds a token (only ok/step).
-		actor := actorIDFor(r)
-		connectAudit(ctx, d, actor, "test_requested", map[string]any{"provider": fiscal.ProviderFiskaltrust})
-		result := func(ok bool, step string) {
-			connectAudit(ctx, d, actor, "test_result", map[string]any{"provider": fiscal.ProviderFiskaltrust, "ok": ok, "step": step})
-		}
-		switch {
-		case !fiscal.NewCloudAccountCredentialStore().Exists():
-			recordConnectStep(ctx, d, "no_credential")
-			result(false, "no_credential")
-		case !activeProviderIs(ctx, d, fiscal.ProviderFiskaltrust):
-			recordConnectStep(ctx, d, "provider_inactive")
-			result(false, "provider_inactive")
-		default:
-			asked, known := signingAccount(ctx, d)
-			ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpTest)
-			if known && !ans.Busy {
-				noteProviderAnswer(ctx, d, fiscalStatusOpTest, asked, actor, ans)
-			}
-			result(ans.OK, recoverStep(ans))
-			if ans.Busy {
-				renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
-				return
-			}
+		if testConnection(ctx, d, actorIDFor(r)) == "busy" {
+			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
+			return
 		}
 		redirect(w, r, "")
 	})
@@ -303,6 +300,35 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		writeFiscalStatusLast(ctx, d, last)
 		redirect(w, r, "")
 	})
+}
+
+// testConnection asks the signer once and journals the attempt and its answer.
+// It returns the step that failed, "" when the test passed.
+func testConnection(ctx context.Context, d *common.Deps, actor string) string {
+	connectAudit(ctx, d, actor, "test_requested", map[string]any{"provider": fiscal.ProviderFiskaltrust})
+	step := ""
+	switch {
+	case !fiscal.NewCloudAccountCredentialStore().Exists():
+		step = "no_credential"
+		recordConnectStep(ctx, d, step)
+	case !activeProviderIs(ctx, d, fiscal.ProviderFiskaltrust):
+		step = "provider_inactive"
+		recordConnectStep(ctx, d, step)
+	default:
+		asked, known := signingAccount(ctx, d)
+		ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpTest)
+		if known && !ans.Busy {
+			noteProviderAnswer(ctx, d, fiscalStatusOpTest, asked, actor, ans)
+		}
+		step = recoverStep(ans)
+	}
+	connectAudit(ctx, d, actor, "test_result", map[string]any{"provider": fiscal.ProviderFiskaltrust, "ok": step == "", "step": step})
+	return step
+}
+
+// liveAccount: a stored connection that is not to the test environment.
+func liveAccount(acc fiscal.CloudAccount, stored bool) bool {
+	return stored && acc.Environment != fiscal.CloudEnvSandbox
 }
 
 // canStartQueue: the stored account is a live one of a shop that may sign for
@@ -402,6 +428,38 @@ func recoverStep(ans providerStatusResult) string {
 	return ans.Step
 }
 
+// beforeSigningChange is written before the stored connection changes, and the
+// change stops if it cannot be: a passed test of another account must not count
+// for the new one (otherAccount), and a wish from my. that was waiting must not
+// undo a change made at this till (atTill).
+func beforeSigningChange(ctx context.Context, d *common.Deps, otherAccount, atTill bool) error {
+	if otherAccount {
+		if err := noteOtherAccount(ctx, d); err != nil {
+			return err
+		}
+	}
+	if atTill {
+		return sdSet(ctx, d, signingChanged(map[string]string{}))
+	}
+	return nil
+}
+
+// noteOtherAccount marks the last test result: it was not made with the
+// connection stored now.
+func noteOtherAccount(ctx context.Context, d *common.Deps) error {
+	fiscalStatusLastMu.Lock()
+	defer fiscalStatusLastMu.Unlock()
+	if _, _, err := d.Settings.Get(ctx, fiscal.SigningProviderStatusKey(d.CurrentState().Country)); err != nil {
+		return err
+	}
+	last, ok := fiscalStatusLast(ctx, d)
+	if !ok || last.OtherAccount {
+		return nil
+	}
+	last.OtherAccount = true
+	return storeFiscalStatusLast(ctx, d, last)
+}
+
 // recordConnectStep stores a failed test that never reached the signer
 // (nothing to ask), so the page after the redirect can show it.
 func recordConnectStep(ctx context.Context, d *common.Deps, step string) {
@@ -466,7 +524,12 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 	}
 	last, hasLast := fiscalStatusLast(ctx, d)
 	hasLast = hasLast && !last.At.IsZero() // a raised flag alone is not a test result
+	_, admin := signedInAdmin(r)
 	view := map[string]any{
+		// Save goes without the PIN; the field stays at hand for the live choice.
+		"noPIN":       admin && !liveAccount(rec, stored),
+		"liveOffered": slices.ContainsFunc(envs, func(e string) bool { return e != fiscal.CloudEnvSandbox }),
+		"liveChosen":  env != fiscal.CloudEnvSandbox,
 		"title":       httpx.T(loc, connectKeyPfx+"title"),
 		"theme":       d.ResolvedTheme(r),
 		"menuItems":   d.MenuSnapshot(),

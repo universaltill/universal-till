@@ -51,6 +51,9 @@ specs across projects, each against its own server(s):
   sign-in, for `terms-window.spec.ts` (ut-docs#9081).
 - **terms-locked** (`run-till-terms-locked.sh`, port 8120) — the same till once
   the cloud service of its shop is locked, for `terms-locked.spec.ts`.
+- **signing** (`run-till-signing.sh`, port 8122, fake cloud on 8123) — a German
+  shop with sign-in, a test cloud signer and a cloud that offers the easy
+  connection, for `fiscal-easy-connect.spec.ts` (ADR-0298).
 - **delivery** (`run-till-delivery.sh`, port 8108) — a till with seeded
   delivery orders for `delivery-board-geometry-6988.spec.ts` (ut-docs#6988);
   the delivery strip shows on every screen of that till, so it gets its own

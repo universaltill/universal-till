@@ -293,6 +293,8 @@ func registerIndex(mux *http.ServeMux, d *common.Deps) {
 			"pluginIdentify":       identifyPluginID(r.Context(), d) != "",
 			"fiscalOverrideActive": fiscalOverrideActive,
 			"fiscalFailedMode":     fiscalFailedMode,
+			"fiscalFromMy":         easyFromMy(r.Context(), d),
+			"fiscalFromMySeen":     canPerform(d, r, "settings"),
 			"termsManagerLine":     cashierTermsLine(r, d),
 			"fiscalOverrideUntil":  fiscalOverrideUntil,
 			// ADR-0124 §4: staff always see why no receipt appears.
