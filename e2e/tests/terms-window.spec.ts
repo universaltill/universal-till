@@ -99,6 +99,22 @@ test('nothing behind the window can be reached: taps, Escape, Tab, keys, scans, 
   await expect(win(page), 'Back').toBeVisible();
 });
 
+// A busy till hears the keys of a scan late: the time they were pressed counts.
+test('a scan on a slow till leaves nothing in the name field', async ({ page }) => {
+  await signIn(page, MANAGER);
+  await page.evaluate(() => { const now = Date.now.bind(Date); let late = 0; Date.now = () => now() + (late += 80); });
+  const name = page.getByTestId('terms-sign-name');
+  await name.fill('Sam ');
+  await name.evaluate((el: HTMLInputElement) => {
+    for (const [i, key] of [...'5000000000012', 'Enter'].entries()) {
+      const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'timeStamp', { value: 1000 + i * 2 });
+      if (el.dispatchEvent(e) && key !== 'Enter') el.value += key;
+    }
+  });
+  await expect(name).toHaveValue('Sam ');
+});
+
 test('Lock, Power, the status bar and help stay reachable', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   await signIn(page, MANAGER);

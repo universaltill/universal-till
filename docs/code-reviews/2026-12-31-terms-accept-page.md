@@ -82,7 +82,7 @@ The accept page described above is replaced for the ask; a change notice keeps "
 
 ## A small blocking window, 2 January 2027 (ut-docs#9081)
 
-**Status: built and tested, review findings fixed (below), not released.**
+**Status: built, tested and reviewed twice (below), not released.**
 
 - Owner: "it should block the app completely unless they accept it or do an action". `/terms-sign` is now a small window over
   the dimmed till. For a manager every page leads there until one of the three buttons is pressed, Settings, reports, journal,
@@ -141,3 +141,10 @@ text, the address for questions.
 Open: our cloud keeps the first hash it receives for a shop (`recordChoice`, only while `choice_told_at` is empty) and does not
 store the one that now comes with an acceptance. A shop that saw the 0.50.x page keeps that older hash there until the cloud
 takes the later one; this till's record and audit log are right.
+
+### Second independent review
+
+**Second independent review, 23b74dcf2, 2 January 2027: ship.** All seven findings are fixed. Checked with the reviewer's own probes: answers reachable without `dvh` at three sizes with texts and keyboard open; the stored hash is that of the answered text for all three answers; an acceptance is stored whole or not at all with each of six settings failing; half-typed customer text is kept. With the question waiting, a manager completed a discounted cash sale, a cash sale after a failed payment, and a parked and resumed sale. Manager PIN, customer choice, card machine and refund were read in the code, not run. Three low points stay open: help texts that name Settings during a sale; scans slower than 50 ms per key stay in the name field; one scan test can fail under heavy load. The later commit 799e6e22c (two wordings) was read and its Go tests pass. Not checked: real Android or iPad, real card machine, joined till.
+
+After it: a scan is told from typing by the time its keys were pressed (`e.timeStamp`), not by when the till hears them, so a busy
+till no longer leaves one in the name field. Tested with a late clock. A scanner that itself sends slower than 50 ms per key still does.

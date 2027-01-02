@@ -49,12 +49,13 @@
   function free(el) {
     return !!(el && el.closest && el.closest('dialog[open], .statusbar, .session-lock, .btn-power, .nav-drawer-toggle, #osk, #bugreport-panel'));
   }
+  // e.timeStamp: when the key was pressed. A busy till hears it later.
   function swallow(e) { e.preventDefault(); e.stopImmediatePropagation(); }
   window.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     var enter = e.key === 'Enter';
     if (!enter && e.key.length !== 1) return;
-    var now = Date.now(), fast = now - last <= SCAN_GAP_MS, el = e.target;
+    var now = e.timeStamp, fast = now - last <= SCAN_GAP_MS, el = e.target;
     last = now;
     if (!free(el)) { burst = ''; swallow(e); return; }
     if (!win.contains(el)) { burst = ''; return; }
