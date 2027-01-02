@@ -7191,6 +7191,7 @@
   "settings.fiscal_easy.error.provider_no_access": "We cannot open your fiskaltrust account. Contact us.",
   "settings.fiscal_easy.error.provider_unavailable": "fiskaltrust does not answer. Try again later.",
   "settings.fiscal_easy.error.offline": "No internet. Try again when you are online.",
+  "settings.fiscal_easy.error.timeout": "The answer takes too long. Wait a minute, then try again.",
   "settings.fiscal_easy.error.test_only": "Only a test CashBox can be connected this way. Change a live connection by hand.",
   "settings.fiscal_easy.from_my": "fiskaltrust was connected from Manage shop.",
   "settings.fiscal_easy.error.superseded": "The connection was changed at the till after you asked for this. Nothing was changed.",

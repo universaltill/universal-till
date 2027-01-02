@@ -614,7 +614,7 @@ func TestEasyConnect_DirectiveFromMy(t *testing.T) {
 		t.Error("provider not set")
 	}
 	rows := cnAudit(t, e.dp, "credential_saved")
-	if len(rows) != 1 || !strings.HasPrefix(rows[0], "system ") || !strings.Contains(rows[0], `"source":"my"`) {
+	if len(rows) != 1 || !strings.HasPrefix(rows[0], "system ") || !strings.Contains(rows[0], `"actor":"owner in my."`) || !strings.Contains(rows[0], `"source":"from_my"`) {
 		t.Errorf("audit %v", rows)
 	}
 	if len(cnAudit(t, e.dp, "test_result")) != 1 {

@@ -79,3 +79,13 @@ func sameOriginRequest(r *http.Request) bool {
 	}
 	return true
 }
+
+// ownPagePost lets a form pass that was sent from the till's own pages
+// (sameOriginRequest); for any other it renders the refusal.
+func ownPagePost(w http.ResponseWriter, r *http.Request) bool {
+	if sameOriginRequest(r) {
+		return true
+	}
+	httpx.RenderError(w, r, http.StatusForbidden, "settings.fiscal_unsigned.error.cross_origin", nil)
+	return false
+}

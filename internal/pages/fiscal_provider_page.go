@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
@@ -124,7 +125,8 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		ctx := r.Context()
-		cur, _ := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		cur, curErr := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		leavingAsks := curErr != nil || signingNeedsPIN(ctx, d, cur)
 		drivers := signingdevice.Drivers()
 		st := signingdevice.Default().Status()
 		// A provider that cannot be chosen any more, or a card this build has no
@@ -138,7 +140,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		}
 		_, admin := signedInAdmin(r)
 		providerData := map[string]any{
-			"noPIN":         admin,
+			"noPIN":         admin && !leavingAsks,
 			"title":         httpx.T(httpx.RequestLocale(r), "settings.fiscal_provider.title"),
 			"theme":         d.ResolvedTheme(r),
 			"menuItems":     d.MenuSnapshot(),
@@ -173,7 +175,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 	})
 
 	mux.HandleFunc("POST /api/settings/fiscal-provider", func(w http.ResponseWriter, r *http.Request) {
-		if !available(w, r) || !requireSetupAdmin(w, r) {
+		if !ownPagePost(w, r) || !available(w, r) || !requireSetupAdmin(w, r) {
 			return
 		}
 		ctx := r.Context()
@@ -192,8 +194,16 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		delete(r.PostForm, "owner_pin")
 		delete(r.Form, "owner_pin")
 		actor, admin := signedInAdmin(r)
+		signingChangeMu.Lock()
+		defer signingChangeMu.Unlock()
+		country := d.CurrentState().Country
+		from, err := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), country)
+		if err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+			return
+		}
 		// "None" stops signing, like the signing switch: it asks each time.
-		if !admin || to == fiscal.ProviderNone {
+		if !admin || to == fiscal.ProviderNone || from != to && signingNeedsPIN(ctx, d, from) {
 			var ok bool
 			if actor, ok = sdOwnerPIN(d, w, r, pin); !ok {
 				return
@@ -201,12 +211,6 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		}
 		if !fiscal.Selectable(to, signingdevice.Drivers()) && !fiscal.SelectableCloud(to, signingProviderFlagOn(d), fiscalStatusAvailable(ctx, d)) {
 			httpx.RenderError(w, r, http.StatusConflict, "settings.fiscal_provider.not_available", nil)
-			return
-		}
-		country := d.CurrentState().Country
-		from, err := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), country)
-		if err != nil {
-			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
 			return
 		}
 		if from == to {
@@ -317,4 +321,31 @@ func fiscalNotReady(ctx context.Context, d *common.Deps) bool {
 	}
 	live, err := fiscal.LiveForRealSigning(ctx, fiscalSettingsReader(d), country)
 	return err != nil || !live
+}
+
+// signingChangeMu is held while a change of the signing connection is checked
+// and written, so that two changes never mix. Never while the cloud or the
+// signer is asked.
+var signingChangeMu sync.Mutex
+
+// signingNeedsPIN: leaving the provider from, which is the active one, needs the
+// owner's PIN: a card that was set up, or a live or proven account. What cannot
+// be read counts as yes. my. never makes such a change.
+func signingNeedsPIN(ctx context.Context, d *common.Deps, from string) bool {
+	switch {
+	case from == fiscal.ProviderHardware:
+		if len(signingDrivers()) > 0 {
+			return true
+		}
+		setUp, err := sdCardEverSetUp(ctx, d)
+		return err != nil || setUp
+	case fiscal.IsCloudAccountProvider(from):
+		proven, err := fiscal.ProvenForRealSigning(ctx, fiscalSettingsReader(d), d.CurrentState().Country)
+		if err != nil || proven {
+			return true
+		}
+		acc, stored, err := fiscal.NewCloudAccountCredentialStore().Load()
+		return err != nil || liveAccount(acc, stored)
+	}
+	return false
 }

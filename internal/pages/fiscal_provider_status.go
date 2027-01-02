@@ -325,10 +325,17 @@ func keepNeedsRecover(ctx context.Context, d *common.Deps, next providerStatusLa
 func (l providerStatusLast) needsRecover() bool { return l.NeedsRecover || l.FailedMode }
 
 func writeFiscalStatusLast(ctx context.Context, d *common.Deps, last providerStatusLast) {
-	b, _ := json.Marshal(last)
-	if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderStatusKey(d.CurrentState().Country): string(b)}); err != nil {
+	if err := storeFiscalStatusLast(ctx, d, last); err != nil {
 		logging.L().Warnf("fiscal provider status: store last result: %v", err)
 	}
+}
+
+func storeFiscalStatusLast(ctx context.Context, d *common.Deps, last providerStatusLast) error {
+	b, err := json.Marshal(last)
+	if err != nil {
+		return err
+	}
+	return sdSet(ctx, d, map[string]string{fiscal.SigningProviderStatusKey(d.CurrentState().Country): string(b)})
 }
 
 // fiscalStatusLast reads the stored last-test outcome for display.

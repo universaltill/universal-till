@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -39,6 +40,7 @@ const (
 	StateNotTied   = "not_tied"
 
 	callTimeout  = 15 * time.Second
+	keyTimeout   = 30 * time.Second // the cloud asks the provider twice, 10 s each
 	maxAnswer    = 256 << 10
 	maxCashboxes = 500
 	maxText      = 120
@@ -49,6 +51,7 @@ const (
 // Codes of Error. The cloud's own codes pass through as they are.
 const (
 	CodeOffline    = "offline"     // the cloud was not reached
+	CodeTimeout    = "timeout"     // no answer in time
 	CodeNotLinked  = "not_linked"  // this till has no cloud credential
 	CodeBadAnswer  = "bad_answer"  // an answer this till does not accept
 	CodeNotEnabled = "not_enabled" // switched off, or a cloud without it
@@ -80,13 +83,19 @@ type Sealed interface {
 }
 
 // Client calls the cloud.
-type Client struct{ http *http.Client }
+type Client struct {
+	http *http.Client
+	key  *http.Client // the same, and waits longer: for the answer with the key
+}
 
 // New returns a client that follows no redirect: the bearer stays with its host.
 func New() *Client {
-	c := netaccess.NewClient(callTimeout)
-	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{http: c}
+	waits := func(timeout time.Duration) *http.Client {
+		c := netaccess.NewClient(timeout)
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		return c
+	}
+	return &Client{http: waits(callTimeout), key: waits(keyTimeout)}
 }
 
 // List asks for the shop's cash boxes. An entry without a usable id is left out.
@@ -101,7 +110,7 @@ func (c *Client) List(ctx context.Context, t Target, provider string) (List, err
 			Outlet      *int64 `json:"outlet_number"`
 		} `json:"cashboxes"`
 	}
-	if err := c.post(ctx, t, listPath, map[string]string{"provider": provider}, &in); err != nil {
+	if err := post(ctx, c.http, t, listPath, map[string]string{"provider": provider}, &in); err != nil {
 		return List{}, err
 	}
 	out := List{State: in.State, Company: plain(in.Company)}
@@ -142,7 +151,7 @@ func (c *Client) Key(ctx context.Context, t Target, keys Sealed, provider, cashb
 	if directiveID != "" {
 		ask["directive_id"] = directiveID
 	}
-	if err := c.post(ctx, t, selectPath, ask, &in); err != nil {
+	if err := post(ctx, c.key, t, selectPath, ask, &in); err != nil {
 		return "", err
 	}
 	if in.Provider != provider || in.Environment != Sandbox || in.CashboxID != cashboxID || in.RequestID != requestID {
@@ -217,7 +226,16 @@ func plain(s string) string {
 	return s
 }
 
-func (c *Client) post(ctx context.Context, t Target, path string, body, out any) error {
+// notReached is a call without an answer. Once connected it is not "offline".
+func notReached(err error) error {
+	var op *net.OpError
+	if ne := net.Error(nil); errors.As(err, &ne) && ne.Timeout() && !(errors.As(err, &op) && op.Op == "dial") {
+		return &Error{CodeTimeout}
+	}
+	return &Error{CodeOffline}
+}
+
+func post(ctx context.Context, c *http.Client, t Target, path string, body, out any) error {
 	if t.Bearer == "" || t.StoreID == "" || t.DeviceID == "" || !secureBase(t.BaseURL) {
 		return &Error{CodeNotLinked}
 	}
@@ -232,17 +250,17 @@ func (c *Client) post(ctx context.Context, t Target, path string, body, out any)
 	req.Header.Set("Authorization", "Bearer "+t.Bearer)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	resp, err := c.http.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
-		logging.L().Warnf("fiscal connect: %s not reached", path)
-		return &Error{CodeOffline}
+		logging.L().Warnf("fiscal connect: %s gave no answer", path)
+		return notReached(err)
 	}
 	defer resp.Body.Close()
 	logging.L().Infof("fiscal connect: %s status=%d", path, resp.StatusCode)
 	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	defer clear(answer)
 	if err != nil {
-		return &Error{CodeOffline}
+		return notReached(err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		code := errorCode(answer)

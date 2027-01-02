@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/universaltill/universal-till/internal/directivekey"
 	"github.com/universaltill/universal-till/internal/hpke"
@@ -183,5 +184,26 @@ func TestSharedVectorOpens(t *testing.T) {
 	got, err := Open(keys, v.Sealed, Target{StoreID: v.Store, DeviceID: v.Device}, v.Provider, v.Cashbox, v.Request)
 	if err != nil || got != v.Token {
 		t.Fatalf("not opened: %v", err)
+	}
+}
+
+// No answer in time is not "no internet": the cloud was reached.
+func TestKey_NoAnswerInTime(t *testing.T) {
+	release := make(chan struct{})
+	base := serve(t, func(http.ResponseWriter, *http.Request) { <-release })
+	t.Cleanup(func() { close(release) })
+	c := New()
+	if c.http.Timeout != callTimeout || c.key.Timeout != 30*time.Second {
+		t.Errorf("waits %s and %s", c.http.Timeout, c.key.Timeout)
+	}
+	c.http.Timeout, c.key.Timeout = 50*time.Millisecond, 50*time.Millisecond
+	if _, err := c.Key(t.Context(), target(base), nil, "p", box, asked, ""); code(err) != CodeTimeout {
+		t.Errorf("select: %v", err)
+	}
+	if _, err := c.List(t.Context(), target(base), "p"); code(err) != CodeTimeout {
+		t.Errorf("list: %v", err)
+	}
+	if _, err := New().List(t.Context(), target("http://127.0.0.1:1"), "p"); code(err) != CodeOffline {
+		t.Errorf("not reached: %v", err)
 	}
 }

@@ -16,6 +16,9 @@ import (
 // also closes an open breaker, so the next sale asks the signer again.
 func registerFiscalSigningSwitch(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("POST /api/settings/fiscal-provider/signing", func(w http.ResponseWriter, r *http.Request) {
+		if !ownPagePost(w, r) {
+			return
+		}
 		if !signingProviderAvailable(r.Context(), d) {
 			fiscalProviderUnavailable(w, r)
 			return

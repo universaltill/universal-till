@@ -36,10 +36,25 @@ new directive. The copy in ut-cloud must get the same change.
 `internal/fiscalconnect/testdata/fiscal-credential-v1.json` is a byte copy of ut-cloud
 `internal/hpke/testdata`.
 
-## To confirm
+## After the first independent review
 
-- The audit says `"source":"my"`; the contract says `"from_my"`.
-- The actor of a change from my. is `system`; the contract says "owner in my.".
+The review asked for changes. All seven are made, each with a test that failed before:
+
+1. Every POST of these pages checks that the form comes from the till's own pages.
+2. The change mark is read before the key is asked for and compared before anything
+   is written, for a tap too. Typed save, remove, provider change and the last part
+   of a tap hold one lock.
+3. The last test result is marked as "other account" before the new account is saved,
+   by tap and by hand. If that cannot be written, nothing is saved.
+4. The change mark and the notice from my. are written by the till only.
+5. The till waits 30 seconds for the key. No answer in time has its own sentence.
+6. Leaving a card that was set up, or a live or proven account, for another provider
+   asks for the owner's PIN. From my. the answer is `change_at_till`.
+7. The audit says `"source":"from_my"`. `"actor":"owner in my."` is inside the entry:
+   the actor column takes only users of this till, so it stays `system`.
+
+Result codes agreed with the cloud: `busy` and `not_available` are new there. No answer
+from the cloud becomes `provider_unavailable`. my. needs a sentence for the two new ones.
 
 ## Tests
 

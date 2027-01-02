@@ -35,14 +35,16 @@ const (
 	fiscalProviderPath = "/ui/settings/fiscal-provider"
 	easyListPath       = "/ui/settings/fiscal-provider/cashboxes"
 
-	easySourcePicked = "picked" // tapped on this till
-	easySourceMy     = "my"     // picked in my.
+	easySourcePicked = "picked"       // tapped on this till
+	easySourceMy     = "from_my"      // picked in my.
+	easyActorMy      = "owner in my." // in the audit entry; its actor is a user of this till, so cloudActor
 
 	easyNotEnabled  = "settings.fiscal_easy.error.not_enabled"
 	easyInvalid     = "settings.fiscal_easy.error.invalid_request"
 	easyNotMainTill = "settings.fiscal_easy.error.not_main_till"
 	easyNotTied     = "settings.fiscal_easy.state.not_tied"
 	easyTestOnly    = "settings.fiscal_easy.error.test_only"
+	easySuperseded  = "settings.fiscal_easy.error.superseded"
 	easyUnavailable = "settings.fiscal_connect.unavailable"
 	easyBusy        = "settings.fiscal_connect.step.busy"
 
@@ -69,11 +71,12 @@ var easyCodeKeys = map[string]string{
 	"provider_unavailable":       "settings.fiscal_easy.error.provider_unavailable",
 	"not_configured":             "settings.fiscal_easy.error.provider_unavailable",
 	fiscalconnect.CodeOffline:    "settings.fiscal_easy.error.offline",
+	fiscalconnect.CodeTimeout:    "settings.fiscal_easy.error.timeout",
 }
 
 // easyRefusalKeys are the sentences the list page shows after a refused tap.
 var easyRefusalKeys = func() map[string]bool {
-	out := map[string]bool{easyInvalid: true, easyTestOnly: true, easyUnavailable: true, easyBusy: true}
+	out := map[string]bool{easyInvalid: true, easyTestOnly: true, easyUnavailable: true, easyBusy: true, easySuperseded: true}
 	for _, k := range easyCodeKeys {
 		out[k] = true
 	}
@@ -216,8 +219,11 @@ func refuseCloud(err error) *easyRefusal {
 	if errors.As(err, &ce) && key != easyInvalid {
 		code = ce.Code
 	}
-	if code == fiscalconnect.CodeNotLinked {
+	switch code { // my. knows the codes of the contract only
+	case fiscalconnect.CodeNotLinked:
 		code = "unauthorized"
+	case fiscalconnect.CodeOffline, fiscalconnect.CodeTimeout:
+		code = "provider_unavailable"
 	}
 	return refuseEasy(code, key)
 }
@@ -269,6 +275,10 @@ func settleSigningChange(ctx context.Context, d *common.Deps) func() {
 	}
 }
 
+// easyAsksPIN: a tap would leave a signer that only the owner's PIN leaves. The
+// provider page asks for it.
+const easyAsksPIN = "pin_needed"
+
 // easyConnectBusy: one connection at a time, from whichever side.
 var easyConnectBusy sync.Mutex
 
@@ -295,11 +305,13 @@ func connectPickedCashbox(ctx context.Context, d *common.Deps, in pickedCashbox)
 		logging.L().Errorf("fiscal easy connect: %s: %v", what, err)
 		return refuseEasy("failed", easyInvalid)
 	}
-	// boundary: no live connection, no later change here, no open shift or sale. It returns the
-	// provider that is active now.
+	// boundary: no live connection, no later change here, no signer that needs the
+	// PIN, no open shift or sale. It returns the provider that is active now.
+	var old fiscal.CloudAccount
+	var stored bool
 	boundary := func() (string, *easyRefusal) {
-		old, stored, err := store.Load()
-		if err != nil {
+		var err error
+		if old, stored, err = store.Load(); err != nil {
 			return "", serverError("read the stored connection", err)
 		}
 		if in.source == easySourceMy {
@@ -307,7 +319,7 @@ func connectPickedCashbox(ctx context.Context, d *common.Deps, in pickedCashbox)
 				return "", refuseEasy("change_at_till", "settings.fiscal_easy.error.change_at_till") // not known is a no
 			}
 			if waits, err := signingChangeWaits(ctx, d); err != nil || waits {
-				return "", refuseEasy("replaced", "settings.fiscal_easy.error.superseded")
+				return "", refuseEasy("replaced", easySuperseded)
 			}
 		}
 		if liveAccount(old, stored) {
@@ -316,6 +328,12 @@ func connectPickedCashbox(ctx context.Context, d *common.Deps, in pickedCashbox)
 		from, err := fiscal.ActiveProvider(ctx, fiscalSettingsReader(d), country)
 		if err != nil {
 			return "", serverError("read the provider", err)
+		}
+		if from != fiscal.ProviderFiskaltrust && signingNeedsPIN(ctx, d, from) {
+			if in.source == easySourceMy {
+				return "", refuseEasy("change_at_till", "settings.fiscal_easy.error.change_at_till")
+			}
+			return "", refuseEasy(easyAsksPIN, easyInvalid)
 		}
 		blockers, err := providerBoundaryBlockers(ctx, d, from, fiscal.ProviderFiskaltrust)
 		if err != nil {
@@ -326,6 +344,10 @@ func connectPickedCashbox(ctx context.Context, d *common.Deps, in pickedCashbox)
 		}
 		return from, nil
 	}
+	mark, _, err := d.Settings.Get(ctx, signingMarkKey)
+	if err != nil {
+		return "", serverError("read the last change", err)
+	}
 	if _, refusal := boundary(); refusal != nil {
 		return "", refusal
 	}
@@ -334,37 +356,52 @@ func connectPickedCashbox(ctx context.Context, d *common.Deps, in pickedCashbox)
 		return "", refuseCloud(err)
 	}
 	// From here on a closed page must not leave half a change. The cloud took
-	// its time: a shift may be open by now.
+	// its time: a shift may be open by now, or the connection was changed.
 	ctx = context.WithoutCancel(ctx)
-	from, refusal := boundary()
-	if refusal != nil {
+	rec := fiscal.CloudAccount{Provider: fiscal.ProviderFiskaltrust, AccountID: in.id, AccessToken: token, Environment: fiscal.CloudEnvSandbox}
+	change := func() *easyRefusal {
+		signingChangeMu.Lock()
+		defer signingChangeMu.Unlock()
+		if now, _, err := d.Settings.Get(ctx, signingMarkKey); err != nil || now != mark {
+			return refuseEasy("replaced", easySuperseded) // not known is a no
+		}
+		from, refusal := boundary()
+		if refusal != nil {
+			return refusal
+		}
+		proof, err := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), country)
+		if err == nil && !proof.SameAccount(rec) {
+			err = clearSigningProof(ctx, d, in.actor, "account_changed")
+		}
+		if err != nil {
+			return serverError("clear the old proof", err)
+		}
+		if err := beforeSigningChange(ctx, d, old != rec, in.source != easySourceMy); err != nil {
+			return serverError("note the change", err)
+		}
+		if err := store.Save(rec); err != nil {
+			return serverError("save", err)
+		}
+		env := map[string]string{fiscal.SigningProviderEnvKey(country): rec.Environment}
+		if from == rec.Provider {
+			err = sdSet(ctx, d, env)
+		} else {
+			err = changeSigningProvider(ctx, d, in.actor, from, rec.Provider, env)
+		}
+		if err != nil {
+			// Saved but not in use: the test below says so (provider_inactive).
+			logging.L().Errorf("fiscal easy connect: store provider: %v", err)
+		}
+		return nil
+	}
+	if refusal := change(); refusal != nil {
 		return "", refusal
 	}
-	rec := fiscal.CloudAccount{Provider: fiscal.ProviderFiskaltrust, AccountID: in.id, AccessToken: token, Environment: fiscal.CloudEnvSandbox}
-	proof, err := fiscal.ReadProviderProof(ctx, fiscalSettingsReader(d), country)
-	if err == nil && !proof.SameAccount(rec) {
-		err = clearSigningProof(ctx, d, in.actor, "account_changed")
+	saved := map[string]any{"provider": rec.Provider, "environment": rec.Environment, "token_replaced": true, "source": in.source}
+	if in.source == easySourceMy {
+		saved["actor"] = easyActorMy
 	}
-	if err != nil {
-		return "", serverError("clear the old proof", err)
-	}
-	if err := store.Save(rec); err != nil {
-		return "", serverError("save", err)
-	}
-	env := map[string]string{fiscal.SigningProviderEnvKey(country): rec.Environment}
-	if in.source != easySourceMy {
-		env = signingChanged(env)
-	}
-	if from == rec.Provider {
-		err = sdSet(ctx, d, env)
-	} else {
-		err = changeSigningProvider(ctx, d, in.actor, from, rec.Provider, env)
-	}
-	if err != nil {
-		// Saved but not in use: the test below says so (provider_inactive).
-		logging.L().Errorf("fiscal easy connect: store provider: %v", err)
-	}
-	connectAudit(ctx, d, in.actor, "credential_saved", map[string]any{"provider": rec.Provider, "environment": rec.Environment, "token_replaced": true, "source": in.source})
+	connectAudit(ctx, d, in.actor, "credential_saved", saved)
 	step = testConnection(ctx, d, in.actor)
 	if last, ok := fiscalStatusLast(ctx, d); step != "" && (!ok || last.OK()) {
 		recordConnectStep(ctx, d, step) // the signer was not asked: no old result may stand
@@ -385,7 +422,7 @@ func cloudConnectFiscalProvider(ctx context.Context, d *common.Deps, p cloudsync
 	if acc, ok := signingAccount(ctx, d); ok && acc.AccountID == id && acc.Environment == fiscalconnect.Sandbox && easyTested(ctx, d) {
 		return "already connected", nil
 	}
-	if _, refusal := connectPickedCashbox(ctx, d, pickedCashbox{id: id, actor: tseSystemActor, source: easySourceMy, client: fiscalconnect.New(), directive: cloudsync.DirectiveID(ctx)}); refusal != nil {
+	if _, refusal := connectPickedCashbox(ctx, d, pickedCashbox{id: id, actor: cloudActor, source: easySourceMy, client: fiscalconnect.New(), directive: cloudsync.DirectiveID(ctx)}); refusal != nil {
 		return "", refused(refusal)
 	}
 	if err := sdSet(ctx, d, map[string]string{easyFromMyKey: time.Now().UTC().Format(time.RFC3339)}); err != nil {
@@ -487,7 +524,7 @@ func registerFiscalEasyConnect(mux *http.ServeMux, d *common.Deps, offer *easyOf
 	})
 
 	mux.HandleFunc("POST /api/settings/fiscal-provider/cashboxes/select", func(w http.ResponseWriter, r *http.Request) {
-		if !gate(w, r) {
+		if !ownPagePost(w, r) || !gate(w, r) {
 			return
 		}
 		actor, admin := signedInAdmin(r)
@@ -502,6 +539,10 @@ func registerFiscalEasyConnect(mux *http.ServeMux, d *common.Deps, offer *easyOf
 		_, refusal := connectPickedCashbox(r.Context(), d, pickedCashbox{id: r.PostFormValue("cashbox_id"), actor: actor, source: easySourcePicked, client: offer.client})
 		if refusal == nil {
 			http.Redirect(w, r, easyListPath+"?done=1", http.StatusSeeOther)
+			return
+		}
+		if refusal.code == easyAsksPIN {
+			today(w, r)
 			return
 		}
 		switch refusal.keys[0] {
@@ -520,7 +561,7 @@ func registerFiscalEasyConnect(mux *http.ServeMux, d *common.Deps, offer *easyOf
 // change settings has seen it.
 func registerEasyNotice(mux *http.ServeMux, d *common.Deps) {
 	mux.HandleFunc("POST /api/settings/fiscal-provider/cashboxes/notice-seen", func(w http.ResponseWriter, r *http.Request) {
-		if !canPerform(d, r, "settings") || tillFollowsMain(r.Context(), d) {
+		if !sameOriginRequest(r) || !canPerform(d, r, "settings") || tillFollowsMain(r.Context(), d) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}

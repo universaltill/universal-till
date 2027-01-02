@@ -73,7 +73,7 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 	// writable gates every POST: not a satellite (the token lives on the main
 	// till only), a signed-in admin, a signer that can answer.
 	writable := func(w http.ResponseWriter, r *http.Request) bool {
-		if !available(w, r) || !requireSetupAdmin(w, r) {
+		if !ownPagePost(w, r) || !available(w, r) || !requireSetupAdmin(w, r) {
 			return false
 		}
 		if tillFollowsMain(r.Context(), d) {
@@ -119,6 +119,8 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			renderConnect(w, r, d, http.StatusConflict, view.fail("unavailable", ""))
 			return
 		}
+		signingChangeMu.Lock()
+		defer signingChangeMu.Unlock()
 		store := fiscal.NewCloudAccountCredentialStore()
 		old, stored, err := store.Load()
 		if err != nil {
@@ -170,17 +172,18 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", perr)
 			return
 		}
+		if err := beforeSigningChange(ctx, d, old != rec, true); err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+			return
+		}
 		if err := store.Save(rec); err != nil {
 			logging.L().Errorf("fiscal connect: save failed")
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", nil)
 			return
 		}
 		country := d.CurrentState().Country
-		if err := sdSet(ctx, d, signingChanged(map[string]string{fiscal.SigningProviderEnvKey(country): env})); err != nil {
+		if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderEnvKey(country): env}); err != nil {
 			logging.L().Warnf("fiscal connect: store environment: %v", err)
-		}
-		if old != rec {
-			noteOtherAccount(ctx, d)
 		}
 		connectAudit(ctx, d, actor, "credential_saved", map[string]any{"provider": rec.Provider, "environment": env, "token_replaced": replaced})
 		redirect(w, r, connectKeyPfx+"saved")
@@ -201,6 +204,12 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			httpx.RenderError(w, r, code, key, perr)
 			return
 		}
+		signingChangeMu.Lock()
+		defer signingChangeMu.Unlock()
+		if err := beforeSigningChange(ctx, d, false, true); err != nil {
+			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
+			return
+		}
 		if err := clearSigningProof(ctx, d, actor, "account_removed"); err != nil {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
 			return
@@ -211,7 +220,7 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		country := d.CurrentState().Country
-		if err := sdSet(ctx, d, signingChanged(map[string]string{fiscal.SigningProviderEnvKey(country): ""})); err != nil {
+		if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderEnvKey(country): ""}); err != nil {
 			logging.L().Warnf("fiscal connect: clear environment: %v", err)
 		}
 		connectAudit(ctx, d, actor, "credential_removed", map[string]any{"provider": fiscal.ProviderFiskaltrust})
@@ -419,15 +428,36 @@ func recoverStep(ans providerStatusResult) string {
 	return ans.Step
 }
 
+// beforeSigningChange is written before the stored connection changes, and the
+// change stops if it cannot be: a passed test of another account must not count
+// for the new one (otherAccount), and a wish from my. that was waiting must not
+// undo a change made at this till (atTill).
+func beforeSigningChange(ctx context.Context, d *common.Deps, otherAccount, atTill bool) error {
+	if otherAccount {
+		if err := noteOtherAccount(ctx, d); err != nil {
+			return err
+		}
+	}
+	if atTill {
+		return sdSet(ctx, d, signingChanged(map[string]string{}))
+	}
+	return nil
+}
+
 // noteOtherAccount marks the last test result: it was not made with the
 // connection stored now.
-func noteOtherAccount(ctx context.Context, d *common.Deps) {
+func noteOtherAccount(ctx context.Context, d *common.Deps) error {
 	fiscalStatusLastMu.Lock()
 	defer fiscalStatusLastMu.Unlock()
-	if last, ok := fiscalStatusLast(ctx, d); ok && !last.OtherAccount {
-		last.OtherAccount = true
-		writeFiscalStatusLast(ctx, d, last)
+	if _, _, err := d.Settings.Get(ctx, fiscal.SigningProviderStatusKey(d.CurrentState().Country)); err != nil {
+		return err
 	}
+	last, ok := fiscalStatusLast(ctx, d)
+	if !ok || last.OtherAccount {
+		return nil
+	}
+	last.OtherAccount = true
+	return storeFiscalStatusLast(ctx, d, last)
 }
 
 // recordConnectStep stores a failed test that never reached the signer
