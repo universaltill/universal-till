@@ -1236,7 +1236,7 @@
       "sha256": "e80f8e80f3260be2ee9cb5adf769c2d8fda078b3c39594c88c0684d06893e76a"
     },
     "internal/pages/tax_file_warning.go": {
-      "sha256": "e276a16b250c8ac5e1a865fee6d5f9b0bd44cf62b675acb0e0c0613eba98e4e7"
+      "sha256": "df9fc0058d23f4e6e9e484abf216bbb94a0627fa852b3d7cebbe6f4c593daf12"
     },
     "internal/pages/tax_hook.go": {
       "sha256": "4debe450d3439ab0ac2e5f3d50544648ce7c458891d95f7c7ea993735d6b9c4a"

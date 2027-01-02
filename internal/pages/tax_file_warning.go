@@ -113,6 +113,7 @@ func noteTaxFile(ctx context.Context, d *common.Deps, file, code string, now tim
 		raw, _ := json.Marshal(p)
 		v = string(raw)
 	}
+	// settings-write:allow a "sync." key: this till's own note about its own files, per-till by prefix and never synced
 	if err := d.Settings.Set(ctx, taxFileKey(file), v); err != nil {
 		logging.L().Warnf("fiscal export: note a missing tax file: %v", err)
 	}
