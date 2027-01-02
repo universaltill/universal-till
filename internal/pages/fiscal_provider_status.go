@@ -286,6 +286,8 @@ type providerStatusLast struct {
 	StartStep   string `json:"start_step,omitempty"` // why the last start receipt was not accepted ("" = none, or accepted)
 	Recover     string `json:"recover,omitempty"`
 	RecoverStep string `json:"recover_step,omitempty"`
+	// OtherAccount: another connection was typed since this test.
+	OtherAccount bool `json:"other_account,omitempty"`
 }
 
 // fiscalStatusLastMu serialises every read-modify-write of the stored record

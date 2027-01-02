@@ -2080,6 +2080,7 @@ func buildCloudHooks(d *common.Deps, rederive func(context.Context)) cloudsync.H
 		},
 		// ut-docs#7617: a POST of this tick's body got a 2xx; the config and
 		// quick-button gates record "sent" only then (never on a 304 tick).
+		CheckinStarted: func(ctx context.Context) func() { return settleSigningChange(ctx, d) },
 		ReportPosted: func() {
 			configGate.markPosted()
 			qbGate.markPosted()

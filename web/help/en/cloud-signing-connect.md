@@ -5,12 +5,26 @@ section: Setting up your shop
 order: 115
 public: false
 summary: "Enter the CashBox id and access token of your cloud signing service on the main till, test the connection, and send a recovery receipt if the service reports a failure. Test mode only for now."
-routes: [/ui/settings/fiscal-provider/connect]
+routes: [/ui/settings/fiscal-provider/connect, /ui/settings/fiscal-provider/cashboxes]
 keywords: [signing, cloud, cashbox id, account id, access token, test connection, recovery receipt, germany, fiscal, provider]
 ---
 # Connect a cloud signing service
 
 This feature is **off by default** and ships for **testing only**. Germany is not live yet, so signatures made with this set-up are for testing. The page exists only on the **main till**, in a German shop, with the feature switch on, and only when a signing add-on that supports it is installed. This page describes what the till does. It does not say that your shop meets its legal duties.
+
+## The easy way: tap your CashBox
+
+If Universal Till has linked your fiskaltrust account to your shop, you type nothing. An admin signs in on the **main till**. No shift or sale may be open.
+
+1. Open **Menu > Administration > Fiscal / TSE provider** and tap **fiskaltrust**.
+2. Tap the **CashBox** of this till. Its name and outlet are the ones in your fiskaltrust account.
+3. Wait for the tick and **Connected**. The till fetched the key itself, tested the connection and keeps the key on this till only. No screen shows it.
+
+If it says **Not connected yet**, read the line below it and press **Try again**. To use another CashBox, tap **fiskaltrust** again and tap the other one. To fetch a new key for the same CashBox, tap the same one again.
+
+You can also choose the CashBox in Manage shop (my.). The main till then connects by itself and shows "fiskaltrust was connected from Manage shop." once. If a shift or a sale is open, the till refuses and Manage shop says why: close it, then tap again there. A change that you make at the till counts more than a choice that was still waiting in Manage shop.
+
+This way is for the test environment only, and it is off until we switch it on for your shop. If **fiskaltrust** does not open a list, use the steps below. They are also behind the link **Enter by hand**.
 
 ## What you need
 

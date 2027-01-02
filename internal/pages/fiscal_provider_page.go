@@ -10,6 +10,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/fiscal"
 	"github.com/universaltill/universal-till/internal/fiscal/signingdevice"
+	"github.com/universaltill/universal-till/internal/fiscalconnect"
 	"github.com/universaltill/universal-till/internal/httpx"
 	"github.com/universaltill/universal-till/internal/pages/common"
 )
@@ -108,6 +109,8 @@ func fiscalProviderUnavailable(w http.ResponseWriter, r *http.Request) {
 }
 
 func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
+	offer := &easyOffer{client: fiscalconnect.New()}
+	registerFiscalEasyConnect(mux, d, offer)
 	available := func(w http.ResponseWriter, r *http.Request) bool {
 		if !signingProviderAvailable(r.Context(), d) {
 			fiscalProviderUnavailable(w, r)
@@ -154,15 +157,19 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			"msgKey":        httpx.QueryMsgKey(r),
 			"blockers":      r.URL.Query()["blocked"],
 		}
+		page := "ui/pages/fiscal_provider.html"
+		if easyCards(r, d, offer, cur, oldChoice, providerData) {
+			page = "ui/pages/fiscal_provider_easy.html"
+		}
 		// One of the /admin tree's destinations (Fiscal cluster): an htmx request from
 		// that panel gets just the content block plus an out-of-band tree refresh, like
 		// /fiscal-register; a plain GET still gets the full standalone page.
 		if httpx.IsFragmentSwap(w, r) {
-			httpx.RenderContentFragment("ui/pages/fiscal_provider.html", providerData)(w, r)
+			httpx.RenderContentFragment(page, providerData)(w, r)
 			writeAdminTreeOOB(w, r, httpx.FuncsFor(httpx.RequestLocale(r)), "/ui/settings/fiscal-provider", adminTreeGroups(d, r))
 			return
 		}
-		httpx.Render("ui/pages/fiscal_provider.html", providerData)(w, r)
+		httpx.Render(page, providerData)(w, r)
 	})
 
 	mux.HandleFunc("POST /api/settings/fiscal-provider", func(w http.ResponseWriter, r *http.Request) {
@@ -219,35 +226,48 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			http.Redirect(w, r, "/ui/settings/fiscal-provider?msg=settings.fiscal_provider.confirm.title"+q, http.StatusSeeOther)
 			return
 		}
-		payload := map[string]any{
-			"from": from, "to": to, "actor": actor,
-			"serial":                 sdGet(ctx, d, keySDSerial),
-			"last_signature_counter": sdGet(ctx, d, keySDLastExportCtr),
-			"export_file_sha256":     sdGet(ctx, d, keySDLastExportSum),
-		}
-		if from == fiscal.ProviderHardware {
-			if c, err := signingdevice.Default().Counters(ctx); err == nil {
-				payload["last_tx"], payload["last_signature_counter"] = c.Tx, c.SignatureMax
-			}
-		}
-		// A mark earned with a cloud account ends with it (ut-docs#8922). While
-		// "from" is still the active provider, so the mark is recognised as its.
-		if fiscal.IsCloudAccountProvider(from) {
-			if err := clearSigningProof(ctx, d, actor, "provider_changed"); err != nil {
-				httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
-				return
-			}
-		}
-		// Selecting hardware does NOT set the configured key: only the wizard does.
-		if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderKey(country): to}); err != nil {
+		if err := changeSigningProvider(ctx, d, actor, from, to, signingChanged(map[string]string{})); err != nil {
 			httpx.RenderError(w, r, http.StatusInternalServerError, "fiscaldevice.error.server", err)
 			return
 		}
-		sdAudit(ctx, d, actor, "provider", "changed", payload)
-		ensureSigningDevice(ctx, d)
 		http.Redirect(w, r, "/ui/settings/fiscal-provider?msg=settings.fiscal_provider.changed", http.StatusSeeOther)
 	})
 	registerFiscalSigningSwitch(mux, d)
+}
+
+// changeSigningProvider stores the new provider, with the settings in extra
+// beside it, and journals the change. The caller has checked the person, the
+// main till and the boundary (providerBoundaryBlockers).
+func changeSigningProvider(ctx context.Context, d *common.Deps, actor, from, to string, extra map[string]string) error {
+	payload := map[string]any{
+		"from": from, "to": to, "actor": actor,
+		"serial":                 sdGet(ctx, d, keySDSerial),
+		"last_signature_counter": sdGet(ctx, d, keySDLastExportCtr),
+		"export_file_sha256":     sdGet(ctx, d, keySDLastExportSum),
+	}
+	if from == fiscal.ProviderHardware {
+		if c, err := signingdevice.Default().Counters(ctx); err == nil {
+			payload["last_tx"], payload["last_signature_counter"] = c.Tx, c.SignatureMax
+		}
+	}
+	// A mark earned with a cloud account ends with it (ut-docs#8922). While
+	// "from" is still the active provider, so the mark is recognised as its.
+	if fiscal.IsCloudAccountProvider(from) {
+		if err := clearSigningProof(ctx, d, actor, "provider_changed"); err != nil {
+			return err
+		}
+	}
+	// Selecting hardware does NOT set the configured key: only the wizard does.
+	kv := map[string]string{fiscal.SigningProviderKey(d.CurrentState().Country): to}
+	for k, v := range extra {
+		kv[k] = v
+	}
+	if err := sdSet(ctx, d, kv); err != nil {
+		return err
+	}
+	sdAudit(ctx, d, actor, "provider", "changed", payload)
+	ensureSigningDevice(ctx, d)
+	return nil
 }
 
 // sdOwnerPIN verifies an owner (admin/super_admin) PIN and returns that

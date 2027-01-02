@@ -286,6 +286,17 @@
   </div>
   {{ end }}
 
+  {{/* ADR-0298: the signing connection was made from Manage shop, not here. It
+       stays until somebody who may change settings has seen it. */}}
+  {{ if .fiscalFromMy }}
+  <div class="pos-notice info" role="status" data-persist id="fiscal-from-my" data-testid="fiscal-from-my">
+    <span class="notice-text">{{ T "settings.fiscal_easy.from_my" }}</span>
+    {{ if .fiscalFromMySeen }}<button type="button" class="notice-dismiss" aria-label="{{ T "notice.dismiss" }}"
+            hx-post="/api/settings/fiscal-provider/cashboxes/notice-seen" hx-swap="none"
+            data-after-request="ok hide:fiscal-from-my">✕</button>{{ end }}
+  </div>
+  {{ end }}
+
   {{/* ADR-0124 (ut-docs#3169): the shop's market forbids customer documents
        from a shadow till, so this till records sales but prints and shows
        no receipts. Persistent (no dismiss), a status surface, never a

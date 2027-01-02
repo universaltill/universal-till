@@ -113,8 +113,12 @@ func newHTTPTransport() *http.Transport {
 type Hooks struct {
 	// ShopSetup holds the handlers of the shop setup directives
 	// (shop_setup_directives.go), by directive type.
-	ShopSetup  map[string]ShopSetupHook
-	SetSetting func(ctx context.Context, key, value string) (string, error)
+	ShopSetup map[string]ShopSetupHook
+	// CheckinStarted runs before a check-in asks the cloud; the func it returns
+	// runs after every directive of that answer was handled, and not when the
+	// check-in failed.
+	CheckinStarted func(ctx context.Context) (handled func())
+	SetSetting     func(ctx context.Context, key, value string) (string, error)
 	// SetTillSetting handles the "set_till_setting" directive (ut-docs#2289;
 	// Decision 1 of the shared portal-till configuration design in
 	// universaltill/ut-docs#2306 — proposed as ADR-0095, PR not yet merged):
@@ -725,6 +729,10 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 	// this tick needs the full POST. The body is built first because its
 	// till-state part is what the hash covers. An unpaid check-in skips the
 	// GET and POSTs (planUnpaidCheckin).
+	handled := func() {}
+	if hooks.CheckinStarted != nil {
+		handled = hooks.CheckinStarted(ctx)
+	}
 	req := buildSyncRequest(ctx, cfg, settings, hooks)
 	nc := newNoticeClient(db, settings, hooks)
 	nc.attach(ctx, &req)
@@ -957,6 +965,7 @@ func tick(ctx context.Context, cfg *config.Config, db *sql.DB, hooks Hooks) (con
 		}
 		handleGenericDirective(ctx, cfg, db, d, hooks, &fetchDeferred, &applied)
 	}
+	handled()
 	// Tries marks of plugin_event directives the cloud withdrew go after a
 	// week, also when no event is not ready (review S2). One prefix read.
 	forgetStalePluginEventTries(ctx, data.NewSettingsRepo(db), notYetNow().UTC())

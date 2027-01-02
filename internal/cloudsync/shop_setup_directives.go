@@ -63,6 +63,7 @@ var shopSetupTypes = map[string]bool{
 	TypeSetPrinter: true, TypeFindPrinters: true, TypeSetStationPrinter: true, TypeSetItemStations: true,
 	TypeFindCardReaders: true, TypeAddCardReader: true, TypeChangeCardReader: true, TypeRemoveCardReader: true,
 	TypeSetShopCurrency: true, TypeSetReportStorage: true,
+	TypeConnectFiscalProvider: true,
 }
 
 // ShopSetupHook applies one shop setup directive and answers the short result
@@ -98,6 +99,19 @@ func WithImageFetch(ctx context.Context, fetch func(ctx context.Context, sha str
 	return context.WithValue(ctx, imageFetchKey{}, fetch)
 }
 
+type directiveIDKey struct{}
+
+// WithDirectiveID gives a handler the id of the directive it carries out.
+func WithDirectiveID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, directiveIDKey{}, id)
+}
+
+// DirectiveID is the value of WithDirectiveID, "" outside a directive.
+func DirectiveID(ctx context.Context) string {
+	id, _ := ctx.Value(directiveIDKey{}).(string)
+	return id
+}
+
 // FetchImage downloads a picture my. stored for this shop and checks it hashes
 // to sha. An unreachable cloud leaves the message pending, as for a catalogue
 // image.
@@ -114,7 +128,8 @@ func applyShopSetup(ctx context.Context, d directive, hooks Hooks) (status, msg 
 	if hook == nil {
 		return "failed", d.Type + " is not supported on this till"
 	}
-	msg, err := hook(WithImageFetch(ctx, hooks.fetchCatalogImage), ShopSetupPayload(d.Payload))
+	ctx = WithDirectiveID(WithImageFetch(ctx, hooks.fetchCatalogImage), d.ID)
+	msg, err := hook(ctx, ShopSetupPayload(d.Payload))
 	if err != nil {
 		noteReason(ctx, err)
 		return "failed", err.Error()

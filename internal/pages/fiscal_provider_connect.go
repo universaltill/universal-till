@@ -176,8 +176,11 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		country := d.CurrentState().Country
-		if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderEnvKey(country): env}); err != nil {
+		if err := sdSet(ctx, d, signingChanged(map[string]string{fiscal.SigningProviderEnvKey(country): env})); err != nil {
 			logging.L().Warnf("fiscal connect: store environment: %v", err)
+		}
+		if old != rec {
+			noteOtherAccount(ctx, d)
 		}
 		connectAudit(ctx, d, actor, "credential_saved", map[string]any{"provider": rec.Provider, "environment": env, "token_replaced": replaced})
 		redirect(w, r, connectKeyPfx+"saved")
@@ -208,7 +211,7 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			return
 		}
 		country := d.CurrentState().Country
-		if err := sdSet(ctx, d, map[string]string{fiscal.SigningProviderEnvKey(country): ""}); err != nil {
+		if err := sdSet(ctx, d, signingChanged(map[string]string{fiscal.SigningProviderEnvKey(country): ""})); err != nil {
 			logging.L().Warnf("fiscal connect: clear environment: %v", err)
 		}
 		connectAudit(ctx, d, actor, "credential_removed", map[string]any{"provider": fiscal.ProviderFiskaltrust})
@@ -228,29 +231,9 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		// by the GET after the redirect, so a reload never asks the signer again.
 		// ADR-0241 Decision 4.5: every attempt and its answer is journaled; the
 		// journal never holds a token (only ok/step).
-		actor := actorIDFor(r)
-		connectAudit(ctx, d, actor, "test_requested", map[string]any{"provider": fiscal.ProviderFiskaltrust})
-		result := func(ok bool, step string) {
-			connectAudit(ctx, d, actor, "test_result", map[string]any{"provider": fiscal.ProviderFiskaltrust, "ok": ok, "step": step})
-		}
-		switch {
-		case !fiscal.NewCloudAccountCredentialStore().Exists():
-			recordConnectStep(ctx, d, "no_credential")
-			result(false, "no_credential")
-		case !activeProviderIs(ctx, d, fiscal.ProviderFiskaltrust):
-			recordConnectStep(ctx, d, "provider_inactive")
-			result(false, "provider_inactive")
-		default:
-			asked, known := signingAccount(ctx, d)
-			ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpTest)
-			if known && !ans.Busy {
-				noteProviderAnswer(ctx, d, fiscalStatusOpTest, asked, actor, ans)
-			}
-			result(ans.OK, recoverStep(ans))
-			if ans.Busy {
-				renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
-				return
-			}
+		if testConnection(ctx, d, actorIDFor(r)) == "busy" {
+			renderConnect(w, r, d, http.StatusConflict, connectView{}.fail("step.busy", ""))
+			return
 		}
 		redirect(w, r, "")
 	})
@@ -308,6 +291,30 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		writeFiscalStatusLast(ctx, d, last)
 		redirect(w, r, "")
 	})
+}
+
+// testConnection asks the signer once and journals the attempt and its answer.
+// It returns the step that failed, "" when the test passed.
+func testConnection(ctx context.Context, d *common.Deps, actor string) string {
+	connectAudit(ctx, d, actor, "test_requested", map[string]any{"provider": fiscal.ProviderFiskaltrust})
+	step := ""
+	switch {
+	case !fiscal.NewCloudAccountCredentialStore().Exists():
+		step = "no_credential"
+		recordConnectStep(ctx, d, step)
+	case !activeProviderIs(ctx, d, fiscal.ProviderFiskaltrust):
+		step = "provider_inactive"
+		recordConnectStep(ctx, d, step)
+	default:
+		asked, known := signingAccount(ctx, d)
+		ans := askFiscalProviderStatus(ctx, d, fiscalStatusOpTest)
+		if known && !ans.Busy {
+			noteProviderAnswer(ctx, d, fiscalStatusOpTest, asked, actor, ans)
+		}
+		step = recoverStep(ans)
+	}
+	connectAudit(ctx, d, actor, "test_result", map[string]any{"provider": fiscal.ProviderFiskaltrust, "ok": step == "", "step": step})
+	return step
 }
 
 // liveAccount: a stored connection that is not to the test environment.
@@ -410,6 +417,17 @@ func recoverStep(ans providerStatusResult) string {
 		return "parse"
 	}
 	return ans.Step
+}
+
+// noteOtherAccount marks the last test result: it was not made with the
+// connection stored now.
+func noteOtherAccount(ctx context.Context, d *common.Deps) {
+	fiscalStatusLastMu.Lock()
+	defer fiscalStatusLastMu.Unlock()
+	if last, ok := fiscalStatusLast(ctx, d); ok && !last.OtherAccount {
+		last.OtherAccount = true
+		writeFiscalStatusLast(ctx, d, last)
+	}
 }
 
 // recordConnectStep stores a failed test that never reached the signer
