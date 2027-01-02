@@ -72,5 +72,5 @@ logs, audit and errors. Browser: `e2e/tests/fiscal-easy-connect.spec.ts` at 1024
 Found in the pictures and fixed: the card under the pointer turned green and looked
 like the chosen one.
 
-Open: no run against the real cloud or the fiskaltrust sandbox. The picture record of
-the manual topics `cloud-signing-connect` and `hardware-tse` needs the Linux run.
+Open: no run against the real cloud or the fiskaltrust sandbox. After the review the
+manual's pictures were made again in the Linux container: none changed because of this.

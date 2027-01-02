@@ -55,5 +55,5 @@ Before the code seven of ten failed; the other three hold what must not change.
 The manual's pictures show these pages as "not available on this till", so no pixel
 changed; the surface record was refreshed.
 
-Open: the picture record of two manual topics (`cloud-signing-connect`, `hardware-tse`)
-must be made again in the Linux container, because their text changed.
+After the review the manual's pictures were made again in the Linux container: none
+changed because of this.
