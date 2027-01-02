@@ -255,10 +255,10 @@
       "tr": "5e80ff3785c7e81a55c86a9f8e52c1d1864bde9ed39703f53aa8f29edb66260e"
     },
     "terms-notice": {
-      "en": "0545c3606d86d1b5b9d6365ec8924beede62079d647b3caf17fc1e64721db053",
-      "fa": "0545c3606d86d1b5b9d6365ec8924beede62079d647b3caf17fc1e64721db053",
-      "ar": "8248e403c2fbe7994871e3fc167d9c97e031a8be62a57d3d6d29fe3dbb792ddb",
-      "tr": "0545c3606d86d1b5b9d6365ec8924beede62079d647b3caf17fc1e64721db053"
+      "en": "0c667f75f48ca46779905102efa92772a051baa1193216f8f8a0cd1cec49dbee",
+      "fa": "0c667f75f48ca46779905102efa92772a051baa1193216f8f8a0cd1cec49dbee",
+      "ar": "526bd6cf3e70a9a2bd702f6af6623ac8a0a021a6d84c7feb72f27727e4d99371",
+      "tr": "0c667f75f48ca46779905102efa92772a051baa1193216f8f8a0cd1cec49dbee"
     },
     "till-designer": {
       "en": "76954317e4d7489c5bea7d143d47abf27dc0528f932496c27fa0677b41ebfb4f",
@@ -1248,10 +1248,10 @@
       "sha256": "77129a2b8e4afd578a60c6fff0ac18a6c8b909063466e56835f936585d719769"
     },
     "internal/pages/terms_accept.go": {
-      "sha256": "f6c754451bc594c2b9f77e265c5b2dddd9618572eecca2a04a7e6df4ac55761e"
+      "sha256": "145e062477d79cec7c3a4b09925d7355ca115602e0f3e58ea046f503c8e4379e"
     },
     "internal/pages/terms_notice.go": {
-      "sha256": "463ebffca95c767d69fa2b7dcf3be3d63aec71a6b0f04c5bc2431c3bb91aa91d"
+      "sha256": "1a3b3773d9f6573526e9206c411e3796e41013f0649fc26e3626272463972478"
     },
     "internal/pages/terms_notice_gate.go": {
       "sha256": "b0dfa1b682dd6b452cf0544ab1d1993e1a30c555a86e392aebee2014d5840959"
@@ -1332,10 +1332,10 @@
       "sha256": "08bbc018a7c13ab4bca4005fb1ef1e392929f1e41f7af0e7850b9f35b1276645"
     },
     "web/public/app.css": {
-      "sha256": "60aa3d6e8371020678449340b2a1c79d2c8285e83cc8e8ef586cb8d99dba022e"
+      "sha256": "b0f548c3e2823eecafe75ece1f5cf0dbbee90394c60de79ba1ccff9ca7eaa716"
     },
     "web/public/app.js": {
-      "sha256": "099bb33072f407d91ed47a04fdb998768ef1d458b38ec2e98706c1bc7250c946"
+      "sha256": "d36e87121f52b615d581dd97c8eeb9b5063f02d1b1c453030ccfe26788bd105c"
     },
     "web/public/assets/category-icons/aftershave.svg": {
       "sha256": "3d0fb2f186b2512eddf01566e9a4f8de21a1e35ad507daca86480204232f09d7"
@@ -2081,6 +2081,9 @@
     "web/public/table-cards.js": {
       "sha256": "54ed449fecae51b9d1b8a613ec914cc13969c3a73c75889b87b7a73da61fd38e"
     },
+    "web/public/terms-sign.js": {
+      "sha256": "d28dd269760b2f8ff3b5fc2e8065155b99b6e8e5d5262e1df36fbfa17fc2a1c2"
+    },
     "web/public/themes/amber.css": {
       "sha256": "d4d87cab8ca396e21fd49ff97b91b05f202c28a302e06a6ca0390cb839df7b31"
     },
@@ -2430,7 +2433,7 @@
       "sha256": "3d88269aaa71e33bc77a5ae3438d0f487e9555ec84850964a0e8597d9e4d2208"
     },
     "web/ui/pages/terms_sign.html": {
-      "sha256": "52718e4edea0a2cb79b801bbf5d1f0db7c7409afbdb3a6617d24f1f5be5b3988"
+      "sha256": "9730b7e5d206c596e68221b9a889db841a1102e7f750820266b6bba203deb124"
     },
     "web/ui/pages/tills_sections.html": {
       "sha256": "1c8381e44fbf1b61b1cef5285c06348da341b8b9509031d2f2fb0408d57223fd"
@@ -2943,7 +2946,10 @@
       "sha256": "51f9b25b99153781ee07600ab2441c372b91772bfeff36a730f4801f631c8eb5"
     },
     "web/ui/partials/terms_sign_texts.html": {
-      "sha256": "1f1466ed223bc8af204008ccd4eb8ead84588d1259959dcef03557dc2d4619f7"
+      "sha256": "fac523b0dc481fc3210575757c9157fd99596da6361bfe416044caca318f124d"
+    },
+    "web/ui/partials/terms_signed.html": {
+      "sha256": "c6212b694c1fc33c135309fb32ca7a7f6e6de93499ac1ea9c0b8b65a4781d9ed"
     },
     "web/ui/partials/test_shop_chip.html": {
       "sha256": "e713fe2f2dcc4d5e0c9cd6febc32920cec09a356c00d1f561a9cf0d33ab04c63"
