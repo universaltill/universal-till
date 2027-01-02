@@ -2766,7 +2766,7 @@
       "sha256": "2e45d1f5be9bbd3f96a8f737e6fd697248bbfd1ea065cc4e8a62583d45e33daf"
     },
     "web/ui/partials/report_archive_chip.html": {
-      "sha256": "57853cd116b90666a7686f83b71cda18eded13d396860953df655d4803614527"
+      "sha256": "861012f6e1ebaac03d45b9d0d3dcb926091f16a8da9ab13be84e53a5cbdb8abd"
     },
     "web/ui/partials/reports_eod_day_x.html": {
       "sha256": "d87c643fa118a052aad3bd79362d3e194372fd57a7277ba8d8fc48b8b8377f62"

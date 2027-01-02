@@ -14,7 +14,7 @@
      file of the signing service could not be fetched or stored (.code says
      why). Its sentence is in the chip, because a touch screen shows no title. */}}
 {{ if eq .state "tax_file" }}<a href="/help/cloud-signing-connect" class="sb-item sb-report-archive" data-testid="sb-tax-file" data-state="tax_file" data-code="{{ .code }}">
-  <span class="btn-ico" aria-hidden="true">{{ icon "folder-input" }}</span>
+  <span class="btn-ico" aria-hidden="true">{{ icon "notice-important" }}</span>
   <span class="sb-report-archive-text">{{ T "status.tax_file.label" }} {{ if eq .code "needs_product" }}{{ T "status.tax_file.needs_product" }}{{ else if eq .code "no_access" }}{{ T "status.tax_file.no_access" }}{{ else if eq .code "unreachable" }}{{ T "status.tax_file.unreachable" }}{{ else if eq .code "till" }}{{ T "status.tax_file.till" }}{{ else }}{{ T "status.tax_file.wait" }}{{ end }}</span>
 </a>{{ else }}
 <a href="/settings#settings-retention" class="sb-item sb-report-archive" data-testid="sb-report-archive" data-state="{{ .state }}"
