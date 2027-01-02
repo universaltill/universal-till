@@ -82,6 +82,7 @@ func TestTaxFileWarning_Codes(t *testing.T) {
 		"no connection":     {fetch: errors.New("dial"), code: "unreachable", at: time.Hour},
 		"our archive":       {send: fmt.Errorf("%w (400)", cloudsync.ErrRecordsRefused), code: "archive", at: time.Hour},
 		"full disk":         {full: true, code: "till", at: time.Hour},
+		"not found":         {fetch: &plugins.DownloadRefused{Status: 404, Product: true}, code: "empty", at: 6 * time.Hour},
 		"no file yet":       {code: "empty", at: 6 * time.Hour},
 	} {
 		t.Run(name, func(t *testing.T) {

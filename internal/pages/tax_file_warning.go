@@ -72,6 +72,8 @@ func taxFileCode(err error) string {
 		switch s := refused.Status; {
 		case s == http.StatusUnauthorized:
 			return taxFileNoAccess
+		case s == http.StatusNotFound: // whatever its text says: most likely not made yet
+			return taxFileEmpty
 		case s == http.StatusPaymentRequired, s == http.StatusForbidden, refused.Product:
 			return taxFileProduct
 		case s == http.StatusRequestTimeout, s == http.StatusTooManyRequests, s >= 500:
