@@ -5332,7 +5332,7 @@ window.utTabBarFade = function (el) {
   function syncDeadRows(open) {
     var dead = open && document.documentElement.classList.contains('ut-scrim-on');
     document.querySelectorAll('#nav-drawer a, #nav-drawer button').forEach(function (el) {
-      if (dead && !el.closest('.session-lock')) el.setAttribute('aria-disabled', 'true');
+      if (dead && !el.closest('.session-lock') && !(el.matches('.btn-power') && document.getElementById('terms-sign-window'))) el.setAttribute('aria-disabled', 'true');
       else el.removeAttribute('aria-disabled');
     });
   }
@@ -6151,3 +6151,55 @@ document.addEventListener('click', function (e) {
   t.hidden = !t.hidden;
   b.setAttribute('aria-expanded', String(!t.hidden));
 });
+
+// ADR-0289, ut-docs#9081: a question about the terms waits for the manager on
+// this open page (the status bar's poll says so, terms_opening.go). The sale is
+// finished first: not while a popup is open, somebody types or scans, or a field
+// holds typing that is not saved yet; the paid sale stays in sight until it is
+// closed, 20 seconds at most.
+(function () {
+  var touched = 0, paid = 0, typed = new Set();
+  // A search or scan field holds nothing that can be lost.
+  var NOT_KEPT = '[type="search"], [role="searchbox"], [name="code"], [type="hidden"], [type="button"], [type="submit"]';
+  document.addEventListener('input', function (e) {
+    var el = e.target;
+    if (el && el.matches && el.matches('input, textarea, select') && !el.matches(NOT_KEPT)) typed.add(el);
+  }, true);
+  function sent(root) {
+    typed.forEach(function (el) { if (root === el || root === el.form || root.contains(el)) typed.delete(el); });
+  }
+  document.addEventListener('htmx:afterRequest', function (e) {
+    var d = e.detail || {};
+    if (d.successful && d.elt && (d.requestConfig || {}).verb !== 'get') { sent(d.elt); if (d.elt.form) sent(d.elt.form); }
+  });
+  function differs(el) {
+    if (el.type === 'checkbox' || el.type === 'radio') return el.checked !== el.defaultChecked;
+    if (el.options) return Array.prototype.some.call(el.options, function (o) { return o.selected !== o.defaultSelected; });
+    return el.value !== el.defaultValue;
+  }
+  function unsaved() {
+    var any = false;
+    typed.forEach(function (el) {
+      if (!el.isConnected) typed.delete(el);
+      else if (el.getClientRects().length && differs(el)) any = true;
+    });
+    return any;
+  }
+  ['keydown', 'pointerdown', 'input'].forEach(function (n) {
+    window.addEventListener(n, function () { touched = Date.now(); }, { capture: true, passive: true });
+  });
+  document.addEventListener('ut:terms-ask', function () {
+    var now = Date.now();
+    if (!document.querySelector('.receipt-view')) paid = 0;
+    else if (!paid) paid = now;
+    if (paid && now - paid < 20000) return;
+    if (now - touched < 3000 || unsaved() || document.querySelector('dialog[open]') || document.documentElement.classList.contains('ut-scrim-on')) return;
+    window.location.assign('/terms-sign?next=' + encodeURIComponent(location.pathname + location.search + location.hash));
+  });
+  // A link that names a place on its page (/settings#...): the server hears it,
+  // so that the place is not lost when the question comes first.
+  document.addEventListener('htmx:configRequest', function (e) {
+    var d = e.detail || {}, i = String(d.path || '').indexOf('#');
+    if (d.boosted && i >= 0 && /^[\w-]{1,80}$/.test(d.path.slice(i + 1))) d.headers['X-UT-Nav-Hash'] = d.path.slice(i + 1);
+  });
+})();

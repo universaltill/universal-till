@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/universaltill/universal-till/internal/auth"
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/db"
 	"github.com/universaltill/universal-till/internal/enroll"
@@ -20,6 +21,24 @@ import (
 func fatalf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, format+"\n", args...)
 	os.Exit(2)
+}
+
+// seedUsers adds who signs in on the till of terms-window.spec.ts.
+func seedUsers(repo *data.AuthRepo) {
+	ctx := context.Background()
+	for _, u := range [][3]string{{"terms-manager", "admin", "482913"}, {"terms-cashier", "cashier", "135790"}} {
+		id, err := repo.CreateUser(ctx, u[0], u[0], u[1])
+		if err != nil {
+			fatalf("seed %s: %v", u[0], err)
+		}
+		hash, err := auth.HashPIN(u[2])
+		if err != nil {
+			fatalf("hash: %v", err)
+		}
+		if err := repo.SetUserPIN(ctx, id, hash); err != nil {
+			fatalf("pin of %s: %v", u[0], err)
+		}
+	}
 }
 
 func main() {
@@ -45,10 +64,17 @@ func main() {
 		fatalf("encode the question: %v", err)
 	}
 	settings := data.NewSettingsRepo(conn.DB)
-	for key, value := range map[string]string{termsnotice.KeyPulled: string(ask), "setup.completed": "true"} {
+	values := map[string]string{termsnotice.KeyPulled: string(ask), "setup.completed": "true"}
+	if os.Getenv("UT_E2E_TERMS_USERS") == "1" { // named, so that no other question stands in the way
+		values["store.name"], values["till.name"], values["store.city"] = "Demo Shop", "Front till", "Leeds"
+	}
+	for key, value := range values {
 		if err := settings.Set(context.Background(), key, value); err != nil {
 			fatalf("seed %s: %v", key, err)
 		}
+	}
+	if os.Getenv("UT_E2E_TERMS_USERS") == "1" {
+		seedUsers(data.NewAuthRepo(conn.DB))
 	}
 	fmt.Println("terms question seeded")
 }
