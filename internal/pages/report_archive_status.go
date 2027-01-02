@@ -85,7 +85,8 @@ func reportArchiveChipState(ctx context.Context, d *common.Deps) (state string, 
 // registerReportArchiveChip: GET /ui/report-archive-chip, polled from the
 // status bar on every page (base.html), same shape as /ui/cloud-auth-chip.
 // Empty 200 unless the cloud refused the report upload (402, or 403 not the
-// main till) or holds a different copy of some reports (parked, 409); then a
+// main till) or holds a different copy of some reports (parked, 409), or an
+// official tax file is missing (tax_file_warning.go, shown first); then a
 // status chip — never a modal, the till keeps every report locally —
 // linking to Settings → Report retention for a viewer who may open
 // Settings.
@@ -95,6 +96,10 @@ func registerReportArchiveChip(mux *http.ServeMux, d *common.Deps) {
 		// sees it (a cashier can neither act on it nor follow its link).
 		if !canPerform(d, r, "settings") {
 			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if code := taxFileChipCode(r.Context(), d, time.Now()); code != "" {
+			httpx.RenderPartial("ui/partials/report_archive_chip.html", map[string]any{"state": "tax_file", "code": code})(w, r)
 			return
 		}
 		state, parked := reportArchiveChipState(r.Context(), d)

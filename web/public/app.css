@@ -756,6 +756,8 @@ html[dir="rtl"] .back-arrow { transform: scaleX(-1); }
      one tall row each (three rows, ~190px) and covered the content. One row that scrolls sideways. */
   body:not(.sale-screen) .statusbar { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
   body:not(.sale-screen) .statusbar > * { flex: 0 0 auto; }
+  /* A whole sentence (ut-docs#8977): it wraps at the screen's width, so nobody has to swipe to read it. */
+  body:not(.sale-screen) .statusbar > #sb-report-archive-mount { max-inline-size: calc(100vw - 2rem); }
   .logo { flex-direction: row; gap: .55rem; padding: .15rem .35rem; }
   .logo img { height: 2.4rem; }
   .app-name { position: static; width: auto; height: auto; margin: 0;

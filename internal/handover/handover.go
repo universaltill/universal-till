@@ -33,6 +33,12 @@ const SettingFollowedDevice = "sync.followed_main_device_id"
 // prefix).
 const SettingLocallyPromoted = "sync.main_promoted_locally"
 
+// SettingWasMain holds this till's own device id from the moment it stopped
+// being the main till in place, with its own sales still in its database. A till
+// that joins by copying the main till's database has no such mark, so it never
+// takes the copy for its own days (ut-docs#8977).
+const SettingWasMain = "sync.was_main_device_id"
+
 // LocallyPromotedUnknown is SettingLocallyPromoted's value while the till does
 // not know which device the stale designation names.
 const LocallyPromotedUnknown = "1"

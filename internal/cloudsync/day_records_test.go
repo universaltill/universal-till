@@ -24,6 +24,7 @@ import (
 type dayCloud struct {
 	mu      sync.Mutex
 	enabled bool
+	ownDays []map[string]string
 	status  int
 	gets    int
 	posts   []reportArchiveUpload
@@ -42,7 +43,7 @@ func (c *dayCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"coverage": []any{}, "day_records": map[string]any{"enabled": c.enabled}}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"coverage": []any{}, "day_records": map[string]any{"enabled": c.enabled, "own_days": c.ownDays}}})
 		return
 	}
 	var u reportArchiveUpload

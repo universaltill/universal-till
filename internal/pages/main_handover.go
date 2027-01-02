@@ -147,6 +147,9 @@ func applyMainDesignation(ctx context.Context, d *common.Deps, des handover.Desi
 		}
 		_ = d.Settings.Set(ctx, handover.SettingFollowedDevice, des.MainDeviceID)
 		if action == handover.ActionDemote {
+			if err := d.Settings.Set(ctx, handover.SettingWasMain, self.DeviceID); err != nil {
+				logging.L().Warnf("main handover: could not note that this till was the main till: %v", err)
+			}
 			logMainChange(ctx, d, now, actorCloud, reasonCloudDesignation, self.DeviceID, des.MainDeviceID, des.LinkVersion)
 		}
 	case handover.ActionWait:

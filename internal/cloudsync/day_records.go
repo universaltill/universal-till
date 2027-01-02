@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/universaltill/universal-till/internal/data"
 	"github.com/universaltill/universal-till/internal/dayrecords"
 	"github.com/universaltill/universal-till/internal/enroll"
+	"github.com/universaltill/universal-till/internal/handover"
 	"github.com/universaltill/universal-till/internal/logging"
 )
 
@@ -72,17 +74,25 @@ func sendDayRecords(ctx context.Context, cfg *config.Config, db *sql.DB, now tim
 	if signed, err := repo.HasSignedSales(ctx); err != nil || !signed {
 		return err
 	}
-	if takes, err := ArchiveTakesRecords(ctx, cfg, db); err != nil || !takes {
+	takes, own, err := askArchive(ctx, cfg, db)
+	if err != nil || !takes {
 		return err
 	}
 	storeID := enroll.Effective(cfg).Marketplace.StoreID
 	today := now.Format(time.DateOnly)
-	days, err := repo.DueDays(ctx, today, now.AddDate(0, 0, -dayRecordsRecheckDays).Format(time.DateOnly), dayRecordsLook)
+	before := today
+	if len(own) > 0 { // a former main till: also today, if that was its last day
+		before = now.AddDate(0, 0, 1).Format(time.DateOnly)
+	}
+	days, err := repo.DueDays(ctx, before, now.AddDate(0, 0, -dayRecordsRecheckDays).Format(time.DateOnly), dayRecordsLook)
 	if err != nil {
 		return err
 	}
 	sent := 0
 	for _, day := range days {
+		if len(own) > 0 && !slices.ContainsFunc(own, func(s daySpan) bool { return s.From <= day && day <= s.To && (day < today || day == s.To) }) {
+			continue
+		}
 		ok, err := sendDay(ctx, cfg, repo, storeID, day)
 		if err != nil {
 			return fmt.Errorf("%s: %w", day, err)
@@ -136,37 +146,71 @@ func sendDay(ctx context.Context, cfg *config.Config, repo *data.DayRecordsRepo,
 
 // dayRecordsWanted asks the cloud whether it takes this shop's packages. A
 // cloud that does not know them yet does not say so: no.
-func dayRecordsWanted(ctx context.Context, cfg *config.Config) (bool, error) {
+func dayRecordsWanted(ctx context.Context, cfg *config.Config) (bool, []daySpan, error) {
 	m := enroll.Effective(cfg).Marketplace
 	u := strings.TrimRight(m.EndpointURL, "/") + reportArchivePath + "?store_id=" + url.QueryEscape(m.StoreID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+m.MerchantToken)
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, &statusError{Path: reportArchivePath, StatusCode: resp.StatusCode}
+		return false, nil, &statusError{Path: reportArchivePath, StatusCode: resp.StatusCode}
 	}
 	var answer struct {
 		Data struct {
 			DayRecords struct {
-				Enabled bool `json:"enabled"`
+				Enabled bool      `json:"enabled"`
+				OwnDays []daySpan `json:"own_days"`
 			} `json:"day_records"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&answer); err != nil {
-		return false, fmt.Errorf("read the archive's answer: %w", err)
+		return false, nil, fmt.Errorf("read the archive's answer: %w", err)
 	}
-	return answer.Data.DayRecords.Enabled, nil
+	return answer.Data.DayRecords.Enabled, answer.Data.DayRecords.OwnDays, nil
+}
+
+// daySpan is a range of sales days, both ends included.
+type daySpan struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// askArchive says whether this till may send its day packages now. own is set
+// for a former main till: only the days on which it was the main till, as the
+// cloud's own record says. A till that follows another one may send them only when it
+// still holds its own sales (handover.SettingWasMain).
+func askArchive(ctx context.Context, cfg *config.Config, db *sql.DB) (takes bool, own []daySpan, err error) {
+	settings := data.NewSettingsRepo(db)
+	primary, _, err := settings.Get(ctx, "sync.primary_url")
+	if err != nil {
+		return false, nil, err
+	}
+	joined := strings.TrimSpace(primary) != ""
+	if joined {
+		mark, _, err := settings.Get(ctx, handover.SettingWasMain)
+		if err != nil || mark == "" {
+			return false, nil, err
+		}
+		if id, _, err := settings.Get(ctx, "marketplace.device_id"); err != nil || id != mark {
+			return false, nil, err
+		}
+	}
+	if _, replaced := enroll.ReplacedState(ctx, settings); replaced {
+		return false, nil, nil
+	}
+	takes, own, err = dayRecordsWanted(ctx, cfg)
+	return takes && (!joined || len(own) > 0), own, err
 }
 
 // ErrRecordsRefused: the archive will never take this package as it is.
@@ -182,7 +226,8 @@ func ArchiveTakesRecords(ctx context.Context, cfg *config.Config, db *sql.DB) (b
 	if _, replaced := enroll.ReplacedState(ctx, settings); replaced {
 		return false, nil
 	}
-	return dayRecordsWanted(ctx, cfg)
+	takes, _, err := dayRecordsWanted(ctx, cfg)
+	return takes, err
 }
 
 // SendRecords uploads one package of kind.

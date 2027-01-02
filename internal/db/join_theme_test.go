@@ -106,7 +106,7 @@ func TestApplyReplicaIdentityDropsStaleOrderNoTillNo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	if _, err := d.Exec(`INSERT INTO settings (key, value) VALUES ('sync.order_no_till_no', '5')`); err != nil {
+	if _, err := d.Exec(`INSERT INTO settings (key, value) VALUES ('sync.order_no_till_no', '5'), ('sync.was_main_device_id', 'dev-1')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := StageReplicaIdentity(path, ReplicaIdentity{PrimaryURL: "http://primary.local", TillID: "till-2", Bearer: "b", ReceiptPrefix: "M1a2b3c4d-"}); err != nil {
@@ -117,5 +117,9 @@ func TestApplyReplicaIdentityDropsStaleOrderNoTillNo(t *testing.T) {
 	}
 	if v, ok := settingRow(t, d, "sync.order_no_till_no"); ok {
 		t.Errorf("sync.order_no_till_no = %q after join, want no row", v)
+	}
+	// The sales are the main till's now: this till may not send them as its own.
+	if v, ok := settingRow(t, d, "sync.was_main_device_id"); ok {
+		t.Errorf("sync.was_main_device_id = %q after join, want no row", v)
 	}
 }
