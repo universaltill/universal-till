@@ -2,6 +2,7 @@
   "activate_register",
   "add_card_reader",
   "change_card_reader",
+  "connect_fiscal_provider",
   "delete_modifier_group.only_unused",
   "find_card_readers",
   "find_printers",

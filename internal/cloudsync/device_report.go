@@ -36,6 +36,7 @@ var deviceReportTypes = map[string]bool{
 	TypeRemoveCardReader:          true, // card_reader_setup
 	TypeSetShopCurrency:           true, // shop_basics
 	TypeSetReportStorage:          true, // shop_basics
+	TypeConnectFiscalProvider:     true, // fiscal_signing
 }
 
 // appliedKinds is what this tick's applied directives changed, for the

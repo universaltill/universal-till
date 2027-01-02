@@ -65,7 +65,7 @@
     {{ if and .canChange (ne .current .cloudProvider) }}
     <form method="post" action="/api/settings/fiscal-provider">
       <input type="hidden" name="provider" value="{{ .cloudProvider }}">
-      <label>{{ T "settings.fiscal_provider.confirm.pin" }} <input type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required></label>
+      {{ if not .noPIN }}<label>{{ T "settings.fiscal_provider.confirm.pin" }} <input type="password" name="owner_pin" inputmode="numeric" autocomplete="off" required></label>{{ end }}
       <button type="submit" class="btn primary">{{ T "settings.fiscal_provider.choose" }}</button>
     </form>
     {{ end }}

@@ -439,6 +439,7 @@ func TestSigningProof_NoEditorMayWriteIt(t *testing.T) {
 	for _, key := range []string{
 		"fiscal.signing_provider_proof.de", "fiscal.signing_provider_env.de",
 		"fiscal.signing_provider_status.de", "fiscal.signing_provider.de",
+		signingMarkKey, signingSettledKey, easyFromMyKey,
 		"entitlement.de_fiscal_production", "entitlement.test_shop", // ut-docs#8924: the cloud's answers
 	} {
 		if !tillOwnedFiscalKey(key) {

@@ -23,7 +23,7 @@ func TestShopSetupHooksAreWired(t *testing.T) {
 		"generate_missing_skus", "set_payment_settings", "set_sell_screen", "start_update",
 		cloudsync.TypeSetPrinter, cloudsync.TypeFindPrinters, cloudsync.TypeSetStationPrinter, cloudsync.TypeSetItemStations,
 		cloudsync.TypeFindCardReaders, cloudsync.TypeAddCardReader, cloudsync.TypeChangeCardReader, cloudsync.TypeRemoveCardReader,
-		cloudsync.TypeSetShopCurrency, cloudsync.TypeSetReportStorage,
+		cloudsync.TypeSetShopCurrency, cloudsync.TypeSetReportStorage, "connect_fiscal_provider",
 	}
 	got := make([]string, 0, len(hooks.ShopSetup))
 	for k, h := range hooks.ShopSetup {

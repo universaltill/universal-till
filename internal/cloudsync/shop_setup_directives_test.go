@@ -3,6 +3,9 @@ package cloudsync
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -21,6 +24,7 @@ var shopSetupWant = []string{
 	"set_printer", "find_printers", "set_station_printer", "set_item_stations",
 	"find_card_readers", "add_card_reader", "change_card_reader", "remove_card_reader",
 	"set_shop_currency", "set_report_storage",
+	"connect_fiscal_provider",
 }
 
 // shopSetupPerTill are the types for one till's own printers; the rest is
@@ -36,7 +40,9 @@ func TestShopSetupTypesAreRegistered(t *testing.T) {
 		if !shopSetupTypes[typ] {
 			t.Errorf("%s is not registered", typ)
 		}
-		if got, want := mainTillOnlyTypes[typ], !shopSetupPerTill[typ]; got != want {
+		// connect_fiscal_provider names its till in the cloud; another till
+		// answers not_main_till instead of leaving it to wait.
+		if got, want := mainTillOnlyTypes[typ], !shopSetupPerTill[typ] && typ != TypeConnectFiscalProvider; got != want {
 			t.Errorf("%s main till only = %v, want %v", typ, got, want)
 		}
 		if got, want := deviceTargetedTypes[typ], shopSetupPerTill[typ]; got != want {
@@ -81,5 +87,51 @@ func TestShopSetupReportKeysAreGated(t *testing.T) {
 		if !gatedReportKey[k] {
 			t.Errorf("%s would force a full check-in every tick: not in GatedReportKeys", k)
 		}
+	}
+}
+
+func TestShopSetupKnowsItsDirective(t *testing.T) {
+	got := ""
+	hooks := Hooks{ShopSetup: map[string]ShopSetupHook{"test_print": func(ctx context.Context, _ ShopSetupPayload) (string, error) {
+		got = DirectiveID(ctx)
+		return "", nil
+	}}}
+	apply(t.Context(), directive{ID: "d-1", Type: "test_print"}, hooks)
+	if got != "d-1" {
+		t.Errorf("directive id %q", got)
+	}
+}
+
+// CheckinStarted comes before the question, its func after the last directive
+// of the answer; a failed check-in handled nothing.
+func TestCheckinStartedAndHandled(t *testing.T) {
+	db := openMigratedDB(t, "checkin_handled.db")
+	var steps []string
+	hooks := Hooks{
+		CheckinStarted: func(context.Context) func() {
+			steps = append(steps, "start")
+			return func() { steps = append(steps, "handled") }
+		},
+		SetSetting: func(context.Context, string, string) (string, error) {
+			steps = append(steps, "directive")
+			return "", nil
+		},
+	}
+	cloud := &fakeCloud{directives: []map[string]any{{"id": "d-1", "type": "set_setting", "payload": map[string]any{"key": "display.osk", "value": "on"}}}}
+	srv := httptest.NewServer(cloud.handler())
+	defer srv.Close()
+	if err := Tick(t.Context(), testCfg(srv.URL), db.DB, hooks); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(steps, " "); got != "start directive handled" {
+		t.Errorf("steps %q", got)
+	}
+	steps = nil
+	srv.Close()
+	if err := Tick(t.Context(), testCfg(srv.URL), db.DB, hooks); err == nil {
+		t.Fatal("no error")
+	}
+	if slices.Contains(steps, "handled") {
+		t.Errorf("a failed check-in: %v", steps)
 	}
 }
