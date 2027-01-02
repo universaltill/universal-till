@@ -14,7 +14,7 @@ This feature is **off by default** and ships for **testing only**. Germany is no
 
 ## What you need
 
-You need your shop's own account with the signing service (its own contract and support), the **CashBox id** and an **access token** from that account, and the **owner PIN**. The till keeps only the token, on this till only.
+You need your shop's own account with the signing service (its own contract and support), the **CashBox id** and an **access token** from that account. An **admin must be signed in** on the till: for anybody else these pages do not open, and the till says so. The till keeps only the token, on this till only.
 
 ## Connect step by step
 
@@ -44,7 +44,7 @@ Open **Menu > Administration > Fiscal / TSE provider**.
 
 ### Step 7 – Choose the service
 
-On the **fiskaltrust** card, type the **Owner PIN** and press **Choose**. If the card already says it is the current provider, skip this step.
+On the **fiskaltrust** card, press **Choose**. If the card already says it is the current provider, skip this step.
 
 ### Step 8 – Open the connect page
 
@@ -62,15 +62,11 @@ Paste the token into **Access token**.
 
 Leave **Environment** on **Test environment**. It is the only one offered until the add-on reports a live one.
 
-### Step 12 – Type the owner PIN
+### Step 12 – Save
 
-Type the PIN into **Owner PIN**.
+Press **Save**. The till asks for the **Owner PIN** only for a live environment: when you choose it, and when you change an account that is already live. You see "Token stored" next to **Access token**.
 
-### Step 13 – Save
-
-Press **Save**. You see "Token stored" next to **Access token**.
-
-### Step 14 – Test the connection
+### Step 13 – Test the connection
 
 Press **Test connection**. The result shows under **Result**; see the list further down if it did not pass. If there is no **Test connection** button, the add-on cannot be tested yet.
 
@@ -78,7 +74,7 @@ Press **Test connection**. The result shows under **Result**; see the list furth
 
 The token is never shown again. To change only the CashBox id, leave the token field empty: the stored token is kept. **Remove token** (owner PIN, then a question) makes this till forget it; signing then stops until you enter a token again, and sales are still finished. In a shop that already takes real sales with the live account, removing the token, or saving another CashBox id or environment, also stops real sales until both steps below are done again.
 
-A satellite till holds no token and shows no account details: it shows only a note that the signing service is set up at the main till. Only the owner can change or test the connection, and only on the main till.
+A satellite till holds no token and shows no account details: it shows only a note that the signing service is set up at the main till. Only a signed-in admin can change or test the connection, and only on the main till.
 
 ## Two steps before real sales
 

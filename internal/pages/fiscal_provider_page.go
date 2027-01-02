@@ -117,7 +117,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 	}
 
 	mux.HandleFunc("GET /ui/settings/fiscal-provider", func(w http.ResponseWriter, r *http.Request) {
-		if !available(w, r) || !requirePage(d, w, r, "settings") {
+		if !available(w, r) || !requireSetupAdmin(w, r) || !requirePage(d, w, r, "settings") {
 			return
 		}
 		ctx := r.Context()
@@ -133,7 +133,9 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 			oldChoice = cur != fiscal.ProviderNone
 			cur = fiscal.ProviderNone
 		}
+		_, admin := signedInAdmin(r)
 		providerData := map[string]any{
+			"noPIN":         admin,
 			"title":         httpx.T(httpx.RequestLocale(r), "settings.fiscal_provider.title"),
 			"theme":         d.ResolvedTheme(r),
 			"menuItems":     d.MenuSnapshot(),
@@ -164,7 +166,7 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 	})
 
 	mux.HandleFunc("POST /api/settings/fiscal-provider", func(w http.ResponseWriter, r *http.Request) {
-		if !available(w, r) {
+		if !available(w, r) || !requireSetupAdmin(w, r) {
 			return
 		}
 		ctx := r.Context()
@@ -182,9 +184,13 @@ func registerFiscalProvider(mux *http.ServeMux, d *common.Deps) {
 		pin := r.FormValue("owner_pin")
 		delete(r.PostForm, "owner_pin")
 		delete(r.Form, "owner_pin")
-		actor, ok := sdOwnerPIN(d, w, r, pin)
-		if !ok {
-			return
+		actor, admin := signedInAdmin(r)
+		// "None" stops signing, like the signing switch: it asks each time.
+		if !admin || to == fiscal.ProviderNone {
+			var ok bool
+			if actor, ok = sdOwnerPIN(d, w, r, pin); !ok {
+				return
+			}
 		}
 		if !fiscal.Selectable(to, signingdevice.Drivers()) && !fiscal.SelectableCloud(to, signingProviderFlagOn(d), fiscalStatusAvailable(ctx, d)) {
 			httpx.RenderError(w, r, http.StatusConflict, "settings.fiscal_provider.not_available", nil)
@@ -274,7 +280,7 @@ func ownerPINCheck(d *common.Deps, r *http.Request, pin string) (id string, code
 	case aerr != nil:
 		return "", http.StatusInternalServerError, "fiscaldevice.error.server", aerr
 	}
-	if approver.Role != "admin" && approver.Role != "super_admin" {
+	if !isAdminRole(approver.Role) {
 		return "", http.StatusForbidden, "fiscaldevice.error.owner_required", nil
 	}
 	return approver.ID, 0, "", nil

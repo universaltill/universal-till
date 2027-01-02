@@ -20,6 +20,9 @@ func registerFiscalSigningSwitch(mux *http.ServeMux, d *common.Deps) {
 			fiscalProviderUnavailable(w, r)
 			return
 		}
+		if !requireSetupAdmin(w, r) {
+			return
+		}
 		ctx := r.Context()
 		if tillFollowsMain(ctx, d) {
 			httpx.RenderError(w, r, http.StatusConflict, "settings.fiscal_provider.satellite_readonly", nil)

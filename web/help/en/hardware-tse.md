@@ -14,9 +14,9 @@ This feature ships for **testing only**. Germany is not live yet, so signatures 
 
 ## Choose the provider
 
-**Menu > Administration > Fiscal / TSE provider** lists the ways this shop can sign its sales. **None** is the default, and the one signing service you can choose is **fiskaltrust**. A till that stored one of the older choices, which can no longer be used, shows **None** with a note that an older choice is still saved; change to **None** or choose fiskaltrust to clear it. If a signing card was set up on this till and this build cannot read it, the till refuses the change. Changing the provider needs the owner's PIN, and only when nothing is open: no open shift, no sale on hold and no open transaction on a card. Leaving the hardware provider also needs a saved, checked export that covers everything the card signed. Satellite tills show the choice but cannot change it.
+**Menu > Administration > Fiscal / TSE provider** lists the ways this shop can sign its sales. **None** is the default, and the one signing service you can choose is **fiskaltrust**. A till that stored one of the older choices, which can no longer be used, shows **None** with a note that an older choice is still saved; change to **None** or choose fiskaltrust to clear it. If a signing card was set up on this till and this build cannot read it, the till refuses the change. Only a signed-in admin can open this page. Choosing fiskaltrust needs no PIN; changing to **None** stops signing and needs the owner's PIN. Both work only when nothing is open: no open shift, no sale on hold and no open transaction on a card. Leaving the hardware provider also needs a saved, checked export that covers everything the card signed. Satellite tills show the choice but cannot change it.
 
-A cloud signing service appears as its own card, with a **Connect** button, only when a signing add-on for it is installed. Choosing it works the same way (owner PIN, nothing open). See [Connect a cloud signing service](/help/cloud-signing-connect) for entering its CashBox id and access token.
+A cloud signing service appears as its own card, with a **Connect** button, only when a signing add-on for it is installed. Choosing it works only when nothing is open. See [Connect a cloud signing service](/help/cloud-signing-connect) for entering its CashBox id and access token.
 
 ## Set the card up (once)
 

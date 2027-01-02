@@ -71,9 +71,9 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		return true
 	}
 	// writable gates every POST: not a satellite (the token lives on the main
-	// till only), the owner role, a signer that can answer.
+	// till only), a signed-in admin, a signer that can answer.
 	writable := func(w http.ResponseWriter, r *http.Request) bool {
-		if !available(w, r) {
+		if !available(w, r) || !requireSetupAdmin(w, r) {
 			return false
 		}
 		if tillFollowsMain(r.Context(), d) {
@@ -94,7 +94,7 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 	}
 
 	mux.HandleFunc("GET /ui/settings/fiscal-provider/connect", func(w http.ResponseWriter, r *http.Request) {
-		if !available(w, r) || !requirePage(d, w, r, "settings") {
+		if !available(w, r) || !requireSetupAdmin(w, r) || !requirePage(d, w, r, "settings") {
 			return
 		}
 		renderConnect(w, r, d, http.StatusOK, connectView{})
@@ -145,14 +145,19 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 			}
 			token = old.AccessToken // empty with a stored token keeps it
 		}
-		actor, code, key, perr := ownerPINCheck(d, r, pin)
-		if code != 0 {
-			if code == http.StatusForbidden {
-				renderConnect(w, r, d, code, view.fail("pin_wrong", "owner_pin"))
+		actor, admin := signedInAdmin(r)
+		// A live connection, the new one or the one it replaces, asks each time.
+		if !admin || env != fiscal.CloudEnvSandbox || liveAccount(old, stored) {
+			id, code, key, perr := ownerPINCheck(d, r, pin)
+			if code != 0 {
+				if code == http.StatusForbidden {
+					renderConnect(w, r, d, code, view.fail("pin_wrong", "owner_pin"))
+					return
+				}
+				httpx.RenderError(w, r, code, key, perr)
 				return
 			}
-			httpx.RenderError(w, r, code, key, perr)
-			return
+			actor = id
 		}
 		rec := fiscal.CloudAccount{Provider: fiscal.ProviderFiskaltrust, AccountID: accountID, AccessToken: strings.TrimSpace(token), Environment: env}
 		// The proof belongs to one account in one environment. It goes first: if
@@ -303,6 +308,11 @@ func registerFiscalProviderConnect(mux *http.ServeMux, d *common.Deps) {
 		writeFiscalStatusLast(ctx, d, last)
 		redirect(w, r, "")
 	})
+}
+
+// liveAccount: a stored connection that is not to the test environment.
+func liveAccount(acc fiscal.CloudAccount, stored bool) bool {
+	return stored && acc.Environment != fiscal.CloudEnvSandbox
 }
 
 // canStartQueue: the stored account is a live one of a shop that may sign for
@@ -466,7 +476,12 @@ func renderConnect(w http.ResponseWriter, r *http.Request, d *common.Deps, statu
 	}
 	last, hasLast := fiscalStatusLast(ctx, d)
 	hasLast = hasLast && !last.At.IsZero() // a raised flag alone is not a test result
+	_, admin := signedInAdmin(r)
 	view := map[string]any{
+		// Save goes without the PIN; the field stays at hand for the live choice.
+		"noPIN":       admin && !liveAccount(rec, stored),
+		"liveOffered": slices.ContainsFunc(envs, func(e string) bool { return e != fiscal.CloudEnvSandbox }),
+		"liveChosen":  env != fiscal.CloudEnvSandbox,
 		"title":       httpx.T(loc, connectKeyPfx+"title"),
 		"theme":       d.ResolvedTheme(r),
 		"menuItems":   d.MenuSnapshot(),
