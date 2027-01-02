@@ -1,6 +1,7 @@
 # The editor never shows another item's variants (ut-docs#9079)
 
-Date: 2027-01-01. Status: written by the author (Claude Opus 5.6), independently reviewed at the end: **fix first**.
+Date: 2027-01-01. Status: written by the author (Claude Opus 5.6), independently reviewed: **ship**, as of
+`175b2d139` (round 2, at the end).
 
 ## The fault
 
@@ -84,3 +85,23 @@ panel in this repo does that.
 - 4: the stored copies were made again. Their differences are the lines of the two cards and nothing else.
 - Left as it is: a save and a load of the same item, where the save is answered last, still draws the rows
   again. On a slow main till the load can be older than the save, so the save must win.
+
+## Independent review, round 2: `175b2d139`
+
+**Verdict: ship.** All four findings are fixed. The failing cases of the review were run again: leaving the
+page and coming back (saved and refused), two saves answered in either order, the same item opened again
+with the save or the load first. All pass, with the author's late-answer and allergens specs. The Items page
+test passes. Run on the branch after main was merged in (`117322087`); the merge itself was not reviewed.
+
+The two limits that are left do not block. One card for both is enough.
+
+1. **Low: same item opened again, the save answered after the load.** The rows are drawn again, and what was
+   typed in between is lost. It needs a save slower than close, open, load and typing together. The other
+   choice, leaving the load's rows, could show the old price after a good save, and the next save of that
+   row would write it back. Losing visible typing is the smaller harm.
+2. **Low: two saves in two rows, handled by the till in the other order.** The last answer can show the first
+   row's old price. Both prices are stored right, and opening the item again shows them. Before these cards
+   it could happen too. Read in the code, not shown.
+
+A way out for both, for the card: after a late save, load the rows once more, and only when nothing typed is
+waiting in them.
