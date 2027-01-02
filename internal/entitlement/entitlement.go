@@ -377,6 +377,7 @@ const (
 	CapBrowserCatalog        Capability = "browser_catalog"
 	CapManagedTSE            Capability = "managed_tse"
 	CapOrderTracking         Capability = "order_tracking"
+	CapOnlineOrdering        Capability = "online_ordering"
 	CapCentralCatalog        Capability = "central_catalog"
 	CapConsolidatedReporting Capability = "consolidated_reporting"
 )
@@ -387,6 +388,7 @@ var minTier = map[Capability]Plan{
 	CapBrowserCatalog:        PlanLocalPlus,
 	CapManagedTSE:            PlanShop,
 	CapOrderTracking:         PlanShop,
+	CapOnlineOrdering:        PlanPro, // table ordering on a guest's phone (owner 2026-12-24)
 	CapCentralCatalog:        PlanChain,
 	CapConsolidatedReporting: PlanChain,
 }

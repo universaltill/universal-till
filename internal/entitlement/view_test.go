@@ -70,7 +70,7 @@ func TestDescribePaused(t *testing.T) {
 		t.Fatalf("shop→local Paused = %v, want %v", shop.Paused, wantShop)
 	}
 	chain := Describe(context.Background(), stale("chain"), now)
-	wantChain := []Capability{CapBrowserCatalog, CapCentralCatalog, CapCloudBackup, CapCloudSync, CapConsolidatedReporting, CapManagedTSE, CapOrderTracking}
+	wantChain := []Capability{CapBrowserCatalog, CapCentralCatalog, CapCloudBackup, CapCloudSync, CapConsolidatedReporting, CapManagedTSE, CapOnlineOrdering, CapOrderTracking}
 	if !reflect.DeepEqual(chain.Paused, wantChain) {
 		t.Fatalf("chain→local Paused = %v, want %v", chain.Paused, wantChain)
 	}
