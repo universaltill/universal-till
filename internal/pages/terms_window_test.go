@@ -137,7 +137,7 @@ func TestTermsWindow_ASecondPressGoesOn(t *testing.T) {
 	}
 	// The other answer pressed in a second window afterwards changes nothing.
 	for _, path := range []string{termsSignPathDecline, termsSignPathUndecided} {
-		if rec := openingPost(h, path, f, &mgrUser); !recordedView(rec, "Already recorded: our terms are accepted.", "/items") || askEntry(t, d).DeclinedAt != "" {
+		if rec := openingPost(h, path, f, &mgrUser); !recordedView(rec, "Already recorded: the Merchant Terms and the Data Processing Agreement are accepted for this shop.", "/items") || askEntry(t, d).DeclinedAt != "" {
 			t.Errorf("%s after an acceptance: %s", path, rec.Body)
 		}
 	}

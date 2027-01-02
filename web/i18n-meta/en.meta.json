@@ -4366,7 +4366,7 @@
   "terms.sign.qr": {"description": "Terms window: button that shows the QR code and address of a document.", "review": "standard"},
   "terms.sign.sending": {"description": "Terms window: shown with a spinner after one of the three buttons was pressed.", "review": "standard"},
   "terms.sign.no_answer": {"description": "Terms window: the press got no answer.", "review": "standard"},
-  "terms.sign.refused": {"description": "Terms window: the till refused the press and gave no reason of its own.", "review": "standard"},
+  "terms.sign.refused": {"description": "Terms window: the till refused the press and gave no reason of its own.", "review": "legal"},
   "terms.sign.wait": {"description": "Terms window: too many presses in a short time.", "review": "standard"},
   "terms.sign.back_to_sale": {"description": "Terms window over another page while a sale is open: button that leads back to the sale.", "review": "standard"},
   "terms.sign.recorded_accepted": {"description": "Terms window: a button was pressed after an acceptance was stored; the document names and versions stand below it.", "review": "legal"},

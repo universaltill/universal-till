@@ -328,7 +328,7 @@ test('a refusal says its own reason, not "no answer"', async ({ page }) => {
   const error = page.locator('#terms-sign-msg [role="alert"]');
   for (const [status, headers, body, says] of [
     [409, { 'X-UT-Response': 'refused' }, 'Do this on the main till.', 'Do this on the main till.'],
-    [403, {}, 'forbidden', 'This till did not take your answer. Ask a manager, or answer on the main till.'],
+    [403, {}, 'forbidden', 'This till did not take your answer, so nothing was accepted or changed. Ask a manager, or answer on the main till.'],
     [429, {}, 'rate', 'Too many tries. Wait a minute, then press the button again.'],
   ] as const) {
     await page.route('**/api/terms-sign', (r) => r.fulfill({ status, headers: { ...headers, 'Content-Type': 'text/plain' }, body }));
@@ -347,7 +347,7 @@ test('the answer got lost on its way: the window says what was recorded', async 
   await page.getByTestId('terms-sign-accept').click();
   await expect(page.locator('#terms-sign-msg [role="alert"]')).toHaveText('No answer from the till. Press the button again.');
   await page.getByTestId('terms-sign-decline').click();
-  await expect(page.getByTestId('terms-signed')).toContainText('Already recorded: our terms are accepted.');
+  await expect(page.getByTestId('terms-signed')).toContainText('Already recorded: the Merchant Terms and the Data Processing Agreement are accepted for this shop.');
   await expect(page).not.toHaveURL(/terms-sign/, { timeout: 8000 });
 });
 

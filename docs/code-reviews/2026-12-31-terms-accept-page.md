@@ -123,6 +123,8 @@ text, the address for questions.
   Hash of the usual window: `e390371e4f6993feb17e8fa3654fc16b33eb85d5cd90da52fc3c2b47d59a47be`. The hash covers every text of
   the window, the locked text and the questions too; it is another one than in 0.50.3.
   Legal read `23a1a0db...`; since then only the button "Back to the open sale" (`terms.sign.back_to_sale`) was added.
+- **Legal: 23b74dcf2 approved with two wording changes, both outside the hash; applied:** `terms.sign.recorded_accepted` names both
+  documents and the shop; `terms.sign.refused` says that nothing was accepted or changed.
 
 ### Independent review of 2653eeab1, 2 January 2027: fix first, all seven fixed
 
