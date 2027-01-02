@@ -709,6 +709,8 @@
   "catalog.tab.details": "Details",
   "catalog.take_photo": "Take a Photo",
   "catalog.camera_unavailable": "Camera not available. Choose a file.",
+  "catalog.other_item_not_saved": "The last change to %s may not be saved. Open it and check.",
+  "catalog.photo_item_changed": "The photo was not saved: another item was opened first. Take or choose it again.",
   "catalog.add_photo": "Add photo",
   "catalog.tax_code": "Tax code",
   "catalog.tax_code.inactive": "inactive",

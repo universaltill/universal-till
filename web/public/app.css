@@ -6996,16 +6996,18 @@ body.osk-padded .setup-card .setup-nav { inset-block-end: var(--osk-reserved-hei
   background:#eff6ff; color:#1d4ed8; border-radius:999px; padding:.1rem .5rem; font-weight:600; }
 
 
-/* Variant image cell: thumb + hidden-file camera upload */
-.vg-img { display: flex; align-items: center; gap: .25rem; }
+/* Variant image cell: thumb, Take a Photo and Choose File in one column
+   (ut-docs#9078). Side by side they made the row so wide that the fixed Save
+   covered the barcodes on a 1280px tablet; the barcode cell is as tall. */
+.vg-img { display: flex; flex-direction: column; align-items: center; gap: .25rem; }
+.vg-img > .btn { max-inline-size: 100%; padding-inline: .25rem; white-space: normal; text-align: center; font-size: .8rem; }
 /* ut-docs#2176 (dark-theme audit): was a hardcoded #fff — a stranded white
    square around every variant thumbnail once a dark theme is selected.
    var(--surface-2) is the same token .thumb (catalog tiles' own photo
    backdrop, just above in this file) already uses for the identical job. */
 .vg-img img, .vg-img .thumb-ph { inline-size: 2.2rem; block-size: 2.2rem; object-fit: cover; border-radius: .4rem; background: var(--surface-2); }
-.vg-img-upload label { cursor: pointer; opacity: .6; }
-.vg-img-upload label:hover { opacity: 1; }
-.vg-img-upload input[type="file"] { display: none; }
+.vg-img-upload { display: flex; flex-direction: column; gap: .25rem; }
+.vg-img-upload .btn { inline-size: 46px; block-size: 46px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 
 /* Checkout fee hints (manual least-cost routing) */
 .pay-btn .fee-hint { display:block; font-size:.72rem; font-weight:500; opacity:.75; }

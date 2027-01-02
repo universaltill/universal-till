@@ -515,6 +515,12 @@
         <div class="item-form-needs-item">
           {{ template "catalog_variants" . }}
         </div>
+        {{/* ut-docs#9078: outside the swapped panel. The item's viewfinder
+             moves in here while it takes a variant's photo; the hidden button
+             is the cutout offer's Retake. */}}
+        <div id="variant-photo-host"></div>
+        <div id="variant-photo-msg" class="muted" role="status"></div>
+        <button type="button" id="variant-photo-again" hidden></button>
       </div>
 
       <!-- ut-docs#2211: the item's modifiers, a top-level tab of their own
@@ -583,6 +589,8 @@
                  `.field-pair` never actually hid. Layout lives on the inner
                  div instead, which is never hidden. -->
             <div id="image-viewfinder" hidden>
+              {{/* ut-docs#9078: whose photo it takes; a variant's name, empty for the item. */}}
+              <div id="image-viewfinder-for"></div>
               <!-- .camera-overlay-video (app.css) is the sizing/aspect-ratio
                    class shared by the AI-identify and #548 barcode-scan camera
                    previews — without it the video renders at its raw
@@ -1079,7 +1087,8 @@
     itemFormSaveChangesBtn: "{{ T "catalog.save_changes" }}",
     // ut-docs#1956: %s is the item name; same key catalog_row.html's own
     // ✕ renders server-side via printf. Deactivate-not-erase wording.
-    deleteConfirmNamed: "{{ T "catalog.delete_confirm_named" }}"
+    deleteConfirmNamed: "{{ T "catalog.delete_confirm_named" }}",
+    otherItemNotSaved: "{{ T "catalog.other_item_not_saved" }}"
   };
 
   // Builds the .pos-notice markup into `el` (empty text clears the slot
@@ -1176,6 +1185,13 @@
     var editor = window.ItemTags && window.ItemTags.bindEditor(document.getElementById('item-tags'));
     if (editor) editor.set(tags);
   }
+  function emptyVariants() {
+    var panel = document.getElementById('catalog-variants');
+    if (!panel) return;
+    panel.innerHTML = '';
+    panel.removeAttribute('data-item-id'); // it shows no item now
+    panel.removeAttribute('data-item-updated-at');
+  }
   function clearForm() {
     form.reset();
     syncNetQuantity();
@@ -1194,8 +1210,7 @@
     // (hidden by .is-create, but still the wrong item's state). Emptying
     // #catalog-variants keeps the element (and its id) in place for the
     // next row click's outerHTML swap.
-    var variantsPanel = document.getElementById('catalog-variants');
-    if (variantsPanel) variantsPanel.innerHTML = '';
+    emptyVariants();
     // ut-docs#2211: same for the Modifiers tab — drop A's group list and
     // any in-flight guard so the next item's load isn't skipped.
     var modifiersHost = document.getElementById('item-modifiers-host');
@@ -1260,7 +1275,7 @@
     // deactivating never left the panel stranded on a gone item. Reset it
     // to its empty-selection state (item_id=''), the same state the
     // initial page load itself uses.
-    htmx.ajax('GET', '/api/catalog/item-variants', { target: '#catalog-variants', swap: 'outerHTML' });
+    htmx.ajax('GET', '/api/catalog/item-variants', { source: '#item-form-panel-variants', target: '#catalog-variants', swap: 'outerHTML' });
   });
 
   // ut-docs#1901: opens the dialog fresh, ready to create a NEW item — the
@@ -1437,6 +1452,9 @@
     // comment on loadItemModifiers above) — the
     // dialog is open at this point, so a real failure here must reach its
     // own message area, not vanish silently.
+    // Emptied first (ut-docs#9079), so nothing is entered in item A's rows
+    // under item B's name while B's are on their way.
+    emptyVariants();
     htmx.ajax('GET', '/api/catalog/item-variants?item_id=' + encodeURIComponent(row.dataset.id),
       { source: '#item-form', target: '#catalog-variants', swap: 'outerHTML' });
     // ut-docs#2211: clear the previous item's modifiers before the fetch
@@ -1451,13 +1469,15 @@
     if (pluginSlotHost) {
       pluginSlotHost.innerHTML = '';
       htmx.ajax('GET', '/ui/slot/item.edit.actions?item_id=' + encodeURIComponent(row.dataset.id),
-        { target: '#item-plugin-slot', swap: 'innerHTML' });
+        { source: '#item-plugin-slot', target: '#item-plugin-slot', swap: 'innerHTML' });
     }
 {{- if .AllergensOn }}
     // Emptied first, so item A's declaration never shows under item B.
     document.getElementById('item-allergens-slot').innerHTML = '';
+    // Its own source: htmx keeps one waiting request per source, so from
+    // '#item-form' it could push out the variants load above.
     htmx.ajax('GET', '/api/catalog/allergens-panel?item_id=' + encodeURIComponent(row.dataset.id),
-      { source: '#item-form', target: '#item-allergens-slot', swap: 'innerHTML' });
+      { source: '#item-allergens-slot', target: '#item-allergens-slot', swap: 'innerHTML' });
 {{- end }}
     var imgLabel = document.getElementById('image-item-label');
     if (imgLabel) { imgLabel.value = row.dataset.name; document.getElementById('image-item-id').value = row.dataset.id; clearPendingImage(); }
@@ -1684,6 +1704,68 @@
     renderNotice(msg, 'error', (ev.detail.xhr.responseText || '').trim() || NOTICE_MSG.itemFormErrorGeneric);
   });
 
+  // ut-docs#9079: an answer that belongs to an item which is no longer open
+  // never fills these panels under another item's name. The one place for all
+  // of them: a request remembers its item when it starts. If another item is
+  // open when it is answered, the panel is left alone (the item's card, sent
+  // out of band, is still refreshed) and a save that failed is reported by name.
+  // The listeners sit on the request's own element and target: a switch takes
+  // both out of the page, and then nothing bubbles up to here.
+  var panelSaves = 0, savesShown = {}; // panel id: the latest save whose answer it shows
+  var ITEM_PANELS = '#catalog-variants, #item-modifiers-host, #item-modifiers-list, #item-plugin-slot, #item-allergens-slot, #item-gallery-body';
+  modal.addEventListener('htmx:beforeRequest', function (ev) {
+    var xhr = ev.detail.xhr, elt = ev.detail.elt, target = ev.detail.target, cfg = ev.detail.requestConfig;
+    if (!target || !target.closest || !target.closest(ITEM_PANELS)) return;
+    var openItem = document.getElementById('item-id');
+    var params = cfg.parameters || {};
+    // Its own item when it names one: a queued load can start after the switch.
+    var item = (typeof params.get === 'function' ? params.get('panelItem') : params.panelItem) ||
+      new URLSearchParams(String(cfg.path).split('?')[1] || '').get('item_id') || openItem.value;
+    var card = document.getElementById('catalog-row-' + item);
+    var name = card ? card.dataset.name : '';
+    var isSave = cfg.verb !== 'get', reported = false;
+    var nr = isSave ? ++panelSaves : 0;
+    function report(type, detail) {
+      if (!isSave || reported) return;
+      reported = true;
+      var plain = (xhr.getResponseHeader('Content-Type') || '').indexOf('text/plain') === 0;
+      var reason = plain ? (xhr.responseText || '').trim() : '';
+      renderNotice(msg, 'error', NOTICE_MSG.otherItemNotSaved.replace('%s', function () { return name; }) + (reason ? ' ' + reason : ''), true);
+      // Editor closed or its page left: also the page's own alert (app.js).
+      if (!modal.open || !modal.isConnected) document.body.dispatchEvent(new CustomEvent(type, { detail: detail }));
+    }
+    function beforeSwap(e) {
+      var d = e.detail;
+      if (d.xhr !== xhr || d.target !== target) return;
+      var into = target.isConnected ? target : null;
+      // Two saves in a row, or the same item opened again: the first answer
+      // replaced the panel, so a save goes into the one that is there now. A
+      // load does not: it is older than the save shown, and would take away
+      // what has been typed since.
+      if (!into && isSave && nr > (savesShown[target.id] || 0)) into = document.getElementById(target.id);
+      // Page left: the page there now has its own editor, and its own item.
+      if (!modal.isConnected || openItem.value !== item || !into) {
+        d.etc.swapOverride = 'none';
+        if (xhr.status >= 400) report('htmx:responseError', d);
+        return;
+      }
+      d.target = into;
+      if (isSave && xhr.status < 400) savesShown[target.id] = nr;
+    }
+    function failed(e) {
+      if (e.detail.xhr !== xhr || (openItem.value === item && elt.isConnected)) return; // shown as always
+      e.stopPropagation();
+      report(e.type, e.detail);
+    }
+    var fails = ['htmx:responseError', 'htmx:sendError', 'htmx:timeout'];
+    target.addEventListener('htmx:beforeSwap', beforeSwap);
+    fails.forEach(function (t) { elt.addEventListener(t, failed); });
+    xhr.addEventListener('loadend', function () {
+      target.removeEventListener('htmx:beforeSwap', beforeSwap);
+      fails.forEach(function (t) { elt.removeEventListener(t, failed); });
+    });
+  });
+
   // Variant editor prices are entered in MAJOR units; convert to minor on
   // submit (the visible input has no name, so only `price` goes on the wire).
   // Grid rows associate their inputs to a hidden form via the form=""
@@ -1773,8 +1855,21 @@
   var viewfinderCancelBtn = document.getElementById('image-viewfinder-cancel-btn');
   var viewfinderMsg = document.getElementById('image-viewfinder-msg');
   var cameraBtn = document.getElementById('image-camera-btn');
-  var VIEWFINDER_MSG = { notReady: "{{ T "catalog.viewfinder.not_ready" }}", addPhoto: "{{ T "catalog.add_photo" }}", unavailable: "{{ T "catalog.camera_unavailable" }}" };
+  var VIEWFINDER_MSG = { notReady: "{{ T "catalog.viewfinder.not_ready" }}", addPhoto: "{{ T "catalog.add_photo" }}", unavailable: "{{ T "catalog.camera_unavailable" }}", lost: "{{ T "catalog.photo_item_changed" }}" };
   var viewfinderStream = null;
+  // ut-docs#9078: whose photo the camera takes. variant '' is the item's own
+  // picture. Every photo is made small first, so the owner is read when it is
+  // taken, never when it is ready. null: no camera button was pressed yet.
+  var photoOwner = null;
+  function currentItem() { return document.getElementById('image-item-id').value; }
+  // Another item was opened before the photo was ready: say so.
+  function photoLost() { renderNotice(msg, 'error', VIEWFINDER_MSG.lost, true); }
+  var viewfinderHome = viewfinder.nextElementSibling;
+  var variantPanel = document.getElementById('item-form-panel-variants');
+  var viewfinderOpener = cameraBtn;
+  function cameraMsg(text) {
+    document.getElementById(photoOwner && photoOwner.variant ? 'variant-photo-msg' : 'image-msg').textContent = text;
+  }
   // ut-docs#3133: preview of the current / just-taken picture. A pending
   // (not yet uploaded) file shows through an object URL, revoked when
   // replaced so repeated captures don't leak blobs.
@@ -1798,7 +1893,7 @@
     galleryBody.innerHTML = '';
     galleryPanel.hidden = !(itemId && count > 1);
     if (!galleryPanel.hidden && window.htmx) {
-      window.htmx.ajax('GET', '/ui/item-gallery?item=' + encodeURIComponent(itemId), { target: '#item-gallery-body', swap: 'innerHTML' });
+      window.htmx.ajax('GET', '/ui/item-gallery?item=' + encodeURIComponent(itemId), { source: '#item-gallery-body', target: '#item-gallery-body', swap: 'innerHTML' });
     }
   }
   function showImagePreview(src) {
@@ -1817,6 +1912,7 @@
   // item it was chosen for — drop it on item switch/reset (or "Upload
   // Image" would save it onto the next item) and once it has been saved.
   function clearPendingImage() {
+    if (viewfinderBusy && photoOwner.item !== currentItem()) stopViewfinder();
     imageFileInput.value = '';
     imageFileCamera.value = '';
     imageFileNameEl.textContent = '';
@@ -1856,9 +1952,13 @@
   // fire a second, overlapping getUserMedia call and leak the first
   // stream's tracks.
   var viewfinderBusy = false;
+  // One number per camera start. A camera that answers after its start was
+  // given up (tab, editor or item left, another owner) is stopped at once.
+  var cameraRun = 0;
 
   function stopViewfinder() {
     viewfinderBusy = false;
+    cameraRun++;
     if (viewfinderStream) {
       viewfinderStream.getTracks().forEach(function (t) { t.stop(); });
       viewfinderStream = null;
@@ -1871,7 +1971,7 @@
     viewfinderCanvas.height = 0;
     var hadFocusInside = viewfinder.contains(document.activeElement);
     viewfinder.hidden = true;
-    if (hadFocusInside) cameraBtn.focus();
+    if (hadFocusInside && viewfinderOpener.isConnected) viewfinderOpener.focus();
   }
 
   // ut-docs#1472 review: the stream must also be released if the operator
@@ -1882,9 +1982,12 @@
   // Alpine scope's select() dispatches item-form-tab with the previous
   // tab) — or closing the whole dialog.
   formRoot.addEventListener('item-form-tab', function (ev) {
-    if (ev.detail && ev.detail.prev === 'image') stopViewfinder();
+    if (ev.detail && (ev.detail.prev === 'image' || ev.detail.prev === 'variants')) stopViewfinder();
   });
-  modal.addEventListener('close', stopViewfinder);
+  modal.addEventListener('close', function () {
+    stopViewfinder();
+    document.getElementById('variant-photo-msg').textContent = '';
+  });
 
   // Same remembered back/front choice as the barcode scan overlay (app.js).
   function viewfinderFacing() {
@@ -1892,17 +1995,19 @@
   }
   function openViewfinder() {
     viewfinderBusy = true;
-    var cameraGaveUp = false, cameraTimer = setTimeout(function () {
+    var run = ++cameraRun;
+    var cameraTimer = setTimeout(function () {
+      if (run !== cameraRun) return;
       // A desktop webview with no camera access never answers: stop waiting so
       // the button works again, and say so (the picker below does nothing there).
-      cameraGaveUp = true; viewfinderBusy = false;
-      document.getElementById('image-msg').textContent = VIEWFINDER_MSG.unavailable;
+      cameraRun++; viewfinderBusy = false;
+      cameraMsg(VIEWFINDER_MSG.unavailable);
     }, 5000);
     navigator.mediaDevices.getUserMedia({ video: { facingMode: viewfinderFacing() } })
       .then(function (stream) {
         clearTimeout(cameraTimer);
-        if (cameraGaveUp) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
-        document.getElementById('image-msg').textContent = '';
+        if (run !== cameraRun) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        cameraMsg('');
         viewfinderStream = stream;
         viewfinderVideo.srcObject = stream;
         viewfinder.hidden = false;
@@ -1918,9 +2023,9 @@
       })
       .catch(function () {
         clearTimeout(cameraTimer);
+        if (run !== cameraRun) return;
         viewfinderBusy = false;
-        if (cameraGaveUp) return;
-        document.getElementById('image-msg').textContent = VIEWFINDER_MSG.unavailable;
+        cameraMsg(VIEWFINDER_MSG.unavailable);
         imageFileCamera.click();
       });
   }
@@ -1945,14 +2050,26 @@
     chooseBtn.textContent = VIEWFINDER_MSG.addPhoto;
     chooseBtn.style.gridColumn = '1 / -1';
   }
-  cameraBtn.addEventListener('click', function () {
-    if (viewfinderBusy) return; // already open or a request is in flight
+  // variant: '' for the item's picture, or the variant's id (#9078).
+  function takePhoto(opener, variant, name) {
+    if (viewfinderBusy) {
+      // already open or a request is in flight; another owner takes it over
+      if (photoOwner.variant === variant && photoOwner.item === currentItem()) return;
+      stopViewfinder();
+    }
+    photoOwner = { item: variant ? opener.form.elements.panelItem.value : currentItem(), variant: variant };
+    viewfinderOpener = opener;
+    document.getElementById('image-viewfinder-for').textContent = name;
+    if (variant) document.getElementById('variant-photo-host').appendChild(viewfinder);
+    else viewfinderHome.parentNode.insertBefore(viewfinder, viewfinderHome);
+    imageFileCamera.value = ''; // the same picture again is a change too
     if (!appleTouch && (!window.AndroidKiosk || document.body.classList.contains('on-reader')) && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       openViewfinder();
     } else {
       imageFileCamera.click();
     }
-  });
+  }
+  cameraBtn.addEventListener('click', function () { takePhoto(cameraBtn, '', ''); });
   viewfinderCancelBtn.addEventListener('click', stopViewfinder);
   document.getElementById('image-viewfinder-switch-btn').addEventListener('click', function () {
     try { localStorage.setItem('ut.scan.facing', viewfinderFacing() === 'user' ? 'environment' : 'user'); } catch (e) { /* storage off */ }
@@ -1971,6 +2088,7 @@
     // (app.js) — max 1024px long edge, JPEG: a full-resolution PNG both
     // wastes bandwidth and risks the server's 10MB upload cap silently
     // truncating instead of erroring.
+    var owner = photoOwner, run = cameraRun;
     var scale = Math.min(1, 1024 / Math.max(w, h));
     viewfinderCanvas.width = Math.round(w * scale);
     viewfinderCanvas.height = Math.round(h * scale);
@@ -1978,11 +2096,14 @@
     viewfinderCanvas.toBlob(function (blob) {
       if (!blob) { renderNotice(viewfinderMsg, 'error', VIEWFINDER_MSG.notReady); return; }
       var file = new File([blob], 'catalog-photo.jpg', { type: blob.type });
+      // Another row's camera may be open by now: that one stays.
+      if (run === cameraRun) stopViewfinder();
+      if (owner.item !== currentItem()) { photoLost(); return; }
+      if (owner.variant) { setVariantPhoto(owner.variant, file, 'camera'); return; }
       var dt = new DataTransfer();
       dt.items.add(file);
       imageFileInput.files = dt.files;
       imageFileNameEl.textContent = file.name;
-      stopViewfinder();
       // ut-docs#3133: show the photo straight away and save it — Capture is
       // the operator's decision, a second "Upload Image" tap was the step
       // that got missed. dispatchEvent rather than requestSubmit() for the
@@ -2005,8 +2126,10 @@
   // ut-docs#5190: a photo from the system camera is full resolution (8MP and
   // up), over the server's pixel limit and the 10MB cap. Bound it the way the
   // viewfinder path above does: 1024px long edge, JPEG. Any failure to decode
-  // hands back the original rather than losing the photo.
-  function shrinkPhoto(file) {
+  // hands back the original rather than losing the photo. onlyBig: a file the
+  // server takes as it is stays untouched (a small PNG keeps its transparency).
+  var BIG_BYTES = 1536 * 1024, MAX_PIXELS = 6000000; // imaging.MaxPixels
+  function shrinkPhoto(file, onlyBig) {
     return new Promise(function (resolve) {
       var url = URL.createObjectURL(file);
       var img = new Image();
@@ -2014,6 +2137,7 @@
         URL.revokeObjectURL(url);
         var w = img.naturalWidth, h = img.naturalHeight;
         if (!w || !h) { resolve(file); return; }
+        if (onlyBig && file.size <= BIG_BYTES && w * h <= MAX_PIXELS) { resolve(file); return; }
         var scale = Math.min(1, 1024 / Math.max(w, h));
         var canvas = document.createElement('canvas');
         canvas.width = Math.round(w * scale);
@@ -2030,7 +2154,10 @@
   imageFileCamera.addEventListener('change', function () {
     var picked = this.files && this.files[0];
     if (!picked) return;
+    var owner = photoOwner || { item: currentItem(), variant: '' };
     shrinkPhoto(picked).then(function (file) {
+      if (owner.item !== currentItem()) { photoLost(); return; }
+      if (owner.variant) { setVariantPhoto(owner.variant, file, 'camera'); return; }
       var dt = new DataTransfer();
       dt.items.add(file);
       imageFileInput.files = dt.files;
@@ -2042,6 +2169,59 @@
       else if (cutoutOffered()) offerCutout(false);
     });
   });
+  // ut-docs#9078: a variant row's two photo buttons. A photo from either one is
+  // made small (shrinkPhoto), put into the row's own input and saved by its
+  // form, after the "Remove background" offer when there is one. The rows are
+  // swapped by htmx, so a row is always looked up by its variant's id.
+  var variantPhotoFrom = null; // { variant, kind } of the photo in the offer, for Retake
+  function variantInput(id) {
+    return Array.prototype.find.call(variantPanel.querySelectorAll('.vg-img-upload input[type=file]'), function (i) {
+      return i.form.elements.variant_id.value === id;
+    });
+  }
+  function setVariantPhoto(id, file, kind) {
+    var input = variantInput(id);
+    if (!input) { photoLost(); return; } // the row is gone
+    variantPhotoFrom = { variant: id, kind: kind };
+    var dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    if (window.utPhotoCutout && window.utPhotoCutout.available(input)) {
+      input.utSmall = true;
+      input.dispatchEvent(new Event('change', { bubbles: true })); // photo-cutout.js offers, then submits
+    } else if (input.form.requestSubmit) input.form.requestSubmit();
+    else input.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  }
+  function variantPhoto(opener, id, kind) {
+    document.getElementById('variant-photo-msg').textContent = '';
+    if (kind === 'camera') { takePhoto(opener, id, opener.form.getAttribute('data-variant-name')); return; }
+    stopViewfinder();
+    var input = variantInput(id);
+    if (input) input.click();
+  }
+  variantPanel.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-variant-photo]');
+    if (b) variantPhoto(b, b.form.elements.variant_id.value, b.getAttribute('data-variant-photo'));
+  });
+  document.getElementById('variant-photo-again').addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    var last = variantPhotoFrom;
+    var input = last && variantInput(last.variant);
+    if (input) variantPhoto(input.form.querySelector('[data-variant-photo="' + last.kind + '"]'), last.variant, last.kind);
+  });
+  // Before photo-cutout.js sees the file.
+  variantPanel.addEventListener('change', function (ev) {
+    var input = ev.target, f = input.files && input.files[0];
+    if (!f || !input.closest('.vg-img-upload')) return;
+    if (input.utSmall) { input.utSmall = false; return; }
+    ev.stopPropagation();
+    var id = input.form.elements.variant_id.value, item = input.form.elements.panelItem.value;
+    shrinkPhoto(f, true).then(function (small) {
+      // The old rows stay until the next item's are there, so ask for the item.
+      if (item !== currentItem()) { photoLost(); return; }
+      setVariantPhoto(id, small, 'file');
+    });
+  }, true);
   // ut-docs#3127: the operator chose in the "Remove background" panel. The
   // PNG (or the untouched original) is already in #image-file; mirror it,
   // and save a cutout straight away ("Use this" is the decision, like
@@ -2065,19 +2245,23 @@
   // if the camera is cancelled.
   if (imageFileInput) imageFileInput.addEventListener('photo-cutout:cleared', paintExistingCutout);
   // A big file from Choose File is made small here, like a camera photo
-  // (shrinkPhoto above), instead of reaching the server's size limit. The
-  // shrunk copy is put back and the change event runs again once.
-  var bigPickReplayed = false;
+  // (shrinkPhoto above), instead of reaching the server's size limits. The
+  // file is put back and the change event runs again once.
+  var pickReplayed = false;
   imageFileInput.addEventListener('change', function (ev) {
     var f = this.files && this.files[0];
-    if (bigPickReplayed) { bigPickReplayed = false; return; }
-    if (!f || f.size <= 1536 * 1024) return;
+    if (pickReplayed) { pickReplayed = false; return; }
+    if (!f) return;
     ev.stopImmediatePropagation();
-    shrinkPhoto(f).then(function (small) {
+    if (imageUploadBtn) imageUploadBtn.disabled = true; // not before it is small
+    var item = currentItem();
+    shrinkPhoto(f, true).then(function (small) {
+      if (item !== currentItem()) { photoLost(); return; }
+      if (imageFileInput.files[0] !== f) return; // a newer pick, or none, took its place
       var dt = new DataTransfer();
       dt.items.add(small);
       imageFileInput.files = dt.files;
-      bigPickReplayed = true;
+      pickReplayed = true;
       imageFileInput.dispatchEvent(new Event('change', { bubbles: true }));
     });
   });

@@ -5,8 +5,20 @@ Release notes for the till. Versions come from the release tag
 
 ## Unreleased
 
+### Added
+
+- **Take a photo of a variant (ut-docs#9078).** Each variant now has **Take a
+  Photo** and **Choose File** beside its picture, as the item has. Before, the
+  camera icon opened the gallery. A large photo is made smaller before it is
+  sent, so a photo from a tablet's camera is no longer refused for its size.
+  The same now holds for every file chosen for an item.
+
 ### Fixed
 
+- **The item editor never shows another item's variants (ut-docs#9079).** After
+  a save and a quick switch to another item, the first item's rows could stay
+  under the second item's name. A change that fails after the switch is now
+  reported with the item's name.
 - **"Take a Photo" opens the camera on Android again.** For an item or a
   category it opened the gallery, on every Android till from 0.36.0 to 0.50.2.
   If a camera cannot open or is not allowed, the till now says so.

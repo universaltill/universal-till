@@ -200,15 +200,22 @@
                     hx-target="#gallery-frame-body" hx-swap="innerHTML">{{ TM "gallery.photos_n" "count" .GalleryCount }}</button>
             {{ end }}
             <form hx-post="/api/catalog/variant/image" hx-encoding="multipart/form-data"
-                  hx-target="#catalog-variants" hx-swap="outerHTML" class="vg-img-upload">
+                  hx-target="#catalog-variants" hx-swap="outerHTML" class="vg-img-upload" data-variant-name="{{ .Name }}">
               <input type="hidden" name="panelItem" value="{{ $.ItemID }}">
               <input type="hidden" name="variant_id" value="{{ .ID }}">
               {{/* ut-docs#3127: with "Remove background" on, a pick waits for
                    the offer below (photo-cutout.js submits this form on Use
                    this / Use original photo) instead of uploading at once. */}}
-              <label title="{{ T "catalog.variant_image" }}"><span class="btn-ico" aria-hidden="true">{{ icon "camera" }}</span><input type="file" name="image" accept="image/png,image/jpeg"
+              {{/* ut-docs#9078: catalog.html's script drives both buttons
+                   (data-variant-photo): Take a Photo uses the item's own
+                   camera input or viewfinder, Choose File this row's input. */}}
+              <button type="button" class="btn secondary" data-variant-photo="camera" title="{{ T "catalog.take_photo" }}"
+                      aria-label="{{ T "catalog.take_photo" }} — {{ .Name }}"><span class="btn-ico" aria-hidden="true">{{ icon "camera" }}</span></button>
+              <button type="button" class="btn secondary" data-variant-photo="file" title="{{ T "catalog.choose_file" }}"
+                      aria-label="{{ T "catalog.choose_file" }} — {{ .Name }}"><span class="btn-ico" aria-hidden="true">{{ icon "image" }}</span></button>
+              <input type="file" name="image" accept="image/png,image/jpeg" hidden
                      aria-label="{{ T "catalog.variant_image" }} — {{ .Name }}"
-                     {{ if $.AICutout }}data-cutout-label="{{ .Name }}"{{ else }}data-change="request-submit"{{ end }}></label>
+                     {{ if $.AICutout }}data-cutout-label="{{ .Name }}"{{ end }}>
             </form>
           </div>
           <fieldset data-main-till-lock{{ if $.SyncUnreachable }} disabled{{ end }}>
@@ -288,7 +295,7 @@
       {{/* ut-docs#3127: one "Remove background" panel for every row's photo
            input (web/ui/partials/photo_cutout.html) — the grid's photo cell
            is too small to hold it, so it opens here, naming the variant. */}}
-      {{ if .AICutout }}{{ template "photo_cutout" (dict "Engine" .AICutout "ID" "variant-image-cutout" "Inputs" ".vg-img-upload input[type=file]" "Color" "item-color" "Submit" "1" "Preview" "1") }}{{ end }}
+      {{ if .AICutout }}{{ template "photo_cutout" (dict "Engine" .AICutout "ID" "variant-image-cutout" "Inputs" ".vg-img-upload input[type=file]" "Retake" "variant-photo-again" "Color" "item-color" "Submit" "1" "Preview" "1") }}{{ end }}
     </div>
   </div>
 

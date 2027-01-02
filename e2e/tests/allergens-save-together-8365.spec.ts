@@ -110,3 +110,23 @@ test("an option's own Save saves its ticked allergens too", async ({ page }) => 
   await reveal();
   await expect(details.locator('input[name="allergens"][value="milk"]')).toBeChecked();
 });
+
+// ut-docs#9079: the allergens panel was loaded from the item form's own
+// request queue, which keeps only one waiting request: after a quick switch it
+// pushed out the second item's variants.
+test('after a quick switch the second item has its own variants and allergens', async ({ page }) => {
+  await page.goto(`${URL}/catalog`);
+  const cards = page.locator('.catalog-row');
+  const first = await cards.nth(0).getAttribute('data-id');
+  const second = (await cards.nth(1).getAttribute('data-id'))!;
+  let release = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  await page.route((u) => u.searchParams.get('item_id') === first, async (route) => { await gate; await route.continue(); });
+  await cards.nth(0).click();
+  await page.locator('#item-form-modal').evaluate((d: HTMLDialogElement) => d.close());
+  await cards.nth(1).click();
+  release();
+  await expect(page.locator('#catalog-variants')).toHaveAttribute('data-item-id', second);
+  await expect(page.locator(`#item-allergens-slot input[value="${second}"]`).first()).toBeAttached();
+  await expect(page.locator(`#item-allergens-slot input[value="${first}"]`)).toHaveCount(0);
+});
