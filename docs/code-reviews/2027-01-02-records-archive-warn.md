@@ -2,7 +2,11 @@
 
 - **Date**: 2027-01-02
 - **Work**: ut-docs#8977, ADR-0296. Nothing happens until the cloud turns the archive on for the shop.
-- **Status**: self-checked by the author (an AI agent). independent review: pending
+- **Status**: self-checked by the author (an AI agent). Independent review (a second AI agent, 2 January 2027, commit `f1e7b959f`): **SHIP**. The warning is not part of a sale, opens no dialog and is shown only to people who may open Settings. A former main till sends only the days the cloud names, and a till that copied another till's data sends none. Low, for later: a "not found" answer is shown at once as a refusal; the tax message hides the older report message while it is shown. Checked in another time zone: `db`, `handover`, and the tests for this change in `cloudsync`, `pages` and `plugins`. The full `plugins` run hit its time limit on a busy computer. One `cloudsync` test failed because of a different local copy of a shared file that this change does not touch. Not checked: real devices, a small screen.
+
+After that review, by the author and not reviewed again: a "not found" answer now counts as "not made yet" and is shown after
+6 hours (test first). The chip was looked at in a browser at 1024x600 and 390x844, on the sell screen and in Settings: on a
+phone outside the sell screen the sentence ran off the screen, so the chip now wraps there (`app.css`).
 
 ## What changed
 
@@ -23,4 +27,4 @@
 
 - Red first: the codes and times, the chip, the former main till's days, the mark. Packages `cloudsync`, `plugins`, `handover`,
   `db`, `pages` (by name), `auth`, `notify`.
-- Not checked: a real refusal of the signing service, a real handover between two devices, the chip's width on a small screen.
+- Not checked: a real refusal of the signing service, a real handover between two devices, the chip on a real small device.
