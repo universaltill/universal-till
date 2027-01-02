@@ -25,6 +25,7 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"maps"
 	"net/http"
 	"net/url"
 	"time"
@@ -136,11 +137,18 @@ func publishTermsNotices(ctx context.Context, d *common.Deps) {
 // sync's marks never undo each other. The key is per till
 // (marketplace.terms_), so saveShopSettings writes it locally on every till.
 func changeTermsNotice(ctx context.Context, d *common.Deps, elev elevationCheck, change func(termsnotice.State) (termsnotice.State, bool)) (termsnotice.State, error) {
+	return changeTermsNoticeWith(ctx, d, elev, nil, change)
+}
+
+// changeTermsNoticeWith stores more settings in the same write: all or nothing.
+func changeTermsNoticeWith(ctx context.Context, d *common.Deps, elev elevationCheck, more map[string]string, change func(termsnotice.State) (termsnotice.State, bool)) (termsnotice.State, error) {
 	return termsnotice.Update(func(key string) (string, error) {
 		v, _, err := d.Settings.Get(ctx, key)
 		return v, err
 	}, func(raw string) error {
-		return saveShopSettings(ctx, d, elev, map[string]string{termsnotice.KeyState: raw})
+		kv := map[string]string{termsnotice.KeyState: raw}
+		maps.Copy(kv, more)
+		return saveShopSettings(ctx, d, elev, kv)
 	}, func() string { return termsNoticeStore(d) }, change)
 }
 

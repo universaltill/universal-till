@@ -110,7 +110,16 @@ func termsBox(w http.ResponseWriter, r *http.Request, d *common.Deps, locale str
 
 // takeTermsBox records a ticked box and settles the question that waits.
 func takeTermsBox(ctx context.Context, d *common.Deps, elev elevationCheck, locale string) error {
-	if err := enroll.RecordTermsAcceptanceOf(ctx, d.Settings, locale, shownDPAVersion(ctx, d)); err != nil {
+	if n, ok := openTermsAsk(ctx, d); ok {
+		// The question waits: its record and the acceptance are one write.
+		held := heldSettings{d.Settings, map[string]string{}}
+		if err := enroll.RecordTermsAcceptanceOf(ctx, held, locale, n.DPAVersion); err != nil {
+			return err
+		}
+		if _, err := acceptTermsAskWith(ctx, d, elev, n, "", locale, true, "", held.kv); err != nil {
+			return err
+		}
+	} else if err := enroll.RecordTermsAcceptanceOf(ctx, d.Settings, locale, shownDPAVersion(ctx, d)); err != nil {
 		return err
 	}
 	settleTermsAsk(ctx, d, elev, locale)
@@ -135,13 +144,18 @@ func settleTermsAsk(ctx context.Context, d *common.Deps, elev elevationCheck, lo
 // acceptTermsAsk stores the acceptance in this till's record. first is false
 // when there was one already, or the page was never shown.
 func acceptTermsAsk(ctx context.Context, d *common.Deps, elev elevationCheck, n termsnotice.Notice, role, locale string, inSettings bool) (first bool, err error) {
+	return acceptTermsAskWith(ctx, d, elev, n, role, locale, inSettings, "", nil)
+}
+
+// acceptTermsAskWith stores more settings in the same write as the acceptance.
+func acceptTermsAskWith(ctx context.Context, d *common.Deps, elev elevationCheck, n termsnotice.Notice, role, locale string, inSettings bool, text string, more map[string]string) (first bool, err error) {
 	by := elev.ActorID
 	if elev.Outcome == elevated {
 		by = elev.ApproverID
 	}
-	_, err = changeTermsNotice(ctx, d, elev, func(cur termsnotice.State) (termsnotice.State, bool) {
+	_, err = changeTermsNoticeWith(ctx, d, elev, more, func(cur termsnotice.State) (termsnotice.State, bool) {
 		cur, first = termsnotice.Accept(cur, n, termsnotice.AcceptInput{
-			Now: termsNoticeNow(), By: by, Role: role, Locale: locale, AppVersion: buildinfo.Version, InSettings: inSettings,
+			Now: termsNoticeNow(), By: by, Role: role, Locale: locale, AppVersion: buildinfo.Version, TextSHA256: text, InSettings: inSettings,
 		})
 		return cur, first
 	})

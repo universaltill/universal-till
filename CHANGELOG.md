@@ -13,6 +13,18 @@ Release notes for the till. Versions come from the release tag
   sent, so a photo from a tablet's camera is no longer refused for its size.
   The same now holds for every file chosen for an item.
 
+### Changed
+
+- **The question about our terms is a small window now (ut-docs#9081).** It
+  lies over the whole till for a manager or the owner until one of its three
+  buttons is pressed: also over Settings, reports, orders and tables. It lists
+  both documents with their versions; the long texts open inside it. After
+  **Accept** it says "Accepted, thank you" and goes on to the page that was
+  asked for, also to a list such as the card payments that need a look. An
+  open sale is finished or parked first; until then the rest of the till is
+  closed to a manager. A cashier sells on as before, and Lock and Power stay
+  reachable. What the cloud is told names the words that were answered.
+
 ### Fixed
 
 - **The item editor never shows another item's variants (ut-docs#9079).** After
